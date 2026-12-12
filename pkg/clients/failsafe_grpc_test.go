@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/failsafe-go/failsafe-go/circuitbreaker"
 	"google.golang.org/grpc"
@@ -70,5 +71,42 @@ func TestFailsafeUnaryInterceptorSingleAttempt(t *testing.T) {
 		if !single && (attempts <= 1 || failFast) {
 			t.Fatalf("unmarked call: attempts=%d failFast=%v, want retries waiting for ready", attempts, failFast)
 		}
+	}
+}
+
+func TestCallerShortenedDeadlineUsesTheCallsOwnBudget(t *testing.T) {
+	full, cancelFull := context.WithTimeout(context.Background(), time.Second)
+	defer cancelFull()
+	if callerShortenedDeadline(full, time.Second) {
+		t.Fatal("a call given the whole RPC timeout counted as shortened")
+	}
+	if !callerShortenedDeadline(full, time.Minute) {
+		t.Fatal("a one-second deadline under a one-minute RPC timeout was not shortened")
+	}
+	if callerShortenedDeadline(WithCallRPCTimeout(full, time.Second), time.Minute) {
+		t.Fatal("a wrapper's stated one-second budget was ignored")
+	}
+	if callerShortenedDeadline(context.Background(), time.Second) {
+		t.Fatal("a call without a deadline counted as shortened")
+	}
+	if callerShortenedDeadline(full, 0) {
+		t.Fatal("a client without a configured timeout classified a deadline")
+	}
+}
+
+func TestCallerDeadlineIsNeitherBreakerFailureNorRetried(t *testing.T) {
+	expired := markCallerDeadline(status.Error(codes.DeadlineExceeded, "deadline"), true)
+	if isCircuitBreakerFailure(expired) || isRetryableGRPCError(expired) {
+		t.Fatal("caller-shortened deadline counted or retried")
+	}
+	if got := unmarkCallerDeadline(expired); status.Code(got) != codes.DeadlineExceeded || isCallerDeadline(got) {
+		t.Fatalf("unmarked error = %v", got)
+	}
+	transport := markCallerDeadline(status.Error(codes.Unavailable, "connection refused"), true)
+	if !isCircuitBreakerFailure(transport) {
+		t.Fatal("transport failure on a shortened call stopped counting")
+	}
+	if !isCircuitBreakerFailure(markCallerDeadline(status.Error(codes.DeadlineExceeded, "deadline"), false)) {
+		t.Fatal("full-budget deadline stopped counting")
 	}
 }

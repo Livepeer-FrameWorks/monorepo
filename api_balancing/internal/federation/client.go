@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	foghornfed "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn/federation"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
@@ -27,6 +28,13 @@ const BulkListTimeout = 60 * time.Second
 // falls through to the service token for service-to-service federation RPCs.
 func federationContext(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ctxkeys.KeyJWTToken, "")
+}
+
+// callContext bounds one federation call at timeout and tells the pooled
+// connection's breaker that timeout is the call's full budget, so expiry of a
+// shorter deadline inherited from ctx is not counted against the peer cell.
+func (c *FederationClient) callContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(clients.WithCallRPCTimeout(federationContext(ctx), timeout), timeout)
 }
 
 // foghornPool is the subset of *foghorn.FoghornPool the federation wrappers
@@ -71,7 +79,7 @@ func (c *FederationClient) QueryStream(ctx context.Context, clusterID, addr stri
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(federationContext(ctx), c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 
 	return foghornfed.For(client).Federation().QueryStream(ctx, req)
@@ -86,7 +94,7 @@ func (c *FederationClient) QueryPlacementCandidates(ctx context.Context, cellID,
 		return nil, err
 	}
 	callOptions := replicaCallOptions(ctx)
-	ctx, cancel := context.WithTimeout(federationContext(ctx), c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 	return foghornfed.For(client).Federation().QueryPlacementCandidates(ctx, req, callOptions...)
 }
@@ -100,7 +108,7 @@ func (c *FederationClient) PreparePlacement(ctx context.Context, cellID, addr st
 		return nil, err
 	}
 	callOptions := replicaCallOptions(ctx)
-	ctx, cancel := context.WithTimeout(federationContext(ctx), c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 	return foghornfed.For(client).Federation().PreparePlacement(ctx, req, callOptions...)
 }
@@ -116,7 +124,7 @@ func (c *FederationClient) NotifyOriginPull(ctx context.Context, clusterID, addr
 	}
 
 	callOptions := replicaCallOptions(ctx)
-	ctx, cancel := context.WithTimeout(federationContext(ctx), c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 
 	return foghornfed.For(client).Federation().NotifyOriginPull(ctx, req, callOptions...)
@@ -227,7 +235,7 @@ func (c *FederationClient) PrepareArtifact(ctx context.Context, clusterID, addr 
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(federationContext(ctx), c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 
 	return foghornfed.For(client).Federation().PrepareArtifact(ctx, req)
@@ -242,7 +250,7 @@ func (c *FederationClient) MintStorageURLs(ctx context.Context, clusterID, addr 
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(federationContext(ctx), c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 
 	return foghornfed.For(client).Federation().MintStorageURLs(ctx, req)
@@ -259,7 +267,7 @@ func (c *FederationClient) DeleteStorageObjects(ctx context.Context, clusterID, 
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(federationContext(ctx), c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 
 	return foghornfed.For(client).Federation().DeleteStorageObjects(ctx, req)
@@ -272,7 +280,7 @@ func (c *FederationClient) CreateRemoteClip(ctx context.Context, clusterID, addr
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(federationContext(ctx), c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 
 	return foghornfed.For(client).Federation().CreateRemoteClip(ctx, req)
@@ -285,7 +293,7 @@ func (c *FederationClient) CreateRemoteDVR(ctx context.Context, clusterID, addr 
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(federationContext(ctx), c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 
 	return foghornfed.For(client).Federation().CreateRemoteDVR(ctx, req)
@@ -298,7 +306,7 @@ func (c *FederationClient) ListTenantArtifacts(ctx context.Context, clusterID, a
 		return nil, err
 	}
 
-	ctx, cancel := context.WithTimeout(federationContext(ctx), BulkListTimeout)
+	ctx, cancel := c.callContext(ctx, BulkListTimeout)
 	defer cancel()
 
 	return foghornfed.For(client).Federation().ListTenantArtifacts(ctx, req)
@@ -313,10 +321,10 @@ func (c *FederationClient) ForwardArtifactCommand(ctx context.Context, clusterID
 
 	fedCtx := federationContext(ctx)
 	if _, hasDeadline := fedCtx.Deadline(); hasDeadline {
-		return foghornfed.For(client).Federation().ForwardArtifactCommand(fedCtx, req)
+		return foghornfed.For(client).Federation().ForwardArtifactCommand(clients.WithCallRPCTimeout(fedCtx, c.timeout), req)
 	}
 
-	ctx, cancel := context.WithTimeout(fedCtx, c.timeout)
+	ctx, cancel := c.callContext(ctx, c.timeout)
 	defer cancel()
 
 	return foghornfed.For(client).Federation().ForwardArtifactCommand(ctx, req)

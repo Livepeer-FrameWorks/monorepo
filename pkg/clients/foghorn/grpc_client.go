@@ -181,7 +181,8 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 	streamInterceptors := []grpc.StreamClientInterceptor{streamAuthInterceptor(config.ServiceToken)}
 	if !config.Bootstrap {
 		unaryInterceptors = append(unaryInterceptors, clients.FailsafeUnaryInterceptorWithMethodIsolation(
-			breakerName, map[string]string{foghornpb.MediaAuthorityControlService_ApplyMediaAuthority_FullMethodName: breakerName + "-media-authority"}, config.Logger))
+			breakerName, map[string]string{foghornpb.MediaAuthorityControlService_ApplyMediaAuthority_FullMethodName: breakerName + "-media-authority"}, config.Logger,
+			clients.WithRPCTimeout(config.Timeout)))
 		streamInterceptors = append(streamInterceptors, clients.FailsafeStreamInterceptor(breakerName, config.Logger))
 	}
 	opts := []grpc.DialOption{

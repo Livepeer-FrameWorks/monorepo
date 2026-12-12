@@ -97,7 +97,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 		grpcutil.WithReconnectBackoff(),
 		grpc.WithChainUnaryInterceptor(
 			authInterceptor(config.ServiceToken),
-			clients.FailsafeUnaryInterceptor("bosun", config.Logger),
+			clients.FailsafeUnaryInterceptor("bosun", config.Logger, clients.WithRPCTimeout(config.Timeout)),
 		),
 	)
 	if err != nil {

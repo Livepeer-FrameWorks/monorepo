@@ -207,7 +207,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 		grpc.WithChainUnaryInterceptor(
 			clients.MediaRequestObserverInterceptor("commodore"),
 			timeoutInterceptor(config.Timeout),
-			clients.FailsafeUnaryInterceptor("commodore", config.Logger),
+			clients.FailsafeUnaryInterceptor("commodore", config.Logger, clients.WithRPCTimeout(config.Timeout)),
 			authInterceptor(config.ServiceToken, config.DelegatedJWTSecret),
 		),
 	)

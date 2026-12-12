@@ -30,7 +30,7 @@ func isRetryableGRPCError(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || isCallerDeadline(err) {
 		return false
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -55,12 +55,14 @@ func isRetryableGRPCError(err error) bool {
 // isCircuitBreakerFailure determines if a gRPC error should count against the
 // client-side service breaker. The breaker protects callers from an unreachable
 // downstream service, not from a healthy service returning a domain error or
-// propagating one of its own dependencies.
+// propagating one of its own dependencies. An expiry of a deadline the caller
+// shortened below the client's RPC timeout says the caller's budget ran out,
+// not that the service failed to answer in time.
 func isCircuitBreakerFailure(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || isCallerDeadline(err) {
 		return false
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -104,6 +106,76 @@ func isTransportUnavailableMessage(message string) bool {
 		}
 	}
 	return false
+}
+
+// callerDeadlineError marks a deadline expiry on a call whose deadline the
+// caller set shorter than the client's RPC timeout.
+type callerDeadlineError struct{ err error }
+
+func (e *callerDeadlineError) Error() string { return e.err.Error() }
+func (e *callerDeadlineError) Unwrap() error { return e.err }
+
+func isCallerDeadline(err error) bool {
+	var marked *callerDeadlineError
+	return errors.As(err, &marked)
+}
+
+func isDeadlineError(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded
+}
+
+// FailsafeOption configures a failsafe unary interceptor.
+type FailsafeOption func(*failsafeOptions)
+
+type failsafeOptions struct {
+	rpcTimeout time.Duration
+}
+
+// WithRPCTimeout gives the interceptor the client's configured per-call
+// timeout. A deadline expiry counts against the breaker only when the call
+// was given (nearly) that whole timeout.
+func WithRPCTimeout(timeout time.Duration) FailsafeOption {
+	return func(o *failsafeOptions) { o.rpcTimeout = timeout }
+}
+
+type rpcTimeoutKey struct{}
+
+// WithCallRPCTimeout states the full per-call timeout a wrapper grants calls
+// made with ctx, for wrappers whose own timeout differs from the connection's.
+func WithCallRPCTimeout(ctx context.Context, timeout time.Duration) context.Context {
+	return context.WithValue(ctx, rpcTimeoutKey{}, timeout)
+}
+
+// callerShortenedDeadline reports whether ctx's deadline leaves less than 95%
+// of the configured RPC timeout. The margin absorbs the time between a client
+// method setting its own timeout and the call reaching this interceptor.
+func callerShortenedDeadline(ctx context.Context, configured time.Duration) bool {
+	if marked, ok := ctx.Value(rpcTimeoutKey{}).(time.Duration); ok && marked > 0 {
+		configured = marked
+	}
+	if configured <= 0 {
+		return false
+	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return false
+	}
+	return time.Until(deadline) < configured-configured/20
+}
+
+func markCallerDeadline(err error, shortened bool) error {
+	if shortened && err != nil && isDeadlineError(err) {
+		return &callerDeadlineError{err: err}
+	}
+	return err
+}
+
+func unmarkCallerDeadline(err error) error {
+	var marked *callerDeadlineError
+	if errors.As(err, &marked) {
+		return marked.err
+	}
+	return err
 }
 
 type singleAttemptKey struct{}
@@ -202,8 +274,8 @@ func NewGRPCCircuitBreaker[T any](cfg CircuitBreakerConfig) circuitbreaker.Circu
 // immediately-canceled context, making ALL subsequent RPCs on that connection fail with
 // "context canceled". This was introduced by the fix for failsafe-go#122 (v0.9.2) and is
 // still present as of v0.9.6. Safe to revisit if failsafe-go fixes the stale-context issue.
-func FailsafeUnaryInterceptor(serviceName string, logger logging.Logger) grpc.UnaryClientInterceptor {
-	return FailsafeUnaryInterceptorWithMethodIsolation(serviceName, nil, logger)
+func FailsafeUnaryInterceptor(serviceName string, logger logging.Logger, options ...FailsafeOption) grpc.UnaryClientInterceptor {
+	return FailsafeUnaryInterceptorWithMethodIsolation(serviceName, nil, logger, options...)
 }
 
 type grpcUnaryFailsafePolicy struct {
@@ -224,7 +296,11 @@ func newGRPCUnaryFailsafePolicy(name string, logger logging.Logger) grpcUnaryFai
 // listed methods use independent retry and circuit-breaker state. This prevents
 // an asynchronous delivery path from opening the breaker used by synchronous
 // request paths on the same gRPC connection.
-func FailsafeUnaryInterceptorWithMethodIsolation(serviceName string, isolatedMethods map[string]string, logger logging.Logger) grpc.UnaryClientInterceptor {
+func FailsafeUnaryInterceptorWithMethodIsolation(serviceName string, isolatedMethods map[string]string, logger logging.Logger, options ...FailsafeOption) grpc.UnaryClientInterceptor {
+	var config failsafeOptions
+	for _, option := range options {
+		option(&config)
+	}
 	defaultPolicy := newGRPCUnaryFailsafePolicy(serviceName, logger)
 	methodPolicies := make(map[string]grpcUnaryFailsafePolicy, len(isolatedMethods))
 	for method, policyName := range isolatedMethods {
@@ -233,18 +309,19 @@ func FailsafeUnaryInterceptorWithMethodIsolation(serviceName string, isolatedMet
 
 	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 		policy := grpcUnaryPolicyForMethod(defaultPolicy, methodPolicies, method)
+		shortened := callerShortenedDeadline(ctx, config.rpcTimeout)
 		if IsSingleAttempt(ctx) {
 			// Appended last, so it overrides a connection's default WaitForReady(true).
 			opts = append(opts, grpc.WaitForReady(false))
 			_, err := failsafe.With[any](policy.cb).WithContext(ctx).Get(func() (any, error) {
-				return nil, invoker(ctx, method, req, reply, cc, opts...)
+				return nil, markCallerDeadline(invoker(ctx, method, req, reply, cc, opts...), shortened)
 			})
-			return normalizeCircuitBreakerError(err, policy.name)
+			return normalizeCircuitBreakerError(unmarkCallerDeadline(err), policy.name)
 		}
 		_, err := failsafe.With[any](policy.retry, policy.cb).WithContext(ctx).GetWithExecution(func(exec failsafe.Execution[any]) (any, error) {
-			return nil, invoker(exec.Context(), method, req, reply, cc, opts...)
+			return nil, markCallerDeadline(invoker(exec.Context(), method, req, reply, cc, opts...), shortened)
 		})
-		return normalizeCircuitBreakerError(err, policy.name)
+		return normalizeCircuitBreakerError(unmarkCallerDeadline(err), policy.name)
 	}
 }
 

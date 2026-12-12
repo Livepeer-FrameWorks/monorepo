@@ -94,7 +94,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 		grpc.WithDefaultCallOptions(grpc.WaitForReady(true)),
 		grpc.WithChainUnaryInterceptor(
 			authInterceptor(config.ServiceToken),
-			clients.FailsafeUnaryInterceptor("deckhand", config.Logger),
+			clients.FailsafeUnaryInterceptor("deckhand", config.Logger, clients.WithRPCTimeout(config.Timeout)),
 		),
 	)
 	if err != nil {

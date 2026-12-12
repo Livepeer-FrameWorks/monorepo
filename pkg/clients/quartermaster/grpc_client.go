@@ -233,7 +233,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 		grpc.WithChainUnaryInterceptor(
 			clients.MediaRequestObserverInterceptor("quartermaster"),
 			timeoutInterceptor(config.Timeout),
-			clients.FailsafeUnaryInterceptor("quartermaster", config.Logger),
+			clients.FailsafeUnaryInterceptor("quartermaster", config.Logger, clients.WithRPCTimeout(config.Timeout)),
 			authInterceptor(config.ServiceToken, config.PreferServiceToken, config.DelegatedJWTSecret),
 		),
 		grpc.WithChainStreamInterceptor(streamAuthInterceptor(config.ServiceToken)),

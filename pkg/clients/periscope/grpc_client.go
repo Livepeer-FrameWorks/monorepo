@@ -262,7 +262,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 			periscopeSlowCallInterceptor(config.Logger, config.SlowCallThreshold),
 			periscopeTimeoutInterceptor(config.Timeout),
 			periscopeReadyInterceptor(config.ReadyTimeout),
-			clients.FailsafeUnaryInterceptor("periscope", config.Logger),
+			clients.FailsafeUnaryInterceptor("periscope", config.Logger, clients.WithRPCTimeout(config.Timeout)),
 			authInterceptor(config.ServiceToken, config.DelegatedJWTSecret),
 		),
 	)
