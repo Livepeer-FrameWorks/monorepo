@@ -134,11 +134,10 @@
   });
 
   onMount(() => {
-    void (async () => {
-      await auth.checkAuth();
-      loadStreamingConfig();
-      loadCapabilities();
-    })();
+    // Streaming config and capabilities load from the auth subscription once
+    // the visitor is signed in; a signed-out load would only draw x402
+    // challenges.
+    void auth.checkAuth();
     const revalidator = createTrailingRevalidator(() => {
       void auth.checkAuth(true);
     });

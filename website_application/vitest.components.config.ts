@@ -13,6 +13,7 @@ export default defineConfig({
       "$app/navigation": resolve(import.meta.dirname, "test/components/navigation.ts"),
       "$app/paths": resolve(import.meta.dirname, "test/components/paths.ts"),
       "$app/state": resolve(import.meta.dirname, "test/components/state.ts"),
+      "$app/stores": resolve(import.meta.dirname, "test/components/stores.ts"),
     },
   },
   test: {
