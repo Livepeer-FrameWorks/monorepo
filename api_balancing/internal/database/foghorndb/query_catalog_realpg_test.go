@@ -728,7 +728,10 @@ INSERT INTO foghorn.artifacts (
 	if _, err := db.ExecContext(ctx, `UPDATE foghorn.artifacts SET catalog_synced_rev=catalog_revision WHERE tenant_id=$1::uuid`, tenantID); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := New(db).ListPurgeableArtifacts(ctx, "1h")
+	rows, err := New(db).ListPurgeableArtifacts(ctx, ListPurgeableArtifactsParams{
+		RetentionInterval: "1h",
+		PageLimit:         100,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
