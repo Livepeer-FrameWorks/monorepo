@@ -11,6 +11,17 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestClickHouseKeeperACLWalkReportsProgress(t *testing.T) {
+	const path = "ansible/collections/ansible_collections/frameworks/infra/roles/clickhouse/tasks/_keeper_reacl.yml"
+	task := roleTaskByName(t, path, "Give every world-open Keeper node the server identity's ACL")
+	if timeout, ok := task["async"].(int); !ok || timeout < 3600 {
+		t.Errorf("Keeper ACL walk async timeout = %v, want at least one hour", task["async"])
+	}
+	if poll, ok := task["poll"].(int); !ok || poll <= 0 || poll > 60 {
+		t.Errorf("Keeper ACL walk polling interval = %v, want 1–60 seconds", task["poll"])
+	}
+}
+
 func TestClickHouseRoleUsesScopedDeb822Repository(t *testing.T) {
 	install := readRepoFile(t, "ansible/collections/ansible_collections/frameworks/infra/roles/clickhouse/tasks/install-debian.yml")
 	for _, want := range []string{

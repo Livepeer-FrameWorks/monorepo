@@ -26,6 +26,8 @@
       - --port={{ clickhouse_keeper_client_port | default(9181) }}
       - --user={{ clickhouse_keeper_user }}
     stdin: "{{ clickhouse_keeper_password }}"
+  async: 7200
+  poll: 10
   register: clickhouse_keeper_reacl
   changed_when: clickhouse_keeper_reacl.stdout is not search('changed=0 ')
   failed_when: false
