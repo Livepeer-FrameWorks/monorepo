@@ -2,9 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
+	"encoding/pem"
 	"io"
+	"math/big"
 	"net"
+	"net/url"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +24,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornfederationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -22,7 +32,9 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	goredis "github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/peer"
 )
 
 // originCell is the peer cell the wired server talks to over real gRPC: it has
@@ -132,6 +144,43 @@ func wiredServerConfig(db *sql.DB) federation.FederationServerConfig {
 	}
 }
 
+type wiringPeerNodes map[string][]string
+
+func (n wiringPeerNodes) ClustersServedByNode(_ context.Context, node string) ([]string, error) {
+	return n[node], nil
+}
+
+func wiringPeerIdentity(t *testing.T, ctx context.Context) (federation.PeerIdentityConfig, context.Context) {
+	t.Helper()
+	const node = "foghorn-b-1"
+	uri, err := grpcutil.ServiceIdentityURI(node, "foghorn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, key, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	trust := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, URIs: []*url.URL{uri}}
+	der, err := x509.CreateCertificate(rand.Reader, trust, trust, pub, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caFile := filepath.Join(t.TempDir(), "wiring-peer.pem")
+	if err = os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := federation.PeerIdentityConfig{CAFile: caFile, Nodes: wiringPeerNodes{node: {"cluster-b"}}}
+	return config, peer.NewContext(ctx, &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{PeerCertificates: []*x509.Certificate{cert}}}})
+}
+
 // The inbound federation server is built through the same two functions main
 // uses, over a real peer manager, federation client and connection pool. Every
 // path that depends on peer identity or a peer call must be live: a peer's
@@ -185,12 +234,15 @@ func TestFederationServerWiredFromPeers(t *testing.T) {
 		t.Fatalf("sqlmock.New: %v", mockErr)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	srv, buildErr := newFederationServer(wiredServerConfig(db), peers, nil)
+	serviceCtx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
+	identity, channelCtx := wiringPeerIdentity(t, serviceCtx)
+	config := wiredServerConfig(db)
+	config.PeerIdentity = identity
+	srv, buildErr := newFederationServer(config, peers, nil)
 	if buildErr != nil {
 		t.Fatalf("newFederationServer: %v", buildErr)
 	}
 
-	serviceCtx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
 	lifecycle := func(stream, tenant string) *foghornfederationpb.PeerMessage {
 		return &foghornfederationpb.PeerMessage{ClusterId: "cluster-b", Payload: &foghornfederationpb.PeerMessage_StreamLifecycle{
 			StreamLifecycle: &foghornfederationpb.StreamLifecycleEvent{
@@ -205,7 +257,7 @@ func TestFederationServerWiredFromPeers(t *testing.T) {
 			},
 		}}
 	}
-	if err := srv.PeerChannel(&peerChannel{ctx: serviceCtx, messages: []*foghornfederationpb.PeerMessage{
+	if err := srv.PeerChannel(&peerChannel{ctx: channelCtx, messages: []*foghornfederationpb.PeerMessage{
 		lifecycle("foreign-tenant", "tenant-x"),
 		lifecycle("carried-tenant", "tenant-b"),
 		advertisement("foreign-cell", "cell-c"),
