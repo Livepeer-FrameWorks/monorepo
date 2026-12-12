@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"frameworks/api_balancing/internal/control"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+
+	"github.com/DATA-DOG/go-sqlmock"
 )
 
 // One pass orders a bounded number of local deletes, always from the front of
@@ -38,25 +41,55 @@ type cancellingDeleter struct {
 	calls  int
 }
 
-func (d *cancellingDeleter) Delete(ctx context.Context, _ string) error {
+func (d *cancellingDeleter) DeleteKeys(ctx context.Context, keys []string) map[string]error {
 	d.calls++
 	d.cancel()
-	return ctx.Err()
+	failed := make(map[string]error, len(keys))
+	for _, key := range keys {
+		failed[key] = ctx.Err()
+	}
+	return failed
 }
 
-// Once a chapter's time is spent, every further S3 delete fails without being
-// attempted, so the pass ends and leaves the rest to the next one.
-func TestChapterReclaimStopsDeletingWhenItsTimeIsSpent(t *testing.T) {
+func reclaimSegments(n int) []evictableSegment {
+	segments := make([]evictableSegment, n)
+	for i := range segments {
+		segments[i] = evictableSegment{name: fmt.Sprintf("seg-%d.ts", i), s3Key: fmt.Sprintf("dvr/%d", i)}
+	}
+	return segments
+}
+
+// Once the sweep stops, no further S3 batch is attempted, so the pass ends and
+// leaves the rest to the next one.
+func TestChapterReclaimStopsDeletingWhenTheSweepStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	deleter := &cancellingDeleter{cancel: cancel}
 	s := NewChapterReclaimSweep(ChapterReclaimSweepConfig{Logger: logging.NewLogger(), S3Delete: deleter})
-	segments := make([]evictableSegment, 100)
-	for i := range segments {
-		segments[i] = evictableSegment{name: fmt.Sprintf("seg-%d.ts", i), s3Key: fmt.Sprintf("dvr/%d", i)}
-	}
-	err := s.deleteRecoveryObjects(ctx, "dvr", segments)
+	err := s.deleteRecoveryObjects(ctx, "dvr", reclaimSegments(2500), time.Now().Add(time.Hour))
 	if deleter.calls != 1 || !errors.Is(err, context.Canceled) {
-		t.Fatalf("made %d S3 deletes and returned %v, want 1 and %v", deleter.calls, err, context.Canceled)
+		t.Fatalf("made %d S3 requests and returned %v, want 1 and %v", deleter.calls, err, context.Canceled)
+	}
+}
+
+// Once a pass's budget is spent it starts no further batch; the segments not
+// attempted stay listed for the next pass.
+func TestChapterReclaimStartsNoBatchAfterThePassBudget(t *testing.T) {
+	store := newSlowRecoveryStore(0)
+	mockDB, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mockDB.Close()
+	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'reclaimed'`).WillReturnResult(sqlmock.NewResult(0, 1000))
+	s := NewChapterReclaimSweep(ChapterReclaimSweepConfig{DB: mockDB, Logger: logging.NewLogger(), S3Delete: store})
+	if err := s.deleteRecoveryObjects(context.Background(), "dvr", reclaimSegments(2500), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if store.calls != 1 || store.deletedCount() != 1000 {
+		t.Fatalf("made %d S3 requests deleting %d objects, want one batch of 1000", store.calls, store.deletedCount())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

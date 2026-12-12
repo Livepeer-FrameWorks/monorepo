@@ -818,13 +818,13 @@ type Querier interface {
 	MarkDVRChapterReclaimStarted(ctx context.Context, arg MarkDVRChapterReclaimStartedParams) (int64, error)
 	MarkDVRChapterReclaimed(ctx context.Context, chapterID string) error
 	MarkDVRSegmentOrphanUnreachable(ctx context.Context, arg MarkDVRSegmentOrphanUnreachableParams) error
-	MarkDVRSegmentReclaimed(ctx context.Context, arg MarkDVRSegmentReclaimedParams) error
 	// The first uploaded segment moves the recording's parent row from pending to
 	// 's3'/'in_progress' and records where its bytes live: the local cluster and
 	// this cell's backend, since segments upload through this cell's S3 client.
 	// Finalization later settles sync_status to 'synced' or 'lost_local'.
 	MarkDVRSegmentUploaded(ctx context.Context, arg MarkDVRSegmentUploadedParams) error
 	MarkDVRSegmentsDropped(ctx context.Context, arg MarkDVRSegmentsDroppedParams) (int64, error)
+	MarkDVRSegmentsReclaimed(ctx context.Context, arg MarkDVRSegmentsReclaimedParams) error
 	// MarkDVRSegmentUploaded for several segments of one recording in one statement:
 	// segment_sizes[i] is the size of segment_names[i]. Returns how many segment
 	// rows changed and the recording's status, which the statement leaves as is.

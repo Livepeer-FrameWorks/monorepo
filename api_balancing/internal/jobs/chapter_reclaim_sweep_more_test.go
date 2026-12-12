@@ -103,11 +103,11 @@ func TestMarkSegmentOrphanUnreachable(t *testing.T) {
 func TestMarkSegmentReclaimed(t *testing.T) {
 	mockDB, mock, _ := sqlmock.New()
 	defer mockDB.Close()
-	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'reclaimed'`).
-		WithArgs("dvr-hash", "seg-1.ts").
+	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'reclaimed',\s+deleted_local_at = COALESCE\(deleted_local_at, NOW\(\)\)`).
+		WithArgs("dvr-hash", `{"seg-1.ts"}`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	s := &ChapterReclaimSweep{db: mockDB, logger: logging.NewLogger()}
-	if err := s.markSegmentReclaimed(context.Background(), "dvr-hash", "seg-1.ts"); err != nil {
+	if err := s.markSegmentsReclaimed(context.Background(), "dvr-hash", []string{"seg-1.ts"}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

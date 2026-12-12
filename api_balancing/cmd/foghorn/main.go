@@ -2201,7 +2201,7 @@ func main() {
 		chapterReclaimCfg := jobs.ChapterReclaimSweepConfig{
 			DB:       bgDB,
 			Logger:   logger,
-			S3Delete: chapterReclaimS3Adapter{client: s3ForFederation},
+			S3Delete: s3ForFederation,
 		}
 		if peerManager != nil {
 			chapterReclaimCfg.IsLeader = peerManager.IsLeader
@@ -3063,18 +3063,4 @@ func (a *relayPoolAdapter) GetOrCreate(key, addr string) (control.CommandRelayCl
 		return nil, err
 	}
 	return client, nil
-}
-
-// chapterReclaimS3Adapter narrows *storage.S3Client to the small
-// Delete-by-key surface the reclaim sweep needs. Lets the sweep stay
-// in the jobs package without importing storage.
-type chapterReclaimS3Adapter struct {
-	client *storage.S3Client
-}
-
-func (a chapterReclaimS3Adapter) Delete(ctx context.Context, key string) error {
-	if a.client == nil || key == "" {
-		return nil
-	}
-	return a.client.Delete(ctx, key)
 }

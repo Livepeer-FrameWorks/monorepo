@@ -32,11 +32,12 @@ FROM overlapping
 WHERE all_done = true
 ORDER BY media_start_ms, sequence;
 
--- name: MarkDVRSegmentReclaimed :exec
+-- name: MarkDVRSegmentsReclaimed :exec
 UPDATE foghorn.dvr_segments
 SET status = 'reclaimed',
     deleted_local_at = COALESCE(deleted_local_at, NOW())
-WHERE artifact_hash = $1 AND segment_name = $2;
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND segment_name = ANY(sqlc.arg(segment_names)::text[]);
 
 -- name: MarkDVRSegmentOrphanUnreachable :exec
 UPDATE foghorn.dvr_segments

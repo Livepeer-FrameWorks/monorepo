@@ -37,8 +37,19 @@ const (
 	chapterReclaimDefaultTick  = 1 * time.Minute
 	chapterReclaimBatchMax     = 20
 	chapterReclaimFreshness    = 5 * time.Minute
-	chapterReclaimPerArtifact  = 30 * time.Second
 	chapterReclaimSegmentBatch = 100
+	// chapterReclaimRequestTimeout bounds each database statement and each S3
+	// request of a pass on its own. No deadline spans a whole chapter: a
+	// chapter with many recovery objects takes many requests.
+	chapterReclaimRequestTimeout = 30 * time.Second
+	// chapterReclaimDeleteBatch is the S3 multi-object delete limit.
+	chapterReclaimDeleteBatch = 1000
+	// chapterReclaimPassBudget is how long one pass keeps starting new work,
+	// for one chapter and for a tick's chapter list. It stays below
+	// chapterReclaimFreshness so another replica does not claim a chapter
+	// while this one still deletes its objects. Requests in flight finish;
+	// the deleted objects are recorded, so the next pass resumes from there.
+	chapterReclaimPassBudget = 3 * time.Minute
 	// chapterReclaimOrderMax caps the local deletes one chapter pass orders.
 	// Each ordered segment becomes a durable report on Helmsman.
 	chapterReclaimOrderMax = 500
@@ -62,9 +73,10 @@ type ChapterReclaimSweepConfig struct {
 }
 
 // S3SegmentDeleter abstracts the recovery-bridge S3 object deletion.
-// Implementations are expected to be idempotent (NotFound == success).
+// DeleteKeys returns the keys that are not known to be deleted with their
+// error; a missing key counts as deleted.
 type S3SegmentDeleter interface {
-	Delete(ctx context.Context, key string) error
+	DeleteKeys(ctx context.Context, keys []string) map[string]error
 }
 
 type ChapterReclaimSweep struct {
@@ -133,22 +145,26 @@ func (s *ChapterReclaimSweep) run() {
 }
 
 func (s *ChapterReclaimSweep) tick() {
-	ctx, cancel := stoppable(s.stopCh, 5*time.Minute)
+	ctx, cancel := untilStopped(s.stopCh)
 	defer cancel()
 
-	chapters, err := control.ListChaptersNeedingReclaim(ctx, chapterReclaimBatchMax, chapterReclaimFreshness)
+	listCtx, listCancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+	chapters, err := control.ListChaptersNeedingReclaim(listCtx, chapterReclaimBatchMax, chapterReclaimFreshness)
+	listCancel()
 	if err != nil {
 		s.logger.WithError(err).Warn("Chapter reclaim sweep: list failed")
 		return
 	}
+	tickStart := time.Now()
 	for _, c := range chapters {
-		chCtx, chCancel := context.WithTimeout(ctx, chapterReclaimPerArtifact)
+		if ctx.Err() != nil || time.Since(tickStart) >= chapterReclaimPassBudget {
+			break
+		}
 		// MarkChapterReclaimStarted is the durable cross-replica claim. Keep
 		// Helmsman sends and S3 deletes outside any advisory-lock transaction.
-		if err := s.reclaimChapter(chCtx, c); err != nil {
+		if err := s.reclaimChapter(ctx, c); err != nil {
 			s.logger.WithError(err).WithField("chapter_id", c.ChapterID).Warn("Chapter reclaim failed")
 		}
-		chCancel()
 	}
 
 	// Catch finalized chapters that never flipped dtsh_synced. The
@@ -158,7 +174,9 @@ func (s *ChapterReclaimSweep) tick() {
 	// here so the freeze pipeline runs even across restarts. Helmsman's
 	// vod SyncDtshOnly branch regenerates the sidecar on demand when
 	// it isn't already on disk.
-	s.retryFinalizedChapterDTSH(ctx)
+	dtshCtx, dtshCancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+	defer dtshCancel()
+	s.retryFinalizedChapterDTSH(dtshCtx)
 }
 
 // retryFinalizedChapterDTSH runs on the cell leader only: every replica
@@ -202,8 +220,18 @@ func (s *ChapterReclaimSweep) retryFinalizedChapterDTSH(ctx context.Context) {
 // When all segments overlapping the chapter are 'reclaimed' or
 // terminally lost after recovery, the chapter advances to
 // state='reclaimed'.
+//
+// ctx carries no deadline of its own: every statement and S3 request gets
+// chapterReclaimRequestTimeout, and the pass stops starting deletes after
+// chapterReclaimPassBudget.
 func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRChapterRow) error {
-	started, err := control.MarkChapterReclaimStarted(ctx, c.ChapterID, chapterReclaimFreshness)
+	passStart := time.Now()
+	step := func() (context.Context, context.CancelFunc) {
+		return context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+	}
+	stepCtx, cancel := step()
+	started, err := control.MarkChapterReclaimStarted(stepCtx, c.ChapterID, chapterReclaimFreshness)
+	cancel()
 	if err != nil {
 		return err
 	}
@@ -211,7 +239,9 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 		return nil
 	}
 
-	parentNode, err := s.readRecordingNode(ctx, c.ArtifactHash)
+	stepCtx, cancel = step()
+	parentNode, err := s.readRecordingNode(stepCtx, c.ArtifactHash)
+	cancel()
 	if err != nil {
 		return err
 	}
@@ -225,7 +255,9 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 	// Orphan-unreachable only kicks in once the chapter has been frozen
 	// long enough that a brief node restart would have come back.
 	if parentNode != "" {
-		pending, listErr := s.listSegmentsAwaitingLocalDelete(ctx, c.ArtifactHash, c.StartMs, c.EndMs)
+		stepCtx, cancel = step()
+		pending, listErr := s.listSegmentsAwaitingLocalDelete(stepCtx, c.ArtifactHash, c.StartMs, c.EndMs)
+		cancel()
 		if listErr != nil {
 			return listErr
 		}
@@ -253,7 +285,9 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 			}).Debug("Chapter reclaim: no recording node, still within grace; awaiting next tick")
 			return nil
 		}
-		pending, listErr := s.listSegmentsAwaitingLocalDelete(ctx, c.ArtifactHash, c.StartMs, c.EndMs)
+		stepCtx, cancel = step()
+		pending, listErr := s.listSegmentsAwaitingLocalDelete(stepCtx, c.ArtifactHash, c.StartMs, c.EndMs)
+		cancel()
 		if listErr != nil {
 			return listErr
 		}
@@ -265,7 +299,13 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 			}).Warn("Chapter reclaim: recording node gone past grace; marking segments orphan_unreachable")
 		}
 		for _, seg := range pending {
-			if upErr := s.markSegmentOrphanUnreachable(ctx, c.ArtifactHash, seg.name); upErr != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			stepCtx, cancel = step()
+			upErr := s.markSegmentOrphanUnreachable(stepCtx, c.ArtifactHash, seg.name)
+			cancel()
+			if upErr != nil {
 				s.logger.WithError(upErr).WithField("segment_name", seg.name).Warn("Chapter reclaim: orphan-unreachable ledger update failed")
 			}
 		}
@@ -276,15 +316,19 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 	// the delete via DVRSegmentDropped) or orphan_unreachable (Foghorn
 	// presumed the node gone past grace). Both states transition to
 	// 'reclaimed' once the S3 object is gone.
-	acked, err := s.listSegmentsAwaitingS3Delete(ctx, c.ArtifactHash, c.StartMs, c.EndMs)
+	stepCtx, cancel = step()
+	acked, err := s.listSegmentsAwaitingS3Delete(stepCtx, c.ArtifactHash, c.StartMs, c.EndMs)
+	cancel()
 	if err != nil {
 		return err
 	}
-	if err := s.deleteRecoveryObjects(ctx, c.ArtifactHash, acked); err != nil {
+	if err := s.deleteRecoveryObjects(ctx, c.ArtifactHash, acked, passStart.Add(chapterReclaimPassBudget)); err != nil {
 		return err
 	}
 
-	return s.markReclaimedIfRangeComplete(ctx, c)
+	stepCtx, cancel = step()
+	defer cancel()
+	return s.markReclaimedIfRangeComplete(stepCtx, c)
 }
 
 // orderLocalDeletes sends nodeID the local delete orders for the first
@@ -318,22 +362,56 @@ func (s *ChapterReclaimSweep) orderLocalDeletes(nodeID string, c control.DVRChap
 	return true
 }
 
-// deleteRecoveryObjects deletes each segment's S3 recovery object and moves
-// its ledger row to 'reclaimed'. It stops when ctx ends: the remaining
-// segments stay listed for the next pass.
-func (s *ChapterReclaimSweep) deleteRecoveryObjects(ctx context.Context, dvrHash string, segments []evictableSegment) error {
-	for _, seg := range segments {
+// deleteRecoveryObjects deletes the segments' S3 recovery objects in
+// multi-object batches and, after each batch, moves the ledger rows of the
+// confirmed deletes to 'reclaimed'. Each S3 request and each ledger update has
+// its own timeout. A segment whose object S3 did not confirm stays listed for
+// the next pass, as do the segments of batches not started: none starts after
+// startBy or once ctx ends.
+func (s *ChapterReclaimSweep) deleteRecoveryObjects(ctx context.Context, dvrHash string, segments []evictableSegment, startBy time.Time) error {
+	for start := 0; start < len(segments); start += chapterReclaimDeleteBatch {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("delete recovery objects: %w", err)
 		}
-		if seg.s3Key != "" && s.s3 != nil {
-			if err := s.s3.Delete(ctx, seg.s3Key); err != nil {
-				s.logger.WithError(err).WithField("s3_key", seg.s3Key).Warn("Chapter reclaim: S3 delete failed; will retry")
-				continue
+		if start > 0 && !time.Now().Before(startBy) {
+			s.logger.WithFields(logging.Fields{
+				"dvr_hash":  dvrHash,
+				"remaining": len(segments) - start,
+			}).Info("Chapter reclaim: pass budget spent; the next pass deletes the remaining recovery objects")
+			return nil
+		}
+		batch := segments[start:min(start+chapterReclaimDeleteBatch, len(segments))]
+		keys := make([]string, 0, len(batch))
+		for _, seg := range batch {
+			if seg.s3Key != "" {
+				keys = append(keys, seg.s3Key)
 			}
 		}
-		if err := s.markSegmentReclaimed(ctx, dvrHash, seg.name); err != nil {
-			s.logger.WithError(err).WithField("segment_name", seg.name).Warn("Chapter reclaim: ledger update failed")
+		var failed map[string]error
+		if len(keys) > 0 && s.s3 != nil {
+			reqCtx, cancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+			failed = s.s3.DeleteKeys(reqCtx, keys)
+			cancel()
+		}
+		names := make([]string, 0, len(batch))
+		for _, seg := range batch {
+			if delErr, ok := failed[seg.s3Key]; ok && seg.s3Key != "" {
+				s.logger.WithError(delErr).WithField("s3_key", seg.s3Key).Warn("Chapter reclaim: S3 delete failed; will retry")
+				continue
+			}
+			names = append(names, seg.name)
+		}
+		if len(names) == 0 {
+			continue
+		}
+		upCtx, cancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+		err := s.markSegmentsReclaimed(upCtx, dvrHash, names)
+		cancel()
+		if err != nil {
+			s.logger.WithError(err).WithFields(logging.Fields{
+				"dvr_hash": dvrHash,
+				"segments": len(names),
+			}).Warn("Chapter reclaim: ledger update failed")
 		}
 	}
 	return nil
@@ -384,8 +462,8 @@ func (s *ChapterReclaimSweep) querySegmentsByStatus(ctx context.Context, dvrHash
 	return out, nil
 }
 
-func (s *ChapterReclaimSweep) markSegmentReclaimed(ctx context.Context, dvrHash, segmentName string) error {
-	return foghorndb.New(s.db).MarkDVRSegmentReclaimed(ctx, foghorndb.MarkDVRSegmentReclaimedParams{ArtifactHash: dvrHash, SegmentName: segmentName})
+func (s *ChapterReclaimSweep) markSegmentsReclaimed(ctx context.Context, dvrHash string, segmentNames []string) error {
+	return foghorndb.New(s.db).MarkDVRSegmentsReclaimed(ctx, foghorndb.MarkDVRSegmentsReclaimedParams{ArtifactHash: dvrHash, SegmentNames: segmentNames})
 }
 
 // markSegmentOrphanUnreachable is the recording-node-abandoned escape

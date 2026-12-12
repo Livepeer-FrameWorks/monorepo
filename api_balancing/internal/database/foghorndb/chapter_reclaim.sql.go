@@ -172,19 +172,20 @@ func (q *Queries) MarkDVRSegmentOrphanUnreachable(ctx context.Context, arg MarkD
 	return err
 }
 
-const markDVRSegmentReclaimed = `-- name: MarkDVRSegmentReclaimed :exec
+const markDVRSegmentsReclaimed = `-- name: MarkDVRSegmentsReclaimed :exec
 UPDATE foghorn.dvr_segments
 SET status = 'reclaimed',
     deleted_local_at = COALESCE(deleted_local_at, NOW())
-WHERE artifact_hash = $1 AND segment_name = $2
+WHERE artifact_hash = $1
+  AND segment_name = ANY($2::text[])
 `
 
-type MarkDVRSegmentReclaimedParams struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	SegmentName  string `db:"segment_name" json:"segment_name"`
+type MarkDVRSegmentsReclaimedParams struct {
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames []string `db:"segment_names" json:"segment_names"`
 }
 
-func (q *Queries) MarkDVRSegmentReclaimed(ctx context.Context, arg MarkDVRSegmentReclaimedParams) error {
-	_, err := q.db.ExecContext(ctx, markDVRSegmentReclaimed, arg.ArtifactHash, arg.SegmentName)
+func (q *Queries) MarkDVRSegmentsReclaimed(ctx context.Context, arg MarkDVRSegmentsReclaimedParams) error {
+	_, err := q.db.ExecContext(ctx, markDVRSegmentsReclaimed, arg.ArtifactHash, pq.Array(arg.SegmentNames))
 	return err
 }
