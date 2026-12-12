@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"frameworks/api_balancing/internal/balancer"
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/capacity"
@@ -63,7 +64,15 @@ var (
 	ErrOriginPullNotifyFailed     = errors.New("origin-pull NotifyOriginPull rejected")
 	ErrOriginPullStateUnavailable = errors.New("origin-pull coordination state unavailable")
 	ErrOriginPullSourceBinding    = errors.New("origin-pull source binding is inconsistent")
+	// ErrSourceNotServing is a source cell's answer that its node no longer
+	// serves the stream: the publisher ended. It is the stream-offline state,
+	// never an outage to retry.
+	ErrSourceNotServing = fmt.Errorf("source is not serving the stream: %w: %w", control.ErrLiveSourceOffline, balancer.ErrPlacementSourceOffline)
 )
+
+// OriginPullSourceNotServingReason is the OriginPullAck reason a source cell
+// gives when the named node holds no live, playable instance of the stream.
+const OriginPullSourceNotServingReason = "source node is not serving this stream"
 
 // IsArrangeInfraError classifies an ArrangeOriginPull error as an
 // infrastructure failure (registry unavailable, deps missing, peer
@@ -521,6 +530,9 @@ func (d *ArrangeOriginPullDeps) ArrangeOriginPull(ctx context.Context, req Arran
 				SourceNode:    &req.Remote.NodeId,
 				FailureReason: &reason,
 			})
+		}
+		if err == nil && ack != nil && ack.GetReason() == OriginPullSourceNotServingReason {
+			return nil, fmt.Errorf("%w (cell %s, node %s)", ErrSourceNotServing, req.RemoteCluster, req.Remote.GetNodeId())
 		}
 		return nil, fmt.Errorf("%w: %s", ErrOriginPullNotifyFailed, reason)
 	}

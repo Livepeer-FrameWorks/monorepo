@@ -855,6 +855,15 @@ with `Retry-After: 1`, and gRPC answers `Unavailable` with the stream-starting
 reason and a one-second retry. `404 STREAM_OFFLINE` appears only after an offline
 effect withdraws the source.
 
+A viewer can still reach preparation in the moments after a publisher ends,
+before the withdrawal reaches every cell. The source cell then refuses the
+origin pull with `source node is not serving this stream`. That refusal is the
+offline state on every path: the destination cell answers its `PreparePlacement`
+with `FailedPrecondition` carrying the `STREAM_OFFLINE` reason, the router stops
+trying other destinations (they share the source), and the viewer gets
+`404 STREAM_OFFLINE` over HTTP or `FailedPrecondition` over gRPC, never
+`Unavailable`.
+
 Viewer capacity remains an atomic member lease in shared Valkey. Its identity
 prefers Mist's stable connection ID; Foghorn durably maps
 `(node_id, session_id)` to that capacity ID so `USER_END` may arrive on another

@@ -2,7 +2,11 @@ package federation
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"frameworks/api_balancing/internal/control"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
@@ -72,13 +76,17 @@ func (s *FederationServer) PreparePlacement(ctx context.Context, req *placementp
 // federation interceptor sanitizes status messages and reduces any plain error
 // to an anonymous internal error, so every refusal is logged here with the
 // request it refused; the calling cell only sees the code. A source pull that
-// cannot be arranged is retryable.
+// cannot be arranged is retryable; a source that no longer serves the stream
+// is the stream-offline state.
 func (s *FederationServer) placementRPCError(op, tenantID, internalName, clusterID, nodeID string, err error) error {
 	if s.logger != nil {
 		s.logger.WithError(err).WithFields(logging.Fields{
 			"op": op, "tenant_id": tenantID, "internal_name": internalName, "cluster_id": clusterID, "node_id": nodeID,
 			"code": status.Code(err).String(),
 		}).Warn("Federation placement request failed")
+	}
+	if errors.Is(err, control.ErrLiveSourceOffline) {
+		return grpcutil.StreamOfflineError()
 	}
 	if _, isStatus := status.FromError(err); isStatus {
 		return err

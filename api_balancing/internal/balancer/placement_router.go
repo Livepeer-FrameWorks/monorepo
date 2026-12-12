@@ -28,6 +28,9 @@ var (
 	ErrPlacementObservationIncomplete = errors.New("placement observation is incomplete")
 	ErrPlacementObservation           = errors.New("invalid placement observation")
 	ErrPlacementPreparation           = errors.New("invalid placement preparation acknowledgement")
+	// ErrPlacementSourceOffline is a preparation refusal because the source no
+	// longer serves the stream. No other destination can be prepared from it.
+	ErrPlacementSourceOffline = errors.New("placement source is not serving the stream")
 )
 
 // PlacementCell is resolved from current entitlement and topology authority.
@@ -590,6 +593,9 @@ func (router PlacementRouter) Route(ctx context.Context, req PlacementRouteReque
 		prepareCancel()
 		if err := ctx.Err(); err != nil {
 			return result, err
+		}
+		if errors.Is(prepareErr, ErrPlacementSourceOffline) {
+			return result, prepareErr
 		}
 		if prepareErr != nil {
 			// A destination that cannot be prepared is not eligible for this

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/balancer"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
@@ -181,6 +182,9 @@ func (transport PlacementTransport) Prepare(ctx context.Context, cell balancer.P
 			}
 			return attemptResponse, attemptErr
 		})
+		if reason, _, offline := grpcutil.PlaybackStreamState(err); offline && reason == grpcutil.StreamOfflineReason {
+			err = fmt.Errorf("cell %q: %w", cell.ID, ErrSourceNotServing)
+		}
 		if err == nil && answered != addrs[0] && transport.Logger != nil {
 			transport.Logger.WithFields(logging.Fields{"cell_id": cell.ID, "peer_addr": answered, "internal_name": req.Route.InternalName}).
 				Info("Remote placement preparation answered by another cell replica")

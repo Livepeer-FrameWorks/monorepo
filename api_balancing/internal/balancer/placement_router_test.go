@@ -476,3 +476,22 @@ func TestUnassessedDestinationNamesTheMissingReport(t *testing.T) {
 		t.Fatalf("reason for an unobserved node = %q", got)
 	}
 }
+
+// A source that no longer serves the stream refuses every destination alike,
+// so the router answers at once instead of trying the next candidate and
+// replacing the offline refusal with that candidate's error.
+func TestPlacementRouterStopsWhenTheSourceIsOffline(t *testing.T) {
+	req, router, _ := placementRouteFixture()
+	prepares := 0
+	router.Prepare = func(context.Context, PlacementCell, PlacementPreparationRequest) (PlacementPreparationResult, error) {
+		prepares++
+		if prepares == 1 {
+			return PlacementPreparationResult{}, ErrPlacementSourceOffline
+		}
+		return PlacementPreparationResult{}, errors.New("unrelated destination failure")
+	}
+	_, err := router.Route(context.Background(), req)
+	if !errors.Is(err, ErrPlacementSourceOffline) || prepares != 1 {
+		t.Fatalf("offline source: err=%v after %d preparations, want the offline refusal after one", err, prepares)
+	}
+}

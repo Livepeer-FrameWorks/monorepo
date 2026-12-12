@@ -634,7 +634,7 @@ func (s *FederationServer) prepareOriginPull(ctx context.Context, req *foghornfe
 		}
 		instance, exists := sm.GetStreamInstances(req.StreamName)[sourceNodeID]
 		if !exists || instance.TenantID != req.TenantId || instance.Status != "live" || (instance.Inputs == 0 && !instance.Playable) {
-			return &foghornfederationpb.OriginPullAck{Accepted: false, Reason: "source node is not serving this stream"}, nil
+			return &foghornfederationpb.OriginPullAck{Accepted: false, Reason: OriginPullSourceNotServingReason}, nil
 		}
 		// A relayed copy is never a relay source, whatever the notification
 		// carries. Conditioning this on a source generation would let a caller
