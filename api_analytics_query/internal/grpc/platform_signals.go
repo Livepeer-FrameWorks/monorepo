@@ -81,6 +81,9 @@ func (s *PeriscopeServer) GetPlatformSignals(ctx context.Context, req *pb.GetPla
 	if err := s.platformIngestRefusals(ctx, resp, since, until, limit); err != nil {
 		return nil, err
 	}
+	if err := s.platformAPIRefusalOperations(ctx, resp, since, until, limit); err != nil {
+		return nil, err
+	}
 	return resp, nil
 }
 
@@ -423,6 +426,43 @@ func (s *PeriscopeServer) platformAPIAuthFailures(ctx context.Context, resp *pb.
 	}
 	if len(resp.ApiAuthFailures) > limit {
 		resp.ApiAuthFailures, resp.ApiAuthFailuresTruncated = resp.ApiAuthFailures[:limit], true
+	}
+	return nil
+}
+
+// platformAPIRefusalOperations reads each tenant's NotFound and Forbidden
+// answers per operation from the api_requests aggregates over the same whole
+// hours as the tenant error classes. A mirrored copy of an aggregate shares
+// its source_event_id and is counted once.
+func (s *PeriscopeServer) platformAPIRefusalOperations(ctx context.Context, resp *pb.GetPlatformSignalsResponse, since, until time.Time, limit int) error {
+	err := s.scanPlatformRows(ctx, "API refusals by operation", `
+		SELECT tid, op, toUInt64(sum(nf)) AS nfs, toUInt64(sum(fb)) AS fbs,
+			toUInt64(uniqExact(hr)), toUInt64(length(groupUniqArrayArray(callers)))
+		FROM (
+			SELECT toString(tenant_id) AS tid, source_event_id,
+				any(if(notEmpty(root_fields), arrayStringConcat(root_fields, ','), ifNull(operation_name, ''))) AS op,
+				any(not_found_count) AS nf, any(forbidden_count) AS fb,
+				any(toStartOfHour(timestamp)) AS hr,
+				any(arrayConcat(user_hashes, token_hashes)) AS callers
+			FROM periscope.api_requests
+			WHERE timestamp >= toStartOfHour(?) AND timestamp < ? AND (not_found_count > 0 OR forbidden_count > 0)
+			GROUP BY tenant_id, source_event_id
+		)
+		GROUP BY tid, op
+		ORDER BY nfs + fbs DESC, tid, op
+		LIMIT ?`, func(rows *periscopequerydb.Rows) error {
+		o := &pb.PlatformAPIRefusalOperation{}
+		if err := rows.Scan(&o.TenantId, &o.Operation, &o.NotFound, &o.Forbidden, &o.ActiveHours, &o.Callers); err != nil {
+			return err
+		}
+		resp.ApiRefusalOperations = append(resp.ApiRefusalOperations, o)
+		return nil
+	}, since, until, limit+1)
+	if err != nil {
+		return err
+	}
+	if len(resp.ApiRefusalOperations) > limit {
+		resp.ApiRefusalOperations, resp.ApiRefusalOperationsTruncated = resp.ApiRefusalOperations[:limit], true
 	}
 	return nil
 }

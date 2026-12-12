@@ -94,6 +94,10 @@ func TestGetPlatformSignalsMergesTenantReadsAndSplitsLists(t *testing.T) {
 	mock.ExpectQuery("FROM periscope.ingest_refusals").WithArgs(since, until, 2).
 		WillReturnRows(sqlmock.NewRows([]string{"p", "proto", "r", "n", "tenants", "first", "last"}).
 			AddRow("203.0.113.0/24", "RTMP", "invalid_stream_key", uint64(70), "", at, at.Add(time.Minute)))
+	mock.ExpectQuery("groupUniqArrayArray").WithArgs(since, until, 2).
+		WillReturnRows(sqlmock.NewRows([]string{"t", "op", "nf", "fb", "h", "c"}).
+			AddRow(tenantA, "streamKeys", uint64(0), uint64(200), uint64(22), uint64(1)).
+			AddRow(tenantB, "stream", uint64(5), uint64(0), uint64(1), uint64(2)))
 
 	resp, err := server.GetPlatformSignals(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "service"), &periscopepb.GetPlatformSignalsRequest{
 		Since: timestamppb.New(since), Until: timestamppb.New(until), SignupTenantIds: []string{tenantA}, Limit: 1,
@@ -135,6 +139,13 @@ func TestGetPlatformSignalsMergesTenantReadsAndSplitsLists(t *testing.T) {
 	}
 	if len(resp.GetIngestRefusals()) != 1 || resp.GetIngestRefusalsTruncated() {
 		t.Fatalf("ingest refusals = %v", resp.GetIngestRefusals())
+	}
+	if len(resp.GetApiRefusalOperations()) != 1 || !resp.GetApiRefusalOperationsTruncated() {
+		t.Fatalf("API refusal operations = %v truncated=%v", resp.GetApiRefusalOperations(), resp.GetApiRefusalOperationsTruncated())
+	}
+	if o := resp.GetApiRefusalOperations()[0]; o.GetTenantId() != tenantA || o.GetOperation() != "streamKeys" || o.GetForbidden() != 200 ||
+		o.GetActiveHours() != 22 || o.GetCallers() != 1 {
+		t.Fatalf("API refusal operation = %v", o)
 	}
 	if r := resp.GetIngestRefusals()[0]; r.GetIpPrefix() != "203.0.113.0/24" || r.GetProtocol() != "RTMP" || r.GetReason() != "invalid_stream_key" ||
 		r.GetRefusals() != 70 || len(r.GetTenantIds()) != 0 {

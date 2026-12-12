@@ -163,7 +163,29 @@ func TestGetPlatformSignals_RealClickHouse(t *testing.T) {
 	refusal("0193a6b4-8f00-7000-8000-0000000000c2:1", inWindow, "2001:db8:1::/48", "SRT", "duplicate_ingest", tenantA, 3)
 	refusal("0193a6b4-8f00-7000-8000-0000000000c3:0", before, "203.0.113.0/24", "RTMP", "invalid_stream_key", nil, 500)
 
+	// One token refused on one root field in two hours, plus a mirrored copy.
+	scoped := func(sourceEventID string, at time.Time) {
+		t.Helper()
+		exec("scoped refusal", `INSERT INTO periscope.api_requests (timestamp, tenant_id, source_event_id, operation_type, operation_name, root_fields, token_hashes,
+				request_count, error_count, forbidden_count, ingest_id)
+			VALUES (?, ?, ?, 'query', 'Keys', ['streamKeys'], [7], 5, 5, 5, generateUUIDv4())`, at, tenantA, sourceEventID)
+	}
+	scoped("api-scoped:0", inWindow)
+	scoped("api-scoped:0", inWindow)
+	scoped("api-scoped:1", inWindow.Add(time.Hour))
+
 	resp = read()
+	if ops := resp.GetApiRefusalOperations(); len(ops) != 2 || resp.GetApiRefusalOperationsTruncated() {
+		t.Fatalf("API refusal operations = %v", ops)
+	}
+	if o := resp.GetApiRefusalOperations()[0]; o.GetTenantId() != tenantB || o.GetOperation() != "" || o.GetNotFound() != 30 || o.GetForbidden() != 6 ||
+		o.GetActiveHours() != 1 || o.GetCallers() != 0 {
+		t.Fatalf("unnamed operation = %v", o)
+	}
+	if o := resp.GetApiRefusalOperations()[1]; o.GetTenantId() != tenantA || o.GetOperation() != "streamKeys" || o.GetForbidden() != 10 ||
+		o.GetActiveHours() != 2 || o.GetCallers() != 1 {
+		t.Fatalf("scoped operation = %v", o)
+	}
 	if len(resp.GetApiAuthFailures()) != 2 || resp.GetApiAuthFailuresTruncated() {
 		t.Fatalf("API auth failures = %v", resp.GetApiAuthFailures())
 	}

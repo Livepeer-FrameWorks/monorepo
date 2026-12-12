@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -36,7 +37,30 @@ type apiAbuseCount struct {
 	Count    uint64   `json:"count"`
 	PerHour  float64  `json:"per_hour"`
 	Baseline *float64 `json:"baseline_per_hour,omitempty"`
-	Status   string   `json:"status"`
+	// Status is the worst tenant status for tenant error classes, and the
+	// total's own score for auth_rejections, which have no tenant.
+	Status  string           `json:"status"`
+	Tenants []apiAbuseTenant `json:"tenants,omitempty"`
+}
+
+// apiAbuseTenant is one tenant's count of an error class, scored against the
+// tenant's own preceding week.
+type apiAbuseTenant struct {
+	TenantID   string              `json:"tenant_id"`
+	Name       string              `json:"name,omitempty"`
+	Count      uint64              `json:"count"`
+	PerHour    float64             `json:"per_hour"`
+	Baseline   *float64            `json:"baseline_per_hour,omitempty"`
+	Status     string              `json:"status"`
+	Pattern    string              `json:"pattern,omitempty"` // scope_misconfiguration
+	Operations []apiAbuseOperation `json:"operations,omitempty"`
+}
+
+type apiAbuseOperation struct {
+	Operation   string `json:"operation"`
+	Count       uint64 `json:"count"`
+	ActiveHours uint64 `json:"active_hours"`
+	Callers     uint64 `json:"callers"`
 }
 
 type clusterAPIAbuseReport struct {
@@ -226,14 +250,117 @@ func apiAbuseDiagnosticReport(current, baseline *platformSignalsReport, baseline
 	duringBaseline := apiDiagnosticTotals(baseline, onlyMCP)
 	for name, total := range counts {
 		row := apiAbuseCount{Count: total, PerHour: float64(total) / window.Hours(), Status: "unknown"}
+		prior := float64(duringBaseline[name]) / apiAuthBaselineWindow.Hours()
 		if !report.Partial {
-			prior := float64(duringBaseline[name]) / apiAuthBaselineWindow.Hours()
 			row.Baseline = &prior
-			row.Status = scoreAPIAbuse(total, row.PerHour, prior)
+		}
+		if name == "auth_rejections" {
+			// Rejected callers never authenticated, so they have no tenant.
+			if !report.Partial {
+				row.Status = scoreAPIAbuse(total, row.PerHour, prior)
+			}
+		} else {
+			row.Tenants = apiAbuseTenants(current, baseline, name, window, report.Partial)
+			if !report.Partial {
+				row.Status = "green"
+				for _, tenant := range row.Tenants {
+					row.Status = worseAPIAbuseStatus(row.Status, tenant.Status)
+				}
+			}
 		}
 		report.Counts[name] = row
 	}
 	return report
+}
+
+// apiAbuseTenants scores one error class per tenant against that tenant's
+// own preceding week, so one tenant's misconfigured integration is not added
+// to every other tenant's traffic. Tenants without the class are left out.
+func apiAbuseTenants(current, baseline *platformSignalsReport, class string, window time.Duration, partial bool) []apiAbuseTenant {
+	prior := make(map[string]uint64, len(baseline.Tenants))
+	for _, t := range baseline.Tenants {
+		prior[t.TenantID] = apiTenantClassCount(t, class)
+	}
+	operations := make(map[string][]apiAbuseOperation)
+	for _, o := range current.APIRefusalOperations {
+		var n uint64
+		switch class {
+		case "forbidden":
+			n = o.Forbidden
+		case "not_found":
+			n = o.NotFound
+		}
+		if n > 0 {
+			operations[o.TenantID] = append(operations[o.TenantID], apiAbuseOperation{Operation: o.Operation, Count: n, ActiveHours: o.ActiveHours, Callers: o.Callers})
+		}
+	}
+	var out []apiAbuseTenant
+	for _, t := range current.Tenants {
+		count := apiTenantClassCount(t, class)
+		if count == 0 {
+			continue
+		}
+		row := apiAbuseTenant{TenantID: t.TenantID, Name: t.Name, Count: count, PerHour: float64(count) / window.Hours(),
+			Operations: operations[t.TenantID], Status: "unknown"}
+		sort.Slice(row.Operations, func(i, j int) bool { return row.Operations[i].Count > row.Operations[j].Count })
+		if !partial {
+			base := float64(prior[t.TenantID]) / apiAuthBaselineWindow.Hours()
+			row.Baseline = &base
+			row.Status = scoreAPIAbuse(count, row.PerHour, base)
+			if row.Status != "green" && !current.APIRefusalOperationsTruncated && isScopeMisconfiguration(row, window) {
+				row.Status, row.Pattern = "amber", "scope_misconfiguration"
+			}
+		}
+		out = append(out, row)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].TenantID < out[j].TenantID
+	})
+	return out
+}
+
+// isScopeMisconfiguration reports refusals that all fall on one operation at
+// a steady rate, in at least half the window's hours: an integration whose
+// token lacks one scope and retries on a schedule. Enumeration of object IDs
+// (OWASP API1:2023) varies the object and usually the operation and arrives
+// in bursts. Object IDs are not recorded, so a caller probing IDs on a single
+// operation at a steady rate looks the same; the label names the likelier cause.
+func isScopeMisconfiguration(row apiAbuseTenant, window time.Duration) bool {
+	if len(row.Operations) != 1 || row.Operations[0].Count != row.Count {
+		return false
+	}
+	hours := uint64(math.Ceil(window.Hours()))
+	if hours < 2 {
+		return false
+	}
+	return row.Operations[0].ActiveHours*2 >= hours
+}
+
+func apiTenantClassCount(t signalsTenant, class string) uint64 {
+	switch class {
+	case "errors":
+		return t.APIErrors
+	case "not_found":
+		return t.APINotFound
+	case "forbidden":
+		return t.APIForbidden
+	case "unauthenticated":
+		return t.APIUnauthenticated
+	case "invalid_argument":
+		return t.APIInvalidArgument
+	}
+	return 0
+}
+
+func worseAPIAbuseStatus(a, b string) string {
+	rank := map[string]int{"green": 0, "unknown": 1, "amber": 2, "red": 3}
+	if rank[b] > rank[a] {
+		return b
+	}
+	return a
 }
 
 func isMCPAPISurface(surface string) bool {
@@ -273,6 +400,40 @@ func scoreAPIAbuse(count uint64, perHour, baseline float64) string {
 	return "green"
 }
 
+// apiAbuseTenantLines is how many tenants the text output lists per class;
+// --output json lists every one.
+const apiAbuseTenantLines = 10
+
+func writeAPIAbuseTenants(w io.Writer, tenants []apiAbuseTenant) {
+	for i, t := range tenants {
+		if i == apiAbuseTenantLines {
+			fmt.Fprintf(w, "    ... %d more tenants (--output json lists all)\n", len(tenants)-i)
+			return
+		}
+		prior := "unknown"
+		if t.Baseline != nil {
+			prior = fmt.Sprintf("%.2f/h", *t.Baseline)
+		}
+		label := t.TenantID
+		if t.Name != "" {
+			label += " (" + t.Name + ")"
+		}
+		fmt.Fprintf(w, "    tenant %s  %d  %.2f/h  baseline=%s  %s\n", label, t.Count, t.PerHour, prior, t.Status)
+		if t.Pattern == "scope_misconfiguration" {
+			op := t.Operations[0]
+			fmt.Fprintf(w, "      likely scope misconfiguration: every refusal on %s, steady over %d hours, %d callers\n", dashIfEmpty(op.Operation), op.ActiveHours, op.Callers)
+			continue
+		}
+		for j, op := range t.Operations {
+			if j == 3 {
+				fmt.Fprintf(w, "      ... %d more operations\n", len(t.Operations)-j)
+				break
+			}
+			fmt.Fprintf(w, "      %s  %d over %d hours, %d callers\n", dashIfEmpty(op.Operation), op.Count, op.ActiveHours, op.Callers)
+		}
+	}
+}
+
 func writeClusterAPIAbuseReport(w io.Writer, report clusterAPIAbuseReport, jsonOutput bool) error {
 	if jsonOutput {
 		if err := json.NewEncoder(w).Encode(report); err != nil {
@@ -291,6 +452,7 @@ func writeClusterAPIAbuseReport(w io.Writer, report clusterAPIAbuseReport, jsonO
 				prior = fmt.Sprintf("%.2f/h", *row.Baseline)
 			}
 			fmt.Fprintf(w, "%-18s %7d  %.2f/h  baseline=%s  %s\n", name, row.Count, row.PerHour, prior, row.Status)
+			writeAPIAbuseTenants(w, row.Tenants)
 		}
 		for _, item := range report.AuthRejections {
 			fmt.Fprintf(w, "  %s %s %s  %d\n", item.IPPrefix, item.Surface, item.Reason, item.Failures)

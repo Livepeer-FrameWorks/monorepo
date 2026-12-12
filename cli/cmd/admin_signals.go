@@ -213,6 +213,17 @@ type signalsIngestRefusal struct {
 	LastAt   string   `json:"last_at,omitempty"`
 }
 
+// signalsAPIRefusalOperation is one tenant's NotFound and Forbidden answers on
+// one operation: sorted GraphQL root fields, or the MCP tool name.
+type signalsAPIRefusalOperation struct {
+	TenantID    string `json:"tenant_id"`
+	Operation   string `json:"operation"`
+	NotFound    uint64 `json:"not_found"`
+	Forbidden   uint64 `json:"forbidden"`
+	ActiveHours uint64 `json:"active_hours"`
+	Callers     uint64 `json:"callers"`
+}
+
 type platformSignalsReport struct {
 	Version                   int                      `json:"version"`
 	CollectedAt               string                   `json:"collected_at"`
@@ -234,9 +245,12 @@ type platformSignalsReport struct {
 	APIAuthFailuresTruncated bool                    `json:"api_auth_failures_truncated,omitempty"`
 	IngestRefusals           []signalsIngestRefusal  `json:"ingest_refusals"`
 	IngestRefusalsTruncated  bool                    `json:"ingest_refusals_truncated,omitempty"`
-	Findings                 []inspectFinding        `json:"findings,omitempty"`
-	Diff                     *signalsDiff            `json:"diff,omitempty"`
-	Errors                   []string                `json:"errors,omitempty"`
+	// APIRefusalOperations is each tenant's NotFound and Forbidden answers per operation.
+	APIRefusalOperations          []signalsAPIRefusalOperation `json:"api_refusal_operations,omitempty"`
+	APIRefusalOperationsTruncated bool                         `json:"api_refusal_operations_truncated,omitempty"`
+	Findings                      []inspectFinding             `json:"findings,omitempty"`
+	Diff                          *signalsDiff                 `json:"diff,omitempty"`
+	Errors                        []string                     `json:"errors,omitempty"`
 }
 
 func newAdminSignalsCmd() *cobra.Command {
@@ -551,6 +565,11 @@ func collectSignalsPeriscope(service rpcContext, src platformSignalsSource, r *p
 		r.Tenants = append(r.Tenants, row)
 	}
 	r.TenantsTruncated = resp.GetTenantsTruncated()
+	for _, o := range resp.GetApiRefusalOperations() {
+		r.APIRefusalOperations = append(r.APIRefusalOperations, signalsAPIRefusalOperation{TenantID: o.GetTenantId(), Operation: o.GetOperation(),
+			NotFound: o.GetNotFound(), Forbidden: o.GetForbidden(), ActiveHours: o.GetActiveHours(), Callers: o.GetCallers()})
+	}
+	r.APIRefusalOperationsTruncated = resp.GetApiRefusalOperationsTruncated()
 	for _, p := range resp.GetSharedPublishers() {
 		r.SharedPublishers = append(r.SharedPublishers, signalsSharedPublisher{SourceAddress: p.GetSourceAddress(), TenantCount: p.GetTenantCount(),
 			Tenants: p.GetTenantIds(), Starts: p.GetStarts(), Countries: p.GetCountryCodes()})

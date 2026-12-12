@@ -811,6 +811,23 @@ message PlatformTenantSignal {
   uint64 api_unauthenticated = 15;
 }
 
+// PlatformAPIRefusalOperation is one tenant's NotFound and Forbidden answers
+// on one operation in the window, from the api_requests aggregates over whole
+// hours. It separates a token missing one scope, refused on one operation at
+// a steady rate, from refusals spread across operations. Object IDs are not
+// recorded, so one caller probing many IDs on one operation looks the same as
+// one caller retrying one ID.
+message PlatformAPIRefusalOperation {
+  string tenant_id = 1;
+  // Sorted GraphQL root fields joined with commas; the operation name when
+  // the aggregate resolved no root field (MCP tool calls); else empty.
+  string operation = 2;
+  uint64 not_found = 3;
+  uint64 forbidden = 4;
+  uint64 active_hours = 5;  // distinct hours with a refusal
+  uint64 callers = 6;       // distinct hashed users and API tokens
+}
+
 // PlatformSharedPublisher is one publisher address that ingested for more
 // than one tenant in the window.
 message PlatformSharedPublisher {
@@ -887,6 +904,8 @@ message GetPlatformSignalsResponse {
   bool api_auth_failures_truncated = 14;
   repeated PlatformIngestRefusalBucket ingest_refusals = 15;  // most refusals first
   bool ingest_refusals_truncated = 16;
+  repeated PlatformAPIRefusalOperation api_refusal_operations = 17;  // most refusals first
+  bool api_refusal_operations_truncated = 18;
 }
 
 // ============================================================================

@@ -35304,6 +35304,14 @@ Read Bridge authentication rejections by prefix, route, and reason, with API
 error classes and a seven-day rate baseline immediately before the requested
 window. Amber means at least 20 events at three times the baseline. Red means
 at least 50 at five times the baseline. An incomplete read reports `unknown`.
+Error classes are scored per tenant against that tenant's own baseline, and a
+class shows its worst tenant; the text lists the ten tenants with the most
+events, with the operations behind NotFound and Forbidden answers. A tenant
+whose refusals all fall on one operation in at least half the window's hours
+is amber and labelled as a likely scope misconfiguration: a token missing one
+scope, not enumeration. Object IDs are not recorded, so a caller probing IDs on
+that one operation at a steady rate is labelled the same way.
+Authentication rejections have no tenant and are scored on their total.
 `--mcp` limits the report to authentication rejections from MCP routes.
 
 ```bash
