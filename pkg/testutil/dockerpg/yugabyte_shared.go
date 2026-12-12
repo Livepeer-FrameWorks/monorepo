@@ -252,9 +252,16 @@ func createSharedBaselineDatabase(t testing.TB, baseDSN, prefix, database string
 		t.Fatalf("%s is set without %s; run Yugabyte contracts through their make target", SharedYugabyteDSNEnv, SharedYugabyteBaselineApplyEnv)
 	}
 	const stageAndApply = `file="/tmp/frameworks-baseline-$1.sql"; cat >"$file" || exit 1; sh "$0" ysqlsh "$file" -h "$2" -U yugabyte -d "$1"; status=$?; rm -f "$file"; exit $status`
-	if out, err := runDockerStdin(context.Background(), baseline, "exec", "-i", container, "sh", "-c", stageAndApply, applyScript, name, container); err != nil {
-		t.Fatalf("apply rendered %s baseline to %s: %v\n%s", database, name, err, out)
+	replayStarted := time.Now()
+	replayCtx, cancelReplay := context.WithTimeout(t.Context(), 5*time.Minute)
+	out, replayErr := runDockerStdin(replayCtx, baseline, "exec", "-i", container, "sh", "-c", stageAndApply, applyScript, name, container)
+	replayTimeout := replayCtx.Err()
+	cancelReplay()
+	replayDuration := time.Since(replayStarted).Round(time.Millisecond)
+	if replayErr != nil {
+		t.Fatalf("apply rendered %s baseline to %s after %s: %v\n%s", database, name, replayDuration, errors.Join(replayErr, replayTimeout), out)
 	}
+	t.Logf("applied rendered %s baseline in %s", database, replayDuration)
 	// The engine's auto-analyze service, on as in production, would otherwise spend the next minutes analyzing every
 	// table and catalog the load wrote, conflicting with the resets between tests (16 s each instead of 1 s for the
 	// purser baseline) and raising the catalog version as each pass lands.
@@ -520,8 +527,6 @@ func queryStrings(ctx context.Context, db *sql.DB, query string, args ...any) ([
 	return out, rows.Err()
 }
 
-// runDockerStdin runs a docker command with stdin and no deadline of its own; setup that runs for as long as the
-// engine needs is bounded by the package -timeout.
 func runDockerStdin(ctx context.Context, stdin string, args ...string) (string, error) {
 	command := exec.CommandContext(ctx, "docker", args...)
 	command.Stdin = strings.NewReader(stdin)
