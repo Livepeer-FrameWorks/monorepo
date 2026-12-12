@@ -7,7 +7,9 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
+	periscopeclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/periscope"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	grpcpkg "google.golang.org/grpc"
@@ -128,5 +130,85 @@ func TestDelegatedAPITokenIsAuthorizedAndConsumedAtGRPCBoundary(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type liveUsageStub struct {
+	periscopepb.UnimplementedAggregatedAnalyticsServiceServer
+	serviceCall bool
+	tenantID    string
+}
+
+func (s *liveUsageStub) GetLiveUsageSummary(ctx context.Context, req *periscopepb.GetLiveUsageSummaryRequest) (*periscopepb.GetLiveUsageSummaryResponse, error) {
+	s.serviceCall = middleware.IsServiceCall(ctx)
+	tenantID, err := requireTenantID(ctx, req.GetTenantId())
+	if err != nil {
+		return nil, err
+	}
+	s.tenantID = tenantID
+	return &periscopepb.GetLiveUsageSummaryResponse{Summary: &periscopepb.LiveUsageSummary{TenantId: tenantID}}, nil
+}
+
+// Bridge authorizes billingStatus.liveUsage with billing:read; the Periscope
+// client must reach Periscope's interceptor chain under its service identity,
+// bound to the caller's tenant, so a token without analytics:read still reads it.
+func TestLiveUsageSummaryForBillingOnlyTokenPassesPeriscopeChain(t *testing.T) {
+	const (
+		tenantID     = "tenant-1"
+		serviceToken = "periscope-service-token"
+	)
+	secret := []byte("periscope-delegation-secret")
+	db, _, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := &liveUsageStub{}
+	server := grpcpkg.NewServer(grpcpkg.ChainUnaryInterceptor(
+		middleware.GRPCAuthInterceptor(middleware.GRPCAuthConfig{
+			ServiceToken:         serviceToken,
+			JWTSecret:            secret,
+			DelegatedJWTAudience: "periscope",
+			MetadataPolicy:       middleware.MetadataPolicyDeny,
+		}),
+		apiTokenAuthorizationInterceptor(),
+		middleware.DelegatedJWTReplayInterceptor(db, "periscope"),
+	))
+	periscopepb.RegisterAggregatedAnalyticsServiceServer(server, stub)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() {
+		server.Stop()
+		_ = listener.Close()
+	})
+
+	client, err := periscopeclient.NewGRPCClient(periscopeclient.GRPCConfig{
+		GRPCAddr:           listener.Addr().String(),
+		Logger:             logging.NewLogger(),
+		ServiceToken:       serviceToken,
+		DelegatedJWTSecret: secret,
+		AllowInsecure:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	ctx := analyticsTokenContext(tenantID, "billing:read")
+	ctx = context.WithValue(ctx, ctxkeys.KeyAPITokenID, "api-token-1")
+	ctx = context.WithValue(ctx, ctxkeys.KeyUserID, "user-1")
+	resp, err := client.GetLiveUsageSummary(ctx, tenantID, nil)
+	if err != nil {
+		t.Fatalf("GetLiveUsageSummary with billing:read token: %v", err)
+	}
+	if resp.GetSummary().GetTenantId() != tenantID || stub.tenantID != tenantID {
+		t.Fatalf("summary tenant = %q, handler tenant = %q, want %q", resp.GetSummary().GetTenantId(), stub.tenantID, tenantID)
+	}
+	if !stub.serviceCall {
+		t.Fatal("live usage request reached Periscope with the caller's API-token identity")
 	}
 }

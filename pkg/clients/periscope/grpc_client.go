@@ -353,6 +353,9 @@ func (c *GRPCClient) GetStreamAnalyticsSummary(ctx context.Context, tenantID str
 }
 
 // GetLiveUsageSummary returns near-real-time usage summary for billing dashboards.
+// The summary is billing data: the caller authorizes it with billing:read and
+// passes the authenticated tenant, and the call runs under the service
+// identity so Periscope's analytics:read rule for API tokens does not apply.
 func (c *GRPCClient) GetLiveUsageSummary(ctx context.Context, tenantID string, timeRange *TimeRangeOpts) (*periscopepb.GetLiveUsageSummaryResponse, error) {
 	if err := requireTenantID(tenantID); err != nil {
 		return nil, err
@@ -361,7 +364,7 @@ func (c *GRPCClient) GetLiveUsageSummary(ctx context.Context, tenantID string, t
 		TenantId:  tenantID,
 		TimeRange: buildTimeRange(timeRange),
 	}
-	return c.aggregated.GetLiveUsageSummary(ctx, req)
+	return c.aggregated.GetLiveUsageSummary(withServiceAuth(ctx), req)
 }
 
 // GetStreamEvents returns events for a specific stream with cursor pagination
