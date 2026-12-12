@@ -46,3 +46,18 @@ tests:
             exp_annotations:
               summary: A payment reversal needs operator review
               description: "A refund or dispute was larger than what remained of the payment. Purser recorded only the remainder and flagged the reversal; compare it with the provider dashboard. Run frameworks admin billing recovery list: its payment reversals section names each flagged reversal, tenant and amount."
+  - interval: 1m
+    input_series:
+      - series: purser_payment_reversals_flagged_total{instance="a",reason="refund_failed"}
+        values: "0x4 1x10"
+    alert_rule_test:
+      - eval_time: 6m
+        groupname: frameworks.rules
+        alertname: PurserPaymentReversalFlagged
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: refund_failed
+            exp_annotations:
+              summary: A payment reversal needs operator review
+              description: "A provider refund failed, so the customer did not get the money back. Purser returned what the refund booked (the invoice payment counts again, or the prepaid credit and any taxed advance are restored), flagged the reversal and opened a refund_failed accounting anomaly. Retry or settle the refund with the customer. Run frameworks admin billing recovery list: its payment reversals section names each flagged reversal, tenant and amount."

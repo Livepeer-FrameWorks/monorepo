@@ -732,7 +732,7 @@ held downgrades, and `frameworks admin billing recovery downgrade --tenant-id <u
 it. `frameworks admin billing set-tier` remains the override.
 
 `purser_payment_reversals_flagged_total` (counter, label `reason`: `won_dispute`,
-`exceeds_payment`, `after_won_dispute`) counts payment reversals as they are flagged for
+`refund_failed`, `exceeds_payment`, `after_won_dispute`) counts payment reversals as they are flagged for
 operator review. `PurserPaymentReversalFlagged` fires for an hour after each flag, summed
 across replicas per reason. `purser_payment_reversals_needing_review_items` (gauge, no
 labels) counts every reversal still flagged, read on the inventory cycle; a failed read

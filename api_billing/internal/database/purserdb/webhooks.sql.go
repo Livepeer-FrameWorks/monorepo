@@ -983,8 +983,8 @@ SELECT $1::text::uuid, $2::bigint,
            SELECT balance_cents FROM purser.prepaid_balances
            WHERE tenant_id = $1::text::uuid AND currency = $3
        ), 0) + $2::bigint,
-       'adjustment', 'Dispute won: reversal returned', $4::text::uuid,
-       'payment_reversal_reinstated', 'webhook', 'dispute_won', $5::text::uuid
+       'adjustment', $4::text, $5::text::uuid,
+       'payment_reversal_reinstated', 'webhook', $6::text, $7::text::uuid
 ON CONFLICT (tenant_id, reference_type, reference_id)
 WHERE reference_type IS NOT NULL AND reference_id IS NOT NULL
 DO NOTHING
@@ -995,18 +995,23 @@ type InsertPaymentReversalReinstatementCreditParams struct {
 	TenantID    string `db:"tenant_id" json:"tenant_id"`
 	AmountCents int64  `db:"amount_cents" json:"amount_cents"`
 	Currency    string `db:"currency" json:"currency"`
+	Description string `db:"description" json:"description"`
 	ReversalID  string `db:"reversal_id" json:"reversal_id"`
+	Reason      string `db:"reason" json:"reason"`
 	DebitID     string `db:"debit_id" json:"debit_id"`
 }
 
-// Returns a reinstated reversal's debit to the prepaid balance, once per
-// reversal row. A replay inserts nothing and returns no row.
+// Returns the debit of a reversal the provider returned (a won dispute or a
+// failed refund) to the prepaid balance, once per reversal row. A replay
+// inserts nothing and returns no row.
 func (q *Queries) InsertPaymentReversalReinstatementCredit(ctx context.Context, arg InsertPaymentReversalReinstatementCreditParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, insertPaymentReversalReinstatementCredit,
 		arg.TenantID,
 		arg.AmountCents,
 		arg.Currency,
+		arg.Description,
 		arg.ReversalID,
+		arg.Reason,
 		arg.DebitID,
 	)
 	var id string
@@ -1141,7 +1146,7 @@ func (q *Queries) InsertPrepaidTopupReversalTransaction(ctx context.Context, arg
 	return err
 }
 
-const insertReinstatedPaymentReversal = `-- name: InsertReinstatedPaymentReversal :exec
+const insertReturnedPaymentReversal = `-- name: InsertReturnedPaymentReversal :exec
 INSERT INTO purser.payment_reversals (
     tenant_id, payment_id, pending_topup_id, invoice_id,
     provider, reversal_type, provider_reversal_id, provider_charge_id,
@@ -1153,15 +1158,15 @@ INSERT INTO purser.payment_reversals (
     $3::text::uuid, $4::text::uuid,
     $5, $6, $7,
     $8, $9::bigint, $10::text,
-    'reinstated', $11, TRUE,
-    $9::bigint, $10::text, $12::bigint,
-    $13::text::numeric, $14::text,
-    $15::date
+    $11::text, $12, TRUE,
+    $9::bigint, $10::text, $13::bigint,
+    $14::text::numeric, $15::text,
+    $16::date
 )
 ON CONFLICT (provider, provider_reversal_id) DO NOTHING
 `
 
-type InsertReinstatedPaymentReversalParams struct {
+type InsertReturnedPaymentReversalParams struct {
 	TenantID           string         `db:"tenant_id" json:"tenant_id"`
 	PaymentID          sql.NullString `db:"payment_id" json:"payment_id"`
 	PendingTopupID     sql.NullString `db:"pending_topup_id" json:"pending_topup_id"`
@@ -1172,6 +1177,7 @@ type InsertReinstatedPaymentReversalParams struct {
 	ProviderChargeID   sql.NullString `db:"provider_charge_id" json:"provider_charge_id"`
 	AmountCents        int64          `db:"amount_cents" json:"amount_cents"`
 	Currency           string         `db:"currency" json:"currency"`
+	Status             string         `db:"status" json:"status"`
 	Reason             sql.NullString `db:"reason" json:"reason"`
 	EurAmountCents     int64          `db:"eur_amount_cents" json:"eur_amount_cents"`
 	FxUnitsPerEur      string         `db:"fx_units_per_eur" json:"fx_units_per_eur"`
@@ -1179,10 +1185,12 @@ type InsertReinstatedPaymentReversalParams struct {
 	FxReferenceDate    time.Time      `db:"fx_reference_date" json:"fx_reference_date"`
 }
 
-// Records a reinstatement that arrived before the withdrawal it reverses, so
-// the late withdrawal finds a terminal row and moves no money.
-func (q *Queries) InsertReinstatedPaymentReversal(ctx context.Context, arg InsertReinstatedPaymentReversalParams) error {
-	_, err := q.db.ExecContext(ctx, insertReinstatedPaymentReversal,
+// Records a provider returning a reversal before its money-moving event
+// arrived (a won dispute before its withdrawal: reinstated; a refund that
+// failed before it was seen succeeding: failed), so the late event finds a
+// terminal row and moves no money.
+func (q *Queries) InsertReturnedPaymentReversal(ctx context.Context, arg InsertReturnedPaymentReversalParams) error {
+	_, err := q.db.ExecContext(ctx, insertReturnedPaymentReversal,
 		arg.TenantID,
 		arg.PaymentID,
 		arg.PendingTopupID,
@@ -1193,6 +1201,7 @@ func (q *Queries) InsertReinstatedPaymentReversal(ctx context.Context, arg Inser
 		arg.ProviderChargeID,
 		arg.AmountCents,
 		arg.Currency,
+		arg.Status,
 		arg.Reason,
 		arg.EurAmountCents,
 		arg.FxUnitsPerEur,
@@ -1618,6 +1627,44 @@ func (q *Queries) RecordCardPaymentExcessReview(ctx context.Context, arg RecordC
 		arg.Provider,
 		arg.PaymentID,
 		arg.ExcessCents,
+		arg.Currency,
+		arg.Detail,
+		arg.EvidenceJson,
+	)
+	return err
+}
+
+const recordProviderRefundFailedAnomaly = `-- name: RecordProviderRefundFailedAnomaly :exec
+INSERT INTO purser.crypto_accounting_anomalies (
+    tenant_id, kind, network, reference_type, reference_id,
+    amount_cents, currency, detail, evidence_json
+) VALUES (
+    $1::text::uuid, 'refund_failed', $2::text,
+    'payment_reversal', $3::text, $4::bigint,
+    UPPER($5::text), $6::text, $7::jsonb
+)
+ON CONFLICT (kind, reference_type, reference_id) DO NOTHING
+`
+
+type RecordProviderRefundFailedAnomalyParams struct {
+	TenantID           string          `db:"tenant_id" json:"tenant_id"`
+	Provider           string          `db:"provider" json:"provider"`
+	ProviderReversalID string          `db:"provider_reversal_id" json:"provider_reversal_id"`
+	AmountCents        int64           `db:"amount_cents" json:"amount_cents"`
+	Currency           string          `db:"currency" json:"currency"`
+	Detail             string          `db:"detail" json:"detail"`
+	EvidenceJson       json.RawMessage `db:"evidence_json" json:"evidence_json"`
+}
+
+// Opens an operator anomaly for a provider refund that failed: the customer
+// did not get the money back, and Purser returned what the refund booked. A
+// redelivered failure leaves the anomaly as the operator left it.
+func (q *Queries) RecordProviderRefundFailedAnomaly(ctx context.Context, arg RecordProviderRefundFailedAnomalyParams) error {
+	_, err := q.db.ExecContext(ctx, recordProviderRefundFailedAnomaly,
+		arg.TenantID,
+		arg.Provider,
+		arg.ProviderReversalID,
+		arg.AmountCents,
 		arg.Currency,
 		arg.Detail,
 		arg.EvidenceJson,

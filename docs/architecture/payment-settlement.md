@@ -107,6 +107,17 @@ reinstatement `needs_review` for an operator. Operator credit clawbacks are not 
 later refund or dispute of a payment a won dispute returned reverses it once and is
 flagged.
 
+A Stripe refund that fails (`refund.failed`, or a `refund.updated` /
+`charge.refund.updated` with status `failed` or `canceled`) never paid the customer, so it
+is undone the same way: the payment counts again and the invoice is settled again, or the
+prepaid debit returns to the balance with the reason `refund_failed` and a taxed advance is
+invoiced again. The row ends `failed` and stays flagged, and Purser opens a `refund_failed`
+entry in `crypto_accounting_anomalies`, which raises `CryptoAccountingAnomalyOpen` until an
+operator resolves it. A refund that fails before Purser saw it succeed records a `failed`
+row, so a late succeeded delivery moves no money. Mollie refunds are applied from the
+payment's cumulative `amountRefunded`, which has no per-refund identity, so a failed Mollie
+refund is not detected yet.
+
 Every flag increments `purser_payment_reversals_flagged_total{reason}`, which raises
 `PurserPaymentReversalFlagged`; `frameworks admin billing recovery list` lists the
 flagged reversals.

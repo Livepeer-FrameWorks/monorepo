@@ -693,8 +693,9 @@ type Querier interface {
 	InsertMollieSubscriptionPayment(ctx context.Context, arg InsertMollieSubscriptionPaymentParams) error
 	InsertNativeMollieTaxInvoice(ctx context.Context, arg InsertNativeMollieTaxInvoiceParams) (InsertNativeMollieTaxInvoiceRow, error)
 	InsertOperatorInvoiceRefund(ctx context.Context, arg InsertOperatorInvoiceRefundParams) error
-	// Returns a reinstated reversal's debit to the prepaid balance, once per
-	// reversal row. A replay inserts nothing and returns no row.
+	// Returns the debit of a reversal the provider returned (a won dispute or a
+	// failed refund) to the prepaid balance, once per reversal row. A replay
+	// inserts nothing and returns no row.
 	InsertPaymentReversalReinstatementCredit(ctx context.Context, arg InsertPaymentReversalReinstatementCreditParams) (string, error)
 	InsertPendingCardTopup(ctx context.Context, arg InsertPendingCardTopupParams) error
 	InsertPendingProviderSettlement(ctx context.Context, arg InsertPendingProviderSettlementParams) error
@@ -715,11 +716,13 @@ type Querier interface {
 	InsertProviderUsageOperatorCredit(ctx context.Context, arg InsertProviderUsageOperatorCreditParams) error
 	InsertProviderWebhookRetryAudit(ctx context.Context, arg InsertProviderWebhookRetryAuditParams) (string, error)
 	InsertReferencedBalanceTransaction(ctx context.Context, arg InsertReferencedBalanceTransactionParams) (uuid.UUID, error)
-	// Records a reinstatement that arrived before the withdrawal it reverses, so
-	// the late withdrawal finds a terminal row and moves no money.
-	InsertReinstatedPaymentReversal(ctx context.Context, arg InsertReinstatedPaymentReversalParams) error
 	InsertReorgedCryptoInvoiceCreditNote(ctx context.Context, arg InsertReorgedCryptoInvoiceCreditNoteParams) error
 	InsertReorgedCryptoTopupCreditNote(ctx context.Context, arg InsertReorgedCryptoTopupCreditNoteParams) error
+	// Records a provider returning a reversal before its money-moving event
+	// arrived (a won dispute before its withdrawal: reinstated; a refund that
+	// failed before it was seen succeeding: failed), so the late event finds a
+	// terminal row and moves no money.
+	InsertReturnedPaymentReversal(ctx context.Context, arg InsertReturnedPaymentReversalParams) error
 	InsertSimplifiedCryptoTopupInvoice(ctx context.Context, arg InsertSimplifiedCryptoTopupInvoiceParams) error
 	InsertStripeSubscriptionOperatorCredit(ctx context.Context, arg InsertStripeSubscriptionOperatorCreditParams) error
 	InsertTenantSubscription(ctx context.Context, arg InsertTenantSubscriptionParams) error
@@ -1086,6 +1089,10 @@ type Querier interface {
 	RecordPermanentVIESFault(ctx context.Context, arg RecordPermanentVIESFaultParams) error
 	// A polled provider conflict is durable operator work before its scan cursor advances.
 	RecordPolledSettlementConflict(ctx context.Context, arg RecordPolledSettlementConflictParams) (uuid.UUID, error)
+	// Opens an operator anomaly for a provider refund that failed: the customer
+	// did not get the money back, and Purser returned what the refund booked. A
+	// redelivered failure leaves the anomaly as the operator left it.
+	RecordProviderRefundFailedAnomaly(ctx context.Context, arg RecordProviderRefundFailedAnomalyParams) error
 	RecordProviderValuationFailure(ctx context.Context, arg RecordProviderValuationFailureParams) error
 	RecordSettledCompensationRefund(ctx context.Context, arg RecordSettledCompensationRefundParams) error
 	RecordStripeMeterEventFailure(ctx context.Context, arg RecordStripeMeterEventFailureParams) error

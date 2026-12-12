@@ -257,9 +257,11 @@ FROM purser.payment_reversals
 WHERE provider = sqlc.arg(provider) AND provider_reversal_id = sqlc.arg(provider_reversal_id)
 FOR UPDATE;
 
--- name: InsertReinstatedPaymentReversal :exec
--- Records a reinstatement that arrived before the withdrawal it reverses, so
--- the late withdrawal finds a terminal row and moves no money.
+-- name: InsertReturnedPaymentReversal :exec
+-- Records a provider returning a reversal before its money-moving event
+-- arrived (a won dispute before its withdrawal: reinstated; a refund that
+-- failed before it was seen succeeding: failed), so the late event finds a
+-- terminal row and moves no money.
 INSERT INTO purser.payment_reversals (
     tenant_id, payment_id, pending_topup_id, invoice_id,
     provider, reversal_type, provider_reversal_id, provider_charge_id,
@@ -271,7 +273,7 @@ INSERT INTO purser.payment_reversals (
     sqlc.narg(pending_topup_id)::text::uuid, sqlc.narg(invoice_id)::text::uuid,
     sqlc.arg(provider), sqlc.arg(reversal_type), sqlc.arg(provider_reversal_id),
     sqlc.narg(provider_charge_id), sqlc.arg(amount_cents)::bigint, sqlc.arg(currency)::text,
-    'reinstated', sqlc.narg(reason), TRUE,
+    sqlc.arg(status)::text, sqlc.narg(reason), TRUE,
     sqlc.arg(amount_cents)::bigint, sqlc.arg(currency)::text, sqlc.arg(eur_amount_cents)::bigint,
     sqlc.arg(fx_units_per_eur)::text::numeric, sqlc.arg(fx_source)::text,
     sqlc.arg(fx_reference_date)::date
@@ -294,8 +296,9 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND reference_id = sqlc.arg(reversal_id)::text::uuid;
 
 -- name: InsertPaymentReversalReinstatementCredit :one
--- Returns a reinstated reversal's debit to the prepaid balance, once per
--- reversal row. A replay inserts nothing and returns no row.
+-- Returns the debit of a reversal the provider returned (a won dispute or a
+-- failed refund) to the prepaid balance, once per reversal row. A replay
+-- inserts nothing and returns no row.
 INSERT INTO purser.balance_transactions (
     tenant_id, amount_cents, balance_after_cents, transaction_type,
     description, reference_id, reference_type, actor_kind, reason, reverses_transaction_id
@@ -305,8 +308,8 @@ SELECT sqlc.arg(tenant_id)::text::uuid, sqlc.arg(amount_cents)::bigint,
            SELECT balance_cents FROM purser.prepaid_balances
            WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND currency = sqlc.arg(currency)
        ), 0) + sqlc.arg(amount_cents)::bigint,
-       'adjustment', 'Dispute won: reversal returned', sqlc.arg(reversal_id)::text::uuid,
-       'payment_reversal_reinstated', 'webhook', 'dispute_won', sqlc.arg(debit_id)::text::uuid
+       'adjustment', sqlc.arg(description)::text, sqlc.arg(reversal_id)::text::uuid,
+       'payment_reversal_reinstated', 'webhook', sqlc.arg(reason)::text, sqlc.arg(debit_id)::text::uuid
 ON CONFLICT (tenant_id, reference_type, reference_id)
 WHERE reference_type IS NOT NULL AND reference_id IS NOT NULL
 DO NOTHING
@@ -811,6 +814,20 @@ INSERT INTO purser.crypto_accounting_anomalies (
 ) VALUES (
     sqlc.arg(tenant_id)::text::uuid, 'card_payment_excess', sqlc.arg(provider)::text,
     'billing_payment', sqlc.arg(payment_id)::text, sqlc.arg(excess_cents)::bigint,
+    UPPER(sqlc.arg(currency)::text), sqlc.arg(detail)::text, sqlc.arg(evidence_json)::jsonb
+)
+ON CONFLICT (kind, reference_type, reference_id) DO NOTHING;
+
+-- name: RecordProviderRefundFailedAnomaly :exec
+-- Opens an operator anomaly for a provider refund that failed: the customer
+-- did not get the money back, and Purser returned what the refund booked. A
+-- redelivered failure leaves the anomaly as the operator left it.
+INSERT INTO purser.crypto_accounting_anomalies (
+    tenant_id, kind, network, reference_type, reference_id,
+    amount_cents, currency, detail, evidence_json
+) VALUES (
+    sqlc.arg(tenant_id)::text::uuid, 'refund_failed', sqlc.arg(provider)::text,
+    'payment_reversal', sqlc.arg(provider_reversal_id)::text, sqlc.arg(amount_cents)::bigint,
     UPPER(sqlc.arg(currency)::text), sqlc.arg(detail)::text, sqlc.arg(evidence_json)::jsonb
 )
 ON CONFLICT (kind, reference_type, reference_id) DO NOTHING;
