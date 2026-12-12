@@ -2029,6 +2029,12 @@ frameworks cluster diagnose kafka
 frameworks cluster diagnose kafka --since "24 hours ago" --output json
 ```
 
+`frameworks cluster diagnose infra-auth --since "24 hours ago" --output json`
+reports counts from native infrastructure journals for Kafka, ClickHouse,
+Keeper, vmauth, and Yugabyte where those services are declared. Each sample
+shows whether its journal was unavailable or hit the 10,000-line bound.
+Unauthenticated successes are unknown from refusal logs.
+
 ---
 
 ### frameworks cluster diagnose media

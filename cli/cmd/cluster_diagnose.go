@@ -36,6 +36,7 @@ Supported diagnostics:
   ports      - Check every port the manifest places on a host has a listener
   crashes    - Report unit failures, automatic restarts, core dumps, segfaults, and OOM kills since --since
   kafka      - Check Kafka cluster health, topic lag, broker status, KRaft quorum and leadership losses since --since
+  infra-auth - Read authentication refusal counters from native infrastructure journals
   dns        - Check Privateer serves only .internal (wg0 routing, forwarded public queries)
   media      - Capture media/DNS/federation service state on hosts and edges without provisioning
   media-authority - Trace media-authority refresh, versioning, delivery, and apply state
@@ -57,7 +58,7 @@ cause outages.`,
   frameworks cluster diagnose media-authority --window-hours 6`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rc, err := resolveClusterManifest(cmd)
+			rc, err := resolveClusterManifestForOutput(cmd, output == "json")
 			if err != nil {
 				return err
 			}
@@ -92,8 +93,8 @@ type diagnoseOptions struct {
 func runDiagnose(cmd *cobra.Command, rc *resolvedCluster, component string, opts diagnoseOptions) error {
 	manifest := rc.Manifest
 	jsonMode := output == "json"
-	if jsonMode && component != "media" && component != "media-authority" && component != "kafka" {
-		return fmt.Errorf("--output json is supported for kafka, media, and media-authority diagnostics")
+	if jsonMode && component != "media" && component != "media-authority" && component != "kafka" && component != "infra-auth" {
+		return fmt.Errorf("--output json is supported for kafka, infra-auth, media, and media-authority diagnostics")
 	}
 	if !jsonMode {
 		ux.Heading(cmd.OutOrStdout(), fmt.Sprintf("Running %s diagnostics", component))
@@ -129,6 +130,8 @@ func runDiagnose(cmd *cobra.Command, rc *resolvedCluster, component string, opts
 		return nil
 	case "kafka":
 		return diagnoseKafka(ctx, cmd, manifest, runnerFor, opts.Since)
+	case "infra-auth":
+		return diagnoseInfraAuth(ctx, cmd.OutOrStdout(), manifest, runnerFor, opts.Since, opts.OutputJSON)
 	case "dns":
 		failures := checkPrivateerDNSScope(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), manifest, func(host inventory.Host) (ssh.Runner, error) {
 			return getRunner(host, sshPool)
@@ -142,7 +145,7 @@ func runDiagnose(cmd *cobra.Command, rc *resolvedCluster, component string, opts
 	case "media-authority":
 		return diagnoseMediaAuthority(ctx, cmd, rc, sshPool, opts)
 	default:
-		return fmt.Errorf("unknown component: %s (must be network, resources, ports, crashes, kafka, dns, media, or media-authority)", component)
+		return fmt.Errorf("unknown diagnostic component %q", component)
 	}
 }
 
