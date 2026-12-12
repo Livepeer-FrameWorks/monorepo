@@ -23,12 +23,18 @@ import (
 // also those this Foghorn has no connection for.
 var registeredEdgeNodes = control.RegisteredProcessingNodes
 
+// registeredClusterEdges lists those edges with the tenant that owns their
+// cluster.
+var registeredClusterEdges = control.RegisteredEdges
+
 // ListNodeUpdateStatus reports the release update flow's recorded phase and
 // the reported component versions of every node of one cluster this Foghorn
-// tracks, and, for a service caller, of every edge of the cluster that it no
-// longer tracks but has a saved update for. An edge that is gone and has no
-// saved update is absent; callers that know the cluster's expected node set
-// report such nodes themselves.
+// tracks, and of every edge of the cluster that it no longer tracks but has a
+// saved update for. A tenant caller sees only the nodes it owns: a tracked
+// node by the owner it registered with, a gone edge by the owner Quartermaster
+// records for its cluster. An edge that is gone and has no saved update is
+// absent; callers that know the cluster's expected node set report such nodes
+// themselves.
 func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *foghorncontrolpb.ListNodeUpdateStatusRequest) (*foghorncontrolpb.ListNodeUpdateStatusResponse, error) {
 	clusterID := strings.TrimSpace(req.GetClusterId())
 	if clusterID == "" {
@@ -56,27 +62,25 @@ func (s *FoghornGRPCServer) ListNodeUpdateStatus(ctx context.Context, req *fogho
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].NodeID < nodes[j].NodeID })
 
 	// A node this Foghorn no longer tracks keeps its saved update. Quartermaster
-	// names the cluster's edges; only a service caller sees them, because the
-	// owner of a node that is gone is not known here.
+	// names the cluster's edges and the tenant that owns the cluster.
 	var gone []string
-	if callerTenant == "" {
-		registered, regErr := registeredEdgeNodes(ctx, clusterID)
-		if regErr != nil {
-			s.logger.WithError(regErr).WithField("cluster_id", clusterID).Warn("Could not list the cluster's edges; nodes this Foghorn does not track are left out")
-		}
-		tracked := make(map[string]bool, len(snapshot))
-		for _, node := range snapshot {
-			if node != nil {
-				tracked[node.NodeID] = true
-			}
-		}
-		for _, nodeID := range registered {
-			if !tracked[nodeID] {
-				gone = append(gone, nodeID)
-			}
-		}
-		sort.Strings(gone)
+	registered, regErr := registeredClusterEdges(ctx, clusterID)
+	if regErr != nil {
+		s.logger.WithError(regErr).WithField("cluster_id", clusterID).Warn("Could not list the cluster's edges; nodes this Foghorn does not track are left out")
 	}
+	tracked := make(map[string]bool, len(snapshot))
+	for _, node := range snapshot {
+		if node != nil {
+			tracked[node.NodeID] = true
+		}
+	}
+	for _, edge := range registered {
+		if tracked[edge.NodeID] || (callerTenant != "" && edge.OwnerTenantID != callerTenant) {
+			continue
+		}
+		gone = append(gone, edge.NodeID)
+	}
+	sort.Strings(gone)
 
 	resp := &foghorncontrolpb.ListNodeUpdateStatusResponse{Nodes: make([]*foghorncontrolpb.NodeUpdateStatus, 0, len(nodes))}
 	if len(nodes) == 0 && len(gone) == 0 {

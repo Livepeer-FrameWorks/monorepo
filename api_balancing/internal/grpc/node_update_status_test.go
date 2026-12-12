@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/control"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
@@ -79,11 +80,9 @@ func TestListNodeUpdateStatusIncludesASavedUpdateOfANodeThatIsGone(t *testing.T)
 	srv, mock := newLifecycleServer(t)
 	sm := seedHealthyNode(t, "node-1", "tenant-owner", "cluster-1")
 	sm.SetNodeRuntimeInfo("node-1", "native", "linux", "amd64", "cpu")
-	previous := registeredEdgeNodes
-	registeredEdgeNodes = func(context.Context, string) ([]string, error) {
-		return []string{"node-1", "node-gone", "node-never-updated"}, nil
-	}
-	t.Cleanup(func() { registeredEdgeNodes = previous })
+	stubRegisteredClusterEdges(t, control.RegisteredEdge{NodeID: "node-1", OwnerTenantID: "tenant-owner"},
+		control.RegisteredEdge{NodeID: "node-gone", OwnerTenantID: "tenant-owner"},
+		control.RegisteredEdge{NodeID: "node-never-updated", OwnerTenantID: "tenant-owner"})
 
 	deadline := time.Date(2026, 12, 7, 12, 15, 0, 0, time.UTC)
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
@@ -120,4 +119,57 @@ func TestListNodeUpdateStatusIncludesASavedUpdateOfANodeThatIsGone(t *testing.T)
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// An operator signed in as the tenant that owns a cluster sees the saved
+// update of its edge that is gone, by the owner Quartermaster records for the
+// cluster; another tenant's gone edge stays hidden.
+func TestListNodeUpdateStatusShowsAnOperatorItsGoneEdge(t *testing.T) {
+	srv, mock := newLifecycleServer(t)
+	seedHealthyNode(t, "node-1", "tenant-owner", "cluster-1")
+	stubRegisteredClusterEdges(t, control.RegisteredEdge{NodeID: "node-1", OwnerTenantID: "tenant-owner"},
+		control.RegisteredEdge{NodeID: "node-gone", OwnerTenantID: "tenant-owner"},
+		control.RegisteredEdge{NodeID: "node-foreign", OwnerTenantID: "tenant-other"})
+
+	deadline := time.Date(2026, 12, 7, 12, 15, 0, 0, time.UTC)
+	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(nodeUpdateStatusColumns).
+			AddRow("node-1", "stable:v2", "idle", "", nil, deadline, "", nil, 0).
+			AddRow("node-gone", "stable:v2", "failed", "warm-up timed out", nil, deadline, "", nil, 0))
+	mock.ExpectQuery(`FROM foghorn\.node_components`).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "component", "current_version"}))
+	expectNoAttemptHistory(mock)
+
+	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt")
+	ctx = context.WithValue(ctx, ctxkeys.KeyTenantID, "tenant-owner")
+	resp, err := srv.ListNodeUpdateStatus(ctx, &foghorncontrolpb.ListNodeUpdateStatusRequest{ClusterId: "cluster-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]*foghorncontrolpb.NodeUpdateStatus{}
+	for _, node := range resp.GetNodes() {
+		got[node.GetNodeId()] = node
+	}
+	if gone := got["node-gone"]; gone == nil || gone.GetPhase() != "failed" || gone.GetConnected() {
+		t.Fatalf("operator's gone edge = %+v, want its saved failed update, not connected (nodes %+v)", gone, resp.GetNodes())
+	}
+	if got["node-foreign"] != nil {
+		t.Fatalf("another tenant's gone edge was shown: %+v", got["node-foreign"])
+	}
+	if len(got) != 2 {
+		t.Fatalf("nodes = %+v, want node-1 and node-gone", resp.GetNodes())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stubRegisteredClusterEdges makes Quartermaster's edge list of every cluster
+// the given edges for the test.
+func stubRegisteredClusterEdges(t *testing.T, edges ...control.RegisteredEdge) {
+	t.Helper()
+	previous := registeredClusterEdges
+	registeredClusterEdges = func(context.Context, string) ([]control.RegisteredEdge, error) { return edges, nil }
+	t.Cleanup(func() { registeredClusterEdges = previous })
 }

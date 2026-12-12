@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/control"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
@@ -18,9 +19,7 @@ import (
 func TestListNodeUpdateStatusReportsTheAttemptItsLastResultAndTheLastMistPackage(t *testing.T) {
 	srv, mock := newLifecycleServer(t)
 	seedHealthyNode(t, "node-1", "tenant-owner", "cluster-1").SetNodeRuntimeInfo("node-1", "native", "linux", "amd64", "cpu")
-	previous := registeredEdgeNodes
-	registeredEdgeNodes = func(context.Context, string) ([]string, error) { return []string{"node-1", "node-2"}, nil }
-	t.Cleanup(func() { registeredEdgeNodes = previous })
+	stubRegisteredClusterEdges(t, control.RegisteredEdge{NodeID: "node-1"}, control.RegisteredEdge{NodeID: "node-2"})
 
 	at := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	mock.ExpectQuery(`FROM foghorn\.node_update_state`).
