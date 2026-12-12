@@ -13,6 +13,7 @@ import (
 	"frameworks/api_incidents/internal/incidents"
 	"frameworks/api_incidents/internal/notify"
 	"frameworks/api_incidents/internal/ownership"
+	"frameworks/api_incidents/internal/platformissues"
 
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
@@ -165,6 +166,19 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	issueService := &platformissues.Service{
+		DB: db, TenantID: cfg.SystemTenantUUID().String(),
+		Settings: func() platformissues.Settings {
+			current := liveConfig.Get()
+			return platformissues.Settings{
+				DiscordURL: current.PublicIssueDiscordURL, MarketingURL: current.MarketingPublicURL,
+			}
+		},
+	}
+	go (&platformissues.DiscordWorker{
+		Service: issueService, Logger: logger,
+		HTTP: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	}).Run(ctx)
 	webhookDispatcher := &notify.Dispatcher{
 		Channels: router,
 		Settings: settings,
@@ -246,7 +260,7 @@ func main() {
 	alertmanagerToken := func() string { return liveConfig.Get().AlertmanagerToken }
 	app.POST("/v1/alertmanager", httpapi.AlertmanagerHandler(incidentService, alertmanagerToken, logger, domainMetrics))
 
-	incidentServer := &grpcserver.Server{Incidents: incidentService, Logger: logger}
+	incidentServer := &grpcserver.Server{Incidents: incidentService, Logger: logger, PlatformIssues: issueService}
 	server.RegisterEnvFileReload("lookout", logger)
 	if runErr := server.Run(ctx, server.RunSpec{
 		Service:   "lookout",
@@ -315,7 +329,10 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Lookout, logger logging.L
 			"/grpc.health.v1.Health/Check",
 			"/grpc.health.v1.Health/Watch",
 		},
-		ServiceOnlyMethods: []string{lookoutpb.LookoutService_AttachInvestigation_FullMethodName},
+		ServiceOnlyMethods: []string{
+			lookoutpb.LookoutService_AttachInvestigation_FullMethodName,
+			lookoutpb.PlatformIssueService_ReadPublishedPlatformIssues_FullMethodName,
+		},
 	})
 
 	tlsCfg := grpcutil.ServerTLSConfig{
@@ -347,6 +364,9 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Lookout, logger logging.L
 	}
 	grpcServer := grpcutil.NewServer(serverOpts...)
 	lookoutpb.RegisterLookoutServiceServer(grpcServer, srv)
+	if srv.PlatformIssues != nil {
+		lookoutpb.RegisterPlatformIssueServiceServer(grpcServer, srv.PlatformIssues)
+	}
 	hs := health.NewServer()
 	hs.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	hs.SetServingStatus(lookoutpb.LookoutService_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)

@@ -461,6 +461,12 @@ func main() {
 	}
 	networkHandlers := &handlers.NetworkHandlers{Observer: observerClient,
 		ClientIP: func(r *http.Request) string { return middleware.ClientIPFromRequestWithTrust(r, trustedProxies) }}
+	platformIssues := handlers.PlatformIssueHandlers{Lookout: serviceClients.PlatformIssues}
+	app.GET("/v1/status/incidents", middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "statusIncidents", 60, 30), platformIssues.PublicFeed)
+	issueAdmin := app.Group("/v1/admin/platform-issues", middleware.RequireJWTAuth([]byte(jwtSecret)), middleware.DemoModePostAuth(logger))
+	issueAdmin.GET("", platformIssues.List)
+	issueAdmin.POST("", platformIssues.Save)
+	issueAdmin.POST("/actions", platformIssues.Act)
 	// External probers set NETWORK_OBSERVER_URL to <public API>/network-observer
 	// and append the observer's own /v1 paths. A prober polls work every five
 	// seconds and posts one batch per check, so each route has its own bucket.

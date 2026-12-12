@@ -570,6 +570,7 @@ services:
     networks: [frameworks]
   lookout:
     environment:
+      LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL: ""
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_USER: ""

@@ -448,3 +448,40 @@ pending rows before changing the channel represented by that destination. Keep t
 shared webhook configured while legacy rows drain. Incident/activity outbox tables
 and their lease/idempotency rules remain unchanged; one target per purpose/transport
 is supported. Network/Livepeer notification routes are not activated.
+
+## Public platform issues
+
+Chartroom’s **Platform issues** page under `/admin/incidents` supports manually authored incidents
+and known issues. They have their own lifecycle (`investigating`, `identified`, `monitoring`,
+`resolved`), independent of any linked alert. A recovered US edge alert can clear while operators
+verify customer playback. A DVR notice can describe the affected recording window and the outcome
+for earlier recordings. Scope is an explicit set of component, public region, and impact entries.
+
+Lookout stores drafts in `platform_issues` and approved revisions in `platform_issue_updates`.
+`platform_issue_operations` records the publishing actor and request key. Optimistic draft versions
+reject stale edits, and a request key absorbs retries of the same operation. All three are keyed to
+the deployment’s `SYSTEM_TENANT_ID`. Publication requires a validated interactive session with the
+existing `platform_operator` grant. Bridge forwards that session to Lookout for the operator REST routes under
+`/v1/admin/platform-issues`. Alert links, owner and internal references appear in the operator
+response. An issue’s public identifier is generated independently of its internal identifier.
+
+The anonymous Bridge `GET /v1/status/incidents` reads a typed projection of approved updates
+through a platform service-only RPC. It returns open issues and up to 30 resolved issues from the
+last 90 days. Each timeline includes the opening update and up to 50 recent revisions. Public
+records contain only the public ID, classification, customer copy, impact scope, and timestamps.
+The feed has a 15-second cache lifetime and permits up to five minutes of stale data on origin
+error where the cache supports it. Marketing `/status` polls the feed independently of network
+telemetry. It labels cached data with its last check time and offers public Discord during an
+outage. An issue permalink uses the `#issue-<public-id>` fragment on `/status`.
+
+Publication commits the approved content and the Discord delivery state in one transaction.
+The Discord worker leases one due revision at a time, fences settlement, and keeps revisions
+ordered per issue. A destination is pinned to its webhook ID. The initial send requests a Discord
+message ID, and later revisions edit that message with mentions disabled. Discord rate limits are
+retried after the cooldown. An uncertain create blocks the next revision until the publisher can
+adopt the message or confirm absence. **Withdraw** hides the entire issue and its history from the
+feed, cancels unsent revisions, and queues a replacement for the existing Discord notice.
+
+The v0.3.19 Lookout expand migration creates these tables. The public feed and operator workflow
+are available after Lookout and Bridge are upgraded. Discord delivery requires a dedicated webhook.
+[Operator instructions](../../website_docs/src/content/docs/operators/alerting.mdx#public-platform-issues)

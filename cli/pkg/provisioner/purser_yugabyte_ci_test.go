@@ -267,7 +267,7 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 			"pkg/database/sql/schema/foghorn.sql",
 			"pkg/database/sql/migrations/foghorn/v0.3.17/expand/004_media_index_version.sql",
 		}},
-		{"lookout", "lookout", "api_incidents", 4, []string{
+		{"lookout", "lookout", "api_incidents", 5, []string{
 			"api_incidents/internal/database/queries/incidents.sql",
 			"api_incidents/cmd/lookout/main.go",
 			"pkg/database/sql/schema/lookout.sql",

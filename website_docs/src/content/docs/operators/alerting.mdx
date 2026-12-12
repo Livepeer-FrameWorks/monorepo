@@ -139,6 +139,35 @@ abandoned after 20 attempts (about two hours), recorded as
 Activity selection and enqueue outcomes are recorded in
 `lookout_operator_activity_events_total`.
 
+## Public platform issues
+
+Publish customer-facing issues from **Platform issues** on Chartroom’s **Admin → Incidents** page.
+Save a draft, preview the public copy, and publish. Include the affected components and regions,
+the time window in UTC, and any workaround. For recording issues, state whether earlier recordings
+are still being recovered when publishing a resolution. Linking a platform alert records private
+evidence. The public issue closes when a publisher publishes a resolution.
+
+After the v0.3.19 expand migration and the Lookout and Bridge upgrades, sign in with the existing
+`platform_operator` grant to publish. The public feed works with the standard deployment config.
+For Discord delivery, store the dedicated incoming webhook as
+`LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL` in encrypted Lookout secrets. The message links use the
+deployment’s `MARKETING_PUBLIC_URL`.
+
+Use an isolated Discord channel when
+verifying a new configuration. Publish a test issue, check `/status` and Bridge’s
+`GET /v1/status/incidents`, and resolve it. Confirm the same Discord message shows the resolution
+and the status page retains the public timeline.
+
+When Discord delivery is **Failed**, restore the pinned webhook and retry. For **Needs
+reconciliation**, check the public channel for the issue permalink. Adopt the webhook message ID if
+the create succeeded, or confirm absence before allowing another create. During a control-plane
+outage, post directly to public Discord. After recovery, record that update in Lookout with **This
+update was already announced on Discord** checked.
+
+For accidental disclosure, withdraw the issue in Chartroom and verify that the feed and Discord
+message were corrected. Invalidate the public feed cache where supported. Previously viewed or copied
+messages require separate handling. Withdrawal retains the operator audit history.
+
 ## Billing and account lifecycle
 
 These warnings cover work Purser and Commodore retry on their own: provider recovery, downgrades,

@@ -22,6 +22,7 @@ type Lookout struct {
 	config.SessionRevocationProjection
 	config.Postgres
 	config.Registration
+	config.SystemTenant
 
 	CommodoreGRPCAddr          string `env:"COMMODORE_GRPC_ADDR" default:"commodore:@port(commodore.grpc)" desc:"Commodore gRPC address for background session-revocation snapshots." introduced:"v0.3.15"`
 	CommodoreGRPCTLSServerName string `env:"COMMODORE_GRPC_TLS_SERVER_NAME" desc:"TLS server name override for the Commodore revocation snapshot connection." introduced:"v0.3.15"`
@@ -58,6 +59,9 @@ type Lookout struct {
 	NotifyLegacyFallback               bool   `env:"LOOKOUT_NOTIFY_LEGACY_FALLBACK" default:"true" desc:"Use shared webhook destinations for new notifications lacking a purpose destination. Existing queued legacy rows retain their destination." introduced:"v0.3.13"`
 	OpsNotificationsDisabled           bool   `env:"LOOKOUT_OPS_NOTIFICATIONS_DISABLED" default:"false" desc:"Disable new ops notifications and purpose-specific deliveries without business fallback." introduced:"v0.3.13"`
 	BusinessPulseNotificationsDisabled bool   `env:"LOOKOUT_BUSINESS_PULSE_NOTIFICATIONS_DISABLED" default:"false" desc:"Disable new business pulse notifications and purpose-specific deliveries without ops fallback." introduced:"v0.3.13"`
+
+	PublicIssueDiscordURL string `env:"LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL" secret:"true" desc:"Dedicated Discord webhook URL for approved public platform issues. Empty disables public Discord delivery. Re-read after env reload." introduced:"v0.3.19"`
+	MarketingPublicURL    string `env:"MARKETING_PUBLIC_URL" default:"https://frameworks.network" desc:"Marketing site base URL used for public incident links in Discord. Re-read after env reload." introduced:"v0.3.19"`
 
 	SMTPHost          string `env:"SMTP_HOST" desc:"SMTP server host for incident emails. Empty fails every email delivery. Re-read after an env-file reload." introduced:"v0.3.8"`
 	SMTPPort          string `env:"SMTP_PORT" default:"587" desc:"SMTP server port for incident emails. Re-read after an env-file reload." introduced:"v0.3.8"`

@@ -36,8 +36,9 @@ type IncidentService interface {
 // Server implements lookoutpb.LookoutServiceServer.
 type Server struct {
 	lookoutpb.UnimplementedLookoutServiceServer
-	Incidents IncidentService
-	Logger    logging.Logger
+	Incidents      IncidentService
+	Logger         logging.Logger
+	PlatformIssues lookoutpb.PlatformIssueServiceServer
 }
 
 // accessFromContext derives incident authority from the authenticated call.

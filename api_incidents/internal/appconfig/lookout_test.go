@@ -106,6 +106,7 @@ func TestLookoutNotificationSettings(t *testing.T) {
 	values["LOOKOUT_NOTIFY_EMAIL_TO"] = "oncall@example.test, ,lead@example.test"
 	values["LOOKOUT_SLACK_WEBHOOK_URL"] = "https://hooks.slack.test/x"
 	values["LOOKOUT_DISCORD_WEBHOOK_URL"] = "https://discord.test/x"
+	values["MARKETING_PUBLIC_URL"] = "https://staging.example.test"
 	values["SMTP_ALLOW_INSECURE"] = "true"
 	values["WEBAPP_PUBLIC_URL"] = "https://app.example.test/"
 	values["SUPPORT_EMAIL"] = "help@example.test"
@@ -122,12 +123,16 @@ func TestLookoutNotificationSettings(t *testing.T) {
 	if cfg.WebAppURL != "https://app.example.test/" || cfg.Support() != "help@example.test" {
 		t.Fatalf("branding = %+v", cfg.EmailBranding)
 	}
+	if cfg.MarketingPublicURL != "https://staging.example.test" {
+		t.Fatalf("marketing URL = %q", cfg.MarketingPublicURL)
+	}
 }
 
 func TestLookoutWebhookURLsAreRedacted(t *testing.T) {
 	values := requiredLookout()
 	values["LOOKOUT_SLACK_WEBHOOK_URL"] = "https://hooks.slack.test/SECRET"
 	values["LOOKOUT_DISCORD_WEBHOOK_URL"] = "https://discord.test/SECRET"
+	values["LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL"] = "https://discord.com/api/webhooks/123456789012345678/SECRET"
 	opts := config.Options{Service: "lookout", Lookup: func(key string) (string, bool) {
 		v, ok := values[key]
 		return v, ok
@@ -142,7 +147,7 @@ func TestLookoutWebhookURLsAreRedacted(t *testing.T) {
 	}
 	for _, field := range described {
 		switch field.Key {
-		case "LOOKOUT_SLACK_WEBHOOK_URL", "LOOKOUT_DISCORD_WEBHOOK_URL", "LOOKOUT_ALERTMANAGER_TOKEN", "SMTP_PASSWORD", "SERVICE_TOKEN", "DATABASE_URL":
+		case "LOOKOUT_SLACK_WEBHOOK_URL", "LOOKOUT_DISCORD_WEBHOOK_URL", "LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL", "LOOKOUT_ALERTMANAGER_TOKEN", "SMTP_PASSWORD", "SERVICE_TOKEN", "DATABASE_URL":
 			if field.Value != "" && field.Value != config.RedactedValue {
 				t.Fatalf("%s is reported in clear text", field.Key)
 			}

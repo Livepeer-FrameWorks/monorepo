@@ -18,13 +18,16 @@ type Querier interface {
 	ArmIncidentPublication(ctx context.Context, arg ArmIncidentPublicationParams) error
 	AssignIncident(ctx context.Context, arg AssignIncidentParams) (LookoutIncident, error)
 	AutoResolveIncident(ctx context.Context, arg AutoResolveIncidentParams) (LookoutIncident, error)
+	BumpPlatformIssueVersion(ctx context.Context, arg BumpPlatformIssueVersionParams) (LookoutPlatformIssue, error)
 	// Drops unsettled Kafka publications of an incident that no longer belongs to
 	// the tenant. Delivered and failed rows stay as delivery history until retention.
 	CancelPendingIncidentPublications(ctx context.Context, arg CancelPendingIncidentPublicationsParams) (int64, error)
+	CancelUnsentPlatformIssueDeliveries(ctx context.Context, arg CancelUnsentPlatformIssueDeliveriesParams) error
 	ClaimDeliveryCandidates(ctx context.Context, arg ClaimDeliveryCandidatesParams) ([]ClaimDeliveryCandidatesRow, error)
 	// Platform worker claim across all tenants; it returns only opaque delivery
 	// snapshots, and the token-fenced updates below retain each row's tenant key.
 	ClaimOperatorActivityCandidates(ctx context.Context, arg ClaimOperatorActivityCandidatesParams) ([]ClaimOperatorActivityCandidatesRow, error)
+	ClaimPlatformIssueDelivery(ctx context.Context, arg ClaimPlatformIssueDeliveryParams) (LookoutPlatformIssueUpdate, error)
 	CompleteDelivery(ctx context.Context, arg CompleteDeliveryParams) (CompleteDeliveryRow, error)
 	CompleteOperatorActivity(ctx context.Context, arg CompleteOperatorActivityParams) (CompleteOperatorActivityRow, error)
 	// Firing alert counts for one page of incidents. Tenant-restricted callers pass
@@ -34,6 +37,8 @@ type Querier interface {
 	CountFiringIncidentAlerts(ctx context.Context, arg CountFiringIncidentAlertsParams) (int32, error)
 	CountIncidents(ctx context.Context, arg CountIncidentsParams) (int32, error)
 	CountTenantIncidents(ctx context.Context, arg CountTenantIncidentsParams) (int32, error)
+	CreatePlatformIssue(ctx context.Context, arg CreatePlatformIssueParams) (LookoutPlatformIssue, error)
+	CreatePlatformIssueUpdate(ctx context.Context, arg CreatePlatformIssueUpdateParams) error
 	// Platform retention across all tenants; only settled rows older than the
 	// cutoff are removed, and no tenant data is returned.
 	DeleteDeliveredOperatorActivityRows(ctx context.Context, arg DeleteDeliveredOperatorActivityRowsParams) (int64, error)
@@ -57,6 +62,7 @@ type Querier interface {
 	// outages, and abandoning the row would drop the tenant's Skipper investigation.
 	FailDelivery(ctx context.Context, arg FailDeliveryParams) (FailDeliveryRow, error)
 	FailOperatorActivity(ctx context.Context, arg FailOperatorActivityParams) (FailOperatorActivityRow, error)
+	FindPlatformIssueDiscordMessage(ctx context.Context, arg FindPlatformIssueDiscordMessageParams) (string, error)
 	// The cluster-to-owner map is keyed by cluster and has no caller tenant: it is
 	// what decides an alert's tenant, so these queries cannot filter by one.
 	GetClusterScope(ctx context.Context, clusterID string) (GetClusterScopeRow, error)
@@ -66,12 +72,15 @@ type Querier interface {
 	// this lookup is keyed by group only; the row's scope and tenant can change
 	// afterwards through RescopeIncident.
 	GetOpenIncidentByGroupKeyForUpdate(ctx context.Context, groupKey string) (LookoutIncident, error)
+	GetPlatformIssue(ctx context.Context, arg GetPlatformIssueParams) (LookoutPlatformIssue, error)
+	GetPlatformIssueOperation(ctx context.Context, arg GetPlatformIssueOperationParams) (LookoutPlatformIssueOperation, error)
 	GetTenantIncident(ctx context.Context, arg GetTenantIncidentParams) (LookoutIncident, error)
 	InsertIncident(ctx context.Context, arg InsertIncidentParams) (LookoutIncident, error)
 	InsertIncidentEvent(ctx context.Context, arg InsertIncidentEventParams) (InsertIncidentEventRow, error)
 	// A repeated (incident, report) pair hits uq_incident_events_investigation_report
 	// and inserts nothing.
 	InsertInvestigationAttachedEvent(ctx context.Context, arg InsertInvestigationAttachedEventParams) (int64, error)
+	IsVerifiedPlatformIssueEvidence(ctx context.Context, id string) (bool, error)
 	LeaseDelivery(ctx context.Context, arg LeaseDeliveryParams) (int64, error)
 	LeaseOperatorActivity(ctx context.Context, arg LeaseOperatorActivityParams) (int64, error)
 	ListIncidentAlerts(ctx context.Context, arg ListIncidentAlertsParams) ([]LookoutIncidentAlert, error)
@@ -82,6 +91,9 @@ type Querier interface {
 	// incidents must follow Quartermaster's current owner. It runs without a caller
 	// and returns only cluster IDs.
 	ListOpenIncidentClusterIDs(ctx context.Context) ([]string, error)
+	ListPlatformIssueDeliveries(ctx context.Context, arg ListPlatformIssueDeliveriesParams) ([]ListPlatformIssueDeliveriesRow, error)
+	ListPlatformIssues(ctx context.Context, arg ListPlatformIssuesParams) ([]LookoutPlatformIssue, error)
+	ListPublishedPlatformIssueUpdates(ctx context.Context, tenantID string) ([]ListPublishedPlatformIssueUpdatesRow, error)
 	ListTenantIncidents(ctx context.Context, arg ListTenantIncidentsParams) ([]LookoutIncident, error)
 	// Reconciliation holds this lock while it moves the cluster's open incidents.
 	LockClusterScopeForUpdate(ctx context.Context, clusterID string) (LockClusterScopeForUpdateRow, error)
@@ -89,23 +101,31 @@ type Querier interface {
 	// owner for the cluster waits for the incident it writes.
 	LockClusterScopeShared(ctx context.Context, clusterID string) (LockClusterScopeSharedRow, error)
 	LockIncident(ctx context.Context, arg LockIncidentParams) (LookoutIncident, error)
+	LockNextPlatformIssueDelivery(ctx context.Context, tenantID string) (LookoutPlatformIssueUpdate, error)
 	// Ownership reconciliation across all tenants: locks the open incidents of one
 	// cluster. The caller holds the cluster's scope row exclusively, so no
 	// ingestion can open or move an incident of the cluster meanwhile.
 	LockOpenClusterIncidents(ctx context.Context, clusterID string) ([]LookoutIncident, error)
+	LockPlatformIssue(ctx context.Context, arg LockPlatformIssueParams) (LookoutPlatformIssue, error)
+	LockPlatformIssueDelivery(ctx context.Context, arg LockPlatformIssueDeliveryParams) (LookoutPlatformIssueUpdate, error)
 	ManuallyResolveIncident(ctx context.Context, arg ManuallyResolveIncidentParams) (LookoutIncident, error)
 	// Records that the open incidents were moved to the scope of this revision.
 	MarkClusterScopeApplied(ctx context.Context, arg MarkClusterScopeAppliedParams) error
+	ReconcilePlatformIssueDelivery(ctx context.Context, arg ReconcilePlatformIssueDeliveryParams) error
 	// Moves an open incident to the verified owner of its cluster. The current
 	// tenant is part of the predicate, so a concurrent rescope cannot be overwritten.
 	RescopeIncident(ctx context.Context, arg RescopeIncidentParams) (LookoutIncident, error)
+	ReservePlatformIssueOperation(ctx context.Context, arg ReservePlatformIssueOperationParams) (int64, error)
 	ResolvedIncidentAlertRepeatExists(ctx context.Context, arg ResolvedIncidentAlertRepeatExistsParams) (bool, error)
+	SetPlatformIssuePublication(ctx context.Context, arg SetPlatformIssuePublicationParams) (LookoutPlatformIssue, error)
+	SettlePlatformIssueDelivery(ctx context.Context, arg SettlePlatformIssueDeliveryParams) (int64, error)
 	// Records Quartermaster's answer unless the stored answer is verified and not
 	// older. A NotFound answer (NULL source_updated_at) only replaces an unverified
 	// row: clusters are not deleted, so it never supersedes a known owner.
 	StoreVerifiedClusterScope(ctx context.Context, arg StoreVerifiedClusterScopeParams) error
 	TouchIncident(ctx context.Context, arg TouchIncidentParams) error
 	UpdateIncidentAlerting(ctx context.Context, arg UpdateIncidentAlertingParams) (LookoutIncident, error)
+	UpdatePlatformIssue(ctx context.Context, arg UpdatePlatformIssueParams) (LookoutPlatformIssue, error)
 	UpsertIncidentAlert(ctx context.Context, arg UpsertIncidentAlertParams) error
 }
 

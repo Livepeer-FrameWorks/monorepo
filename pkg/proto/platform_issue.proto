@@ -1,0 +1,115 @@
+syntax = "proto3";
+
+package lookout;
+
+option go_package = "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/lookout;lookoutpb";
+
+import "google/protobuf/timestamp.proto";
+
+service PlatformIssueService {
+  rpc ListPlatformIssues(ListPlatformIssuesRequest) returns (PlatformIssues);
+  rpc SavePlatformIssue(SavePlatformIssueRequest) returns (PlatformIssue);
+  rpc ActOnPlatformIssue(ActOnPlatformIssueRequest) returns (PlatformIssue);
+  rpc ReadPublishedPlatformIssues(ReadPublishedPlatformIssuesRequest) returns (PublishedPlatformIssues);
+}
+
+message ListPlatformIssuesRequest {
+  string before_id = 1;
+}
+
+message ReadPublishedPlatformIssuesRequest {}
+
+message PlatformIssueScope {
+  string component = 1;
+  string region = 2;
+  string impact = 3;
+}
+
+message PlatformIssueContent {
+  string kind = 1;
+  string status = 2;
+  string title = 3;
+  string impact_summary = 4;
+  string message = 5;
+  string workaround = 6;
+  repeated PlatformIssueScope scope = 7;
+  google.protobuf.Timestamp affected_from = 8;
+  google.protobuf.Timestamp affected_to = 9;
+  google.protobuf.Timestamp next_update_at = 10;
+}
+
+message PlatformIssue {
+  string id = 1;
+  string public_id = 2;
+  int32 version = 3;
+  PlatformIssueContent draft = 4;
+  repeated string linked_incident_ids = 5;
+  string owner_id = 6;
+  string internal_reference = 7;
+  int32 published_revision = 8;
+  string published_status = 9;
+  bool withdrawn = 10;
+  repeated PlatformIssueDelivery deliveries = 11;
+}
+
+message PlatformIssues {
+  repeated PlatformIssue issues = 1;
+  string next_before_id = 2;
+}
+
+message SavePlatformIssueRequest {
+  string id = 1;
+  int32 expected_version = 2;
+  string request_id = 3;
+  PlatformIssueContent content = 4;
+  bool publish = 5;
+  repeated string linked_incident_ids = 6;
+  string owner_id = 7;
+  string internal_reference = 8;
+  // Suppress Discord for an update already communicated there manually.
+  bool already_announced = 9;
+}
+
+message ActOnPlatformIssueRequest {
+  string id = 1;
+  int32 expected_version = 2;
+  string request_id = 3;
+  // retry, confirm_absent, adopt, already_announced, or withdraw.
+  string action = 4;
+  int32 revision = 5;
+  string discord_message_id = 6;
+}
+
+message PlatformIssueDelivery {
+  int32 revision = 1;
+  string state = 2;
+  string last_error = 3;
+}
+
+message PublishedPlatformIssueUpdate {
+  string status = 1;
+  string message = 2;
+  google.protobuf.Timestamp published_at = 3;
+}
+
+message PublishedPlatformIssue {
+  string public_id = 1;
+  string kind = 2;
+  string status = 3;
+  string title = 4;
+  string impact_summary = 5;
+  string workaround = 6;
+  repeated PlatformIssueScope scope = 7;
+  google.protobuf.Timestamp affected_from = 8;
+  google.protobuf.Timestamp affected_to = 9;
+  google.protobuf.Timestamp next_update_at = 10;
+  google.protobuf.Timestamp published_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  repeated PublishedPlatformIssueUpdate updates = 13;
+}
+
+message PublishedPlatformIssues {
+  google.protobuf.Timestamp checked_at = 1;
+  repeated PublishedPlatformIssue open = 2;
+  repeated PublishedPlatformIssue recent = 3;
+}

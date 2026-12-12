@@ -15,6 +15,7 @@ import {
   SectionDivider,
 } from "@/components/marketing";
 import { Section, SectionContainer } from "@/components/ui/section";
+import PublicIncidents from "./PublicIncidents";
 
 const pill = (label, cls) => <Badge className={cls}>{label}</Badge>;
 
@@ -55,20 +56,20 @@ const computeClusterRollups = (clusters) => {
 const overallFromRollups = (rollups) => {
   if (!rollups.length)
     return {
-      label: "Unknown",
+      label: "Network health unknown",
       cls: "bg-[hsl(var(--brand-comment)/0.2)] text-brand-muted border-[hsl(var(--brand-comment)/0.4)]",
     };
   const anyDown = rollups.some((r) => r.status === "down");
   const anyDegraded = rollups.some((r) => r.status === "degraded");
   if (anyDown)
-    return { label: "Partial Outage", cls: "bg-red-500/20 text-red-400 border-red-500/40" };
+    return { label: "Network partial outage", cls: "bg-red-500/20 text-red-400 border-red-500/40" };
   if (anyDegraded)
     return {
-      label: "Degraded Performance",
+      label: "Network performance degraded",
       cls: "bg-yellow-500/20 text-yellow-400 border-yellow-500/40",
     };
   return {
-    label: "All Systems Operational",
+    label: "Network operational",
     cls: "bg-green-500/20 text-green-400 border-green-500/40",
   };
 };
@@ -101,7 +102,7 @@ const statusHeroAccents = [
 const StatusPage = () => {
   const [clusters, setClusters] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [healthUnavailable, setHealthUnavailable] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(0);
 
   const rollups = useMemo(() => computeClusterRollups(clusters), [clusters]);
@@ -110,7 +111,6 @@ const StatusPage = () => {
 
   const fetchHealth = async () => {
     setLoading(true);
-    setError("");
     try {
       const status = await networkSource(
         new URL(config.gatewayUrl || "/graphql", window.location.origin).toString()
@@ -118,8 +118,9 @@ const StatusPage = () => {
       const list = status?.clusters || [];
       setClusters(Array.isArray(list) ? list : []);
       setLastUpdated(Date.now());
-    } catch (e) {
-      setError(String(e.message || e));
+      setHealthUnavailable(false);
+    } catch {
+      setHealthUnavailable(true);
     } finally {
       setLoading(false);
     }
@@ -137,13 +138,17 @@ const StatusPage = () => {
         seed="/status"
         eyebrow="Platform health"
         title="Status"
-        description="Public Beta: demo may be intermittently offline."
         align="center"
         surface="gradient"
         accents={statusHeroAccents}
       >
         <div className="flex flex-wrap items-center justify-center gap-3">
-          {pill(overall.label, overall.cls)}
+          {healthUnavailable
+            ? pill(
+                lastCheck ? "Network data stale" : "Network data unavailable",
+                "text-muted-foreground"
+              )
+            : pill(overall.label, overall.cls)}
           <span className="text-muted-foreground text-sm">
             {loading ? "Refreshing…" : `Last check: ${formatTime(lastCheck)}`}
           </span>
@@ -151,8 +156,11 @@ const StatusPage = () => {
             Refresh
           </Button>
         </div>
-        {error ? <div className="text-sm text-destructive text-center">{error}</div> : null}
       </MarketingHero>
+
+      <SectionDivider />
+
+      <PublicIncidents />
 
       <SectionDivider />
 
@@ -215,7 +223,7 @@ const StatusPage = () => {
           <HeadlineStack
             eyebrow="Methodology"
             title="How we measure health"
-            subtitle="Every status above is derived from live signals, not a hand-edited dashboard."
+            subtitle="Network coverage uses live signals from the control plane."
             align="left"
             underlineAlign="start"
           />
@@ -241,22 +249,6 @@ const StatusPage = () => {
               report into the same health model.
             </p>
           </div>
-        </SectionContainer>
-      </Section>
-
-      <SectionDivider />
-
-      <Section className="bg-brand-surface-muted">
-        <SectionContainer>
-          <MarketingBand surface="midnight" tone="neutral" texture="none" density="compact" flush>
-            <HeadlineStack
-              eyebrow="Incidents"
-              title="Recent incidents"
-              subtitle="No incidents reported. Subscribe to updates by contacting our team if you operate production workloads."
-              align="left"
-              underlineAlign="start"
-            />
-          </MarketingBand>
         </SectionContainer>
       </Section>
 

@@ -76,6 +76,8 @@ func RequireJWTAuth(secret []byte) gin.HandlerFunc {
 		ctx = context.WithValue(ctx, ctxkeys.KeyUserID, claims.UserID)
 		ctx = context.WithValue(ctx, ctxkeys.KeyTenantID, claims.TenantID)
 		ctx = context.WithValue(ctx, ctxkeys.KeyJWTToken, token)
+		ctx = context.WithValue(ctx, ctxkeys.KeyAuthType, "jwt")
+		ctx = context.WithValue(ctx, ctxkeys.KeyPlatformOperator, claims.HasRole(auth.RolePlatformOperator))
 		c.Request = c.Request.WithContext(ctx)
 
 		c.Next()

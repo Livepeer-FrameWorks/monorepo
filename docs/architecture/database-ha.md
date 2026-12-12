@@ -410,7 +410,7 @@ cluster for tables that hold a few hundred rows.
 | foghorn          | colocated   | 23                 | 37, plus 1 retired |
 | purser           | colocated   | 30                 | 66                 |
 | skipper          | distributed | 0                  | 10                 |
-| lookout          | distributed | 0                  | 7                  |
+| lookout          | distributed | 0                  | 10                 |
 | bosun            | distributed | 0                  | 9                  |
 | network_observer | distributed | 0                  | 10                 |
 

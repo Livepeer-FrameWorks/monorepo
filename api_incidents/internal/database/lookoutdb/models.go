@@ -56,3 +56,45 @@ type LookoutIncidentEvent struct {
 	Body        json.RawMessage `db:"body" json:"body"`
 	CreatedAt   time.Time       `db:"created_at" json:"created_at"`
 }
+
+type LookoutPlatformIssue struct {
+	TenantID          string          `db:"tenant_id" json:"tenant_id"`
+	ID                string          `db:"id" json:"id"`
+	PublicID          string          `db:"public_id" json:"public_id"`
+	Version           int32           `db:"version" json:"version"`
+	Draft             json.RawMessage `db:"draft" json:"draft"`
+	LinkedIncidentIds []string        `db:"linked_incident_ids" json:"linked_incident_ids"`
+	OwnerID           string          `db:"owner_id" json:"owner_id"`
+	InternalReference string          `db:"internal_reference" json:"internal_reference"`
+	PublishedRevision int32           `db:"published_revision" json:"published_revision"`
+	PublishedStatus   string          `db:"published_status" json:"published_status"`
+	PublishedAt       sql.NullTime    `db:"published_at" json:"published_at"`
+	Withdrawn         bool            `db:"withdrawn" json:"withdrawn"`
+}
+
+type LookoutPlatformIssueOperation struct {
+	TenantID    string    `db:"tenant_id" json:"tenant_id"`
+	RequestID   string    `db:"request_id" json:"request_id"`
+	IssueID     string    `db:"issue_id" json:"issue_id"`
+	ActorID     string    `db:"actor_id" json:"actor_id"`
+	Action      string    `db:"action" json:"action"`
+	Fingerprint string    `db:"fingerprint" json:"fingerprint"`
+	CreatedAt   time.Time `db:"created_at" json:"created_at"`
+}
+
+type LookoutPlatformIssueUpdate struct {
+	TenantID         string          `db:"tenant_id" json:"tenant_id"`
+	IssueID          string          `db:"issue_id" json:"issue_id"`
+	Revision         int32           `db:"revision" json:"revision"`
+	Content          json.RawMessage `db:"content" json:"content"`
+	PublishedAt      time.Time       `db:"published_at" json:"published_at"`
+	Withdrawal       bool            `db:"withdrawal" json:"withdrawal"`
+	WebhookID        string          `db:"webhook_id" json:"webhook_id"`
+	DiscordMessageID string          `db:"discord_message_id" json:"discord_message_id"`
+	DeliveryState    string          `db:"delivery_state" json:"delivery_state"`
+	Attempts         int32           `db:"attempts" json:"attempts"`
+	NextAttemptAt    time.Time       `db:"next_attempt_at" json:"next_attempt_at"`
+	LeaseToken       string          `db:"lease_token" json:"lease_token"`
+	LeaseUntil       sql.NullTime    `db:"lease_until" json:"lease_until"`
+	LastError        string          `db:"last_error" json:"last_error"`
+}

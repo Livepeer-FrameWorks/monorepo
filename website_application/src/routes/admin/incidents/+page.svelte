@@ -152,6 +152,9 @@
           <AlertIcon class="w-4 h-4 text-info" />
           <h3>Incidents{loading ? "" : ` (${totalCount})`}</h3>
         </div>
+        <Button variant="outline" href={resolve("/admin/incidents/platform")}
+          >Platform issues</Button
+        >
       </div>
       <form
         class="slab-body--padded flex flex-wrap items-center gap-3 border-b border-[hsl(var(--tn-fg-gutter)/0.3)]"

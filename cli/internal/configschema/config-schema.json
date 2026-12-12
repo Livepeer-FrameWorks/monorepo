@@ -5566,6 +5566,12 @@
           "description": "Node the instance registers under in Quartermaster."
         },
         {
+          "key": "SYSTEM_TENANT_ID",
+          "type": "string",
+          "introduced": "v0.3.0",
+          "description": "UUID of the Quartermaster-owned system tenant. Empty uses the reserved ID 00000000-0000-0000-0000-000000000001; a value that is not a UUID fails startup."
+        },
+        {
           "key": "COMMODORE_GRPC_ADDR",
           "type": "string",
           "default": "commodore:19001",
@@ -5767,6 +5773,20 @@
           "default": "false",
           "introduced": "v0.3.13",
           "description": "Disable new business pulse notifications and purpose-specific deliveries without ops fallback."
+        },
+        {
+          "key": "LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.19",
+          "description": "Dedicated Discord webhook URL for approved public platform issues. Empty disables public Discord delivery. Re-read after env reload."
+        },
+        {
+          "key": "MARKETING_PUBLIC_URL",
+          "type": "string",
+          "default": "https://frameworks.network",
+          "introduced": "v0.3.19",
+          "description": "Marketing site base URL used for public incident links in Discord. Re-read after env reload."
         },
         {
           "key": "SMTP_HOST",

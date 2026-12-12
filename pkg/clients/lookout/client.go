@@ -20,6 +20,7 @@ const DefaultServerName = "lookout.internal"
 type GRPCClient struct {
 	conn    *grpc.ClientConn
 	client  lookoutpb.LookoutServiceClient
+	issues  lookoutpb.PlatformIssueServiceClient
 	logger  logging.Logger
 	timeout time.Duration
 }
@@ -98,6 +99,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 	return &GRPCClient{
 		conn:    conn,
 		client:  lookoutpb.NewLookoutServiceClient(conn),
+		issues:  lookoutpb.NewPlatformIssueServiceClient(conn),
 		logger:  config.Logger,
 		timeout: config.Timeout,
 	}, nil

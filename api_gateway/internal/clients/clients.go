@@ -23,17 +23,18 @@ import (
 // (satisfied by the concrete *GRPCClient/*Client) so tests can inject fakes and
 // exercise resolver real paths without a live backend.
 type ServiceClients struct {
-	Bosun         bosunclient.Interface
-	Commodore     commodore.Interface
-	Deckhand      deckhand.Interface
-	Decklog       decklog.Interface
-	Lookout       lookoutclient.Interface
-	Navigator     navclient.Interface
-	Periscope     periscope.Interface
-	Purser        purser.Interface
-	Quartermaster quartermaster.Interface
-	Signalman     signalman.Interface
-	Skipper       skipperclient.Interface
+	Bosun          bosunclient.Interface
+	Commodore      commodore.Interface
+	Deckhand       deckhand.Interface
+	Decklog        decklog.Interface
+	Lookout        lookoutclient.Interface
+	PlatformIssues lookoutclient.PlatformIssueClient
+	Navigator      navclient.Interface
+	Periscope      periscope.Interface
+	Purser         purser.Interface
+	Quartermaster  quartermaster.Interface
+	Signalman      signalman.Interface
+	Skipper        skipperclient.Interface
 }
 
 // Endpoint is one downstream gRPC service.
@@ -293,6 +294,7 @@ func NewServiceClients(cfg Config) (*ServiceClients, error) {
 	}
 	if lookoutClient != nil {
 		sc.Lookout = lookoutClient
+		sc.PlatformIssues = lookoutClient
 	}
 	if bosunClient != nil {
 		sc.Bosun = bosunClient

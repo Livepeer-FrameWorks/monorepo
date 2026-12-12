@@ -1000,6 +1000,7 @@ Read by `api_incidents/cmd/lookout`.
 | `DATABASE_URL` | string |  | required, secret | v0.3.0 | Connection URL for this service's PostgreSQL or YugabyteDB database. |
 | `CLUSTER_ID` | string |  |  | v0.3.0 | Cluster the instance registers under in Quartermaster. Empty lets Quartermaster resolve it. |
 | `NODE_ID` | string |  |  | v0.3.0 | Node the instance registers under in Quartermaster. |
+| `SYSTEM_TENANT_ID` | string |  |  | v0.3.0 | UUID of the Quartermaster-owned system tenant. Empty uses the reserved ID 00000000-0000-0000-0000-000000000001; a value that is not a UUID fails startup. |
 | `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.15 | Commodore gRPC address for background session-revocation snapshots. |
 | `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.15 | TLS server name override for the Commodore revocation snapshot connection. |
 | `EMAIL_LOGO_URL` | string |  |  | v0.3.10 | Absolute URL of the logo image in outgoing emails. Empty uses the light logomark served under WEBAPP_PUBLIC_URL. |
@@ -1030,6 +1031,8 @@ Read by `api_incidents/cmd/lookout`.
 | `LOOKOUT_NOTIFY_LEGACY_FALLBACK` | boolean | `true` |  | v0.3.13 | Use shared webhook destinations for new notifications lacking a purpose destination. Existing queued legacy rows retain their destination. |
 | `LOOKOUT_OPS_NOTIFICATIONS_DISABLED` | boolean | `false` |  | v0.3.13 | Disable new ops notifications and purpose-specific deliveries without business fallback. |
 | `LOOKOUT_BUSINESS_PULSE_NOTIFICATIONS_DISABLED` | boolean | `false` |  | v0.3.13 | Disable new business pulse notifications and purpose-specific deliveries without ops fallback. |
+| `LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL` | string |  | secret | v0.3.19 | Dedicated Discord webhook URL for approved public platform issues. Empty disables public Discord delivery. Re-read after env reload. |
+| `MARKETING_PUBLIC_URL` | string | `https://frameworks.network` |  | v0.3.19 | Marketing site base URL used for public incident links in Discord. Re-read after env reload. |
 | `SMTP_HOST` | string |  |  | v0.3.8 | SMTP server host for incident emails. Empty fails every email delivery. Re-read after an env-file reload. |
 | `SMTP_PORT` | string | `587` |  | v0.3.8 | SMTP server port for incident emails. Re-read after an env-file reload. |
 | `SMTP_USER` | string |  |  | v0.3.8 | SMTP user for incident emails. Re-read after an env-file reload. |
