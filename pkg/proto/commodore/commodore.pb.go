@@ -9777,11 +9777,14 @@ func (x *VerifyEmailRequest) GetToken() string {
 }
 
 type VerifyEmailResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Success       bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
-	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Success bool                   `protobuf:"varint,1,opt,name=success,proto3" json:"success,omitempty"`
+	Message string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	// The link was already used to verify this account, which stays verified.
+	// success is true; nothing changed.
+	AlreadyVerified bool `protobuf:"varint,3,opt,name=already_verified,json=alreadyVerified,proto3" json:"already_verified,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *VerifyEmailResponse) Reset() {
@@ -9826,6 +9829,13 @@ func (x *VerifyEmailResponse) GetMessage() string {
 		return x.Message
 	}
 	return ""
+}
+
+func (x *VerifyEmailResponse) GetAlreadyVerified() bool {
+	if x != nil {
+		return x.AlreadyVerified
+	}
+	return false
 }
 
 type ResendVerificationRequest struct {
@@ -21142,10 +21152,11 @@ const file_commodore_proto_rawDesc = "" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12#\n" +
 	"\rrevoked_count\x18\x02 \x01(\x05R\frevokedCount\"*\n" +
 	"\x12VerifyEmailRequest\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\"I\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\"t\n" +
 	"\x13VerifyEmailResponse\x12\x18\n" +
 	"\asuccess\x18\x01 \x01(\bR\asuccess\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"Z\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\x12)\n" +
+	"\x10already_verified\x18\x03 \x01(\bR\x0falreadyVerified\"Z\n" +
 	"\x19ResendVerificationRequest\x12\x14\n" +
 	"\x05email\x18\x01 \x01(\tR\x05email\x12'\n" +
 	"\x0fturnstile_token\x18\x02 \x01(\tR\x0eturnstileToken\"P\n" +

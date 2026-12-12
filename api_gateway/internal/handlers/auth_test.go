@@ -216,6 +216,36 @@ func TestVerifyEmailAcceptsTokenOnlyInJSONBody(t *testing.T) {
 	}
 }
 
+// A reused verification link answers 200 with already_verified so the page
+// can send the person to sign in; an invalid token stays a 400.
+func TestVerifyEmailReportsAlreadyVerifiedAccount(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name       string
+		resp       *commodorepb.VerifyEmailResponse
+		wantStatus int
+		wantBody   string
+	}{
+		{"reused link", &commodorepb.VerifyEmailResponse{Success: true, AlreadyVerified: true, Message: "email already verified"}, http.StatusOK, `"already_verified":true`},
+		{"invalid token", &commodorepb.VerifyEmailResponse{Success: false, Message: "invalid or expired verification token"}, http.StatusBadRequest, `invalid or expired verification token`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &clientstest.FakeCommodore{
+				VerifyEmailFn: func(context.Context, string) (*commodorepb.VerifyEmailResponse, error) { return tc.resp, nil },
+			}
+			h := &AuthHandlers{commodore: fake, logger: logging.NewLogger()}
+			recorder := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(recorder)
+			c.Request = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/auth/verify", strings.NewReader(`{"token":"link-token"}`))
+			c.Request.Header.Set("Content-Type", "application/json")
+			h.VerifyEmail()(c)
+			if recorder.Code != tc.wantStatus || !strings.Contains(recorder.Body.String(), tc.wantBody) {
+				t.Fatalf("status = %d, body = %s; want %d with %s", recorder.Code, recorder.Body.String(), tc.wantStatus, tc.wantBody)
+			}
+		})
+	}
+}
+
 func TestRecoveryHandlersForwardTurnstileTokens(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	var resendToken, forgotToken string

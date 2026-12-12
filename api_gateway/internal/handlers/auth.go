@@ -607,8 +607,9 @@ func (h *AuthHandlers) VerifyEmail() gin.HandlerFunc {
 		}
 
 		c.JSON(http.StatusOK, gin.H{
-			"success": resp.Success,
-			"message": resp.Message,
+			"success":          resp.Success,
+			"already_verified": resp.GetAlreadyVerified(),
+			"message":          resp.Message,
 		})
 	}
 }

@@ -11,7 +11,7 @@
   import { Turnstile } from "svelte-turnstile";
   import { SvelteURLSearchParams } from "svelte/reactivity";
 
-  let verificationStatus = $state<"pending" | "success" | "error">("pending");
+  let verificationStatus = $state<"pending" | "success" | "already-verified" | "error">("pending");
   let message = $state("");
   let loading = $state(false);
   let signInHref = $state<string>(resolve("/login"));
@@ -68,7 +68,10 @@
 
         const data = await response.json();
 
-        if (response.ok) {
+        if (response.ok && data.already_verified) {
+          verificationStatus = "already-verified";
+          message = "This email address is already verified. Sign in to continue.";
+        } else if (response.ok) {
           verificationStatus = "success";
           message = data.message || "Your email has been verified successfully!";
         } else {
@@ -161,6 +164,21 @@
         </div>
         <div class="slab-actions">
           <Button href={signInHref} class="w-full justify-center">Continue to Sign In</Button>
+        </div>
+      </div>
+    {:else if verificationStatus === "already-verified"}
+      <div class="slab">
+        <div class="slab-header">
+          <div class="flex items-center gap-2">
+            <CheckCircleIcon class="w-4 h-4 text-success" />
+            <h3>Already Verified</h3>
+          </div>
+        </div>
+        <div class="slab-body--padded">
+          <p class="text-muted-foreground">{message}</p>
+        </div>
+        <div class="slab-actions">
+          <Button href={signInHref} class="w-full justify-center">Sign In</Button>
         </div>
       </div>
     {:else if verificationStatus === "error"}

@@ -2323,6 +2323,11 @@ WHERE EXISTS (
 CREATE INDEX IF NOT EXISTS idx_commodore_users_verification_token
     ON commodore.users(verification_token)
     WHERE verification_token IS NOT NULL AND verified = false;
+-- A verified row keeps the hash of the link that verified it, so a repeated
+-- click on that link reads as already verified instead of invalid.
+CREATE INDEX IF NOT EXISTS idx_commodore_users_verified_verification_token
+    ON commodore.users(verification_token)
+    WHERE verification_token IS NOT NULL AND verified = true;
 
 -- Gateway replicas backfill recent sign-outs across tenants by this column.
 CREATE INDEX IF NOT EXISTS idx_commodore_users_sessions_revoked_at

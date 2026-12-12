@@ -1882,6 +1882,9 @@ message VerifyEmailRequest {
 message VerifyEmailResponse {
   bool success = 1;
   string message = 2;
+  // The link was already used to verify this account, which stays verified.
+  // success is true; nothing changed.
+  bool already_verified = 3;
 }
 
 message ResendVerificationRequest {

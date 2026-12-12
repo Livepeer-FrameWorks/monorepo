@@ -80,6 +80,17 @@ func TestAccountRecoveryWalletRepository_RealPG(t *testing.T) {
 	if err != nil || !resend.Verified || resend.TokenExpiresAt.Valid {
 		t.Fatalf("verified user=%#v err=%v", resend, err)
 	}
+	// The used link no longer verifies, but reads as already verified; any
+	// other token does not.
+	if _, err := q.GetVerificationUser(ctx, sql.NullString{String: verificationHash, Valid: true}); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("used verification token still matched a pending user: %v", err)
+	}
+	if used, err := q.IsVerificationTokenOfVerifiedUser(ctx, verificationHash); err != nil || !used {
+		t.Fatalf("used verification token of a verified user = %v, %v; want true", used, err)
+	}
+	if used, err := q.IsVerificationTokenOfVerifiedUser(ctx, "rotated-verification-hash"); err != nil || used {
+		t.Fatalf("unknown verification token = %v, %v; want false", used, err)
+	}
 
 	newVerificationHash := "new-verification-hash"
 	updated, err := q.UpdateVerificationTokenIfAllowed(ctx, UpdateVerificationTokenIfAllowedParams{

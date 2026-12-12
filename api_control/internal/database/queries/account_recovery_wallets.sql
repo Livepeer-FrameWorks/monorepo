@@ -6,9 +6,12 @@ WHERE verification_token = $1
   AND token_expires_at > NOW();
 
 -- name: VerifyUserEmail :execrows
+-- The used token hash stays on the verified row so a repeated click on the
+-- same link can be told apart from an invalid token (see
+-- IsVerificationTokenOfVerifiedUser). GetVerificationUser only matches
+-- unverified rows, so the kept hash never verifies anything again.
 UPDATE commodore.users
 SET verified = true,
-    verification_token = NULL,
     token_expires_at = NULL,
     updated_at = NOW()
 WHERE id = sqlc.arg(id)
@@ -16,6 +19,14 @@ WHERE id = sqlc.arg(id)
   AND verification_token = sqlc.arg(verification_token)
   AND verified = FALSE
   AND token_expires_at > NOW();
+
+-- name: IsVerificationTokenOfVerifiedUser :one
+SELECT EXISTS (
+    SELECT 1
+    FROM commodore.users
+    WHERE verification_token = sqlc.arg(verification_token)::text
+      AND verified = true
+)::boolean AS verified;
 
 -- name: GetVerificationResendUser :one
 SELECT id, tenant_id::text AS tenant_id, COALESCE(verified, false)::boolean AS verified, token_expires_at

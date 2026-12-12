@@ -5931,10 +5931,7 @@ func (s *CommodoreServer) VerifyEmail(ctx context.Context, req *commodorepb.Veri
 	verificationUser, err := queries.GetVerificationUser(ctx, sql.NullString{String: tokenHash, Valid: true})
 
 	if errors.Is(err, sql.ErrNoRows) {
-		return &commodorepb.VerifyEmailResponse{
-			Success: false,
-			Message: "invalid or expired verification token",
-		}, nil
+		return s.verifyEmailTokenNotPending(ctx, queries, tokenHash)
 	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "database error: %v", err)
@@ -5959,15 +5956,35 @@ func (s *CommodoreServer) VerifyEmail(ctx context.Context, req *commodorepb.Veri
 		return nil, status.Errorf(codes.Internal, "failed to verify email: %v", err)
 	}
 	if rowsAffected == 0 {
-		return &commodorepb.VerifyEmailResponse{
-			Success: false,
-			Message: "invalid or expired verification token",
-		}, nil
+		// A concurrent click on the same link may have verified the row.
+		return s.verifyEmailTokenNotPending(ctx, queries, tokenHash)
 	}
 
 	return &commodorepb.VerifyEmailResponse{
 		Success: true,
 		Message: "email verified successfully",
+	}, nil
+}
+
+// verifyEmailTokenNotPending answers a verification token that matches no
+// pending account. A verified account keeps the hash of the link that verified
+// it, so a repeated click on that link reports the account as already
+// verified; any other token stays invalid.
+func (s *CommodoreServer) verifyEmailTokenNotPending(ctx context.Context, queries *commodoredb.Queries, tokenHash string) (*commodorepb.VerifyEmailResponse, error) {
+	used, err := queries.IsVerificationTokenOfVerifiedUser(ctx, tokenHash)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "database error: %v", err)
+	}
+	if used {
+		return &commodorepb.VerifyEmailResponse{
+			Success:         true,
+			AlreadyVerified: true,
+			Message:         "email already verified",
+		}, nil
+	}
+	return &commodorepb.VerifyEmailResponse{
+		Success: false,
+		Message: "invalid or expired verification token",
 	}, nil
 }
 

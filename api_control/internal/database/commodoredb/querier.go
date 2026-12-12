@@ -381,6 +381,7 @@ type Querier interface {
 	IsDVRChapterPlaybackTarget(ctx context.Context, arg IsDVRChapterPlaybackTargetParams) (bool, error)
 	IsTenantAccountClosed(ctx context.Context, tenantID string) (bool, error)
 	IsTenantSuspended(ctx context.Context, tenantID string) (bool, error)
+	IsVerificationTokenOfVerifiedUser(ctx context.Context, verificationToken string) (bool, error)
 	KnownSessionDevice(ctx context.Context, arg KnownSessionDeviceParams) (bool, error)
 	LeaseAccountEmail(ctx context.Context, arg LeaseAccountEmailParams) (sql.NullString, error)
 	LeaseInvalidation(ctx context.Context, arg LeaseInvalidationParams) error
@@ -855,6 +856,10 @@ type Querier interface {
 	// a deactivated account. touch_due says whether last_used_at is old enough for
 	// TouchAPITokenLastUsed to write it.
 	ValidateAPITokenContext(ctx context.Context, tokenHash string) (ValidateAPITokenContextRow, error)
+	// The used token hash stays on the verified row so a repeated click on the
+	// same link can be told apart from an invalid token (see
+	// IsVerificationTokenOfVerifiedUser). GetVerificationUser only matches
+	// unverified rows, so the kept hash never verifies anything again.
 	VerifyUserEmail(ctx context.Context, arg VerifyUserEmailParams) (int64, error)
 	// The revision moves, so a worker that lost its lease cannot settle the row.
 	WithdrawTenantIngestStop(ctx context.Context, arg WithdrawTenantIngestStopParams) error

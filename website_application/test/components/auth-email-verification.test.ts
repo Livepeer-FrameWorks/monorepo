@@ -41,6 +41,30 @@ describe("email verification link", () => {
     expect(window.location.href).not.toContain(token);
   });
 
+  it("shows an already-verified account a sign-in prompt instead of an error", async () => {
+    const pathname = resolve("/verify-email");
+    window.history.replaceState({}, "", `${pathname}#token=used-token`);
+    page.url = pageURL(pathname);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          success: true,
+          already_verified: true,
+          message: "email already verified",
+        }),
+      })
+    );
+
+    render(VerifyEmailPage);
+
+    await waitFor(() => expect(screen.getByText("Already Verified")).toBeTruthy());
+    expect(screen.getByText(/already verified\. Sign in to continue/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Sign In" })).toBeTruthy();
+    expect(screen.queryByText("Verification Failed")).toBeNull();
+  });
+
   it("accepts a password-reset fragment without leaving its token in the URL", async () => {
     const token = "test-reset-token";
     const pathname = resolve("/reset-password");

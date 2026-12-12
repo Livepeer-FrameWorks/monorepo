@@ -192,6 +192,44 @@ func TestVerifyEmailKeepsIdentityPendingUntilFreeSetupSucceeds(t *testing.T) {
 	}
 }
 
+// A second click on a used verification link reports the account as already
+// verified without touching it; a token no verified account used stays
+// invalid.
+func TestVerifyEmailReusedLinkReportsAlreadyVerified(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		usedByVerified  bool
+		wantSuccess     bool
+		alreadyVerified bool
+	}{
+		{name: "same link after verification", usedByVerified: true, wantSuccess: true, alreadyVerified: true},
+		{name: "unknown token", usedByVerified: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, mock, done := newMockServer(t)
+			defer done()
+			tokenHash := hashToken("link-token")
+			mock.ExpectQuery("SELECT id, tenant_id FROM commodore.users").
+				WithArgs(tokenHash).
+				WillReturnError(sql.ErrNoRows)
+			mock.ExpectQuery("SELECT EXISTS").
+				WithArgs(tokenHash).
+				WillReturnRows(sqlmock.NewRows([]string{"verified"}).AddRow(tc.usedByVerified))
+
+			resp, err := s.VerifyEmail(context.Background(), &commodorepb.VerifyEmailRequest{Token: "link-token"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.GetSuccess() != tc.wantSuccess || resp.GetAlreadyVerified() != tc.alreadyVerified {
+				t.Fatalf("response = %+v, want success=%v already_verified=%v", resp, tc.wantSuccess, tc.alreadyVerified)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestResendVerificationDoesNotRevealAccountState(t *testing.T) {
 	tests := []struct {
 		name string

@@ -252,6 +252,22 @@ func (q *Queries) InsertWalletChallenge(ctx context.Context, arg InsertWalletCha
 	return err
 }
 
+const isVerificationTokenOfVerifiedUser = `-- name: IsVerificationTokenOfVerifiedUser :one
+SELECT EXISTS (
+    SELECT 1
+    FROM commodore.users
+    WHERE verification_token = $1::text
+      AND verified = true
+)::boolean AS verified
+`
+
+func (q *Queries) IsVerificationTokenOfVerifiedUser(ctx context.Context, verificationToken string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isVerificationTokenOfVerifiedUser, verificationToken)
+	var verified bool
+	err := row.Scan(&verified)
+	return verified, err
+}
+
 const linkUserEmail = `-- name: LinkUserEmail :exec
 UPDATE commodore.users
 SET email = $1,
@@ -553,7 +569,6 @@ func (q *Queries) UserOwnsWallet(ctx context.Context, arg UserOwnsWalletParams) 
 const verifyUserEmail = `-- name: VerifyUserEmail :execrows
 UPDATE commodore.users
 SET verified = true,
-    verification_token = NULL,
     token_expires_at = NULL,
     updated_at = NOW()
 WHERE id = $1
@@ -569,6 +584,10 @@ type VerifyUserEmailParams struct {
 	VerificationToken sql.NullString `db:"verification_token" json:"verification_token"`
 }
 
+// The used token hash stays on the verified row so a repeated click on the
+// same link can be told apart from an invalid token (see
+// IsVerificationTokenOfVerifiedUser). GetVerificationUser only matches
+// unverified rows, so the kept hash never verifies anything again.
 func (q *Queries) VerifyUserEmail(ctx context.Context, arg VerifyUserEmailParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, verifyUserEmail, arg.ID, arg.TenantID, arg.VerificationToken)
 	if err != nil {
