@@ -31,6 +31,9 @@ WHERE COALESCE(a.backend_id, '') = ''
        OR COALESCE(NULLIF(TRIM(a.storage_cluster_id), ''), NULLIF(TRIM(a.origin_cluster_id), ''), sqlc.arg(local_cluster_id)::text)
           = sqlc.arg(local_cluster_id)::text);
 
+-- Pages by artifact_hash after after_hash. Rows the purge cannot free stay in
+-- the table, so the purge pages past them instead of rereading the same first
+-- page.
 -- name: ListPurgeableArtifacts :many
 SELECT a.artifact_hash, a.artifact_type, a.tenant_id::text,
        COALESCE(a.stream_internal_name, '')::text AS stream_internal_name,
@@ -59,9 +62,11 @@ WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
       WHERE an.artifact_hash = a.artifact_hash
         AND an.is_orphaned = false
   )
-ORDER BY a.updated_at
-LIMIT 1000;
+  AND a.artifact_hash > sqlc.arg(after_hash)::text
+ORDER BY a.artifact_hash
+LIMIT sqlc.arg(page_limit);
 
+-- Pages by artifact_hash after after_hash, like ListPurgeableArtifacts.
 -- name: ListPurgeableLocalArtifacts :many
 SELECT a.artifact_hash, a.artifact_type, a.tenant_id::text,
        COALESCE(a.stream_internal_name, '')::text AS stream_internal_name,
@@ -91,8 +96,9 @@ WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
         AND an.is_orphaned = false
   )
   AND a.backend_id = sqlc.arg(backend_id)::text
-ORDER BY a.updated_at
-LIMIT 1000;
+  AND a.artifact_hash > sqlc.arg(after_hash)::text
+ORDER BY a.artifact_hash
+LIMIT sqlc.arg(page_limit);
 
 -- name: DeletePurgedArtifact :exec
 DELETE FROM foghorn.artifacts

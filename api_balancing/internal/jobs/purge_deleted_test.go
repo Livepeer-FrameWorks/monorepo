@@ -385,7 +385,7 @@ func TestPurge_ClipUsesFormatColumnFromRow(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}).
 		AddRow("clip-1", "clip", "tenant-a", "stream-x", "webm", "", "", "", "", "", "", "", "", false, "backend-eu", "deleted")
 	expectMarkFailedDeleted(mock)
-	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu").WillReturnRows(rows)
+	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(rows)
 	expectThumbnailCleanup(mock, "tenant-a", "clip-1")
 	mock.ExpectExec("DELETE FROM foghorn.artifacts").WithArgs("clip-1", "tenant-a").WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -415,7 +415,7 @@ func TestPurge_DVRDeletesPrefix(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}).
 		AddRow("dvr-1", "dvr", "tenant-a", "stream-x", "", "", "", "", "", "", "", "", "", false, "backend-eu", "deleted")
 	expectMarkFailedDeleted(mock)
-	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu").WillReturnRows(rows)
+	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(rows)
 	expectThumbnailCleanup(mock, "tenant-a", "dvr-1")
 	mock.ExpectExec("DELETE FROM foghorn.artifacts").WithArgs("dvr-1", "tenant-a").WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -442,7 +442,7 @@ func TestPurge_VODUsesS3KeyFromMetadataJoin(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}).
 		AddRow("vod-1", "vod", "tenant-a", "", "", "", "", "vod/tenant-a/vod-1/movie.mp4", "", "", "", "", "", false, "backend-eu", "deleted")
 	expectMarkFailedDeleted(mock)
-	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu").WillReturnRows(rows)
+	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(rows)
 	expectThumbnailCleanup(mock, "tenant-a", "vod-1")
 	mock.ExpectExec("DELETE FROM foghorn.artifacts").WithArgs("vod-1", "tenant-a").WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -468,7 +468,7 @@ func TestPurge_S3FailureKeepsRow(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}).
 		AddRow("clip-1", "clip", "tenant-a", "stream-x", "mp4", "", "", "", "", "", "", "", "", false, "backend-eu", "deleted")
 	expectMarkFailedDeleted(mock)
-	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu").WillReturnRows(rows)
+	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(rows)
 	// NO ExpectExec for DELETE FROM foghorn.artifacts — must not be called.
 	expectStaleNodeRowsCleanup(mock)
 
@@ -492,7 +492,7 @@ func TestPurge_MissingTargetOnDeletedDropsRow(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}).
 		AddRow("vod-2", "vod", "tenant-a", "", "", "", "", "", "", "", "", "", "", false, "backend-eu", "deleted")
 	expectMarkFailedDeleted(mock)
-	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu").WillReturnRows(rows)
+	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(rows)
 	expectThumbnailCleanup(mock, "tenant-a", "vod-2")
 	mock.ExpectExec("DELETE FROM foghorn.artifacts").WithArgs("vod-2", "tenant-a").WillReturnResult(sqlmock.NewResult(0, 1))
 
@@ -522,7 +522,7 @@ func TestPurge_FailedRowMarkedDeletedBeforeReap(t *testing.T) {
 	// The failed→deleted transition MUST run.
 	expectMarkFailedDeleted(mock)
 	// The deleted sweep (coverage-gated) returns nothing for the just-marked row.
-	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu").WillReturnRows(
+	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(
 		sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}),
 	)
 	// NO ExpectExec for DELETE FROM foghorn.artifacts — nothing is reaped this cycle.
@@ -550,7 +550,7 @@ func TestPurge_CoverageGateInSelect(t *testing.T) {
 	expectMarkFailedDeleted(mock)
 	// The expectation matches only if the SELECT contains the coverage gate.
 	mock.ExpectQuery(`(?s)catalog_synced_rev >= a.catalog_revision.*LIMIT`).
-		WithArgs("720h0m0s", "backend-eu").
+		WithArgs("720h0m0s", "backend-eu", "", purgePageSize).
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}))
 	expectStaleNodeRowsCleanup(mock)
 
@@ -572,8 +572,8 @@ func TestPurge_ExcludesRemoteRowsWhenDeleteDisabled(t *testing.T) {
 	expectMarkFailedDeleted(mock)
 	// The sweep claims ONLY rows recorded on this cell's store (backend_id = $2), ordered oldest-first. A remote-store
 	// row (different backend_id) is never selected, so it can't be reaped here nor starve local reaping.
-	mock.ExpectQuery(`(?s)a.backend_id = \$2.*ORDER BY a.updated_at`).
-		WithArgs("720h0m0s", "backend-eu").
+	mock.ExpectQuery(`(?s)a.backend_id = \$2.*ORDER BY a.artifact_hash`).
+		WithArgs("720h0m0s", "backend-eu", "", purgePageSize).
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}))
 	expectStaleNodeRowsCleanup(mock)
 
@@ -604,8 +604,8 @@ func TestPurge_BackendAffinityFiltersForeignRows(t *testing.T) {
 
 	expectStaleUploadingNoRows(mock)
 	expectMarkFailedDeleted(mock)
-	mock.ExpectQuery(`(?s)a.backend_id = \$2.*ORDER BY a.updated_at`).
-		WithArgs("720h0m0s", "backend-eu").
+	mock.ExpectQuery(`(?s)a.backend_id = \$2.*ORDER BY a.artifact_hash`).
+		WithArgs("720h0m0s", "backend-eu", "", purgePageSize).
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}))
 	expectStaleNodeRowsCleanup(mock)
 
@@ -635,9 +635,9 @@ func TestPurge_ReapsAllWhenDeleteEnabled(t *testing.T) {
 
 	expectStaleUploadingNoRows(mock)
 	expectMarkFailedDeleted(mock)
-	// Only the retention interval is bound — no $2 filter.
+	// No backend filter: only the retention interval and the page cursor are bound.
 	mock.ExpectQuery("FROM foghorn.artifacts a").
-		WithArgs("720h0m0s").
+		WithArgs("720h0m0s", "", purgePageSize).
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}))
 	expectStaleNodeRowsCleanup(mock)
 
@@ -724,7 +724,7 @@ func TestPurge_StaleUploadingAborts(t *testing.T) {
 
 	// No rows for the deleted sweep.
 	expectMarkFailedDeleted(mock)
-	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu").WillReturnRows(
+	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(
 		sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}),
 	)
 
@@ -751,7 +751,7 @@ func TestPurge_RemoteStaleUploadingSkipped(t *testing.T) {
 	// No abort, no claim — remote rows skip+log.
 
 	expectMarkFailedDeleted(mock)
-	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu").WillReturnRows(
+	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(
 		sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}),
 	)
 	expectStaleNodeRowsCleanup(mock)

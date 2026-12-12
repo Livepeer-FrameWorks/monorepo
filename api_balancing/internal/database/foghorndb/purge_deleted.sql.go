@@ -367,9 +367,16 @@ WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
       WHERE an.artifact_hash = a.artifact_hash
         AND an.is_orphaned = false
   )
-ORDER BY a.updated_at
-LIMIT 1000
+  AND a.artifact_hash > $2::text
+ORDER BY a.artifact_hash
+LIMIT $3
 `
+
+type ListPurgeableArtifactsParams struct {
+	RetentionInterval string `db:"retention_interval" json:"retention_interval"`
+	AfterHash         string `db:"after_hash" json:"after_hash"`
+	PageLimit         int32  `db:"page_limit" json:"page_limit"`
+}
 
 type ListPurgeableArtifactsRow struct {
 	ArtifactHash        string         `db:"artifact_hash" json:"artifact_hash"`
@@ -390,8 +397,11 @@ type ListPurgeableArtifactsRow struct {
 	Status              sql.NullString `db:"status" json:"status"`
 }
 
-func (q *Queries) ListPurgeableArtifacts(ctx context.Context, retentionInterval string) ([]ListPurgeableArtifactsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPurgeableArtifacts, retentionInterval)
+// Pages by artifact_hash after after_hash. Rows the purge cannot free stay in
+// the table, so the purge pages past them instead of rereading the same first
+// page.
+func (q *Queries) ListPurgeableArtifacts(ctx context.Context, arg ListPurgeableArtifactsParams) ([]ListPurgeableArtifactsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPurgeableArtifacts, arg.RetentionInterval, arg.AfterHash, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -459,13 +469,16 @@ WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
         AND an.is_orphaned = false
   )
   AND a.backend_id = $2::text
-ORDER BY a.updated_at
-LIMIT 1000
+  AND a.artifact_hash > $3::text
+ORDER BY a.artifact_hash
+LIMIT $4
 `
 
 type ListPurgeableLocalArtifactsParams struct {
 	RetentionInterval string `db:"retention_interval" json:"retention_interval"`
 	BackendID         string `db:"backend_id" json:"backend_id"`
+	AfterHash         string `db:"after_hash" json:"after_hash"`
+	PageLimit         int32  `db:"page_limit" json:"page_limit"`
 }
 
 type ListPurgeableLocalArtifactsRow struct {
@@ -487,8 +500,14 @@ type ListPurgeableLocalArtifactsRow struct {
 	Status              sql.NullString `db:"status" json:"status"`
 }
 
+// Pages by artifact_hash after after_hash, like ListPurgeableArtifacts.
 func (q *Queries) ListPurgeableLocalArtifacts(ctx context.Context, arg ListPurgeableLocalArtifactsParams) ([]ListPurgeableLocalArtifactsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPurgeableLocalArtifacts, arg.RetentionInterval, arg.BackendID)
+	rows, err := q.db.QueryContext(ctx, listPurgeableLocalArtifacts,
+		arg.RetentionInterval,
+		arg.BackendID,
+		arg.AfterHash,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

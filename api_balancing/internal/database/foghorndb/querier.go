@@ -702,7 +702,11 @@ type Querier interface {
 	// An attempt whose completion still holds its publish lease is in flight, not crashed.
 	ListPublishingThumbnailAttempts(ctx context.Context, limit int32) ([]ListPublishingThumbnailAttemptsRow, error)
 	ListPurgeableAdmissionEffectFences(ctx context.Context, fences json.RawMessage) ([]ListPurgeableAdmissionEffectFencesRow, error)
-	ListPurgeableArtifacts(ctx context.Context, retentionInterval string) ([]ListPurgeableArtifactsRow, error)
+	// Pages by artifact_hash after after_hash. Rows the purge cannot free stay in
+	// the table, so the purge pages past them instead of rereading the same first
+	// page.
+	ListPurgeableArtifacts(ctx context.Context, arg ListPurgeableArtifactsParams) ([]ListPurgeableArtifactsRow, error)
+	// Pages by artifact_hash after after_hash, like ListPurgeableArtifacts.
 	ListPurgeableLocalArtifacts(ctx context.Context, arg ListPurgeableLocalArtifactsParams) ([]ListPurgeableLocalArtifactsRow, error)
 	// The dispatcher is a cluster-wide scheduler. These identities are subsequently
 	// checked against node liveness and terminalized in tenant-bound transactions.
