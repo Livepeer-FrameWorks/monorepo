@@ -6648,6 +6648,7 @@ Result of a postpaid tier change. appliedTier identifies a committed upgrade. pe
 - **appliedTier**: `BillingTier` ([BillingTier](/builders/api-schema/billing-types/#billingtier)) — The active tier after the upgrade&#39;s billing boundary commits.
 - **pendingTier**: `BillingTier` ([BillingTier](/builders/api-schema/billing-types/#billingtier)) — The target of a pending upgrade or scheduled downgrade.
 - **effectiveAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When a scheduled downgrade will take effect.
+- **planChoiceVersion**: `Int` — The subscription&#39;s planChoiceVersion after this choice.
 
 ## ChangeBillingTierResult
 
@@ -7272,6 +7273,7 @@ Stripe Checkout Session - redirect URL for hosted checkout.
 - **pendingEffectiveAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **pendingReason**: `String` — Why pendingTier is set: downgrade (applies at pendingEffectiveAt; see BillingLifecycle.pendingTierState), tier_upgrade (a paid upgrade being confirmed) or stripe_checkout (a checkout awaiting payment).
 - **presentmentCurrency**: `Currency!` ([Currency](/builders/api-schema/billing-types/#currency)) — Currency the tenant is invoiced and charged in (EUR, USD, GBP), derived from the billing country. The prepaid ledger is always EUR.
+- **planChoiceVersion**: `Int!` — Counts committed plan choices. Pass it to changeBillingTier as expectedPlanVersion.
 - **createdAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - **updatedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 
@@ -7684,11 +7686,13 @@ usageRecordsConnection(
 
 ### Mutation.changeBillingTier
 
-Change the postpaid billing tier. Upgrades start a fresh month and offset the replacement fee with the unused retained paid old fee, capped at the replacement price, without cash refund or spendable balance. Provider or metering reconciliation can leave them pending. Enterprise purchases and moves to a higher tier with a lower base price require an operator arrangement. Downgrades take effect at the end of the current billing period. A Stripe or Mollie subscription is repriced to the lower tier before it renews; a move to Free cancels it instead, at billingLifecycle.freeMoveFinalAt. Choosing the current tier cancels a downgrade while billingLifecycle.pendingTierState is SCHEDULED; it needs no billing profile or collection setup. A refusal returns ValidationError whose code is one of PENDING_CHECKOUT, PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED, DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE, TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED or BILLING_PROFILE_REQUIRED, with a message to show the customer.
+Change the postpaid billing tier. Upgrades start a fresh month and offset the replacement fee with the unused retained paid old fee, capped at the replacement price, without cash refund or spendable balance. Provider or metering reconciliation can leave them pending. Enterprise purchases and moves to a higher tier with a lower base price require an operator arrangement. Downgrades take effect at the end of the current billing period. A Stripe or Mollie subscription is repriced to the lower tier before it renews; a move to Free cancels it instead, at billingLifecycle.freeMoveFinalAt. Choosing the current tier cancels a downgrade while billingLifecycle.pendingTierState is SCHEDULED; it needs no billing profile or collection setup. A refusal returns ValidationError whose code is one of PENDING_CHECKOUT, PENDING_FREE_FALLBACK, PENDING_UPGRADE, OUTSTANDING_GRANT, ACCOUNT_CLOSED, DOWNGRADE_HELD, PAID_TERM_ENDING, PROVIDER_SUBSCRIPTION_LIVE, TIER_NOT_SELF_SERVICE, INVOICES_OUTSTANDING, COLLECTION_SETUP_REQUIRED, BILLING_PROFILE_REQUIRED or PLAN_CHANGED, with a message to show the customer.
 
 ```graphql
 changeBillingTier(
   tierId: ID!
+  requestId: String
+  expectedPlanVersion: Int
 ): ChangeBillingTierResult!
 ```
 
@@ -7697,6 +7701,8 @@ changeBillingTier(
 **Arguments**
 
 - `tierId`: `ID!` — The target billing tier. Must be active, non-Enterprise and postpaid (tier_level &gt;= 1).
+- `requestId`: `String` — Identifies this plan choice; a re-send with the same ID repeats a choice that already committed. The gateway assigns one when omitted.
+- `expectedPlanVersion`: `Int` — The subscription&#39;s planChoiceVersion the choice was made against. A choice made against an older version is refused with PLAN_CHANGED.
 
 **SDK**
 
@@ -7711,6 +7717,8 @@ confirmFreeCancellation(
   tierId: ID!
   quotedAt: Time!
   fingerprint: String!
+  requestId: String
+  expectedPlanVersion: Int
 ): ChangeBillingTierResult!
 ```
 
@@ -7721,6 +7729,8 @@ confirmFreeCancellation(
 - `tierId`: `ID!`
 - `quotedAt`: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
 - `fingerprint`: `String!`
+- `requestId`: `String` — Identifies this plan choice; a re-send with the same ID repeats a choice that already committed. The gateway assigns one when omitted.
+- `expectedPlanVersion`: `Int` — The subscription&#39;s planChoiceVersion the choice was made against. A choice made against an older version is refused with PLAN_CHANGED.
 
 **SDK**
 
@@ -31437,6 +31447,35 @@ abandoned after 20 attempts (about two hours), recorded as
 Activity selection and enqueue outcomes are recorded in
 `lookout_operator_activity_events_total`.
 
+## Public platform issues
+
+Publish customer-facing issues from **Platform issues** on Chartroom’s **Admin → Incidents** page.
+Save a draft, preview the public copy, and publish. Include the affected components and regions,
+the time window in UTC, and any workaround. For recording issues, state whether earlier recordings
+are still being recovered when publishing a resolution. Linking a platform alert records private
+evidence. The public issue closes when a publisher publishes a resolution.
+
+After the v0.3.19 expand migration and the Lookout and Bridge upgrades, sign in with the existing
+`platform_operator` grant to publish. The public feed works with the standard deployment config.
+For Discord delivery, store the dedicated incoming webhook as
+`LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL` in encrypted Lookout secrets. The message links use the
+deployment’s `MARKETING_PUBLIC_URL`.
+
+Use an isolated Discord channel when
+verifying a new configuration. Publish a test issue, check `/status` and Bridge’s
+`GET /v1/status/incidents`, and resolve it. Confirm the same Discord message shows the resolution
+and the status page retains the public timeline.
+
+When Discord delivery is **Failed**, restore the pinned webhook and retry. For **Needs
+reconciliation**, check the public channel for the issue permalink. Adopt the webhook message ID if
+the create succeeded, or confirm absence before allowing another create. During a control-plane
+outage, post directly to public Discord. After recovery, record that update in Lookout with **This
+update was already announced on Discord** checked.
+
+For accidental disclosure, withdraw the issue in Chartroom and verify that the feed and Discord
+message were corrected. Invalidate the public feed cache where supported. Previously viewed or copied
+messages require separate handling. Withdrawal retains the operator audit history.
+
 ## Billing and account lifecycle
 
 These warnings cover work Purser and Commodore retry on their own: provider recovery, downgrades,
@@ -32907,7 +32946,8 @@ frameworks cluster doctor [flags]
   `controller.log`; a handover during the leader's own graceful shutdown is
   planned and passes, see [`diagnose kafka`](#frameworks-cluster-diagnose-kafka))
 - **Host crashes:** unit failures, automatic restarts, core dumps, segfaults, and
-  OOM kills in the last 24 hours on every host and edge
+  OOM kills in the last 24 hours on every host and edge. `--crashes-since`
+  takes a Unix timestamp to check a particular release or test window
   (`cluster diagnose crashes` lists them)
 - **Applications:** Health endpoints for enabled services
 - **Interfaces:** Health endpoints for enabled interfaces
@@ -33004,11 +33044,24 @@ cluster's release channel.
 frameworks cluster status
 frameworks cluster status --manifest /etc/frameworks/cluster.yaml
 frameworks cluster status --json
+frameworks cluster status --evidence --version v0.3.18 > observed.json
 ```
 
 The report includes enabled services, interfaces, and observability workloads.
 It also prints control-plane readiness information when the active context has
 a system tenant ID from a previous provision run.
+
+`--evidence` emits the selected release manifest's SHA-256, Git commit, the CLI
+build, and per-replica artifact observations. A native archive match requires
+the running process binary to match the role's install receipt. A container
+match uses the digest from the running container's image reference. Missing
+artifact evidence is reported as unknown. Compare the saved release pins with
+a candidate using `frameworks cluster release compare observed.json --version
+v0.3.18`. The staging stack runner retains these observations and edge rollout
+status before and after the scenarios, beside `scenario-results.txt`. Edge
+evidence includes reported component versions and Mist's package proof, plus
+running native executable hashes or the container image identity when managed
+SSH access can observe them.
 
 ---
 
@@ -33381,6 +33434,7 @@ viewer or ingest placement enforcement.
 | `frameworks cluster migrate validate`                               | Validate migration path layout, checksums-at-source assumptions, conservative expand-phase SQL safety rules, and that every precheck is a single `SELECT` keyed to an offered migration.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `frameworks cluster secrets generate-shared --out <file>`           | Generate the complete production shared-secret set for a fresh deployment into a new mode-0600 dotenv fragment. The output passes the same production validation used by lifecycle commands; import it into the operator-owned SOPS store. It never overwrites a file or mutates the manifest/secret store.                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `frameworks cluster secrets generate-internal-ca --out <file>`      | Generate a fresh managed internal root certificate, Navigator signing intermediate, and intermediate private key in a new mode-0600 dotenv fragment. Import all three values together into the SOPS store before provisioning a non-development cluster. The root signing key is discarded after the intermediate is created, so rotating this material establishes a new trust domain.                                                                                                                                                                                                                                                                                                                     |
+| `frameworks cluster secrets write-internal-ca-bundle`               | Write the internal CA root and intermediate certificates, read from the SOPS-managed shared env without the intermediate key, to the manifest's `internal_ca_bundle` file (default `internal-ca.pem` next to `cluster.yaml`). Needs a local gitops checkout; prints the `internal_ca_bundle:` line to add when the manifest declares none. Commit the file: it holds only public certificates, and operator commands verify internal gRPC TLS against it without decrypting secrets. `cluster provision` refreshes a declared bundle after a CA rotation.                                                                                                                                                   |
 | `frameworks cluster secrets generate-media-authority --out <file>`  | Generate only the five media-authority values needed when upgrading an existing deployment: the Ed25519 signer/trust tuple, seal root, and Foghorn state-encryption root. Merge the new mode-0600 fragment into the existing shared secret set. The command never overwrites a file and never rotates unrelated platform credentials.                                                                                                                                                                                                                                                                                                                                                                       |
 | `frameworks cluster secrets generate-network-observer --out <file>` | Generate only `NETWORK_OBSERVER_SECRET`, the shared secret of the network observer, Bridge and the external probers, into a new mode-0600 dotenv fragment. Use it when enabling the observer on a deployment whose platform secrets already exist; import it into the SOPS-managed shared env. It never overwrites a file and never rotates other credentials.                                                                                                                                                                                                                                                                                                                                              |
 | `frameworks cluster secrets generate-clickhouse-auth --out <file>`  | Generate only `CLICKHOUSE_CLUSTER_SECRET`, from which provisioning derives a replicated ClickHouse cluster's interserver password and Keeper identity, into a new mode-0600 dotenv fragment. Import it into the SOPS-managed shared env; no service receives it. It never overwrites a file and never rotates other credentials.                                                                                                                                                                                                                                                                                                                                                                            |
@@ -33853,7 +33907,9 @@ Run OS-level fleet maintenance operations.
 
 Inspect or apply pending OS updates across manifest hosts. Check mode is the
 default and exits with code `2` when updates, stale services, or a reboot are
-pending. Apply mode is mutating and should run only during a maintenance window.
+pending or a requested package-only transaction is blocked. Check mode reads
+cached package metadata on Debian-family and Arch hosts. Apply mode runs on
+Debian-family hosts and should run only during a maintenance window.
 
 **Usage:**
 
@@ -33867,7 +33923,9 @@ frameworks cluster os update [flags]
 - `--refresh` - Refresh apt indexes during check mode
 - `--apply` - Apply package upgrades, restart stale services, and reboot when needed
 - `--hosts string` - Comma-separated manifest host names to target
-- `--mode string` - Apt upgrade mode for apply: `safe` or `full` (default: `safe`)
+- `--edge strings` - Inspect named nodes from the edge manifest in check mode
+- `--package strings` - Simulate a package install in check mode. On Arch, show the package-only and full system transactions.
+- `--mode string` - Apt upgrade mode: `safe` or `full` (default: `safe`)
 - `--serial int` - Number of hosts to process in parallel during apply (default: 1). Yugabyte nodes
   are always updated one at a time after the other hosts, through the same gate as `cluster provision`.
 - `--no-reboot` - Skip reboot even if `/var/run/reboot-required` exists
@@ -33879,6 +33937,9 @@ frameworks cluster os update [flags]
 ```bash
 # Inspect pending updates without refreshing apt indexes
 frameworks cluster os update
+
+# Compare package-only and full system transactions on an Arch host
+frameworks cluster os update --hosts central-eu-1 --package chrony
 
 # Refresh apt indexes first, then return exit code 2 if anything is pending
 frameworks cluster os update --refresh
@@ -34055,6 +34116,8 @@ recovery tools.
 ```bash
 frameworks cluster release plan [flags]
 frameworks cluster release apply [flags]
+frameworks cluster release compare <evidence.json> [--version <target>]
+frameworks cluster release compare <evidence.json> <release.yaml>
 ```
 
 `cluster release plan` is the credential-free planning mode. It resolves the release metadata and
@@ -34392,9 +34455,11 @@ before reading diagnostic data. A history-write failure stops the command.
 ```bash
 frameworks cluster diagnose billing --tenant-id <uuid>
 frameworks cluster diagnose webhooks --tenant-id <uuid>
+frameworks cluster diagnose webhooks --fleet --since 24h
 frameworks cluster diagnose stream <stream-or-playback-id>
 frameworks cluster diagnose node <node-id>
 frameworks cluster diagnose playback [--stream <stream-or-playback-id>] [--since 1h]
+frameworks cluster diagnose playback --qoe --asset <asset-or-playback-id> --since 24h
 frameworks cluster diagnose runtime-totals --tenant-id <uuid> [--since 24h] [--limit 500]
 ```
 
@@ -34402,6 +34467,11 @@ Each supports `--output json`. Stream and node diagnosis select the manifest's
 Foghorn entry from the recorded cluster/cell; `--service foghorn-us` selects one
 explicitly. Unreachable cells retain the available results and return a nonzero
 exit status. Older servers that lack a diagnostic RPC return an error.
+
+`playback --qoe` reads the most recent 200 opt-in player sessions for one
+`--stream` or `--asset`. It groups fatal startup and playback errors, observed
+plays under ten seconds, and cumulative seek wait by serving edge. The report
+shows how many sessions it sampled and omits viewer IDs and request URLs.
 
 Billing shows the subscription, provider identifiers, pending tier/fallback state,
 latest 20 payment intents and invoices, balances, and unresolved provider work.
@@ -34483,6 +34553,23 @@ manifest service token.
 ```bash
 frameworks cluster diagnose cluster-pricing
 frameworks cluster diagnose cluster-pricing --cluster-id <cluster-id> --output json
+```
+
+### frameworks cluster diagnose unsubscribed-billing
+
+List the cluster subscriptions Purser still bills (`active` or `past_due`) while
+Quartermaster gives the tenant no access to the cluster. `access=inactive` is an
+unsubscribe that removed access without stopping billing, which is what an
+unsubscribe did before it cancelled Purser billing first; `access=none` means the
+tenant has no access row for the cluster. Tenants whose access Quartermaster
+could not return are listed as not checked. `--limit` caps how many billed
+subscriptions are compared (default 500). The command changes nothing in Purser
+or Quartermaster. Requires a platform-operator login or the manifest service
+token.
+
+```bash
+frameworks cluster diagnose unsubscribed-billing
+frameworks cluster diagnose unsubscribed-billing --output json
 ```
 
 ### frameworks cluster diagnose network
@@ -34601,6 +34688,10 @@ frameworks cluster diagnose host-inventory [--since "24 hours ago"] [--host <nam
 
 Collection reports raw facts per host, with no allowlist applied:
 
+- OS, kernel, architecture, detected virtualization, package manager, and
+  observed Docker container images and states alongside declared placements
+- Platform, unit, and container changes between saved observations when the
+  corresponding data is available in both snapshots
 - Processes: user, PID, parent, executable path (and whether it was deleted),
   working directory, start time, CPU and memory, and a shortened command line
 - Listening TCP and UDP sockets with their owning process; established TCP
@@ -34717,11 +34808,23 @@ deployments use the tools under `/opt/kafka/bin`; an explicitly configured
 Docker deployment uses its Compose toolchain. Any failed probe makes the command
 exit non-zero and includes the remote command error.
 
+`--output json` includes group, topic, and partition lag from the committed and
+end offsets. It also counts authentication refusal and ACL denial messages from
+native brokers' journals within `--since`. Unavailable journals and truncated
+samples are marked in the report.
+
 **Examples:**
 
 ```bash
 frameworks cluster diagnose kafka
+frameworks cluster diagnose kafka --since "24 hours ago" --output json
 ```
+
+`frameworks cluster diagnose infra-auth --since "24 hours ago" --output json`
+reports counts from native infrastructure journals for Kafka, ClickHouse,
+Keeper, vmauth, and Yugabyte where those services are declared. Each sample
+shows whether its journal was unavailable or hit the 10,000-line bound.
+Unauthenticated successes are unknown from refusal logs.
 
 ---
 
@@ -34972,6 +35075,15 @@ frameworks mesh wg promote edge-2 --gitops-dir gitops --cluster production
 
 ### frameworks asset inspect
 
+Media support commands, the gated `cluster diagnose` commands, `storage audit`
+and `tenant export` authenticate with the operator session only; they never send
+the deployment service token. Over SSH or mesh access they verify the services'
+internal TLS certificates against the first CA source that is set: the context's
+`tls_ca_cert`, the manifest's `internal_ca_bundle` file, then the internal CA
+certificates in the manifest's SOPS-encrypted shared env (which needs the age
+key). With `internal_ca_bundle` committed, no secrets are decrypted. See
+`frameworks cluster secrets write-internal-ca-bundle`.
+
 Inspect a saved asset using its playback ID, chapter ID, artifact hash, or DVR hash.
 The command requires a platform-operator login and records diagnostic access in Commodore.
 
@@ -34994,6 +35106,254 @@ objects, including DVR segments, can appear as `unclassified`. If the storage
 backend is remote, unknown, or has an unsupported prefix, `inventory_status`
 explains why the report has no object listing. Use `--service` to query an
 explicit Foghorn entry when the storage cell differs from the origin cell.
+
+### frameworks asset probe
+
+Test saved playback through the normal viewer route. The command needs a
+platform-operator login and `ffprobe`, and records a diagnostic access entry.
+
+```bash
+frameworks asset probe <playback-id> --output json
+frameworks asset probe <playback-id> --edge <routed-node> --viewer-token-file <file> --origin https://player.example
+```
+
+The probe reports the edge selected by Foghorn and its reported versions. It
+checks stream info and samples HLS and MP4 at the start, middle, and end.
+It compares served duration with catalog duration and checks MP4 byte ranges
+and packet timestamps. Each failed step carries an error, and the command
+exits nonzero on any failed step. The HLS check covers transport-stream
+segments. The MP4 range downloads have a byte budget.
+
+`--edge` selects from the routes Foghorn offered to the viewer. `--service`
+selects the Foghorn entry for the edge version lookup. Protected assets use an
+existing viewer JWT from `--viewer-token-file` and the viewer origin when the
+policy requires it. Playback credentials stay out of command output.
+
+### frameworks asset retain
+
+Protect an asset from automatic expiry while a support case is open. A
+platform-operator session is required. Foghorn records each extension in its
+retention audit in the same transaction. Repeating an earlier deadline keeps
+the longer protection. Inspect the active deadline with `asset inspect`.
+
+```bash
+frameworks asset retain <chapter-playback-id> --until 2027-02-01 --output json
+frameworks asset retain <dvr-hash> --until 2027-02-01T18:00:00Z --service foghorn-eu
+```
+
+A date without a time means midnight UTC. Holding a chapter also protects its
+parent recording from automatic expiry. Holding a DVR extends protection to
+its existing chapters. The protection also applies to billing recovery
+expiry. Explicit asset deletion still applies.
+
+### frameworks asset share
+
+Issue a time-limited download for the active media of a stored VOD, clip, or
+chapter. The audit records the operator, asset, and expiration.
+
+```bash
+frameworks asset share <chapter-playback-id> --expires 7d
+frameworks asset share <artifact-hash> --push s3://customer-bucket/support/copy.mkv \
+  --credentials-file ./customer-credentials --output json
+```
+
+`--push` streams the media through the CLI to the specified object key, using
+the supplied AWS shared credentials file or the usual AWS SDK profile and
+environment. The target must support conditional writes, which prevent
+overwriting an existing object. A push report omits the download grant.
+
+### frameworks asset refinalize
+
+Queue an explicit DVR chapter for finalization again while its source
+segments remain in durable storage. The existing finalization queue builds
+and publishes the media. A chapter already being reclaimed is ineligible.
+
+```bash
+frameworks asset refinalize <chapter-playback-id> --service foghorn-us --output json
+```
+
+The operator can monitor the queued chapter with `asset inspect` and verify
+the published replacement with `asset probe`.
+
+### frameworks asset reindex
+
+Queue an index rebuild for one stored VOD, clip, or chapter. Foghorn uses
+the required index version reported by healthy processing nodes. An index
+already at that version is reported as `current`.
+
+```bash
+frameworks asset reindex <chapter-playback-id> --output json
+```
+
+### frameworks asset restore
+
+Restore a storage-only VOD, clip, or chapter from a media backup with the
+same size and container. The destination must be the asset's recorded
+Foghorn storage backend. The CLI needs `ffprobe`; it reads a local backup
+or downloads an HTTP(S) source to a private temporary file.
+
+```bash
+frameworks asset restore <chapter-playback-id> --from ./backup/objects/<file> --output json
+```
+
+The operator can resume an interrupted multipart upload with the same
+source. Foghorn checks all parts, publishes an immutable attempt, and
+queues the displaced media and index for cleanup in the same transaction.
+It preserves separately retained originals. The replacement index is
+built through the regular media-index pipeline. The publish fence requires
+no complete edge copies or other media publication in progress.
+
+### frameworks storage audit
+
+Compare VOD and clip attempt objects on the selected Foghorn backend against
+the active media, indexes, retained originals, and publication records. The
+report includes the count, size, and last-modified time of unreferenced
+attempts. `unattributed` means the backend, key, and catalog evidence could
+not establish ownership.
+
+```bash
+frameworks storage audit --tenant <tenant> --cluster media-us-1 --output json
+frameworks storage audit --tenant <tenant> --service foghorn-us --reclaim
+```
+
+The audit requires a platform-operator session and records access. `--reclaim`
+rechecks the artifact under a lock and queues verified orphan attempts older
+than 24 hours for background cleanup. It skips unattributed objects and
+in-flight attempts.
+
+### frameworks cluster doctor --operations
+
+Read Foghorn, Bosun, and Purser operations data with a platform-operator session. Use
+`--service` for one Foghorn entry, `--since` for windowed counts and rates,
+and `--compare` with a saved JSON report from the same lookback window. The
+command exits nonzero if any check is red or every source is unavailable.
+
+```bash
+frameworks cluster doctor --operations --since 24h --output json > before.json
+frameworks cluster doctor --operations --since 24h --compare before.json
+frameworks cluster diagnose outbox --service foghorn-us
+frameworks cluster diagnose pressure
+frameworks cluster diagnose database
+frameworks cluster diagnose transcode
+frameworks cluster diagnose federation
+```
+
+Pressure includes reported edge CPU, disk use, and egress as a fraction of
+the budget, plus cell-wide DVR upload backlog, throughput, and local losses.
+Database reports Foghorn pool occupancy and cumulative waits. Transcode shows
+queued, running, completed, and failed processing jobs. The operations view
+also includes storage cleanup, DVR chapter finalization and media-index jobs.
+Missing or stale readings appear as `unknown`. Counts without an alarm
+threshold appear as `observed`.
+
+Outbox includes each reporting Helmsman's durable trigger and control queues.
+It shows each queue's pending depth and oldest item through Foghorn. Edge
+samples older than two minutes are excluded.
+
+Federation shows the answering Foghorn process's peer identity mismatches and
+unary identity refusals. Any peer identity mismatch is red.
+
+Doctor and `diagnose inventory` show the Mist and Helmsman versions each edge
+last reported to Foghorn. A Mist version below `v0.3.41` is red for large-file
+playback. Missing or unrecognized versions leave that check unknown.
+
+The fleet view includes Bosun's pending retries, oldest retry, and terminal
+delivery results. Use `diagnose webhooks --tenant-id <uuid>` to inspect a
+particular tenant's endpoints. Purser reports gas-wallet runway, Livepeer funding,
+x402 counters since its process started, and pending native ETH deposits. A low
+gas balance or under one day of runway is red, and under three days is amber.
+Any x402 authorization conflict is red. Specifying `--service` selects a Foghorn
+cell and reports only that cell's signals.
+
+| Check                                                                  | Amber at | Red at |
+| ---------------------------------------------------------------------- | -------: | -----: |
+| Oldest pending event or Helmsman delivery                              |    5 min | 15 min |
+| Pending events or cleanup items with an error                          |        1 |     10 |
+| Oldest cleanup item                                                    |      1 h |   24 h |
+| Oldest pending chapter                                                 |   15 min |    1 h |
+| Chapters missing source in the lookback                                |        1 |      5 |
+| Permanently failed chapters or lost local DVR segments in the lookback |          |      1 |
+| Oldest unuploaded DVR segment                                          |    1 min |  5 min |
+| Edge CPU or disk used, or DB pool in use                               |      80% |    95% |
+| Edge egress budget used                                                |      75% |    85% |
+| Oldest queued processing job                                           |   15 min |    1 h |
+| Failed processing jobs in the lookback                                 |        1 |     10 |
+| Oldest pending webhook retry                                           |      1 h |   24 h |
+
+### frameworks cluster diagnose signups
+
+Read signups per hour, shared address prefixes, canonical mailbox and wallet
+clusters, disposable domains, and new tenants with API usage before their
+first recorded ingest. The operator report identifies the tenants in each
+pattern and omits raw mailbox and wallet addresses.
+
+```bash
+frameworks cluster diagnose signups --since 7d --output json
+```
+
+### frameworks cluster diagnose api
+
+Read Bridge authentication rejections by prefix, route, and reason, with API
+error classes and a seven-day rate baseline immediately before the requested
+window. Amber means at least 20 events at three times the baseline. Red means
+at least 50 at five times the baseline. An incomplete read reports `unknown`.
+`--mcp` limits the report to authentication rejections from MCP routes.
+
+```bash
+frameworks cluster diagnose api --since 6h --output json
+frameworks cluster diagnose api --mcp --since 1h
+```
+
+### frameworks cluster diagnose wallets
+
+Read gas-wallet balances and Purser's Livepeer funding ledger. Committed
+includes confirmed transfers, submitted transfers awaiting confirmation, and
+reserved funds. Paid includes confirmed transfers. Amounts in wei are exact
+strings in JSON, and funding totals start at midnight UTC.
+
+```bash
+frameworks cluster diagnose wallets --output json
+```
+
+The runway estimate uses observed balance decreases over up to 24 hours,
+after four hours of continuous samples. Low balance or under one day of
+runway is red. Under three days is amber. The estimate is omitted for stale
+or sparse readings and when the sampled balance shows no drawdown.
+
+### frameworks cluster diagnose x402
+
+Read x402 payments by network and settlement status, plus the outstanding
+native ETH deposit queue. Authorization conflicts, quote amount rejections,
+and crypto RPC disagreements are counters for the answering Purser process.
+Lookout alerts on new authorization conflicts.
+
+```bash
+frameworks cluster diagnose x402 --since 6h --output json
+```
+
+### frameworks tenant export
+
+Back up a tenant's durable VOD, clip, DVR, and attributable thumbnail objects.
+Use the tenant UUID or subdomain. The command requires a platform-operator
+session and records access in Commodore. It scans enabled Foghorn entries by
+default. Pass `--service` for a single cell.
+
+```bash
+frameworks tenant export <tenant> --dest ./tenant-backup --output json
+frameworks tenant export <tenant> --dest backup-host:/srv/backups/tenant
+```
+
+The destination needs Python 3 on Linux or macOS and network access to the
+storage endpoint. Remote destinations use the operator's SSH configuration.
+The destination pulls directly from storage using short-lived, per-object
+grants. An interrupted export resumes from the same directory and rechecks
+completed object checksums. A directory is reserved for one tenant.
+
+`manifest.json` maps stored object keys to saved files, with playback, chapter,
+and DVR identifiers when known. It records the ETag and the destination-computed
+SHA-256 of each object. Run `sha256sum --check SHA256SUMS` from the export
+directory to verify the files. An export reflects the objects listed during
+the run and includes only bytes that had reached durable storage.
 
 ### frameworks support tenant
 
@@ -35894,6 +36254,9 @@ payment without creating, charging or refunding anything. A capture Stripe repor
 the wallet (`settled`). A cancelled payment, or no payment an hour after the attempt started,
 releases the reservation without credit (`failed`). Anything else stays `held` with Stripe's
 status in the output. While an attempt is held, the customer cannot enable automatic top-ups again.
+Every run on a held attempt is stored as its own append-only record (`automatic_topup_resolutions`)
+with the operator, the reason, the outcome and Stripe's payment ID. The record is written in the
+same transaction as the change it describes; if it cannot be written, nothing changes.
 
 **Flags:**
 
@@ -38215,6 +38578,7 @@ env_files:
   - secrets/production.env
 hosts_file: clusters/production/hosts.enc.yaml # optional: SOPS-encrypted host inventory
 bootstrap_overlay: gitops/clusters/production/bootstrap.yaml # optional desired-state overlay
+internal_ca_bundle: internal-ca.pem # optional: public internal CA certificates for operator TLS
 hosts: {}
 clusters: {}
 wireguard: {}
@@ -38323,6 +38687,22 @@ Optional path to a SOPS-encrypted host inventory. When set, `frameworks cluster 
 
 ```yaml
 hosts_file: clusters/production/hosts.enc.yaml
+```
+
+---
+
+### internal_ca_bundle
+
+Optional path, relative to the manifest file, to a plain-text PEM file with the internal CA root and intermediate certificates. Operator commands that reach services over SSH or mesh access verify the services' internal gRPC certificates against it, so they need neither the age key nor the decrypted shared env. Without it they read the same certificates from the shared env's `NAVIGATOR_INTERNAL_CA_*` values, which needs the age key. A context's `tls_ca_cert` takes precedence over both.
+
+The file must hold only `CERTIFICATE` blocks; the CLI refuses a file with private key material or any other content. `frameworks cluster secrets write-internal-ca-bundle` writes it from the shared env, and `frameworks cluster provision` refreshes it in a local checkout after a CA rotation. Commit the file with the manifest. `frameworks cluster doctor` compares it with `/etc/frameworks/pki/ca.crt` on every platform host.
+
+CLI versions without this field reject a manifest that declares it, because the manifest parser refuses unknown fields.
+
+**Example:**
+
+```yaml
+internal_ca_bundle: internal-ca.pem
 ```
 
 ---
@@ -40034,6 +40414,7 @@ Read by `api_incidents/cmd/lookout`.
 | `DATABASE_URL` | string |  | required, secret | v0.3.0 | Connection URL for this service's PostgreSQL or YugabyteDB database. |
 | `CLUSTER_ID` | string |  |  | v0.3.0 | Cluster the instance registers under in Quartermaster. Empty lets Quartermaster resolve it. |
 | `NODE_ID` | string |  |  | v0.3.0 | Node the instance registers under in Quartermaster. |
+| `SYSTEM_TENANT_ID` | string |  |  | v0.3.0 | UUID of the Quartermaster-owned system tenant. Empty uses the reserved ID 00000000-0000-0000-0000-000000000001; a value that is not a UUID fails startup. |
 | `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.15 | Commodore gRPC address for background session-revocation snapshots. |
 | `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.15 | TLS server name override for the Commodore revocation snapshot connection. |
 | `EMAIL_LOGO_URL` | string |  |  | v0.3.10 | Absolute URL of the logo image in outgoing emails. Empty uses the light logomark served under WEBAPP_PUBLIC_URL. |
@@ -40064,6 +40445,8 @@ Read by `api_incidents/cmd/lookout`.
 | `LOOKOUT_NOTIFY_LEGACY_FALLBACK` | boolean | `true` |  | v0.3.13 | Use shared webhook destinations for new notifications lacking a purpose destination. Existing queued legacy rows retain their destination. |
 | `LOOKOUT_OPS_NOTIFICATIONS_DISABLED` | boolean | `false` |  | v0.3.13 | Disable new ops notifications and purpose-specific deliveries without business fallback. |
 | `LOOKOUT_BUSINESS_PULSE_NOTIFICATIONS_DISABLED` | boolean | `false` |  | v0.3.13 | Disable new business pulse notifications and purpose-specific deliveries without ops fallback. |
+| `LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL` | string |  | secret | v0.3.19 | Dedicated Discord webhook URL for approved public platform issues. Empty disables public Discord delivery. Re-read after env reload. |
+| `MARKETING_PUBLIC_URL` | string | `https://frameworks.network` |  | v0.3.19 | Marketing site base URL used for public incident links in Discord. Re-read after env reload. |
 | `SMTP_HOST` | string |  |  | v0.3.8 | SMTP server host for incident emails. Empty fails every email delivery. Re-read after an env-file reload. |
 | `SMTP_PORT` | string | `587` |  | v0.3.8 | SMTP server port for incident emails. Re-read after an env-file reload. |
 | `SMTP_USER` | string |  |  | v0.3.8 | SMTP user for incident emails. Re-read after an env-file reload. |
@@ -40969,7 +41352,11 @@ Non-development clusters also need a managed internal service CA. Generate it on
 `frameworks cluster secrets generate-internal-ca --out /secure/path/internal-ca.env`, import all
 three values into the same SOPS store, and remove the plaintext fragment. Treat rotation as a trust
 domain change: the command intentionally does not retain the root signing key after it signs the
-Navigator intermediate.
+Navigator intermediate. Then run `frameworks cluster secrets write-internal-ca-bundle` in the gitops
+checkout, add the printed `internal_ca_bundle:` line to `cluster.yaml`, and commit both. The bundle
+holds only the public root and intermediate certificates; operator commands verify internal TLS
+against it without decrypting the secrets, and `frameworks cluster provision` keeps it current after
+a rotation.
 
 During the v0.3.0 application-field migration, preserve an outgoing
 `JWT_SECRET` in the JSON array `FIELD_ENCRYPTION_LEGACY_SECRETS` before rotating
@@ -42381,10 +42768,16 @@ sending a partial summary.
      - `credit_note.created`, `credit_note.updated`, `credit_note.voided`
      - `payment_intent.succeeded`, `payment_intent.payment_failed`
      - `charge.refunded`, `charge.updated`, `charge.dispute.created`, `.closed`, `.funds_withdrawn`, `.funds_reinstated`
+     - `refund.created`, `refund.updated`, `refund.failed`
    - Reveal the endpoint **Signing secret** (`whsec_…`)
    - `charge.updated` delivers the balance transaction Purser records as the settled EUR
      amount, fee, and exchange rate of each card payment; pending settlements are also
      re-read every 10 minutes.
+   - Refunds are booked from the refund events: `refund.created` or `refund.updated` with
+     status `succeeded` books the refund once under its refund ID, and `refund.failed`
+     returns what it booked. Charge objects no longer carry their refunds list, so on
+     `charge.refunded` Purser reads the charge's refunds from the Stripe Refunds API and
+     books the succeeded ones.
    - Purser checks the enabled endpoint and its required event subscriptions on startup
      using read-only Stripe requests. `frameworks cluster doctor` also checks each
      Purser's `/health/billing-webhooks` endpoint and fails if the configuration cannot

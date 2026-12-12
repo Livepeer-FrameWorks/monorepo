@@ -340,14 +340,14 @@ func loadUserControlContext() (fwcfg.Config, fwcfg.Context, error) {
 	return cfg, ctxCfg, nil
 }
 
-// Some operator RPCs use only the operator JWT. This keeps those calls
-// independent of the manifest's deployment secrets and storage keys.
+// Some operator RPCs use only the operator JWT. Their context carries no
+// service token or storage keys; endpoint resolution may still read the
+// internal CA certificates (see controlplane manifestTLSRoots).
 func operatorJWTControlContext() (fwcfg.Context, error) {
 	_, cfg, err := loadUserControlContext()
 	if err != nil {
 		return fwcfg.Context{}, err
 	}
-	cfg.Auth.JWTOnly = true
 	return cfg, requireOperatorSession(cfg.Auth.JWT)
 }
 

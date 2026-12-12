@@ -3,6 +3,7 @@ module frameworks/cli
 go 1.27.0
 
 require (
+	filippo.io/age v1.3.1
 	github.com/ClickHouse/clickhouse-go/v2 v2.45.0
 	github.com/IBM/sarama v1.47.0
 	github.com/Livepeer-FrameWorks/monorepo/pkg v0.0.0-00010101000000-000000000000
@@ -47,7 +48,6 @@ require (
 	cloud.google.com/go/longrunning v0.11.0 // indirect
 	cloud.google.com/go/monitoring v1.27.0 // indirect
 	cloud.google.com/go/storage v1.62.1 // indirect
-	filippo.io/age v1.3.1 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.21.0 // indirect

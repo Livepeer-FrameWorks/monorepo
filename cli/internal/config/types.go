@@ -31,8 +31,6 @@ type Executor struct {
 type Auth struct {
 	ServiceToken string `yaml:"service_token,omitempty" json:"-"`
 	JWT          string `yaml:"jwt,omitempty" json:"-"`
-	// JWTOnly prevents runtime endpoint resolution from opening deployment secrets.
-	JWTOnly bool `yaml:"-" json:"-"`
 }
 
 type Context struct {

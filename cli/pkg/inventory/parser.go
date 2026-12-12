@@ -360,6 +360,10 @@ func (m *Manifest) Validate() error {
 		return fmt.Errorf("type must be 'cluster' or 'edge', got: %s", m.Type)
 	}
 
+	if bundle := strings.TrimSpace(m.InternalCABundle); bundle != "" && filepath.IsAbs(bundle) {
+		return fmt.Errorf("internal_ca_bundle: absolute path %q is not allowed — use a path relative to the manifest directory", bundle)
+	}
+
 	// Validate hosts exist
 	if m.Type == "cluster" && len(m.Hosts) == 0 {
 		return fmt.Errorf("cluster type requires at least one host")

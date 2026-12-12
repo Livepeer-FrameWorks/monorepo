@@ -59,7 +59,11 @@ Non-development clusters also need a managed internal service CA. Generate it on
 `frameworks cluster secrets generate-internal-ca --out /secure/path/internal-ca.env`, import all
 three values into the same SOPS store, and remove the plaintext fragment. Treat rotation as a trust
 domain change: the command intentionally does not retain the root signing key after it signs the
-Navigator intermediate.
+Navigator intermediate. Then run `frameworks cluster secrets write-internal-ca-bundle` in the gitops
+checkout, add the printed `internal_ca_bundle:` line to `cluster.yaml`, and commit both. The bundle
+holds only the public root and intermediate certificates; operator commands verify internal TLS
+against it without decrypting the secrets, and `frameworks cluster provision` keeps it current after
+a rotation.
 
 During the v0.3.0 application-field migration, preserve an outgoing
 `JWT_SECRET` in the JSON array `FIELD_ENCRYPTION_LEGACY_SECRETS` before rotating

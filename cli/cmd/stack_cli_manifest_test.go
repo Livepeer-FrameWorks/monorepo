@@ -113,7 +113,7 @@ func TestOperatorJWTContextWorksWithoutDeploymentSecrets(t *testing.T) {
 	}
 	t.Setenv("FW_USER_TOKEN", "test-operator-session")
 	ctx, err := operatorJWTControlContext()
-	if err != nil || ctx.Auth.JWT != "test-operator-session" || ctx.Auth.ServiceToken != "" || !ctx.Auth.JWTOnly {
+	if err != nil || ctx.Auth.JWT != "test-operator-session" || ctx.Auth.ServiceToken != "" {
 		t.Fatalf("operator JWT context: bearer present=%t, service credential loaded=%t, error=%v", ctx.Auth.JWT != "", ctx.Auth.ServiceToken != "", err)
 	}
 }

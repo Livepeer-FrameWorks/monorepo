@@ -851,6 +851,9 @@ func executeProvision(ctx context.Context, cmd *cobra.Command, rc *resolvedClust
 	if err != nil {
 		return err
 	}
+	if err := refreshInternalCABundle(cmd.OutOrStdout(), manifest, rc.ManifestPath, rc.SourcePersistsManifest, runtimeData); err != nil {
+		return fmt.Errorf("refresh the internal CA bundle: %w", err)
+	}
 	// Each provision run moves a Kafka cluster's authentication one stage.
 	if err := resolveKafkaAuthStages(ctx, sshPool, manifest, runtimeData, true); err != nil {
 		return fmt.Errorf("kafka authentication stage: %w", err)

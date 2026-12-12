@@ -316,6 +316,11 @@ func (r *Resolver) loadManifest(ctx context.Context) (*inventory.Manifest, error
 	return manifest, nil
 }
 
+// manifestTLSRoots returns the roots internal gRPC TLS verifies against, from
+// the first source that is set: the context's tls_ca_cert, the manifest's
+// internal_ca_bundle, then the internal CA certificates in the manifest's
+// shared env. Only certificates are read from the shared env, so an operator
+// JWT context never picks up the service token or the intermediate key.
 func (r *Resolver) manifestTLSRoots() (string, string, error) {
 	if manifestAllowsInsecureGRPC(r.ctxCfg, r.manifest) {
 		return "", "", nil
@@ -323,21 +328,31 @@ func (r *Resolver) manifestTLSRoots() (string, string, error) {
 	if caFile := strings.TrimSpace(r.ctxCfg.Endpoints.TLSCACert); caFile != "" {
 		return caFile, "", nil
 	}
-	if r.ctxCfg.Auth.JWTOnly {
-		return "", "", fmt.Errorf("configure the public internal CA bundle with tls_ca_cert for this operator context")
-	}
 	if r.internalCALoaded {
 		return "", r.internalCAPEM, nil
 	}
-	sharedEnv, err := inventory.LoadSharedEnv(r.manifest, filepath.Dir(r.manifestPath), r.manifestAgeKey)
-	if err != nil {
-		return "", "", fmt.Errorf("load shared env for control-plane TLS: %w", err)
+	manifestDir := ""
+	if r.manifestPath != "" {
+		manifestDir = filepath.Dir(r.manifestPath)
 	}
-	material, err := internalpki.LoadMaterial(sharedEnv, filepath.Dir(r.manifestPath))
-	if err != nil {
-		return "", "", fmt.Errorf("load internal CA for control-plane TLS: %w", err)
+	if r.manifest != nil && strings.TrimSpace(r.manifest.InternalCABundle) != "" {
+		bundle, err := internalpki.ReadPublicCABundle(r.manifest.InternalCABundle, manifestDir)
+		if err != nil {
+			return "", "", fmt.Errorf("load the manifest's internal_ca_bundle for control-plane TLS: %w", err)
+		}
+		r.internalCAPEM = bundle
+		r.internalCALoaded = true
+		return "", r.internalCAPEM, nil
 	}
-	r.internalCAPEM = material.CABundlePEM()
+	sharedEnv, err := inventory.LoadSharedEnv(r.manifest, manifestDir, r.manifestAgeKey)
+	if err != nil {
+		return "", "", fmt.Errorf("load the internal CA for control-plane TLS: no tls_ca_cert in context %q, no internal_ca_bundle in the manifest, and the shared env could not be read: %w", r.ctxCfg.Name, err)
+	}
+	bundle, err := internalpki.LoadCABundle(sharedEnv, manifestDir)
+	if err != nil {
+		return "", "", fmt.Errorf("load the internal CA for control-plane TLS: no tls_ca_cert in context %q, no internal_ca_bundle in the manifest, and the shared env holds no usable CA certificates: %w", r.ctxCfg.Name, err)
+	}
+	r.internalCAPEM = bundle
 	r.internalCALoaded = true
 	return "", r.internalCAPEM, nil
 }

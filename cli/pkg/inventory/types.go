@@ -26,6 +26,12 @@ type Manifest struct {
 	// docs/architecture/bootstrap-desired-state.md.
 	BootstrapOverlay string `yaml:"bootstrap_overlay,omitempty"`
 
+	// InternalCABundle is an optional path (relative to the manifest file) to a
+	// plain-text PEM file holding the internal CA root and intermediate
+	// certificates. Operator commands verify internal gRPC TLS against it
+	// without decrypting the deployment secrets.
+	InternalCABundle string `yaml:"internal_ca_bundle,omitempty"`
+
 	Hosts          map[string]Host              `yaml:"hosts,omitempty"`
 	Clusters       map[string]ClusterConfig     `yaml:"clusters,omitempty"`
 	WireGuard      *WireGuardConfig             `yaml:"wireguard,omitempty"`

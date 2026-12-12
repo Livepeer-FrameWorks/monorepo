@@ -61,6 +61,32 @@ same lifecycle. `frameworks cluster doctor` probes Privateer on every effective
 backend host, and cluster snapshots report each leaf's validity window and
 certificate/key match state.
 
+### Operator CLI trust roots
+
+The CLI reaches internal gRPC services through SSH tunnels or the mesh and
+verifies their leaves against the internal CA. It takes the roots from the first
+source that is set:
+
+1. The context's `tls_ca_cert` file.
+2. The manifest's `internal_ca_bundle`: a committed, plain-text PEM file next to
+   `cluster.yaml` with the root and intermediate certificates only. Reading it
+   needs no age key.
+3. The `NAVIGATOR_INTERNAL_CA_ROOT_CERT_*` and
+   `NAVIGATOR_INTERNAL_CA_INTERMEDIATE_CERT_*` values in the manifest's
+   SOPS-encrypted shared env. Only the certificates are read; the intermediate
+   private key is not needed to verify.
+
+Operator-session commands (the gated `cluster diagnose` commands, the operations
+reports, `asset`, `storage audit`, `tenant export`) send only the operator JWT.
+Reading roots from the shared env does not put the service token on their calls.
+
+The CLI refuses an `internal_ca_bundle` that contains anything but `CERTIFICATE`
+blocks, so the intermediate key cannot be committed through it.
+`frameworks cluster secrets write-internal-ca-bundle` writes the file from the
+shared env, `frameworks cluster provision` rewrites it in a local checkout when
+the deployed CA differs, and `frameworks cluster doctor` compares it with the
+`/etc/frameworks/pki/ca.crt` Privateer wrote on each platform host.
+
 ## Listener Policy
 
 All gRPC services except Foghorn serve a single internal-CA listener. Their

@@ -27,6 +27,7 @@ env_files:
   - secrets/production.env
 hosts_file: clusters/production/hosts.enc.yaml # optional: SOPS-encrypted host inventory
 bootstrap_overlay: gitops/clusters/production/bootstrap.yaml # optional desired-state overlay
+internal_ca_bundle: internal-ca.pem # optional: public internal CA certificates for operator TLS
 hosts: {}
 clusters: {}
 wireguard: {}
@@ -135,6 +136,22 @@ Optional path to a SOPS-encrypted host inventory. When set, `frameworks cluster 
 
 ```yaml
 hosts_file: clusters/production/hosts.enc.yaml
+```
+
+---
+
+### internal_ca_bundle
+
+Optional path, relative to the manifest file, to a plain-text PEM file with the internal CA root and intermediate certificates. Operator commands that reach services over SSH or mesh access verify the services' internal gRPC certificates against it, so they need neither the age key nor the decrypted shared env. Without it they read the same certificates from the shared env's `NAVIGATOR_INTERNAL_CA_*` values, which needs the age key. A context's `tls_ca_cert` takes precedence over both.
+
+The file must hold only `CERTIFICATE` blocks; the CLI refuses a file with private key material or any other content. `frameworks cluster secrets write-internal-ca-bundle` writes it from the shared env, and `frameworks cluster provision` refreshes it in a local checkout after a CA rotation. Commit the file with the manifest. `frameworks cluster doctor` compares it with `/etc/frameworks/pki/ca.crt` on every platform host.
+
+CLI versions without this field reject a manifest that declares it, because the manifest parser refuses unknown fields.
+
+**Example:**
+
+```yaml
+internal_ca_bundle: internal-ca.pem
 ```
 
 ---

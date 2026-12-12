@@ -18,6 +18,7 @@ func newClusterSecretsCmd() *cobra.Command {
 	}
 	cmd.AddCommand(newClusterSecretsGenerateSharedCmd())
 	cmd.AddCommand(newClusterSecretsGenerateInternalCACmd())
+	cmd.AddCommand(newClusterSecretsWriteInternalCABundleCmd())
 	cmd.AddCommand(newClusterSecretsGenerateMediaAuthorityCmd())
 	cmd.AddCommand(newClusterSecretsGenerateCapacityConsentCmd())
 	cmd.AddCommand(newClusterSecretsGenerateNetworkObserverCmd())

@@ -7,6 +7,27 @@ import (
 	"testing"
 )
 
+func TestManifestInternalCABundleIsARelativePath(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "cluster.yaml")
+	write := func(bundle string) {
+		t.Helper()
+		body := "version: \"1\"\ntype: cluster\ninternal_ca_bundle: " + bundle + "\nhosts:\n  core-1:\n    external_ip: 203.0.113.10\n"
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("internal-ca.pem")
+	manifest, err := Load(path)
+	if err != nil || manifest.InternalCABundle != "internal-ca.pem" {
+		t.Fatalf("relative bundle: %v, parsed %q", err, manifest.InternalCABundle)
+	}
+	write("/etc/frameworks/pki/ca.crt")
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "internal_ca_bundle") {
+		t.Fatalf("absolute bundle: err = %v", err)
+	}
+}
+
 func TestManifestValidateRejectsDatabaseRuntimeRoleOwnerCollision(t *testing.T) {
 	base := func() *Manifest {
 		return &Manifest{

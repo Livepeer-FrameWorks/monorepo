@@ -1361,6 +1361,9 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 		doctorSection{title: "Source-Port Range", checks: doctorEphemeralRangeChecks(pool, manifest, hostTargets)},
 		doctorSection{title: "Clock Sync", checks: doctorClockChecks(pool, manifest, hostTargets)},
 	)
+	if checks := doctorInternalCABundleChecks(pool, manifest, filepath.Dir(rc.ManifestPath), hostTargets); len(checks) > 0 {
+		sections = append(sections, doctorSection{title: "Internal CA Bundle", checks: checks})
+	}
 
 	if pg != nil && pg.Enabled {
 		sections = append(sections, doctorSection{title: "Database Migrations", checks: doctorDatabaseChecks(rc, pool, sharedEnv, doctorTarget, sshKey, deep)})

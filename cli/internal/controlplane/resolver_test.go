@@ -7,9 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	fwcfg "frameworks/cli/internal/config"
+	"frameworks/cli/pkg/credentials"
 	"frameworks/cli/pkg/inventory"
+	"frameworks/cli/pkg/sops/sopstest"
 )
 
 func TestResolveGRPCLocalUsesSavedEndpoint(t *testing.T) {
@@ -337,49 +340,155 @@ func TestManifestTransportPolicy(t *testing.T) {
 	}
 }
 
-func TestOperatorJWTOnlyTLSUsesConfiguredPublicCA(t *testing.T) {
-	resolver := NewResolver(fwcfg.Context{Endpoints: fwcfg.Endpoints{UseTLS: true}, Auth: fwcfg.Auth{JWTOnly: true}})
-	resolver.manifest = &inventory.Manifest{EnvFiles: []string{"unavailable-deployment-secrets.env"}}
-	if _, _, err := resolver.manifestTLSRoots(); err == nil || !strings.Contains(err.Error(), "tls_ca_cert") {
-		t.Fatalf("operator without a configured CA got %v", err)
+// internalCAEnv returns a generated internal CA's shared-env values and its
+// public verify bundle.
+func internalCAEnv(t *testing.T) (map[string]string, string) {
+	t.Helper()
+	values, err := credentials.GenerateInternalCADeploymentMaterial(time.Now())
+	if err != nil {
+		t.Fatalf("generate internal CA: %v", err)
 	}
-	resolver.ctxCfg.Endpoints.TLSCACert = "/public/internal-ca.pem"
-	if ca, pem, err := resolver.manifestTLSRoots(); err != nil || ca != "/public/internal-ca.pem" || pem != "" {
-		t.Fatalf("operator CA = %q, bundle = %t, err = %v", ca, pem != "", err)
+	decode := func(key string) string {
+		raw, err := base64.StdEncoding.DecodeString(values[key])
+		if err != nil {
+			t.Fatalf("decode %s: %v", key, err)
+		}
+		return strings.TrimSpace(string(raw))
 	}
+	bundle := decode("NAVIGATOR_INTERNAL_CA_ROOT_CERT_PEM_B64") + "\n" + decode("NAVIGATOR_INTERNAL_CA_INTERMEDIATE_CERT_PEM_B64") + "\n"
+	return values, bundle
 }
 
-func TestManifestTLSRootsLoadsInternalCAFromGitOpsEnv(t *testing.T) {
+func dotenv(values map[string]string, keys ...string) string {
+	var b strings.Builder
+	for _, key := range keys {
+		b.WriteString(key + "=" + values[key] + "\n")
+	}
+	return b.String()
+}
+
+func TestManifestTLSRootsPrefersContextCAFile(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	encode := func(value string) string {
-		return base64.StdEncoding.EncodeToString([]byte(value))
-	}
-	env := strings.Join([]string{
-		"NAVIGATOR_INTERNAL_CA_ROOT_CERT_PEM_B64=" + encode("root"),
-		"NAVIGATOR_INTERNAL_CA_INTERMEDIATE_CERT_PEM_B64=" + encode("intermediate"),
-		"NAVIGATOR_INTERNAL_CA_INTERMEDIATE_KEY_PEM_B64=" + encode("key"),
-	}, "\n")
-	if err := os.WriteFile(filepath.Join(dir, "shared.env"), []byte(env), 0o600); err != nil {
-		t.Fatalf("write shared env: %v", err)
+	_, bundle := internalCAEnv(t)
+	if err := os.WriteFile(filepath.Join(dir, "internal-ca.pem"), []byte(bundle), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	r := &Resolver{
-		ctxCfg: fwcfg.Context{},
-		manifest: &inventory.Manifest{
-			Profile:  "production",
-			EnvFiles: []string{"shared.env"},
-		},
+		ctxCfg:       fwcfg.Context{Auth: fwcfg.Auth{JWT: "operator-jwt"}, Endpoints: fwcfg.Endpoints{UseTLS: true, TLSCACert: "/public/internal-ca.pem"}},
+		manifest:     &inventory.Manifest{Profile: "production", InternalCABundle: "internal-ca.pem", EnvFiles: []string{"missing-secrets.env"}},
 		manifestPath: filepath.Join(dir, "cluster.yaml"),
 	}
 	caFile, caPEM, err := r.manifestTLSRoots()
+	if err != nil || caFile != "/public/internal-ca.pem" || caPEM != "" {
+		t.Fatalf("roots = file %q, inline %t, err %v; want the context's tls_ca_cert", caFile, caPEM != "", err)
+	}
+}
+
+// The manifest's public bundle needs no shared env: the env file named here
+// does not exist, so reading it would fail the resolution.
+func TestManifestTLSRootsUsesManifestBundleWithoutSecrets(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	_, bundle := internalCAEnv(t)
+	if err := os.WriteFile(filepath.Join(dir, "internal-ca.pem"), []byte(bundle), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r := &Resolver{
+		ctxCfg:       fwcfg.Context{Name: "production", Auth: fwcfg.Auth{JWT: "operator-jwt"}},
+		manifest:     &inventory.Manifest{Profile: "production", InternalCABundle: "internal-ca.pem", EnvFiles: []string{"missing-secrets.env"}},
+		manifestPath: filepath.Join(dir, "cluster.yaml"),
+	}
+	caFile, caPEM, err := r.manifestTLSRoots()
+	if err != nil || caFile != "" || caPEM != bundle {
+		t.Fatalf("roots = file %q, inline %q, err %v; want the manifest bundle", caFile, caPEM, err)
+	}
+}
+
+func TestManifestTLSRootsRejectsBundleWithPrivateKey(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	values, bundle := internalCAEnv(t)
+	key, err := base64.StdEncoding.DecodeString(values["NAVIGATOR_INTERNAL_CA_INTERMEDIATE_KEY_PEM_B64"])
 	if err != nil {
-		t.Fatalf("manifestTLSRoots: %v", err)
+		t.Fatal(err)
 	}
-	if caFile != "" {
-		t.Fatalf("CACertFile = %q, want inline GitOps CA", caFile)
+	if err := os.WriteFile(filepath.Join(dir, "internal-ca.pem"), []byte(bundle+string(key)), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if caPEM != "root\nintermediate\n" {
-		t.Fatalf("CACertPEM = %q", caPEM)
+	r := &Resolver{
+		ctxCfg:       fwcfg.Context{Name: "production"},
+		manifest:     &inventory.Manifest{Profile: "production", InternalCABundle: "internal-ca.pem"},
+		manifestPath: filepath.Join(dir, "cluster.yaml"),
+	}
+	if _, _, err := r.manifestTLSRoots(); err == nil || !strings.Contains(err.Error(), "private key") {
+		t.Fatalf("bundle carrying the intermediate key: err = %v, want a private key refusal", err)
+	}
+}
+
+// An operator JWT context with neither tls_ca_cert nor internal_ca_bundle
+// verifies against the CA certificates in the SOPS-encrypted shared env. The
+// env carries no intermediate key: verification must not need it.
+func TestOperatorTLSRootsFromSOPSSharedEnvWithoutIntermediateKey(t *testing.T) {
+	withEmptyConfig(t)
+	values, bundle := internalCAEnv(t)
+	values["SERVICE_TOKEN"] = "deployment-service-token"
+	dir := t.TempDir()
+	ageKey := sopstest.WriteEncryptedDotenv(t, filepath.Join(dir, "production.env"),
+		dotenv(values, "SERVICE_TOKEN", "NAVIGATOR_INTERNAL_CA_ROOT_CERT_PEM_B64", "NAVIGATOR_INTERNAL_CA_INTERMEDIATE_CERT_PEM_B64"))
+	manifestPath := filepath.Join(dir, "cluster.yaml")
+	if err := os.WriteFile(manifestPath, []byte(`
+version: v1
+type: cluster
+profile: production
+env_files: [production.env]
+hosts:
+  core-1:
+    external_ip: 203.0.113.10
+    user: root
+    wireguard_ip: 10.88.0.10
+services:
+  commodore:
+    enabled: true
+    mode: native
+    host: core-1
+    grpc_port: 19001
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := fwcfg.Context{
+		Name:       "production",
+		Persona:    fwcfg.PersonaPlatform,
+		AccessMode: fwcfg.AccessModeMesh,
+		Auth:       fwcfg.Auth{JWT: "operator-jwt"},
+		Gitops:     &fwcfg.Gitops{Source: fwcfg.GitopsManifest, ManifestPath: manifestPath, AgeKeyPath: ageKey},
+	}
+	ep, err := ResolveGRPC(context.Background(), ctx, "commodore")
+	if err != nil {
+		t.Fatalf("ResolveGRPC for an operator context without a configured CA: %v", err)
+	}
+	defer ep.Cleanup()
+	if ep.AllowInsecure || ep.ServerName != "commodore.internal" || ep.CACertFile != "" || ep.CACertPEM != bundle {
+		t.Fatalf("endpoint = insecure %t, server name %q, CA file %q, CA bundle matches %t; want TLS against the shared env's CA", ep.AllowInsecure, ep.ServerName, ep.CACertFile, ep.CACertPEM == bundle)
+	}
+}
+
+func TestManifestTLSRootsNamesEverySourceWhenNoneIsSet(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "shared.env"), []byte("SERVICE_TOKEN=x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &Resolver{
+		ctxCfg:       fwcfg.Context{Name: "production"},
+		manifest:     &inventory.Manifest{Profile: "production", EnvFiles: []string{"shared.env"}},
+		manifestPath: filepath.Join(dir, "cluster.yaml"),
+	}
+	_, _, err := r.manifestTLSRoots()
+	for _, want := range []string{"tls_ca_cert", "internal_ca_bundle", "shared env"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("err = %v, want it to name %s", err, want)
+		}
 	}
 }
 
