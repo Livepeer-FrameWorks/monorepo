@@ -361,14 +361,13 @@ type sshKafkaReleaseOps struct {
 
 const kafkaReleaseHealthScript = `set -u
 bin=/opt/kafka/bin
-export KAFKA_HEAP_OPTS="-Xms64m -Xmx256m" KAFKA_JMX_OPTS="-Djava.awt.headless=true" JMX_PORT=
 %s
 echo "== quorum"
-$s "$bin/kafka-metadata-quorum.sh" --bootstrap-server "$b" $a describe --replication || exit 1
+$s $e "$bin/kafka-metadata-quorum.sh" --bootstrap-server "$b" $a describe --replication || exit 1
 echo "== under-replicated"
-$s "$bin/kafka-topics.sh" --bootstrap-server "$b" $a --describe --under-replicated-partitions || exit 1
+$s $e "$bin/kafka-topics.sh" --bootstrap-server "$b" $a --describe --under-replicated-partitions || exit 1
 echo "== unavailable"
-$s "$bin/kafka-topics.sh" --bootstrap-server "$b" $a --describe --unavailable-partitions || exit 1
+$s $e "$bin/kafka-topics.sh" --bootstrap-server "$b" $a --describe --unavailable-partitions || exit 1
 `
 
 func (o sshKafkaReleaseOps) AuthStages(ctx context.Context, cluster *kafkaClusterView) ([]string, error) {

@@ -100,7 +100,7 @@ func TestParseKafkaEndOffsets(t *testing.T) {
 
 func TestKafkaEndOffsetsCommandQuotesTopicRegex(t *testing.T) {
 	got := kafkaEndOffsetsCommand("native", "10.88.0.7:19092", []string{"domain.events", "us-east.domain.events"})
-	want := kafkaAdminPrelude("10.88.0.7:19092") + `$s /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server "$b" $a --time -1 --topic '^(domain\.events|us-east\.domain\.events)$'`
+	want := kafkaAdminPrelude("10.88.0.7:19092") + `$s $e /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server "$b" $a --time -1 --topic '^(domain\.events|us-east\.domain\.events)$'`
 	if got != want {
 		t.Fatalf("command = %q, want %q", got, want)
 	}

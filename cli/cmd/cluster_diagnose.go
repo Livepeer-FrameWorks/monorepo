@@ -317,20 +317,29 @@ func kafkaToolCommand(mode, bootstrap, tool, args string) string {
 	if strings.EqualFold(strings.TrimSpace(mode), "docker") {
 		return system.DockerCommand(fmt.Sprintf("compose -f /opt/frameworks/kafka/docker-compose.yml exec -T kafka %s --bootstrap-server %s %s", tool, bootstrap, args))
 	}
-	return kafkaAdminPrelude(bootstrap) + fmt.Sprintf(`$s /opt/kafka/bin/%s.sh --bootstrap-server "$b" $a %s`, tool, args)
+	return kafkaAdminPrelude(bootstrap) + fmt.Sprintf(`$s $e /opt/kafka/bin/%s.sh --bootstrap-server "$b" $a %s`, tool, args)
 }
 
 // kafkaAdminBootstrapFile is where the kafka role records the address and
 // client arguments the local admin tools use (roles/kafka/vars/main.yml).
 const kafkaAdminBootstrapFile = "/opt/kafka/config/frameworks-kafka-admin.bootstrap"
 
+// kafkaAdminToolEnv is the environment every Kafka admin tool runs with.
+// Without KAFKA_JMX_OPTS, kafka-run-class.sh starts the JVM with
+// -Dcom.sun.management.jmxremote, whose local connector listens on an
+// ephemeral port on every interface for as long as the tool runs. The words
+// carry no spaces so the unquoted $e expansion splits into exactly these
+// assignments, and env applies them after sudo has reset the environment.
+const kafkaAdminToolEnv = "env KAFKA_HEAP_OPTS=-Xmx256m KAFKA_JMX_OPTS=-Djava.awt.headless=true JMX_PORT="
+
 // kafkaAdminPrelude sets b to the address the host's admin tools dial, a to
-// their client arguments, and s to the sudo prefix reading an authenticated
-// client config needs. A broker rendered before authentication has no
-// bootstrap file and is dialed at fallback without arguments.
+// their client arguments, s to the sudo prefix reading an authenticated
+// client config needs, and e to the env prefix (kafkaAdminToolEnv) that
+// goes between $s and the tool. A broker rendered before authentication has
+// no bootstrap file and is dialed at fallback without arguments.
 func kafkaAdminPrelude(fallback string) string {
-	return fmt.Sprintf(`f=%s; b=%s; a=; s=; if [ -r "$f" ]; then b=$(sed -n 1p "$f"); a=$(sed -n 2p "$f"); if [ -n "$a" ] && [ "$(id -u)" != 0 ]; then s="sudo -n"; fi; fi; `,
-		kafkaAdminBootstrapFile, ssh.ShellQuote(fallback))
+	return fmt.Sprintf(`f=%s; b=%s; a=; s=; e=%s; if [ -r "$f" ]; then b=$(sed -n 1p "$f"); a=$(sed -n 2p "$f"); if [ -n "$a" ] && [ "$(id -u)" != 0 ]; then s="sudo -n"; fi; fi; `,
+		kafkaAdminBootstrapFile, ssh.ShellQuote(fallback), ssh.ShellQuote(kafkaAdminToolEnv))
 }
 
 func kafkaDiagnosticCommands(mode, bootstrap string) []kafkaDiagnosticCheck {

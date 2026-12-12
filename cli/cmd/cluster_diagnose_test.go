@@ -17,7 +17,7 @@ func TestKafkaDiagnosticCommandsUseNativeRuntimeByDefault(t *testing.T) {
 		t.Fatalf("checks = %d, want 4", len(checks))
 	}
 	for _, check := range checks {
-		if !strings.Contains(check.Command, "$s /opt/kafka/bin/") || strings.Contains(check.Command, "docker") {
+		if !strings.Contains(check.Command, "$s $e /opt/kafka/bin/") || strings.Contains(check.Command, "docker") {
 			t.Fatalf("native diagnostic uses retired container path: %q", check.Command)
 		}
 		// The broker listener binds the host's WireGuard address only; a
