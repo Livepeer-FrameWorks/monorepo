@@ -5,6 +5,7 @@ import (
 	"sort"
 	"time"
 
+	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
@@ -54,6 +55,19 @@ func (s *FoghornGRPCServer) DiagnoseInventory(ctx context.Context, _ *foghornpb.
 				continue
 			}
 			appendReplicaInventory(resp, peer, now, false)
+		}
+	}
+	if s.db != nil {
+		ids := make([]string, 0, len(resp.Nodes))
+		for _, node := range resp.Nodes {
+			ids = append(ids, node.NodeId)
+		}
+		versions, err := reportedNodeVersions(ctx, foghorndb.New(s.db), ids)
+		if err != nil {
+			s.logger.WithError(err).Warn("Failed to read component versions for inventory diagnosis")
+		}
+		for _, node := range resp.Nodes {
+			node.ComponentVersions = versions[node.NodeId]
 		}
 	}
 	return resp, nil

@@ -1685,6 +1685,7 @@ before reading diagnostic data. A history-write failure stops the command.
 ```bash
 frameworks cluster diagnose billing --tenant-id <uuid>
 frameworks cluster diagnose webhooks --tenant-id <uuid>
+frameworks cluster diagnose webhooks --fleet --since 24h
 frameworks cluster diagnose stream <stream-or-playback-id>
 frameworks cluster diagnose node <node-id>
 frameworks cluster diagnose playback [--stream <stream-or-playback-id>] [--since 1h]
@@ -2410,7 +2411,7 @@ in-flight attempts.
 
 ### frameworks cluster doctor --operations
 
-Read Foghorn operations data with a platform-operator session. Use
+Read Foghorn, Bosun, and Purser operations data with a platform-operator session. Use
 `--service` for one Foghorn entry, `--since` for windowed counts and rates,
 and `--compare` with a saved JSON report from the same lookback window. The
 command exits nonzero if any check is red or every source is unavailable.
@@ -2436,6 +2437,18 @@ threshold appear as `observed`.
 Federation shows the answering Foghorn process's peer identity mismatches and
 unary identity refusals. Any peer identity mismatch is red.
 
+Doctor and `diagnose inventory` show the Mist and Helmsman versions each edge
+last reported to Foghorn. A Mist version below `v0.3.41` is red for large-file
+playback. Missing or unrecognized versions leave that check unknown.
+
+The fleet view includes Bosun's pending retries, oldest retry, and terminal
+delivery results. Use `diagnose webhooks --tenant-id <uuid>` to inspect a
+particular tenant's endpoints. Purser reports gas-wallet runway, Livepeer funding,
+x402 counters since its process started, and pending native ETH deposits. A low
+gas balance or under one day of runway is red, and under three days is amber.
+Any x402 authorization conflict is red. Specifying `--service` selects a Foghorn
+cell and reports only that cell's signals.
+
 | Check                                                                  | Amber at | Red at |
 | ---------------------------------------------------------------------- | -------: | -----: |
 | Oldest pending event                                                   |    5 min | 15 min |
@@ -2449,6 +2462,7 @@ unary identity refusals. Any peer identity mismatch is red.
 | Edge egress budget used                                                |      75% |    85% |
 | Oldest queued processing job                                           |   15 min |    1 h |
 | Failed processing jobs in the lookback                                 |        1 |     10 |
+| Oldest pending webhook retry                                           |      1 h |   24 h |
 
 ### frameworks cluster diagnose signups
 

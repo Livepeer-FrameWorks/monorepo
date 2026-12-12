@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"time"
 
 	"frameworks/api_webhooks/internal/ledger"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
@@ -12,6 +13,26 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+func (s *Server) DiagnoseWebhookFleet(ctx context.Context, req *bosunpb.DiagnoseWebhookFleetRequest) (*bosunpb.DiagnoseWebhookFleetResponse, error) {
+	if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {
+		return nil, err
+	}
+	seconds := req.GetWindowSeconds()
+	if seconds < 1 || seconds > int64(7*24*time.Hour/time.Second) {
+		return nil, status.Error(codes.InvalidArgument, "webhook window must be between 1 second and 7 days")
+	}
+	if s.Store == nil || s.Store.DB == nil {
+		return nil, status.Error(codes.Unavailable, "webhook ledger unavailable")
+	}
+	now := time.Now().UTC()
+	health, err := s.Store.DeliveryHealth(ctx, now, now.Add(-time.Duration(seconds)*time.Second))
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "could not read webhook ledger health")
+	}
+	return &bosunpb.DiagnoseWebhookFleetResponse{PendingRetries: health.PendingRetries,
+		OldestRetrySeconds: health.OldestRetrySeconds, DeliveriesFailed: health.Failed, DeliveriesSucceeded: health.Succeeded}, nil
+}
 
 func (s *Server) DiagnoseWebhooks(ctx context.Context, req *bosunpb.DiagnoseWebhooksRequest) (*bosunpb.DiagnoseWebhooksResponse, error) {
 	if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {

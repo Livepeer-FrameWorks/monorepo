@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	BosunService_DiagnoseWebhooks_FullMethodName            = "/bosun.BosunService/DiagnoseWebhooks"
+	BosunService_DiagnoseWebhookFleet_FullMethodName        = "/bosun.BosunService/DiagnoseWebhookFleet"
 	BosunService_ListWebhookEndpoints_FullMethodName        = "/bosun.BosunService/ListWebhookEndpoints"
 	BosunService_GetWebhookEndpoint_FullMethodName          = "/bosun.BosunService/GetWebhookEndpoint"
 	BosunService_CreateWebhookEndpoint_FullMethodName       = "/bosun.BosunService/CreateWebhookEndpoint"
@@ -50,6 +51,8 @@ const (
 type BosunServiceClient interface {
 	// Explicit cross-tenant support read; requires a platform-operator JWT.
 	DiagnoseWebhooks(ctx context.Context, in *DiagnoseWebhooksRequest, opts ...grpc.CallOption) (*DiagnoseWebhooksResponse, error)
+	// Aggregate delivery health; requires a platform-operator JWT.
+	DiagnoseWebhookFleet(ctx context.Context, in *DiagnoseWebhookFleetRequest, opts ...grpc.CallOption) (*DiagnoseWebhookFleetResponse, error)
 	ListWebhookEndpoints(ctx context.Context, in *ListWebhookEndpointsRequest, opts ...grpc.CallOption) (*ListWebhookEndpointsResponse, error)
 	GetWebhookEndpoint(ctx context.Context, in *GetWebhookEndpointRequest, opts ...grpc.CallOption) (*WebhookEndpoint, error)
 	// Returns the endpoint and its signing secret. The secret is returned only
@@ -97,6 +100,16 @@ func (c *bosunServiceClient) DiagnoseWebhooks(ctx context.Context, in *DiagnoseW
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DiagnoseWebhooksResponse)
 	err := c.cc.Invoke(ctx, BosunService_DiagnoseWebhooks_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *bosunServiceClient) DiagnoseWebhookFleet(ctx context.Context, in *DiagnoseWebhookFleetRequest, opts ...grpc.CallOption) (*DiagnoseWebhookFleetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiagnoseWebhookFleetResponse)
+	err := c.cc.Invoke(ctx, BosunService_DiagnoseWebhookFleet_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -257,6 +270,8 @@ func (c *bosunServiceClient) ReplayWebhookDeliveries(ctx context.Context, in *Re
 type BosunServiceServer interface {
 	// Explicit cross-tenant support read; requires a platform-operator JWT.
 	DiagnoseWebhooks(context.Context, *DiagnoseWebhooksRequest) (*DiagnoseWebhooksResponse, error)
+	// Aggregate delivery health; requires a platform-operator JWT.
+	DiagnoseWebhookFleet(context.Context, *DiagnoseWebhookFleetRequest) (*DiagnoseWebhookFleetResponse, error)
 	ListWebhookEndpoints(context.Context, *ListWebhookEndpointsRequest) (*ListWebhookEndpointsResponse, error)
 	GetWebhookEndpoint(context.Context, *GetWebhookEndpointRequest) (*WebhookEndpoint, error)
 	// Returns the endpoint and its signing secret. The secret is returned only
@@ -302,6 +317,9 @@ type UnimplementedBosunServiceServer struct{}
 
 func (UnimplementedBosunServiceServer) DiagnoseWebhooks(context.Context, *DiagnoseWebhooksRequest) (*DiagnoseWebhooksResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseWebhooks not implemented")
+}
+func (UnimplementedBosunServiceServer) DiagnoseWebhookFleet(context.Context, *DiagnoseWebhookFleetRequest) (*DiagnoseWebhookFleetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiagnoseWebhookFleet not implemented")
 }
 func (UnimplementedBosunServiceServer) ListWebhookEndpoints(context.Context, *ListWebhookEndpointsRequest) (*ListWebhookEndpointsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListWebhookEndpoints not implemented")
@@ -380,6 +398,24 @@ func _BosunService_DiagnoseWebhooks_Handler(srv interface{}, ctx context.Context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(BosunServiceServer).DiagnoseWebhooks(ctx, req.(*DiagnoseWebhooksRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BosunService_DiagnoseWebhookFleet_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiagnoseWebhookFleetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BosunServiceServer).DiagnoseWebhookFleet(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BosunService_DiagnoseWebhookFleet_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BosunServiceServer).DiagnoseWebhookFleet(ctx, req.(*DiagnoseWebhookFleetRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -646,6 +682,10 @@ var BosunService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiagnoseWebhooks",
 			Handler:    _BosunService_DiagnoseWebhooks_Handler,
+		},
+		{
+			MethodName: "DiagnoseWebhookFleet",
+			Handler:    _BosunService_DiagnoseWebhookFleet_Handler,
 		},
 		{
 			MethodName: "ListWebhookEndpoints",

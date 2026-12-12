@@ -7,10 +7,12 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strings"
 	"text/tabwriter"
 	"time"
 
 	"frameworks/cli/internal/controlplane"
+	"frameworks/cli/internal/releases"
 	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/spf13/cobra"
@@ -41,25 +43,29 @@ type operationsReport struct {
 
 type operationThreshold struct{ amber, red float64 }
 
+const minimumLargeAssetMistVersion = "v0.3.41"
+
 // All thresholds trip at equality. These are service health indications, not
 // admission or policy limits. Count and rate context travels with each report.
 var operationThresholds = map[string]operationThreshold{
-	"outbox_oldest_pending_seconds":     {amber: 300, red: 900},
-	"outbox_pending_with_errors":        {amber: 1, red: 10},
-	"cleanup_oldest_pending_seconds":    {amber: 3600, red: 86400},
-	"cleanup_pending_with_errors":       {amber: 1, red: 10},
-	"chapter_finalize_oldest_seconds":   {amber: 900, red: 3600},
-	"chapter_failed_source_missing":     {amber: 1, red: 5},
-	"chapter_failed_permanent":          {amber: 1, red: 1},
-	"dvr_oldest_unuploaded_seconds":     {amber: 60, red: 300},
-	"dvr_lost_local_segments":           {amber: 1, red: 1},
-	"edge_cpu_used_pct":                 {amber: .80, red: .95},
-	"edge_disk_used_pct":                {amber: .80, red: .95},
-	"edge_egress_used_pct":              {amber: .75, red: .85},
-	"db_pool_in_use_pct":                {amber: .80, red: .95},
-	"processing_oldest_pending_seconds": {amber: 900, red: 3600},
-	"processing_failed":                 {amber: 1, red: 10},
-	"peer_identity_mismatches_total":    {amber: 1, red: 1},
+	"outbox_oldest_pending_seconds":      {amber: 300, red: 900},
+	"outbox_pending_with_errors":         {amber: 1, red: 10},
+	"cleanup_oldest_pending_seconds":     {amber: 3600, red: 86400},
+	"cleanup_pending_with_errors":        {amber: 1, red: 10},
+	"chapter_finalize_oldest_seconds":    {amber: 900, red: 3600},
+	"chapter_failed_source_missing":      {amber: 1, red: 5},
+	"chapter_failed_permanent":           {amber: 1, red: 1},
+	"dvr_oldest_unuploaded_seconds":      {amber: 60, red: 300},
+	"dvr_lost_local_segments":            {amber: 1, red: 1},
+	"edge_cpu_used_pct":                  {amber: .80, red: .95},
+	"edge_disk_used_pct":                 {amber: .80, red: .95},
+	"edge_egress_used_pct":               {amber: .75, red: .85},
+	"db_pool_in_use_pct":                 {amber: .80, red: .95},
+	"processing_oldest_pending_seconds":  {amber: 900, red: 3600},
+	"processing_failed":                  {amber: 1, red: 10},
+	"peer_identity_mismatches_total":     {amber: 1, red: 1},
+	"x402_authorization_conflicts_total": {amber: 1, red: 1},
+	"webhook_oldest_retry_seconds":       {amber: 3600, red: 86400},
 }
 
 func attachClusterOperationsFlags(cmd *cobra.Command, opts *clusterOperationsOptions) {
@@ -126,8 +132,18 @@ func runClusterOperations(cmd *cobra.Command, opts clusterOperationsOptions, gro
 			report.Signals = append(report.Signals, operationsSignal{Service: label, Name: "foghorn", Status: "unknown", Detail: callErr.Error()})
 			continue
 		}
-		appendOperationsCell(&report, label, cell, previous)
+		appendOperationsCell(&report, label, cell)
 	}
+	if len(groups) == 0 && opts.service == "" {
+		collectOperationsPurser(ctx, &report)
+		webhooks, readErr := readWebhookFleet(ctx, report.WindowSeconds)
+		if readErr != nil {
+			report.Signals = append(report.Signals, operationsSignal{Service: "bosun", Group: "webhooks", Name: "webhook_ledger", Status: "unknown", Detail: readErr.Error()})
+		} else {
+			appendOperationsWebhooks(&report, webhooks)
+		}
+	}
+	compareOperationsSignals(&report, previous)
 	sort.Slice(report.Signals, func(i, j int) bool {
 		return operationSignalKey(report.Signals[i]) < operationSignalKey(report.Signals[j])
 	})
@@ -147,21 +163,51 @@ func runClusterOperations(cmd *cobra.Command, opts clusterOperationsOptions, gro
 	return nil
 }
 
-func appendOperationsCell(report *operationsReport, label string, cell *foghornpb.DiagnoseOperationsResponse, previous map[string]float64) {
+func compareOperationsSignals(report *operationsReport, previous map[string]float64) {
+	for i := range report.Signals {
+		signal := &report.Signals[i]
+		if before, ok := previous[operationSignalKey(*signal)]; ok && signal.Value != nil {
+			delta := *signal.Value - before
+			signal.Delta = &delta
+		}
+	}
+}
+
+func appendOperationsCell(report *operationsReport, label string, cell *foghornpb.DiagnoseOperationsResponse) {
 	for _, value := range cell.GetSignals() {
 		signal := operationsSignal{Service: label, Group: value.GetGroup(), Name: value.GetName(), Scope: value.GetScope(), Value: value.Value, Status: "unknown"}
 		if signal.Value != nil {
 			signal.Status = operationStatus(signal.Name, *signal.Value)
-			if before, ok := previous[operationSignalKey(signal)]; ok {
-				delta := *signal.Value - before
-				signal.Delta = &delta
-			}
 		}
 		report.Signals = append(report.Signals, signal)
 	}
 	for name, message := range cell.GetUnavailable() {
 		report.Signals = append(report.Signals, operationsSignal{Service: label, Name: name, Status: "unknown", Detail: message})
 	}
+	for _, versions := range cell.GetEdgeVersions() {
+		state, below := mistLargeAssetHealth(versions.GetMist())
+		report.Signals = append(report.Signals, operationsSignal{Service: label, Group: "media", Scope: versions.GetNodeId(),
+			Name: "mist_below_large_asset_version", Value: below, Status: state, Detail: versions.GetMist()})
+		state = "observed"
+		if versions.GetHelmsman() == "" {
+			state = "unknown"
+		}
+		report.Signals = append(report.Signals, operationsSignal{Service: label, Group: "media", Scope: versions.GetNodeId(),
+			Name: "helmsman_version", Status: state, Detail: versions.GetHelmsman()})
+	}
+}
+
+func mistLargeAssetHealth(version string) (string, *float64) {
+	version = "v" + strings.TrimPrefix(releases.StripGitDescribeSuffix(version), "v")
+	if releases.ValidateVersion(version) != nil {
+		return "unknown", nil
+	}
+	if releases.CompareSemver(version, minimumLargeAssetMistVersion) < 0 {
+		below := 1.0
+		return "red", &below
+	}
+	below := 0.0
+	return "green", &below
 }
 
 func operationStatus(name string, value float64) string {

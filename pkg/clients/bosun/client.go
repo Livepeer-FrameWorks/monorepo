@@ -207,3 +207,7 @@ func (c *GRPCClient) DiagnoseWebhooks(ctx context.Context, tenantID string) (*bo
 	defer cancel()
 	return c.client.DiagnoseWebhooks(ctx, &bosunpb.DiagnoseWebhooksRequest{TenantId: tenantID})
 }
+
+func (c *GRPCClient) DiagnoseWebhookFleet(ctx context.Context, seconds int64) (*bosunpb.DiagnoseWebhookFleetResponse, error) {
+	return call(c, ctx, c.timeout, c.client.DiagnoseWebhookFleet, &bosunpb.DiagnoseWebhookFleetRequest{WindowSeconds: seconds})
+}

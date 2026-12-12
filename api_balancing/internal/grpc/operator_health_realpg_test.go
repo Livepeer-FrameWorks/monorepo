@@ -5,6 +5,7 @@ package grpc
 import (
 	"testing"
 
+	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/google/uuid"
@@ -29,6 +30,8 @@ func TestOperatorHealthReadsQueuesAndPressure_RealPG(t *testing.T) {
 		{`INSERT INTO foghorn.dvr_chapters(chapter_id,artifact_hash,mode,start_ms,end_ms,state,last_finalize_ended_at)
 		   VALUES ('failed-chapter','recording','fixed_interval',0,2000,'failed_permanent',NOW())`, nil},
 		{`INSERT INTO foghorn.processing_jobs(tenant_id,job_type,status) VALUES ($1,'transcode','queued')`, []any{tenant}},
+		{`INSERT INTO foghorn.node_components(node_id,component,current_version)
+		   VALUES ('edge-a','mist','v0.3.40'), ('edge-a','helmsman','v0.3.18'), ('other-edge','mist','v0.3.53')`, nil},
 	}
 	for _, row := range statements {
 		if _, err := db.Exec(row.query, row.args...); err != nil {
@@ -60,5 +63,10 @@ func TestOperatorHealthReadsQueuesAndPressure_RealPG(t *testing.T) {
 	}
 	if got := values["artifact_events/outbox_oldest_pending_seconds"]; got < 960 || got > 980 {
 		t.Fatalf("outbox age = %.2f seconds", got)
+	}
+	versions, err := reportedNodeVersions(ctx, foghorndb.New(db), []string{"edge-a", "unknown"})
+	if err != nil || len(versions) != 2 || versions["edge-a"].GetMist() != "v0.3.40" ||
+		versions["edge-a"].GetHelmsman() != "v0.3.18" || versions["unknown"].GetMist() != "" {
+		t.Fatalf("reported versions: %v, %v", versions, err)
 	}
 }

@@ -558,6 +558,13 @@ message DiagnoseOperationsResponse {
   google.protobuf.Timestamp observed_at = 1;
   repeated OperationSignal signals = 2;
   map<string, string> unavailable = 3;
+  repeated ReportedNodeVersions edge_versions = 4;
+}
+
+message ReportedNodeVersions {
+  string node_id = 1;
+  string mist = 2;
+  string helmsman = 3;
 }
 
 message DiagnoseInventoryRequest {}
@@ -592,6 +599,7 @@ message InventoryNodeDiagnosis {
   repeated InventoryFailureCount failures = 9;
   int64 commit_restart_replays = 10;         // Writes replayed after a COMMIT refused for a restart
   int32 copies_held = 11;
+  ReportedNodeVersions component_versions = 12;
 }
 
 message InventoryReplicaDiagnosis {

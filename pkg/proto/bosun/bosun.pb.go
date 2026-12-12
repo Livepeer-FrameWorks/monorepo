@@ -2017,6 +2017,118 @@ func (x *WebhookEndpointDiagnosis) GetDeliveryCount() int32 {
 	return 0
 }
 
+type DiagnoseWebhookFleetRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WindowSeconds int64                  `protobuf:"varint,1,opt,name=window_seconds,json=windowSeconds,proto3" json:"window_seconds,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiagnoseWebhookFleetRequest) Reset() {
+	*x = DiagnoseWebhookFleetRequest{}
+	mi := &file_bosun_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiagnoseWebhookFleetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiagnoseWebhookFleetRequest) ProtoMessage() {}
+
+func (x *DiagnoseWebhookFleetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_bosun_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiagnoseWebhookFleetRequest.ProtoReflect.Descriptor instead.
+func (*DiagnoseWebhookFleetRequest) Descriptor() ([]byte, []int) {
+	return file_bosun_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *DiagnoseWebhookFleetRequest) GetWindowSeconds() int64 {
+	if x != nil {
+		return x.WindowSeconds
+	}
+	return 0
+}
+
+type DiagnoseWebhookFleetResponse struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	PendingRetries      int64                  `protobuf:"varint,1,opt,name=pending_retries,json=pendingRetries,proto3" json:"pending_retries,omitempty"`
+	OldestRetrySeconds  int64                  `protobuf:"varint,2,opt,name=oldest_retry_seconds,json=oldestRetrySeconds,proto3" json:"oldest_retry_seconds,omitempty"`
+	DeliveriesFailed    int64                  `protobuf:"varint,3,opt,name=deliveries_failed,json=deliveriesFailed,proto3" json:"deliveries_failed,omitempty"`
+	DeliveriesSucceeded int64                  `protobuf:"varint,4,opt,name=deliveries_succeeded,json=deliveriesSucceeded,proto3" json:"deliveries_succeeded,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *DiagnoseWebhookFleetResponse) Reset() {
+	*x = DiagnoseWebhookFleetResponse{}
+	mi := &file_bosun_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiagnoseWebhookFleetResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiagnoseWebhookFleetResponse) ProtoMessage() {}
+
+func (x *DiagnoseWebhookFleetResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_bosun_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiagnoseWebhookFleetResponse.ProtoReflect.Descriptor instead.
+func (*DiagnoseWebhookFleetResponse) Descriptor() ([]byte, []int) {
+	return file_bosun_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *DiagnoseWebhookFleetResponse) GetPendingRetries() int64 {
+	if x != nil {
+		return x.PendingRetries
+	}
+	return 0
+}
+
+func (x *DiagnoseWebhookFleetResponse) GetOldestRetrySeconds() int64 {
+	if x != nil {
+		return x.OldestRetrySeconds
+	}
+	return 0
+}
+
+func (x *DiagnoseWebhookFleetResponse) GetDeliveriesFailed() int64 {
+	if x != nil {
+		return x.DeliveriesFailed
+	}
+	return 0
+}
+
+func (x *DiagnoseWebhookFleetResponse) GetDeliveriesSucceeded() int64 {
+	if x != nil {
+		return x.DeliveriesSucceeded
+	}
+	return 0
+}
+
 var File_bosun_proto protoreflect.FileDescriptor
 
 const file_bosun_proto_rawDesc = "" +
@@ -2186,7 +2298,14 @@ const file_bosun_proto_rawDesc = "" +
 	"\n" +
 	"deliveries\x18\x02 \x03(\v2\x16.bosun.WebhookDeliveryR\n" +
 	"deliveries\x12%\n" +
-	"\x0edelivery_count\x18\x03 \x01(\x05R\rdeliveryCount*\x8b\x01\n" +
+	"\x0edelivery_count\x18\x03 \x01(\x05R\rdeliveryCount\"D\n" +
+	"\x1bDiagnoseWebhookFleetRequest\x12%\n" +
+	"\x0ewindow_seconds\x18\x01 \x01(\x03R\rwindowSeconds\"\xd9\x01\n" +
+	"\x1cDiagnoseWebhookFleetResponse\x12'\n" +
+	"\x0fpending_retries\x18\x01 \x01(\x03R\x0ependingRetries\x120\n" +
+	"\x14oldest_retry_seconds\x18\x02 \x01(\x03R\x12oldestRetrySeconds\x12+\n" +
+	"\x11deliveries_failed\x18\x03 \x01(\x03R\x10deliveriesFailed\x121\n" +
+	"\x14deliveries_succeeded\x18\x04 \x01(\x03R\x13deliveriesSucceeded*\x8b\x01\n" +
 	"\x15WebhookEndpointStatus\x12'\n" +
 	"#WEBHOOK_ENDPOINT_STATUS_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fWEBHOOK_ENDPOINT_STATUS_ENABLED\x10\x01\x12$\n" +
@@ -2204,9 +2323,10 @@ const file_bosun_proto_rawDesc = "" +
 	"\x13WebhookDeliveryKind\x12%\n" +
 	"!WEBHOOK_DELIVERY_KIND_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bWEBHOOK_DELIVERY_KIND_EVENT\x10\x01\x12\x1e\n" +
-	"\x1aWEBHOOK_DELIVERY_KIND_TEST\x10\x022\x95\v\n" +
+	"\x1aWEBHOOK_DELIVERY_KIND_TEST\x10\x022\xf6\v\n" +
 	"\fBosunService\x12S\n" +
 	"\x10DiagnoseWebhooks\x12\x1e.bosun.DiagnoseWebhooksRequest\x1a\x1f.bosun.DiagnoseWebhooksResponse\x12_\n" +
+	"\x14DiagnoseWebhookFleet\x12\".bosun.DiagnoseWebhookFleetRequest\x1a#.bosun.DiagnoseWebhookFleetResponse\x12_\n" +
 	"\x14ListWebhookEndpoints\x12\".bosun.ListWebhookEndpointsRequest\x1a#.bosun.ListWebhookEndpointsResponse\x12N\n" +
 	"\x12GetWebhookEndpoint\x12 .bosun.GetWebhookEndpointRequest\x1a\x16.bosun.WebhookEndpoint\x12^\n" +
 	"\x15CreateWebhookEndpoint\x12#.bosun.CreateWebhookEndpointRequest\x1a .bosun.WebhookEndpointWithSecret\x12T\n" +
@@ -2235,7 +2355,7 @@ func file_bosun_proto_rawDescGZIP() []byte {
 }
 
 var file_bosun_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_bosun_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_bosun_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_bosun_proto_goTypes = []any{
 	(WebhookEndpointStatus)(0),                 // 0: bosun.WebhookEndpointStatus
 	(WebhookEndpointDisabledReason)(0),         // 1: bosun.WebhookEndpointDisabledReason
@@ -2270,81 +2390,85 @@ var file_bosun_proto_goTypes = []any{
 	(*DiagnoseWebhooksRequest)(nil),            // 30: bosun.DiagnoseWebhooksRequest
 	(*DiagnoseWebhooksResponse)(nil),           // 31: bosun.DiagnoseWebhooksResponse
 	(*WebhookEndpointDiagnosis)(nil),           // 32: bosun.WebhookEndpointDiagnosis
-	(*timestamppb.Timestamp)(nil),              // 33: google.protobuf.Timestamp
-	(*common.CursorPaginationRequest)(nil),     // 34: common.CursorPaginationRequest
-	(*common.CursorPaginationResponse)(nil),    // 35: common.CursorPaginationResponse
+	(*DiagnoseWebhookFleetRequest)(nil),        // 33: bosun.DiagnoseWebhookFleetRequest
+	(*DiagnoseWebhookFleetResponse)(nil),       // 34: bosun.DiagnoseWebhookFleetResponse
+	(*timestamppb.Timestamp)(nil),              // 35: google.protobuf.Timestamp
+	(*common.CursorPaginationRequest)(nil),     // 36: common.CursorPaginationRequest
+	(*common.CursorPaginationResponse)(nil),    // 37: common.CursorPaginationResponse
 }
 var file_bosun_proto_depIdxs = []int32{
 	0,  // 0: bosun.WebhookEndpoint.status:type_name -> bosun.WebhookEndpointStatus
 	1,  // 1: bosun.WebhookEndpoint.disabled_reason:type_name -> bosun.WebhookEndpointDisabledReason
-	33, // 2: bosun.WebhookEndpoint.disabled_at:type_name -> google.protobuf.Timestamp
-	33, // 3: bosun.WebhookEndpoint.failing_since:type_name -> google.protobuf.Timestamp
-	33, // 4: bosun.WebhookEndpoint.last_success_at:type_name -> google.protobuf.Timestamp
-	33, // 5: bosun.WebhookEndpoint.last_failure_at:type_name -> google.protobuf.Timestamp
-	33, // 6: bosun.WebhookEndpoint.previous_secret_expires_at:type_name -> google.protobuf.Timestamp
-	33, // 7: bosun.WebhookEndpoint.created_at:type_name -> google.protobuf.Timestamp
-	33, // 8: bosun.WebhookEndpoint.updated_at:type_name -> google.protobuf.Timestamp
+	35, // 2: bosun.WebhookEndpoint.disabled_at:type_name -> google.protobuf.Timestamp
+	35, // 3: bosun.WebhookEndpoint.failing_since:type_name -> google.protobuf.Timestamp
+	35, // 4: bosun.WebhookEndpoint.last_success_at:type_name -> google.protobuf.Timestamp
+	35, // 5: bosun.WebhookEndpoint.last_failure_at:type_name -> google.protobuf.Timestamp
+	35, // 6: bosun.WebhookEndpoint.previous_secret_expires_at:type_name -> google.protobuf.Timestamp
+	35, // 7: bosun.WebhookEndpoint.created_at:type_name -> google.protobuf.Timestamp
+	35, // 8: bosun.WebhookEndpoint.updated_at:type_name -> google.protobuf.Timestamp
 	4,  // 9: bosun.WebhookEndpointWithSecret.endpoint:type_name -> bosun.WebhookEndpoint
-	34, // 10: bosun.ListWebhookEndpointsRequest.pagination:type_name -> common.CursorPaginationRequest
+	36, // 10: bosun.ListWebhookEndpointsRequest.pagination:type_name -> common.CursorPaginationRequest
 	4,  // 11: bosun.ListWebhookEndpointsResponse.endpoints:type_name -> bosun.WebhookEndpoint
-	35, // 12: bosun.ListWebhookEndpointsResponse.pagination:type_name -> common.CursorPaginationResponse
+	37, // 12: bosun.ListWebhookEndpointsResponse.pagination:type_name -> common.CursorPaginationResponse
 	18, // 13: bosun.TestWebhookEndpointResponse.delivery:type_name -> bosun.WebhookDelivery
 	19, // 14: bosun.TestWebhookEndpointResponse.attempt:type_name -> bosun.WebhookDeliveryAttempt
 	3,  // 15: bosun.WebhookDelivery.kind:type_name -> bosun.WebhookDeliveryKind
 	2,  // 16: bosun.WebhookDelivery.status:type_name -> bosun.WebhookDeliveryStatus
-	33, // 17: bosun.WebhookDelivery.next_attempt_at:type_name -> google.protobuf.Timestamp
-	33, // 18: bosun.WebhookDelivery.delivered_at:type_name -> google.protobuf.Timestamp
-	33, // 19: bosun.WebhookDelivery.last_replayed_at:type_name -> google.protobuf.Timestamp
-	33, // 20: bosun.WebhookDelivery.created_at:type_name -> google.protobuf.Timestamp
-	33, // 21: bosun.WebhookDelivery.updated_at:type_name -> google.protobuf.Timestamp
-	33, // 22: bosun.WebhookDeliveryAttempt.attempted_at:type_name -> google.protobuf.Timestamp
+	35, // 17: bosun.WebhookDelivery.next_attempt_at:type_name -> google.protobuf.Timestamp
+	35, // 18: bosun.WebhookDelivery.delivered_at:type_name -> google.protobuf.Timestamp
+	35, // 19: bosun.WebhookDelivery.last_replayed_at:type_name -> google.protobuf.Timestamp
+	35, // 20: bosun.WebhookDelivery.created_at:type_name -> google.protobuf.Timestamp
+	35, // 21: bosun.WebhookDelivery.updated_at:type_name -> google.protobuf.Timestamp
+	35, // 22: bosun.WebhookDeliveryAttempt.attempted_at:type_name -> google.protobuf.Timestamp
 	2,  // 23: bosun.ListWebhookDeliveriesRequest.statuses:type_name -> bosun.WebhookDeliveryStatus
-	33, // 24: bosun.ListWebhookDeliveriesRequest.created_after:type_name -> google.protobuf.Timestamp
-	33, // 25: bosun.ListWebhookDeliveriesRequest.created_before:type_name -> google.protobuf.Timestamp
-	34, // 26: bosun.ListWebhookDeliveriesRequest.pagination:type_name -> common.CursorPaginationRequest
+	35, // 24: bosun.ListWebhookDeliveriesRequest.created_after:type_name -> google.protobuf.Timestamp
+	35, // 25: bosun.ListWebhookDeliveriesRequest.created_before:type_name -> google.protobuf.Timestamp
+	36, // 26: bosun.ListWebhookDeliveriesRequest.pagination:type_name -> common.CursorPaginationRequest
 	18, // 27: bosun.ListWebhookDeliveriesResponse.deliveries:type_name -> bosun.WebhookDelivery
-	35, // 28: bosun.ListWebhookDeliveriesResponse.pagination:type_name -> common.CursorPaginationResponse
+	37, // 28: bosun.ListWebhookDeliveriesResponse.pagination:type_name -> common.CursorPaginationResponse
 	18, // 29: bosun.GetWebhookDeliveryResponse.delivery:type_name -> bosun.WebhookDelivery
 	19, // 30: bosun.GetWebhookDeliveryResponse.attempts:type_name -> bosun.WebhookDeliveryAttempt
 	19, // 31: bosun.DeliveryAttempts.attempts:type_name -> bosun.WebhookDeliveryAttempt
 	25, // 32: bosun.ListAttemptsForDeliveriesResponse.deliveries:type_name -> bosun.DeliveryAttempts
-	33, // 33: bosun.ReplayWebhookDeliveriesRequest.created_after:type_name -> google.protobuf.Timestamp
-	33, // 34: bosun.ReplayWebhookDeliveriesRequest.created_before:type_name -> google.protobuf.Timestamp
+	35, // 33: bosun.ReplayWebhookDeliveriesRequest.created_after:type_name -> google.protobuf.Timestamp
+	35, // 34: bosun.ReplayWebhookDeliveriesRequest.created_before:type_name -> google.protobuf.Timestamp
 	32, // 35: bosun.DiagnoseWebhooksResponse.endpoints:type_name -> bosun.WebhookEndpointDiagnosis
 	4,  // 36: bosun.WebhookEndpointDiagnosis.endpoint:type_name -> bosun.WebhookEndpoint
 	18, // 37: bosun.WebhookEndpointDiagnosis.deliveries:type_name -> bosun.WebhookDelivery
 	30, // 38: bosun.BosunService.DiagnoseWebhooks:input_type -> bosun.DiagnoseWebhooksRequest
-	6,  // 39: bosun.BosunService.ListWebhookEndpoints:input_type -> bosun.ListWebhookEndpointsRequest
-	8,  // 40: bosun.BosunService.GetWebhookEndpoint:input_type -> bosun.GetWebhookEndpointRequest
-	9,  // 41: bosun.BosunService.CreateWebhookEndpoint:input_type -> bosun.CreateWebhookEndpointRequest
-	10, // 42: bosun.BosunService.UpdateWebhookEndpoint:input_type -> bosun.UpdateWebhookEndpointRequest
-	11, // 43: bosun.BosunService.DeleteWebhookEndpoint:input_type -> bosun.DeleteWebhookEndpointRequest
-	13, // 44: bosun.BosunService.EnableWebhookEndpoint:input_type -> bosun.EnableWebhookEndpointRequest
-	14, // 45: bosun.BosunService.DisableWebhookEndpoint:input_type -> bosun.DisableWebhookEndpointRequest
-	15, // 46: bosun.BosunService.RotateWebhookEndpointSecret:input_type -> bosun.RotateWebhookEndpointSecretRequest
-	16, // 47: bosun.BosunService.TestWebhookEndpoint:input_type -> bosun.TestWebhookEndpointRequest
-	20, // 48: bosun.BosunService.ListWebhookDeliveries:input_type -> bosun.ListWebhookDeliveriesRequest
-	22, // 49: bosun.BosunService.GetWebhookDelivery:input_type -> bosun.GetWebhookDeliveryRequest
-	24, // 50: bosun.BosunService.ListAttemptsForDeliveries:input_type -> bosun.ListAttemptsForDeliveriesRequest
-	27, // 51: bosun.BosunService.ReplayWebhookDelivery:input_type -> bosun.ReplayWebhookDeliveryRequest
-	28, // 52: bosun.BosunService.ReplayWebhookDeliveries:input_type -> bosun.ReplayWebhookDeliveriesRequest
-	31, // 53: bosun.BosunService.DiagnoseWebhooks:output_type -> bosun.DiagnoseWebhooksResponse
-	7,  // 54: bosun.BosunService.ListWebhookEndpoints:output_type -> bosun.ListWebhookEndpointsResponse
-	4,  // 55: bosun.BosunService.GetWebhookEndpoint:output_type -> bosun.WebhookEndpoint
-	5,  // 56: bosun.BosunService.CreateWebhookEndpoint:output_type -> bosun.WebhookEndpointWithSecret
-	4,  // 57: bosun.BosunService.UpdateWebhookEndpoint:output_type -> bosun.WebhookEndpoint
-	12, // 58: bosun.BosunService.DeleteWebhookEndpoint:output_type -> bosun.DeleteWebhookEndpointResponse
-	4,  // 59: bosun.BosunService.EnableWebhookEndpoint:output_type -> bosun.WebhookEndpoint
-	4,  // 60: bosun.BosunService.DisableWebhookEndpoint:output_type -> bosun.WebhookEndpoint
-	5,  // 61: bosun.BosunService.RotateWebhookEndpointSecret:output_type -> bosun.WebhookEndpointWithSecret
-	17, // 62: bosun.BosunService.TestWebhookEndpoint:output_type -> bosun.TestWebhookEndpointResponse
-	21, // 63: bosun.BosunService.ListWebhookDeliveries:output_type -> bosun.ListWebhookDeliveriesResponse
-	23, // 64: bosun.BosunService.GetWebhookDelivery:output_type -> bosun.GetWebhookDeliveryResponse
-	26, // 65: bosun.BosunService.ListAttemptsForDeliveries:output_type -> bosun.ListAttemptsForDeliveriesResponse
-	18, // 66: bosun.BosunService.ReplayWebhookDelivery:output_type -> bosun.WebhookDelivery
-	29, // 67: bosun.BosunService.ReplayWebhookDeliveries:output_type -> bosun.ReplayWebhookDeliveriesResponse
-	53, // [53:68] is the sub-list for method output_type
-	38, // [38:53] is the sub-list for method input_type
+	33, // 39: bosun.BosunService.DiagnoseWebhookFleet:input_type -> bosun.DiagnoseWebhookFleetRequest
+	6,  // 40: bosun.BosunService.ListWebhookEndpoints:input_type -> bosun.ListWebhookEndpointsRequest
+	8,  // 41: bosun.BosunService.GetWebhookEndpoint:input_type -> bosun.GetWebhookEndpointRequest
+	9,  // 42: bosun.BosunService.CreateWebhookEndpoint:input_type -> bosun.CreateWebhookEndpointRequest
+	10, // 43: bosun.BosunService.UpdateWebhookEndpoint:input_type -> bosun.UpdateWebhookEndpointRequest
+	11, // 44: bosun.BosunService.DeleteWebhookEndpoint:input_type -> bosun.DeleteWebhookEndpointRequest
+	13, // 45: bosun.BosunService.EnableWebhookEndpoint:input_type -> bosun.EnableWebhookEndpointRequest
+	14, // 46: bosun.BosunService.DisableWebhookEndpoint:input_type -> bosun.DisableWebhookEndpointRequest
+	15, // 47: bosun.BosunService.RotateWebhookEndpointSecret:input_type -> bosun.RotateWebhookEndpointSecretRequest
+	16, // 48: bosun.BosunService.TestWebhookEndpoint:input_type -> bosun.TestWebhookEndpointRequest
+	20, // 49: bosun.BosunService.ListWebhookDeliveries:input_type -> bosun.ListWebhookDeliveriesRequest
+	22, // 50: bosun.BosunService.GetWebhookDelivery:input_type -> bosun.GetWebhookDeliveryRequest
+	24, // 51: bosun.BosunService.ListAttemptsForDeliveries:input_type -> bosun.ListAttemptsForDeliveriesRequest
+	27, // 52: bosun.BosunService.ReplayWebhookDelivery:input_type -> bosun.ReplayWebhookDeliveryRequest
+	28, // 53: bosun.BosunService.ReplayWebhookDeliveries:input_type -> bosun.ReplayWebhookDeliveriesRequest
+	31, // 54: bosun.BosunService.DiagnoseWebhooks:output_type -> bosun.DiagnoseWebhooksResponse
+	34, // 55: bosun.BosunService.DiagnoseWebhookFleet:output_type -> bosun.DiagnoseWebhookFleetResponse
+	7,  // 56: bosun.BosunService.ListWebhookEndpoints:output_type -> bosun.ListWebhookEndpointsResponse
+	4,  // 57: bosun.BosunService.GetWebhookEndpoint:output_type -> bosun.WebhookEndpoint
+	5,  // 58: bosun.BosunService.CreateWebhookEndpoint:output_type -> bosun.WebhookEndpointWithSecret
+	4,  // 59: bosun.BosunService.UpdateWebhookEndpoint:output_type -> bosun.WebhookEndpoint
+	12, // 60: bosun.BosunService.DeleteWebhookEndpoint:output_type -> bosun.DeleteWebhookEndpointResponse
+	4,  // 61: bosun.BosunService.EnableWebhookEndpoint:output_type -> bosun.WebhookEndpoint
+	4,  // 62: bosun.BosunService.DisableWebhookEndpoint:output_type -> bosun.WebhookEndpoint
+	5,  // 63: bosun.BosunService.RotateWebhookEndpointSecret:output_type -> bosun.WebhookEndpointWithSecret
+	17, // 64: bosun.BosunService.TestWebhookEndpoint:output_type -> bosun.TestWebhookEndpointResponse
+	21, // 65: bosun.BosunService.ListWebhookDeliveries:output_type -> bosun.ListWebhookDeliveriesResponse
+	23, // 66: bosun.BosunService.GetWebhookDelivery:output_type -> bosun.GetWebhookDeliveryResponse
+	26, // 67: bosun.BosunService.ListAttemptsForDeliveries:output_type -> bosun.ListAttemptsForDeliveriesResponse
+	18, // 68: bosun.BosunService.ReplayWebhookDelivery:output_type -> bosun.WebhookDelivery
+	29, // 69: bosun.BosunService.ReplayWebhookDeliveries:output_type -> bosun.ReplayWebhookDeliveriesResponse
+	54, // [54:70] is the sub-list for method output_type
+	38, // [38:54] is the sub-list for method input_type
 	38, // [38:38] is the sub-list for extension type_name
 	38, // [38:38] is the sub-list for extension extendee
 	0,  // [0:38] is the sub-list for field type_name
@@ -2362,7 +2486,7 @@ func file_bosun_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_bosun_proto_rawDesc), len(file_bosun_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   29,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

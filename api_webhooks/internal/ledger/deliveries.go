@@ -661,6 +661,26 @@ const deliveryFilterWhere = `d.tenant_id = $1
 
 // ListDeliveries returns the tenant's deliveries newest first, one more than
 // Limit when more remain, and the number matching the filter on all pages.
+type DeliveryHealth struct {
+	PendingRetries     int64
+	OldestRetrySeconds int64
+	Failed             int64
+	Succeeded          int64
+}
+
+func (s *Store) DeliveryHealth(ctx context.Context, now, since time.Time) (DeliveryHealth, error) {
+	var health DeliveryHealth
+	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE status = 'pending'),
+        COALESCE(EXTRACT(EPOCH FROM $1::timestamptz - MIN(COALESCE(last_replayed_at, created_at)) FILTER (WHERE status = 'pending')), 0)::bigint,
+        COUNT(*) FILTER (WHERE status = 'failed'), COUNT(*) FILTER (WHERE status = 'succeeded')
+        FROM bosun.webhook_deliveries
+        WHERE kind = 'event' AND ((status = 'pending' AND attempts > 0) OR
+            (status IN ('failed', 'succeeded') AND finished_at BETWEEN $2 AND $1))`, now, since).
+		Scan(&health.PendingRetries, &health.OldestRetrySeconds, &health.Failed, &health.Succeeded)
+	health.OldestRetrySeconds = max(0, health.OldestRetrySeconds)
+	return health, err
+}
+
 func (s *Store) ListDeliveries(ctx context.Context, tenantID string, f DeliveryFilter) ([]Delivery, int, error) {
 	var endpointID, eventID, statuses, eventType, after, afterID, createdAfter, createdBefore any
 	if f.EndpointID != "" {

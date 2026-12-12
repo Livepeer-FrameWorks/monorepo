@@ -159,6 +159,10 @@ func renderInventoryCell(w io.Writer, cell inventoryCell) {
 			lastWrite = n.GetLastWriteKind() + "/" + n.GetLastWriteResult()
 		}
 		_, _ = fmt.Fprintf(w, "  - %s replica=%s presence_age=%s copies=%d last_write=%s", n.GetNodeId(), n.GetReplicaId(), presence, n.GetCopiesHeld(), lastWrite)
+		if versions := n.GetComponentVersions(); versions != nil {
+			mistHealth, _ := mistLargeAssetHealth(versions.GetMist())
+			_, _ = fmt.Fprintf(w, " mist=%q helmsman=%q large_asset_support=%s", versions.GetMist(), versions.GetHelmsman(), mistHealth)
+		}
 		if len(n.GetFailures()) > 0 {
 			parts := make([]string, 0, len(n.GetFailures()))
 			for _, f := range n.GetFailures() {

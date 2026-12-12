@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"frameworks/cli/internal/ux"
 	bosunpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/bosun"
@@ -16,10 +17,35 @@ type webhookDiagnosisClient interface {
 }
 
 func newClusterDiagnoseWebhooksCmd() *cobra.Command {
-	var tenant string
-	cmd := &cobra.Command{Use: "webhooks --tenant-id <uuid>", Short: "Inspect webhook endpoints, recent failures, and pending retries", Args: cobra.NoArgs,
+	var tenant, since string
+	var fleet bool
+	cmd := &cobra.Command{Use: "webhooks (--tenant-id <uuid> | --fleet)", Short: "Inspect webhook endpoints, recent failures, and pending retries", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			tenant = strings.TrimSpace(tenant)
+			if fleet {
+				if tenant != "" {
+					return fmt.Errorf("--fleet and --tenant-id are mutually exclusive")
+				}
+				window, err := normalizeDuration(since)
+				if err != nil {
+					return err
+				}
+				duration, err := time.ParseDuration(window)
+				if err != nil || duration < time.Second || duration > 7*24*time.Hour {
+					return fmt.Errorf("--since must be between 1 second and 7 days")
+				}
+				seconds := int64(duration / time.Second)
+				stats, err := readWebhookFleet(cmd.Context(), seconds)
+				if err != nil {
+					return err
+				}
+				report := operationsReport{Version: 1, GeneratedAt: time.Now().UTC(), WindowSeconds: seconds}
+				appendOperationsWebhooks(&report, stats)
+				return writeOperationsReport(cmd.OutOrStdout(), report, output == "json")
+			}
+			if cmd.Flags().Changed("since") {
+				return fmt.Errorf("--since requires --fleet")
+			}
 			if err := validateUUID(tenant); err != nil {
 				return fmt.Errorf("--tenant-id: %w", err)
 			}
@@ -37,8 +63,29 @@ func newClusterDiagnoseWebhooksCmd() *cobra.Command {
 			defer cleanup()
 			return runWebhooksDiagnose(cmd.Context(), cmd.OutOrStdout(), p, cfg.Auth.JWT, tenant, output == "json")
 		}}
-	cmd.Flags().StringVar(&tenant, "tenant-id", "", "tenant UUID (required)")
+	cmd.Flags().StringVar(&tenant, "tenant-id", "", "tenant UUID for endpoint details")
+	cmd.Flags().BoolVar(&fleet, "fleet", false, "report aggregate retry and delivery health")
+	cmd.Flags().StringVar(&since, "since", "24h", "fleet delivery lookback")
 	return cmd
+}
+
+func readWebhookFleet(ctx context.Context, seconds int64) (*bosunpb.DiagnoseWebhookFleetResponse, error) {
+	cfg, err := activeContextWithAuth(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err = recordDiagnosticRead(ctx, "webhook-fleet", "platform", "bosun"); err != nil {
+		return nil, err
+	}
+	client, cleanup, err := bosunGRPCClientFromContext(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	defer client.Close()
+	rpc, cancel := adminRPCContext(ctx, cfg.Auth.JWT)
+	defer cancel()
+	return client.DiagnoseWebhookFleet(rpc, seconds)
 }
 
 func runWebhooksDiagnose(ctx context.Context, w io.Writer, p webhookDiagnosisClient, jwt, tenant string, jsonOutput bool) error {

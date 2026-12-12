@@ -40,7 +40,7 @@ func (s *FoghornGRPCServer) OperationsSnapshot(ctx context.Context, window time.
 	if s.db == nil {
 		return nil, status.Error(codes.Unavailable, "database not configured")
 	}
-	wanted := map[string]bool{"outbox": false, "queues": false, "pressure": false, "database": false, "transcode": false, "federation": false}
+	wanted := map[string]bool{"outbox": false, "queues": false, "pressure": false, "database": false, "transcode": false, "federation": false, "media": false}
 	for _, group := range groups {
 		if _, ok := wanted[group]; !ok {
 			return nil, status.Error(codes.InvalidArgument, "unknown operations group")
@@ -76,7 +76,46 @@ func (s *FoghornGRPCServer) OperationsSnapshot(ctx context.Context, window time.
 		addOperationSignal(response, "federation", s.instanceID, "peer_identity_mismatches_total", mismatches)
 		addOperationSignal(response, "federation", s.instanceID, "peer_unary_refusals_total", refusals)
 	}
+	if wanted["media"] {
+		var ids []string
+		for _, node := range state.DefaultManager().GetAllNodesSnapshot().Nodes {
+			if node.CapEdge || node.CapStorage {
+				ids = append(ids, node.NodeID)
+			}
+		}
+		versions, err := reportedNodeVersions(ctx, q, ids)
+		if err != nil {
+			s.operationUnavailable(response, "edge_versions", err)
+		} else {
+			for _, id := range ids {
+				response.EdgeVersions = append(response.EdgeVersions, versions[id])
+			}
+		}
+	}
 	return response, nil
+}
+
+func reportedNodeVersions(ctx context.Context, q *foghorndb.Queries, ids []string) (map[string]*foghornpb.ReportedNodeVersions, error) {
+	versions := make(map[string]*foghornpb.ReportedNodeVersions, len(ids))
+	for _, id := range ids {
+		versions[id] = &foghornpb.ReportedNodeVersions{NodeId: id}
+	}
+	if len(ids) == 0 {
+		return versions, nil
+	}
+	rows, err := q.ListComponentVersionsForNodes(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		switch row.Component {
+		case "mist":
+			versions[row.NodeID].Mist = row.CurrentVersion
+		case "helmsman":
+			versions[row.NodeID].Helmsman = row.CurrentVersion
+		}
+	}
+	return versions, nil
 }
 
 func addOperationSignal(report *foghornpb.DiagnoseOperationsResponse, group, scope, name string, value float64) {
