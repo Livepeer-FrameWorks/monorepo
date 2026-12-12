@@ -1868,11 +1868,14 @@ WHERE link.payment_reversal_id = $1::text::uuid
       SELECT 1 FROM purser.operator_credit_ledger returned
       WHERE returned.reverses_ledger_id = clawback.id AND returned.entry_type = 'adjustment'
   )
+ON CONFLICT (reverses_ledger_id) WHERE entry_type = 'adjustment'
+DO NOTHING
 `
 
 // A returned reversal (won dispute, failed refund) cancels each clawback it
 // booked with an adjustment of the opposite sign and the clawback's status, so
-// every status-filtered sum nets to zero. Replays find the adjustment.
+// every status-filtered sum nets to zero. Replays find the adjustment, and
+// uq_op_credit_adjustment_reverses makes a concurrent second insert a no-op.
 func (q *Queries) ReturnOperatorCreditClawbacks(ctx context.Context, paymentReversalID string) (int64, error) {
 	result, err := q.db.ExecContext(ctx, returnOperatorCreditClawbacks, paymentReversalID)
 	if err != nil {

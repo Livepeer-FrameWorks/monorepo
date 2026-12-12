@@ -930,6 +930,13 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_op_credit_accrual_usage_adjustment
 CREATE UNIQUE INDEX IF NOT EXISTS uq_op_credit_accrual_stripe_invoice
     ON purser.operator_credit_ledger(stripe_invoice_id)
     WHERE entry_type = 'accrual' AND source_type = 'stripe_subscription';
+-- One adjustment cancels a clawback: a returned reversal processed twice
+-- cannot return the same clawback again.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_op_credit_adjustment_reverses
+    ON purser.operator_credit_ledger (
+        reverses_ledger_id ASC
+    )
+    WHERE entry_type = 'adjustment';
 
 CREATE INDEX IF NOT EXISTS idx_op_credit_owner_status
     ON purser.operator_credit_ledger(cluster_owner_tenant_id, status);
