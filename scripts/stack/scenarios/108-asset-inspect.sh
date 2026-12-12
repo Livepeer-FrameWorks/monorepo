@@ -58,6 +58,16 @@ if ! eventually 90 'probe reads timestamped HLS and MP4 from the serving edge' p
   cat "$work/probe.err" "$work/probe.json" >&2
 fi
 
+if FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" \
+  tenant export "$STACK_TENANT_ID" --dest "$work/export" --output json >"$work/export.json" 2>"$work/export.err"; then
+  check 'export maps the VOD playback ID to saved files' jq -e --arg playback "$playback_id" \
+    '.objects | any(.playback_id == $playback and (.size_bytes > 0) and (.sha256 | length == 64))' "$work/export/manifest.json"
+  check 'exported files match their SHA256 manifest' bash -c 'cd "$1" && sha256sum --check --quiet SHA256SUMS' _ "$work/export"
+else
+  fail 'export tenant media'
+  cat "$work/export.err" >&2
+fi
+
 if FW_USER_TOKEN="$(session_token)" "$STACK_REPO/bin/cli" asset inspect "$playback_id" >"$work/tenant.out" 2>&1; then
   fail 'tenant session read the operator inventory'
 else

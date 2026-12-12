@@ -2310,6 +2310,30 @@ selects the Foghorn entry for the edge version lookup. Protected assets use an
 existing viewer JWT from `--viewer-token-file` and the viewer origin when the
 policy requires it. Playback credentials stay out of command output.
 
+### frameworks tenant export
+
+Back up a tenant's durable VOD, clip, DVR, and attributable thumbnail objects.
+Use the tenant UUID or subdomain. The command requires a platform-operator
+session and records access in Commodore. It scans enabled Foghorn entries by
+default. Pass `--service` for a single cell.
+
+```bash
+frameworks tenant export <tenant> --dest ./tenant-backup --output json
+frameworks tenant export <tenant> --dest backup-host:/srv/backups/tenant
+```
+
+The destination needs Python 3 on Linux or macOS and network access to the
+storage endpoint. Remote destinations use the operator's SSH configuration.
+The destination pulls directly from storage using short-lived, per-object
+grants. An interrupted export resumes from the same directory and rechecks
+completed object checksums. A directory is reserved for one tenant.
+
+`manifest.json` maps stored object keys to saved files, with playback, chapter,
+and DVR identifiers when known. It records the ETag and the destination-computed
+SHA-256 of each object. Run `sha256sum --check SHA256SUMS` from the export
+directory to verify the files. An export reflects the objects listed during
+the run and includes only bytes that had reached durable storage.
+
 ### frameworks support tenant
 
 Answer "which streams does this customer have, and why did their viewers or

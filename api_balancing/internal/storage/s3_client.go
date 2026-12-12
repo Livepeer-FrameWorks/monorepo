@@ -467,15 +467,36 @@ func (c *S3Client) ListPrefix(ctx context.Context, prefix string) ([]string, err
 type ListedObject struct {
 	Key          string
 	SizeBytes    int64
+	ETag         string
 	LastModified time.Time
 }
 
 // ListObjectsPage lists one page of relative object keys and their metadata.
 func (c *S3Client) ListObjectsPage(ctx context.Context, prefix, cursor string) ([]ListedObject, string, error) {
+	return c.listObjectsPage(ctx, prefix, cursor, 500)
+}
+
+func (c *S3Client) ListExportObjectsPage(ctx context.Context, prefix, cursor string) ([]ListedObject, string, error) {
+	return c.listObjectsPage(ctx, prefix, cursor, 48)
+}
+
+func (c *S3Client) PresignExportObject(ctx context.Context, object ListedObject, expiry time.Duration) (string, error) {
+	input := &s3.GetObjectInput{Bucket: aws.String(c.config.Bucket), Key: aws.String(c.fullKey(object.Key))}
+	if object.ETag != "" {
+		input.IfMatch = aws.String(object.ETag)
+	}
+	request, err := c.presignClient.PresignGetObject(ctx, input, s3.WithPresignExpires(expiry))
+	if err != nil {
+		return "", err
+	}
+	return request.URL, nil
+}
+
+func (c *S3Client) listObjectsPage(ctx context.Context, prefix, cursor string, pageSize int32) ([]ListedObject, string, error) {
 	input := &s3.ListObjectsV2Input{
 		Bucket:  aws.String(c.config.Bucket),
 		Prefix:  aws.String(c.fullKey(prefix)),
-		MaxKeys: aws.Int32(500),
+		MaxKeys: aws.Int32(pageSize),
 	}
 	if cursor != "" {
 		input.ContinuationToken = aws.String(cursor)
@@ -491,7 +512,7 @@ func (c *S3Client) ListObjectsPage(ctx context.Context, prefix, cursor string) (
 		if !ok || !strings.HasPrefix(key, prefix) {
 			return nil, "", fmt.Errorf("storage returned an object outside the requested prefix")
 		}
-		objects = append(objects, ListedObject{Key: key, SizeBytes: aws.ToInt64(object.Size), LastModified: aws.ToTime(object.LastModified)})
+		objects = append(objects, ListedObject{Key: key, SizeBytes: aws.ToInt64(object.Size), ETag: aws.ToString(object.ETag), LastModified: aws.ToTime(object.LastModified)})
 	}
 	if !aws.ToBool(page.IsTruncated) {
 		return objects, "", nil

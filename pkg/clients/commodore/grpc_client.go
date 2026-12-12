@@ -1794,6 +1794,10 @@ func (c *GRPCClient) AdminResolveAsset(ctx context.Context, req *commodorepb.Adm
 	return c.user.AdminResolveAsset(ctx, req)
 }
 
+func (c *GRPCClient) AdminListTenantMediaCatalog(ctx context.Context, req *commodorepb.AdminListTenantMediaCatalogRequest) (*commodorepb.AdminListTenantMediaCatalogResponse, error) {
+	return c.user.AdminListTenantMediaCatalog(ctx, req)
+}
+
 func (c *GRPCClient) DiagnoseStream(ctx context.Context, identifier string) (*commodorepb.DiagnoseStreamResponse, error) {
 	return c.stream.DiagnoseStream(ctx, &commodorepb.DiagnoseStreamRequest{Identifier: identifier})
 }

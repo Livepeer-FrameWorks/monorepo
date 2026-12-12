@@ -91,6 +91,9 @@ service DVRControlService {
   // InspectAsset reads tenant-scoped media and storage inventory for an operator.
   rpc InspectAsset(InspectAssetRequest) returns (InspectAssetResponse);
 
+  // ListTenantMediaExport issues operator-only download grants for one page of stored objects.
+  rpc ListTenantMediaExport(ListTenantMediaExportRequest) returns (ListTenantMediaExportResponse);
+
   // ResetFailedDVRChapters returns a recording's failed_permanent and
   // failed_source_missing chapters to the finalization queue with a fresh
   // attempt budget, and their failed playback artifacts to finalizing. The
@@ -112,6 +115,26 @@ service DVRControlService {
   // Requires a platform-operator JWT; service and tenant credentials are
   // refused.
   rpc RefinalizeDVR(RefinalizeDVRRequest) returns (RefinalizeDVRResponse);
+}
+
+message ListTenantMediaExportRequest {
+  string tenant_id = 1;
+  string namespace = 2;
+  string cursor = 3;
+}
+
+message ListTenantMediaExportResponse {
+  string backend_id = 1;
+  repeated TenantMediaExportObject objects = 2;
+  string next_cursor = 3;
+}
+
+message TenantMediaExportObject {
+  string key = 1;
+  int64 size_bytes = 2;
+  string etag = 3;
+  google.protobuf.Timestamp modified_at = 4;
+  string download_url = 5;
 }
 
 message InspectAssetRequest {

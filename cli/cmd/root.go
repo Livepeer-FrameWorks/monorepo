@@ -72,6 +72,7 @@ func NewRootCmd() *cobra.Command {
 	rootCmd.AddCommand(newSetupCmd())
 	rootCmd.AddCommand(newAdminCmd())
 	rootCmd.AddCommand(newAssetCmd())
+	rootCmd.AddCommand(newTenantCmd())
 	rootCmd.AddCommand(newSupportCmd())
 	rootCmd.AddCommand(newVersionCmd())
 	rootCmd.AddCommand(newConfigCmd())

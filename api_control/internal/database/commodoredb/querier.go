@@ -497,6 +497,7 @@ type Querier interface {
 	ListOldestOtherAuthSessions(ctx context.Context, arg ListOldestOtherAuthSessionsParams) ([]CommodoreAuthSession, error)
 	// Private operator read, fenced by tenant and ordered through the tenant-time index.
 	ListOperatorAccountAudit(ctx context.Context, arg ListOperatorAccountAuditParams) ([]ListOperatorAccountAuditRow, error)
+	ListOperatorTenantMediaCatalog(ctx context.Context, arg ListOperatorTenantMediaCatalogParams) ([]ListOperatorTenantMediaCatalogRow, error)
 	ListParkedMediaAuthorityObligationCounts(ctx context.Context) ([]ListParkedMediaAuthorityObligationCountsRow, error)
 	ListPullSourceEventsByInternalName(ctx context.Context, arg ListPullSourceEventsByInternalNameParams) ([]ListPullSourceEventsByInternalNameRow, error)
 	ListPullSourceEventsByStream(ctx context.Context, arg ListPullSourceEventsByStreamParams) ([]ListPullSourceEventsByStreamRow, error)

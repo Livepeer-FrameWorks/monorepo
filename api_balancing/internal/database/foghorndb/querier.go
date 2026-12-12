@@ -860,6 +860,7 @@ type Querier interface {
 	// Commodore guarantees stream_internal_name is globally unique, which is why the corresponding
 	// Redis source projection can remain keyed by internal name alone.
 	NextSourceProjectionRevision(ctx context.Context, arg NextSourceProjectionRevisionParams) (int64, error)
+	NextTenantThumbnailExportKey(ctx context.Context, arg NextTenantThumbnailExportKeyParams) (string, error)
 	// A federated pointer's delete is not sent to a node holding an origin copy of
 	// it, as in the holder passes above.
 	NodeHoldsArtifactOrigin(ctx context.Context, arg NodeHoldsArtifactOriginParams) (bool, error)

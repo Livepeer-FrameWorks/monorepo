@@ -3188,47 +3188,48 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	UserService_AdminRecordDiagnosticRead_FullMethodName  = "/commodore.UserService/AdminRecordDiagnosticRead"
-	UserService_AdminResolveAsset_FullMethodName          = "/commodore.UserService/AdminResolveAsset"
-	UserService_Login_FullMethodName                      = "/commodore.UserService/Login"
-	UserService_Register_FullMethodName                   = "/commodore.UserService/Register"
-	UserService_Logout_FullMethodName                     = "/commodore.UserService/Logout"
-	UserService_RefreshToken_FullMethodName               = "/commodore.UserService/RefreshToken"
-	UserService_ListSessions_FullMethodName               = "/commodore.UserService/ListSessions"
-	UserService_RevokeSession_FullMethodName              = "/commodore.UserService/RevokeSession"
-	UserService_RevokeOtherSessions_FullMethodName        = "/commodore.UserService/RevokeOtherSessions"
-	UserService_RenameSession_FullMethodName              = "/commodore.UserService/RenameSession"
-	UserService_ChangePassword_FullMethodName             = "/commodore.UserService/ChangePassword"
-	UserService_VerifyEmail_FullMethodName                = "/commodore.UserService/VerifyEmail"
-	UserService_ResendVerification_FullMethodName         = "/commodore.UserService/ResendVerification"
-	UserService_ForgotPassword_FullMethodName             = "/commodore.UserService/ForgotPassword"
-	UserService_ResetPassword_FullMethodName              = "/commodore.UserService/ResetPassword"
-	UserService_GetMe_FullMethodName                      = "/commodore.UserService/GetMe"
-	UserService_UpdateMe_FullMethodName                   = "/commodore.UserService/UpdateMe"
-	UserService_UpdateNewsletter_FullMethodName           = "/commodore.UserService/UpdateNewsletter"
-	UserService_GetNewsletterStatus_FullMethodName        = "/commodore.UserService/GetNewsletterStatus"
-	UserService_IssueWalletChallenge_FullMethodName       = "/commodore.UserService/IssueWalletChallenge"
-	UserService_WalletLogin_FullMethodName                = "/commodore.UserService/WalletLogin"
-	UserService_LinkWallet_FullMethodName                 = "/commodore.UserService/LinkWallet"
-	UserService_UnlinkWallet_FullMethodName               = "/commodore.UserService/UnlinkWallet"
-	UserService_ListWallets_FullMethodName                = "/commodore.UserService/ListWallets"
-	UserService_LinkEmail_FullMethodName                  = "/commodore.UserService/LinkEmail"
-	UserService_CompleteAuthorization_FullMethodName      = "/commodore.UserService/CompleteAuthorization"
-	UserService_ExchangeAuthorizationCode_FullMethodName  = "/commodore.UserService/ExchangeAuthorizationCode"
-	UserService_StartDeviceAuthorization_FullMethodName   = "/commodore.UserService/StartDeviceAuthorization"
-	UserService_PollDeviceAuthorization_FullMethodName    = "/commodore.UserService/PollDeviceAuthorization"
-	UserService_LookupDeviceAuthorization_FullMethodName  = "/commodore.UserService/LookupDeviceAuthorization"
-	UserService_ApproveDeviceAuthorization_FullMethodName = "/commodore.UserService/ApproveDeviceAuthorization"
-	UserService_AdminLookupUserByEmail_FullMethodName     = "/commodore.UserService/AdminLookupUserByEmail"
-	UserService_AdminSetUserActive_FullMethodName         = "/commodore.UserService/AdminSetUserActive"
-	UserService_AdminListAccountHistory_FullMethodName    = "/commodore.UserService/AdminListAccountHistory"
-	UserService_AdminDeactivateTenant_FullMethodName      = "/commodore.UserService/AdminDeactivateTenant"
-	UserService_AdminGetTenantAccountState_FullMethodName = "/commodore.UserService/AdminGetTenantAccountState"
-	UserService_AdminRetireIngestCell_FullMethodName      = "/commodore.UserService/AdminRetireIngestCell"
-	UserService_AdminUnretireIngestCell_FullMethodName    = "/commodore.UserService/AdminUnretireIngestCell"
-	UserService_AdminSuspendTenant_FullMethodName         = "/commodore.UserService/AdminSuspendTenant"
-	UserService_AdminUnsuspendTenant_FullMethodName       = "/commodore.UserService/AdminUnsuspendTenant"
-	UserService_AdminListTenantUsers_FullMethodName       = "/commodore.UserService/AdminListTenantUsers"
+	UserService_AdminRecordDiagnosticRead_FullMethodName   = "/commodore.UserService/AdminRecordDiagnosticRead"
+	UserService_AdminResolveAsset_FullMethodName           = "/commodore.UserService/AdminResolveAsset"
+	UserService_AdminListTenantMediaCatalog_FullMethodName = "/commodore.UserService/AdminListTenantMediaCatalog"
+	UserService_Login_FullMethodName                       = "/commodore.UserService/Login"
+	UserService_Register_FullMethodName                    = "/commodore.UserService/Register"
+	UserService_Logout_FullMethodName                      = "/commodore.UserService/Logout"
+	UserService_RefreshToken_FullMethodName                = "/commodore.UserService/RefreshToken"
+	UserService_ListSessions_FullMethodName                = "/commodore.UserService/ListSessions"
+	UserService_RevokeSession_FullMethodName               = "/commodore.UserService/RevokeSession"
+	UserService_RevokeOtherSessions_FullMethodName         = "/commodore.UserService/RevokeOtherSessions"
+	UserService_RenameSession_FullMethodName               = "/commodore.UserService/RenameSession"
+	UserService_ChangePassword_FullMethodName              = "/commodore.UserService/ChangePassword"
+	UserService_VerifyEmail_FullMethodName                 = "/commodore.UserService/VerifyEmail"
+	UserService_ResendVerification_FullMethodName          = "/commodore.UserService/ResendVerification"
+	UserService_ForgotPassword_FullMethodName              = "/commodore.UserService/ForgotPassword"
+	UserService_ResetPassword_FullMethodName               = "/commodore.UserService/ResetPassword"
+	UserService_GetMe_FullMethodName                       = "/commodore.UserService/GetMe"
+	UserService_UpdateMe_FullMethodName                    = "/commodore.UserService/UpdateMe"
+	UserService_UpdateNewsletter_FullMethodName            = "/commodore.UserService/UpdateNewsletter"
+	UserService_GetNewsletterStatus_FullMethodName         = "/commodore.UserService/GetNewsletterStatus"
+	UserService_IssueWalletChallenge_FullMethodName        = "/commodore.UserService/IssueWalletChallenge"
+	UserService_WalletLogin_FullMethodName                 = "/commodore.UserService/WalletLogin"
+	UserService_LinkWallet_FullMethodName                  = "/commodore.UserService/LinkWallet"
+	UserService_UnlinkWallet_FullMethodName                = "/commodore.UserService/UnlinkWallet"
+	UserService_ListWallets_FullMethodName                 = "/commodore.UserService/ListWallets"
+	UserService_LinkEmail_FullMethodName                   = "/commodore.UserService/LinkEmail"
+	UserService_CompleteAuthorization_FullMethodName       = "/commodore.UserService/CompleteAuthorization"
+	UserService_ExchangeAuthorizationCode_FullMethodName   = "/commodore.UserService/ExchangeAuthorizationCode"
+	UserService_StartDeviceAuthorization_FullMethodName    = "/commodore.UserService/StartDeviceAuthorization"
+	UserService_PollDeviceAuthorization_FullMethodName     = "/commodore.UserService/PollDeviceAuthorization"
+	UserService_LookupDeviceAuthorization_FullMethodName   = "/commodore.UserService/LookupDeviceAuthorization"
+	UserService_ApproveDeviceAuthorization_FullMethodName  = "/commodore.UserService/ApproveDeviceAuthorization"
+	UserService_AdminLookupUserByEmail_FullMethodName      = "/commodore.UserService/AdminLookupUserByEmail"
+	UserService_AdminSetUserActive_FullMethodName          = "/commodore.UserService/AdminSetUserActive"
+	UserService_AdminListAccountHistory_FullMethodName     = "/commodore.UserService/AdminListAccountHistory"
+	UserService_AdminDeactivateTenant_FullMethodName       = "/commodore.UserService/AdminDeactivateTenant"
+	UserService_AdminGetTenantAccountState_FullMethodName  = "/commodore.UserService/AdminGetTenantAccountState"
+	UserService_AdminRetireIngestCell_FullMethodName       = "/commodore.UserService/AdminRetireIngestCell"
+	UserService_AdminUnretireIngestCell_FullMethodName     = "/commodore.UserService/AdminUnretireIngestCell"
+	UserService_AdminSuspendTenant_FullMethodName          = "/commodore.UserService/AdminSuspendTenant"
+	UserService_AdminUnsuspendTenant_FullMethodName        = "/commodore.UserService/AdminUnsuspendTenant"
+	UserService_AdminListTenantUsers_FullMethodName        = "/commodore.UserService/AdminListTenantUsers"
 )
 
 // UserServiceClient is the client API for UserService service.
@@ -3238,6 +3239,7 @@ type UserServiceClient interface {
 	// Appends a CLI diagnostic access attempt to the authenticated operator account.
 	AdminRecordDiagnosticRead(ctx context.Context, in *AdminRecordDiagnosticReadRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	AdminResolveAsset(ctx context.Context, in *AdminResolveAssetRequest, opts ...grpc.CallOption) (*AdminResolveAssetResponse, error)
+	AdminListTenantMediaCatalog(ctx context.Context, in *AdminListTenantMediaCatalogRequest, opts ...grpc.CallOption) (*AdminListTenantMediaCatalogResponse, error)
 	// Authentication
 	Login(ctx context.Context, in *LoginRequest, opts ...grpc.CallOption) (*AuthResponse, error)
 	Register(ctx context.Context, in *RegisterRequest, opts ...grpc.CallOption) (*RegisterResponse, error)
@@ -3329,6 +3331,16 @@ func (c *userServiceClient) AdminResolveAsset(ctx context.Context, in *AdminReso
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdminResolveAssetResponse)
 	err := c.cc.Invoke(ctx, UserService_AdminResolveAsset_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminListTenantMediaCatalog(ctx context.Context, in *AdminListTenantMediaCatalogRequest, opts ...grpc.CallOption) (*AdminListTenantMediaCatalogResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListTenantMediaCatalogResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminListTenantMediaCatalog_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -3732,6 +3744,7 @@ type UserServiceServer interface {
 	// Appends a CLI diagnostic access attempt to the authenticated operator account.
 	AdminRecordDiagnosticRead(context.Context, *AdminRecordDiagnosticReadRequest) (*emptypb.Empty, error)
 	AdminResolveAsset(context.Context, *AdminResolveAssetRequest) (*AdminResolveAssetResponse, error)
+	AdminListTenantMediaCatalog(context.Context, *AdminListTenantMediaCatalogRequest) (*AdminListTenantMediaCatalogResponse, error)
 	// Authentication
 	Login(context.Context, *LoginRequest) (*AuthResponse, error)
 	Register(context.Context, *RegisterRequest) (*RegisterResponse, error)
@@ -3814,6 +3827,9 @@ func (UnimplementedUserServiceServer) AdminRecordDiagnosticRead(context.Context,
 }
 func (UnimplementedUserServiceServer) AdminResolveAsset(context.Context, *AdminResolveAssetRequest) (*AdminResolveAssetResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminResolveAsset not implemented")
+}
+func (UnimplementedUserServiceServer) AdminListTenantMediaCatalog(context.Context, *AdminListTenantMediaCatalogRequest) (*AdminListTenantMediaCatalogResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListTenantMediaCatalog not implemented")
 }
 func (UnimplementedUserServiceServer) Login(context.Context, *LoginRequest) (*AuthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Login not implemented")
@@ -3985,6 +4001,24 @@ func _UserService_AdminResolveAsset_Handler(srv interface{}, ctx context.Context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(UserServiceServer).AdminResolveAsset(ctx, req.(*AdminResolveAssetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminListTenantMediaCatalog_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListTenantMediaCatalogRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminListTenantMediaCatalog(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminListTenantMediaCatalog_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminListTenantMediaCatalog(ctx, req.(*AdminListTenantMediaCatalogRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -4705,6 +4739,10 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminResolveAsset",
 			Handler:    _UserService_AdminResolveAsset_Handler,
+		},
+		{
+			MethodName: "AdminListTenantMediaCatalog",
+			Handler:    _UserService_AdminListTenantMediaCatalog_Handler,
 		},
 		{
 			MethodName: "Login",
