@@ -60102,6 +60102,8 @@ func (v *GetRecordingEventsConnectionAnalytics) GetLifecycle() GetRecordingEvent
 // `streamId` arguments accept Stream.id (Relay global ID).
 type GetRecordingEventsConnectionAnalyticsLifecycle struct {
 	// Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+	// A page holds at most 100 events, fewer when their payloads would exceed the
+	// response size bound; follow pageInfo.endCursor while hasNextPage is true.
 	RecordingEventsConnection GetRecordingEventsConnectionAnalyticsLifecycleRecordingEventsConnectionStreamEventsConnection `json:"recordingEventsConnection"`
 }
 
@@ -65729,6 +65731,9 @@ func (v *GetStreamEventsConnectionAnalytics) GetLifecycle() GetStreamEventsConne
 // Lifecycle analytics for streams and artifacts.
 // `streamId` arguments accept Stream.id (Relay global ID).
 type GetStreamEventsConnectionAnalyticsLifecycle struct {
+	// Stream lifecycle, buffer, track and recording events. A page holds at most
+	// 100 events, fewer when their payloads would exceed the response size bound;
+	// follow pageInfo.endCursor while hasNextPage is true.
 	StreamEventsConnection GetStreamEventsConnectionAnalyticsLifecycleStreamEventsConnection `json:"streamEventsConnection"`
 }
 
@@ -150411,6 +150416,8 @@ fragment PageInfoDefaultFields on PageInfo {
 // GetRecordingEventsConnection executes the corresponding GraphQL operation.
 //
 // Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+// A page holds at most 100 events, fewer when their payloads would exceed the
+// response size bound; follow pageInfo.endCursor while hasNextPage is true.
 func GetRecordingEventsConnection(
 	ctx_ context.Context,
 	client_ graphql.Client,
@@ -152637,6 +152644,11 @@ fragment PageInfoDefaultFields on PageInfo {
 }
 `
 
+// GetStreamEventsConnection executes the corresponding GraphQL operation.
+//
+// Stream lifecycle, buffer, track and recording events. A page holds at most
+// 100 events, fewer when their payloads would exceed the response size bound;
+// follow pageInfo.endCursor while hasNextPage is true.
 func GetStreamEventsConnection(
 	ctx_ context.Context,
 	client_ graphql.Client,

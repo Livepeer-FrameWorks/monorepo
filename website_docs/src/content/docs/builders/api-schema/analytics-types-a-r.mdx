@@ -238,12 +238,12 @@ Infrastructure analytics. `streamId` arguments accept Stream.id (Relay global ID
 
 Lifecycle analytics for streams and artifacts. `streamId` arguments accept Stream.id (Relay global ID).
 
-- **recordingEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection)) — Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+- **recordingEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection)) — Latest recording outcomes and broadcast boundaries, without buffer/track noise. A page holds at most 100 events, fewer when their payloads would exceed the response size bound; follow pageInfo.endCursor while hasNextPage is true.
   - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID!`
   - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `noCache`: `Boolean` (default `false`)
-- **streamEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection))
+- **streamEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection)) — Stream lifecycle, buffer, track and recording events. A page holds at most 100 events, fewer when their payloads would exceed the response size bound; follow pageInfo.endCursor while hasNextPage is true.
   - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID!`
   - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))

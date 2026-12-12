@@ -12139,7 +12139,9 @@ class AsyncGraphQLClient(AsyncBaseClient):
         no_cache: Union[Optional[bool], UnsetType] = UNSET,
         **kwargs: Any,
     ) -> GetRecordingEventsConnection:
-        """Latest recording outcomes and broadcast boundaries, without buffer/track noise."""
+        """Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+        A page holds at most 100 events, fewer when their payloads would exceed the
+        response size bound; follow pageInfo.endCursor while hasNextPage is true."""
         query = gql("""
             query GetRecordingEventsConnection($page: ConnectionInput, $streamId: ID!, $timeRange: TimeRangeInput, $noCache: Boolean = false) {
               analytics {
@@ -14061,6 +14063,9 @@ class AsyncGraphQLClient(AsyncBaseClient):
         no_cache: Union[Optional[bool], UnsetType] = UNSET,
         **kwargs: Any,
     ) -> GetStreamEventsConnection:
+        """Stream lifecycle, buffer, track and recording events. A page holds at most
+        100 events, fewer when their payloads would exceed the response size bound;
+        follow pageInfo.endCursor while hasNextPage is true."""
         query = gql("""
             query GetStreamEventsConnection($page: ConnectionInput, $streamId: ID!, $timeRange: TimeRangeInput, $noCache: Boolean = false) {
               analytics {

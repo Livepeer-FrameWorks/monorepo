@@ -473,6 +473,7 @@ func (s *PeriscopeServer) getStreamEvents(ctx context.Context, req *periscopepb.
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
+	params.Limit = min(params.Limit, streamEventsMaxPageSize)
 
 	query := `
 		SELECT event_id, timestamp, event_type, status, node_id, event_data, stream_id,
@@ -610,8 +611,16 @@ func (s *PeriscopeServer) getStreamEvents(ctx context.Context, req *periscopepb.
 	}
 
 	resultsLen := len(events)
-	if resultsLen > params.Limit {
-		events = events[:params.Limit]
+	pageLimit := params.Limit
+	if resultsLen > pageLimit {
+		events = events[:pageLimit]
+	}
+	// Rows are still in cursor order here, so a page cut by size keeps the
+	// events nearest the cursor and the next page resumes after them.
+	if kept := withinResponseBytes(events, streamEventsMaxResponseBytes); kept < len(events) {
+		events = events[:kept]
+		pageLimit = kept
+		resultsLen = kept + 1
 	}
 
 	// Reverse for backward pagination
@@ -647,7 +656,7 @@ func (s *PeriscopeServer) getStreamEvents(ctx context.Context, req *periscopepb.
 	}
 
 	return &periscopepb.GetStreamEventsResponse{
-		Pagination: buildCursorResponse(resultsLen, params.Limit, params.Direction, total, startCursor, endCursor),
+		Pagination: buildCursorResponse(resultsLen, pageLimit, params.Direction, total, startCursor, endCursor),
 		Events:     events,
 	}, nil
 }

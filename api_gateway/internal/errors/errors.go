@@ -55,13 +55,24 @@ func clientFault(err error) bool {
 		return true
 	}
 	if st, ok := status.FromError(err); ok {
-		switch st.Code() {
+		switch presentedCode(st) {
 		case codes.Canceled, codes.InvalidArgument, codes.OutOfRange, codes.NotFound, codes.AlreadyExists, codes.Aborted,
 			codes.PermissionDenied, codes.Unauthenticated, codes.FailedPrecondition, codes.ResourceExhausted:
 			return true
 		}
 	}
 	return false
+}
+
+// presentedCode is the code a status is classified and presented as. gRPC
+// reports a message over a size limit as ResourceExhausted, but that limit is
+// the platform's own response bound, not a caller's quota, so it is an
+// internal fault.
+func presentedCode(st *status.Status) codes.Code {
+	if st.Code() == codes.ResourceExhausted && strings.Contains(st.Message(), "message larger than max") {
+		return codes.Internal
+	}
+	return st.Code()
 }
 
 // LogLevel is the level Bridge logs err at: info for a client fault, error
@@ -134,7 +145,7 @@ func ErrorPresenter(logger logging.Logger) graphql.ErrorPresenterFunc {
 				presented.Extensions = map[string]any{}
 			}
 			if _, hasCode := presented.Extensions["code"]; !hasCode {
-				presented.Extensions["code"] = PublicCode(st.Code())
+				presented.Extensions["code"] = PublicCode(presentedCode(st))
 			}
 			if reason := ingestDenialReason(st); reason != "" {
 				presented.Extensions["reason"] = reason
@@ -280,7 +291,7 @@ func SanitizeErrorMessage(err error, fallback string) string {
 		return fallback
 	}
 	if st, ok := status.FromError(err); ok {
-		return messageForCode(st.Code())
+		return messageForCode(presentedCode(st))
 	}
 	message := err.Error()
 	if strings.HasPrefix(message, "rpc error:") {

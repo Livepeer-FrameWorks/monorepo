@@ -3,12 +3,16 @@ package grpc
 import (
 	"context"
 	"database/sql/driver"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -135,6 +139,75 @@ func TestRoutingEfficiencyReportsUnmeasuredAveragesAsZero(t *testing.T) {
 	if got.GetTotalDecisions() != 2 || got.GetSuccessRate() != 0.5 || got.GetAvgRoutingDistance() != 0 ||
 		got.GetAvgLatencyMs() != 0 || len(got.GetTopCountries()) != 1 {
 		t.Fatalf("summary = %+v", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A stream events page is clamped to streamEventsMaxPageSize rows and cut
+// before its encoded events pass the response byte bound, with a cursor that
+// resumes after the last returned event.
+func TestStreamEventsBoundsPageRowsAndBytes(t *testing.T) {
+	db, server, mock := newLiveUsageSummaryServer(t)
+	t.Cleanup(func() { _ = db.Close() })
+	start, timeRange := nullableScanTimeRange()
+	columns := []string{
+		"event_id", "timestamp", "event_type", "status", "node_id", "event_data", "stream_id",
+		"buffer_state", "has_issues", "track_count", "quality_tier",
+		"primary_width", "primary_height", "primary_fps", "primary_codec", "primary_bitrate",
+		"downloaded_bytes", "uploaded_bytes", "total_viewers", "total_inputs", "total_outputs", "viewer_seconds",
+		"request_url", "protocol", "latitude", "longitude", "location", "country_code", "city",
+		"source_region", "cluster_id", "stream_origin_region", "stream_origin_cluster_id", "schema_version",
+	}
+	// A track list update with many tracks carries about 128 KB of event data.
+	eventData := `{"tracks":"` + strings.Repeat("t", 128<<10) + `"}`
+	rows := sqlmock.NewRows(columns)
+	const stored = 60
+	for i := range stored {
+		rows.AddRow(
+			fmt.Sprintf("event-%02d", i), start.Add(-time.Duration(i)*time.Second), "track_list_update", "live", "edge-1", eventData, "stream-1",
+			nil, nil, nil, nil,
+			nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil,
+			nil, nil, nil, nil, nil, nil, nil,
+			"eu", "cluster-eu", "eu", "cluster-eu", uint8(1),
+		)
+	}
+	mock.MatchExpectationsInOrder(false)
+	mock.ExpectQuery(fmt.Sprintf(`(?s)FROM periscope\.stream_event_log.*LIMIT %d$`, streamEventsMaxPageSize+1)).WillReturnRows(rows)
+	mock.ExpectQuery(`(?s)SELECT count`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int32(stored)))
+
+	resp, err := server.GetStreamEvents(context.Background(), &periscopepb.GetStreamEventsRequest{
+		TenantId: "tenant-1", StreamId: "stream-1", TimeRange: timeRange,
+		Pagination: &commonpb.CursorPaginationRequest{First: 500},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := proto.Size(resp); size >= 4<<20 {
+		t.Fatalf("response is %d bytes with %d events, over gRPC's 4 MiB receive limit", size, len(resp.Events))
+	}
+	if len(resp.Events) == 0 || len(resp.Events) >= stored || !resp.GetPagination().GetHasNextPage() {
+		t.Fatalf("page has %d of %d events, hasNextPage=%v; want a partial page with more to follow",
+			len(resp.Events), stored, resp.GetPagination().GetHasNextPage())
+	}
+	last := resp.Events[len(resp.Events)-1]
+	if want := pagination.EncodeCursor(last.Timestamp.AsTime(), last.EventId); resp.GetPagination().GetEndCursor() != want {
+		t.Fatalf("end cursor = %q, want the last returned event %q", resp.GetPagination().GetEndCursor(), want)
+	}
+
+	next := sqlmock.NewRows(columns)
+	mock.ExpectQuery(`(?s)FROM periscope\.stream_event_log.*\(timestamp, event_id\) < \(\?, \?\)`).
+		WithArgs("tenant-1", "stream-1", sqlmock.AnyArg(), sqlmock.AnyArg(), last.Timestamp.AsTime(), last.EventId).
+		WillReturnRows(next)
+	mock.ExpectQuery(`(?s)SELECT count`).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int32(stored)))
+	endCursor := resp.GetPagination().GetEndCursor()
+	if _, err := server.GetStreamEvents(context.Background(), &periscopepb.GetStreamEventsRequest{
+		TenantId: "tenant-1", StreamId: "stream-1", TimeRange: timeRange,
+		Pagination: &commonpb.CursorPaginationRequest{First: 500, After: &endCursor},
+	}); err != nil {
+		t.Fatalf("next page: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

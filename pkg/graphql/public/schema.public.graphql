@@ -266,8 +266,15 @@ Lifecycle analytics for streams and artifacts.
 type AnalyticsLifecycle {
   """
   Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+  A page holds at most 100 events, fewer when their payloads would exceed the
+  response size bound; follow pageInfo.endCursor while hasNextPage is true.
   """
   recordingEventsConnection(page: ConnectionInput, streamId: ID!, timeRange: TimeRangeInput, noCache: Boolean = false): StreamEventsConnection!
+  """
+  Stream lifecycle, buffer, track and recording events. A page holds at most
+  100 events, fewer when their payloads would exceed the response size bound;
+  follow pageInfo.endCursor while hasNextPage is true.
+  """
   streamEventsConnection(page: ConnectionInput, streamId: ID!, timeRange: TimeRangeInput, noCache: Boolean = false): StreamEventsConnection!
   bufferEventsConnection(page: ConnectionInput, streamId: ID!, timeRange: TimeRangeInput, noCache: Boolean = false): BufferEventsConnection!
   artifactEventsConnection(page: ConnectionInput, streamId: ID, stage: String, contentType: String, timeRange: TimeRangeInput, noCache: Boolean = false): ArtifactEventsConnection!

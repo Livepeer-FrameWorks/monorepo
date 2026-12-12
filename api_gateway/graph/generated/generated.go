@@ -29926,7 +29926,11 @@ Lifecycle analytics for streams and artifacts.
 ` + "`" + `streamId` + "`" + ` arguments accept Stream.id (Relay global ID).
 """
 type AnalyticsLifecycle {
-  "Latest recording outcomes and broadcast boundaries, without buffer/track noise."
+  """
+  Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+  A page holds at most 100 events, fewer when their payloads would exceed the
+  response size bound; follow pageInfo.endCursor while hasNextPage is true.
+  """
   recordingEventsConnection(
     page: ConnectionInput
     streamId: ID!
@@ -29934,6 +29938,11 @@ type AnalyticsLifecycle {
     noCache: Boolean = false
   ): StreamEventsConnection!
 
+  """
+  Stream lifecycle, buffer, track and recording events. A page holds at most
+  100 events, fewer when their payloads would exceed the response size bound;
+  follow pageInfo.endCursor while hasNextPage is true.
+  """
   streamEventsConnection(
     page: ConnectionInput
     streamId: ID!

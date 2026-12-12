@@ -565,3 +565,21 @@ func TestErrorPresenterNamesRequiredScope(t *testing.T) {
 		t.Fatalf("non-scope refusal carries required_scope: %v", other.Extensions)
 	}
 }
+
+// A response over gRPC's message size limit is the platform's fault: it is
+// logged as a failure and presented as an internal error, not as a caller's
+// rate limit. A real quota refusal stays a client fault.
+func TestErrorPresenterTreatsOversizedResponsesAsPlatformFaults(t *testing.T) {
+	logger, logs := logtest.NewNullLogger()
+	oversized := fmt.Errorf("stream events: %w", status.Error(codes.ResourceExhausted, "grpc: received message larger than max (7900000 vs. 4194304)"))
+	presented := ErrorPresenter(logger)(context.Background(), oversized)
+	if presented.Extensions["code"] != "INTERNAL_ERROR" || presented.Message != "internal error" {
+		t.Fatalf("oversized response presented as %q %v, want internal error", presented.Message, presented.Extensions)
+	}
+	if entry := logs.LastEntry(); entry == nil || entry.Level != logrus.ErrorLevel {
+		t.Fatalf("oversized response logged as %#v, want an error", entry)
+	}
+	if !clientFault(status.Error(codes.ResourceExhausted, "quota exceeded")) {
+		t.Fatal("quota refusal counted as a platform fault")
+	}
+}

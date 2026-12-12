@@ -33,9 +33,9 @@ class GetRecordingEventsConnectionAnalyticsLifecycle(BaseModel):
 
     recording_events_connection: "GetRecordingEventsConnectionAnalyticsLifecycleRecordingEventsConnection" = Field(
         alias="recordingEventsConnection",
-        description="Latest recording outcomes and broadcast boundaries, without buffer/track noise.",
+        description="Latest recording outcomes and broadcast boundaries, without buffer/track noise.\nA page holds at most 100 events, fewer when their payloads would exceed the\nresponse size bound; follow pageInfo.endCursor while hasNextPage is true.",
     )
-    "Latest recording outcomes and broadcast boundaries, without buffer/track noise."
+    "Latest recording outcomes and broadcast boundaries, without buffer/track noise.\nA page holds at most 100 events, fewer when their payloads would exceed the\nresponse size bound; follow pageInfo.endCursor while hasNextPage is true."
 
 
 class GetRecordingEventsConnectionAnalyticsLifecycleRecordingEventsConnection(

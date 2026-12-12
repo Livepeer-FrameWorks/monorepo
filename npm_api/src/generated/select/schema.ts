@@ -225,8 +225,17 @@ export interface AnalyticsInfra {
  * `streamId` arguments accept Stream.id (Relay global ID).
  */
 export interface AnalyticsLifecycle {
-    /** Latest recording outcomes and broadcast boundaries, without buffer/track noise. */
+    /**
+     * Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+     * A page holds at most 100 events, fewer when their payloads would exceed the
+     * response size bound; follow pageInfo.endCursor while hasNextPage is true.
+     */
     recordingEventsConnection: StreamEventsConnection
+    /**
+     * Stream lifecycle, buffer, track and recording events. A page holds at most
+     * 100 events, fewer when their payloads would exceed the response size bound;
+     * follow pageInfo.endCursor while hasNextPage is true.
+     */
     streamEventsConnection: StreamEventsConnection
     bufferEventsConnection: BufferEventsConnection
     artifactEventsConnection: ArtifactEventsConnection
@@ -8094,8 +8103,17 @@ export interface AnalyticsInfraGenqlSelection{
  * `streamId` arguments accept Stream.id (Relay global ID).
  */
 export interface AnalyticsLifecycleGenqlSelection{
-    /** Latest recording outcomes and broadcast boundaries, without buffer/track noise. */
+    /**
+     * Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+     * A page holds at most 100 events, fewer when their payloads would exceed the
+     * response size bound; follow pageInfo.endCursor while hasNextPage is true.
+     */
     recordingEventsConnection?: (StreamEventsConnectionGenqlSelection & { __args: {page?: (ConnectionInput | null), streamId: Scalars['ID'], timeRange?: (TimeRangeInput | null), noCache?: (Scalars['Boolean'] | null)} })
+    /**
+     * Stream lifecycle, buffer, track and recording events. A page holds at most
+     * 100 events, fewer when their payloads would exceed the response size bound;
+     * follow pageInfo.endCursor while hasNextPage is true.
+     */
     streamEventsConnection?: (StreamEventsConnectionGenqlSelection & { __args: {page?: (ConnectionInput | null), streamId: Scalars['ID'], timeRange?: (TimeRangeInput | null), noCache?: (Scalars['Boolean'] | null)} })
     bufferEventsConnection?: (BufferEventsConnectionGenqlSelection & { __args: {page?: (ConnectionInput | null), streamId: Scalars['ID'], timeRange?: (TimeRangeInput | null), noCache?: (Scalars['Boolean'] | null)} })
     artifactEventsConnection?: (ArtifactEventsConnectionGenqlSelection & { __args?: {page?: (ConnectionInput | null), streamId?: (Scalars['ID'] | null), stage?: (Scalars['String'] | null), contentType?: (Scalars['String'] | null), timeRange?: (TimeRangeInput | null), noCache?: (Scalars['Boolean'] | null)} })

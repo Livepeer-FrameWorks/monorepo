@@ -32,8 +32,10 @@ class GetStreamEventsConnectionAnalyticsLifecycle(BaseModel):
     `streamId` arguments accept Stream.id (Relay global ID)."""
 
     stream_events_connection: "GetStreamEventsConnectionAnalyticsLifecycleStreamEventsConnection" = Field(
-        alias="streamEventsConnection"
+        alias="streamEventsConnection",
+        description="Stream lifecycle, buffer, track and recording events. A page holds at most\n100 events, fewer when their payloads would exceed the response size bound;\nfollow pageInfo.endCursor while hasNextPage is true.",
     )
+    "Stream lifecycle, buffer, track and recording events. A page holds at most\n100 events, fewer when their payloads would exceed the response size bound;\nfollow pageInfo.endCursor while hasNextPage is true."
 
 
 class GetStreamEventsConnectionAnalyticsLifecycleStreamEventsConnection(BaseModel):
