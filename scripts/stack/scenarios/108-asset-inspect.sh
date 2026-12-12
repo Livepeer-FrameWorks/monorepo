@@ -88,11 +88,13 @@ check 'storage audit lists the tenant bucket without changing it' json_has \
   "$(FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" storage audit --tenant "$STACK_TENANT_ID" --output json)" \
   '.scanned_objects > 0 and .enqueued == 0'
 operations_doctor_ready() {
-  FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" cluster doctor --operations --output json >"$work/doctor.json" 2>"$work/doctor.err" || return 1
-  jq -e '.signals | any(.scope == "artifact_events" and .signal == "outbox_oldest_pending_seconds" and .status == "green")
+  local result=0
+  FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" cluster doctor --operations --output json >"$work/doctor.json" 2>"$work/doctor.err" || result=$?
+  jq -e --argjson exit_status "$result" '.signals | any(.scope == "artifact_events" and .signal == "outbox_oldest_pending_seconds" and .status == "green")
     and any(.signal == "edge_trigger_wal_pending" and (.value | type) == "number")
     and any(.service == "bosun" and .signal == "webhook_pending_retries" and (.value | type) == "number")
-    and any(.service == "purser" and .signal == "x402_authorization_conflicts_total" and .status == "green")' "$work/doctor.json" >/dev/null
+    and any(.service == "purser" and .signal == "x402_authorization_conflicts_total" and .status == "green")
+    and (any(.status == "red") == ($exit_status != 0))' "$work/doctor.json" >/dev/null
 }
 if ! eventually 60 'operations doctor reads Foghorn, Helmsman, Bosun, and Purser without host access' operations_doctor_ready; then
   cat "$work/doctor.err" >&2
