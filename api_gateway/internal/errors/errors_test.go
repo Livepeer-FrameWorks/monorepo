@@ -543,3 +543,25 @@ func TestClientFaultCountsCancelledRequests(t *testing.T) {
 		}
 	}
 }
+
+// A scope refusal names the scope that would have admitted the token, and
+// other refusals carry no required_scope.
+func TestErrorPresenterNamesRequiredScope(t *testing.T) {
+	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "api_token")
+	ctx = context.WithValue(ctx, ctxkeys.KeyPermissions, []string{"streams:read"})
+	refusal := middleware.RequirePermission(ctx, "analytics:read")
+	if refusal == nil {
+		t.Fatal("token without analytics:read was admitted")
+	}
+	presented := ErrorPresenter(logging.NewLogger())(ctx, fmt.Errorf("stream metrics: %w", refusal))
+	if presented.Extensions["code"] != "FORBIDDEN" || presented.Extensions["required_scope"] != "analytics:read" {
+		t.Fatalf("extensions = %v, want FORBIDDEN with required_scope analytics:read", presented.Extensions)
+	}
+	if presented.Message != "stream metrics: insufficient permissions: requires analytics:read scope" {
+		t.Fatalf("message = %q", presented.Message)
+	}
+	other := ErrorPresenter(logging.NewLogger())(ctx, middleware.Forbidden("platform operator access required"))
+	if _, ok := other.Extensions["required_scope"]; ok {
+		t.Fatalf("non-scope refusal carries required_scope: %v", other.Extensions)
+	}
+}

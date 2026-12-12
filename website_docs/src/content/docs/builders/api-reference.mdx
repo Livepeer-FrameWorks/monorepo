@@ -426,6 +426,11 @@ A GraphQL document may hold at most 15,000 tokens; a longer one fails validation
 | `INTERNAL_ERROR`                                    | An unexpected failure.                                           |
 | `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED` | The document does not match this server's schema (HTTP 422).     |
 
+A `FORBIDDEN` error refused because the API token lacks a scope names that scope in
+`extensions.required_scope`, for example `"analytics:read"`. Grant it to the token, or create a token
+that has it, and retry. A `FORBIDDEN` error without `required_scope` was refused for another reason,
+such as the caller's role.
+
 Some errors carry a more specific code, for example `BILLING_PROFILE_REQUIRED` with the missing
 fields in `extensions.required_fields`. Errors without a code are resolver messages, such as a
 missing required input.
@@ -489,7 +494,7 @@ a response has run:
     {
       "message": "insufficient permissions: requires analytics:read scope",
       "path": ["createStream", "metrics"],
-      "extensions": { "code": "FORBIDDEN" }
+      "extensions": { "code": "FORBIDDEN", "required_scope": "analytics:read" }
     }
   ]
 }

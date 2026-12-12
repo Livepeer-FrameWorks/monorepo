@@ -124,6 +124,11 @@ func ErrorPresenter(logger logging.Logger) graphql.ErrorPresenterFunc {
 				presented.Extensions["code"] = localCode
 			}
 		}
+		// Like GitHub's X-Accepted-OAuth-Scopes, a scope refusal names the
+		// scope that would have admitted the request.
+		if scope, ok := middleware.RequiredScope(err); ok {
+			presented.Extensions["required_scope"] = scope
+		}
 		if st, ok := status.FromError(err); ok && err != nil {
 			if presented.Extensions == nil {
 				presented.Extensions = map[string]any{}

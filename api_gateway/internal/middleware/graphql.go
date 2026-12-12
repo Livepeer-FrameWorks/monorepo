@@ -192,6 +192,33 @@ func InvalidInput(format string, args ...any) error {
 	return &clientError{reason: fmt.Sprintf(format, args...), kind: ErrInvalidInput}
 }
 
+// scopeError refuses an API token that lacks the scope an operation needs.
+type scopeError struct {
+	scope string
+}
+
+func (e *scopeError) Error() string {
+	return fmt.Sprintf("%s: requires %s scope", ErrForbidden, e.scope)
+}
+
+func (e *scopeError) Unwrap() error { return ErrForbidden }
+
+// ScopeRequired returns the refusal of an API token without scope. It matches
+// ErrForbidden, and RequiredScope recovers scope from it so the GraphQL error
+// presenter can name it in extensions.required_scope.
+func ScopeRequired(scope string) error {
+	return &scopeError{scope: scope}
+}
+
+// RequiredScope returns the scope a ScopeRequired refusal in err's chain names.
+func RequiredScope(err error) (string, bool) {
+	var refusal *scopeError
+	if errors.As(err, &refusal) {
+		return refusal.scope, true
+	}
+	return "", false
+}
+
 // RequirePermission checks if the current request has a specific permission.
 func RequirePermission(ctx context.Context, permission string) error {
 	if permission == "" {
@@ -213,7 +240,7 @@ func RequirePermission(ctx context.Context, permission string) error {
 		if auth.PermissionGranted(ctxkeys.GetPermissions(ctx), permission) {
 			return nil
 		}
-		return fmt.Errorf("%w: requires %s scope", ErrForbidden, permission)
+		return ScopeRequired(permission)
 	default:
 		return auth.ErrUnauthenticated
 	}
