@@ -255,7 +255,10 @@ func TestDiscoverGatewayAddressesCoversEveryOfficialCluster(t *testing.T) {
 	}
 	monitor := &LivepeerDepositMonitor{logger: logging.NewLogger(), qm: qm}
 
-	gateways := monitor.discoverGatewayAddresses(context.Background())
+	gateways, complete := monitor.discoverGatewayAddresses(context.Background())
+	if complete {
+		t.Fatal("discovery with a failing cluster reported complete")
+	}
 	got := make([]string, 0, len(gateways))
 	for _, gw := range gateways {
 		got = append(got, gw.address)
@@ -350,7 +353,7 @@ func TestDiscoverGatewayAddressesUsesMetadataAndDeduplicatesWallets(t *testing.T
 		},
 	}
 
-	gateways := monitor.discoverGatewayAddresses(context.Background())
+	gateways, _ := monitor.discoverGatewayAddresses(context.Background())
 	if len(gateways) != 2 {
 		t.Fatalf("expected 2 unique gateway wallets, got %d", len(gateways))
 	}
@@ -725,7 +728,7 @@ func TestDiscoverGatewayAddressesSkipsMissingWalletMetadata(t *testing.T) {
 		},
 	}
 
-	gateways := monitor.discoverGatewayAddresses(context.Background())
+	gateways, _ := monitor.discoverGatewayAddresses(context.Background())
 	if len(gateways) != 0 {
 		t.Fatalf("expected no gateways without wallet metadata, got %d", len(gateways))
 	}
@@ -925,4 +928,91 @@ func TestFundTicketBrokerCountsEveryFundingThatDidNotHappen(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A gateway that is no longer configured must not keep exporting its last
+// balance or low indicator, or the low-deposit alerts fire forever for a
+// wallet nobody runs. A cluster whose discovery fails is not proof its
+// gateways are gone, so their series stay until discovery answers again.
+func TestCheckAllDropsSeriesOfGatewaysThatDisappeared(t *testing.T) {
+	walletEU := "0x" + strings.Repeat("ab", 20)
+	walletUS := "0x" + strings.Repeat("cd", 20)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Method string `json:"method"`
+		}
+		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
+			t.Errorf("decode RPC request: %v", decodeErr)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch req.Method {
+		case "eth_getBalance":
+			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":"0xde0b6b3a7640000"}`))
+		case "eth_call":
+			_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":1,"result":%q}`, "0x"+strings.Repeat("0", 64*4))
+		default:
+			t.Errorf("unexpected RPC method %q", req.Method)
+		}
+	}))
+	defer server.Close()
+
+	gateway := func(host, wallet string) *quartermasterpb.ServiceDiscoveryResponse {
+		return &quartermasterpb.ServiceDiscoveryResponse{Instances: []*quartermasterpb.ServiceInstance{{
+			Status: "running", Host: stringPtr(host), Port: int32Ptr(8935),
+			Metadata: map[string]string{"wallet_address": wallet},
+		}}}
+	}
+	qm := &fakeLivepeerServiceDiscoveryClient{
+		clusters: []string{"media-eu", "media-us"},
+		byCluster: map[string]*quartermasterpb.ServiceDiscoveryResponse{
+			"media-eu": gateway("10.0.0.1", walletEU),
+			"media-us": gateway("10.0.1.1", walletUS),
+		},
+	}
+	gauge := func(name string) *prometheus.GaugeVec {
+		return prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: name}, []string{"gateway"})
+	}
+	monitor := &LivepeerDepositMonitor{
+		logger: logging.NewLogger(), rpcEndpoint: server.URL,
+		depositLowThreshold: 0.1, reserveLowThreshold: 0.1,
+		qm:           qm,
+		gateways:     map[string]*GatewayDepositState{},
+		depositGauge: gauge("test_deposit"), reserveGauge: gauge("test_reserve"), ethGauge: gauge("test_eth"),
+		depositLowGauge: gauge("test_deposit_low"), reserveLowGauge: gauge("test_reserve_low"),
+	}
+	gauges := map[string]*prometheus.GaugeVec{
+		"deposit": monitor.depositGauge, "reserve": monitor.reserveGauge, "eth": monitor.ethGauge,
+		"deposit_low": monitor.depositLowGauge, "reserve_low": monitor.reserveLowGauge,
+	}
+	requireSeries := func(stage string, want int) {
+		t.Helper()
+		for name, g := range gauges {
+			if got := testutil.CollectAndCount(g); got != want {
+				t.Fatalf("%s: %s gauge has %d series, want %d", stage, name, got, want)
+			}
+		}
+		if got := len(monitor.GetGateways()); got != want {
+			t.Fatalf("%s: GetGateways lists %d gateways, want %d", stage, got, want)
+		}
+	}
+
+	monitor.checkAll(context.Background())
+	requireSeries("both configured", 2)
+
+	qm.errFor = map[string]error{"media-us": fmt.Errorf("unavailable")}
+	monitor.checkAll(context.Background())
+	requireSeries("US discovery failing", 2)
+
+	qm.errFor = nil
+	delete(qm.byCluster, "media-us")
+	monitor.checkAll(context.Background())
+	requireSeries("US gateway removed", 1)
+	if got := testutil.ToFloat64(monitor.depositLowGauge.WithLabelValues(walletEU)); got != 1 {
+		t.Fatalf("EU deposit low = %v, want 1 for an empty deposit", got)
+	}
+
+	delete(qm.byCluster, "media-eu")
+	monitor.checkAll(context.Background())
+	requireSeries("no gateway configured", 0)
 }

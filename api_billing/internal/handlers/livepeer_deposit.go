@@ -282,7 +282,10 @@ func (m *LivepeerDepositMonitor) GetGateways() []*GatewayDepositState {
 }
 
 func (m *LivepeerDepositMonitor) checkAll(ctx context.Context) {
-	addresses := m.discoverGatewayAddresses(ctx)
+	addresses, complete := m.discoverGatewayAddresses(ctx)
+	if complete {
+		m.forgetUnconfiguredGateways(addresses)
+	}
 	if len(addresses) == 0 {
 		m.logger.Debug("No Livepeer gateway instances found")
 		return
@@ -334,6 +337,34 @@ func (m *LivepeerDepositMonitor) checkAll(ctx context.Context) {
 	}
 }
 
+// forgetUnconfiguredGateways drops the cached state and every gauge series of
+// a gateway that complete discovery no longer returns, so the low-balance
+// alerts stop for a wallet that is no longer run. Callers pass only a complete
+// discovery: a cluster that failed to answer is not proof its gateways left.
+func (m *LivepeerDepositMonitor) forgetUnconfiguredGateways(configured []discoveredGateway) {
+	keep := make(map[string]bool, len(configured))
+	for _, gw := range configured {
+		keep[gw.address] = true
+	}
+	m.mu.Lock()
+	var gone []string
+	for label := range m.gateways {
+		if !keep[label] {
+			gone = append(gone, label)
+			delete(m.gateways, label)
+		}
+	}
+	m.mu.Unlock()
+	for _, label := range gone {
+		for _, g := range []*prometheus.GaugeVec{m.depositGauge, m.reserveGauge, m.ethGauge, m.depositLowGauge, m.reserveLowGauge} {
+			if g != nil {
+				g.DeleteLabelValues(label)
+			}
+		}
+		m.logger.WithField("gateway", label).Info("Livepeer gateway no longer configured; dropped its balance series")
+	}
+}
+
 func lowIndicator(low bool) float64 {
 	if low {
 		return 1
@@ -352,16 +383,18 @@ type discoveredGateway struct {
 // are pool-assigned to the media clusters they serve, which are not Purser's
 // own cluster, so every platform-official cluster is queried; a cluster whose
 // discovery fails is logged and skipped so the others are still monitored.
-func (m *LivepeerDepositMonitor) discoverGatewayAddresses(ctx context.Context) []discoveredGateway {
+// complete is true only when the cluster list and every cluster answered.
+func (m *LivepeerDepositMonitor) discoverGatewayAddresses(ctx context.Context) (gateways []discoveredGateway, complete bool) {
 	if m.qm == nil {
-		return nil
+		return nil, false
 	}
 
 	clusters, err := m.qm.ListOfficialClusters(ctx)
 	if err != nil {
 		m.logger.WithError(err).Error("Failed to list official clusters for livepeer-gateway discovery")
-		return nil
+		return nil, false
 	}
+	complete = true
 
 	var instances []*quartermasterpb.ServiceInstance
 	for _, cluster := range clusters.GetClusters() {
@@ -372,13 +405,13 @@ func (m *LivepeerDepositMonitor) discoverGatewayAddresses(ctx context.Context) [
 		resp, discoverErr := m.qm.DiscoverServices(ctx, "livepeer-gateway", clusterID, nil)
 		if discoverErr != nil {
 			m.logger.WithError(discoverErr).WithField("cluster_id", clusterID).Error("Failed to discover livepeer-gateway instances")
+			complete = false
 			continue
 		}
 		instances = append(instances, resp.GetInstances()...)
 	}
 
 	seen := make(map[string]bool)
-	var gateways []discoveredGateway
 	for _, inst := range instances {
 		if inst.Status != "running" {
 			continue
@@ -412,7 +445,7 @@ func (m *LivepeerDepositMonitor) discoverGatewayAddresses(ctx context.Context) [
 		})
 	}
 
-	return gateways
+	return gateways, complete
 }
 
 // queryGatewayState reads on-chain balance and TicketBroker deposit/reserve.
