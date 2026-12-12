@@ -61,10 +61,10 @@ case "$catalog_preload" in true|false) ;; *) echo "ERROR: FRAMEWORKS_YUGABYTE_CA
 baselines="$(mktemp -d "${TMPDIR:-/tmp}/frameworks-yugabyte-baselines.XXXXXX")"
 (cd "$repo_root/cli" && go run ./internal/yugabytecontractbaselines -out "$baselines")
 
-# The engine runs with the tserver flags production sets that change behaviour (Read Committed isolation). yugabyted
-# turns auto-analyze on; it is off here because each ANALYZE it starts raises the catalog version of a database that a
-# test only wrote rows to, and the shared baseline pool then drops that database and loads the baseline again (about a
-# minute for a distributed one) instead of reusing it. Tests that need statistics run ANALYZE themselves. Its data
+# The engine runs with the tserver flags production sets that change behaviour (Read Committed isolation), and keeps
+# yugabyted's auto-analyze on as production does. Each ANALYZE raises a database's catalog version; the shared baseline
+# pool then compares the schema instead of dropping the database, and analyzes each baseline right after loading it so
+# auto-analyze has no backlog to work through while tests reset the database. Its data
 # directory is a tmpfs because the contracts load many baselines and baseline DDL runs about twice as long on the
 # container's disk-backed filesystem. The heaviest lane peaked at 2.9 GB of tmpfs and 5.2 GB of container memory;
 # tmpfs pages are only taken as they are written, and the tserver refuses writes once less than 5% of the directory
@@ -73,7 +73,7 @@ docker run -d --name "$container" -P --hostname "$container" \
   -e "FRAMEWORKS_YUGABYTE_CATALOG_PRELOAD=$catalog_preload" \
   --tmpfs /var/lib/frameworks-yugabyte-contract-data:size=12g \
   "$image" \
-  bash -c 'exec bin/yugabyted start --background=false --ui=false --callhome=false --base_dir=/var/lib/frameworks-yugabyte-contract-data --advertise_address="$(hostname -i)" --tserver_flags="yb_enable_read_committed_isolation=true,ysql_catalog_preload_additional_tables=$FRAMEWORKS_YUGABYTE_CATALOG_PRELOAD,ysql_enable_auto_analyze=false"' \
+  bash -c 'exec bin/yugabyted start --background=false --ui=false --callhome=false --base_dir=/var/lib/frameworks-yugabyte-contract-data --advertise_address="$(hostname -i)" --tserver_flags="yb_enable_read_committed_isolation=true,ysql_catalog_preload_additional_tables=$FRAMEWORKS_YUGABYTE_CATALOG_PRELOAD"' \
   >/dev/null
 container_started=true
 
@@ -105,8 +105,8 @@ if [[ "$ready" != true ]]; then
   exit 1
 fi
 
-# Service contracts reuse a loaded baseline database only while its catalog version is the one the load left, which
-# holds only if every DDL statement raises that version.
+# Service contracts reuse a loaded baseline database at once while its catalog version is the one the load left, and
+# compare its schema only once the version rose, so every DDL statement must raise that version.
 catalog_version_on_ddl="$(docker exec "$container" ysqlsh -h "$container" -U yugabyte -d yugabyte -tAc 'SHOW yb_always_increment_catalog_version_on_ddl' 2>&1 || true)"
 if [[ "$catalog_version_on_ddl" != "on" ]]; then
   echo "ERROR: yb_always_increment_catalog_version_on_ddl is \"$catalog_version_on_ddl\", want on" >&2

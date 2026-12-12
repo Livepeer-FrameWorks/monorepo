@@ -48,10 +48,10 @@ func execSharedYugabyteAdmin(ctx context.Context, adminDSN, statement string) er
 // fallback.
 //
 // A test process loads each baseline into a database once and hands it to its tests one at a time. Before a test
-// receives a database that an earlier test used, the database's catalog version is compared with the one it had right
-// after the load, every row is deleted with triggers disabled, and the rows and sequence positions the baseline itself
-// left are restored. A database whose catalog changed (DDL, grants, ANALYZE) or whose test failed is never handed out
-// again, so every test starts from the catalog and data the baseline produces; it is dropped instead, because every
+// receives a database that an earlier test used, the database's schema is compared with the one it had right after
+// the load, every row is deleted with triggers disabled, and the rows and sequence positions the baseline itself left
+// are restored. A database whose schema changed (DDL, ownership, grants) or whose test failed is never handed out
+// again, so every test starts from the schema and data the baseline produces; it is dropped instead, because every
 // tablet it keeps counts against the engine's tablet replica limit (a distributed baseline holds one per table and
 // index). The databases a process still holds for reuse when it exits are dropped by run-go-contract-test.sh.
 func OpenSharedYugabyteBaseline(t testing.TB, prefix, database string) (*sql.DB, bool) {
@@ -76,8 +76,6 @@ func OpenSharedYugabyteBaselineWithDSN(t testing.TB, prefix, database string) (*
 			entry = createSharedBaselineDatabase(t, baseDSN, prefix, database)
 			break
 		}
-		// CREATE DATABASE raises the catalog version of every database on the engine, so an idle database can read
-		// as changed without any test having changed it; it is then dropped like a changed one.
 		if err := entry.reset(baseDSN); err != nil {
 			t.Logf("dropping shared Yugabyte %s baseline database %s instead of reusing it: %v", database, entry.name, err)
 			if dropErr := dropSharedYugabyteDatabase(baseDSN, entry.name); dropErr != nil {
@@ -107,7 +105,7 @@ func OpenSharedYugabyteBaselineWithDSN(t testing.TB, prefix, database string) (*
 			return
 		}
 		if !t.Failed() {
-			t.Logf("dropping shared Yugabyte %s baseline database %s: its catalog version changed during the test; the next test loads the baseline again", database, entry.name)
+			t.Logf("dropping shared Yugabyte %s baseline database %s: its schema changed during the test; the next test loads the baseline again", database, entry.name)
 		}
 		if err := dropSharedYugabyteDatabase(baseDSN, entry.name); err != nil {
 			t.Errorf("drop shared Yugabyte test database %s: %v", entry.name, err)
@@ -175,6 +173,8 @@ type sharedBaselineDatabase struct {
 	name           string
 	dsn            string
 	catalogVersion int64
+	// schema fingerprints the definitions, ownership and grants the baseline load left (sharedBaselineSchemaQuery).
+	schema string
 	// tables lists every non-partition table; deleting from a partitioned parent empties its partitions.
 	tables []string
 	// restore reinserts the rows the baseline inserted and sets every sequence back to where the baseline left it.
@@ -226,6 +226,7 @@ func createSharedBaselineDatabase(t testing.TB, baseDSN, prefix, database string
 	if colocated {
 		statement += " WITH COLOCATION = true"
 	}
+	started := time.Now()
 	createCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	if createErr := execSharedYugabyteAdmin(createCtx, baseDSN, statement); createErr != nil {
@@ -254,9 +255,16 @@ func createSharedBaselineDatabase(t testing.TB, baseDSN, prefix, database string
 	if out, err := runDockerStdin(context.Background(), baseline, "exec", "-i", container, "sh", "-c", stageAndApply, applyScript, name, container); err != nil {
 		t.Fatalf("apply rendered %s baseline to %s: %v\n%s", database, name, err, out)
 	}
+	// The engine's auto-analyze service, on as in production, would otherwise spend the next minutes analyzing every
+	// table and catalog the load wrote, conflicting with the resets between tests (16 s each instead of 1 s for the
+	// purser baseline) and raising the catalog version as each pass lands.
+	if _, err := db.ExecContext(context.Background(), "ANALYZE"); err != nil {
+		t.Fatalf("analyze %s baseline in %s: %v", database, name, err)
+	}
 	if err := entry.capture(db); err != nil {
 		t.Fatalf("record %s baseline state in %s: %v", database, name, err)
 	}
+	t.Logf("loaded the %s baseline into shared Yugabyte database %s in %s", database, name, time.Since(started).Round(time.Millisecond))
 	return entry
 }
 
@@ -282,13 +290,81 @@ FROM pg_yb_catalog_version v
 JOIN pg_database d ON d.oid = v.db_oid
 WHERE d.datname = $1`
 
-// capture records the catalog version, the tables, and the rows and sequence positions the baseline left. Rows are
+// sharedBaselineSchemaQuery fingerprints what a test could change in a database's schema: namespaces, relations,
+// columns and their defaults, constraints, indexes, triggers, rules, views, policies, routines, types, sequence
+// definitions, inheritance, ownership, grants and default privileges. It leaves out what ANALYZE writes (pg_statistic,
+// reltuples, relpages) and every object identifier, so statistics and catalog version churn read as unchanged.
+const sharedBaselineSchemaQuery = `WITH ns AS (
+  SELECT oid FROM pg_namespace
+  WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg_toast%' AND nspname NOT LIKE 'pg_temp%'
+), rel AS (
+  SELECT oid FROM pg_class WHERE relnamespace IN (SELECT oid FROM ns)
+), items(item) AS (
+  SELECT concat_ws('|', 'n', nspname, pg_get_userbyid(nspowner), nspacl) FROM pg_namespace WHERE oid IN (SELECT oid FROM ns)
+  UNION ALL
+  SELECT concat_ws('|', 'c', oid::regclass, relkind, relpersistence, pg_get_userbyid(relowner), relacl, reloptions,
+    relrowsecurity, relforcerowsecurity, relispartition, pg_get_expr(relpartbound, oid),
+    CASE WHEN relkind = 'p' THEN pg_get_partkeydef(oid) END, CASE WHEN relkind IN ('v', 'm') THEN pg_get_viewdef(oid) END)
+  FROM pg_class WHERE oid IN (SELECT oid FROM rel)
+  UNION ALL
+  SELECT concat_ws('|', 'a', a.attrelid::regclass, a.attnum, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
+    a.attisdropped, a.attidentity, a.attgenerated, a.attcollation::regcollation, a.attacl, pg_get_expr(d.adbin, d.adrelid))
+  FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+  WHERE a.attnum > 0 AND a.attrelid IN (SELECT oid FROM rel)
+  UNION ALL
+  SELECT concat_ws('|', 'k', conrelid::regclass, contypid::regtype, conname, condeferrable, condeferred, convalidated,
+    pg_get_constraintdef(oid))
+  FROM pg_constraint WHERE connamespace IN (SELECT oid FROM ns)
+  UNION ALL
+  SELECT concat_ws('|', 'i', indexrelid::regclass, pg_get_indexdef(indexrelid), indisvalid, indisready)
+  FROM pg_index WHERE indrelid IN (SELECT oid FROM rel)
+  UNION ALL
+  SELECT concat_ws('|', 't', tgrelid::regclass, tgname, tgenabled, pg_get_triggerdef(oid))
+  FROM pg_trigger WHERE NOT tgisinternal AND tgrelid IN (SELECT oid FROM rel)
+  UNION ALL
+  SELECT concat_ws('|', 'r', ev_class::regclass, rulename, ev_enabled, pg_get_ruledef(oid))
+  FROM pg_rewrite WHERE rulename <> '_RETURN' AND ev_class IN (SELECT oid FROM rel)
+  UNION ALL
+  SELECT concat_ws('|', 'pol', polrelid::regclass, polname, polcmd, polpermissive, polroles::regrole[],
+    pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid))
+  FROM pg_policy WHERE polrelid IN (SELECT oid FROM rel)
+  UNION ALL
+  SELECT concat_ws('|', 'p', oid::regprocedure, prokind, pg_get_userbyid(proowner), proacl, prosecdef, provolatile,
+    proisstrict, proparallel, proconfig, prorettype::regtype, md5(prosrc))
+  FROM pg_proc WHERE pronamespace IN (SELECT oid FROM ns)
+  UNION ALL
+  SELECT concat_ws('|', 'y', oid::regtype, typtype, pg_get_userbyid(typowner), typacl, typbasetype::regtype, typnotnull,
+    typdefault)
+  FROM pg_type WHERE typnamespace IN (SELECT oid FROM ns)
+  UNION ALL
+  SELECT concat_ws('|', 'e', enumtypid::regtype, enumsortorder, enumlabel)
+  FROM pg_enum WHERE enumtypid IN (SELECT oid FROM pg_type WHERE typnamespace IN (SELECT oid FROM ns))
+  UNION ALL
+  SELECT concat_ws('|', 's', seqrelid::regclass, seqtypid::regtype, seqstart, seqincrement, seqmax, seqmin, seqcache, seqcycle)
+  FROM pg_sequence WHERE seqrelid IN (SELECT oid FROM rel)
+  UNION ALL
+  SELECT concat_ws('|', 'h', inhrelid::regclass, inhparent::regclass, inhseqno)
+  FROM pg_inherits WHERE inhrelid IN (SELECT oid FROM rel)
+  UNION ALL
+  SELECT concat_ws('|', 'd', pg_get_userbyid(defaclrole), defaclnamespace::regnamespace, defaclobjtype, defaclacl)
+  FROM pg_default_acl
+  UNION ALL
+  SELECT concat_ws('|', 'x', extname, extversion, extnamespace::regnamespace) FROM pg_extension
+  UNION ALL
+  SELECT concat_ws('|', 'db', datacl) FROM pg_database WHERE datname = current_database()
+)
+SELECT md5(coalesce(string_agg(item, E'\n' ORDER BY item), '')) FROM items`
+
+// capture records the catalog version, the schema fingerprint, the tables, and the rows and sequence positions the baseline left. Rows are
 // kept in their composite text form, which every column type reads back exactly.
 func (d *sharedBaselineDatabase) capture(db *sql.DB) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	if err := db.QueryRowContext(ctx, sharedBaselineCatalogVersionQuery, d.name).Scan(&d.catalogVersion); err != nil {
 		return fmt.Errorf("read catalog version: %w", err)
+	}
+	if err := db.QueryRowContext(ctx, sharedBaselineSchemaQuery).Scan(&d.schema); err != nil {
+		return fmt.Errorf("read schema fingerprint: %w", err)
 	}
 	tables, err := queryStrings(ctx, db, sharedBaselineTablesQuery)
 	if err != nil {
@@ -335,8 +411,10 @@ func (d *sharedBaselineDatabase) capture(db *sql.DB) error {
 	return nil
 }
 
-// unchanged reports whether the database kept the catalog version its baseline load produced, after ending every
-// session a test left on it.
+// unchanged reports whether the database still has the schema its baseline load produced, after ending every session
+// a test left on it. An unchanged catalog version answers at once. A raised one is not proof of a schema change: the
+// engine's auto-analyze service runs ANALYZE on tables a test wrote to, and CREATE DATABASE raises the version of
+// every database, so the schema fingerprint decides, and the version it was read at becomes the one to compare with.
 func (d *sharedBaselineDatabase) unchanged(adminDSN string) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -345,14 +423,33 @@ func (d *sharedBaselineDatabase) unchanged(adminDSN string) (bool, error) {
 		return false, err
 	}
 	defer admin.Close()
-	if err := endSessions(ctx, admin, d.name); err != nil {
+	if err = endSessions(ctx, admin, d.name); err != nil {
 		return false, err
 	}
 	var version int64
-	if err := admin.QueryRowContext(ctx, sharedBaselineCatalogVersionQuery, d.name).Scan(&version); err != nil {
+	if err = admin.QueryRowContext(ctx, sharedBaselineCatalogVersionQuery, d.name).Scan(&version); err != nil {
 		return false, fmt.Errorf("read catalog version: %w", err)
 	}
-	return version == d.catalogVersion, nil
+	if version == d.catalogVersion {
+		return true, nil
+	}
+	db, err := sql.Open("postgres", d.dsn)
+	if err != nil {
+		return false, err
+	}
+	defer db.Close()
+	var schema string
+	if err = db.QueryRowContext(ctx, sharedBaselineSchemaQuery).Scan(&schema); err != nil {
+		return false, fmt.Errorf("read schema fingerprint: %w", err)
+	}
+	if err = db.Close(); err != nil {
+		return false, err
+	}
+	if schema != d.schema {
+		return false, nil
+	}
+	d.catalogVersion = version
+	return true, nil
 }
 
 // reset returns the database to the rows and sequence positions its baseline load left. Triggers and foreign-key
@@ -363,7 +460,7 @@ func (d *sharedBaselineDatabase) reset(adminDSN string) error {
 		return err
 	}
 	if !unchanged {
-		return errors.New("its catalog version changed since the baseline load")
+		return errors.New("its schema changed since the baseline load")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
