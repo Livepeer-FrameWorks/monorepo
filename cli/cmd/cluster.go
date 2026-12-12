@@ -1379,6 +1379,13 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 	}
 
 	sections = append(sections, doctorSection{title: "Edge Nodes", checks: []doctorCheck{{
+		name:     "Edge inventory",
+		progress: "listing edges the edge checks leave out",
+		run: func(ctx context.Context) doctorOutcome {
+			result := doctorEdgeInventory(ctx, rc)
+			return doctorOutcome{result: result, passed: result.OK || result.Status == yugabyteLayoutWarning}
+		},
+	}, {
 		name:     "Edge config version",
 		progress: "reading every edge's config version from its Foghorn",
 		run: func(ctx context.Context) doctorOutcome {

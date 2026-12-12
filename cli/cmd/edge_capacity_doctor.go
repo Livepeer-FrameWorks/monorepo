@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/internal/readiness"
 	"frameworks/cli/internal/xexec"
 	"frameworks/cli/pkg/health"
@@ -38,6 +37,7 @@ func readLocalEdgeCapacity(ctx context.Context, dir, mode string) (*edgeCapacity
 func evaluateEdgeCapacities(nodes []*quartermasterpb.InfrastructureNode, observations map[string]*foghorncontrolpb.GetNodeHealthResponse) *health.CheckResult {
 	result := &health.CheckResult{Name: "edge_capacity", OK: true, Status: "healthy", CheckedAt: time.Now()}
 	var warnings []string
+	nodes = checkedDoctorEdges(nodes)
 	for _, node := range nodes {
 		record := node.GetCapacity()
 		if record == nil {
@@ -69,25 +69,11 @@ func doctorEdgeCapacity(ctx context.Context, rc *resolvedCluster) *health.CheckR
 	notChecked := func(err error) *health.CheckResult {
 		return &health.CheckResult{Name: "edge_capacity", Status: yugabyteLayoutWarning, CheckedAt: time.Now(), Message: "not checked: " + err.Error()}
 	}
-	cfg, err := lifecycleContextForResolved(ctx, rc)
+	r, err := readDoctorEdges(ctx, rc, true)
 	if err != nil {
 		return notChecked(err)
 	}
-	resolver := controlplane.NewResolverWithManifest(cfg, rc.Manifest, rc.ManifestPath, rc.AgeKey)
-	defer resolver.Close()
-	qm, err := doctorQuartermasterClient(ctx, resolver, cfg)
-	if err != nil {
-		return notChecked(err)
-	}
-	defer func() { _ = qm.Close() }()
-	cctx, cancel := clusterNodesRPCContext(ctx, cfg, 30*time.Second)
-	defer cancel()
-	nodes, err := listCapacityNodes(cctx, qm, cfg.ClusterID)
-	if err != nil {
-		return notChecked(err)
-	}
-	observations, _, _ := collectNodeHealth(cctx, cfg, nodes, foghornNodeHealthDialer(resolver, cfg))
-	return evaluateEdgeCapacities(nodes, observations)
+	return evaluateEdgeCapacities(r.fleet.Checked, r.health)
 }
 
 func edgeReadinessCapacity(snapshot *edgeCapacitySnapshot) *readiness.EdgeCapacity {

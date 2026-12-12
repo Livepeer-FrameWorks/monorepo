@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/internal/releases"
 	"frameworks/cli/internal/ux"
 	"frameworks/cli/internal/xexec"
@@ -188,6 +187,7 @@ func evaluateEdgeConfigVersions(nodes []edgeConfigNode, cliVersion, cliRenderDig
 // provisioned-config marker Foghorn reports in node health.
 // unreported carries, per node ID, why a node has no health.
 func edgeConfigNodesFromHealth(nodes []*quartermasterpb.InfrastructureNode, healthByID map[string]*foghorncontrolpb.GetNodeHealthResponse, unreported map[string]string) []edgeConfigNode {
+	nodes = checkedDoctorEdges(nodes)
 	out := make([]edgeConfigNode, 0, len(nodes))
 	for _, n := range nodes {
 		name := firstNonEmpty(n.GetNodeName(), n.GetNodeId())
@@ -348,23 +348,9 @@ func doctorEdgeConfigVersions(ctx context.Context, rc *resolvedCluster) *health.
 		return &health.CheckResult{Name: "edge_config_version", Status: yugabyteLayoutWarning, CheckedAt: time.Now(),
 			Message: "not checked: " + fmt.Sprintf(format, args...)}
 	}
-	ctxCfg, err := lifecycleContextForResolved(ctx, rc)
+	r, err := readDoctorEdges(ctx, rc, true)
 	if err != nil {
 		return notChecked("%v", err)
 	}
-	resolver := controlplane.NewResolverWithManifest(ctxCfg, rc.Manifest, rc.ManifestPath, rc.AgeKey)
-	defer resolver.Close()
-	qm, err := doctorQuartermasterClient(ctx, resolver, ctxCfg)
-	if err != nil {
-		return notChecked("%v", err)
-	}
-	defer func() { _ = qm.Close() }()
-	cctx, cancel := clusterNodesRPCContext(ctx, ctxCfg, 15*time.Second)
-	resp, err := qm.ListNodes(cctx, ctxCfg.ClusterID, "edge", "", nil)
-	cancel()
-	if err != nil {
-		return notChecked("list edge nodes: %v", err)
-	}
-	healthByID, _, missing := collectNodeHealth(ctx, ctxCfg, resp.GetNodes(), foghornNodeHealthDialer(resolver, ctxCfg))
-	return evaluateEdgeConfigVersions(edgeConfigNodesFromHealth(resp.GetNodes(), healthByID, missing), fwversion.Version, currentEdgeRenderDigest())
+	return evaluateEdgeConfigVersions(edgeConfigNodesFromHealth(r.fleet.Checked, r.health, r.missing), fwversion.Version, currentEdgeRenderDigest())
 }

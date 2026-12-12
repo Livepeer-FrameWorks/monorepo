@@ -218,6 +218,12 @@ frameworks cluster doctor [flags]
   database-backed services can open more connections (enabled processes times
   their pool of 25) than the tservers accept together; warns when the tservers
   left after one fails cannot hold them
+- **Edge inventory:** The edges the other edge checks leave out. Evicted and
+  retired edges are not counted. An edge without a Quartermaster heartbeat for
+  over seven days (or, if it never sent one, created over seven days ago) is
+  listed here once with its last heartbeat date instead of failing the edge
+  config version, host profile, bandwidth capacity and host facts checks. This
+  line never fails
 - **Edge config version:** Every registered edge whose provisioned files the CLI
   running doctor renders differently, or that has no provisioned-config marker
   yet, from the marker each node reports through Foghorn node health. The marker

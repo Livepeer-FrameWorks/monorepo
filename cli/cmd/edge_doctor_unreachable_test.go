@@ -64,6 +64,7 @@ func TestDoctorEdgeChecksReportUnreachableQuartermasterQuickly(t *testing.T) {
 		"Edge config version":     doctorEdgeConfigVersions,
 		"Edge bandwidth capacity": doctorEdgeCapacity,
 		"Edge host facts":         doctorEdgeHostFacts,
+		"Edge inventory":          doctorEdgeInventory,
 	}
 	type outcome struct {
 		result  *health.CheckResult
