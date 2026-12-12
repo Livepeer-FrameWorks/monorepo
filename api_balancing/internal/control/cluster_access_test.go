@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 )
 
@@ -15,7 +14,7 @@ import (
 func freshClusterAccessCache(t *testing.T) {
 	t.Helper()
 	prev := clusterAccessCache
-	clusterAccessCache = cache.New(cache.Options{TTL: clusterAccessCacheTTL, NegativeTTL: 5 * time.Second, MaxEntries: 100}, cache.MetricsHooks{})
+	clusterAccessCache = newClusterAccessCache(100)
 	t.Cleanup(func() { clusterAccessCache = prev })
 }
 

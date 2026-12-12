@@ -24,6 +24,10 @@ type Options struct {
 	// of the cache key. It runs under the publication lock and must not call
 	// back into the cache. It applies to loads and explicit positive writes.
 	SkipStoreValue func(key string, value interface{}) bool
+	// SkipNegative, when non-nil and returning true for a loader error, leaves
+	// that failure uncached so the next Get loads again. It is for errors that
+	// say nothing about the key, such as a timed-out or unreachable backend.
+	SkipNegative func(key string, err error) bool
 }
 
 type MetricsHooks struct {
@@ -254,6 +258,9 @@ func (c *Cache) storeFenced(key string, fence *loadFence, val interface{}, ok bo
 		e.staleAt = e.expiresAt.Add(swr)
 		e.negative = false
 	} else {
+		if err != nil && c.opts.SkipNegative != nil && c.opts.SkipNegative(key, err) {
+			return
+		}
 		if c.opts.NegativeTTL <= 0 {
 			// Do not store negatives
 			if c.metrics.OnError != nil {

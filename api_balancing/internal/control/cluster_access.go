@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -11,24 +12,50 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 // clusterAccessCache memoizes the tenant entitlement envelope so serve-path authorization (the hot playback
-// path) does not hit Quartermaster on every check. Short TTL so revocations propagate quickly; a resolver
-// miss/error is cached only briefly (NegativeTTL) to avoid hammering QM during an outage while still failing
-// closed. A package var so tests can install a fresh cache for isolation.
+// path) does not hit Quartermaster on every check. Short TTL so revocations propagate quickly; a definitive
+// miss is cached only briefly (NegativeTTL) while still failing closed. A transient lookup failure is not
+// cached at all: it says nothing about the tenant, and caching it would deny every placement and DVR start
+// for the tenant until it expired. Quartermaster's client circuit breaker bounds the load during an outage.
+// A package var so tests can install a fresh cache for isolation.
 const (
 	clusterAccessCacheTTL     = 30 * time.Second
 	clusterAccessLookupBudget = 500 * time.Millisecond
 )
 
-var clusterAccessCache = cache.New(cache.Options{
-	TTL:                  clusterAccessCacheTTL,
-	StaleWhileRevalidate: 0,
-	NegativeTTL:          5 * time.Second,
-	MaxEntries:           10000,
-}, cache.MetricsHooks{})
+var clusterAccessCache = newClusterAccessCache(10000)
+
+func newClusterAccessCache(maxEntries int) *cache.Cache {
+	return cache.New(cache.Options{
+		TTL:                  clusterAccessCacheTTL,
+		StaleWhileRevalidate: 0,
+		NegativeTTL:          5 * time.Second,
+		MaxEntries:           maxEntries,
+		SkipNegative:         func(_ string, err error) bool { return transientEntitlementLookupError(err) },
+	}, cache.MetricsHooks{})
+}
+
+// transientEntitlementLookupError reports whether a failed lookup may succeed
+// on retry. Only answers about the request itself (unknown tenant, refused
+// caller, malformed request) are definitive.
+func transientEntitlementLookupError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return true
+	}
+	switch status.Code(err) {
+	case codes.NotFound, codes.InvalidArgument, codes.PermissionDenied, codes.Unauthenticated, codes.FailedPrecondition, codes.OutOfRange, codes.Unimplemented:
+		return false
+	default:
+		return true
+	}
+}
 
 // entitlementLookupLogInterval bounds the failure log to one line per tenant
 // per interval, so an outage that fails every placement stays readable.
@@ -66,8 +93,10 @@ func logEntitlementLookupFailure(tenantID, clusterID string, err error) {
 	}).Warn("Tenant cluster entitlement lookup failed; workload gate fails closed")
 }
 
-// A missing or failed entitlement lookup denies access and is cached briefly.
-// clusterID names the cluster the triggering check asked about, for the log.
+// A missing or failed entitlement lookup denies access. A definitive miss is
+// cached briefly; a transient failure is returned as the load error, which the
+// cache leaves unstored. clusterID names the cluster the triggering check asked
+// about, for the log.
 func cachedClusterRoutingContext(ctx context.Context, tenantID, clusterID string) (tenantStorageRouting, bool) {
 	// A shared cache load can outlive the caller waiting for its result.
 	routingLookup := tenantStorageRoutingFn
@@ -77,6 +106,9 @@ func cachedClusterRoutingContext(ctx context.Context, tenantID, clusterID string
 		routing, rok, lookupErr := routingLookup(lookupCtx, tenantID)
 		if lookupErr != nil {
 			logEntitlementLookupFailure(tenantID, clusterID, lookupErr)
+			if transientEntitlementLookupError(lookupErr) {
+				return nil, false, lookupErr
+			}
 		}
 		if !rok {
 			return tenantStorageRouting{}, false, nil

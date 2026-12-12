@@ -115,6 +115,29 @@ func TestCacheNegativeTTL(t *testing.T) {
 	}
 }
 
+func TestCacheSkipNegativeLeavesSelectedErrorsUncached(t *testing.T) {
+	errTransient := errors.New("backend timed out")
+	errDefinitive := errors.New("not found")
+	c := New(Options{TTL: time.Minute, NegativeTTL: time.Minute, MaxEntries: 10, SkipNegative: func(_ string, err error) bool {
+		return errors.Is(err, errTransient)
+	}}, MetricsHooks{})
+	calls := map[string]int{}
+	loader := func(_ context.Context, key string) (interface{}, bool, error) {
+		calls[key]++
+		if key == "transient" {
+			return nil, false, errTransient
+		}
+		return nil, false, errDefinitive
+	}
+	for range 2 {
+		_, _, _ = c.Get(context.Background(), "transient", loader)
+		_, _, _ = c.Get(context.Background(), "definitive", loader)
+	}
+	if calls["transient"] != 2 || calls["definitive"] != 1 {
+		t.Fatalf("loads = %v, want the skipped error reloaded and the other cached", calls)
+	}
+}
+
 func TestCacheEviction(t *testing.T) {
 	c := New(Options{TTL: time.Minute, StaleWhileRevalidate: 0, MaxEntries: 2}, MetricsHooks{})
 
