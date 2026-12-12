@@ -97,7 +97,10 @@ func handleChapterFinalizeResult(
 			}
 			// MarkChapterFailed transitions the chapter, fails the child artifact, AND enqueues the
 			// failed lifecycle in one transaction — no separate (loss-prone) emit needed.
-			changed, err := MarkChapterFailed(ctx, chapterID, terminalState, reason, nodeID, expectedAttempt)
+			changed, err := MarkChapterFailed(ctx, logger, ChapterFailure{
+				ChapterID: chapterID, State: terminalState, Reason: reason, LastError: result.GetError(),
+				ExpectedNode: nodeID, ExpectedAttempt: expectedAttempt,
+			})
 			if err != nil {
 				logger.WithError(err).WithFields(fields).Warn("Chapter finalize: terminal-fail mark failed")
 			} else if !changed {
@@ -156,6 +159,10 @@ func handleChapterFinalizeResult(
 		}
 	}
 	hasGaps := result.GetOutputs()["chapter_has_gaps"] == "true"
+	if hasGaps {
+		logger.WithFields(fields).WithField("gap_ranges", result.GetOutputs()["chapter_gap_ranges"]).
+			Info("Chapter finalize: chapter carries recording gaps")
+	}
 	// Helmsman's chapter finalize records the MKV's actual media span
 	// (first owned segment's media_start_ms .. last segment's
 	// media_end_ms). Stored on the chapter row so the player can anchor

@@ -7,6 +7,11 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/sirupsen/logrus"
+	logrustest "github.com/sirupsen/logrus/hooks/test"
 )
 
 // Chapter state-machine helpers and the artifact-origin policy walk
@@ -326,7 +331,7 @@ func TestMarkChapterReclaimStarted_GatesByFreshness(t *testing.T) {
 
 func TestMarkChapterFailed_RejectsBadTerminalState(t *testing.T) {
 	setupChapterTest(t)
-	if _, err := MarkChapterFailed(context.Background(), "chap-1", "frozen", "reason", "", 1); err == nil {
+	if _, err := MarkChapterFailed(context.Background(), logging.NewLogger(), ChapterFailure{ChapterID: "chap-1", State: "frozen", Reason: "reason", ExpectedAttempt: 1}); err == nil {
 		t.Fatal("expected error for invalid terminal state")
 	}
 }
@@ -346,8 +351,15 @@ func TestMarkChapterFailed_AcceptsSourceMissing(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectChapterFailedEvent(mock, "chap-1", "parentdvrhash")
 	mock.ExpectCommit()
-	changed, err := MarkChapterFailed(context.Background(), "chap-1",
-		ChapterStateFailedSourceMissing, "segments unavailable", "", 2)
+	previousMetrics := controlMetrics
+	failedCounter := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "test_dvr_chapters_failed_total", Help: "test"}, []string{"state"})
+	controlMetrics = &ControlMetrics{ChaptersFailed: failedCounter}
+	t.Cleanup(func() { controlMetrics = previousMetrics })
+	logger, hook := logrustest.NewNullLogger()
+	changed, err := MarkChapterFailed(context.Background(), logger, ChapterFailure{
+		ChapterID: "chap-1", State: ChapterStateFailedSourceMissing, Reason: "segments unavailable",
+		LastError: "recovery fetch for \"a.ts\": http 404", ExpectedAttempt: 2,
+	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -356,6 +368,28 @@ func TestMarkChapterFailed_AcceptsSourceMissing(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("sql expectations: %v", err)
+	}
+	// A failed chapter's media is unplayable until an operator resets it, so
+	// the transition is never silent: a Warn names it and a counter moves.
+	if got := testutil.ToFloat64(failedCounter.WithLabelValues(ChapterStateFailedSourceMissing)); got != 1 {
+		t.Fatalf("dvr_chapters_failed_total{state=failed_source_missing} = %v, want 1", got)
+	}
+	var warned *logrus.Entry
+	for _, entry := range hook.AllEntries() {
+		if entry.Level == logrus.WarnLevel && entry.Data["chapter_id"] == "chap-1" {
+			warned = entry
+		}
+	}
+	if warned == nil {
+		t.Fatalf("failed chapter logged no Warn naming it; entries=%v", hook.AllEntries())
+	}
+	for key, want := range map[string]any{
+		"dvr_hash": "parentdvrhash", "state": ChapterStateFailedSourceMissing,
+		"reason": "segments unavailable", "last_error": "recovery fetch for \"a.ts\": http 404",
+	} {
+		if warned.Data[key] != want {
+			t.Fatalf("failed-chapter Warn %s = %v, want %v", key, warned.Data[key], want)
+		}
 	}
 }
 
@@ -368,7 +402,7 @@ func TestMarkChapterFailed_NoOpWhenNotFailable(t *testing.T) {
 		WithArgs(ChapterStateFailedPermanent, "boom", "chap-1", int32(2), "").
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectRollback()
-	changed, err := MarkChapterFailed(context.Background(), "chap-1", ChapterStateFailedPermanent, "boom", "", 2)
+	changed, err := MarkChapterFailed(context.Background(), logging.NewLogger(), ChapterFailure{ChapterID: "chap-1", State: ChapterStateFailedPermanent, Reason: "boom", ExpectedAttempt: 2})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

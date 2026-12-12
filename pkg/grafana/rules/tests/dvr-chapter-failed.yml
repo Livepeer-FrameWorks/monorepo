@@ -1,0 +1,30 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: foghorn_dvr_chapters_failed_total{instance="foghorn-eu",state="failed_permanent"}
+        values: "0x10 1x30"
+      - series: foghorn_dvr_chapters_failed_total{instance="foghorn-eu",state="failed_source_missing"}
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 9m
+        groupname: frameworks.rules
+        alertname: FoghornDVRChapterFailed
+        exp_alerts: []
+      - eval_time: 12m
+        groupname: frameworks.rules
+        alertname: FoghornDVRChapterFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: foghorn-eu
+              state: failed_permanent
+            exp_annotations:
+              summary: "A DVR chapter failed and cannot be played"
+              description: 'foghorn-eu moved 1 DVR chapters to failed_permanent in the last 15 minutes. That span of the recording is unplayable until the chapter is reset. The Foghorn log line "DVR chapter failed" names the chapter, its dvr_hash, the reason and the last error; after fixing the cause, run frameworks cluster diagnose dvr <dvr_hash> --reset-failed-chapters.'
+      - eval_time: 35m
+        groupname: frameworks.rules
+        alertname: FoghornDVRChapterFailed
+        exp_alerts: []

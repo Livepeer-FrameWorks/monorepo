@@ -592,7 +592,7 @@ func TestRecordingChapterFailedDomainEvent_RealPG(t *testing.T) {
 
 	// Attempts exhausted: the queue fails a closed chapter internally.
 	insertChapter("chapterfailperm01", "chapterfailpermplayback000000001", "closed", 1_800_000, 3_600_000, 5, "")
-	if failed, err := MarkChapterFailed(ctx, "chapterfailperm01", ChapterStateFailedPermanent, "max attempts (5) exceeded", "", 5); err != nil || !failed {
+	if failed, err := markChapterFailedAs(ctx, "chapterfailperm01", ChapterStateFailedPermanent, "max attempts (5) exceeded", "", 5); err != nil || !failed {
 		t.Fatalf("MarkChapterFailed failed=%v err=%v", failed, err)
 	}
 	rows := domainRows(t, conn, "recording.chapter_failed")
@@ -612,7 +612,7 @@ func TestRecordingChapterFailedDomainEvent_RealPG(t *testing.T) {
 	}
 
 	// A repeated terminal transition matches no row and emits nothing.
-	if failed, err := MarkChapterFailed(ctx, "chapterfailperm01", ChapterStateFailedPermanent, "max attempts (5) exceeded", "", 5); err != nil || failed {
+	if failed, err := markChapterFailedAs(ctx, "chapterfailperm01", ChapterStateFailedPermanent, "max attempts (5) exceeded", "", 5); err != nil || failed {
 		t.Fatalf("repeat failed=%v err=%v", failed, err)
 	}
 	if n := len(domainRows(t, conn, "recording.chapter_failed")); n != 1 {
@@ -622,7 +622,7 @@ func TestRecordingChapterFailedDomainEvent_RealPG(t *testing.T) {
 	// Source loss reported by the finalizing node, on a chapter that never got a
 	// playback artifact, still reaches the tenant with its own reason.
 	insertChapter("chapterfailsrc001", "", "finalizing", 3_600_000, 5_400_000, 1, "node-a")
-	if failed, err := MarkChapterFailed(ctx, "chapterfailsrc001", ChapterStateFailedSourceMissing, "source segments unavailable", "node-a", 1); err != nil || !failed {
+	if failed, err := markChapterFailedAs(ctx, "chapterfailsrc001", ChapterStateFailedSourceMissing, "source segments unavailable", "node-a", 1); err != nil || !failed {
 		t.Fatalf("MarkChapterFailed source missing failed=%v err=%v", failed, err)
 	}
 	rows = domainRows(t, conn, "recording.chapter_failed")

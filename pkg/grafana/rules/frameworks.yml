@@ -185,6 +185,14 @@ groups:
           summary: "A finished recording has no saved copy"
           description: '{{ $labels.instance }} reports a ready clip or VOD that still has no copy in object storage {{ $value | humanizeDuration }} after it was created. An edge may hold the only copy, so do not wipe or replace edges in this cell. Look for "Asset sync to S3 failed" in the Foghorn log and "Proactive freeze failed" in the Helmsman log; both name the asset.'
 
+      - alert: FoghornDVRChapterFailed
+        expr: sum by (instance, state) (increase(foghorn_dvr_chapters_failed_total[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "A DVR chapter failed and cannot be played"
+          description: '{{ $labels.instance }} moved {{ $value | humanize }} DVR chapters to {{ $labels.state }} in the last 15 minutes. That span of the recording is unplayable until the chapter is reset. The Foghorn log line "DVR chapter failed" names the chapter, its dvr_hash, the reason and the last error; after fixing the cause, run frameworks cluster diagnose dvr <dvr_hash> --reset-failed-chapters.'
+
       - alert: MediaAuthorityRefreshParked
         expr: commodore_media_authority_refresh_parked > 0
         for: 15m

@@ -12,7 +12,10 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-func TestChapterLedgerGapIsNotReportedAsLostSource(t *testing.T) {
+// A ledger that lists one segment twice cannot describe one timeline. It
+// fails as ledger_inconsistent, never as lost source, and leaves the source
+// segments in place.
+func TestChapterDuplicateSegmentIsNotReportedAsLostSource(t *testing.T) {
 	isolateProcessingOverrideState(t)
 	storage := t.TempDir()
 	appconfigtest.Setenv(t, "HELMSMAN_STORAGE_LOCAL_PATH", storage)
@@ -27,11 +30,12 @@ func TestChapterLedgerGapIsNotReportedAsLostSource(t *testing.T) {
 	}
 	h := NewProcessingJobHandler(logrus.New(), "", storage, t.TempDir())
 	request := &ipcpb.ProcessingJobRequest{
-		JobId: "ledger-gap-job", ArtifactHash: "ledger-gap-artifact",
-		SourceDvrHash: "dvr-hash", SourceChapterId: "chapter-gap",
+		JobId: "ledger-dup-job", ArtifactHash: "ledger-dup-artifact",
+		SourceDvrHash: "dvr-hash", SourceChapterId: "chapter-dup",
 		SourceSegments: []*ipcpb.DVRChapterSegmentRef{
 			{SegmentName: "first.ts", MediaStartMs: 1000, MediaEndMs: 9013, DurationMs: 8013},
-			{SegmentName: "second.ts", MediaStartMs: 9014, MediaEndMs: 15014, DurationMs: 6000},
+			{SegmentName: "second.ts", MediaStartMs: 9013, MediaEndMs: 15013, DurationMs: 6000},
+			{SegmentName: "second.ts", MediaStartMs: 9013, MediaEndMs: 15013, DurationMs: 6000},
 		},
 	}
 	var result *ipcpb.ProcessingJobResult
@@ -42,7 +46,7 @@ func TestChapterLedgerGapIsNotReportedAsLostSource(t *testing.T) {
 	})
 	if result == nil || result.GetStatus() != "failed" || result.GetOutputs()["chapter_failure"] != dvrpolicy.ChapterFailureLedgerInconsistent ||
 		!strings.Contains(result.GetError(), "LEDGER_INCONSISTENT") {
-		t.Fatalf("ledger gap must retain its distinct failure class, got %v", result)
+		t.Fatalf("duplicate ledger segment must retain its distinct failure class, got %v", result)
 	}
 	for _, name := range []string{"first.ts", "second.ts"} {
 		data, err := os.ReadFile(filepath.Join(segmentDir, name))

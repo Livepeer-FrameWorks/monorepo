@@ -13,6 +13,7 @@ import (
 	"frameworks/api_balancing/internal/artifactoutbox"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
@@ -387,21 +388,39 @@ func MarkChapterReclaimed(ctx context.Context, chapterID string) error {
 	return nil
 }
 
-// MarkChapterFailed drives a chapter to a terminal failed state and fails its allocated playback artifact in
-// one transaction. expectedAttempt always binds the write to one durable claim;
-// expectedNode additionally binds node-originated reports to their connection.
-// Internal recovery may omit the node because the attempt fence still prevents
-// it from mutating a replacement claim.
-func MarkChapterFailed(ctx context.Context, chapterID, terminalState, reason, expectedNode string, expectedAttempt int32) (bool, error) {
+// ChapterFailure is one terminal chapter transition. ExpectedAttempt always
+// binds the write to one durable claim; ExpectedNode additionally binds
+// node-originated reports to their connection. Internal recovery may omit the
+// node because the attempt fence still prevents it from mutating a replacement
+// claim.
+type ChapterFailure struct {
+	ChapterID string
+	State     string
+	Reason    string
+	// LastError is the error the chapter's last finalize attempt ended with,
+	// when it says more than Reason (such as after the attempt budget ran out).
+	LastError       string
+	ExpectedNode    string
+	ExpectedAttempt int32
+}
+
+// MarkChapterFailed drives a chapter to a terminal failed state and fails its
+// allocated playback artifact in one transaction. A chapter it fails is logged
+// at Warn and counted in dvr_chapters_failed_total: the chapter's media is
+// unplayable until an operator resets it.
+func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFailure) (bool, error) {
 	if db == nil {
 		return false, sql.ErrConnDone
 	}
+	chapterID, terminalState, reason := f.ChapterID, f.State, f.Reason
+	expectedNode, expectedAttempt := f.ExpectedNode, f.ExpectedAttempt
 	switch terminalState {
 	case ChapterStateFailedSourceMissing, ChapterStateFailedPermanent:
 	default:
 		return false, fmt.Errorf("invalid terminal state %q", terminalState)
 	}
 	var failed bool
+	var dvrHash string
 	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
 		failed = false
 		// Transition the chapter and recover its allocated playback artifact hash in one shot.
@@ -458,6 +477,7 @@ func MarkChapterFailed(ctx context.Context, chapterID, terminalState, reason, ex
 		if ctxErr != nil {
 			return fmt.Errorf("read chapter recording context: %w", ctxErr)
 		}
+		dvrHash = recording.RecordingHash
 		chapterFailed := &publicv1.RecordingChapterFailed{
 			Artifact:  artifactoutbox.RecordingArtifact(recording.RecordingHash, recording.StreamID),
 			ChapterId: chapterID,
@@ -476,6 +496,20 @@ func MarkChapterFailed(ctx context.Context, chapterID, terminalState, reason, ex
 	}
 	if err != nil {
 		return false, err
+	}
+	if failed {
+		if controlMetrics != nil && controlMetrics.ChaptersFailed != nil {
+			controlMetrics.ChaptersFailed.WithLabelValues(terminalState).Inc()
+		}
+		logger.WithFields(logging.Fields{
+			"chapter_id": chapterID,
+			"dvr_hash":   dvrHash,
+			"state":      terminalState,
+			"reason":     reason,
+			"last_error": f.LastError,
+			"node_id":    expectedNode,
+			"attempt":    expectedAttempt,
+		}).Warn("DVR chapter failed; its media stays unplayable until an operator resets it")
 	}
 	return failed, nil
 }

@@ -11,6 +11,7 @@ import (
 
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 )
 
 // DVR PER-SEGMENT LEDGER
@@ -608,19 +609,15 @@ func ListDVRSegmentsForRange(ctx context.Context, artifactHash string, startMs, 
 	return mapDVRSegmentRows(rows), nil
 }
 
-// dvrSegmentCoverageGapToleranceMs absorbs the millisecond drift between one
-// segment's playlist-derived end and the next segment's start. A missing
-// segment spans at least one keyframe interval.
-const dvrSegmentCoverageGapToleranceMs = 1000
-
 // DVRSegmentsCoverRange reports whether ledger rows ordered by media start
 // (ListDVRSegmentsForRange) cover [startMs, endMs) without a hole: every
 // segment whose media starts in the range is recorded, including the one
-// that runs past endMs.
+// that runs past endMs. A space up to dvrpolicy.SegmentGapToleranceMs is
+// timing drift, not a hole.
 func DVRSegmentsCoverRange(rows []DVRSegmentRow, startMs, endMs int64) bool {
 	covered := startMs
 	for _, r := range rows {
-		if r.MediaStartMs > covered+dvrSegmentCoverageGapToleranceMs {
+		if r.MediaStartMs > covered+dvrpolicy.SegmentGapToleranceMs {
 			return false
 		}
 		covered = max(covered, r.MediaEndMs)

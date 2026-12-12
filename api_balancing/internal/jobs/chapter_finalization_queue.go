@@ -248,7 +248,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 				"chapter_id": c.ChapterID,
 				"dvr_hash":   c.ArtifactHash,
 				"wait":       chapterLedgerSettleMaxWait.String(),
-			}).Warn("Chapter finalize: ledger hole outlasted the settle wait; finalizing with the recorded segments")
+			}).Warn("Chapter finalize: ledger hole outlasted the settle wait; finalizing with the recorded segments, the hole becomes a chapter gap")
 		}
 	}
 
@@ -479,7 +479,10 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 }
 
 func (q *ChapterFinalizationQueue) markChapterFailed(ctx context.Context, c control.DVRChapterRow, state, reason, expectedNode string, expectedAttempt int32) error {
-	changed, err := control.MarkChapterFailed(ctx, c.ChapterID, state, reason, expectedNode, expectedAttempt)
+	changed, err := control.MarkChapterFailed(ctx, q.logger, control.ChapterFailure{
+		ChapterID: c.ChapterID, State: state, Reason: reason, LastError: c.LastFailureReason.String,
+		ExpectedNode: expectedNode, ExpectedAttempt: expectedAttempt,
+	})
 	if err == nil && !changed {
 		q.logger.WithFields(logging.Fields{
 			"chapter_id": c.ChapterID,

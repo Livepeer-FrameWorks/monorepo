@@ -71,6 +71,9 @@ type ControlMetrics struct {
 	// inactive_job|unassigned_job|node_mismatch).
 	ProcessingResultsIgnored *prometheus.CounterVec
 	ProcessingWaitingJobs    *prometheus.GaugeVec
+	// ChaptersFailed counts DVR chapters driven to a terminal failed state.
+	// Labels: state (failed_source_missing|failed_permanent).
+	ChaptersFailed *prometheus.CounterVec
 }
 
 func ProcessingWaitingMetricsEnabled() bool {

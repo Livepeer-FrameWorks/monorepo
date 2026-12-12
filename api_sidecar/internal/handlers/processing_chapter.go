@@ -125,7 +125,7 @@ func (h *ProcessingJobHandler) handleChapterFinalize(req *ipcpb.ProcessingJobReq
 		}
 	}()
 
-	segmentCount, hasGaps, mediaStartMs, mediaEndMs, terminalDetail, buildErr := h.buildChapterHLS(ctx, log, req, manifestPath, recoveryDir)
+	segmentCount, gaps, mediaStartMs, mediaEndMs, terminalDetail, buildErr := h.buildChapterHLS(ctx, log, req, manifestPath, recoveryDir)
 	if buildErr != nil {
 		outputs := map[string]string{}
 		if terminalDetail != "" {
@@ -138,6 +138,12 @@ func (h *ProcessingJobHandler) handleChapterFinalize(req *ipcpb.ProcessingJobReq
 		}
 		h.sendResult(send, req.GetJobId(), "failed", buildErr.Error(), outputs, "", 0)
 		return
+	}
+	if len(gaps) > 0 {
+		log.WithFields(logging.Fields{
+			"gap_ranges":   chapterGapsOutput(gaps),
+			"gap_total_ms": chapterGapsTotalMs(gaps),
+		}).Info("Chapter finalize: recording gaps written as discontinuities")
 	}
 
 	recordingEndCh := registerProcessingRecordingEndListener(streamName)
@@ -378,9 +384,10 @@ loop:
 	// The chapter's authoritative span is its media bounds
 	// (mediaEndMs-mediaStartMs). Track selection already picked complete
 	// renditions or source passthrough before push_start; this final gate
-	// verifies the selected output covers the chapter.
+	// verifies the selected output covers the chapter's recorded media, so
+	// the recording gaps inside the span are not counted as missing output.
 	if chapterSpanMs > 0 &&
-		chapterSpanMs-float64(recordingEnd.MediaDurationMs) > maxRenditionSpanShortfallMs {
+		chapterSpanMs-float64(chapterGapsTotalMs(gaps))-float64(recordingEnd.MediaDurationMs) > maxRenditionSpanShortfallMs {
 		log.WithFields(logging.Fields{
 			"media_duration_ms":  recordingEnd.MediaDurationMs,
 			"source_duration_ms": int64(chapterSpanMs),
@@ -400,7 +407,10 @@ loop:
 		outputs[k] = v
 	}
 	outputs["chapter_segment_count"] = strconv.Itoa(int(segmentCount))
-	outputs["chapter_has_gaps"] = strconv.FormatBool(hasGaps)
+	outputs["chapter_has_gaps"] = strconv.FormatBool(len(gaps) > 0)
+	if len(gaps) > 0 {
+		outputs["chapter_gap_ranges"] = chapterGapsOutput(gaps)
+	}
 	// MKV span = [first owned segment's media_start, last owned segment's
 	// media_end). May differ from the scheduled chapter bounds when
 	// chapter boundaries don't align with segment boundaries. Foghorn
@@ -478,7 +488,8 @@ func (h *ProcessingJobHandler) retryChapterDTSH(vodStreamName, dtshPath string, 
 // local files with a recovery URL are fetched into recoveryDir and
 // referenced from there.
 //
-// Returns (count, hasGaps, terminalDetail, err). terminalDetail is
+// Returns (count, gaps, mediaStartMs, mediaEndMs, terminalDetail, err).
+// gaps lists the recording gaps inside the chapter. terminalDetail is
 // non-empty only when the failure is deterministic and not worth
 // retrying — no recovery URL for a missing segment, or the request
 // has no source segments at all. A ledger validation failure carries a typed
@@ -492,34 +503,29 @@ func (h *ProcessingJobHandler) buildChapterHLS(
 	log *logrus.Entry,
 	req *ipcpb.ProcessingJobRequest,
 	manifestPath, recoveryDir string,
-) (int32, bool, int64, int64, string, error) {
+) (int32, []chapterGap, int64, int64, string, error) {
 	segs := req.GetSourceSegments()
 	if len(segs) == 0 {
-		return 0, false, 0, 0, "no source segments", fmt.Errorf("chapter has no source segments")
+		return 0, nil, 0, 0, "no source segments", fmt.Errorf("chapter has no source segments")
 	}
 
 	// Source segments are owned by exactly one chapter (the one whose
 	// range contains the segment's media_start_ms), so the chapter's
-	// MKV is the contiguous span [first_seg.start, last_seg.end). Verify
-	// that span has no internal gap — a missing ledger row in the middle
-	// would otherwise produce a shorter MKV. Chapter-range endpoints
-	// (start_ms / end_ms) may differ from the segment span when the
-	// recording begins/ends mid-bucket; that's expected, not a fault.
+	// MKV spans [first_seg.start, last_seg.end). Chapter-range endpoints
+	// (start_ms / end_ms) may differ from that span when the recording
+	// begins/ends mid-bucket; that's expected, not a fault.
 	ordered := make([]*ipcpb.DVRChapterSegmentRef, len(segs))
 	copy(ordered, segs)
 	sort.Slice(ordered, func(i, j int) bool {
 		return ordered[i].GetMediaStartMs() < ordered[j].GetMediaStartMs()
 	})
+	gaps, ledgerDetail := chapterLedgerGaps(ordered)
+	if ledgerDetail != "" {
+		return 0, nil, 0, 0, ledgerDetail, &dvrpolicy.LedgerInconsistentError{Detail: ledgerDetail}
+	}
 	covered := ordered[0].GetMediaEndMs()
-	for i := 1; i < len(ordered); i++ {
-		if ordered[i].GetMediaStartMs() > covered {
-			return 0, false, 0, 0,
-				fmt.Sprintf("ledger gap between %dms and %dms", covered, ordered[i].GetMediaStartMs()),
-				&dvrpolicy.LedgerInconsistentError{Detail: fmt.Sprintf("ledger gap between %dms and %dms", covered, ordered[i].GetMediaStartMs())}
-		}
-		if ordered[i].GetMediaEndMs() > covered {
-			covered = ordered[i].GetMediaEndMs()
-		}
+	for _, seg := range ordered[1:] {
+		covered = max(covered, seg.GetMediaEndMs())
 	}
 	segs = ordered
 	// The remux re-times every segment to its manifest start, so an overlap
@@ -593,7 +599,10 @@ func (h *ProcessingJobHandler) buildChapterHLS(
 		return filepath.Join(dvrDir, "segments", segmentName)
 	}
 
-	hasGaps := false
+	gapBefore := make(map[int]bool, len(gaps))
+	for _, g := range gaps {
+		gapBefore[g.beforeIndex] = true
+	}
 	var count int32
 	for i, s := range segs {
 		path := localResolver(s.GetSegmentName())
@@ -604,7 +613,7 @@ func (h *ProcessingJobHandler) buildChapterHLS(
 		}
 		if path == "" {
 			if s.GetPresignedRecoveryUrl() == "" {
-				return count, hasGaps, 0, 0,
+				return count, nil, 0, 0,
 					fmt.Sprintf("segment %s missing locally and no recovery URL", s.GetSegmentName()),
 					fmt.Errorf("source segment %q unavailable", s.GetSegmentName())
 			}
@@ -614,17 +623,22 @@ func (h *ProcessingJobHandler) buildChapterHLS(
 				// transient — return an error with an empty
 				// terminalDetail so the chapter retries on the next
 				// queue tick.
-				return count, hasGaps, 0, 0, "",
+				return count, nil, 0, 0, "",
 					fmt.Errorf("recovery fetch for %q: %w", s.GetSegmentName(), err)
 			}
 			path = local
-			// has_gaps is a downstream signal that the output media has
-			// missing timeline coverage. Recovery from S3 produces the
-			// same bytes the original recording wrote — the resulting
-			// MKV is complete, so this is NOT a gap.
+			// Recovery from S3 returns the bytes the recording wrote, so a
+			// recovered segment leaves no gap in the chapter.
 			log.WithField("segment_name", s.GetSegmentName()).Info("Chapter finalize: recovered segment from S3")
 		}
 
+		// A recording gap restarts the media timestamps (the encoder
+		// reconnected), so the segment after it opens a new HLS
+		// discontinuity sequence. Its PROGRAM-DATE-TIME keeps the gap's
+		// wall-clock length in the remuxed timeline.
+		if gapBefore[i] {
+			b.WriteString("#EXT-X-DISCONTINUITY\n")
+		}
 		// PROGRAM-DATE-TIME emits ISO-8601 of the segment's absolute
 		// wall-clock start. Mist's input_hls forwards this to
 		// UTCOffset → output_ebml writes DateUTC into the .mkv,
@@ -638,9 +652,60 @@ func (h *ProcessingJobHandler) buildChapterHLS(
 	b.WriteString("#EXT-X-ENDLIST\n")
 
 	if err := os.WriteFile(manifestPath, []byte(b.String()), 0644); err != nil {
-		return count, hasGaps, 0, 0, "", fmt.Errorf("write chapter HLS manifest: %w", err)
+		return count, nil, 0, 0, "", fmt.Errorf("write chapter HLS manifest: %w", err)
 	}
-	return count, hasGaps, actualMediaStartMs, actualMediaEndMs, "", nil
+	return count, gaps, actualMediaStartMs, actualMediaEndMs, "", nil
+}
+
+// chapterGap is a recording gap inside a chapter: no segment covers
+// [startMs, endMs), and the segment at beforeIndex (in media-start order)
+// is the first one after it.
+type chapterGap struct {
+	startMs, endMs int64
+	beforeIndex    int
+}
+
+// chapterLedgerGaps checks segments sorted by media start and returns the
+// recording gaps between them. A space up to dvrpolicy.SegmentGapToleranceMs
+// is timing drift. An overlap is a segment Mist re-stamped after a
+// clock-offset shift; the manifest starts it where the previous one ended.
+// A non-empty detail rejects a ledger that lists one segment twice: its
+// media would be remuxed twice.
+func chapterLedgerGaps(ordered []*ipcpb.DVRChapterSegmentRef) ([]chapterGap, string) {
+	var gaps []chapterGap
+	seen := make(map[string]bool, len(ordered))
+	var covered int64
+	for i, seg := range ordered {
+		name := seg.GetSegmentName()
+		if seen[name] {
+			return nil, fmt.Sprintf("segment %s listed twice", name)
+		}
+		seen[name] = true
+		if i > 0 && seg.GetMediaStartMs() > covered+dvrpolicy.SegmentGapToleranceMs {
+			gaps = append(gaps, chapterGap{startMs: covered, endMs: seg.GetMediaStartMs(), beforeIndex: i})
+		}
+		covered = max(covered, seg.GetMediaEndMs())
+	}
+	return gaps, ""
+}
+
+// chapterGapsOutput renders gaps as comma-separated "startMs-endMs" Unix
+// millisecond ranges for the chapter_gap_ranges output.
+func chapterGapsOutput(gaps []chapterGap) string {
+	ranges := make([]string, len(gaps))
+	for i, g := range gaps {
+		ranges[i] = fmt.Sprintf("%d-%d", g.startMs, g.endMs)
+	}
+	return strings.Join(ranges, ",")
+}
+
+// chapterGapsTotalMs is the summed length of the chapter's recording gaps.
+func chapterGapsTotalMs(gaps []chapterGap) int64 {
+	var total int64
+	for _, g := range gaps {
+		total += g.endMs - g.startMs
+	}
+	return total
 }
 
 // fetchToFile downloads url to dest atomically (write-and-rename) so

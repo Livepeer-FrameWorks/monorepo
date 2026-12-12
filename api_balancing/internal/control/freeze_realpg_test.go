@@ -413,7 +413,7 @@ func TestChapterFinalizeNodeBinding_RealPG(t *testing.T) {
 
 	// --- MarkChapterFailed: foreign node is a no-op; assigned node transitions. ---
 	seedFinalizing("chap-mf")
-	changed, err := MarkChapterFailed(ctx, "chap-mf", ChapterStateFailedSourceMissing, "stale-attempt", "node-A", 6)
+	changed, err := markChapterFailedAs(ctx, "chap-mf", ChapterStateFailedSourceMissing, "stale-attempt", "node-A", 6)
 	if err != nil {
 		t.Fatalf("MarkChapterFailed(stale attempt): %v", err)
 	}
@@ -423,7 +423,7 @@ func TestChapterFinalizeNodeBinding_RealPG(t *testing.T) {
 	if got := stateOf("chap-mf"); got != "finalizing" {
 		t.Fatalf("a stale attempt on the assigned node must be a no-op, state=%q", got)
 	}
-	changed, err = MarkChapterFailed(ctx, "chap-mf", ChapterStateFailedSourceMissing, "foreign", "node-B", 7)
+	changed, err = markChapterFailedAs(ctx, "chap-mf", ChapterStateFailedSourceMissing, "foreign", "node-B", 7)
 	if err != nil {
 		t.Fatalf("MarkChapterFailed(node-B): %v", err)
 	}
@@ -433,7 +433,7 @@ func TestChapterFinalizeNodeBinding_RealPG(t *testing.T) {
 	if got := stateOf("chap-mf"); got != "finalizing" {
 		t.Fatalf("a foreign node's fail must be a no-op, state=%q", got)
 	}
-	changed, err = MarkChapterFailed(ctx, "chap-mf", ChapterStateFailedSourceMissing, "assigned", "node-A", 7)
+	changed, err = markChapterFailedAs(ctx, "chap-mf", ChapterStateFailedSourceMissing, "assigned", "node-A", 7)
 	if err != nil {
 		t.Fatalf("MarkChapterFailed(node-A): %v", err)
 	}
@@ -478,7 +478,7 @@ func TestChapterFinalizeNodeBinding_RealPG(t *testing.T) {
 	// --- Deterministic stale-node sequence: after A's retry bounced the chapter to 'closed',
 	// a DELAYED terminal-failure report from A must be a NO-OP (a node-reported terminal transition requires
 	// state='finalizing'), so it cannot terminalize the re-queued chapter before redispatch. ---
-	changed, err = MarkChapterFailed(ctx, "chap-rt", ChapterStateFailedSourceMissing, "delayed-A", "node-A", 7)
+	changed, err = markChapterFailedAs(ctx, "chap-rt", ChapterStateFailedSourceMissing, "delayed-A", "node-A", 7)
 	if err != nil {
 		t.Fatalf("delayed MarkChapterFailed(node-A): %v", err)
 	}
@@ -502,7 +502,7 @@ func TestChapterFinalizeNodeBinding_RealPG(t *testing.T) {
 		go func(i int, node string) {
 			defer wg.Done()
 			<-start
-			changes[i], errs[i] = MarkChapterFailed(ctx, "chap-race", ChapterStateFailedSourceMissing, "race", node, 7)
+			changes[i], errs[i] = markChapterFailedAs(ctx, "chap-race", ChapterStateFailedSourceMissing, "race", node, 7)
 		}(i, n)
 	}
 	close(start)
@@ -575,7 +575,7 @@ func TestChapterFinalizeNodeBinding_RealPG(t *testing.T) {
 	if got := stateOf("chap-int"); got != "closed" {
 		t.Fatalf("internal recovery must bounce regardless of node, state=%q", got)
 	}
-	changed, err = MarkChapterFailed(ctx, "chap-int", ChapterStateFailedPermanent, "max attempts", "", 7)
+	changed, err = markChapterFailedAs(ctx, "chap-int", ChapterStateFailedPermanent, "max attempts", "", 7)
 	if err != nil {
 		t.Fatalf("internal MarkChapterFailed on closed: %v", err)
 	}

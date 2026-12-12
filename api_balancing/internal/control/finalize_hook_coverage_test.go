@@ -12,6 +12,8 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/sirupsen/logrus"
+	logrustest "github.com/sirupsen/logrus/hooks/test"
 )
 
 // chapterHash32 is a 32-char artifact hash: the chapter resolvers reject any
@@ -374,11 +376,13 @@ func TestHandleChapterFinalizeResult_LedgerFailurePreservesSourceClassification(
 	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
 
 	const chapterID = "chap-fail-1"
+	const reason = "LEDGER_INCONSISTENT: segment a.ts listed twice"
 	result := &ipcpb.ProcessingJobResult{
 		JobId: chapterFinalizeJobIDPrefix + chapterID,
+		Error: reason,
 		Outputs: map[string]string{
 			"chapter_failure":        "ledger_inconsistent",
-			"chapter_failure_detail": "ledger gap between 9013ms and 9014ms",
+			"chapter_failure_detail": "segment a.ts listed twice",
 		},
 	}
 
@@ -386,20 +390,37 @@ func TestHandleChapterFinalizeResult_LedgerFailurePreservesSourceClassification(
 	// reporting unavailable source or replaying the same inconsistent ledger.
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE foghorn.dvr_chapters\s+SET state\s+= \$1.*RETURNING playback_artifact_hash`).
-		WithArgs(ChapterStateFailedPermanent, "LEDGER_INCONSISTENT: ledger gap between 9013ms and 9014ms", chapterID, chapterFinalizeAttempt, "node-1").
+		WithArgs(ChapterStateFailedPermanent, reason, chapterID, chapterFinalizeAttempt, "node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(chapterHash32))
 	mock.ExpectQuery(`UPDATE foghorn.artifacts\s+SET status = 'failed'.*RETURNING tenant_id`).
-		WithArgs(chapterHash32, "LEDGER_INCONSISTENT: ledger gap between 9013ms and 9014ms").
+		WithArgs(chapterHash32, reason).
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("5eed517e-ba5e-da7a-517e-ba5eda7a0001"))
 	mock.ExpectExec(`INSERT INTO foghorn.artifact_event_outbox`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectChapterFailedEvent(mock, chapterID, "parentdvrhash")
 	mock.ExpectCommit()
 
-	handleChapterFinalizeResult(context.Background(), chapterID, "failed", chapterFinalizeAttempt, result, "node-1", logging.NewLogger())
+	logger, hook := logrustest.NewNullLogger()
+	handleChapterFinalizeResult(context.Background(), chapterID, "failed", chapterFinalizeAttempt, result, "node-1", logger)
 
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet sqlmock expectations: %v", err)
+	}
+	// The chapter is now unplayable until an operator resets it; the failure
+	// must reach the log with what an operator needs to act on it.
+	var warned *logrus.Entry
+	for _, entry := range hook.AllEntries() {
+		if entry.Level == logrus.WarnLevel && entry.Data["chapter_id"] == chapterID {
+			warned = entry
+		}
+	}
+	if warned == nil {
+		t.Fatalf("terminally failed chapter logged no Warn naming it; entries=%v", hook.AllEntries())
+	}
+	for key, want := range map[string]any{"dvr_hash": "parentdvrhash", "state": ChapterStateFailedPermanent, "reason": reason, "last_error": reason} {
+		if warned.Data[key] != want {
+			t.Fatalf("failed-chapter Warn %s = %v, want %v", key, warned.Data[key], want)
+		}
 	}
 }
 

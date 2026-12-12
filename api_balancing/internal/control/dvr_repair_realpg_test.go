@@ -3,6 +3,7 @@
 package control
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"testing"
@@ -11,6 +12,14 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/lib/pq"
 )
+
+// markChapterFailedAs fails a chapter the way a node report (node set) or
+// internal recovery (node empty) does.
+func markChapterFailedAs(ctx context.Context, chapterID, state, reason, node string, attempt int32) (bool, error) {
+	return MarkChapterFailed(ctx, logging.NewLogger(), ChapterFailure{
+		ChapterID: chapterID, State: state, Reason: reason, ExpectedNode: node, ExpectedAttempt: attempt,
+	})
+}
 
 // failNoPlayableRecording builds a window-chaptered recording as the live
 // sweeper leaves it — a closed first chapter and an open second one — whose two
@@ -49,7 +58,7 @@ func failNoPlayableRecording(t *testing.T, conn *sql.DB, hash string, start time
 		ids[0], chapterPlaybackHashForTest(hash)); err != nil {
 		t.Fatal(err)
 	}
-	failed, err := MarkChapterFailed(t.Context(), ids[0], ChapterStateFailedSourceMissing, "chapter range has no usable source segments", "owner", 1)
+	failed, err := markChapterFailedAs(t.Context(), ids[0], ChapterStateFailedSourceMissing, "chapter range has no usable source segments", "owner", 1)
 	if err != nil || !failed {
 		t.Fatalf("fail first chapter: %v, %v", failed, err)
 	}
@@ -272,7 +281,7 @@ func partialRecording(t *testing.T, conn *sql.DB, hash string, start time.Time) 
 		ids[0], chapterPlaybackHashForTest(hash)); err != nil {
 		t.Fatal(err)
 	}
-	failed, err := MarkChapterFailed(t.Context(), ids[0], ChapterStateFailedSourceMissing, "chapter range has no usable source segments", "owner", 1)
+	failed, err := markChapterFailedAs(t.Context(), ids[0], ChapterStateFailedSourceMissing, "chapter range has no usable source segments", "owner", 1)
 	if err != nil || !failed {
 		t.Fatalf("fail first chapter: %v, %v", failed, err)
 	}

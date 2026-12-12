@@ -149,7 +149,7 @@ A chapter is **playable** at `finalized` or later — the canonical `.mkv` is th
 `chapter_finalization_queue.dispatchChapter`:
 
 1. Read parent DVR (tenant, stream, origin cluster, recording node, whether it still records).
-2. While the recording still accepts segments, wait until the ledger covers the chapter: the rows overlapping `[start_ms, end_ms)` run without a hole (1 s tolerance) from the later of `start_ms` and the first recorded media to `end_ms`. The sweeper closes a chapter at its boundary, before the segment that runs across it has finished, and a segment owned by this chapter belongs to no other; dispatching early drops its media. A hole that lasts 5 minutes past `end_ms` is a real media gap and the chapter finalizes with `has_gaps`. A stopped recording dispatches at once: its ledger is closed.
+2. While the recording still accepts segments, wait until the ledger covers the chapter: the rows overlapping `[start_ms, end_ms)` run without a hole from the later of `start_ms` and the first recorded media to `end_ms`. A space up to `dvrpolicy.SegmentGapToleranceMs` (1 s) between one segment's end and the next one's start is playlist timing drift, not a hole; Helmsman uses the same constant. The sweeper closes a chapter at its boundary, before the segment that runs across it has finished, and a segment owned by this chapter belongs to no other; dispatching early drops its media. A hole that lasts 5 minutes past `end_ms` is a real recording gap and the chapter finalizes with it (see the Helmsman handler). A stopped recording dispatches at once: its ledger is closed.
 3. Range-query `foghorn.dvr_segments`; abort with `failed_source_missing` if the range is empty.
 4. Build per-segment refs. Uploaded / deleted_local rows carry a presigned recovery URL minted by Foghorn; lost_local rows carry one too when an S3 object survives the local-loss. A presign error is fail-retryable — the chapter rolls back to `closed`.
 5. Resolve the tenant's `dvr_finalize` `processes_json` via Commodore, then fill the Livepeer `hardcoded_broadcasters` list from the cluster's gateway instances (`ApplyLivepeerBroadcasters`) + cache for the STREAM_PROCESS trigger. A miss here is fail-retryable; the chapter stays `closed` rather than finalizing without the tenant's configured pipeline.
@@ -159,19 +159,48 @@ A chapter is **playable** at `finalized` or later — the canonical `.mkv` is th
 
 ### Helmsman finalize handler
 
-An internal hole in the requested ledger is reported as `ledger_inconsistent`,
-with `LEDGER_INCONSISTENT` in the stored failure detail. Foghorn marks that
-attempt `failed_permanent` rather than `failed_source_missing`: the same ledger
-cannot produce a verified complete remux, but its source files may still exist.
-This does not authorize source reclamation or clock correction. Recovery-fetch
-transport errors remain retryable; confirmed unavailable segments retain the
-source-missing classification.
+**Recording gaps.** A recording has gaps wherever no segment was written:
+an RTMP/SRT encoder that disconnects and reconnects to the same stream
+(`PUSH_INPUT_CLOSE`, then the DVR restarts on the same `dvr_hash` a few
+seconds later) leaves seconds without segments, and so does a ledger hole
+Foghorn stopped waiting for. A space between consecutive segments larger than
+`dvrpolicy.SegmentGapToleranceMs` is such a gap. Helmsman finalizes the chapter
+with it: the first segment after the gap opens an `#EXT-X-DISCONTINUITY`
+sequence (the media timestamps restart after a reconnect) and keeps its own
+`PROGRAM-DATE-TIME`, so the remuxed `.mkv` holds the gap at its wall-clock
+length. The result carries `chapter_has_gaps=true` and `chapter_gap_ranges`
+(comma-separated `startMs-endMs` Unix ms ranges); Foghorn stores `has_gaps` on
+the chapter row and logs the ranges. The output-duration gate subtracts the
+gaps from the media span. A segment whose start lies before the previous
+segment's end (Mist re-stamped it after a clock-offset shift) starts in the
+manifest where the previous one ended.
+
+A ledger that lists one segment twice cannot describe one timeline. It is
+reported as `ledger_inconsistent`, with `LEDGER_INCONSISTENT` in the stored
+failure detail. Foghorn marks that attempt `failed_permanent` rather than
+`failed_source_missing`: the same ledger cannot produce a verified remux, but
+its source files may still exist. This does not authorize source reclamation
+or clock correction. Recovery-fetch transport errors remain retryable;
+confirmed unavailable segments retain the source-missing classification.
+
+**Failed chapters.** Every transition to `failed_source_missing` or
+`failed_permanent` (`control.MarkChapterFailed`) logs `DVR chapter failed` at
+Warn with the chapter, its `dvr_hash`, the reason and the last attempt's error,
+and increments `foghorn_dvr_chapters_failed_total{state}`; the
+`FoghornDVRChapterFailed` alert fires on any increase. Once the cause is fixed,
+`frameworks cluster diagnose dvr <dvr_hash> --reset-failed-chapters` (optionally
+`--chapter <id>`) returns the recording's failed chapters to `closed` with a
+fresh attempt budget and their failed playback artifacts to `finalizing`; the
+finalize queue dispatches them again from the segments still held locally or
+in S3 (the reclaim sweep and storage-pressure eviction keep every segment under
+a chapter that is not frozen, until the recording itself expires). A chapter whose
+source segments are gone fails again as `failed_source_missing`.
 
 `processing_chapter.go::handleChapterFinalize`:
 
 1. Reserve disk via `admission.Decide(IntentDVRChapterFinalization, estBytes)` — sum of source segment sizes is the floor.
 2. For each segment, prefer the local TS file at `storage/dvr/<stream>/<dvr_hash>/segments/<name>`; fall back to the presigned recovery URL when the local file is gone.
-3. Build a temp HLS VOD playlist at `storage/processing/<chapter_artifact_hash>.m3u8`. Each entry carries `#EXT-X-PROGRAM-DATE-TIME` rendered from `media_start_ms` directly (absolute Unix ms), so Mist's `input_hls → UTCOffset → output_ebml` chain preserves wall-clock end-to-end into the `.mkv`.
+3. Build a temp HLS VOD playlist at `storage/processing/<chapter_artifact_hash>.m3u8`. Each entry carries `#EXT-X-PROGRAM-DATE-TIME` rendered from `media_start_ms` directly (absolute Unix ms), so Mist's `input_hls → UTCOffset → output_ebml` chain preserves wall-clock end-to-end into the `.mkv`; the entry after a recording gap is preceded by `#EXT-X-DISCONTINUITY`.
 4. The active pending job lets STREAM_SOURCE resolve `processing+<chapter_artifact_hash>` to its locally staged HLS path; a STREAM_PROCESS override carries the thumbs-only `processes_json`. Mist boots `processing+<hash>`; MistProcThumbs generates fresh poster/sprite tracks for the chapter timeline during this boot.
 5. Push to `storage/vod/<chapter_artifact_hash>.mkv`. Wait for `PUSH_END` (success) or `PROCESS_EXIT` on a critical process (terminal). Non-critical exits, retries, and clean exits don't break the wait loop.
 6. Validate the output via `waitForProcessingOutput`. Send `ProcessingJobResult{status='completed', output_path}`.
