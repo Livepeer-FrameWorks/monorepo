@@ -813,11 +813,11 @@ func (s *CommodoreServer) UpdateAssetRetention(ctx context.Context, req *commodo
 	}
 	resp, _, err := foghornClient.OverrideArtifactRetention(ctx, overrideReq)
 	if err != nil {
-		s.logger.WithError(err).WithFields(logging.Fields{
+		logFoghornCallFailure(s.logger.WithFields(logging.Fields{
 			"tenant_id":     tenantID,
 			"artifact_hash": target.hash,
 			"artifact_type": target.artifactType,
-		}).Error("Foghorn.OverrideArtifactRetention failed")
+		}), err, "Foghorn.OverrideArtifactRetention failed")
 		return nil, foghornRetentionError(err, "foghorn override")
 	}
 	if !keepForever && resp.GetRetentionUntil() != nil {

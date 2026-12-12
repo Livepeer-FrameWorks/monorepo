@@ -9969,7 +9969,7 @@ func (s *CommodoreServer) ResolveIngestEndpoint(ctx context.Context, req *shared
 
 	resp, trailers, err := foghornClient.ResolveIngestEndpoint(ctx, req.StreamKey, req.ViewerIp, req.GetProtocol())
 	if err != nil {
-		s.logger.WithError(err).Error("Failed to resolve ingest endpoint from Foghorn")
+		logFoghornCallFailure(s.logger.WithField("operation", "resolve_ingest"), err, "Failed to resolve ingest endpoint from Foghorn")
 		return nil, grpcutil.PropagateError(ctx, err, trailers)
 	}
 

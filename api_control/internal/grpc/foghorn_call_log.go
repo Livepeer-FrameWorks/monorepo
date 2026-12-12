@@ -9,17 +9,21 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// logFoghornCallFailure logs a failed Foghorn artifact RPC at the level its gRPC status class deserves. Foghorn
-// answers a request it refuses (a clip with no start, an unknown hash, a precondition the artifact does not meet)
-// with a caller-class code, which Commodore propagates to the caller unchanged: that is a decision about the request,
-// logged at info, as is a request whose caller went away (Canceled). Unavailability that a retry may clear logs at
-// warn. Everything else is a fault in Foghorn or in this call and logs at error.
+// logFoghornCallFailure logs a failed Foghorn RPC at the level its gRPC status class deserves, and is the one place
+// Commodore classifies those failures. A missing resource (NotFound) is the normal answer to a client that names
+// something that does not exist, which API clients ask at a high rate, and a request whose caller went away
+// (Canceled) is no fault of either service: both log at debug. Foghorn's other refusals of a request (a clip with no
+// start, a precondition the artifact does not meet) are decisions about the request that Commodore propagates to the
+// caller unchanged, logged at info. Unavailability that a retry may clear logs at warn. Everything else is a fault in
+// Foghorn or in this call and logs at error.
 func logFoghornCallFailure(entry *logrus.Entry, err error, msg string) {
 	code := foghornCallCode(err)
 	entry = entry.WithError(err).WithField("grpc_code", code.String())
 	switch code {
-	case codes.InvalidArgument, codes.NotFound, codes.AlreadyExists, codes.FailedPrecondition,
-		codes.OutOfRange, codes.PermissionDenied, codes.Unauthenticated, codes.Canceled:
+	case codes.NotFound, codes.Canceled:
+		entry.Debug(msg)
+	case codes.InvalidArgument, codes.AlreadyExists, codes.FailedPrecondition,
+		codes.OutOfRange, codes.PermissionDenied, codes.Unauthenticated:
 		entry.Info(msg)
 	case codes.Unavailable, codes.DeadlineExceeded, codes.ResourceExhausted, codes.Aborted:
 		entry.Warn(msg)

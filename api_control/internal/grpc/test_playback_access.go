@@ -92,7 +92,7 @@ func (s *CommodoreServer) TestPlaybackAccess(ctx context.Context, req *foghornco
 	if err != nil {
 		// The dependency error is logged, not returned: this status text reaches
 		// the caller, including an MCP tool result read by a model.
-		s.logger.WithError(err).Error("Foghorn.TestPlaybackAccess failed")
+		logFoghornCallFailure(s.logger.WithField("tenant_id", tenantID), err, "Foghorn.TestPlaybackAccess failed")
 		return nil, status.Error(codes.Internal, "test playback access failed")
 	}
 	return resp, nil

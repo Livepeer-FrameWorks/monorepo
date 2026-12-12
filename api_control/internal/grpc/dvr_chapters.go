@@ -56,14 +56,7 @@ func (s *CommodoreServer) RetrieveDVRChapter(ctx context.Context, req *foghornco
 			"start_ms":         req.GetStartMs(),
 			"end_ms":           req.GetEndMs(),
 		})
-		// A range with no chapter is the normal answer to a client that names
-		// a range the recording has not produced; API clients ask it at a high
-		// rate, so the miss logs at debug and reaches the caller as NotFound.
-		if status.Code(err) == codes.NotFound {
-			entry.WithError(err).WithField("grpc_code", codes.NotFound.String()).Debug("Foghorn.RetrieveDVRChapter failed")
-		} else {
-			logFoghornCallFailure(entry, err, "Foghorn.RetrieveDVRChapter failed")
-		}
+		logFoghornCallFailure(entry, err, "Foghorn.RetrieveDVRChapter failed")
 		return nil, grpcutil.PropagateError(ctx, err, trailers)
 	}
 	return resp, nil
