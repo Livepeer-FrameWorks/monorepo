@@ -31,6 +31,17 @@ type commercialQuartermasterStub struct {
 	materialized   *quartermasterpb.MaterializeClusterAccessRequest
 	bootstrapped   bool
 	bootstrapActor *commonpb.RequestActor
+	// access is each tenant's Quartermaster access rows; accessErr fails the
+	// read for the tenants it names.
+	access    map[string][]*quartermasterpb.TenantClusterAccessRow
+	accessErr map[string]error
+}
+
+func (s *commercialQuartermasterStub) ListTenantClusterAccess(_ context.Context, tenantID string) (*quartermasterpb.ListTenantClusterAccessResponse, error) {
+	if err := s.accessErr[tenantID]; err != nil {
+		return nil, err
+	}
+	return &quartermasterpb.ListTenantClusterAccessResponse{Rows: s.access[tenantID]}, nil
 }
 
 func (*commercialQuartermasterStub) GetTenantEntitlement(context.Context, string) (*quartermasterpb.GetTenantEntitlementResponse, error) {

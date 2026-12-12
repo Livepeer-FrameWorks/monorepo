@@ -770,6 +770,9 @@ type Querier interface {
 	// Platform worker selects tenant IDs; every tenant mutation rechecks under its own locks.
 	ListAutomaticTopupCandidates(ctx context.Context) ([]string, error)
 	ListBalanceTransactions(ctx context.Context, arg ListBalanceTransactionsParams) ([]ListBalanceTransactionsRow, error)
+	// Every cluster subscription Purser bills, across tenants, oldest first, for
+	// the operator check against Quartermaster access.
+	ListBilledClusterSubscriptions(ctx context.Context, resultLimit int32) ([]ListBilledClusterSubscriptionsRow, error)
 	ListBillingDocuments(ctx context.Context, tenantID string) ([]ListBillingDocumentsRow, error)
 	ListBillingTaxReviews(ctx context.Context, arg ListBillingTaxReviewsParams) ([]json.RawMessage, error)
 	ListBillingTiers(ctx context.Context, arg ListBillingTiersParams) ([]ListBillingTiersRow, error)

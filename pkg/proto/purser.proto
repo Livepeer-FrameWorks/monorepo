@@ -206,6 +206,12 @@ service ClusterPricingService {
   // price, and the currency changes in the pricing history. Reads Stripe
   // without writing to it. Read only. Platform operators and services only.
   rpc AdminDiagnoseClusterPricing(AdminDiagnoseClusterPricingRequest) returns (AdminDiagnoseClusterPricingResponse);
+
+  // Lists the cluster subscriptions Purser still bills although Quartermaster
+  // no longer gives the tenant access to the cluster: an unsubscribe that
+  // reached Quartermaster but never Purser. Reads Quartermaster without
+  // writing. Read only. Platform operators and services only.
+  rpc AdminListUnsubscribedClusterBilling(AdminListUnsubscribedClusterBillingRequest) returns (AdminListUnsubscribedClusterBillingResponse);
 }
 
 // ============================================================================
@@ -1326,6 +1332,37 @@ message AdminDiagnoseClusterPricingResponse {
   repeated ClusterPricingDiagnosis clusters = 1;
   // The report stopped at the limit; more clusters have pricing.
   bool truncated = 2;
+}
+
+message AdminListUnsubscribedClusterBillingRequest {
+  // At most this many billed cluster subscriptions are checked; 0 means 500.
+  int32 limit = 1;
+}
+
+// A cluster subscription Purser bills while the tenant has no access to the
+// cluster in Quartermaster.
+message UnsubscribedClusterBilling {
+  string tenant_id = 1;
+  string cluster_id = 2;
+  // Purser's subscription status: active or past_due.
+  string subscription_status = 3;
+  // no_access: Quartermaster has no access row; inactive: the access row was
+  // deactivated, as an unsubscribe does.
+  string access_state = 4;
+  string stripe_subscription_id = 5;
+  google.protobuf.Timestamp activated_at = 6;
+  google.protobuf.Timestamp updated_at = 7;
+}
+
+message AdminListUnsubscribedClusterBillingResponse {
+  repeated UnsubscribedClusterBilling subscriptions = 1;
+  // How many billed cluster subscriptions were compared with Quartermaster.
+  int32 checked = 2;
+  // Tenants whose Quartermaster access could not be read; their
+  // subscriptions were not compared.
+  repeated string unchecked_tenant_ids = 3;
+  // The check stopped at the limit; more billed subscriptions exist.
+  bool truncated = 4;
 }
 
 // ============================================================================

@@ -1785,6 +1785,23 @@ frameworks cluster diagnose cluster-pricing
 frameworks cluster diagnose cluster-pricing --cluster-id <cluster-id> --output json
 ```
 
+### frameworks cluster diagnose unsubscribed-billing
+
+List the cluster subscriptions Purser still bills (`active` or `past_due`) while
+Quartermaster gives the tenant no access to the cluster. `access=inactive` is an
+unsubscribe that removed access without stopping billing, which is what an
+unsubscribe did before it cancelled Purser billing first; `access=none` means the
+tenant has no access row for the cluster. Tenants whose access Quartermaster
+could not return are listed as not checked. `--limit` caps how many billed
+subscriptions are compared (default 500). The command changes nothing in Purser
+or Quartermaster. Requires a platform-operator login or the manifest service
+token.
+
+```bash
+frameworks cluster diagnose unsubscribed-billing
+frameworks cluster diagnose unsubscribed-billing --output json
+```
+
 ### frameworks cluster diagnose network
 
 Test network connectivity between all hosts and edges.

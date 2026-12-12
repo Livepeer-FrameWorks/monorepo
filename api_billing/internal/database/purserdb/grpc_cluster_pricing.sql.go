@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 
 	"github.com/lib/pq"
 )
@@ -247,6 +248,58 @@ func (q *Queries) InsertClusterPricingConfig(ctx context.Context, arg InsertClus
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const listBilledClusterSubscriptions = `-- name: ListBilledClusterSubscriptions :many
+SELECT tenant_id::text AS tenant_id, cluster_id, status,
+       COALESCE(stripe_subscription_id, '')::text AS stripe_subscription_id,
+       COALESCE(activated_at, created_at, NOW())::timestamptz AS activated_at,
+       COALESCE(updated_at, created_at, NOW())::timestamptz AS updated_at
+FROM purser.cluster_subscriptions
+WHERE status IN ('active', 'past_due')
+ORDER BY tenant_id, cluster_id
+LIMIT $1
+`
+
+type ListBilledClusterSubscriptionsRow struct {
+	TenantID             string    `db:"tenant_id" json:"tenant_id"`
+	ClusterID            string    `db:"cluster_id" json:"cluster_id"`
+	Status               string    `db:"status" json:"status"`
+	StripeSubscriptionID string    `db:"stripe_subscription_id" json:"stripe_subscription_id"`
+	ActivatedAt          time.Time `db:"activated_at" json:"activated_at"`
+	UpdatedAt            time.Time `db:"updated_at" json:"updated_at"`
+}
+
+// Every cluster subscription Purser bills, across tenants, oldest first, for
+// the operator check against Quartermaster access.
+func (q *Queries) ListBilledClusterSubscriptions(ctx context.Context, resultLimit int32) ([]ListBilledClusterSubscriptionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBilledClusterSubscriptions, resultLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBilledClusterSubscriptionsRow{}
+	for rows.Next() {
+		var i ListBilledClusterSubscriptionsRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.ClusterID,
+			&i.Status,
+			&i.StripeSubscriptionID,
+			&i.ActivatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listClusterPricingConfigs = `-- name: ListClusterPricingConfigs :many

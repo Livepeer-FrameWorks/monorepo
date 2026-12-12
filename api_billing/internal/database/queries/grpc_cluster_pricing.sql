@@ -209,3 +209,15 @@ ORDER BY
     CASE WHEN NOT sqlc.arg(backward)::boolean THEN created_at END DESC,
     CASE WHEN NOT sqlc.arg(backward)::boolean THEN cluster_id END DESC
 LIMIT sqlc.arg(result_limit);
+
+-- name: ListBilledClusterSubscriptions :many
+-- Every cluster subscription Purser bills, across tenants, oldest first, for
+-- the operator check against Quartermaster access.
+SELECT tenant_id::text AS tenant_id, cluster_id, status,
+       COALESCE(stripe_subscription_id, '')::text AS stripe_subscription_id,
+       COALESCE(activated_at, created_at, NOW())::timestamptz AS activated_at,
+       COALESCE(updated_at, created_at, NOW())::timestamptz AS updated_at
+FROM purser.cluster_subscriptions
+WHERE status IN ('active', 'past_due')
+ORDER BY tenant_id, cluster_id
+LIMIT sqlc.arg(result_limit);

@@ -1937,16 +1937,17 @@ var UsageService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	ClusterPricingService_GetMediaPlacementQuote_FullMethodName         = "/purser.ClusterPricingService/GetMediaPlacementQuote"
-	ClusterPricingService_GetClusterPricing_FullMethodName              = "/purser.ClusterPricingService/GetClusterPricing"
-	ClusterPricingService_GetClustersPricingBatch_FullMethodName        = "/purser.ClusterPricingService/GetClustersPricingBatch"
-	ClusterPricingService_SetClusterPricing_FullMethodName              = "/purser.ClusterPricingService/SetClusterPricing"
-	ClusterPricingService_ListClusterPricings_FullMethodName            = "/purser.ClusterPricingService/ListClusterPricings"
-	ClusterPricingService_CheckClusterAccess_FullMethodName             = "/purser.ClusterPricingService/CheckClusterAccess"
-	ClusterPricingService_CreateClusterSubscription_FullMethodName      = "/purser.ClusterPricingService/CreateClusterSubscription"
-	ClusterPricingService_CancelClusterSubscription_FullMethodName      = "/purser.ClusterPricingService/CancelClusterSubscription"
-	ClusterPricingService_ListMarketplaceClusterPricings_FullMethodName = "/purser.ClusterPricingService/ListMarketplaceClusterPricings"
-	ClusterPricingService_AdminDiagnoseClusterPricing_FullMethodName    = "/purser.ClusterPricingService/AdminDiagnoseClusterPricing"
+	ClusterPricingService_GetMediaPlacementQuote_FullMethodName              = "/purser.ClusterPricingService/GetMediaPlacementQuote"
+	ClusterPricingService_GetClusterPricing_FullMethodName                   = "/purser.ClusterPricingService/GetClusterPricing"
+	ClusterPricingService_GetClustersPricingBatch_FullMethodName             = "/purser.ClusterPricingService/GetClustersPricingBatch"
+	ClusterPricingService_SetClusterPricing_FullMethodName                   = "/purser.ClusterPricingService/SetClusterPricing"
+	ClusterPricingService_ListClusterPricings_FullMethodName                 = "/purser.ClusterPricingService/ListClusterPricings"
+	ClusterPricingService_CheckClusterAccess_FullMethodName                  = "/purser.ClusterPricingService/CheckClusterAccess"
+	ClusterPricingService_CreateClusterSubscription_FullMethodName           = "/purser.ClusterPricingService/CreateClusterSubscription"
+	ClusterPricingService_CancelClusterSubscription_FullMethodName           = "/purser.ClusterPricingService/CancelClusterSubscription"
+	ClusterPricingService_ListMarketplaceClusterPricings_FullMethodName      = "/purser.ClusterPricingService/ListMarketplaceClusterPricings"
+	ClusterPricingService_AdminDiagnoseClusterPricing_FullMethodName         = "/purser.ClusterPricingService/AdminDiagnoseClusterPricing"
+	ClusterPricingService_AdminListUnsubscribedClusterBilling_FullMethodName = "/purser.ClusterPricingService/AdminListUnsubscribedClusterBilling"
 )
 
 // ClusterPricingServiceClient is the client API for ClusterPricingService service.
@@ -1980,6 +1981,11 @@ type ClusterPricingServiceClient interface {
 	// price, and the currency changes in the pricing history. Reads Stripe
 	// without writing to it. Read only. Platform operators and services only.
 	AdminDiagnoseClusterPricing(ctx context.Context, in *AdminDiagnoseClusterPricingRequest, opts ...grpc.CallOption) (*AdminDiagnoseClusterPricingResponse, error)
+	// Lists the cluster subscriptions Purser still bills although Quartermaster
+	// no longer gives the tenant access to the cluster: an unsubscribe that
+	// reached Quartermaster but never Purser. Reads Quartermaster without
+	// writing. Read only. Platform operators and services only.
+	AdminListUnsubscribedClusterBilling(ctx context.Context, in *AdminListUnsubscribedClusterBillingRequest, opts ...grpc.CallOption) (*AdminListUnsubscribedClusterBillingResponse, error)
 }
 
 type clusterPricingServiceClient struct {
@@ -2090,6 +2096,16 @@ func (c *clusterPricingServiceClient) AdminDiagnoseClusterPricing(ctx context.Co
 	return out, nil
 }
 
+func (c *clusterPricingServiceClient) AdminListUnsubscribedClusterBilling(ctx context.Context, in *AdminListUnsubscribedClusterBillingRequest, opts ...grpc.CallOption) (*AdminListUnsubscribedClusterBillingResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListUnsubscribedClusterBillingResponse)
+	err := c.cc.Invoke(ctx, ClusterPricingService_AdminListUnsubscribedClusterBilling_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ClusterPricingServiceServer is the server API for ClusterPricingService service.
 // All implementations must embed UnimplementedClusterPricingServiceServer
 // for forward compatibility.
@@ -2121,6 +2137,11 @@ type ClusterPricingServiceServer interface {
 	// price, and the currency changes in the pricing history. Reads Stripe
 	// without writing to it. Read only. Platform operators and services only.
 	AdminDiagnoseClusterPricing(context.Context, *AdminDiagnoseClusterPricingRequest) (*AdminDiagnoseClusterPricingResponse, error)
+	// Lists the cluster subscriptions Purser still bills although Quartermaster
+	// no longer gives the tenant access to the cluster: an unsubscribe that
+	// reached Quartermaster but never Purser. Reads Quartermaster without
+	// writing. Read only. Platform operators and services only.
+	AdminListUnsubscribedClusterBilling(context.Context, *AdminListUnsubscribedClusterBillingRequest) (*AdminListUnsubscribedClusterBillingResponse, error)
 	mustEmbedUnimplementedClusterPricingServiceServer()
 }
 
@@ -2160,6 +2181,9 @@ func (UnimplementedClusterPricingServiceServer) ListMarketplaceClusterPricings(c
 }
 func (UnimplementedClusterPricingServiceServer) AdminDiagnoseClusterPricing(context.Context, *AdminDiagnoseClusterPricingRequest) (*AdminDiagnoseClusterPricingResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminDiagnoseClusterPricing not implemented")
+}
+func (UnimplementedClusterPricingServiceServer) AdminListUnsubscribedClusterBilling(context.Context, *AdminListUnsubscribedClusterBillingRequest) (*AdminListUnsubscribedClusterBillingResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListUnsubscribedClusterBilling not implemented")
 }
 func (UnimplementedClusterPricingServiceServer) mustEmbedUnimplementedClusterPricingServiceServer() {}
 func (UnimplementedClusterPricingServiceServer) testEmbeddedByValue()                               {}
@@ -2362,6 +2386,24 @@ func _ClusterPricingService_AdminDiagnoseClusterPricing_Handler(srv interface{},
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClusterPricingService_AdminListUnsubscribedClusterBilling_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListUnsubscribedClusterBillingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterPricingServiceServer).AdminListUnsubscribedClusterBilling(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterPricingService_AdminListUnsubscribedClusterBilling_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterPricingServiceServer).AdminListUnsubscribedClusterBilling(ctx, req.(*AdminListUnsubscribedClusterBillingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ClusterPricingService_ServiceDesc is the grpc.ServiceDesc for ClusterPricingService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2408,6 +2450,10 @@ var ClusterPricingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminDiagnoseClusterPricing",
 			Handler:    _ClusterPricingService_AdminDiagnoseClusterPricing_Handler,
+		},
+		{
+			MethodName: "AdminListUnsubscribedClusterBilling",
+			Handler:    _ClusterPricingService_AdminListUnsubscribedClusterBilling_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

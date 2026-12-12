@@ -102,7 +102,9 @@ session is expired, a completed one has its unactivated subscription cancelled
 and its checkout invoice refunded, and a first payment still settling refuses the
 unsubscribe until it settles. A provider callback for a withdrawn checkout does
 not activate the cluster. Tenants who unsubscribed before this ordering keep
-their Purser billing until an operator cancels it.
+their Purser billing until an operator cancels it; `frameworks cluster diagnose
+unsubscribed-billing` lists every subscription Purser bills without the tenant
+having access to the cluster.
 
 ### Tenant-cluster binding
 

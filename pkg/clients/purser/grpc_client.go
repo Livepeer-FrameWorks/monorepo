@@ -452,6 +452,12 @@ func (c *GRPCClient) AdminDiagnoseClusterPricing(ctx context.Context, req *purse
 	return c.clusterPricing.AdminDiagnoseClusterPricing(ctx, req)
 }
 
+// AdminListUnsubscribedClusterBilling lists the cluster subscriptions Purser
+// still bills although the tenant has no access to the cluster. Read only.
+func (c *GRPCClient) AdminListUnsubscribedClusterBilling(ctx context.Context, req *purserpb.AdminListUnsubscribedClusterBillingRequest) (*purserpb.AdminListUnsubscribedClusterBillingResponse, error) {
+	return c.clusterPricing.AdminListUnsubscribedClusterBilling(ctx, req)
+}
+
 // ListClusterPricings returns pricing configs for clusters owned by a tenant
 func (c *GRPCClient) ListClusterPricings(ctx context.Context, ownerTenantID string, pagination *commonpb.CursorPaginationRequest) (*purserpb.ListClusterPricingsResponse, error) {
 	return c.clusterPricing.ListClusterPricings(ctx, &purserpb.ListClusterPricingsRequest{
