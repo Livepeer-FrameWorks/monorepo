@@ -152,6 +152,13 @@ edge_config_render_digest: ""
 edge_base_dir: /opt/frameworks/edge
 edge_conf_dir: /etc/frameworks
 
+# Host profile helper (Linux, systemd; tasks/host-profile.yml). The status
+# directory is the same path inside the edge container, where Helmsman reads
+# it (api_sidecar/internal/hostprofile.DefaultStatusPath). The spool is in
+# Helmsman's state directory, which differs per mode; each install passes it.
+edge_host_profile_helper: /usr/local/libexec/frameworks/frameworks-host-profile
+edge_host_profile_status_dir: /var/lib/frameworks/host-profile
+
 # Helmsman component-updater version file. Sub-roles stamp installed
 # versions here (instead of helmsman.env) so version bumps never restart
 # helmsman; the updater owns this file at runtime. Path must match

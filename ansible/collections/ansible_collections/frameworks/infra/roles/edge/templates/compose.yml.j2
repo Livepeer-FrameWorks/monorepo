@@ -74,6 +74,11 @@ services:
 {# Durable Helmsman authority/config/fence state is separate from reclaimable
    media. Keep a stable host bind across container replacement. #}
       - ./state:/data/state
+{% if edge_container_flavor | default('linux') == 'linux' %}
+{# Written by the host profile helper on the host (tasks/host-profile.yml);
+   Helmsman reads and reports it. #}
+      - {{ edge_host_profile_status_dir }}:{{ edge_host_profile_status_dir }}:ro
+{% endif %}
       - ./.edge-enroll.env:/run/frameworks/.edge-enroll.env
       - ./.edge.env:/run/frameworks/.edge.env
     restart: unless-stopped

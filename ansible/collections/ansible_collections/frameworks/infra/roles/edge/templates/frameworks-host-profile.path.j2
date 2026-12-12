@@ -1,0 +1,11 @@
+# Managed by frameworks.infra.edge. Starts the host profile helper whenever
+# Helmsman hands over a host profile from Foghorn.
+[Unit]
+Description=FrameWorks edge host profile spool
+
+[Path]
+PathChanged={{ edge_host_profile_spool }}
+Unit=frameworks-host-profile.service
+
+[Install]
+WantedBy=paths.target

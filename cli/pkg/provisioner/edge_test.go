@@ -219,6 +219,15 @@ func stubEdgeManifest(t *testing.T) func() {
 					Image:          "livepeerframeworks/frameworks-edge:vtest",
 					Digest:         "sha256:0000000000000000000000000000000000000000000000000000000000000000",
 				},
+				{
+					Name:           "helmsman",
+					ServiceVersion: "vtest",
+					Image:          "livepeerframeworks/frameworks-helmsman:vtest",
+					Digest:         "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+				},
+			},
+			NativeBinaries: []gitops.NativeBinary{
+				{Name: "helmsman", Artifacts: []gitops.Artifact{{Arch: "linux-amd64", File: "h.tar.gz", URL: "https://example.test/h.tar.gz", Checksum: "sha256:aa"}}},
 			},
 		}, nil
 	}
