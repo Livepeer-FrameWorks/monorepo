@@ -52,6 +52,13 @@ gql_ok "$R" '.data.setPlaybackPolicy.__typename' Stream || { fail "setPlaybackPo
 PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$(echo "$S" | jq -r '.streamKey')" 640x360 15 600) ||
   { fail "publisher never admitted"; finish; }
 
+# Ingest admission arrives before Foghorn sees a playable source. Wait on the
+# resolver without following the redirect to the edge.
+source_ready() {
+  [ -n "$(location_at "${FOGHORN_A_URLS%% *}" "$PB" -H "Origin: $ALLOWED" -H "Authorization: Bearer $TOKEN")" ]
+}
+eventually 120 "Foghorn resolves the protected live source" source_ready || finish
+
 # info <kind json|info> <query> [curl header args...]: the edge's stream info
 # answer as JSON; info_ wraps it in a mistvideo['<stream>'] = ...; assignment.
 info() {
@@ -67,9 +74,6 @@ info() {
 served() { json_has "$1" '(.error // "") == "" and ((.source // []) | length) > 0'; }
 refused() { json_has "$1" '.error == "Playback rejected by PLAY_REWRITE trigger" and (has("source") | not) and (has("meta") | not)'; }
 
-ok_with_query() { served "$(info json "?fwjwt=$TOKEN" -H "Origin: $ALLOWED")"; }
-eventually 120 "stream info is served to a valid fwjwt from the allowed origin" ok_with_query || finish
-
 expect_info() { # expect_info <description> <served|refused> <kind> <query> [curl header args...]
   local description=$1 want=$2 kind=$3 query=$4 body
   shift 4
@@ -80,6 +84,8 @@ expect_info() { # expect_info <description> <served|refused> <kind> <query> [cur
     fail "$description: the edge answered ${body:0:300}"
   fi
 }
+expect_info "stream info is served to a valid fwjwt from the allowed origin" served json "?fwjwt=$TOKEN" \
+  -H "Origin: $ALLOWED"
 expect_info "json_ with a bearer token from the allowed origin is served" served json "" \
   -H "Origin: $ALLOWED" -H "Authorization: Bearer $TOKEN"
 expect_info "json_ with the allowed page as Referer is served" served json "?fwjwt=$TOKEN" -H "Referer: $ALLOWED/watch"
