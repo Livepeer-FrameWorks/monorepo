@@ -82,7 +82,7 @@ func TestPeerChannel_RejectsClusterIDChangeWithinStream(t *testing.T) {
 		AllowFederationMutations: true,
 	})
 
-	svcCtx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
+	svcCtx := federationFixtureIdentity(t, srv, "cluster-b")
 	err := srv.PeerChannel(&testPeerChannelServerStream{
 		ctx: svcCtx,
 		messages: []*foghornfederationpb.PeerMessage{

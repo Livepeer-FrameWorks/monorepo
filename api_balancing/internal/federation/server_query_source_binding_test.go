@@ -39,7 +39,7 @@ func TestQueryStreamGenerationDescribesExactPublisherNotLastReportingNode(t *tes
 	}
 	server.lb = balancer.NewLoadBalancer(logging.NewLogger())
 	server.lb.SetClusterAccessAuthorizer(func(clusterID, tenantID string) bool { return clusterID == "virtual-source" && tenantID == "tenant-a" })
-	response, err := server.QueryStream(svcAuthCtx(), &federationpb.QueryStreamRequest{StreamName: "stream", TenantId: "tenant-a", RequestingCluster: "cluster-b"})
+	response, err := server.QueryStream(federationFixtureIdentity(t, server, "cluster-b"), &federationpb.QueryStreamRequest{StreamName: "stream", TenantId: "tenant-a", RequestingCluster: "cluster-b"})
 	if err != nil || len(response.GetCandidates()) != 2 {
 		t.Fatalf("query candidates: %v %v", response, err)
 	}

@@ -40,7 +40,7 @@ func TestPrepareOriginPullAcceptsAServingSource(t *testing.T) {
 	server, sm := sourceGuardServer(t)
 	sm.UpdateNodeStats("stream", "source-1", 1, 1, 0, 0, false)
 
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), sourceGuardNotification())
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), sourceGuardNotification())
 	if err != nil {
 		t.Fatalf("NotifyOriginPull: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestPrepareOriginPullRefusesRelayedSource(t *testing.T) {
 	server, sm := sourceGuardServer(t)
 	sm.UpdateNodeStats("stream", "source-1", 1, 1, 0, 0, true)
 
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), sourceGuardNotification())
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), sourceGuardNotification())
 	if err != nil {
 		t.Fatalf("NotifyOriginPull: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestPrepareOriginPullRefusesIdleSourceNode(t *testing.T) {
 		t.Fatalf("UpdateStreamFromBuffer: %v", err)
 	}
 
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), sourceGuardNotification())
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), sourceGuardNotification())
 	if err != nil {
 		t.Fatalf("NotifyOriginPull: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestPrepareOriginPullRefusesTenantMismatchOnInstance(t *testing.T) {
 
 	notification := sourceGuardNotification()
 	notification.TenantId = "tenant-b"
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), notification)
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), notification)
 	if err != nil {
 		t.Fatalf("NotifyOriginPull: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestPrepareOriginPullRefusesDVRForForeignTenant(t *testing.T) {
 	notification := sourceGuardNotification()
 	notification.StreamName = "dvr+abc123"
 	notification.TenantId = "tenant-b"
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), notification)
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), notification)
 	if err != nil {
 		t.Fatalf("NotifyOriginPull: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestPrepareOriginPullAcceptsDVRWithoutLivePublisher(t *testing.T) {
 	server.db = dvrRecordingDB(t, "abc123", "tenant-a", true)
 	notification := sourceGuardNotification()
 	notification.StreamName = "dvr+abc123"
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), notification)
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), notification)
 	if err != nil || !ack.GetAccepted() || control.SourcePullCredential(ack.GetDtscUrl()) == "" {
 		t.Fatalf("active DVR source not admitted: accepted=%v reason=%q error=%v", ack.GetAccepted(), ack.GetReason(), err)
 	}
@@ -157,7 +157,7 @@ func TestPrepareOriginPullRefusesDVRThatIsNotRecording(t *testing.T) {
 
 	notification := sourceGuardNotification()
 	notification.StreamName = "dvr+abc123"
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), notification)
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), notification)
 	if err != nil {
 		t.Fatalf("NotifyOriginPull: %v", err)
 	}
@@ -192,7 +192,7 @@ func TestPrepareOriginPullRefusesUnknownStream(t *testing.T) {
 	notification.StreamName = "not-here"
 	notification.SourceNodeId = "source-1"
 
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), notification)
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), notification)
 	if err != nil {
 		t.Fatalf("NotifyOriginPull: %v", err)
 	}

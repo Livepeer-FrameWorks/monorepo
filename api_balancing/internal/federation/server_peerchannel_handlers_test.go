@@ -88,7 +88,7 @@ func TestPeerChannel_StoresIncomingPayloadsInCache(t *testing.T) {
 
 	peerCluster := "cluster-b"
 	stream := &testPeerChannelServerStream{
-		ctx: serviceAuthContext(),
+		ctx: federationFixtureIdentity(t, srv, peerCluster),
 		messages: []*foghornfederationpb.PeerMessage{
 			{
 				ClusterId: peerCluster,

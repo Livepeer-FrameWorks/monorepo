@@ -193,8 +193,7 @@ type FederationServerConfig struct {
 	PeerManager     PeerAddrResolver
 	FedClient       *FederationClient
 	Placement       PlacementRPC
-	// PeerIdentity authenticates PeerChannel callers. Without a CA file every
-	// channel is unauthenticated, which only the upgrade window admits.
+	// PeerIdentity authenticates PeerChannel callers and unary cluster claims.
 	PeerIdentity PeerIdentityConfig
 
 	// Storage ownership inputs (optional; when unset, canLocallyMintFor
@@ -1663,16 +1662,11 @@ func (s *FederationServer) PeerChannel(stream foghornfederationpb.FoghornFederat
 			return status.Error(codes.PermissionDenied, "cluster_id mismatch on peer channel")
 		}
 		if !authenticated {
-			identity, err := s.authenticatePeerChannel(ctx, peerClusterID)
-			if err != nil {
+			if err := s.authenticatePeerCaller(ctx, "PeerChannel", peerClusterID); err != nil {
 				return err
 			}
 			authenticated = true
-			log = log.WithField("peer_identity", identity.String())
 			log.Info("PeerChannel identity established")
-			if identity == peerChannelAuthenticated {
-				go s.keepPeerIdentityRatchet(ctx, peerClusterID)
-			}
 		}
 
 		switch payload := msg.Payload.(type) {

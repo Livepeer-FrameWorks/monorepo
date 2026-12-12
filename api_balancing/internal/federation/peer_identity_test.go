@@ -1,7 +1,6 @@
 package federation
 
 import (
-	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -15,7 +14,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +106,14 @@ func peerContext(chain ...*x509.Certificate) context.Context {
 	return peer.NewContext(serviceAuthContext(), &peer.Peer{AuthInfo: credentials.TLSInfo{State: tls.ConnectionState{PeerCertificates: chain}}})
 }
 
+func federationFixtureIdentity(t *testing.T, srv *FederationServer, cluster string) context.Context {
+	t.Helper()
+	pki := newPeerTestPKI(t)
+	const node = "peer-fixture"
+	srv.peerIdentity = PeerIdentityConfig{CAFile: pki.caFile, Nodes: staticPeerNodes{node: {cluster}}}
+	return peerContext(pki.leaf(t, node, "foghorn"))
+}
+
 func lifecycleFrame(claimed, stream string) *foghornfederationpb.PeerMessage {
 	return &foghornfederationpb.PeerMessage{ClusterId: claimed, Payload: &foghornfederationpb.PeerMessage_StreamLifecycle{
 		StreamLifecycle: &foghornfederationpb.StreamLifecycleEvent{InternalName: stream, TenantId: "tenant-a", ClusterId: claimed, IsLive: true, SourceRevision: 1},
@@ -180,41 +186,23 @@ func TestPeerChannelRefusesUnverifiableIdentity(t *testing.T) {
 	}
 }
 
-// Mixed versions during a release: a Foghorn from before identities, or one
-// whose leaf predates them, dials without one. Its channel is still accepted
-// while the cluster it claims has not authenticated, and its frames go through
-// the same peer checks. Once that cluster's Foghorns authenticate, an
-// unauthenticated channel claiming it is refused cell-wide.
-func TestPeerChannelUnauthenticatedChannelsDuringTheUpgradeWindow(t *testing.T) {
+func TestPeerChannelRequiresServiceIdentity(t *testing.T) {
 	pki := newPeerTestPKI(t)
 	srv, cache := identityServer(t, pki, staticPeerNodes{"node-b": {"cluster-b"}})
-
-	// An old Foghorn: no client certificate at all.
-	if err := runPeerChannel(srv, serviceAuthContext(), lifecycleFrame("cluster-b", "old-peer")); err != nil {
-		t.Fatalf("pre-identity Foghorn refused during the upgrade window: %v", err)
+	for name, ctx := range map[string]context.Context{
+		"missing-leaf": serviceAuthContext(),
+		"legacy-leaf":  peerContext(pki.leaf(t, "", "foghorn")),
+	} {
+		err := runPeerChannel(srv, ctx, lifecycleFrame("cluster-b", name))
+		if status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("%s: got %v, want Unauthenticated", name, err)
+		}
+		if live, _ := cache.GetRemoteLiveStream(t.Context(), "tenant-a", name); live != nil {
+			t.Fatalf("%s: frame accepted without an authenticated peer", name)
+		}
 	}
-	if live, _ := cache.GetRemoteLiveStream(context.Background(), "tenant-a", "old-peer"); live == nil {
-		t.Fatal("pre-identity Foghorn's frame was not applied")
-	}
-	// A new Foghorn whose leaf was issued before identities.
-	if err := runPeerChannel(srv, peerContext(pki.leaf(t, "", "foghorn")), lifecycleFrame("cluster-b", "old-leaf")); err != nil {
-		t.Fatalf("leaf without identity refused during the upgrade window: %v", err)
-	}
-
-	// cluster-b's Foghorn now authenticates.
-	if err := runPeerChannel(srv, peerContext(pki.leaf(t, "node-b", "foghorn")), lifecycleFrame("cluster-b", "upgraded")); err != nil {
+	if err := runPeerChannel(srv, peerContext(pki.leaf(t, "node-b", "foghorn")), lifecycleFrame("cluster-b", "verified")); err != nil {
 		t.Fatalf("authenticated channel refused: %v", err)
-	}
-	err := runPeerChannel(srv, serviceAuthContext(), lifecycleFrame("cluster-b", "impersonated"))
-	if status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("unauthenticated channel for an authenticating cluster: err = %v, want Unauthenticated", err)
-	}
-	if live, _ := cache.GetRemoteLiveStream(context.Background(), "tenant-a", "impersonated"); live != nil {
-		t.Fatal("frame from an impersonating unauthenticated channel was applied")
-	}
-	// Other clusters are unaffected by cluster-b's ratchet.
-	if err := runPeerChannel(srv, serviceAuthContext(), lifecycleFrame("cluster-x", "other-old-peer")); err != nil {
-		t.Fatalf("another cluster's unauthenticated channel refused: %v", err)
 	}
 }
 
@@ -276,71 +264,4 @@ func TestQuartermasterPeerNodesReadsAssignmentsNotRegistration(t *testing.T) {
 	if _, err := nodes.ClustersServedByNode(context.Background(), "never-seen"); err == nil {
 		t.Fatal("a node never seen was answered during an outage")
 	}
-}
-
-// The unauthenticated upgrade path exists for one release. Once the release
-// catalog names a later release, this fails until the path is removed:
-// unauthenticatedPeerChannelsAcceptedThrough, admitUnauthenticatedPeer's
-// acceptance, and this test go together, and every PeerChannel then requires
-// an authenticated identity.
-func TestUnauthenticatedPeerChannelWindow(t *testing.T) {
-	latest := latestCatalogRelease(t)
-	if compareReleaseVersions(t, latest, unauthenticatedPeerChannelsAcceptedThrough) > 0 {
-		t.Fatalf("release catalog reaches %s, past %s: remove the unauthenticated PeerChannel path so every peer must authenticate",
-			latest, unauthenticatedPeerChannelsAcceptedThrough)
-	}
-}
-
-func latestCatalogRelease(t *testing.T) string {
-	t.Helper()
-	f, err := os.Open("../../../cli/internal/releases/catalog.yaml")
-	if err != nil {
-		t.Fatalf("open release catalog: %v", err)
-	}
-	defer f.Close()
-	latest := ""
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "- version: v") {
-			continue
-		}
-		version := strings.TrimSpace(strings.TrimPrefix(line, "- version:"))
-		if latest == "" || compareReleaseVersions(t, version, latest) > 0 {
-			latest = version
-		}
-	}
-	if err := scanner.Err(); err != nil || latest == "" {
-		t.Fatalf("read release catalog: latest=%q err=%v", latest, err)
-	}
-	return latest
-}
-
-func compareReleaseVersions(t *testing.T, a, b string) int {
-	t.Helper()
-	parse := func(v string) [3]int {
-		parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
-		if len(parts) != 3 {
-			t.Fatalf("release version %q is not vX.Y.Z", v)
-		}
-		var out [3]int
-		for i, p := range parts {
-			n, err := strconv.Atoi(p)
-			if err != nil {
-				t.Fatalf("release version %q: %v", v, err)
-			}
-			out[i] = n
-		}
-		return out
-	}
-	pa, pb := parse(a), parse(b)
-	for i := range pa {
-		if pa[i] != pb[i] {
-			if pa[i] > pb[i] {
-				return 1
-			}
-			return -1
-		}
-	}
-	return 0
 }

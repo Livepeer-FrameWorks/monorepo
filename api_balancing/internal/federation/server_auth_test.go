@@ -38,7 +38,7 @@ func TestQueryStream_RequiresServiceAuthAndTenant(t *testing.T) {
 		t.Fatalf("expected permission denied for non-service auth, got %v", err)
 	}
 
-	_, err = srv.QueryStream(serviceAuthContext(), &foghornfederationpb.QueryStreamRequest{
+	_, err = srv.QueryStream(federationFixtureIdentity(t, srv, "cluster-b"), &foghornfederationpb.QueryStreamRequest{
 		StreamName:        "stream-1",
 		RequestingCluster: "cluster-b",
 	})
@@ -61,7 +61,7 @@ func TestNotifyOriginPull_RejectsTenantMismatch(t *testing.T) {
 	}
 
 	srv := NewFederationServer(FederationServerConfig{Logger: newFederationTestLogger(), ClusterID: "cluster-a", AllowFederationMutations: true})
-	resp, err := srv.NotifyOriginPull(serviceAuthContext(), &foghornfederationpb.OriginPullNotification{
+	resp, err := srv.NotifyOriginPull(federationFixtureIdentity(t, srv, "cluster-b"), &foghornfederationpb.OriginPullNotification{
 		StreamName:    streamName,
 		SourceNodeId:  nodeID,
 		DestClusterId: "cluster-b",
@@ -103,7 +103,7 @@ func TestPeerChannel_RejectsClusterIDMismatch(t *testing.T) {
 	cache, _ := setupTestCache(t)
 	srv := NewFederationServer(FederationServerConfig{Logger: newFederationTestLogger(), ClusterID: "cluster-a", Cache: cache, AllowFederationMutations: true})
 	stream := &mockPeerChannelStream{
-		ctx: serviceAuthContext(),
+		ctx: federationFixtureIdentity(t, srv, "cluster-b"),
 		msgs: []*foghornfederationpb.PeerMessage{
 			{ClusterId: "cluster-b", Payload: &foghornfederationpb.PeerMessage_PeerHeartbeat{PeerHeartbeat: &foghornfederationpb.PeerHeartbeat{}}},
 			{ClusterId: "cluster-c", Payload: &foghornfederationpb.PeerMessage_PeerHeartbeat{PeerHeartbeat: &foghornfederationpb.PeerHeartbeat{}}},

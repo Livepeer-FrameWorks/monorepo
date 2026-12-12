@@ -83,7 +83,7 @@ func TestNotifyOriginPullRejectsAnotherStreamsNode(t *testing.T) {
 	server, _, _ := testFederationServerWithCache(t)
 	setLiveStreamState(t, "stream", "source-1", "tenant-a", "https://edge-a.example.com")
 	state.DefaultManager().SetNodeInfo("other-node", "https://other.example.com", true, nil, nil, "", "", map[string]any{"DTSC": "dtsc://HOST/$"})
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), &foghornfederationpb.OriginPullNotification{
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), &foghornfederationpb.OriginPullNotification{
 		StreamName: "stream", SourceNodeId: "other-node", DestClusterId: "cluster-b", DestNodeId: "dest-1", TenantId: "tenant-a",
 	})
 	if err != nil {
@@ -107,7 +107,7 @@ func TestNotifyOriginPullBindsAcknowledgementToConfirmedPublisher(t *testing.T) 
 		SourceGeneration: "generation-1", SourceRevision: 7, AttemptId: uuid.NewString(),
 		SourceCellId: "cluster-a", SourceClusterId: "virtual-source",
 	}
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), req)
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), req)
 	if err != nil || !ack.GetAccepted() {
 		t.Fatalf("confirmed publisher refused: %v %v", ack, err)
 	}
@@ -118,7 +118,7 @@ func TestNotifyOriginPullBindsAcknowledgementToConfirmedPublisher(t *testing.T) 
 	}
 	legacy := proto.CloneOf(req)
 	legacy.SourceCellId, legacy.SourceClusterId = "", ""
-	legacyAck, legacyErr := server.NotifyOriginPull(svcAuthCtx(), legacy)
+	legacyAck, legacyErr := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), legacy)
 	if legacyErr != nil || !legacyAck.GetAccepted() || legacyAck.GetSourceCellId() != "" || legacyAck.GetSourceClusterId() != "" {
 		t.Fatalf("unbound request acquired an unsolicited binding: %+v, %v", legacyAck, legacyErr)
 	}
@@ -129,12 +129,12 @@ func TestNotifyOriginPullBindsAcknowledgementToConfirmedPublisher(t *testing.T) 
 	if _, applied, projectErr := registry.ProjectSource("stream", "source-1", 2, "trigger-2", "generation-2", 8); projectErr != nil || !applied {
 		t.Fatalf("replace publisher: applied=%v err=%v", applied, projectErr)
 	}
-	stale, staleErr := server.NotifyOriginPull(svcAuthCtx(), req)
+	stale, staleErr := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), req)
 	if staleErr != nil || stale.GetAccepted() || stale.GetDtscUrl() != "" {
 		t.Fatalf("stale source generation acknowledged: %v %v", stale, staleErr)
 	}
 	req.SourceGeneration, req.SourceRevision, req.AttemptId = "generation-2", 8, uuid.NewString()
-	current, currentErr := server.NotifyOriginPull(svcAuthCtx(), req)
+	current, currentErr := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), req)
 	if currentErr != nil || !current.GetAccepted() || current.GetSourceRevision() != 8 || current.GetAttemptId() != req.AttemptId {
 		t.Fatalf("replacement publisher refused: %v %v", current, currentErr)
 	}
@@ -163,7 +163,7 @@ func TestNotifyOriginPullRejectsWrongOrUnknownVirtualSource(t *testing.T) {
 			case "auto_source":
 				req.SourceNodeId = ""
 			}
-			ack, err := server.NotifyOriginPull(svcAuthCtx(), req)
+			ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "destination"), req)
 			if ack.GetAccepted() || ack.GetDtscUrl() != "" || (err != nil && status.Code(err) != codes.InvalidArgument) {
 				t.Fatalf("incorrect source binding accepted: %+v, %v", ack, err)
 			}
@@ -190,7 +190,7 @@ func TestNotifyOriginPullRejectsMalformedGenerationBeforeSourceSelection(t *test
 				SourceGeneration: "generation", SourceRevision: 7, AttemptId: uuid.NewString(),
 			}
 			mutate(req)
-			if ack, err := server.NotifyOriginPull(svcAuthCtx(), req); status.Code(err) != codes.InvalidArgument || ack != nil {
+			if ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), req); status.Code(err) != codes.InvalidArgument || ack != nil {
 				t.Fatalf("malformed source binding reached selection: %v %v", ack, err)
 			}
 			if len(control.StreamRegistryInstance.Snapshot()) != 0 {
@@ -219,7 +219,7 @@ func TestNotifyOriginPullRejectsTenantMismatch(t *testing.T) {
 	server, _, _ := testFederationServerWithCache(t)
 	setLiveStreamState(t, "tenantA+stream", "source-1", "tenant-a", "edge-a.example.com")
 
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), &foghornfederationpb.OriginPullNotification{
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), &foghornfederationpb.OriginPullNotification{
 		StreamName:    "tenantA+stream",
 		SourceNodeId:  "source-1",
 		DestClusterId: "cluster-b",
@@ -248,7 +248,7 @@ func TestNotifyOriginPullFailsWhenRegistryUnavailable(t *testing.T) {
 	control.SetStreamRegistry(nil)
 	t.Cleanup(func() { control.SetStreamRegistry(priorRegistry) })
 
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), &foghornfederationpb.OriginPullNotification{
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), &foghornfederationpb.OriginPullNotification{
 		StreamName:    "tenantA+stream",
 		SourceNodeId:  "source-1",
 		DestClusterId: "cluster-b",
@@ -270,7 +270,7 @@ func TestNotifyOriginPullKeepsBareMistNativeStreamName(t *testing.T) {
 		TenantID: "tenant-a", InternalName: "frameworks-demo", IngestMode: control.IngestMistNative, RuntimeName: "frameworks-demo",
 	})
 
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), &foghornfederationpb.OriginPullNotification{
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), &foghornfederationpb.OriginPullNotification{
 		StreamName:       "frameworks-demo",
 		SourceNodeId:     "source-1",
 		DestClusterId:    "cluster-b",

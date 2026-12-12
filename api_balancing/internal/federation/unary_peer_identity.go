@@ -37,7 +37,7 @@ func federationCallerClaimField(method string) string {
 // authorizeFederationUnary is the entry check of every unary federation
 // method: the shared service credential, then the binding of the caller
 // cluster the request claims to the caller's transport identity, with the
-// same rules and upgrade window as PeerChannel (authenticatePeerCaller).
+// same identity rules as PeerChannel (authenticatePeerCaller).
 func (s *FederationServer) authorizeFederationUnary(ctx context.Context, method string, req proto.Message) error {
 	if err := requireFederationServiceAuth(ctx); err != nil {
 		return err
@@ -54,7 +54,7 @@ func (s *FederationServer) authorizeFederationUnary(ctx context.Context, method 
 			claimed = m.Get(fd).String()
 		}
 	}
-	_, err := s.authenticatePeerCaller(ctx, method, claimed)
+	err := s.authenticatePeerCaller(ctx, method, claimed)
 	if code := status.Code(err); code == codes.PermissionDenied || code == codes.Unauthenticated {
 		peerUnaryRefusals.Inc()
 	}

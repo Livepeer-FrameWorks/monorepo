@@ -57,7 +57,7 @@ func TestPrepareArtifact_ServedPrivateOriginStorage(t *testing.T) {
 					cfg.S3Client = fake
 				}
 				server := NewFederationServer(cfg)
-				response, err := server.PrepareArtifact(serviceAuthContext(), &foghornfederationpb.PrepareArtifactRequest{
+				response, err := server.PrepareArtifact(federationFixtureIdentity(t, server, "cell-b"), &foghornfederationpb.PrepareArtifactRequest{
 					ArtifactId: "hash-private", ArtifactType: artifact.requested, TenantId: "tenant-a", RequestingCluster: "cell-b",
 				})
 				if err != nil {

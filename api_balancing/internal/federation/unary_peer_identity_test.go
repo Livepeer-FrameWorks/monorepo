@@ -130,68 +130,22 @@ func TestFederationUnaryMethodsRefuseClaimTheAuthenticatedNodeDoesNotServe(t *te
 	}
 }
 
-// During the upgrade window an unauthenticated unary call is accepted for a
-// cluster that has not authenticated, and refused once that cluster's
-// Foghorns authenticate, as PeerChannel is.
-func TestFederationUnaryMethodsUnauthenticatedCallsDuringTheUpgradeWindow(t *testing.T) {
+func TestFederationUnaryMethodsRequireIdentityForClusterClaims(t *testing.T) {
 	pki := newPeerTestPKI(t)
 	srv, _ := identityServer(t, pki, staticPeerNodes{"node-b": {"cluster-b"}})
-
+	legacy := peerContext(pki.leaf(t, "", "foghorn"))
 	for _, method := range unaryFederationMethods() {
-		if err := callFederationUnary(srv, serviceAuthContext(), method, "cluster-b"); isPeerIdentityRefusal(err) {
-			t.Errorf("%s from a pre-identity Foghorn refused during the upgrade window: %v", method.MethodName, err)
-		}
-		if err := callFederationUnary(srv, peerContext(pki.leaf(t, "", "foghorn")), method, "cluster-b"); isPeerIdentityRefusal(err) {
-			t.Errorf("%s with a leaf without identity refused during the upgrade window: %v", method.MethodName, err)
-		}
-	}
-
-	// cluster-b's Foghorn authenticates on one unary call.
-	query, ok := methodByName("QueryStream")
-	if !ok {
-		t.Fatal("QueryStream missing from the service descriptor")
-	}
-	if err := callFederationUnary(srv, peerContext(pki.leaf(t, "node-b", "foghorn")), query, "cluster-b"); isPeerIdentityRefusal(err) {
-		t.Fatalf("authenticated call refused: %v", err)
-	}
-	for _, method := range unaryFederationMethods() {
-		err := callFederationUnary(srv, serviceAuthContext(), method, "cluster-b")
-		if federationCallerClaimField(method.MethodName) == "" {
-			if isPeerIdentityRefusal(err) {
-				t.Errorf("%s names no caller cluster yet was refused: %v", method.MethodName, err)
+		for _, ctx := range []context.Context{serviceAuthContext(), legacy} {
+			err := callFederationUnary(srv, ctx, method, "cluster-b")
+			if federationCallerClaimField(method.MethodName) == "" {
+				if isPeerIdentityRefusal(err) {
+					t.Errorf("%s has no caller claim: %v", method.MethodName, err)
+				}
+			} else if status.Code(err) != codes.Unauthenticated {
+				t.Errorf("%s with an unverified claim got %v, want Unauthenticated", method.MethodName, err)
 			}
-			continue
-		}
-		if status.Code(err) != codes.Unauthenticated {
-			t.Errorf("%s unauthenticated for an authenticating cluster: err = %v, want Unauthenticated", method.MethodName, err)
-		}
-		// Other clusters are unaffected by cluster-b's ratchet.
-		if err := callFederationUnary(srv, serviceAuthContext(), method, "cluster-x"); isPeerIdentityRefusal(err) {
-			t.Errorf("%s unauthenticated for another cluster refused: %v", method.MethodName, err)
 		}
 	}
-}
-
-// The ratchet a PeerChannel sets also covers unary calls claiming that cluster.
-func TestFederationUnaryMethodsHonourThePeerChannelRatchet(t *testing.T) {
-	pki := newPeerTestPKI(t)
-	srv, _ := identityServer(t, pki, staticPeerNodes{"node-b": {"cluster-b"}})
-	if err := runPeerChannel(srv, peerContext(pki.leaf(t, "node-b", "foghorn")), lifecycleFrame("cluster-b", "upgraded")); err != nil {
-		t.Fatalf("authenticated channel refused: %v", err)
-	}
-	query, _ := methodByName("QueryStream")
-	if err := callFederationUnary(srv, serviceAuthContext(), query, "cluster-b"); status.Code(err) != codes.Unauthenticated {
-		t.Fatalf("unauthenticated QueryStream for a cluster whose PeerChannel authenticated: err = %v, want Unauthenticated", err)
-	}
-}
-
-func methodByName(name string) (grpc.MethodDesc, bool) {
-	for _, method := range unaryFederationMethods() {
-		if method.MethodName == name {
-			return method, true
-		}
-	}
-	return grpc.MethodDesc{}, false
 }
 
 func isPeerIdentityRefusal(err error) bool {

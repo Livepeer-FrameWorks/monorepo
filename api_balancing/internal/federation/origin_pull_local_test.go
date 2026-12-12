@@ -64,7 +64,7 @@ func TestArrangeLocalOriginNeedsNeitherPeerAddressNorFederationCredential(t *tes
 	if ack, callErr := server.NotifyOriginPull(ctx, notification); ack != nil || status.Code(callErr) != codes.PermissionDenied {
 		t.Fatalf("local path opened anonymous federation: %+v, %v", ack, callErr)
 	}
-	if ack, callErr := server.NotifyOriginPull(svcAuthCtx(), notification); callErr != nil || ack.GetAccepted() {
+	if ack, callErr := server.NotifyOriginPull(federationFixtureIdentity(t, server, notification.DestClusterId), notification); callErr != nil || ack.GetAccepted() {
 		t.Fatalf("local path enabled disabled federation: %+v, %v", ack, callErr)
 	}
 	state.DefaultManager().SetProbeVerified(req.DestNodeID, false)
@@ -125,18 +125,18 @@ func TestNotifyOriginPullUsesControlCellIdentityNotRegistryNamespace(t *testing.
 		SourceClusterId: req.Remote.ClusterId, SourceNodeId: req.Remote.NodeId, DestClusterId: req.DestClusterID, DestNodeId: req.DestNodeID,
 		SourceGeneration: "generation", SourceRevision: 7, AttemptId: uuid.NewString(),
 	}
-	ack, err := server.NotifyOriginPull(svcAuthCtx(), notification)
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, notification.DestClusterId), notification)
 	if err != nil || !ack.GetAccepted() || ack.GetSourceCellId() != "cell-a" || ack.GetSourceClusterId() != "source-private" {
 		t.Fatalf("source cell was confused with registry namespace: %+v, %v", ack, err)
 	}
 	legacy := proto.CloneOf(notification)
 	legacy.SourceCellId = "cluster-a"
-	if legacyAck, callErr := server.NotifyOriginPull(svcAuthCtx(), legacy); callErr != nil || !legacyAck.GetAccepted() || legacyAck.GetSourceCellId() != legacy.SourceCellId {
+	if legacyAck, callErr := server.NotifyOriginPull(federationFixtureIdentity(t, server, legacy.DestClusterId), legacy); callErr != nil || !legacyAck.GetAccepted() || legacyAck.GetSourceCellId() != legacy.SourceCellId {
 		t.Fatalf("configured peer alias lost its exact source binding: %+v, %v", legacyAck, callErr)
 	}
 	wrong := proto.CloneOf(notification)
 	wrong.SourceCellId = "unrelated-cell"
-	if wrongAck, callErr := server.NotifyOriginPull(svcAuthCtx(), wrong); callErr != nil || wrongAck.GetAccepted() {
+	if wrongAck, callErr := server.NotifyOriginPull(federationFixtureIdentity(t, server, wrong.DestClusterId), wrong); callErr != nil || wrongAck.GetAccepted() {
 		t.Fatalf("unconfigured source cell accepted: %+v, %v", wrongAck, callErr)
 	}
 }

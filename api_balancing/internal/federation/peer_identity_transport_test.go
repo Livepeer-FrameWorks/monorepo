@@ -78,8 +78,8 @@ func (s serviceAuthStream) Context() context.Context {
 // The whole path a federation PeerChannel takes between cells: the receiving
 // Foghorn's internal listener requests a client certificate, the dialing cell's
 // pool presents its own leaf, and the receiver binds the claimed cluster to the
-// node that leaf names. A cell presenting no leaf still connects to the same
-// listener, as Commodore and pre-identity Foghorns do.
+// node that leaf names. Services without a leaf still connect to the shared
+// listener. The PeerChannel handler requires the leaf for every cluster claim.
 func TestPeerChannelAuthenticatesOverTheInternalListener(t *testing.T) {
 	pki := newPeerTestPKI(t)
 	dir := t.TempDir()
@@ -144,16 +144,15 @@ func TestPeerChannelAuthenticatesOverTheInternalListener(t *testing.T) {
 	waitForLive(t, cache, "genuine-over-tls", true)
 	waitForLive(t, cache, "forged-over-tls", false)
 
-	// cluster-x authenticates now, so a channel claiming it without a leaf is
-	// refused, while one claiming a cluster that never authenticated is not.
+	// The certificate requirement applies regardless of previous connections.
 	anonymous := pool("", "")
 	if err := send(anonymous, lifecycleFrame("cluster-x", "anonymous-impersonation")); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("anonymous channel for an authenticating cluster: err = %v, want Unauthenticated", err)
 	}
-	if err := send(anonymous, lifecycleFrame("cluster-b", "anonymous-old-peer")); err != nil {
-		t.Fatalf("anonymous channel for a cluster that never authenticated: %v", err)
+	if err := send(anonymous, lifecycleFrame("cluster-b", "anonymous-old-peer")); status.Code(err) != codes.Unauthenticated {
+		t.Fatalf("anonymous channel for a cluster that never authenticated: err = %v, want Unauthenticated", err)
 	}
-	waitForLive(t, cache, "anonymous-old-peer", true)
+	waitForLive(t, cache, "anonymous-old-peer", false)
 }
 
 func foghornPeerChannel(ctx context.Context, client *foghornclient.GRPCClient) (foghornfederationpb.FoghornFederation_PeerChannelClient, error) {

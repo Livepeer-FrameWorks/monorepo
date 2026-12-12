@@ -124,17 +124,11 @@ next sync gives every node one. On PeerChannel the receiver:
    so the SAN's cluster is never the cell identity) — cached for a minute and
    served up to a day stale while Quartermaster is unreachable;
 3. refuses the channel (`PermissionDenied`) unless the claimed `cluster_id` is
-   one of them. A presented identity that fails any step is refused; it never
-   falls back to the unauthenticated path below.
+   one of them. A peer without a service identity receives `Unauthenticated`.
 
-An authenticated channel records the cluster in the cell-wide Redis key
-`{cluster}:peer_identity_authenticated:v1:<peer>` (one-hour TTL, refreshed every
-ten minutes while the channel lives). For one release (`v0.3.18`, the constant
-`unauthenticatedPeerChannelsAcceptedThrough`) a channel without an identity is
-still accepted — a Foghorn not yet upgraded, or a leaf from before identities —
-unless its claimed cluster has that key; then it is refused
-(`Unauthenticated`). A test fails once the release catalog passes `v0.3.18`, and
-the unauthenticated path is removed with it.
+Starting with `v0.3.19`, each peer must present its Navigator-issued Foghorn
+service identity. The `v0.3.18` rollout allowed old peers to connect while
+Privateer refreshed their certificates.
 
 The unary federation RPCs go through the same check
 (`authenticatePeerCaller`) before their handler acts, with the cluster the
@@ -144,11 +138,7 @@ request claims for its caller in place of the first frame's `cluster_id`:
 `DeleteStorageObjects`, and `dest_cluster_id` on `NotifyOriginPull`. The
 claimed cluster may be one of the media clusters the caller's Foghorn serves,
 not only its `CLUSTER_ID`, which the Quartermaster assignments above cover.
-Refusals carry the same codes as on PeerChannel, an authenticated call records
-the same Redis key (written at most once per ten minutes per Foghorn process),
-and an unauthenticated call is admitted during the same window unless its
-claimed cluster has that key. A cluster that authenticated on either path
-therefore loses unauthenticated access on both. `QueryPlacementCandidates`,
+Refusals carry the same codes as on PeerChannel. `QueryPlacementCandidates`,
 `PreparePlacement`, `MigrateArtifactMetadata` and `ForwardArtifactCommand` name
 no caller cluster (their cluster ids name the cells or clusters the call is
 about), so only a presented identity is checked there: one that does not verify
