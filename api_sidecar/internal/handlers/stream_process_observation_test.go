@@ -13,7 +13,9 @@ import (
 )
 
 func TestStreamProcessObservationPreservesRawIdentities(t *testing.T) {
-	data := map[string]any{"pid": float64(90), "sourcepids": []any{float64(23), float64(21), float64(23)}, "firstms": float64(0), "lastms": float64(8123), "inputs": float64(1)}
+	resetStreamBufferPIDs(t)
+	rememberStreamBufferPID("live+stream", 90, time.Now())
+	data := map[string]any{"pid": []any{float64(80)}, "sourcepids": []any{float64(23), float64(21), float64(23)}, "firstms": float64(0), "lastms": float64(8123), "inputs": float64(1)}
 	trigger := convertStreamAPIToMistTrigger("node", "live+stream", "stream", data, nil, nil, 0, logging.NewLogger())
 	lifecycle := trigger.GetStreamLifecycleUpdate()
 	observation := lifecycle.GetProcessObservation()
@@ -30,22 +32,22 @@ func TestStreamProcessObservationPreservesRawIdentities(t *testing.T) {
 
 func TestStreamProcessObservationUnknownIsNotEmpty(t *testing.T) {
 	for _, value := range []any{nil, "[]", []any{float64(1), "2"}, []any{float64(-1)}, []any{float64(0)}, []any{1.5}, []any{math.NaN()}, []any{math.Inf(1)}, []any{float64(1 << 53)}} {
-		observation := streamProcessObservation("live+stream", map[string]any{"sourcepids": value})
+		observation := streamProcessObservation("live+stream", map[string]any{"sourcepids": value}, 0)
 		if observation.GetSourcePidsKnown() || len(observation.GetSourcePids()) > 0 {
 			t.Fatalf("invalid census became authoritative: %#v", value)
 		}
 	}
-	if observation := streamProcessObservation("live+stream", map[string]any{"sourcepids": []any{}}); !observation.GetSourcePidsKnown() || len(observation.GetSourcePids()) != 0 {
+	if observation := streamProcessObservation("live+stream", map[string]any{"sourcepids": []any{}}, 0); !observation.GetSourcePidsKnown() || len(observation.GetSourcePids()) != 0 {
 		t.Fatalf("empty census lost authority: %v", observation)
 	}
-	if observation := streamProcessObservation("live+stream", nil); observation.GetSourcePidsKnown() {
+	if observation := streamProcessObservation("live+stream", nil, 0); observation.GetSourcePidsKnown() {
 		t.Fatal("missing census became authoritative")
 	}
 }
 
 func TestStreamProcessObservationRejectsRoundedNumbers(t *testing.T) {
 	for _, value := range []any{nil, "12", float64(-1), 1.5, math.NaN(), math.Inf(1), float64(1 << 53)} {
-		observation := streamProcessObservation("live+stream", map[string]any{"pid": value, "firstms": value, "lastms": value})
+		observation := streamProcessObservation("live+stream", map[string]any{"pid": value, "firstms": value, "lastms": value}, 0)
 		if observation.BufferPid != nil || observation.FirstMediaMs != nil || observation.LastMediaMs != nil {
 			t.Fatalf("invalid number retained: %#v: %v", value, observation)
 		}

@@ -1246,6 +1246,7 @@ func (pm *PrometheusMonitor) emitStreamLifecycleWithClient(
 	}
 
 	pm.pruneStreamObservations(reconciledPresent, observation)
+	forgetVanishedStreamBufferPIDs(reconciledPresent, pollStartedAt)
 	pm.recordAuthoritativeStreamInventory(nodeID, baseURL, present, pollStartedAt)
 	markMistActiveStreamsPolled()
 	return streamLifecyclePollSucceeded
@@ -3787,7 +3788,7 @@ func convertStreamAPIToMistTrigger(nodeID, streamName, internalName string, stre
 		NodeId:             nodeID,
 		InternalName:       internalName,
 		Status:             status,
-		ProcessObservation: streamProcessObservation(streamName, streamData),
+		ProcessObservation: streamProcessObservation(streamName, streamData, currentStreamBufferPID(streamName)),
 	}
 
 	// Extract basic metrics from stream data

@@ -17,11 +17,12 @@ func exactMistUnsigned(value any) (uint64, bool) {
 	return uint64(number), true
 }
 
-func streamProcessObservation(runtimeName string, data map[string]any) *ipcpb.MistStreamProcessObservation {
+// The buffer pid comes from the runtime's STREAM_BUFFER edge, never from the
+// API's "pid" field, which names angel processes (see streamBufferPIDs).
+func streamProcessObservation(runtimeName string, data map[string]any, bufferPID int64) *ipcpb.MistStreamProcessObservation {
 	observation := &ipcpb.MistStreamProcessObservation{RuntimeName: runtimeName}
-	if value, ok := exactMistUnsigned(data["pid"]); ok && value > 0 {
-		pid := int64(value)
-		observation.BufferPid = &pid
+	if bufferPID > 0 {
+		observation.BufferPid = &bufferPID
 	}
 	if pids, known := sourcePIDsFromStreamData(data); known {
 		observation.SourcePidsKnown = true

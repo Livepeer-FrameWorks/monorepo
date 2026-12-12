@@ -1691,6 +1691,9 @@ func HandleStreamBuffer(c *gin.Context) {
 	// Enrich with Helmsman-specific metrics
 	if sb := mistTrigger.GetStreamBuffer(); sb != nil {
 		enrichStreamBufferTrigger(sb)
+		// Recorded before forwarding so a periodic report can repair the
+		// session even when this edge never reaches Foghorn.
+		rememberStreamBufferPID(sb.GetStreamName(), sb.GetBufferPid(), time.Now())
 	}
 
 	// Forward enriched trigger to Foghorn via gRPC (non-blocking)
