@@ -43,7 +43,9 @@ func setupFreezePermTest(t *testing.T, artifactTenant, origin, nodeCluster, loca
 	t.Cleanup(func() { identity.SetDefault(nil) })
 
 	prevRouting := tenantStorageRoutingFn
-	tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool) { return tenantStorageRouting{}, false }
+	tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool, error) {
+		return tenantStorageRouting{}, false, nil
+	}
 	t.Cleanup(func() { tenantStorageRoutingFn = prevRouting })
 
 	prevFactory := storageResolverFactory
@@ -252,7 +254,9 @@ func TestPrepareLocalFreezeAssignment(t *testing.T) {
 	setupSeams := func(t *testing.T, nodeCluster string, canMint bool) sqlmock.Sqlmock {
 		mock, _, _ := setupArtifactTestDeps(t)
 		prevRouting := tenantStorageRoutingFn
-		tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool) { return tenantStorageRouting{}, false }
+		tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool, error) {
+			return tenantStorageRouting{}, false, nil
+		}
 		prevMint := canMintOriginLocallyFn
 		canMintOriginLocallyFn = func(context.Context, string, string) bool { return canMint }
 		prevLocal := localClusterID

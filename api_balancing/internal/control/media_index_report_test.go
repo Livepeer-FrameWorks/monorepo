@@ -44,7 +44,9 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 			})
 			platformSharedConfig.Store(&sync.Map{})
 			AddPlatformSharedCluster("shared")
-			tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool) { return tenantStorageRouting{}, true }
+			tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool, error) {
+				return tenantStorageRouting{}, true, nil
+			}
 			cluster := "foreign"
 			if tc.entitled {
 				cluster = "shared"

@@ -28,7 +28,7 @@ func TenantClusterEntitlement(ctx context.Context, tenantID string) (string, []*
 	if tenantID == "" {
 		return "", nil, ErrTenantEntitlementUnavailable
 	}
-	routing, ok := cachedClusterRoutingContext(ctx, tenantID)
+	routing, ok := cachedClusterRoutingContext(ctx, tenantID, "")
 	if !ok {
 		return "", nil, ErrTenantEntitlementUnavailable
 	}

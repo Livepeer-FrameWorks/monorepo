@@ -103,7 +103,9 @@ func TestDescribeStreamSourceCandidatesNamesTheRefusingGate(t *testing.T) {
 	}
 
 	freshClusterAccessCache(t)
-	tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool) { return tenantStorageRouting{}, false }
+	tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool, error) {
+		return tenantStorageRouting{}, false, nil
+	}
 	got = strings.Join(DescribeStreamSourceCandidates("tenant", "stream"), "\n")
 	if !strings.Contains(got, "publisher-edge inputs=1 replicated=true status=live runtime= entitlement=lookup_failed cluster=tenant-cluster") {
 		t.Fatalf("candidates %q do not name the failed entitlement lookup", got)

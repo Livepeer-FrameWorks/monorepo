@@ -3,12 +3,15 @@ package control
 import (
 	"context"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
+	"google.golang.org/grpc/status"
 )
 
 // clusterAccessCache memoizes the tenant entitlement envelope so serve-path authorization (the hot playback
@@ -27,14 +30,54 @@ var clusterAccessCache = cache.New(cache.Options{
 	MaxEntries:           10000,
 }, cache.MetricsHooks{})
 
+// entitlementLookupLogInterval bounds the failure log to one line per tenant
+// per interval, so an outage that fails every placement stays readable.
+const entitlementLookupLogInterval = 30 * time.Second
+
+var entitlementLookupLogged = struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}{last: make(map[string]time.Time)}
+
+func entitlementLookupLogDue(tenantID string, now time.Time) bool {
+	entitlementLookupLogged.mu.Lock()
+	defer entitlementLookupLogged.mu.Unlock()
+	if last, ok := entitlementLookupLogged.last[tenantID]; ok && now.Sub(last) < entitlementLookupLogInterval {
+		return false
+	}
+	if len(entitlementLookupLogged.last) >= 10000 {
+		clear(entitlementLookupLogged.last)
+	}
+	entitlementLookupLogged.last[tenantID] = now
+	return true
+}
+
+// logEntitlementLookupFailure makes a failed Quartermaster entitlement read
+// visible: the gate fails closed, so without this line a lookup failure looks
+// exactly like a tenant that is not entitled to the cluster.
+func logEntitlementLookupFailure(tenantID, clusterID string, err error) {
+	if !entitlementLookupLogDue(tenantID, time.Now()) {
+		return
+	}
+	controlLogger().WithError(err).WithFields(logging.Fields{
+		"tenant_id":  tenantID,
+		"cluster_id": clusterID,
+		"grpc_code":  status.Code(err).String(),
+	}).Warn("Tenant cluster entitlement lookup failed; workload gate fails closed")
+}
+
 // A missing or failed entitlement lookup denies access and is cached briefly.
-func cachedClusterRoutingContext(ctx context.Context, tenantID string) (tenantStorageRouting, bool) {
+// clusterID names the cluster the triggering check asked about, for the log.
+func cachedClusterRoutingContext(ctx context.Context, tenantID, clusterID string) (tenantStorageRouting, bool) {
 	// A shared cache load can outlive the caller waiting for its result.
 	routingLookup := tenantStorageRoutingFn
 	v, ok, err := clusterAccessCache.Get(ctx, "access:"+tenantID, func(loadCtx context.Context, _ string) (interface{}, bool, error) {
 		lookupCtx, cancel := context.WithTimeout(loadCtx, clusterAccessLookupBudget)
 		defer cancel()
-		routing, rok := routingLookup(lookupCtx, tenantID)
+		routing, rok, lookupErr := routingLookup(lookupCtx, tenantID)
+		if lookupErr != nil {
+			logEntitlementLookupFailure(tenantID, clusterID, lookupErr)
+		}
 		if !rok {
 			return tenantStorageRouting{}, false, nil
 		}
@@ -81,7 +124,7 @@ func ClusterAccessibleForTenantContext(ctx context.Context, clusterID, tenantID 
 	// from GetClusterRouting) — the "storage" naming is incidental; the peer membership IS the generic
 	// cluster↔tenant entitlement with no per-operation scope. Read it through the short-TTL cache so repeated
 	// checks don't hit Quartermaster per request.
-	routing, ok := cachedClusterRoutingContext(ctx, tenantID)
+	routing, ok := cachedClusterRoutingContext(ctx, tenantID, clusterID)
 	if !ok {
 		return false
 	}
@@ -114,7 +157,7 @@ func sourceEntitlement(nodeID, tenantID string) string {
 	if clusterID == "" {
 		return "no_cluster"
 	}
-	routing, ok := cachedClusterRoutingContext(context.Background(), strings.TrimSpace(tenantID))
+	routing, ok := cachedClusterRoutingContext(context.Background(), strings.TrimSpace(tenantID), clusterID)
 	switch {
 	case !ok:
 		return "lookup_failed cluster=" + clusterID

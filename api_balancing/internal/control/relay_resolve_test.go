@@ -34,11 +34,11 @@ func TestNodeMayServeTenant_AuthorityModel(t *testing.T) {
 
 	// Quartermaster entitlement: tenant-a's dedicated cluster is "cluster-a"; no other cluster is entitled to it,
 	// and tenant-b is entitled to nothing here.
-	tenantStorageRoutingFn = func(_ context.Context, tenantID string) (tenantStorageRouting, bool) {
+	tenantStorageRoutingFn = func(_ context.Context, tenantID string) (tenantStorageRouting, bool, error) {
 		if tenantID == "tenant-a" {
-			return tenantStorageRouting{officialCluster: "cluster-a"}, true
+			return tenantStorageRouting{officialCluster: "cluster-a"}, true, nil
 		}
-		return tenantStorageRouting{}, true
+		return tenantStorageRouting{}, true, nil
 	}
 
 	// Dedicated node on tenant-a's entitled cluster.

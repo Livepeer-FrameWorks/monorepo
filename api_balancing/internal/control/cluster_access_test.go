@@ -27,16 +27,16 @@ func stubClusterEntitlements(t *testing.T, byTenant map[string][]string) {
 	freshClusterAccessCache(t)
 	prev := tenantStorageRoutingFn
 	t.Cleanup(func() { tenantStorageRoutingFn = prev })
-	tenantStorageRoutingFn = func(_ context.Context, tenantID string) (tenantStorageRouting, bool) {
+	tenantStorageRoutingFn = func(_ context.Context, tenantID string) (tenantStorageRouting, bool, error) {
 		clusters, ok := byTenant[tenantID]
 		if !ok {
-			return tenantStorageRouting{}, true // resolved, but entitled to nothing
+			return tenantStorageRouting{}, true, nil // resolved, but entitled to nothing
 		}
 		peers := make([]*clusterpeerpb.TenantClusterPeer, 0, len(clusters))
 		for _, c := range clusters {
 			peers = append(peers, &clusterpeerpb.TenantClusterPeer{ClusterId: c})
 		}
-		return tenantStorageRouting{peers: peers}, true
+		return tenantStorageRouting{peers: peers}, true, nil
 	}
 }
 
@@ -53,17 +53,17 @@ func TestClusterAccessibleForTenant(t *testing.T) {
 	platformSharedConfig.Store(&sync.Map{})
 	AddPlatformSharedCluster("cluster-shared")
 
-	tenantStorageRoutingFn = func(_ context.Context, tenantID string) (tenantStorageRouting, bool) {
+	tenantStorageRoutingFn = func(_ context.Context, tenantID string) (tenantStorageRouting, bool, error) {
 		switch tenantID {
 		case "tenant-a":
 			return tenantStorageRouting{
 				officialCluster: "cluster-a-official",
 				peers:           []*clusterpeerpb.TenantClusterPeer{{ClusterId: "cluster-a-peer"}},
-			}, true
+			}, true, nil
 		case "tenant-down":
-			return tenantStorageRouting{}, false // Quartermaster unreachable → fail closed
+			return tenantStorageRouting{}, false, nil // Quartermaster unreachable → fail closed
 		default:
-			return tenantStorageRouting{}, true // resolved, but no entitlement
+			return tenantStorageRouting{}, true, nil // resolved, but no entitlement
 		}
 	}
 
@@ -102,13 +102,13 @@ func TestClusterAccessibleForTenantBoundsColdAuthorityLookup(t *testing.T) {
 	prev := tenantStorageRoutingFn
 	t.Cleanup(func() { tenantStorageRoutingFn = prev })
 
-	tenantStorageRoutingFn = func(ctx context.Context, _ string) (tenantStorageRouting, bool) {
+	tenantStorageRoutingFn = func(ctx context.Context, _ string) (tenantStorageRouting, bool, error) {
 		deadline, ok := ctx.Deadline()
 		if !ok || time.Until(deadline) > clusterAccessLookupBudget+50*time.Millisecond {
 			t.Errorf("cold authority lookup deadline = %v, want at most %v", deadline, clusterAccessLookupBudget)
 		}
 		<-ctx.Done()
-		return tenantStorageRouting{}, false
+		return tenantStorageRouting{}, false, nil
 	}
 	started := time.Now()
 	if ClusterAccessibleForTenant("cluster", "tenant-hanging") {
@@ -129,9 +129,9 @@ func TestClusterServeAccessibleForTenantEnvelopeIsPureAndFailClosed(t *testing.T
 	platformSharedConfig.Store(&sync.Map{})
 	AddPlatformSharedCluster("platform-shared")
 	loads := 0
-	tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool) {
+	tenantStorageRoutingFn = func(context.Context, string) (tenantStorageRouting, bool, error) {
 		loads++
-		return tenantStorageRouting{}, false
+		return tenantStorageRouting{}, false, nil
 	}
 	peers := []*clusterpeerpb.TenantClusterPeer{{ClusterId: "private-peer"}}
 
@@ -193,9 +193,9 @@ func TestClusterAccessHonorsSchedulingDeadlineWithoutGrant(t *testing.T) {
 	freshClusterAccessCache(t)
 	previous := tenantStorageRoutingFn
 	t.Cleanup(func() { tenantStorageRoutingFn = previous })
-	tenantStorageRoutingFn = func(ctx context.Context, _ string) (tenantStorageRouting, bool) {
+	tenantStorageRoutingFn = func(ctx context.Context, _ string) (tenantStorageRouting, bool, error) {
 		<-ctx.Done()
-		return tenantStorageRouting{}, false
+		return tenantStorageRouting{}, false, nil
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()

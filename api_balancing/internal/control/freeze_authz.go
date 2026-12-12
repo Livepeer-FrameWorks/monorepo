@@ -20,17 +20,21 @@ type tenantStorageRouting struct {
 
 // resolveTenantStorageRouting fetches the tenant's official cluster + active peer set from Quartermaster.
 // Returns ok=false on any error/absence so callers FAIL CLOSED: without a positive entitlement proof, the
-// tenant's workload is not authorized on a cluster.
-func resolveTenantStorageRouting(ctx context.Context, tenantID string) (tenantStorageRouting, bool) {
+// tenant's workload is not authorized on a cluster. A failed Quartermaster call is returned as err so the
+// caller can log it and tell a transient failure apart from a definitive answer.
+func resolveTenantStorageRouting(ctx context.Context, tenantID string) (tenantStorageRouting, bool, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	if tenantID == "" || quartermasterClient == nil {
-		return tenantStorageRouting{}, false
+		return tenantStorageRouting{}, false, nil
 	}
 	rctx, cancel := context.WithTimeout(ctx, clusterAccessLookupBudget)
 	defer cancel()
 	routing, err := quartermasterClient.GetClusterRouting(rctx, &quartermasterpb.GetClusterRoutingRequest{TenantId: tenantID})
-	if err != nil || routing == nil {
-		return tenantStorageRouting{}, false
+	if err != nil {
+		return tenantStorageRouting{}, false, err
+	}
+	if routing == nil {
+		return tenantStorageRouting{}, false, nil
 	}
 	// Quartermaster OMITS official_cluster_id when the official cluster equals the tenant's primary cluster
 	// (the common config), so normalize to the primary cluster id in that case — otherwise those tenants
@@ -42,7 +46,7 @@ func resolveTenantStorageRouting(ctx context.Context, tenantID string) (tenantSt
 	return tenantStorageRouting{
 		officialCluster: official,
 		peers:           routing.GetClusterPeers(),
-	}, true
+	}, true, nil
 }
 
 // tenantStorageRoutingFn is the seam tests use to inject an entitlement envelope without a live
