@@ -47,6 +47,7 @@ contexts:
       bridge_url: http://bridge:18000
       quartermaster_grpc_addr: quartermaster:19002
       purser_grpc_addr: purser:19003
+      bosun_grpc_addr: ${STACK_BOSUN_GRPC_ADDR:-bosun:19009}
       commodore_grpc_addr: commodore:19001$foghorn_line
       allow_insecure: true
     gitops:

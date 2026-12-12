@@ -46,6 +46,7 @@ func writeStackCLIContext(t *testing.T, then string) string {
 		"STACK_SLOT=1",
 		"STACK_REPO="+repo,
 		"STACK_LIB_DIR="+stackRepoPath(t, "scripts/stack"),
+		"STACK_BOSUN_GRPC_ADDR=bosun:19009",
 		"SERVICE_TOKEN=stack-service-token",
 		"STACK_CLI_MANIFEST=",
 	)
@@ -88,6 +89,9 @@ func TestStackCLIClusterContextLoadsAsClusterManifest(t *testing.T) {
 	ctx := cfg.Contexts["stack"]
 	if ctx.ClusterID != "demo-media" || ctx.Endpoints.FoghornGRPCAddr == "" {
 		t.Fatalf("stack context: cluster_id=%q foghorn_grpc_addr=%q, want demo-media and cell A's Foghorn", ctx.ClusterID, ctx.Endpoints.FoghornGRPCAddr)
+	}
+	if got := ctx.Endpoints.BosunGRPCAddr; got != "bosun:19009" {
+		t.Fatalf("stack context Bosun address = %q, want bosun:19009", got)
 	}
 }
 
