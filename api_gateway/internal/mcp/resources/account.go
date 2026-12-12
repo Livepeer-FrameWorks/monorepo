@@ -279,8 +279,9 @@ func accountServerInfo(resolver *resolvers.Resolver) AccountServerInfo {
 }
 
 // accountCapabilities reports the platform-enforced gates for the caller. A
-// section whose source is unavailable is omitted and named in Unavailable, so
-// an agent never reads an invented gate as fact.
+// section the caller's scopes do not cover, or whose source is unavailable, is
+// omitted and named in Unavailable, so an agent never reads an invented gate as
+// fact.
 func accountCapabilities(ctx context.Context, resolver *resolvers.Resolver, logger logging.Logger) *AccountCapabilities {
 	if resolver == nil {
 		return nil
