@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"frameworks/api_balancing/internal/balancer"
@@ -80,9 +81,9 @@ func (transport PlacementTransport) observe(ctx context.Context, cell balancer.P
 		if transport.Client == nil || len(addrs) == 0 {
 			return balancer.PlacementCellObservation{}, fmt.Errorf("placement destination cell %q has no federation address", cell.ID)
 		}
-		attemptIndex := 0
+		var attempts atomic.Int32
 		response, _, err = callCellReplicas(ctx, addrs, func(attemptCtx context.Context, addr string) (*placementpb.CandidateObservation, error) {
-			attemptIndex++
+			attemptIndex := attempts.Add(1)
 			started := time.Now()
 			result, callErr := transport.Client.QueryPlacementCandidates(attemptCtx, cell.ID, addr, query)
 			recordPlacementReplica(transport.Logger, attemptCtx, "observe", started, logging.Fields{
@@ -160,9 +161,9 @@ func (transport PlacementTransport) Prepare(ctx context.Context, cell balancer.P
 		// The attempt id makes a repeated preparation on another replica
 		// return the same receipt instead of preparing twice.
 		var answered string
-		attemptIndex := 0
+		var attempts atomic.Int32
 		response, answered, err = callCellReplicas(ctx, addrs, func(attemptCtx context.Context, addr string) (*placementpb.Preparation, error) {
-			attemptIndex++
+			attemptIndex := attempts.Add(1)
 			started := time.Now()
 			attemptResponse, attemptErr := transport.Client.PreparePlacement(attemptCtx, cell.ID, addr, query)
 			recordPlacementReplica(transport.Logger, attemptCtx, "prepare", started, logging.Fields{

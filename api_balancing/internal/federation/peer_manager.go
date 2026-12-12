@@ -119,6 +119,7 @@ type federationPeerClient interface {
 type federationPeerPool interface {
 	GetOrCreate(clusterID, addr string) (federationPeerClient, error)
 	Touch(clusterID string)
+	Warm(cellID string, addrs []string)
 }
 
 type foghornPoolAdapter struct {
@@ -146,6 +147,10 @@ func (a *foghornPoolAdapter) GetOrCreate(clusterID, addr string) (federationPeer
 
 func (a *foghornPoolAdapter) Touch(clusterID string) {
 	a.pool.Touch(clusterID)
+}
+
+func (a *foghornPoolAdapter) Warm(cellID string, addrs []string) {
+	a.pool.Warm(cellID, addrs)
 }
 
 // OpenPeerChannel opens the channel once the replica's connection is ready.
@@ -216,7 +221,48 @@ func NewPeerManager(cfg PeerManagerConfig) *PeerManager {
 		unresolvedAdLogged:     make(map[string]time.Time),
 	}
 	go pm.run()
+	go pm.keepPeerCellsWarm(pm.pool)
 	return pm
+}
+
+// peerCellWarmInterval is how often every replica re-reads the peer set and
+// pre-dials the Foghorns of each peer control cell.
+const peerCellWarmInterval = 15 * time.Second
+
+// keepPeerCellsWarm keeps a connection to every known replica of every peer
+// control cell, keyed by cell as placement and origin-pull calls address
+// them. It runs on every replica, leader or not, because each serves those
+// calls with budgets too short to include a TCP and TLS handshake.
+func (pm *PeerManager) keepPeerCellsWarm(pool federationPeerPool) {
+	if pool == nil {
+		return
+	}
+	ticker := time.NewTicker(peerCellWarmInterval)
+	defer ticker.Stop()
+	for {
+		pm.warmPeerCells(pool)
+		select {
+		case <-pm.done:
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (pm *PeerManager) warmPeerCells(pool federationPeerPool) {
+	pm.mu.RLock()
+	cells := make([]string, 0, len(pm.peers))
+	for _, peer := range pm.peers {
+		if peer.controlCellID != "" && peer.controlCellID != pm.controlCellID && !slices.Contains(cells, peer.controlCellID) {
+			cells = append(cells, peer.controlCellID)
+		}
+	}
+	pm.mu.RUnlock()
+	for _, cellID := range cells {
+		if addrs := pm.GetControlCellAddrs(cellID); len(addrs) > 0 {
+			pool.Warm(cellID, addrs)
+		}
+	}
 }
 
 func (pm *PeerManager) SetOwnerTenantID(ownerTenantID string) {

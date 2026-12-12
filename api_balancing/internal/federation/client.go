@@ -145,14 +145,14 @@ func replicaCallOptions(ctx context.Context) []grpc.CallOption {
 
 // replicaConnectBudget bounds how long a replica that another replica backs
 // up may take to become connected. A running replica connects well within it;
-// a stopped or unreachable one never does, and waiting out its share of the
-// deadline would leave the next replica too little to answer.
+// a stopped or unreachable one never does, and waiting for it until the hedge
+// fires would spend the reserve the next replica needs to answer.
 const replicaConnectBudget = time.Second
 
 // awaitReplicaConnection returns once the replica's connection is ready, or
 // Unavailable when it cannot connect within replicaConnectBudget, so the call
 // moves to the next replica. Only calls that another replica backs up wait
-// here; the last replica is given the whole remaining deadline.
+// here; the last replica waits for its connection for the whole deadline.
 func awaitReplicaConnection(ctx context.Context, client *foghorn.GRPCClient) error {
 	if failFast, ok := ctx.Value(replicaFailFastKey{}).(bool); !ok || !failFast || client == nil || client.Conn() == nil {
 		return nil
@@ -188,41 +188,112 @@ func awaitConnReady(ctx context.Context, conn *grpc.ClientConn, budget time.Dura
 	}
 }
 
-// callCellReplicas asks the replicas of one control cell in order until one
-// answers. An Unavailable status, or a replica using up its share of the
-// deadline while the caller's deadline still runs, moves to the next replica;
-// any other answer, success or refusal, is the cell's answer. Callers must
-// make the call idempotent, because a replica that timed out may still have
-// acted on it. The address that answered is returned with the result.
+// minRemoteAttemptBudget is the least remaining budget worth spending on a
+// cross-cell call: two transatlantic round trips plus a little server work.
+// Below it the call can only fail after using the caller's last moments.
+const minRemoteAttemptBudget = 250 * time.Millisecond
+
+// maxHedgeDelay caps how long a replica that has not answered holds the
+// call before the next replica is asked as well. A healthy cell answers a
+// placement or origin-pull call well inside it.
+const maxHedgeDelay = 3 * time.Second
+
+// hedgeDelay is how long an in-flight replica runs alone. The first replica
+// gets most of the remaining budget; the rest is the reserve one backup
+// attempt needs to complete.
+func hedgeDelay(remaining time.Duration) time.Duration {
+	reserve := max(remaining/3, minRemoteAttemptBudget)
+	return max(min(remaining-reserve, maxHedgeDelay), 0)
+}
+
+func remainingBelowFloor(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	return ok && time.Until(deadline) < minRemoteAttemptBudget
+}
+
+type replicaOutcome[T any] struct {
+	result T
+	addr   string
+	err    error
+}
+
+// callCellReplicas asks the replicas of one control cell until one answers.
+// Every attempt runs under the caller's whole deadline; the budget is never
+// divided, so a nested call made by a replica inherits it undivided too. The
+// next replica is asked when the in-flight one is Unavailable, when its
+// attempt expired while the caller's deadline still runs, or, as a hedge,
+// when it has not answered within hedgeDelay. Any other answer, success or
+// refusal, is the cell's answer and cancels the attempts still running.
+// Callers must make the call idempotent, because two replicas may both act on
+// it. The address that answered is returned with the result.
 func callCellReplicas[T any](ctx context.Context, addrs []string, call func(context.Context, string) (T, error)) (T, string, error) {
 	var zero T
 	if len(addrs) == 0 {
 		return zero, "", errors.New("control cell has no known replica")
 	}
-	var failures []error
-	for index, addr := range addrs {
-		if err := ctx.Err(); err != nil {
-			failures = append(failures, err)
-			break
-		}
-		remaining := len(addrs) - index
-		attemptCtx, cancel := ctx, context.CancelFunc(func() {})
-		if remaining > 1 {
+	if err := ctx.Err(); err != nil {
+		return zero, "", err
+	}
+	if remainingBelowFloor(ctx) {
+		return zero, "", status.Errorf(codes.DeadlineExceeded, "remaining budget is below the %s cross-cell floor", minRemoteAttemptBudget)
+	}
+	ctx, cancelAttempts := context.WithCancel(ctx)
+	defer cancelAttempts()
+	outcomes := make(chan replicaOutcome[T], len(addrs))
+	next, inFlight := 0, 0
+	launch := func() {
+		addr := addrs[next]
+		attemptCtx := ctx
+		if next < len(addrs)-1 {
 			attemptCtx = context.WithValue(ctx, replicaFailFastKey{}, true)
-			if deadline, ok := ctx.Deadline(); ok {
-				attemptCtx, cancel = context.WithTimeout(attemptCtx, time.Until(deadline)/time.Duration(remaining))
+		}
+		next++
+		inFlight++
+		go func() {
+			result, err := call(attemptCtx, addr)
+			outcomes <- replicaOutcome[T]{result: result, addr: addr, err: err}
+		}()
+	}
+	hedge := time.NewTimer(time.Hour)
+	defer hedge.Stop()
+	armHedge := func() {
+		hedge.Stop()
+		if next >= len(addrs) {
+			return
+		}
+		delay := maxHedgeDelay
+		if deadline, ok := ctx.Deadline(); ok {
+			delay = hedgeDelay(time.Until(deadline))
+		}
+		hedge.Reset(delay)
+	}
+	launchNext := func() {
+		if next < len(addrs) && !remainingBelowFloor(ctx) {
+			launch()
+			armHedge()
+		}
+	}
+	launchNext()
+	var failures []error
+	for inFlight > 0 {
+		select {
+		case <-hedge.C:
+			launchNext()
+		case outcome := <-outcomes:
+			inFlight--
+			if outcome.err == nil {
+				return outcome.result, outcome.addr, nil
 			}
-		}
-		result, err := call(attemptCtx, addr)
-		cancel()
-		if err == nil {
-			return result, addr, nil
-		}
-		failures = append(failures, fmt.Errorf("replica %s: %w", addr, err))
-		code := status.Code(err)
-		ownShareExpired := (code == codes.DeadlineExceeded || errors.Is(err, context.DeadlineExceeded)) && ctx.Err() == nil
-		if code != codes.Unavailable && !ownShareExpired {
-			return zero, addr, err
+			failures = append(failures, fmt.Errorf("replica %s: %w", outcome.addr, outcome.err))
+			code := status.Code(outcome.err)
+			attemptExpired := (code == codes.DeadlineExceeded || errors.Is(outcome.err, context.DeadlineExceeded)) && ctx.Err() == nil
+			if code != codes.Unavailable && !attemptExpired {
+				return zero, outcome.addr, outcome.err
+			}
+			launchNext()
+		case <-ctx.Done():
+			failures = append(failures, ctx.Err())
+			return zero, "", errors.Join(failures...)
 		}
 	}
 	return zero, "", errors.Join(failures...)

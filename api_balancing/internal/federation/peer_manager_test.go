@@ -1065,6 +1065,7 @@ type fakeFederationPool struct {
 	mu          sync.Mutex
 	calls       int
 	getOrCreate func(clusterID, addr string) (federationPeerClient, error)
+	warmed      map[string][]string
 }
 
 func (f *fakeFederationPool) GetOrCreate(clusterID, addr string) (federationPeerClient, error) {
@@ -1079,6 +1080,15 @@ func (f *fakeFederationPool) GetOrCreate(clusterID, addr string) (federationPeer
 }
 
 func (f *fakeFederationPool) Touch(string) {}
+
+func (f *fakeFederationPool) Warm(cellID string, addrs []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.warmed == nil {
+		f.warmed = make(map[string][]string)
+	}
+	f.warmed[cellID] = append([]string(nil), addrs...)
+}
 
 func (f *fakeFederationPool) callCount() int {
 	f.mu.Lock()

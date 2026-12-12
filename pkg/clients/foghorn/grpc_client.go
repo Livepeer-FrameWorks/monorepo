@@ -73,6 +73,10 @@ type GRPCConfig struct {
 	// Bootstrap uses the public replica pool without queueing an interactive RPC
 	// behind an unusable TLS channel. Durable callers retain wait-for-ready.
 	Bootstrap bool
+	// KeepConnected stops the channel from going idle and closing its
+	// transport between calls, so a call does not pay a TCP and TLS
+	// handshake inside its own deadline. The owner closes the client.
+	KeepConnected bool
 }
 
 // authInterceptor propagates service authentication to Foghorn. Commodore has
@@ -200,6 +204,9 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 		grpcutil.WithReconnectBackoff(),
 	}
 	opts = append(opts, replicaOpts...)
+	if config.KeepConnected {
+		opts = append(opts, grpc.WithIdleTimeout(0))
+	}
 	conn, err := grpc.NewClient(target, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to connect to Foghorn gRPC: %w", err)

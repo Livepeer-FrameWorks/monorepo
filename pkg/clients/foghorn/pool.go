@@ -2,6 +2,7 @@ package foghorn
 
 import (
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +35,9 @@ type poolEntry struct {
 	client   *GRPCClient
 	addr     string
 	lastUsed atomic.Int64 // UnixNano timestamp; safe for concurrent access under RLock
+	// warm entries are peer replicas the owner wants connected before first
+	// use. They are never evicted for idleness; Warm clears the mark.
+	warm bool
 }
 
 // PoolConfig configures the Foghorn connection pool.
@@ -109,6 +113,7 @@ func (p *FoghornPool) GetOrCreate(clusterID, addr string) (*GRPCClient, error) {
 		Logger:             p.logger,
 		ServiceToken:       p.config.ServiceToken,
 		CircuitBreakerName: "foghorn-cell-" + clusterID,
+		KeepConnected:      true,
 		UseTLS:             p.config.UseTLS,
 		CACertFile:         p.caCertFile(addr),
 		ServerName:         p.serverName(addr),
@@ -213,6 +218,26 @@ func (p *FoghornPool) Get(clusterID string) (*GRPCClient, bool) {
 	return best.client, true
 }
 
+// Warm dials every addr of clusterID now and keeps exactly those connections
+// established and exempt from idle eviction, so a cross-cell call with a
+// sub-second budget never spends it on a handshake. Connections of clusterID
+// that addrs no longer lists return to ordinary idle eviction.
+func (p *FoghornPool) Warm(clusterID string, addrs []string) {
+	for _, addr := range addrs {
+		client, err := p.GetOrCreate(clusterID, addr)
+		if err != nil {
+			p.logger.WithError(err).WithFields(logging.Fields{"cluster_id": clusterID, "addr": addr}).Warn("Foghorn pool: cannot pre-dial peer replica")
+			continue
+		}
+		client.conn.Connect()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for addr, entry := range p.clients[clusterID] {
+		entry.warm = slices.Contains(addrs, addr)
+	}
+}
+
 // Touch updates the last-used timestamp of every connection for clusterID,
 // preventing idle eviction for connections with long-lived streams.
 func (p *FoghornPool) Touch(clusterID string) {
@@ -278,9 +303,12 @@ func (p *FoghornPool) sweep() {
 		for addr, entry := range entries {
 			state := entry.client.conn.GetState()
 			lastUsed := time.Unix(0, entry.lastUsed.Load())
-			idle := now.Sub(lastUsed) > p.config.MaxIdleTime
+			idle := now.Sub(lastUsed) > p.config.MaxIdleTime && !entry.warm
 			fields := logging.Fields{"cluster_id": id, "addr": addr}
 			switch {
+			case entry.warm && state == connectivity.Idle:
+				entry.client.conn.Connect()
+				continue
 			case state == connectivity.Shutdown:
 				p.logger.WithFields(fields).Info("Foghorn pool: removed shutdown connection")
 			case idle && state == connectivity.TransientFailure:
