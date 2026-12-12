@@ -104,10 +104,23 @@ credit note's net, VAT and document amounts at the top-up's own tax decision, pl
 funding lot. A later reversal of that top-up is credited against the newest advance
 invoice with room for it. A credit note without frozen tax amounts leaves the
 reinstatement `needs_review` for an operator. Each operator credit clawback the reversal
-booked is cancelled by an `entry_type=adjustment` row of the opposite sign and the same
-status, and an accrual the clawback marked `clawed_back` gets its earlier status again. A
+booked is cancelled by one `entry_type=adjustment` row of the opposite sign
+(`uq_op_credit_adjustment_reverses` refuses a second) with the clawback's status, so the
+status-filtered revenue sums net to zero; a clawback a payout already settled (`paid_out`)
+is cancelled by money owed again, so its adjustment takes the accrual's restored status
+instead. An accrual the clawback marked `clawed_back` gets its earlier status again; a
+clawback booked before clawbacks recorded that status leaves the accrual `held` for
+operator review before any payout. A
 later refund or dispute of a payment a won dispute returned reverses it once and is
 flagged.
+
+Stripe refunds are booked from refund events. A `refund.created`, `refund.updated` or
+`charge.refund.updated` whose refund has status `succeeded` books it under its refund ID; a
+pending refund books nothing until its `refund.updated` reports it succeeded. Since API
+version 2022-11-15 charge objects carry no refunds list, so `charge.refunded` reads the
+charge's refunds from the Stripe Refunds API and books the succeeded ones; a list a payload
+still carries is booked for a refund the API does not list, or when Purser has no Stripe
+client. Each refund ID is booked once, however many of these events deliver it.
 
 A Stripe refund that fails (`refund.failed`, or a `refund.updated` /
 `charge.refund.updated` with status `failed` or `canceled`) never paid the customer, so it
@@ -115,8 +128,12 @@ is undone the same way: the payment counts again and the invoice is settled agai
 prepaid debit returns to the balance with the reason `refund_failed` and a taxed advance is
 invoiced again. The row ends `failed` and stays flagged, and Purser opens a `refund_failed`
 entry in `crypto_accounting_anomalies`, which raises `CryptoAccountingAnomalyOpen` until an
-operator resolves it. A refund that fails before Purser saw it succeed records a `failed`
-row, so a late succeeded delivery moves no money.
+operator resolves it. Stripe does not order its events: a refund that fails before Purser
+booked it records a `failed` row, so a later succeeded delivery moves no money. The anomaly
+of such a refund does not claim nothing was booked, since a Mollie refund total recorded
+under an earlier cumulative key may still count it. When the failed refund was an
+operator's full cash refund of an invoice, the invoice and its `operator_invoice_refunds`
+row stay `refunded`; the anomaly says so, and that the customer did not receive the cash.
 
 Mollie calls the payment webhook when a refund changes status. Purser then reads the
 payment's refund list, where every refund has its own ID and status. A `failed` or
