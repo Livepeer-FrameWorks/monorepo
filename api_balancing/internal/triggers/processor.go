@@ -271,9 +271,11 @@ func (p *Processor) HandleMediaAuthorityApply(ctx context.Context, result locala
 	if streamID == "" {
 		streamID = snapshot.Authority.GetLiveStream().GetStreamId()
 	}
+	// StreamName stays empty: each live generation publishes into its own
+	// runtime buffer, and the reconciler names every obligation from that
+	// generation's session binding.
 	desired := &ipcpb.ActivatePushTargets{
-		StreamName: "live+" + result.InternalName, TenantId: result.TenantID,
-		StreamId: streamID, TargetRevision: snapshot.Version, ActivationAttempt: uuid.NewString(),
+		TenantId: result.TenantID, StreamId: streamID, TargetRevision: snapshot.Version, ActivationAttempt: uuid.NewString(),
 	}
 	// Tombstones and suspended/inactive stream authorities intentionally carry
 	// no sealed target set. Reconcile that authenticated revocation to an empty

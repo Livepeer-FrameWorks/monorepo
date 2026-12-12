@@ -527,7 +527,14 @@ func (q *Queries) GetAdmissionTargetRevision(ctx context.Context, arg GetAdmissi
 
 const listActiveAdmissionPushTargetEffectsForUpdate = `-- name: ListActiveAdmissionPushTargetEffectsForUpdate :many
 SELECT effect.id, effect.node_id, effect.source_generation::text AS source_generation,
-       effect.push_targets, effect.state, effect.target_revision
+       effect.push_targets, effect.state, effect.target_revision,
+       COALESCE((
+           SELECT COALESCE(NULLIF(bound.runtime_name, ''), 'live+' || bound.stream_internal_name)
+           FROM foghorn.ingest_sessions AS bound
+           WHERE bound.tenant_id = effect.tenant_id
+             AND bound.stream_internal_name = effect.stream_internal_name
+             AND bound.id = effect.source_generation
+       ), '')::text AS runtime_name
 FROM foghorn.ingest_admission_effects AS effect
 WHERE effect.tenant_id = $1::text::uuid
   AND effect.stream_internal_name = $2
@@ -554,6 +561,7 @@ type ListActiveAdmissionPushTargetEffectsForUpdateRow struct {
 	PushTargets      []byte `db:"push_targets" json:"push_targets"`
 	State            string `db:"state" json:"state"`
 	TargetRevision   int64  `db:"target_revision" json:"target_revision"`
+	RuntimeName      string `db:"runtime_name" json:"runtime_name"`
 }
 
 func (q *Queries) ListActiveAdmissionPushTargetEffectsForUpdate(ctx context.Context, arg ListActiveAdmissionPushTargetEffectsForUpdateParams) ([]ListActiveAdmissionPushTargetEffectsForUpdateRow, error) {
@@ -572,6 +580,7 @@ func (q *Queries) ListActiveAdmissionPushTargetEffectsForUpdate(ctx context.Cont
 			&i.PushTargets,
 			&i.State,
 			&i.TargetRevision,
+			&i.RuntimeName,
 		); err != nil {
 			return nil, err
 		}

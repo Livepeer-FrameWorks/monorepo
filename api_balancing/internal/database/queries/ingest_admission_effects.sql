@@ -161,7 +161,14 @@ WHERE effect.id = sqlc.arg(effect_id)
 
 -- name: ListActiveAdmissionPushTargetEffectsForUpdate :many
 SELECT effect.id, effect.node_id, effect.source_generation::text AS source_generation,
-       effect.push_targets, effect.state, effect.target_revision
+       effect.push_targets, effect.state, effect.target_revision,
+       COALESCE((
+           SELECT COALESCE(NULLIF(bound.runtime_name, ''), 'live+' || bound.stream_internal_name)
+           FROM foghorn.ingest_sessions AS bound
+           WHERE bound.tenant_id = effect.tenant_id
+             AND bound.stream_internal_name = effect.stream_internal_name
+             AND bound.id = effect.source_generation
+       ), '')::text AS runtime_name
 FROM foghorn.ingest_admission_effects AS effect
 WHERE effect.tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND effect.stream_internal_name = sqlc.arg(stream_internal_name)

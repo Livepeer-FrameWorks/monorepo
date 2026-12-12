@@ -269,8 +269,8 @@ func TestReconcileActivePushTargetAuthorityRepairsSameRevisionCollision(t *testi
 	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`FROM foghorn.ingest_admission_effects AS effect`).
 		WithArgs(testAdmissionTenantOne, "stream-1").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "node_id", "source_generation", "push_targets", "state", "target_revision"}).
-			AddRow(int64(7), "node-a", testAdmissionGenerationOne, stored, "applied_v2", int64(1)))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "node_id", "source_generation", "push_targets", "state", "target_revision", "runtime_name"}).
+			AddRow(int64(7), "node-a", testAdmissionGenerationOne, stored, "applied_v2", int64(1), "live+stream-1"))
 	mock.ExpectExec(`UPDATE foghorn.admission_push_target_revisions`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), testAdmissionGenerationOne, int64(1)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -285,6 +285,111 @@ func TestReconcileActivePushTargetAuthorityRepairsSameRevisionCollision(t *testi
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReconcileActivePushTargetAuthorityKeepsGenerationRuntimeName(t *testing.T) {
+	previousEncryptor := admissionEffectEncryptor
+	t.Cleanup(func() { admissionEffectEncryptor = previousEncryptor })
+	if err := ConfigureAdmissionEffectEncryption("test-foghorn-state-key"); err != nil {
+		t.Fatal(err)
+	}
+	runtime := "live+stream-1_fw1p_" + testAdmissionGenerationOne
+	current := &ipcpb.ActivatePushTargets{
+		StreamName: runtime, SourceGeneration: testAdmissionGenerationOne, TargetRevision: 1,
+		Targets: []*ipcpb.PushTargetSpec{{TargetId: "target-1", TargetUri: "rtmp://old.example/live/key"}},
+	}
+	raw, err := proto.Marshal(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := protectAdmissionPushTargets(raw, testAdmissionTenantOne, "stream-1", testAdmissionGenerationOne)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The authority apply path knows the stream, not the per-generation buffer.
+	desired := &ipcpb.ActivatePushTargets{
+		StreamName: "live+stream-1", TenantId: testAdmissionTenantOne, TargetRevision: 2,
+		Targets: []*ipcpb.PushTargetSpec{{TargetId: "target-1", TargetUri: "rtmp://new.example/live/key"}},
+	}
+
+	mockDB, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousDB := db
+	SetDB(mockDB)
+	t.Cleanup(func() { SetDB(previousDB); _ = mockDB.Close() })
+	stored2 := &protectedActivationMatcher{tenantID: testAdmissionTenantOne, internalName: "stream-1", generation: testAdmissionGenerationOne}
+	rearmed := &protectedActivationMatcher{tenantID: testAdmissionTenantOne, internalName: "stream-1", generation: testAdmissionGenerationOne}
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`FROM foghorn.ingest_admission_effects AS effect`).
+		WithArgs(testAdmissionTenantOne, "stream-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "node_id", "source_generation", "push_targets", "state", "target_revision", "runtime_name"}).
+			AddRow(int64(7), "node-a", testAdmissionGenerationOne, stored, "applied_v2", int64(1), runtime))
+	mock.ExpectExec(`INSERT INTO foghorn.admission_push_target_revisions`).
+		WithArgs(testAdmissionTenantOne, "stream-1", "node-a", testAdmissionGenerationOne, int64(2), sqlmock.AnyArg(), stored2).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`UPDATE foghorn.ingest_admission_effects`).
+		WithArgs(rearmed, int64(2), int64(7)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	updated, err := ReconcileActivePushTargetAuthority(context.Background(), testAdmissionTenantOne, "stream-1", desired)
+	if err != nil || updated != 1 {
+		t.Fatalf("re-arm updated=%d err=%v", updated, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+	if got := rearmed.decoded.GetStreamName(); got != runtime {
+		t.Fatalf("re-armed obligation stream name = %q, want generation runtime %q", got, runtime)
+	}
+	if got := rearmed.decoded.GetSourceGeneration(); got != testAdmissionGenerationOne {
+		t.Fatalf("re-armed obligation generation = %q", got)
+	}
+}
+
+func TestReconcileActivePushTargetAuthorityNamesRuntimeForTargetlessAdmission(t *testing.T) {
+	previousEncryptor := admissionEffectEncryptor
+	t.Cleanup(func() { admissionEffectEncryptor = previousEncryptor })
+	if err := ConfigureAdmissionEffectEncryption("test-foghorn-state-key"); err != nil {
+		t.Fatal(err)
+	}
+	runtime := "live+stream-1_fw1p_" + testAdmissionGenerationOne
+	desired := &ipcpb.ActivatePushTargets{TenantId: testAdmissionTenantOne, TargetRevision: 2, MaxViewers: 50}
+
+	mockDB, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previousDB := db
+	SetDB(mockDB)
+	t.Cleanup(func() { SetDB(previousDB); _ = mockDB.Close() })
+	rearmed := &protectedActivationMatcher{tenantID: testAdmissionTenantOne, internalName: "stream-1", generation: testAdmissionGenerationOne}
+	mock.ExpectBegin()
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`FROM foghorn.ingest_admission_effects AS effect`).
+		WithArgs(testAdmissionTenantOne, "stream-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "node_id", "source_generation", "push_targets", "state", "target_revision", "runtime_name"}).
+			AddRow(int64(7), "node-a", testAdmissionGenerationOne, []byte(nil), "applied_v2", int64(0), runtime))
+	mock.ExpectExec(`INSERT INTO foghorn.admission_push_target_revisions`).
+		WithArgs(testAdmissionTenantOne, "stream-1", "node-a", testAdmissionGenerationOne, int64(2), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`UPDATE foghorn.ingest_admission_effects`).
+		WithArgs(rearmed, int64(2), int64(7)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	if _, err := ReconcileActivePushTargetAuthority(context.Background(), testAdmissionTenantOne, "stream-1", desired); err != nil {
+		t.Fatal(err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+	if got := rearmed.decoded.GetStreamName(); got != runtime {
+		t.Fatalf("re-armed obligation stream name = %q, want generation runtime %q", got, runtime)
 	}
 }
 
@@ -313,8 +418,8 @@ func TestReconcileActivePushTargetAuthorityReplacesPoisonWithEmptyAuthority(t *t
 	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`FROM foghorn.ingest_admission_effects AS effect`).
 		WithArgs(testAdmissionTenantOne, "stream-1").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "node_id", "source_generation", "push_targets", "state", "target_revision"}).
-			AddRow(int64(8), "node-a", testAdmissionGenerationOne, poisoned, "applied_v2", int64(1)))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "node_id", "source_generation", "push_targets", "state", "target_revision", "runtime_name"}).
+			AddRow(int64(8), "node-a", testAdmissionGenerationOne, poisoned, "applied_v2", int64(1), "live+stream-1"))
 	mock.ExpectExec(`INSERT INTO foghorn.admission_push_target_revisions`).
 		WithArgs(testAdmissionTenantOne, "stream-1", "node-a", testAdmissionGenerationOne, int64(2), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))

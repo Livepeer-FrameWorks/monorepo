@@ -967,7 +967,8 @@ func requeueActivePushTargetActivationsForNodeBatch(ctx context.Context, nodeID 
 }
 
 // ReconcileActivePushTargetAuthority replaces the durable desired target set
-// for every live ingest generation of one stream. The media-authority version
+// for every live ingest generation of one stream, addressed to the runtime
+// buffer recorded for that generation. The media-authority version
 // is the monotonic fence: duplicate/stale envelopes cannot re-arm older state.
 func ReconcileActivePushTargetAuthority(ctx context.Context, tenantID, internalName string, desired *ipcpb.ActivatePushTargets) (int64, error) {
 	if db == nil || desired == nil {
@@ -1012,7 +1013,15 @@ func ReconcileActivePushTargetAuthority(ctx context.Context, tenantID, internalN
 			if currentRevision > desired.GetTargetRevision() {
 				continue
 			}
+			// The edge keys the generation fence on the exact buffer that
+			// generation published into, so the name comes from the session's
+			// runtime binding, never from the per-stream authority request.
+			runtimeName := strings.TrimSpace(row.RuntimeName)
+			if runtimeName == "" {
+				return fmt.Errorf("push-target obligation for generation %s has no runtime binding", row.SourceGeneration)
+			}
 			next := proto.CloneOf(desired)
+			next.StreamName = runtimeName
 			next.SourceGeneration = row.SourceGeneration
 			if strings.TrimSpace(next.GetActivationAttempt()) == "" {
 				next.ActivationAttempt = uuid.NewString()
@@ -1062,7 +1071,7 @@ func ReconcileActivePushTargetAuthority(ctx context.Context, tenantID, internalN
 }
 
 func samePushTargetSet(left, right *ipcpb.ActivatePushTargets) bool {
-	if left == nil || right == nil || left.GetMaxViewers() != right.GetMaxViewers() || len(left.GetTargets()) != len(right.GetTargets()) {
+	if left == nil || right == nil || left.GetStreamName() != right.GetStreamName() || left.GetMaxViewers() != right.GetMaxViewers() || len(left.GetTargets()) != len(right.GetTargets()) {
 		return false
 	}
 	byID := make(map[string]*ipcpb.PushTargetSpec, len(left.GetTargets()))
