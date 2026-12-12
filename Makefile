@@ -2298,7 +2298,7 @@ verify-domain-outbox-engines:
 # a fresh load costs about a minute per distributed database.
 .PHONY: verify-yugabyte-shared-baseline-reuse
 verify-yugabyte-shared-baseline-reuse: verify-yugabyte-shared-fixture
-	@FRAMEWORKS_YUGABYTE_TEST_LAYOUT=distributed $(CONTRACT_GO_TEST) pkg yugabyte/shared-baseline-reuse -run '^TestSharedYugabyteBaselineSurvivesRowWrites$$' -count=1 -timeout 600s ./testutil/dockerpg/
+	@FRAMEWORKS_YUGABYTE_TEST_LAYOUT=distributed $(CONTRACT_GO_TEST) pkg yugabyte/shared-baseline-reuse -tags schema_verify -run '^TestSharedYugabyteBaselineSurvivesRowWrites$$' -count=1 -timeout 600s ./testutil/dockerpg/
 
 verify-yugabyte-domain-outbox-engine: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) pkg yugabyte/domain-event-outbox -tags schema_verify -run 'TestDomainEventOutbox_RealYugabyte' -count=1 -timeout 600s ./events/outbox/

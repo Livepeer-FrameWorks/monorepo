@@ -1,3 +1,5 @@
+//go:build schema_verify
+
 package dockerpg
 
 import (

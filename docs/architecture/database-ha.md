@@ -407,7 +407,7 @@ cluster for tables that hold a few hundred rows.
 | navigator        | colocated   | 11                 | 2                  |
 | periscope        | colocated   | 5                  | 1                  |
 | commodore        | colocated   | 19, plus 1 retired | 38                 |
-| foghorn          | colocated   | 21                 | 37, plus 1 retired |
+| foghorn          | colocated   | 23                 | 37, plus 1 retired |
 | purser           | colocated   | 30                 | 65                 |
 | skipper          | distributed | 0                  | 10                 |
 | lookout          | distributed | 0                  | 7                  |
