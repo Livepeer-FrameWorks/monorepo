@@ -238,21 +238,38 @@ func (s *Service) returnProviderReversal(parentCtx context.Context, in providerR
 
 // recordRefundFailure opens the refund_failed operator anomaly for a failed
 // refund; other returns record none. returnedMoney says whether Purser had
-// booked the refund and has now undone it.
+// booked the refund under its own id and has now undone it. Without that, a
+// Mollie refund total recorded under an earlier cumulative key may still
+// count the refund, so the text does not claim nothing was booked. An
+// operator's full cash refund of an invoice keeps the invoice and its refund
+// record refunded, so the text names those records instead of a returned
+// payment.
 func (s *Service) recordRefundFailure(ctx context.Context, queries *purserdb.Queries, tenantID string, in providerReversalInput, outcome reversalReturn, returnedMoney bool) error {
 	if outcome != refundFailed {
 		return nil
 	}
-	detail := "Provider refund failed before Purser booked it; the customer did not get the money back. Retry or settle the refund with the customer."
+	detail := "Provider refund failed, so the customer did not get this refund. Purser had not booked it under its own refund ID and moved no money for it; a refund total recorded under an earlier Mollie key may still count it against the payment. Check the payment, then retry or settle the refund with the customer."
 	if returnedMoney {
 		detail = "Provider refund failed after Purser booked it; the invoice payment or prepaid credit it took was returned. Retry or settle the refund with the customer."
 	}
-	evidence, err := json.Marshal(map[string]any{
+	evidenceFields := map[string]any{
 		"provider_payment_id": in.providerPaymentID,
 		"provider_charge_id":  in.providerChargeID,
 		"failure_reason":      in.reason,
 		"returned_money":      returnedMoney,
+	}
+	operatorRefund, err := queries.GetSucceededOperatorInvoiceRefundByProviderRefund(ctx, purserdb.GetSucceededOperatorInvoiceRefundByProviderRefundParams{
+		TenantID: tenantID, Provider: in.provider, ProviderPaymentID: in.providerPaymentID, ProviderRefundID: in.providerReversalID,
 	})
+	switch {
+	case err == nil:
+		detail = "Operator invoice refund failed: the customer did not receive the cash, but the invoice and its operator refund record still show refunded. Retry the refund with the customer, or reconcile the invoice and its refund record."
+		evidenceFields["operator_invoice_refund_id"] = operatorRefund.ID
+		evidenceFields["invoice_id"] = operatorRefund.InvoiceID
+	case !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("look up the operator invoice refund of %s: %w", in.providerReversalID, err)
+	}
+	evidence, err := json.Marshal(evidenceFields)
 	if err != nil {
 		return fmt.Errorf("encode refund failure evidence: %w", err)
 	}

@@ -586,6 +586,8 @@ type Querier interface {
 	// The tier and billing model of the tenant's subscription, which an operator
 	// grant applies to.
 	GetSubscriptionTierForGrant(ctx context.Context, tenantID string) (GetSubscriptionTierForGrantRow, error)
+	// The operator invoice refund Purser marked succeeded for a provider refund.
+	GetSucceededOperatorInvoiceRefundByProviderRefund(ctx context.Context, arg GetSucceededOperatorInvoiceRefundByProviderRefundParams) (GetSucceededOperatorInvoiceRefundByProviderRefundRow, error)
 	// grant_expires_at bounds admission only for a grant that recorded its assigned
 	// tier, which the expiry sweep must restore. A row without that assignment has
 	// nothing to restore once expired: collection readiness alone decides, and the
@@ -1098,8 +1100,9 @@ type Querier interface {
 	// A polled provider conflict is durable operator work before its scan cursor advances.
 	RecordPolledSettlementConflict(ctx context.Context, arg RecordPolledSettlementConflictParams) (uuid.UUID, error)
 	// Opens an operator anomaly for a provider refund that failed: the customer
-	// did not get the money back, and Purser returned what the refund booked. A
-	// redelivered failure leaves the anomaly as the operator left it.
+	// did not get the money back, and Purser returned what the refund had booked
+	// under its own id. A redelivered failure leaves the anomaly as the operator
+	// left it.
 	RecordProviderRefundFailedAnomaly(ctx context.Context, arg RecordProviderRefundFailedAnomalyParams) error
 	RecordProviderValuationFailure(ctx context.Context, arg RecordProviderValuationFailureParams) error
 	RecordSettledCompensationRefund(ctx context.Context, arg RecordSettledCompensationRefundParams) error

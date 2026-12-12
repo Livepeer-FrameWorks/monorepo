@@ -1657,8 +1657,9 @@ type RecordProviderRefundFailedAnomalyParams struct {
 }
 
 // Opens an operator anomaly for a provider refund that failed: the customer
-// did not get the money back, and Purser returned what the refund booked. A
-// redelivered failure leaves the anomaly as the operator left it.
+// did not get the money back, and Purser returned what the refund had booked
+// under its own id. A redelivered failure leaves the anomaly as the operator
+// left it.
 func (q *Queries) RecordProviderRefundFailedAnomaly(ctx context.Context, arg RecordProviderRefundFailedAnomalyParams) error {
 	_, err := q.db.ExecContext(ctx, recordProviderRefundFailedAnomaly,
 		arg.TenantID,

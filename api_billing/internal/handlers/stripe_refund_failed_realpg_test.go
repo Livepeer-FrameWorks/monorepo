@@ -5,6 +5,7 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,6 +42,52 @@ WHERE kind = 'refund_failed' AND reference_type = 'payment_reversal' AND referen
 	return open
 }
 
+// refundFailedAnomalyDetail is the operator text of a refund's refund_failed anomaly.
+func refundFailedAnomalyDetail(t *testing.T, db *sql.DB, refundID string) string {
+	t.Helper()
+	var detail string
+	if err := db.QueryRow(`SELECT detail FROM purser.crypto_accounting_anomalies
+WHERE kind = 'refund_failed' AND reference_type = 'payment_reversal' AND reference_id = $1`, refundID).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	return detail
+}
+
+// A failed refund of a full operator cash refund of an invoice leaves the invoice and its refund record refunded:
+// the anomaly says the operator refund failed, the customer has no cash and both records still show refunded.
+func TestStripeOperatorInvoiceRefundFailedNamesTheRefundedRecords_RealPG(t *testing.T) {
+	db := startPurserUsageRealPG(t)
+	storeRate(t, db, "USD", time.Now().AddDate(0, 0, -1), "1.2500")
+	c := newFailedCharge(t, db, "stripe")
+	reference := c.customerStartsPayment(t)
+	c.settle(t, "stripe", reference)
+	chargeID := "ch_" + reference
+	mapStripeCharge(t, db, chargeID, c.tenant, reference)
+	if _, err := db.Exec(`INSERT INTO purser.operator_invoice_refunds(id,tenant_id,invoice_id,payment_id,provider,provider_payment_id,amount_minor,currency,reason,actor_id,source_snapshot,review_fingerprint,status,provider_refund_id)
+SELECT gen_random_uuid(), $1::uuid, $2::uuid, payment.id, 'stripe', $3, 2500, 'USD', 'customer asked', 'operator', '{}'::jsonb, 'fingerprint', 'succeeded', 're_operator'
+FROM purser.billing_payments payment WHERE payment.tx_id = $3`, c.tenant, c.invoice, reference); err != nil {
+		t.Fatal(err)
+	}
+
+	stripeReversalEvent(t, c.service, chargeID, reference, "charge.refunded", "re_operator", "", 2500)
+	if status := invoiceStatus(t, db, c.invoice); status != "refunded" {
+		t.Fatalf("operator-refunded invoice is %s, want refunded", status)
+	}
+	stripeRefundFailed(t, c.service, chargeID, reference, "re_operator", 2500)
+	if status := invoiceStatus(t, db, c.invoice); status != "refunded" {
+		t.Fatalf("invoice after the operator refund failed is %s, want refunded", status)
+	}
+	detail := refundFailedAnomalyDetail(t, db, "re_operator")
+	for _, want := range []string{"Operator invoice refund failed", "did not receive the cash", "still show refunded"} {
+		if !strings.Contains(detail, want) {
+			t.Fatalf("anomaly %q lacks %q", detail, want)
+		}
+	}
+	if strings.Contains(detail, "was returned") {
+		t.Fatalf("anomaly %q claims the payment was returned", detail)
+	}
+}
+
 // A refund that fails after Purser booked it never paid the customer: the invoice payment counts again and the
 // invoice is paid again, once however often the failure is delivered. The reversal ends failed and flagged, an
 // operator anomaly opens, and a late succeeded delivery of the same refund moves no money.
@@ -69,6 +116,9 @@ func TestStripeRefundFailedRestoresInvoicePayment_RealPG(t *testing.T) {
 		if open := refundFailedAnomalies(t, db, "re_fails"); open != 1 {
 			t.Fatalf("open refund_failed anomalies = %d, want 1", open)
 		}
+		if detail := refundFailedAnomalyDetail(t, db, "re_fails"); !strings.Contains(detail, "after Purser booked it") {
+			t.Fatalf("anomaly for a booked refund that failed = %q", detail)
+		}
 	}
 
 	stripeReversalEvent(t, c.service, chargeID, reference, "charge.refunded", "re_fails", "", 2500)
@@ -94,6 +144,12 @@ func TestStripeRefundFailedBeforeItWasBookedMovesNoMoney_RealPG(t *testing.T) {
 	}
 	if open := refundFailedAnomalies(t, db, "re_early_failure"); open != 1 {
 		t.Fatalf("open refund_failed anomalies = %d, want 1", open)
+	}
+	// Purser cannot tell here whether a refund total recorded under another key already counted this refund, so the
+	// anomaly does not claim that nothing was booked.
+	if detail := refundFailedAnomalyDetail(t, db, "re_early_failure"); !strings.Contains(detail, "had not booked it under its own refund ID") ||
+		strings.Contains(detail, "before Purser booked it") {
+		t.Fatalf("anomaly for a refund failed before it was booked = %q", detail)
 	}
 	stripeReversalEvent(t, c.service, chargeID, reference, "charge.refunded", "re_early_failure", "", 2500)
 	if payment, invoice := reversedCents(t, db, reference); payment != 0 || invoice != 0 || invoiceStatus(t, db, c.invoice) != "paid" {

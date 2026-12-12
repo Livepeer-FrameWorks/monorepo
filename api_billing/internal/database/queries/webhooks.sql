@@ -885,8 +885,9 @@ ON CONFLICT (kind, reference_type, reference_id) DO NOTHING;
 
 -- name: RecordProviderRefundFailedAnomaly :exec
 -- Opens an operator anomaly for a provider refund that failed: the customer
--- did not get the money back, and Purser returned what the refund booked. A
--- redelivered failure leaves the anomaly as the operator left it.
+-- did not get the money back, and Purser returned what the refund had booked
+-- under its own id. A redelivered failure leaves the anomaly as the operator
+-- left it.
 INSERT INTO purser.crypto_accounting_anomalies (
     tenant_id, kind, network, reference_type, reference_id,
     amount_cents, currency, detail, evidence_json

@@ -59,3 +59,13 @@ SELECT id::text FROM purser.operator_invoice_refunds WHERE tenant_id=sqlc.arg(te
 -- name: RecordOperatorInvoiceRefundError :exec
 UPDATE purser.operator_invoice_refunds SET last_error=sqlc.arg(message)::text,updated_at=NOW()
 WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND id=sqlc.arg(request_id)::text::uuid AND status<>'succeeded';
+
+-- name: GetSucceededOperatorInvoiceRefundByProviderRefund :one
+-- The operator invoice refund Purser marked succeeded for a provider refund.
+SELECT id::text AS id, invoice_id::text AS invoice_id
+FROM purser.operator_invoice_refunds
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND provider = sqlc.arg(provider)::text
+  AND provider_payment_id = sqlc.arg(provider_payment_id)::text
+  AND provider_refund_id = sqlc.arg(provider_refund_id)::text
+  AND status = 'succeeded';

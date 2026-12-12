@@ -158,6 +158,41 @@ func (q *Queries) GetOperatorInvoiceRefundSource(ctx context.Context, arg GetOpe
 	return source, err
 }
 
+const getSucceededOperatorInvoiceRefundByProviderRefund = `-- name: GetSucceededOperatorInvoiceRefundByProviderRefund :one
+SELECT id::text AS id, invoice_id::text AS invoice_id
+FROM purser.operator_invoice_refunds
+WHERE tenant_id = $1::text::uuid
+  AND provider = $2::text
+  AND provider_payment_id = $3::text
+  AND provider_refund_id = $4::text
+  AND status = 'succeeded'
+`
+
+type GetSucceededOperatorInvoiceRefundByProviderRefundParams struct {
+	TenantID          string `db:"tenant_id" json:"tenant_id"`
+	Provider          string `db:"provider" json:"provider"`
+	ProviderPaymentID string `db:"provider_payment_id" json:"provider_payment_id"`
+	ProviderRefundID  string `db:"provider_refund_id" json:"provider_refund_id"`
+}
+
+type GetSucceededOperatorInvoiceRefundByProviderRefundRow struct {
+	ID        string `db:"id" json:"id"`
+	InvoiceID string `db:"invoice_id" json:"invoice_id"`
+}
+
+// The operator invoice refund Purser marked succeeded for a provider refund.
+func (q *Queries) GetSucceededOperatorInvoiceRefundByProviderRefund(ctx context.Context, arg GetSucceededOperatorInvoiceRefundByProviderRefundParams) (GetSucceededOperatorInvoiceRefundByProviderRefundRow, error) {
+	row := q.db.QueryRowContext(ctx, getSucceededOperatorInvoiceRefundByProviderRefund,
+		arg.TenantID,
+		arg.Provider,
+		arg.ProviderPaymentID,
+		arg.ProviderRefundID,
+	)
+	var i GetSucceededOperatorInvoiceRefundByProviderRefundRow
+	err := row.Scan(&i.ID, &i.InvoiceID)
+	return i, err
+}
+
 const holdOperatorRefundInvoice = `-- name: HoldOperatorRefundInvoice :execrows
 UPDATE purser.billing_invoices SET status='manual_review',updated_at=NOW() WHERE tenant_id=$1::text::uuid AND id=$2::text::uuid AND status='paid'
 `
