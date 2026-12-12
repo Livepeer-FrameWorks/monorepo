@@ -13,6 +13,11 @@ import (
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 )
 
+var (
+	adjustmentReference = "4f1c2b8e-9d3a-4c6b-8e2f-1a7d5c3b9e40"
+	adjustmentKind      = "contract_adjustment"
+)
+
 func TestSetClusterPricingGuards(t *testing.T) {
 	t.Run("empty cluster", func(t *testing.T) {
 		s := newGuardServer(t)
@@ -33,8 +38,9 @@ func TestSetClusterPricingGuards(t *testing.T) {
 	})
 }
 
-// AdjustBalance records a non-reference adjustment: ensure the balance row,
-// mutate it, and write the ledger entry — all in one tx. A negative adjustment
+// AdjustBalance records a referenced adjustment: ensure the balance row, write
+// the ledger entry keyed by its reference, mutate the balance and store the
+// balance after it, all in one tx. A negative adjustment
 // is type "adjustment" and skips the top-up reactivation path entirely.
 func TestAdjustBalanceNegativeAdjustment(t *testing.T) {
 	s, mock := newReadServer(t, true)
@@ -42,9 +48,11 @@ func TestAdjustBalanceNegativeAdjustment(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectExec(`INSERT INTO purser\.prepaid_balances`).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`INSERT INTO purser\.balance_transactions`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectQuery(`UPDATE purser\.prepaid_balances\s+SET balance_cents = balance_cents \+ \$1`).
 		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(900)))
-	mock.ExpectExec(`INSERT INTO purser\.balance_transactions`).
+	mock.ExpectExec(`UPDATE purser\.balance_transactions`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -52,6 +60,7 @@ func TestAdjustBalanceNegativeAdjustment(t *testing.T) {
 		TenantId:    "tenant-1",
 		AmountCents: -100,
 		Description: "manual correction",
+		ReferenceId: &adjustmentReference, ReferenceType: &adjustmentKind,
 	})
 	if err != nil {
 		t.Fatalf("AdjustBalance: %v", err)
@@ -79,11 +88,13 @@ func TestAdjustBalancePositiveRefundChecksReactivation(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"status", "billing_model"}).AddRow("active", "prepaid"))
 	mock.ExpectExec(`INSERT INTO purser\.prepaid_balances`).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`INSERT INTO purser\.balance_transactions`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectQuery(`UPDATE purser\.prepaid_balances`).
 		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(200)))
 	mock.ExpectQuery(`-- name: LockPrepaidBalanceCents`).
 		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(200)))
-	mock.ExpectExec(`INSERT INTO purser\.balance_transactions`).
+	mock.ExpectExec(`UPDATE purser\.balance_transactions`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -91,6 +102,7 @@ func TestAdjustBalancePositiveRefundChecksReactivation(t *testing.T) {
 		TenantId:    "tenant-1",
 		AmountCents: 200,
 		Description: "goodwill credit",
+		ReferenceId: &adjustmentReference, ReferenceType: &adjustmentKind,
 	})
 	if err != nil {
 		t.Fatalf("AdjustBalance: %v", err)
@@ -109,6 +121,8 @@ func TestAdjustBalanceNoBalanceRow(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectExec(`INSERT INTO purser\.prepaid_balances`).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`INSERT INTO purser\.balance_transactions`).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(uuid.New()))
 	mock.ExpectQuery(`UPDATE purser\.prepaid_balances`).
 		WillReturnError(sqlmockNoRows())
 	mock.ExpectRollback()
@@ -117,6 +131,7 @@ func TestAdjustBalanceNoBalanceRow(t *testing.T) {
 		TenantId:    "tenant-1",
 		AmountCents: -100,
 		Description: "x",
+		ReferenceId: &adjustmentReference, ReferenceType: &adjustmentKind,
 	})
 	if status.Code(err) != codes.NotFound {
 		t.Fatalf("err = %v, want NotFound", err)

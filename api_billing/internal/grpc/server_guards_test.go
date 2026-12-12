@@ -109,6 +109,25 @@ func TestMethodInputGuards(t *testing.T) {
 			_, err := s.AdjustBalance(ctx, &purserpb.AdjustBalanceRequest{TenantId: "t1"})
 			return err
 		}, codes.InvalidArgument},
+		// A balance call without a reference would apply twice when re-sent.
+		{"TopupBalance without reference", func(s *PurserServer) error {
+			_, err := s.TopupBalance(ctx, &purserpb.TopupBalanceRequest{TenantId: "t1", AmountCents: 100, Description: "x"})
+			return err
+		}, codes.InvalidArgument},
+		{"DeductBalance without reference type", func(s *PurserServer) error {
+			id := "11111111-1111-1111-1111-111111111111"
+			_, err := s.DeductBalance(ctx, &purserpb.DeductBalanceRequest{TenantId: "t1", AmountCents: 100, Description: "x", ReferenceId: &id})
+			return err
+		}, codes.InvalidArgument},
+		{"AdjustBalance without reference", func(s *PurserServer) error {
+			_, err := s.AdjustBalance(ctx, &purserpb.AdjustBalanceRequest{TenantId: "t1", AmountCents: -100, Description: "x"})
+			return err
+		}, codes.InvalidArgument},
+		{"AdjustBalance reference that is not a UUID", func(s *PurserServer) error {
+			id, kind := "invoice-7", "operator_adjustment"
+			_, err := s.AdjustBalance(ctx, &purserpb.AdjustBalanceRequest{TenantId: "t1", AmountCents: -100, Description: "x", ReferenceId: &id, ReferenceType: &kind})
+			return err
+		}, codes.InvalidArgument},
 
 		// Prepaid reads.
 		{"GetPrepaidBalance empty tenant", func(s *PurserServer) error {

@@ -126,17 +126,26 @@ func TestPrepaidBalanceRepository_RealPG(t *testing.T) { //nolint:funlen // One 
 		t.Fatalf("balance/status/ledger/outbox = %d/%s/%d/%d", balance, subscriptionStatus, ledgerRows, outboxRows)
 	}
 
+	if _, err := server.AdjustBalance(ctx, &purserpb.AdjustBalanceRequest{
+		TenantId: tenantID, AmountCents: 25, Description: "contract adjustment",
+	}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("unreferenced adjustment = %v, want InvalidArgument", err)
+	}
+	adjustmentReference, adjustmentKind := uuid.NewString(), "contract_adjustment"
 	adjusted, err := server.AdjustBalance(ctx, &purserpb.AdjustBalanceRequest{
 		TenantId: tenantID, AmountCents: 25, Description: "contract adjustment",
+		ReferenceId: &adjustmentReference, ReferenceType: &adjustmentKind,
 	})
 	if err != nil {
-		t.Fatalf("unreferenced adjustment: %v", err)
+		t.Fatalf("referenced adjustment: %v", err)
 	}
 	if adjusted.GetBalanceAfterCents() != 775 || adjusted.GetTransactionType() != "refund" {
 		t.Fatalf("adjustment = %+v", adjusted)
 	}
+	usageReference, usageKind := uuid.NewString(), "usage_record"
 	if _, err := server.DeductBalance(ctx, &purserpb.DeductBalanceRequest{
 		TenantId: tenantID, AmountCents: 30, Description: "recent usage",
+		ReferenceId: &usageReference, ReferenceType: &usageKind,
 	}); err != nil {
 		t.Fatalf("usage deduction: %v", err)
 	}
@@ -209,8 +218,10 @@ func TestPrepaidBalanceRepository_RealPG(t *testing.T) { //nolint:funlen // One 
 	`); err != nil {
 		t.Fatal(err)
 	}
+	failureReference, failureKind := uuid.NewString(), "contract_adjustment"
 	_, err = server.AdjustBalance(ctx, &purserpb.AdjustBalanceRequest{
 		TenantId: tenantID, AmountCents: 5, Description: "force-ledger-failure",
+		ReferenceId: &failureReference, ReferenceType: &failureKind,
 	})
 	if status.Code(err) != codes.Internal {
 		t.Fatalf("forced ledger failure = %v, want Internal", err)

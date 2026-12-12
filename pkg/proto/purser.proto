@@ -1507,6 +1507,8 @@ message TopupBalanceRequest {
   reserved 3;
   reserved "currency";
   string description = 4;               // e.g., "Crypto top-up: 0.1 ETH"
+  // Required: reference_id (a UUID) and reference_type key the change, so a
+  // re-sent call returns the first receipt instead of moving the balance again.
   optional string reference_id = 5;     // e.g., crypto_wallet_id
   optional string reference_type = 6;   // e.g., "crypto_payment"
 }
@@ -1517,6 +1519,8 @@ message DeductBalanceRequest {
   reserved 3;
   reserved "currency";
   string description = 4;               // e.g., "Usage: 2.5 viewer-hours @ EUR 0.01/hr"
+  // Required: reference_id (a UUID) and reference_type key the change, so a
+  // re-sent call returns the first receipt instead of moving the balance again.
   optional string reference_id = 5;     // e.g., usage_record_id
   optional string reference_type = 6;   // e.g., "usage_record"
 }
@@ -1527,6 +1531,8 @@ message AdjustBalanceRequest {
   reserved 3;
   reserved "currency";
   string description = 4;               // Required - reason for adjustment
+  // Required: reference_id (a UUID) and reference_type key the change, so a
+  // re-sent call returns the first receipt instead of moving the balance again.
   optional string reference_id = 5;
   optional string reference_type = 6;
   // The tenant's latest staff refund request. An operator credit to a tenant

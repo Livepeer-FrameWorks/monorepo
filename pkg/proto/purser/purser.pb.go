@@ -9055,12 +9055,14 @@ func (x *GetPrepaidBalanceRequest) GetTenantId() string {
 }
 
 type TopupBalanceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	AmountCents   int64                  `protobuf:"varint,2,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"`            // EUR cents to add (must be positive)
-	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`                                // e.g., "Crypto top-up: 0.1 ETH"
-	ReferenceId   *string                `protobuf:"bytes,5,opt,name=reference_id,json=referenceId,proto3,oneof" json:"reference_id,omitempty"`       // e.g., crypto_wallet_id
-	ReferenceType *string                `protobuf:"bytes,6,opt,name=reference_type,json=referenceType,proto3,oneof" json:"reference_type,omitempty"` // e.g., "crypto_payment"
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	TenantId    string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	AmountCents int64                  `protobuf:"varint,2,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"` // EUR cents to add (must be positive)
+	Description string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`                     // e.g., "Crypto top-up: 0.1 ETH"
+	// Required: reference_id (a UUID) and reference_type key the change, so a
+	// re-sent call returns the first receipt instead of moving the balance again.
+	ReferenceId   *string `protobuf:"bytes,5,opt,name=reference_id,json=referenceId,proto3,oneof" json:"reference_id,omitempty"`       // e.g., crypto_wallet_id
+	ReferenceType *string `protobuf:"bytes,6,opt,name=reference_type,json=referenceType,proto3,oneof" json:"reference_type,omitempty"` // e.g., "crypto_payment"
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9131,12 +9133,14 @@ func (x *TopupBalanceRequest) GetReferenceType() string {
 }
 
 type DeductBalanceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	AmountCents   int64                  `protobuf:"varint,2,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"`            // EUR cents to deduct (must be positive, will be stored as negative)
-	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`                                // e.g., "Usage: 2.5 viewer-hours @ EUR 0.01/hr"
-	ReferenceId   *string                `protobuf:"bytes,5,opt,name=reference_id,json=referenceId,proto3,oneof" json:"reference_id,omitempty"`       // e.g., usage_record_id
-	ReferenceType *string                `protobuf:"bytes,6,opt,name=reference_type,json=referenceType,proto3,oneof" json:"reference_type,omitempty"` // e.g., "usage_record"
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	TenantId    string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	AmountCents int64                  `protobuf:"varint,2,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"` // EUR cents to deduct (must be positive, will be stored as negative)
+	Description string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`                     // e.g., "Usage: 2.5 viewer-hours @ EUR 0.01/hr"
+	// Required: reference_id (a UUID) and reference_type key the change, so a
+	// re-sent call returns the first receipt instead of moving the balance again.
+	ReferenceId   *string `protobuf:"bytes,5,opt,name=reference_id,json=referenceId,proto3,oneof" json:"reference_id,omitempty"`       // e.g., usage_record_id
+	ReferenceType *string `protobuf:"bytes,6,opt,name=reference_type,json=referenceType,proto3,oneof" json:"reference_type,omitempty"` // e.g., "usage_record"
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9207,12 +9211,14 @@ func (x *DeductBalanceRequest) GetReferenceType() string {
 }
 
 type AdjustBalanceRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	AmountCents   int64                  `protobuf:"varint,2,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"` // EUR cents; positive (credit) or negative (debit)
-	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`                     // Required - reason for adjustment
-	ReferenceId   *string                `protobuf:"bytes,5,opt,name=reference_id,json=referenceId,proto3,oneof" json:"reference_id,omitempty"`
-	ReferenceType *string                `protobuf:"bytes,6,opt,name=reference_type,json=referenceType,proto3,oneof" json:"reference_type,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	TenantId    string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	AmountCents int64                  `protobuf:"varint,2,opt,name=amount_cents,json=amountCents,proto3" json:"amount_cents,omitempty"` // EUR cents; positive (credit) or negative (debit)
+	Description string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`                     // Required - reason for adjustment
+	// Required: reference_id (a UUID) and reference_type key the change, so a
+	// re-sent call returns the first receipt instead of moving the balance again.
+	ReferenceId   *string `protobuf:"bytes,5,opt,name=reference_id,json=referenceId,proto3,oneof" json:"reference_id,omitempty"`
+	ReferenceType *string `protobuf:"bytes,6,opt,name=reference_type,json=referenceType,proto3,oneof" json:"reference_type,omitempty"`
 	// The tenant's latest staff refund request. An operator credit to a tenant
 	// with staff refunds must name it, which confirms that the credit doesn't
 	// reimburse a refunded purchase.

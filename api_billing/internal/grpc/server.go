@@ -5205,6 +5205,15 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 	referenceID, referenceType *string,
 	credit *operatorCredit,
 ) (*purserpb.BalanceTransaction, error) {
+	// The reference is the call's idempotency key: a re-sent call with it
+	// returns the first receipt, while a call without one would move the
+	// balance again.
+	if referenceID == nil || strings.TrimSpace(*referenceID) == "" || referenceType == nil || strings.TrimSpace(*referenceType) == "" {
+		return nil, status.Error(codes.InvalidArgument, "reference_id and reference_type are required so a re-sent balance change applies once")
+	}
+	if _, err := uuid.Parse(*referenceID); err != nil {
+		return nil, status.Error(codes.InvalidArgument, "reference_id must be a UUID")
+	}
 	reason := description
 	if credit != nil && credit.separateFromRefund != "" {
 		reason += " (separate from refund " + credit.separateFromRefund + ")"
@@ -5218,10 +5227,7 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 			actorID = sql.NullString{String: userID, Valid: true}
 		}
 	}
-	evidenceRef := sql.NullString{}
-	if referenceID != nil && *referenceID != "" {
-		evidenceRef = sql.NullString{String: *referenceID, Valid: true}
-	}
+	evidenceRef := sql.NullString{String: *referenceID, Valid: true}
 	txUUID := uuid.New()
 	txID := txUUID.String()
 	now := time.Now()
@@ -5258,48 +5264,42 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 			return txStatusErrorf(err, codes.Internal, "failed to initialize balance")
 		}
 
-		insertedWithReference := false
-
-		if referenceID != nil && referenceType != nil {
-			// Idempotency: use ON CONFLICT DO NOTHING so we can safely query in-tx
-			// without aborting the transaction.
-			_, insertErr := queries.InsertReferencedBalanceTransaction(ctx, purserdb.InsertReferencedBalanceTransactionParams{
-				ID: txUUID, TenantID: tenantID, AmountCents: amountCents, TransactionType: txType,
-				Description: sql.NullString{String: description, Valid: true}, ReferenceID: *referenceID,
-				ReferenceType: sql.NullString{String: *referenceType, Valid: true},
-				ActorKind:     sql.NullString{String: actorKind, Valid: true}, ActorID: actorID,
-				Reason: sql.NullString{String: reason, Valid: true}, EvidenceRef: evidenceRef,
-				CreatedAt: sql.NullTime{Time: now, Valid: true},
-			})
-			if insertErr != nil {
-				if !errors.Is(insertErr, sql.ErrNoRows) {
-					s.logger.WithError(insertErr).Error("Failed to insert balance transaction")
-					return txStatusErrorf(insertErr, codes.Internal, "failed to record transaction")
-				}
-
-				// Conflict: return the existing transaction (and do NOT mutate balance again).
-				existing, scanErr := queries.GetBalanceTransactionByReference(ctx, purserdb.GetBalanceTransactionByReferenceParams{
-					TenantID: tenantID, ReferenceType: sql.NullString{String: *referenceType, Valid: true}, ReferenceID: *referenceID,
-				})
-				if scanErr != nil {
-					if errors.Is(scanErr, sql.ErrNoRows) {
-						return status.Error(codes.Internal, "duplicate transaction detected but existing record missing")
-					}
-					s.logger.WithError(scanErr).Error("Failed to load existing balance transaction")
-					return txStatusErrorf(scanErr, codes.Internal, "failed to load existing transaction")
-				}
-
-				if existing.AmountCents != amountCents || existing.TransactionType != txType || existing.Description != description {
-					return billingStatusWithMessage(codes.AlreadyExists, "BALANCE_REFERENCE_CONFLICT", "This balance reference already records a different adjustment. Inspect the original receipt before creating another adjustment.").Err()
-				}
-
-				// The balance-row ensure above must not persist on this path, so the
-				// sentinel makes the helper roll back instead of commit.
-				existingTxn = balanceTransactionFromReferenceRow(existing)
-				return errBalanceTransactionExists
+		// Idempotency: use ON CONFLICT DO NOTHING so we can safely query in-tx
+		// without aborting the transaction.
+		_, insertErr := queries.InsertReferencedBalanceTransaction(ctx, purserdb.InsertReferencedBalanceTransactionParams{
+			ID: txUUID, TenantID: tenantID, AmountCents: amountCents, TransactionType: txType,
+			Description: sql.NullString{String: description, Valid: true}, ReferenceID: *referenceID,
+			ReferenceType: sql.NullString{String: *referenceType, Valid: true},
+			ActorKind:     sql.NullString{String: actorKind, Valid: true}, ActorID: actorID,
+			Reason: sql.NullString{String: reason, Valid: true}, EvidenceRef: evidenceRef,
+			CreatedAt: sql.NullTime{Time: now, Valid: true},
+		})
+		if insertErr != nil {
+			if !errors.Is(insertErr, sql.ErrNoRows) {
+				s.logger.WithError(insertErr).Error("Failed to insert balance transaction")
+				return txStatusErrorf(insertErr, codes.Internal, "failed to record transaction")
 			}
 
-			insertedWithReference = true
+			// Conflict: return the existing transaction (and do NOT mutate balance again).
+			existing, scanErr := queries.GetBalanceTransactionByReference(ctx, purserdb.GetBalanceTransactionByReferenceParams{
+				TenantID: tenantID, ReferenceType: sql.NullString{String: *referenceType, Valid: true}, ReferenceID: *referenceID,
+			})
+			if scanErr != nil {
+				if errors.Is(scanErr, sql.ErrNoRows) {
+					return status.Error(codes.Internal, "duplicate transaction detected but existing record missing")
+				}
+				s.logger.WithError(scanErr).Error("Failed to load existing balance transaction")
+				return txStatusErrorf(scanErr, codes.Internal, "failed to load existing transaction")
+			}
+
+			if existing.AmountCents != amountCents || existing.TransactionType != txType || existing.Description != description {
+				return billingStatusWithMessage(codes.AlreadyExists, "BALANCE_REFERENCE_CONFLICT", "This balance reference already records a different adjustment. Inspect the original receipt before creating another adjustment.").Err()
+			}
+
+			// The balance-row ensure above must not persist on this path, so the
+			// sentinel makes the helper roll back instead of commit.
+			existingTxn = balanceTransactionFromReferenceRow(existing)
+			return errBalanceTransactionExists
 		}
 
 		// A retry of a recorded credit returned its receipt above, so only a
@@ -5327,46 +5327,17 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 			}
 		}
 
-		if insertedWithReference {
-			_, err = queries.SetBalanceTransactionResult(ctx, purserdb.SetBalanceTransactionResultParams{
-				BalanceAfterCents: newBalance, ID: txUUID,
-			})
-			if err != nil {
-				s.logger.WithError(err).Error("Failed to update balance transaction")
-				return txStatusErrorf(err, codes.Internal, "failed to record transaction")
-			}
-		} else {
-			referenceIDValue := sql.NullString{}
-			if referenceID != nil && *referenceID != "" {
-				referenceIDValue = sql.NullString{String: *referenceID, Valid: true}
-			}
-			referenceTypeValue := sql.NullString{}
-			if referenceType != nil && *referenceType != "" {
-				referenceTypeValue = sql.NullString{String: *referenceType, Valid: true}
-			}
-			err = queries.InsertBalanceTransaction(ctx, purserdb.InsertBalanceTransactionParams{
-				ID: txUUID, TenantID: tenantID, AmountCents: amountCents, BalanceAfterCents: newBalance,
-				TransactionType: txType, Description: sql.NullString{String: description, Valid: true},
-				ReferenceID: referenceIDValue, ReferenceType: referenceTypeValue,
-				ActorKind: sql.NullString{String: actorKind, Valid: true}, ActorID: actorID,
-				Reason: sql.NullString{String: description, Valid: true}, EvidenceRef: evidenceRef,
-				CreatedAt: sql.NullTime{Time: now, Valid: true},
-			})
-			if err != nil {
-				s.logger.WithError(err).Error("Failed to insert transaction")
-				return txStatusErrorf(err, codes.Internal, "failed to record transaction")
-			}
+		_, err = queries.SetBalanceTransactionResult(ctx, purserdb.SetBalanceTransactionResultParams{
+			BalanceAfterCents: newBalance, ID: txUUID,
+		})
+		if err != nil {
+			s.logger.WithError(err).Error("Failed to update balance transaction")
+			return txStatusErrorf(err, codes.Internal, "failed to record transaction")
 		}
 
 		if txType == "topup" && amountCents > 0 {
-			topupID := ""
-			if referenceID != nil {
-				topupID = *referenceID
-			}
+			topupID := *referenceID
 			creditedTopupID := topupID
-			if creditedTopupID == "" {
-				creditedTopupID = txID
-			}
 			creditedEvent, buildErr := billingevents.New(tenantID, creditedTopupID, &publicv1.TopupCredited{
 				TopupId: creditedTopupID, Amount: &publicv1.Money{AmountMinor: amountCents, Currency: currency},
 			}, s.domainActor(ctx))
