@@ -31,10 +31,10 @@ const (
 // edgeRolloutExpectation is what one cluster's edges should run: the release
 // target Quartermaster holds and the component versions of that release.
 type edgeRolloutExpectation struct {
-	ClusterID     string
-	TargetRelease string // channel:version, as Foghorn records it
-	Paused        bool
-	Components    map[string]string
+	ClusterID     string            `json:"cluster_id"`
+	TargetRelease string            `json:"target_release"` // channel:version, as Foghorn records it
+	Paused        bool              `json:"paused"`
+	Components    map[string]string `json:"expected_component_versions"`
 }
 
 // edgeRolloutSource is what the rollout check reads: the expectation and the
@@ -58,25 +58,28 @@ const (
 )
 
 type edgeNodeRollout struct {
-	ClusterID string
-	NodeID    string
-	State     edgeNodeRolloutState
-	Phase     string
-	LastError string
-	Deadline  string
+	ClusterID  string                   `json:"cluster_id"`
+	NodeID     string                   `json:"node_id"`
+	State      edgeNodeRolloutState     `json:"state"`
+	Phase      string                   `json:"phase,omitempty"`
+	LastError  string                   `json:"last_error,omitempty"`
+	Deadline   string                   `json:"deadline,omitempty"`
+	Connected  bool                     `json:"connected"`
+	Components map[string]string        `json:"reported_component_versions,omitempty"`
+	Artifacts  *edgeArtifactObservation `json:"artifacts,omitempty"`
 	// Behind lists "component current->want" for each expected component the
 	// node does not report at the target version.
-	Behind []string
+	Behind []string `json:"behind,omitempty"`
 	// Reported is false for a node Foghorn did not report at all; Attempt is
 	// nil when the Foghorn that reported it predates attempt reporting.
-	Reported bool
-	Attempt  *foghorncontrolpb.NodeUpdateAttemptStatus
+	Reported bool                                      `json:"reported"`
+	Attempt  *foghorncontrolpb.NodeUpdateAttemptStatus `json:"attempt,omitempty"`
 	// MistProof is the node's newest check of its installed MistServer; nil
 	// from a Helmsman or Foghorn that does not report one.
-	MistProof *foghorncontrolpb.NodeMistPackageProof
+	MistProof *foghorncontrolpb.NodeMistPackageProof `json:"mist_package_proof,omitempty"`
 	// HostProfile is the node's host profile convergence, apart from its
 	// release; nil from a Foghorn that predates host profiles.
-	HostProfile *foghorncontrolpb.NodeHostProfile
+	HostProfile *foghorncontrolpb.NodeHostProfile `json:"host_profile,omitempty"`
 }
 
 // mistProofFails reports whether the installed MistServer did not match its
@@ -219,6 +222,7 @@ func evaluateEdgeNode(exp edgeRolloutExpectation, status *foghorncontrolpb.NodeU
 		LastError:   status.GetLastError(),
 		Deadline:    status.GetPhaseDeadline(),
 		Reported:    true,
+		Connected:   status.GetConnected(),
 		Attempt:     status.GetAttempt(),
 		MistProof:   status.GetMistPackageProof(),
 		HostProfile: status.GetHostProfile(),
@@ -227,6 +231,7 @@ func evaluateEdgeNode(exp edgeRolloutExpectation, status *foghorncontrolpb.NodeU
 	for _, cv := range status.GetComponentVersions() {
 		reported[cv.GetComponent()] = cv.GetVersion()
 	}
+	node.Components = reported
 	components := make([]string, 0, len(exp.Components))
 	for component := range exp.Components {
 		components = append(components, component)
@@ -507,6 +512,33 @@ func reportEdgeRollout(w io.Writer, outcome edgeRolloutOutcome, waited time.Dura
 	return nil
 }
 
+func reportEdgeRolloutJSON(w io.Writer, outcome edgeRolloutOutcome) error {
+	type clusterObservation struct {
+		Expectation edgeRolloutExpectation `json:"expectation"`
+		Nodes       []edgeNodeRollout      `json:"nodes"`
+		Error       string                 `json:"error,omitempty"`
+	}
+	clusters := make([]clusterObservation, 0, len(outcome.Clusters))
+	for _, c := range outcome.Clusters {
+		entry := clusterObservation{Expectation: c.Expectation, Nodes: c.Nodes}
+		if c.Err != nil {
+			entry.Error = c.Err.Error()
+		}
+		clusters = append(clusters, entry)
+	}
+	if err := json.NewEncoder(w).Encode(struct {
+		ObservedAt time.Time            `json:"observed_at"`
+		Converged  bool                 `json:"converged"`
+		Clusters   []clusterObservation `json:"clusters"`
+	}{time.Now().UTC(), outcome.Converged(), clusters}); err != nil {
+		return err
+	}
+	if failed := outcome.count(edgeNodeFailed); failed > 0 {
+		return fmt.Errorf("edge rollout failed on %d node(s)", failed)
+	}
+	return nil
+}
+
 // edgeReleaseExpectation turns a cluster release target and its catalog
 // release into the versions every edge of the cluster must report. The
 // reconciler applies the first release ListEdgeReleases returns for the
@@ -671,6 +703,7 @@ func newClusterEdgesCmd() *cobra.Command {
 
 func newClusterEdgesRolloutStatusCmd() *cobra.Command {
 	var clusterID string
+	var evidence bool
 	var wait time.Duration
 	var interval time.Duration
 	cmd := &cobra.Command{
@@ -687,7 +720,7 @@ passes. Exits non-zero only when a node's update failed.`,
   frameworks cluster edges rollout status --cluster-id media-eu --wait 15m`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rc, err := resolveClusterManifest(cmd)
+			rc, err := resolveClusterManifestForOutput(cmd, output == "json" || evidence)
 			if err != nil {
 				return err
 			}
@@ -701,11 +734,19 @@ passes. Exits non-zero only when a node's update failed.`,
 				return err
 			}
 			defer cleanup()
+			if output == "json" || evidence {
+				outcome := waitEdgeRollout(cmd.Context(), cmd.ErrOrStderr(), src, clusterIDs, wait, interval)
+				if evidence {
+					observeEdgeArtifacts(cmd.Context(), cmd, rc, &outcome)
+				}
+				return reportEdgeRolloutJSON(cmd.OutOrStdout(), outcome)
+			}
 			outcome := waitEdgeRollout(cmd.Context(), cmd.OutOrStdout(), src, clusterIDs, wait, interval)
 			return reportEdgeRollout(cmd.OutOrStdout(), outcome, wait)
 		},
 	}
 	cmd.Flags().StringVar(&clusterID, "cluster-id", "", "only this cluster (defaults to every manifest cluster)")
+	cmd.Flags().BoolVar(&evidence, "evidence", false, "Emit JSON and inspect running artifacts on SSH-accessible managed edges")
 	cmd.Flags().DurationVar(&wait, "wait", 0, "poll until converged, a node fails, or this long passes (0 reads once)")
 	cmd.Flags().DurationVar(&interval, "interval", edgeRolloutPollInterval, "poll interval with --wait")
 	return cmd

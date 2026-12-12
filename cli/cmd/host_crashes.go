@@ -222,11 +222,11 @@ const doctorCrashWindow = "24 hours ago"
 
 // doctorHostCrashes runs the crash probe on every target and folds the
 // findings into one doctor result.
-func doctorHostCrashes(ctx context.Context, targets []diagnoseHost, runnerFor func(inventory.Host) (ssh.Runner, error)) *health.CheckResult {
-	result := &health.CheckResult{Name: "host_crashes", CheckedAt: time.Now(), Metadata: map[string]string{"window": "since " + doctorCrashWindow}}
+func doctorHostCrashes(ctx context.Context, targets []diagnoseHost, since string, runnerFor func(inventory.Host) (ssh.Runner, error)) *health.CheckResult {
+	result := &health.CheckResult{Name: "host_crashes", CheckedAt: time.Now(), Metadata: map[string]string{"window": "since " + since}}
 	var problems []string
 	for _, target := range targets {
-		report, err := probeHostCrashes(ctx, target, doctorCrashWindow, runnerFor)
+		report, err := probeHostCrashes(ctx, target, since, runnerFor)
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("%s: %v", target.Name, err))
 			continue
@@ -237,11 +237,11 @@ func doctorHostCrashes(ctx context.Context, targets []diagnoseHost, runnerFor fu
 	}
 	if len(problems) > 0 {
 		result.Status = "unhealthy"
-		result.Error = fmt.Sprintf("%d finding(s) since %s: %s", len(problems), doctorCrashWindow, strings.Join(problems, "; "))
+		result.Error = fmt.Sprintf("%d finding(s) since %s: %s", len(problems), since, strings.Join(problems, "; "))
 		result.Metadata["findings"] = strconv.Itoa(len(problems))
 		return result
 	}
 	result.OK, result.Status = true, "healthy"
-	result.Message = fmt.Sprintf("no unit failures, restarts, core dumps, kernel faults or OOM kills on %d host(s) since %s", len(targets), doctorCrashWindow)
+	result.Message = fmt.Sprintf("no unit failures, restarts, core dumps, kernel faults or OOM kills on %d host(s) since %s", len(targets), since)
 	return result
 }

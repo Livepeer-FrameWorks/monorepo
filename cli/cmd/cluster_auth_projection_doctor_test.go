@@ -79,7 +79,7 @@ func TestDoctorRegistersAuthProjectionForEveryBackendAlias(t *testing.T) {
 	for _, service := range []string{"quartermaster", "purser", "periscope-query", "bosun", "lookout", "foghorn", "skipper"} {
 		rc := &resolvedCluster{Manifest: &inventory.Manifest{Hosts: map[string]inventory.Host{"core": {Name: "core", ExternalIP: "192.0.2.1"}}, Services: map[string]inventory.ServiceConfig{"instance": {Enabled: true, Deploy: service, Host: "core"}}}}
 		found := false
-		for _, section := range doctorSections(rc, nil, nil, "", "", false) {
+		for _, section := range doctorSections(rc, nil, nil, "", "", doctorCrashWindow, false) {
 			for _, check := range section.checks {
 				if strings.HasPrefix(check.name, "Session revocation projection") {
 					found = true

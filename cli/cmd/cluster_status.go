@@ -23,27 +23,32 @@ import (
 
 // serviceStatus holds the collected version info for a single service entry.
 type serviceStatus struct {
-	Name            string                 `json:"name"`
-	Deployed        string                 `json:"deployed"`
-	Available       string                 `json:"available"`
-	Status          string                 `json:"status"`
-	Mode            string                 `json:"mode"`
-	RunningReplicas int                    `json:"running_replicas"`
-	TotalReplicas   int                    `json:"total_replicas"`
-	Replicas        []serviceReplicaStatus `json:"replicas"`
+	Name              string                 `json:"name"`
+	Deployed          string                 `json:"deployed"`
+	Available         string                 `json:"available"`
+	Status            string                 `json:"status"`
+	Mode              string                 `json:"mode"`
+	RunningReplicas   int                    `json:"running_replicas"`
+	TotalReplicas     int                    `json:"total_replicas"`
+	Replicas          []serviceReplicaStatus `json:"replicas"`
+	ArtifactComponent string                 `json:"artifact_component,omitempty"`
 }
 
 type serviceReplicaStatus struct {
-	Host           string `json:"host"`
-	Deployed       string `json:"deployed"`
-	Status         string `json:"status"`
-	Mode           string `json:"mode"`
-	ArtifactDigest string `json:"artifact_digest,omitempty"`
-	Error          string `json:"error,omitempty"`
+	Host           string                            `json:"host"`
+	Deployed       string                            `json:"deployed"`
+	Status         string                            `json:"status"`
+	Mode           string                            `json:"mode"`
+	ArtifactDigest string                            `json:"artifact_digest,omitempty"`
+	NativeArtifact *detect.NativeArtifactObservation `json:"native_artifact,omitempty"`
+	ArtifactMatch  string                            `json:"artifact_match,omitempty"`
+	Error          string                            `json:"error,omitempty"`
 }
 
 func newClusterStatusCmd() *cobra.Command {
 	var jsonOutput bool
+	var evidence bool
+	var version string
 
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -59,16 +64,18 @@ running, is not installed, or has diverged across replicas.`,
   frameworks cluster status --manifest /etc/frameworks/cluster.yaml
   frameworks cluster status --json`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rc, err := resolveClusterManifest(cmd)
+			rc, err := resolveClusterManifestForOutput(cmd, jsonOutput || output == "json" || evidence)
 			if err != nil {
 				return err
 			}
 			defer rc.Cleanup()
-			return runClusterStatus(cmd, rc, jsonOutput)
+			return runClusterStatus(cmd, rc, jsonOutput || output == "json" || evidence)
 		},
 	}
 
 	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Emit machine-readable JSON output")
+	cmd.Flags().BoolVar(&evidence, "evidence", false, "Emit a release and observed artifact snapshot as JSON")
+	cmd.Flags().StringVar(&version, "version", "", "Release to compare with (defaults to cluster channel)")
 
 	return cmd
 }
@@ -76,9 +83,11 @@ running, is not installed, or has diverged across replicas.`,
 func runClusterStatus(cmd *cobra.Command, rc *resolvedCluster, jsonOutput bool) error {
 	manifest := rc.Manifest
 	channel := manifest.ResolvedChannel()
-	gitopsChannel, gitopsVersion := gitops.ResolveVersion(channel)
+	selector := stringFlag(cmd, "version").Value
+	evidence := stringFlag(cmd, "evidence").Value == "true"
+	gitopsChannel, gitopsVersion := gitops.ResolveVersion(firstNonEmpty(selector, channel))
 
-	gitopsManifest, err := gitops.FetchFromRepositoriesContext(cmd.Context(), gitops.FetchOptions{}, rc.ReleaseRepos, gitopsChannel, gitopsVersion)
+	gitopsManifest, err := gitops.FetchFromRepositoriesContext(cmd.Context(), gitops.FetchOptions{Fresh: evidence}, rc.ReleaseRepos, gitopsChannel, gitopsVersion)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return &ExitCodeError{Code: 130, Message: "cluster status interrupted"}
@@ -98,6 +107,12 @@ func runClusterStatusWithRelease(cmd *cobra.Command, rc *resolvedCluster, jsonOu
 func runClusterStatusWithTimeout(cmd *cobra.Command, rc *resolvedCluster, jsonOutput bool, gitopsManifest *gitops.Manifest, inspect statusDetector, timeout time.Duration) error {
 	manifest := rc.Manifest
 	channel := manifest.ResolvedChannel()
+	evidence := stringFlag(cmd, "evidence").Value == "true"
+	started := time.Now().UTC()
+	var pins map[string][]releaseArtifactPin
+	if evidence {
+		pins = manifestArtifactPins(gitopsManifest)
+	}
 	if !jsonOutput {
 		fmt.Fprintf(cmd.OutOrStdout(), "Cluster: %s-%s (channel: %s)\n", manifest.Type, manifest.Profile, channel)
 		fmt.Fprintf(cmd.OutOrStdout(), "Platform version: %s\n\n", gitopsManifest.PlatformVersion)
@@ -109,9 +124,15 @@ func runClusterStatusWithTimeout(cmd *cobra.Command, rc *resolvedCluster, jsonOu
 	sshPool := fwssh.NewPool(30*time.Second, sshKey)
 	defer sshPool.Close()
 	sshPool.LimitPerHost(doctorSSHPerHost)
+	var inspectArtifact func(context.Context, inventory.Host, string) (detect.NativeArtifactObservation, error)
 	if inspect == nil {
 		inspect = func(ctx context.Context, host inventory.Host, service string) (*detect.ServiceState, error) {
 			return detect.NewDetector(sshPool, host).Detect(ctx, service)
+		}
+		if evidence {
+			inspectArtifact = func(ctx context.Context, host inventory.Host, service string) (detect.NativeArtifactObservation, error) {
+				return detect.NewDetector(sshPool, host).ObserveNativeArtifact(ctx, service)
+			}
 		}
 	}
 
@@ -119,6 +140,7 @@ func runClusterStatusWithTimeout(cmd *cobra.Command, rc *resolvedCluster, jsonOu
 	var checks []doctorCheck
 	type serviceCollection struct {
 		name, mode, available string
+		component             string
 		hosts                 []string
 		replies               []chan serviceReplicaStatus
 	}
@@ -141,6 +163,7 @@ func runClusterStatusWithTimeout(cmd *cobra.Command, rc *resolvedCluster, jsonOu
 
 		available := ""
 		availableDigest := ""
+		component := deployName
 		var pinnedDependency *gitops.ExternalDependency
 		if svcInfo, infoErr := gitopsManifest.GetServiceInfo(deployName); infoErr == nil {
 			available = svcInfo.Version
@@ -148,8 +171,10 @@ func runClusterStatusWithTimeout(cmd *cobra.Command, rc *resolvedCluster, jsonOu
 		} else if depName := provisioner.ExternalDependencyForService(deployName); depName != "" {
 			if pinnedDependency = gitopsManifest.GetExternalDependency(depName); pinnedDependency != nil {
 				available = pinnedDependency.ReleaseTag
+				component = depName
 			}
 		}
+		artifactPins := pins[component]
 
 		replies := make([]chan serviceReplicaStatus, len(hostNames))
 		for i, hostName := range hostNames {
@@ -159,6 +184,9 @@ func runClusterStatusWithTimeout(cmd *cobra.Command, rc *resolvedCluster, jsonOu
 				probeCtx, cancel := context.WithTimeout(parent, timeout)
 				defer cancel()
 				replica := serviceReplicaStatus{Host: hostName, Mode: svc.Mode, Status: "not installed"}
+				if evidence {
+					replica.ArtifactMatch = "unknown"
+				}
 				host, ok := manifest.GetHost(hostName)
 				if !ok {
 					replica.Status = "configuration error"
@@ -179,6 +207,15 @@ func runClusterStatusWithTimeout(cmd *cobra.Command, rc *resolvedCluster, jsonOu
 				replica.Deployed = state.Version
 				replica.Mode = state.Mode
 				replica.ArtifactDigest = dockerImageDigest(state.Metadata["image"])
+				if evidence && state.Running {
+					if state.Mode == "native" && inspectArtifact != nil {
+						observed, artifactErr := inspectArtifact(probeCtx, host, deployName)
+						if artifactErr == nil && observed.ExecutableSHA256 != "" {
+							replica.NativeArtifact = &observed
+						}
+					}
+					replica.ArtifactMatch = artifactMatch(replica, artifactPins)
+				}
 				if pinnedDependency != nil {
 					return pinnedDependencyReplicaStatus(replica, state, pinnedDependency)
 				}
@@ -197,7 +234,7 @@ func runClusterStatusWithTimeout(cmd *cobra.Command, rc *resolvedCluster, jsonOu
 			}
 			checks = append(checks, doctorCheck{name: name + "@" + hostName, run: func(ctx context.Context) doctorOutcome { replies[i] <- probe(ctx); return doctorOutcome{} }})
 		}
-		collections = append(collections, serviceCollection{name, svc.Mode, available, hostNames, replies})
+		collections = append(collections, serviceCollection{name, svc.Mode, available, component, hostNames, replies})
 	}
 
 	// Collect from each service group in deterministic order.
@@ -238,14 +275,22 @@ func runClusterStatusWithTimeout(cmd *cobra.Command, rc *resolvedCluster, jsonOu
 				replicas[i] = serviceReplicaStatus{Host: collection.hosts[i], Status: "inspection incomplete", Error: "command cancelled before inspection completed"}
 			}
 		}
-		results = append(results, summarizeServiceReplicas(collection.name, collection.mode, collection.available, replicas))
+		result := summarizeServiceReplicas(collection.name, collection.mode, collection.available, replicas)
+		if evidence {
+			result.ArtifactComponent = collection.component
+		}
+		results = append(results, result)
 	}
 	resultErr := clusterStatusResult(ctx, results)
 
 	if jsonOutput {
 		enc := json.NewEncoder(cmd.OutOrStdout())
 		enc.SetIndent("", "  ")
-		if err := enc.Encode(results); err != nil {
+		value := any(results)
+		if evidence {
+			value = newReleaseEvidence(rc.Cluster, gitopsManifest, pins, results, started, time.Now().UTC())
+		}
+		if err := enc.Encode(value); err != nil {
 			return err
 		}
 		return resultErr

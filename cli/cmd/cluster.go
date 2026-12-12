@@ -351,6 +351,14 @@ func (rc *resolvedCluster) applyReleaseMetadata(metadata map[string]any) {
 	metadata["gitops_repositories"] = repos
 }
 
+func resolveClusterManifestForOutput(cmd *cobra.Command, jsonOutput bool) (*resolvedCluster, error) {
+	if jsonOutput {
+		defer cmd.SetOut(cmd.OutOrStdout())
+		cmd.SetOut(cmd.ErrOrStderr())
+	}
+	return resolveClusterManifest(cmd)
+}
+
 func resolveClusterManifest(cmd *cobra.Command) (*resolvedCluster, error) {
 	cfg, err := fwcfg.Load()
 	if err != nil {
@@ -980,6 +988,13 @@ func runDoctor(cmd *cobra.Command, rc *resolvedCluster, deep bool) error {
 
 func runDoctorWithControlPlane(cmd *cobra.Command, rc *resolvedCluster, deep bool, checkControlPlane func(*cobra.Command, *resolvedCluster, string, map[string]string, bool) (readiness.Report, []ux.NextStep)) error {
 	manifest := rc.Manifest
+	crashWindow := doctorCrashWindow
+	if since := int64Flag(cmd, "crashes-since"); since.Changed {
+		if since.Value <= 0 || since.Value > time.Now().Unix() {
+			return fmt.Errorf("--crashes-since requires a positive Unix timestamp at or before the current time")
+		}
+		crashWindow = fmt.Sprintf("@%d", since.Value)
+	}
 	doctorTarget, targetErr := resolveMigrationTarget(rc, "")
 	if targetErr != nil {
 		doctorTarget = ""
@@ -1017,7 +1032,7 @@ func runDoctorWithControlPlane(cmd *cobra.Command, rc *resolvedCluster, deep boo
 	doctorSSHPool.LimitPerHost(doctorSSHPerHost)
 	defer doctorSSHPool.Close()
 
-	sections := doctorSections(rc, doctorSSHPool, sharedEnv, doctorTarget, doctorSSHKey, deep)
+	sections := doctorSections(rc, doctorSSHPool, sharedEnv, doctorTarget, doctorSSHKey, crashWindow, deep)
 	outcomes, interrupted := runDoctorSections(cmd.Context(), out, sections, doctorCheckWorkers, func(name string, o doctorOutcome) {
 		switch {
 		case o.result != nil:
@@ -1125,12 +1140,12 @@ func doctorStaticCheck(name string, o doctorOutcome) doctorCheck {
 
 // doctorSections lists every doctor check by output section. Each check only reads shared state, so any of them may
 // run concurrently with the others.
-func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]string, doctorTarget, sshKey string, deep bool) []doctorSection {
+func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]string, doctorTarget, sshKey, crashWindow string, deep bool) []doctorSection {
 	if hasUnscopedDatabaseDeployments(rc.Manifest) {
 		var sections []doctorSection
 		for _, deployment := range rc.Manifest.SQLDeployments() {
 			view, _ := rc.Manifest.WithDatabaseDeployment(deployment.Name) //nolint:errcheck // SQLDeployments enumerates enabled deployments from this same manifest.
-			parts := doctorSections(rc.withDatabaseManifest(view), pool, sharedEnv, doctorTarget, sshKey, deep)
+			parts := doctorSections(rc.withDatabaseManifest(view), pool, sharedEnv, doctorTarget, sshKey, crashWindow, deep)
 			if deployment.Name == inventory.PrimaryDatabaseDeployment {
 				sections = append(sections, parts...)
 				continue
@@ -1325,8 +1340,8 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 		progress: "reading unit failures, core dumps, and kernel faults from every host's journal",
 		run: func(ctx context.Context) doctorOutcome {
 			targets := diagnoseHostTargets(io.Discard, rc, "")
-			return doctorResultOutcome(doctorHostCrashes(ctx, targets, func(host inventory.Host) (fwssh.Runner, error) { return getRunner(host, pool) }), ux.NextStep{
-				Cmd: `frameworks cluster diagnose crashes --since "24 hours ago"`,
+			return doctorResultOutcome(doctorHostCrashes(ctx, targets, crashWindow, func(host inventory.Host) (fwssh.Runner, error) { return getRunner(host, pool) }), ux.NextStep{
+				Cmd: fmt.Sprintf(`frameworks cluster diagnose crashes --since %q`, crashWindow),
 				Why: "List each crashed unit, core dump, segfault, and OOM kill per host.",
 			})
 		},
@@ -1561,7 +1576,20 @@ func checkClickHouseLocal(ctx context.Context, sshPool *fwssh.Pool, host invento
 // doctorKafkaBrokerProbe connects to a broker's listener from a shell on its
 // host, at the WireGuard address the listener binds; tests replace it.
 var doctorKafkaBrokerProbe = func(ctx context.Context, sshPool *fwssh.Pool, host inventory.Host, port int) *health.CheckResult {
+	runner, err := getRunner(host, sshPool)
+	if err == nil {
+		if observed, readErr := runner.Run(ctx, kafkaObservedStageScript); readErr == nil && observed != nil {
+			port = kafkaDoctorBrokerPort(port, parseKafkaObservedStages(observed.Stdout)["/opt/kafka/config/frameworks-kafka.properties"])
+		}
+	}
 	return checkHostLocalTCPAt(ctx, sshPool, host, kafkaListenAddress(host), port)
+}
+
+func kafkaDoctorBrokerPort(base int, stage string) int {
+	if stage == kafkaAuthEnforced {
+		return base + kafkaSASLPortOffset
+	}
+	return base
 }
 
 // checkPostgresLocal runs SELECT 1 as the postgres user over the local socket

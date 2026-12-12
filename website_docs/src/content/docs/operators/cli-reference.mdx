@@ -200,7 +200,8 @@ frameworks cluster doctor [flags]
   `controller.log`; a handover during the leader's own graceful shutdown is
   planned and passes, see [`diagnose kafka`](#frameworks-cluster-diagnose-kafka))
 - **Host crashes:** unit failures, automatic restarts, core dumps, segfaults, and
-  OOM kills in the last 24 hours on every host and edge
+  OOM kills in the last 24 hours on every host and edge. `--crashes-since`
+  takes a Unix timestamp to check a particular release or test window
   (`cluster diagnose crashes` lists them)
 - **Applications:** Health endpoints for enabled services
 - **Interfaces:** Health endpoints for enabled interfaces
@@ -297,11 +298,24 @@ cluster's release channel.
 frameworks cluster status
 frameworks cluster status --manifest /etc/frameworks/cluster.yaml
 frameworks cluster status --json
+frameworks cluster status --evidence --version v0.3.18 > observed.json
 ```
 
 The report includes enabled services, interfaces, and observability workloads.
 It also prints control-plane readiness information when the active context has
 a system tenant ID from a previous provision run.
+
+`--evidence` emits the selected release manifest's SHA-256, Git commit, the CLI
+build, and per-replica artifact observations. A native archive match requires
+the running process binary to match the role's install receipt. A container
+match uses the digest from the running container's image reference. Missing
+artifact evidence is reported as unknown. Compare the saved release pins with
+a candidate using `frameworks cluster release compare observed.json --version
+v0.3.18`. The staging stack runner retains these observations and edge rollout
+status before and after the scenarios, beside `scenario-results.txt`. Edge
+evidence includes reported component versions and Mist's package proof, plus
+running native executable hashes or the container image identity when managed
+SSH access can observe them.
 
 ---
 
@@ -1146,7 +1160,9 @@ Run OS-level fleet maintenance operations.
 
 Inspect or apply pending OS updates across manifest hosts. Check mode is the
 default and exits with code `2` when updates, stale services, or a reboot are
-pending. Apply mode is mutating and should run only during a maintenance window.
+pending or a requested package-only transaction is blocked. Check mode reads
+cached package metadata on Debian-family and Arch hosts. Apply mode runs on
+Debian-family hosts and should run only during a maintenance window.
 
 **Usage:**
 
@@ -1160,7 +1176,9 @@ frameworks cluster os update [flags]
 - `--refresh` - Refresh apt indexes during check mode
 - `--apply` - Apply package upgrades, restart stale services, and reboot when needed
 - `--hosts string` - Comma-separated manifest host names to target
-- `--mode string` - Apt upgrade mode for apply: `safe` or `full` (default: `safe`)
+- `--edge strings` - Inspect named nodes from the edge manifest in check mode
+- `--package strings` - Simulate a package install in check mode. On Arch, show the package-only and full system transactions.
+- `--mode string` - Apt upgrade mode: `safe` or `full` (default: `safe`)
 - `--serial int` - Number of hosts to process in parallel during apply (default: 1). Yugabyte nodes
   are always updated one at a time after the other hosts, through the same gate as `cluster provision`.
 - `--no-reboot` - Skip reboot even if `/var/run/reboot-required` exists
@@ -1172,6 +1190,9 @@ frameworks cluster os update [flags]
 ```bash
 # Inspect pending updates without refreshing apt indexes
 frameworks cluster os update
+
+# Compare package-only and full system transactions on an Arch host
+frameworks cluster os update --hosts central-eu-1 --package chrony
 
 # Refresh apt indexes first, then return exit code 2 if anything is pending
 frameworks cluster os update --refresh
@@ -1348,6 +1369,8 @@ recovery tools.
 ```bash
 frameworks cluster release plan [flags]
 frameworks cluster release apply [flags]
+frameworks cluster release compare <evidence.json> [--version <target>]
+frameworks cluster release compare <evidence.json> <release.yaml>
 ```
 
 `cluster release plan` is the credential-free planning mode. It resolves the release metadata and
@@ -1918,6 +1941,10 @@ frameworks cluster diagnose host-inventory [--since "24 hours ago"] [--host <nam
 
 Collection reports raw facts per host, with no allowlist applied:
 
+- OS, kernel, architecture, detected virtualization, package manager, and
+  observed Docker container images and states alongside declared placements
+- Platform, unit, and container changes between saved observations when the
+  corresponding data is available in both snapshots
 - Processes: user, PID, parent, executable path (and whether it was deleted),
   working directory, start time, CPU and memory, and a shortened command line
 - Listening TCP and UDP sockets with their owning process; established TCP

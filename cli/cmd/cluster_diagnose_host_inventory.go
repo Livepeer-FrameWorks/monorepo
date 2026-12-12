@@ -14,6 +14,7 @@ import (
 
 	"frameworks/cli/internal/ux"
 	"frameworks/cli/pkg/inventory"
+	"frameworks/cli/pkg/orchestrator"
 	"frameworks/cli/pkg/ssh"
 
 	"github.com/spf13/cobra"
@@ -65,12 +66,13 @@ that snapshot (processes, listeners, outbound peers, files and Mist streams).`,
   frameworks cluster diagnose host-inventory --output json > inventory.json`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			rc, err := resolveClusterManifest(cmd)
+			rc, err := resolveClusterManifestForOutput(cmd, output == "json")
 			if err != nil {
 				return err
 			}
 			defer rc.Cleanup()
-			targets, err := filterHostInventoryTargets(diagnoseHostTargets(cmd.ErrOrStderr(), rc, opts.EdgeManifest), opts.Hosts, opts.Edges)
+			allTargets := diagnoseHostTargets(cmd.ErrOrStderr(), rc, opts.EdgeManifest)
+			targets, err := filterHostInventoryTargets(allTargets, opts.Hosts, opts.Edges)
 			if err != nil {
 				return err
 			}
@@ -86,6 +88,7 @@ that snapshot (processes, listeners, outbound peers, files and Mist streams).`,
 			defer pool.Close()
 			runnerFor := func(host inventory.Host) (ssh.Runner, error) { return getRunner(host, pool) }
 			report := collectHostInventory(cmd.Context(), targets, opts.Since, runnerFor)
+			addHostInventoryPlacements(cmd.Context(), &report, rc.Manifest, allTargets)
 			return finishHostInventory(cmd.OutOrStdout(), cmd.ErrOrStderr(), rc.Manifest, report, previous, opts, output == "json")
 		},
 	}
@@ -97,6 +100,66 @@ that snapshot (processes, listeners, outbound peers, files and Mist streams).`,
 	cmd.Flags().StringVar(&opts.WritePath, "write", "", "Write the snapshot as JSON to this file")
 	cmd.Flags().StringVar(&opts.DiffPath, "diff", "", "Compare with a snapshot written earlier by --write")
 	return cmd
+}
+
+func addHostInventoryPlacements(ctx context.Context, report *hostInventoryReport, manifest *inventory.Manifest, targets []diagnoseHost) {
+	type placementGroup struct{ service, deploy, cell, instance string }
+	groups := map[placementGroup][]string{}
+	placements := map[string][]hostInventoryPlacement{}
+	add := func(host, name string, g placementGroup) {
+		groups[g] = append(groups[g], host)
+		placements[host] = append(placements[host], hostInventoryPlacement{
+			Name: name, Deploy: g.deploy, Service: g.service, Cell: g.cell, group: g.instance,
+		})
+	}
+	plan, err := orchestrator.NewPlanner(manifest).Plan(ctx, orchestrator.ProvisionOptions{Phase: orchestrator.PhaseAll})
+	if err != nil {
+		report.PlacementError = err.Error()
+	} else {
+		for _, task := range plan.AllTasks {
+			var instance string
+			if label, ok := task.Metadata["instance_label"].(string); ok {
+				instance = label
+			}
+			switch task.Type {
+			case "redis":
+				if task.Metadata["redis_role"] == "sentinel" {
+					instance += "/sentinel"
+				}
+			case "postgres":
+				instance = task.Name
+			case "yugabyte":
+				if view, viewErr := manifest.SQLDeploymentForHost(task.Host); viewErr == nil {
+					instance = view.DatabaseDeployment
+				} else {
+					instance = task.Host
+				}
+			}
+			add(task.Host, task.Name, placementGroup{task.ServiceID, task.Type, task.ClusterID, instance})
+		}
+	}
+	for _, target := range targets {
+		if target.Edge {
+			group := placementGroup{service: "edge", deploy: "edge", cell: target.Host.Cluster}
+			if group.cell == "" {
+				group.instance = target.Name
+			}
+			add(target.Name, target.Name, group)
+		}
+	}
+	for i := range report.Hosts {
+		host := &report.Hosts[i]
+		host.Placements = placements[host.Name]
+		for j := range host.Placements {
+			p := &host.Placements[j]
+			for _, peer := range sortedUnique(groups[placementGroup{p.Service, p.Deploy, p.Cell, p.group}]) {
+				if peer != host.Name {
+					p.Peers = append(p.Peers, peer)
+				}
+			}
+		}
+		sort.Slice(host.Placements, func(i, j int) bool { return host.Placements[i].Name < host.Placements[j].Name })
+	}
 }
 
 // filterHostInventoryTargets keeps the named hosts and edges; with neither
@@ -269,8 +332,28 @@ func readHostInventorySnapshot(path string) (*hostInventoryReport, error) {
 // checks. Long lists are cut to their first entries; --output json has all.
 func renderHostInventory(w io.Writer, report hostInventoryReport) {
 	fmt.Fprintf(w, "Host inventory (since %s, collected %s)\n", report.Since, report.CollectedAt)
+	if report.PlacementError != "" {
+		ux.Warn(w, "Declared placements unavailable: "+report.PlacementError)
+	}
 	for _, host := range report.Hosts {
 		fmt.Fprintf(w, "\nHost: %s\n", diagnoseHostLabel(diagnoseHost{Name: host.Name, Host: inventory.Host{ExternalIP: host.Address}, Edge: host.Edge}))
+		if host.Platform != nil {
+			fmt.Fprintln(w, "  Platform: "+host.Platform.description())
+		}
+		if host.EdgeMode != "" {
+			fmt.Fprintln(w, "  Declared edge mode: "+host.EdgeMode)
+		}
+		var declared, containers []string
+		for _, p := range host.Placements {
+			declared = append(declared, fmt.Sprintf("%s type=%s cell=%s peers=%s", p.Name, p.Deploy, dashIfEmpty(p.Cell), dashIfEmpty(strings.Join(p.Peers, ","))))
+		}
+		for _, c := range host.Containers {
+			containers = append(containers, fmt.Sprintf("%s %s %s %s", c.Name, c.State, c.Image, c.ImageID))
+		}
+		renderList(w, "Declared placements", declared)
+		if host.ContainerStatus != "" {
+			renderList(w, "Docker containers ("+host.ContainerStatus+")", containers)
+		}
 		if host.Error != "" {
 			ux.Fail(w, "  "+host.Error)
 			continue
@@ -475,6 +558,9 @@ func renderHostInventoryDiff(w io.Writer, diff hostInventoryDiffReport) {
 			{"Outbound peers", host.NewOutboundPeers},
 			{"Files (path sha256)", host.NewFiles},
 			{"Mist streams", host.NewMistStreams},
+			{"Platform changes", host.PlatformChanges},
+			{"Unit changes", host.UnitChanges},
+			{"Container changes", host.ContainerChanges},
 		} {
 			if len(section.lines) > 0 {
 				renderList(w, section.name, section.lines)

@@ -58,6 +58,7 @@ re-checks reality and skips whatever is already Complete. Use 'cluster migrate',
 	}
 	release.AddCommand(newClusterReleasePlanCmd())
 	release.AddCommand(newClusterReleaseApplyCmd())
+	release.AddCommand(newClusterReleaseCompareCmd())
 	return release
 }
 

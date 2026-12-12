@@ -34,6 +34,7 @@ type Fetcher struct {
 	cacheDir       string
 	client         *http.Client
 	offline        bool
+	fresh          bool
 	latestTTL      time.Duration
 	latestMaxStale time.Duration
 	pinnedTTL      time.Duration
@@ -48,6 +49,9 @@ type cacheMetadata struct {
 
 // NewFetcher creates a new manifest fetcher
 func NewFetcher(opts FetchOptions) (*Fetcher, error) {
+	if opts.Fresh && opts.Offline {
+		return nil, fmt.Errorf("fresh and offline manifest reads are mutually exclusive")
+	}
 	repo := opts.Repository
 	if repo == "" {
 		repo = DefaultRepository
@@ -60,8 +64,10 @@ func NewFetcher(opts FetchOptions) (*Fetcher, error) {
 	}
 
 	// Create cache directory
-	if err := os.MkdirAll(cacheDir, 0755); err != nil {
-		return nil, fmt.Errorf("failed to create cache directory: %w", err)
+	if !opts.Fresh {
+		if err := os.MkdirAll(cacheDir, 0755); err != nil {
+			return nil, fmt.Errorf("failed to create cache directory: %w", err)
+		}
 	}
 
 	latestTTL := opts.LatestTTL
@@ -93,6 +99,7 @@ func NewFetcher(opts FetchOptions) (*Fetcher, error) {
 		repository:     repo,
 		cacheDir:       cacheDir,
 		offline:        opts.Offline,
+		fresh:          opts.Fresh,
 		latestTTL:      latestTTL,
 		latestMaxStale: latestMaxStale,
 		pinnedTTL:      pinnedTTL,
@@ -171,6 +178,22 @@ func (f *Fetcher) fetch(channel, version string) (*Manifest, error) {
 		version = "latest"
 	}
 	version = normalizeVersion(version)
+	if f.fresh {
+		var manifest *Manifest
+		var err error
+		if f.isLocalPath(f.repository) {
+			manifest, err = f.fetchFromLocal(channel, version)
+		} else {
+			manifest, err = f.fetchFromRepo(channel, version)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := manifest.ValidateServiceArtifacts(); err != nil {
+			return nil, fmt.Errorf("invalid release manifest: %w", err)
+		}
+		return manifest, nil
+	}
 
 	ttl, maxStale := f.cachePolicy(version)
 
@@ -304,6 +327,9 @@ func (f *Fetcher) fetchHTTP(url string) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to build request: %w", err)
 		}
+		if f.fresh {
+			req.Header.Set("Cache-Control", "no-cache")
+		}
 
 		resp, err := f.client.Do(req)
 		if err != nil {
@@ -369,6 +395,8 @@ func parseManifest(data []byte) (*Manifest, error) {
 	if err := validateManifestCompat(&manifest); err != nil {
 		return nil, fmt.Errorf("invalid release manifest: %w", err)
 	}
+	sum := sha256.Sum256(data)
+	manifest.ContentSHA256 = hex.EncodeToString(sum[:])
 	return &manifest, nil
 }
 

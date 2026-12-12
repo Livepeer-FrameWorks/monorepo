@@ -534,6 +534,7 @@ func logsSnapshotHosts(manifest *inventory.Manifest, edgeManifestPath, ageKeyFil
 		if err != nil {
 			return nil, err
 		}
+		host.Cluster = node.ResolvedCluster(edgeManifest.ClusterID)
 		hosts = append(hosts, logsSnapshotHost{Name: node.Name, Host: host, EdgeMode: templates.NormalizeEdgeMode(node.ResolvedMode(edgeManifest.Mode))})
 		seen[node.Name] = struct{}{}
 	}

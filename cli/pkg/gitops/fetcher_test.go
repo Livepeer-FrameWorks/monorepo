@@ -5,9 +5,47 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestFreshFetchDetectsAnUpdatedManifestUnderTheSameTag(t *testing.T) {
+	var updated atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		commit := "before"
+		if updated.Load() {
+			commit = "after"
+		}
+		if _, err := w.Write([]byte("platform_version: v0.3.18\ngit_commit: " + commit + "\n")); err != nil {
+			t.Errorf("write release manifest: %v", err)
+		}
+	}))
+	t.Cleanup(server.Close)
+	opts := FetchOptions{Repository: server.URL, CacheDir: t.TempDir(), RetryCount: 1}
+	fetcher, err := NewFetcher(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := fetcher.FetchContext(t.Context(), "stable", "v0.3.18")
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated.Store(true)
+	opts.Fresh = true
+	fresh, err := NewFetcher(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, err := fresh.FetchContext(t.Context(), "stable", "v0.3.18")
+	if err != nil || latest.GitCommit != "after" || latest.ContentSHA256 == old.ContentSHA256 {
+		t.Fatalf("fresh manifest after update = %+v, error %v", latest, err)
+	}
+	server.Close()
+	if _, err := fresh.FetchContext(t.Context(), "stable", "v0.3.18"); err == nil {
+		t.Fatal("an evidence fetch must not fall back to an older cached manifest")
+	}
+}
 
 func TestResolveVersionNormalization(t *testing.T) {
 	tests := []struct {

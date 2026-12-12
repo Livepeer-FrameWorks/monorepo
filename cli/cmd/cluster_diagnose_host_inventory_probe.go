@@ -18,39 +18,60 @@ import (
 // --diff reads it back. Checks and Diff are only set for the run that asked
 // for them and are not saved.
 type hostInventoryReport struct {
-	Version     int                      `json:"version"`
-	CollectedAt string                   `json:"collected_at"`
-	Since       string                   `json:"since"`
-	Hosts       []hostInventory          `json:"hosts"`
-	Checks      []hostInventoryCheck     `json:"checks,omitempty"`
-	Diff        *hostInventoryDiffReport `json:"diff,omitempty"`
+	Version        int                      `json:"version"`
+	CollectedAt    string                   `json:"collected_at"`
+	Since          string                   `json:"since"`
+	Hosts          []hostInventory          `json:"hosts"`
+	PlacementError string                   `json:"placement_error,omitempty"`
+	Checks         []hostInventoryCheck     `json:"checks,omitempty"`
+	Diff           *hostInventoryDiffReport `json:"diff,omitempty"`
 }
 
 type hostInventory struct {
-	Name             string                  `json:"name"`
-	Address          string                  `json:"address"`
-	Edge             bool                    `json:"edge"`
-	EdgeMode         string                  `json:"edge_mode,omitempty"`
-	Error            string                  `json:"error,omitempty"`
-	Privileged       bool                    `json:"privileged"`
-	CollectedAt      string                  `json:"collected_at,omitempty"`
-	WindowStart      string                  `json:"window_start,omitempty"`
-	EdgeContainer    bool                    `json:"edge_container,omitempty"`
-	Processes        []hostInventoryProcess  `json:"processes"`
-	Listeners        []hostInventorySocket   `json:"listeners"`
-	Outbound         []hostInventoryPeer     `json:"outbound"`
-	Inbound          []hostInventoryInbound  `json:"inbound"`
-	Units            []hostInventoryUnit     `json:"units"`
-	Files            []hostInventoryFile     `json:"files"`
-	Logins           []hostInventoryLogin    `json:"logins"`
-	Sessions         []hostInventorySession  `json:"sessions"`
-	Sudo             []hostInventorySudo     `json:"sudo"`
-	Kernel           hostInventoryKernel     `json:"kernel"`
-	Mist             *hostInventoryMist      `json:"mist,omitempty"`
-	Journal          []hostInventoryLogGroup `json:"journal"`
-	JournalTruncated bool                    `json:"journal_truncated,omitempty"`
-	TmpExecTruncated bool                    `json:"tmp_exec_truncated,omitempty"`
-	Resources        hostInventoryResources  `json:"resources"`
+	Name             string                   `json:"name"`
+	Address          string                   `json:"address"`
+	Edge             bool                     `json:"edge"`
+	EdgeMode         string                   `json:"edge_mode,omitempty"`
+	Error            string                   `json:"error,omitempty"`
+	Privileged       bool                     `json:"privileged"`
+	CollectedAt      string                   `json:"collected_at,omitempty"`
+	WindowStart      string                   `json:"window_start,omitempty"`
+	EdgeContainer    bool                     `json:"edge_container,omitempty"`
+	Processes        []hostInventoryProcess   `json:"processes"`
+	Listeners        []hostInventorySocket    `json:"listeners"`
+	Outbound         []hostInventoryPeer      `json:"outbound"`
+	Inbound          []hostInventoryInbound   `json:"inbound"`
+	Units            []hostInventoryUnit      `json:"units"`
+	Files            []hostInventoryFile      `json:"files"`
+	Logins           []hostInventoryLogin     `json:"logins"`
+	Sessions         []hostInventorySession   `json:"sessions"`
+	Sudo             []hostInventorySudo      `json:"sudo"`
+	Kernel           hostInventoryKernel      `json:"kernel"`
+	Mist             *hostInventoryMist       `json:"mist,omitempty"`
+	Journal          []hostInventoryLogGroup  `json:"journal"`
+	JournalTruncated bool                     `json:"journal_truncated,omitempty"`
+	TmpExecTruncated bool                     `json:"tmp_exec_truncated,omitempty"`
+	Resources        hostInventoryResources   `json:"resources"`
+	Platform         *fleetPlatform           `json:"platform,omitempty"`
+	Containers       []hostInventoryContainer `json:"containers,omitempty"`
+	ContainerStatus  string                   `json:"container_status,omitempty"`
+	Placements       []hostInventoryPlacement `json:"placements,omitempty"`
+}
+
+type hostInventoryContainer struct {
+	Name    string `json:"name"`
+	Image   string `json:"image"`
+	ImageID string `json:"image_id"`
+	State   string `json:"state"`
+}
+
+type hostInventoryPlacement struct {
+	Name    string   `json:"name"`
+	Deploy  string   `json:"deploy"`
+	Service string   `json:"service"`
+	Cell    string   `json:"cell,omitempty"`
+	Peers   []string `json:"peer_hosts,omitempty"`
+	group   string
 }
 
 type hostInventoryProcess struct {
@@ -320,8 +341,8 @@ const (
 const hostInventoryLogPattern = `"PRIORITY":"[0-4]"|level\\?"?[:=]\\?"?(warn|warning|error|fatal|panic)|(WARN|FAIL|ERROR|CRIT)[: ]`
 
 // hostInventoryProbe reads the host and prints one @@section per fact. It
-// changes nothing: every command lists, reads or hashes. It runs Linux
-// commands only; another kernel reports @@unsupported. The window start is
+// changes nothing: every command lists, reads or hashes. Platform and Docker
+// facts are collected on any host; the deeper probe uses Linux facilities. The window start is
 // resolved on the host (GNU date, else systemd-analyze) so journal, find,
 // last and docker all use the same instant.
 func hostInventoryProbe(since string) string {
@@ -334,6 +355,21 @@ func hostInventoryProbe(since string) string {
 	}, " ")
 	return `set +e
 echo "` + hostInventoryMarker + `"
+echo "@@platform"
+` + fleetPlatformProbe + `
+echo "@@containers"
+if command -v docker >/dev/null 2>&1 && ids=$(docker container ls -aq 2>/dev/null); then
+  if [ -z "$ids" ]; then
+    echo "status observed"
+  elif rows=$(printf '%s\n' "$ids" | xargs -n 100 docker inspect --type container --format '{{.Name}} {{.Config.Image}} {{.Image}} {{.State.Status}}' 2>/dev/null); then
+    echo "status observed"
+    printf '%s\n' "$rows"
+  else
+    echo "status unavailable"
+  fi
+else
+  echo "status unavailable"
+fi
 if [ "$(uname -s)" != Linux ]; then echo "@@unsupported $(uname -s)"; exit 0; fi
 SINCE=` + ssh.ShellQuote(since) + `
 SINCE_UNIX=$(date -d "$SINCE" +%s 2>/dev/null)
@@ -440,7 +476,7 @@ func splitHostInventorySections(output string) (map[string][]string, map[string]
 	args := map[string]string{}
 	current := ""
 	known := map[string]bool{
-		"@@unsupported": true, "@@error": true, "@@meta": true, "@@processes": true, "@@process-paths": true,
+		"@@unsupported": true, "@@error": true, "@@meta": true, "@@platform": true, "@@containers": true, "@@processes": true, "@@process-paths": true,
 		"@@listeners": true, "@@established": true, "@@units": true, "@@files": true, "@@logins": true,
 		"@@who": true, "@@sudo": true, "@@crashes": true, "@@resources": true, "@@journal": true,
 		"@@container-log": true, "@@mist-config": true, "@@mist-active": true, "@@mist-log-targets": true, "@@end": true,
@@ -472,6 +508,17 @@ func parseHostInventoryProbe(output string) hostInventory {
 		return inv
 	}
 	sections, args := splitHostInventorySections(output)
+	if p := parseFleetPlatform(sections["@@platform"]); p.OS != "" {
+		inv.Platform = &p
+	}
+	for _, line := range sections["@@containers"] {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "status" {
+			inv.ContainerStatus = fields[1]
+		} else if len(fields) == 4 && strings.HasPrefix(fields[0], "/") && strings.HasPrefix(fields[2], "sha256:") {
+			inv.Containers = append(inv.Containers, hostInventoryContainer{strings.TrimPrefix(fields[0], "/"), fields[1], fields[2], fields[3]})
+		}
+	}
 	if kernel, ok := args["@@unsupported"]; ok {
 		inv.Error = fmt.Sprintf("host inventory reads Linux hosts only (this host runs %s)", kernel)
 		return inv

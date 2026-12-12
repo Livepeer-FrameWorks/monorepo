@@ -10,6 +10,7 @@ import (
 
 // Manifest represents a release manifest from the gitops repo (actual CI/CD format)
 type Manifest struct {
+	ContentSHA256   string    `yaml:"-" json:"-"`
 	PlatformVersion string    `yaml:"platform_version"`
 	GitCommit       string    `yaml:"git_commit"`
 	ReleaseDate     time.Time `yaml:"release_date"`
@@ -379,6 +380,7 @@ type FetchOptions struct {
 	Version        string        // v1.2.3 | latest
 	CacheDir       string        // Local cache directory
 	Offline        bool          // Use cache only, don't fetch
+	Fresh          bool          // Require the current source bytes, without consulting the cache
 	Repository     string        // GitOps repository URL (or local path)
 	LatestTTL      time.Duration // Cache TTL for latest (channel) manifests
 	LatestMaxStale time.Duration // Maximum staleness for latest manifests

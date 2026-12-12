@@ -320,10 +320,10 @@ func TestOSUpdateHostList(t *testing.T) {
 
 func TestOSUpdateCheckScript(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(osUpdateCheckScript(true), "true") {
+	if !strings.Contains(osUpdateCheckScript(osUpdateCheckOptions{refresh: true}), "fw_refresh=true") {
 		t.Fatal("refresh=true should appear in script")
 	}
-	if !strings.Contains(osUpdateCheckScript(false), "false") {
+	if !strings.Contains(osUpdateCheckScript(osUpdateCheckOptions{}), "fw_refresh=false") {
 		t.Fatal("refresh=false should appear in script")
 	}
 }

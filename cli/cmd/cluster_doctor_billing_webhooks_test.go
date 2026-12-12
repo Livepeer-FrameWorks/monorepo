@@ -21,7 +21,7 @@ func TestDoctorRegistersBillingWebhookCheckForPurserAlias(t *testing.T) {
 			Services: map[string]inventory.ServiceConfig{"billing": {Enabled: true, Deploy: "purser", Host: "core"}},
 		},
 	}
-	for _, section := range doctorSections(rc, nil, nil, "", "", false) {
+	for _, section := range doctorSections(rc, nil, nil, "", "", doctorCrashWindow, false) {
 		for _, check := range section.checks {
 			if strings.HasPrefix(check.name, "Stripe billing webhooks") {
 				if outcome := check.run(context.Background()); outcome.passed || len(outcome.steps) == 0 {

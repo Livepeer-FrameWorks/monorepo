@@ -40,8 +40,13 @@ elif [ "$STACK_TARGET" = staging ]; then
   printf '\n-- sweep[doctor]\n'
   if [ -x "${STACK_REPO:-}/bin/cli" ] && [ -f "${STACK_CLI_MANIFEST:-}" ] && [ -n "${STACK_CLI_CONTEXT:-}" ]; then
     "$STACK_REPO/bin/cli" --context "$STACK_CLI_CONTEXT" cluster doctor --deep --manifest "$STACK_CLI_MANIFEST" \
+      --crashes-since "$since" \
       >"$STACK_STATE_DIR/sweep-doctor.log" 2>&1
-    if python3 "$here/sweep.py" doctor "$STACK_STATE_DIR/sweep-doctor.log" "$doctor_allow" |
+    doctor_rc=$?
+    if [ "$doctor_rc" -ne 0 ] && ! grep '^\[FAIL\]' "$STACK_STATE_DIR/sweep-doctor.log" >/dev/null; then
+      echo "BLOCKED  sweep[doctor]: doctor exited $doctor_rc without health findings ($STACK_STATE_DIR/sweep-doctor.log)"
+      rc=2
+    elif python3 "$here/sweep.py" doctor "$STACK_STATE_DIR/sweep-doctor.log" "$doctor_allow" |
       sed 's/^FAIL  /FAIL  sweep[doctor]: /; s/^ALLOW /ALLOW sweep[doctor]: /'; [ "${PIPESTATUS[0]}" = 0 ]; then
       echo "PASS  sweep[doctor]: no unexplained FAIL ($STACK_STATE_DIR/sweep-doctor.log)"
     else

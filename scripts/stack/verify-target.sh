@@ -12,6 +12,7 @@
 #   FRAMEWORKS_GITOPS_DIR  gitops checkout (default: ../gitops beside the repo)
 #   STACK_CLI_CONTEXT      CLI context of that cluster (default staging)
 #   STACK_ENDPOINTS_FILE   optional overrides sourced after the derived target
+#   STACK_RELEASE_VERSION optional release selector for the artifact comparison
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -273,6 +274,29 @@ if printf '%s\n' "${scenarios[@]}" | grep -qE '/(07|37)-'; then
   fi
 fi
 
+capture_deployment_evidence() {
+  local point=$1 service_pid edge_pid service_rc edge_rc
+  local -a cli=("$repo/bin/cli" --context "$STACK_CLI_CONTEXT" --gitops-dir "$gitops" --cluster "$cluster")
+  local -a status_args=(cluster status --evidence)
+  [ -z "${STACK_RELEASE_VERSION:-}" ] || status_args+=(--version "$STACK_RELEASE_VERSION")
+  "${cli[@]}" "${status_args[@]}" \
+    >"$STACK_STATE_DIR/services-$point.json" 2>"$STACK_STATE_DIR/services-$point.log" &
+  service_pid=$!
+  "${cli[@]}" cluster edges rollout status --evidence \
+    >"$STACK_STATE_DIR/edges-$point.json" 2>"$STACK_STATE_DIR/edges-$point.log" &
+  edge_pid=$!
+  wait "$service_pid"
+  service_rc=$?
+  wait "$edge_pid"
+  edge_rc=$?
+  printf '{"services_exit":%d,"edges_exit":%d}\n' "$service_rc" "$edge_rc" >"$STACK_STATE_DIR/evidence-$point.json"
+  if [ "$service_rc" -ne 0 ] || [ "$edge_rc" -ne 0 ]; then
+    printf 'WARN: %s deployment evidence is incomplete (services %d, edges %d). See %s\n' \
+      "$point" "$service_rc" "$edge_rc" "$STACK_STATE_DIR" >&2
+  fi
+}
+
+capture_deployment_evidence before
 run_since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
 sweep_since=$(date +%s)
 sweep_windows="$STACK_STATE_DIR/sweep-scenarios.tsv"
@@ -345,7 +369,8 @@ if [ "${STACK_SWEEP:-1}" != 0 ]; then
   fi
 fi
 printf '\n==== staging summary ====\n'
-printf '%s\n' "${summary[@]}"
+printf '%s\n' "${summary[@]}" | tee "$STACK_STATE_DIR/scenario-results.txt"
+capture_deployment_evidence after
 [ "$failed" -ne 0 ] && exit 1
 [ "$blocked" -ne 0 ] && exit 2
 exit 0
