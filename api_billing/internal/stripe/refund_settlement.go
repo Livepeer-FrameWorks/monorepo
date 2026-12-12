@@ -94,6 +94,36 @@ func (c *Client) InspectRefundSettlement(ctx context.Context, plan billing.Refun
 	return receipts, fmt.Errorf("purchase %s has no bank return in progress; inspect the provider and issue its missing refund", plan.ReferenceID)
 }
 
+// ChargeRefund is one refund of a charge as the Stripe Refunds API reports it.
+type ChargeRefund struct {
+	ID, PaymentIntentID, Currency, Status, Reason string
+	Amount                                        int64
+}
+
+// ListChargeRefunds lists every refund of a charge, in every status. Webhook
+// charge objects stopped carrying their refunds list in API version
+// 2022-11-15, so the list is read from the Refunds API.
+func (c *Client) ListChargeRefunds(ctx context.Context, chargeID string) ([]ChargeRefund, error) {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	params := &api.RefundListParams{Charge: api.String(chargeID)}
+	params.Context = ctx
+	iter := refund.List(params)
+	var refunds []ChargeRefund
+	for iter.Next() {
+		r := iter.Refund()
+		listed := ChargeRefund{ID: r.ID, Currency: string(r.Currency), Status: string(r.Status), Reason: string(r.Reason), Amount: r.Amount}
+		if r.PaymentIntent != nil {
+			listed.PaymentIntentID = r.PaymentIntent.ID
+		}
+		refunds = append(refunds, listed)
+	}
+	if err := iter.Err(); err != nil {
+		return nil, fmt.Errorf("list refunds of charge %s: %w", chargeID, err)
+	}
+	return refunds, nil
+}
+
 func lostDisputeReceipts(ctx context.Context, chargeID string) ([]billing.SettledRefund, bool, error) {
 	p := &api.DisputeListParams{Charge: api.String(chargeID)}
 	p.Context = ctx

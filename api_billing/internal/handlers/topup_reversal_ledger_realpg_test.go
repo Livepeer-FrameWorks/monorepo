@@ -60,7 +60,7 @@ func TestPrepaidTopupReversalLedger_RealPG(t *testing.T) {
 		}
 		payload := StripeWebhookPayload{ID: "evt_" + refundID, Type: "charge.refunded"}
 		payload.Data.Object = raw
-		return service.handleStripeChargeRefunded(payload)
+		return service.handleStripeChargeRefunded(ctx, payload)
 	}
 
 	t.Run("refunds of a USD top-up debit the stored EUR proportionally", func(t *testing.T) {

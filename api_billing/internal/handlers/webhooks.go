@@ -508,9 +508,9 @@ func (s *Service) processStripeWebhookDetailed(ctx context.Context, payload Stri
 	case payload.Type == "invoice.payment_action_required":
 		err = s.handleStripeInvoicePaymentActionRequired(payload)
 	case payload.Type == "charge.refunded":
-		err = s.handleStripeChargeRefunded(payload)
-	case payload.Type == "refund.failed" || payload.Type == "refund.updated" || payload.Type == "charge.refund.updated":
-		err = s.handleStripeRefundUpdated(ctx, payload)
+		err = s.handleStripeChargeRefunded(ctx, payload)
+	case payload.Type == "refund.created" || payload.Type == "refund.updated" || payload.Type == "refund.failed" || payload.Type == "charge.refund.updated":
+		err = s.handleStripeRefundEvent(ctx, payload)
 	case payload.Type == "charge.updated":
 		err = s.handleStripeChargeUpdatedContext(ctx, payload)
 	case strings.HasPrefix(payload.Type, "charge.dispute."):
@@ -1981,11 +1981,13 @@ func (d *StripeDisputeObject) lostFunds() bool {
 	return d.Status == "lost" && net < 0
 }
 
-// handleStripeChargeRefunded processes a charge.refunded webhook by writing
-// payment_reversals rows for each new refund and applying their effect to
-// billing_payments + invoice net-paid state. Idempotent on provider refund
-// ids: replays do not double-credit.
-func (s *Service) handleStripeChargeRefunded(payload StripeWebhookPayload) error {
+// handleStripeChargeRefunded books the succeeded refunds of a refunded
+// charge. Charge objects stopped carrying their refunds list in Stripe API
+// version 2022-11-15, so the refunds are read from the Refunds API; a list the
+// payload still carries is booked when no Stripe client is configured, and for
+// a refund the API does not list. Each refund is booked once under its own id,
+// so replays and the refund.* events of the same refund move no more money.
+func (s *Service) handleStripeChargeRefunded(ctx context.Context, payload StripeWebhookPayload) error {
 	var charge StripeChargeObject
 	if err := json.Unmarshal(payload.Data.Object, &charge); err != nil {
 		return fmt.Errorf("failed to parse charge: %w", err)
@@ -1997,55 +1999,86 @@ func (s *Service) handleStripeChargeRefunded(payload StripeWebhookPayload) error
 		s.logger.WithField("charge_id", charge.ID).Debug("Ignoring Stripe charge.refunded without payment_intent")
 		return nil
 	}
-	ctx := context.Background()
-	if charge.PaymentIntent != "" {
-		mapping, scanErr := purserdb.New(s.db).GetStripePaymentMappingByIntent(ctx, sql.NullString{String: charge.PaymentIntent, Valid: true})
-		if scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
-			s.logger.WithError(scanErr).WithField("payment_intent_id", charge.PaymentIntent).Debug("Stripe charge mapping payment lookup failed")
+	mapping, scanErr := purserdb.New(s.db).GetStripePaymentMappingByIntent(ctx, sql.NullString{String: charge.PaymentIntent, Valid: true})
+	if scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
+		s.logger.WithError(scanErr).WithField("payment_intent_id", charge.PaymentIntent).Debug("Stripe charge mapping payment lookup failed")
+	}
+	if scanErr == nil && mapping.TenantID != "" && mapping.PaymentID != "" {
+		if mapErr := s.upsertProviderPaymentObject(ctx, providerPaymentObjectInput{
+			provider:         "stripe",
+			objectType:       "charge",
+			providerObjectID: charge.ID,
+			tenantID:         mapping.TenantID,
+			localRefType:     "payment",
+			localRefID:       mapping.PaymentID,
+			metadata: map[string]any{
+				"payment_intent_id": charge.PaymentIntent,
+			},
+		}); mapErr != nil {
+			s.logger.WithError(mapErr).WithField("charge_id", charge.ID).Warn("Failed to record Stripe charge mapping")
 		}
-		if scanErr == nil && mapping.TenantID != "" && mapping.PaymentID != "" {
-			if mapErr := s.upsertProviderPaymentObject(ctx, providerPaymentObjectInput{
-				provider:         "stripe",
-				objectType:       "charge",
-				providerObjectID: charge.ID,
-				tenantID:         mapping.TenantID,
-				localRefType:     "payment",
-				localRefID:       mapping.PaymentID,
-				metadata: map[string]any{
-					"payment_intent_id": charge.PaymentIntent,
-				},
-			}); mapErr != nil {
-				s.logger.WithError(mapErr).WithField("charge_id", charge.ID).Warn("Failed to record Stripe charge mapping")
-			}
+	}
+
+	var refunds []StripeRefundObject
+	listed := map[string]bool{}
+	if s.stripeClient != nil && charge.ID != "" {
+		apiRefunds, err := s.stripeClient.ListChargeRefunds(ctx, charge.ID)
+		if err != nil {
+			return err
+		}
+		for _, r := range apiRefunds {
+			listed[r.ID] = true
+			refunds = append(refunds, StripeRefundObject{ID: r.ID, Charge: charge.ID, PaymentIntent: r.PaymentIntentID,
+				Amount: r.Amount, Currency: r.Currency, Status: r.Status, Reason: r.Reason})
 		}
 	}
 	for _, r := range charge.Refunds.Data {
-		if r.ID == "" || r.Amount <= 0 {
-			continue
+		if !listed[r.ID] {
+			refunds = append(refunds, StripeRefundObject{ID: r.ID, Charge: charge.ID, Amount: r.Amount,
+				Currency: r.Currency, Status: r.Status, Reason: r.Reason})
 		}
+	}
+	for _, r := range refunds {
 		if r.Status != "succeeded" {
-			// Pending/failed refunds are not money movement yet; skip.
+			// Pending refunds have not moved money; refund.updated books them
+			// once they succeed, and refund.failed handles a failure.
 			continue
 		}
-		applied, applyErr := s.applyProviderReversal(ctx, providerReversalInput{
-			provider:           "stripe",
-			reversalType:       "refund",
-			providerReversalID: r.ID,
-			providerChargeID:   charge.ID,
-			providerPaymentID:  charge.PaymentIntent,
-			amountCents:        r.Amount,
-			currency:           strings.ToUpper(r.Currency),
-			reason:             r.Reason,
-		})
-		if applyErr != nil {
-			return applyErr
+		if r.PaymentIntent == "" {
+			r.PaymentIntent = charge.PaymentIntent
 		}
-		if !applied {
-			s.logger.WithFields(logging.Fields{
-				"refund_id":   r.ID,
-				"payment_int": charge.PaymentIntent,
-			}).Debug("Refund notification requires no invoice or top-up reversal")
+		if err := s.bookStripeRefund(ctx, r); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// bookStripeRefund applies a succeeded Stripe refund to the payment or top-up
+// it returns, once per refund id. A refund that failed before it was booked
+// left a failed row, so booking it moves no money.
+func (s *Service) bookStripeRefund(ctx context.Context, r StripeRefundObject) error {
+	if r.ID == "" || r.Amount <= 0 {
+		return nil
+	}
+	applied, err := s.applyProviderReversal(ctx, providerReversalInput{
+		provider:           "stripe",
+		reversalType:       "refund",
+		providerReversalID: r.ID,
+		providerChargeID:   r.Charge,
+		providerPaymentID:  r.PaymentIntent,
+		amountCents:        r.Amount,
+		currency:           strings.ToUpper(r.Currency),
+		reason:             r.Reason,
+	})
+	if err != nil {
+		return err
+	}
+	if !applied {
+		s.logger.WithFields(logging.Fields{
+			"refund_id":   r.ID,
+			"payment_int": r.PaymentIntent,
+		}).Debug("Refund notification requires no invoice or top-up reversal")
 	}
 	return nil
 }
@@ -2059,40 +2092,45 @@ type StripeRefundObject struct {
 	Amount        int64  `json:"amount"`
 	Currency      string `json:"currency"`
 	Status        string `json:"status"`
+	Reason        string `json:"reason"`
 	FailureReason string `json:"failure_reason"`
 }
 
-// handleStripeRefundUpdated handles a refund that failed or was canceled. A
-// failed refund returns the money to the merchant balance, so whatever the
-// refund booked is undone once and the reversal ends failed and flagged, with
-// a refund_failed operator anomaly. A refund that fails before Purser booked it
-// records a failed row, so a late succeeded delivery moves no money. Other
-// refund updates carry nothing to apply: charge.refunded books succeeded
-// refunds.
-func (s *Service) handleStripeRefundUpdated(ctx context.Context, payload StripeWebhookPayload) error {
+// handleStripeRefundEvent handles refund.created, refund.updated,
+// refund.failed and charge.refund.updated. A succeeded refund is booked once
+// under its id. A failed or canceled refund returns the money to the merchant
+// balance, so whatever the refund booked is undone once and the reversal ends
+// failed and flagged, with a refund_failed operator anomaly. Stripe does not
+// order its events: a refund that fails before Purser booked it records a
+// failed row, so its succeeded delivery moves no money. Pending refunds carry
+// nothing to apply yet.
+func (s *Service) handleStripeRefundEvent(ctx context.Context, payload StripeWebhookPayload) error {
 	var refund StripeRefundObject
 	if err := json.Unmarshal(payload.Data.Object, &refund); err != nil {
 		return fmt.Errorf("failed to parse refund: %w", err)
 	}
-	if refund.Status != "failed" && refund.Status != "canceled" {
+	failed := refund.Status == "failed" || refund.Status == "canceled"
+	if !failed && refund.Status != "succeeded" {
 		return nil
 	}
 	if refund.ID == "" {
-		return fmt.Errorf("failed refund has no id")
+		return fmt.Errorf("%s refund has no id", refund.Status)
 	}
-	providerPaymentID := refund.PaymentIntent
-	if providerPaymentID == "" && refund.Charge != "" {
+	if refund.PaymentIntent == "" && refund.Charge != "" {
 		mapped, err := purserdb.New(s.db).GetStripePaymentIntentForCharge(ctx, refund.Charge)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("look up the charge of failed refund %s: %w", refund.ID, err)
+			return fmt.Errorf("look up the charge of refund %s: %w", refund.ID, err)
 		}
-		providerPaymentID = mapped
+		refund.PaymentIntent = mapped
 	}
-	if providerPaymentID == "" {
+	if refund.PaymentIntent == "" {
 		// Every FrameWorks charge is created through a PaymentIntent, as in
 		// handleStripeChargeRefunded; a refund of anything else is not ours.
-		s.logger.WithField("refund_id", refund.ID).Debug("Ignoring failed Stripe refund without a FrameWorks payment")
+		s.logger.WithFields(logging.Fields{"refund_id": refund.ID, "status": refund.Status}).Debug("Ignoring Stripe refund without a FrameWorks payment")
 		return nil
+	}
+	if !failed {
+		return s.bookStripeRefund(ctx, refund)
 	}
 	reason := refund.FailureReason
 	if reason == "" {
@@ -2103,7 +2141,7 @@ func (s *Service) handleStripeRefundUpdated(ctx context.Context, payload StripeW
 		reversalType:       "refund",
 		providerReversalID: refund.ID,
 		providerChargeID:   refund.Charge,
-		providerPaymentID:  providerPaymentID,
+		providerPaymentID:  refund.PaymentIntent,
 		amountCents:        refund.Amount,
 		currency:           refund.Currency,
 		reason:             reason,

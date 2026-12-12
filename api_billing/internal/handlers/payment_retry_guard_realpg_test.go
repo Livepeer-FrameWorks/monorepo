@@ -52,6 +52,9 @@ func newFailedCharge(t *testing.T, db *sql.DB, provider string) *failedCharge {
 		}
 		return http.StatusOK, map[string]any{"id": "pi_" + uuid.NewString(), "object": "payment_intent", "status": "processing"}
 	})
+	stripe.route(http.MethodGet, "/v1/refunds", func(recordedProviderRequest) (int, any) {
+		return http.StatusOK, map[string]any{"object": "list", "data": []any{}}
+	})
 	mollie.route(http.MethodPost, "/v2/customers/cst_retry/payments", func(recordedProviderRequest) (int, any) {
 		if !answers.Load() {
 			return http.StatusServiceUnavailable, map[string]any{"status": 503, "title": "no answer"}

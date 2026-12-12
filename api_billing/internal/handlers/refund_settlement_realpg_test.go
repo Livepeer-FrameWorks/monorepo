@@ -116,7 +116,7 @@ func TestCheckoutRefundSettlementAndOperatorCredit_RealPG(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := tenant.svc.handleStripeChargeRefunded(StripeWebhookPayload{Type: "charge.refunded", Data: struct {
+			if err := tenant.svc.handleStripeChargeRefunded(ctx, StripeWebhookPayload{Type: "charge.refunded", Data: struct {
 				Object json.RawMessage `json:"object"`
 			}{Object: raw}}); err != nil {
 				t.Fatalf("compensated purchase refund has no local invoice but must reconcile: %v", err)
@@ -131,7 +131,7 @@ func TestCheckoutRefundSettlementAndOperatorCredit_RealPG(t *testing.T) {
 				}
 			}
 			assertCredit()
-			if err := tenant.svc.handleStripeChargeRefunded(StripeWebhookPayload{Type: "charge.refunded", Data: struct {
+			if err := tenant.svc.handleStripeChargeRefunded(ctx, StripeWebhookPayload{Type: "charge.refunded", Data: struct {
 				Object json.RawMessage `json:"object"`
 			}{Object: raw}}); err != nil {
 				t.Fatal(err)

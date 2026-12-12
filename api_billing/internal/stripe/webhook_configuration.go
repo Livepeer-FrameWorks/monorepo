@@ -27,7 +27,8 @@ var requiredBillingWebhookEvents = []string{
 	"credit_note.created", "credit_note.updated", "credit_note.voided",
 	"payment_intent.succeeded", "payment_intent.payment_failed",
 	"charge.refunded", "charge.updated", "charge.dispute.created", "charge.dispute.closed",
-	"charge.dispute.funds_withdrawn", "charge.dispute.funds_reinstated", "refund.failed",
+	"charge.dispute.funds_withdrawn", "charge.dispute.funds_reinstated",
+	"refund.created", "refund.updated", "refund.failed",
 }
 
 // CheckBillingWebhookEndpoint verifies subscriptions using GET requests only. Every failure is a

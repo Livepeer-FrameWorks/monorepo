@@ -53,6 +53,30 @@ func TestBillingWebhookConfigurationChecksEveryDocumentEvent(t *testing.T) {
 	}
 }
 
+// Refunds are booked from refund events, so an endpoint without them never books a refund.
+func TestBillingWebhookConfigurationRequiresRefundEvents(t *testing.T) {
+	for _, absent := range []string{"refund.created", "refund.updated", "refund.failed"} {
+		t.Run(absent, func(t *testing.T) {
+			var events []string
+			for _, event := range requiredBillingWebhookEvents {
+				if event != absent {
+					events = append(events, event)
+				}
+			}
+			if len(events) == len(requiredBillingWebhookEvents) {
+				t.Fatalf("%s is not a required billing webhook event", absent)
+			}
+			installBackend(t, &financialAuditBackend{call: func(_, _, _ string, _ api.ParamsContainer, out api.LastResponseSetter) error {
+				out.(*billingWebhookEndpoints).Data = []*api.WebhookEndpoint{{URL: "https://gateway.example/webhooks/billing/stripe", Status: "enabled", EnabledEvents: events}}
+				return nil
+			}})
+			if err := (&Client{}).CheckBillingWebhookEndpoint(context.Background(), "https://gateway.example"); err == nil || !strings.Contains(err.Error(), absent) {
+				t.Fatalf("endpoint without %s accepted: %v", absent, err)
+			}
+		})
+	}
+}
+
 func TestBillingWebhookConfigurationRequiresMatchingEnabledEndpoint(t *testing.T) {
 	for _, endpoint := range []*api.WebhookEndpoint{
 		{URL: "https://other.example/webhooks/billing/stripe", Status: "enabled", EnabledEvents: []string{"*"}},
