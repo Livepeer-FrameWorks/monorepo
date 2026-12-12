@@ -34,6 +34,8 @@ service BillingService {
   rpc AdminAcknowledgeBillingTaxReview(AdminAcknowledgeBillingTaxReviewRequest) returns (AdminAcknowledgeBillingTaxReviewResponse);
   // Read-only support snapshot; requires a platform-operator JWT.
   rpc DiagnoseBilling(DiagnoseBillingRequest) returns (DiagnoseBillingResponse);
+  rpc DiagnoseWallets(DiagnoseWalletsRequest) returns (DiagnoseWalletsResponse);
+  rpc DiagnoseX402(DiagnoseX402Request) returns (DiagnoseX402Response);
   // Billing tiers
   rpc GetBillingTiers(GetBillingTiersRequest) returns (GetBillingTiersResponse);
   rpc GetBillingTier(GetBillingTierRequest) returns (BillingTier);
@@ -56,6 +58,47 @@ service BillingService {
   // Deliberately has no tenant scope; the server only answers
   // service-credential calls (the gateway gates the operator first).
   rpc ListTenantBillingSnapshots(ListTenantBillingSnapshotsRequest) returns (ListTenantBillingSnapshotsResponse);
+}
+
+message DiagnoseWalletsRequest {}
+
+message OperatorWalletBalance {
+  string network = 1;
+  string balance_wei = 2;
+  double balance_eth = 3;
+  google.protobuf.Timestamp observed_at = 4;
+  bool balance_low = 5;
+  bool stale = 6;
+  optional double burn_eth_per_day = 7;
+  optional double days_remaining = 8;
+}
+
+message DiagnoseWalletsResponse {
+  repeated OperatorWalletBalance gas_balances = 1;
+  string livepeer_funding_committed_wei = 2;
+  string livepeer_funding_paid_wei = 3;
+  google.protobuf.Timestamp funding_since = 4;
+}
+
+message DiagnoseX402Request {
+  int64 window_seconds = 1;
+}
+
+message CryptoDiagnosticCount {
+  string network = 1;
+  string status = 2;
+  int64 count = 3;
+  int64 amount_cents = 4;
+}
+
+message DiagnoseX402Response {
+  google.protobuf.Timestamp since = 1;
+  repeated CryptoDiagnosticCount payments = 2;
+  repeated CryptoDiagnosticCount pending_native_deposits = 3;
+  uint64 authorization_conflicts_since_start = 4;
+  uint64 underpayments_since_start = 5;
+  uint64 overpayments_since_start = 6;
+  uint64 crypto_rpc_disagreements_since_start = 7;
 }
 
 // SubscriptionService handles tenant subscriptions

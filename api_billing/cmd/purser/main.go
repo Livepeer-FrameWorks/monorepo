@@ -428,6 +428,7 @@ func main() {
 		ValidateSession:      sessionFeed.CheckSession,
 		DecklogClient:        decklogClient,
 		Billing:              billingSvc,
+		WalletDiagnosis:      jobManager.DiagnoseWallets,
 		TokenHasher:          tokenHasher,
 		CertFile:             cfg.CertPath,
 		KeyFile:              cfg.KeyPath,

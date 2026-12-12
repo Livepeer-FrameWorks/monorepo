@@ -28,10 +28,12 @@ type GasWalletMonitor struct {
 	// Cached balances
 	mu       sync.RWMutex
 	balances map[string]*GasWalletBalance
+	samples  map[string][]walletBalancePoint
 
 	// Prometheus metrics
 	balanceGauge    *prometheus.GaugeVec
 	lowBalanceGauge *prometheus.GaugeVec
+	runwayGauge     *prometheus.GaugeVec
 }
 
 // GasWalletBalance represents the balance on a specific network
@@ -83,6 +85,10 @@ func NewGasWalletMonitor(log logging.Logger) *GasWalletMonitor {
 		[]string{"network", "chain_id"},
 	)
 	prometheus.Register(lowBalanceGauge) //nolint:errcheck // duplicate registration is fine
+	runwayGauge := prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "gas_wallet_days_remaining", Help: "Estimated days of gas and funding at the observed balance drawdown rate",
+	}, []string{"network", "chain_id"})
+	prometheus.Register(runwayGauge) //nolint:errcheck // duplicate registration is fine
 
 	return &GasWalletMonitor{
 		logger:          log,
@@ -90,8 +96,10 @@ func NewGasWalletMonitor(log logging.Logger) *GasWalletMonitor {
 		includeTestnets: includeTestnets,
 		stopCh:          make(chan struct{}),
 		balances:        make(map[string]*GasWalletBalance),
+		samples:         make(map[string][]walletBalancePoint),
 		balanceGauge:    balanceGauge,
 		lowBalanceGauge: lowBalanceGauge,
+		runwayGauge:     runwayGauge,
 	}
 }
 
@@ -174,6 +182,7 @@ func (m *GasWalletMonitor) checkAllBalances() {
 	for _, network := range networks {
 		balance, err := m.getBalance(network)
 		if err != nil {
+			m.runwayGauge.DeleteLabelValues(network.Name, fmt.Sprintf("%d", network.ChainID))
 			m.logger.WithFields(logging.Fields{
 				"error":   err,
 				"network": network.Name,
@@ -183,6 +192,9 @@ func (m *GasWalletMonitor) checkAllBalances() {
 
 		m.mu.Lock()
 		m.balances[network.Name] = balance
+		points := recordWalletBalancePoint(m.samples[network.Name], walletBalancePoint{at: balance.UpdatedAt, eth: balance.BalanceETH})
+		m.samples[network.Name] = points
+		_, runway := estimateWalletRunway(points)
 		m.mu.Unlock()
 
 		// Update Prometheus metric
@@ -192,6 +204,11 @@ func (m *GasWalletMonitor) checkAllBalances() {
 			lowValue = 1.0
 		}
 		m.lowBalanceGauge.WithLabelValues(network.Name, fmt.Sprintf("%d", network.ChainID)).Set(lowValue)
+		if runway != nil {
+			m.runwayGauge.WithLabelValues(network.Name, fmt.Sprintf("%d", network.ChainID)).Set(*runway)
+		} else {
+			m.runwayGauge.DeleteLabelValues(network.Name, fmt.Sprintf("%d", network.ChainID))
+		}
 
 		// Log warning if balance is low
 		if balance.IsLow {

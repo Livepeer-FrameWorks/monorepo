@@ -465,6 +465,7 @@ type Querier interface {
 	GetOperatorInvoiceRefund(ctx context.Context, arg GetOperatorInvoiceRefundParams) (GetOperatorInvoiceRefundRow, error)
 	GetOperatorInvoiceRefundReference(ctx context.Context, arg GetOperatorInvoiceRefundReferenceParams) (string, error)
 	GetOperatorInvoiceRefundSource(ctx context.Context, arg GetOperatorInvoiceRefundSourceParams) (json.RawMessage, error)
+	GetOperatorLivepeerFunding(ctx context.Context, arg GetOperatorLivepeerFundingParams) (GetOperatorLivepeerFundingRow, error)
 	GetOperatorPlatformFeeBps(ctx context.Context, arg GetOperatorPlatformFeeBpsParams) (int32, error)
 	GetOperatorRevenue(ctx context.Context, arg GetOperatorRevenueParams) ([]GetOperatorRevenueRow, error)
 	// The amount due is in the currency the invoice was presented in, net of the
@@ -832,6 +833,8 @@ type Querier interface {
 	// Platform-wide queue with the Free fallback notice backoff.
 	ListOperatorGrantNotices(ctx context.Context) ([]string, error)
 	ListOperatorPayouts(ctx context.Context, arg ListOperatorPayoutsParams) ([]ListOperatorPayoutsRow, error)
+	ListOperatorPendingNativeDeposits(ctx context.Context) ([]ListOperatorPendingNativeDepositsRow, error)
+	ListOperatorX402Payments(ctx context.Context, sinceAt time.Time) ([]ListOperatorX402PaymentsRow, error)
 	ListPayableInvoices(ctx context.Context, tenantID string) ([]ListPayableInvoicesRow, error)
 	// Platform listing across tenants, or one tenant's rows when tenant_id is set.
 	ListPaymentReversalsNeedingReview(ctx context.Context, arg ListPaymentReversalsNeedingReviewParams) ([]ListPaymentReversalsNeedingReviewRow, error)

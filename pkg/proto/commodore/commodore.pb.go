@@ -17844,7 +17844,8 @@ type TenantUserEntry struct {
 	PlatformOperator bool                   `protobuf:"varint,6,opt,name=platform_operator,json=platformOperator,proto3" json:"platform_operator,omitempty"`
 	Wallets          []*TenantUserWallet    `protobuf:"bytes,7,rep,name=wallets,proto3" json:"wallets,omitempty"` // Ordered by chain and address.
 	CreatedAt        *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	LastLoginAt      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_login_at,json=lastLoginAt,proto3" json:"last_login_at,omitempty"` // Unset before the first sign-in.
+	LastLoginAt      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=last_login_at,json=lastLoginAt,proto3" json:"last_login_at,omitempty"`         // Unset before the first sign-in.
+	CanonicalEmail   string                 `protobuf:"bytes,10,opt,name=canonical_email,json=canonicalEmail,proto3" json:"canonical_email,omitempty"` // Operator-only mailbox alias grouping.
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -17940,6 +17941,13 @@ func (x *TenantUserEntry) GetLastLoginAt() *timestamppb.Timestamp {
 		return x.LastLoginAt
 	}
 	return nil
+}
+
+func (x *TenantUserEntry) GetCanonicalEmail() string {
+	if x != nil {
+		return x.CanonicalEmail
+	}
+	return ""
 }
 
 // AdminListTenantUsersResponse is a page of a tenant's users, ordered by UUID.
@@ -21910,7 +21918,7 @@ const file_commodore_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12<\n" +
 	"\flast_auth_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"lastAuthAt\"\xec\x02\n" +
+	"lastAuthAt\"\x95\x03\n" +
 	"\x0fTenantUserEntry\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x12\n" +
@@ -21921,7 +21929,9 @@ const file_commodore_proto_rawDesc = "" +
 	"\awallets\x18\a \x03(\v2\x1b.commodore.TenantUserWalletR\awallets\x129\n" +
 	"\n" +
 	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12>\n" +
-	"\rlast_login_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\vlastLoginAt\"\x88\x01\n" +
+	"\rlast_login_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\vlastLoginAt\x12'\n" +
+	"\x0fcanonical_email\x18\n" +
+	" \x01(\tR\x0ecanonicalEmail\"\x88\x01\n" +
 	"\x1cAdminListTenantUsersResponse\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x120\n" +
 	"\x05users\x18\x02 \x03(\v2\x1a.commodore.TenantUserEntryR\x05users\x12\x19\n" +

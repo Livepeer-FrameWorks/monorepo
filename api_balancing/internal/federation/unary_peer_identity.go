@@ -55,5 +55,8 @@ func (s *FederationServer) authorizeFederationUnary(ctx context.Context, method 
 		}
 	}
 	_, err := s.authenticatePeerCaller(ctx, method, claimed)
+	if code := status.Code(err); code == codes.PermissionDenied || code == codes.Unauthenticated {
+		peerUnaryRefusals.Inc()
+	}
 	return err
 }

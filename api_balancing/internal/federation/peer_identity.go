@@ -15,10 +15,38 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
+	prometheusp "github.com/prometheus/client_model/go"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+var peerIdentityMismatches = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "foghorn_peer_identity_mismatches_total",
+	Help: "Federation requests whose authenticated node is not a Foghorn serving the claimed cluster",
+})
+
+var peerUnaryRefusals = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "foghorn_peer_unary_refusals_total",
+	Help: "Federation unary calls rejected for missing or inconsistent peer identity",
+})
+
+func PeerIdentityDiagnostics() (mismatches, unaryRefusals float64) {
+	for i, counter := range []prometheus.Counter{peerIdentityMismatches, peerUnaryRefusals} {
+		var sample prometheusp.Metric
+		if err := counter.Write(&sample); err == nil {
+			value := sample.GetCounter().GetValue()
+			if i == 0 {
+				mismatches = value
+			} else {
+				unaryRefusals = value
+			}
+		}
+	}
+	return mismatches, unaryRefusals
+}
 
 // unauthenticatedPeerChannelsAcceptedThrough is the last release that accepts
 // a PeerChannel or a cluster-claiming unary federation call whose caller
@@ -128,6 +156,7 @@ func (s *FederationServer) verifyPeerCertificate(chain []*x509.Certificate) (grp
 func (s *FederationServer) bindPeerNode(ctx context.Context, rpc string, identity grpcutil.ServiceIdentity, claimed string) error {
 	log := s.logger.WithFields(logging.Fields{"rpc": rpc, "claimed_cluster": claimed, "peer_node": identity.NodeID, "peer_service": identity.ServiceType})
 	if identity.ServiceType != "foghorn" {
+		peerIdentityMismatches.Inc()
 		log.Warn("Refusing federation caller that is not Foghorn")
 		return status.Error(codes.PermissionDenied, "federation caller is not a Foghorn")
 	}
@@ -141,6 +170,7 @@ func (s *FederationServer) bindPeerNode(ctx context.Context, rpc string, identit
 		return status.Error(codes.Unavailable, "peer identity authority unavailable")
 	}
 	if !slices.Contains(clusters, claimed) {
+		peerIdentityMismatches.Inc()
 		log.WithField("served_clusters", clusters).Warn("Refusing federation caller claiming a cluster its authenticated node does not serve")
 		return status.Error(codes.PermissionDenied, "cluster_id is not served by the authenticated peer")
 	}

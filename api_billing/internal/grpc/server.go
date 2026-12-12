@@ -321,6 +321,7 @@ type PurserServer struct {
 	thresholdEnforcer   *handlers.ThresholdEnforcer
 	tierReconciler      tierAccessReconciler
 	billing             *handlers.Service
+	walletDiagnosis     func(context.Context) (*purserpb.DiagnoseWalletsResponse, error)
 	invoiceCardCheckout invoiceCardCheckoutFunc
 	// freeFallbackNoticeSender replaces the billing service's mail delivery.
 	freeFallbackNoticeSender func(handlers.FreeFallbackNotice) error
@@ -4624,6 +4625,7 @@ type GRPCServerConfig struct {
 	CommodoreClient      handlers.CommodoreClient
 	DecklogClient        *decklogclient.BatchedClient
 	Billing              *handlers.Service
+	WalletDiagnosis      func(context.Context) (*purserpb.DiagnoseWalletsResponse, error)
 	TokenHasher          *events.TokenHasher
 	CertFile             string
 	KeyFile              string
@@ -4719,6 +4721,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	server := grpcutil.NewServer(opts...)
 	purserServer := NewPurserServer(cfg.DB, cfg.Logger, cfg.Metrics, cfg.StripeClient, cfg.MollieClient, cfg.QuartermasterClient, cfg.CommodoreClient, cfg.DecklogClient, cfg.Billing, cfg.GeoIPReader)
 	purserServer.tokenHasher = cfg.TokenHasher
+	purserServer.walletDiagnosis = cfg.WalletDiagnosis
 
 	workers := cfg.Workers
 	if workers == nil {

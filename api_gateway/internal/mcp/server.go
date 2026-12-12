@@ -33,7 +33,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
+
+var mcpSessionIdentityChanges = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "bridge_mcp_session_identity_changes_total",
+	Help: "Authenticated MCP messages whose request identity differs from the session opener",
+})
 
 const (
 	maxMCPRequestBytes = 256 << 10
@@ -343,8 +350,21 @@ func (s *Server) requestIdentityMiddleware(next mcp.MethodHandler) mcp.MethodHan
 			}
 			return nil, fmt.Errorf("request identity unavailable; retry the request")
 		}
+		if mcpAuthenticatedIdentityChanged(ctx, requestCtx) {
+			mcpSessionIdentityChanges.Inc()
+		}
 		return next(requestIdentityContext{Context: ctx, request: requestCtx}, method, req)
 	}
+}
+
+func mcpAuthenticatedIdentityChanged(opening, request context.Context) bool {
+	firstTenant, nextTenant := ctxkeys.GetTenantID(opening), ctxkeys.GetTenantID(request)
+	if firstTenant == "" || nextTenant == "" {
+		return false
+	}
+	return firstTenant != nextTenant || ctxkeys.GetUserID(opening) != ctxkeys.GetUserID(request) ||
+		ctxkeys.GetAPITokenID(opening) != ctxkeys.GetAPITokenID(request) ||
+		ctxkeys.GetWalletAddress(opening) != ctxkeys.GetWalletAddress(request)
 }
 
 // requestIdentityContext keeps the SDK's cancellation and its own values while

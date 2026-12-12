@@ -234,7 +234,7 @@ func (s *CommodoreServer) AdminListTenantUsers(ctx context.Context, req *commodo
 	entries := make(map[string]*commodorepb.TenantUserEntry, len(users))
 	for _, user := range users {
 		entry := &commodorepb.TenantUserEntry{UserId: user.ID, Email: user.Email, Role: user.Role, IsActive: user.IsActive, Verified: user.Verified, PlatformOperator: user.IsPlatformOperator,
-			CreatedAt: optionalTimestamp(user.CreatedAt), LastLoginAt: optionalTimestamp(user.LastLoginAt)}
+			CreatedAt: optionalTimestamp(user.CreatedAt), LastLoginAt: optionalTimestamp(user.LastLoginAt), CanonicalEmail: user.CanonicalEmail}
 		ids, entries[user.ID] = append(ids, user.ID), entry
 		out.Users = append(out.Users, entry)
 	}

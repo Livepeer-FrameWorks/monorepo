@@ -1,0 +1,56 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: bridge_mcp_session_identity_changes_total
+        values: "0x5 1x10"
+      - series: purser_x402_authorization_conflicts_total
+        values: "0x5 1x10"
+      - series: foghorn_peer_identity_mismatches_total
+        values: "0x5 1x10"
+      - series: gas_wallet_days_remaining{network="arbitrum"}
+        values: "4x5 0.5x20"
+    alert_rule_test:
+      - eval_time: 4m
+        groupname: frameworks.rules
+        alertname: MCPAuthenticatedSessionIdentityChanged
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: frameworks.rules
+        alertname: MCPAuthenticatedSessionIdentityChanged
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "MCP session received a different authenticated identity"
+              description: "Bridge observed an authenticated request whose identity differed from the session opener. Inspect the Bridge requests for the affected time window."
+      - eval_time: 7m
+        groupname: frameworks.rules
+        alertname: X402AuthorizationConflict
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Purser refused an x402 authorization conflict"
+              description: "A settlement attempted to reuse a recorded authorization with a changed tenant, amount, or payload."
+      - eval_time: 7m
+        groupname: frameworks.rules
+        alertname: FederationPeerIdentityMismatch
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Foghorn refused a federation peer identity mismatch"
+              description: "A federation caller's authenticated service or node did not match the cluster it claimed."
+      - eval_time: 22m
+        groupname: frameworks.rules
+        alertname: PurserGasWalletRunwayLow
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              network: arbitrum
+            exp_annotations:
+              summary: "Purser gas wallet has under a day remaining on arbitrum"
+              description: "Recent balance decreases indicate less than one day of runway. Read the balance, its sample age and funding totals with frameworks cluster diagnose wallets."

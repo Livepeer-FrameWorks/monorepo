@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
+	"frameworks/api_balancing/internal/federation"
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
@@ -39,7 +40,7 @@ func (s *FoghornGRPCServer) OperationsSnapshot(ctx context.Context, window time.
 	if s.db == nil {
 		return nil, status.Error(codes.Unavailable, "database not configured")
 	}
-	wanted := map[string]bool{"outbox": false, "queues": false, "pressure": false, "database": false, "transcode": false}
+	wanted := map[string]bool{"outbox": false, "queues": false, "pressure": false, "database": false, "transcode": false, "federation": false}
 	for _, group := range groups {
 		if _, ok := wanted[group]; !ok {
 			return nil, status.Error(codes.InvalidArgument, "unknown operations group")
@@ -69,6 +70,11 @@ func (s *FoghornGRPCServer) OperationsSnapshot(ctx context.Context, window time.
 	}
 	if wanted["transcode"] || wanted["queues"] {
 		s.collectOperatorProcessing(ctx, q, response, since, wanted)
+	}
+	if wanted["federation"] {
+		mismatches, refusals := federation.PeerIdentityDiagnostics()
+		addOperationSignal(response, "federation", s.instanceID, "peer_identity_mismatches_total", mismatches)
+		addOperationSignal(response, "federation", s.instanceID, "peer_unary_refusals_total", refusals)
 	}
 	return response, nil
 }

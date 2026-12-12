@@ -26,6 +26,8 @@ const (
 	BillingService_AdminListBillingTaxReviews_FullMethodName       = "/purser.BillingService/AdminListBillingTaxReviews"
 	BillingService_AdminAcknowledgeBillingTaxReview_FullMethodName = "/purser.BillingService/AdminAcknowledgeBillingTaxReview"
 	BillingService_DiagnoseBilling_FullMethodName                  = "/purser.BillingService/DiagnoseBilling"
+	BillingService_DiagnoseWallets_FullMethodName                  = "/purser.BillingService/DiagnoseWallets"
+	BillingService_DiagnoseX402_FullMethodName                     = "/purser.BillingService/DiagnoseX402"
 	BillingService_GetBillingTiers_FullMethodName                  = "/purser.BillingService/GetBillingTiers"
 	BillingService_GetBillingTier_FullMethodName                   = "/purser.BillingService/GetBillingTier"
 	BillingService_ListMeterDefinitions_FullMethodName             = "/purser.BillingService/ListMeterDefinitions"
@@ -51,6 +53,8 @@ type BillingServiceClient interface {
 	AdminAcknowledgeBillingTaxReview(ctx context.Context, in *AdminAcknowledgeBillingTaxReviewRequest, opts ...grpc.CallOption) (*AdminAcknowledgeBillingTaxReviewResponse, error)
 	// Read-only support snapshot; requires a platform-operator JWT.
 	DiagnoseBilling(ctx context.Context, in *DiagnoseBillingRequest, opts ...grpc.CallOption) (*DiagnoseBillingResponse, error)
+	DiagnoseWallets(ctx context.Context, in *DiagnoseWalletsRequest, opts ...grpc.CallOption) (*DiagnoseWalletsResponse, error)
+	DiagnoseX402(ctx context.Context, in *DiagnoseX402Request, opts ...grpc.CallOption) (*DiagnoseX402Response, error)
 	// Billing tiers
 	GetBillingTiers(ctx context.Context, in *GetBillingTiersRequest, opts ...grpc.CallOption) (*GetBillingTiersResponse, error)
 	GetBillingTier(ctx context.Context, in *GetBillingTierRequest, opts ...grpc.CallOption) (*BillingTier, error)
@@ -114,6 +118,26 @@ func (c *billingServiceClient) DiagnoseBilling(ctx context.Context, in *Diagnose
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DiagnoseBillingResponse)
 	err := c.cc.Invoke(ctx, BillingService_DiagnoseBilling_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *billingServiceClient) DiagnoseWallets(ctx context.Context, in *DiagnoseWalletsRequest, opts ...grpc.CallOption) (*DiagnoseWalletsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiagnoseWalletsResponse)
+	err := c.cc.Invoke(ctx, BillingService_DiagnoseWallets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *billingServiceClient) DiagnoseX402(ctx context.Context, in *DiagnoseX402Request, opts ...grpc.CallOption) (*DiagnoseX402Response, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiagnoseX402Response)
+	err := c.cc.Invoke(ctx, BillingService_DiagnoseX402_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -233,6 +257,8 @@ type BillingServiceServer interface {
 	AdminAcknowledgeBillingTaxReview(context.Context, *AdminAcknowledgeBillingTaxReviewRequest) (*AdminAcknowledgeBillingTaxReviewResponse, error)
 	// Read-only support snapshot; requires a platform-operator JWT.
 	DiagnoseBilling(context.Context, *DiagnoseBillingRequest) (*DiagnoseBillingResponse, error)
+	DiagnoseWallets(context.Context, *DiagnoseWalletsRequest) (*DiagnoseWalletsResponse, error)
+	DiagnoseX402(context.Context, *DiagnoseX402Request) (*DiagnoseX402Response, error)
 	// Billing tiers
 	GetBillingTiers(context.Context, *GetBillingTiersRequest) (*GetBillingTiersResponse, error)
 	GetBillingTier(context.Context, *GetBillingTierRequest) (*BillingTier, error)
@@ -273,6 +299,12 @@ func (UnimplementedBillingServiceServer) AdminAcknowledgeBillingTaxReview(contex
 }
 func (UnimplementedBillingServiceServer) DiagnoseBilling(context.Context, *DiagnoseBillingRequest) (*DiagnoseBillingResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseBilling not implemented")
+}
+func (UnimplementedBillingServiceServer) DiagnoseWallets(context.Context, *DiagnoseWalletsRequest) (*DiagnoseWalletsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiagnoseWallets not implemented")
+}
+func (UnimplementedBillingServiceServer) DiagnoseX402(context.Context, *DiagnoseX402Request) (*DiagnoseX402Response, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiagnoseX402 not implemented")
 }
 func (UnimplementedBillingServiceServer) GetBillingTiers(context.Context, *GetBillingTiersRequest) (*GetBillingTiersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetBillingTiers not implemented")
@@ -393,6 +425,42 @@ func _BillingService_DiagnoseBilling_Handler(srv interface{}, ctx context.Contex
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(BillingServiceServer).DiagnoseBilling(ctx, req.(*DiagnoseBillingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BillingService_DiagnoseWallets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiagnoseWalletsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServiceServer).DiagnoseWallets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BillingService_DiagnoseWallets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServiceServer).DiagnoseWallets(ctx, req.(*DiagnoseWalletsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BillingService_DiagnoseX402_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiagnoseX402Request)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BillingServiceServer).DiagnoseX402(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BillingService_DiagnoseX402_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BillingServiceServer).DiagnoseX402(ctx, req.(*DiagnoseX402Request))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -599,6 +667,14 @@ var BillingService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiagnoseBilling",
 			Handler:    _BillingService_DiagnoseBilling_Handler,
+		},
+		{
+			MethodName: "DiagnoseWallets",
+			Handler:    _BillingService_DiagnoseWallets_Handler,
+		},
+		{
+			MethodName: "DiagnoseX402",
+			Handler:    _BillingService_DiagnoseX402_Handler,
 		},
 		{
 			MethodName: "GetBillingTiers",

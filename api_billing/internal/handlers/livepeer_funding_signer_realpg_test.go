@@ -87,6 +87,12 @@ func TestLivepeerFundingDailyCapCountsOnlyCommittedFunds_RealPG(t *testing.T) {
 	if _, _, err := monitor.reserveFundingAttempt(ctx, admin, gateway, eth(2), eth(2)); err != nil {
 		t.Fatalf("reserving 0.4 ETH over 0.6 ETH committed of a 1 ETH cap = %v, want it reserved: failed and reverted attempts moved no funds", err)
 	}
+	snapshot, err := (&JobManager{db: admin}).DiagnoseWallets(ctx)
+	committedToday := eth(10).String()
+	paidToday := eth(2).String()
+	if err != nil || snapshot.GetLivepeerFundingCommittedWei() != committedToday || snapshot.GetLivepeerFundingPaidWei() != paidToday {
+		t.Fatalf("wallet diagnosis = %v, %v; want committed %s paid %s", snapshot, err, committedToday, paidToday)
+	}
 }
 
 func openLivepeerFundingRealPG(t *testing.T) (*sql.DB, string) {

@@ -2949,6 +2949,7 @@ FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestFreeTierMediaFootp
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestInspectAsset_RealPG
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestTenantMediaExport_RealPG|TestOperatorRetentionGuardsExpiry_RealPG|TestOperatorHealthReadsQueuesAndPressure_RealPG|TestOperatorStorageAuditOnlyEnqueuesProvenOrphans_RealPG|TestOperatorRefinalizeRequiresStoredSourceAndUnclaimedReclaim_RealPG
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestOperatorRestorePublishesImmutableLargeAsset_RealPG
+PURSER_HANDLERS_REALPG_TESTS := $(PURSER_HANDLERS_REALPG_TESTS)|TestOperatorCryptoDiagnosisReadsDurableStates_RealPG
 
 .PHONY: verify-operator-media-catalog
 verify-schema-migrations-core: verify-operator-media-catalog

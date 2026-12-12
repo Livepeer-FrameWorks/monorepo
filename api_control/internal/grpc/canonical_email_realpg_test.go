@@ -52,6 +52,10 @@ func TestRegisterRefusesMailboxAlias_RealPG(t *testing.T) {
 		t.Fatalf("seed user: %v", err)
 	}
 	server := &CommodoreServer{db: db, logger: logrus.New()}
+	users, usersErr := server.AdminListTenantUsers(operatorJWTCtx(), &commodorepb.AdminListTenantUsersRequest{TenantId: "10000000-0000-4000-8000-0000000000c1"})
+	if usersErr != nil || len(users.GetUsers()) != 1 || users.GetUsers()[0].GetCanonicalEmail() != "firstlast@gmail.com" {
+		t.Fatalf("operator signup mailbox lookup: %v, %v", users, usersErr)
+	}
 	resp, err := server.Register(context.Background(), &commodorepb.RegisterRequest{
 		Email: "FirstLast+signup@googlemail.com", Password: "long-enough-password", HumanCheck: "human", Behavior: goodBehavior(),
 	})

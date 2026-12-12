@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"slices"
 	"sort"
@@ -70,9 +71,10 @@ cause outages.`,
 	cmd.Flags().IntVar(&opts.WindowHours, "window-hours", opts.WindowHours, "Database lookback in hours for media-authority diagnostics")
 	cmd.Flags().StringVar(&opts.EdgeManifest, "edge-manifest", "", "Edge manifest whose nodes host-level diagnostics also probe (default: edge.yaml beside the cluster manifest)")
 	cmd.AddCommand(newClusterDiagnoseThumbnailsCmd(), newClusterDiagnoseMediaIndexesCmd(), newClusterDiagnoseDVRCmd(), newClusterDiagnoseBillingCmd(), newClusterDiagnoseWebhooksCmd(), newClusterDiagnoseStreamCmd(), newClusterDiagnoseNodeCmd(), newClusterDiagnoseOwnershipCmd(), newClusterDiagnoseClusterPricingCmd(), newClusterDiagnoseInventoryCmd(), newClusterDiagnosePlaybackCmd(), newClusterDiagnoseRuntimeTotalsCmd(), newClusterDiagnoseHostInventoryCmd())
-	for _, group := range []string{"outbox", "pressure", "database", "transcode"} {
+	for _, group := range []string{"outbox", "pressure", "database", "transcode", "federation"} {
 		cmd.AddCommand(newClusterOperationsGroupCmd(group))
 	}
+	cmd.AddCommand(newClusterAbuseCmd("signups"), newClusterAbuseCmd("api"), newClusterDiagnoseWalletsCmd(), newClusterDiagnoseX402Cmd())
 
 	return cmd
 }
@@ -90,8 +92,8 @@ type diagnoseOptions struct {
 func runDiagnose(cmd *cobra.Command, rc *resolvedCluster, component string, opts diagnoseOptions) error {
 	manifest := rc.Manifest
 	jsonMode := output == "json"
-	if jsonMode && component != "media" && component != "media-authority" {
-		return fmt.Errorf("--output json is currently supported for media and media-authority diagnostics only")
+	if jsonMode && component != "media" && component != "media-authority" && component != "kafka" {
+		return fmt.Errorf("--output json is supported for kafka, media, and media-authority diagnostics")
 	}
 	if !jsonMode {
 		ux.Heading(cmd.OutOrStdout(), fmt.Sprintf("Running %s diagnostics", component))
@@ -185,23 +187,31 @@ func diagnoseKafka(ctx context.Context, cmd *cobra.Command, manifest *inventory.
 		return fmt.Errorf("kafka not enabled in manifest")
 	}
 
-	fmt.Fprintln(cmd.OutOrStdout(), "Kafka Diagnostics")
+	out := cmd.OutOrStdout()
+	if output == "json" {
+		out = io.Discard
+	}
+	fmt.Fprintln(out, "Kafka Diagnostics")
 	clusters := allKafkaClusters(manifest)
 	if len(clusters) == 0 {
 		return fmt.Errorf("no kafka brokers configured")
 	}
 	failures := 0
+	report := kafkaDiagnosticReport{Since: since}
 	for _, cluster := range clusters {
 		region := strings.TrimSpace(cluster.RegionID)
 		if region == "" {
 			region = cluster.Role
 		}
+		report.Clusters = append(report.Clusters, kafkaDiagnosticRegion{Region: region})
+		observed := &report.Clusters[len(report.Clusters)-1]
 		if len(cluster.Brokers) == 0 {
 			failures++
 			ux.Fail(cmd.ErrOrStderr(), fmt.Sprintf("%s: no Kafka brokers configured", region))
 			continue
 		}
 		broker := cluster.Brokers[0]
+		observed.Broker = broker.Host
 		host, found := manifest.GetHost(broker.Host)
 		if !found {
 			failures++
@@ -218,35 +228,61 @@ func diagnoseKafka(ctx context.Context, cmd *cobra.Command, manifest *inventory.
 		if port == 0 {
 			port = servicedefs.KafkaBrokerPort
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "\nCluster: %s (broker: %s)\n", region, broker.Host)
+		fmt.Fprintf(out, "\nCluster: %s (broker: %s)\n", region, broker.Host)
 		for _, check := range kafkaDiagnosticCommands(manifest.Infrastructure.Kafka.Mode, kafkaLocalBootstrap(host, port)) {
-			fmt.Fprintf(cmd.OutOrStdout(), "\n%s:\n", check.Heading)
+			fmt.Fprintf(out, "\n%s:\n", check.Heading)
 			result, runErr := runner.Run(ctx, check.Command)
 			if runErr != nil || result == nil || result.ExitCode != 0 {
 				failures++
+				observed.Errors = append(observed.Errors, check.Failure)
 				ux.Fail(cmd.ErrOrStderr(), fmt.Sprintf("%s: %s: %s", region, check.Failure, diagnosticCommandError(result, runErr)))
 				continue
 			}
 			if check.Success != "" {
-				ux.Success(cmd.OutOrStdout(), check.Success)
+				ux.Success(out, check.Success)
 			}
 			if strings.TrimSpace(result.Stdout) != "" && (check.Success == "" || verbose) {
-				fmt.Fprintln(cmd.OutOrStdout(), result.Stdout)
+				fmt.Fprintln(out, result.Stdout)
+			}
+			if check.Heading == "Consumer Lag" {
+				observed.Consumers = parseKafkaConsumerLag(result.Stdout)
 			}
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "\nKRaft Metadata Quorum (leadership losses since %s):\n", since)
+		for _, brokerHost := range cluster.Brokers {
+			observed.Authorization = append(observed.Authorization, kafkaBrokerAuthorization(ctx, manifest, brokerHost.Host, manifest.Infrastructure.Kafka.Mode, since, runnerFor))
+		}
+		for _, observation := range observed.Authorization {
+			if observation.Readable {
+				fmt.Fprintf(out, "  %s logged auth refusals=%d ACL denials=%d\n", observation.Host, observation.AuthRefusals, observation.ACLDenied)
+			} else {
+				fmt.Fprintf(out, "  %s authorization log unavailable\n", observation.Host)
+			}
+		}
+		fmt.Fprintf(out, "\nKRaft Metadata Quorum (leadership losses since %s):\n", since)
 		quorum := checkKafkaQuorum(ctx, manifest, cluster, manifest.Infrastructure.Kafka.Mode, since, runnerFor)
-		printHealthResult(cmd, "quorum", quorum)
+		observed.Quorum = quorum
+		if output != "json" {
+			printHealthResult(cmd, "quorum", quorum)
+		}
 		if !quorum.OK {
 			failures++
 		}
 	}
-	failures += checkMirrorMakerTopicCoverage(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), manifest, runnerFor)
+	failures += checkMirrorMakerTopicCoverage(ctx, out, cmd.ErrOrStderr(), manifest, runnerFor)
 	if result := checkMirrorMakerWorkers(ctx, manifest, runnerFor); result != nil {
-		fmt.Fprintln(cmd.OutOrStdout(), "\nMirrorMaker2 workers:")
-		printHealthResult(cmd, "workers", result)
+		report.MirrorMaker = result
+		fmt.Fprintln(out, "\nMirrorMaker2 workers:")
+		if output != "json" {
+			printHealthResult(cmd, "workers", result)
+		}
 		if !result.OK {
 			failures++
+		}
+	}
+	if output == "json" {
+		report.FailedChecks = failures
+		if err := json.NewEncoder(cmd.OutOrStdout()).Encode(report); err != nil {
+			return err
 		}
 	}
 	if failures > 0 {

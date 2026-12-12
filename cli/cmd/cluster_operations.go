@@ -59,6 +59,7 @@ var operationThresholds = map[string]operationThreshold{
 	"db_pool_in_use_pct":                {amber: .80, red: .95},
 	"processing_oldest_pending_seconds": {amber: 900, red: 3600},
 	"processing_failed":                 {amber: 1, red: 10},
+	"peer_identity_mismatches_total":    {amber: 1, red: 1},
 }
 
 func attachClusterOperationsFlags(cmd *cobra.Command, opts *clusterOperationsOptions) {

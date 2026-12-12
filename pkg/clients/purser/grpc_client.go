@@ -871,6 +871,14 @@ func (c *GRPCClient) DiagnoseBilling(ctx context.Context, tenantID string) (*pur
 	return c.billing.DiagnoseBilling(ctx, &purserpb.DiagnoseBillingRequest{TenantId: tenantID})
 }
 
+func (c *GRPCClient) DiagnoseWallets(ctx context.Context) (*purserpb.DiagnoseWalletsResponse, error) {
+	return c.billing.DiagnoseWallets(ctx, &purserpb.DiagnoseWalletsRequest{})
+}
+
+func (c *GRPCClient) DiagnoseX402(ctx context.Context, windowSeconds int64) (*purserpb.DiagnoseX402Response, error) {
+	return c.billing.DiagnoseX402(ctx, &purserpb.DiagnoseX402Request{WindowSeconds: windowSeconds})
+}
+
 // AdminRetryProviderWebhook previews or requests an audited retry of blocked provider work.
 func (c *GRPCClient) AdminRetryProviderWebhook(ctx context.Context, r *purserpb.AdminRetryProviderWebhookRequest) (*purserpb.AdminRetryProviderWebhookResponse, error) {
 	return c.prepaid.AdminRetryProviderWebhook(ctx, r)

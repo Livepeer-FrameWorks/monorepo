@@ -393,7 +393,7 @@ const listTenantAccountUserPage = `-- name: ListTenantAccountUserPage :many
 SELECT id::text AS id, COALESCE(email::text, '')::text AS email, COALESCE(role, 'member')::text AS role,
     COALESCE(is_active, false)::boolean AS is_active, COALESCE(verified, false)::boolean AS verified,
     COALESCE(platform_operator, false)::boolean AS is_platform_operator,
-    created_at, last_login_at
+    created_at, last_login_at, COALESCE(commodore.canonical_email(email::text), '')::text AS canonical_email
 FROM commodore.users
 WHERE tenant_id = $1::uuid
     AND ($2::text = '' OR users.id > NULLIF($2::text, '')::uuid)
@@ -416,6 +416,7 @@ type ListTenantAccountUserPageRow struct {
 	IsPlatformOperator bool         `db:"is_platform_operator" json:"is_platform_operator"`
 	CreatedAt          sql.NullTime `db:"created_at" json:"created_at"`
 	LastLoginAt        sql.NullTime `db:"last_login_at" json:"last_login_at"`
+	CanonicalEmail     string       `db:"canonical_email" json:"canonical_email"`
 }
 
 func (q *Queries) ListTenantAccountUserPage(ctx context.Context, arg ListTenantAccountUserPageParams) ([]ListTenantAccountUserPageRow, error) {
@@ -436,6 +437,7 @@ func (q *Queries) ListTenantAccountUserPage(ctx context.Context, arg ListTenantA
 			&i.IsPlatformOperator,
 			&i.CreatedAt,
 			&i.LastLoginAt,
+			&i.CanonicalEmail,
 		); err != nil {
 			return nil, err
 		}

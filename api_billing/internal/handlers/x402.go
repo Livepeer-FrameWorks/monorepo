@@ -31,8 +31,23 @@ import (
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"golang.org/x/crypto/sha3"
 )
+
+var x402AuthorizationConflicts = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "purser_x402_authorization_conflicts_total",
+	Help: "Attempts to reuse an x402 authorization identity with a different tenant, amount, or payload",
+})
+
+var x402Underpayments = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "purser_x402_underpayments_total", Help: "x402 payments refused below their quoted amount",
+})
+
+var x402Overpayments = promauto.NewCounter(prometheus.CounterOpts{
+	Name: "purser_x402_overpayments_total", Help: "x402 payments refused above their quoted amount",
+})
 
 const (
 	defaultX402TopupUSDCents = int64(500)
@@ -421,7 +436,15 @@ func (h *X402Handler) VerifyPayment(ctx context.Context, tenantID string, payloa
 		return &VerifyResult{Valid: false, Error: "zero-value authorizations are not payments"}, nil
 	}
 	requiredBaseUnits, parsed := new(big.Int).SetString(quote.AmountAtomic, 10)
-	if !parsed || amountBig.Cmp(requiredBaseUnits) != 0 {
+	if !parsed {
+		return &VerifyResult{Valid: false, Error: "payment amount does not match quote"}, nil
+	}
+	if cmp := amountBig.Cmp(requiredBaseUnits); cmp != 0 {
+		if cmp < 0 {
+			x402Underpayments.Inc()
+		} else {
+			x402Overpayments.Inc()
+		}
 		return &VerifyResult{Valid: false, Error: "payment amount does not match quote"}, nil
 	}
 
@@ -732,6 +755,7 @@ func (e x402SettlementConflictError) Error() string {
 }
 
 func newX402SettlementConflict(msg string) error {
+	x402AuthorizationConflicts.Inc()
 	return x402SettlementConflictError{msg: msg}
 }
 

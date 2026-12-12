@@ -3080,6 +3080,7 @@ message TenantUserEntry {
   repeated TenantUserWallet wallets = 7; // Ordered by chain and address.
   google.protobuf.Timestamp created_at = 8;
   google.protobuf.Timestamp last_login_at = 9; // Unset before the first sign-in.
+  string canonical_email = 10; // Operator-only mailbox alias grouping.
 }
 
 // AdminListTenantUsersResponse is a page of a tenant's users, ordered by UUID.

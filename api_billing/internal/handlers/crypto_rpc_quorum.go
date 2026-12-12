@@ -161,6 +161,9 @@ func quorumRead[T any](ctx context.Context, cm *CryptoMonitor, network NetworkCo
 		}
 		counts[k]++
 	}
+	if len(counts) > 1 {
+		cryptoRPCDisagreements.Inc()
+	}
 	best := 0
 	for k, count := range counts {
 		if count >= need {

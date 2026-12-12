@@ -393,7 +393,7 @@ func runPlatformSignals(ctx context.Context, w io.Writer, src platformSignalsSou
 	}
 
 	tenants := collectSignalsTenantList(ctx, src, jwt, fail)
-	newTenants := collectSignalsSignupAccounts(operator, src, r, tenants, since, fail)
+	newTenants := collectSignalsSignupAccounts(operator, src, r, tenants, since, fail, nil)
 	collectSignalsPeriscope(service, src, r, tenants, newTenants, since, until, fail)
 	collectSignalsEndpoints(operator, src, r, tenants, fail)
 	collectSignalsNodes(ctx, src, jwt, r, fail)
@@ -447,7 +447,7 @@ func collectSignalsTenantList(ctx context.Context, src platformSignalsSource, jw
 
 // collectSignalsSignupAccounts reads the users of every tenant created in the
 // window, oldest first, and returns those tenants.
-func collectSignalsSignupAccounts(operator rpcContext, src platformSignalsSource, r *platformSignalsReport, tenants []*quartermasterpb.Tenant, since time.Time, fail func(string, ...any)) []*quartermasterpb.Tenant {
+func collectSignalsSignupAccounts(operator rpcContext, src platformSignalsSource, r *platformSignalsReport, tenants []*quartermasterpb.Tenant, since time.Time, fail func(string, ...any), observeUsers func(string, []*commodorepb.TenantUserEntry)) []*quartermasterpb.Tenant {
 	var recent []*quartermasterpb.Tenant
 	for _, t := range tenants {
 		if t.GetCreatedAt() != nil && !t.GetCreatedAt().AsTime().Before(since) {
@@ -471,6 +471,9 @@ func collectSignalsSignupAccounts(operator rpcContext, src platformSignalsSource
 		} else {
 			row.SignupMethod, row.Verified, _ = signupFromUsers(users.GetUsers())
 			row.Users = len(users.GetUsers())
+			if observeUsers != nil {
+				observeUsers(row.TenantID, users.GetUsers())
+			}
 		}
 		hour := t.GetCreatedAt().AsTime().UTC().Truncate(time.Hour).Format(time.RFC3339)
 		h := hours[hour]

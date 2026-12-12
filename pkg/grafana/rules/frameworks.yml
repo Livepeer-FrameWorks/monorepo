@@ -713,6 +713,39 @@ groups:
           summary: "Purser gas wallet is nearly empty on {{ $labels.network }}"
           description: '{{ if eq $labels.network "arbitrum" }}The Purser gas wallet holds under 0.005 ETH on Arbitrum. It is also the Livepeer funding wallet, so no gateway TicketBroker deposit or reserve can be topped up until it is refilled.{{ else }}The Purser gas wallet holds under 0.005 ETH on {{ $labels.network }}, so x402 settlements on this network cannot pay gas.{{ end }} Refill the wallet; frameworks cluster logs purser shows its address and balance.'
 
+      - alert: MCPAuthenticatedSessionIdentityChanged
+        expr: sum(increase(bridge_mcp_session_identity_changes_total[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "MCP session received a different authenticated identity"
+          description: "Bridge observed an authenticated request whose identity differed from the session opener. Inspect the Bridge requests for the affected time window."
+
+      - alert: X402AuthorizationConflict
+        expr: sum(increase(purser_x402_authorization_conflicts_total[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Purser refused an x402 authorization conflict"
+          description: "A settlement attempted to reuse a recorded authorization with a changed tenant, amount, or payload."
+
+      - alert: FederationPeerIdentityMismatch
+        expr: sum(increase(foghorn_peer_identity_mismatches_total[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Foghorn refused a federation peer identity mismatch"
+          description: "A federation caller's authenticated service or node did not match the cluster it claimed."
+
+      - alert: PurserGasWalletRunwayLow
+        expr: min by (network) (gas_wallet_days_remaining) < 1
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Purser gas wallet has under a day remaining on {{ $labels.network }}"
+          description: "Recent balance decreases indicate less than one day of runway. Read the balance, its sample age and funding totals with frameworks cluster diagnose wallets."
+
       - alert: LivepeerGatewayDepositLow
         expr: max by (gateway) (livepeer_deposit_low) == 1
         for: 30m

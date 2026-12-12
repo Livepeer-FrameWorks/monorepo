@@ -112,7 +112,7 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND target_key = sqlc.arg(target_key
 SELECT id::text AS id, COALESCE(email::text, '')::text AS email, COALESCE(role, 'member')::text AS role,
     COALESCE(is_active, false)::boolean AS is_active, COALESCE(verified, false)::boolean AS verified,
     COALESCE(platform_operator, false)::boolean AS is_platform_operator,
-    created_at, last_login_at
+    created_at, last_login_at, COALESCE(commodore.canonical_email(email::text), '')::text AS canonical_email
 FROM commodore.users
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid
     AND (sqlc.arg(after_id)::text = '' OR users.id > NULLIF(sqlc.arg(after_id)::text, '')::uuid)
