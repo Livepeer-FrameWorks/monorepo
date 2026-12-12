@@ -479,6 +479,9 @@ type Querier interface {
 	// The EUR amount a payment stores at creation, for its domain events.
 	GetPaymentEventAmount(ctx context.Context, arg GetPaymentEventAmountParams) (int64, error)
 	GetPaymentReceiptDocument(ctx context.Context, arg GetPaymentReceiptDocumentParams) (GetPaymentReceiptDocumentRow, error)
+	// The credit note a reversal of a taxed prepaid advance issued, keyed by the
+	// reversal row. Its EUR and document amounts are NULL for a legacy source.
+	GetPaymentReversalCreditNote(ctx context.Context, arg GetPaymentReversalCreditNoteParams) (GetPaymentReversalCreditNoteRow, error)
 	// The prepaid balance debit a top-up reversal wrote, keyed by the reversal row.
 	GetPaymentReversalDebit(ctx context.Context, arg GetPaymentReversalDebitParams) (GetPaymentReversalDebitRow, error)
 	// The payment's original amount is what the payer was charged; the FX fields
@@ -504,6 +507,10 @@ type Querier interface {
 	GetPersistedCryptoSweepItem(ctx context.Context, arg GetPersistedCryptoSweepItemParams) (GetPersistedCryptoSweepItemRow, error)
 	GetPostpaidCollectionSetup(ctx context.Context, arg GetPostpaidCollectionSetupParams) (GetPostpaidCollectionSetupRow, error)
 	GetPostpaidPromotionTier(ctx context.Context, arg GetPostpaidPromotionTierParams) (GetPostpaidPromotionTierRow, error)
+	// The newest advance invoice of a top-up with room left for a credit of
+	// amount_cents: the original advance, or one issued again when a provider
+	// returned a reversal of the top-up.
+	GetPrepaidAdvanceCreditSource(ctx context.Context, arg GetPrepaidAdvanceCreditSourceParams) (string, error)
 	GetPrepaidBalance(ctx context.Context, arg GetPrepaidBalanceParams) (GetPrepaidBalanceRow, error)
 	GetPrepaidBalanceForJobs(ctx context.Context, arg GetPrepaidBalanceForJobsParams) (int64, error)
 	GetPrepaidCryptoTopup(ctx context.Context, arg GetPrepaidCryptoTopupParams) (GetPrepaidCryptoTopupRow, error)
@@ -687,8 +694,8 @@ type Querier interface {
 	InsertNativeMollieTaxInvoice(ctx context.Context, arg InsertNativeMollieTaxInvoiceParams) (InsertNativeMollieTaxInvoiceRow, error)
 	InsertOperatorInvoiceRefund(ctx context.Context, arg InsertOperatorInvoiceRefundParams) error
 	// Returns a reinstated reversal's debit to the prepaid balance, once per
-	// reversal row.
-	InsertPaymentReversalReinstatementCredit(ctx context.Context, arg InsertPaymentReversalReinstatementCreditParams) (int64, error)
+	// reversal row. A replay inserts nothing and returns no row.
+	InsertPaymentReversalReinstatementCredit(ctx context.Context, arg InsertPaymentReversalReinstatementCreditParams) (string, error)
 	InsertPendingCardTopup(ctx context.Context, arg InsertPendingCardTopupParams) error
 	InsertPendingProviderSettlement(ctx context.Context, arg InsertPendingProviderSettlementParams) error
 	// The pending row takes the disputed share of the payment's EUR amount at the

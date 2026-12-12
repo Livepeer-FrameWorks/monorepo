@@ -2455,12 +2455,23 @@ func (s *Service) applyPrepaidTopupReversalTx(ctx context.Context, tx *sql.Tx, t
 		if !topup.TaxDocumentID.Valid {
 			return fmt.Errorf("credited taxed advance has no source invoice")
 		}
-		note, noteErr := queries.InsertPrepaidAdvanceRefundCreditNote(ctx, purserdb.InsertPrepaidAdvanceRefundCreditNoteParams{TenantID: topup.TenantID, InvoiceID: topup.TaxDocumentID.UUID.String(), ReversalID: reversalID, AmountCents: in.amountCents, Currency: in.currency, ProviderReversalID: in.providerReversalID})
+		// A provider that returned an earlier reversal of this top-up had the
+		// advance issued again; the credit goes to the newest advance invoice
+		// with room for it, so the original is never credited twice.
+		source := topup.TaxDocumentID.UUID.String()
+		newest, sourceErr := queries.GetPrepaidAdvanceCreditSource(ctx, purserdb.GetPrepaidAdvanceCreditSourceParams{TenantID: topup.TenantID, OriginalInvoiceID: source, TopupID: topup.TopupID, AmountCents: in.amountCents})
+		switch {
+		case sourceErr == nil:
+			source = newest
+		case !errors.Is(sourceErr, sql.ErrNoRows):
+			return fmt.Errorf("find the advance invoice to credit: %w", sourceErr)
+		}
+		note, noteErr := queries.InsertPrepaidAdvanceRefundCreditNote(ctx, purserdb.InsertPrepaidAdvanceRefundCreditNoteParams{TenantID: topup.TenantID, InvoiceID: source, ReversalID: reversalID, AmountCents: in.amountCents, Currency: in.currency, ProviderReversalID: in.providerReversalID})
 		if noteErr != nil {
 			return fmt.Errorf("issue original-tax advance refund credit note: %w", noteErr)
 		}
 		debitEURCents = note.NetEurCents
-		revoked, revokeErr := queries.RevokePrepaidAdvanceFundingLot(ctx, purserdb.RevokePrepaidAdvanceFundingLotParams{TenantID: topup.TenantID, InvoiceID: topup.TaxDocumentID.UUID.String(), NetEurCents: note.NetEurCents, VatEurCents: note.VatEurCents})
+		revoked, revokeErr := queries.RevokePrepaidAdvanceFundingLot(ctx, purserdb.RevokePrepaidAdvanceFundingLotParams{TenantID: topup.TenantID, InvoiceID: source, NetEurCents: note.NetEurCents, VatEurCents: note.VatEurCents})
 		if revokeErr != nil {
 			return revokeErr
 		}

@@ -293,9 +293,9 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND reference_type = 'payment_reversal'
   AND reference_id = sqlc.arg(reversal_id)::text::uuid;
 
--- name: InsertPaymentReversalReinstatementCredit :execrows
+-- name: InsertPaymentReversalReinstatementCredit :one
 -- Returns a reinstated reversal's debit to the prepaid balance, once per
--- reversal row.
+-- reversal row. A replay inserts nothing and returns no row.
 INSERT INTO purser.balance_transactions (
     tenant_id, amount_cents, balance_after_cents, transaction_type,
     description, reference_id, reference_type, actor_kind, reason, reverses_transaction_id
@@ -309,7 +309,39 @@ SELECT sqlc.arg(tenant_id)::text::uuid, sqlc.arg(amount_cents)::bigint,
        'payment_reversal_reinstated', 'webhook', 'dispute_won', sqlc.arg(debit_id)::text::uuid
 ON CONFLICT (tenant_id, reference_type, reference_id)
 WHERE reference_type IS NOT NULL AND reference_id IS NOT NULL
-DO NOTHING;
+DO NOTHING
+RETURNING id::text AS id;
+
+-- name: GetPaymentReversalCreditNote :one
+-- The credit note a reversal of a taxed prepaid advance issued, keyed by the
+-- reversal row. Its EUR and document amounts are NULL for a legacy source.
+SELECT net_eur_cents, vat_eur_cents, gross_eur_cents,
+       document_net_minor, document_vat_minor, document_gross_minor, currency::text AS currency
+FROM purser.credit_notes
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND reversal_reference_type = 'payment_reversal'
+  AND reversal_reference_id = sqlc.arg(reversal_id)::text;
+
+-- name: GetPrepaidAdvanceCreditSource :one
+-- The newest advance invoice of a top-up with room left for a credit of
+-- amount_cents: the original advance, or one issued again when a provider
+-- returned a reversal of the top-up.
+SELECT invoice.id::text AS id
+FROM purser.billing_invoices invoice
+WHERE invoice.tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND invoice.tax_status = 'ready'
+  AND (invoice.id = sqlc.arg(original_invoice_id)::text::uuid
+       OR (invoice.source_reference_type = 'payment_reversal_returned'
+           AND invoice.source_reference_id IN (
+               SELECT reversal.id::text FROM purser.payment_reversals reversal
+               WHERE reversal.tenant_id = sqlc.arg(tenant_id)::text::uuid
+                 AND reversal.pending_topup_id = sqlc.arg(topup_id)::text::uuid)))
+  AND invoice.document_gross_minor - COALESCE((
+        SELECT SUM(note.amount_cents) FROM purser.credit_notes note
+        WHERE note.tenant_id = invoice.tenant_id AND note.source_document_type = 'invoice'
+          AND note.source_document_id = invoice.id), 0) >= sqlc.arg(amount_cents)::bigint
+ORDER BY invoice.created_at DESC, invoice.id DESC
+LIMIT 1;
 
 -- name: CountPaymentReversalsNeedingReview :one
 SELECT COUNT(*)::bigint AS reversals
@@ -758,7 +790,7 @@ SELECT purser.next_billing_document_number('CN'),invoice.tenant_id,'invoice',inv
  'Prepaid advance refunded',jsonb_build_object('provider_reversal_id',sqlc.arg(provider_reversal_id)::text)
 FROM purser.billing_invoices invoice
 WHERE invoice.tenant_id=sqlc.arg(tenant_id)::text::uuid AND invoice.id=sqlc.arg(invoice_id)::text::uuid
- AND invoice.tax_status='ready' AND invoice.source_reference_type='prepaid_topup'
+ AND invoice.tax_status='ready' AND invoice.source_reference_type IN ('prepaid_topup','payment_reversal_returned')
 RETURNING net_eur_cents::bigint AS net_eur_cents,vat_eur_cents::bigint AS vat_eur_cents,gross_eur_cents::bigint AS gross_eur_cents;
 
 -- name: RevokePrepaidAdvanceFundingLot :execrows

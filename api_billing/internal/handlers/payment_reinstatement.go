@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -117,8 +118,9 @@ func (s *Service) countFlaggedReversal(reason string) {
 // ends as reinstated and stays flagged for operators. A reinstatement that
 // arrives before its withdrawal records a reinstated row, so the late
 // withdrawal moves no money. A taxed prepaid advance issued a credit note when
-// it was reversed; that is not undone here, and the reversal stays
-// needs_review for operators.
+// it was reversed; the returned money is invoiced again as a new advance with
+// that credit note's net and VAT. A reversal whose credit note carries no tax
+// amounts stays needs_review for operators.
 func (s *Service) reinstateProviderReversal(parentCtx context.Context, in providerReversalInput) error {
 	in.currency = strings.ToUpper(strings.TrimSpace(in.currency))
 	ctx, cancel := context.WithTimeout(parentCtx, 15*time.Second)
@@ -173,7 +175,7 @@ func (s *Service) reinstateProviderReversal(parentCtx context.Context, in provid
 					return undoErr
 				}
 			case row.PendingTopupID != "":
-				undone, undoErr := undoPrepaidTopupReversalTx(ctx, queries, target, row)
+				undone, undoErr := undoPrepaidTopupReversalTx(ctx, tx, target, row, in.providerPaymentID)
 				if undoErr != nil {
 					return undoErr
 				}
@@ -223,17 +225,28 @@ func undoInvoicePaymentReversalTx(ctx context.Context, queries *purserdb.Queries
 }
 
 // undoPrepaidTopupReversalTx returns a reinstated top-up reversal: the refunded
-// amount drops and a balance debit the reversal wrote is credited back. It
-// reports false, changing nothing, for a taxed advance whose reversal issued a
-// credit note.
-func undoPrepaidTopupReversalTx(ctx context.Context, queries *purserdb.Queries, target reversalTarget, row purserdb.LockProviderPaymentReversalRow) (bool, error) {
+// amount drops and a balance debit the reversal wrote is credited back. A
+// taxed advance's reversal issued a credit note that cancelled that part of
+// the supply; issued documents are immutable, so the returned money is
+// invoiced again as a new advance with the credit note's net and VAT. It
+// reports false, changing nothing, when that credit note has no tax amounts to
+// issue again.
+func undoPrepaidTopupReversalTx(ctx context.Context, tx *sql.Tx, target reversalTarget, row purserdb.LockProviderPaymentReversalRow, paymentReference string) (bool, error) {
+	queries := purserdb.New(tx)
 	debit, err := queries.GetPaymentReversalDebit(ctx, purserdb.GetPaymentReversalDebitParams{TenantID: target.tenantID, ReversalID: row.ID})
 	debited := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, fmt.Errorf("read reversal debit: %w", err)
 	}
+	var advance *returnedAdvance
 	if debited && target.topup.NetEurCents.Valid {
-		return false, nil
+		advance, err = returnedAdvanceForReversal(ctx, queries, target, row)
+		if err != nil || advance == nil {
+			return false, err
+		}
+		if -debit.AmountCents != advance.assessment.Net {
+			return false, nil
+		}
 	}
 	if _, refundErr := queries.AddPendingTopupRefundedAmount(ctx, purserdb.AddPendingTopupRefundedAmountParams{
 		AmountCents: -row.AmountCents, TopupID: row.PendingTopupID,
@@ -244,21 +257,73 @@ func undoPrepaidTopupReversalTx(ctx context.Context, queries *purserdb.Queries, 
 		return true, nil
 	}
 	credit := -debit.AmountCents
-	inserted, err := queries.InsertPaymentReversalReinstatementCredit(ctx, purserdb.InsertPaymentReversalReinstatementCreditParams{
+	creditID, err := queries.InsertPaymentReversalReinstatementCredit(ctx, purserdb.InsertPaymentReversalReinstatementCreditParams{
 		TenantID: target.tenantID, AmountCents: credit, Currency: billing.LedgerCurrency, ReversalID: row.ID, DebitID: debit.ID,
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("record reinstated balance credit: %w", err)
 	}
-	if inserted == 0 {
-		return true, nil
-	}
-	if _, creditErr := queries.AddPrepaidBalance(ctx, purserdb.AddPrepaidBalanceParams{
+	balance, err := queries.AddPrepaidBalance(ctx, purserdb.AddPrepaidBalanceParams{
 		AmountCents: credit, TenantID: target.tenantID, Currency: billing.LedgerCurrency,
-	}); creditErr != nil {
-		return false, fmt.Errorf("credit prepaid balance: %w", creditErr)
+	})
+	if err != nil {
+		return false, fmt.Errorf("credit prepaid balance: %w", err)
+	}
+	if advance != nil {
+		if _, _, err = issueFundedAdvanceInvoiceTx(ctx, tx, target.tenantID, "payment_reversal_returned", row.ID, paymentReference,
+			advance.assessment, advance.cash, advance.assessment.TaxPoint, balance-credit, creditID); err != nil {
+			return false, fmt.Errorf("issue the returned advance again: %w", err)
+		}
 	}
 	return true, nil
+}
+
+// returnedAdvance is the advance a returned reversal of a taxed top-up is
+// invoiced again for.
+type returnedAdvance struct {
+	assessment invoiceTaxAssessment
+	cash       fx.Record
+}
+
+// returnedAdvanceForReversal values the advance to issue again from the credit
+// note the reversal issued: the same net, VAT and document amounts, at the top-up's
+// own tax decision and rate, with today as the tax point. It returns nil when
+// the credit note carries no frozen tax amounts.
+func returnedAdvanceForReversal(ctx context.Context, queries *purserdb.Queries, target reversalTarget, row purserdb.LockProviderPaymentReversalRow) (*returnedAdvance, error) {
+	note, err := queries.GetPaymentReversalCreditNote(ctx, purserdb.GetPaymentReversalCreditNoteParams{TenantID: target.tenantID, ReversalID: row.ID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read the reversal's credit note: %w", err)
+	}
+	if !note.NetEurCents.Valid || !note.VatEurCents.Valid || !note.GrossEurCents.Valid ||
+		!note.DocumentNetMinor.Valid || !note.DocumentVatMinor.Valid || !note.DocumentGrossMinor.Valid || note.NetEurCents.Int64 <= 0 {
+		return nil, nil
+	}
+	var assessment invoiceTaxAssessment
+	if err = json.Unmarshal(target.topup.TaxAssessment, &assessment); err != nil {
+		return nil, fmt.Errorf("decode retained top-up tax: %w", err)
+	}
+	if assessment.Advance == nil {
+		return nil, nil
+	}
+	assessment.Advances = nil
+	assessment.Net, assessment.VAT, assessment.Gross = note.NetEurCents.Int64, note.VatEurCents.Int64, note.GrossEurCents.Int64
+	assessment.Advance = &AdvanceMoney{
+		NetOriginal: note.DocumentNetMinor.Int64, VATOriginal: note.DocumentVatMinor.Int64, GrossOriginal: note.DocumentGrossMinor.Int64,
+		NetEUR: assessment.Net, VATEUR: assessment.VAT, GrossEUR: assessment.Gross,
+		Currency: strings.ToUpper(strings.TrimSpace(note.Currency)), RateBPS: assessment.Advance.RateBPS,
+	}
+	assessment.TaxPoint = time.Now().UTC()
+	cash := fx.Record{
+		OriginalMinor: note.DocumentGrossMinor.Int64, OriginalCurrency: assessment.Advance.Currency, EURMinor: assessment.Gross,
+		UnitsPerEUR: target.paymentFX.UnitsPerEUR, Source: target.paymentFX.Source, ReferenceDate: target.paymentFX.ReferenceDate,
+	}
+	return &returnedAdvance{assessment: assessment, cash: cash}, nil
 }
 
 // ListPaymentReversalsNeedingReview lists the reversals flagged for operators,

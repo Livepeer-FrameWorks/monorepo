@@ -97,9 +97,15 @@ transaction: the payment's and invoice's reversed amounts drop and the invoice i
 again when its confirmed payments cover it, or the debited EUR returns to the prepaid
 balance. The row ends `reinstated` and stays flagged. A reinstatement that arrives before
 its withdrawal records a `reinstated` row, so the late withdrawal moves no money. A taxed
-prepaid advance issued a credit note when it was reversed; its reinstatement is left
-`needs_review` for an operator. Operator credit clawbacks are not undone. A later refund
-or dispute of a payment a won dispute returned reverses it once and is flagged.
+prepaid advance issued a credit note when it was reversed. Issued documents are
+immutable, so the reinstatement returns the credit note's net to the balance and issues a
+new paid advance invoice (`source_reference_type = 'payment_reversal_returned'`) with the
+credit note's net, VAT and document amounts at the top-up's own tax decision, plus its
+funding lot. A later reversal of that top-up is credited against the newest advance
+invoice with room for it. A credit note without frozen tax amounts leaves the
+reinstatement `needs_review` for an operator. Operator credit clawbacks are not undone. A
+later refund or dispute of a payment a won dispute returned reverses it once and is
+flagged.
 
 Every flag increments `purser_payment_reversals_flagged_total{reason}`, which raises
 `PurserPaymentReversalFlagged`; `frameworks admin billing recovery list` lists the

@@ -26,7 +26,7 @@ tests:
               reason: won_dispute
             exp_annotations:
               summary: A payment reversal needs operator review
-              description: "A customer won a dispute: Purser returned the reversed money once, settled the invoice again or credited the prepaid balance back, and flagged the reversal. Check for a second payment of the same invoice, operator credit clawbacks, and a taxed top-up left in needs_review, whose credit note must be undone by hand. Run frameworks admin billing recovery list: its payment reversals section names each flagged reversal, tenant and amount."
+              description: "A customer won a dispute: Purser returned the reversed money once, settled the invoice again or credited the prepaid balance back, and flagged the reversal. Check for a second payment of the same invoice and operator credit clawbacks. A taxed top-up is invoiced again as a new advance; a reversal left in needs_review has a credit note without tax amounts and must be undone by hand. Run frameworks admin billing recovery list: its payment reversals section names each flagged reversal, tenant and amount."
       - eval_time: 70m
         groupname: frameworks.rules
         alertname: PurserPaymentReversalFlagged

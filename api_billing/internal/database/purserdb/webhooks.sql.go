@@ -476,6 +476,47 @@ func (q *Queries) GetPaymentEmailFX(ctx context.Context, paymentID string) (GetP
 	return i, err
 }
 
+const getPaymentReversalCreditNote = `-- name: GetPaymentReversalCreditNote :one
+SELECT net_eur_cents, vat_eur_cents, gross_eur_cents,
+       document_net_minor, document_vat_minor, document_gross_minor, currency::text AS currency
+FROM purser.credit_notes
+WHERE tenant_id = $1::text::uuid
+  AND reversal_reference_type = 'payment_reversal'
+  AND reversal_reference_id = $2::text
+`
+
+type GetPaymentReversalCreditNoteParams struct {
+	TenantID   string `db:"tenant_id" json:"tenant_id"`
+	ReversalID string `db:"reversal_id" json:"reversal_id"`
+}
+
+type GetPaymentReversalCreditNoteRow struct {
+	NetEurCents        sql.NullInt64 `db:"net_eur_cents" json:"net_eur_cents"`
+	VatEurCents        sql.NullInt64 `db:"vat_eur_cents" json:"vat_eur_cents"`
+	GrossEurCents      sql.NullInt64 `db:"gross_eur_cents" json:"gross_eur_cents"`
+	DocumentNetMinor   sql.NullInt64 `db:"document_net_minor" json:"document_net_minor"`
+	DocumentVatMinor   sql.NullInt64 `db:"document_vat_minor" json:"document_vat_minor"`
+	DocumentGrossMinor sql.NullInt64 `db:"document_gross_minor" json:"document_gross_minor"`
+	Currency           string        `db:"currency" json:"currency"`
+}
+
+// The credit note a reversal of a taxed prepaid advance issued, keyed by the
+// reversal row. Its EUR and document amounts are NULL for a legacy source.
+func (q *Queries) GetPaymentReversalCreditNote(ctx context.Context, arg GetPaymentReversalCreditNoteParams) (GetPaymentReversalCreditNoteRow, error) {
+	row := q.db.QueryRowContext(ctx, getPaymentReversalCreditNote, arg.TenantID, arg.ReversalID)
+	var i GetPaymentReversalCreditNoteRow
+	err := row.Scan(
+		&i.NetEurCents,
+		&i.VatEurCents,
+		&i.GrossEurCents,
+		&i.DocumentNetMinor,
+		&i.DocumentVatMinor,
+		&i.DocumentGrossMinor,
+		&i.Currency,
+	)
+	return i, err
+}
+
 const getPaymentReversalDebit = `-- name: GetPaymentReversalDebit :one
 SELECT id::text AS id, amount_cents
 FROM purser.balance_transactions
@@ -678,6 +719,47 @@ func (q *Queries) GetPendingTopupForReversal(ctx context.Context, providerPaymen
 		&i.FxReferenceDate,
 	)
 	return i, err
+}
+
+const getPrepaidAdvanceCreditSource = `-- name: GetPrepaidAdvanceCreditSource :one
+SELECT invoice.id::text AS id
+FROM purser.billing_invoices invoice
+WHERE invoice.tenant_id = $1::text::uuid
+  AND invoice.tax_status = 'ready'
+  AND (invoice.id = $2::text::uuid
+       OR (invoice.source_reference_type = 'payment_reversal_returned'
+           AND invoice.source_reference_id IN (
+               SELECT reversal.id::text FROM purser.payment_reversals reversal
+               WHERE reversal.tenant_id = $1::text::uuid
+                 AND reversal.pending_topup_id = $3::text::uuid)))
+  AND invoice.document_gross_minor - COALESCE((
+        SELECT SUM(note.amount_cents) FROM purser.credit_notes note
+        WHERE note.tenant_id = invoice.tenant_id AND note.source_document_type = 'invoice'
+          AND note.source_document_id = invoice.id), 0) >= $4::bigint
+ORDER BY invoice.created_at DESC, invoice.id DESC
+LIMIT 1
+`
+
+type GetPrepaidAdvanceCreditSourceParams struct {
+	TenantID          string `db:"tenant_id" json:"tenant_id"`
+	OriginalInvoiceID string `db:"original_invoice_id" json:"original_invoice_id"`
+	TopupID           string `db:"topup_id" json:"topup_id"`
+	AmountCents       int64  `db:"amount_cents" json:"amount_cents"`
+}
+
+// The newest advance invoice of a top-up with room left for a credit of
+// amount_cents: the original advance, or one issued again when a provider
+// returned a reversal of the top-up.
+func (q *Queries) GetPrepaidAdvanceCreditSource(ctx context.Context, arg GetPrepaidAdvanceCreditSourceParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getPrepaidAdvanceCreditSource,
+		arg.TenantID,
+		arg.OriginalInvoiceID,
+		arg.TopupID,
+		arg.AmountCents,
+	)
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const getPriorReversalTotals = `-- name: GetPriorReversalTotals :one
@@ -891,7 +973,7 @@ func (q *Queries) InsertMollieSubscriptionPayment(ctx context.Context, arg Inser
 	return err
 }
 
-const insertPaymentReversalReinstatementCredit = `-- name: InsertPaymentReversalReinstatementCredit :execrows
+const insertPaymentReversalReinstatementCredit = `-- name: InsertPaymentReversalReinstatementCredit :one
 INSERT INTO purser.balance_transactions (
     tenant_id, amount_cents, balance_after_cents, transaction_type,
     description, reference_id, reference_type, actor_kind, reason, reverses_transaction_id
@@ -906,6 +988,7 @@ SELECT $1::text::uuid, $2::bigint,
 ON CONFLICT (tenant_id, reference_type, reference_id)
 WHERE reference_type IS NOT NULL AND reference_id IS NOT NULL
 DO NOTHING
+RETURNING id::text AS id
 `
 
 type InsertPaymentReversalReinstatementCreditParams struct {
@@ -917,19 +1000,18 @@ type InsertPaymentReversalReinstatementCreditParams struct {
 }
 
 // Returns a reinstated reversal's debit to the prepaid balance, once per
-// reversal row.
-func (q *Queries) InsertPaymentReversalReinstatementCredit(ctx context.Context, arg InsertPaymentReversalReinstatementCreditParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, insertPaymentReversalReinstatementCredit,
+// reversal row. A replay inserts nothing and returns no row.
+func (q *Queries) InsertPaymentReversalReinstatementCredit(ctx context.Context, arg InsertPaymentReversalReinstatementCreditParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, insertPaymentReversalReinstatementCredit,
 		arg.TenantID,
 		arg.AmountCents,
 		arg.Currency,
 		arg.ReversalID,
 		arg.DebitID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var id string
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertPendingStripeDispute = `-- name: InsertPendingStripeDispute :exec
@@ -988,7 +1070,7 @@ SELECT purser.next_billing_document_number('CN'),invoice.tenant_id,'invoice',inv
  'Prepaid advance refunded',jsonb_build_object('provider_reversal_id',$4::text)
 FROM purser.billing_invoices invoice
 WHERE invoice.tenant_id=$5::text::uuid AND invoice.id=$6::text::uuid
- AND invoice.tax_status='ready' AND invoice.source_reference_type='prepaid_topup'
+ AND invoice.tax_status='ready' AND invoice.source_reference_type IN ('prepaid_topup','payment_reversal_returned')
 RETURNING net_eur_cents::bigint AS net_eur_cents,vat_eur_cents::bigint AS vat_eur_cents,gross_eur_cents::bigint AS gross_eur_cents
 `
 
