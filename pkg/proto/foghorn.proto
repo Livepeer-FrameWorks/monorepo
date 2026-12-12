@@ -97,6 +97,8 @@ service DVRControlService {
   rpc AuditStorageAttempts(AuditStorageAttemptsRequest) returns (AuditStorageAttemptsResponse);
   rpc ShareAsset(ShareAssetRequest) returns (ShareAssetResponse);
   rpc ReindexAsset(ReindexAssetRequest) returns (ReindexAssetResponse);
+  rpc BeginAssetRestore(BeginAssetRestoreRequest) returns (BeginAssetRestoreResponse);
+  rpc CompleteAssetRestore(CompleteAssetRestoreRequest) returns (CompleteAssetRestoreResponse);
 
   // ResetFailedDVRChapters returns a recording's failed_permanent and
   // failed_source_missing chapters to the finalization queue with a fresh
@@ -197,6 +199,35 @@ message ReindexAssetResponse {
   string artifact_hash = 1;
   string status = 2;
   int64 required_index_version = 3;
+}
+
+message BeginAssetRestoreRequest {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  string sha256 = 3;
+  int64 size_bytes = 4;
+  string container = 5;
+}
+
+message BeginAssetRestoreResponse {
+  string attempt_id = 1;
+  string status = 2;
+  int64 part_size_bytes = 3;
+  repeated string part_urls = 4;
+  repeated int32 uploaded_parts = 5;
+}
+
+message CompleteAssetRestoreRequest {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  string attempt_id = 3;
+}
+
+message CompleteAssetRestoreResponse {
+  string artifact_hash = 1;
+  string status = 2;
+  string active_object_key = 3;
+  int64 size_bytes = 4;
 }
 
 message InspectAssetRequest {

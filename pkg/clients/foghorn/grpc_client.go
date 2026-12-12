@@ -399,6 +399,18 @@ func (c *GRPCClient) ReindexAsset(ctx context.Context, req *foghornpb.ReindexAss
 	return c.dvr.ReindexAsset(ctx, req)
 }
 
+func (c *GRPCClient) BeginAssetRestore(ctx context.Context, req *foghornpb.BeginAssetRestoreRequest) (*foghornpb.BeginAssetRestoreResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.BeginAssetRestore(ctx, req)
+}
+
+func (c *GRPCClient) CompleteAssetRestore(ctx context.Context, req *foghornpb.CompleteAssetRestoreRequest) (*foghornpb.CompleteAssetRestoreResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.CompleteAssetRestore(ctx, req)
+}
+
 // ResetFailedDVRChapters returns a tenant recording's failed chapters to the
 // finalization queue. Like DiagnoseDVR it needs a platform-operator JWT.
 func (c *GRPCClient) ResetFailedDVRChapters(ctx context.Context, req *foghornpb.ResetFailedDVRChaptersRequest) (*foghornpb.ResetFailedDVRChaptersResponse, error) {

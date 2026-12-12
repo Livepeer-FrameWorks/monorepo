@@ -456,6 +456,8 @@ const (
 	DVRControlService_AuditStorageAttempts_FullMethodName      = "/foghorn.DVRControlService/AuditStorageAttempts"
 	DVRControlService_ShareAsset_FullMethodName                = "/foghorn.DVRControlService/ShareAsset"
 	DVRControlService_ReindexAsset_FullMethodName              = "/foghorn.DVRControlService/ReindexAsset"
+	DVRControlService_BeginAssetRestore_FullMethodName         = "/foghorn.DVRControlService/BeginAssetRestore"
+	DVRControlService_CompleteAssetRestore_FullMethodName      = "/foghorn.DVRControlService/CompleteAssetRestore"
 	DVRControlService_ResetFailedDVRChapters_FullMethodName    = "/foghorn.DVRControlService/ResetFailedDVRChapters"
 	DVRControlService_DiagnoseMediaIndexes_FullMethodName      = "/foghorn.DVRControlService/DiagnoseMediaIndexes"
 	DVRControlService_RefinalizeDVR_FullMethodName             = "/foghorn.DVRControlService/RefinalizeDVR"
@@ -507,6 +509,8 @@ type DVRControlServiceClient interface {
 	AuditStorageAttempts(ctx context.Context, in *AuditStorageAttemptsRequest, opts ...grpc.CallOption) (*AuditStorageAttemptsResponse, error)
 	ShareAsset(ctx context.Context, in *ShareAssetRequest, opts ...grpc.CallOption) (*ShareAssetResponse, error)
 	ReindexAsset(ctx context.Context, in *ReindexAssetRequest, opts ...grpc.CallOption) (*ReindexAssetResponse, error)
+	BeginAssetRestore(ctx context.Context, in *BeginAssetRestoreRequest, opts ...grpc.CallOption) (*BeginAssetRestoreResponse, error)
+	CompleteAssetRestore(ctx context.Context, in *CompleteAssetRestoreRequest, opts ...grpc.CallOption) (*CompleteAssetRestoreResponse, error)
 	// ResetFailedDVRChapters returns a recording's failed_permanent and
 	// failed_source_missing chapters to the finalization queue with a fresh
 	// attempt budget, and their failed playback artifacts to finalizing. The
@@ -676,6 +680,26 @@ func (c *dVRControlServiceClient) ReindexAsset(ctx context.Context, in *ReindexA
 	return out, nil
 }
 
+func (c *dVRControlServiceClient) BeginAssetRestore(ctx context.Context, in *BeginAssetRestoreRequest, opts ...grpc.CallOption) (*BeginAssetRestoreResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BeginAssetRestoreResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_BeginAssetRestore_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dVRControlServiceClient) CompleteAssetRestore(ctx context.Context, in *CompleteAssetRestoreRequest, opts ...grpc.CallOption) (*CompleteAssetRestoreResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CompleteAssetRestoreResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_CompleteAssetRestore_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *dVRControlServiceClient) ResetFailedDVRChapters(ctx context.Context, in *ResetFailedDVRChaptersRequest, opts ...grpc.CallOption) (*ResetFailedDVRChaptersResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ResetFailedDVRChaptersResponse)
@@ -752,6 +776,8 @@ type DVRControlServiceServer interface {
 	AuditStorageAttempts(context.Context, *AuditStorageAttemptsRequest) (*AuditStorageAttemptsResponse, error)
 	ShareAsset(context.Context, *ShareAssetRequest) (*ShareAssetResponse, error)
 	ReindexAsset(context.Context, *ReindexAssetRequest) (*ReindexAssetResponse, error)
+	BeginAssetRestore(context.Context, *BeginAssetRestoreRequest) (*BeginAssetRestoreResponse, error)
+	CompleteAssetRestore(context.Context, *CompleteAssetRestoreRequest) (*CompleteAssetRestoreResponse, error)
 	// ResetFailedDVRChapters returns a recording's failed_permanent and
 	// failed_source_missing chapters to the finalization queue with a fresh
 	// attempt budget, and their failed playback artifacts to finalizing. The
@@ -822,6 +848,12 @@ func (UnimplementedDVRControlServiceServer) ShareAsset(context.Context, *ShareAs
 }
 func (UnimplementedDVRControlServiceServer) ReindexAsset(context.Context, *ReindexAssetRequest) (*ReindexAssetResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReindexAsset not implemented")
+}
+func (UnimplementedDVRControlServiceServer) BeginAssetRestore(context.Context, *BeginAssetRestoreRequest) (*BeginAssetRestoreResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method BeginAssetRestore not implemented")
+}
+func (UnimplementedDVRControlServiceServer) CompleteAssetRestore(context.Context, *CompleteAssetRestoreRequest) (*CompleteAssetRestoreResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompleteAssetRestore not implemented")
 }
 func (UnimplementedDVRControlServiceServer) ResetFailedDVRChapters(context.Context, *ResetFailedDVRChaptersRequest) (*ResetFailedDVRChaptersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResetFailedDVRChapters not implemented")
@@ -1105,6 +1137,42 @@ func _DVRControlService_ReindexAsset_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DVRControlService_BeginAssetRestore_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BeginAssetRestoreRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).BeginAssetRestore(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_BeginAssetRestore_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).BeginAssetRestore(ctx, req.(*BeginAssetRestoreRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DVRControlService_CompleteAssetRestore_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompleteAssetRestoreRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).CompleteAssetRestore(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_CompleteAssetRestore_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).CompleteAssetRestore(ctx, req.(*CompleteAssetRestoreRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DVRControlService_ResetFailedDVRChapters_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ResetFailedDVRChaptersRequest)
 	if err := dec(in); err != nil {
@@ -1221,6 +1289,14 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReindexAsset",
 			Handler:    _DVRControlService_ReindexAsset_Handler,
+		},
+		{
+			MethodName: "BeginAssetRestore",
+			Handler:    _DVRControlService_BeginAssetRestore_Handler,
+		},
+		{
+			MethodName: "CompleteAssetRestore",
+			Handler:    _DVRControlService_CompleteAssetRestore_Handler,
 		},
 		{
 			MethodName: "ResetFailedDVRChapters",

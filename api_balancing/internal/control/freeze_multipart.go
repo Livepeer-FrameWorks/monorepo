@@ -124,7 +124,19 @@ func loadMultipartFreeze(ctx context.Context, dbh *sql.DB, candidate, requestID,
 // finishMultipartFreeze completes the upload from the parts the store lists, never from what the node
 // reports, and checks the resulting object. It is idempotent: an object that already exists under the
 // attempt's candidate key can only come from an earlier completion of this upload.
-func finishMultipartFreeze(ctx context.Context, store S3ClientInterface, candidate string, upload multipartFreezeUpload) error {
+type multipartFreezeStore interface {
+	HeadObjectInfo(context.Context, string) (bool, int64, string, error)
+	ListUploadedParts(context.Context, string, string) ([]storage.UploadedPart, error)
+	CompleteMultipartUpload(context.Context, string, string, []storage.CompletedPart) error
+}
+
+// FinishArtifactMultipart verifies and completes a server-owned immutable
+// candidate upload. The caller still owns the artifact publication fence.
+func FinishArtifactMultipart(ctx context.Context, store multipartFreezeStore, candidate, uploadID string, size int64) error {
+	return finishMultipartFreeze(ctx, store, candidate, multipartFreezeUpload{id: uploadID, size: size})
+}
+
+func finishMultipartFreeze(ctx context.Context, store multipartFreezeStore, candidate string, upload multipartFreezeUpload) error {
 	if done, err := multipartFreezeDone(ctx, store, candidate, upload.size); done || err != nil {
 		return err
 	}
@@ -155,7 +167,7 @@ func finishMultipartFreeze(ctx context.Context, store S3ClientInterface, candida
 }
 
 // afterLostMultipartReply accepts a failed call when the object shows that a completion landed.
-func afterLostMultipartReply(ctx context.Context, store S3ClientInterface, candidate string, size int64, callErr error) error {
+func afterLostMultipartReply(ctx context.Context, store multipartFreezeStore, candidate string, size int64, callErr error) error {
 	done, err := multipartFreezeDone(ctx, store, candidate, size)
 	switch {
 	case done:
@@ -168,7 +180,7 @@ func afterLostMultipartReply(ctx context.Context, store S3ClientInterface, candi
 	return callErr
 }
 
-func multipartFreezeDone(ctx context.Context, store S3ClientInterface, candidate string, size int64) (bool, error) {
+func multipartFreezeDone(ctx context.Context, store multipartFreezeStore, candidate string, size int64) (bool, error) {
 	exists, got, _, err := store.HeadObjectInfo(ctx, candidate)
 	if err != nil || !exists {
 		return false, err

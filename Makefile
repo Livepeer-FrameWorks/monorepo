@@ -2948,6 +2948,7 @@ verify-free-resource-footprint-db:
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestFreeTierMediaFootprint_RealPG
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestInspectAsset_RealPG
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestTenantMediaExport_RealPG|TestOperatorRetentionGuardsExpiry_RealPG|TestOperatorHealthReadsQueuesAndPressure_RealPG|TestOperatorStorageAuditOnlyEnqueuesProvenOrphans_RealPG|TestOperatorRefinalizeRequiresStoredSourceAndUnclaimedReclaim_RealPG
+FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestOperatorRestorePublishesImmutableLargeAsset_RealPG
 
 .PHONY: verify-operator-media-catalog
 verify-schema-migrations-core: verify-operator-media-catalog

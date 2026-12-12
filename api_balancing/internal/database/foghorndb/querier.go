@@ -289,6 +289,7 @@ type Querier interface {
 	ExpireDVRChapterFinalizeAttempt(ctx context.Context, arg ExpireDVRChapterFinalizeAttemptParams) (int64, error)
 	// The caller holds the serialized Purser expiry receipt for this tenant and cutoff.
 	ExpireMediaRecoveryArtifact(ctx context.Context, arg ExpireMediaRecoveryArtifactParams) (string, error)
+	ExpireOperatorRestoreReservation(ctx context.Context, arg ExpireOperatorRestoreReservationParams) error
 	ExpireStrandedCreationCommands(ctx context.Context, arg ExpireStrandedCreationCommandsParams) (int64, error)
 	ExtendOperatorRetainedArtifact(ctx context.Context, arg ExtendOperatorRetainedArtifactParams) (int64, error)
 	ExtendOperatorRetainedDVRChapters(ctx context.Context, arg ExtendOperatorRetainedDVRChaptersParams) (int64, error)
@@ -443,6 +444,8 @@ type Querier interface {
 	GetNodeUpdatePhaseForRelease(ctx context.Context, arg GetNodeUpdatePhaseForReleaseParams) (string, error)
 	GetNodeUpdateProgress(ctx context.Context, nodeID string) (GetNodeUpdateProgressRow, error)
 	GetOpenIngestSessionCluster(ctx context.Context, arg GetOpenIngestSessionClusterParams) (string, error)
+	GetOperatorAssetRestoreAttempt(ctx context.Context, arg GetOperatorAssetRestoreAttemptParams) (FoghornOperatorAssetRestore, error)
+	GetOperatorAssetRestoreForSource(ctx context.Context, arg GetOperatorAssetRestoreForSourceParams) (FoghornOperatorAssetRestore, error)
 	GetOperatorChapterHealth(ctx context.Context, sinceAt time.Time) (GetOperatorChapterHealthRow, error)
 	GetOperatorCleanupHealth(ctx context.Context) (GetOperatorCleanupHealthRow, error)
 	GetOperatorDVRPressure(ctx context.Context, sinceAt time.Time) (GetOperatorDVRPressureRow, error)
@@ -846,6 +849,7 @@ type Querier interface {
 	MarkMediaObjectAuthorityLocalSourceReady(ctx context.Context, arg MarkMediaObjectAuthorityLocalSourceReadyParams) (int64, error)
 	MarkOfflinePublisherDrainDone(ctx context.Context, arg MarkOfflinePublisherDrainDoneParams) (int64, error)
 	MarkOfflineTeardownDone(ctx context.Context, arg MarkOfflineTeardownDoneParams) (int64, error)
+	MarkOperatorRestoreCommitted(ctx context.Context, arg MarkOperatorRestoreCommittedParams) (int64, error)
 	MarkProcessingArtifactFailed(ctx context.Context, arg MarkProcessingArtifactFailedParams) (int64, error)
 	MarkProcessingArtifactReady(ctx context.Context, arg MarkProcessingArtifactReadyParams) (int64, error)
 	MarkProcessingArtifactStarted(ctx context.Context, arg MarkProcessingArtifactStartedParams) (int64, error)
@@ -903,6 +907,7 @@ type Querier interface {
 	ProjectProcessingArtifactStatus(ctx context.Context, arg ProjectProcessingArtifactStatusParams) error
 	PropagateDVRChapterRetention(ctx context.Context, arg PropagateDVRChapterRetentionParams) (int64, error)
 	PruneMediaAuthorityApplyAudit(ctx context.Context, arg PruneMediaAuthorityApplyAuditParams) (int64, error)
+	PublishOperatorRestore(ctx context.Context, arg PublishOperatorRestoreParams) (int64, error)
 	PublisherAdmissionStillLapsed(ctx context.Context, arg PublisherAdmissionStillLapsedParams) (bool, error)
 	PullSessionForBuffer(ctx context.Context, arg PullSessionForBufferParams) (PullSessionForBufferRow, error)
 	PurgeAdmissionPushTargetRevisions(ctx context.Context, olderThanMs int64) (int64, error)
@@ -990,6 +995,7 @@ type Querier interface {
 	// state it matched was changed. A saved result marks the older results of the
 	// node's attempt superseded; a NULL attempt is one attempt per node.
 	RecordNodeUpdateResult(ctx context.Context, arg RecordNodeUpdateResultParams) error
+	RecordOperatorRestoreCandidate(ctx context.Context, arg RecordOperatorRestoreCandidateParams) error
 	RecordOperatorRetentionAudit(ctx context.Context, arg RecordOperatorRetentionAuditParams) error
 	RecordPublicationPair(ctx context.Context, arg RecordPublicationPairParams) error
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it
@@ -1060,6 +1066,7 @@ type Querier interface {
 	// Requeues the jobs assigned to a node before its registration that the node
 	// did not report as running: a restarted sidecar lost them.
 	RequeueUnreportedNodeProcessingJobs(ctx context.Context, arg RequeueUnreportedNodeProcessingJobsParams) (int64, error)
+	ReserveOperatorAssetRestore(ctx context.Context, arg ReserveOperatorAssetRestoreParams) (int64, error)
 	ReserveProcessingNode(ctx context.Context, arg ReserveProcessingNodeParams) (int64, error)
 	ResetStaleFreezeAttempts(ctx context.Context, staleSeconds int64) ([]ResetStaleFreezeAttemptsRow, error)
 	ResolveActiveDVRNodes(ctx context.Context, dollar_1 []string) ([]ResolveActiveDVRNodesRow, error)
@@ -1111,6 +1118,7 @@ type Querier interface {
 	// The update flow's mode write: only over the version it read, and only over
 	// a mode it set itself or the normal mode, so it never replaces an operator's.
 	SetNodeMaintenanceIfOwned(ctx context.Context, arg SetNodeMaintenanceIfOwnedParams) (int64, error)
+	SetOperatorRestoreUpload(ctx context.Context, arg SetOperatorRestoreUploadParams) (int64, error)
 	SettleAdmissionLegs(ctx context.Context, arg SettleAdmissionLegsParams) (int64, error)
 	SettleDeliveredConfigSeedApplyAck(ctx context.Context, arg SettleDeliveredConfigSeedApplyAckParams) (int64, error)
 	// Adopted rows are a local routing pointer, not this cell's authoritative

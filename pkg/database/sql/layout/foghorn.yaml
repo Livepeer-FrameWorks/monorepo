@@ -26,6 +26,7 @@ colocated_tables:
   - foghorn.placement_membership_snapshot
   - foghorn.node_relay_delete_cursor
   - foghorn.operator_retention_audit
+  - foghorn.operator_asset_restores
   - public._schema_baseline
 distributed_tables:
   - foghorn.node_update_results

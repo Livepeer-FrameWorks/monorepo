@@ -88,6 +88,28 @@ check 'operations doctor reads Foghorn queue health without host access' json_ha
   "$(FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" cluster doctor --operations --output json)" \
   '.signals | any(.scope == "artifact_events" and .signal == "outbox_oldest_pending_seconds" and .status == "green")'
 
+restore_exported_vod() {
+  local active backup edge
+  active=$(jq -er '.asset.active_object_key' "$work/report.json") || return 1
+  backup=$(jq -er --arg key "$active" '.objects[] | select(.key == $key) | .path' "$work/export/manifest.json") || return 1
+  [[ "$artifact_hash" =~ ^[a-zA-Z0-9]+$ ]] || return 1
+  for edge in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
+    stack_exec "$edge" sh -c 'test ! -d /data/storage/vod || find /data/storage/vod -maxdepth 1 -type f -name "$1.*" -delete' _ "$artifact_hash" || return 1
+  done
+  pg_fixture_diagnostic "$FOGHORN_A_DB" "DELETE FROM foghorn.artifact_nodes WHERE artifact_hash='$artifact_hash'" >/dev/null || return 1
+  FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" asset restore "$playback_id" --from "$work/export/$backup" --output json >"$work/restore.json" || return 1
+  jq -e --arg old "$active" '.status == "published" and .active_object_key != $old' "$work/restore.json" >/dev/null || return 1
+  inspect "$playback_id" | jq -e --arg new "$(jq -er '.active_object_key' "$work/restore.json")" '.asset.active_object_key == $new' >/dev/null
+}
+if restore_exported_vod; then
+  pass 'restore publishes the exported VOD under a new immutable key'
+  if ! eventually 90 'the restored VOD plays and seeks through its serving edge' probe_ready; then
+    cat "$work/probe.err" "$work/probe.json" >&2
+  fi
+else
+  fail 'restore publishes the exported VOD under a new immutable key'
+fi
+
 if FW_USER_TOKEN="$(session_token)" "$STACK_REPO/bin/cli" asset inspect "$playback_id" >"$work/tenant.out" 2>&1; then
   fail 'tenant session read the operator inventory'
 else

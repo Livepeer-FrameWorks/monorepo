@@ -32,6 +32,12 @@ SELECT object_key, artifact_hash, tenant_id, request_id, guarded,
        COALESCE(backend_id, ''), COALESCE(upload_id, '')::text AS upload_id
 FROM foghorn.freeze_publication_ledger
 WHERE created_at < NOW() - INTERVAL '15 minutes'
+  AND NOT EXISTS (
+      SELECT 1 FROM foghorn.operator_asset_restores r
+      WHERE r.attempt_id::text = request_id AND r.tenant_id::text = freeze_publication_ledger.tenant_id
+        AND r.artifact_hash = freeze_publication_ledger.artifact_hash AND r.candidate_key = object_key
+        AND r.committed_at IS NULL AND r.expires_at > NOW() - INTERVAL '15 minutes'
+  )
   AND object_key > $1
 ORDER BY object_key
 LIMIT $2;

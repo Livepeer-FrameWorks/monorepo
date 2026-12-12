@@ -78,3 +78,20 @@ type FoghornMediaObjectAuthorityProjection struct {
 	ValidUntil                 time.Time      `db:"valid_until" json:"valid_until"`
 	UpdatedAt                  time.Time      `db:"updated_at" json:"updated_at"`
 }
+
+type FoghornOperatorAssetRestore struct {
+	TenantID          string         `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash      string         `db:"artifact_hash" json:"artifact_hash"`
+	Sha256            string         `db:"sha256" json:"sha256"`
+	AttemptID         string         `db:"attempt_id" json:"attempt_id"`
+	SourceSizeBytes   int64          `db:"source_size_bytes" json:"source_size_bytes"`
+	BackendID         string         `db:"backend_id" json:"backend_id"`
+	PreviousObjectKey string         `db:"previous_object_key" json:"previous_object_key"`
+	CandidateKey      string         `db:"candidate_key" json:"candidate_key"`
+	ActorUserID       string         `db:"actor_user_id" json:"actor_user_id"`
+	CommittedBy       sql.NullString `db:"committed_by" json:"committed_by"`
+	CreatedAt         time.Time      `db:"created_at" json:"created_at"`
+	ExpiresAt         time.Time      `db:"expires_at" json:"expires_at"`
+	CommittedAt       sql.NullTime   `db:"committed_at" json:"committed_at"`
+	UploadID          sql.NullString `db:"upload_id" json:"upload_id"`
+}

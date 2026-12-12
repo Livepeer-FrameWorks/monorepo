@@ -5164,6 +5164,8 @@ func jwtCapableMethods() []string {
 		foghornpb.DVRControlService_AuditStorageAttempts_FullMethodName,
 		foghornpb.DVRControlService_ShareAsset_FullMethodName,
 		foghornpb.DVRControlService_ReindexAsset_FullMethodName,
+		foghornpb.DVRControlService_BeginAssetRestore_FullMethodName,
+		foghornpb.DVRControlService_CompleteAssetRestore_FullMethodName,
 		foghornpb.DVRControlService_ResetFailedDVRChapters_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
 		foghornpb.DVRControlService_RefinalizeDVR_FullMethodName,

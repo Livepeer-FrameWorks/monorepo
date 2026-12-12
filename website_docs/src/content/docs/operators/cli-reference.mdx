@@ -2366,6 +2366,24 @@ already at that version is reported as `current`.
 frameworks asset reindex <chapter-playback-id> --output json
 ```
 
+### frameworks asset restore
+
+Restore a storage-only VOD, clip, or chapter from a media backup with the
+same size and container. The destination must be the asset's recorded
+Foghorn storage backend. The CLI needs `ffprobe`; it reads a local backup
+or downloads an HTTP(S) source to a private temporary file.
+
+```bash
+frameworks asset restore <chapter-playback-id> --from ./backup/objects/<file> --output json
+```
+
+The operator can resume an interrupted multipart upload with the same
+source. Foghorn checks all parts, publishes an immutable attempt, and
+queues the displaced media and index for cleanup in the same transaction.
+It preserves separately retained originals. The replacement index is
+built through the regular media-index pipeline. The publish fence requires
+no complete edge copies or other media publication in progress.
+
 ### frameworks storage audit
 
 Compare VOD and clip attempt objects on the selected Foghorn backend against

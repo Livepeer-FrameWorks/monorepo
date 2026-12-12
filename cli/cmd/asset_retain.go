@@ -79,9 +79,7 @@ func withOperatorAssetCell(ctx context.Context, identifier, service string, fn f
 		return err
 	}
 	defer client.Close()
-	rpc, cancel = adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-	defer cancel()
-	return fn(fhclient.WithOperatorBearer(rpc, jwt), client, identity)
+	return fn(fhclient.WithOperatorBearer(ctx, jwt), client, identity)
 }
 
 func parseAssetRetentionDeadline(raw string, now time.Time) (time.Time, error) {
