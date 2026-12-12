@@ -25,6 +25,9 @@ func TestAutomaticTopupResolveSendsTheReasonAndPrintsStripesAnswer(t *testing.T)
 	if err := runAutomaticTopupResolve(context.Background(), &bytes.Buffer{}, client, nil, "", target, " ", false); err == nil || client.req != nil {
 		t.Fatalf("a resolution without a reason was sent (err %v)", err)
 	}
+	if err := runAutomaticTopupResolve(context.Background(), &bytes.Buffer{}, client, nil, "", target, strings.Repeat("é", 1025), false); err == nil || client.req != nil {
+		t.Fatalf("a resolution with a 1025-character reason was sent (err %v)", err)
+	}
 	var out bytes.Buffer
 	if err := runAutomaticTopupResolve(context.Background(), &out, client, nil, "", target, "customer confirmed", false); err != nil {
 		t.Fatal(err)

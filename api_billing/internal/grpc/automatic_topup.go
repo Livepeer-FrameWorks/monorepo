@@ -11,7 +11,12 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"strings"
+	"unicode/utf8"
 )
+
+// maxAutomaticTopupResolutionReason is the longest audit reason, in characters, a held automatic top-up resolution
+// stores.
+const maxAutomaticTopupResolutionReason = 1024
 
 func automaticTopupProto(v handlers.AutomaticTopupState) *purserpb.AutomaticTopupSettings {
 	return &purserpb.AutomaticTopupSettings{Enabled: v.Enabled, ThresholdEurCents: v.ThresholdEUR, NetAmountMinor: v.NetAmountMinor, MonthlyGrossLimitMinor: v.MonthlyGrossLimitMinor, Currency: v.Currency, PausedReason: v.PausedReason, MonthlyReservedOrSpentMinor: v.MonthlySpentMinor, Available: v.Available, UnavailableReason: v.UnavailableReason, ConsentVersion: v.ConsentVersion, Revision: v.Revision}
@@ -73,8 +78,13 @@ func (s *PurserServer) AdminResolveAutomaticTopup(ctx context.Context, req *purs
 	if err := requireAssignmentOperator(ctx); err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(req.GetReason()) == "" {
+	reason := strings.TrimSpace(req.GetReason())
+	if reason == "" {
 		return nil, status.Error(codes.InvalidArgument, "an audit reason is required")
+	}
+	// automatic_topup_resolutions.reason allows 1 to 1024 characters; PostgreSQL's length() counts characters.
+	if utf8.RuneCountInString(reason) > maxAutomaticTopupResolutionReason {
+		return nil, status.Errorf(codes.InvalidArgument, "the audit reason must be at most %d characters", maxAutomaticTopupResolutionReason)
 	}
 	if _, err := uuid.Parse(req.GetTenantId()); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
@@ -82,7 +92,7 @@ func (s *PurserServer) AdminResolveAutomaticTopup(ctx context.Context, req *purs
 	if s.billing == nil {
 		return nil, status.Error(codes.Unavailable, "billing service unavailable")
 	}
-	out, err := s.billing.ResolveHeldAutomaticTopup(ctx, req.TenantId, middleware.GetUserID(ctx), strings.TrimSpace(req.Reason))
+	out, err := s.billing.ResolveHeldAutomaticTopup(ctx, req.TenantId, middleware.GetUserID(ctx), reason)
 	if err != nil {
 		s.logger.WithError(err).WithField("tenant_id", req.TenantId).Error("Held automatic top-up not resolved")
 		return nil, status.Errorf(codes.FailedPrecondition, "held automatic top-up not resolved: %v", err)

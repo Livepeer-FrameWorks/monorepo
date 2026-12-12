@@ -9,6 +9,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type billingRefundRequest struct {
@@ -153,6 +154,10 @@ Nothing is created, charged or refunded at Stripe.`,
 func runAutomaticTopupResolve(ctx context.Context, w io.Writer, p adminBillingClient, lookup adminUserLookupClient, jwt string, target billingTenantTarget, reason string, outputJSON bool) error {
 	if strings.TrimSpace(reason) == "" {
 		return fmt.Errorf("--reason is required")
+	}
+	// Purser stores the trimmed reason under a CHECK of at most 1024 characters.
+	if utf8.RuneCountInString(strings.TrimSpace(reason)) > 1024 {
+		return fmt.Errorf("--reason must be at most 1024 characters")
 	}
 	tenant, _, err := target.resolve(ctx, lookup, jwt)
 	if err != nil {
