@@ -82,7 +82,9 @@ Writers are idempotent via partial unique indexes per source
 `usage_adjustment_id`, `stripe_invoice_id`). Payment reversals
 (refunds/chargebacks) write negating `entry_type='clawback'` rows referencing
 the original accrual via `reverses_ledger_id`, deduplicated through
-`operator_credit_clawback_reversals`. Payout execution and operator-visible
+`operator_credit_clawback_reversals`. A returned reversal (won dispute, failed
+refund) cancels each of its clawbacks with an `entry_type='adjustment'` row that
+references the clawback. Payout execution and operator-visible
 reporting are not built; the productization of this ledger into the full
 attribution → accrual → payout loop is
 `docs/rfcs/federated-settlement-attribution.md`.

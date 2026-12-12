@@ -103,7 +103,9 @@ new paid advance invoice (`source_reference_type = 'payment_reversal_returned'`)
 credit note's net, VAT and document amounts at the top-up's own tax decision, plus its
 funding lot. A later reversal of that top-up is credited against the newest advance
 invoice with room for it. A credit note without frozen tax amounts leaves the
-reinstatement `needs_review` for an operator. Operator credit clawbacks are not undone. A
+reinstatement `needs_review` for an operator. Each operator credit clawback the reversal
+booked is cancelled by an `entry_type=adjustment` row of the opposite sign and the same
+status, and an accrual the clawback marked `clawed_back` gets its earlier status again. A
 later refund or dispute of a payment a won dispute returned reverses it once and is
 flagged.
 

@@ -1159,11 +1159,19 @@ type Querier interface {
 	// Provider-boundary lookup; tenant is established from retained local ownership,
 	// never from callback headers or customer-supplied metadata.
 	ResolveStripeWebhookOwners(ctx context.Context, arg ResolveStripeWebhookOwnersParams) ([]string, error)
+	// Gives an accrual back the status a returned clawback took from it, once no
+	// clawback of that accrual is left uncancelled. Clawbacks booked before their
+	// notes carried accrual_status leave the accrual as it is.
+	RestoreReturnedOperatorAccruals(ctx context.Context, paymentReversalID string) (int64, error)
 	RetainCurrentFreeFundingPreference(ctx context.Context, arg RetainCurrentFreeFundingPreferenceParams) (RetainCurrentFreeFundingPreferenceRow, error)
 	RetainDeliveredHistoricalMollieCheckout(ctx context.Context, arg RetainDeliveredHistoricalMollieCheckoutParams) (int64, error)
 	// A payment completed while the native cancellation ran still buys its full term.
 	RetainPaidFreeFallbackPeriod(ctx context.Context, arg RetainPaidFreeFallbackPeriodParams) (int64, error)
 	RetainProviderTaxExpectation(ctx context.Context, arg RetainProviderTaxExpectationParams) error
+	// A returned reversal (won dispute, failed refund) cancels each clawback it
+	// booked with an adjustment of the opposite sign and the clawback's status, so
+	// every status-filtered sum nets to zero. Replays find the adjustment.
+	ReturnOperatorCreditClawbacks(ctx context.Context, paymentReversalID string) (int64, error)
 	ReviewX402MutationResult(ctx context.Context, arg ReviewX402MutationResultParams) (int64, error)
 	RevokeCryptoAdvanceFundingLot(ctx context.Context, arg RevokeCryptoAdvanceFundingLotParams) error
 	RevokePrepaidAdvanceFundingLot(ctx context.Context, arg RevokePrepaidAdvanceFundingLotParams) (int64, error)

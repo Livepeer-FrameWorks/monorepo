@@ -133,3 +133,42 @@ WHERE tenant_id = $1 AND reference_type = 'payment_reversal_reinstated'`, tenant
 		t.Fatalf("balance credit reason = %q (%v), want refund_failed", credit, err)
 	}
 }
+
+// A refund that clawed back the cluster operator's share of the invoice and then failed returns that share: every
+// clawback the refund booked is matched by an adjustment that cancels it, the accrual gets back the status the
+// clawback took from it, and a repeated failure delivery returns nothing twice.
+func TestStripeRefundFailedReturnsOperatorClawback_RealPG(t *testing.T) {
+	db := startPurserUsageRealPG(t)
+	storeRate(t, db, "USD", time.Now().AddDate(0, 0, -1), "1.2500")
+	c := newFailedCharge(t, db, "stripe")
+	reference := c.customerStartsPayment(t)
+	c.settle(t, "stripe", reference)
+	chargeID := "ch_" + reference
+	mapStripeCharge(t, db, chargeID, c.tenant, reference)
+	if _, err := db.Exec(`INSERT INTO purser.operator_credit_ledger(source_type,stripe_invoice_id,entry_type,cluster_owner_tenant_id,cluster_id,invoice_id,period_start,period_end,currency,gross_cents,platform_fee_cents,payable_cents,status)
+VALUES('stripe_subscription',$1,'accrual',$2,'operator-cluster',$3,NOW()-INTERVAL '1 month',NOW(),'EUR',1000,100,900,'eligible')`, "in_"+uuid.NewString(), uuid.NewString(), c.invoice); err != nil {
+		t.Fatal(err)
+	}
+	ledger := func() (payable int64, status string, clawbacks, adjustments int) {
+		t.Helper()
+		if err := db.QueryRow(`SELECT COALESCE(SUM(payable_cents) FILTER (WHERE status IN ('accruing','eligible','paid_out','clawed_back')),0)::bigint,
+       COALESCE(MAX(status) FILTER (WHERE entry_type='accrual'),''),
+       COUNT(*) FILTER (WHERE entry_type='clawback'), COUNT(*) FILTER (WHERE entry_type='adjustment')
+FROM purser.operator_credit_ledger WHERE invoice_id = $1`, c.invoice).Scan(&payable, &status, &clawbacks, &adjustments); err != nil {
+			t.Fatal(err)
+		}
+		return payable, status, clawbacks, adjustments
+	}
+
+	stripeReversalEvent(t, c.service, chargeID, reference, "charge.refunded", "re_claws", "", 2500)
+	clawedPayable, clawedStatus, clawbacks, _ := ledger()
+	if clawedPayable >= 900 || clawbacks != 1 {
+		t.Fatalf("after the refund: payable %d, accrual %s, %d clawbacks; want less than 900 and one clawback", clawedPayable, clawedStatus, clawbacks)
+	}
+	for range 2 {
+		stripeRefundFailed(t, c.service, chargeID, reference, "re_claws", 2500)
+		if payable, status, clawbacks, adjustments := ledger(); payable != 900 || status != "eligible" || clawbacks != 1 || adjustments != 1 {
+			t.Fatalf("after the refund failed: payable %d, accrual %s, %d clawbacks, %d adjustments; want 900, eligible, 1, 1", payable, status, clawbacks, adjustments)
+		}
+	}
+}

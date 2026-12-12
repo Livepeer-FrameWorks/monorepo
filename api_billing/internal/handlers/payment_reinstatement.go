@@ -267,8 +267,9 @@ func (s *Service) recordRefundFailure(ctx context.Context, queries *purserdb.Que
 
 // undoInvoicePaymentReversalTx takes a reinstated reversal back out of the
 // payment's and invoice's reversed amounts and settles the invoice again when
-// its confirmed payments cover it. Operator credit clawbacks stay; the
-// reversal is flagged for operators.
+// its confirmed payments cover it. Each operator credit clawback the reversal
+// booked is cancelled by an adjustment, and an accrual it fully clawed back gets
+// its earlier status again. The reversal is flagged for operators.
 func undoInvoicePaymentReversalTx(ctx context.Context, queries *purserdb.Queries, row purserdb.LockProviderPaymentReversalRow) error {
 	if err := queries.AddBillingPaymentReversedAmount(ctx, purserdb.AddBillingPaymentReversedAmountParams{
 		AmountCents: -row.AmountCents, PaymentID: row.PaymentID,
@@ -284,6 +285,12 @@ func undoInvoicePaymentReversalTx(ctx context.Context, queries *purserdb.Queries
 		InvoiceID: row.InvoiceID, PaidAt: sql.NullTime{Time: time.Now(), Valid: true},
 	}); err != nil {
 		return fmt.Errorf("settle invoice after reinstatement: %w", err)
+	}
+	if _, err := queries.ReturnOperatorCreditClawbacks(ctx, row.ID); err != nil {
+		return fmt.Errorf("return operator credit clawbacks: %w", err)
+	}
+	if _, err := queries.RestoreReturnedOperatorAccruals(ctx, row.ID); err != nil {
+		return fmt.Errorf("restore clawed-back operator accruals: %w", err)
 	}
 	return nil
 }

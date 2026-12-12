@@ -529,7 +529,8 @@ WITH existing AS (
            ledger.period_start, ledger.period_end, ledger.currency,
            -(sqlc.arg(gross_cents)::bigint), -(sqlc.arg(fee_cents)::bigint),
            -(sqlc.arg(payable_cents)::bigint),
-           'clawed_back', jsonb_build_object('payment_reversal_id', sqlc.arg(payment_reversal_id)::text)
+           'clawed_back', jsonb_build_object('payment_reversal_id', sqlc.arg(payment_reversal_id)::text,
+                                             'accrual_status', ledger.status)
     FROM purser.operator_credit_ledger ledger
     WHERE ledger.id = sqlc.arg(accrual_ledger_id)::text::uuid
       AND NOT EXISTS (SELECT 1 FROM existing)
@@ -554,6 +555,52 @@ UPDATE purser.operator_credit_ledger
 SET status = 'clawed_back', updated_at = NOW()
 WHERE id = sqlc.arg(accrual_ledger_id)::text::uuid
   AND status IN ('held', 'accruing', 'eligible');
+
+-- name: ReturnOperatorCreditClawbacks :execrows
+-- A returned reversal (won dispute, failed refund) cancels each clawback it
+-- booked with an adjustment of the opposite sign and the clawback's status, so
+-- every status-filtered sum nets to zero. Replays find the adjustment.
+INSERT INTO purser.operator_credit_ledger (
+    source_type, invoice_line_item_id, provider_usage_record_id, usage_adjustment_id,
+    stripe_invoice_id, entry_type, reverses_ledger_id, cluster_owner_tenant_id,
+    cluster_id, invoice_id, period_start, period_end, currency, gross_cents,
+    platform_fee_cents, payable_cents, status, notes
+)
+SELECT clawback.source_type, clawback.invoice_line_item_id, clawback.provider_usage_record_id,
+       clawback.usage_adjustment_id, clawback.stripe_invoice_id, 'adjustment', clawback.id,
+       clawback.cluster_owner_tenant_id, clawback.cluster_id, clawback.invoice_id,
+       clawback.period_start, clawback.period_end, clawback.currency,
+       -clawback.gross_cents, -clawback.platform_fee_cents, -clawback.payable_cents,
+       clawback.status,
+       jsonb_build_object('payment_reversal_id', sqlc.arg(payment_reversal_id)::text, 'reason', 'reversal_returned')
+FROM purser.operator_credit_clawback_reversals link
+JOIN purser.operator_credit_ledger clawback ON clawback.id = link.operator_credit_ledger_id
+WHERE link.payment_reversal_id = sqlc.arg(payment_reversal_id)::text::uuid
+  AND NOT EXISTS (
+      SELECT 1 FROM purser.operator_credit_ledger returned
+      WHERE returned.reverses_ledger_id = clawback.id AND returned.entry_type = 'adjustment'
+  );
+
+-- name: RestoreReturnedOperatorAccruals :execrows
+-- Gives an accrual back the status a returned clawback took from it, once no
+-- clawback of that accrual is left uncancelled. Clawbacks booked before their
+-- notes carried accrual_status leave the accrual as it is.
+UPDATE purser.operator_credit_ledger accrual
+SET status = clawback.notes->>'accrual_status', updated_at = NOW()
+FROM purser.operator_credit_clawback_reversals link
+JOIN purser.operator_credit_ledger clawback ON clawback.id = link.operator_credit_ledger_id
+WHERE link.payment_reversal_id = sqlc.arg(payment_reversal_id)::text::uuid
+  AND accrual.id = link.accrual_ledger_id
+  AND accrual.status = 'clawed_back'
+  AND clawback.notes->>'accrual_status' IN ('held', 'accruing', 'eligible')
+  AND NOT EXISTS (
+      SELECT 1 FROM purser.operator_credit_ledger open_clawback
+      WHERE open_clawback.reverses_ledger_id = accrual.id AND open_clawback.entry_type = 'clawback'
+        AND NOT EXISTS (
+            SELECT 1 FROM purser.operator_credit_ledger returned
+            WHERE returned.reverses_ledger_id = open_clawback.id AND returned.entry_type = 'adjustment'
+        )
+  );
 
 -- name: LinkPaymentReversalToOperatorCredit :exec
 UPDATE purser.payment_reversals
