@@ -10,6 +10,40 @@ import (
 	"database/sql"
 )
 
+const adoptCellStoreForUnattributedPurgeableArtifacts = `-- name: AdoptCellStoreForUnattributedPurgeableArtifacts :execrows
+UPDATE foghorn.artifacts AS a
+SET backend_id = ident.backend_id
+FROM foghorn.cell_storage_identity AS ident
+WHERE COALESCE(a.backend_id, '') = ''
+  AND a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
+  AND a.federated_pointer = false
+  AND a.status = 'deleted'
+  AND a.updated_at < NOW() - CAST($1 AS text)::interval
+  AND (a.durable_backend_local
+       OR COALESCE(NULLIF(TRIM(a.storage_cluster_id), ''), NULLIF(TRIM(a.origin_cluster_id), ''), $2::text)
+          = $2::text)
+`
+
+type AdoptCellStoreForUnattributedPurgeableArtifactsParams struct {
+	RetentionInterval string `db:"retention_interval" json:"retention_interval"`
+	LocalClusterID    string `db:"local_cluster_id" json:"local_cluster_id"`
+}
+
+// One Foghorn database has one immutable store, cell_storage_identity, which
+// the cell's first boot proved against the existing backend. A locally-owned
+// row without a recorded backend was written before attribution existed or
+// never recorded an upload; either way its bytes can only be on that store.
+// "Locally owned" matches the artifact cleaner's routing: the durable local
+// flag, or a storage (else origin) cluster that is empty or this cluster.
+// backend_id is not a catalog-projected field, so the catalog ack stays valid.
+func (q *Queries) AdoptCellStoreForUnattributedPurgeableArtifacts(ctx context.Context, arg AdoptCellStoreForUnattributedPurgeableArtifactsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, adoptCellStoreForUnattributedPurgeableArtifacts, arg.RetentionInterval, arg.LocalClusterID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const claimStaleUploadingVOD = `-- name: ClaimStaleUploadingVOD :execrows
 UPDATE foghorn.artifacts
 SET status = 'aborting', updated_at = NOW()

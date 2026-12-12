@@ -60,12 +60,12 @@ func (b *blockingThumbnailS3) DeletePrefix(ctx context.Context, prefix string) (
 // representative rows (sqlmock can only regex-match the SQL, not its NULL semantics). Production runs each cell on its
 // OWN physical Foghorn database (foghorn_eu / foghorn_us) and immutable store, so a worker claims ONLY rows recorded on
 // its own store. Ownership is read from recorded evidence, never reconstructed (invariant I2): a NULL backend is NOT
-// claimed by cluster. A remaining NULL is unattributed and RETAINED (a safe row leak), never deleted from a guessed
-// store.
+// claimed by cluster. This database has no committed cell store identity, so no NULL row is attributed to one
+// (TestPurgeAdoptsCellStoreForUnattributedLocalArtifacts_RealPG covers a cell that has one).
 // The contract:
 //   - backend_id = this cell's store             -> claimed (reaped)
 //   - backend_id = another cell's store           -> retained (never a no-op wrong-store delete then hard-delete)
-//   - backend_id NULL (any cluster / durable flag) -> retained (unattributed; fail closed, never claimed by cluster)
+//   - backend_id NULL without a cell store identity -> retained (unattributed; never claimed by cluster)
 func TestPurgeOwnershipFilter_RealPG(t *testing.T) {
 	conn := startRealPGForCleanup(t)
 	ctx := context.Background()

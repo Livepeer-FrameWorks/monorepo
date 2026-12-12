@@ -25,6 +25,14 @@ type Querier interface {
 	AdmissionGenerationActive(ctx context.Context, arg AdmissionGenerationActiveParams) (bool, error)
 	AdmissionPushTargetAttemptCurrent(ctx context.Context, arg AdmissionPushTargetAttemptCurrentParams) (bool, error)
 	AdmitPullUpstream(ctx context.Context, arg AdmitPullUpstreamParams) (json.RawMessage, error)
+	// One Foghorn database has one immutable store, cell_storage_identity, which
+	// the cell's first boot proved against the existing backend. A locally-owned
+	// row without a recorded backend was written before attribution existed or
+	// never recorded an upload; either way its bytes can only be on that store.
+	// "Locally owned" matches the artifact cleaner's routing: the durable local
+	// flag, or a storage (else origin) cluster that is empty or this cluster.
+	// backend_id is not a catalog-projected field, so the catalog ack stays valid.
+	AdoptCellStoreForUnattributedPurgeableArtifacts(ctx context.Context, arg AdoptCellStoreForUnattributedPurgeableArtifactsParams) (int64, error)
 	AdoptRemoteArtifact(ctx context.Context, arg AdoptRemoteArtifactParams) (int64, error)
 	// A publisher that reconnects to the same Mist buffer within its resume window
 	// continues the recording the previous session started on that source node:

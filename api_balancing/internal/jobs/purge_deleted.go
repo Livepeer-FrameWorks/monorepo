@@ -186,6 +186,24 @@ func (j *PurgeDeletedJob) markFailedArtifactsDeleted(ctx context.Context) {
 	}
 }
 
+// adoptCellStoreForUnattributedArtifacts records this cell's store as the
+// backend of purgeable, locally-owned rows that carry none, so the cleaner's
+// exact backend match can free their bytes. Rows recorded on another store
+// keep their backend and are reported by the purge loop.
+func (j *PurgeDeletedJob) adoptCellStoreForUnattributedArtifacts(ctx context.Context) {
+	n, err := foghorndb.New(j.db).AdoptCellStoreForUnattributedPurgeableArtifacts(ctx, foghorndb.AdoptCellStoreForUnattributedPurgeableArtifactsParams{
+		RetentionInterval: j.retentionAge.String(),
+		LocalClusterID:    j.cleaner.LocalCluster,
+	})
+	if err != nil {
+		j.logger.WithError(err).Warn("Purge: recording this cell's store on unattributed artifacts failed")
+		return
+	}
+	if n > 0 {
+		j.logger.WithField("count", n).Info("Purge: recorded this cell's store on unattributed deleted artifacts")
+	}
+}
+
 // purgeArtifactBytesAndRows handles status='deleted' artifacts past the
 // retention age. It first transitions purgeable 'failed' rows to 'deleted'
 // (markFailedArtifactsDeleted) so every physically-purged artifact emits a
@@ -206,6 +224,7 @@ func (j *PurgeDeletedJob) purgeArtifactBytesAndRows(ctx context.Context) {
 		return
 	}
 	j.markFailedArtifactsDeleted(ctx)
+	j.adoptCellStoreForUnattributedArtifacts(ctx)
 
 	// BACKEND AFFINITY: only claim rows recorded on THIS cell's store — ownership is read from recorded evidence, never
 	// reconstructed (invariant I2). A row's backend_id names the physical store its bytes live on; a bare delete against
@@ -277,6 +296,16 @@ func (j *PurgeDeletedJob) purgeArtifactBytesAndRows(ctx context.Context) {
 				"artifact_hash": r.hash,
 				"artifact_type": r.artifactType,
 			}).Info("Purge: no S3 target derivable for deleted row; dropping DB row only")
+		case errors.Is(errDel, artifacts.ErrRecordedBackendMismatch):
+			// The row names a store this cell's database never had: retrying cannot free it. Operators must
+			// delete the bytes on that store and drop the row by hand.
+			j.logger.WithError(errDel).WithFields(logging.Fields{
+				"artifact_hash":       r.hash,
+				"artifact_type":       r.artifactType,
+				"recorded_backend_id": r.backendID,
+				"cell_backend_id":     localBackendID,
+			}).Error("Purge: artifact is recorded on a storage backend this cell does not have; its bytes cannot be freed here")
+			continue
 		default:
 			// Any transient S3/delegate error: keep the row and retry next cycle. The catalog
 			// deletion is already acked, so retaining the row only defers byte cleanup — it never

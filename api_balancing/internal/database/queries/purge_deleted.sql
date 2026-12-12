@@ -11,6 +11,26 @@ WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
         AND an.is_orphaned = false
   );
 
+-- One Foghorn database has one immutable store, cell_storage_identity, which
+-- the cell's first boot proved against the existing backend. A locally-owned
+-- row without a recorded backend was written before attribution existed or
+-- never recorded an upload; either way its bytes can only be on that store.
+-- "Locally owned" matches the artifact cleaner's routing: the durable local
+-- flag, or a storage (else origin) cluster that is empty or this cluster.
+-- backend_id is not a catalog-projected field, so the catalog ack stays valid.
+-- name: AdoptCellStoreForUnattributedPurgeableArtifacts :execrows
+UPDATE foghorn.artifacts AS a
+SET backend_id = ident.backend_id
+FROM foghorn.cell_storage_identity AS ident
+WHERE COALESCE(a.backend_id, '') = ''
+  AND a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
+  AND a.federated_pointer = false
+  AND a.status = 'deleted'
+  AND a.updated_at < NOW() - CAST(sqlc.arg(retention_interval) AS text)::interval
+  AND (a.durable_backend_local
+       OR COALESCE(NULLIF(TRIM(a.storage_cluster_id), ''), NULLIF(TRIM(a.origin_cluster_id), ''), sqlc.arg(local_cluster_id)::text)
+          = sqlc.arg(local_cluster_id)::text);
+
 -- name: ListPurgeableArtifacts :many
 SELECT a.artifact_hash, a.artifact_type, a.tenant_id::text,
        COALESCE(a.stream_internal_name, '')::text AS stream_internal_name,

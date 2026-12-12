@@ -543,6 +543,18 @@
     "read_requests": 1,
     "rows_scanned": 20000
   },
+  "foghorn:AdoptCellStoreForUnattributedPurgeableArtifacts@declared": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 6,
+    "reason": "Daily purge pass; reads deleted rows through the status index like ListPurgeableLocalArtifacts and updates only unattributed local ones.",
+    "rows_scanned": 4284
+  },
+  "foghorn:AdoptCellStoreForUnattributedPurgeableArtifacts@distributed": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 6,
+    "reason": "Daily purge pass; reads deleted rows through the status index like ListPurgeableLocalArtifacts and updates only unattributed local ones.",
+    "rows_scanned": 4284
+  },
   "foghorn:BackfillCatalogRevisions@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 1,

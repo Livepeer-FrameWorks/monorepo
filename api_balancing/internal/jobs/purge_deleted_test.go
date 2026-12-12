@@ -133,6 +133,9 @@ func expectMarkFailedDeleted(mock sqlmock.Sqlmock) {
 	mock.ExpectExec("status = 'failed'").
 		WithArgs("720h0m0s").
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`SET backend_id = ident.backend_id`).
+		WithArgs("720h0m0s", "platform-eu").
+		WillReturnResult(sqlmock.NewResult(0, 0))
 }
 
 // expectThumbnailCleanup matches the thumbnail assignment delete the purge runs
