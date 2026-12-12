@@ -339,9 +339,9 @@ func edgeRoleVarsFrom(config *EdgeProvisionConfig, remoteOS, remoteArch string, 
 		// A Linux container edge gets the host profile helper on its host,
 		// installed from the pinned Helmsman artifact of the release.
 		if remoteOS == "linux" && manifest != nil {
-			helmURL, helmSum, err := edgeServiceBinary(manifest, "helmsman", remoteOS, remoteArch)
-			if err != nil {
-				return nil, err
+			helmURL, helmSum, helmErr := edgeServiceBinary(manifest, "helmsman", remoteOS, remoteArch)
+			if helmErr != nil {
+				return nil, helmErr
 			}
 			vars["edge_helmsman_artifact_url"] = helmURL
 			vars["edge_helmsman_artifact_checksum"] = helmSum

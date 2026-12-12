@@ -1,6 +1,7 @@
 package hostprofile
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -107,8 +108,13 @@ func Apply(ctx context.Context, h Host, spoolPath, statusPath string) (HelperSta
 		if err != nil {
 			return status, err
 		}
+		// Another pass runs only for a spool Helmsman replaced during this
+		// one; a spool that cannot be read now is the next run's result.
 		profile, _, readErr := readSpool(spoolPath)
-		if readErr != nil || profile.GetRevision() == revision {
+		if readErr != nil {
+			return status, nil //nolint:nilerr // this pass's status is already written
+		}
+		if profile.GetRevision() == revision {
 			return status, nil
 		}
 	}
@@ -251,12 +257,9 @@ func applySysctl(h Host, profile *ipcpb.EdgeHostProfile) error {
 		return failure("sysctl_failed", "read %s: %v", reservedPortProc, err)
 	}
 	restore := func(cause error) error {
-		_ = os.WriteFile(reservedPath, prevReserved, 0o644)
-		_ = os.WriteFile(rangePath, prevRange, 0o644)
-		if prevFileExists {
-			_ = writeAtomic(dropIn, []byte(prevFile), 0o644)
-		} else {
-			_ = os.Remove(dropIn)
+		errs := []error{restoreValue(reservedPath, prevReserved), restoreValue(rangePath, prevRange), restoreFile(dropIn, prevFile, prevFileExists)}
+		if err := errors.Join(errs...); err != nil {
+			return failure("sysctl_failed", "%v; restoring the previous source-port settings failed too: %v", cause, err)
 		}
 		return failure("sysctl_failed", "%v; previous source-port settings restored", cause)
 	}
@@ -345,19 +348,12 @@ func applyResolver(ctx context.Context, h Host, checkName string) error {
 		return failure("resolver_failed", "read %s: %v", ResolverDropIn, err)
 	}
 	changed := prev != resolverDropInV
-	restoreFile := func() {
-		if prevExists {
-			_ = writeAtomic(dropIn, []byte(prev), 0o644)
-		} else {
-			_ = os.Remove(dropIn)
-		}
-	}
 	if changed {
-		if err := os.MkdirAll(filepath.Dir(dropIn), 0o755); err != nil {
-			return failure("resolver_failed", "create %s: %v", filepath.Dir(ResolverDropIn), err)
+		if mkErr := os.MkdirAll(filepath.Dir(dropIn), 0o755); mkErr != nil {
+			return failure("resolver_failed", "create %s: %v", filepath.Dir(ResolverDropIn), mkErr)
 		}
-		if err := writeAtomic(dropIn, []byte(resolverDropInV), 0o644); err != nil {
-			return failure("resolver_failed", "write %s: %v", ResolverDropIn, err)
+		if writeErr := writeAtomic(dropIn, []byte(resolverDropInV), 0o644); writeErr != nil {
+			return failure("resolver_failed", "write %s: %v", ResolverDropIn, writeErr)
 		}
 	}
 	if !resolverActive(ctx, h) {
@@ -371,19 +367,25 @@ func applyResolver(ctx context.Context, h Host, checkName string) error {
 		return nil
 	}
 	if checkName != "" {
-		if err := h.Lookup(ctx, checkName); err != nil {
+		if lookupErr := h.Lookup(ctx, checkName); lookupErr != nil {
+			var restoreErr error
 			if changed {
-				restoreFile()
+				restoreErr = restoreFile(dropIn, prev, prevExists)
 			}
-			return failure("resolution_failed", "name resolution of %s fails before the resolver restart (%v); the restart waits for a later run", checkName, err)
+			if restoreErr != nil {
+				return failure("resolution_failed", "name resolution of %s fails before the resolver restart (%v); restoring %s failed: %v", checkName, lookupErr, ResolverDropIn, restoreErr)
+			}
+			return failure("resolution_failed", "name resolution of %s fails before the resolver restart (%v); the restart waits for a later run", checkName, lookupErr)
 		}
 	}
-	if err := restartResolver(ctx, h, checkName); err != nil {
-		restoreFile()
-		if again := h.Run(ctx, "systemctl", "restart", "systemd-resolved"); again != nil {
-			return failure("resolution_failed", "%v; previous resolver policy restored, but its restart failed too: %v", err, again)
+	if restartErr := restartResolver(ctx, h, checkName); restartErr != nil {
+		if restoreErr := restoreFile(dropIn, prev, prevExists); restoreErr != nil {
+			return failure("resolution_failed", "%v; restoring %s failed: %v", restartErr, ResolverDropIn, restoreErr)
 		}
-		return failure("resolution_failed", "%v; previous resolver policy restored", err)
+		if again := h.Run(ctx, "systemctl", "restart", "systemd-resolved"); again != nil {
+			return failure("resolution_failed", "%v; previous resolver policy restored, but its restart failed too: %v", restartErr, again)
+		}
+		return failure("resolution_failed", "%v; previous resolver policy restored", restartErr)
 	}
 	bound, err = multicastPortsBound(h)
 	if err != nil {
@@ -391,6 +393,27 @@ func applyResolver(ctx context.Context, h Host, checkName string) error {
 	}
 	if len(bound) > 0 {
 		return failure("listener_still_bound", "port(s) %s still bound after systemd-resolved restarted with LLMNR and MulticastDNS off; another responder (such as avahi-daemon) holds them", joinPorts(bound))
+	}
+	return nil
+}
+
+// restoreValue writes a kernel value back only when it differs from the
+// previous one, so a value the kernel refused to change needs no write.
+func restoreValue(path string, prev []byte) error {
+	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, prev) {
+		return nil
+	}
+	return os.WriteFile(path, prev, 0o644)
+}
+
+// restoreFile puts back a file's previous content, or removes it when there
+// was none.
+func restoreFile(path, prev string, existed bool) error {
+	if existed {
+		return writeAtomic(path, []byte(prev), 0o644)
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }
