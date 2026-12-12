@@ -103,7 +103,7 @@ func TestProviderNativeEvidenceSurvivesMissingValuation_RealPG(t *testing.T) {
 	newProviderSettlementQueries(db).insertPending(t, tenant, "stripe", payment, 1200, "USD")
 	date := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
 	transaction := &billingstripe.BalanceTransaction{ID: "txn_missing_fx", Currency: "USD", Amount: 1200, Fee: 60, Net: 1140, Created: date}
-	if _, err := service.settleStripePayment(ctx, payment, transaction); !errors.Is(err, fx.ErrUnavailable) {
+	if _, err := service.settleStripePayment(ctx, payment, transaction, nil); !errors.Is(err, fx.ErrUnavailable) {
 		t.Fatalf("missing reference rate outcome = %v", err)
 	}
 	var status, transactionID string
@@ -151,7 +151,7 @@ func TestProviderNativeValuationConcurrentReplay_RealPG(t *testing.T) {
 	errorsCh := make(chan error, 2)
 	for range 2 {
 		group.Go(func() {
-			changed, err := service.settleStripePayment(ctx, payment, transaction)
+			changed, err := service.settleStripePayment(ctx, payment, transaction, nil)
 			if err != nil {
 				errorsCh <- err
 			}

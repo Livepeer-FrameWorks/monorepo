@@ -79,10 +79,9 @@ func (s *Service) handleStripeChargeUpdatedContext(ctx context.Context, payload 
 	if charge.PaymentIntent == "" {
 		return nil
 	}
-	if card := charge.PaymentMethodDetails.Card; card != nil {
-		if err := s.recordStripeTopupCard(ctx, charge.PaymentIntent, &billingstripe.Card{Brand: card.Brand, Last4: card.Last4, ExpMonth: card.ExpMonth, ExpYear: card.ExpYear}); err != nil {
-			return err
-		}
+	var card *billingstripe.Card
+	if paid := charge.PaymentMethodDetails.Card; paid != nil {
+		card = &billingstripe.Card{Brand: paid.Brand, Last4: paid.Last4, ExpMonth: paid.ExpMonth, ExpYear: paid.ExpYear}
 	}
 	if charge.BalanceTxn == "" || s.stripeClient == nil {
 		return nil
@@ -94,7 +93,7 @@ func (s *Service) handleStripeChargeUpdatedContext(ctx context.Context, payload 
 	if err != nil {
 		return err
 	}
-	_, err = s.settleStripePayment(ctx, charge.PaymentIntent, balanceTransaction)
+	_, err = s.settleStripePayment(ctx, charge.PaymentIntent, balanceTransaction, card)
 	return err
 }
 
@@ -113,11 +112,8 @@ func (s *Service) retryStripeSettlements(ctx context.Context, now time.Time) err
 	}
 	for _, row := range pending {
 		balanceTransaction, card, getErr := s.stripeClient.PaymentIntentSettlement(ctx, row.ProviderPaymentID)
-		if getErr == nil {
-			getErr = s.recordStripeTopupCard(ctx, row.ProviderPaymentID, card)
-		}
 		if getErr == nil && balanceTransaction != nil {
-			if _, settleErr := s.settleStripePayment(ctx, row.ProviderPaymentID, balanceTransaction); settleErr == nil {
+			if _, settleErr := s.settleStripePayment(ctx, row.ProviderPaymentID, balanceTransaction, card); settleErr == nil {
 				continue
 			} else {
 				getErr = settleErr
@@ -140,10 +136,10 @@ func (s *Service) retryStripeSettlements(ctx context.Context, now time.Time) err
 	return nil
 }
 
-// recordStripeTopupCard stores, once, the card a Stripe top-up was paid with on
-// the top-up whose settlement row the PaymentIntent has. Payments that are not
-// top-ups, or carry no card, record nothing.
-func (s *Service) recordStripeTopupCard(ctx context.Context, paymentIntentID string, card *billingstripe.Card) error {
+// stripeTopupCardRecorder stores, once, the card a Stripe top-up was paid with
+// on the top-up of the tenant's PaymentIntent. Payments that are not top-ups,
+// or carry no card, record nothing.
+func stripeTopupCardRecorder(tenantID, paymentIntentID string, card *billingstripe.Card) func(context.Context, *purserdb.Queries) error {
 	if card == nil || len(card.Last4) != 4 {
 		return nil
 	}
@@ -152,27 +148,22 @@ func (s *Service) recordStripeTopupCard(ctx context.Context, paymentIntentID str
 	if card.ExpMonth >= 1 && card.ExpMonth <= 12 && card.ExpYear >= 2000 && card.ExpYear <= 9999 {
 		expMonth, expYear = int16(card.ExpMonth), int16(card.ExpYear)
 	}
-	queries := purserdb.New(s.db)
-	row, err := queries.GetProviderSettlement(ctx, purserdb.GetProviderSettlementParams{Provider: "stripe", ProviderPaymentID: paymentIntentID})
-	if errors.Is(err, sql.ErrNoRows) {
+	return func(ctx context.Context, queries *purserdb.Queries) error {
+		if _, err := queries.RecordPendingTopupCard(ctx, purserdb.RecordPendingTopupCardParams{
+			CardBrand: sql.NullString{String: card.Brand, Valid: card.Brand != ""}, CardLast4: sql.NullString{String: card.Last4, Valid: true},
+			CardExpMonth: expMonth, CardExpYear: expYear,
+			TenantID: tenantID, ProviderPaymentID: sql.NullString{String: paymentIntentID, Valid: true},
+		}); err != nil {
+			return fmt.Errorf("record top-up card for %s: %w", paymentIntentID, err)
+		}
 		return nil
 	}
-	if err != nil {
-		return fmt.Errorf("load Stripe settlement %s: %w", paymentIntentID, err)
-	}
-	if _, err := queries.RecordPendingTopupCard(ctx, purserdb.RecordPendingTopupCardParams{
-		CardBrand: sql.NullString{String: card.Brand, Valid: card.Brand != ""}, CardLast4: sql.NullString{String: card.Last4, Valid: true},
-		CardExpMonth: expMonth, CardExpYear: expYear,
-		TenantID: row.TenantID, ProviderPaymentID: sql.NullString{String: paymentIntentID, Valid: true},
-	}); err != nil {
-		return fmt.Errorf("record top-up card for %s: %w", paymentIntentID, err)
-	}
-	return nil
 }
 
 // settleStripePayment records a Stripe balance transaction on the pending
-// settlement row of a PaymentIntent. It reports whether a row was settled.
-func (s *Service) settleStripePayment(ctx context.Context, paymentIntentID string, bt *billingstripe.BalanceTransaction) (bool, error) {
+// settlement row of a PaymentIntent, and the card it was paid with in the same
+// transaction. It reports whether a row was settled.
+func (s *Service) settleStripePayment(ctx context.Context, paymentIntentID string, bt *billingstripe.BalanceTransaction, card *billingstripe.Card) (bool, error) {
 	if bt == nil {
 		return false, nil
 	}
@@ -184,8 +175,12 @@ func (s *Service) settleStripePayment(ctx context.Context, paymentIntentID strin
 	if err != nil {
 		return false, fmt.Errorf("load Stripe settlement %s: %w", paymentIntentID, err)
 	}
+	recordCard := stripeTopupCardRecorder(row.TenantID, paymentIntentID, card)
 	if row.Status == "settled" {
-		return false, nil
+		if recordCard == nil {
+			return false, nil
+		}
+		return false, recordCard(ctx, queries)
 	}
 	currency := strings.ToUpper(strings.TrimSpace(bt.Currency))
 	exchangeRate := sql.NullString{}
@@ -195,7 +190,7 @@ func (s *Service) settleStripePayment(ctx context.Context, paymentIntentID strin
 		}
 		exchangeRate = sql.NullString{String: bt.ExchangeRate.String(), Valid: true}
 	}
-	return s.settleProviderPayment(ctx, row.TenantID, "stripe", paymentIntentID, bt.ID, currency, bt.Amount, bt.Fee, bt.Net, exchangeRate, bt.Created)
+	return s.recordProviderSettlement(ctx, row.TenantID, "stripe", paymentIntentID, bt.ID, currency, bt.Amount, bt.Fee, bt.Net, exchangeRate, bt.Created, recordCard)
 }
 
 // readMollieSettlements reads the primary Mollie balance's transactions,

@@ -82,7 +82,7 @@ func TestPolledBlockedSettlementRemainsVisibleWithoutWebhook_RealPG(t *testing.T
 	tenant, payment := uuid.NewString(), "pi_polled_native"
 	newProviderSettlementQueries(db).insertPending(t, tenant, "stripe", payment, 1000, "EUR")
 	rate := decimal.RequireFromString("1.2")
-	_, err := svc.settleStripePayment(t.Context(), payment, &billingstripe.BalanceTransaction{ID: "txn_polled", Currency: "CAD", Amount: 1200, Fee: 60, Net: 1140, ExchangeRate: &rate, Created: time.Now()})
+	_, err := svc.settleStripePayment(t.Context(), payment, &billingstripe.BalanceTransaction{ID: "txn_polled", Currency: "CAD", Amount: 1200, Fee: 60, Net: 1140, ExchangeRate: &rate, Created: time.Now()}, nil)
 	if !errors.Is(err, fx.ErrUnsupportedCurrency) {
 		t.Fatalf("expected retained blocked native evidence: %v", err)
 	}
@@ -104,7 +104,7 @@ func TestProviderSettlementConflictStaysBlockedAfterValuation_RealPG(t *testing.
 	newProviderSettlementQueries(db).insertPending(t, tenant, "stripe", payment, 1000, "EUR")
 	at := time.Now().UTC().Truncate(time.Second)
 	rate := decimal.RequireFromString("1.2")
-	_, err := svc.settleStripePayment(t.Context(), payment, &billingstripe.BalanceTransaction{ID: "txn_original", Currency: "USD", Amount: 1200, Fee: 60, Net: 1140, ExchangeRate: &rate, Created: at})
+	_, err := svc.settleStripePayment(t.Context(), payment, &billingstripe.BalanceTransaction{ID: "txn_original", Currency: "USD", Amount: 1200, Fee: 60, Net: 1140, ExchangeRate: &rate, Created: at}, nil)
 	if !errors.Is(err, fx.ErrUnavailable) {
 		t.Fatalf("native evidence did not wait for FX: %v", err)
 	}

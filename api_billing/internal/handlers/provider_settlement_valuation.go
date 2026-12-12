@@ -33,6 +33,13 @@ func nativeSettlementRecorded(err error) bool {
 // settleProviderPayment commits native evidence before attempting valuation,
 // so missing reference rates cannot lose provider facts or pin its scan cursor.
 func (s *Service) settleProviderPayment(ctx context.Context, tenant, provider, paymentID, transactionID, currency string, gross, fee, net int64, providerRate sql.NullString, at time.Time) (bool, error) {
+	return s.recordProviderSettlement(ctx, tenant, provider, paymentID, transactionID, currency, gross, fee, net, providerRate, at, nil)
+}
+
+// recordProviderSettlement is settleProviderPayment with alongside, when set,
+// written in the transaction that records the native evidence, so the two
+// commit or fail together.
+func (s *Service) recordProviderSettlement(ctx context.Context, tenant, provider, paymentID, transactionID, currency string, gross, fee, net int64, providerRate sql.NullString, at time.Time, alongside func(context.Context, *purserdb.Queries) error) (bool, error) {
 	q := purserdb.New(s.db)
 	if providerRate.Valid {
 		rate, parseErr := decimal.NewFromString(providerRate.String)
@@ -47,13 +54,22 @@ func (s *Service) settleProviderPayment(ctx context.Context, tenant, provider, p
 	if transactionID == "" || at.IsZero() || fee < 0 || net != gross-fee {
 		return false, errors.New("provider settlement has invalid transaction identity, time or native amounts")
 	}
-	_, err := q.RecordNativeProviderSettlement(ctx, purserdb.RecordNativeProviderSettlementParams{
-		TenantID: tenant, Provider: provider, ProviderPaymentID: paymentID,
-		BalanceTransactionID: transactionID, SettlementCurrency: currency,
-		SettledAmountCents: gross, FeeCents: fee, NetCents: net, ExchangeRate: providerRate, SettledAt: at,
+	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		queries := purserdb.New(tx)
+		if _, err := queries.RecordNativeProviderSettlement(ctx, purserdb.RecordNativeProviderSettlementParams{
+			TenantID: tenant, Provider: provider, ProviderPaymentID: paymentID,
+			BalanceTransactionID: transactionID, SettlementCurrency: currency,
+			SettledAmountCents: gross, FeeCents: fee, NetCents: net, ExchangeRate: providerRate, SettledAt: at,
+		}); err != nil {
+			return fmt.Errorf("record %s native settlement: %w", provider, err)
+		}
+		if alongside == nil {
+			return nil
+		}
+		return alongside(ctx, queries)
 	})
 	if err != nil {
-		return false, fmt.Errorf("record %s native settlement: %w", provider, err)
+		return false, err
 	}
 	row, err := q.GetProviderSettlement(ctx, purserdb.GetProviderSettlementParams{Provider: provider, ProviderPaymentID: paymentID})
 	if err != nil {

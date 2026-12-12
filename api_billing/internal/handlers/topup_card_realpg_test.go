@@ -96,3 +96,76 @@ VALUES($1,$2,'stripe',1000,'EUR','completed',NOW(),$3,1000,'EUR',1000,1,'identit
 		t.Fatalf("%d top-ups have a card (%v), want the two paid ones", cards, err)
 	}
 }
+
+// The card of a Stripe top-up is written in the transaction that records its settlement: a settlement write that
+// fails leaves no card behind, a card write that fails leaves the settlement pending, and the next delivery records
+// both.
+func TestStripeTopupCardCommitsWithItsSettlement_RealPG(t *testing.T) {
+	db := startPurserUsageRealPG(t)
+	ctx := context.Background()
+	fixture, stripeClient := installStripeFixture(t)
+	service := &Service{db: db, logger: logging.NewLogger(), stripeClient: stripeClient}
+	settlements := newProviderSettlementQueries(db)
+	tenant := uuid.NewString()
+	topup := uuid.NewString()
+	const payment = "pi_card_atomic"
+	if _, err := db.ExecContext(ctx, `INSERT INTO purser.pending_topups(id,tenant_id,provider,amount_cents,currency,status,expires_at,provider_payment_id,original_amount_cents,original_currency,eur_amount_cents,fx_units_per_eur,fx_source,fx_reference_date)
+VALUES($1,$2,'stripe',1000,'EUR','completed',NOW(),$3,1000,'EUR',1000,1,'identity',CURRENT_DATE)`, topup, tenant, payment); err != nil {
+		t.Fatal(err)
+	}
+	settlements.insertPending(t, tenant, "stripe", payment, 1000, "EUR")
+	fixture.route(http.MethodGet, "/v1/balance_transactions/txn_"+payment, func(recordedProviderRequest) (int, any) {
+		return http.StatusOK, map[string]any{"id": "txn_" + payment, "object": "balance_transaction", "amount": 1000, "fee": 30, "net": 970, "currency": "eur", "created": time.Now().Add(-time.Hour).Unix()}
+	})
+	chargeUpdated := func() error {
+		t.Helper()
+		charge, err := json.Marshal(map[string]any{"id": "ch_" + payment, "payment_intent": payment, "balance_transaction": "txn_" + payment, "currency": "eur", "amount": 1000,
+			"payment_method_details": map[string]any{"type": "card", "card": map[string]any{"brand": "visa", "last4": "4242", "exp_month": 12, "exp_year": 2030}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := StripeWebhookPayload{ID: "evt_" + uuid.NewString(), Type: "charge.updated"}
+		payload.Data.Object = charge
+		return service.handleStripeChargeUpdatedContext(ctx, payload)
+	}
+	state := func() (settlement, last4 string) {
+		t.Helper()
+		if err := db.QueryRowContext(ctx, `SELECT s.status, COALESCE(p.card_last4,'') FROM purser.provider_settlements s JOIN purser.pending_topups p ON p.provider_payment_id = s.provider_payment_id
+WHERE s.provider = 'stripe' AND s.provider_payment_id = $1`, payment).Scan(&settlement, &last4); err != nil {
+			t.Fatal(err)
+		}
+		return settlement, last4
+	}
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE FUNCTION purser.test_injected_write_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected write failure'; END $$`)
+
+	exec(`CREATE TRIGGER test_fail_settlement BEFORE UPDATE ON purser.provider_settlements FOR EACH ROW WHEN (NEW.status = 'recorded') EXECUTE FUNCTION purser.test_injected_write_failure()`)
+	if err := chargeUpdated(); err == nil {
+		t.Fatal("charge.updated succeeded although its settlement write failed")
+	}
+	if settlement, last4 := state(); settlement != "pending" || last4 != "" {
+		t.Fatalf("after a failed settlement write: settlement %s, card %q; want pending and no card", settlement, last4)
+	}
+	exec(`DROP TRIGGER test_fail_settlement ON purser.provider_settlements`)
+
+	exec(`CREATE TRIGGER test_fail_card BEFORE UPDATE ON purser.pending_topups FOR EACH ROW WHEN (NEW.card_last4 IS NOT NULL) EXECUTE FUNCTION purser.test_injected_write_failure()`)
+	if err := chargeUpdated(); err == nil {
+		t.Fatal("charge.updated succeeded although its card write failed")
+	}
+	if settlement, last4 := state(); settlement != "pending" || last4 != "" {
+		t.Fatalf("after a failed card write: settlement %s, card %q; want pending and no card", settlement, last4)
+	}
+	exec(`DROP TRIGGER test_fail_card ON purser.pending_topups`)
+
+	if err := chargeUpdated(); err != nil {
+		t.Fatalf("charge.updated: %v", err)
+	}
+	if settlement, last4 := state(); settlement == "pending" || last4 != "4242" {
+		t.Fatalf("after a clean delivery: settlement %s, card %q; want it recorded with card 4242", settlement, last4)
+	}
+}
