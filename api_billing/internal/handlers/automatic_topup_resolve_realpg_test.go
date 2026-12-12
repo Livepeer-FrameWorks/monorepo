@@ -4,6 +4,7 @@ package handlers
 
 import (
 	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,6 +76,22 @@ func TestResolveHeldAutomaticTopupSettlesOnlyWithProviderEvidence_RealPG(t *test
 			fixture.route("GET", "/v1/payment_intents", func(recordedProviderRequest) (int, any) {
 				return 200, map[string]any{"object": "list", "url": "/v1/payment_intents", "has_more": false, "data": listed}
 			})
+
+			// A resolution whose record the database refuses changes nothing: the record is written in the same
+			// transaction as the attempt, the top-up and the wallet.
+			if _, err := tenant.svc.ResolveHeldAutomaticTopup(ctx, tenant.id, resolveStaff, strings.Repeat("x", 1025)); err == nil {
+				t.Fatal("a resolution whose record was refused reported success")
+			}
+			var unchangedStatus, unchangedPayment, unchangedTopup string
+			if err := db.QueryRowContext(ctx, `SELECT a.status, COALESCE(a.provider_payment_id,''), t.status FROM purser.automatic_topup_attempts a JOIN purser.pending_topups t ON t.id=a.topup_id WHERE a.tenant_id=$1 AND a.id=$2`, tenant.id, attempt).Scan(&unchangedStatus, &unchangedPayment, &unchangedTopup); err != nil {
+				t.Fatal(err)
+			}
+			if unchangedStatus != "needs_review" || unchangedPayment != "" || unchangedTopup != "pending" {
+				t.Fatalf("refused record left attempt %q payment %q top-up %q, want needs_review, no payment, pending", unchangedStatus, unchangedPayment, unchangedTopup)
+			}
+			if balance := admissionBalanceCents(t, db, tenant.id); balance != 0 {
+				t.Fatalf("refused record credited the wallet: balance %d", balance)
+			}
 
 			got, err := tenant.svc.ResolveHeldAutomaticTopup(ctx, tenant.id, resolveStaff, "checked with the customer")
 			if err != nil {

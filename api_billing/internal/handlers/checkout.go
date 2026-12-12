@@ -849,6 +849,15 @@ func (s *Service) handleInvoiceCheckoutCompleted(ctx context.Context, sessionID,
 // balance is credited only once funds have settled (settled=true); async
 // methods credit via checkout.session.async_payment_succeeded.
 func (s *Service) handlePrepaidCheckoutCompleted(ctx context.Context, sessionID, providerPaymentID, tenantID, topupID string, amountCents int64, currency string, provider CheckoutProvider, settled bool) error {
+	return s.completePrepaidCheckout(ctx, sessionID, providerPaymentID, tenantID, topupID, amountCents, currency, provider, settled, nil)
+}
+
+// completePrepaidCheckout is handlePrepaidCheckoutCompleted with within run in
+// the same transaction once a settled payment has been applied to the top-up:
+// credited, held for review, left uncredited after a refund, or found already
+// processed by an earlier delivery. A failure of within rolls the whole
+// application back.
+func (s *Service) completePrepaidCheckout(ctx context.Context, sessionID, providerPaymentID, tenantID, topupID string, amountCents int64, currency string, provider CheckoutProvider, settled bool, within func(*purserdb.Queries) error) error {
 	if topupID == "" || tenantID == "" {
 		s.logger.WithFields(logging.Fields{
 			"session_id": sessionID,
@@ -871,6 +880,12 @@ func (s *Service) handlePrepaidCheckoutCompleted(ctx context.Context, sessionID,
 		topupFX                *fx.Record
 	)
 
+	runWithin := func(queries *purserdb.Queries) error {
+		if within == nil {
+			return nil
+		}
+		return within(queries)
+	}
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		alreadyProcessedStatus, awaitingSettlement = "", false
 		fullyRefundedCents, partiallyRefundedCents, heldCurrency = 0, 0, ""
@@ -919,6 +934,9 @@ func (s *Service) handlePrepaidCheckoutCompleted(ctx context.Context, sessionID,
 
 		if topup.Status != "pending" {
 			alreadyProcessedStatus = topup.Status
+			if within != nil && settled {
+				return within(queries)
+			}
 			return errTxReadOnlyExit
 		}
 
@@ -946,7 +964,7 @@ func (s *Service) handlePrepaidCheckoutCompleted(ctx context.Context, sessionID,
 		// uncredited, a partially returned one is held for operator review.
 		if topup.RefundedAmountCents >= topup.AmountCents {
 			fullyRefundedCents = topup.RefundedAmountCents
-			return nil
+			return runWithin(queries)
 		}
 		topupFX, err = storedFXRecord(topup.OriginalAmountCents, topup.OriginalCurrency, topup.EurAmountCents, topup.FxUnitsPerEur, topup.FxSource, topup.FxReferenceDate)
 		if err != nil {
@@ -983,7 +1001,7 @@ func (s *Service) handlePrepaidCheckoutCompleted(ctx context.Context, sessionID,
 				return fmt.Errorf("hold partially refunded top-up for review: %w", err)
 			}
 			partiallyRefundedCents = topup.RefundedAmountCents
-			return nil
+			return runWithin(queries)
 		}
 
 		// The EUR ledger is credited the EUR amount locked when the top-up was
@@ -1002,7 +1020,7 @@ func (s *Service) handlePrepaidCheckoutCompleted(ctx context.Context, sessionID,
 				return fmt.Errorf("hold non-ledger-currency top-up for review: %w", err)
 			}
 			heldCurrency = topup.Currency
-			return nil
+			return runWithin(queries)
 		}
 
 		// 2. Credit prepaid balance. Providers report lowercase ISO codes, so the
@@ -1110,7 +1128,7 @@ func (s *Service) handlePrepaidCheckoutCompleted(ctx context.Context, sessionID,
 			return err
 		}
 
-		return nil
+		return runWithin(queries)
 	})
 	if err != nil && !errors.Is(err, errTxReadOnlyExit) {
 		return err

@@ -449,7 +449,8 @@ const automaticTopupInFlightWindow = time.Hour
 // ResolveHeldAutomaticTopup settles, fails or keeps the tenant's held attempt from a read-only Stripe lookup. The
 // wallet is credited only for a capture Stripe reports; nothing is created or changed at Stripe. Every resolution of a
 // held attempt is stored as its own automatic_topup_resolutions record naming actorID (a user UUID, or empty for an
-// unidentified caller), the reason and the outcome; a release writes it in the same transaction.
+// unidentified caller), the reason and the outcome, written in the transaction that changes the attempt, so a refused
+// record changes nothing.
 func (s *Service) ResolveHeldAutomaticTopup(ctx context.Context, tenant, actorID, reason string) (AutomaticTopupResolution, error) {
 	held, err := purserdb.New(s.db).GetHeldAutomaticTopupAttempt(ctx, tenant)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -501,23 +502,22 @@ func (s *Service) ResolveHeldAutomaticTopup(ctx context.Context, tenant, actorID
 		}
 	default:
 		out.ProviderPaymentID = found.PaymentIntentID
-		if err := purserdb.New(s.db).UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: row.ID, Status: "needs_review", ProviderPaymentID: found.PaymentIntentID}); err != nil {
-			return out, err
-		}
 		if found.Status != "succeeded" || found.AmountReceived != row.GrossAmountMinor {
 			out.Outcome = "held"
 			out.Detail = fmt.Sprintf("Stripe reports the payment as %s with %d of %d %s received; it stays held.", found.Status, found.AmountReceived, row.GrossAmountMinor, row.Currency)
-			if err := record(purserdb.New(s.db)); err != nil {
+			if err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+				q := purserdb.New(tx)
+				if err := q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: row.ID, Status: "needs_review", ProviderPaymentID: found.PaymentIntentID}); err != nil {
+					return err
+				}
+				return record(q)
+			}); err != nil {
 				return out, err
 			}
 			break
 		}
-		if err := s.settleAutomaticTopup(ctx, automaticTopupReceipt{TenantID: tenant, TopupID: row.TopupID, PaymentID: found.PaymentIntentID, AttemptID: row.ID, CustomerID: row.CustomerID, PaymentMethodID: row.PaymentMethodID, AmountMinor: row.GrossAmountMinor, Currency: row.Currency}); err != nil {
-			return out, err
-		}
 		out.Outcome, out.Detail = "settled", "Stripe captured this payment; the wallet was credited."
-		// The settlement is the shared webhook path and runs its own transaction, so the record follows it.
-		if err := record(purserdb.New(s.db)); err != nil {
+		if err := s.settleAutomaticTopup(ctx, automaticTopupReceipt{TenantID: tenant, TopupID: row.TopupID, PaymentID: found.PaymentIntentID, AttemptID: row.ID, CustomerID: row.CustomerID, PaymentMethodID: row.PaymentMethodID, AmountMinor: row.GrossAmountMinor, Currency: row.Currency, Record: record}); err != nil {
 			return out, err
 		}
 	}
@@ -561,6 +561,8 @@ func (s *Service) pauseAutomaticTopupAttempt(ctx context.Context, row purserdb.G
 type automaticTopupReceipt struct {
 	TenantID, TopupID, PaymentID, AttemptID, CustomerID, PaymentMethodID, Currency string
 	AmountMinor                                                                    int64
+	// Record, when set, runs in the transaction that credits the top-up and marks the attempt settled.
+	Record func(*purserdb.Queries) error
 }
 
 func (s *Service) settleAutomaticTopup(ctx context.Context, in automaticTopupReceipt) error {
@@ -575,8 +577,14 @@ func (s *Service) settleAutomaticTopup(ctx context.Context, in automaticTopupRec
 	if row.Status != "submitted" && row.Status != "settled" && row.Status != "needs_review" {
 		return fmt.Errorf("automatic payment captured after its reservation closed; operator reconciliation required")
 	}
-	if err = s.handlePrepaidCheckoutCompleted(ctx, in.PaymentID, in.PaymentID, in.TenantID, in.TopupID, in.AmountMinor, in.Currency, ProviderStripe, true); err != nil {
-		return err
-	}
-	return q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: in.TenantID, AttemptID: row.ID, Status: "settled", ProviderPaymentID: in.PaymentID})
+	// The attempt is marked settled, and any staff record written, in the transaction that applies the payment.
+	return s.completePrepaidCheckout(ctx, in.PaymentID, in.PaymentID, in.TenantID, in.TopupID, in.AmountMinor, in.Currency, ProviderStripe, true, func(tx *purserdb.Queries) error {
+		if err := tx.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: in.TenantID, AttemptID: row.ID, Status: "settled", ProviderPaymentID: in.PaymentID}); err != nil {
+			return err
+		}
+		if in.Record != nil {
+			return in.Record(tx)
+		}
+		return nil
+	})
 }

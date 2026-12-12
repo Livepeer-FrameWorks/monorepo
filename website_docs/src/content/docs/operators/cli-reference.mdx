@@ -3477,7 +3477,8 @@ the wallet (`settled`). A cancelled payment, or no payment an hour after the att
 releases the reservation without credit (`failed`). Anything else stays `held` with Stripe's
 status in the output. While an attempt is held, the customer cannot enable automatic top-ups again.
 Every run on a held attempt is stored as its own append-only record (`automatic_topup_resolutions`)
-with the operator, the reason, the outcome and Stripe's payment ID.
+with the operator, the reason, the outcome and Stripe's payment ID. The record is written in the
+same transaction as the change it describes; if it cannot be written, nothing changes.
 
 **Flags:**
 
