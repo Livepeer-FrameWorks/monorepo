@@ -17,6 +17,8 @@ import (
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 
 	"github.com/gin-gonic/gin"
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -652,6 +654,51 @@ func TestIsAuthServiceUnavailable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := isAuthServiceUnavailable(tc.err); got != tc.want {
 				t.Fatalf("isAuthServiceUnavailable() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A refresh whose client disconnected is logged as a client fault and
+// recorded as 499, not as a 503 outage; a real outage stays a logged 503.
+func TestRefreshTokenCancelledByClientIsNotAnOutage(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		name       string
+		cancel     bool
+		err        error
+		wantStatus int
+		wantLevel  logrus.Level
+	}{
+		{"client went away", true, status.Error(codes.Canceled, "context canceled"), 499, logrus.InfoLevel},
+		{"client went away during a downstream outage", true, status.Error(codes.Unavailable, "connection closed"), 499, logrus.InfoLevel},
+		{"downstream outage", false, status.Error(codes.Unavailable, "circuit breaker open"), http.StatusServiceUnavailable, logrus.ErrorLevel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, logs := logtest.NewNullLogger()
+			h := &AuthHandlers{
+				commodore: &clientstest.FakeCommodore{
+					RefreshTokenFn: func(context.Context, string) (*commodorepb.AuthResponse, error) { return nil, tc.err },
+				},
+				logger: logger,
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequestWithContext(ctx, http.MethodPost, "/refresh", nil)
+			c.Request.AddCookie(&http.Cookie{Name: refreshTokenCookie, Value: "token"})
+
+			h.RefreshToken()(c)
+
+			if c.Writer.Status() != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", c.Writer.Status(), tc.wantStatus)
+			}
+			if entry := logs.LastEntry(); entry == nil || entry.Level != tc.wantLevel {
+				t.Fatalf("log entry = %#v, want level %s", entry, tc.wantLevel)
 			}
 		})
 	}

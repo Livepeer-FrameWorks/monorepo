@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -498,6 +500,18 @@ func (h *AuthHandlers) Logout() gin.HandlerFunc {
 	}
 }
 
+// statusClientClosedRequest is the status recorded for a request whose client
+// disconnected before the response, following nginx's 499. The client never
+// reads it; it keeps such requests out of the 5xx counts.
+const statusClientClosedRequest = 499
+
+// clientCancelled reports whether the request's client went away, which
+// cancels the request context. Whatever the downstream call then returned,
+// no response can reach that client.
+func clientCancelled(ctx context.Context) bool {
+	return errors.Is(ctx.Err(), context.Canceled)
+}
+
 // RefreshToken handles token refresh
 func (h *AuthHandlers) RefreshToken() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -510,12 +524,20 @@ func (h *AuthHandlers) RefreshToken() gin.HandlerFunc {
 
 		resp, err := h.commodore.RefreshToken(c.Request.Context(), refreshToken)
 		if err != nil {
-			h.logger.WithError(err).Debug("Token refresh failed")
+			// A client that went away cancelled the refresh; that is not an
+			// outage, so it is logged as a client fault and answered with
+			// 499 instead of counting as a 503.
+			if clientCancelled(c.Request.Context()) {
+				h.logger.WithError(err).Info("Token refresh abandoned by the client")
+				c.AbortWithStatus(statusClientClosedRequest)
+				return
+			}
 			// Only a definitive rejection may destroy the session. Clearing
 			// cookies on transient errors (or on the losing side of a
 			// concurrent refresh) would wipe the valid cookies a winning
 			// refresh just set.
 			if st, ok := status.FromError(err); ok && st.Code() == codes.Unauthenticated {
+				h.logger.WithError(err).Info("Token refresh rejected")
 				// Clear invalid cookies (must match Secure flag to actually clear).
 				secure := h.runtimeSettings().SecureCookies
 				c.SetCookie(refreshTokenCookie, "", -1, "/", h.cookieDomain, secure, true)
@@ -524,6 +546,7 @@ func (h *AuthHandlers) RefreshToken() gin.HandlerFunc {
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired refresh token"})
 				return
 			}
+			h.logger.WithError(err).Error("Token refresh failed")
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "authentication service temporarily unavailable"})
 			return
 		}
