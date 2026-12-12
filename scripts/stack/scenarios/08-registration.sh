@@ -37,6 +37,11 @@ TOKEN=$(mail_token "$EMAIL")
 check "email carries a verify link" [ -n "$TOKEN" ]
 V=$(jq -cn --arg t "$TOKEN" '{token:$t}' | curl -s -m 20 -w '\n%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/verify")
 check "verify link accepted ($(echo "$V" | tail -1))" [ "$(echo "$V" | tail -1)" = 200 ]
+V=$(jq -cn --arg t "$TOKEN" '{token:$t}' | curl -s -m 20 -w '\n%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/verify")
+check "a second click on the same link reports already verified ($(echo "$V" | tail -1))" \
+  json_has "$(echo "$V" | sed '$d')" '.already_verified == true'
+V=$(jq -cn '{token:"not-a-verification-token"}' | curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/verify")
+check "an unknown token stays refused ($V)" [ "$V" = 400 ]
 L=$(jq -cn --arg e "$EMAIL" --arg p "$PASSWORD" --argjson b "$(bot_fields)" '{email:$e,password:$p} + $b' |
   curl -s -m 20 -c "$COOKIES" -w '\n%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/login")
 check "login after verification ($(echo "$L" | tail -1))" [ "$(echo "$L" | tail -1)" = 200 ]
