@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // Engine identifies the database protocol used by a capability probe.
@@ -166,4 +167,27 @@ func VerifyCapabilities(ctx context.Context, service string, engine Engine, quer
 		}
 	}
 	return nil
+}
+
+// VerifyPostgresCapabilities checks every PostgreSQL probe of service in one statement, so a binary whose database is
+// a WAN round trip away pays one round trip for the check instead of one per capability. Each probe becomes a
+// subquery of a UNION ALL that returns no rows. Only when that statement fails, and its context has not ended, are the
+// probes run one at a time to name the capability the engine does not satisfy.
+func VerifyPostgresCapabilities(ctx context.Context, service string, query func(context.Context, string) error) error {
+	capabilities := CapabilitiesFor(service, EnginePostgres)
+	if len(capabilities) == 0 {
+		return nil
+	}
+	branches := make([]string, len(capabilities))
+	for i, capability := range capabilities {
+		branches[i] = fmt.Sprintf("(SELECT 1 FROM (%s) AS capability_%d LIMIT 0)", capability.Probe, i)
+	}
+	err := query(ctx, strings.Join(branches, " UNION ALL "))
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("verify %s postgres capabilities: %w", service, err)
+	}
+	return VerifyCapabilities(ctx, service, EnginePostgres, query)
 }

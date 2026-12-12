@@ -78,9 +78,10 @@ func (t postgresContractTracer) TraceQueryEnd(_ context.Context, _ *pgx.Conn, da
 // a connection retires only after ConnMaxIdleTime unused or near
 // ConnMaxLifetime. A connection to a tserver that died is still replaced at
 // once: database/sql discards a connection whose query fails at the
-// transport, the driver pings a connection reused after more than a second
-// idle and discards it when the ping fails, and TCP keepalive (Go's 15 s probes)
-// closes an idle one whose host stopped answering.
+// transport or is cut off by its context (validatingConn), the driver pings
+// a connection reused after more than a second idle and discards it when the
+// ping fails, and TCP keepalive (Go's 15 s probes) closes an idle one whose
+// host stopped answering.
 func DefaultConfig() Config {
 	return Config{
 		MaxOpenConns:    25,
@@ -167,6 +168,37 @@ func lifetimeOptions(maxLifetime time.Duration) []stdlib.OptionOpenDB {
 	}
 }
 
+// validatingConnector hands database/sql connections that report whether pgx closed them. pgx closes a connection
+// when a query's context ends mid-flight or the transport fails, and returns it to the pool as if it were healthy;
+// database/sql then hands it to the next caller, whose session reset finds it closed and costs that caller one of its
+// three attempts. In a burst where many requests run out of time, a waiting caller could receive three closed
+// connections in a row and fail with driver.ErrBadConn while its own deadline was far off. driver.Validator lets the
+// pool discard a closed connection when it is returned, before anyone else receives it.
+type validatingConnector struct {
+	driver.Connector
+}
+
+func (c validatingConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if pgxConn, ok := conn.(*stdlib.Conn); ok {
+		return validatingConn{pgxConn}, nil
+	}
+	return conn, nil
+}
+
+// validatingConn is a pgx database/sql connection; embedding keeps every optional driver interface it implements.
+type validatingConn struct {
+	*stdlib.Conn
+}
+
+// IsValid implements driver.Validator.
+func (c validatingConn) IsValid() bool {
+	return !c.Conn.Conn().IsClosed()
+}
+
 // withPgxExecMode adds default_query_exec_mode=exec to a DSN unless already set.
 // pgx's ParseConfig consumes this param (it is stripped from RuntimeParams, not
 // sent to the server). Applied at connect time rather than baked into the
@@ -234,7 +266,7 @@ func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
 	if cfg.ServiceName != "" {
 		pgxConfig.Tracer = postgresContractTracer{service: cfg.ServiceName}
 	}
-	db := stdlib.OpenDB(*pgxConfig, lifetimeOptions(cfg.ConnMaxLifetime)...)
+	db := sql.OpenDB(validatingConnector{stdlib.GetConnector(*pgxConfig, lifetimeOptions(cfg.ConnMaxLifetime)...)})
 
 	// Apply pool settings before probing so the probe borrows a connection
 	// under the same limits the service will use.
@@ -251,7 +283,7 @@ func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
 		return nil, fmt.Errorf("failed to ping database: %w", err)
 	}
 	if cfg.ServiceName != "" {
-		if err := VerifyCapabilities(ctx, cfg.ServiceName, EnginePostgres, func(ctx context.Context, probe string) error {
+		if err := VerifyPostgresCapabilities(ctx, cfg.ServiceName, func(ctx context.Context, probe string) error {
 			rows, queryErr := db.QueryContext(ctx, probe)
 			if queryErr != nil {
 				return queryErr

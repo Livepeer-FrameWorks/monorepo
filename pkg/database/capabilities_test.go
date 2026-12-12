@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +90,52 @@ func TestVerifyCapabilitiesIdentifiesFailedRequirement(t *testing.T) {
 	}
 	if queries != 2 {
 		t.Fatalf("executed %d probes after failure, want 2", queries)
+	}
+}
+
+func TestVerifyPostgresCapabilitiesChecksEveryProbeInOneStatement(t *testing.T) {
+	var queries []string
+	err := VerifyPostgresCapabilities(context.Background(), "foghorn", func(_ context.Context, query string) error {
+		queries = append(queries, query)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(queries) != 1 {
+		t.Fatalf("executed %d statements, want one for every capability", len(queries))
+	}
+	for _, capability := range CapabilitiesFor("foghorn", EnginePostgres) {
+		if !strings.Contains(queries[0], "("+capability.Probe+")") {
+			t.Fatalf("combined probe omits capability %q", capability.Name)
+		}
+	}
+}
+
+func TestVerifyPostgresCapabilitiesNamesTheFailedRequirement(t *testing.T) {
+	sentinel := errors.New("undefined column")
+	failing := CapabilitiesFor("foghorn", EnginePostgres)[2]
+	err := VerifyPostgresCapabilities(context.Background(), "foghorn", func(_ context.Context, query string) error {
+		if strings.Contains(query, failing.Probe) {
+			return sentinel
+		}
+		return nil
+	})
+	var capabilityErr *CapabilityError
+	if !errors.As(err, &capabilityErr) || capabilityErr.Capability != failing.Name || !errors.Is(err, sentinel) {
+		t.Fatalf("VerifyPostgresCapabilities() error = %v, want capability %q wrapping the engine error", err, failing.Name)
+	}
+}
+
+func TestVerifyPostgresCapabilitiesStopsWhenItsContextEnded(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	queries := 0
+	err := VerifyPostgresCapabilities(ctx, "foghorn", func(ctx context.Context, _ string) error {
+		queries++
+		return ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) || queries != 1 {
+		t.Fatalf("error = %v after %d statements, want context.Canceled after one", err, queries)
 	}
 }
