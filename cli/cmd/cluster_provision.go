@@ -241,6 +241,15 @@ func runProvision(cmd *cobra.Command, rc *resolvedCluster, only, version string,
 	if topologyErr := validateEdgeTelemetryTopology(manifest, sharedEnv); topologyErr != nil {
 		return fmt.Errorf("invalid manifest: %w", topologyErr)
 	}
+	// Every Kafka authentication stage a provision run can render past open
+	// derives the brokers' and clients' SASL passwords from this root, and a
+	// new cluster starts enforced. The required-env preflight renders the open
+	// stage, so it cannot see a missing root.
+	if len(allKafkaClusters(manifest)) > 0 {
+		if _, kafkaErr := kafkaAuthSecret(sharedEnv); kafkaErr != nil {
+			return fmt.Errorf("load manifest env_files: %w", kafkaErr)
+		}
+	}
 
 	planner := orchestrator.NewPlanner(manifest)
 	plan, err := planner.Plan(ctx, orchestrator.ProvisionOptions{
