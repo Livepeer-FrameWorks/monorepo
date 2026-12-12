@@ -253,6 +253,36 @@ func (c *Cleaner) sweepAttemptCopies(ctx context.Context, ref ArtifactRef, keys 
 			}
 		}
 	}
+	if kind := strings.ToLower(strings.TrimSpace(ref.Type)); kind == "vod" || kind == "chapter" {
+		return sweepUnrecordedVODAttempts(ctx, s3, ref)
+	}
+	return nil
+}
+
+// Reprocessing can change the container. A retired canonical key might no
+// longer appear on the row, while its immutable attempts are still in storage.
+// Only inspect the exact artifact directory and delete matching attempt keys.
+func sweepUnrecordedVODAttempts(ctx context.Context, s3 S3Client, ref ArtifactRef) error {
+	lister, ok := s3.(interface {
+		ListPrefix(context.Context, string) ([]string, error)
+	})
+	if !ok {
+		return nil
+	}
+	prefix := "vod/" + strings.TrimSpace(ref.TenantID) + "/" + strings.TrimSpace(ref.Hash) + "/"
+	keys, err := lister.ListPrefix(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		file, within := strings.CutPrefix(key, prefix)
+		if !within || strings.Contains(file, "/") || !strings.Contains(file, ".att-") || !canonicalKeyBelongsTo(ref, CanonicalObjectKey(key)) {
+			continue
+		}
+		if err := s3.Delete(ctx, key); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

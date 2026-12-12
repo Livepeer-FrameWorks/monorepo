@@ -60,3 +60,30 @@ func ResetFailedDVRChapters(ctx context.Context, tenantID, dvrHash, chapterID st
 	}
 	return reset, nil
 }
+
+func RequeueDVRChapterFromStoredSource(ctx context.Context, tenantID, dvrHash, chapterID string) ([]ResetChapter, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	var reset []ResetChapter
+	err := WithDVRChapterMutationTx(ctx, dvrHash, func(tx *sql.Tx) error {
+		rows, queryErr := foghorndb.New(tx).RequeueDVRChapterFromStoredSource(ctx, foghorndb.RequeueDVRChapterFromStoredSourceParams{
+			TenantID: tenantID, ArtifactHash: dvrHash, ChapterID: chapterID,
+		})
+		if queryErr != nil {
+			return queryErr
+		}
+		reset = make([]ResetChapter, 0, len(rows))
+		for _, row := range rows {
+			reset = append(reset, ResetChapter{ChapterID: row.ChapterID, FinalizeAttempts: row.FinalizeAttempts})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(reset) > 0 {
+		NotifyChapterMutationCommitted()
+	}
+	return reset, nil
+}

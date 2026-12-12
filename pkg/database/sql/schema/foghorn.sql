@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS foghorn.artifacts (
 
     -- ===== RETENTION =====
     retention_until TIMESTAMP,              -- When artifact should be soft-deleted; for DVR computed at FinalizeDVR as ended_at + dvr_retention_days*24h
+    operator_retain_until TIMESTAMPTZ,        -- Support hold overrides automatic expiry independently of tenant retention policy.
 
     -- ===== DVR POLICY SNAPSHOT (DVR rows only) =====
     -- Captured at DVR start so finalize months later applies the same policy
@@ -482,6 +483,16 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_internal_name ON foghorn.artifa
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_tenant ON foghorn.artifacts(tenant_id) WHERE tenant_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_user ON foghorn.artifacts(user_id) WHERE user_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_retention_range ON foghorn.artifacts(retention_until ASC) WHERE retention_until IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS foghorn.operator_retention_audit (
+    audit_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL,
+    actor_user_id TEXT NOT NULL,
+    artifact_hash VARCHAR(32) NOT NULL,
+    root_artifact_hash VARCHAR(32) NOT NULL,
+    requested_until TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_storage_cluster ON foghorn.artifacts(storage_cluster_id, sync_status) WHERE storage_cluster_id IS NOT NULL;
 -- Idempotent chapter finalization: at most one chapter-origin artifact
 -- per chapter_id. Retries reuse the existing row via ON CONFLICT.

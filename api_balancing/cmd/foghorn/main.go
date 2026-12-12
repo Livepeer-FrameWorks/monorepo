@@ -1815,6 +1815,7 @@ func main() {
 	})
 	foghornServer.SetRedisStateStore(redisStore)
 	foghornServer.SetInventoryDiagnostics(instanceID, control.DatabasePoolStats)
+	metricsCollector.RegisterCustomMetric("operations", foghornServer.NewOperationsMetricsCollector())
 	if redisStore != nil {
 		// Each replica publishes its inventory report so whichever replica answers DiagnoseInventory reports all,
 		// and its relay address so whichever replica answers DiagnosePlayback reads all.

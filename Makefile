@@ -2947,6 +2947,12 @@ verify-free-resource-footprint-db:
 	@$(CONTRACT_GO_TEST) api_balancing postgres/free-footprint -tags schema_verify -run '^TestFreeTierMediaFootprint_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestFreeTierMediaFootprint_RealPG
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestInspectAsset_RealPG
+FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestTenantMediaExport_RealPG|TestOperatorRetentionGuardsExpiry_RealPG|TestOperatorHealthReadsQueuesAndPressure_RealPG|TestOperatorStorageAuditOnlyEnqueuesProvenOrphans_RealPG|TestOperatorRefinalizeRequiresStoredSourceAndUnclaimedReclaim_RealPG
+
+.PHONY: verify-operator-media-catalog
+verify-schema-migrations-core: verify-operator-media-catalog
+verify-operator-media-catalog:
+	@$(CONTRACT_GO_TEST) api_control postgres/commodore-operator-media-catalog -tags schema_verify -run '^Test(AdminResolveAsset|AdminListTenantMediaCatalog)_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
 
 COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS := $(COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS)|TestFreeEligibilityOwnerCellsAndPendingCreation_RealPG
 

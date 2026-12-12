@@ -50,7 +50,8 @@ func (s *FoghornGRPCServer) InspectAsset(ctx context.Context, req *foghornpb.Ins
 		StreamId: a.StreamID, StreamInternalName: a.StreamInternalName,
 		OriginClusterId: a.OriginClusterID, StorageClusterId: a.StorageClusterID,
 		Status: a.Status, SyncStatus: a.SyncStatus, RetentionUntil: optionalTimestamp(a.RetentionUntil),
-		ActiveObjectKey: a.ActiveObjectKey, ActiveDtshKey: a.ActiveDtshKey,
+		OperatorRetainUntil: optionalTimestamp(a.OperatorRetainUntil),
+		ActiveObjectKey:     a.ActiveObjectKey, ActiveDtshKey: a.ActiveDtshKey,
 	}
 	if a.SizeBytes.Valid {
 		report.SizeBytes = &a.SizeBytes.Int64
@@ -116,18 +117,7 @@ func (s *FoghornGRPCServer) inspectAssetObjects(ctx context.Context, q *foghornd
 	if report.InventoryStatus != "listed" {
 		return nil
 	}
-	if report.ActiveObjectKey == "" && a.ArtifactType != "dvr" && a.S3Url != "" {
-		key, err := lister.ParseLocalS3URL(a.S3Url)
-		if err == nil {
-			report.ActiveObjectKey = key
-		}
-	}
-	if report.ActiveObjectKey == "" && a.SyncStatus == "synced" {
-		report.ActiveObjectKey = a.VodKey
-	}
-	if report.ActiveDtshKey == "" && report.ActiveObjectKey != "" && a.DtshSynced {
-		report.ActiveDtshKey = report.ActiveObjectKey + ".dtsh"
-	}
+	populateInspectedStoragePointers(report, a, lister)
 	prefix := inspectedAssetPrefix(report.GetTenantId(), a)
 	if prefix == "" || !inspectedKeysWithinPrefix(prefix, report.GetActiveObjectKey(), report.GetActiveDtshKey(), a.OriginalKey, a.SyncObjectKey) {
 		report.InventoryStatus = "unsupported_prefix"
@@ -151,6 +141,21 @@ func (s *FoghornGRPCServer) inspectAssetObjects(ctx context.Context, q *foghornd
 	}
 	report.NextObjectCursor = next
 	return nil
+}
+
+func populateInspectedStoragePointers(report *foghornpb.InspectAssetResponse, a foghorndb.GetInspectedAssetRow, lister assetObjectLister) {
+	if report.ActiveObjectKey == "" && a.ArtifactType != "dvr" && a.S3Url != "" {
+		key, err := lister.ParseLocalS3URL(a.S3Url)
+		if err == nil {
+			report.ActiveObjectKey = key
+		}
+	}
+	if report.ActiveObjectKey == "" && a.SyncStatus == "synced" {
+		report.ActiveObjectKey = a.VodKey
+	}
+	if report.ActiveDtshKey == "" && report.ActiveObjectKey != "" && a.DtshSynced {
+		report.ActiveDtshKey = report.ActiveObjectKey + ".dtsh"
+	}
 }
 
 func inspectedKeysWithinPrefix(prefix string, keys ...string) bool {

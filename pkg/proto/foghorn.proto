@@ -93,6 +93,10 @@ service DVRControlService {
 
   // ListTenantMediaExport issues operator-only download grants for one page of stored objects.
   rpc ListTenantMediaExport(ListTenantMediaExportRequest) returns (ListTenantMediaExportResponse);
+  rpc RetainAsset(RetainAssetRequest) returns (RetainAssetResponse);
+  rpc AuditStorageAttempts(AuditStorageAttemptsRequest) returns (AuditStorageAttemptsResponse);
+  rpc ShareAsset(ShareAssetRequest) returns (ShareAssetResponse);
+  rpc ReindexAsset(ReindexAssetRequest) returns (ReindexAssetResponse);
 
   // ResetFailedDVRChapters returns a recording's failed_permanent and
   // failed_source_missing chapters to the finalization queue with a fresh
@@ -137,6 +141,64 @@ message TenantMediaExportObject {
   string download_url = 5;
 }
 
+message RetainAssetRequest {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  google.protobuf.Timestamp until = 3;
+}
+
+message RetainAssetResponse {
+  string artifact_hash = 1;
+  string parent_dvr_hash = 2;
+  google.protobuf.Timestamp operator_retain_until = 3;
+  bool changed = 4;
+  int64 chapters_extended = 5;
+}
+
+message AuditStorageAttemptsRequest {
+  string tenant_id = 1;
+  string namespace = 2;
+  string cursor = 3;
+  bool reclaim = 4;
+}
+
+message AuditedStorageAttempt {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  InspectedStorageObject object = 3;
+}
+
+message AuditStorageAttemptsResponse {
+  string backend_id = 1;
+  string next_cursor = 2;
+  int32 scanned_objects = 3;
+  repeated AuditedStorageAttempt attempts = 4;
+}
+
+message ShareAssetRequest {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  int64 expires_seconds = 3;
+}
+
+message ShareAssetResponse {
+  string download_url = 1;
+  google.protobuf.Timestamp expires_at = 2;
+  int64 size_bytes = 3;
+  string filename = 4;
+}
+
+message ReindexAssetRequest {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+}
+
+message ReindexAssetResponse {
+  string artifact_hash = 1;
+  string status = 2;
+  int64 required_index_version = 3;
+}
+
 message InspectAssetRequest {
   string tenant_id = 1;
   string artifact_hash = 2;
@@ -168,6 +230,7 @@ message InspectAssetResponse {
   // listed | local_only | remote | backend_unknown | unsupported_prefix
   string inventory_status = 21;
   string dvr_hash = 22;
+  google.protobuf.Timestamp operator_retain_until = 23;
 }
 
 message InspectedChapter {
@@ -243,6 +306,7 @@ message ResetFailedDVRChaptersRequest {
   string tenant_id = 1;
   string dvr_hash = 2;
   string chapter_id = 3;  // Empty resets every failed chapter of the recording
+  bool refinalize_stored_source = 4;  // An explicit chapter may be retried while durable source segments still exist.
 }
 
 message ResetDVRChapter {
@@ -444,6 +508,25 @@ service NodeControlService {
   // from their last published reports. Service and platform-operator callers
   // only; tenant credentials are refused.
   rpc DiagnoseInventory(DiagnoseInventoryRequest) returns (DiagnoseInventoryResponse);
+  rpc DiagnoseOperations(DiagnoseOperationsRequest) returns (DiagnoseOperationsResponse);
+}
+
+message DiagnoseOperationsRequest {
+  int64 window_seconds = 1;
+  repeated string groups = 2;
+}
+
+message OperationSignal {
+  string name = 1;
+  string group = 2;
+  string scope = 3;
+  optional double value = 4;
+}
+
+message DiagnoseOperationsResponse {
+  google.protobuf.Timestamp observed_at = 1;
+  repeated OperationSignal signals = 2;
+  map<string, string> unavailable = 3;
 }
 
 message DiagnoseInventoryRequest {}

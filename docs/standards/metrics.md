@@ -15,6 +15,14 @@ This document defines the authoritative units and semantics for all metrics in t
 | `_ms`             | Milliseconds                                                                                       | `stream_buffer_ms`, `latency_ms`         |
 | `_pct` or `_rate` | Ratio 0.0-1.0                                                                                      | `packet_loss_rate`, `buffer_health`      |
 
+## Foghorn Operations
+
+`foghorn_operations_*` uses the same readings as `cluster doctor --operations`.
+Its `scope` label identifies an outbox, queue, processing kind, pool, or node.
+Windowed counts and upload rates in the scraped series use a 24-hour lookback.
+Missing readings are omitted. Use a single value per cell for database-backed
+queues because replicas of a cell read the same rows.
+
 ## Data Categories
 
 ### 1. Node Metrics (Infrastructure Health)

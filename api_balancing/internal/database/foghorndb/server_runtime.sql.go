@@ -407,8 +407,9 @@ const getSyncCompletionAttempt = `-- name: GetSyncCompletionAttempt :one
 SELECT COALESCE(artifact_type, '')::text AS artifact_type, COALESCE(stream_internal_name, '')::text AS stream_internal_name, COALESCE(format, '')::text AS format,
 COALESCE(tenant_id::text, '')::text AS tenant_id, COALESCE(stream_id::text, '')::text AS stream_id, COALESCE(sync_object_key, '')::text AS sync_object_key,
 COALESCE(sync_status, '')::text AS sync_status, COALESCE(active_object_key, '')::text AS active_object_key, COALESCE(active_dtsh_key, '')::text AS active_dtsh_key,
-COALESCE(s3_url, '')::text AS s3_url, COALESCE(dtsh_sync_request_id, '')::text AS dtsh_sync_request_id
-FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $2 AND ((sync_request_id = $3 AND sync_node_id = $4) OR (dtsh_sync_request_id = $3 AND dtsh_sync_node_id = $4))
+COALESCE(s3_url, '')::text AS s3_url, COALESCE(dtsh_sync_request_id, '')::text AS dtsh_sync_request_id,
+COALESCE((SELECT v.s3_key FROM foghorn.vod_metadata v WHERE v.artifact_hash = artifacts.artifact_hash AND artifacts.artifact_type = 'vod'), '')::text AS vod_key
+FROM foghorn.artifacts WHERE artifacts.artifact_hash = $1 AND artifacts.tenant_id::text = $2 AND ((sync_request_id = $3 AND sync_node_id = $4) OR (dtsh_sync_request_id = $3 AND dtsh_sync_node_id = $4))
 `
 
 type GetSyncCompletionAttemptParams struct {
@@ -430,6 +431,7 @@ type GetSyncCompletionAttemptRow struct {
 	ActiveDtshKey      string `db:"active_dtsh_key" json:"active_dtsh_key"`
 	S3Url              string `db:"s3_url" json:"s3_url"`
 	DtshSyncRequestID  string `db:"dtsh_sync_request_id" json:"dtsh_sync_request_id"`
+	VodKey             string `db:"vod_key" json:"vod_key"`
 }
 
 func (q *Queries) GetSyncCompletionAttempt(ctx context.Context, arg GetSyncCompletionAttemptParams) (GetSyncCompletionAttemptRow, error) {
@@ -452,6 +454,7 @@ func (q *Queries) GetSyncCompletionAttempt(ctx context.Context, arg GetSyncCompl
 		&i.ActiveDtshKey,
 		&i.S3Url,
 		&i.DtshSyncRequestID,
+		&i.VodKey,
 	)
 	return i, err
 }

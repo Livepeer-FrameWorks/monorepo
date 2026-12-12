@@ -653,6 +653,40 @@ func TestCleanerSweepsClipAttemptCopies(t *testing.T) {
 	}
 }
 
+type attemptListingStore struct {
+	fakeS3
+	prefix string
+	keys   []string
+}
+
+func (s *attemptListingStore) ListPrefix(_ context.Context, prefix string) ([]string, error) {
+	s.prefix = prefix
+	return s.keys, nil
+}
+
+func TestCleanerSweepsAttemptsWithUnrecordedContainer(t *testing.T) {
+	store := &attemptListingStore{keys: []string{
+		"vod/tenant/asset/asset.mkv.att-old",
+		"vod/tenant/asset/asset.mkv.dtsh.att-dtsh-old",
+		"vod/tenant/asset/asset.mov",
+		"vod/tenant/asset-other/asset-other.mkv.att-old",
+		"vod/tenant/asset/subfolder/asset.mkv.att-old",
+	}}
+	cleaner := &Cleaner{S3: store, LocalBackendID: "backend"}
+	ref := ArtifactRef{Type: "vod", TenantID: "tenant", Hash: "asset", BackendID: "backend",
+		ActiveObjectKey: "vod/tenant/asset/asset.mp4.att-current", ActiveDtshKey: "vod/tenant/asset/asset.mp4.dtsh.att-current"}
+	if err := cleaner.Delete(t.Context(), ref); err != nil {
+		t.Fatal(err)
+	}
+	if store.prefix != "vod/tenant/asset/" {
+		t.Fatalf("expected an artifact-bounded listing, got %q", store.prefix)
+	}
+	want := ref.ActiveObjectKey + "," + ref.ActiveDtshKey + "," + store.keys[0] + "," + store.keys[1]
+	if got := strings.Join(store.deleteCalls, ","); got != want {
+		t.Fatalf("deleted keys %q, want %q", got, want)
+	}
+}
+
 // The sweep deletes by prefix, so a recorded key outside the artifact's own key shape is never used as a prefix.
 func TestCleanerNeverSweepsAnotherArtifactsPrefix(t *testing.T) {
 	for name, ref := range map[string]ArtifactRef{

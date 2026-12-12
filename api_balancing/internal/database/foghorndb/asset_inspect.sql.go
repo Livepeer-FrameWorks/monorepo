@@ -14,11 +14,12 @@ import (
 
 const getInspectedAsset = `-- name: GetInspectedAsset :one
 SELECT a.artifact_hash, a.artifact_type, COALESCE(a.stream_id::text, '')::text AS stream_id,
+       LOWER(COALESCE(a.format, ''))::text AS format,
        COALESCE(a.stream_internal_name, '')::text AS stream_internal_name,
        COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id,
        COALESCE(a.storage_cluster_id, '')::text AS storage_cluster_id,
        COALESCE(a.status, '')::text AS status, COALESCE(a.sync_status, '')::text AS sync_status,
-       a.size_bytes, a.retention_until, a.dtsh_version, COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced,
+       a.size_bytes, a.retention_until, a.operator_retain_until, a.dtsh_version, COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced,
        a.durable_backend_local, a.federated_pointer, COALESCE(a.backend_id, '')::text AS backend_id,
        COALESCE(a.active_object_key, '')::text AS active_object_key,
        COALESCE(a.active_dtsh_key, '')::text AS active_dtsh_key,
@@ -41,6 +42,7 @@ type GetInspectedAssetRow struct {
 	ArtifactHash        string        `db:"artifact_hash" json:"artifact_hash"`
 	ArtifactType        string        `db:"artifact_type" json:"artifact_type"`
 	StreamID            string        `db:"stream_id" json:"stream_id"`
+	Format              string        `db:"format" json:"format"`
 	StreamInternalName  string        `db:"stream_internal_name" json:"stream_internal_name"`
 	OriginClusterID     string        `db:"origin_cluster_id" json:"origin_cluster_id"`
 	StorageClusterID    string        `db:"storage_cluster_id" json:"storage_cluster_id"`
@@ -48,6 +50,7 @@ type GetInspectedAssetRow struct {
 	SyncStatus          string        `db:"sync_status" json:"sync_status"`
 	SizeBytes           sql.NullInt64 `db:"size_bytes" json:"size_bytes"`
 	RetentionUntil      sql.NullTime  `db:"retention_until" json:"retention_until"`
+	OperatorRetainUntil sql.NullTime  `db:"operator_retain_until" json:"operator_retain_until"`
 	DtshVersion         sql.NullInt64 `db:"dtsh_version" json:"dtsh_version"`
 	DtshSynced          bool          `db:"dtsh_synced" json:"dtsh_synced"`
 	DurableBackendLocal bool          `db:"durable_backend_local" json:"durable_backend_local"`
@@ -70,6 +73,7 @@ func (q *Queries) GetInspectedAsset(ctx context.Context, arg GetInspectedAssetPa
 		&i.ArtifactHash,
 		&i.ArtifactType,
 		&i.StreamID,
+		&i.Format,
 		&i.StreamInternalName,
 		&i.OriginClusterID,
 		&i.StorageClusterID,
@@ -77,6 +81,7 @@ func (q *Queries) GetInspectedAsset(ctx context.Context, arg GetInspectedAssetPa
 		&i.SyncStatus,
 		&i.SizeBytes,
 		&i.RetentionUntil,
+		&i.OperatorRetainUntil,
 		&i.DtshVersion,
 		&i.DtshSynced,
 		&i.DurableBackendLocal,

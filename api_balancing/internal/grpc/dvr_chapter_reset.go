@@ -31,6 +31,9 @@ func (s *FoghornGRPCServer) ResetFailedDVRChapters(ctx context.Context, req *fog
 	if dvrHash == "" {
 		return nil, status.Error(codes.InvalidArgument, "dvr_hash is required")
 	}
+	if req.GetRefinalizeStoredSource() && !assetKeyComponent(chapterID) {
+		return nil, status.Error(codes.InvalidArgument, "refinalization requires an explicit chapter ID")
+	}
 	if s.db == nil {
 		return nil, status.Error(codes.Unavailable, "database not configured")
 	}
@@ -40,7 +43,12 @@ func (s *FoghornGRPCServer) ResetFailedDVRChapters(ctx context.Context, req *fog
 		"dvr_hash":         dvrHash,
 		"chapter_id":       chapterID,
 	}
-	reset, err := control.ResetFailedDVRChapters(ctx, tenantID, dvrHash, chapterID)
+	resetChapters := control.ResetFailedDVRChapters
+	if req.GetRefinalizeStoredSource() {
+		resetChapters = control.RequeueDVRChapterFromStoredSource
+		fields["refinalize_stored_source"] = true
+	}
+	reset, err := resetChapters(ctx, tenantID, dvrHash, chapterID)
 	if err != nil {
 		s.logger.WithError(err).WithFields(fields).Error("Operator DVR chapter reset failed")
 		return nil, status.Error(codes.Internal, "reset failed DVR chapters")

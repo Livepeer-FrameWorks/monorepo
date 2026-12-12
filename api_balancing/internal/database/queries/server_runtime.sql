@@ -125,8 +125,9 @@ UPDATE foghorn.artifacts SET origin_cluster_id = $2, updated_at = NOW() WHERE ar
 SELECT COALESCE(artifact_type, '')::text AS artifact_type, COALESCE(stream_internal_name, '')::text AS stream_internal_name, COALESCE(format, '')::text AS format,
 COALESCE(tenant_id::text, '')::text AS tenant_id, COALESCE(stream_id::text, '')::text AS stream_id, COALESCE(sync_object_key, '')::text AS sync_object_key,
 COALESCE(sync_status, '')::text AS sync_status, COALESCE(active_object_key, '')::text AS active_object_key, COALESCE(active_dtsh_key, '')::text AS active_dtsh_key,
-COALESCE(s3_url, '')::text AS s3_url, COALESCE(dtsh_sync_request_id, '')::text AS dtsh_sync_request_id
-FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $2 AND ((sync_request_id = $3 AND sync_node_id = $4) OR (dtsh_sync_request_id = $3 AND dtsh_sync_node_id = $4));
+COALESCE(s3_url, '')::text AS s3_url, COALESCE(dtsh_sync_request_id, '')::text AS dtsh_sync_request_id,
+COALESCE((SELECT v.s3_key FROM foghorn.vod_metadata v WHERE v.artifact_hash = artifacts.artifact_hash AND artifacts.artifact_type = 'vod'), '')::text AS vod_key
+FROM foghorn.artifacts WHERE artifacts.artifact_hash = $1 AND artifacts.tenant_id::text = $2 AND ((sync_request_id = $3 AND sync_node_id = $4) OR (dtsh_sync_request_id = $3 AND dtsh_sync_node_id = $4));
 -- name: CompleteMainArtifactSync :execrows
 UPDATE foghorn.artifacts SET storage_location = 'local', sync_status = 'synced', s3_url = COALESCE(NULLIF(sqlc.arg(s3_url)::text, ''), s3_url), active_object_key = COALESCE(NULLIF(sqlc.arg(active_object_key)::text, ''), active_object_key), dtsh_synced = sqlc.narg(dtsh_synced), dtsh_version = CASE WHEN sqlc.narg(dtsh_synced) THEN sqlc.narg(index_version)::bigint ELSE NULL END,
 active_dtsh_key = CASE WHEN sqlc.narg(dtsh_synced) THEN NULLIF(sqlc.arg(active_dtsh_key)::text, '') ELSE NULL END, dtsh_status = CASE WHEN sqlc.narg(dtsh_synced) THEN NULL ELSE dtsh_status END,

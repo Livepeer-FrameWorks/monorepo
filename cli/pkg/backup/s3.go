@@ -94,11 +94,20 @@ func (p S3Prefix) key(name string) (string, error) {
 
 // Create buffers one part at a time and uploads it; the object exists only after Commit.
 func (p S3Prefix) Create(ctx context.Context, name string) (ObjectWriter, error) {
+	return p.create(ctx, name, nil)
+}
+
+// CreateExclusive refuses to replace an object that already exists.
+func (p S3Prefix) CreateExclusive(ctx context.Context, name string) (ObjectWriter, error) {
+	return p.create(ctx, name, aws.String("*"))
+}
+
+func (p S3Prefix) create(ctx context.Context, name string, ifNoneMatch *string) (ObjectWriter, error) {
 	key, err := p.key(name)
 	if err != nil {
 		return nil, err
 	}
-	return &s3Writer{ctx: ctx, api: p.client, bucket: p.Bucket, key: key}, nil
+	return &s3Writer{ctx: ctx, api: p.client, bucket: p.Bucket, key: key, ifNoneMatch: ifNoneMatch}, nil
 }
 
 // Open streams an object.
@@ -120,14 +129,15 @@ func (p S3Prefix) Open(ctx context.Context, name string) (io.ReadCloser, error) 
 }
 
 type s3Writer struct {
-	ctx      context.Context
-	api      s3API
-	bucket   string
-	key      string
-	buf      bytes.Buffer
-	uploadID string
-	parts    []s3types.CompletedPart
-	err      error
+	ctx         context.Context
+	api         s3API
+	bucket      string
+	key         string
+	buf         bytes.Buffer
+	uploadID    string
+	parts       []s3types.CompletedPart
+	err         error
+	ifNoneMatch *string
 }
 
 func (w *s3Writer) Write(p []byte) (int, error) {
@@ -173,7 +183,7 @@ func (w *s3Writer) Commit() error {
 		data := w.buf.Bytes()
 		_, err := w.api.PutObject(w.ctx, &s3.PutObjectInput{
 			Bucket: aws.String(w.bucket), Key: aws.String(w.key),
-			Body: bytes.NewReader(data), ContentLength: aws.Int64(int64(len(data))),
+			Body: bytes.NewReader(data), ContentLength: aws.Int64(int64(len(data))), IfNoneMatch: w.ifNoneMatch,
 		})
 		if err != nil {
 			return fmt.Errorf("put s3://%s/%s: %w", w.bucket, w.key, err)
@@ -188,7 +198,7 @@ func (w *s3Writer) Commit() error {
 	}
 	_, err := w.api.CompleteMultipartUpload(w.ctx, &s3.CompleteMultipartUploadInput{
 		Bucket: aws.String(w.bucket), Key: aws.String(w.key), UploadId: aws.String(w.uploadID),
-		MultipartUpload: &s3types.CompletedMultipartUpload{Parts: w.parts},
+		MultipartUpload: &s3types.CompletedMultipartUpload{Parts: w.parts}, IfNoneMatch: w.ifNoneMatch,
 	})
 	if err != nil {
 		w.Abort()

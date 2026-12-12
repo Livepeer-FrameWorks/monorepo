@@ -452,6 +452,10 @@ const (
 	DVRControlService_DiagnoseDVR_FullMethodName               = "/foghorn.DVRControlService/DiagnoseDVR"
 	DVRControlService_InspectAsset_FullMethodName              = "/foghorn.DVRControlService/InspectAsset"
 	DVRControlService_ListTenantMediaExport_FullMethodName     = "/foghorn.DVRControlService/ListTenantMediaExport"
+	DVRControlService_RetainAsset_FullMethodName               = "/foghorn.DVRControlService/RetainAsset"
+	DVRControlService_AuditStorageAttempts_FullMethodName      = "/foghorn.DVRControlService/AuditStorageAttempts"
+	DVRControlService_ShareAsset_FullMethodName                = "/foghorn.DVRControlService/ShareAsset"
+	DVRControlService_ReindexAsset_FullMethodName              = "/foghorn.DVRControlService/ReindexAsset"
 	DVRControlService_ResetFailedDVRChapters_FullMethodName    = "/foghorn.DVRControlService/ResetFailedDVRChapters"
 	DVRControlService_DiagnoseMediaIndexes_FullMethodName      = "/foghorn.DVRControlService/DiagnoseMediaIndexes"
 	DVRControlService_RefinalizeDVR_FullMethodName             = "/foghorn.DVRControlService/RefinalizeDVR"
@@ -499,6 +503,10 @@ type DVRControlServiceClient interface {
 	InspectAsset(ctx context.Context, in *InspectAssetRequest, opts ...grpc.CallOption) (*InspectAssetResponse, error)
 	// ListTenantMediaExport issues operator-only download grants for one page of stored objects.
 	ListTenantMediaExport(ctx context.Context, in *ListTenantMediaExportRequest, opts ...grpc.CallOption) (*ListTenantMediaExportResponse, error)
+	RetainAsset(ctx context.Context, in *RetainAssetRequest, opts ...grpc.CallOption) (*RetainAssetResponse, error)
+	AuditStorageAttempts(ctx context.Context, in *AuditStorageAttemptsRequest, opts ...grpc.CallOption) (*AuditStorageAttemptsResponse, error)
+	ShareAsset(ctx context.Context, in *ShareAssetRequest, opts ...grpc.CallOption) (*ShareAssetResponse, error)
+	ReindexAsset(ctx context.Context, in *ReindexAssetRequest, opts ...grpc.CallOption) (*ReindexAssetResponse, error)
 	// ResetFailedDVRChapters returns a recording's failed_permanent and
 	// failed_source_missing chapters to the finalization queue with a fresh
 	// attempt budget, and their failed playback artifacts to finalizing. The
@@ -628,6 +636,46 @@ func (c *dVRControlServiceClient) ListTenantMediaExport(ctx context.Context, in 
 	return out, nil
 }
 
+func (c *dVRControlServiceClient) RetainAsset(ctx context.Context, in *RetainAssetRequest, opts ...grpc.CallOption) (*RetainAssetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RetainAssetResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_RetainAsset_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dVRControlServiceClient) AuditStorageAttempts(ctx context.Context, in *AuditStorageAttemptsRequest, opts ...grpc.CallOption) (*AuditStorageAttemptsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AuditStorageAttemptsResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_AuditStorageAttempts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dVRControlServiceClient) ShareAsset(ctx context.Context, in *ShareAssetRequest, opts ...grpc.CallOption) (*ShareAssetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ShareAssetResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_ShareAsset_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dVRControlServiceClient) ReindexAsset(ctx context.Context, in *ReindexAssetRequest, opts ...grpc.CallOption) (*ReindexAssetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReindexAssetResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_ReindexAsset_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *dVRControlServiceClient) ResetFailedDVRChapters(ctx context.Context, in *ResetFailedDVRChaptersRequest, opts ...grpc.CallOption) (*ResetFailedDVRChaptersResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ResetFailedDVRChaptersResponse)
@@ -700,6 +748,10 @@ type DVRControlServiceServer interface {
 	InspectAsset(context.Context, *InspectAssetRequest) (*InspectAssetResponse, error)
 	// ListTenantMediaExport issues operator-only download grants for one page of stored objects.
 	ListTenantMediaExport(context.Context, *ListTenantMediaExportRequest) (*ListTenantMediaExportResponse, error)
+	RetainAsset(context.Context, *RetainAssetRequest) (*RetainAssetResponse, error)
+	AuditStorageAttempts(context.Context, *AuditStorageAttemptsRequest) (*AuditStorageAttemptsResponse, error)
+	ShareAsset(context.Context, *ShareAssetRequest) (*ShareAssetResponse, error)
+	ReindexAsset(context.Context, *ReindexAssetRequest) (*ReindexAssetResponse, error)
 	// ResetFailedDVRChapters returns a recording's failed_permanent and
 	// failed_source_missing chapters to the finalization queue with a fresh
 	// attempt budget, and their failed playback artifacts to finalizing. The
@@ -758,6 +810,18 @@ func (UnimplementedDVRControlServiceServer) InspectAsset(context.Context, *Inspe
 }
 func (UnimplementedDVRControlServiceServer) ListTenantMediaExport(context.Context, *ListTenantMediaExportRequest) (*ListTenantMediaExportResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListTenantMediaExport not implemented")
+}
+func (UnimplementedDVRControlServiceServer) RetainAsset(context.Context, *RetainAssetRequest) (*RetainAssetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RetainAsset not implemented")
+}
+func (UnimplementedDVRControlServiceServer) AuditStorageAttempts(context.Context, *AuditStorageAttemptsRequest) (*AuditStorageAttemptsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AuditStorageAttempts not implemented")
+}
+func (UnimplementedDVRControlServiceServer) ShareAsset(context.Context, *ShareAssetRequest) (*ShareAssetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ShareAsset not implemented")
+}
+func (UnimplementedDVRControlServiceServer) ReindexAsset(context.Context, *ReindexAssetRequest) (*ReindexAssetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReindexAsset not implemented")
 }
 func (UnimplementedDVRControlServiceServer) ResetFailedDVRChapters(context.Context, *ResetFailedDVRChaptersRequest) (*ResetFailedDVRChaptersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResetFailedDVRChapters not implemented")
@@ -969,6 +1033,78 @@ func _DVRControlService_ListTenantMediaExport_Handler(srv interface{}, ctx conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DVRControlService_RetainAsset_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RetainAssetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).RetainAsset(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_RetainAsset_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).RetainAsset(ctx, req.(*RetainAssetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DVRControlService_AuditStorageAttempts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AuditStorageAttemptsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).AuditStorageAttempts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_AuditStorageAttempts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).AuditStorageAttempts(ctx, req.(*AuditStorageAttemptsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DVRControlService_ShareAsset_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ShareAssetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).ShareAsset(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_ShareAsset_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).ShareAsset(ctx, req.(*ShareAssetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DVRControlService_ReindexAsset_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReindexAssetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).ReindexAsset(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_ReindexAsset_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).ReindexAsset(ctx, req.(*ReindexAssetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DVRControlService_ResetFailedDVRChapters_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ResetFailedDVRChaptersRequest)
 	if err := dec(in); err != nil {
@@ -1069,6 +1205,22 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListTenantMediaExport",
 			Handler:    _DVRControlService_ListTenantMediaExport_Handler,
+		},
+		{
+			MethodName: "RetainAsset",
+			Handler:    _DVRControlService_RetainAsset_Handler,
+		},
+		{
+			MethodName: "AuditStorageAttempts",
+			Handler:    _DVRControlService_AuditStorageAttempts_Handler,
+		},
+		{
+			MethodName: "ShareAsset",
+			Handler:    _DVRControlService_ShareAsset_Handler,
+		},
+		{
+			MethodName: "ReindexAsset",
+			Handler:    _DVRControlService_ReindexAsset_Handler,
 		},
 		{
 			MethodName: "ResetFailedDVRChapters",
@@ -1742,6 +1894,7 @@ const (
 	NodeControlService_RetryNodeUpdate_FullMethodName            = "/foghorn.NodeControlService/RetryNodeUpdate"
 	NodeControlService_GetClusterUpdateCompletion_FullMethodName = "/foghorn.NodeControlService/GetClusterUpdateCompletion"
 	NodeControlService_DiagnoseInventory_FullMethodName          = "/foghorn.NodeControlService/DiagnoseInventory"
+	NodeControlService_DiagnoseOperations_FullMethodName         = "/foghorn.NodeControlService/DiagnoseOperations"
 )
 
 // NodeControlServiceClient is the client API for NodeControlService service.
@@ -1780,6 +1933,7 @@ type NodeControlServiceClient interface {
 	// from their last published reports. Service and platform-operator callers
 	// only; tenant credentials are refused.
 	DiagnoseInventory(ctx context.Context, in *DiagnoseInventoryRequest, opts ...grpc.CallOption) (*DiagnoseInventoryResponse, error)
+	DiagnoseOperations(ctx context.Context, in *DiagnoseOperationsRequest, opts ...grpc.CallOption) (*DiagnoseOperationsResponse, error)
 }
 
 type nodeControlServiceClient struct {
@@ -1860,6 +2014,16 @@ func (c *nodeControlServiceClient) DiagnoseInventory(ctx context.Context, in *Di
 	return out, nil
 }
 
+func (c *nodeControlServiceClient) DiagnoseOperations(ctx context.Context, in *DiagnoseOperationsRequest, opts ...grpc.CallOption) (*DiagnoseOperationsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiagnoseOperationsResponse)
+	err := c.cc.Invoke(ctx, NodeControlService_DiagnoseOperations_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeControlServiceServer is the server API for NodeControlService service.
 // All implementations must embed UnimplementedNodeControlServiceServer
 // for forward compatibility.
@@ -1896,6 +2060,7 @@ type NodeControlServiceServer interface {
 	// from their last published reports. Service and platform-operator callers
 	// only; tenant credentials are refused.
 	DiagnoseInventory(context.Context, *DiagnoseInventoryRequest) (*DiagnoseInventoryResponse, error)
+	DiagnoseOperations(context.Context, *DiagnoseOperationsRequest) (*DiagnoseOperationsResponse, error)
 	mustEmbedUnimplementedNodeControlServiceServer()
 }
 
@@ -1926,6 +2091,9 @@ func (UnimplementedNodeControlServiceServer) GetClusterUpdateCompletion(context.
 }
 func (UnimplementedNodeControlServiceServer) DiagnoseInventory(context.Context, *DiagnoseInventoryRequest) (*DiagnoseInventoryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseInventory not implemented")
+}
+func (UnimplementedNodeControlServiceServer) DiagnoseOperations(context.Context, *DiagnoseOperationsRequest) (*DiagnoseOperationsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DiagnoseOperations not implemented")
 }
 func (UnimplementedNodeControlServiceServer) mustEmbedUnimplementedNodeControlServiceServer() {}
 func (UnimplementedNodeControlServiceServer) testEmbeddedByValue()                            {}
@@ -2074,6 +2242,24 @@ func _NodeControlService_DiagnoseInventory_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeControlService_DiagnoseOperations_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiagnoseOperationsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeControlServiceServer).DiagnoseOperations(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeControlService_DiagnoseOperations_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeControlServiceServer).DiagnoseOperations(ctx, req.(*DiagnoseOperationsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeControlService_ServiceDesc is the grpc.ServiceDesc for NodeControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2108,6 +2294,10 @@ var NodeControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiagnoseInventory",
 			Handler:    _NodeControlService_DiagnoseInventory_Handler,
+		},
+		{
+			MethodName: "DiagnoseOperations",
+			Handler:    _NodeControlService_DiagnoseOperations_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -422,6 +422,10 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, "/")
 	q := r.URL.Query()
 	body, _ := io.ReadAll(r.Body)
+	if _, exists := f.objects[key]; exists && r.Header.Get("If-None-Match") == "*" {
+		w.WriteHeader(http.StatusPreconditionFailed)
+		return
+	}
 	switch {
 	case r.Method == http.MethodPost && q.Has("uploads"):
 		f.nextID++
@@ -463,6 +467,39 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(data) //nolint:errcheck // test fake
 	default:
 		w.WriteHeader(http.StatusBadRequest)
+	}
+}
+
+func TestS3PrefixExclusiveWritesPreserveExistingObject(t *testing.T) {
+	fake := &fakeS3{objects: map[string][]byte{"bucket/existing": []byte("previous")}, uploads: map[string]map[int][]byte{}}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	client := s3.New(s3.Options{
+		Region: "us-east-1", BaseEndpoint: aws.String(srv.URL), UsePathStyle: true,
+		Credentials:                credentials.NewStaticCredentialsProvider("id", "secret", ""),
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	})
+	oldSize := s3PartSize
+	s3PartSize = 8
+	t.Cleanup(func() { s3PartSize = oldSize })
+	loc := NewS3Prefix(client, "bucket", "")
+	for _, replacement := range []string{"short", "a multipart payload"} {
+		writer, err := loc.CreateExclusive(t.Context(), "existing")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, writeErr := io.WriteString(writer, replacement); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+		if commitErr := writer.Commit(); commitErr == nil {
+			t.Fatalf("overwrote the existing object with %q", replacement)
+		}
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if got := string(fake.objects["bucket/existing"]); got != "previous" || len(fake.uploads) != 0 {
+		t.Fatalf("destination content %q, remaining uploads %d", got, len(fake.uploads))
 	}
 }
 

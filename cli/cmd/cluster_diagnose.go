@@ -70,6 +70,9 @@ cause outages.`,
 	cmd.Flags().IntVar(&opts.WindowHours, "window-hours", opts.WindowHours, "Database lookback in hours for media-authority diagnostics")
 	cmd.Flags().StringVar(&opts.EdgeManifest, "edge-manifest", "", "Edge manifest whose nodes host-level diagnostics also probe (default: edge.yaml beside the cluster manifest)")
 	cmd.AddCommand(newClusterDiagnoseThumbnailsCmd(), newClusterDiagnoseMediaIndexesCmd(), newClusterDiagnoseDVRCmd(), newClusterDiagnoseBillingCmd(), newClusterDiagnoseWebhooksCmd(), newClusterDiagnoseStreamCmd(), newClusterDiagnoseNodeCmd(), newClusterDiagnoseOwnershipCmd(), newClusterDiagnoseClusterPricingCmd(), newClusterDiagnoseInventoryCmd(), newClusterDiagnosePlaybackCmd(), newClusterDiagnoseRuntimeTotalsCmd(), newClusterDiagnoseHostInventoryCmd())
+	for _, group := range []string{"outbox", "pressure", "database", "transcode"} {
+		cmd.AddCommand(newClusterOperationsGroupCmd(group))
+	}
 
 	return cmd
 }

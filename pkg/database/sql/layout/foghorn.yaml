@@ -25,6 +25,7 @@ colocated_tables:
   - foghorn.vod_original_retention_activation
   - foghorn.placement_membership_snapshot
   - foghorn.node_relay_delete_cursor
+  - foghorn.operator_retention_audit
   - public._schema_baseline
 distributed_tables:
   - foghorn.node_update_results

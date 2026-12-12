@@ -2310,6 +2310,118 @@ selects the Foghorn entry for the edge version lookup. Protected assets use an
 existing viewer JWT from `--viewer-token-file` and the viewer origin when the
 policy requires it. Playback credentials stay out of command output.
 
+### frameworks asset retain
+
+Protect an asset from automatic expiry while a support case is open. A
+platform-operator session is required. Foghorn records each extension in its
+retention audit in the same transaction. Repeating an earlier deadline keeps
+the longer protection. Inspect the active deadline with `asset inspect`.
+
+```bash
+frameworks asset retain <chapter-playback-id> --until 2027-02-01 --output json
+frameworks asset retain <dvr-hash> --until 2027-02-01T18:00:00Z --service foghorn-eu
+```
+
+A date without a time means midnight UTC. Holding a chapter also protects its
+parent recording from automatic expiry. Holding a DVR extends protection to
+its existing chapters. The protection also applies to billing recovery
+expiry. Explicit asset deletion still applies.
+
+### frameworks asset share
+
+Issue a time-limited download for the active media of a stored VOD, clip, or
+chapter. The audit records the operator, asset, and expiration.
+
+```bash
+frameworks asset share <chapter-playback-id> --expires 7d
+frameworks asset share <artifact-hash> --push s3://customer-bucket/support/copy.mkv \
+  --credentials-file ./customer-credentials --output json
+```
+
+`--push` streams the media through the CLI to the specified object key, using
+the supplied AWS shared credentials file or the usual AWS SDK profile and
+environment. The target must support conditional writes, which prevent
+overwriting an existing object. A push report omits the download grant.
+
+### frameworks asset refinalize
+
+Queue an explicit DVR chapter for finalization again while its source
+segments remain in durable storage. The existing finalization queue builds
+and publishes the media. A chapter already being reclaimed is ineligible.
+
+```bash
+frameworks asset refinalize <chapter-playback-id> --service foghorn-us --output json
+```
+
+The operator can monitor the queued chapter with `asset inspect` and verify
+the published replacement with `asset probe`.
+
+### frameworks asset reindex
+
+Queue an index rebuild for one stored VOD, clip, or chapter. Foghorn uses
+the required index version reported by healthy processing nodes. An index
+already at that version is reported as `current`.
+
+```bash
+frameworks asset reindex <chapter-playback-id> --output json
+```
+
+### frameworks storage audit
+
+Compare VOD and clip attempt objects on the selected Foghorn backend against
+the active media, indexes, retained originals, and publication records. The
+report includes the count, size, and last-modified time of unreferenced
+attempts. `unattributed` means the backend, key, and catalog evidence could
+not establish ownership.
+
+```bash
+frameworks storage audit --tenant <tenant> --cluster media-us-1 --output json
+frameworks storage audit --tenant <tenant> --service foghorn-us --reclaim
+```
+
+The audit requires a platform-operator session and records access. `--reclaim`
+rechecks the artifact under a lock and queues verified orphan attempts older
+than 24 hours for background cleanup. It skips unattributed objects and
+in-flight attempts.
+
+### frameworks cluster doctor --operations
+
+Read Foghorn operations data with a platform-operator session. Use
+`--service` for one Foghorn entry, `--since` for windowed counts and rates,
+and `--compare` with a saved JSON report from the same lookback window. The
+command exits nonzero if any check is red or every source is unavailable.
+
+```bash
+frameworks cluster doctor --operations --since 24h --output json > before.json
+frameworks cluster doctor --operations --since 24h --compare before.json
+frameworks cluster diagnose outbox --service foghorn-us
+frameworks cluster diagnose pressure
+frameworks cluster diagnose database
+frameworks cluster diagnose transcode
+```
+
+Pressure includes reported edge CPU, disk use, and egress as a fraction of
+the budget, plus cell-wide DVR upload backlog, throughput, and local losses.
+Database reports Foghorn pool occupancy and cumulative waits. Transcode shows
+queued, running, completed, and failed processing jobs. The operations view
+also includes storage cleanup, DVR chapter finalization and media-index jobs.
+Missing or stale readings appear as `unknown`. Counts without an alarm
+threshold appear as `observed`.
+
+| Check                                                                  | Amber at | Red at |
+| ---------------------------------------------------------------------- | -------: | -----: |
+| Oldest pending event                                                   |    5 min | 15 min |
+| Pending events or cleanup items with an error                          |        1 |     10 |
+| Oldest cleanup item                                                    |      1 h |   24 h |
+| Oldest pending chapter                                                 |   15 min |    1 h |
+| Chapters missing source in the lookback                                |        1 |      5 |
+| Permanently failed chapters or lost local DVR segments in the lookback |          |      1 |
+| Oldest unuploaded DVR segment                                          |    1 min |  5 min |
+| Edge CPU or disk used, or DB pool in use                               |      80% |    95% |
+| Edge egress budget used                                                |      75% |    85% |
+| Oldest queued processing job                                           |   15 min |    1 h |
+| Failed processing jobs in the lookback                                 |        1 |     10 |
+
 ### frameworks tenant export
 
 Back up a tenant's durable VOD, clip, DVR, and attributable thumbnail objects.

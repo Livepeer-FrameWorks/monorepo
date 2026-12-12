@@ -68,6 +68,26 @@ else
   cat "$work/export.err" >&2
 fi
 
+check 'operator retention is applied to the saved VOD' json_has \
+  "$(FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" asset retain "$playback_id" --until 2099-01-01 --output json)" \
+  '.changed == true and .operator_retain_until == "2099-01-01T00:00:00Z"'
+check 'inspect shows the operator retention deadline' json_has "$(inspect "$playback_id")" \
+  '.asset.operator_retain_until == "2099-01-01T00:00:00Z"'
+if FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" asset share "$playback_id" --output json >"$work/grant.json"; then
+  grant_url=$(jq -er '.download_url' "$work/grant.json")
+  check 'share grants a download of the active VOD' curl -sf --max-time 60 -o "$work/shared.mkv" "$grant_url"
+  check 'shared VOD has the reported size' test "$(wc -c <"$work/shared.mkv")" -eq "$(jq -er '.size_bytes' "$work/grant.json")"
+  rm -f "$work/grant.json" "$work/shared.mkv"
+else
+  fail 'share the stored VOD'
+fi
+check 'storage audit lists the tenant bucket without changing it' json_has \
+  "$(FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" storage audit --tenant "$STACK_TENANT_ID" --output json)" \
+  '.scanned_objects > 0 and .enqueued == 0'
+check 'operations doctor reads Foghorn queue health without host access' json_has \
+  "$(FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" cluster doctor --operations --output json)" \
+  '.signals | any(.scope == "artifact_events" and .signal == "outbox_oldest_pending_seconds" and .status == "green")'
+
 if FW_USER_TOKEN="$(session_token)" "$STACK_REPO/bin/cli" asset inspect "$playback_id" >"$work/tenant.out" 2>&1; then
   fail 'tenant session read the operator inventory'
 else

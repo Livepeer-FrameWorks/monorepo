@@ -738,6 +738,9 @@ func newClusterDetectCmd() *cobra.Command {
 
 func newClusterDoctorCmd() *cobra.Command {
 	var deep bool
+	var crashSince int64
+	var operations bool
+	var ops clusterOperationsOptions
 	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Health check for cluster infrastructure and services",
@@ -787,6 +790,17 @@ Failing checks produce actionable remediation commands where one exists (e.g.
   frameworks cluster doctor --deep
   frameworks cluster doctor --manifest ./cluster.yaml --deep`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if operations {
+				if deep || cmd.Flags().Changed("crashes-since") {
+					return fmt.Errorf("--operations uses Foghorn health data and cannot be combined with --deep or --crashes-since")
+				}
+				return runClusterOperations(cmd, ops, nil)
+			}
+			for _, flag := range []string{"service", "since", "compare"} {
+				if cmd.Flags().Changed(flag) {
+					return fmt.Errorf("--%s requires --operations", flag)
+				}
+			}
 			rc, err := resolveClusterManifest(cmd)
 			if err != nil {
 				return err
@@ -796,6 +810,9 @@ Failing checks produce actionable remediation commands where one exists (e.g.
 		},
 	}
 	cmd.Flags().BoolVar(&deep, "deep", false, "Decrypt SOPS env_files to obtain SERVICE_TOKEN and run authenticated control-plane checks (Quartermaster/Commodore/Purser). Requires an age key.")
+	cmd.Flags().Int64Var(&crashSince, "crashes-since", 0, "Check host crashes since this Unix timestamp (defaults to the last 24 hours)")
+	cmd.Flags().BoolVar(&operations, "operations", false, "Read operational health from Foghorn without host access")
+	attachClusterOperationsFlags(cmd, &ops)
 	return cmd
 }
 

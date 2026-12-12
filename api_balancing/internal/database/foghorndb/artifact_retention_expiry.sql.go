@@ -17,6 +17,7 @@ SET status = 'deleted', updated_at = NOW()
 WHERE artifact_hash = $1
   AND status IN ('completed', 'completed_partial', 'ready', 'failed')
   AND federated_pointer = false
+  AND (operator_retain_until IS NULL OR operator_retain_until <= NOW())
   AND (
       (retention_until IS NOT NULL AND retention_until < NOW())
       OR (artifact_type <> 'dvr'
@@ -43,6 +44,7 @@ func (q *Queries) ExpireArtifactIfStillEligible(ctx context.Context, arg ExpireA
 const expireMediaRecoveryArtifact = `-- name: ExpireMediaRecoveryArtifact :one
 UPDATE foghorn.artifacts SET status='deleted',updated_at=NOW()
 WHERE tenant_id=$1::text::uuid AND artifact_hash=$2
+ AND (operator_retain_until IS NULL OR operator_retain_until <= NOW())
  AND created_at<=$3::timestamptz AND COALESCE(ended_at,created_at)<NOW()-INTERVAL '30 days' AND federated_pointer=false
  AND status IN ('completed','completed_partial','ready','failed')
 RETURNING tenant_id::text
@@ -68,6 +70,7 @@ SELECT artifact_hash, artifact_type, stream_internal_name, tenant_id::text AS te
 FROM foghorn.artifacts
 WHERE status IN ('completed', 'completed_partial', 'ready', 'failed')
   AND federated_pointer = false
+  AND (operator_retain_until IS NULL OR operator_retain_until <= NOW())
   AND (
       (retention_until IS NOT NULL AND retention_until < NOW())
       OR (artifact_type <> 'dvr'
@@ -131,6 +134,7 @@ SELECT artifact_hash,artifact_type,stream_internal_name,tenant_id::text AS tenan
  COALESCE(user_id::text,'')::text AS user_id,size_bytes,retention_until
 FROM foghorn.artifacts
 WHERE tenant_id=$1::text::uuid AND federated_pointer=false
+ AND (operator_retain_until IS NULL OR operator_retain_until <= NOW())
  AND created_at<=$2::timestamptz AND COALESCE(ended_at,created_at)<NOW()-INTERVAL '30 days' AND status IN ('completed','completed_partial','ready','failed')
 ORDER BY artifact_hash LIMIT 500
 `
@@ -184,6 +188,7 @@ func (q *Queries) ListMediaRecoveryArtifacts(ctx context.Context, arg ListMediaR
 const listMediaRecoveryTenants = `-- name: ListMediaRecoveryTenants :many
 SELECT DISTINCT tenant_id::text AS tenant_id FROM foghorn.artifacts
 WHERE tenant_id>$1::text::uuid AND federated_pointer=false
+ AND (operator_retain_until IS NULL OR operator_retain_until <= NOW())
  AND status IN ('completed','completed_partial','ready','failed') AND COALESCE(ended_at,created_at)<NOW()-INTERVAL '30 days'
 ORDER BY tenant_id LIMIT 20
 `

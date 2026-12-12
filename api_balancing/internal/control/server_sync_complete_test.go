@@ -55,8 +55,8 @@ func expectMetadata(mock sqlmock.Sqlmock, hash, requestID, node, artifactType, i
 	// The pre-read is tenant-scoped ($2 = the identity-resolved owner tenant, "tenant-1" in these tests),
 	// then attempt+node scoped ($3/$4).
 	mock.ExpectQuery(metadataSelectRe).WithArgs(hash, "tenant-1", requestID, node).
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_type", "stream_internal_name", "format", "tenant_id", "stream_id", "sync_object_key", "sync_status", "active_object_key", "active_dtsh_key", "s3_url", "dtsh_sync_request_id"}).
-			AddRow(artifactType, internalName, format, tenant, streamID, objectKey, syncStatus, activeKey, activeDtshKey, s3URL, dtshReq))
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_type", "stream_internal_name", "format", "tenant_id", "stream_id", "sync_object_key", "sync_status", "active_object_key", "active_dtsh_key", "s3_url", "dtsh_sync_request_id", "vod_key"}).
+			AddRow(artifactType, internalName, format, tenant, streamID, objectKey, syncStatus, activeKey, activeDtshKey, s3URL, dtshReq, ""))
 }
 
 // expectLedgerRecord queues the standalone (out-of-tx) publication-ledger INSERT that precedes each promote —
@@ -748,6 +748,33 @@ func TestProcessSyncComplete_LegacyRepublishRecoversSupersededObjectFromS3URL(t 
 		AssetHash: "legacy-hash", Status: "success",
 	}, "node-1", logger)
 
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProcessSyncComplete_LegacyRepublishRecoversSupersededObjectFromMetadata(t *testing.T) {
+	mock, s3Mock, _ := setupArtifactTestDeps(t)
+	s3Mock.headObjectInfoFn = stagingHead(1024, false, 0)
+	previousKey := "vod/tenant-1/legacy-metadata/legacy.mkv.att-original"
+	newCanonical := "vod/tenant-1/legacy-metadata/legacy.mp4"
+	mock.ExpectQuery(metadataSelectRe).WithArgs("legacy-metadata", "tenant-1", "", "node-1").
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_type", "stream_internal_name", "format", "tenant_id", "stream_id", "sync_object_key", "sync_status", "active_object_key", "active_dtsh_key", "s3_url", "dtsh_sync_request_id", "vod_key"}).
+			AddRow("vod", "vod-int", "mp4", "tenant-1", "", newCanonical, "in_progress", "", "", "", "", previousKey))
+	expectMultipartUpload(mock, 1024)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").
+		WithArgs("s3://bucket/"+newCanonical+".att-", newCanonical+".att-", false, nil, "", int64(1024), "legacy-metadata", "tenant-1", "", "node-1", newCanonical).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("GetKeptVodOriginalKey").WithArgs("legacy-metadata", "tenant-1").WillReturnRows(sqlmock.NewRows([]string{"original_s3_key"}).AddRow(""))
+	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").WithArgs(previousKey, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").WithArgs(previousKey+".dtsh", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	expectNodeCopyGained(mock, "legacy-metadata", "node-1", 1024)
+	mock.ExpectExec("INSERT INTO foghorn.vod_metadata").WithArgs("legacy-metadata", newCanonical+".att-", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("INSERT INTO foghorn.artifact_event_outbox").WillReturnResult(sqlmock.NewResult(0, 1))
+	expectLedgerClear(mock)
+	mock.ExpectCommit()
+	processSyncComplete(&ipcpb.SyncComplete{AssetHash: "legacy-metadata", Status: "success"}, "node-1", logging.NewLogger())
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}

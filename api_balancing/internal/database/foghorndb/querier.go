@@ -270,6 +270,7 @@ type Querier interface {
 	EnqueueConfigSeedApplyAck(ctx context.Context, arg EnqueueConfigSeedApplyAckParams) (int64, error)
 	EnqueueManagedStreamPlacement(ctx context.Context, arg EnqueueManagedStreamPlacementParams) error
 	EnqueueOfflineEffect(ctx context.Context, arg EnqueueOfflineEffectParams) error
+	EnqueueOperatorStorageReclaim(ctx context.Context, arg EnqueueOperatorStorageReclaimParams) (int64, error)
 	EnqueueOwnedStagingCleanup(ctx context.Context, arg EnqueueOwnedStagingCleanupParams) error
 	EnqueuePushTargetStatus(ctx context.Context, arg EnqueuePushTargetStatusParams) error
 	EnqueueSigningKeyUse(ctx context.Context, arg EnqueueSigningKeyUseParams) error
@@ -289,6 +290,8 @@ type Querier interface {
 	// The caller holds the serialized Purser expiry receipt for this tenant and cutoff.
 	ExpireMediaRecoveryArtifact(ctx context.Context, arg ExpireMediaRecoveryArtifactParams) (string, error)
 	ExpireStrandedCreationCommands(ctx context.Context, arg ExpireStrandedCreationCommandsParams) (int64, error)
+	ExtendOperatorRetainedArtifact(ctx context.Context, arg ExtendOperatorRetainedArtifactParams) (int64, error)
+	ExtendOperatorRetainedDVRChapters(ctx context.Context, arg ExtendOperatorRetainedDVRChaptersParams) (int64, error)
 	FailAdmissionEffect(ctx context.Context, arg FailAdmissionEffectParams) error
 	FailDVRChapter(ctx context.Context, arg FailDVRChapterParams) (sql.NullString, error)
 	FailDVRChapterArtifact(ctx context.Context, arg FailDVRChapterArtifactParams) (string, error)
@@ -440,6 +443,10 @@ type Querier interface {
 	GetNodeUpdatePhaseForRelease(ctx context.Context, arg GetNodeUpdatePhaseForReleaseParams) (string, error)
 	GetNodeUpdateProgress(ctx context.Context, nodeID string) (GetNodeUpdateProgressRow, error)
 	GetOpenIngestSessionCluster(ctx context.Context, arg GetOpenIngestSessionClusterParams) (string, error)
+	GetOperatorChapterHealth(ctx context.Context, sinceAt time.Time) (GetOperatorChapterHealthRow, error)
+	GetOperatorCleanupHealth(ctx context.Context) (GetOperatorCleanupHealthRow, error)
+	GetOperatorDVRPressure(ctx context.Context, sinceAt time.Time) (GetOperatorDVRPressureRow, error)
+	GetOperatorRetentionRoot(ctx context.Context, arg GetOperatorRetentionRootParams) (GetOperatorRetentionRootRow, error)
 	GetPersistedNodeOutputs(ctx context.Context, nodeID string) (GetPersistedNodeOutputsRow, error)
 	GetPlayableChapterArtifactResolution(ctx context.Context, artifactHash string) (GetPlayableChapterArtifactResolutionRow, error)
 	GetPlaybackArtifact(ctx context.Context, arg GetPlaybackArtifactParams) (GetPlaybackArtifactRow, error)
@@ -654,6 +661,8 @@ type Querier interface {
 	// Every update that was sent and has not ended, whatever its node or target.
 	ListOpenNodeUpdates(ctx context.Context) ([]ListOpenNodeUpdatesRow, error)
 	ListOpenProjectedIngestSessions(ctx context.Context) ([]ListOpenProjectedIngestSessionsRow, error)
+	ListOperatorOutboxHealth(ctx context.Context) ([]ListOperatorOutboxHealthRow, error)
+	ListOperatorProcessingHealth(ctx context.Context, sinceAt time.Time) ([]ListOperatorProcessingHealthRow, error)
 	ListOriginNodes(ctx context.Context, artifactHash string) ([]string, error)
 	// Assets this cell stores whose index is older than the version the
 	// MistServers of their cluster write, or of unknown version, newest first.
@@ -761,6 +770,8 @@ type Querier interface {
 	LockIngestSessionByTrigger(ctx context.Context, arg LockIngestSessionByTriggerParams) (LockIngestSessionByTriggerRow, error)
 	LockIngestStream(ctx context.Context, hashtext string) error
 	LockMediaAuthority(ctx context.Context, arg LockMediaAuthorityParams) error
+	LockOperatorRetentionArtifact(ctx context.Context, arg LockOperatorRetentionArtifactParams) (sql.NullTime, error)
+	LockOperatorStorageAuditArtifact(ctx context.Context, arg LockOperatorStorageAuditArtifactParams) (string, error)
 	LockProcessingArtifactForCompletion(ctx context.Context, arg LockProcessingArtifactForCompletionParams) (LockProcessingArtifactForCompletionRow, error)
 	LockProcessingJobForCompletion(ctx context.Context, arg LockProcessingJobForCompletionParams) (LockProcessingJobForCompletionRow, error)
 	LockProcessingJobForFailure(ctx context.Context, arg LockProcessingJobForFailureParams) (LockProcessingJobForFailureRow, error)
@@ -979,6 +990,7 @@ type Querier interface {
 	// state it matched was changed. A saved result marks the older results of the
 	// node's attempt superseded; a NULL attempt is one attempt per node.
 	RecordNodeUpdateResult(ctx context.Context, arg RecordNodeUpdateResultParams) error
+	RecordOperatorRetentionAudit(ctx context.Context, arg RecordOperatorRetentionAuditParams) error
 	RecordPublicationPair(ctx context.Context, arg RecordPublicationPairParams) error
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it
 	// counts as an attempt and the asset is not reconsidered every pass.
@@ -1016,6 +1028,10 @@ type Querier interface {
 	// Capacity backpressure is not a failed processing attempt. Only the assigned
 	// node can return an active job, and the queue delay bounds redispatch traffic.
 	RequeueCapacityDeferredProcessingJob(ctx context.Context, arg RequeueCapacityDeferredProcessingJobParams) (int32, error)
+	// The caller holds the recording mutation lock. A frozen chapter is eligible
+	// only before the reclaim worker acquires its fence. The retry consumes a new
+	// dispatch identity and keeps the old storage pointers until the normal freeze.
+	RequeueDVRChapterFromStoredSource(ctx context.Context, arg RequeueDVRChapterFromStoredSourceParams) ([]RequeueDVRChapterFromStoredSourceRow, error)
 	// Returns failed chapters of one recording to 'closed' for the finalization
 	// queue, and their failed playback artifacts to 'finalizing', the state they
 	// are allocated in. Only chapters in one of the given states are moved; an

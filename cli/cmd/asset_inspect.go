@@ -24,7 +24,7 @@ type assetInspectSource struct {
 
 func newAssetCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "asset", Short: "Inspect and diagnose stored media"}
-	cmd.AddCommand(newAssetInspectCmd(), newAssetProbeCmd())
+	cmd.AddCommand(newAssetInspectCmd(), newAssetProbeCmd(), newAssetRetainCmd(), newAssetShareCmd(), newAssetRefinalizeCmd(), newAssetReindexCmd())
 	return cmd
 }
 
@@ -184,6 +184,9 @@ func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminRes
 	}
 	if until := report.GetRetentionUntil(); until != nil {
 		fmt.Fprintf(&body, "  Retention until %s\n", until.AsTime().Format("2006-01-02T15:04:05Z07:00"))
+	}
+	if until := report.GetOperatorRetainUntil(); until != nil {
+		fmt.Fprintf(&body, "  Operator retention until %s\n", until.AsTime().Format("2006-01-02T15:04:05Z07:00"))
 	}
 	fmt.Fprintf(&body, "  Cached on %s\n", dashIfEmpty(strings.Join(report.GetCachedNodes(), ", ")))
 	for _, chapter := range report.GetChapters() {

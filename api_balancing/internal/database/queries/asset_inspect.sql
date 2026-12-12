@@ -1,10 +1,11 @@
 -- name: GetInspectedAsset :one
 SELECT a.artifact_hash, a.artifact_type, COALESCE(a.stream_id::text, '')::text AS stream_id,
+       LOWER(COALESCE(a.format, ''))::text AS format,
        COALESCE(a.stream_internal_name, '')::text AS stream_internal_name,
        COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id,
        COALESCE(a.storage_cluster_id, '')::text AS storage_cluster_id,
        COALESCE(a.status, '')::text AS status, COALESCE(a.sync_status, '')::text AS sync_status,
-       a.size_bytes, a.retention_until, a.dtsh_version, COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced,
+       a.size_bytes, a.retention_until, a.operator_retain_until, a.dtsh_version, COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced,
        a.durable_backend_local, a.federated_pointer, COALESCE(a.backend_id, '')::text AS backend_id,
        COALESCE(a.active_object_key, '')::text AS active_object_key,
        COALESCE(a.active_dtsh_key, '')::text AS active_dtsh_key,

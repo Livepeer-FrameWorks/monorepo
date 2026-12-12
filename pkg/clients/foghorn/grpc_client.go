@@ -375,6 +375,30 @@ func (c *GRPCClient) ListTenantMediaExport(ctx context.Context, req *foghornpb.L
 	return c.dvr.ListTenantMediaExport(ctx, req)
 }
 
+func (c *GRPCClient) RetainAsset(ctx context.Context, req *foghornpb.RetainAssetRequest) (*foghornpb.RetainAssetResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.RetainAsset(ctx, req)
+}
+
+func (c *GRPCClient) AuditStorageAttempts(ctx context.Context, req *foghornpb.AuditStorageAttemptsRequest) (*foghornpb.AuditStorageAttemptsResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.AuditStorageAttempts(ctx, req)
+}
+
+func (c *GRPCClient) ShareAsset(ctx context.Context, req *foghornpb.ShareAssetRequest) (*foghornpb.ShareAssetResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.ShareAsset(ctx, req)
+}
+
+func (c *GRPCClient) ReindexAsset(ctx context.Context, req *foghornpb.ReindexAssetRequest) (*foghornpb.ReindexAssetResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.ReindexAsset(ctx, req)
+}
+
 // ResetFailedDVRChapters returns a tenant recording's failed chapters to the
 // finalization queue. Like DiagnoseDVR it needs a platform-operator JWT.
 func (c *GRPCClient) ResetFailedDVRChapters(ctx context.Context, req *foghornpb.ResetFailedDVRChaptersRequest) (*foghornpb.ResetFailedDVRChaptersResponse, error) {
@@ -775,6 +799,12 @@ func (c *GRPCClient) DiagnoseInventory(ctx context.Context) (*foghornpb.Diagnose
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	return c.nodeMgmt.DiagnoseInventory(ctx, &foghornpb.DiagnoseInventoryRequest{})
+}
+
+func (c *GRPCClient) DiagnoseOperations(ctx context.Context, req *foghornpb.DiagnoseOperationsRequest) (*foghornpb.DiagnoseOperationsResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.nodeMgmt.DiagnoseOperations(ctx, req)
 }
 
 func (c *GRPCClient) DiagnoseStream(ctx context.Context, req *foghornpb.DiagnoseStreamRequest) (*foghornpb.DiagnoseStreamResponse, error) {

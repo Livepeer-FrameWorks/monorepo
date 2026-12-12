@@ -5156,9 +5156,14 @@ func jwtCapableMethods() []string {
 		foghornpb.NodeControlService_GetNodeHealth_FullMethodName,
 		foghornpb.NodeControlService_ListNodeUpdateStatus_FullMethodName,
 		foghornpb.NodeControlService_DiagnoseInventory_FullMethodName,
+		foghornpb.NodeControlService_DiagnoseOperations_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseDVR_FullMethodName,
 		foghornpb.DVRControlService_InspectAsset_FullMethodName,
 		foghornpb.DVRControlService_ListTenantMediaExport_FullMethodName,
+		foghornpb.DVRControlService_RetainAsset_FullMethodName,
+		foghornpb.DVRControlService_AuditStorageAttempts_FullMethodName,
+		foghornpb.DVRControlService_ShareAsset_FullMethodName,
+		foghornpb.DVRControlService_ReindexAsset_FullMethodName,
 		foghornpb.DVRControlService_ResetFailedDVRChapters_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
 		foghornpb.DVRControlService_RefinalizeDVR_FullMethodName,
@@ -10713,7 +10718,7 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 	switch status {
 	case "success":
 		incArtifactSyncOutcome("success")
-		var artifactType, internalName, format, tenantID, streamID, syncObjectKey, syncStatusRow, previousActiveKey, previousActiveDtshKey, previousS3URL, previousDtshReq string
+		var artifactType, internalName, format, tenantID, streamID, syncObjectKey, syncStatusRow, previousActiveKey, previousActiveDtshKey, previousS3URL, previousDtshReq, previousVodKey string
 		// The identity read is TENANT-SCOPED (ownerTenant, resolved via the identity facade) AND scoped to the
 		// SERVER-ASSIGNED attempt for THIS node: the row matches only when the owner tenant ($2) matches AND
 		// the echoed request id ($3, = FreezePermissionResponse.attempt_id) + authenticated connection ($4)
@@ -10727,6 +10732,7 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 			if idErr == nil {
 				artifactType, internalName, format, tenantID, streamID = attempt.ArtifactType, attempt.StreamInternalName, attempt.Format, attempt.TenantID, attempt.StreamID
 				syncObjectKey, syncStatusRow, previousActiveKey, previousActiveDtshKey, previousS3URL, previousDtshReq = attempt.SyncObjectKey, attempt.SyncStatus, attempt.ActiveObjectKey, attempt.ActiveDtshKey, attempt.S3Url, attempt.DtshSyncRequestID
+				previousVodKey = attempt.VodKey
 			} else if !errors.Is(idErr, sql.ErrNoRows) {
 				logger.WithError(idErr).WithField("asset_hash", assetHash).Error("sync completion: attempt-scoped identity pre-read failed; refusing to apply")
 				return fmt.Errorf("read sync completion attempt: %w", idErr)
@@ -10748,6 +10754,18 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 				previousActiveKey = k
 				if previousActiveDtshKey == "" {
 					previousActiveDtshKey = k + ".dtsh"
+				}
+			}
+		}
+		// Older VOD rows can have only the tenant-scoped metadata pointer. A
+		// replacement overwrites it, so retain that predecessor for the same
+		// in-transaction cleanup and kept-original check used by other uploads.
+		if previousActiveKey == "" && artifactType == "vod" {
+			prefix := "vod/" + tenantID + "/" + assetHash + "/"
+			if file, ok := strings.CutPrefix(previousVodKey, prefix); ok && file != "" && !strings.ContainsAny(file, "/\\") {
+				previousActiveKey = previousVodKey
+				if previousActiveDtshKey == "" {
+					previousActiveDtshKey = previousVodKey + ".dtsh"
 				}
 			}
 		}
