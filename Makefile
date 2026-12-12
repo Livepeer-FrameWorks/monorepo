@@ -245,7 +245,7 @@ SDK_BUF = go run github.com/bufbuild/buf/cmd/buf@v1.72.0
 graphql-sdk: graphql-sdk-ts graphql-sdk-go graphql-sdk-py
 
 SDK_GENERATED = pkg/graphql/public/catalog.json pkg/graphql/public/schema.public.graphql pkg/graphql/public/generated pkg/graphql/public/majors sdk_conformance/operations.json \
-	npm_api/src/generated sdk_go/generated.go sdk_go/operation_calls_gen_test.go sdk_go/manifest_gen.go sdk_go/events_gen.go \
+	npm_api/src/generated website_marketing/src/generated/networkExplorer.ts sdk_go/generated.go sdk_go/operation_calls_gen_test.go sdk_go/manifest_gen.go sdk_go/events_gen.go \
 	sdk_python/src/livepeer_frameworks/_generated
 
 # Regenerates every SDK and fails when the committed generated code differs.

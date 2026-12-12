@@ -65,7 +65,7 @@ async function waitForServer(url, child, timeoutMs) {
   throw new Error(`dev server did not answer ${url} within ${timeoutMs / 1000}s`);
 }
 
-const fixtureAPI = await startNetworkFixtureAPI();
+const fixtureAPI = await startNetworkFixtureAPI({ requireExplorerFields: true });
 const port = await freePort();
 const origin = `http://127.0.0.1:${port}`;
 const devServer = spawn("pnpm", ["exec", "react-router", "dev"], {

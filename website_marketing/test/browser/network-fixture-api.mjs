@@ -366,7 +366,7 @@ function vantages() {
 }
 
 // startNetworkFixtureAPI listens on a free loopback port and resolves to its origin and a close function.
-export function startNetworkFixtureAPI() {
+export function startNetworkFixtureAPI({ requireExplorerFields = false } = {}) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, "http://fixture");
     res.setHeader("Content-Type", "application/json");
@@ -379,15 +379,24 @@ export function startNetworkFixtureAPI() {
     if (url.pathname === "/graphql" && req.method === "POST") {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
-      const body = Buffer.concat(chunks).toString();
-      const variables = JSON.parse(body).variables ?? {};
+      const request = JSON.parse(Buffer.concat(chunks).toString());
+      const body = request.query ?? "";
+      const variables = request.variables ?? {};
       if (body.includes("orchestratorVantages"))
         return send({ data: { orchestratorVantages: vantages() } });
       if (body.includes("networkStatus")) return send({ data: { networkStatus: networkStatus() } });
-      if (body.includes("networkSummary"))
+      if (body.includes("networkSummary")) {
+        if (requireExplorerFields && !/\bartifacts\s*\{/.test(body))
+          return send({ errors: [{ message: "Explorer query must request artifact totals" }] });
         return send({ data: { networkSummary: summary(variables) } });
-      if (body.includes("livepeerNetwork"))
+      }
+      if (body.includes("livepeerNetwork")) {
+        if (requireExplorerFields && !/\bresource\s*\{/.test(body))
+          return send({
+            errors: [{ message: "Explorer query must request each worker's resource" }],
+          });
         return send({ data: { livepeerNetwork: livepeer(variables) } });
+      }
       return send({ errors: [{ message: "Query not served by the network fixture" }] });
     }
     return send({ error: "Route not served by the network fixture" }, 404);

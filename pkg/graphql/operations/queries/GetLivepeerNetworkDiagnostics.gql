@@ -19,7 +19,7 @@ query GetLivepeerNetworkDiagnostics(
     ip: $ip
   ) {
     network {
-      ...LivepeerNetworkFields
+      ...LivepeerNetworkFields @mask_disable
     }
     observations {
       observerId

@@ -51,6 +51,14 @@
           `${doc.documentElement.scrollWidth}px / ${frame.contentWindow.innerWidth}px`
         );
         if (query.get("view") === "network") {
+          const queryError = doc.body.textContent.match(
+            /Explorer query must request (?:artifact totals|each worker's resource)/
+          );
+          if (queryError) {
+            report.dataset.status = "fail";
+            report.textContent = queryError[0];
+            return;
+          }
           const viewport = rect(".map-viewport"),
             rail = rect(".map-rail");
           // The leaderboard and the counters render once observations and the summary arrive; checking before then

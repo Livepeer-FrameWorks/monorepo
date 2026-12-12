@@ -6,17 +6,17 @@ fragment LivepeerNetworkFields on LivepeerNetwork {
     network
     environment
     resources {
-      ...LivepeerResourceFields
+      ...LivepeerResourceFields @mask_disable
     }
     endpoints {
       id
       resource {
-        ...LivepeerResourceFields
+        ...LivepeerResourceFields @mask_disable
       }
       ip
       authority
       location {
-        ...LivepeerLocationFields
+        ...LivepeerLocationFields @mask_disable
       }
       firstSeen
       dnsSeen
@@ -28,7 +28,7 @@ fragment LivepeerNetworkFields on LivepeerNetwork {
       status
       referenced
       price {
-        ...LivepeerPriceQuoteFields
+        ...LivepeerPriceQuoteFields @mask_disable
       }
       capabilities
       hardware
@@ -38,7 +38,7 @@ fragment LivepeerNetworkFields on LivepeerNetwork {
       kind
       region
       location {
-        ...LivepeerLocationFields
+        ...LivepeerLocationFields @mask_disable
       }
       lastSeen
       collectionStatus
@@ -53,13 +53,13 @@ fragment LivepeerNetworkFields on LivepeerNetwork {
     rolledUp
     truncated
     cohorts {
-      ...LivepeerCohortFields
+      ...LivepeerCohortFields @mask_disable
     }
     summaries {
-      ...LivepeerCohortFields
+      ...LivepeerCohortFields @mask_disable
     }
     resourceSummaries {
-      ...LivepeerCohortFields
+      ...LivepeerCohortFields @mask_disable
     }
     observations {
       eventId
@@ -85,7 +85,7 @@ fragment LivepeerNetworkFields on LivepeerNetwork {
       deadlineExceeded
       cadenceSeconds
       price {
-        ...LivepeerPriceQuoteFields
+        ...LivepeerPriceQuoteFields @mask_disable
       }
       work {
         version
@@ -95,10 +95,10 @@ fragment LivepeerNetworkFields on LivepeerNetwork {
         acceptedPixels
         acceptedRenditions
         serviceCharge {
-          ...LivepeerAmountFields
+          ...LivepeerAmountFields @mask_disable
         }
         ticketCreditSent {
-          ...LivepeerAmountFields
+          ...LivepeerAmountFields @mask_disable
         }
         ticketsSent
       }
@@ -127,11 +127,11 @@ fragment LivepeerNetworkFields on LivepeerNetwork {
         acceptedRenditionMs
         serviceChargeSamples
         serviceCharge {
-          ...LivepeerAmountFields
+          ...LivepeerAmountFields @mask_disable
         }
         ticketCreditSamples
         ticketCreditSent {
-          ...LivepeerAmountFields
+          ...LivepeerAmountFields @mask_disable
         }
         ticketCreditIncomplete
         ticketsSent

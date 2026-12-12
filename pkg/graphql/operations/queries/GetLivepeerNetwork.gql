@@ -18,6 +18,6 @@ query GetLivepeerNetwork(
     resource: $resource
     ip: $ip
   ) {
-    ...LivepeerNetworkFields
+    ...LivepeerNetworkFields @mask_disable
   }
 }
