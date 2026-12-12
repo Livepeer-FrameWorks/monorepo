@@ -16,9 +16,9 @@
     </profiles>
 
     <users>
-        <!-- Default user with no password - disabled in production -->
+        <!-- Local development schema bootstrap user. -->
         <default>
-            <password></password>
+            <password from_env="CLICKHOUSE_PASSWORD"></password>
             <profile>default</profile>
             <quota>default</quota>
             <networks>
@@ -26,6 +26,8 @@
                 <ip>127.0.0.1</ip>
             </networks>
             <access_management>1</access_management>
+            <!-- The schema bootstrap uses quartermaster_pg for tenant_dim. -->
+            <named_collection_control>1</named_collection_control>
         </default>
 
         <!-- FrameWorks application user -->
@@ -117,4 +119,4 @@
             </interval>
         </readonly_quota>
     </quotas>
-</clickhouse> 
+</clickhouse>

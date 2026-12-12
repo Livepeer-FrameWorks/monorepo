@@ -1707,9 +1707,10 @@ services:
       # the schema creates periscope with ENGINE = Replicated, while the Docker
       # entrypoint would pre-create CLICKHOUSE_DB as a plain Atomic database.
       CLICKHOUSE_USER: default
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+      # Use the bootstrap user and its grants from the mounted users.xml.
+      CLICKHOUSE_SKIP_USER_SETUP: 1
       # Environment variables for users.xml
-      CLICKHOUSE_PASSWORD: frameworks_dev # For frameworks user
+      CLICKHOUSE_PASSWORD: frameworks_dev # For the bootstrap and application users
       CLICKHOUSE_READONLY_PASSWORD: readonly_dev
       CLICKHOUSE_ANALYTICS_PASSWORD: analytics_dev # For frameworks_analytics (Metabase reach-through)
     ulimits:
