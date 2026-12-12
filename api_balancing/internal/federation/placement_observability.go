@@ -8,6 +8,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -45,9 +46,27 @@ func recordPlacementReplica(logger logging.Logger, ctx context.Context, phase st
 	if err != nil {
 		entry = entry.WithError(err)
 	}
-	if err != nil || elapsed >= 250*time.Millisecond {
+	if (err != nil && !callerCancelled(ctx, err)) || elapsed >= 250*time.Millisecond {
 		entry.Info("Placement replica phase completed")
 	} else {
 		entry.Debug("Placement replica phase completed")
 	}
+}
+
+// callerCancelled reports whether a federation call failed because its caller
+// gave up: a viewer that left, or a hedged replica attempt cancelled once
+// another replica answered. Such a failure says nothing about either cell.
+func callerCancelled(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) || status.Code(err) == codes.Canceled ||
+		(ctx != nil && errors.Is(ctx.Err(), context.Canceled))
+}
+
+// warnUnlessCallerCancelled logs msg as a warning, or at debug when the
+// caller cancelled the call.
+func warnUnlessCallerCancelled(ctx context.Context, entry logrus.FieldLogger, err error, msg string) {
+	if callerCancelled(ctx, err) {
+		entry.Debug(msg)
+		return
+	}
+	entry.Warn(msg)
 }

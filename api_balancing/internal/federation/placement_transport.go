@@ -175,10 +175,10 @@ func (transport PlacementTransport) Prepare(ctx context.Context, cell balancer.P
 				"operation_budget_remaining_ms": placementBudgetRemainingMS(ctx),
 			}, attemptErr)
 			if attemptErr != nil && transport.Logger != nil {
-				transport.Logger.WithError(attemptErr).WithFields(logging.Fields{
+				warnUnlessCallerCancelled(attemptCtx, transport.Logger.WithError(attemptErr).WithFields(logging.Fields{
 					"cell_id": cell.ID, "peer_addr": addr, "replicas": len(addrs), "cluster_id": req.Choice.ClusterID, "node_id": req.Choice.NodeID,
 					"internal_name": req.Route.InternalName,
-				}).Warn("Remote placement preparation failed on a cell replica")
+				}), attemptErr, "Remote placement preparation failed on a cell replica")
 			}
 			return attemptResponse, attemptErr
 		})

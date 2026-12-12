@@ -32,7 +32,7 @@ func (s *FederationServer) QueryPlacementCandidates(ctx context.Context, req *pl
 	defer cancel()
 	response, err := s.placement.QueryPlacementCandidates(ctx, req)
 	if err != nil {
-		return nil, s.placementRPCError("query", req.GetTenantId(), req.GetInternalName(), "", "", err)
+		return nil, s.placementRPCError(ctx, "query", req.GetTenantId(), req.GetInternalName(), "", "", err)
 	}
 	return response, nil
 }
@@ -61,7 +61,7 @@ func (s *FederationServer) PreparePlacement(ctx context.Context, req *placementp
 	}
 	response, err := s.placement.PreparePlacement(ctx, req)
 	if err != nil {
-		return nil, s.placementRPCError("prepare", req.GetQuery().GetTenantId(), req.GetQuery().GetInternalName(), req.GetClusterId(), req.GetNodeId(), err)
+		return nil, s.placementRPCError(ctx, "prepare", req.GetQuery().GetTenantId(), req.GetQuery().GetInternalName(), req.GetClusterId(), req.GetNodeId(), err)
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, status.FromContextError(err).Err()
@@ -78,12 +78,12 @@ func (s *FederationServer) PreparePlacement(ctx context.Context, req *placementp
 // request it refused; the calling cell only sees the code. A source pull that
 // cannot be arranged is retryable; a source that no longer serves the stream
 // is the stream-offline state.
-func (s *FederationServer) placementRPCError(op, tenantID, internalName, clusterID, nodeID string, err error) error {
+func (s *FederationServer) placementRPCError(ctx context.Context, op, tenantID, internalName, clusterID, nodeID string, err error) error {
 	if s.logger != nil {
-		s.logger.WithError(err).WithFields(logging.Fields{
+		warnUnlessCallerCancelled(ctx, s.logger.WithError(err).WithFields(logging.Fields{
 			"op": op, "tenant_id": tenantID, "internal_name": internalName, "cluster_id": clusterID, "node_id": nodeID,
 			"code": status.Code(err).String(),
-		}).Warn("Federation placement request failed")
+		}), err, "Federation placement request failed")
 	}
 	if errors.Is(err, control.ErrLiveSourceOffline) {
 		return grpcutil.StreamOfflineError()

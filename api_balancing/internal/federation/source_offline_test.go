@@ -79,7 +79,7 @@ func TestRemotePreparationReportsEndedSourceAsOffline(t *testing.T) {
 }
 
 func TestPlacementRPCErrorCarriesStreamOffline(t *testing.T) {
-	err := (&FederationServer{}).placementRPCError("prepare", "tenant", "stream", "cluster", "node", sourceNotServingArrangeError(t))
+	err := (&FederationServer{}).placementRPCError(context.Background(), "prepare", "tenant", "stream", "cluster", "node", sourceNotServingArrangeError(t))
 	reason, _, ok := grpcutil.PlaybackStreamState(err)
 	if status.Code(err) != codes.FailedPrecondition || !ok || reason != grpcutil.StreamOfflineReason {
 		t.Fatalf("placement refusal = %v, want FailedPrecondition STREAM_OFFLINE", err)

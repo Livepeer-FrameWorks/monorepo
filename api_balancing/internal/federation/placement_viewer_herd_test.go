@@ -149,7 +149,7 @@ func TestPreparedDemandContentionIsRetryable(t *testing.T) {
 		t.Fatalf("exhausted contention = %v (%s), want Unavailable", err, status.Code(err))
 	}
 	server := &FederationServer{}
-	if mapped := server.placementRPCError("prepare", "tenant", "internal", "us", "node-00", err); status.Code(mapped) != codes.Unavailable {
+	if mapped := server.placementRPCError(context.Background(), "prepare", "tenant", "internal", "us", "node-00", err); status.Code(mapped) != codes.Unavailable {
 		t.Fatalf("federation boundary turned contention into %s", status.Code(mapped))
 	}
 	if control.ClassifyViewerPlacementError(err) != control.ViewerPlacementNotReady {

@@ -28,7 +28,7 @@ func TestPlacementReceiptStorageRefusalIsRetryable(t *testing.T) {
 	if status.Code(err) != codes.Unavailable {
 		t.Fatalf("receipt storage refusal carries %s, want Unavailable", status.Code(err))
 	}
-	if mapped := (&FederationServer{}).placementRPCError("prepare", "tenant", "internal", "us", "edge", err); status.Code(mapped) != codes.Unavailable {
+	if mapped := (&FederationServer{}).placementRPCError(context.Background(), "prepare", "tenant", "internal", "us", "edge", err); status.Code(mapped) != codes.Unavailable {
 		t.Fatalf("federation boundary turned receipt storage refusal into %s", status.Code(mapped))
 	}
 	if control.ClassifyViewerPlacementError(err) != control.ViewerPlacementNotReady {
@@ -49,7 +49,7 @@ func TestPlacementReceiptAttemptRefusalsAbortTheAttempt(t *testing.T) {
 		if !errors.Is(wrapped, refusal) {
 			t.Errorf("%v lost its identity when wrapped", refusal)
 		}
-		mapped := (&FederationServer{}).placementRPCError("prepare", "tenant", "internal", "us", "edge", wrapped)
+		mapped := (&FederationServer{}).placementRPCError(context.Background(), "prepare", "tenant", "internal", "us", "edge", wrapped)
 		if status.Code(mapped) != codes.Aborted {
 			t.Errorf("federation boundary turned %v into %s", refusal, status.Code(mapped))
 		}

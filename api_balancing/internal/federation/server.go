@@ -577,7 +577,7 @@ func (s *FederationServer) prepareOriginPull(ctx context.Context, req *foghornfe
 		// isSourceSelection=true to find nodes with active inputs (not replicated)
 		bestHost, _, _, _, _, err := s.lb.GetBestNodeWithScore(lbCtx, req.StreamName, 0, 0, nil, "", true)
 		if err != nil {
-			log.WithError(err).Warn("No source node available for origin-pull")
+			warnUnlessCallerCancelled(ctx, log.WithError(err), err, "No source node available for origin-pull")
 			return &foghornfederationpb.OriginPullAck{
 				Accepted: false,
 				Reason:   "no source node available: " + err.Error(),
@@ -696,7 +696,7 @@ func (s *FederationServer) prepareOriginPull(ctx context.Context, req *foghornfe
 		recorded, err = control.StreamRegistryInstance.RecordOutboundPull(ctx, req.StreamName, outbound)
 	}
 	if err != nil {
-		log.WithError(err).Warn("Cannot persist outbound pull")
+		warnUnlessCallerCancelled(ctx, log.WithError(err), err, "Cannot persist outbound pull")
 		return &foghornfederationpb.OriginPullAck{Accepted: false, Reason: "origin-pull temporarily unavailable"}, nil
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
@@ -782,7 +782,7 @@ func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfede
 	defer func() {
 		switch {
 		case err != nil:
-			log.WithError(err).Warn("PrepareArtifact failed")
+			warnUnlessCallerCancelled(ctx, log.WithError(err), err, "PrepareArtifact failed")
 		case resp != nil && resp.GetError() != "":
 			log.WithField("refusal", resp.GetError()).Info("PrepareArtifact refused")
 		case resp != nil:
@@ -798,7 +798,11 @@ func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfede
 		if errors.Is(err, sql.ErrNoRows) {
 			return &foghornfederationpb.PrepareArtifactResponse{Error: control.PrepareArtifactNotFoundRefusal}, nil
 		}
-		log.WithError(err).Error("PrepareArtifact DB query failed")
+		if callerCancelled(ctx, err) {
+			log.WithError(err).Debug("PrepareArtifact DB query cancelled by the caller")
+		} else {
+			log.WithError(err).Error("PrepareArtifact DB query failed")
+		}
 		return nil, status.Error(codes.Internal, "failed to query artifact")
 	}
 	internalName, streamInternalName, artifactType := descriptor.InternalName, descriptor.StreamInternalName, descriptor.ArtifactType
@@ -1006,7 +1010,7 @@ func (s *FederationServer) maybePeerRelay(ctx context.Context, artifactHash, for
 	}
 	originNodeID, baseURL := originRow.NodeID, originRow.BaseUrl
 	if err != nil {
-		log.WithError(err).Warn("PrepareArtifact peer-relay lookup failed")
+		warnUnlessCallerCancelled(ctx, log.WithError(err), err, "PrepareArtifact peer-relay lookup failed")
 		return peerRelayResult{}, false
 	}
 	path := peerRelayArtifactPath(artifactType, artifactHash, format, streamInternalName)
@@ -1015,7 +1019,7 @@ func (s *FederationServer) maybePeerRelay(ctx context.Context, artifactHash, for
 	}
 	origin, err := control.PeerRelayOrigin(ctx, s.db, originNodeID, baseURL)
 	if err != nil {
-		log.WithError(err).WithField("origin_node_id", originNodeID).Warn("PrepareArtifact peer-relay origin lookup failed")
+		warnUnlessCallerCancelled(ctx, log.WithError(err).WithField("origin_node_id", originNodeID), err, "PrepareArtifact peer-relay origin lookup failed")
 		return peerRelayResult{}, false
 	}
 	if origin == "" {
