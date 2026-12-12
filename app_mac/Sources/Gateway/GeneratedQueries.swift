@@ -5979,7 +5979,11 @@ enum GQL {
 
   static let ChangeBillingTier = """
   mutation ChangeBillingTier($tierId: ID!, $requestId: String, $expectedPlanVersion: Int) {
-    changeBillingTier(tierId: $tierId, requestId: $requestId, expectedPlanVersion: $expectedPlanVersion) {
+    changeBillingTier(
+      tierId: $tierId
+      requestId: $requestId
+      expectedPlanVersion: $expectedPlanVersion
+    ) {
       ... on ChangeBillingTierPayload {
         success
         message
