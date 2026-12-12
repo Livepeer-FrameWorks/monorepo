@@ -347,6 +347,7 @@ func operatorJWTControlContext() (fwcfg.Context, error) {
 	if err != nil {
 		return fwcfg.Context{}, err
 	}
+	cfg.Auth.JWTOnly = true
 	return cfg, requireOperatorSession(cfg.Auth.JWT)
 }
 

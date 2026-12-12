@@ -337,6 +337,18 @@ func TestManifestTransportPolicy(t *testing.T) {
 	}
 }
 
+func TestOperatorJWTOnlyTLSUsesConfiguredPublicCA(t *testing.T) {
+	resolver := NewResolver(fwcfg.Context{Endpoints: fwcfg.Endpoints{UseTLS: true}, Auth: fwcfg.Auth{JWTOnly: true}})
+	resolver.manifest = &inventory.Manifest{EnvFiles: []string{"unavailable-deployment-secrets.env"}}
+	if _, _, err := resolver.manifestTLSRoots(); err == nil || !strings.Contains(err.Error(), "tls_ca_cert") {
+		t.Fatalf("operator without a configured CA got %v", err)
+	}
+	resolver.ctxCfg.Endpoints.TLSCACert = "/public/internal-ca.pem"
+	if ca, pem, err := resolver.manifestTLSRoots(); err != nil || ca != "/public/internal-ca.pem" || pem != "" {
+		t.Fatalf("operator CA = %q, bundle = %t, err = %v", ca, pem != "", err)
+	}
+}
+
 func TestManifestTLSRootsLoadsInternalCAFromGitOpsEnv(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

@@ -2284,6 +2284,11 @@ frameworks mesh wg promote edge-2 --gitops-dir gitops --cluster production
 
 ### frameworks asset inspect
 
+Media support commands use the operator session for control-plane access.
+For SSH or mesh contexts that use internal TLS, set the context's existing
+`tls_ca_cert` to the public internal CA bundle. This permits RPC certificate
+verification without opening the deployment secrets file.
+
 Inspect a saved asset using its playback ID, chapter ID, artifact hash, or DVR hash.
 The command requires a platform-operator login and records diagnostic access in Commodore.
 

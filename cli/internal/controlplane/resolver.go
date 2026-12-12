@@ -323,6 +323,9 @@ func (r *Resolver) manifestTLSRoots() (string, string, error) {
 	if caFile := strings.TrimSpace(r.ctxCfg.Endpoints.TLSCACert); caFile != "" {
 		return caFile, "", nil
 	}
+	if r.ctxCfg.Auth.JWTOnly {
+		return "", "", fmt.Errorf("configure the public internal CA bundle with tls_ca_cert for this operator context")
+	}
 	if r.internalCALoaded {
 		return "", r.internalCAPEM, nil
 	}
