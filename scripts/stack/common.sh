@@ -114,14 +114,17 @@ stack_slot_foreign_owner() {
   done < <(docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" \
     --format '{{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null | sort -u)
   claim="$(stack_slot_claim_file)"
-  [ -s "$claim" ] || return 0
-  owner="$(sed -n 's/^checkout=//p' "$claim")"
-  pid="$(sed -n 's/^pid=//p' "$claim")"
-  [ -n "$owner" ] && [ "$(stack_canonical_dir "$owner")" != "$self" ] || return 0
-  case "$pid" in '' | *[!0-9]*) return 0 ;; esac
-  if kill -0 "$pid" 2>/dev/null || ps -p "$pid" >/dev/null 2>&1; then
-    printf '%s (bring-up PID %s)\n' "$owner" "$pid"
-  fi
+  for claim in "$claim" "$claim".user-*; do
+    [ -s "$claim" ] || continue
+    owner="$(sed -n 's/^checkout=//p' "$claim")"
+    pid="$(sed -n 's/^pid=//p' "$claim")"
+    [ -n "$owner" ] && [ "$(stack_canonical_dir "$owner")" != "$self" ] || continue
+    case "$pid" in '' | *[!0-9]*) continue ;; esac
+    if kill -0 "$pid" 2>/dev/null || ps -p "$pid" >/dev/null 2>&1; then
+      printf '%s (bring-up PID %s)\n' "$owner" "$pid"
+      return 0
+    fi
+  done
 }
 
 # Fails, naming the owner, when another checkout holds this slot.
@@ -136,22 +139,31 @@ stack_require_slot() {
 # Claims the slot for this checkout and the calling shell's PID ($$), or fails
 # like stack_require_slot. The check and the write run under a host-wide lock
 # so two checkouts starting the same slot at once cannot both pass.
+#
+# The slot directory is world-writable and sticky, and Linux protected_regular
+# refuses an O_CREAT open of another user's file there, which every bash write
+# redirection is. So the lock, once it exists, is opened read-only (flock needs
+# no write access), and each user writes the claim to a file of their own,
+# slot-N.user-<uid>, which stack_slot_foreign_owner reads beside every other
+# user's.
 stack_claim_slot() {
-  local claim rc=0
+  local claim lock rc=0
   claim="$(stack_slot_claim_file)"
+  lock="$claim.lock"
   mkdir -p "${claim%/*}" && chmod 1777 /tmp/frameworks-stack-slots "${claim%/*}" 2>/dev/null
-  exec 9>>"$claim.lock" || { echo "ERROR: cannot open the slot lock $claim.lock" >&2; return 1; }
-  chmod 666 "$claim.lock" 2>/dev/null
+  # noclobber creates with O_EXCL, which fails on an existing file instead of
+  # opening it, so a lock another user created first is left alone.
+  [ -e "$lock" ] || { (set -C && : >"$lock") 2>/dev/null && chmod 644 "$lock" 2>/dev/null; }
+  exec 9<"$lock" || { echo "ERROR: cannot open the slot lock $lock" >&2; return 1; }
   if command -v flock >/dev/null 2>&1; then
     flock -w 60 9 || rc=1
   else
-    perl -MFcntl=:flock -e 'open(my $fh, ">>&=9") or exit 1; flock($fh, LOCK_EX) or exit 1' || rc=1
+    perl -MFcntl=:flock -e 'open(my $fh, "<&=9") or exit 1; flock($fh, LOCK_EX) or exit 1' || rc=1
   fi
   if [ "$rc" -ne 0 ]; then
-    echo "ERROR: could not take the slot lock $claim.lock" >&2
+    echo "ERROR: could not take the slot lock $lock" >&2
   elif stack_require_slot; then
-    printf 'checkout=%s\npid=%s\n' "$stack_repo_root" "$$" >"$claim" || rc=1
-    chmod 666 "$claim" 2>/dev/null
+    printf 'checkout=%s\npid=%s\n' "$stack_repo_root" "$$" >"$claim.user-$(id -u)" || rc=1
   else
     rc=1
   fi

@@ -104,11 +104,13 @@ expect "secret generation has a checkout-local cache when none was provided" use
 # A is bringing its stack up: claimed, no container yet.
 bash -c '. "$1/scripts/stack/common.sh" && stack_claim_slot && exec sleep 300' _ "$a" >/dev/null 2>&1 &
 holder=$!
+slot_dir="/tmp/frameworks-stack-slots/$engine"
+own_claim="$slot_dir/slot-$slot.user-$(id -u)"
 for _ in $(seq 1 50); do
-  grep -q "^pid=$holder\$" "/tmp/frameworks-stack-slots/$engine/slot-$slot" 2>/dev/null && break
+  grep -q "^pid=$holder\$" "$own_claim" 2>/dev/null && break
   sleep 0.2
 done
-expect "A's bring-up claims the slot" grep -q "^pid=$holder\$" "/tmp/frameworks-stack-slots/$engine/slot-$slot"
+expect "A's bring-up claims the slot" grep -q "^pid=$holder\$" "$own_claim"
 expect "B's up.sh refuses a slot A is bringing up" refused_naming_a "$b" up
 expect "B's down.sh refuses a slot A is bringing up" refused_naming_a "$b" down
 kill "$holder" 2>/dev/null
@@ -142,6 +144,35 @@ expect "teardown also removes services outside the slot's profiles" removes_prof
 : >"$work/containers"
 expect "B claims the slot A freed" claims "$b"
 expect "B's down.sh removes B's project" proceeds "$b" down
+
+# Every user of a host shares the sticky slot directory, and Linux
+# protected_regular refuses an O_CREAT open of another user's file there. A file
+# this user may not write stands in for one: another user's lock, and another
+# user's stale claim of another checkout, must not stop B from claiming.
+sleep 0 &
+dead_pid=$!
+wait "$dead_pid"
+claims_past_foreign_files() {
+  rm -f "$slot_dir/slot-$slot.lock" "$slot_dir/slot-$slot"
+  : >"$slot_dir/slot-$slot.lock"
+  printf 'checkout=%s\npid=%s\n' "$work/gone/monorepo" "$dead_pid" >"$slot_dir/slot-$slot"
+  chmod 444 "$slot_dir/slot-$slot.lock" "$slot_dir/slot-$slot"
+  claims "$b" && grep -q "^checkout=$b\$" "$own_claim"
+}
+expect "another user's slot lock and stale claim do not block a claim" claims_past_foreign_files
+refused_by_foreign_user_claim() {
+  local live rc=0
+  sleep 300 &
+  live=$!
+  printf 'checkout=%s\npid=%s\n' "$work/other/monorepo" "$live" >"$slot_dir/slot-$slot.user-4242"
+  chmod 444 "$slot_dir/slot-$slot.user-4242"
+  ! claims "$b" && grep -qF "belongs to the checkout at $work/other/monorepo" "$work/out" || rc=1
+  kill "$live" 2>/dev/null
+  wait "$live" 2>/dev/null
+  rm -f "$slot_dir/slot-$slot.user-4242"
+  return "$rc"
+}
+expect "another user's live claim refuses the slot" refused_by_foreign_user_claim
 
 # A slot starts some profiled services by name; they must not keep the fixed
 # container name and host port of the dev stack either.
