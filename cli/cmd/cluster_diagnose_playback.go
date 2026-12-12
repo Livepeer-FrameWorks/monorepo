@@ -28,10 +28,20 @@ type playbackDiagnosisSource interface {
 }
 
 func newClusterDiagnosePlaybackCmd() *cobra.Command {
-	var service, stream string
+	var service, stream, asset string
 	var since time.Duration
+	var qoe bool
 	cmd := &cobra.Command{Use: "playback", Short: "Show Foghorn's viewer refusals, denials, use-grant and unavailable answers by stream, edge and reason", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if qoe {
+				if service != "" {
+					return fmt.Errorf("--service selects a Foghorn entry and cannot be used with --qoe")
+				}
+				return runPlaybackQoe(cmd.Context(), cmd.OutOrStdout(), strings.TrimSpace(stream), strings.TrimSpace(asset), since, output == "json")
+			}
+			if asset != "" {
+				return fmt.Errorf("--asset requires --qoe")
+			}
 			target := strings.TrimSpace(stream)
 			if target == "" {
 				target = "all"
@@ -55,6 +65,8 @@ func newClusterDiagnosePlaybackCmd() *cobra.Command {
 			return runPlaybackDiagnose(cmd.Context(), cmd.OutOrStdout(), src, cfg.Auth.JWT, strings.TrimSpace(stream), since, service, output == "json")
 		}}
 	cmd.Flags().StringVar(&stream, "stream", "", "stream ID or playback ID (default: every stream)")
+	cmd.Flags().StringVar(&asset, "asset", "", "playback ID, chapter ID, or artifact hash for --qoe")
+	cmd.Flags().BoolVar(&qoe, "qoe", false, "report opt-in player sessions for one stream or asset")
 	cmd.Flags().DurationVar(&since, "since", time.Hour, "how far back to count (Foghorn keeps 24h, in memory, since its last start)")
 	cmd.Flags().StringVar(&service, "service", "", "manifest Foghorn service entry to query (default: every cell)")
 	return cmd

@@ -1689,6 +1689,7 @@ frameworks cluster diagnose webhooks --fleet --since 24h
 frameworks cluster diagnose stream <stream-or-playback-id>
 frameworks cluster diagnose node <node-id>
 frameworks cluster diagnose playback [--stream <stream-or-playback-id>] [--since 1h]
+frameworks cluster diagnose playback --qoe --asset <asset-or-playback-id> --since 24h
 frameworks cluster diagnose runtime-totals --tenant-id <uuid> [--since 24h] [--limit 500]
 ```
 
@@ -1696,6 +1697,11 @@ Each supports `--output json`. Stream and node diagnosis select the manifest's
 Foghorn entry from the recorded cluster/cell; `--service foghorn-us` selects one
 explicitly. Unreachable cells retain the available results and return a nonzero
 exit status. Older servers that lack a diagnostic RPC return an error.
+
+`playback --qoe` reads the most recent 200 opt-in player sessions for one
+`--stream` or `--asset`. It groups fatal startup and playback errors, observed
+plays under ten seconds, and cumulative seek wait by serving edge. The report
+shows how many sessions it sampled and omits viewer IDs and request URLs.
 
 Billing shows the subscription, provider identifiers, pending tier/fallback state,
 latest 20 payment intents and invoices, balances, and unresolved provider work.
