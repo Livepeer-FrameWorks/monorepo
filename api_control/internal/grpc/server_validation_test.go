@@ -688,12 +688,10 @@ func TestValidateAPIToken(t *testing.T) {
 			name: "valid_token",
 			req:  &commodorepb.ValidateAPITokenRequest{Token: "good-token"},
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "permissions"}).
-					AddRow("token-id", "user-id", "tenant-id", "{read,write}")
+				rows := sqlmock.NewRows(apiTokenContextColumns).
+					AddRow("token-id", "user-id", "tenant-id", "{read,write}", "user@example.com", "admin", false, false, true, true)
 				mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("good-token")).WillReturnRows(rows)
-				mock.ExpectExec("UPDATE commodore.api_tokens SET last_used_at").WithArgs("token-id").WillReturnResult(sqlmock.NewResult(1, 1))
-				userRows := sqlmock.NewRows([]string{"email", "role", "platform_operator", "is_active"}).AddRow("user@example.com", "admin", false, true)
-				mock.ExpectQuery("FROM commodore.users").WithArgs("user-id", "tenant-id").WillReturnRows(userRows)
+				mock.ExpectExec("UPDATE commodore.api_tokens").WithArgs("token-id", "tenant-id").WillReturnResult(sqlmock.NewResult(1, 1))
 			},
 			assert: func(t *testing.T, resp *commodorepb.ValidateAPITokenResponse, err error) {
 				if err != nil {
@@ -717,11 +715,8 @@ func TestValidateAPIToken(t *testing.T) {
 			name: "removed_user_invalidates_token",
 			req:  &commodorepb.ValidateAPITokenRequest{Token: "orphaned-token"},
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "permissions"}).
-					AddRow("token-id", "removed-user", "tenant-id", "{read}")
-				mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("orphaned-token")).WillReturnRows(rows)
-				mock.ExpectExec("UPDATE commodore.api_tokens SET last_used_at").WithArgs("token-id").WillReturnResult(sqlmock.NewResult(1, 1))
-				mock.ExpectQuery("FROM commodore.users").WithArgs("removed-user", "tenant-id").WillReturnError(sql.ErrNoRows)
+				// The owner join finds no user in the token's tenant.
+				mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("orphaned-token")).WillReturnError(sql.ErrNoRows)
 			},
 			assert: func(t *testing.T, resp *commodorepb.ValidateAPITokenResponse, err error) {
 				if err != nil {
@@ -736,12 +731,9 @@ func TestValidateAPIToken(t *testing.T) {
 			name: "deactivated_user_reports_deactivation",
 			req:  &commodorepb.ValidateAPITokenRequest{Token: "deactivated-token"},
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "permissions"}).
-					AddRow("token-id", "user-id", "tenant-id", "{read}")
+				rows := sqlmock.NewRows(apiTokenContextColumns).
+					AddRow("token-id", "user-id", "tenant-id", "{read}", "user@example.com", "admin", false, false, false, false)
 				mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("deactivated-token")).WillReturnRows(rows)
-				mock.ExpectExec("UPDATE commodore.api_tokens SET last_used_at").WithArgs("token-id").WillReturnResult(sqlmock.NewResult(1, 1))
-				userRows := sqlmock.NewRows([]string{"email", "role", "platform_operator", "is_active"}).AddRow("user@example.com", "admin", false, false)
-				mock.ExpectQuery("FROM commodore.users").WithArgs("user-id", "tenant-id").WillReturnRows(userRows)
 			},
 			assert: func(t *testing.T, resp *commodorepb.ValidateAPITokenResponse, err error) {
 				if err != nil {

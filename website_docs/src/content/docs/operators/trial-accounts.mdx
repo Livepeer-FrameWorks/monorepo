@@ -137,7 +137,9 @@ While a tenant is suspended, Commodore:
 - refuses email and wallet sign-in, wallet headers and agent access, browser and device
   authorization, refresh tokens, sessions, wallet bearer tokens, API tokens, and Mist admin
   sessions. A linked wallet stays linked, so it cannot create another tenant;
-- refuses API calls made for the tenant, including creating and changing streams;
+- refuses API calls made for the tenant, including creating and changing streams. The
+  instance that ran the command applies the change at once; the other Commodore instances
+  apply it within 10 seconds to calls whose API token or wallet was checked before it;
 - refuses its stream keys, publisher leases and stream lookups, and answers a pull-source
   lookup without the source address;
 - publishes a tenant-inactive authority, and separately withdraws the sealed source and

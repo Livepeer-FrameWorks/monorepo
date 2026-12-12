@@ -114,6 +114,7 @@ func (s *CommodoreServer) AdminSuspendTenant(ctx context.Context, req *commodore
 		response = &commodorepb.AdminTenantSuspensionResponse{TenantId: tenantID, Suspended: true, SuspendedAt: timestamppb.New(suspendedAt.Time), SuspendedBy: actor, Changed: true}
 		return q.RecordOperatorAccountAudit(ctx, commodoredb.RecordOperatorAccountAuditParams{TenantID: tenantID, ActorUserID: actor, TargetID: tenantID, Action: "tenant_suspended", Reason: reason})
 	})
+	s.tenantSuspensions.invalidate(tenantID)
 	if err != nil {
 		return nil, tenantSuspensionError("suspend tenant", err)
 	}
@@ -167,6 +168,7 @@ func (s *CommodoreServer) AdminUnsuspendTenant(ctx context.Context, req *commodo
 		response.Changed = true
 		return q.RecordOperatorAccountAudit(ctx, commodoredb.RecordOperatorAccountAuditParams{TenantID: tenantID, ActorUserID: middleware.GetUserID(ctx), TargetID: tenantID, Action: "tenant_unsuspended", Reason: reason})
 	})
+	s.tenantSuspensions.invalidate(tenantID)
 	if err != nil {
 		return nil, tenantSuspensionError("unsuspend tenant", err)
 	}
@@ -255,7 +257,10 @@ func (s *CommodoreServer) AdminListTenantUsers(ctx context.Context, req *commodo
 // or wallet assertion of a suspended tenant. Authentication already checks an
 // interactive session's tenant (ValidateSession) but verifies an assertion
 // from its signature alone. Service calls act for no tenant credential, so
-// each service method that grants access checks the tenant itself.
+// each service method that grants access checks the tenant itself. The state
+// comes from tenantSuspensions: no change notice reaches every Commodore
+// replica, so a suspension reaches a replica that did not run it within
+// tenantSuspensionCacheTTL. A failed read refuses the call.
 func (s *CommodoreServer) refuseSuspendedDelegation(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 	switch ctxkeys.GetAuthType(ctx) {
 	case "", "jwt", "service":
@@ -265,10 +270,10 @@ func (s *CommodoreServer) refuseSuspendedDelegation(ctx context.Context, req any
 	if tenantID == "" {
 		return handler(ctx, req)
 	}
-	suspended, err := commodoredb.New(s.db).IsTenantSuspended(ctx, tenantID)
+	suspended, err := s.tenantSuspensions.tenantSuspended(ctx, tenantID, commodoredb.New(s.db).IsTenantSuspended)
 	if err != nil {
-		s.logger.WithError(err).WithField("tenant_id", tenantID).Error("Failed to read tenant suspension for a delegated call")
-		return nil, status.Error(codes.Unavailable, "tenant state unavailable")
+		return nil, failRequest(ctx, s.logger.WithField("tenant_id", tenantID), err,
+			"Failed to read tenant suspension for a delegated call", status.Error(codes.Unavailable, "tenant state unavailable"))
 	}
 	if suspended {
 		return nil, status.Error(codes.PermissionDenied, "tenant account is suspended")

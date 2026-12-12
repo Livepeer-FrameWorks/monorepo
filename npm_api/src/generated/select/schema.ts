@@ -1836,7 +1836,7 @@ export interface DeveloperToken {
     permissions: Scalars['String'][]
     /** Token status (active, revoked, expired). */
     status: Scalars['String']
-    /** When the token was last used for API access. */
+    /** When the token was last used for API access, to the minute: repeated use within a minute does not move it. */
     lastUsedAt: (Scalars['Time'] | null)
     /** When the token expires (null for non-expiring). */
     expiresAt: (Scalars['Time'] | null)
@@ -10138,7 +10138,7 @@ export interface DeveloperTokenGenqlSelection{
     permissions?: boolean | number
     /** Token status (active, revoked, expired). */
     status?: boolean | number
-    /** When the token was last used for API access. */
+    /** When the token was last used for API access, to the minute: repeated use within a minute does not move it. */
     lastUsedAt?: boolean | number
     /** When the token expires (null for non-expiring). */
     expiresAt?: boolean | number

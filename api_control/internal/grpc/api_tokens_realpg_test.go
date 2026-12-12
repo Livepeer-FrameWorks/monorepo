@@ -125,6 +125,44 @@ func TestAPITokenRepository_RealPG(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT last_used_at IS NOT NULL FROM commodore.api_tokens WHERE id = $1::uuid`, first.GetId()).Scan(&touched); err != nil || !touched {
 		t.Fatalf("last-used touch=%v err=%v", touched, err)
 	}
+	// Within the one-minute window a validation leaves last_used_at alone; once
+	// it has passed, the next validation writes it again.
+	lastUsed := func() time.Time {
+		t.Helper()
+		var at time.Time
+		if err := db.QueryRowContext(ctx, `SELECT last_used_at FROM commodore.api_tokens WHERE id = $1::uuid AND tenant_id = $2::uuid`, first.GetId(), tenantID).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	touchedAt := lastUsed()
+	if again, err := server.ValidateAPIToken(ctx, &commodorepb.ValidateAPITokenRequest{Token: first.GetTokenValue()}); err != nil || !again.GetValid() {
+		t.Fatalf("revalidate response=%#v err=%v", again, err)
+	}
+	if got := lastUsed(); !got.Equal(touchedAt) {
+		t.Fatalf("validation within the window rewrote last_used_at from %v to %v", touchedAt, got)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE commodore.api_tokens SET last_used_at = NOW() - INTERVAL '2 minutes' WHERE id = $1::uuid AND tenant_id = $2::uuid`, first.GetId(), tenantID); err != nil {
+		t.Fatal(err)
+	}
+	staleAt := lastUsed()
+	if _, err := server.ValidateAPIToken(ctx, &commodorepb.ValidateAPITokenRequest{Token: first.GetTokenValue()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastUsed(); !got.After(staleAt) {
+		t.Fatalf("validation after the window left last_used_at at %v", got)
+	}
+	// The owner must belong to the token's tenant: a token scoped to another
+	// tenant than its user's is invalid.
+	if _, err := db.ExecContext(ctx, `INSERT INTO commodore.api_tokens (tenant_id, user_id, token_value, token_name) VALUES ($1::uuid, $2::uuid, $3, 'cross-tenant')`, otherID, userID, hashToken("fw_cross_tenant")); err != nil {
+		t.Fatal(err)
+	}
+	if crossed, err := server.ValidateAPIToken(ctx, &commodorepb.ValidateAPITokenRequest{Token: "fw_cross_tenant"}); err != nil || crossed.GetValid() || crossed.GetAccountDeactivated() {
+		t.Fatalf("token scoped to a tenant its owner is not in = %#v err=%v, want invalid", crossed, err)
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM commodore.api_tokens WHERE token_value = $1 AND tenant_id = $2::uuid`, hashToken("fw_cross_tenant"), otherID); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := server.RevokeAPIToken(otherCtx, &commodorepb.RevokeAPITokenRequest{TokenId: first.GetId()}); status.Code(err) != codes.NotFound {
 		t.Fatalf("cross-tenant revoke code=%v err=%v", status.Code(err), err)

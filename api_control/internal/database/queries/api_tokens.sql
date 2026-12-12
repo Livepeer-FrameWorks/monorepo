@@ -1,28 +1,36 @@
--- name: ValidateAPITokenHash :one
-SELECT id::text, user_id::text, tenant_id::text, permissions
-FROM commodore.api_tokens
-WHERE token_value = sqlc.arg(token_hash)
-  AND is_active = true
-  AND (expires_at IS NULL OR expires_at > NOW());
+-- name: ValidateAPITokenContext :one
+-- Resolves a token and its owner in one read. The owner must belong to the
+-- token's tenant. user_active and tenant_suspended are returned rather than
+-- filtered so a deactivated owner's or suspended tenant's token is refused as
+-- a deactivated account. touch_due says whether last_used_at is old enough for
+-- TouchAPITokenLastUsed to write it.
+SELECT t.id::text AS id,
+       t.user_id::text AS user_id,
+       t.tenant_id::text AS tenant_id,
+       t.permissions,
+       COALESCE(u.email::text, ''::text)::text AS email,
+       COALESCE(u.role, ''::varchar)::varchar AS role,
+       u.platform_operator,
+       EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states account
+           WHERE account.tenant_id = t.tenant_id AND account.suspended_at IS NOT NULL
+       )::boolean AS tenant_suspended,
+       COALESCE(u.is_active, false)::boolean AS user_active,
+       (t.last_used_at IS NULL OR t.last_used_at < NOW() - INTERVAL '1 minute')::boolean AS touch_due
+FROM commodore.api_tokens t
+JOIN commodore.users u ON u.id = t.user_id AND u.tenant_id = t.tenant_id
+WHERE t.token_value = sqlc.arg(token_hash)
+  AND t.is_active = true
+  AND (t.expires_at IS NULL OR t.expires_at > NOW());
 
 -- name: TouchAPITokenLastUsed :exec
+-- last_used_at has one-minute resolution, so a token polled many times a
+-- minute writes its row at most once a minute.
 UPDATE commodore.api_tokens
 SET last_used_at = NOW()
-WHERE id = sqlc.arg(token_id)::uuid;
-
--- name: GetAPITokenUserContext :one
--- is_active is returned rather than filtered so a deactivated owner's token is
--- refused as such. It is false for every user of a suspended tenant.
-SELECT COALESCE(email::text, ''::text)::text AS email,
-       COALESCE(role, ''::varchar)::varchar AS role,
-       platform_operator,
-       (COALESCE(is_active, false) AND NOT EXISTS (
-           SELECT 1 FROM commodore.tenant_account_states account
-           WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
-       ))::boolean AS is_active
-FROM commodore.users
-WHERE id = sqlc.arg(user_id)::uuid
-  AND tenant_id = sqlc.arg(tenant_id)::uuid;
+WHERE id = sqlc.arg(token_id)::uuid
+  AND tenant_id = sqlc.arg(tenant_id)::uuid
+  AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL '1 minute');
 
 -- name: InsertAPIToken :exec
 INSERT INTO commodore.api_tokens

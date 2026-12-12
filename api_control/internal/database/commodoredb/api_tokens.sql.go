@@ -33,45 +33,6 @@ func (q *Queries) CountAPITokensForUser(ctx context.Context, arg CountAPITokensF
 	return column_1, err
 }
 
-const getAPITokenUserContext = `-- name: GetAPITokenUserContext :one
-SELECT COALESCE(email::text, ''::text)::text AS email,
-       COALESCE(role, ''::varchar)::varchar AS role,
-       platform_operator,
-       (COALESCE(is_active, false) AND NOT EXISTS (
-           SELECT 1 FROM commodore.tenant_account_states account
-           WHERE account.tenant_id = users.tenant_id AND account.suspended_at IS NOT NULL
-       ))::boolean AS is_active
-FROM commodore.users
-WHERE id = $1::uuid
-  AND tenant_id = $2::uuid
-`
-
-type GetAPITokenUserContextParams struct {
-	UserID   string `db:"user_id" json:"user_id"`
-	TenantID string `db:"tenant_id" json:"tenant_id"`
-}
-
-type GetAPITokenUserContextRow struct {
-	Email            string `db:"email" json:"email"`
-	Role             string `db:"role" json:"role"`
-	PlatformOperator bool   `db:"platform_operator" json:"platform_operator"`
-	IsActive         bool   `db:"is_active" json:"is_active"`
-}
-
-// is_active is returned rather than filtered so a deactivated owner's token is
-// refused as such. It is false for every user of a suspended tenant.
-func (q *Queries) GetAPITokenUserContext(ctx context.Context, arg GetAPITokenUserContextParams) (GetAPITokenUserContextRow, error) {
-	row := q.db.QueryRowContext(ctx, getAPITokenUserContext, arg.UserID, arg.TenantID)
-	var i GetAPITokenUserContextRow
-	err := row.Scan(
-		&i.Email,
-		&i.Role,
-		&i.PlatformOperator,
-		&i.IsActive,
-	)
-	return i, err
-}
-
 const insertAPIToken = `-- name: InsertAPIToken :exec
 INSERT INTO commodore.api_tokens
     (id, tenant_id, user_id, token_value, token_name, permissions, is_active, expires_at)
@@ -421,36 +382,75 @@ const touchAPITokenLastUsed = `-- name: TouchAPITokenLastUsed :exec
 UPDATE commodore.api_tokens
 SET last_used_at = NOW()
 WHERE id = $1::uuid
+  AND tenant_id = $2::uuid
+  AND (last_used_at IS NULL OR last_used_at < NOW() - INTERVAL '1 minute')
 `
 
-func (q *Queries) TouchAPITokenLastUsed(ctx context.Context, tokenID string) error {
-	_, err := q.db.ExecContext(ctx, touchAPITokenLastUsed, tokenID)
+type TouchAPITokenLastUsedParams struct {
+	TokenID  string `db:"token_id" json:"token_id"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+// last_used_at has one-minute resolution, so a token polled many times a
+// minute writes its row at most once a minute.
+func (q *Queries) TouchAPITokenLastUsed(ctx context.Context, arg TouchAPITokenLastUsedParams) error {
+	_, err := q.db.ExecContext(ctx, touchAPITokenLastUsed, arg.TokenID, arg.TenantID)
 	return err
 }
 
-const validateAPITokenHash = `-- name: ValidateAPITokenHash :one
-SELECT id::text, user_id::text, tenant_id::text, permissions
-FROM commodore.api_tokens
-WHERE token_value = $1
-  AND is_active = true
-  AND (expires_at IS NULL OR expires_at > NOW())
+const validateAPITokenContext = `-- name: ValidateAPITokenContext :one
+SELECT t.id::text AS id,
+       t.user_id::text AS user_id,
+       t.tenant_id::text AS tenant_id,
+       t.permissions,
+       COALESCE(u.email::text, ''::text)::text AS email,
+       COALESCE(u.role, ''::varchar)::varchar AS role,
+       u.platform_operator,
+       EXISTS (
+           SELECT 1 FROM commodore.tenant_account_states account
+           WHERE account.tenant_id = t.tenant_id AND account.suspended_at IS NOT NULL
+       )::boolean AS tenant_suspended,
+       COALESCE(u.is_active, false)::boolean AS user_active,
+       (t.last_used_at IS NULL OR t.last_used_at < NOW() - INTERVAL '1 minute')::boolean AS touch_due
+FROM commodore.api_tokens t
+JOIN commodore.users u ON u.id = t.user_id AND u.tenant_id = t.tenant_id
+WHERE t.token_value = $1
+  AND t.is_active = true
+  AND (t.expires_at IS NULL OR t.expires_at > NOW())
 `
 
-type ValidateAPITokenHashRow struct {
-	ID          string   `db:"id" json:"id"`
-	UserID      string   `db:"user_id" json:"user_id"`
-	TenantID    string   `db:"tenant_id" json:"tenant_id"`
-	Permissions []string `db:"permissions" json:"permissions"`
+type ValidateAPITokenContextRow struct {
+	ID               string   `db:"id" json:"id"`
+	UserID           string   `db:"user_id" json:"user_id"`
+	TenantID         string   `db:"tenant_id" json:"tenant_id"`
+	Permissions      []string `db:"permissions" json:"permissions"`
+	Email            string   `db:"email" json:"email"`
+	Role             string   `db:"role" json:"role"`
+	PlatformOperator bool     `db:"platform_operator" json:"platform_operator"`
+	TenantSuspended  bool     `db:"tenant_suspended" json:"tenant_suspended"`
+	UserActive       bool     `db:"user_active" json:"user_active"`
+	TouchDue         bool     `db:"touch_due" json:"touch_due"`
 }
 
-func (q *Queries) ValidateAPITokenHash(ctx context.Context, tokenHash string) (ValidateAPITokenHashRow, error) {
-	row := q.db.QueryRowContext(ctx, validateAPITokenHash, tokenHash)
-	var i ValidateAPITokenHashRow
+// Resolves a token and its owner in one read. The owner must belong to the
+// token's tenant. user_active and tenant_suspended are returned rather than
+// filtered so a deactivated owner's or suspended tenant's token is refused as
+// a deactivated account. touch_due says whether last_used_at is old enough for
+// TouchAPITokenLastUsed to write it.
+func (q *Queries) ValidateAPITokenContext(ctx context.Context, tokenHash string) (ValidateAPITokenContextRow, error) {
+	row := q.db.QueryRowContext(ctx, validateAPITokenContext, tokenHash)
+	var i ValidateAPITokenContextRow
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
 		&i.TenantID,
 		pq.Array(&i.Permissions),
+		&i.Email,
+		&i.Role,
+		&i.PlatformOperator,
+		&i.TenantSuspended,
+		&i.UserActive,
+		&i.TouchDue,
 	)
 	return i, err
 }

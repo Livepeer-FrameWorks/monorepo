@@ -201,9 +201,6 @@ type Querier interface {
 	FindUserByResetToken(ctx context.Context, resetToken sql.NullString) (string, error)
 	FindUserIDByCanonicalEmail(ctx context.Context, email string) (string, error)
 	FindUserIDByEmail(ctx context.Context, email sql.NullString) (string, error)
-	// is_active is returned rather than filtered so a deactivated owner's token is
-	// refused as such. It is false for every user of a suspended tenant.
-	GetAPITokenUserContext(ctx context.Context, arg GetAPITokenUserContextParams) (GetAPITokenUserContextRow, error)
 	GetAccountEmailRecipient(ctx context.Context, arg GetAccountEmailRecipientParams) (GetAccountEmailRecipientRow, error)
 	GetAccountUserForUpdate(ctx context.Context, arg GetAccountUserForUpdateParams) (GetAccountUserForUpdateRow, error)
 	GetActiveIngestClaim(ctx context.Context, streamKey string) (GetActiveIngestClaimRow, error)
@@ -812,7 +809,9 @@ type Querier interface {
 	TenantHasLocalAccount(ctx context.Context, tenantID string) (bool, error)
 	TerminalizeArtifactCreationIntent(ctx context.Context, arg TerminalizeArtifactCreationIntentParams) (int64, error)
 	TerminalizeClaimedArtifactCreationIntent(ctx context.Context, arg TerminalizeClaimedArtifactCreationIntentParams) (int64, error)
-	TouchAPITokenLastUsed(ctx context.Context, tokenID string) error
+	// last_used_at has one-minute resolution, so a token polled many times a
+	// minute writes its row at most once a minute.
+	TouchAPITokenLastUsed(ctx context.Context, arg TouchAPITokenLastUsedParams) error
 	TouchAuthSession(ctx context.Context, arg TouchAuthSessionParams) (CommodoreAuthSession, error)
 	TouchDeviceAuthorizationPoll(ctx context.Context, id string) error
 	TouchUserLastLogin(ctx context.Context, arg TouchUserLastLoginParams) error
@@ -850,7 +849,12 @@ type Querier interface {
 	UpsertTenantMediaRetentionPolicy(ctx context.Context, arg UpsertTenantMediaRetentionPolicyParams) error
 	UpsertVodOriginalPolicy(ctx context.Context, arg UpsertVodOriginalPolicyParams) error
 	UserOwnsWallet(ctx context.Context, arg UserOwnsWalletParams) (bool, error)
-	ValidateAPITokenHash(ctx context.Context, tokenHash string) (ValidateAPITokenHashRow, error)
+	// Resolves a token and its owner in one read. The owner must belong to the
+	// token's tenant. user_active and tenant_suspended are returned rather than
+	// filtered so a deactivated owner's or suspended tenant's token is refused as
+	// a deactivated account. touch_due says whether last_used_at is old enough for
+	// TouchAPITokenLastUsed to write it.
+	ValidateAPITokenContext(ctx context.Context, tokenHash string) (ValidateAPITokenContextRow, error)
 	VerifyUserEmail(ctx context.Context, arg VerifyUserEmailParams) (int64, error)
 	// The revision moves, so a worker that lost its lease cannot settle the row.
 	WithdrawTenantIngestStop(ctx context.Context, arg WithdrawTenantIngestStopParams) error

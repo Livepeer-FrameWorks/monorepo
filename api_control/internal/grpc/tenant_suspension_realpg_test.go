@@ -666,3 +666,31 @@ func TestTenantSuspensionStop_RealPG(t *testing.T) {
 		t.Error("the suspended tenant's publisher was not stopped")
 	}
 }
+
+// Delegated calls of a tenant share one cached suspension read, so the
+// operator RPCs must clear it: a suspension refuses the next delegated call on
+// this replica, and its end admits the next one, without waiting for the TTL.
+func TestTenantSuspensionReachesDelegatedCallsAtOnce_RealPG(t *testing.T) {
+	db := startCommodoreRealPG(t)
+	f := newSuspensionFixture(t, db, suspensionWalletKeyA)
+	delegated := func() error {
+		return f.call(f.delegatedAPIToken(), commodorepb.StreamService_UpdateStream_FullMethodName, func(context.Context, any) (any, error) {
+			return nil, nil
+		})
+	}
+	if err := delegated(); err != nil {
+		t.Fatalf("delegated call before suspension: %v", err)
+	}
+	if _, err := f.server.AdminSuspendTenant(f.operator(), &commodorepb.AdminSuspendTenantRequest{TenantId: f.tenant, Reason: "cache"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := delegated(); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("delegated call right after suspension = %v, want PermissionDenied", err)
+	}
+	if _, err := f.server.AdminUnsuspendTenant(f.operator(), &commodorepb.AdminUnsuspendTenantRequest{TenantId: f.tenant, Reason: "cache"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := delegated(); err != nil {
+		t.Fatalf("delegated call right after the suspension ended: %v", err)
+	}
+}

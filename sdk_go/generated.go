@@ -29099,7 +29099,7 @@ type DeveloperTokenFields struct {
 	Permissions []string `json:"permissions"`
 	// Token status (active, revoked, expired).
 	Status string `json:"status"`
-	// When the token was last used for API access.
+	// When the token was last used for API access, to the minute: repeated use within a minute does not move it.
 	LastUsedAt *time.Time `json:"lastUsedAt"`
 	// When the token expires (null for non-expiring).
 	ExpiresAt *time.Time `json:"expiresAt"`

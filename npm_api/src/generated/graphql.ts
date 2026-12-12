@@ -1709,7 +1709,7 @@ id: string, /** Human-readable name for the token. */
 tokenName: string, /** The secret token value (only returned on creation, null thereafter). */
 tokenValue: string | null, /** List of granted permission scopes (streams:read, streams:write, etc.). */
 permissions: Array<string>, /** Token status (active, revoked, expired). */
-status: string, /** When the token was last used for API access. */
+status: string, /** When the token was last used for API access, to the minute: repeated use within a minute does not move it. */
 lastUsedAt: string | null, /** When the token expires (null for non-expiring). */
 expiresAt: string | null, /** When the token was created. */
 createdAt: string | null };
@@ -9617,7 +9617,7 @@ id: string, /** Human-readable name for the token. */
 tokenName: string, /** The secret token value (only returned on creation, null thereafter). */
 tokenValue: string | null, /** List of granted permission scopes (streams:read, streams:write, etc.). */
 permissions: Array<string>, /** Token status (active, revoked, expired). */
-status: string, /** When the token was last used for API access. */
+status: string, /** When the token was last used for API access, to the minute: repeated use within a minute does not move it. */
 lastUsedAt: string | null, /** When the token expires (null for non-expiring). */
 expiresAt: string | null, /** When the token was created. */
 createdAt: string | null }

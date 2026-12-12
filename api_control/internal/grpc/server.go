@@ -243,6 +243,8 @@ type CommodoreServer struct {
 	routeCache              map[string]*clusterRoute
 	routeCacheMu            sync.RWMutex
 	routeCacheTTL           time.Duration
+	// tenantSuspensions answers refuseSuspendedDelegation for delegated calls.
+	tenantSuspensions tenantSuspensionCache
 	// admissionRefresh collapses concurrent admission-state refreshes for the
 	// same tenant into one Quartermaster/Purser round trip.
 	admissionRefresh singleflight.Group
@@ -3434,53 +3436,40 @@ func (s *CommodoreServer) ValidateAPIToken(ctx context.Context, req *commodorepb
 	}
 
 	queries := commodoredb.New(s.db)
-	tokenRow, err := queries.ValidateAPITokenHash(ctx, hashToken(token))
-
+	// The read also answers the tenant's suspension, which primes the cache the
+	// delegated calls that follow this validation consult.
+	generation := s.tenantSuspensions.currentGeneration()
+	row, err := queries.ValidateAPITokenContext(ctx, hashToken(token))
 	if errors.Is(err, sql.ErrNoRows) {
-		return &commodorepb.ValidateAPITokenResponse{Valid: false}, nil
-	}
-
-	if err != nil {
-		s.logger.WithFields(logging.Fields{
-			"error": err,
-		}).Error("Database error validating API token")
-		return nil, status.Errorf(codes.Internal, "database error: %v", err)
-	}
-
-	// Update last used timestamp (best effort)
-	if updateErr := queries.TouchAPITokenLastUsed(ctx, tokenRow.ID); updateErr != nil {
-		s.logger.WithError(updateErr).Debug("Failed to update API token last_used_at")
-	}
-
-	// Look up user email, role, and platform-operator grant for context.
-	// Filter by the token's tenant too (defense in depth: the user must belong
-	// to the tenant the token is scoped to).
-	userRow, err := queries.GetAPITokenUserContext(ctx, commodoredb.GetAPITokenUserContextParams{
-		UserID: tokenRow.UserID, TenantID: tokenRow.TenantID,
-	})
-	if errors.Is(err, sql.ErrNoRows) {
+		// No active, unexpired token, or its owner is gone from its tenant.
 		return &commodorepb.ValidateAPITokenResponse{Valid: false}, nil
 	}
 	if err != nil {
-		s.logger.WithFields(logging.Fields{
-			"user_id": tokenRow.UserID,
-			"error":   err,
-		}).Error("Failed to fetch user details for API token")
-		return nil, status.Errorf(codes.Internal, "database error: %v", err)
+		return nil, failRequest(ctx, s.logger.WithField("operation", "validate_api_token"), err,
+			"Database error validating API token", status.Error(codes.Internal, "database error"))
 	}
-	if !userRow.IsActive {
+	s.tenantSuspensions.store(row.TenantID, row.TenantSuspended, generation)
+
+	if row.TouchDue {
+		if updateErr := queries.TouchAPITokenLastUsed(ctx, commodoredb.TouchAPITokenLastUsedParams{
+			TokenID: row.ID, TenantID: row.TenantID,
+		}); updateErr != nil {
+			s.logger.WithError(updateErr).Debug("Failed to update API token last_used_at")
+		}
+	}
+	if !row.UserActive || row.TenantSuspended {
 		return &commodorepb.ValidateAPITokenResponse{Valid: false, AccountDeactivated: true}, nil
 	}
 
 	return &commodorepb.ValidateAPITokenResponse{
 		Valid:            true,
-		UserId:           tokenRow.UserID,
-		TenantId:         tokenRow.TenantID,
-		Email:            userRow.Email,
-		Role:             userRow.Role,
-		Permissions:      tokenRow.Permissions,
-		TokenId:          tokenRow.ID,
-		PlatformOperator: userRow.PlatformOperator,
+		UserId:           row.UserID,
+		TenantId:         row.TenantID,
+		Email:            row.Email,
+		Role:             row.Role,
+		Permissions:      row.Permissions,
+		TokenId:          row.ID,
+		PlatformOperator: row.PlatformOperator,
 	}, nil
 }
 
@@ -11148,6 +11137,7 @@ func (s *CommodoreServer) InvalidateTenantCache(ctx context.Context, req *foghor
 	if req.TenantId == "" {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id is required")
 	}
+	s.tenantSuspensions.invalidate(req.TenantId)
 
 	s.logger.WithFields(logging.Fields{
 		"tenant_id": req.TenantId,

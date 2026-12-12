@@ -112,11 +112,13 @@ func (f *suspensionFixture) service() context.Context {
 }
 
 // setSuspended writes the state directly, so a refusal below can only come
-// from reading it.
+// from reading it. It clears the server's suspension cache the way
+// AdminSuspendTenant and AdminUnsuspendTenant do after writing it.
 func (f *suspensionFixture) setSuspended(suspended bool) {
 	f.t.Helper()
 	f.exec(`INSERT INTO commodore.tenant_account_states(tenant_id) VALUES($1) ON CONFLICT (tenant_id) DO NOTHING`, f.tenant)
 	f.exec(`UPDATE commodore.tenant_account_states SET suspended_at=CASE WHEN $2::boolean THEN NOW() END WHERE tenant_id=$1`, f.tenant, suspended)
+	f.server.tenantSuspensions.invalidate(f.tenant)
 }
 
 // walletProof is a signed, stored, single-use sign-in challenge.

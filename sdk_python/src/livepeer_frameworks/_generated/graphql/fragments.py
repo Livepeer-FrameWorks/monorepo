@@ -5716,9 +5716,10 @@ class DeveloperToken(BaseModel):
     status: str = Field(description="Token status (active, revoked, expired).")
     "Token status (active, revoked, expired)."
     last_used_at: Optional[datetime] = Field(
-        alias="lastUsedAt", description="When the token was last used for API access."
+        alias="lastUsedAt",
+        description="When the token was last used for API access, to the minute: repeated use within a minute does not move it.",
     )
-    "When the token was last used for API access."
+    "When the token was last used for API access, to the minute: repeated use within a minute does not move it."
     expires_at: Optional[datetime] = Field(
         alias="expiresAt", description="When the token expires (null for non-expiring)."
     )

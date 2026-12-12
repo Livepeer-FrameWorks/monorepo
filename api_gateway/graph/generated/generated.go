@@ -35396,7 +35396,7 @@ type DeveloperToken {
   permissions: [String!]!
   "Token status (active, revoked, expired)."
   status: String!
-  "When the token was last used for API access."
+  "When the token was last used for API access, to the minute: repeated use within a minute does not move it."
   lastUsedAt: Time
   "When the token expires (null for non-expiring)."
   expiresAt: Time
