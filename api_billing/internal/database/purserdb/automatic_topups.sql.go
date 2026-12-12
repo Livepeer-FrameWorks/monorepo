@@ -7,6 +7,7 @@ package purserdb
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"time"
 )
@@ -357,6 +358,36 @@ func (q *Queries) InsertAutomaticTopupAttempt(ctx context.Context, arg InsertAut
 		arg.PaymentMethodID,
 		arg.Profile,
 		arg.Consent,
+	)
+	return err
+}
+
+const insertAutomaticTopupResolution = `-- name: InsertAutomaticTopupResolution :exec
+INSERT INTO purser.automatic_topup_resolutions(tenant_id,attempt_id,actor_id,reason,outcome,provider_payment_id,detail)
+VALUES($1::text::uuid,$2::text::uuid,$3::text::uuid,
+ $4::text,$5::text,NULLIF($6::text,''),$7::text)
+`
+
+type InsertAutomaticTopupResolutionParams struct {
+	TenantID          string         `db:"tenant_id" json:"tenant_id"`
+	AttemptID         string         `db:"attempt_id" json:"attempt_id"`
+	ActorID           sql.NullString `db:"actor_id" json:"actor_id"`
+	Reason            string         `db:"reason" json:"reason"`
+	Outcome           string         `db:"outcome" json:"outcome"`
+	ProviderPaymentID string         `db:"provider_payment_id" json:"provider_payment_id"`
+	Detail            string         `db:"detail" json:"detail"`
+}
+
+// Records one staff resolution of a held attempt.
+func (q *Queries) InsertAutomaticTopupResolution(ctx context.Context, arg InsertAutomaticTopupResolutionParams) error {
+	_, err := q.db.ExecContext(ctx, insertAutomaticTopupResolution,
+		arg.TenantID,
+		arg.AttemptID,
+		arg.ActorID,
+		arg.Reason,
+		arg.Outcome,
+		arg.ProviderPaymentID,
+		arg.Detail,
 	)
 	return err
 }

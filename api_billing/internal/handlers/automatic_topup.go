@@ -447,8 +447,10 @@ type AutomaticTopupResolution struct {
 const automaticTopupInFlightWindow = time.Hour
 
 // ResolveHeldAutomaticTopup settles, fails or keeps the tenant's held attempt from a read-only Stripe lookup. The
-// wallet is credited only for a capture Stripe reports; nothing is created or changed at Stripe.
-func (s *Service) ResolveHeldAutomaticTopup(ctx context.Context, tenant, actor string) (AutomaticTopupResolution, error) {
+// wallet is credited only for a capture Stripe reports; nothing is created or changed at Stripe. Every resolution of a
+// held attempt is stored as its own automatic_topup_resolutions record naming actorID (a user UUID, or empty for an
+// unidentified caller), the reason and the outcome; a release writes it in the same transaction.
+func (s *Service) ResolveHeldAutomaticTopup(ctx context.Context, tenant, actorID, reason string) (AutomaticTopupResolution, error) {
 	held, err := purserdb.New(s.db).GetHeldAutomaticTopupAttempt(ctx, tenant)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AutomaticTopupResolution{Outcome: "none", Detail: "No automatic top-up is held for review."}, nil
@@ -465,23 +467,38 @@ func (s *Service) ResolveHeldAutomaticTopup(ctx context.Context, tenant, actor s
 	if err != nil {
 		return out, fmt.Errorf("stripe payment lookup: %w", err)
 	}
-	log := s.logger.WithField("tenant_id", tenant).WithField("attempt_id", row.ID).WithField("actor", actor)
+	actor := sql.NullString{}
+	if _, parseErr := uuid.Parse(actorID); parseErr == nil {
+		actor = sql.NullString{String: actorID, Valid: true}
+	}
+	record := func(q *purserdb.Queries) error {
+		if err := q.InsertAutomaticTopupResolution(ctx, purserdb.InsertAutomaticTopupResolutionParams{
+			TenantID: tenant, AttemptID: row.ID, ActorID: actor, Reason: reason,
+			Outcome: out.Outcome, ProviderPaymentID: out.ProviderPaymentID, Detail: out.Detail,
+		}); err != nil {
+			return fmt.Errorf("record staff resolution: %w", err)
+		}
+		return nil
+	}
+	log := s.logger.WithField("tenant_id", tenant).WithField("attempt_id", row.ID).WithField("actor_id", actorID)
 	switch {
 	case found == nil && time.Since(row.CreatedAt) < automaticTopupInFlightWindow:
 		out.Outcome = "held"
 		out.Detail = "Stripe holds no payment for this attempt yet and its charge request may still be in flight; resolve again after " + row.CreatedAt.Add(automaticTopupInFlightWindow).UTC().Format(time.RFC3339) + "."
-		return out, nil
+		if err := record(purserdb.New(s.db)); err != nil {
+			return out, err
+		}
 	case found == nil:
-		if err := s.releaseHeldAutomaticTopup(ctx, row, row.ProviderPaymentID); err != nil {
-			return out, err
-		}
 		out.Outcome, out.Detail = "failed", "Stripe holds no payment for this attempt; its reservation was released and nothing was credited."
-	case found.Status == "failed":
-		if err := s.releaseHeldAutomaticTopup(ctx, row, found.PaymentIntentID); err != nil {
+		if err := s.releaseHeldAutomaticTopup(ctx, row, row.ProviderPaymentID, record); err != nil {
 			return out, err
 		}
+	case found.Status == "failed":
 		out.ProviderPaymentID = found.PaymentIntentID
 		out.Outcome, out.Detail = "failed", "Stripe cancelled this payment; its reservation was released and nothing was credited."
+		if err := s.releaseHeldAutomaticTopup(ctx, row, found.PaymentIntentID, record); err != nil {
+			return out, err
+		}
 	default:
 		out.ProviderPaymentID = found.PaymentIntentID
 		if err := purserdb.New(s.db).UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: row.ID, Status: "needs_review", ProviderPaymentID: found.PaymentIntentID}); err != nil {
@@ -490,25 +507,36 @@ func (s *Service) ResolveHeldAutomaticTopup(ctx context.Context, tenant, actor s
 		if found.Status != "succeeded" || found.AmountReceived != row.GrossAmountMinor {
 			out.Outcome = "held"
 			out.Detail = fmt.Sprintf("Stripe reports the payment as %s with %d of %d %s received; it stays held.", found.Status, found.AmountReceived, row.GrossAmountMinor, row.Currency)
-			return out, nil
+			if err := record(purserdb.New(s.db)); err != nil {
+				return out, err
+			}
+			break
 		}
 		if err := s.settleAutomaticTopup(ctx, automaticTopupReceipt{TenantID: tenant, TopupID: row.TopupID, PaymentID: found.PaymentIntentID, AttemptID: row.ID, CustomerID: row.CustomerID, PaymentMethodID: row.PaymentMethodID, AmountMinor: row.GrossAmountMinor, Currency: row.Currency}); err != nil {
 			return out, err
 		}
 		out.Outcome, out.Detail = "settled", "Stripe captured this payment; the wallet was credited."
+		// The settlement is the shared webhook path and runs its own transaction, so the record follows it.
+		if err := record(purserdb.New(s.db)); err != nil {
+			return out, err
+		}
 	}
 	log.WithField("outcome", out.Outcome).Info("Held automatic top-up resolved by staff")
 	return out, nil
 }
 
-// releaseHeldAutomaticTopup fails a held attempt that Stripe holds no capture for and releases its pending top-up.
-func (s *Service) releaseHeldAutomaticTopup(ctx context.Context, row purserdb.GetAutomaticTopupAttemptRow, payment string) error {
+// releaseHeldAutomaticTopup fails a held attempt that Stripe holds no capture for, releases its pending top-up and
+// writes the staff resolution record in the same transaction.
+func (s *Service) releaseHeldAutomaticTopup(ctx context.Context, row purserdb.GetAutomaticTopupAttemptRow, payment string, record func(*purserdb.Queries) error) error {
 	return database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		q := purserdb.New(tx)
 		if err := q.CancelAutomaticTopupPendingFunding(ctx, purserdb.CancelAutomaticTopupPendingFundingParams{TenantID: row.TenantID, TopupID: row.TopupID}); err != nil {
 			return err
 		}
-		return q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: row.TenantID, AttemptID: row.ID, Status: "failed", ProviderPaymentID: payment})
+		if err := q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: row.TenantID, AttemptID: row.ID, Status: "failed", ProviderPaymentID: payment}); err != nil {
+			return err
+		}
+		return record(q)
 	})
 }
 

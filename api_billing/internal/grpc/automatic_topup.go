@@ -82,7 +82,7 @@ func (s *PurserServer) AdminResolveAutomaticTopup(ctx context.Context, req *purs
 	if s.billing == nil {
 		return nil, status.Error(codes.Unavailable, "billing service unavailable")
 	}
-	out, err := s.billing.ResolveHeldAutomaticTopup(ctx, req.TenantId, "operator:"+middleware.GetUserID(ctx)+": "+strings.TrimSpace(req.Reason))
+	out, err := s.billing.ResolveHeldAutomaticTopup(ctx, req.TenantId, middleware.GetUserID(ctx), strings.TrimSpace(req.Reason))
 	if err != nil {
 		s.logger.WithError(err).WithField("tenant_id", req.TenantId).Error("Held automatic top-up not resolved")
 		return nil, status.Errorf(codes.FailedPrecondition, "held automatic top-up not resolved: %v", err)

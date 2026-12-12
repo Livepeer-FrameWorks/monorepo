@@ -14,6 +14,7 @@ import (
 // read-only Stripe lookup returns. Only a capture credits the wallet; a recent attempt without a payment stays held
 // because its request may still be in flight; an older one without a payment releases its reservation.
 func TestResolveHeldAutomaticTopupSettlesOnlyWithProviderEvidence_RealPG(t *testing.T) {
+	const resolveStaff = "5d6f7a8b-1c2d-4e3f-9a0b-c1d2e3f4a5b6"
 	for _, tc := range []struct {
 		name        string
 		age         time.Duration
@@ -75,7 +76,7 @@ func TestResolveHeldAutomaticTopupSettlesOnlyWithProviderEvidence_RealPG(t *test
 				return 200, map[string]any{"object": "list", "url": "/v1/payment_intents", "has_more": false, "data": listed}
 			})
 
-			got, err := tenant.svc.ResolveHeldAutomaticTopup(ctx, tenant.id, "operator:staff-1: checked with the customer")
+			got, err := tenant.svc.ResolveHeldAutomaticTopup(ctx, tenant.id, resolveStaff, "checked with the customer")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -100,8 +101,18 @@ func TestResolveHeldAutomaticTopupSettlesOnlyWithProviderEvidence_RealPG(t *test
 			if balance := admissionBalanceCents(t, db, tenant.id); balance != tc.wantBalance {
 				t.Fatalf("balance is %d, want %d", balance, tc.wantBalance)
 			}
+			// Each staff resolution is its own record: who resolved it, why, and what it did.
+			var records int
+			var outcome, actor, reason, payment, detail string
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) OVER (), outcome, COALESCE(actor_id::text,''), reason, COALESCE(provider_payment_id,''), detail
+FROM purser.automatic_topup_resolutions WHERE tenant_id=$1 AND attempt_id=$2`, tenant.id, attempt).Scan(&records, &outcome, &actor, &reason, &payment, &detail); err != nil {
+				t.Fatalf("read the staff resolution record: %v", err)
+			}
+			if records != 1 || outcome != tc.wantOutcome || actor != resolveStaff || reason != "checked with the customer" || payment != got.ProviderPaymentID || detail != got.Detail {
+				t.Fatalf("resolution record = %d rows, %s by %q for %q, payment %q, detail %q; want one %s by %s", records, outcome, actor, reason, payment, detail, tc.wantOutcome, resolveStaff)
+			}
 
-			none, err := tenant.svc.ResolveHeldAutomaticTopup(ctx, uuid.NewString(), "operator:staff-1: nothing held")
+			none, err := tenant.svc.ResolveHeldAutomaticTopup(ctx, uuid.NewString(), resolveStaff, "nothing held")
 			if err != nil || none.Outcome != "none" {
 				t.Fatalf("a tenant with nothing held resolved to %+v, %v", none, err)
 			}

@@ -37,6 +37,7 @@ colocated_tables:
   - public._schema_baseline
 distributed_tables:
   - purser.automatic_topup_attempts
+  - purser.automatic_topup_resolutions
   - purser.operator_invoice_refunds
   - purser.media_recovery_expiries
   # Retained purchase receipts grow with paid tier upgrades.

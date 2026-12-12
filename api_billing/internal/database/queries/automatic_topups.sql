@@ -102,3 +102,9 @@ AND intent.status NOT IN ('succeeded','cancelled','terminal_failed');
 
 -- name: HasAutomaticTopupReconciliationHold :one
 SELECT EXISTS(SELECT 1 FROM purser.automatic_topup_attempts WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND status='needs_review')::boolean AS held;
+
+-- name: InsertAutomaticTopupResolution :exec
+-- Records one staff resolution of a held attempt.
+INSERT INTO purser.automatic_topup_resolutions(tenant_id,attempt_id,actor_id,reason,outcome,provider_payment_id,detail)
+VALUES(sqlc.arg(tenant_id)::text::uuid,sqlc.arg(attempt_id)::text::uuid,sqlc.narg(actor_id)::text::uuid,
+ sqlc.arg(reason)::text,sqlc.arg(outcome)::text,NULLIF(sqlc.arg(provider_payment_id)::text,''),sqlc.arg(detail)::text);

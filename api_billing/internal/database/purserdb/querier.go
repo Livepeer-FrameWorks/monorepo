@@ -655,6 +655,8 @@ type Querier interface {
 	InitializePrepaidBalanceRow(ctx context.Context, arg InitializePrepaidBalanceRowParams) (int64, error)
 	InitializeRotatedHDWalletState(ctx context.Context, arg InitializeRotatedHDWalletStateParams) error
 	InsertAutomaticTopupAttempt(ctx context.Context, arg InsertAutomaticTopupAttemptParams) error
+	// Records one staff resolution of a held attempt.
+	InsertAutomaticTopupResolution(ctx context.Context, arg InsertAutomaticTopupResolutionParams) error
 	InsertBalanceTransaction(ctx context.Context, arg InsertBalanceTransactionParams) error
 	// amount is what the invoice collects: the base fee less any credit for the
 	// unused share of the previous period's base fee, never below zero.
