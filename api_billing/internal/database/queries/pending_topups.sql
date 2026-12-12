@@ -5,7 +5,9 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(created_at, TIMESTAMPTZ 'epoch') AS created_at,
        COALESCE(updated_at, TIMESTAMPTZ 'epoch') AS updated_at,
        original_amount_cents, original_currency::text AS original_currency, eur_amount_cents,
-       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date
+       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date,
+       COALESCE(card_brand, '')::text AS card_brand, COALESCE(card_last4, '')::text AS card_last4,
+       COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
 WHERE id = sqlc.arg(topup_id)::text::uuid;
 
@@ -16,7 +18,9 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(created_at, TIMESTAMPTZ 'epoch') AS created_at,
        COALESCE(updated_at, TIMESTAMPTZ 'epoch') AS updated_at,
        original_amount_cents, original_currency::text AS original_currency, eur_amount_cents,
-       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date
+       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date,
+       COALESCE(card_brand, '')::text AS card_brand, COALESCE(card_last4, '')::text AS card_last4,
+       COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
 WHERE provider = sqlc.arg(provider) AND checkout_id = sqlc.arg(checkout_id);
 
@@ -27,7 +31,9 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(created_at, TIMESTAMPTZ 'epoch') AS created_at,
        COALESCE(updated_at, TIMESTAMPTZ 'epoch') AS updated_at,
        original_amount_cents, original_currency::text AS original_currency, eur_amount_cents,
-       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date
+       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date,
+       COALESCE(card_brand, '')::text AS card_brand, COALESCE(card_last4, '')::text AS card_last4,
+       COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND (NOT sqlc.arg(filter_status)::boolean OR status = sqlc.arg(status))
@@ -97,3 +103,16 @@ FROM purser.crypto_wallets
 WHERE id = sqlc.arg(topup_id)::text::uuid
   AND purpose = 'prepaid'
   AND (NOT sqlc.arg(enforce_tenant)::boolean OR tenant_id = sqlc.arg(tenant_id)::text::uuid);
+
+-- name: RecordPendingTopupCard :execrows
+-- Records once the card a Stripe top-up was paid with, from the charge Stripe
+-- reports for its PaymentIntent. A top-up that already has a card keeps it.
+UPDATE purser.pending_topups
+SET card_brand = sqlc.arg(card_brand), card_last4 = sqlc.arg(card_last4),
+    card_exp_month = NULLIF(sqlc.arg(card_exp_month)::smallint, 0),
+    card_exp_year = NULLIF(sqlc.arg(card_exp_year)::smallint, 0),
+    updated_at = NOW()
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND provider = 'stripe'
+  AND provider_payment_id = sqlc.arg(provider_payment_id)
+  AND card_last4 IS NULL;

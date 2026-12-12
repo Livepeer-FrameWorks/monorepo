@@ -217,6 +217,7 @@ func TestGetPendingTopupByIDAndNotFound(t *testing.T) {
 		"id", "tenant_id", "provider", "checkout_id", "amount_cents", "currency",
 		"status", "expires_at", "completed_at", "balance_transaction_id", "created_at", "updated_at",
 		"original_amount_cents", "original_currency", "eur_amount_cents", "fx_units_per_eur", "fx_source", "fx_reference_date",
+		"card_brand", "card_last4", "card_exp_month", "card_exp_year",
 	}
 
 	t.Run("by id maps row", func(t *testing.T) {
@@ -228,7 +229,7 @@ func TestGetPendingTopupByIDAndNotFound(t *testing.T) {
 			WithArgs(topupID).
 			WillReturnRows(sqlmock.NewRows(topupCols).
 				AddRow(topupID, tenantID, "stripe", "cs_1", int64(2000), "USD", "pending", now, nil, nil, now, now,
-					int64(2000), "USD", int64(1818), "1.1000000000", "ecb", now))
+					int64(2000), "USD", int64(1818), "1.1000000000", "ecb", now, "", "", 0, 0))
 
 		resp, err := s.GetPendingTopup(context.Background(), &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: topupID}})
 		if err != nil {

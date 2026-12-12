@@ -5678,6 +5678,7 @@ func (s *PurserServer) GetPendingTopup(ctx context.Context, req *purserpb.GetPen
 		topup = pendingTopupFromFields(row.ID, row.TenantID, row.Provider, row.CheckoutID, row.AmountCents,
 			row.Currency, row.Status, row.ExpiresAt, row.CompletedAt, row.BalanceTransactionID, row.CreatedAt, row.UpdatedAt)
 		topup.Fx = fxConversionProto(row.OriginalAmountCents, row.OriginalCurrency, row.EurAmountCents, row.FxUnitsPerEur, row.FxSource, row.FxReferenceDate)
+		topup.Card = paymentCardProto(row.CardBrand, row.CardLast4, row.CardExpMonth, row.CardExpYear)
 	} else if req.GetCheckoutId() != "" && req.GetProvider() != "" {
 		var row purserdb.GetPendingTopupByCheckoutRow
 		row, err = queries.GetPendingTopupByCheckout(ctx, purserdb.GetPendingTopupByCheckoutParams{
@@ -5686,6 +5687,7 @@ func (s *PurserServer) GetPendingTopup(ctx context.Context, req *purserpb.GetPen
 		topup = pendingTopupFromFields(row.ID, row.TenantID, row.Provider, row.CheckoutID, row.AmountCents,
 			row.Currency, row.Status, row.ExpiresAt, row.CompletedAt, row.BalanceTransactionID, row.CreatedAt, row.UpdatedAt)
 		topup.Fx = fxConversionProto(row.OriginalAmountCents, row.OriginalCurrency, row.EurAmountCents, row.FxUnitsPerEur, row.FxSource, row.FxReferenceDate)
+		topup.Card = paymentCardProto(row.CardBrand, row.CardLast4, row.CardExpMonth, row.CardExpYear)
 	} else {
 		return nil, status.Error(codes.InvalidArgument, "topup_id or (provider + checkout_id) required")
 	}
@@ -5720,12 +5722,22 @@ func (s *PurserServer) ListPendingTopups(ctx context.Context, req *purserpb.List
 		topup := pendingTopupFromFields(row.ID, row.TenantID, row.Provider, row.CheckoutID, row.AmountCents,
 			row.Currency, row.Status, row.ExpiresAt, row.CompletedAt, row.BalanceTransactionID, row.CreatedAt, row.UpdatedAt)
 		topup.Fx = fxConversionProto(row.OriginalAmountCents, row.OriginalCurrency, row.EurAmountCents, row.FxUnitsPerEur, row.FxSource, row.FxReferenceDate)
+		topup.Card = paymentCardProto(row.CardBrand, row.CardLast4, row.CardExpMonth, row.CardExpYear)
 		topups = append(topups, topup)
 	}
 
 	return &purserpb.ListPendingTopupsResponse{
 		Topups: topups,
 	}, nil
+}
+
+// paymentCardProto returns the stored card of a top-up, or nil when none was
+// recorded.
+func paymentCardProto(brand, last4 string, expMonth, expYear int32) *purserpb.PaymentCard {
+	if last4 == "" {
+		return nil
+	}
+	return &purserpb.PaymentCard{Brand: brand, Last4: last4, ExpMonth: expMonth, ExpYear: expYear}
 }
 
 func pendingTopupFromFields(

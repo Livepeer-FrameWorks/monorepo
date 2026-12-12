@@ -1091,6 +1091,9 @@ type Querier interface {
 	RecordOperatorGrantExpiryFailure(ctx context.Context, arg RecordOperatorGrantExpiryFailureParams) error
 	RecordOperatorGrantNoticeFailure(ctx context.Context, arg RecordOperatorGrantNoticeFailureParams) error
 	RecordOperatorInvoiceRefundError(ctx context.Context, arg RecordOperatorInvoiceRefundErrorParams) error
+	// Records once the card a Stripe top-up was paid with, from the charge Stripe
+	// reports for its PaymentIntent. A top-up that already has a card keeps it.
+	RecordPendingTopupCard(ctx context.Context, arg RecordPendingTopupCardParams) (int64, error)
 	RecordPermanentVIESFault(ctx context.Context, arg RecordPermanentVIESFaultParams) error
 	// A polled provider conflict is durable operator work before its scan cursor advances.
 	RecordPolledSettlementConflict(ctx context.Context, arg RecordPolledSettlementConflictParams) (uuid.UUID, error)

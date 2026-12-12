@@ -1933,7 +1933,16 @@ type StripeChargeObject struct {
 	Refunded       bool   `json:"refunded"`
 	DisputeID      string `json:"dispute"`
 	BalanceTxn     string `json:"balance_transaction"`
-	Refunds        struct {
+	// PaymentMethodDetails carries the card of a card charge.
+	PaymentMethodDetails struct {
+		Card *struct {
+			Brand    string `json:"brand"`
+			Last4    string `json:"last4"`
+			ExpMonth int64  `json:"exp_month"`
+			ExpYear  int64  `json:"exp_year"`
+		} `json:"card"`
+	} `json:"payment_method_details"`
+	Refunds struct {
 		Data []struct {
 			ID       string `json:"id"`
 			Amount   int64  `json:"amount"`

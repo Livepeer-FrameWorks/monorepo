@@ -137,6 +137,12 @@ Native evidence is committed before EUR valuation. A same-currency
 provider settlement needs no provider exchange rate, regardless of the ledger
 currency.
 
+The same Stripe charge that settles a top-up (the `charge.updated` object, or the
+PaymentIntent's `latest_charge` on a settlement retry) carries the card it was
+paid with. Purser stores its brand, last four digits and expiry once on the
+top-up (`pending_topups.card_*`), and `GetPendingTopup` / `ListPendingTopups`
+return it as `card`. Mollie top-ups record no card.
+
 The separate EUR fields are a reference valuation using the existing ECB rate
 for the transaction's UTC date (maximum reference age five days). They do not
 assert that the provider converted cash into EUR. Gross and fee are rounded once;

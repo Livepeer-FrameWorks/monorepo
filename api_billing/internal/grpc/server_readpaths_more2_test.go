@@ -133,11 +133,12 @@ func TestListPendingTopupsMapsRowsAndNulls(t *testing.T) {
 		"id", "tenant_id", "provider", "checkout_id", "amount_cents", "currency",
 		"status", "expires_at", "completed_at", "balance_transaction_id", "created_at", "updated_at",
 		"original_amount_cents", "original_currency", "eur_amount_cents", "fx_units_per_eur", "fx_source", "fx_reference_date",
+		"card_brand", "card_last4", "card_exp_month", "card_exp_year",
 	}).
 		AddRow(firstID, tenantID, "stripe", "cs_1", int64(2000), "GBP", "pending", now, nil, nil, now, now,
-			int64(2000), "GBP", int64(2353), "0.8500000000", "ecb", now).
+			int64(2000), "GBP", int64(2353), "0.8500000000", "ecb", now, "", "", 0, 0).
 		AddRow(secondID, tenantID, "stripe", "cs_2", int64(500), "EUR", "completed", now, now, balanceTransactionID, now, now,
-			int64(500), "EUR", int64(500), "1.0000000000", "identity", now)
+			int64(500), "EUR", int64(500), "1.0000000000", "identity", now, "visa", "4242", 12, 2030)
 
 	mock.ExpectQuery(`FROM purser\.pending_topups\s+WHERE tenant_id = \$1`).
 		WithArgs(tenantID, false, "").
@@ -158,6 +159,9 @@ func TestListPendingTopupsMapsRowsAndNulls(t *testing.T) {
 	if resp.Topups[1].CompletedAt == nil || resp.Topups[1].GetBalanceTransactionId() != balanceTransactionID {
 		t.Fatalf("completed topup refs not mapped: %+v", resp.Topups[1])
 	}
+	if resp.Topups[0].Card != nil || resp.Topups[1].GetCard().GetLast4() != "4242" || resp.Topups[1].GetCard().GetExpYear() != 2030 {
+		t.Fatalf("cards not mapped: %+v / %+v", resp.Topups[0].Card, resp.Topups[1].Card)
+	}
 	if fx := resp.Topups[0].GetFx(); fx.GetOriginalCurrency() != "GBP" || fx.GetEurAmountCents() != 2353 || fx.GetUnitsPerEur() != "0.85" || fx.GetSource() != "ecb" {
 		t.Fatalf("GBP topup FX not mapped: %+v", fx)
 	}
@@ -175,6 +179,7 @@ func TestListPendingTopupsStatusFilterPassesArg(t *testing.T) {
 			"id", "tenant_id", "provider", "checkout_id", "amount_cents", "currency",
 			"status", "expires_at", "completed_at", "balance_transaction_id", "created_at", "updated_at",
 			"original_amount_cents", "original_currency", "eur_amount_cents", "fx_units_per_eur", "fx_source", "fx_reference_date",
+			"card_brand", "card_last4", "card_exp_month", "card_exp_year",
 		}))
 
 	resp, err := s.ListPendingTopups(context.Background(), &purserpb.ListPendingTopupsRequest{TenantId: tenantID, Status: &st})

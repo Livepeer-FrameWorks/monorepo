@@ -54,7 +54,9 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(created_at, TIMESTAMPTZ 'epoch') AS created_at,
        COALESCE(updated_at, TIMESTAMPTZ 'epoch') AS updated_at,
        original_amount_cents, original_currency::text AS original_currency, eur_amount_cents,
-       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date
+       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date,
+       COALESCE(card_brand, '')::text AS card_brand, COALESCE(card_last4, '')::text AS card_last4,
+       COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
 WHERE provider = $1 AND checkout_id = $2
 `
@@ -83,6 +85,10 @@ type GetPendingTopupByCheckoutRow struct {
 	FxUnitsPerEur        string        `db:"fx_units_per_eur" json:"fx_units_per_eur"`
 	FxSource             string        `db:"fx_source" json:"fx_source"`
 	FxReferenceDate      time.Time     `db:"fx_reference_date" json:"fx_reference_date"`
+	CardBrand            string        `db:"card_brand" json:"card_brand"`
+	CardLast4            string        `db:"card_last4" json:"card_last4"`
+	CardExpMonth         int32         `db:"card_exp_month" json:"card_exp_month"`
+	CardExpYear          int32         `db:"card_exp_year" json:"card_exp_year"`
 }
 
 func (q *Queries) GetPendingTopupByCheckout(ctx context.Context, arg GetPendingTopupByCheckoutParams) (GetPendingTopupByCheckoutRow, error) {
@@ -107,6 +113,10 @@ func (q *Queries) GetPendingTopupByCheckout(ctx context.Context, arg GetPendingT
 		&i.FxUnitsPerEur,
 		&i.FxSource,
 		&i.FxReferenceDate,
+		&i.CardBrand,
+		&i.CardLast4,
+		&i.CardExpMonth,
+		&i.CardExpYear,
 	)
 	return i, err
 }
@@ -118,7 +128,9 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(created_at, TIMESTAMPTZ 'epoch') AS created_at,
        COALESCE(updated_at, TIMESTAMPTZ 'epoch') AS updated_at,
        original_amount_cents, original_currency::text AS original_currency, eur_amount_cents,
-       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date
+       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date,
+       COALESCE(card_brand, '')::text AS card_brand, COALESCE(card_last4, '')::text AS card_last4,
+       COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
 WHERE id = $1::text::uuid
 `
@@ -142,6 +154,10 @@ type GetPendingTopupByIDRow struct {
 	FxUnitsPerEur        string        `db:"fx_units_per_eur" json:"fx_units_per_eur"`
 	FxSource             string        `db:"fx_source" json:"fx_source"`
 	FxReferenceDate      time.Time     `db:"fx_reference_date" json:"fx_reference_date"`
+	CardBrand            string        `db:"card_brand" json:"card_brand"`
+	CardLast4            string        `db:"card_last4" json:"card_last4"`
+	CardExpMonth         int32         `db:"card_exp_month" json:"card_exp_month"`
+	CardExpYear          int32         `db:"card_exp_year" json:"card_exp_year"`
 }
 
 func (q *Queries) GetPendingTopupByID(ctx context.Context, topupID string) (GetPendingTopupByIDRow, error) {
@@ -166,6 +182,10 @@ func (q *Queries) GetPendingTopupByID(ctx context.Context, topupID string) (GetP
 		&i.FxUnitsPerEur,
 		&i.FxSource,
 		&i.FxReferenceDate,
+		&i.CardBrand,
+		&i.CardLast4,
+		&i.CardExpMonth,
+		&i.CardExpYear,
 	)
 	return i, err
 }
@@ -314,7 +334,9 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(created_at, TIMESTAMPTZ 'epoch') AS created_at,
        COALESCE(updated_at, TIMESTAMPTZ 'epoch') AS updated_at,
        original_amount_cents, original_currency::text AS original_currency, eur_amount_cents,
-       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date
+       fx_units_per_eur::text AS fx_units_per_eur, fx_source, fx_reference_date,
+       COALESCE(card_brand, '')::text AS card_brand, COALESCE(card_last4, '')::text AS card_last4,
+       COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
 WHERE tenant_id = $1::text::uuid
   AND (NOT $2::boolean OR status = $3)
@@ -347,6 +369,10 @@ type ListPendingTopupsRow struct {
 	FxUnitsPerEur        string        `db:"fx_units_per_eur" json:"fx_units_per_eur"`
 	FxSource             string        `db:"fx_source" json:"fx_source"`
 	FxReferenceDate      time.Time     `db:"fx_reference_date" json:"fx_reference_date"`
+	CardBrand            string        `db:"card_brand" json:"card_brand"`
+	CardLast4            string        `db:"card_last4" json:"card_last4"`
+	CardExpMonth         int32         `db:"card_exp_month" json:"card_exp_month"`
+	CardExpYear          int32         `db:"card_exp_year" json:"card_exp_year"`
 }
 
 func (q *Queries) ListPendingTopups(ctx context.Context, arg ListPendingTopupsParams) ([]ListPendingTopupsRow, error) {
@@ -377,6 +403,10 @@ func (q *Queries) ListPendingTopups(ctx context.Context, arg ListPendingTopupsPa
 			&i.FxUnitsPerEur,
 			&i.FxSource,
 			&i.FxReferenceDate,
+			&i.CardBrand,
+			&i.CardLast4,
+			&i.CardExpMonth,
+			&i.CardExpYear,
 		); err != nil {
 			return nil, err
 		}
@@ -407,6 +437,44 @@ type OpenPrepaidTopupProviderIntentParams struct {
 func (q *Queries) OpenPrepaidTopupProviderIntent(ctx context.Context, arg OpenPrepaidTopupProviderIntentParams) error {
 	_, err := q.db.ExecContext(ctx, openPrepaidTopupProviderIntent, arg.SessionID, arg.ExpiresAt, arg.IntentID)
 	return err
+}
+
+const recordPendingTopupCard = `-- name: RecordPendingTopupCard :execrows
+UPDATE purser.pending_topups
+SET card_brand = $1, card_last4 = $2,
+    card_exp_month = NULLIF($3::smallint, 0),
+    card_exp_year = NULLIF($4::smallint, 0),
+    updated_at = NOW()
+WHERE tenant_id = $5::text::uuid
+  AND provider = 'stripe'
+  AND provider_payment_id = $6
+  AND card_last4 IS NULL
+`
+
+type RecordPendingTopupCardParams struct {
+	CardBrand         sql.NullString `db:"card_brand" json:"card_brand"`
+	CardLast4         sql.NullString `db:"card_last4" json:"card_last4"`
+	CardExpMonth      int16          `db:"card_exp_month" json:"card_exp_month"`
+	CardExpYear       int16          `db:"card_exp_year" json:"card_exp_year"`
+	TenantID          string         `db:"tenant_id" json:"tenant_id"`
+	ProviderPaymentID sql.NullString `db:"provider_payment_id" json:"provider_payment_id"`
+}
+
+// Records once the card a Stripe top-up was paid with, from the charge Stripe
+// reports for its PaymentIntent. A top-up that already has a card keeps it.
+func (q *Queries) RecordPendingTopupCard(ctx context.Context, arg RecordPendingTopupCardParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordPendingTopupCard,
+		arg.CardBrand,
+		arg.CardLast4,
+		arg.CardExpMonth,
+		arg.CardExpYear,
+		arg.TenantID,
+		arg.ProviderPaymentID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const upsertPrepaidTopupProviderIntent = `-- name: UpsertPrepaidTopupProviderIntent :one

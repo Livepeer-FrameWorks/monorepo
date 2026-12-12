@@ -1677,6 +1677,17 @@ message PendingTopup {
   google.protobuf.Timestamp created_at = 11;
   google.protobuf.Timestamp updated_at = 12;
   FxConversion fx = 13;                 // EUR credit locked at checkout creation
+  // The card the top-up was paid with; unset until the provider reports it,
+  // and for top-ups not paid by card.
+  PaymentCard card = 14;
+}
+
+// A payment card as the provider reports it. Expiry fields are 0 when unknown.
+message PaymentCard {
+  string brand = 1;                     // Provider brand code, e.g. "visa"
+  string last4 = 2;
+  int32 exp_month = 3;
+  int32 exp_year = 4;
 }
 
 message GetPendingTopupRequest {

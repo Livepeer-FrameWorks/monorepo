@@ -160,21 +160,43 @@ func (c *Client) GetBalanceTransaction(ctx context.Context, id string) (*Balance
 	return balanceTransactionFrom(bt), nil
 }
 
-// PaymentIntentBalanceTransaction returns the balance transaction of a
-// PaymentIntent's latest charge, or nil while Stripe has not created it yet.
-func (c *Client) PaymentIntentBalanceTransaction(ctx context.Context, paymentIntentID string) (*BalanceTransaction, error) {
+// Card is the card a charge was paid with, as Stripe reports it in the
+// charge's payment_method_details.
+type Card struct {
+	Brand, Last4      string
+	ExpMonth, ExpYear int64
+}
+
+// ChargeCard returns the card of a charge, or nil when it was not paid by card.
+func ChargeCard(charge *stripe.Charge) *Card {
+	if charge == nil || charge.PaymentMethodDetails == nil || charge.PaymentMethodDetails.Card == nil {
+		return nil
+	}
+	card := charge.PaymentMethodDetails.Card
+	if card.Last4 == "" {
+		return nil
+	}
+	return &Card{Brand: string(card.Brand), Last4: card.Last4, ExpMonth: card.ExpMonth, ExpYear: card.ExpYear}
+}
+
+// PaymentIntentSettlement returns the balance transaction of a PaymentIntent's
+// latest charge, or nil while Stripe has not created it yet, and the card that
+// charge was paid with, or nil.
+func (c *Client) PaymentIntentSettlement(ctx context.Context, paymentIntentID string) (*BalanceTransaction, *Card, error) {
 	params := &stripe.PaymentIntentParams{}
 	params.Context = ctx
 	params.AddExpand("latest_charge.balance_transaction")
 	pi, err := paymentintent.Get(paymentIntentID, params)
 	if err != nil {
-		return nil, fmt.Errorf("get Stripe payment intent %s: %w", paymentIntentID, err)
+		return nil, nil, fmt.Errorf("get Stripe payment intent %s: %w", paymentIntentID, err)
 	}
+	card := ChargeCard(pi.LatestCharge)
 	if pi.LatestCharge == nil || pi.LatestCharge.BalanceTransaction == nil || pi.LatestCharge.BalanceTransaction.ID == "" {
-		return nil, nil
+		return nil, card, nil
 	}
 	if pi.LatestCharge.BalanceTransaction.Amount == 0 && pi.LatestCharge.BalanceTransaction.Currency == "" {
-		return c.GetBalanceTransaction(ctx, pi.LatestCharge.BalanceTransaction.ID)
+		bt, btErr := c.GetBalanceTransaction(ctx, pi.LatestCharge.BalanceTransaction.ID)
+		return bt, card, btErr
 	}
-	return balanceTransactionFrom(pi.LatestCharge.BalanceTransaction), nil
+	return balanceTransactionFrom(pi.LatestCharge.BalanceTransaction), card, nil
 }

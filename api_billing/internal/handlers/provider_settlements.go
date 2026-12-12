@@ -76,7 +76,15 @@ func (s *Service) handleStripeChargeUpdatedContext(ctx context.Context, payload 
 	if err := json.Unmarshal(payload.Data.Object, &charge); err != nil {
 		return fmt.Errorf("failed to parse charge: %w", err)
 	}
-	if charge.PaymentIntent == "" || charge.BalanceTxn == "" || s.stripeClient == nil {
+	if charge.PaymentIntent == "" {
+		return nil
+	}
+	if card := charge.PaymentMethodDetails.Card; card != nil {
+		if err := s.recordStripeTopupCard(ctx, charge.PaymentIntent, &billingstripe.Card{Brand: card.Brand, Last4: card.Last4, ExpMonth: card.ExpMonth, ExpYear: card.ExpYear}); err != nil {
+			return err
+		}
+	}
+	if charge.BalanceTxn == "" || s.stripeClient == nil {
 		return nil
 	}
 	if err := s.bindSettlementWebhookOwner(ctx, "stripe", charge.PaymentIntent); err != nil {
@@ -104,7 +112,10 @@ func (s *Service) retryStripeSettlements(ctx context.Context, now time.Time) err
 		return fmt.Errorf("list pending Stripe settlements: %w", err)
 	}
 	for _, row := range pending {
-		balanceTransaction, getErr := s.stripeClient.PaymentIntentBalanceTransaction(ctx, row.ProviderPaymentID)
+		balanceTransaction, card, getErr := s.stripeClient.PaymentIntentSettlement(ctx, row.ProviderPaymentID)
+		if getErr == nil {
+			getErr = s.recordStripeTopupCard(ctx, row.ProviderPaymentID, card)
+		}
 		if getErr == nil && balanceTransaction != nil {
 			if _, settleErr := s.settleStripePayment(ctx, row.ProviderPaymentID, balanceTransaction); settleErr == nil {
 				continue
@@ -125,6 +136,36 @@ func (s *Service) retryStripeSettlements(ctx context.Context, now time.Time) err
 		}); touchErr != nil {
 			return fmt.Errorf("touch pending Stripe settlement: %w", touchErr)
 		}
+	}
+	return nil
+}
+
+// recordStripeTopupCard stores, once, the card a Stripe top-up was paid with on
+// the top-up whose settlement row the PaymentIntent has. Payments that are not
+// top-ups, or carry no card, record nothing.
+func (s *Service) recordStripeTopupCard(ctx context.Context, paymentIntentID string, card *billingstripe.Card) error {
+	if card == nil || len(card.Last4) != 4 {
+		return nil
+	}
+	// An expiry outside a calendar month or year is stored as unknown.
+	var expMonth, expYear int16
+	if card.ExpMonth >= 1 && card.ExpMonth <= 12 && card.ExpYear >= 2000 && card.ExpYear <= 9999 {
+		expMonth, expYear = int16(card.ExpMonth), int16(card.ExpYear)
+	}
+	queries := purserdb.New(s.db)
+	row, err := queries.GetProviderSettlement(ctx, purserdb.GetProviderSettlementParams{Provider: "stripe", ProviderPaymentID: paymentIntentID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load Stripe settlement %s: %w", paymentIntentID, err)
+	}
+	if _, err := queries.RecordPendingTopupCard(ctx, purserdb.RecordPendingTopupCardParams{
+		CardBrand: sql.NullString{String: card.Brand, Valid: card.Brand != ""}, CardLast4: sql.NullString{String: card.Last4, Valid: true},
+		CardExpMonth: expMonth, CardExpYear: expYear,
+		TenantID: row.TenantID, ProviderPaymentID: sql.NullString{String: paymentIntentID, Valid: true},
+	}); err != nil {
+		return fmt.Errorf("record top-up card for %s: %w", paymentIntentID, err)
 	}
 	return nil
 }

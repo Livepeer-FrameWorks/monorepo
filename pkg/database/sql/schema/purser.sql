@@ -4861,3 +4861,12 @@ CREATE INDEX IF NOT EXISTS idx_billing_invoices_collection_sweep ON purser.billi
 ALTER TABLE purser.tenant_subscriptions
     ADD COLUMN IF NOT EXISTS plan_choice_version BIGINT NOT NULL DEFAULT 0,
     ADD COLUMN IF NOT EXISTS plan_choice_request_id TEXT;
+
+-- The card a top-up was paid with, as the provider's charge reports it: brand,
+-- last four digits and expiry. Empty for top-ups paid otherwise or settled
+-- before the card was recorded.
+ALTER TABLE purser.pending_topups
+    ADD COLUMN IF NOT EXISTS card_brand TEXT,
+    ADD COLUMN IF NOT EXISTS card_last4 TEXT,
+    ADD COLUMN IF NOT EXISTS card_exp_month SMALLINT,
+    ADD COLUMN IF NOT EXISTS card_exp_year SMALLINT;
