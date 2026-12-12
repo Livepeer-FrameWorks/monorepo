@@ -92,7 +92,7 @@ for entry in 'mkv false' 'mkv true' 'mp4 true'; do
   [ -n "$url" ] || { fail "original download grant: $grant"; continue; }
   connect=()
   [ -z "${STORAGE_CONNECT_TO:-}" ] || connect=(--connect-to "$STORAGE_CONNECT_TO")
-  curl -fsS -m 120 "${connect[@]}" -D "$STACK_STATE_DIR/original-headers" -o "$STACK_STATE_DIR/original-downloaded.mkv" "$url" || { fail 'download original'; continue; }
+  curl -fsS -m 120 ${connect[@]+"${connect[@]}"} -D "$STACK_STATE_DIR/original-headers" -o "$STACK_STATE_DIR/original-downloaded.mkv" "$url" || { fail 'download original'; continue; }
   check 'original downloaded byte-identically' python3 - "$source_file" "$STACK_STATE_DIR/original-downloaded.mkv" <<'PY'
 import hashlib,sys
 assert hashlib.sha256(open(sys.argv[1],'rb').read()).digest()==hashlib.sha256(open(sys.argv[2],'rb').read()).digest()
@@ -118,7 +118,7 @@ PYRATE
   check 'storage billing drops exactly the retained original bytes' test "$((usage_before - usage_after))" -eq "$size"
   eventually 60 'catalog clears original, video stays ready' projected_without_original "$id"
   every_replica "processed video remains playable" "$playback" media_at || fail 'processed video plays after original deletion'
-  original_removed() { [ "$(curl -sS -m 20 "${connect[@]}" --range 0-0 -o /dev/null -w '%{http_code}' "$url")" = 404 ]; }
+  original_removed() { [ "$(curl -sS -m 20 ${connect[@]+"${connect[@]}"} --range 0-0 -o /dev/null -w '%{http_code}' "$url")" = 404 ]; }
   eventually 300 'original-only deletion removes the stored source' original_removed
   purge_upload "$id" "$hash" "$object"
 done

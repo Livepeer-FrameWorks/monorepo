@@ -901,7 +901,7 @@ with open(path, 'rb') as source:
         sys.stdout.buffer.write(chunk)
         remaining -= len(chunk)
 PY
-      curl -fsS -m 120 "${connect[@]}" -X PUT --data-binary @- -D - -o /dev/null "$url" | awk 'tolower($1)=="etag:"{print $2}' | tr -d '\r"') || { echo "part $pn upload failed" >&2; return 1; }
+      curl -fsS -m 120 ${connect[@]+"${connect[@]}"} -X PUT --data-binary @- -D - -o /dev/null "$url" | awk 'tolower($1)=="etag:"{print $2}' | tr -d '\r"') || { echo "part $pn upload failed" >&2; return 1; }
     [ -n "$etag" ] || { echo "part $pn upload returned no ETag" >&2; return 1; }
     parts=$(echo "$parts" | jq -c --argjson pn "$pn" --arg e "$etag" '. + [{partNumber:$pn,etag:$e}]')
   done
