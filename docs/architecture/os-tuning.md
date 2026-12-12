@@ -86,18 +86,18 @@ the role writing the later file (Yugabyte, Redis).
 
 ## Sysctl baseline (core profile)
 
-| Key                                | Value                                         | Why                                                                                                                                                                                                                                              |
-| ---------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `net.core.somaxconn`               | 16384                                         | Default 4096 is small for any server workload.                                                                                                                                                                                                   |
-| `net.core.netdev_max_backlog`      | 16384                                         | Bursty NIC handling.                                                                                                                                                                                                                             |
-| `net.ipv4.tcp_max_syn_backlog`     | 8192                                          | SYN flood resilience + listen() depth.                                                                                                                                                                                                           |
-| `fs.file-max`                      | 2097152                                       | System-wide fd ceiling.                                                                                                                                                                                                                          |
-| `kernel.pid_max`                   | 4194304                                       | Linux max; allows container-heavy hosts.                                                                                                                                                                                                         |
-| `vm.swappiness`                    | 10                                            | Reduce thrashing on memory-tight DB/cache hosts.                                                                                                                                                                                                 |
-| `net.ipv4.ip_local_port_range`     | 32768-60999                                   | Kernel default; keeps automatic source ports clear of platform listen ports, which all sit below 32768 except WireGuard's.                                                                                                                       |
-| `net.ipv4.ip_local_reserved_ports` | the host's WireGuard port (mesh members only) | Keeps the one fixed listener inside the range out of automatic source-port assignment. node_tuning is the only writer; a write replaces the whole list. `cluster doctor` fails a host where a planned listener sits inside the range unreserved. |
-| `net.core.rmem_max`                | 67108864                                      | Larger socket receive buffer cap.                                                                                                                                                                                                                |
-| `net.core.wmem_max`                | 67108864                                      | Larger socket send buffer cap.                                                                                                                                                                                                                   |
+| Key                                | Value                                         | Why                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `net.core.somaxconn`               | 16384                                         | Default 4096 is small for any server workload.                                                                                                                                                                                                                                                                                                                                                            |
+| `net.core.netdev_max_backlog`      | 16384                                         | Bursty NIC handling.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `net.ipv4.tcp_max_syn_backlog`     | 8192                                          | SYN flood resilience + listen() depth.                                                                                                                                                                                                                                                                                                                                                                    |
+| `fs.file-max`                      | 2097152                                       | System-wide fd ceiling.                                                                                                                                                                                                                                                                                                                                                                                   |
+| `kernel.pid_max`                   | 4194304                                       | Linux max; allows container-heavy hosts.                                                                                                                                                                                                                                                                                                                                                                  |
+| `vm.swappiness`                    | 10                                            | Reduce thrashing on memory-tight DB/cache hosts.                                                                                                                                                                                                                                                                                                                                                          |
+| `net.ipv4.ip_local_port_range`     | 32768-60999                                   | Kernel default; keeps automatic source ports clear of platform listen ports, which all sit below 32768 except WireGuard's.                                                                                                                                                                                                                                                                                |
+| `net.ipv4.ip_local_reserved_ports` | the host's WireGuard port (mesh members only) | Keeps the one fixed listener inside the range out of automatic source-port assignment. A write replaces the whole list. node_tuning writes it on every host; on a Linux edge the host profile helper then writes this list joined with the edge's fixed listeners (see [Edge host profile](#edge-host-profile)). `cluster doctor` fails a host where a planned listener sits inside the range unreserved. |
+| `net.core.rmem_max`                | 67108864                                      | Larger socket receive buffer cap.                                                                                                                                                                                                                                                                                                                                                                         |
+| `net.core.wmem_max`                | 67108864                                      | Larger socket send buffer cap.                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## Sysctl additions (edge profile)
 
@@ -168,6 +168,9 @@ precheck converge a host that lacks them.
 - `cli/pkg/provisioner/node_tuning.go` - Provisioner wrapping the role
 - `cli/pkg/provisioner/node_tuning_role.go` - One-host helper used by `EdgeProvisioner`
 - `docs/rfcs/cluster-os-update-drain.md` - Drain integration sequencing (follow-up)
+- `pkg/edgehostprofile/` - The edge host profile: revision, settings, fixed listener ports, validation, convergence states
+- `api_sidecar/internal/hostprofile/` - Helmsman's spool and status report, and the root helper (`helmsman host-profile apply`)
+- `ansible/collections/ansible_collections/frameworks/infra/roles/edge/tasks/host-profile.yml` - Helper install and its systemd units
 
 ## Cross-version contract
 
@@ -302,7 +305,97 @@ configured through the host's existing resolver inputs.
 
 Edges converge through the edge role's drift check, which does not cover a
 separate node_tuning run, so the edge role includes this policy (and the boot
-unit policies below) from node_tuning itself.
+unit policies below) from node_tuning itself. After provisioning, a Linux
+edge's host profile keeps this policy.
+
+## Edge host profile
+
+Edges change only through their own flow, so the host settings an edge needs
+after provisioning travel like its releases: Foghorn delivers them over the
+control stream and the edge applies them itself. No CLI command or release
+connects to an edge host for them.
+
+**The profile.** `pkg/edgehostprofile` defines it in code under one revision
+number (`Revision`); a change to any setting raises it. It is the same for
+every edge, so it is not stored per cluster. Revision 1:
+
+| Setting                            | Value                                                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| systemd-resolved LLMNR and mDNS    | off (`resolved.conf.d/70-frameworks-unicast.conf`, the file and content node_tuning writes)                                     |
+| `net.ipv4.ip_local_port_range`     | `32768 60999`, the node_tuning value                                                                                            |
+| `net.ipv4.ip_local_reserved_ports` | the edge's fixed listeners (Caddy, Helmsman 18007/18017, Mist including WebRTC 18203, vmagent, node exporter) and node_tuning's |
+
+The listener list is `EdgeFixedListenerPorts()`; a CLI test fails when the
+doctor's planned edge listeners name a port the profile does not reserve.
+
+**Delivery.** Helmsman registers with `Register.host_profile`. Foghorn's release
+reconciler sends `ControlMessage.host_profile` to each such node of a cluster
+whose release target is not paused and whose control is not moving to another
+cell, from the replica holding the node's connection, at most every 30
+seconds, until the node reports the revision as received
+(`EdgeHostProfileStatus.desired_revision`). Helmsman validates the profile,
+ignores a revision older than the one it holds, and writes it to
+`<HELMSMAN_STATE_DIR>/host-profile/desired.json` (0600).
+
+**The helper.** Helmsman runs without root, so a root-owned copy of the pinned
+Helmsman binary, `/usr/local/libexec/frameworks/frameworks-host-profile`,
+applies the spool. `frameworks-host-profile.path` starts
+`frameworks-host-profile.service` (`helmsman host-profile apply --spool ...
+--status /var/lib/frameworks/host-profile/status.json`) when the spool or
+node_tuning's `90-frameworks-baseline.conf` changes, and the service runs at
+every boot after `systemd-sysctl`. Helmsman's self-update never replaces the
+helper; a provision run installs it from the checksum-verified artifact. The
+helper reads at most 64 KiB, refuses a symlinked or non-regular spool and
+unknown fields, checks the bounds of every setting, and refuses a revision
+older than the applied one. No signature is checked: any key the root helper
+could verify would sit with the account that writes the spool, so the closed
+schema is the boundary.
+
+- Source ports change in place. The helper writes
+  `92-frameworks-edge-host-profile.conf`, which sorts after node_tuning's
+  files, then the running kernel values, and reads them back. The reserved list
+  joins the profile's ports with those in node_tuning's baseline drop-in, since
+  every write replaces the whole list. Established sockets keep their ports. On
+  failure the previous file and values are restored (`sysctl_failed`).
+- Resolver. The drop-in is written; systemd-resolved restarts only when it is
+  active and the drop-in changed or 5353/5355 is still bound (an absent or
+  disabled resolver is left alone). Foghorn's control host name is resolved
+  before the restart, and a failure postpones the change (`resolution_failed`).
+  After the restart the resolver must be active and the name must resolve
+  again; otherwise the previous drop-in is restored and the resolver restarted
+  again. Another responder still holding 5353/5355 fails the apply
+  (`listener_still_bound`).
+
+No setting in the profile restarts a media listener or Helmsman, so it is
+applied without a drain. Established control and media connections do not
+depend on a new lookup; only a reconnection during the resolver restart does.
+A setting that moves a listener needs the rolling update's drain and a
+capacity gate before it can join the profile.
+
+**Status.** The helper writes `status.json` (root-owned; on a container edge
+bind-mounted read-only at the same path). Every `NodeLifecycleUpdate` carries
+Helmsman's `EdgeHostProfileStatus`: `applied` (applied revision at least the
+received one), `pending` (handed to the helper; `helper_stalled` after two
+minutes without a run), `failed` (with the helper's reason; Helmsman hands the
+same revision to the helper again at most hourly), or `unsupported`
+(`helper_missing` before the helper is installed, `unsupported_os` on macOS).
+Foghorn compares the report with its own revision (`NodeHostProfile` in
+`GetNodeHealth` and `NodeUpdateStatus`); a Helmsman that predates host profiles
+is `not_reported`. Only a reported applied revision counts as converged.
+
+**Bootstrap.** An edge provisioned before the helper existed has no root path
+for it and reports `unsupported` (`helper_missing`); Foghorn still delivers the
+profile, so it is spooled. One `frameworks edge provision` installs the helper
+(Linux native and Linux container edges on systemd) and runs it once; every
+later revision arrives through Foghorn. The same run renders the current edge
+config, which clears the doctor's config-version finding.
+
+**Reporting.** `frameworks cluster doctor` has an "Edge host profile" check: a
+failed apply fails it, `unsupported` is degraded, pending or unreported is a
+warning. `cluster diagnose node` prints the node's host profile and helper
+version. `cluster edges rollout status` shows `host_profile=<state> rA/D` per
+edge and a separate host profile verdict; the release verdict never depends on
+it.
 
 ## Boot units
 
