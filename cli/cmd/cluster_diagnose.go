@@ -58,7 +58,12 @@ cause outages.`,
   frameworks cluster diagnose media-authority --window-hours 6`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			rc, err := resolveClusterManifestForOutput(cmd, output == "json")
+			out := cmd.OutOrStdout()
+			if output == "json" {
+				cmd.SetOut(cmd.ErrOrStderr())
+			}
+			rc, err := resolveClusterManifest(cmd)
+			cmd.SetOut(out)
 			if err != nil {
 				return err
 			}

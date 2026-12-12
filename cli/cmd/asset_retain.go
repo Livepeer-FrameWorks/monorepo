@@ -45,16 +45,13 @@ func newAssetRetainCmd() *cobra.Command {
 }
 
 func withOperatorAssetCell(ctx context.Context, identifier, service string, fn func(context.Context, *fhclient.GRPCClient, *commodorepb.AdminResolveAssetResponse) error) error {
-	cm, cfg, cleanup, err := commodoreGRPCClientFromContext(ctx)
+	cm, cfg, cleanup, err := operatorJWTCommodoreClient(ctx)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 	defer cm.Close()
 	jwt := cfg.Auth.JWT
-	if err = requireOperatorSession(jwt); err != nil {
-		return err
-	}
 	rpc, cancel := adminRPCContext(ctx, jwt)
 	identity, err := cm.AdminResolveAsset(rpc, &commodorepb.AdminResolveAssetRequest{Identifier: strings.TrimSpace(identifier)})
 	cancel()

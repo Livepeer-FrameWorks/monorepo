@@ -1991,10 +1991,11 @@ func (s *QuartermasterServer) CreateEnrollmentToken(ctx context.Context, req *qu
 // TENANT SERVICE - Additional Methods
 // ============================================================================
 
-// ResolveTenant resolves a tenant by subdomain or platform-managed domain (no BYO)
+// ResolveTenant resolves a tenant by subdomain or platform-managed domain for
+// service discovery and authenticated operator diagnostics.
 func (s *QuartermasterServer) ResolveTenant(ctx context.Context, req *quartermasterpb.ResolveTenantRequest) (*quartermasterpb.ResolveTenantResponse, error) {
-	if ctxkeys.GetAuthType(ctx) != "service" {
-		return nil, status.Error(codes.PermissionDenied, "ResolveTenant requires service token auth")
+	if err := requireServiceOrPlatformOperator(ctx, "ResolveTenant"); err != nil {
+		return nil, err
 	}
 	subdomain := req.GetSubdomain()
 	domain := req.GetDomain()

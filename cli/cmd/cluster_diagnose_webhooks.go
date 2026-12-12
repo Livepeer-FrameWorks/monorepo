@@ -70,7 +70,7 @@ func newClusterDiagnoseWebhooksCmd() *cobra.Command {
 }
 
 func readWebhookFleet(ctx context.Context, seconds int64) (*bosunpb.DiagnoseWebhookFleetResponse, error) {
-	cfg, err := activeContextWithAuth(ctx)
+	cfg, err := operatorJWTControlContext()
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,6 @@ func readWebhookFleet(ctx context.Context, seconds int64) (*bosunpb.DiagnoseWebh
 		return nil, err
 	}
 	defer cleanup()
-	defer client.Close()
 	rpc, cancel := adminRPCContext(ctx, cfg.Auth.JWT)
 	defer cancel()
 	return client.DiagnoseWebhookFleet(rpc, seconds)

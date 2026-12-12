@@ -9,7 +9,7 @@ import (
 )
 
 func collectOperationsPurser(ctx context.Context, report *operationsReport) {
-	client, cfg, cleanup, err := purserGRPCClientFromContext(ctx)
+	client, cfg, cleanup, err := operatorJWTPurserClient(ctx)
 	if err != nil {
 		report.Signals = append(report.Signals, operationsSignal{Service: "purser", Name: "purser", Status: "unknown", Detail: err.Error()})
 		return

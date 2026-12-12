@@ -10,6 +10,9 @@ need curl ffmpeg ffprobe jq python3 || finish
 
 work=$(mktemp -d "$STACK_STATE_DIR/asset-inspect.XXXXXX")
 stack_cli_cluster_context "$work" "$CELL_A_CLUSTER" || { fail 'configure CLI context'; finish; }
+# The media commands and operations doctor must work without the operator's
+# checkout exposing the platform service token or storage credentials.
+rm -f "$work/cli-auth.env"
 asset_id=''
 cleanup() {
   if [ -n "$asset_id" ]; then

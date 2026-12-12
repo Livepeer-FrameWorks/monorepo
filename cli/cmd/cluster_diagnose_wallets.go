@@ -33,15 +33,12 @@ func newClusterDiagnoseWalletsCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx := cmd.Context()
-			client, cfg, cleanup, err := purserGRPCClientFromContext(ctx)
+			client, cfg, cleanup, err := operatorJWTPurserClient(ctx)
 			if err != nil {
 				return err
 			}
 			defer cleanup()
 			defer client.Close()
-			if err = requireOperatorSession(cfg.Auth.JWT); err != nil {
-				return err
-			}
 			if auditErr := recordDiagnosticRead(ctx, "wallets", "platform", "purser"); auditErr != nil {
 				return auditErr
 			}

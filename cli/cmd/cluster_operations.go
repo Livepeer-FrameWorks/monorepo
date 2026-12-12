@@ -100,14 +100,11 @@ func runClusterOperations(cmd *cobra.Command, opts clusterOperationsOptions, gro
 		return err
 	}
 	ctx := cmd.Context()
-	cfg, err := activeContextWithAuth(ctx)
+	cfg, err := operatorJWTControlContext()
 	if err != nil {
 		return err
 	}
 	jwt := cfg.Auth.JWT
-	if err = requireOperatorSession(jwt); err != nil {
-		return err
-	}
 	resolver := controlplane.NewResolver(cfg)
 	defer resolver.Close()
 	manifest, err := resolver.Manifest(ctx)

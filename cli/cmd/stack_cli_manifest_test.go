@@ -106,6 +106,18 @@ func TestStackCLIDefaultContextIsNoClusterManifest(t *testing.T) {
 	}
 }
 
+func TestOperatorJWTContextWorksWithoutDeploymentSecrets(t *testing.T) {
+	state := writeStackCLIContext(t, `stack_cli_cluster_context "$STACK_STATE_DIR/work" demo-media`)
+	if err := os.Remove(filepath.Join(state, "work", "cli-auth.env")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FW_USER_TOKEN", "test-operator-session")
+	ctx, err := operatorJWTControlContext()
+	if err != nil || ctx.Auth.JWT != "test-operator-session" || ctx.Auth.ServiceToken != "" {
+		t.Fatalf("operator JWT context: bearer present=%t, service credential loaded=%t, error=%v", ctx.Auth.JWT != "", ctx.Auth.ServiceToken != "", err)
+	}
+}
+
 // stackCLIClusterCommand matches a direct stack CLI invocation of a cluster
 // subcommand.
 var stackCLIClusterCommand = regexp.MustCompile(`(bin/cli"?|\$\{?CLI\}?"?)\s+(--context\s+\S+\s+)?cluster\s`)

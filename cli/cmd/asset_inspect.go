@@ -45,15 +45,12 @@ Requires a platform-operator login and records the diagnostic access.`,
 			if id == "" {
 				return fmt.Errorf("asset identifier is required")
 			}
-			cm, cfg, cleanup, err := commodoreGRPCClientFromContext(ctx)
+			cm, cfg, cleanup, err := operatorJWTCommodoreClient(ctx)
 			if err != nil {
 				return err
 			}
 			defer cleanup()
 			defer cm.Close()
-			if err = requireOperatorSession(cfg.Auth.JWT); err != nil {
-				return err
-			}
 			auditCtx, cancel := adminRPCContext(ctx, cfg.Auth.JWT)
 			err = cm.AdminRecordDiagnosticRead(auditCtx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "asset-inspect", TargetId: id, Service: service})
 			cancel()

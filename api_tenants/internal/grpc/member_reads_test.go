@@ -1,10 +1,12 @@
 package grpc
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/lib/pq"
 	"github.com/sirupsen/logrus"
@@ -59,5 +61,29 @@ func TestTenantReadRejectsForeignTenantWithoutExistenceOracle(t *testing.T) {
 	)
 	if status.Code(err) != codes.PermissionDenied || status.Convert(err).Message() != "tenant access denied" {
 		t.Fatalf("foreign tenant denial = %v", err)
+	}
+}
+
+func TestResolveTenantAcceptsPlatformOperatorForMediaLookup(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	server := &QuartermasterServer{db: db, logger: logrus.New()}
+	request := &quartermasterpb.ResolveTenantRequest{Subdomain: "support-tenant"}
+	member := tenantCtx("member-tenant", "owner")
+	if _, memberErr := server.ResolveTenant(member, request); status.Code(memberErr) != codes.PermissionDenied {
+		t.Fatalf("tenant member alias lookup status: %v", memberErr)
+	}
+	operator := context.WithValue(member, ctxkeys.KeyPlatformOperator, true)
+	mock.ExpectQuery("ResolveTenantBySubdomain").WithArgs(request.Subdomain).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "primary_cluster_id"}).AddRow("resolved-tenant", "Support Tenant", "media-cell"))
+	res, err := server.ResolveTenant(operator, request)
+	if err != nil || !res.GetFound() || res.GetTenantId() != "resolved-tenant" {
+		t.Fatalf("operator alias lookup: %v, %v", res, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

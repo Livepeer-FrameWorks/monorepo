@@ -63,19 +63,16 @@ func newStorageCmd() *cobra.Command {
 
 func runStorageAudit(cmd *cobra.Command, opts storageAuditOptions) error {
 	ctx := cmd.Context()
-	cm, cfg, cleanup, err := commodoreGRPCClientFromContext(ctx)
+	cm, cfg, cleanup, err := operatorJWTCommodoreClient(ctx)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 	defer cm.Close()
 	jwt := cfg.Auth.JWT
-	if err = requireOperatorSession(jwt); err != nil {
-		return err
-	}
 	report := storageAuditReport{Objects: []storageAuditObject{}, objectIndex: make(map[string]int)}
 	if opts.tenant != "" {
-		report.Tenant, err = resolveTenantExportID(ctx, opts.tenant)
+		report.Tenant, err = resolveTenantExportID(ctx, cfg, opts.tenant)
 		if err != nil {
 			return err
 		}

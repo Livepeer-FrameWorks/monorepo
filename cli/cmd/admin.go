@@ -310,16 +310,7 @@ func newAdminTokensCmd() *cobra.Command {
 // manifest/gitops source (platform configuration). Service tokens are
 // never read from the credential store or env vars.
 func activeContextWithAuth(ctx context.Context) (fwcfg.Context, error) {
-	cfg, err := fwcfg.Load()
-	if err != nil {
-		return fwcfg.Context{}, err
-	}
-	rt := fwcfg.GetRuntimeOverrides()
-	ctxCfg, err := fwcfg.ResolveActiveContext(rt, fwcfg.OSEnv{}, cfg)
-	if err != nil {
-		return fwcfg.Context{}, err
-	}
-	jwt, err := fwcredentials.ResolveUserAuth(fwcfg.OSEnv{}, fwcredentials.DefaultStore())
+	cfg, ctxCfg, err := loadUserControlContext()
 	if err != nil {
 		return fwcfg.Context{}, err
 	}
@@ -327,8 +318,36 @@ func activeContextWithAuth(ctx context.Context) (fwcfg.Context, error) {
 	if err != nil {
 		return fwcfg.Context{}, err
 	}
-	ctxCfg.Auth = fwcfg.Auth{JWT: jwt, ServiceToken: token}
+	ctxCfg.Auth.ServiceToken = token
 	return ctxCfg, nil
+}
+
+func loadUserControlContext() (fwcfg.Config, fwcfg.Context, error) {
+	cfg, err := fwcfg.Load()
+	if err != nil {
+		return fwcfg.Config{}, fwcfg.Context{}, err
+	}
+	rt := fwcfg.GetRuntimeOverrides()
+	ctxCfg, err := fwcfg.ResolveActiveContext(rt, fwcfg.OSEnv{}, cfg)
+	if err != nil {
+		return fwcfg.Config{}, fwcfg.Context{}, err
+	}
+	jwt, err := fwcredentials.ResolveUserAuth(fwcfg.OSEnv{}, fwcredentials.DefaultStore())
+	if err != nil {
+		return fwcfg.Config{}, fwcfg.Context{}, err
+	}
+	ctxCfg.Auth = fwcfg.Auth{JWT: jwt}
+	return cfg, ctxCfg, nil
+}
+
+// Some operator RPCs use only the operator JWT. This keeps those calls
+// independent of the manifest's deployment secrets and storage keys.
+func operatorJWTControlContext() (fwcfg.Context, error) {
+	_, cfg, err := loadUserControlContext()
+	if err != nil {
+		return fwcfg.Context{}, err
+	}
+	return cfg, requireOperatorSession(cfg.Auth.JWT)
 }
 
 func commodoreGRPCClientFromContext(ctx context.Context) (*commodore.GRPCClient, fwcfg.Context, func(), error) {
@@ -336,7 +355,18 @@ func commodoreGRPCClientFromContext(ctx context.Context) (*commodore.GRPCClient,
 	if err != nil {
 		return nil, fwcfg.Context{}, nil, err
 	}
+	return commodoreClientForContext(ctx, ctxCfg)
+}
 
+func operatorJWTCommodoreClient(ctx context.Context) (*commodore.GRPCClient, fwcfg.Context, func(), error) {
+	ctxCfg, err := operatorJWTControlContext()
+	if err != nil {
+		return nil, fwcfg.Context{}, nil, err
+	}
+	return commodoreClientForContext(ctx, ctxCfg)
+}
+
+func commodoreClientForContext(ctx context.Context, ctxCfg fwcfg.Context) (*commodore.GRPCClient, fwcfg.Context, func(), error) {
 	ep, err := controlplane.ResolveGRPC(ctx, ctxCfg, "commodore")
 	if err != nil {
 		return nil, fwcfg.Context{}, nil, err
@@ -567,18 +597,22 @@ func qmGRPCClientFromContext(ctx context.Context) (*qmclient.GRPCClient, fwcfg.C
 	if err != nil {
 		return nil, fwcfg.Context{}, nil, err
 	}
+	qm, cleanup, err := quartermasterClientForContext(ctx, ctxCfg)
+	return qm, ctxCfg, cleanup, err
+}
 
+func quartermasterClientForContext(ctx context.Context, ctxCfg fwcfg.Context) (*qmclient.GRPCClient, func(), error) {
 	ep, err := controlplane.ResolveGRPC(ctx, ctxCfg, "quartermaster")
 	if err != nil {
-		return nil, fwcfg.Context{}, nil, err
+		return nil, nil, err
 	}
 
 	qm, err := qmclient.NewGRPCClient(adminQuartermasterGRPCConfig(ep, ctxCfg))
 	if err != nil {
 		ep.Cleanup()
-		return nil, fwcfg.Context{}, nil, fmt.Errorf("failed to connect to Quartermaster gRPC: %w", err)
+		return nil, nil, fmt.Errorf("failed to connect to Quartermaster gRPC: %w", err)
 	}
-	return qm, ctxCfg, ep.Cleanup, nil
+	return qm, ep.Cleanup, nil
 }
 
 func adminQuartermasterGRPCConfig(ep controlplane.Endpoint, ctxCfg fwcfg.Context) qmclient.GRPCConfig {
@@ -632,7 +666,18 @@ func purserGRPCClientFromContext(ctx context.Context) (*purserclient.GRPCClient,
 	if err != nil {
 		return nil, fwcfg.Context{}, nil, err
 	}
+	return purserClientForContext(ctx, ctxCfg)
+}
 
+func operatorJWTPurserClient(ctx context.Context) (*purserclient.GRPCClient, fwcfg.Context, func(), error) {
+	ctxCfg, err := operatorJWTControlContext()
+	if err != nil {
+		return nil, fwcfg.Context{}, nil, err
+	}
+	return purserClientForContext(ctx, ctxCfg)
+}
+
+func purserClientForContext(ctx context.Context, ctxCfg fwcfg.Context) (*purserclient.GRPCClient, fwcfg.Context, func(), error) {
 	ep, err := controlplane.ResolveGRPC(ctx, ctxCfg, "purser")
 	if err != nil {
 		return nil, fwcfg.Context{}, nil, err

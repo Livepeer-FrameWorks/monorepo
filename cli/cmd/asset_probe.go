@@ -65,15 +65,12 @@ func runAssetProbeCommand(cmd *cobra.Command, playbackID string, flags assetProb
 		return err
 	}
 	ctx := cmd.Context()
-	cm, cfg, cleanup, err := commodoreGRPCClientFromContext(ctx)
+	cm, cfg, cleanup, err := operatorJWTCommodoreClient(ctx)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 	defer cm.Close()
-	if err = requireOperatorSession(cfg.Auth.JWT); err != nil {
-		return err
-	}
 	lookupCtx, cancel := adminRPCContext(ctx, cfg.Auth.JWT)
 	defer cancel()
 	if err = cm.AdminRecordDiagnosticRead(lookupCtx, &commodorepb.AdminRecordDiagnosticReadRequest{
@@ -90,7 +87,9 @@ func runAssetProbeCommand(cmd *cobra.Command, playbackID string, flags assetProb
 		return errors.New("asset probe requires the playback ID")
 	}
 	report.ArtifactHash = identity.GetArtifactHash()
-	viewerCtx, finish := adminRPCContextTimeout(ctx, "", 25*time.Second)
+	// This JWT authenticates the internal Commodore call. Viewer placement
+	// still checks the separate viewer token and origin in the request.
+	viewerCtx, finish := adminRPCContextTimeout(ctx, cfg.Auth.JWT, 25*time.Second)
 	defer finish()
 	req := &sharedpb.ViewerEndpointRequest{ContentId: identity.GetPlaybackId()}
 	if opts.ViewerToken != "" {

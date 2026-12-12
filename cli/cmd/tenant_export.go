@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	fwcfg "frameworks/cli/internal/config"
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/ssh"
@@ -82,17 +83,14 @@ func newTenantExportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cm, cfg, cleanup, err := commodoreGRPCClientFromContext(ctx)
+			cm, cfg, cleanup, err := operatorJWTCommodoreClient(ctx)
 			if err != nil {
 				return err
 			}
 			defer cleanup()
 			defer cm.Close()
 			jwt := cfg.Auth.JWT
-			if authErr := requireOperatorSession(jwt); authErr != nil {
-				return authErr
-			}
-			tenant, err := resolveTenantExportID(ctx, args[0])
+			tenant, err := resolveTenantExportID(ctx, cfg, args[0])
 			if err != nil {
 				return err
 			}
@@ -172,17 +170,19 @@ func parseTenantExportDestination(destination string) (string, string, error) {
 	return host, path, nil
 }
 
-func resolveTenantExportID(ctx context.Context, identifier string) (string, error) {
+func resolveTenantExportID(ctx context.Context, cfg fwcfg.Context, identifier string) (string, error) {
 	identifier = strings.TrimSpace(identifier)
 	if identifier == "" {
 		return "", fmt.Errorf("tenant identifier is required")
 	}
-	qm, _, cleanup, err := qmGRPCClientFromContext(ctx)
+	qm, cleanup, err := quartermasterClientForContext(ctx, cfg)
 	if err != nil {
 		return "", err
 	}
 	defer cleanup()
 	defer qm.Close()
+	ctx, cancel := adminRPCContext(ctx, cfg.Auth.JWT)
+	defer cancel()
 	if id, parseErr := uuid.Parse(identifier); parseErr == nil {
 		info, lookupErr := qm.GetTenant(ctx, id.String())
 		if lookupErr != nil {

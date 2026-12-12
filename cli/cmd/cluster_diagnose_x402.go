@@ -29,7 +29,7 @@ func newClusterDiagnoseX402Cmd() *cobra.Command {
 			if err = recordDiagnosticRead(ctx, "x402", "platform", "purser"); err != nil {
 				return err
 			}
-			client, cfg, cleanup, err := purserGRPCClientFromContext(ctx)
+			client, cfg, cleanup, err := operatorJWTPurserClient(ctx)
 			if err != nil {
 				return err
 			}
