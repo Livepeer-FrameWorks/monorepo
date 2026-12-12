@@ -664,6 +664,7 @@ type Querier interface {
 	// Every update that was sent and has not ended, whatever its node or target.
 	ListOpenNodeUpdates(ctx context.Context) ([]ListOpenNodeUpdatesRow, error)
 	ListOpenProjectedIngestSessions(ctx context.Context) ([]ListOpenProjectedIngestSessionsRow, error)
+	ListOperatorEdgeDeliveryHealth(ctx context.Context, freshAfter time.Time) ([]ListOperatorEdgeDeliveryHealthRow, error)
 	ListOperatorOutboxHealth(ctx context.Context) ([]ListOperatorOutboxHealthRow, error)
 	ListOperatorProcessingHealth(ctx context.Context, sinceAt time.Time) ([]ListOperatorProcessingHealthRow, error)
 	ListOriginNodes(ctx context.Context, artifactHash string) ([]string, error)

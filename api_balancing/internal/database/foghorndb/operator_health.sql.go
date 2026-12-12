@@ -90,6 +90,41 @@ func (q *Queries) GetOperatorDVRPressure(ctx context.Context, sinceAt time.Time)
 	return i, err
 }
 
+const listOperatorEdgeDeliveryHealth = `-- name: ListOperatorEdgeDeliveryHealth :many
+SELECT node_id, COALESCE((lifecycle->'delivery_health')::text, '')::text AS delivery_health
+FROM foghorn.node_lifecycle
+WHERE last_updated >= $1::timestamptz
+ORDER BY node_id
+`
+
+type ListOperatorEdgeDeliveryHealthRow struct {
+	NodeID         string `db:"node_id" json:"node_id"`
+	DeliveryHealth string `db:"delivery_health" json:"delivery_health"`
+}
+
+func (q *Queries) ListOperatorEdgeDeliveryHealth(ctx context.Context, freshAfter time.Time) ([]ListOperatorEdgeDeliveryHealthRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOperatorEdgeDeliveryHealth, freshAfter)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOperatorEdgeDeliveryHealthRow{}
+	for rows.Next() {
+		var i ListOperatorEdgeDeliveryHealthRow
+		if err := rows.Scan(&i.NodeID, &i.DeliveryHealth); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOperatorOutboxHealth = `-- name: ListOperatorOutboxHealth :many
 SELECT 'artifact_events'::text AS queue, COUNT(*)::bigint AS pending,
        COUNT(*) FILTER (WHERE last_error IS NOT NULL)::bigint AS with_errors,

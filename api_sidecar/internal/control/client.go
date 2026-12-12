@@ -1778,6 +1778,7 @@ func updateDurableOutboxMetricsLocked(dir string) {
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			ControlOutboxPending.Set(0)
+			controlOutboxOldestAt.Set(0)
 			ControlOutboxBytes.Set(0)
 			ControlOutboxQuarantined.Set(0)
 			ControlOutboxQuarantinedBytes.Set(0)
@@ -1788,6 +1789,7 @@ func updateDurableOutboxMetricsLocked(dir string) {
 		return
 	}
 	var count, bytes, quarantined, quarantinedBytes int64
+	var oldest time.Time
 	for _, entry := range entries {
 		if strings.HasSuffix(entry.Name(), ".dead") {
 			info, infoErr := entry.Info()
@@ -1809,8 +1811,13 @@ func updateDurableOutboxMetricsLocked(dir string) {
 		}
 		count++
 		bytes += info.Size()
+		if oldest.IsZero() || info.ModTime().Before(oldest) {
+			oldest = info.ModTime()
+		}
 	}
 	ControlOutboxPending.Set(float64(count))
+	oldestUnix := max(0, oldest.Unix())
+	controlOutboxOldestAt.Set(float64(oldestUnix))
 	ControlOutboxBytes.Set(float64(bytes))
 	ControlOutboxQuarantined.Set(float64(quarantined))
 	ControlOutboxQuarantinedBytes.Set(float64(quarantinedBytes))

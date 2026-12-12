@@ -8,6 +8,12 @@ SELECT 'domain_events', COUNT(*)::bigint, COUNT(*) FILTER (WHERE last_error IS N
        COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(enqueued_at)), 0)::float8
 FROM foghorn.domain_event_outbox WHERE completed_at IS NULL;
 
+-- name: ListOperatorEdgeDeliveryHealth :many
+SELECT node_id, COALESCE((lifecycle->'delivery_health')::text, '')::text AS delivery_health
+FROM foghorn.node_lifecycle
+WHERE last_updated >= sqlc.arg(fresh_after)::timestamptz
+ORDER BY node_id;
+
 -- name: GetOperatorCleanupHealth :one
 SELECT COUNT(*)::bigint AS pending, COUNT(*) FILTER (WHERE last_error IS NOT NULL)::bigint AS with_errors,
        COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(enqueued_at)), 0)::float8 AS oldest_seconds

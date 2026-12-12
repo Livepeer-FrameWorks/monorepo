@@ -2440,6 +2440,10 @@ also includes storage cleanup, DVR chapter finalization and media-index jobs.
 Missing or stale readings appear as `unknown`. Counts without an alarm
 threshold appear as `observed`.
 
+Outbox includes each reporting Helmsman's durable trigger and control queues.
+It shows each queue's pending depth and oldest item through Foghorn. Edge
+samples older than two minutes are excluded.
+
 Federation shows the answering Foghorn process's peer identity mismatches and
 unary identity refusals. Any peer identity mismatch is red.
 
@@ -2457,7 +2461,7 @@ cell and reports only that cell's signals.
 
 | Check                                                                  | Amber at | Red at |
 | ---------------------------------------------------------------------- | -------: | -----: |
-| Oldest pending event                                                   |    5 min | 15 min |
+| Oldest pending event or Helmsman delivery                              |    5 min | 15 min |
 | Pending events or cleanup items with an error                          |        1 |     10 |
 | Oldest cleanup item                                                    |      1 h |   24 h |
 | Oldest pending chapter                                                 |   15 min |    1 h |

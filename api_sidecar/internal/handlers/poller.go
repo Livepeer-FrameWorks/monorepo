@@ -3304,6 +3304,7 @@ func (pm *PrometheusMonitor) convertNodeAPIToMistTrigger(nodeID string, jsonData
 		MediaIndexRules:   reportedMediaIndexRules(),
 		MistPackageProof:  updater.LatestMistPackageProof(),
 		LocalWarmupCheck:  control.LatestLocalWarmupCheck(),
+		DeliveryHealth:    control.NodeDeliveryHealth(),
 		// artifacts_report_revision is assigned atomically WITH the artifact snapshot in
 		// enrichNodeLifecycleTrigger (captureArtifactSnapshot), not here — pairing them here would
 		// let a concurrent report attach a newer snapshot to this older revision.

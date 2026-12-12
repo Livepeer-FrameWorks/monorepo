@@ -32,6 +32,10 @@ func TestOperatorHealthReadsQueuesAndPressure_RealPG(t *testing.T) {
 		{`INSERT INTO foghorn.processing_jobs(tenant_id,job_type,status) VALUES ($1,'transcode','queued')`, []any{tenant}},
 		{`INSERT INTO foghorn.node_components(node_id,component,current_version)
 		   VALUES ('edge-a','mist','v0.3.40'), ('edge-a','helmsman','v0.3.18'), ('other-edge','mist','v0.3.53')`, nil},
+		{`INSERT INTO foghorn.node_lifecycle(node_id,lifecycle,last_updated) VALUES
+		   ('edge-a','{"delivery_health":{"trigger_wal_pending":7,"trigger_wal_oldest_seconds":120,"control_outbox_pending":12}}',NOW()),
+		   ('edge-stale','{"delivery_health":{"trigger_wal_pending":99}}',NOW() - INTERVAL '1 hour'),
+		   ('edge-unreported','{}',NOW())`, nil},
 	}
 	for _, row := range statements {
 		if _, err := db.Exec(row.query, row.args...); err != nil {
@@ -56,6 +60,7 @@ func TestOperatorHealthReadsQueuesAndPressure_RealPG(t *testing.T) {
 		"artifact_events/outbox_pending": 1, "artifact_events/outbox_pending_with_errors": 1, "domain_events/outbox_pending": 0,
 		"staging_cleanup/cleanup_pending_with_errors": 1, "cell/dvr_unuploaded_bytes": 1234,
 		"cell/dvr_lost_local_segments": 1, "dvr/chapter_failed_permanent": 1, "transcode/processing_pending": 1,
+		"edge-a/edge_trigger_wal_pending": 7, "edge-a/edge_control_outbox_pending": 12, "edge-a/edge_trigger_wal_oldest_seconds": 120,
 	} {
 		if got, exists := values[name]; !exists || got != want {
 			t.Errorf("%s = %v (exists %v), want %v", name, got, exists, want)
@@ -63,6 +68,14 @@ func TestOperatorHealthReadsQueuesAndPressure_RealPG(t *testing.T) {
 	}
 	if got := values["artifact_events/outbox_oldest_pending_seconds"]; got < 960 || got > 980 {
 		t.Fatalf("outbox age = %.2f seconds", got)
+	}
+	if _, reported := values["edge-stale/edge_trigger_wal_pending"]; reported {
+		t.Fatal("stale edge queue sample reported as current")
+	}
+	for _, signal := range snapshot.GetSignals() {
+		if signal.GetScope() == "edge-unreported" && signal.Value != nil {
+			t.Fatalf("unreported edge queue sample counted as measured: %v", signal)
+		}
 	}
 	versions, err := reportedNodeVersions(ctx, foghorndb.New(db), []string{"edge-a", "unknown"})
 	if err != nil || len(versions) != 2 || versions["edge-a"].GetMist() != "v0.3.40" ||

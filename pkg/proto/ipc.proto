@@ -2906,6 +2906,15 @@ message NodeLifecycleUpdate {
   // Helmsman's newest LocalWarmupCheck. Unset before the first request and
   // from sidecars that do not check.
   LocalWarmupCheck local_warmup_check = 68;
+  // Helmsman's local durable delivery queues as of this lifecycle report.
+  NodeDeliveryHealth delivery_health = 69;
+}
+
+message NodeDeliveryHealth {
+  uint64 trigger_wal_pending = 1;
+  double trigger_wal_oldest_seconds = 2;
+  uint64 control_outbox_pending = 3;
+  double control_outbox_oldest_seconds = 4;
 }
 
 // EdgeHostFacts are facts about the host and the running MistServer

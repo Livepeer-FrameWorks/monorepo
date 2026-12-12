@@ -153,6 +153,9 @@ func TestTriggerWALDepthWrappers(t *testing.T) {
 	if _, err := ListTriggerWALPending(); !errors.Is(err, errTriggerForwarderUnready) {
 		t.Errorf("ListPending unready err = %v", err)
 	}
+	if sample := NodeDeliveryHealth(); sample != nil {
+		t.Fatalf("unready WAL reported as measured: %v", sample)
+	}
 
 	wal, err := storage.NewTriggerWAL(t.TempDir())
 	if err != nil {
@@ -170,6 +173,9 @@ func TestTriggerWALDepthWrappers(t *testing.T) {
 	depth, err = TriggerWALPendingDepth()
 	if err != nil || depth != 1 {
 		t.Fatalf("after append depth = (%d,%v)", depth, err)
+	}
+	if sample := NodeDeliveryHealth(); sample.GetTriggerWalPending() != 1 {
+		t.Fatalf("node delivery sample: %v", sample)
 	}
 	pending, err := ListTriggerWALPending()
 	if err != nil || len(pending) != 1 || pending[0].GetRequestId() != "evt-1" {

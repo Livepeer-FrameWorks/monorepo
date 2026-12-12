@@ -49,6 +49,8 @@ const minimumLargeAssetMistVersion = "v0.3.41"
 // admission or policy limits. Count and rate context travels with each report.
 var operationThresholds = map[string]operationThreshold{
 	"outbox_oldest_pending_seconds":      {amber: 300, red: 900},
+	"edge_trigger_wal_oldest_seconds":    {amber: 300, red: 900},
+	"edge_control_outbox_oldest_seconds": {amber: 300, red: 900},
 	"outbox_pending_with_errors":         {amber: 1, red: 10},
 	"cleanup_oldest_pending_seconds":     {amber: 3600, red: 86400},
 	"cleanup_pending_with_errors":        {amber: 1, red: 10},

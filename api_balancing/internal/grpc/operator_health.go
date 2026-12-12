@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -58,6 +60,7 @@ func (s *FoghornGRPCServer) OperationsSnapshot(ctx context.Context, window time.
 	since := now.Add(-window)
 	if wanted["outbox"] {
 		s.collectOperatorOutboxes(ctx, q, response)
+		s.collectOperatorEdgeOutboxes(ctx, q, response, now)
 	}
 	if wanted["queues"] {
 		s.collectOperatorQueues(ctx, q, response, since)
@@ -93,6 +96,25 @@ func (s *FoghornGRPCServer) OperationsSnapshot(ctx context.Context, window time.
 		}
 	}
 	return response, nil
+}
+
+func (s *FoghornGRPCServer) collectOperatorEdgeOutboxes(ctx context.Context, q *foghorndb.Queries, report *foghornpb.DiagnoseOperationsResponse, now time.Time) {
+	rows, err := q.ListOperatorEdgeDeliveryHealth(ctx, now.Add(-operationsNodeMaxAge))
+	if err != nil {
+		s.operationUnavailable(report, "edge_outboxes", err)
+		return
+	}
+	for _, row := range rows {
+		var sample *ipcpb.NodeDeliveryHealth
+		if row.DeliveryHealth == "" || json.Unmarshal([]byte(row.DeliveryHealth), &sample) != nil || sample == nil {
+			addOperationSignal(report, "outbox", row.NodeID, "edge_trigger_wal_pending", math.NaN())
+			continue
+		}
+		addOperationSignal(report, "outbox", row.NodeID, "edge_trigger_wal_pending", float64(sample.GetTriggerWalPending()))
+		addOperationSignal(report, "outbox", row.NodeID, "edge_trigger_wal_oldest_seconds", max(0, sample.GetTriggerWalOldestSeconds()))
+		addOperationSignal(report, "outbox", row.NodeID, "edge_control_outbox_pending", float64(sample.GetControlOutboxPending()))
+		addOperationSignal(report, "outbox", row.NodeID, "edge_control_outbox_oldest_seconds", max(0, sample.GetControlOutboxOldestSeconds()))
+	}
 }
 
 func reportedNodeVersions(ctx context.Context, q *foghorndb.Queries, ids []string) (map[string]*foghornpb.ReportedNodeVersions, error) {

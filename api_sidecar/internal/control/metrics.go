@@ -4,8 +4,10 @@ import (
 	"time"
 
 	"frameworks/api_sidecar/internal/storage"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+	prometheusp "github.com/prometheus/client_model/go"
 )
 
 // Helmsman metrics for tracking event emission to Foghorn
@@ -63,6 +65,11 @@ var (
 			Help:      "Number of durable media-control transitions pending or awaiting connection confirmation",
 		},
 	)
+	controlOutboxOldestAt = promauto.NewGauge(prometheus.GaugeOpts{
+		Namespace: "helmsman",
+		Name:      "control_outbox_oldest_created_timestamp_seconds",
+		Help:      "Unix timestamp of the oldest pending or unconfirmed durable control transition",
+	})
 
 	ControlOutboxBytes = promauto.NewGauge(
 		prometheus.GaugeOpts{
@@ -236,4 +243,27 @@ func triggerWALOldestPendingAge(lane storage.TriggerLane) float64 {
 		return 0
 	}
 	return max(time.Since(oldest).Seconds(), 0)
+}
+
+// NodeDeliveryHealth reuses the durable queue observations for the control
+// connection's lifecycle report. A WAL that is not open leaves the sample absent.
+func NodeDeliveryHealth() *ipcpb.NodeDeliveryHealth {
+	depth, err := TriggerWALPendingDepth()
+	if err != nil {
+		return nil
+	}
+	var pending, oldest prometheusp.Metric
+	if ControlOutboxPending.Write(&pending) != nil || controlOutboxOldestAt.Write(&oldest) != nil {
+		return nil
+	}
+	age := 0.0
+	if oldestAt := oldest.GetGauge().GetValue(); oldestAt > 0 {
+		age = max(0, float64(time.Now().Unix())-oldestAt)
+	}
+	return &ipcpb.NodeDeliveryHealth{
+		TriggerWalPending:          uint64(depth),
+		TriggerWalOldestSeconds:    max(triggerWALOldestPendingAge(storage.LaneLifecycle), triggerWALOldestPendingAge(storage.LaneSample)),
+		ControlOutboxPending:       uint64(pending.GetGauge().GetValue()),
+		ControlOutboxOldestSeconds: age,
+	}
 }
