@@ -1686,6 +1686,7 @@ verify-schema-migrations-core: verify-foghorn-test-selection test-purser-free-fa
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-grpc -tags schema_verify -run '$(PURSER_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-query-catalog -tags schema_verify -run 'TestFinancialAuditReviewOccurrenceWindow_RealPG|TestSettlementValuationQueueHasBoundedWork_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestBillingEventOutboxPrunesDelivered_RealPG|TestFinancialAuditRetainsUndatedEvidence_RealPG|TestFinancialAuditSeeksBoundedUUIDPage_RealPG|TestFinancialAuditPaymentsHaveBoundedWork_RealPG' -count=1 -timeout 600s ./internal/database/purserdb/
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-eur-ledger -tags schema_verify -run 'TestFXLookupReferenceAge_RealPG|TestFXSyncerFeedSelectionAndAgeGauge_RealPG|TestEURLedgerConversionDataMigration_RealPG|TestNativeSettlementExpandDoesNotRewriteLegacyEvidence_RealPG|TestProviderSettlementIdentityBackfill_RealPG|TestPaymentTenantBackfillIsBoundedAndRequiredBeforeValidation_RealPG|TestMoneyFXAndSettlementConstraints_RealPG|$(PURSER_EUR_LEDGER_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/fx/ ./internal/datamigrations/ ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_billing postgres/purser-data-migration-dry-runs -tags schema_verify -run '^TestEveryPurserDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-presentment-grpc -tags schema_verify -run '$(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-domain-events -tags schema_verify -run '$(PURSER_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-handlers-domain-events -tags schema_verify -run '$(PURSER_HANDLERS_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/handlers/
@@ -1707,6 +1708,7 @@ verify-schema-migrations-core: verify-foghorn-test-selection test-purser-free-fa
 	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-pagecache -tags schema_verify -run 'TestPageCacheRepository_RealPG' -count=1 -timeout 600s ./internal/knowledge/
 	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-knowledge -tags schema_verify -run 'TestKnowledgeRepository_RealPG|TestReapAbandonedCrawlJobsUnblocksTheSitemap_RealPG|TestReapAbandonedCrawlJobsLeavesLiveCrawlsAlone_RealPG|TestReapAbandonedCrawlJobsLeavesSettledJobsAlone_RealPG' -count=1 -timeout 600s ./internal/knowledge/
 	@$(CONTRACT_GO_TEST) api_analytics_query postgres/periscope-metering -tags schema_verify -run 'TestGeneratedQueryCatalogPrepares_RealPG|TestMeteringStateTransitions_RealPG' -count=1 -timeout 600s ./internal/database/meteringdb/
+	@$(CONTRACT_GO_TEST) api_analytics_query postgres/periscope-data-migration-dry-runs -tags schema_verify -run '^TestEveryPeriscopeDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 600s ./internal/datamigrations/
 	@$(CONTRACT_GO_TEST) pkg postgres/domain-event-outbox -tags schema_verify -run '$(DOMAIN_EVENT_OUTBOX_REALPG_TESTS)' -count=1 -timeout 600s ./events/outbox/
 	@$(CONTRACT_GO_TEST) pkg postgres/session-lock -tags schema_verify -run '$(PKG_DATABASE_REALPG_TESTS)' -count=1 -timeout 600s ./database/
 	@$(MAKE) --no-print-directory verify-datamigrate-schema
@@ -1791,6 +1793,7 @@ verify-periscope-metering-db:
 	@docker info >/dev/null 2>&1 || { echo "ERROR: verify-periscope-metering-db requires a running Docker daemon"; exit 1; }
 	@echo "Verifying Periscope Metering's generated PostgreSQL catalog and state transitions (Docker)..."
 	@$(CONTRACT_GO_TEST) api_analytics_query postgres/periscope-metering -tags schema_verify -run 'TestGeneratedQueryCatalogPrepares_RealPG|TestMeteringStateTransitions_RealPG' -count=1 -timeout 600s ./internal/database/meteringdb/
+	@$(CONTRACT_GO_TEST) api_analytics_query postgres/periscope-data-migration-dry-runs -tags schema_verify -run '^TestEveryPeriscopeDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 600s ./internal/datamigrations/
 
 verify-periscope-ingest-db:
 	@docker info >/dev/null 2>&1 || { echo "ERROR: verify-periscope-ingest-db requires a running Docker daemon"; exit 1; }
