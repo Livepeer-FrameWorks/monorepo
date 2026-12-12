@@ -17,8 +17,8 @@ cleanup() {
 trap cleanup EXIT
 
 run=$(date +%s)
-source=$(create_stream "rearm111-source-$run" false)
-destination=$(create_stream "rearm111-destination-$run" false OFF)
+source=$(create_stream "rearm113-source-$run" false)
+destination=$(create_stream "rearm113-destination-$run" false OFF)
 source_id=$(echo "$source" | jq -r '.id // empty')
 destination_id=$(echo "$destination" | jq -r '.id // empty')
 source_uuid=$(echo "$source" | jq -r '.streamId // empty')
@@ -48,7 +48,7 @@ authority_ready() {
 before=$(authority_version)
 [ -n "$before" ] || { fail 'source authority version is missing'; finish; }
 target=$(gql 'mutation($id:ID!,$input:CreatePushTargetInput!){createPushTarget(streamId:$id,input:$input){id}}' \
-  "$(jq -cn --arg id "$source_id" --arg uri "rtmp://edge:1935/live/$destination_key" '{id:$id,input:{name:"stack111",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')")
+  "$(jq -cn --arg id "$source_id" --arg uri "rtmp://edge:1935/live/$destination_key" '{id:$id,input:{name:"stack113",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')")
 check 'create restream target' json_has "$target" '.data.createPushTarget.id != null'
 target_id=$(echo "$target" | jq -r '.data.createPushTarget.id // empty')
 [ -n "$target_id" ] || { fail 'target identity is missing'; finish; }
