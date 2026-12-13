@@ -89,67 +89,6 @@ func (ClusterRejectReason) EnumDescriptor() ([]byte, []int) {
 	return file_ipc_proto_rawDescGZIP(), []int{0}
 }
 
-type EdgeHostProfileState int32
-
-const (
-	EdgeHostProfileState_EDGE_HOST_PROFILE_STATE_UNSPECIFIED EdgeHostProfileState = 0
-	// The helper applied desired_revision (or a newer one).
-	EdgeHostProfileState_EDGE_HOST_PROFILE_STATE_APPLIED EdgeHostProfileState = 1
-	// Helmsman handed desired_revision to the helper, which has not finished it.
-	EdgeHostProfileState_EDGE_HOST_PROFILE_STATE_PENDING EdgeHostProfileState = 2
-	// The helper refused or failed desired_revision; reason and detail say why.
-	// The host keeps applied_revision.
-	EdgeHostProfileState_EDGE_HOST_PROFILE_STATE_FAILED EdgeHostProfileState = 3
-	// This edge has no host profile helper (macOS, or an install that predates
-	// it); nothing changes on the host until it is installed.
-	EdgeHostProfileState_EDGE_HOST_PROFILE_STATE_UNSUPPORTED EdgeHostProfileState = 4
-)
-
-// Enum value maps for EdgeHostProfileState.
-var (
-	EdgeHostProfileState_name = map[int32]string{
-		0: "EDGE_HOST_PROFILE_STATE_UNSPECIFIED",
-		1: "EDGE_HOST_PROFILE_STATE_APPLIED",
-		2: "EDGE_HOST_PROFILE_STATE_PENDING",
-		3: "EDGE_HOST_PROFILE_STATE_FAILED",
-		4: "EDGE_HOST_PROFILE_STATE_UNSUPPORTED",
-	}
-	EdgeHostProfileState_value = map[string]int32{
-		"EDGE_HOST_PROFILE_STATE_UNSPECIFIED": 0,
-		"EDGE_HOST_PROFILE_STATE_APPLIED":     1,
-		"EDGE_HOST_PROFILE_STATE_PENDING":     2,
-		"EDGE_HOST_PROFILE_STATE_FAILED":      3,
-		"EDGE_HOST_PROFILE_STATE_UNSUPPORTED": 4,
-	}
-)
-
-func (x EdgeHostProfileState) Enum() *EdgeHostProfileState {
-	p := new(EdgeHostProfileState)
-	*p = x
-	return p
-}
-
-func (x EdgeHostProfileState) String() string {
-	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
-}
-
-func (EdgeHostProfileState) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[1].Descriptor()
-}
-
-func (EdgeHostProfileState) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[1]
-}
-
-func (x EdgeHostProfileState) Number() protoreflect.EnumNumber {
-	return protoreflect.EnumNumber(x)
-}
-
-// Deprecated: Use EdgeHostProfileState.Descriptor instead.
-func (EdgeHostProfileState) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{1}
-}
-
 type PlaybackGrantPolicyKind int32
 
 const (
@@ -188,11 +127,11 @@ func (x PlaybackGrantPolicyKind) String() string {
 }
 
 func (PlaybackGrantPolicyKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[2].Descriptor()
+	return file_ipc_proto_enumTypes[1].Descriptor()
 }
 
 func (PlaybackGrantPolicyKind) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[2]
+	return &file_ipc_proto_enumTypes[1]
 }
 
 func (x PlaybackGrantPolicyKind) Number() protoreflect.EnumNumber {
@@ -201,7 +140,7 @@ func (x PlaybackGrantPolicyKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PlaybackGrantPolicyKind.Descriptor instead.
 func (PlaybackGrantPolicyKind) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{2}
+	return file_ipc_proto_rawDescGZIP(), []int{1}
 }
 
 type RestreamState int32
@@ -249,11 +188,11 @@ func (x RestreamState) String() string {
 }
 
 func (RestreamState) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[3].Descriptor()
+	return file_ipc_proto_enumTypes[2].Descriptor()
 }
 
 func (RestreamState) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[3]
+	return &file_ipc_proto_enumTypes[2]
 }
 
 func (x RestreamState) Number() protoreflect.EnumNumber {
@@ -262,7 +201,7 @@ func (x RestreamState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RestreamState.Descriptor instead.
 func (RestreamState) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{3}
+	return file_ipc_proto_rawDescGZIP(), []int{2}
 }
 
 type RestreamReason int32
@@ -322,11 +261,11 @@ func (x RestreamReason) String() string {
 }
 
 func (RestreamReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[4].Descriptor()
+	return file_ipc_proto_enumTypes[3].Descriptor()
 }
 
 func (RestreamReason) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[4]
+	return &file_ipc_proto_enumTypes[3]
 }
 
 func (x RestreamReason) Number() protoreflect.EnumNumber {
@@ -335,7 +274,7 @@ func (x RestreamReason) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RestreamReason.Descriptor instead.
 func (RestreamReason) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{4}
+	return file_ipc_proto_rawDescGZIP(), []int{3}
 }
 
 type MistTriggerAction int32
@@ -387,11 +326,11 @@ func (x MistTriggerAction) String() string {
 }
 
 func (MistTriggerAction) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[5].Descriptor()
+	return file_ipc_proto_enumTypes[4].Descriptor()
 }
 
 func (MistTriggerAction) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[5]
+	return &file_ipc_proto_enumTypes[4]
 }
 
 func (x MistTriggerAction) Number() protoreflect.EnumNumber {
@@ -400,7 +339,7 @@ func (x MistTriggerAction) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MistTriggerAction.Descriptor instead.
 func (MistTriggerAction) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{5}
+	return file_ipc_proto_rawDescGZIP(), []int{4}
 }
 
 type TriggerAckErrorCode int32
@@ -453,11 +392,11 @@ func (x TriggerAckErrorCode) String() string {
 }
 
 func (TriggerAckErrorCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[6].Descriptor()
+	return file_ipc_proto_enumTypes[5].Descriptor()
 }
 
 func (TriggerAckErrorCode) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[6]
+	return &file_ipc_proto_enumTypes[5]
 }
 
 func (x TriggerAckErrorCode) Number() protoreflect.EnumNumber {
@@ -466,7 +405,7 @@ func (x TriggerAckErrorCode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TriggerAckErrorCode.Descriptor instead.
 func (TriggerAckErrorCode) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{6}
+	return file_ipc_proto_rawDescGZIP(), []int{5}
 }
 
 type IngestErrorCode int32
@@ -531,11 +470,11 @@ func (x IngestErrorCode) String() string {
 }
 
 func (IngestErrorCode) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[7].Descriptor()
+	return file_ipc_proto_enumTypes[6].Descriptor()
 }
 
 func (IngestErrorCode) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[7]
+	return &file_ipc_proto_enumTypes[6]
 }
 
 func (x IngestErrorCode) Number() protoreflect.EnumNumber {
@@ -544,7 +483,7 @@ func (x IngestErrorCode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IngestErrorCode.Descriptor instead.
 func (IngestErrorCode) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{7}
+	return file_ipc_proto_rawDescGZIP(), []int{6}
 }
 
 // DVRSourceState is whether the stream a stopped recording read from still had a live buffer
@@ -587,11 +526,11 @@ func (x DVRSourceState) String() string {
 }
 
 func (DVRSourceState) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[8].Descriptor()
+	return file_ipc_proto_enumTypes[7].Descriptor()
 }
 
 func (DVRSourceState) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[8]
+	return &file_ipc_proto_enumTypes[7]
 }
 
 func (x DVRSourceState) Number() protoreflect.EnumNumber {
@@ -600,7 +539,7 @@ func (x DVRSourceState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DVRSourceState.Descriptor instead.
 func (DVRSourceState) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{8}
+	return file_ipc_proto_rawDescGZIP(), []int{7}
 }
 
 // Storage location enum for cold storage tracking
@@ -640,11 +579,11 @@ func (x StorageLocation) String() string {
 }
 
 func (StorageLocation) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[9].Descriptor()
+	return file_ipc_proto_enumTypes[8].Descriptor()
 }
 
 func (StorageLocation) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[9]
+	return &file_ipc_proto_enumTypes[8]
 }
 
 func (x StorageLocation) Number() protoreflect.EnumNumber {
@@ -653,7 +592,7 @@ func (x StorageLocation) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StorageLocation.Descriptor instead.
 func (StorageLocation) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{9}
+	return file_ipc_proto_rawDescGZIP(), []int{8}
 }
 
 // AssetState tells the relay how to dispose of a resolve. Drives the
@@ -694,11 +633,11 @@ func (x AssetState) String() string {
 }
 
 func (AssetState) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[10].Descriptor()
+	return file_ipc_proto_enumTypes[9].Descriptor()
 }
 
 func (AssetState) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[10]
+	return &file_ipc_proto_enumTypes[9]
 }
 
 func (x AssetState) Number() protoreflect.EnumNumber {
@@ -707,7 +646,7 @@ func (x AssetState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use AssetState.Descriptor instead.
 func (AssetState) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{10}
+	return file_ipc_proto_rawDescGZIP(), []int{9}
 }
 
 type NodeOperationalMode int32
@@ -746,11 +685,11 @@ func (x NodeOperationalMode) String() string {
 }
 
 func (NodeOperationalMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[11].Descriptor()
+	return file_ipc_proto_enumTypes[10].Descriptor()
 }
 
 func (NodeOperationalMode) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[11]
+	return &file_ipc_proto_enumTypes[10]
 }
 
 func (x NodeOperationalMode) Number() protoreflect.EnumNumber {
@@ -759,7 +698,7 @@ func (x NodeOperationalMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use NodeOperationalMode.Descriptor instead.
 func (NodeOperationalMode) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{11}
+	return file_ipc_proto_rawDescGZIP(), []int{10}
 }
 
 // Federation operation events emitted by Foghorn for cross-cluster analytics.
@@ -819,11 +758,11 @@ func (x FederationEventType) String() string {
 }
 
 func (FederationEventType) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[12].Descriptor()
+	return file_ipc_proto_enumTypes[11].Descriptor()
 }
 
 func (FederationEventType) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[12]
+	return &file_ipc_proto_enumTypes[11]
 }
 
 func (x FederationEventType) Number() protoreflect.EnumNumber {
@@ -832,7 +771,7 @@ func (x FederationEventType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use FederationEventType.Descriptor instead.
 func (FederationEventType) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{12}
+	return file_ipc_proto_rawDescGZIP(), []int{11}
 }
 
 type ArtifactEvent_ArtifactType int32
@@ -871,11 +810,11 @@ func (x ArtifactEvent_ArtifactType) String() string {
 }
 
 func (ArtifactEvent_ArtifactType) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[13].Descriptor()
+	return file_ipc_proto_enumTypes[12].Descriptor()
 }
 
 func (ArtifactEvent_ArtifactType) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[13]
+	return &file_ipc_proto_enumTypes[12]
 }
 
 func (x ArtifactEvent_ArtifactType) Number() protoreflect.EnumNumber {
@@ -923,11 +862,11 @@ func (x ArtifactNodeCopyEvent_Transition) String() string {
 }
 
 func (ArtifactNodeCopyEvent_Transition) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[14].Descriptor()
+	return file_ipc_proto_enumTypes[13].Descriptor()
 }
 
 func (ArtifactNodeCopyEvent_Transition) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[14]
+	return &file_ipc_proto_enumTypes[13]
 }
 
 func (x ArtifactNodeCopyEvent_Transition) Number() protoreflect.EnumNumber {
@@ -984,11 +923,11 @@ func (x ClipPullRequest_SourceKind) String() string {
 }
 
 func (ClipPullRequest_SourceKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[15].Descriptor()
+	return file_ipc_proto_enumTypes[14].Descriptor()
 }
 
 func (ClipPullRequest_SourceKind) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[15]
+	return &file_ipc_proto_enumTypes[14]
 }
 
 func (x ClipPullRequest_SourceKind) Number() protoreflect.EnumNumber {
@@ -997,7 +936,7 @@ func (x ClipPullRequest_SourceKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ClipPullRequest_SourceKind.Descriptor instead.
 func (ClipPullRequest_SourceKind) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{58, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{56, 0}
 }
 
 // Read-pattern hint for sidecar admission policy. Foghorn echoes this back
@@ -1036,11 +975,11 @@ func (x RelayResolveRequest_RelayHint) String() string {
 }
 
 func (RelayResolveRequest_RelayHint) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[16].Descriptor()
+	return file_ipc_proto_enumTypes[15].Descriptor()
 }
 
 func (RelayResolveRequest_RelayHint) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[16]
+	return &file_ipc_proto_enumTypes[15]
 }
 
 func (x RelayResolveRequest_RelayHint) Number() protoreflect.EnumNumber {
@@ -1049,7 +988,7 @@ func (x RelayResolveRequest_RelayHint) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RelayResolveRequest_RelayHint.Descriptor instead.
 func (RelayResolveRequest_RelayHint) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{97, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{95, 0}
 }
 
 // Foghorn's recommendation for admission policy. Sidecar honors as a hint;
@@ -1087,11 +1026,11 @@ func (x RelayResolveResponse_CacheDecisionHint) String() string {
 }
 
 func (RelayResolveResponse_CacheDecisionHint) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[17].Descriptor()
+	return file_ipc_proto_enumTypes[16].Descriptor()
 }
 
 func (RelayResolveResponse_CacheDecisionHint) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[17]
+	return &file_ipc_proto_enumTypes[16]
 }
 
 func (x RelayResolveResponse_CacheDecisionHint) Number() protoreflect.EnumNumber {
@@ -1100,7 +1039,7 @@ func (x RelayResolveResponse_CacheDecisionHint) Number() protoreflect.EnumNumber
 
 // Deprecated: Use RelayResolveResponse_CacheDecisionHint.Descriptor instead.
 func (RelayResolveResponse_CacheDecisionHint) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{98, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{96, 0}
 }
 
 type StorageLifecycleData_Action int32
@@ -1160,11 +1099,11 @@ func (x StorageLifecycleData_Action) String() string {
 }
 
 func (StorageLifecycleData_Action) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[18].Descriptor()
+	return file_ipc_proto_enumTypes[17].Descriptor()
 }
 
 func (StorageLifecycleData_Action) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[18]
+	return &file_ipc_proto_enumTypes[17]
 }
 
 func (x StorageLifecycleData_Action) Number() protoreflect.EnumNumber {
@@ -1173,7 +1112,7 @@ func (x StorageLifecycleData_Action) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StorageLifecycleData_Action.Descriptor instead.
 func (StorageLifecycleData_Action) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{103, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{101, 0}
 }
 
 // Typed failure reason for CACHE_FAILED rows so analytics can
@@ -1217,11 +1156,11 @@ func (x StorageLifecycleData_CacheFailureReason) String() string {
 }
 
 func (StorageLifecycleData_CacheFailureReason) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[19].Descriptor()
+	return file_ipc_proto_enumTypes[18].Descriptor()
 }
 
 func (StorageLifecycleData_CacheFailureReason) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[19]
+	return &file_ipc_proto_enumTypes[18]
 }
 
 func (x StorageLifecycleData_CacheFailureReason) Number() protoreflect.EnumNumber {
@@ -1230,7 +1169,7 @@ func (x StorageLifecycleData_CacheFailureReason) Number() protoreflect.EnumNumbe
 
 // Deprecated: Use StorageLifecycleData_CacheFailureReason.Descriptor instead.
 func (StorageLifecycleData_CacheFailureReason) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{103, 1}
+	return file_ipc_proto_rawDescGZIP(), []int{101, 1}
 }
 
 type ClipLifecycleData_Stage int32
@@ -1278,11 +1217,11 @@ func (x ClipLifecycleData_Stage) String() string {
 }
 
 func (ClipLifecycleData_Stage) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[20].Descriptor()
+	return file_ipc_proto_enumTypes[19].Descriptor()
 }
 
 func (ClipLifecycleData_Stage) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[20]
+	return &file_ipc_proto_enumTypes[19]
 }
 
 func (x ClipLifecycleData_Stage) Number() protoreflect.EnumNumber {
@@ -1291,7 +1230,7 @@ func (x ClipLifecycleData_Stage) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ClipLifecycleData_Stage.Descriptor instead.
 func (ClipLifecycleData_Stage) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{137, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{135, 0}
 }
 
 type DVRLifecycleData_Status int32
@@ -1336,11 +1275,11 @@ func (x DVRLifecycleData_Status) String() string {
 }
 
 func (DVRLifecycleData_Status) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[21].Descriptor()
+	return file_ipc_proto_enumTypes[20].Descriptor()
 }
 
 func (DVRLifecycleData_Status) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[21]
+	return &file_ipc_proto_enumTypes[20]
 }
 
 func (x DVRLifecycleData_Status) Number() protoreflect.EnumNumber {
@@ -1349,7 +1288,7 @@ func (x DVRLifecycleData_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use DVRLifecycleData_Status.Descriptor instead.
 func (DVRLifecycleData_Status) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{138, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{136, 0}
 }
 
 type VodLifecycleData_Status int32
@@ -1397,11 +1336,11 @@ func (x VodLifecycleData_Status) String() string {
 }
 
 func (VodLifecycleData_Status) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[22].Descriptor()
+	return file_ipc_proto_enumTypes[21].Descriptor()
 }
 
 func (VodLifecycleData_Status) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[22]
+	return &file_ipc_proto_enumTypes[21]
 }
 
 func (x VodLifecycleData_Status) Number() protoreflect.EnumNumber {
@@ -1410,7 +1349,7 @@ func (x VodLifecycleData_Status) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use VodLifecycleData_Status.Descriptor instead.
 func (VodLifecycleData_Status) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{139, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{137, 0}
 }
 
 type MessageLifecycleData_EventType int32
@@ -1452,11 +1391,11 @@ func (x MessageLifecycleData_EventType) String() string {
 }
 
 func (MessageLifecycleData_EventType) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[23].Descriptor()
+	return file_ipc_proto_enumTypes[22].Descriptor()
 }
 
 func (MessageLifecycleData_EventType) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[23]
+	return &file_ipc_proto_enumTypes[22]
 }
 
 func (x MessageLifecycleData_EventType) Number() protoreflect.EnumNumber {
@@ -1465,7 +1404,7 @@ func (x MessageLifecycleData_EventType) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use MessageLifecycleData_EventType.Descriptor instead.
 func (MessageLifecycleData_EventType) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{140, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{138, 0}
 }
 
 // Presence role for this node's local copy. ORIGIN = the full file written
@@ -1511,11 +1450,11 @@ func (x StoredArtifact_Role) String() string {
 }
 
 func (StoredArtifact_Role) Descriptor() protoreflect.EnumDescriptor {
-	return file_ipc_proto_enumTypes[24].Descriptor()
+	return file_ipc_proto_enumTypes[23].Descriptor()
 }
 
 func (StoredArtifact_Role) Type() protoreflect.EnumType {
-	return &file_ipc_proto_enumTypes[24]
+	return &file_ipc_proto_enumTypes[23]
 }
 
 func (x StoredArtifact_Role) Number() protoreflect.EnumNumber {
@@ -1524,7 +1463,7 @@ func (x StoredArtifact_Role) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use StoredArtifact_Role.Descriptor instead.
 func (StoredArtifact_Role) EnumDescriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{152, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{150, 0}
 }
 
 // Coarse geospatial bucket (H3 index + resolution)
@@ -2848,7 +2787,6 @@ type ControlMessage struct {
 	//	*ControlMessage_HelmsmanRestartRequest
 	//	*ControlMessage_MistPackageProofRequest
 	//	*ControlMessage_LocalWarmupCheckRequest
-	//	*ControlMessage_HostProfile
 	Payload       isControlMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3650,15 +3588,6 @@ func (x *ControlMessage) GetLocalWarmupCheckRequest() *LocalWarmupCheckRequest {
 	return nil
 }
 
-func (x *ControlMessage) GetHostProfile() *EdgeHostProfile {
-	if x != nil {
-		if x, ok := x.Payload.(*ControlMessage_HostProfile); ok {
-			return x.HostProfile
-		}
-	}
-	return nil
-}
-
 type isControlMessage_Payload interface {
 	isControlMessage_Payload()
 }
@@ -4095,15 +4024,6 @@ type ControlMessage_LocalWarmupCheckRequest struct {
 	LocalWarmupCheckRequest *LocalWarmupCheckRequest `protobuf:"bytes,192,opt,name=local_warmup_check_request,json=localWarmupCheckRequest,proto3,oneof"`
 }
 
-type ControlMessage_HostProfile struct {
-	// Foghorn -> Helmsman: the host profile this edge should run. Helmsman
-	// hands it to the edge's host profile helper and reports the outcome in
-	// NodeLifecycleUpdate.host_profile_status. Foghorn sends it only over a
-	// connection that registered with Register.host_profile; a Helmsman that
-	// predates the message ignores it.
-	HostProfile *EdgeHostProfile `protobuf:"bytes,193,opt,name=host_profile,json=hostProfile,proto3,oneof"`
-}
-
 func (*ControlMessage_Register) isControlMessage_Payload() {}
 
 func (*ControlMessage_Error) isControlMessage_Payload() {}
@@ -4268,194 +4188,6 @@ func (*ControlMessage_MistPackageProofRequest) isControlMessage_Payload() {}
 
 func (*ControlMessage_LocalWarmupCheckRequest) isControlMessage_Payload() {}
 
-func (*ControlMessage_HostProfile) isControlMessage_Payload() {}
-
-// EdgeHostProfile is the host configuration an edge's host profile helper
-// owns. Every field is the whole desired value: the helper writes it, it
-// never merges. Revisions only grow; a helper refuses a revision below the
-// one it applied.
-type EdgeHostProfile struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Revision uint32                 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// LLMNR=no and MulticastDNS=no for systemd-resolved, so the host has no
-	// multicast name listeners on 5353/5355.
-	DisableMulticastResolution bool `protobuf:"varint,2,opt,name=disable_multicast_resolution,json=disableMulticastResolution,proto3" json:"disable_multicast_resolution,omitempty"`
-	// net.ipv4.ip_local_port_range.
-	LocalPortRangeLow  uint32 `protobuf:"varint,3,opt,name=local_port_range_low,json=localPortRangeLow,proto3" json:"local_port_range_low,omitempty"`
-	LocalPortRangeHigh uint32 `protobuf:"varint,4,opt,name=local_port_range_high,json=localPortRangeHigh,proto3" json:"local_port_range_high,omitempty"`
-	// net.ipv4.ip_local_reserved_ports: the edge's fixed listener ports,
-	// ascending. Automatic source-port assignment skips them, so an outbound
-	// connection never holds one while its listener restarts.
-	ReservedPorts []uint32 `protobuf:"varint,5,rep,packed,name=reserved_ports,json=reservedPorts,proto3" json:"reserved_ports,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EdgeHostProfile) Reset() {
-	*x = EdgeHostProfile{}
-	mi := &file_ipc_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EdgeHostProfile) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EdgeHostProfile) ProtoMessage() {}
-
-func (x *EdgeHostProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EdgeHostProfile.ProtoReflect.Descriptor instead.
-func (*EdgeHostProfile) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *EdgeHostProfile) GetRevision() uint32 {
-	if x != nil {
-		return x.Revision
-	}
-	return 0
-}
-
-func (x *EdgeHostProfile) GetDisableMulticastResolution() bool {
-	if x != nil {
-		return x.DisableMulticastResolution
-	}
-	return false
-}
-
-func (x *EdgeHostProfile) GetLocalPortRangeLow() uint32 {
-	if x != nil {
-		return x.LocalPortRangeLow
-	}
-	return 0
-}
-
-func (x *EdgeHostProfile) GetLocalPortRangeHigh() uint32 {
-	if x != nil {
-		return x.LocalPortRangeHigh
-	}
-	return 0
-}
-
-func (x *EdgeHostProfile) GetReservedPorts() []uint32 {
-	if x != nil {
-		return x.ReservedPorts
-	}
-	return nil
-}
-
-// EdgeHostProfileStatus is Helmsman's view of its host profile helper.
-type EdgeHostProfileStatus struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The revision Foghorn last sent; 0 when none arrived.
-	DesiredRevision uint32 `protobuf:"varint,1,opt,name=desired_revision,json=desiredRevision,proto3" json:"desired_revision,omitempty"`
-	// The newest revision the helper applied; 0 when it applied none.
-	AppliedRevision uint32               `protobuf:"varint,2,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
-	State           EdgeHostProfileState `protobuf:"varint,3,opt,name=state,proto3,enum=helmsmancontrol.EdgeHostProfileState" json:"state,omitempty"`
-	// Typed cause for failed and unsupported: helper_missing, unsupported_os,
-	// helper_stalled, older_revision, invalid_profile, invalid_spool,
-	// sysctl_failed, resolver_failed, resolution_failed, listener_still_bound,
-	// status_unreadable.
-	Reason string `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
-	Detail string `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
-	// The helper's build version; empty without a helper.
-	HelperVersion string `protobuf:"bytes,6,opt,name=helper_version,json=helperVersion,proto3" json:"helper_version,omitempty"`
-	UpdatedAtUnix int64  `protobuf:"varint,7,opt,name=updated_at_unix,json=updatedAtUnix,proto3" json:"updated_at_unix,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *EdgeHostProfileStatus) Reset() {
-	*x = EdgeHostProfileStatus{}
-	mi := &file_ipc_proto_msgTypes[12]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *EdgeHostProfileStatus) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*EdgeHostProfileStatus) ProtoMessage() {}
-
-func (x *EdgeHostProfileStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[12]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use EdgeHostProfileStatus.ProtoReflect.Descriptor instead.
-func (*EdgeHostProfileStatus) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{12}
-}
-
-func (x *EdgeHostProfileStatus) GetDesiredRevision() uint32 {
-	if x != nil {
-		return x.DesiredRevision
-	}
-	return 0
-}
-
-func (x *EdgeHostProfileStatus) GetAppliedRevision() uint32 {
-	if x != nil {
-		return x.AppliedRevision
-	}
-	return 0
-}
-
-func (x *EdgeHostProfileStatus) GetState() EdgeHostProfileState {
-	if x != nil {
-		return x.State
-	}
-	return EdgeHostProfileState_EDGE_HOST_PROFILE_STATE_UNSPECIFIED
-}
-
-func (x *EdgeHostProfileStatus) GetReason() string {
-	if x != nil {
-		return x.Reason
-	}
-	return ""
-}
-
-func (x *EdgeHostProfileStatus) GetDetail() string {
-	if x != nil {
-		return x.Detail
-	}
-	return ""
-}
-
-func (x *EdgeHostProfileStatus) GetHelperVersion() string {
-	if x != nil {
-		return x.HelperVersion
-	}
-	return ""
-}
-
-func (x *EdgeHostProfileStatus) GetUpdatedAtUnix() int64 {
-	if x != nil {
-		return x.UpdatedAtUnix
-	}
-	return 0
-}
-
 // LocalWarmupCheckRequest asks Helmsman for a new LocalWarmupCheck.
 // ControlMessage.request_id names the update attempt.
 type LocalWarmupCheckRequest struct {
@@ -4468,7 +4200,7 @@ type LocalWarmupCheckRequest struct {
 
 func (x *LocalWarmupCheckRequest) Reset() {
 	*x = LocalWarmupCheckRequest{}
-	mi := &file_ipc_proto_msgTypes[13]
+	mi := &file_ipc_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4480,7 +4212,7 @@ func (x *LocalWarmupCheckRequest) String() string {
 func (*LocalWarmupCheckRequest) ProtoMessage() {}
 
 func (x *LocalWarmupCheckRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[13]
+	mi := &file_ipc_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4493,7 +4225,7 @@ func (x *LocalWarmupCheckRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalWarmupCheckRequest.ProtoReflect.Descriptor instead.
 func (*LocalWarmupCheckRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{13}
+	return file_ipc_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *LocalWarmupCheckRequest) GetTargetRelease() string {
@@ -4525,7 +4257,7 @@ type LocalWarmupCheck struct {
 
 func (x *LocalWarmupCheck) Reset() {
 	*x = LocalWarmupCheck{}
-	mi := &file_ipc_proto_msgTypes[14]
+	mi := &file_ipc_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4537,7 +4269,7 @@ func (x *LocalWarmupCheck) String() string {
 func (*LocalWarmupCheck) ProtoMessage() {}
 
 func (x *LocalWarmupCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[14]
+	mi := &file_ipc_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4550,7 +4282,7 @@ func (x *LocalWarmupCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocalWarmupCheck.ProtoReflect.Descriptor instead.
 func (*LocalWarmupCheck) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{14}
+	return file_ipc_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *LocalWarmupCheck) GetRequestId() string {
@@ -4605,7 +4337,7 @@ type MistPackageProofRequest struct {
 
 func (x *MistPackageProofRequest) Reset() {
 	*x = MistPackageProofRequest{}
-	mi := &file_ipc_proto_msgTypes[15]
+	mi := &file_ipc_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4617,7 +4349,7 @@ func (x *MistPackageProofRequest) String() string {
 func (*MistPackageProofRequest) ProtoMessage() {}
 
 func (x *MistPackageProofRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[15]
+	mi := &file_ipc_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4630,7 +4362,7 @@ func (x *MistPackageProofRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MistPackageProofRequest.ProtoReflect.Descriptor instead.
 func (*MistPackageProofRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{15}
+	return file_ipc_proto_rawDescGZIP(), []int{13}
 }
 
 // MistPackageProof is Helmsman's check of the installed MistServer against
@@ -4662,7 +4394,7 @@ type MistPackageProof struct {
 
 func (x *MistPackageProof) Reset() {
 	*x = MistPackageProof{}
-	mi := &file_ipc_proto_msgTypes[16]
+	mi := &file_ipc_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4674,7 +4406,7 @@ func (x *MistPackageProof) String() string {
 func (*MistPackageProof) ProtoMessage() {}
 
 func (x *MistPackageProof) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[16]
+	mi := &file_ipc_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4687,7 +4419,7 @@ func (x *MistPackageProof) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MistPackageProof.ProtoReflect.Descriptor instead.
 func (*MistPackageProof) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{16}
+	return file_ipc_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *MistPackageProof) GetState() string {
@@ -4762,7 +4494,7 @@ type HelmsmanRestartRequest struct {
 
 func (x *HelmsmanRestartRequest) Reset() {
 	*x = HelmsmanRestartRequest{}
-	mi := &file_ipc_proto_msgTypes[17]
+	mi := &file_ipc_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4774,7 +4506,7 @@ func (x *HelmsmanRestartRequest) String() string {
 func (*HelmsmanRestartRequest) ProtoMessage() {}
 
 func (x *HelmsmanRestartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[17]
+	mi := &file_ipc_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4787,7 +4519,7 @@ func (x *HelmsmanRestartRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HelmsmanRestartRequest.ProtoReflect.Descriptor instead.
 func (*HelmsmanRestartRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{17}
+	return file_ipc_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *HelmsmanRestartRequest) GetHelmsmanVersion() string {
@@ -4831,7 +4563,7 @@ type ControlCapabilities struct {
 
 func (x *ControlCapabilities) Reset() {
 	*x = ControlCapabilities{}
-	mi := &file_ipc_proto_msgTypes[18]
+	mi := &file_ipc_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4843,7 +4575,7 @@ func (x *ControlCapabilities) String() string {
 func (*ControlCapabilities) ProtoMessage() {}
 
 func (x *ControlCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[18]
+	mi := &file_ipc_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4856,7 +4588,7 @@ func (x *ControlCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlCapabilities.ProtoReflect.Descriptor instead.
 func (*ControlCapabilities) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{18}
+	return file_ipc_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ControlCapabilities) GetDurableDeliveryAcks() bool {
@@ -4892,7 +4624,7 @@ type PublisherAdmissionSession struct {
 
 func (x *PublisherAdmissionSession) Reset() {
 	*x = PublisherAdmissionSession{}
-	mi := &file_ipc_proto_msgTypes[19]
+	mi := &file_ipc_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4904,7 +4636,7 @@ func (x *PublisherAdmissionSession) String() string {
 func (*PublisherAdmissionSession) ProtoMessage() {}
 
 func (x *PublisherAdmissionSession) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[19]
+	mi := &file_ipc_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4917,7 +4649,7 @@ func (x *PublisherAdmissionSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublisherAdmissionSession.ProtoReflect.Descriptor instead.
 func (*PublisherAdmissionSession) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{19}
+	return file_ipc_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *PublisherAdmissionSession) GetNodeId() string {
@@ -4945,7 +4677,7 @@ type AdmitPublisherRequest struct {
 
 func (x *AdmitPublisherRequest) Reset() {
 	*x = AdmitPublisherRequest{}
-	mi := &file_ipc_proto_msgTypes[20]
+	mi := &file_ipc_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4957,7 +4689,7 @@ func (x *AdmitPublisherRequest) String() string {
 func (*AdmitPublisherRequest) ProtoMessage() {}
 
 func (x *AdmitPublisherRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[20]
+	mi := &file_ipc_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4970,7 +4702,7 @@ func (x *AdmitPublisherRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdmitPublisherRequest.ProtoReflect.Descriptor instead.
 func (*AdmitPublisherRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{20}
+	return file_ipc_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *AdmitPublisherRequest) GetNodeId() string {
@@ -5010,7 +4742,7 @@ type DurableDeliveryAck struct {
 
 func (x *DurableDeliveryAck) Reset() {
 	*x = DurableDeliveryAck{}
-	mi := &file_ipc_proto_msgTypes[21]
+	mi := &file_ipc_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5022,7 +4754,7 @@ func (x *DurableDeliveryAck) String() string {
 func (*DurableDeliveryAck) ProtoMessage() {}
 
 func (x *DurableDeliveryAck) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[21]
+	mi := &file_ipc_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5035,7 +4767,7 @@ func (x *DurableDeliveryAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DurableDeliveryAck.ProtoReflect.Descriptor instead.
 func (*DurableDeliveryAck) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{21}
+	return file_ipc_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DurableDeliveryAck) GetDeliveryId() string {
@@ -5068,7 +4800,7 @@ type GoingAway struct {
 
 func (x *GoingAway) Reset() {
 	*x = GoingAway{}
-	mi := &file_ipc_proto_msgTypes[22]
+	mi := &file_ipc_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5080,7 +4812,7 @@ func (x *GoingAway) String() string {
 func (*GoingAway) ProtoMessage() {}
 
 func (x *GoingAway) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[22]
+	mi := &file_ipc_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5093,7 +4825,7 @@ func (x *GoingAway) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GoingAway.ProtoReflect.Descriptor instead.
 func (*GoingAway) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{22}
+	return file_ipc_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GoingAway) GetReason() string {
@@ -5124,7 +4856,7 @@ type StreamTranscodeDegraded struct {
 
 func (x *StreamTranscodeDegraded) Reset() {
 	*x = StreamTranscodeDegraded{}
-	mi := &file_ipc_proto_msgTypes[23]
+	mi := &file_ipc_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5136,7 +4868,7 @@ func (x *StreamTranscodeDegraded) String() string {
 func (*StreamTranscodeDegraded) ProtoMessage() {}
 
 func (x *StreamTranscodeDegraded) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[23]
+	mi := &file_ipc_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5149,7 +4881,7 @@ func (x *StreamTranscodeDegraded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamTranscodeDegraded.ProtoReflect.Descriptor instead.
 func (*StreamTranscodeDegraded) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{23}
+	return file_ipc_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StreamTranscodeDegraded) GetStream() string {
@@ -5208,7 +4940,7 @@ type ApplyManagedStream struct {
 
 func (x *ApplyManagedStream) Reset() {
 	*x = ApplyManagedStream{}
-	mi := &file_ipc_proto_msgTypes[24]
+	mi := &file_ipc_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5220,7 +4952,7 @@ func (x *ApplyManagedStream) String() string {
 func (*ApplyManagedStream) ProtoMessage() {}
 
 func (x *ApplyManagedStream) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[24]
+	mi := &file_ipc_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5233,7 +4965,7 @@ func (x *ApplyManagedStream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyManagedStream.ProtoReflect.Descriptor instead.
 func (*ApplyManagedStream) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{24}
+	return file_ipc_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ApplyManagedStream) GetName() string {
@@ -5327,7 +5059,7 @@ type ManagedStreamAdmission struct {
 
 func (x *ManagedStreamAdmission) Reset() {
 	*x = ManagedStreamAdmission{}
-	mi := &file_ipc_proto_msgTypes[25]
+	mi := &file_ipc_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5339,7 +5071,7 @@ func (x *ManagedStreamAdmission) String() string {
 func (*ManagedStreamAdmission) ProtoMessage() {}
 
 func (x *ManagedStreamAdmission) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[25]
+	mi := &file_ipc_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5352,7 +5084,7 @@ func (x *ManagedStreamAdmission) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedStreamAdmission.ProtoReflect.Descriptor instead.
 func (*ManagedStreamAdmission) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{25}
+	return file_ipc_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ManagedStreamAdmission) GetSchemaVersion() uint32 {
@@ -5449,7 +5181,7 @@ type RetractManagedStream struct {
 
 func (x *RetractManagedStream) Reset() {
 	*x = RetractManagedStream{}
-	mi := &file_ipc_proto_msgTypes[26]
+	mi := &file_ipc_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5461,7 +5193,7 @@ func (x *RetractManagedStream) String() string {
 func (*RetractManagedStream) ProtoMessage() {}
 
 func (x *RetractManagedStream) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[26]
+	mi := &file_ipc_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5474,7 +5206,7 @@ func (x *RetractManagedStream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetractManagedStream.ProtoReflect.Descriptor instead.
 func (*RetractManagedStream) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{26}
+	return file_ipc_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *RetractManagedStream) GetName() string {
@@ -5517,7 +5249,7 @@ type ManagedStreamRetraction struct {
 
 func (x *ManagedStreamRetraction) Reset() {
 	*x = ManagedStreamRetraction{}
-	mi := &file_ipc_proto_msgTypes[27]
+	mi := &file_ipc_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5529,7 +5261,7 @@ func (x *ManagedStreamRetraction) String() string {
 func (*ManagedStreamRetraction) ProtoMessage() {}
 
 func (x *ManagedStreamRetraction) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[27]
+	mi := &file_ipc_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5542,7 +5274,7 @@ func (x *ManagedStreamRetraction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedStreamRetraction.ProtoReflect.Descriptor instead.
 func (*ManagedStreamRetraction) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{27}
+	return file_ipc_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ManagedStreamRetraction) GetTargetNodeId() string {
@@ -5646,7 +5378,7 @@ type DrainStreamRequest struct {
 
 func (x *DrainStreamRequest) Reset() {
 	*x = DrainStreamRequest{}
-	mi := &file_ipc_proto_msgTypes[28]
+	mi := &file_ipc_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5658,7 +5390,7 @@ func (x *DrainStreamRequest) String() string {
 func (*DrainStreamRequest) ProtoMessage() {}
 
 func (x *DrainStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[28]
+	mi := &file_ipc_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5671,7 +5403,7 @@ func (x *DrainStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DrainStreamRequest.ProtoReflect.Descriptor instead.
 func (*DrainStreamRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{28}
+	return file_ipc_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DrainStreamRequest) GetRuntimeName() string {
@@ -5726,7 +5458,7 @@ type DrainStreamResponse struct {
 
 func (x *DrainStreamResponse) Reset() {
 	*x = DrainStreamResponse{}
-	mi := &file_ipc_proto_msgTypes[29]
+	mi := &file_ipc_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5738,7 +5470,7 @@ func (x *DrainStreamResponse) String() string {
 func (*DrainStreamResponse) ProtoMessage() {}
 
 func (x *DrainStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[29]
+	mi := &file_ipc_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5751,7 +5483,7 @@ func (x *DrainStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DrainStreamResponse.ProtoReflect.Descriptor instead.
 func (*DrainStreamResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{29}
+	return file_ipc_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DrainStreamResponse) GetRuntimeName() string {
@@ -5809,7 +5541,7 @@ type ModeChangeRequest struct {
 
 func (x *ModeChangeRequest) Reset() {
 	*x = ModeChangeRequest{}
-	mi := &file_ipc_proto_msgTypes[30]
+	mi := &file_ipc_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5821,7 +5553,7 @@ func (x *ModeChangeRequest) String() string {
 func (*ModeChangeRequest) ProtoMessage() {}
 
 func (x *ModeChangeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[30]
+	mi := &file_ipc_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5834,7 +5566,7 @@ func (x *ModeChangeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModeChangeRequest.ProtoReflect.Descriptor instead.
 func (*ModeChangeRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{30}
+	return file_ipc_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ModeChangeRequest) GetRequestedMode() NodeOperationalMode {
@@ -5861,7 +5593,7 @@ type EdgeComponentVersion struct {
 
 func (x *EdgeComponentVersion) Reset() {
 	*x = EdgeComponentVersion{}
-	mi := &file_ipc_proto_msgTypes[31]
+	mi := &file_ipc_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5873,7 +5605,7 @@ func (x *EdgeComponentVersion) String() string {
 func (*EdgeComponentVersion) ProtoMessage() {}
 
 func (x *EdgeComponentVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[31]
+	mi := &file_ipc_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5886,7 +5618,7 @@ func (x *EdgeComponentVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeComponentVersion.ProtoReflect.Descriptor instead.
 func (*EdgeComponentVersion) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{31}
+	return file_ipc_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *EdgeComponentVersion) GetComponent() string {
@@ -5920,7 +5652,7 @@ type DesiredComponent struct {
 
 func (x *DesiredComponent) Reset() {
 	*x = DesiredComponent{}
-	mi := &file_ipc_proto_msgTypes[32]
+	mi := &file_ipc_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5932,7 +5664,7 @@ func (x *DesiredComponent) String() string {
 func (*DesiredComponent) ProtoMessage() {}
 
 func (x *DesiredComponent) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[32]
+	mi := &file_ipc_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5945,7 +5677,7 @@ func (x *DesiredComponent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesiredComponent.ProtoReflect.Descriptor instead.
 func (*DesiredComponent) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{32}
+	return file_ipc_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DesiredComponent) GetComponent() string {
@@ -6014,7 +5746,7 @@ type DesiredStateUpdate struct {
 
 func (x *DesiredStateUpdate) Reset() {
 	*x = DesiredStateUpdate{}
-	mi := &file_ipc_proto_msgTypes[33]
+	mi := &file_ipc_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6026,7 +5758,7 @@ func (x *DesiredStateUpdate) String() string {
 func (*DesiredStateUpdate) ProtoMessage() {}
 
 func (x *DesiredStateUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[33]
+	mi := &file_ipc_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6039,7 +5771,7 @@ func (x *DesiredStateUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DesiredStateUpdate.ProtoReflect.Descriptor instead.
 func (*DesiredStateUpdate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{33}
+	return file_ipc_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *DesiredStateUpdate) GetClusterId() string {
@@ -6118,7 +5850,7 @@ type ComponentApplyResult struct {
 
 func (x *ComponentApplyResult) Reset() {
 	*x = ComponentApplyResult{}
-	mi := &file_ipc_proto_msgTypes[34]
+	mi := &file_ipc_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6130,7 +5862,7 @@ func (x *ComponentApplyResult) String() string {
 func (*ComponentApplyResult) ProtoMessage() {}
 
 func (x *ComponentApplyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[34]
+	mi := &file_ipc_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6143,7 +5875,7 @@ func (x *ComponentApplyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ComponentApplyResult.ProtoReflect.Descriptor instead.
 func (*ComponentApplyResult) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{34}
+	return file_ipc_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ComponentApplyResult) GetComponent() string {
@@ -6206,7 +5938,7 @@ type UpdateApplyResult struct {
 
 func (x *UpdateApplyResult) Reset() {
 	*x = UpdateApplyResult{}
-	mi := &file_ipc_proto_msgTypes[35]
+	mi := &file_ipc_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6218,7 +5950,7 @@ func (x *UpdateApplyResult) String() string {
 func (*UpdateApplyResult) ProtoMessage() {}
 
 func (x *UpdateApplyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[35]
+	mi := &file_ipc_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6231,7 +5963,7 @@ func (x *UpdateApplyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateApplyResult.ProtoReflect.Descriptor instead.
 func (*UpdateApplyResult) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{35}
+	return file_ipc_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *UpdateApplyResult) GetNodeId() string {
@@ -6276,7 +6008,7 @@ type StopSessionsRequest struct {
 
 func (x *StopSessionsRequest) Reset() {
 	*x = StopSessionsRequest{}
-	mi := &file_ipc_proto_msgTypes[36]
+	mi := &file_ipc_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6288,7 +6020,7 @@ func (x *StopSessionsRequest) String() string {
 func (*StopSessionsRequest) ProtoMessage() {}
 
 func (x *StopSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[36]
+	mi := &file_ipc_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6301,7 +6033,7 @@ func (x *StopSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopSessionsRequest.ProtoReflect.Descriptor instead.
 func (*StopSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{36}
+	return file_ipc_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *StopSessionsRequest) GetStreamNames() []string {
@@ -6382,7 +6114,7 @@ type StopSessionsTarget struct {
 
 func (x *StopSessionsTarget) Reset() {
 	*x = StopSessionsTarget{}
-	mi := &file_ipc_proto_msgTypes[37]
+	mi := &file_ipc_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6394,7 +6126,7 @@ func (x *StopSessionsTarget) String() string {
 func (*StopSessionsTarget) ProtoMessage() {}
 
 func (x *StopSessionsTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[37]
+	mi := &file_ipc_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6407,7 +6139,7 @@ func (x *StopSessionsTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopSessionsTarget.ProtoReflect.Descriptor instead.
 func (*StopSessionsTarget) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{37}
+	return file_ipc_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *StopSessionsTarget) GetInternalName() string {
@@ -6455,7 +6187,7 @@ type StopSessionsResult struct {
 
 func (x *StopSessionsResult) Reset() {
 	*x = StopSessionsResult{}
-	mi := &file_ipc_proto_msgTypes[38]
+	mi := &file_ipc_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6467,7 +6199,7 @@ func (x *StopSessionsResult) String() string {
 func (*StopSessionsResult) ProtoMessage() {}
 
 func (x *StopSessionsResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[38]
+	mi := &file_ipc_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6480,7 +6212,7 @@ func (x *StopSessionsResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopSessionsResult.ProtoReflect.Descriptor instead.
 func (*StopSessionsResult) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{38}
+	return file_ipc_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *StopSessionsResult) GetRequestId() string {
@@ -6534,7 +6266,7 @@ type InvalidateSessionsRequest struct {
 
 func (x *InvalidateSessionsRequest) Reset() {
 	*x = InvalidateSessionsRequest{}
-	mi := &file_ipc_proto_msgTypes[39]
+	mi := &file_ipc_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6546,7 +6278,7 @@ func (x *InvalidateSessionsRequest) String() string {
 func (*InvalidateSessionsRequest) ProtoMessage() {}
 
 func (x *InvalidateSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[39]
+	mi := &file_ipc_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6559,7 +6291,7 @@ func (x *InvalidateSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvalidateSessionsRequest.ProtoReflect.Descriptor instead.
 func (*InvalidateSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{39}
+	return file_ipc_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *InvalidateSessionsRequest) GetStreamNames() []string {
@@ -6616,7 +6348,7 @@ type PlaybackGrant struct {
 
 func (x *PlaybackGrant) Reset() {
 	*x = PlaybackGrant{}
-	mi := &file_ipc_proto_msgTypes[40]
+	mi := &file_ipc_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6628,7 +6360,7 @@ func (x *PlaybackGrant) String() string {
 func (*PlaybackGrant) ProtoMessage() {}
 
 func (x *PlaybackGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[40]
+	mi := &file_ipc_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6641,7 +6373,7 @@ func (x *PlaybackGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackGrant.ProtoReflect.Descriptor instead.
 func (*PlaybackGrant) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{40}
+	return file_ipc_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *PlaybackGrant) GetInternalName() string {
@@ -6731,7 +6463,7 @@ type PlaybackGrantPolicy struct {
 
 func (x *PlaybackGrantPolicy) Reset() {
 	*x = PlaybackGrantPolicy{}
-	mi := &file_ipc_proto_msgTypes[41]
+	mi := &file_ipc_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6743,7 +6475,7 @@ func (x *PlaybackGrantPolicy) String() string {
 func (*PlaybackGrantPolicy) ProtoMessage() {}
 
 func (x *PlaybackGrantPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[41]
+	mi := &file_ipc_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6756,7 +6488,7 @@ func (x *PlaybackGrantPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackGrantPolicy.ProtoReflect.Descriptor instead.
 func (*PlaybackGrantPolicy) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{41}
+	return file_ipc_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *PlaybackGrantPolicy) GetKind() PlaybackGrantPolicyKind {
@@ -6811,7 +6543,7 @@ type PlaybackGrantKey struct {
 
 func (x *PlaybackGrantKey) Reset() {
 	*x = PlaybackGrantKey{}
-	mi := &file_ipc_proto_msgTypes[42]
+	mi := &file_ipc_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6823,7 +6555,7 @@ func (x *PlaybackGrantKey) String() string {
 func (*PlaybackGrantKey) ProtoMessage() {}
 
 func (x *PlaybackGrantKey) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[42]
+	mi := &file_ipc_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6836,7 +6568,7 @@ func (x *PlaybackGrantKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackGrantKey.ProtoReflect.Descriptor instead.
 func (*PlaybackGrantKey) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{42}
+	return file_ipc_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *PlaybackGrantKey) GetKid() string {
@@ -6864,7 +6596,7 @@ type PlaybackGrantRequest struct {
 
 func (x *PlaybackGrantRequest) Reset() {
 	*x = PlaybackGrantRequest{}
-	mi := &file_ipc_proto_msgTypes[43]
+	mi := &file_ipc_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6876,7 +6608,7 @@ func (x *PlaybackGrantRequest) String() string {
 func (*PlaybackGrantRequest) ProtoMessage() {}
 
 func (x *PlaybackGrantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[43]
+	mi := &file_ipc_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6889,7 +6621,7 @@ func (x *PlaybackGrantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackGrantRequest.ProtoReflect.Descriptor instead.
 func (*PlaybackGrantRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{43}
+	return file_ipc_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *PlaybackGrantRequest) GetRequestId() string {
@@ -6919,7 +6651,7 @@ type PlaybackGrantResponse struct {
 
 func (x *PlaybackGrantResponse) Reset() {
 	*x = PlaybackGrantResponse{}
-	mi := &file_ipc_proto_msgTypes[44]
+	mi := &file_ipc_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6931,7 +6663,7 @@ func (x *PlaybackGrantResponse) String() string {
 func (*PlaybackGrantResponse) ProtoMessage() {}
 
 func (x *PlaybackGrantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[44]
+	mi := &file_ipc_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6944,7 +6676,7 @@ func (x *PlaybackGrantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackGrantResponse.ProtoReflect.Descriptor instead.
 func (*PlaybackGrantResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{44}
+	return file_ipc_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *PlaybackGrantResponse) GetRequestId() string {
@@ -6992,7 +6724,7 @@ type ActivatePushTargets struct {
 
 func (x *ActivatePushTargets) Reset() {
 	*x = ActivatePushTargets{}
-	mi := &file_ipc_proto_msgTypes[45]
+	mi := &file_ipc_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7004,7 +6736,7 @@ func (x *ActivatePushTargets) String() string {
 func (*ActivatePushTargets) ProtoMessage() {}
 
 func (x *ActivatePushTargets) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[45]
+	mi := &file_ipc_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7017,7 +6749,7 @@ func (x *ActivatePushTargets) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivatePushTargets.ProtoReflect.Descriptor instead.
 func (*ActivatePushTargets) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{45}
+	return file_ipc_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ActivatePushTargets) GetStreamName() string {
@@ -7090,7 +6822,7 @@ type PushTargetSpec struct {
 
 func (x *PushTargetSpec) Reset() {
 	*x = PushTargetSpec{}
-	mi := &file_ipc_proto_msgTypes[46]
+	mi := &file_ipc_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7102,7 +6834,7 @@ func (x *PushTargetSpec) String() string {
 func (*PushTargetSpec) ProtoMessage() {}
 
 func (x *PushTargetSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[46]
+	mi := &file_ipc_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7115,7 +6847,7 @@ func (x *PushTargetSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushTargetSpec.ProtoReflect.Descriptor instead.
 func (*PushTargetSpec) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{46}
+	return file_ipc_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *PushTargetSpec) GetTargetId() string {
@@ -7166,7 +6898,7 @@ type DeactivatePushTargets struct {
 
 func (x *DeactivatePushTargets) Reset() {
 	*x = DeactivatePushTargets{}
-	mi := &file_ipc_proto_msgTypes[47]
+	mi := &file_ipc_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7178,7 +6910,7 @@ func (x *DeactivatePushTargets) String() string {
 func (*DeactivatePushTargets) ProtoMessage() {}
 
 func (x *DeactivatePushTargets) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[47]
+	mi := &file_ipc_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7191,7 +6923,7 @@ func (x *DeactivatePushTargets) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeactivatePushTargets.ProtoReflect.Descriptor instead.
 func (*DeactivatePushTargets) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{47}
+	return file_ipc_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *DeactivatePushTargets) GetStreamName() string {
@@ -7229,7 +6961,7 @@ type DeactivatePushTargetsResult struct {
 
 func (x *DeactivatePushTargetsResult) Reset() {
 	*x = DeactivatePushTargetsResult{}
-	mi := &file_ipc_proto_msgTypes[48]
+	mi := &file_ipc_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7241,7 +6973,7 @@ func (x *DeactivatePushTargetsResult) String() string {
 func (*DeactivatePushTargetsResult) ProtoMessage() {}
 
 func (x *DeactivatePushTargetsResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[48]
+	mi := &file_ipc_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7254,7 +6986,7 @@ func (x *DeactivatePushTargetsResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeactivatePushTargetsResult.ProtoReflect.Descriptor instead.
 func (*DeactivatePushTargetsResult) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{48}
+	return file_ipc_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *DeactivatePushTargetsResult) GetStreamName() string {
@@ -7318,7 +7050,7 @@ type ActivatePushTargetsResult struct {
 
 func (x *ActivatePushTargetsResult) Reset() {
 	*x = ActivatePushTargetsResult{}
-	mi := &file_ipc_proto_msgTypes[49]
+	mi := &file_ipc_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7330,7 +7062,7 @@ func (x *ActivatePushTargetsResult) String() string {
 func (*ActivatePushTargetsResult) ProtoMessage() {}
 
 func (x *ActivatePushTargetsResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[49]
+	mi := &file_ipc_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7343,7 +7075,7 @@ func (x *ActivatePushTargetsResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivatePushTargetsResult.ProtoReflect.Descriptor instead.
 func (*ActivatePushTargetsResult) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{49}
+	return file_ipc_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ActivatePushTargetsResult) GetStreamName() string {
@@ -7408,7 +7140,7 @@ type PushTargetConvergence struct {
 
 func (x *PushTargetConvergence) Reset() {
 	*x = PushTargetConvergence{}
-	mi := &file_ipc_proto_msgTypes[50]
+	mi := &file_ipc_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7420,7 +7152,7 @@ func (x *PushTargetConvergence) String() string {
 func (*PushTargetConvergence) ProtoMessage() {}
 
 func (x *PushTargetConvergence) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[50]
+	mi := &file_ipc_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7433,7 +7165,7 @@ func (x *PushTargetConvergence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushTargetConvergence.ProtoReflect.Descriptor instead.
 func (*PushTargetConvergence) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{50}
+	return file_ipc_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *PushTargetConvergence) GetTargetId() string {
@@ -7504,7 +7236,7 @@ type PushTargetStatusReport struct {
 
 func (x *PushTargetStatusReport) Reset() {
 	*x = PushTargetStatusReport{}
-	mi := &file_ipc_proto_msgTypes[51]
+	mi := &file_ipc_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7516,7 +7248,7 @@ func (x *PushTargetStatusReport) String() string {
 func (*PushTargetStatusReport) ProtoMessage() {}
 
 func (x *PushTargetStatusReport) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[51]
+	mi := &file_ipc_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7529,7 +7261,7 @@ func (x *PushTargetStatusReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushTargetStatusReport.ProtoReflect.Descriptor instead.
 func (*PushTargetStatusReport) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{51}
+	return file_ipc_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *PushTargetStatusReport) GetTargetId() string {
@@ -7696,7 +7428,7 @@ type ArtifactDeleted struct {
 
 func (x *ArtifactDeleted) Reset() {
 	*x = ArtifactDeleted{}
-	mi := &file_ipc_proto_msgTypes[52]
+	mi := &file_ipc_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7708,7 +7440,7 @@ func (x *ArtifactDeleted) String() string {
 func (*ArtifactDeleted) ProtoMessage() {}
 
 func (x *ArtifactDeleted) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[52]
+	mi := &file_ipc_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7721,7 +7453,7 @@ func (x *ArtifactDeleted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactDeleted.ProtoReflect.Descriptor instead.
 func (*ArtifactDeleted) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{52}
+	return file_ipc_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ArtifactDeleted) GetFilePath() string {
@@ -7876,16 +7608,13 @@ type Register struct {
 	// check in NodeLifecycleUpdate. Foghorn then ends the warm-up of an update
 	// whose address it may not connect to on a passing check of that update.
 	LocalWarmupCheck bool `protobuf:"varint,34,opt,name=local_warmup_check,json=localWarmupCheck,proto3" json:"local_warmup_check,omitempty"`
-	// True when this Helmsman accepts ControlMessage.host_profile and reports
-	// NodeLifecycleUpdate.host_profile_status.
-	HostProfile   bool `protobuf:"varint,35,opt,name=host_profile,json=hostProfile,proto3" json:"host_profile,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Register) Reset() {
 	*x = Register{}
-	mi := &file_ipc_proto_msgTypes[53]
+	mi := &file_ipc_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7897,7 +7626,7 @@ func (x *Register) String() string {
 func (*Register) ProtoMessage() {}
 
 func (x *Register) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[53]
+	mi := &file_ipc_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7910,7 +7639,7 @@ func (x *Register) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Register.ProtoReflect.Descriptor instead.
 func (*Register) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{53}
+	return file_ipc_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *Register) GetNodeId() string {
@@ -8151,13 +7880,6 @@ func (x *Register) GetLocalWarmupCheck() bool {
 	return false
 }
 
-func (x *Register) GetHostProfile() bool {
-	if x != nil {
-		return x.HostProfile
-	}
-	return false
-}
-
 type LiveSourceBuffer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RuntimeName   string                 `protobuf:"bytes,1,opt,name=runtime_name,json=runtimeName,proto3" json:"runtime_name,omitempty"`
@@ -8168,7 +7890,7 @@ type LiveSourceBuffer struct {
 
 func (x *LiveSourceBuffer) Reset() {
 	*x = LiveSourceBuffer{}
-	mi := &file_ipc_proto_msgTypes[54]
+	mi := &file_ipc_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8180,7 +7902,7 @@ func (x *LiveSourceBuffer) String() string {
 func (*LiveSourceBuffer) ProtoMessage() {}
 
 func (x *LiveSourceBuffer) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[54]
+	mi := &file_ipc_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8193,7 +7915,7 @@ func (x *LiveSourceBuffer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiveSourceBuffer.ProtoReflect.Descriptor instead.
 func (*LiveSourceBuffer) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{54}
+	return file_ipc_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *LiveSourceBuffer) GetRuntimeName() string {
@@ -8224,7 +7946,7 @@ type LiveIngestGeneration struct {
 
 func (x *LiveIngestGeneration) Reset() {
 	*x = LiveIngestGeneration{}
-	mi := &file_ipc_proto_msgTypes[55]
+	mi := &file_ipc_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8236,7 +7958,7 @@ func (x *LiveIngestGeneration) String() string {
 func (*LiveIngestGeneration) ProtoMessage() {}
 
 func (x *LiveIngestGeneration) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[55]
+	mi := &file_ipc_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8249,7 +7971,7 @@ func (x *LiveIngestGeneration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LiveIngestGeneration.ProtoReflect.Descriptor instead.
 func (*LiveIngestGeneration) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{55}
+	return file_ipc_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *LiveIngestGeneration) GetRuntimeName() string {
@@ -8303,7 +8025,7 @@ type AppliedManagedStream struct {
 
 func (x *AppliedManagedStream) Reset() {
 	*x = AppliedManagedStream{}
-	mi := &file_ipc_proto_msgTypes[56]
+	mi := &file_ipc_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8315,7 +8037,7 @@ func (x *AppliedManagedStream) String() string {
 func (*AppliedManagedStream) ProtoMessage() {}
 
 func (x *AppliedManagedStream) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[56]
+	mi := &file_ipc_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8328,7 +8050,7 @@ func (x *AppliedManagedStream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AppliedManagedStream.ProtoReflect.Descriptor instead.
 func (*AppliedManagedStream) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{56}
+	return file_ipc_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *AppliedManagedStream) GetName() string {
@@ -8404,7 +8126,7 @@ type NodeFingerprint struct {
 
 func (x *NodeFingerprint) Reset() {
 	*x = NodeFingerprint{}
-	mi := &file_ipc_proto_msgTypes[57]
+	mi := &file_ipc_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8416,7 +8138,7 @@ func (x *NodeFingerprint) String() string {
 func (*NodeFingerprint) ProtoMessage() {}
 
 func (x *NodeFingerprint) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[57]
+	mi := &file_ipc_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8429,7 +8151,7 @@ func (x *NodeFingerprint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeFingerprint.ProtoReflect.Descriptor instead.
 func (*NodeFingerprint) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{57}
+	return file_ipc_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *NodeFingerprint) GetLocalIpv4() []string {
@@ -8514,7 +8236,7 @@ type ClipPullRequest struct {
 
 func (x *ClipPullRequest) Reset() {
 	*x = ClipPullRequest{}
-	mi := &file_ipc_proto_msgTypes[58]
+	mi := &file_ipc_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8526,7 +8248,7 @@ func (x *ClipPullRequest) String() string {
 func (*ClipPullRequest) ProtoMessage() {}
 
 func (x *ClipPullRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[58]
+	mi := &file_ipc_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8539,7 +8261,7 @@ func (x *ClipPullRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClipPullRequest.ProtoReflect.Descriptor instead.
 func (*ClipPullRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{58}
+	return file_ipc_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *ClipPullRequest) GetClipHash() string {
@@ -8671,7 +8393,7 @@ type ControlError struct {
 
 func (x *ControlError) Reset() {
 	*x = ControlError{}
-	mi := &file_ipc_proto_msgTypes[59]
+	mi := &file_ipc_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8683,7 +8405,7 @@ func (x *ControlError) String() string {
 func (*ControlError) ProtoMessage() {}
 
 func (x *ControlError) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[59]
+	mi := &file_ipc_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8696,7 +8418,7 @@ func (x *ControlError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControlError.ProtoReflect.Descriptor instead.
 func (*ControlError) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{59}
+	return file_ipc_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ControlError) GetCode() string {
@@ -8733,7 +8455,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_ipc_proto_msgTypes[60]
+	mi := &file_ipc_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8745,7 +8467,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[60]
+	mi := &file_ipc_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8758,7 +8480,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{60}
+	return file_ipc_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *Heartbeat) GetNodeId() string {
@@ -8873,7 +8595,7 @@ type MistTrigger struct {
 
 func (x *MistTrigger) Reset() {
 	*x = MistTrigger{}
-	mi := &file_ipc_proto_msgTypes[61]
+	mi := &file_ipc_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8885,7 +8607,7 @@ func (x *MistTrigger) String() string {
 func (*MistTrigger) ProtoMessage() {}
 
 func (x *MistTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[61]
+	mi := &file_ipc_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8898,7 +8620,7 @@ func (x *MistTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MistTrigger.ProtoReflect.Descriptor instead.
 func (*MistTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{61}
+	return file_ipc_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *MistTrigger) GetTriggerType() string {
@@ -9586,7 +9308,7 @@ type RawMistWebhookTrigger struct {
 
 func (x *RawMistWebhookTrigger) Reset() {
 	*x = RawMistWebhookTrigger{}
-	mi := &file_ipc_proto_msgTypes[62]
+	mi := &file_ipc_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9598,7 +9320,7 @@ func (x *RawMistWebhookTrigger) String() string {
 func (*RawMistWebhookTrigger) ProtoMessage() {}
 
 func (x *RawMistWebhookTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[62]
+	mi := &file_ipc_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9611,7 +9333,7 @@ func (x *RawMistWebhookTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RawMistWebhookTrigger.ProtoReflect.Descriptor instead.
 func (*RawMistWebhookTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{62}
+	return file_ipc_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *RawMistWebhookTrigger) GetPayloadRaw() []byte {
@@ -9648,7 +9370,7 @@ type MistTriggerResponse struct {
 
 func (x *MistTriggerResponse) Reset() {
 	*x = MistTriggerResponse{}
-	mi := &file_ipc_proto_msgTypes[63]
+	mi := &file_ipc_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9660,7 +9382,7 @@ func (x *MistTriggerResponse) String() string {
 func (*MistTriggerResponse) ProtoMessage() {}
 
 func (x *MistTriggerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[63]
+	mi := &file_ipc_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9673,7 +9395,7 @@ func (x *MistTriggerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MistTriggerResponse.ProtoReflect.Descriptor instead.
 func (*MistTriggerResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{63}
+	return file_ipc_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *MistTriggerResponse) GetRequestId() string {
@@ -9761,7 +9483,7 @@ type MistTriggerAck struct {
 
 func (x *MistTriggerAck) Reset() {
 	*x = MistTriggerAck{}
-	mi := &file_ipc_proto_msgTypes[64]
+	mi := &file_ipc_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9773,7 +9495,7 @@ func (x *MistTriggerAck) String() string {
 func (*MistTriggerAck) ProtoMessage() {}
 
 func (x *MistTriggerAck) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[64]
+	mi := &file_ipc_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9786,7 +9508,7 @@ func (x *MistTriggerAck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MistTriggerAck.ProtoReflect.Descriptor instead.
 func (*MistTriggerAck) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{64}
+	return file_ipc_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *MistTriggerAck) GetRequestId() string {
@@ -9853,7 +9575,7 @@ type StorageSnapshot struct {
 
 func (x *StorageSnapshot) Reset() {
 	*x = StorageSnapshot{}
-	mi := &file_ipc_proto_msgTypes[65]
+	mi := &file_ipc_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9865,7 +9587,7 @@ func (x *StorageSnapshot) String() string {
 func (*StorageSnapshot) ProtoMessage() {}
 
 func (x *StorageSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[65]
+	mi := &file_ipc_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9878,7 +9600,7 @@ func (x *StorageSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageSnapshot.ProtoReflect.Descriptor instead.
 func (*StorageSnapshot) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{65}
+	return file_ipc_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *StorageSnapshot) GetNodeId() string {
@@ -9969,7 +9691,7 @@ type TenantStorageUsage struct {
 
 func (x *TenantStorageUsage) Reset() {
 	*x = TenantStorageUsage{}
-	mi := &file_ipc_proto_msgTypes[66]
+	mi := &file_ipc_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9981,7 +9703,7 @@ func (x *TenantStorageUsage) String() string {
 func (*TenantStorageUsage) ProtoMessage() {}
 
 func (x *TenantStorageUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[66]
+	mi := &file_ipc_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9994,7 +9716,7 @@ func (x *TenantStorageUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantStorageUsage.ProtoReflect.Descriptor instead.
 func (*TenantStorageUsage) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{66}
+	return file_ipc_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *TenantStorageUsage) GetTenantId() string {
@@ -10069,7 +9791,7 @@ type ClipHashRequest struct {
 
 func (x *ClipHashRequest) Reset() {
 	*x = ClipHashRequest{}
-	mi := &file_ipc_proto_msgTypes[67]
+	mi := &file_ipc_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10081,7 +9803,7 @@ func (x *ClipHashRequest) String() string {
 func (*ClipHashRequest) ProtoMessage() {}
 
 func (x *ClipHashRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[67]
+	mi := &file_ipc_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10094,7 +9816,7 @@ func (x *ClipHashRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClipHashRequest.ProtoReflect.Descriptor instead.
 func (*ClipHashRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{67}
+	return file_ipc_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ClipHashRequest) GetClipHash() string {
@@ -10115,7 +9837,7 @@ type ClipHashResponse struct {
 
 func (x *ClipHashResponse) Reset() {
 	*x = ClipHashResponse{}
-	mi := &file_ipc_proto_msgTypes[68]
+	mi := &file_ipc_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10127,7 +9849,7 @@ func (x *ClipHashResponse) String() string {
 func (*ClipHashResponse) ProtoMessage() {}
 
 func (x *ClipHashResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[68]
+	mi := &file_ipc_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10140,7 +9862,7 @@ func (x *ClipHashResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClipHashResponse.ProtoReflect.Descriptor instead.
 func (*ClipHashResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{68}
+	return file_ipc_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ClipHashResponse) GetClipHash() string {
@@ -10202,7 +9924,7 @@ type DVRStartRequest struct {
 
 func (x *DVRStartRequest) Reset() {
 	*x = DVRStartRequest{}
-	mi := &file_ipc_proto_msgTypes[69]
+	mi := &file_ipc_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10214,7 +9936,7 @@ func (x *DVRStartRequest) String() string {
 func (*DVRStartRequest) ProtoMessage() {}
 
 func (x *DVRStartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[69]
+	mi := &file_ipc_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10227,7 +9949,7 @@ func (x *DVRStartRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRStartRequest.ProtoReflect.Descriptor instead.
 func (*DVRStartRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{69}
+	return file_ipc_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *DVRStartRequest) GetDvrHash() string {
@@ -10329,7 +10051,7 @@ type DVRConfig struct {
 
 func (x *DVRConfig) Reset() {
 	*x = DVRConfig{}
-	mi := &file_ipc_proto_msgTypes[70]
+	mi := &file_ipc_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10341,7 +10063,7 @@ func (x *DVRConfig) String() string {
 func (*DVRConfig) ProtoMessage() {}
 
 func (x *DVRConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[70]
+	mi := &file_ipc_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10354,7 +10076,7 @@ func (x *DVRConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRConfig.ProtoReflect.Descriptor instead.
 func (*DVRConfig) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{70}
+	return file_ipc_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *DVRConfig) GetEnabled() bool {
@@ -10413,7 +10135,7 @@ type DVRSourceRequest struct {
 
 func (x *DVRSourceRequest) Reset() {
 	*x = DVRSourceRequest{}
-	mi := &file_ipc_proto_msgTypes[71]
+	mi := &file_ipc_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10425,7 +10147,7 @@ func (x *DVRSourceRequest) String() string {
 func (*DVRSourceRequest) ProtoMessage() {}
 
 func (x *DVRSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[71]
+	mi := &file_ipc_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10438,7 +10160,7 @@ func (x *DVRSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRSourceRequest.ProtoReflect.Descriptor instead.
 func (*DVRSourceRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{71}
+	return file_ipc_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *DVRSourceRequest) GetRequestId() string {
@@ -10476,7 +10198,7 @@ type DVRSourceResponse struct {
 
 func (x *DVRSourceResponse) Reset() {
 	*x = DVRSourceResponse{}
-	mi := &file_ipc_proto_msgTypes[72]
+	mi := &file_ipc_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10488,7 +10210,7 @@ func (x *DVRSourceResponse) String() string {
 func (*DVRSourceResponse) ProtoMessage() {}
 
 func (x *DVRSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[72]
+	mi := &file_ipc_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10501,7 +10223,7 @@ func (x *DVRSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRSourceResponse.ProtoReflect.Descriptor instead.
 func (*DVRSourceResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{72}
+	return file_ipc_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *DVRSourceResponse) GetRequestId() string {
@@ -10541,7 +10263,7 @@ type DVRProgress struct {
 
 func (x *DVRProgress) Reset() {
 	*x = DVRProgress{}
-	mi := &file_ipc_proto_msgTypes[73]
+	mi := &file_ipc_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10553,7 +10275,7 @@ func (x *DVRProgress) String() string {
 func (*DVRProgress) ProtoMessage() {}
 
 func (x *DVRProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[73]
+	mi := &file_ipc_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10566,7 +10288,7 @@ func (x *DVRProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRProgress.ProtoReflect.Descriptor instead.
 func (*DVRProgress) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{73}
+	return file_ipc_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *DVRProgress) GetRequestId() string {
@@ -10648,7 +10370,7 @@ type DVRStopped struct {
 
 func (x *DVRStopped) Reset() {
 	*x = DVRStopped{}
-	mi := &file_ipc_proto_msgTypes[74]
+	mi := &file_ipc_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10660,7 +10382,7 @@ func (x *DVRStopped) String() string {
 func (*DVRStopped) ProtoMessage() {}
 
 func (x *DVRStopped) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[74]
+	mi := &file_ipc_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10673,7 +10395,7 @@ func (x *DVRStopped) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRStopped.ProtoReflect.Descriptor instead.
 func (*DVRStopped) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{74}
+	return file_ipc_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *DVRStopped) GetRequestId() string {
@@ -10772,7 +10494,7 @@ type DVRStopRequest struct {
 
 func (x *DVRStopRequest) Reset() {
 	*x = DVRStopRequest{}
-	mi := &file_ipc_proto_msgTypes[75]
+	mi := &file_ipc_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10784,7 +10506,7 @@ func (x *DVRStopRequest) String() string {
 func (*DVRStopRequest) ProtoMessage() {}
 
 func (x *DVRStopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[75]
+	mi := &file_ipc_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10797,7 +10519,7 @@ func (x *DVRStopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRStopRequest.ProtoReflect.Descriptor instead.
 func (*DVRStopRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{75}
+	return file_ipc_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *DVRStopRequest) GetDvrHash() string {
@@ -10849,7 +10571,7 @@ type RecordDVRSegmentRequest struct {
 
 func (x *RecordDVRSegmentRequest) Reset() {
 	*x = RecordDVRSegmentRequest{}
-	mi := &file_ipc_proto_msgTypes[76]
+	mi := &file_ipc_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10861,7 +10583,7 @@ func (x *RecordDVRSegmentRequest) String() string {
 func (*RecordDVRSegmentRequest) ProtoMessage() {}
 
 func (x *RecordDVRSegmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[76]
+	mi := &file_ipc_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10874,7 +10596,7 @@ func (x *RecordDVRSegmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordDVRSegmentRequest.ProtoReflect.Descriptor instead.
 func (*RecordDVRSegmentRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{76}
+	return file_ipc_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *RecordDVRSegmentRequest) GetRequestId() string {
@@ -10958,7 +10680,7 @@ type RecordDVRSegmentResponse struct {
 
 func (x *RecordDVRSegmentResponse) Reset() {
 	*x = RecordDVRSegmentResponse{}
-	mi := &file_ipc_proto_msgTypes[77]
+	mi := &file_ipc_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10970,7 +10692,7 @@ func (x *RecordDVRSegmentResponse) String() string {
 func (*RecordDVRSegmentResponse) ProtoMessage() {}
 
 func (x *RecordDVRSegmentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[77]
+	mi := &file_ipc_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10983,7 +10705,7 @@ func (x *RecordDVRSegmentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordDVRSegmentResponse.ProtoReflect.Descriptor instead.
 func (*RecordDVRSegmentResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{77}
+	return file_ipc_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *RecordDVRSegmentResponse) GetRequestId() string {
@@ -11063,7 +10785,7 @@ type MarkDVRSegmentUploaded struct {
 
 func (x *MarkDVRSegmentUploaded) Reset() {
 	*x = MarkDVRSegmentUploaded{}
-	mi := &file_ipc_proto_msgTypes[78]
+	mi := &file_ipc_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11075,7 +10797,7 @@ func (x *MarkDVRSegmentUploaded) String() string {
 func (*MarkDVRSegmentUploaded) ProtoMessage() {}
 
 func (x *MarkDVRSegmentUploaded) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[78]
+	mi := &file_ipc_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11088,7 +10810,7 @@ func (x *MarkDVRSegmentUploaded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkDVRSegmentUploaded.ProtoReflect.Descriptor instead.
 func (*MarkDVRSegmentUploaded) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{78}
+	return file_ipc_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *MarkDVRSegmentUploaded) GetRequestId() string {
@@ -11143,7 +10865,7 @@ type DVRSegmentDropped struct {
 
 func (x *DVRSegmentDropped) Reset() {
 	*x = DVRSegmentDropped{}
-	mi := &file_ipc_proto_msgTypes[79]
+	mi := &file_ipc_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11155,7 +10877,7 @@ func (x *DVRSegmentDropped) String() string {
 func (*DVRSegmentDropped) ProtoMessage() {}
 
 func (x *DVRSegmentDropped) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[79]
+	mi := &file_ipc_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11168,7 +10890,7 @@ func (x *DVRSegmentDropped) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRSegmentDropped.ProtoReflect.Descriptor instead.
 func (*DVRSegmentDropped) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{79}
+	return file_ipc_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *DVRSegmentDropped) GetRequestId() string {
@@ -11262,7 +10984,7 @@ type EvictableSegmentsRequest struct {
 
 func (x *EvictableSegmentsRequest) Reset() {
 	*x = EvictableSegmentsRequest{}
-	mi := &file_ipc_proto_msgTypes[80]
+	mi := &file_ipc_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11274,7 +10996,7 @@ func (x *EvictableSegmentsRequest) String() string {
 func (*EvictableSegmentsRequest) ProtoMessage() {}
 
 func (x *EvictableSegmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[80]
+	mi := &file_ipc_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11287,7 +11009,7 @@ func (x *EvictableSegmentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvictableSegmentsRequest.ProtoReflect.Descriptor instead.
 func (*EvictableSegmentsRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{80}
+	return file_ipc_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *EvictableSegmentsRequest) GetRequestId() string {
@@ -11324,7 +11046,7 @@ type EvictableSegmentsResponse struct {
 
 func (x *EvictableSegmentsResponse) Reset() {
 	*x = EvictableSegmentsResponse{}
-	mi := &file_ipc_proto_msgTypes[81]
+	mi := &file_ipc_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11336,7 +11058,7 @@ func (x *EvictableSegmentsResponse) String() string {
 func (*EvictableSegmentsResponse) ProtoMessage() {}
 
 func (x *EvictableSegmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[81]
+	mi := &file_ipc_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11349,7 +11071,7 @@ func (x *EvictableSegmentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EvictableSegmentsResponse.ProtoReflect.Descriptor instead.
 func (*EvictableSegmentsResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{81}
+	return file_ipc_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *EvictableSegmentsResponse) GetRequestId() string {
@@ -11390,7 +11112,7 @@ type RetryDVRSegmentUpload struct {
 
 func (x *RetryDVRSegmentUpload) Reset() {
 	*x = RetryDVRSegmentUpload{}
-	mi := &file_ipc_proto_msgTypes[82]
+	mi := &file_ipc_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11402,7 +11124,7 @@ func (x *RetryDVRSegmentUpload) String() string {
 func (*RetryDVRSegmentUpload) ProtoMessage() {}
 
 func (x *RetryDVRSegmentUpload) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[82]
+	mi := &file_ipc_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11415,7 +11137,7 @@ func (x *RetryDVRSegmentUpload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryDVRSegmentUpload.ProtoReflect.Descriptor instead.
 func (*RetryDVRSegmentUpload) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{82}
+	return file_ipc_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *RetryDVRSegmentUpload) GetRequestId() string {
@@ -11464,7 +11186,7 @@ type ReclaimDVRSegment struct {
 
 func (x *ReclaimDVRSegment) Reset() {
 	*x = ReclaimDVRSegment{}
-	mi := &file_ipc_proto_msgTypes[83]
+	mi := &file_ipc_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11476,7 +11198,7 @@ func (x *ReclaimDVRSegment) String() string {
 func (*ReclaimDVRSegment) ProtoMessage() {}
 
 func (x *ReclaimDVRSegment) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[83]
+	mi := &file_ipc_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11489,7 +11211,7 @@ func (x *ReclaimDVRSegment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReclaimDVRSegment.ProtoReflect.Descriptor instead.
 func (*ReclaimDVRSegment) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{83}
+	return file_ipc_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ReclaimDVRSegment) GetRequestId() string {
@@ -11532,7 +11254,7 @@ type RestoreLocalSegmentIndexRequest struct {
 
 func (x *RestoreLocalSegmentIndexRequest) Reset() {
 	*x = RestoreLocalSegmentIndexRequest{}
-	mi := &file_ipc_proto_msgTypes[84]
+	mi := &file_ipc_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11544,7 +11266,7 @@ func (x *RestoreLocalSegmentIndexRequest) String() string {
 func (*RestoreLocalSegmentIndexRequest) ProtoMessage() {}
 
 func (x *RestoreLocalSegmentIndexRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[84]
+	mi := &file_ipc_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11557,7 +11279,7 @@ func (x *RestoreLocalSegmentIndexRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreLocalSegmentIndexRequest.ProtoReflect.Descriptor instead.
 func (*RestoreLocalSegmentIndexRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{84}
+	return file_ipc_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *RestoreLocalSegmentIndexRequest) GetRequestId() string {
@@ -11599,7 +11321,7 @@ type RestoreLocalSegmentIndexResponse struct {
 
 func (x *RestoreLocalSegmentIndexResponse) Reset() {
 	*x = RestoreLocalSegmentIndexResponse{}
-	mi := &file_ipc_proto_msgTypes[85]
+	mi := &file_ipc_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11611,7 +11333,7 @@ func (x *RestoreLocalSegmentIndexResponse) String() string {
 func (*RestoreLocalSegmentIndexResponse) ProtoMessage() {}
 
 func (x *RestoreLocalSegmentIndexResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[85]
+	mi := &file_ipc_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11624,7 +11346,7 @@ func (x *RestoreLocalSegmentIndexResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreLocalSegmentIndexResponse.ProtoReflect.Descriptor instead.
 func (*RestoreLocalSegmentIndexResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{85}
+	return file_ipc_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *RestoreLocalSegmentIndexResponse) GetRequestId() string {
@@ -11659,7 +11381,7 @@ type ClipDeleteRequest struct {
 
 func (x *ClipDeleteRequest) Reset() {
 	*x = ClipDeleteRequest{}
-	mi := &file_ipc_proto_msgTypes[86]
+	mi := &file_ipc_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11671,7 +11393,7 @@ func (x *ClipDeleteRequest) String() string {
 func (*ClipDeleteRequest) ProtoMessage() {}
 
 func (x *ClipDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[86]
+	mi := &file_ipc_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11684,7 +11406,7 @@ func (x *ClipDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClipDeleteRequest.ProtoReflect.Descriptor instead.
 func (*ClipDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{86}
+	return file_ipc_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ClipDeleteRequest) GetClipHash() string {
@@ -11712,7 +11434,7 @@ type DVRDeleteRequest struct {
 
 func (x *DVRDeleteRequest) Reset() {
 	*x = DVRDeleteRequest{}
-	mi := &file_ipc_proto_msgTypes[87]
+	mi := &file_ipc_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11724,7 +11446,7 @@ func (x *DVRDeleteRequest) String() string {
 func (*DVRDeleteRequest) ProtoMessage() {}
 
 func (x *DVRDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[87]
+	mi := &file_ipc_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11737,7 +11459,7 @@ func (x *DVRDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRDeleteRequest.ProtoReflect.Descriptor instead.
 func (*DVRDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{87}
+	return file_ipc_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *DVRDeleteRequest) GetDvrHash() string {
@@ -11765,7 +11487,7 @@ type VodDeleteRequest struct {
 
 func (x *VodDeleteRequest) Reset() {
 	*x = VodDeleteRequest{}
-	mi := &file_ipc_proto_msgTypes[88]
+	mi := &file_ipc_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11777,7 +11499,7 @@ func (x *VodDeleteRequest) String() string {
 func (*VodDeleteRequest) ProtoMessage() {}
 
 func (x *VodDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[88]
+	mi := &file_ipc_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11790,7 +11512,7 @@ func (x *VodDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VodDeleteRequest.ProtoReflect.Descriptor instead.
 func (*VodDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{88}
+	return file_ipc_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *VodDeleteRequest) GetVodHash() string {
@@ -11821,7 +11543,7 @@ type FreezePermissionRequest struct {
 
 func (x *FreezePermissionRequest) Reset() {
 	*x = FreezePermissionRequest{}
-	mi := &file_ipc_proto_msgTypes[89]
+	mi := &file_ipc_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11833,7 +11555,7 @@ func (x *FreezePermissionRequest) String() string {
 func (*FreezePermissionRequest) ProtoMessage() {}
 
 func (x *FreezePermissionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[89]
+	mi := &file_ipc_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11846,7 +11568,7 @@ func (x *FreezePermissionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreezePermissionRequest.ProtoReflect.Descriptor instead.
 func (*FreezePermissionRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{89}
+	return file_ipc_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *FreezePermissionRequest) GetRequestId() string {
@@ -11892,7 +11614,7 @@ type MultipartFreeze struct {
 
 func (x *MultipartFreeze) Reset() {
 	*x = MultipartFreeze{}
-	mi := &file_ipc_proto_msgTypes[90]
+	mi := &file_ipc_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11904,7 +11626,7 @@ func (x *MultipartFreeze) String() string {
 func (*MultipartFreeze) ProtoMessage() {}
 
 func (x *MultipartFreeze) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[90]
+	mi := &file_ipc_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11917,7 +11639,7 @@ func (x *MultipartFreeze) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MultipartFreeze.ProtoReflect.Descriptor instead.
 func (*MultipartFreeze) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{90}
+	return file_ipc_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *MultipartFreeze) GetSizeBytes() int64 {
@@ -11964,7 +11686,7 @@ type FreezePermissionResponse struct {
 
 func (x *FreezePermissionResponse) Reset() {
 	*x = FreezePermissionResponse{}
-	mi := &file_ipc_proto_msgTypes[91]
+	mi := &file_ipc_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11976,7 +11698,7 @@ func (x *FreezePermissionResponse) String() string {
 func (*FreezePermissionResponse) ProtoMessage() {}
 
 func (x *FreezePermissionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[91]
+	mi := &file_ipc_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11989,7 +11711,7 @@ func (x *FreezePermissionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreezePermissionResponse.ProtoReflect.Descriptor instead.
 func (*FreezePermissionResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{91}
+	return file_ipc_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *FreezePermissionResponse) GetRequestId() string {
@@ -12078,7 +11800,7 @@ type FreezeRequest struct {
 
 func (x *FreezeRequest) Reset() {
 	*x = FreezeRequest{}
-	mi := &file_ipc_proto_msgTypes[92]
+	mi := &file_ipc_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12090,7 +11812,7 @@ func (x *FreezeRequest) String() string {
 func (*FreezeRequest) ProtoMessage() {}
 
 func (x *FreezeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[92]
+	mi := &file_ipc_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12103,7 +11825,7 @@ func (x *FreezeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreezeRequest.ProtoReflect.Descriptor instead.
 func (*FreezeRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{92}
+	return file_ipc_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *FreezeRequest) GetRequestId() string {
@@ -12197,7 +11919,7 @@ type FreezeProgress struct {
 
 func (x *FreezeProgress) Reset() {
 	*x = FreezeProgress{}
-	mi := &file_ipc_proto_msgTypes[93]
+	mi := &file_ipc_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12209,7 +11931,7 @@ func (x *FreezeProgress) String() string {
 func (*FreezeProgress) ProtoMessage() {}
 
 func (x *FreezeProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[93]
+	mi := &file_ipc_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12222,7 +11944,7 @@ func (x *FreezeProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreezeProgress.ProtoReflect.Descriptor instead.
 func (*FreezeProgress) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{93}
+	return file_ipc_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *FreezeProgress) GetRequestId() string {
@@ -12289,7 +12011,7 @@ type DVRSegmentRef struct {
 
 func (x *DVRSegmentRef) Reset() {
 	*x = DVRSegmentRef{}
-	mi := &file_ipc_proto_msgTypes[94]
+	mi := &file_ipc_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12301,7 +12023,7 @@ func (x *DVRSegmentRef) String() string {
 func (*DVRSegmentRef) ProtoMessage() {}
 
 func (x *DVRSegmentRef) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[94]
+	mi := &file_ipc_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12314,7 +12036,7 @@ func (x *DVRSegmentRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRSegmentRef.ProtoReflect.Descriptor instead.
 func (*DVRSegmentRef) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{94}
+	return file_ipc_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *DVRSegmentRef) GetSegmentName() string {
@@ -12392,7 +12114,7 @@ type CanDeleteRequest struct {
 
 func (x *CanDeleteRequest) Reset() {
 	*x = CanDeleteRequest{}
-	mi := &file_ipc_proto_msgTypes[95]
+	mi := &file_ipc_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12404,7 +12126,7 @@ func (x *CanDeleteRequest) String() string {
 func (*CanDeleteRequest) ProtoMessage() {}
 
 func (x *CanDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[95]
+	mi := &file_ipc_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12417,7 +12139,7 @@ func (x *CanDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CanDeleteRequest.ProtoReflect.Descriptor instead.
 func (*CanDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{95}
+	return file_ipc_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *CanDeleteRequest) GetAssetHash() string {
@@ -12447,7 +12169,7 @@ type CanDeleteResponse struct {
 
 func (x *CanDeleteResponse) Reset() {
 	*x = CanDeleteResponse{}
-	mi := &file_ipc_proto_msgTypes[96]
+	mi := &file_ipc_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12459,7 +12181,7 @@ func (x *CanDeleteResponse) String() string {
 func (*CanDeleteResponse) ProtoMessage() {}
 
 func (x *CanDeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[96]
+	mi := &file_ipc_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12472,7 +12194,7 @@ func (x *CanDeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CanDeleteResponse.ProtoReflect.Descriptor instead.
 func (*CanDeleteResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{96}
+	return file_ipc_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *CanDeleteResponse) GetAssetHash() string {
@@ -12526,7 +12248,7 @@ type RelayResolveRequest struct {
 
 func (x *RelayResolveRequest) Reset() {
 	*x = RelayResolveRequest{}
-	mi := &file_ipc_proto_msgTypes[97]
+	mi := &file_ipc_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12538,7 +12260,7 @@ func (x *RelayResolveRequest) String() string {
 func (*RelayResolveRequest) ProtoMessage() {}
 
 func (x *RelayResolveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[97]
+	mi := &file_ipc_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12551,7 +12273,7 @@ func (x *RelayResolveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayResolveRequest.ProtoReflect.Descriptor instead.
 func (*RelayResolveRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{97}
+	return file_ipc_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *RelayResolveRequest) GetRequestId() string {
@@ -12647,7 +12369,7 @@ type RelayResolveResponse struct {
 
 func (x *RelayResolveResponse) Reset() {
 	*x = RelayResolveResponse{}
-	mi := &file_ipc_proto_msgTypes[98]
+	mi := &file_ipc_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12659,7 +12381,7 @@ func (x *RelayResolveResponse) String() string {
 func (*RelayResolveResponse) ProtoMessage() {}
 
 func (x *RelayResolveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[98]
+	mi := &file_ipc_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12672,7 +12394,7 @@ func (x *RelayResolveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayResolveResponse.ProtoReflect.Descriptor instead.
 func (*RelayResolveResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{98}
+	return file_ipc_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *RelayResolveResponse) GetRequestId() string {
@@ -12804,7 +12526,7 @@ type AuthorizeRelayPullRequest struct {
 
 func (x *AuthorizeRelayPullRequest) Reset() {
 	*x = AuthorizeRelayPullRequest{}
-	mi := &file_ipc_proto_msgTypes[99]
+	mi := &file_ipc_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12816,7 +12538,7 @@ func (x *AuthorizeRelayPullRequest) String() string {
 func (*AuthorizeRelayPullRequest) ProtoMessage() {}
 
 func (x *AuthorizeRelayPullRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[99]
+	mi := &file_ipc_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12829,7 +12551,7 @@ func (x *AuthorizeRelayPullRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizeRelayPullRequest.ProtoReflect.Descriptor instead.
 func (*AuthorizeRelayPullRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{99}
+	return file_ipc_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *AuthorizeRelayPullRequest) GetRequestId() string {
@@ -12871,7 +12593,7 @@ type AuthorizeRelayPullResponse struct {
 
 func (x *AuthorizeRelayPullResponse) Reset() {
 	*x = AuthorizeRelayPullResponse{}
-	mi := &file_ipc_proto_msgTypes[100]
+	mi := &file_ipc_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12883,7 +12605,7 @@ func (x *AuthorizeRelayPullResponse) String() string {
 func (*AuthorizeRelayPullResponse) ProtoMessage() {}
 
 func (x *AuthorizeRelayPullResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[100]
+	mi := &file_ipc_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12896,7 +12618,7 @@ func (x *AuthorizeRelayPullResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizeRelayPullResponse.ProtoReflect.Descriptor instead.
 func (*AuthorizeRelayPullResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{100}
+	return file_ipc_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *AuthorizeRelayPullResponse) GetRequestId() string {
@@ -12942,7 +12664,7 @@ type SyncComplete struct {
 
 func (x *SyncComplete) Reset() {
 	*x = SyncComplete{}
-	mi := &file_ipc_proto_msgTypes[101]
+	mi := &file_ipc_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12954,7 +12676,7 @@ func (x *SyncComplete) String() string {
 func (*SyncComplete) ProtoMessage() {}
 
 func (x *SyncComplete) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[101]
+	mi := &file_ipc_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12967,7 +12689,7 @@ func (x *SyncComplete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncComplete.ProtoReflect.Descriptor instead.
 func (*SyncComplete) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{101}
+	return file_ipc_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *SyncComplete) GetRequestId() string {
@@ -13042,7 +12764,7 @@ type DtshSyncRequest struct {
 
 func (x *DtshSyncRequest) Reset() {
 	*x = DtshSyncRequest{}
-	mi := &file_ipc_proto_msgTypes[102]
+	mi := &file_ipc_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13054,7 +12776,7 @@ func (x *DtshSyncRequest) String() string {
 func (*DtshSyncRequest) ProtoMessage() {}
 
 func (x *DtshSyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[102]
+	mi := &file_ipc_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13067,7 +12789,7 @@ func (x *DtshSyncRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DtshSyncRequest.ProtoReflect.Descriptor instead.
 func (*DtshSyncRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{102}
+	return file_ipc_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *DtshSyncRequest) GetRequestId() string {
@@ -13140,7 +12862,7 @@ type StorageLifecycleData struct {
 
 func (x *StorageLifecycleData) Reset() {
 	*x = StorageLifecycleData{}
-	mi := &file_ipc_proto_msgTypes[103]
+	mi := &file_ipc_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13152,7 +12874,7 @@ func (x *StorageLifecycleData) String() string {
 func (*StorageLifecycleData) ProtoMessage() {}
 
 func (x *StorageLifecycleData) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[103]
+	mi := &file_ipc_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13165,7 +12887,7 @@ func (x *StorageLifecycleData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageLifecycleData.ProtoReflect.Descriptor instead.
 func (*StorageLifecycleData) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{103}
+	return file_ipc_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *StorageLifecycleData) GetAction() StorageLifecycleData_Action {
@@ -13336,7 +13058,7 @@ type PushRewriteTrigger struct {
 
 func (x *PushRewriteTrigger) Reset() {
 	*x = PushRewriteTrigger{}
-	mi := &file_ipc_proto_msgTypes[104]
+	mi := &file_ipc_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13348,7 +13070,7 @@ func (x *PushRewriteTrigger) String() string {
 func (*PushRewriteTrigger) ProtoMessage() {}
 
 func (x *PushRewriteTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[104]
+	mi := &file_ipc_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13361,7 +13083,7 @@ func (x *PushRewriteTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushRewriteTrigger.ProtoReflect.Descriptor instead.
 func (*PushRewriteTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{104}
+	return file_ipc_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *PushRewriteTrigger) GetPushUrl() string {
@@ -13555,7 +13277,7 @@ type ViewerResolveTrigger struct {
 
 func (x *ViewerResolveTrigger) Reset() {
 	*x = ViewerResolveTrigger{}
-	mi := &file_ipc_proto_msgTypes[105]
+	mi := &file_ipc_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13567,7 +13289,7 @@ func (x *ViewerResolveTrigger) String() string {
 func (*ViewerResolveTrigger) ProtoMessage() {}
 
 func (x *ViewerResolveTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[105]
+	mi := &file_ipc_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13580,7 +13302,7 @@ func (x *ViewerResolveTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewerResolveTrigger.ProtoReflect.Descriptor instead.
 func (*ViewerResolveTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{105}
+	return file_ipc_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *ViewerResolveTrigger) GetRequestedStream() string {
@@ -13719,7 +13441,7 @@ type StreamSourceTrigger struct {
 
 func (x *StreamSourceTrigger) Reset() {
 	*x = StreamSourceTrigger{}
-	mi := &file_ipc_proto_msgTypes[106]
+	mi := &file_ipc_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13731,7 +13453,7 @@ func (x *StreamSourceTrigger) String() string {
 func (*StreamSourceTrigger) ProtoMessage() {}
 
 func (x *StreamSourceTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[106]
+	mi := &file_ipc_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13744,7 +13466,7 @@ func (x *StreamSourceTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamSourceTrigger.ProtoReflect.Descriptor instead.
 func (*StreamSourceTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{106}
+	return file_ipc_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *StreamSourceTrigger) GetStreamName() string {
@@ -13770,7 +13492,7 @@ type StreamProcessTrigger struct {
 
 func (x *StreamProcessTrigger) Reset() {
 	*x = StreamProcessTrigger{}
-	mi := &file_ipc_proto_msgTypes[107]
+	mi := &file_ipc_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13782,7 +13504,7 @@ func (x *StreamProcessTrigger) String() string {
 func (*StreamProcessTrigger) ProtoMessage() {}
 
 func (x *StreamProcessTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[107]
+	mi := &file_ipc_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13795,7 +13517,7 @@ func (x *StreamProcessTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamProcessTrigger.ProtoReflect.Descriptor instead.
 func (*StreamProcessTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{107}
+	return file_ipc_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *StreamProcessTrigger) GetStreamName() string {
@@ -13817,7 +13539,7 @@ type PushOutStartTrigger struct {
 
 func (x *PushOutStartTrigger) Reset() {
 	*x = PushOutStartTrigger{}
-	mi := &file_ipc_proto_msgTypes[108]
+	mi := &file_ipc_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13829,7 +13551,7 @@ func (x *PushOutStartTrigger) String() string {
 func (*PushOutStartTrigger) ProtoMessage() {}
 
 func (x *PushOutStartTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[108]
+	mi := &file_ipc_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13842,7 +13564,7 @@ func (x *PushOutStartTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushOutStartTrigger.ProtoReflect.Descriptor instead.
 func (*PushOutStartTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{108}
+	return file_ipc_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *PushOutStartTrigger) GetStreamName() string {
@@ -13889,7 +13611,7 @@ type PushEndTrigger struct {
 
 func (x *PushEndTrigger) Reset() {
 	*x = PushEndTrigger{}
-	mi := &file_ipc_proto_msgTypes[109]
+	mi := &file_ipc_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13901,7 +13623,7 @@ func (x *PushEndTrigger) String() string {
 func (*PushEndTrigger) ProtoMessage() {}
 
 func (x *PushEndTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[109]
+	mi := &file_ipc_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13914,7 +13636,7 @@ func (x *PushEndTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushEndTrigger.ProtoReflect.Descriptor instead.
 func (*PushEndTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{109}
+	return file_ipc_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *PushEndTrigger) GetPushId() int64 {
@@ -14015,7 +13737,7 @@ type PushInputCloseTrigger struct {
 
 func (x *PushInputCloseTrigger) Reset() {
 	*x = PushInputCloseTrigger{}
-	mi := &file_ipc_proto_msgTypes[110]
+	mi := &file_ipc_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14027,7 +13749,7 @@ func (x *PushInputCloseTrigger) String() string {
 func (*PushInputCloseTrigger) ProtoMessage() {}
 
 func (x *PushInputCloseTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[110]
+	mi := &file_ipc_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14040,7 +13762,7 @@ func (x *PushInputCloseTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushInputCloseTrigger.ProtoReflect.Descriptor instead.
 func (*PushInputCloseTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{110}
+	return file_ipc_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *PushInputCloseTrigger) GetStreamName() string {
@@ -14161,7 +13883,7 @@ type ViewerConnectTrigger struct {
 
 func (x *ViewerConnectTrigger) Reset() {
 	*x = ViewerConnectTrigger{}
-	mi := &file_ipc_proto_msgTypes[111]
+	mi := &file_ipc_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14173,7 +13895,7 @@ func (x *ViewerConnectTrigger) String() string {
 func (*ViewerConnectTrigger) ProtoMessage() {}
 
 func (x *ViewerConnectTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[111]
+	mi := &file_ipc_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14186,7 +13908,7 @@ func (x *ViewerConnectTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewerConnectTrigger.ProtoReflect.Descriptor instead.
 func (*ViewerConnectTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{111}
+	return file_ipc_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ViewerConnectTrigger) GetStreamName() string {
@@ -14372,7 +14094,7 @@ type ViewerDisconnectTrigger struct {
 
 func (x *ViewerDisconnectTrigger) Reset() {
 	*x = ViewerDisconnectTrigger{}
-	mi := &file_ipc_proto_msgTypes[112]
+	mi := &file_ipc_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14384,7 +14106,7 @@ func (x *ViewerDisconnectTrigger) String() string {
 func (*ViewerDisconnectTrigger) ProtoMessage() {}
 
 func (x *ViewerDisconnectTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[112]
+	mi := &file_ipc_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14397,7 +14119,7 @@ func (x *ViewerDisconnectTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ViewerDisconnectTrigger.ProtoReflect.Descriptor instead.
 func (*ViewerDisconnectTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{112}
+	return file_ipc_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *ViewerDisconnectTrigger) GetSessionId() string {
@@ -14588,7 +14310,7 @@ type SessionTimeShare struct {
 
 func (x *SessionTimeShare) Reset() {
 	*x = SessionTimeShare{}
-	mi := &file_ipc_proto_msgTypes[113]
+	mi := &file_ipc_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14600,7 +14322,7 @@ func (x *SessionTimeShare) String() string {
 func (*SessionTimeShare) ProtoMessage() {}
 
 func (x *SessionTimeShare) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[113]
+	mi := &file_ipc_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14613,7 +14335,7 @@ func (x *SessionTimeShare) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionTimeShare.ProtoReflect.Descriptor instead.
 func (*SessionTimeShare) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{113}
+	return file_ipc_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *SessionTimeShare) GetName() string {
@@ -14655,7 +14377,7 @@ type StreamBufferTrigger struct {
 
 func (x *StreamBufferTrigger) Reset() {
 	*x = StreamBufferTrigger{}
-	mi := &file_ipc_proto_msgTypes[114]
+	mi := &file_ipc_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14667,7 +14389,7 @@ func (x *StreamBufferTrigger) String() string {
 func (*StreamBufferTrigger) ProtoMessage() {}
 
 func (x *StreamBufferTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[114]
+	mi := &file_ipc_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14680,7 +14402,7 @@ func (x *StreamBufferTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamBufferTrigger.ProtoReflect.Descriptor instead.
 func (*StreamBufferTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{114}
+	return file_ipc_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *StreamBufferTrigger) GetStreamName() string {
@@ -14811,7 +14533,7 @@ type StreamEndTrigger struct {
 
 func (x *StreamEndTrigger) Reset() {
 	*x = StreamEndTrigger{}
-	mi := &file_ipc_proto_msgTypes[115]
+	mi := &file_ipc_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14823,7 +14545,7 @@ func (x *StreamEndTrigger) String() string {
 func (*StreamEndTrigger) ProtoMessage() {}
 
 func (x *StreamEndTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[115]
+	mi := &file_ipc_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14836,7 +14558,7 @@ func (x *StreamEndTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamEndTrigger.ProtoReflect.Descriptor instead.
 func (*StreamEndTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{115}
+	return file_ipc_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *StreamEndTrigger) GetStreamName() string {
@@ -14958,7 +14680,7 @@ type StreamTrackListTrigger struct {
 
 func (x *StreamTrackListTrigger) Reset() {
 	*x = StreamTrackListTrigger{}
-	mi := &file_ipc_proto_msgTypes[116]
+	mi := &file_ipc_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14970,7 +14692,7 @@ func (x *StreamTrackListTrigger) String() string {
 func (*StreamTrackListTrigger) ProtoMessage() {}
 
 func (x *StreamTrackListTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[116]
+	mi := &file_ipc_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14983,7 +14705,7 @@ func (x *StreamTrackListTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamTrackListTrigger.ProtoReflect.Descriptor instead.
 func (*StreamTrackListTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{116}
+	return file_ipc_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *StreamTrackListTrigger) GetStreamName() string {
@@ -15121,7 +14843,7 @@ type ProcessingSpeedStats struct {
 
 func (x *ProcessingSpeedStats) Reset() {
 	*x = ProcessingSpeedStats{}
-	mi := &file_ipc_proto_msgTypes[117]
+	mi := &file_ipc_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15133,7 +14855,7 @@ func (x *ProcessingSpeedStats) String() string {
 func (*ProcessingSpeedStats) ProtoMessage() {}
 
 func (x *ProcessingSpeedStats) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[117]
+	mi := &file_ipc_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15146,7 +14868,7 @@ func (x *ProcessingSpeedStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessingSpeedStats.ProtoReflect.Descriptor instead.
 func (*ProcessingSpeedStats) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{117}
+	return file_ipc_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *ProcessingSpeedStats) GetTicks() uint32 {
@@ -15245,7 +14967,7 @@ type RecordingCompleteTrigger struct {
 
 func (x *RecordingCompleteTrigger) Reset() {
 	*x = RecordingCompleteTrigger{}
-	mi := &file_ipc_proto_msgTypes[118]
+	mi := &file_ipc_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15257,7 +14979,7 @@ func (x *RecordingCompleteTrigger) String() string {
 func (*RecordingCompleteTrigger) ProtoMessage() {}
 
 func (x *RecordingCompleteTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[118]
+	mi := &file_ipc_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15270,7 +14992,7 @@ func (x *RecordingCompleteTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordingCompleteTrigger.ProtoReflect.Descriptor instead.
 func (*RecordingCompleteTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{118}
+	return file_ipc_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *RecordingCompleteTrigger) GetStreamName() string {
@@ -15386,7 +15108,7 @@ type RecordingSegmentTrigger struct {
 
 func (x *RecordingSegmentTrigger) Reset() {
 	*x = RecordingSegmentTrigger{}
-	mi := &file_ipc_proto_msgTypes[119]
+	mi := &file_ipc_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15398,7 +15120,7 @@ func (x *RecordingSegmentTrigger) String() string {
 func (*RecordingSegmentTrigger) ProtoMessage() {}
 
 func (x *RecordingSegmentTrigger) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[119]
+	mi := &file_ipc_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15411,7 +15133,7 @@ func (x *RecordingSegmentTrigger) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordingSegmentTrigger.ProtoReflect.Descriptor instead.
 func (*RecordingSegmentTrigger) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{119}
+	return file_ipc_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *RecordingSegmentTrigger) GetStreamName() string {
@@ -15528,7 +15250,7 @@ type StreamLifecycleUpdate struct {
 
 func (x *StreamLifecycleUpdate) Reset() {
 	*x = StreamLifecycleUpdate{}
-	mi := &file_ipc_proto_msgTypes[120]
+	mi := &file_ipc_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15540,7 +15262,7 @@ func (x *StreamLifecycleUpdate) String() string {
 func (*StreamLifecycleUpdate) ProtoMessage() {}
 
 func (x *StreamLifecycleUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[120]
+	mi := &file_ipc_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15553,7 +15275,7 @@ func (x *StreamLifecycleUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamLifecycleUpdate.ProtoReflect.Descriptor instead.
 func (*StreamLifecycleUpdate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{120}
+	return file_ipc_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *StreamLifecycleUpdate) GetNodeId() string {
@@ -15864,7 +15586,7 @@ type IngestRuntimeAbsent struct {
 
 func (x *IngestRuntimeAbsent) Reset() {
 	*x = IngestRuntimeAbsent{}
-	mi := &file_ipc_proto_msgTypes[121]
+	mi := &file_ipc_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15876,7 +15598,7 @@ func (x *IngestRuntimeAbsent) String() string {
 func (*IngestRuntimeAbsent) ProtoMessage() {}
 
 func (x *IngestRuntimeAbsent) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[121]
+	mi := &file_ipc_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15889,7 +15611,7 @@ func (x *IngestRuntimeAbsent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngestRuntimeAbsent.ProtoReflect.Descriptor instead.
 func (*IngestRuntimeAbsent) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{121}
+	return file_ipc_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *IngestRuntimeAbsent) GetLifecycle() *StreamLifecycleUpdate {
@@ -15931,7 +15653,7 @@ type IngestAdmissionAbandoned struct {
 
 func (x *IngestAdmissionAbandoned) Reset() {
 	*x = IngestAdmissionAbandoned{}
-	mi := &file_ipc_proto_msgTypes[122]
+	mi := &file_ipc_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15943,7 +15665,7 @@ func (x *IngestAdmissionAbandoned) String() string {
 func (*IngestAdmissionAbandoned) ProtoMessage() {}
 
 func (x *IngestAdmissionAbandoned) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[122]
+	mi := &file_ipc_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15956,7 +15678,7 @@ func (x *IngestAdmissionAbandoned) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngestAdmissionAbandoned.ProtoReflect.Descriptor instead.
 func (*IngestAdmissionAbandoned) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{122}
+	return file_ipc_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *IngestAdmissionAbandoned) GetTriggerUuid() string {
@@ -15994,7 +15716,7 @@ type MistStreamProcessObservation struct {
 
 func (x *MistStreamProcessObservation) Reset() {
 	*x = MistStreamProcessObservation{}
-	mi := &file_ipc_proto_msgTypes[123]
+	mi := &file_ipc_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16006,7 +15728,7 @@ func (x *MistStreamProcessObservation) String() string {
 func (*MistStreamProcessObservation) ProtoMessage() {}
 
 func (x *MistStreamProcessObservation) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[123]
+	mi := &file_ipc_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16019,7 +15741,7 @@ func (x *MistStreamProcessObservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MistStreamProcessObservation.ProtoReflect.Descriptor instead.
 func (*MistStreamProcessObservation) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{123}
+	return file_ipc_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *MistStreamProcessObservation) GetRuntimeName() string {
@@ -16114,7 +15836,7 @@ type ClientLifecycleUpdate struct {
 
 func (x *ClientLifecycleUpdate) Reset() {
 	*x = ClientLifecycleUpdate{}
-	mi := &file_ipc_proto_msgTypes[124]
+	mi := &file_ipc_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16126,7 +15848,7 @@ func (x *ClientLifecycleUpdate) String() string {
 func (*ClientLifecycleUpdate) ProtoMessage() {}
 
 func (x *ClientLifecycleUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[124]
+	mi := &file_ipc_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16139,7 +15861,7 @@ func (x *ClientLifecycleUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientLifecycleUpdate.ProtoReflect.Descriptor instead.
 func (*ClientLifecycleUpdate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{124}
+	return file_ipc_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *ClientLifecycleUpdate) GetNodeId() string {
@@ -16330,7 +16052,7 @@ type ClientLifecycleBatch struct {
 
 func (x *ClientLifecycleBatch) Reset() {
 	*x = ClientLifecycleBatch{}
-	mi := &file_ipc_proto_msgTypes[125]
+	mi := &file_ipc_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16342,7 +16064,7 @@ func (x *ClientLifecycleBatch) String() string {
 func (*ClientLifecycleBatch) ProtoMessage() {}
 
 func (x *ClientLifecycleBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[125]
+	mi := &file_ipc_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16355,7 +16077,7 @@ func (x *ClientLifecycleBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientLifecycleBatch.ProtoReflect.Descriptor instead.
 func (*ClientLifecycleBatch) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{125}
+	return file_ipc_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *ClientLifecycleBatch) GetTenantId() string {
@@ -16435,7 +16157,7 @@ type PlaybackBootResource struct {
 
 func (x *PlaybackBootResource) Reset() {
 	*x = PlaybackBootResource{}
-	mi := &file_ipc_proto_msgTypes[126]
+	mi := &file_ipc_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16447,7 +16169,7 @@ func (x *PlaybackBootResource) String() string {
 func (*PlaybackBootResource) ProtoMessage() {}
 
 func (x *PlaybackBootResource) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[126]
+	mi := &file_ipc_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16460,7 +16182,7 @@ func (x *PlaybackBootResource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackBootResource.ProtoReflect.Descriptor instead.
 func (*PlaybackBootResource) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{126}
+	return file_ipc_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *PlaybackBootResource) GetKind() string {
@@ -16574,7 +16296,7 @@ type PlaybackBootTrace struct {
 
 func (x *PlaybackBootTrace) Reset() {
 	*x = PlaybackBootTrace{}
-	mi := &file_ipc_proto_msgTypes[127]
+	mi := &file_ipc_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16586,7 +16308,7 @@ func (x *PlaybackBootTrace) String() string {
 func (*PlaybackBootTrace) ProtoMessage() {}
 
 func (x *PlaybackBootTrace) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[127]
+	mi := &file_ipc_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16599,7 +16321,7 @@ func (x *PlaybackBootTrace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackBootTrace.ProtoReflect.Descriptor instead.
 func (*PlaybackBootTrace) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{127}
+	return file_ipc_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *PlaybackBootTrace) GetTenantId() string {
@@ -16885,7 +16607,7 @@ type PlaybackSessionQoe struct {
 
 func (x *PlaybackSessionQoe) Reset() {
 	*x = PlaybackSessionQoe{}
-	mi := &file_ipc_proto_msgTypes[128]
+	mi := &file_ipc_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16897,7 +16619,7 @@ func (x *PlaybackSessionQoe) String() string {
 func (*PlaybackSessionQoe) ProtoMessage() {}
 
 func (x *PlaybackSessionQoe) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[128]
+	mi := &file_ipc_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16910,7 +16632,7 @@ func (x *PlaybackSessionQoe) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackSessionQoe.ProtoReflect.Descriptor instead.
 func (*PlaybackSessionQoe) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{128}
+	return file_ipc_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *PlaybackSessionQoe) GetTenantId() string {
@@ -17214,7 +16936,7 @@ type NodeBandwidthCapacity struct {
 
 func (x *NodeBandwidthCapacity) Reset() {
 	*x = NodeBandwidthCapacity{}
-	mi := &file_ipc_proto_msgTypes[129]
+	mi := &file_ipc_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17226,7 +16948,7 @@ func (x *NodeBandwidthCapacity) String() string {
 func (*NodeBandwidthCapacity) ProtoMessage() {}
 
 func (x *NodeBandwidthCapacity) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[129]
+	mi := &file_ipc_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17239,7 +16961,7 @@ func (x *NodeBandwidthCapacity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeBandwidthCapacity.ProtoReflect.Descriptor instead.
 func (*NodeBandwidthCapacity) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{129}
+	return file_ipc_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *NodeBandwidthCapacity) GetEgressBudgetBytesPerSec() uint64 {
@@ -17402,16 +17124,13 @@ type NodeLifecycleUpdate struct {
 	LocalWarmupCheck *LocalWarmupCheck `protobuf:"bytes,68,opt,name=local_warmup_check,json=localWarmupCheck,proto3" json:"local_warmup_check,omitempty"`
 	// Helmsman's local durable delivery queues as of this lifecycle report.
 	DeliveryHealth *NodeDeliveryHealth `protobuf:"bytes,69,opt,name=delivery_health,json=deliveryHealth,proto3" json:"delivery_health,omitempty"`
-	// Helmsman's view of the edge's host profile helper. Unset from sidecars
-	// that do not report one.
-	HostProfileStatus *EdgeHostProfileStatus `protobuf:"bytes,70,opt,name=host_profile_status,json=hostProfileStatus,proto3" json:"host_profile_status,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *NodeLifecycleUpdate) Reset() {
 	*x = NodeLifecycleUpdate{}
-	mi := &file_ipc_proto_msgTypes[130]
+	mi := &file_ipc_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17423,7 +17142,7 @@ func (x *NodeLifecycleUpdate) String() string {
 func (*NodeLifecycleUpdate) ProtoMessage() {}
 
 func (x *NodeLifecycleUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[130]
+	mi := &file_ipc_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17436,7 +17155,7 @@ func (x *NodeLifecycleUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeLifecycleUpdate.ProtoReflect.Descriptor instead.
 func (*NodeLifecycleUpdate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{130}
+	return file_ipc_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *NodeLifecycleUpdate) GetNodeId() string {
@@ -17859,13 +17578,6 @@ func (x *NodeLifecycleUpdate) GetDeliveryHealth() *NodeDeliveryHealth {
 	return nil
 }
 
-func (x *NodeLifecycleUpdate) GetHostProfileStatus() *EdgeHostProfileStatus {
-	if x != nil {
-		return x.HostProfileStatus
-	}
-	return nil
-}
-
 type NodeDeliveryHealth struct {
 	state                      protoimpl.MessageState `protogen:"open.v1"`
 	TriggerWalPending          uint64                 `protobuf:"varint,1,opt,name=trigger_wal_pending,json=triggerWalPending,proto3" json:"trigger_wal_pending,omitempty"`
@@ -17878,7 +17590,7 @@ type NodeDeliveryHealth struct {
 
 func (x *NodeDeliveryHealth) Reset() {
 	*x = NodeDeliveryHealth{}
-	mi := &file_ipc_proto_msgTypes[131]
+	mi := &file_ipc_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17890,7 +17602,7 @@ func (x *NodeDeliveryHealth) String() string {
 func (*NodeDeliveryHealth) ProtoMessage() {}
 
 func (x *NodeDeliveryHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[131]
+	mi := &file_ipc_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17903,7 +17615,7 @@ func (x *NodeDeliveryHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeDeliveryHealth.ProtoReflect.Descriptor instead.
 func (*NodeDeliveryHealth) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{131}
+	return file_ipc_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *NodeDeliveryHealth) GetTriggerWalPending() uint64 {
@@ -17975,7 +17687,7 @@ type EdgeHostFacts struct {
 
 func (x *EdgeHostFacts) Reset() {
 	*x = EdgeHostFacts{}
-	mi := &file_ipc_proto_msgTypes[132]
+	mi := &file_ipc_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17987,7 +17699,7 @@ func (x *EdgeHostFacts) String() string {
 func (*EdgeHostFacts) ProtoMessage() {}
 
 func (x *EdgeHostFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[132]
+	mi := &file_ipc_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18000,7 +17712,7 @@ func (x *EdgeHostFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeHostFacts.ProtoReflect.Descriptor instead.
 func (*EdgeHostFacts) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{132}
+	return file_ipc_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *EdgeHostFacts) GetKernelVersion() string {
@@ -18100,7 +17812,7 @@ type MediaIndexRule struct {
 
 func (x *MediaIndexRule) Reset() {
 	*x = MediaIndexRule{}
-	mi := &file_ipc_proto_msgTypes[133]
+	mi := &file_ipc_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18112,7 +17824,7 @@ func (x *MediaIndexRule) String() string {
 func (*MediaIndexRule) ProtoMessage() {}
 
 func (x *MediaIndexRule) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[133]
+	mi := &file_ipc_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18125,7 +17837,7 @@ func (x *MediaIndexRule) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaIndexRule.ProtoReflect.Descriptor instead.
 func (*MediaIndexRule) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{133}
+	return file_ipc_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *MediaIndexRule) GetFormat() string {
@@ -18159,7 +17871,7 @@ type MediaIndexBuilt struct {
 
 func (x *MediaIndexBuilt) Reset() {
 	*x = MediaIndexBuilt{}
-	mi := &file_ipc_proto_msgTypes[134]
+	mi := &file_ipc_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18171,7 +17883,7 @@ func (x *MediaIndexBuilt) String() string {
 func (*MediaIndexBuilt) ProtoMessage() {}
 
 func (x *MediaIndexBuilt) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[134]
+	mi := &file_ipc_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18184,7 +17896,7 @@ func (x *MediaIndexBuilt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaIndexBuilt.ProtoReflect.Descriptor instead.
 func (*MediaIndexBuilt) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{134}
+	return file_ipc_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *MediaIndexBuilt) GetAssetType() string {
@@ -18232,7 +17944,7 @@ type EdgeProvisionedConfig struct {
 
 func (x *EdgeProvisionedConfig) Reset() {
 	*x = EdgeProvisionedConfig{}
-	mi := &file_ipc_proto_msgTypes[135]
+	mi := &file_ipc_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18244,7 +17956,7 @@ func (x *EdgeProvisionedConfig) String() string {
 func (*EdgeProvisionedConfig) ProtoMessage() {}
 
 func (x *EdgeProvisionedConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[135]
+	mi := &file_ipc_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18257,7 +17969,7 @@ func (x *EdgeProvisionedConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeProvisionedConfig.ProtoReflect.Descriptor instead.
 func (*EdgeProvisionedConfig) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{135}
+	return file_ipc_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *EdgeProvisionedConfig) GetCliVersion() string {
@@ -18321,7 +18033,7 @@ type LoadBalancingData struct {
 
 func (x *LoadBalancingData) Reset() {
 	*x = LoadBalancingData{}
-	mi := &file_ipc_proto_msgTypes[136]
+	mi := &file_ipc_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18333,7 +18045,7 @@ func (x *LoadBalancingData) String() string {
 func (*LoadBalancingData) ProtoMessage() {}
 
 func (x *LoadBalancingData) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[136]
+	mi := &file_ipc_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18346,7 +18058,7 @@ func (x *LoadBalancingData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoadBalancingData.ProtoReflect.Descriptor instead.
 func (*LoadBalancingData) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{136}
+	return file_ipc_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *LoadBalancingData) GetSelectedNode() string {
@@ -18610,7 +18322,7 @@ type ClipLifecycleData struct {
 
 func (x *ClipLifecycleData) Reset() {
 	*x = ClipLifecycleData{}
-	mi := &file_ipc_proto_msgTypes[137]
+	mi := &file_ipc_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18622,7 +18334,7 @@ func (x *ClipLifecycleData) String() string {
 func (*ClipLifecycleData) ProtoMessage() {}
 
 func (x *ClipLifecycleData) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[137]
+	mi := &file_ipc_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18635,7 +18347,7 @@ func (x *ClipLifecycleData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClipLifecycleData.ProtoReflect.Descriptor instead.
 func (*ClipLifecycleData) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{137}
+	return file_ipc_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *ClipLifecycleData) GetStage() ClipLifecycleData_Stage {
@@ -18903,7 +18615,7 @@ type DVRLifecycleData struct {
 
 func (x *DVRLifecycleData) Reset() {
 	*x = DVRLifecycleData{}
-	mi := &file_ipc_proto_msgTypes[138]
+	mi := &file_ipc_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18915,7 +18627,7 @@ func (x *DVRLifecycleData) String() string {
 func (*DVRLifecycleData) ProtoMessage() {}
 
 func (x *DVRLifecycleData) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[138]
+	mi := &file_ipc_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18928,7 +18640,7 @@ func (x *DVRLifecycleData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRLifecycleData.ProtoReflect.Descriptor instead.
 func (*DVRLifecycleData) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{138}
+	return file_ipc_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *DVRLifecycleData) GetStatus() DVRLifecycleData_Status {
@@ -19136,7 +18848,7 @@ type VodLifecycleData struct {
 
 func (x *VodLifecycleData) Reset() {
 	*x = VodLifecycleData{}
-	mi := &file_ipc_proto_msgTypes[139]
+	mi := &file_ipc_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19148,7 +18860,7 @@ func (x *VodLifecycleData) String() string {
 func (*VodLifecycleData) ProtoMessage() {}
 
 func (x *VodLifecycleData) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[139]
+	mi := &file_ipc_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19161,7 +18873,7 @@ func (x *VodLifecycleData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VodLifecycleData.ProtoReflect.Descriptor instead.
 func (*VodLifecycleData) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{139}
+	return file_ipc_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *VodLifecycleData) GetStatus() VodLifecycleData_Status {
@@ -19401,7 +19113,7 @@ type MessageLifecycleData struct {
 
 func (x *MessageLifecycleData) Reset() {
 	*x = MessageLifecycleData{}
-	mi := &file_ipc_proto_msgTypes[140]
+	mi := &file_ipc_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19413,7 +19125,7 @@ func (x *MessageLifecycleData) String() string {
 func (*MessageLifecycleData) ProtoMessage() {}
 
 func (x *MessageLifecycleData) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[140]
+	mi := &file_ipc_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19426,7 +19138,7 @@ func (x *MessageLifecycleData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageLifecycleData.ProtoReflect.Descriptor instead.
 func (*MessageLifecycleData) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{140}
+	return file_ipc_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *MessageLifecycleData) GetEventType() MessageLifecycleData_EventType {
@@ -19540,7 +19252,7 @@ type FederationEventData struct {
 
 func (x *FederationEventData) Reset() {
 	*x = FederationEventData{}
-	mi := &file_ipc_proto_msgTypes[141]
+	mi := &file_ipc_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19552,7 +19264,7 @@ func (x *FederationEventData) String() string {
 func (*FederationEventData) ProtoMessage() {}
 
 func (x *FederationEventData) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[141]
+	mi := &file_ipc_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19565,7 +19277,7 @@ func (x *FederationEventData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FederationEventData.ProtoReflect.Descriptor instead.
 func (*FederationEventData) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{141}
+	return file_ipc_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *FederationEventData) GetEventType() FederationEventType {
@@ -19777,7 +19489,7 @@ type NodeCapabilities struct {
 
 func (x *NodeCapabilities) Reset() {
 	*x = NodeCapabilities{}
-	mi := &file_ipc_proto_msgTypes[142]
+	mi := &file_ipc_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19789,7 +19501,7 @@ func (x *NodeCapabilities) String() string {
 func (*NodeCapabilities) ProtoMessage() {}
 
 func (x *NodeCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[142]
+	mi := &file_ipc_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19802,7 +19514,7 @@ func (x *NodeCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeCapabilities.ProtoReflect.Descriptor instead.
 func (*NodeCapabilities) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{142}
+	return file_ipc_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *NodeCapabilities) GetIngest() bool {
@@ -19854,7 +19566,7 @@ type ProcessingConfig struct {
 
 func (x *ProcessingConfig) Reset() {
 	*x = ProcessingConfig{}
-	mi := &file_ipc_proto_msgTypes[143]
+	mi := &file_ipc_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19866,7 +19578,7 @@ func (x *ProcessingConfig) String() string {
 func (*ProcessingConfig) ProtoMessage() {}
 
 func (x *ProcessingConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[143]
+	mi := &file_ipc_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19879,7 +19591,7 @@ func (x *ProcessingConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessingConfig.ProtoReflect.Descriptor instead.
 func (*ProcessingConfig) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{143}
+	return file_ipc_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *ProcessingConfig) GetLivepeerGatewayAvailable() bool {
@@ -19922,7 +19634,7 @@ type ProcessMeterQuantity struct {
 
 func (x *ProcessMeterQuantity) Reset() {
 	*x = ProcessMeterQuantity{}
-	mi := &file_ipc_proto_msgTypes[144]
+	mi := &file_ipc_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19934,7 +19646,7 @@ func (x *ProcessMeterQuantity) String() string {
 func (*ProcessMeterQuantity) ProtoMessage() {}
 
 func (x *ProcessMeterQuantity) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[144]
+	mi := &file_ipc_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19947,7 +19659,7 @@ func (x *ProcessMeterQuantity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessMeterQuantity.ProtoReflect.Descriptor instead.
 func (*ProcessMeterQuantity) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{144}
+	return file_ipc_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *ProcessMeterQuantity) GetMeter() string {
@@ -20059,7 +19771,7 @@ type ProcessBillingEvent struct {
 
 func (x *ProcessBillingEvent) Reset() {
 	*x = ProcessBillingEvent{}
-	mi := &file_ipc_proto_msgTypes[145]
+	mi := &file_ipc_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20071,7 +19783,7 @@ func (x *ProcessBillingEvent) String() string {
 func (*ProcessBillingEvent) ProtoMessage() {}
 
 func (x *ProcessBillingEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[145]
+	mi := &file_ipc_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20084,7 +19796,7 @@ func (x *ProcessBillingEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessBillingEvent.ProtoReflect.Descriptor instead.
 func (*ProcessBillingEvent) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{145}
+	return file_ipc_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *ProcessBillingEvent) GetNodeId() string {
@@ -20525,7 +20237,7 @@ type StorageInfo struct {
 
 func (x *StorageInfo) Reset() {
 	*x = StorageInfo{}
-	mi := &file_ipc_proto_msgTypes[146]
+	mi := &file_ipc_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20537,7 +20249,7 @@ func (x *StorageInfo) String() string {
 func (*StorageInfo) ProtoMessage() {}
 
 func (x *StorageInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[146]
+	mi := &file_ipc_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20550,7 +20262,7 @@ func (x *StorageInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageInfo.ProtoReflect.Descriptor instead.
 func (*StorageInfo) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{146}
+	return file_ipc_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *StorageInfo) GetLocalPath() string {
@@ -20593,7 +20305,7 @@ type ProcessingClassCapacity struct {
 
 func (x *ProcessingClassCapacity) Reset() {
 	*x = ProcessingClassCapacity{}
-	mi := &file_ipc_proto_msgTypes[147]
+	mi := &file_ipc_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20605,7 +20317,7 @@ func (x *ProcessingClassCapacity) String() string {
 func (*ProcessingClassCapacity) ProtoMessage() {}
 
 func (x *ProcessingClassCapacity) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[147]
+	mi := &file_ipc_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20618,7 +20330,7 @@ func (x *ProcessingClassCapacity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessingClassCapacity.ProtoReflect.Descriptor instead.
 func (*ProcessingClassCapacity) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{147}
+	return file_ipc_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *ProcessingClassCapacity) GetClass() string {
@@ -20662,7 +20374,7 @@ type ProcessingMemoryReservation struct {
 
 func (x *ProcessingMemoryReservation) Reset() {
 	*x = ProcessingMemoryReservation{}
-	mi := &file_ipc_proto_msgTypes[148]
+	mi := &file_ipc_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20674,7 +20386,7 @@ func (x *ProcessingMemoryReservation) String() string {
 func (*ProcessingMemoryReservation) ProtoMessage() {}
 
 func (x *ProcessingMemoryReservation) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[148]
+	mi := &file_ipc_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20687,7 +20399,7 @@ func (x *ProcessingMemoryReservation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessingMemoryReservation.ProtoReflect.Descriptor instead.
 func (*ProcessingMemoryReservation) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{148}
+	return file_ipc_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *ProcessingMemoryReservation) GetJobId() string {
@@ -20725,7 +20437,7 @@ type NodeLimits struct {
 
 func (x *NodeLimits) Reset() {
 	*x = NodeLimits{}
-	mi := &file_ipc_proto_msgTypes[149]
+	mi := &file_ipc_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20737,7 +20449,7 @@ func (x *NodeLimits) String() string {
 func (*NodeLimits) ProtoMessage() {}
 
 func (x *NodeLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[149]
+	mi := &file_ipc_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20750,7 +20462,7 @@ func (x *NodeLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeLimits.ProtoReflect.Descriptor instead.
 func (*NodeLimits) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{149}
+	return file_ipc_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *NodeLimits) GetStorageCapacityBytes() uint64 {
@@ -20793,7 +20505,7 @@ type StreamData struct {
 
 func (x *StreamData) Reset() {
 	*x = StreamData{}
-	mi := &file_ipc_proto_msgTypes[150]
+	mi := &file_ipc_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20805,7 +20517,7 @@ func (x *StreamData) String() string {
 func (*StreamData) ProtoMessage() {}
 
 func (x *StreamData) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[150]
+	mi := &file_ipc_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20818,7 +20530,7 @@ func (x *StreamData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamData.ProtoReflect.Descriptor instead.
 func (*StreamData) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{150}
+	return file_ipc_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *StreamData) GetTotal() uint64 {
@@ -20919,7 +20631,7 @@ type StreamTrack struct {
 
 func (x *StreamTrack) Reset() {
 	*x = StreamTrack{}
-	mi := &file_ipc_proto_msgTypes[151]
+	mi := &file_ipc_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20931,7 +20643,7 @@ func (x *StreamTrack) String() string {
 func (*StreamTrack) ProtoMessage() {}
 
 func (x *StreamTrack) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[151]
+	mi := &file_ipc_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20944,7 +20656,7 @@ func (x *StreamTrack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamTrack.ProtoReflect.Descriptor instead.
 func (*StreamTrack) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{151}
+	return file_ipc_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *StreamTrack) GetTrackName() string {
@@ -21172,7 +20884,7 @@ type StoredArtifact struct {
 
 func (x *StoredArtifact) Reset() {
 	*x = StoredArtifact{}
-	mi := &file_ipc_proto_msgTypes[152]
+	mi := &file_ipc_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21184,7 +20896,7 @@ func (x *StoredArtifact) String() string {
 func (*StoredArtifact) ProtoMessage() {}
 
 func (x *StoredArtifact) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[152]
+	mi := &file_ipc_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21197,7 +20909,7 @@ func (x *StoredArtifact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StoredArtifact.ProtoReflect.Descriptor instead.
 func (*StoredArtifact) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{152}
+	return file_ipc_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *StoredArtifact) GetClipHash() string {
@@ -21315,7 +21027,7 @@ type StreamProcess struct {
 
 func (x *StreamProcess) Reset() {
 	*x = StreamProcess{}
-	mi := &file_ipc_proto_msgTypes[153]
+	mi := &file_ipc_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21327,7 +21039,7 @@ func (x *StreamProcess) String() string {
 func (*StreamProcess) ProtoMessage() {}
 
 func (x *StreamProcess) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[153]
+	mi := &file_ipc_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21340,7 +21052,7 @@ func (x *StreamProcess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamProcess.ProtoReflect.Descriptor instead.
 func (*StreamProcess) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{153}
+	return file_ipc_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *StreamProcess) GetProcess() string {
@@ -21420,7 +21132,7 @@ type StreamDef struct {
 
 func (x *StreamDef) Reset() {
 	*x = StreamDef{}
-	mi := &file_ipc_proto_msgTypes[154]
+	mi := &file_ipc_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21432,7 +21144,7 @@ func (x *StreamDef) String() string {
 func (*StreamDef) ProtoMessage() {}
 
 func (x *StreamDef) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[154]
+	mi := &file_ipc_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21445,7 +21157,7 @@ func (x *StreamDef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamDef.ProtoReflect.Descriptor instead.
 func (*StreamDef) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{154}
+	return file_ipc_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *StreamDef) GetName() string {
@@ -21502,7 +21214,7 @@ type StreamTemplate struct {
 
 func (x *StreamTemplate) Reset() {
 	*x = StreamTemplate{}
-	mi := &file_ipc_proto_msgTypes[155]
+	mi := &file_ipc_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21514,7 +21226,7 @@ func (x *StreamTemplate) String() string {
 func (*StreamTemplate) ProtoMessage() {}
 
 func (x *StreamTemplate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[155]
+	mi := &file_ipc_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21527,7 +21239,7 @@ func (x *StreamTemplate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamTemplate.ProtoReflect.Descriptor instead.
 func (*StreamTemplate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{155}
+	return file_ipc_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *StreamTemplate) GetId() string {
@@ -21587,7 +21299,7 @@ type TLSCertBundle struct {
 
 func (x *TLSCertBundle) Reset() {
 	*x = TLSCertBundle{}
-	mi := &file_ipc_proto_msgTypes[156]
+	mi := &file_ipc_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21599,7 +21311,7 @@ func (x *TLSCertBundle) String() string {
 func (*TLSCertBundle) ProtoMessage() {}
 
 func (x *TLSCertBundle) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[156]
+	mi := &file_ipc_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21612,7 +21324,7 @@ func (x *TLSCertBundle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TLSCertBundle.ProtoReflect.Descriptor instead.
 func (*TLSCertBundle) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{156}
+	return file_ipc_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *TLSCertBundle) GetCertPem() string {
@@ -21706,7 +21418,7 @@ type ConfigSeed struct {
 
 func (x *ConfigSeed) Reset() {
 	*x = ConfigSeed{}
-	mi := &file_ipc_proto_msgTypes[157]
+	mi := &file_ipc_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21718,7 +21430,7 @@ func (x *ConfigSeed) String() string {
 func (*ConfigSeed) ProtoMessage() {}
 
 func (x *ConfigSeed) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[157]
+	mi := &file_ipc_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21731,7 +21443,7 @@ func (x *ConfigSeed) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigSeed.ProtoReflect.Descriptor instead.
 func (*ConfigSeed) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{157}
+	return file_ipc_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *ConfigSeed) GetNodeId() string {
@@ -21860,7 +21572,7 @@ type BalancerCapabilityUpdate struct {
 
 func (x *BalancerCapabilityUpdate) Reset() {
 	*x = BalancerCapabilityUpdate{}
-	mi := &file_ipc_proto_msgTypes[158]
+	mi := &file_ipc_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21872,7 +21584,7 @@ func (x *BalancerCapabilityUpdate) String() string {
 func (*BalancerCapabilityUpdate) ProtoMessage() {}
 
 func (x *BalancerCapabilityUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[158]
+	mi := &file_ipc_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21885,7 +21597,7 @@ func (x *BalancerCapabilityUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BalancerCapabilityUpdate.ProtoReflect.Descriptor instead.
 func (*BalancerCapabilityUpdate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{158}
+	return file_ipc_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *BalancerCapabilityUpdate) GetNodeId() string {
@@ -21935,7 +21647,7 @@ type ConfigSeedApplyResult struct {
 
 func (x *ConfigSeedApplyResult) Reset() {
 	*x = ConfigSeedApplyResult{}
-	mi := &file_ipc_proto_msgTypes[159]
+	mi := &file_ipc_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -21947,7 +21659,7 @@ func (x *ConfigSeedApplyResult) String() string {
 func (*ConfigSeedApplyResult) ProtoMessage() {}
 
 func (x *ConfigSeedApplyResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[159]
+	mi := &file_ipc_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -21960,7 +21672,7 @@ func (x *ConfigSeedApplyResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigSeedApplyResult.ProtoReflect.Descriptor instead.
 func (*ConfigSeedApplyResult) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{159}
+	return file_ipc_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *ConfigSeedApplyResult) GetNodeId() string {
@@ -22033,7 +21745,7 @@ type SiteConfig struct {
 
 func (x *SiteConfig) Reset() {
 	*x = SiteConfig{}
-	mi := &file_ipc_proto_msgTypes[160]
+	mi := &file_ipc_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22045,7 +21757,7 @@ func (x *SiteConfig) String() string {
 func (*SiteConfig) ProtoMessage() {}
 
 func (x *SiteConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[160]
+	mi := &file_ipc_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22058,7 +21770,7 @@ func (x *SiteConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SiteConfig.ProtoReflect.Descriptor instead.
 func (*SiteConfig) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{160}
+	return file_ipc_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *SiteConfig) GetSiteAddress() string {
@@ -22104,7 +21816,7 @@ type TranscodeProfile struct {
 
 func (x *TranscodeProfile) Reset() {
 	*x = TranscodeProfile{}
-	mi := &file_ipc_proto_msgTypes[161]
+	mi := &file_ipc_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22116,7 +21828,7 @@ func (x *TranscodeProfile) String() string {
 func (*TranscodeProfile) ProtoMessage() {}
 
 func (x *TranscodeProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[161]
+	mi := &file_ipc_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22129,7 +21841,7 @@ func (x *TranscodeProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscodeProfile.ProtoReflect.Descriptor instead.
 func (*TranscodeProfile) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{161}
+	return file_ipc_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *TranscodeProfile) GetName() string {
@@ -22190,7 +21902,7 @@ type TranscodeJobRequest struct {
 
 func (x *TranscodeJobRequest) Reset() {
 	*x = TranscodeJobRequest{}
-	mi := &file_ipc_proto_msgTypes[162]
+	mi := &file_ipc_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22202,7 +21914,7 @@ func (x *TranscodeJobRequest) String() string {
 func (*TranscodeJobRequest) ProtoMessage() {}
 
 func (x *TranscodeJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[162]
+	mi := &file_ipc_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22215,7 +21927,7 @@ func (x *TranscodeJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscodeJobRequest.ProtoReflect.Descriptor instead.
 func (*TranscodeJobRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{162}
+	return file_ipc_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *TranscodeJobRequest) GetJobId() string {
@@ -22280,7 +21992,7 @@ type TranscodeJobProgress struct {
 
 func (x *TranscodeJobProgress) Reset() {
 	*x = TranscodeJobProgress{}
-	mi := &file_ipc_proto_msgTypes[163]
+	mi := &file_ipc_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22292,7 +22004,7 @@ func (x *TranscodeJobProgress) String() string {
 func (*TranscodeJobProgress) ProtoMessage() {}
 
 func (x *TranscodeJobProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[163]
+	mi := &file_ipc_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22305,7 +22017,7 @@ func (x *TranscodeJobProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscodeJobProgress.ProtoReflect.Descriptor instead.
 func (*TranscodeJobProgress) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{163}
+	return file_ipc_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *TranscodeJobProgress) GetJobId() string {
@@ -22350,7 +22062,7 @@ type TranscodeJobComplete struct {
 
 func (x *TranscodeJobComplete) Reset() {
 	*x = TranscodeJobComplete{}
-	mi := &file_ipc_proto_msgTypes[164]
+	mi := &file_ipc_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22362,7 +22074,7 @@ func (x *TranscodeJobComplete) String() string {
 func (*TranscodeJobComplete) ProtoMessage() {}
 
 func (x *TranscodeJobComplete) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[164]
+	mi := &file_ipc_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22375,7 +22087,7 @@ func (x *TranscodeJobComplete) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscodeJobComplete.ProtoReflect.Descriptor instead.
 func (*TranscodeJobComplete) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{164}
+	return file_ipc_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *TranscodeJobComplete) GetJobId() string {
@@ -22455,7 +22167,7 @@ type ProcessingJobRequest struct {
 
 func (x *ProcessingJobRequest) Reset() {
 	*x = ProcessingJobRequest{}
-	mi := &file_ipc_proto_msgTypes[165]
+	mi := &file_ipc_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22467,7 +22179,7 @@ func (x *ProcessingJobRequest) String() string {
 func (*ProcessingJobRequest) ProtoMessage() {}
 
 func (x *ProcessingJobRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[165]
+	mi := &file_ipc_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22480,7 +22192,7 @@ func (x *ProcessingJobRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessingJobRequest.ProtoReflect.Descriptor instead.
 func (*ProcessingJobRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{165}
+	return file_ipc_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *ProcessingJobRequest) GetJobId() string {
@@ -22630,7 +22342,7 @@ type DVRChapterSegmentRef struct {
 
 func (x *DVRChapterSegmentRef) Reset() {
 	*x = DVRChapterSegmentRef{}
-	mi := &file_ipc_proto_msgTypes[166]
+	mi := &file_ipc_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22642,7 +22354,7 @@ func (x *DVRChapterSegmentRef) String() string {
 func (*DVRChapterSegmentRef) ProtoMessage() {}
 
 func (x *DVRChapterSegmentRef) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[166]
+	mi := &file_ipc_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22655,7 +22367,7 @@ func (x *DVRChapterSegmentRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRChapterSegmentRef.ProtoReflect.Descriptor instead.
 func (*DVRChapterSegmentRef) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{166}
+	return file_ipc_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *DVRChapterSegmentRef) GetSegmentName() string {
@@ -22740,7 +22452,7 @@ type ProcessingJobResult struct {
 
 func (x *ProcessingJobResult) Reset() {
 	*x = ProcessingJobResult{}
-	mi := &file_ipc_proto_msgTypes[167]
+	mi := &file_ipc_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22752,7 +22464,7 @@ func (x *ProcessingJobResult) String() string {
 func (*ProcessingJobResult) ProtoMessage() {}
 
 func (x *ProcessingJobResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[167]
+	mi := &file_ipc_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22765,7 +22477,7 @@ func (x *ProcessingJobResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessingJobResult.ProtoReflect.Descriptor instead.
 func (*ProcessingJobResult) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{167}
+	return file_ipc_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *ProcessingJobResult) GetJobId() string {
@@ -22847,7 +22559,7 @@ type ProcessingJobProgress struct {
 
 func (x *ProcessingJobProgress) Reset() {
 	*x = ProcessingJobProgress{}
-	mi := &file_ipc_proto_msgTypes[168]
+	mi := &file_ipc_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22859,7 +22571,7 @@ func (x *ProcessingJobProgress) String() string {
 func (*ProcessingJobProgress) ProtoMessage() {}
 
 func (x *ProcessingJobProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[168]
+	mi := &file_ipc_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22872,7 +22584,7 @@ func (x *ProcessingJobProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProcessingJobProgress.ProtoReflect.Descriptor instead.
 func (*ProcessingJobProgress) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{168}
+	return file_ipc_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *ProcessingJobProgress) GetJobId() string {
@@ -22921,7 +22633,7 @@ type APIRequestBatch struct {
 
 func (x *APIRequestBatch) Reset() {
 	*x = APIRequestBatch{}
-	mi := &file_ipc_proto_msgTypes[169]
+	mi := &file_ipc_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22933,7 +22645,7 @@ func (x *APIRequestBatch) String() string {
 func (*APIRequestBatch) ProtoMessage() {}
 
 func (x *APIRequestBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[169]
+	mi := &file_ipc_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22946,7 +22658,7 @@ func (x *APIRequestBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIRequestBatch.ProtoReflect.Descriptor instead.
 func (*APIRequestBatch) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{169}
+	return file_ipc_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *APIRequestBatch) GetTimestamp() int64 {
@@ -22986,7 +22698,7 @@ type APIAuthFailureBatch struct {
 
 func (x *APIAuthFailureBatch) Reset() {
 	*x = APIAuthFailureBatch{}
-	mi := &file_ipc_proto_msgTypes[170]
+	mi := &file_ipc_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22998,7 +22710,7 @@ func (x *APIAuthFailureBatch) String() string {
 func (*APIAuthFailureBatch) ProtoMessage() {}
 
 func (x *APIAuthFailureBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[170]
+	mi := &file_ipc_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23011,7 +22723,7 @@ func (x *APIAuthFailureBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIAuthFailureBatch.ProtoReflect.Descriptor instead.
 func (*APIAuthFailureBatch) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{170}
+	return file_ipc_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *APIAuthFailureBatch) GetTimestamp() int64 {
@@ -23049,7 +22761,7 @@ type APIAuthFailureAggregate struct {
 
 func (x *APIAuthFailureAggregate) Reset() {
 	*x = APIAuthFailureAggregate{}
-	mi := &file_ipc_proto_msgTypes[171]
+	mi := &file_ipc_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23061,7 +22773,7 @@ func (x *APIAuthFailureAggregate) String() string {
 func (*APIAuthFailureAggregate) ProtoMessage() {}
 
 func (x *APIAuthFailureAggregate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[171]
+	mi := &file_ipc_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23074,7 +22786,7 @@ func (x *APIAuthFailureAggregate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIAuthFailureAggregate.ProtoReflect.Descriptor instead.
 func (*APIAuthFailureAggregate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{171}
+	return file_ipc_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *APIAuthFailureAggregate) GetIpPrefix() string {
@@ -23134,7 +22846,7 @@ type IngestRefusalBatch struct {
 
 func (x *IngestRefusalBatch) Reset() {
 	*x = IngestRefusalBatch{}
-	mi := &file_ipc_proto_msgTypes[172]
+	mi := &file_ipc_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23146,7 +22858,7 @@ func (x *IngestRefusalBatch) String() string {
 func (*IngestRefusalBatch) ProtoMessage() {}
 
 func (x *IngestRefusalBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[172]
+	mi := &file_ipc_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23159,7 +22871,7 @@ func (x *IngestRefusalBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngestRefusalBatch.ProtoReflect.Descriptor instead.
 func (*IngestRefusalBatch) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{172}
+	return file_ipc_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *IngestRefusalBatch) GetTimestamp() int64 {
@@ -23200,7 +22912,7 @@ type IngestRefusalAggregate struct {
 
 func (x *IngestRefusalAggregate) Reset() {
 	*x = IngestRefusalAggregate{}
-	mi := &file_ipc_proto_msgTypes[173]
+	mi := &file_ipc_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23212,7 +22924,7 @@ func (x *IngestRefusalAggregate) String() string {
 func (*IngestRefusalAggregate) ProtoMessage() {}
 
 func (x *IngestRefusalAggregate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[173]
+	mi := &file_ipc_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23225,7 +22937,7 @@ func (x *IngestRefusalAggregate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngestRefusalAggregate.ProtoReflect.Descriptor instead.
 func (*IngestRefusalAggregate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{173}
+	return file_ipc_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *IngestRefusalAggregate) GetIpPrefix() string {
@@ -23317,7 +23029,7 @@ type APIRequestAggregate struct {
 
 func (x *APIRequestAggregate) Reset() {
 	*x = APIRequestAggregate{}
-	mi := &file_ipc_proto_msgTypes[174]
+	mi := &file_ipc_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23329,7 +23041,7 @@ func (x *APIRequestAggregate) String() string {
 func (*APIRequestAggregate) ProtoMessage() {}
 
 func (x *APIRequestAggregate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[174]
+	mi := &file_ipc_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23342,7 +23054,7 @@ func (x *APIRequestAggregate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIRequestAggregate.ProtoReflect.Descriptor instead.
 func (*APIRequestAggregate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{174}
+	return file_ipc_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *APIRequestAggregate) GetTenantId() string {
@@ -23502,7 +23214,7 @@ type ValidateEdgeTokenRequest struct {
 
 func (x *ValidateEdgeTokenRequest) Reset() {
 	*x = ValidateEdgeTokenRequest{}
-	mi := &file_ipc_proto_msgTypes[175]
+	mi := &file_ipc_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23514,7 +23226,7 @@ func (x *ValidateEdgeTokenRequest) String() string {
 func (*ValidateEdgeTokenRequest) ProtoMessage() {}
 
 func (x *ValidateEdgeTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[175]
+	mi := &file_ipc_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23527,7 +23239,7 @@ func (x *ValidateEdgeTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateEdgeTokenRequest.ProtoReflect.Descriptor instead.
 func (*ValidateEdgeTokenRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{175}
+	return file_ipc_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *ValidateEdgeTokenRequest) GetToken() string {
@@ -23550,7 +23262,7 @@ type ValidateEdgeTokenResponse struct {
 
 func (x *ValidateEdgeTokenResponse) Reset() {
 	*x = ValidateEdgeTokenResponse{}
-	mi := &file_ipc_proto_msgTypes[176]
+	mi := &file_ipc_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23562,7 +23274,7 @@ func (x *ValidateEdgeTokenResponse) String() string {
 func (*ValidateEdgeTokenResponse) ProtoMessage() {}
 
 func (x *ValidateEdgeTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[176]
+	mi := &file_ipc_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23575,7 +23287,7 @@ func (x *ValidateEdgeTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateEdgeTokenResponse.ProtoReflect.Descriptor instead.
 func (*ValidateEdgeTokenResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{176}
+	return file_ipc_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *ValidateEdgeTokenResponse) GetValid() bool {
@@ -23626,7 +23338,7 @@ type EdgeMistAdminSessionRequest struct {
 
 func (x *EdgeMistAdminSessionRequest) Reset() {
 	*x = EdgeMistAdminSessionRequest{}
-	mi := &file_ipc_proto_msgTypes[177]
+	mi := &file_ipc_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23638,7 +23350,7 @@ func (x *EdgeMistAdminSessionRequest) String() string {
 func (*EdgeMistAdminSessionRequest) ProtoMessage() {}
 
 func (x *EdgeMistAdminSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[177]
+	mi := &file_ipc_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23651,7 +23363,7 @@ func (x *EdgeMistAdminSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeMistAdminSessionRequest.ProtoReflect.Descriptor instead.
 func (*EdgeMistAdminSessionRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{177}
+	return file_ipc_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *EdgeMistAdminSessionRequest) GetToken() string {
@@ -23676,7 +23388,7 @@ type EdgeMistAdminSessionResponse struct {
 
 func (x *EdgeMistAdminSessionResponse) Reset() {
 	*x = EdgeMistAdminSessionResponse{}
-	mi := &file_ipc_proto_msgTypes[178]
+	mi := &file_ipc_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23688,7 +23400,7 @@ func (x *EdgeMistAdminSessionResponse) String() string {
 func (*EdgeMistAdminSessionResponse) ProtoMessage() {}
 
 func (x *EdgeMistAdminSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[178]
+	mi := &file_ipc_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23701,7 +23413,7 @@ func (x *EdgeMistAdminSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeMistAdminSessionResponse.ProtoReflect.Descriptor instead.
 func (*EdgeMistAdminSessionResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{178}
+	return file_ipc_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *EdgeMistAdminSessionResponse) GetValid() bool {
@@ -23764,7 +23476,7 @@ type ThumbnailUploadRequest struct {
 
 func (x *ThumbnailUploadRequest) Reset() {
 	*x = ThumbnailUploadRequest{}
-	mi := &file_ipc_proto_msgTypes[179]
+	mi := &file_ipc_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23776,7 +23488,7 @@ func (x *ThumbnailUploadRequest) String() string {
 func (*ThumbnailUploadRequest) ProtoMessage() {}
 
 func (x *ThumbnailUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[179]
+	mi := &file_ipc_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23789,7 +23501,7 @@ func (x *ThumbnailUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThumbnailUploadRequest.ProtoReflect.Descriptor instead.
 func (*ThumbnailUploadRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{179}
+	return file_ipc_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *ThumbnailUploadRequest) GetInternalName() string {
@@ -23820,7 +23532,7 @@ type ThumbnailUploadResponse struct {
 
 func (x *ThumbnailUploadResponse) Reset() {
 	*x = ThumbnailUploadResponse{}
-	mi := &file_ipc_proto_msgTypes[180]
+	mi := &file_ipc_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23832,7 +23544,7 @@ func (x *ThumbnailUploadResponse) String() string {
 func (*ThumbnailUploadResponse) ProtoMessage() {}
 
 func (x *ThumbnailUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[180]
+	mi := &file_ipc_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23845,7 +23557,7 @@ func (x *ThumbnailUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThumbnailUploadResponse.ProtoReflect.Descriptor instead.
 func (*ThumbnailUploadResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{180}
+	return file_ipc_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *ThumbnailUploadResponse) GetThumbnailKey() string {
@@ -23881,7 +23593,7 @@ type ThumbnailUploaded struct {
 
 func (x *ThumbnailUploaded) Reset() {
 	*x = ThumbnailUploaded{}
-	mi := &file_ipc_proto_msgTypes[181]
+	mi := &file_ipc_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23893,7 +23605,7 @@ func (x *ThumbnailUploaded) String() string {
 func (*ThumbnailUploaded) ProtoMessage() {}
 
 func (x *ThumbnailUploaded) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[181]
+	mi := &file_ipc_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23906,7 +23618,7 @@ func (x *ThumbnailUploaded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThumbnailUploaded.ProtoReflect.Descriptor instead.
 func (*ThumbnailUploaded) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{181}
+	return file_ipc_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *ThumbnailUploaded) GetThumbnailKey() string {
@@ -23969,7 +23681,7 @@ type GatewayTelemetryEvent struct {
 
 func (x *GatewayTelemetryEvent) Reset() {
 	*x = GatewayTelemetryEvent{}
-	mi := &file_ipc_proto_msgTypes[182]
+	mi := &file_ipc_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23981,7 +23693,7 @@ func (x *GatewayTelemetryEvent) String() string {
 func (*GatewayTelemetryEvent) ProtoMessage() {}
 
 func (x *GatewayTelemetryEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[182]
+	mi := &file_ipc_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23994,7 +23706,7 @@ func (x *GatewayTelemetryEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayTelemetryEvent.ProtoReflect.Descriptor instead.
 func (*GatewayTelemetryEvent) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{182}
+	return file_ipc_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *GatewayTelemetryEvent) GetGatewayId() string {
@@ -24237,7 +23949,7 @@ type OrchestratorVantageGeo struct {
 
 func (x *OrchestratorVantageGeo) Reset() {
 	*x = OrchestratorVantageGeo{}
-	mi := &file_ipc_proto_msgTypes[183]
+	mi := &file_ipc_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24249,7 +23961,7 @@ func (x *OrchestratorVantageGeo) String() string {
 func (*OrchestratorVantageGeo) ProtoMessage() {}
 
 func (x *OrchestratorVantageGeo) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[183]
+	mi := &file_ipc_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24262,7 +23974,7 @@ func (x *OrchestratorVantageGeo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorVantageGeo.ProtoReflect.Descriptor instead.
 func (*OrchestratorVantageGeo) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{183}
+	return file_ipc_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *OrchestratorVantageGeo) GetResolvedIp() string {
@@ -24349,7 +24061,7 @@ type OrchestratorDiscoveryObserved struct {
 
 func (x *OrchestratorDiscoveryObserved) Reset() {
 	*x = OrchestratorDiscoveryObserved{}
-	mi := &file_ipc_proto_msgTypes[184]
+	mi := &file_ipc_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24361,7 +24073,7 @@ func (x *OrchestratorDiscoveryObserved) String() string {
 func (*OrchestratorDiscoveryObserved) ProtoMessage() {}
 
 func (x *OrchestratorDiscoveryObserved) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[184]
+	mi := &file_ipc_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24374,7 +24086,7 @@ func (x *OrchestratorDiscoveryObserved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorDiscoveryObserved.ProtoReflect.Descriptor instead.
 func (*OrchestratorDiscoveryObserved) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{184}
+	return file_ipc_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *OrchestratorDiscoveryObserved) GetOrchAddr() string {
@@ -24518,7 +24230,7 @@ type OrchestratorStateUpdate struct {
 
 func (x *OrchestratorStateUpdate) Reset() {
 	*x = OrchestratorStateUpdate{}
-	mi := &file_ipc_proto_msgTypes[185]
+	mi := &file_ipc_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24530,7 +24242,7 @@ func (x *OrchestratorStateUpdate) String() string {
 func (*OrchestratorStateUpdate) ProtoMessage() {}
 
 func (x *OrchestratorStateUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[185]
+	mi := &file_ipc_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24543,7 +24255,7 @@ func (x *OrchestratorStateUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorStateUpdate.ProtoReflect.Descriptor instead.
 func (*OrchestratorStateUpdate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{185}
+	return file_ipc_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *OrchestratorStateUpdate) GetOrchAddr() string {
@@ -24651,7 +24363,7 @@ type OrchestratorCapabilityPriceEntry struct {
 
 func (x *OrchestratorCapabilityPriceEntry) Reset() {
 	*x = OrchestratorCapabilityPriceEntry{}
-	mi := &file_ipc_proto_msgTypes[186]
+	mi := &file_ipc_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24663,7 +24375,7 @@ func (x *OrchestratorCapabilityPriceEntry) String() string {
 func (*OrchestratorCapabilityPriceEntry) ProtoMessage() {}
 
 func (x *OrchestratorCapabilityPriceEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[186]
+	mi := &file_ipc_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24676,7 +24388,7 @@ func (x *OrchestratorCapabilityPriceEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorCapabilityPriceEntry.ProtoReflect.Descriptor instead.
 func (*OrchestratorCapabilityPriceEntry) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{186}
+	return file_ipc_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *OrchestratorCapabilityPriceEntry) GetCapability() string {
@@ -24739,7 +24451,7 @@ type OrchestratorTranscodeOutcome struct {
 
 func (x *OrchestratorTranscodeOutcome) Reset() {
 	*x = OrchestratorTranscodeOutcome{}
-	mi := &file_ipc_proto_msgTypes[187]
+	mi := &file_ipc_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24751,7 +24463,7 @@ func (x *OrchestratorTranscodeOutcome) String() string {
 func (*OrchestratorTranscodeOutcome) ProtoMessage() {}
 
 func (x *OrchestratorTranscodeOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[187]
+	mi := &file_ipc_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24764,7 +24476,7 @@ func (x *OrchestratorTranscodeOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorTranscodeOutcome.ProtoReflect.Descriptor instead.
 func (*OrchestratorTranscodeOutcome) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{187}
+	return file_ipc_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *OrchestratorTranscodeOutcome) GetOrchAddr() string {
@@ -24934,7 +24646,7 @@ type NetworkAmount struct {
 
 func (x *NetworkAmount) Reset() {
 	*x = NetworkAmount{}
-	mi := &file_ipc_proto_msgTypes[188]
+	mi := &file_ipc_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24946,7 +24658,7 @@ func (x *NetworkAmount) String() string {
 func (*NetworkAmount) ProtoMessage() {}
 
 func (x *NetworkAmount) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[188]
+	mi := &file_ipc_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24959,7 +24671,7 @@ func (x *NetworkAmount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkAmount.ProtoReflect.Descriptor instead.
 func (*NetworkAmount) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{188}
+	return file_ipc_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *NetworkAmount) GetNumerator() string {
@@ -25004,7 +24716,7 @@ type OrchestratorAttemptAccounting struct {
 
 func (x *OrchestratorAttemptAccounting) Reset() {
 	*x = OrchestratorAttemptAccounting{}
-	mi := &file_ipc_proto_msgTypes[189]
+	mi := &file_ipc_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25016,7 +24728,7 @@ func (x *OrchestratorAttemptAccounting) String() string {
 func (*OrchestratorAttemptAccounting) ProtoMessage() {}
 
 func (x *OrchestratorAttemptAccounting) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[189]
+	mi := &file_ipc_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25029,7 +24741,7 @@ func (x *OrchestratorAttemptAccounting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorAttemptAccounting.ProtoReflect.Descriptor instead.
 func (*OrchestratorAttemptAccounting) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{189}
+	return file_ipc_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *OrchestratorAttemptAccounting) GetVersion() uint32 {
@@ -25097,7 +24809,7 @@ type OrchestratorAIOutcome struct {
 
 func (x *OrchestratorAIOutcome) Reset() {
 	*x = OrchestratorAIOutcome{}
-	mi := &file_ipc_proto_msgTypes[190]
+	mi := &file_ipc_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25109,7 +24821,7 @@ func (x *OrchestratorAIOutcome) String() string {
 func (*OrchestratorAIOutcome) ProtoMessage() {}
 
 func (x *OrchestratorAIOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[190]
+	mi := &file_ipc_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25122,7 +24834,7 @@ func (x *OrchestratorAIOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorAIOutcome.ProtoReflect.Descriptor instead.
 func (*OrchestratorAIOutcome) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{190}
+	return file_ipc_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *OrchestratorAIOutcome) GetOrchAddr() string {
@@ -25229,7 +24941,7 @@ type OrchestratorCandidateDecision struct {
 
 func (x *OrchestratorCandidateDecision) Reset() {
 	*x = OrchestratorCandidateDecision{}
-	mi := &file_ipc_proto_msgTypes[191]
+	mi := &file_ipc_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25241,7 +24953,7 @@ func (x *OrchestratorCandidateDecision) String() string {
 func (*OrchestratorCandidateDecision) ProtoMessage() {}
 
 func (x *OrchestratorCandidateDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[191]
+	mi := &file_ipc_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25254,7 +24966,7 @@ func (x *OrchestratorCandidateDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorCandidateDecision.ProtoReflect.Descriptor instead.
 func (*OrchestratorCandidateDecision) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{191}
+	return file_ipc_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *OrchestratorCandidateDecision) GetOrchAddr() string {
@@ -25363,7 +25075,7 @@ type OrchestratorSegmentResult struct {
 
 func (x *OrchestratorSegmentResult) Reset() {
 	*x = OrchestratorSegmentResult{}
-	mi := &file_ipc_proto_msgTypes[192]
+	mi := &file_ipc_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25375,7 +25087,7 @@ func (x *OrchestratorSegmentResult) String() string {
 func (*OrchestratorSegmentResult) ProtoMessage() {}
 
 func (x *OrchestratorSegmentResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[192]
+	mi := &file_ipc_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25388,7 +25100,7 @@ func (x *OrchestratorSegmentResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorSegmentResult.ProtoReflect.Descriptor instead.
 func (*OrchestratorSegmentResult) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{192}
+	return file_ipc_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *OrchestratorSegmentResult) GetOrchAddr() string {
@@ -25547,7 +25259,7 @@ type OrchestratorObserverReport struct {
 
 func (x *OrchestratorObserverReport) Reset() {
 	*x = OrchestratorObserverReport{}
-	mi := &file_ipc_proto_msgTypes[193]
+	mi := &file_ipc_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25559,7 +25271,7 @@ func (x *OrchestratorObserverReport) String() string {
 func (*OrchestratorObserverReport) ProtoMessage() {}
 
 func (x *OrchestratorObserverReport) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[193]
+	mi := &file_ipc_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25572,7 +25284,7 @@ func (x *OrchestratorObserverReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorObserverReport.ProtoReflect.Descriptor instead.
 func (*OrchestratorObserverReport) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{193}
+	return file_ipc_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *OrchestratorObserverReport) GetReportKind() string {
@@ -25643,7 +25355,7 @@ type ThumbnailUploadResponse_PresignedUpload struct {
 
 func (x *ThumbnailUploadResponse_PresignedUpload) Reset() {
 	*x = ThumbnailUploadResponse_PresignedUpload{}
-	mi := &file_ipc_proto_msgTypes[203]
+	mi := &file_ipc_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25655,7 +25367,7 @@ func (x *ThumbnailUploadResponse_PresignedUpload) String() string {
 func (*ThumbnailUploadResponse_PresignedUpload) ProtoMessage() {}
 
 func (x *ThumbnailUploadResponse_PresignedUpload) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[203]
+	mi := &file_ipc_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25668,7 +25380,7 @@ func (x *ThumbnailUploadResponse_PresignedUpload) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use ThumbnailUploadResponse_PresignedUpload.ProtoReflect.Descriptor instead.
 func (*ThumbnailUploadResponse_PresignedUpload) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{180, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{178, 0}
 }
 
 func (x *ThumbnailUploadResponse_PresignedUpload) GetFileName() string {
@@ -25841,7 +25553,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\bseverity\x18\x05 \x01(\tR\bseverity\x12\x14\n" +
 	"\x05title\x18\x06 \x01(\tR\x05title\x12\x16\n" +
 	"\x06change\x18\a \x01(\tR\x06change\x12\"\n" +
-	"\rupdated_at_ms\x18\b \x01(\x03R\vupdatedAtMs\"\x96?\n" +
+	"\rupdated_at_ms\x18\b \x01(\x03R\vupdatedAtMs\"\xce>\n" +
 	"\x0eControlMessage\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x123\n" +
@@ -25935,23 +25647,8 @@ const file_ipc_proto_rawDesc = "" +
 	"\x13dvr_source_response\x18\xb6\x01 \x01(\v2\".helmsmancontrol.DVRSourceResponseH\x00R\x11dvrSourceResponse\x12d\n" +
 	"\x18helmsman_restart_request\x18\xbe\x01 \x01(\v2'.helmsmancontrol.HelmsmanRestartRequestH\x00R\x16helmsmanRestartRequest\x12h\n" +
 	"\x1amist_package_proof_request\x18\xbf\x01 \x01(\v2(.helmsmancontrol.MistPackageProofRequestH\x00R\x17mistPackageProofRequest\x12h\n" +
-	"\x1alocal_warmup_check_request\x18\xc0\x01 \x01(\v2(.helmsmancontrol.LocalWarmupCheckRequestH\x00R\x17localWarmupCheckRequest\x12F\n" +
-	"\fhost_profile\x18\xc1\x01 \x01(\v2 .helmsmancontrol.EdgeHostProfileH\x00R\vhostProfileB\t\n" +
-	"\apayloadJ\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b+\x10,J\x04\b,\x10-J\x04\b-\x10.J\x04\b.\x10/J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x06\b\xa4\x01\x10\xa5\x01J\x06\b\xa5\x01\x10\xa6\x01R\x11dvr_ready_requestR\x12dvr_ready_responseR\x0ffreeze_completeR\x0fdefrost_requestR\x10defrost_progressR\x10defrost_completeR\x11clip_pull_requestR\rclip_progressR\tclip_doneR\x19dvr_update_source_requestR\x1advr_update_source_response\"\xfa\x01\n" +
-	"\x0fEdgeHostProfile\x12\x1a\n" +
-	"\brevision\x18\x01 \x01(\rR\brevision\x12@\n" +
-	"\x1cdisable_multicast_resolution\x18\x02 \x01(\bR\x1adisableMulticastResolution\x12/\n" +
-	"\x14local_port_range_low\x18\x03 \x01(\rR\x11localPortRangeLow\x121\n" +
-	"\x15local_port_range_high\x18\x04 \x01(\rR\x12localPortRangeHigh\x12%\n" +
-	"\x0ereserved_ports\x18\x05 \x03(\rR\rreservedPorts\"\xa9\x02\n" +
-	"\x15EdgeHostProfileStatus\x12)\n" +
-	"\x10desired_revision\x18\x01 \x01(\rR\x0fdesiredRevision\x12)\n" +
-	"\x10applied_revision\x18\x02 \x01(\rR\x0fappliedRevision\x12;\n" +
-	"\x05state\x18\x03 \x01(\x0e2%.helmsmancontrol.EdgeHostProfileStateR\x05state\x12\x16\n" +
-	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x16\n" +
-	"\x06detail\x18\x05 \x01(\tR\x06detail\x12%\n" +
-	"\x0ehelper_version\x18\x06 \x01(\tR\rhelperVersion\x12&\n" +
-	"\x0fupdated_at_unix\x18\a \x01(\x03R\rupdatedAtUnix\"@\n" +
+	"\x1alocal_warmup_check_request\x18\xc0\x01 \x01(\v2(.helmsmancontrol.LocalWarmupCheckRequestH\x00R\x17localWarmupCheckRequestB\t\n" +
+	"\apayloadJ\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b+\x10,J\x04\b,\x10-J\x04\b-\x10.J\x04\b.\x10/J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x06\b\xa4\x01\x10\xa5\x01J\x06\b\xa5\x01\x10\xa6\x01R\x11dvr_ready_requestR\x12dvr_ready_responseR\x0ffreeze_completeR\x0fdefrost_requestR\x10defrost_progressR\x10defrost_completeR\x11clip_pull_requestR\rclip_progressR\tclip_doneR\x19dvr_update_source_requestR\x1advr_update_source_response\"@\n" +
 	"\x17LocalWarmupCheckRequest\x12%\n" +
 	"\x0etarget_release\x18\x01 \x01(\tR\rtargetRelease\"\xcf\x01\n" +
 	"\x10LocalWarmupCheck\x12\x1d\n" +
@@ -26245,7 +25942,7 @@ const file_ipc_proto_rawDesc = "" +
 	"size_bytes\x18\x05 \x01(\x04R\tsizeBytes\x12#\n" +
 	"\rartifact_hash\x18\x06 \x01(\tR\fartifactHash\x12#\n" +
 	"\rartifact_type\x18\a \x01(\tR\fartifactType\x12\"\n" +
-	"\rdeleted_at_ms\x18\b \x01(\x03R\vdeletedAtMsJ\x04\b\x01\x10\x02R\tclip_hash\"\x8c\x0f\n" +
+	"\rdeleted_at_ms\x18\b \x01(\x03R\vdeletedAtMsJ\x04\b\x01\x10\x02R\tclip_hash\"\xe9\x0e\n" +
 	"\bRegister\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x14\n" +
 	"\x05roles\x18\x02 \x03(\tR\x05roles\x12\x1d\n" +
@@ -26283,8 +25980,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x12mist_request_login\x18\x1f \x01(\bR\x10mistRequestLogin\x126\n" +
 	"\x17update_results_unusable\x18  \x01(\bR\x15updateResultsUnusable\x12,\n" +
 	"\x12mist_package_proof\x18! \x01(\bR\x10mistPackageProof\x12,\n" +
-	"\x12local_warmup_check\x18\" \x01(\bR\x10localWarmupCheck\x12!\n" +
-	"\fhost_profile\x18# \x01(\bR\vhostProfileB\f\n" +
+	"\x12local_warmup_check\x18\" \x01(\bR\x10localWarmupCheckB\f\n" +
 	"\n" +
 	"_cpu_coresB\f\n" +
 	"\n" +
@@ -27567,7 +27263,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x1cingress_budget_bytes_per_sec\x18\x02 \x01(\x04R\x18ingressBudgetBytesPerSec\x12K\n" +
 	"\regress_source\x18\x03 \x01(\x0e2&.helmsmancontrol.BandwidthBudgetSourceR\fegressSource\x12M\n" +
 	"\x0eingress_source\x18\x04 \x01(\x0e2&.helmsmancontrol.BandwidthBudgetSourceR\ringressSource\x12\x1a\n" +
-	"\brevision\x18\x05 \x01(\x04R\brevision\"\xe5\x19\n" +
+	"\brevision\x18\x05 \x01(\x04R\brevision\"\x8d\x19\n" +
 	"\x13NodeLifecycleUpdate\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1d\n" +
 	"\n" +
@@ -27636,8 +27332,7 @@ const file_ipc_proto_rawDesc = "" +
 	"host_facts\x18B \x01(\v2\x1e.helmsmancontrol.EdgeHostFactsR\thostFacts\x12O\n" +
 	"\x12mist_package_proof\x18C \x01(\v2!.helmsmancontrol.MistPackageProofR\x10mistPackageProof\x12O\n" +
 	"\x12local_warmup_check\x18D \x01(\v2!.helmsmancontrol.LocalWarmupCheckR\x10localWarmupCheck\x12L\n" +
-	"\x0fdelivery_health\x18E \x01(\v2#.helmsmancontrol.NodeDeliveryHealthR\x0edeliveryHealth\x12V\n" +
-	"\x13host_profile_status\x18F \x01(\v2&.helmsmancontrol.EdgeHostProfileStatusR\x11hostProfileStatus\x1aW\n" +
+	"\x0fdelivery_health\x18E \x01(\v2#.helmsmancontrol.NodeDeliveryHealthR\x0edeliveryHealth\x1aW\n" +
 	"\fStreamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +
 	"\x05value\x18\x02 \x01(\v2\x1b.helmsmancontrol.StreamDataR\x05value:\x028\x01B\f\n" +
@@ -28846,13 +28541,7 @@ const file_ipc_proto_rawDesc = "" +
 	"!CLUSTER_REJECT_REASON_ELIGIBILITY\x10\x03\x12#\n" +
 	"\x1fCLUSTER_REJECT_REASON_DUPLICATE\x10\x04\x12#\n" +
 	"\x1fCLUSTER_REJECT_REASON_WITHDRAWN\x10\x05\x12\x1f\n" +
-	"\x1bCLUSTER_REJECT_REASON_OTHER\x10c*\xd6\x01\n" +
-	"\x14EdgeHostProfileState\x12'\n" +
-	"#EDGE_HOST_PROFILE_STATE_UNSPECIFIED\x10\x00\x12#\n" +
-	"\x1fEDGE_HOST_PROFILE_STATE_APPLIED\x10\x01\x12#\n" +
-	"\x1fEDGE_HOST_PROFILE_STATE_PENDING\x10\x02\x12\"\n" +
-	"\x1eEDGE_HOST_PROFILE_STATE_FAILED\x10\x03\x12'\n" +
-	"#EDGE_HOST_PROFILE_STATE_UNSUPPORTED\x10\x04*\xba\x01\n" +
+	"\x1bCLUSTER_REJECT_REASON_OTHER\x10c*\xba\x01\n" +
 	"\x17PlaybackGrantPolicyKind\x12*\n" +
 	"&PLAYBACK_GRANT_POLICY_KIND_UNSPECIFIED\x10\x00\x12%\n" +
 	"!PLAYBACK_GRANT_POLICY_KIND_PUBLIC\x10\x01\x12\"\n" +
@@ -28960,550 +28649,544 @@ func file_ipc_proto_rawDescGZIP() []byte {
 	return file_ipc_proto_rawDescData
 }
 
-var file_ipc_proto_enumTypes = make([]protoimpl.EnumInfo, 25)
-var file_ipc_proto_msgTypes = make([]protoimpl.MessageInfo, 204)
+var file_ipc_proto_enumTypes = make([]protoimpl.EnumInfo, 24)
+var file_ipc_proto_msgTypes = make([]protoimpl.MessageInfo, 202)
 var file_ipc_proto_goTypes = []any{
 	(ClusterRejectReason)(0),                        // 0: helmsmancontrol.ClusterRejectReason
-	(EdgeHostProfileState)(0),                       // 1: helmsmancontrol.EdgeHostProfileState
-	(PlaybackGrantPolicyKind)(0),                    // 2: helmsmancontrol.PlaybackGrantPolicyKind
-	(RestreamState)(0),                              // 3: helmsmancontrol.RestreamState
-	(RestreamReason)(0),                             // 4: helmsmancontrol.RestreamReason
-	(MistTriggerAction)(0),                          // 5: helmsmancontrol.MistTriggerAction
-	(TriggerAckErrorCode)(0),                        // 6: helmsmancontrol.TriggerAckErrorCode
-	(IngestErrorCode)(0),                            // 7: helmsmancontrol.IngestErrorCode
-	(DVRSourceState)(0),                             // 8: helmsmancontrol.DVRSourceState
-	(StorageLocation)(0),                            // 9: helmsmancontrol.StorageLocation
-	(AssetState)(0),                                 // 10: helmsmancontrol.AssetState
-	(NodeOperationalMode)(0),                        // 11: helmsmancontrol.NodeOperationalMode
-	(FederationEventType)(0),                        // 12: helmsmancontrol.FederationEventType
-	(ArtifactEvent_ArtifactType)(0),                 // 13: helmsmancontrol.ArtifactEvent.ArtifactType
-	(ArtifactNodeCopyEvent_Transition)(0),           // 14: helmsmancontrol.ArtifactNodeCopyEvent.Transition
-	(ClipPullRequest_SourceKind)(0),                 // 15: helmsmancontrol.ClipPullRequest.SourceKind
-	(RelayResolveRequest_RelayHint)(0),              // 16: helmsmancontrol.RelayResolveRequest.RelayHint
-	(RelayResolveResponse_CacheDecisionHint)(0),     // 17: helmsmancontrol.RelayResolveResponse.CacheDecisionHint
-	(StorageLifecycleData_Action)(0),                // 18: helmsmancontrol.StorageLifecycleData.Action
-	(StorageLifecycleData_CacheFailureReason)(0),    // 19: helmsmancontrol.StorageLifecycleData.CacheFailureReason
-	(ClipLifecycleData_Stage)(0),                    // 20: helmsmancontrol.ClipLifecycleData.Stage
-	(DVRLifecycleData_Status)(0),                    // 21: helmsmancontrol.DVRLifecycleData.Status
-	(VodLifecycleData_Status)(0),                    // 22: helmsmancontrol.VodLifecycleData.Status
-	(MessageLifecycleData_EventType)(0),             // 23: helmsmancontrol.MessageLifecycleData.EventType
-	(StoredArtifact_Role)(0),                        // 24: helmsmancontrol.StoredArtifact.Role
-	(*GeoBucket)(nil),                               // 25: helmsmancontrol.GeoBucket
-	(*ServiceEvent)(nil),                            // 26: helmsmancontrol.ServiceEvent
-	(*AuthEvent)(nil),                               // 27: helmsmancontrol.AuthEvent
-	(*TenantEvent)(nil),                             // 28: helmsmancontrol.TenantEvent
-	(*ClusterEvent)(nil),                            // 29: helmsmancontrol.ClusterEvent
-	(*StreamChangeEvent)(nil),                       // 30: helmsmancontrol.StreamChangeEvent
-	(*BillingEvent)(nil),                            // 31: helmsmancontrol.BillingEvent
-	(*ArtifactEvent)(nil),                           // 32: helmsmancontrol.ArtifactEvent
-	(*ArtifactNodeCopyEvent)(nil),                   // 33: helmsmancontrol.ArtifactNodeCopyEvent
-	(*IncidentEvent)(nil),                           // 34: helmsmancontrol.IncidentEvent
-	(*ControlMessage)(nil),                          // 35: helmsmancontrol.ControlMessage
-	(*EdgeHostProfile)(nil),                         // 36: helmsmancontrol.EdgeHostProfile
-	(*EdgeHostProfileStatus)(nil),                   // 37: helmsmancontrol.EdgeHostProfileStatus
-	(*LocalWarmupCheckRequest)(nil),                 // 38: helmsmancontrol.LocalWarmupCheckRequest
-	(*LocalWarmupCheck)(nil),                        // 39: helmsmancontrol.LocalWarmupCheck
-	(*MistPackageProofRequest)(nil),                 // 40: helmsmancontrol.MistPackageProofRequest
-	(*MistPackageProof)(nil),                        // 41: helmsmancontrol.MistPackageProof
-	(*HelmsmanRestartRequest)(nil),                  // 42: helmsmancontrol.HelmsmanRestartRequest
-	(*ControlCapabilities)(nil),                     // 43: helmsmancontrol.ControlCapabilities
-	(*PublisherAdmissionSession)(nil),               // 44: helmsmancontrol.PublisherAdmissionSession
-	(*AdmitPublisherRequest)(nil),                   // 45: helmsmancontrol.AdmitPublisherRequest
-	(*DurableDeliveryAck)(nil),                      // 46: helmsmancontrol.DurableDeliveryAck
-	(*GoingAway)(nil),                               // 47: helmsmancontrol.GoingAway
-	(*StreamTranscodeDegraded)(nil),                 // 48: helmsmancontrol.StreamTranscodeDegraded
-	(*ApplyManagedStream)(nil),                      // 49: helmsmancontrol.ApplyManagedStream
-	(*ManagedStreamAdmission)(nil),                  // 50: helmsmancontrol.ManagedStreamAdmission
-	(*RetractManagedStream)(nil),                    // 51: helmsmancontrol.RetractManagedStream
-	(*ManagedStreamRetraction)(nil),                 // 52: helmsmancontrol.ManagedStreamRetraction
-	(*DrainStreamRequest)(nil),                      // 53: helmsmancontrol.DrainStreamRequest
-	(*DrainStreamResponse)(nil),                     // 54: helmsmancontrol.DrainStreamResponse
-	(*ModeChangeRequest)(nil),                       // 55: helmsmancontrol.ModeChangeRequest
-	(*EdgeComponentVersion)(nil),                    // 56: helmsmancontrol.EdgeComponentVersion
-	(*DesiredComponent)(nil),                        // 57: helmsmancontrol.DesiredComponent
-	(*DesiredStateUpdate)(nil),                      // 58: helmsmancontrol.DesiredStateUpdate
-	(*ComponentApplyResult)(nil),                    // 59: helmsmancontrol.ComponentApplyResult
-	(*UpdateApplyResult)(nil),                       // 60: helmsmancontrol.UpdateApplyResult
-	(*StopSessionsRequest)(nil),                     // 61: helmsmancontrol.StopSessionsRequest
-	(*StopSessionsTarget)(nil),                      // 62: helmsmancontrol.StopSessionsTarget
-	(*StopSessionsResult)(nil),                      // 63: helmsmancontrol.StopSessionsResult
-	(*InvalidateSessionsRequest)(nil),               // 64: helmsmancontrol.InvalidateSessionsRequest
-	(*PlaybackGrant)(nil),                           // 65: helmsmancontrol.PlaybackGrant
-	(*PlaybackGrantPolicy)(nil),                     // 66: helmsmancontrol.PlaybackGrantPolicy
-	(*PlaybackGrantKey)(nil),                        // 67: helmsmancontrol.PlaybackGrantKey
-	(*PlaybackGrantRequest)(nil),                    // 68: helmsmancontrol.PlaybackGrantRequest
-	(*PlaybackGrantResponse)(nil),                   // 69: helmsmancontrol.PlaybackGrantResponse
-	(*ActivatePushTargets)(nil),                     // 70: helmsmancontrol.ActivatePushTargets
-	(*PushTargetSpec)(nil),                          // 71: helmsmancontrol.PushTargetSpec
-	(*DeactivatePushTargets)(nil),                   // 72: helmsmancontrol.DeactivatePushTargets
-	(*DeactivatePushTargetsResult)(nil),             // 73: helmsmancontrol.DeactivatePushTargetsResult
-	(*ActivatePushTargetsResult)(nil),               // 74: helmsmancontrol.ActivatePushTargetsResult
-	(*PushTargetConvergence)(nil),                   // 75: helmsmancontrol.PushTargetConvergence
-	(*PushTargetStatusReport)(nil),                  // 76: helmsmancontrol.PushTargetStatusReport
-	(*ArtifactDeleted)(nil),                         // 77: helmsmancontrol.ArtifactDeleted
-	(*Register)(nil),                                // 78: helmsmancontrol.Register
-	(*LiveSourceBuffer)(nil),                        // 79: helmsmancontrol.LiveSourceBuffer
-	(*LiveIngestGeneration)(nil),                    // 80: helmsmancontrol.LiveIngestGeneration
-	(*AppliedManagedStream)(nil),                    // 81: helmsmancontrol.AppliedManagedStream
-	(*NodeFingerprint)(nil),                         // 82: helmsmancontrol.NodeFingerprint
-	(*ClipPullRequest)(nil),                         // 83: helmsmancontrol.ClipPullRequest
-	(*ControlError)(nil),                            // 84: helmsmancontrol.ControlError
-	(*Heartbeat)(nil),                               // 85: helmsmancontrol.Heartbeat
-	(*MistTrigger)(nil),                             // 86: helmsmancontrol.MistTrigger
-	(*RawMistWebhookTrigger)(nil),                   // 87: helmsmancontrol.RawMistWebhookTrigger
-	(*MistTriggerResponse)(nil),                     // 88: helmsmancontrol.MistTriggerResponse
-	(*MistTriggerAck)(nil),                          // 89: helmsmancontrol.MistTriggerAck
-	(*StorageSnapshot)(nil),                         // 90: helmsmancontrol.StorageSnapshot
-	(*TenantStorageUsage)(nil),                      // 91: helmsmancontrol.TenantStorageUsage
-	(*ClipHashRequest)(nil),                         // 92: helmsmancontrol.ClipHashRequest
-	(*ClipHashResponse)(nil),                        // 93: helmsmancontrol.ClipHashResponse
-	(*DVRStartRequest)(nil),                         // 94: helmsmancontrol.DVRStartRequest
-	(*DVRConfig)(nil),                               // 95: helmsmancontrol.DVRConfig
-	(*DVRSourceRequest)(nil),                        // 96: helmsmancontrol.DVRSourceRequest
-	(*DVRSourceResponse)(nil),                       // 97: helmsmancontrol.DVRSourceResponse
-	(*DVRProgress)(nil),                             // 98: helmsmancontrol.DVRProgress
-	(*DVRStopped)(nil),                              // 99: helmsmancontrol.DVRStopped
-	(*DVRStopRequest)(nil),                          // 100: helmsmancontrol.DVRStopRequest
-	(*RecordDVRSegmentRequest)(nil),                 // 101: helmsmancontrol.RecordDVRSegmentRequest
-	(*RecordDVRSegmentResponse)(nil),                // 102: helmsmancontrol.RecordDVRSegmentResponse
-	(*MarkDVRSegmentUploaded)(nil),                  // 103: helmsmancontrol.MarkDVRSegmentUploaded
-	(*DVRSegmentDropped)(nil),                       // 104: helmsmancontrol.DVRSegmentDropped
-	(*EvictableSegmentsRequest)(nil),                // 105: helmsmancontrol.EvictableSegmentsRequest
-	(*EvictableSegmentsResponse)(nil),               // 106: helmsmancontrol.EvictableSegmentsResponse
-	(*RetryDVRSegmentUpload)(nil),                   // 107: helmsmancontrol.RetryDVRSegmentUpload
-	(*ReclaimDVRSegment)(nil),                       // 108: helmsmancontrol.ReclaimDVRSegment
-	(*RestoreLocalSegmentIndexRequest)(nil),         // 109: helmsmancontrol.RestoreLocalSegmentIndexRequest
-	(*RestoreLocalSegmentIndexResponse)(nil),        // 110: helmsmancontrol.RestoreLocalSegmentIndexResponse
-	(*ClipDeleteRequest)(nil),                       // 111: helmsmancontrol.ClipDeleteRequest
-	(*DVRDeleteRequest)(nil),                        // 112: helmsmancontrol.DVRDeleteRequest
-	(*VodDeleteRequest)(nil),                        // 113: helmsmancontrol.VodDeleteRequest
-	(*FreezePermissionRequest)(nil),                 // 114: helmsmancontrol.FreezePermissionRequest
-	(*MultipartFreeze)(nil),                         // 115: helmsmancontrol.MultipartFreeze
-	(*FreezePermissionResponse)(nil),                // 116: helmsmancontrol.FreezePermissionResponse
-	(*FreezeRequest)(nil),                           // 117: helmsmancontrol.FreezeRequest
-	(*FreezeProgress)(nil),                          // 118: helmsmancontrol.FreezeProgress
-	(*DVRSegmentRef)(nil),                           // 119: helmsmancontrol.DVRSegmentRef
-	(*CanDeleteRequest)(nil),                        // 120: helmsmancontrol.CanDeleteRequest
-	(*CanDeleteResponse)(nil),                       // 121: helmsmancontrol.CanDeleteResponse
-	(*RelayResolveRequest)(nil),                     // 122: helmsmancontrol.RelayResolveRequest
-	(*RelayResolveResponse)(nil),                    // 123: helmsmancontrol.RelayResolveResponse
-	(*AuthorizeRelayPullRequest)(nil),               // 124: helmsmancontrol.AuthorizeRelayPullRequest
-	(*AuthorizeRelayPullResponse)(nil),              // 125: helmsmancontrol.AuthorizeRelayPullResponse
-	(*SyncComplete)(nil),                            // 126: helmsmancontrol.SyncComplete
-	(*DtshSyncRequest)(nil),                         // 127: helmsmancontrol.DtshSyncRequest
-	(*StorageLifecycleData)(nil),                    // 128: helmsmancontrol.StorageLifecycleData
-	(*PushRewriteTrigger)(nil),                      // 129: helmsmancontrol.PushRewriteTrigger
-	(*ViewerResolveTrigger)(nil),                    // 130: helmsmancontrol.ViewerResolveTrigger
-	(*StreamSourceTrigger)(nil),                     // 131: helmsmancontrol.StreamSourceTrigger
-	(*StreamProcessTrigger)(nil),                    // 132: helmsmancontrol.StreamProcessTrigger
-	(*PushOutStartTrigger)(nil),                     // 133: helmsmancontrol.PushOutStartTrigger
-	(*PushEndTrigger)(nil),                          // 134: helmsmancontrol.PushEndTrigger
-	(*PushInputCloseTrigger)(nil),                   // 135: helmsmancontrol.PushInputCloseTrigger
-	(*ViewerConnectTrigger)(nil),                    // 136: helmsmancontrol.ViewerConnectTrigger
-	(*ViewerDisconnectTrigger)(nil),                 // 137: helmsmancontrol.ViewerDisconnectTrigger
-	(*SessionTimeShare)(nil),                        // 138: helmsmancontrol.SessionTimeShare
-	(*StreamBufferTrigger)(nil),                     // 139: helmsmancontrol.StreamBufferTrigger
-	(*StreamEndTrigger)(nil),                        // 140: helmsmancontrol.StreamEndTrigger
-	(*StreamTrackListTrigger)(nil),                  // 141: helmsmancontrol.StreamTrackListTrigger
-	(*ProcessingSpeedStats)(nil),                    // 142: helmsmancontrol.ProcessingSpeedStats
-	(*RecordingCompleteTrigger)(nil),                // 143: helmsmancontrol.RecordingCompleteTrigger
-	(*RecordingSegmentTrigger)(nil),                 // 144: helmsmancontrol.RecordingSegmentTrigger
-	(*StreamLifecycleUpdate)(nil),                   // 145: helmsmancontrol.StreamLifecycleUpdate
-	(*IngestRuntimeAbsent)(nil),                     // 146: helmsmancontrol.IngestRuntimeAbsent
-	(*IngestAdmissionAbandoned)(nil),                // 147: helmsmancontrol.IngestAdmissionAbandoned
-	(*MistStreamProcessObservation)(nil),            // 148: helmsmancontrol.MistStreamProcessObservation
-	(*ClientLifecycleUpdate)(nil),                   // 149: helmsmancontrol.ClientLifecycleUpdate
-	(*ClientLifecycleBatch)(nil),                    // 150: helmsmancontrol.ClientLifecycleBatch
-	(*PlaybackBootResource)(nil),                    // 151: helmsmancontrol.PlaybackBootResource
-	(*PlaybackBootTrace)(nil),                       // 152: helmsmancontrol.PlaybackBootTrace
-	(*PlaybackSessionQoe)(nil),                      // 153: helmsmancontrol.PlaybackSessionQoe
-	(*NodeBandwidthCapacity)(nil),                   // 154: helmsmancontrol.NodeBandwidthCapacity
-	(*NodeLifecycleUpdate)(nil),                     // 155: helmsmancontrol.NodeLifecycleUpdate
-	(*NodeDeliveryHealth)(nil),                      // 156: helmsmancontrol.NodeDeliveryHealth
-	(*EdgeHostFacts)(nil),                           // 157: helmsmancontrol.EdgeHostFacts
-	(*MediaIndexRule)(nil),                          // 158: helmsmancontrol.MediaIndexRule
-	(*MediaIndexBuilt)(nil),                         // 159: helmsmancontrol.MediaIndexBuilt
-	(*EdgeProvisionedConfig)(nil),                   // 160: helmsmancontrol.EdgeProvisionedConfig
-	(*LoadBalancingData)(nil),                       // 161: helmsmancontrol.LoadBalancingData
-	(*ClipLifecycleData)(nil),                       // 162: helmsmancontrol.ClipLifecycleData
-	(*DVRLifecycleData)(nil),                        // 163: helmsmancontrol.DVRLifecycleData
-	(*VodLifecycleData)(nil),                        // 164: helmsmancontrol.VodLifecycleData
-	(*MessageLifecycleData)(nil),                    // 165: helmsmancontrol.MessageLifecycleData
-	(*FederationEventData)(nil),                     // 166: helmsmancontrol.FederationEventData
-	(*NodeCapabilities)(nil),                        // 167: helmsmancontrol.NodeCapabilities
-	(*ProcessingConfig)(nil),                        // 168: helmsmancontrol.ProcessingConfig
-	(*ProcessMeterQuantity)(nil),                    // 169: helmsmancontrol.ProcessMeterQuantity
-	(*ProcessBillingEvent)(nil),                     // 170: helmsmancontrol.ProcessBillingEvent
-	(*StorageInfo)(nil),                             // 171: helmsmancontrol.StorageInfo
-	(*ProcessingClassCapacity)(nil),                 // 172: helmsmancontrol.ProcessingClassCapacity
-	(*ProcessingMemoryReservation)(nil),             // 173: helmsmancontrol.ProcessingMemoryReservation
-	(*NodeLimits)(nil),                              // 174: helmsmancontrol.NodeLimits
-	(*StreamData)(nil),                              // 175: helmsmancontrol.StreamData
-	(*StreamTrack)(nil),                             // 176: helmsmancontrol.StreamTrack
-	(*StoredArtifact)(nil),                          // 177: helmsmancontrol.StoredArtifact
-	(*StreamProcess)(nil),                           // 178: helmsmancontrol.StreamProcess
-	(*StreamDef)(nil),                               // 179: helmsmancontrol.StreamDef
-	(*StreamTemplate)(nil),                          // 180: helmsmancontrol.StreamTemplate
-	(*TLSCertBundle)(nil),                           // 181: helmsmancontrol.TLSCertBundle
-	(*ConfigSeed)(nil),                              // 182: helmsmancontrol.ConfigSeed
-	(*BalancerCapabilityUpdate)(nil),                // 183: helmsmancontrol.BalancerCapabilityUpdate
-	(*ConfigSeedApplyResult)(nil),                   // 184: helmsmancontrol.ConfigSeedApplyResult
-	(*SiteConfig)(nil),                              // 185: helmsmancontrol.SiteConfig
-	(*TranscodeProfile)(nil),                        // 186: helmsmancontrol.TranscodeProfile
-	(*TranscodeJobRequest)(nil),                     // 187: helmsmancontrol.TranscodeJobRequest
-	(*TranscodeJobProgress)(nil),                    // 188: helmsmancontrol.TranscodeJobProgress
-	(*TranscodeJobComplete)(nil),                    // 189: helmsmancontrol.TranscodeJobComplete
-	(*ProcessingJobRequest)(nil),                    // 190: helmsmancontrol.ProcessingJobRequest
-	(*DVRChapterSegmentRef)(nil),                    // 191: helmsmancontrol.DVRChapterSegmentRef
-	(*ProcessingJobResult)(nil),                     // 192: helmsmancontrol.ProcessingJobResult
-	(*ProcessingJobProgress)(nil),                   // 193: helmsmancontrol.ProcessingJobProgress
-	(*APIRequestBatch)(nil),                         // 194: helmsmancontrol.APIRequestBatch
-	(*APIAuthFailureBatch)(nil),                     // 195: helmsmancontrol.APIAuthFailureBatch
-	(*APIAuthFailureAggregate)(nil),                 // 196: helmsmancontrol.APIAuthFailureAggregate
-	(*IngestRefusalBatch)(nil),                      // 197: helmsmancontrol.IngestRefusalBatch
-	(*IngestRefusalAggregate)(nil),                  // 198: helmsmancontrol.IngestRefusalAggregate
-	(*APIRequestAggregate)(nil),                     // 199: helmsmancontrol.APIRequestAggregate
-	(*ValidateEdgeTokenRequest)(nil),                // 200: helmsmancontrol.ValidateEdgeTokenRequest
-	(*ValidateEdgeTokenResponse)(nil),               // 201: helmsmancontrol.ValidateEdgeTokenResponse
-	(*EdgeMistAdminSessionRequest)(nil),             // 202: helmsmancontrol.EdgeMistAdminSessionRequest
-	(*EdgeMistAdminSessionResponse)(nil),            // 203: helmsmancontrol.EdgeMistAdminSessionResponse
-	(*ThumbnailUploadRequest)(nil),                  // 204: helmsmancontrol.ThumbnailUploadRequest
-	(*ThumbnailUploadResponse)(nil),                 // 205: helmsmancontrol.ThumbnailUploadResponse
-	(*ThumbnailUploaded)(nil),                       // 206: helmsmancontrol.ThumbnailUploaded
-	(*GatewayTelemetryEvent)(nil),                   // 207: helmsmancontrol.GatewayTelemetryEvent
-	(*OrchestratorVantageGeo)(nil),                  // 208: helmsmancontrol.OrchestratorVantageGeo
-	(*OrchestratorDiscoveryObserved)(nil),           // 209: helmsmancontrol.OrchestratorDiscoveryObserved
-	(*OrchestratorStateUpdate)(nil),                 // 210: helmsmancontrol.OrchestratorStateUpdate
-	(*OrchestratorCapabilityPriceEntry)(nil),        // 211: helmsmancontrol.OrchestratorCapabilityPriceEntry
-	(*OrchestratorTranscodeOutcome)(nil),            // 212: helmsmancontrol.OrchestratorTranscodeOutcome
-	(*NetworkAmount)(nil),                           // 213: helmsmancontrol.NetworkAmount
-	(*OrchestratorAttemptAccounting)(nil),           // 214: helmsmancontrol.OrchestratorAttemptAccounting
-	(*OrchestratorAIOutcome)(nil),                   // 215: helmsmancontrol.OrchestratorAIOutcome
-	(*OrchestratorCandidateDecision)(nil),           // 216: helmsmancontrol.OrchestratorCandidateDecision
-	(*OrchestratorSegmentResult)(nil),               // 217: helmsmancontrol.OrchestratorSegmentResult
-	(*OrchestratorObserverReport)(nil),              // 218: helmsmancontrol.OrchestratorObserverReport
-	nil,                                             // 219: helmsmancontrol.PlaybackGrantPolicy.RequiredClaimsJsonEntry
-	nil,                                             // 220: helmsmancontrol.FreezeRequest.SegmentUrlsEntry
-	nil,                                             // 221: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry
-	nil,                                             // 222: helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
-	nil,                                             // 223: helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
-	nil,                                             // 224: helmsmancontrol.StreamProcess.ExtraEntry
-	nil,                                             // 225: helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
-	nil,                                             // 226: helmsmancontrol.ProcessingJobRequest.ParamsEntry
-	nil,                                             // 227: helmsmancontrol.ProcessingJobResult.OutputsEntry
-	(*ThumbnailUploadResponse_PresignedUpload)(nil), // 228: helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
-	(*timestamppb.Timestamp)(nil),                   // 229: google.protobuf.Timestamp
-	(*common.SignupAttribution)(nil),                // 230: common.SignupAttribution
-	(*structpb.Struct)(nil),                         // 231: google.protobuf.Struct
-	(capacity_values.BandwidthBudgetSource)(0),      // 232: helmsmancontrol.BandwidthBudgetSource
-	(capacity_values.ObservedSource)(0),             // 233: helmsmancontrol.ObservedSource
-	(*common.EdgeTelemetryConfig)(nil),              // 234: common.EdgeTelemetryConfig
-	(*events.DomainEventBatch)(nil),                 // 235: frameworks.events.DomainEventBatch
-	(*emptypb.Empty)(nil),                           // 236: google.protobuf.Empty
-	(*events.PublishDomainEventsResponse)(nil),      // 237: frameworks.events.PublishDomainEventsResponse
+	(PlaybackGrantPolicyKind)(0),                    // 1: helmsmancontrol.PlaybackGrantPolicyKind
+	(RestreamState)(0),                              // 2: helmsmancontrol.RestreamState
+	(RestreamReason)(0),                             // 3: helmsmancontrol.RestreamReason
+	(MistTriggerAction)(0),                          // 4: helmsmancontrol.MistTriggerAction
+	(TriggerAckErrorCode)(0),                        // 5: helmsmancontrol.TriggerAckErrorCode
+	(IngestErrorCode)(0),                            // 6: helmsmancontrol.IngestErrorCode
+	(DVRSourceState)(0),                             // 7: helmsmancontrol.DVRSourceState
+	(StorageLocation)(0),                            // 8: helmsmancontrol.StorageLocation
+	(AssetState)(0),                                 // 9: helmsmancontrol.AssetState
+	(NodeOperationalMode)(0),                        // 10: helmsmancontrol.NodeOperationalMode
+	(FederationEventType)(0),                        // 11: helmsmancontrol.FederationEventType
+	(ArtifactEvent_ArtifactType)(0),                 // 12: helmsmancontrol.ArtifactEvent.ArtifactType
+	(ArtifactNodeCopyEvent_Transition)(0),           // 13: helmsmancontrol.ArtifactNodeCopyEvent.Transition
+	(ClipPullRequest_SourceKind)(0),                 // 14: helmsmancontrol.ClipPullRequest.SourceKind
+	(RelayResolveRequest_RelayHint)(0),              // 15: helmsmancontrol.RelayResolveRequest.RelayHint
+	(RelayResolveResponse_CacheDecisionHint)(0),     // 16: helmsmancontrol.RelayResolveResponse.CacheDecisionHint
+	(StorageLifecycleData_Action)(0),                // 17: helmsmancontrol.StorageLifecycleData.Action
+	(StorageLifecycleData_CacheFailureReason)(0),    // 18: helmsmancontrol.StorageLifecycleData.CacheFailureReason
+	(ClipLifecycleData_Stage)(0),                    // 19: helmsmancontrol.ClipLifecycleData.Stage
+	(DVRLifecycleData_Status)(0),                    // 20: helmsmancontrol.DVRLifecycleData.Status
+	(VodLifecycleData_Status)(0),                    // 21: helmsmancontrol.VodLifecycleData.Status
+	(MessageLifecycleData_EventType)(0),             // 22: helmsmancontrol.MessageLifecycleData.EventType
+	(StoredArtifact_Role)(0),                        // 23: helmsmancontrol.StoredArtifact.Role
+	(*GeoBucket)(nil),                               // 24: helmsmancontrol.GeoBucket
+	(*ServiceEvent)(nil),                            // 25: helmsmancontrol.ServiceEvent
+	(*AuthEvent)(nil),                               // 26: helmsmancontrol.AuthEvent
+	(*TenantEvent)(nil),                             // 27: helmsmancontrol.TenantEvent
+	(*ClusterEvent)(nil),                            // 28: helmsmancontrol.ClusterEvent
+	(*StreamChangeEvent)(nil),                       // 29: helmsmancontrol.StreamChangeEvent
+	(*BillingEvent)(nil),                            // 30: helmsmancontrol.BillingEvent
+	(*ArtifactEvent)(nil),                           // 31: helmsmancontrol.ArtifactEvent
+	(*ArtifactNodeCopyEvent)(nil),                   // 32: helmsmancontrol.ArtifactNodeCopyEvent
+	(*IncidentEvent)(nil),                           // 33: helmsmancontrol.IncidentEvent
+	(*ControlMessage)(nil),                          // 34: helmsmancontrol.ControlMessage
+	(*LocalWarmupCheckRequest)(nil),                 // 35: helmsmancontrol.LocalWarmupCheckRequest
+	(*LocalWarmupCheck)(nil),                        // 36: helmsmancontrol.LocalWarmupCheck
+	(*MistPackageProofRequest)(nil),                 // 37: helmsmancontrol.MistPackageProofRequest
+	(*MistPackageProof)(nil),                        // 38: helmsmancontrol.MistPackageProof
+	(*HelmsmanRestartRequest)(nil),                  // 39: helmsmancontrol.HelmsmanRestartRequest
+	(*ControlCapabilities)(nil),                     // 40: helmsmancontrol.ControlCapabilities
+	(*PublisherAdmissionSession)(nil),               // 41: helmsmancontrol.PublisherAdmissionSession
+	(*AdmitPublisherRequest)(nil),                   // 42: helmsmancontrol.AdmitPublisherRequest
+	(*DurableDeliveryAck)(nil),                      // 43: helmsmancontrol.DurableDeliveryAck
+	(*GoingAway)(nil),                               // 44: helmsmancontrol.GoingAway
+	(*StreamTranscodeDegraded)(nil),                 // 45: helmsmancontrol.StreamTranscodeDegraded
+	(*ApplyManagedStream)(nil),                      // 46: helmsmancontrol.ApplyManagedStream
+	(*ManagedStreamAdmission)(nil),                  // 47: helmsmancontrol.ManagedStreamAdmission
+	(*RetractManagedStream)(nil),                    // 48: helmsmancontrol.RetractManagedStream
+	(*ManagedStreamRetraction)(nil),                 // 49: helmsmancontrol.ManagedStreamRetraction
+	(*DrainStreamRequest)(nil),                      // 50: helmsmancontrol.DrainStreamRequest
+	(*DrainStreamResponse)(nil),                     // 51: helmsmancontrol.DrainStreamResponse
+	(*ModeChangeRequest)(nil),                       // 52: helmsmancontrol.ModeChangeRequest
+	(*EdgeComponentVersion)(nil),                    // 53: helmsmancontrol.EdgeComponentVersion
+	(*DesiredComponent)(nil),                        // 54: helmsmancontrol.DesiredComponent
+	(*DesiredStateUpdate)(nil),                      // 55: helmsmancontrol.DesiredStateUpdate
+	(*ComponentApplyResult)(nil),                    // 56: helmsmancontrol.ComponentApplyResult
+	(*UpdateApplyResult)(nil),                       // 57: helmsmancontrol.UpdateApplyResult
+	(*StopSessionsRequest)(nil),                     // 58: helmsmancontrol.StopSessionsRequest
+	(*StopSessionsTarget)(nil),                      // 59: helmsmancontrol.StopSessionsTarget
+	(*StopSessionsResult)(nil),                      // 60: helmsmancontrol.StopSessionsResult
+	(*InvalidateSessionsRequest)(nil),               // 61: helmsmancontrol.InvalidateSessionsRequest
+	(*PlaybackGrant)(nil),                           // 62: helmsmancontrol.PlaybackGrant
+	(*PlaybackGrantPolicy)(nil),                     // 63: helmsmancontrol.PlaybackGrantPolicy
+	(*PlaybackGrantKey)(nil),                        // 64: helmsmancontrol.PlaybackGrantKey
+	(*PlaybackGrantRequest)(nil),                    // 65: helmsmancontrol.PlaybackGrantRequest
+	(*PlaybackGrantResponse)(nil),                   // 66: helmsmancontrol.PlaybackGrantResponse
+	(*ActivatePushTargets)(nil),                     // 67: helmsmancontrol.ActivatePushTargets
+	(*PushTargetSpec)(nil),                          // 68: helmsmancontrol.PushTargetSpec
+	(*DeactivatePushTargets)(nil),                   // 69: helmsmancontrol.DeactivatePushTargets
+	(*DeactivatePushTargetsResult)(nil),             // 70: helmsmancontrol.DeactivatePushTargetsResult
+	(*ActivatePushTargetsResult)(nil),               // 71: helmsmancontrol.ActivatePushTargetsResult
+	(*PushTargetConvergence)(nil),                   // 72: helmsmancontrol.PushTargetConvergence
+	(*PushTargetStatusReport)(nil),                  // 73: helmsmancontrol.PushTargetStatusReport
+	(*ArtifactDeleted)(nil),                         // 74: helmsmancontrol.ArtifactDeleted
+	(*Register)(nil),                                // 75: helmsmancontrol.Register
+	(*LiveSourceBuffer)(nil),                        // 76: helmsmancontrol.LiveSourceBuffer
+	(*LiveIngestGeneration)(nil),                    // 77: helmsmancontrol.LiveIngestGeneration
+	(*AppliedManagedStream)(nil),                    // 78: helmsmancontrol.AppliedManagedStream
+	(*NodeFingerprint)(nil),                         // 79: helmsmancontrol.NodeFingerprint
+	(*ClipPullRequest)(nil),                         // 80: helmsmancontrol.ClipPullRequest
+	(*ControlError)(nil),                            // 81: helmsmancontrol.ControlError
+	(*Heartbeat)(nil),                               // 82: helmsmancontrol.Heartbeat
+	(*MistTrigger)(nil),                             // 83: helmsmancontrol.MistTrigger
+	(*RawMistWebhookTrigger)(nil),                   // 84: helmsmancontrol.RawMistWebhookTrigger
+	(*MistTriggerResponse)(nil),                     // 85: helmsmancontrol.MistTriggerResponse
+	(*MistTriggerAck)(nil),                          // 86: helmsmancontrol.MistTriggerAck
+	(*StorageSnapshot)(nil),                         // 87: helmsmancontrol.StorageSnapshot
+	(*TenantStorageUsage)(nil),                      // 88: helmsmancontrol.TenantStorageUsage
+	(*ClipHashRequest)(nil),                         // 89: helmsmancontrol.ClipHashRequest
+	(*ClipHashResponse)(nil),                        // 90: helmsmancontrol.ClipHashResponse
+	(*DVRStartRequest)(nil),                         // 91: helmsmancontrol.DVRStartRequest
+	(*DVRConfig)(nil),                               // 92: helmsmancontrol.DVRConfig
+	(*DVRSourceRequest)(nil),                        // 93: helmsmancontrol.DVRSourceRequest
+	(*DVRSourceResponse)(nil),                       // 94: helmsmancontrol.DVRSourceResponse
+	(*DVRProgress)(nil),                             // 95: helmsmancontrol.DVRProgress
+	(*DVRStopped)(nil),                              // 96: helmsmancontrol.DVRStopped
+	(*DVRStopRequest)(nil),                          // 97: helmsmancontrol.DVRStopRequest
+	(*RecordDVRSegmentRequest)(nil),                 // 98: helmsmancontrol.RecordDVRSegmentRequest
+	(*RecordDVRSegmentResponse)(nil),                // 99: helmsmancontrol.RecordDVRSegmentResponse
+	(*MarkDVRSegmentUploaded)(nil),                  // 100: helmsmancontrol.MarkDVRSegmentUploaded
+	(*DVRSegmentDropped)(nil),                       // 101: helmsmancontrol.DVRSegmentDropped
+	(*EvictableSegmentsRequest)(nil),                // 102: helmsmancontrol.EvictableSegmentsRequest
+	(*EvictableSegmentsResponse)(nil),               // 103: helmsmancontrol.EvictableSegmentsResponse
+	(*RetryDVRSegmentUpload)(nil),                   // 104: helmsmancontrol.RetryDVRSegmentUpload
+	(*ReclaimDVRSegment)(nil),                       // 105: helmsmancontrol.ReclaimDVRSegment
+	(*RestoreLocalSegmentIndexRequest)(nil),         // 106: helmsmancontrol.RestoreLocalSegmentIndexRequest
+	(*RestoreLocalSegmentIndexResponse)(nil),        // 107: helmsmancontrol.RestoreLocalSegmentIndexResponse
+	(*ClipDeleteRequest)(nil),                       // 108: helmsmancontrol.ClipDeleteRequest
+	(*DVRDeleteRequest)(nil),                        // 109: helmsmancontrol.DVRDeleteRequest
+	(*VodDeleteRequest)(nil),                        // 110: helmsmancontrol.VodDeleteRequest
+	(*FreezePermissionRequest)(nil),                 // 111: helmsmancontrol.FreezePermissionRequest
+	(*MultipartFreeze)(nil),                         // 112: helmsmancontrol.MultipartFreeze
+	(*FreezePermissionResponse)(nil),                // 113: helmsmancontrol.FreezePermissionResponse
+	(*FreezeRequest)(nil),                           // 114: helmsmancontrol.FreezeRequest
+	(*FreezeProgress)(nil),                          // 115: helmsmancontrol.FreezeProgress
+	(*DVRSegmentRef)(nil),                           // 116: helmsmancontrol.DVRSegmentRef
+	(*CanDeleteRequest)(nil),                        // 117: helmsmancontrol.CanDeleteRequest
+	(*CanDeleteResponse)(nil),                       // 118: helmsmancontrol.CanDeleteResponse
+	(*RelayResolveRequest)(nil),                     // 119: helmsmancontrol.RelayResolveRequest
+	(*RelayResolveResponse)(nil),                    // 120: helmsmancontrol.RelayResolveResponse
+	(*AuthorizeRelayPullRequest)(nil),               // 121: helmsmancontrol.AuthorizeRelayPullRequest
+	(*AuthorizeRelayPullResponse)(nil),              // 122: helmsmancontrol.AuthorizeRelayPullResponse
+	(*SyncComplete)(nil),                            // 123: helmsmancontrol.SyncComplete
+	(*DtshSyncRequest)(nil),                         // 124: helmsmancontrol.DtshSyncRequest
+	(*StorageLifecycleData)(nil),                    // 125: helmsmancontrol.StorageLifecycleData
+	(*PushRewriteTrigger)(nil),                      // 126: helmsmancontrol.PushRewriteTrigger
+	(*ViewerResolveTrigger)(nil),                    // 127: helmsmancontrol.ViewerResolveTrigger
+	(*StreamSourceTrigger)(nil),                     // 128: helmsmancontrol.StreamSourceTrigger
+	(*StreamProcessTrigger)(nil),                    // 129: helmsmancontrol.StreamProcessTrigger
+	(*PushOutStartTrigger)(nil),                     // 130: helmsmancontrol.PushOutStartTrigger
+	(*PushEndTrigger)(nil),                          // 131: helmsmancontrol.PushEndTrigger
+	(*PushInputCloseTrigger)(nil),                   // 132: helmsmancontrol.PushInputCloseTrigger
+	(*ViewerConnectTrigger)(nil),                    // 133: helmsmancontrol.ViewerConnectTrigger
+	(*ViewerDisconnectTrigger)(nil),                 // 134: helmsmancontrol.ViewerDisconnectTrigger
+	(*SessionTimeShare)(nil),                        // 135: helmsmancontrol.SessionTimeShare
+	(*StreamBufferTrigger)(nil),                     // 136: helmsmancontrol.StreamBufferTrigger
+	(*StreamEndTrigger)(nil),                        // 137: helmsmancontrol.StreamEndTrigger
+	(*StreamTrackListTrigger)(nil),                  // 138: helmsmancontrol.StreamTrackListTrigger
+	(*ProcessingSpeedStats)(nil),                    // 139: helmsmancontrol.ProcessingSpeedStats
+	(*RecordingCompleteTrigger)(nil),                // 140: helmsmancontrol.RecordingCompleteTrigger
+	(*RecordingSegmentTrigger)(nil),                 // 141: helmsmancontrol.RecordingSegmentTrigger
+	(*StreamLifecycleUpdate)(nil),                   // 142: helmsmancontrol.StreamLifecycleUpdate
+	(*IngestRuntimeAbsent)(nil),                     // 143: helmsmancontrol.IngestRuntimeAbsent
+	(*IngestAdmissionAbandoned)(nil),                // 144: helmsmancontrol.IngestAdmissionAbandoned
+	(*MistStreamProcessObservation)(nil),            // 145: helmsmancontrol.MistStreamProcessObservation
+	(*ClientLifecycleUpdate)(nil),                   // 146: helmsmancontrol.ClientLifecycleUpdate
+	(*ClientLifecycleBatch)(nil),                    // 147: helmsmancontrol.ClientLifecycleBatch
+	(*PlaybackBootResource)(nil),                    // 148: helmsmancontrol.PlaybackBootResource
+	(*PlaybackBootTrace)(nil),                       // 149: helmsmancontrol.PlaybackBootTrace
+	(*PlaybackSessionQoe)(nil),                      // 150: helmsmancontrol.PlaybackSessionQoe
+	(*NodeBandwidthCapacity)(nil),                   // 151: helmsmancontrol.NodeBandwidthCapacity
+	(*NodeLifecycleUpdate)(nil),                     // 152: helmsmancontrol.NodeLifecycleUpdate
+	(*NodeDeliveryHealth)(nil),                      // 153: helmsmancontrol.NodeDeliveryHealth
+	(*EdgeHostFacts)(nil),                           // 154: helmsmancontrol.EdgeHostFacts
+	(*MediaIndexRule)(nil),                          // 155: helmsmancontrol.MediaIndexRule
+	(*MediaIndexBuilt)(nil),                         // 156: helmsmancontrol.MediaIndexBuilt
+	(*EdgeProvisionedConfig)(nil),                   // 157: helmsmancontrol.EdgeProvisionedConfig
+	(*LoadBalancingData)(nil),                       // 158: helmsmancontrol.LoadBalancingData
+	(*ClipLifecycleData)(nil),                       // 159: helmsmancontrol.ClipLifecycleData
+	(*DVRLifecycleData)(nil),                        // 160: helmsmancontrol.DVRLifecycleData
+	(*VodLifecycleData)(nil),                        // 161: helmsmancontrol.VodLifecycleData
+	(*MessageLifecycleData)(nil),                    // 162: helmsmancontrol.MessageLifecycleData
+	(*FederationEventData)(nil),                     // 163: helmsmancontrol.FederationEventData
+	(*NodeCapabilities)(nil),                        // 164: helmsmancontrol.NodeCapabilities
+	(*ProcessingConfig)(nil),                        // 165: helmsmancontrol.ProcessingConfig
+	(*ProcessMeterQuantity)(nil),                    // 166: helmsmancontrol.ProcessMeterQuantity
+	(*ProcessBillingEvent)(nil),                     // 167: helmsmancontrol.ProcessBillingEvent
+	(*StorageInfo)(nil),                             // 168: helmsmancontrol.StorageInfo
+	(*ProcessingClassCapacity)(nil),                 // 169: helmsmancontrol.ProcessingClassCapacity
+	(*ProcessingMemoryReservation)(nil),             // 170: helmsmancontrol.ProcessingMemoryReservation
+	(*NodeLimits)(nil),                              // 171: helmsmancontrol.NodeLimits
+	(*StreamData)(nil),                              // 172: helmsmancontrol.StreamData
+	(*StreamTrack)(nil),                             // 173: helmsmancontrol.StreamTrack
+	(*StoredArtifact)(nil),                          // 174: helmsmancontrol.StoredArtifact
+	(*StreamProcess)(nil),                           // 175: helmsmancontrol.StreamProcess
+	(*StreamDef)(nil),                               // 176: helmsmancontrol.StreamDef
+	(*StreamTemplate)(nil),                          // 177: helmsmancontrol.StreamTemplate
+	(*TLSCertBundle)(nil),                           // 178: helmsmancontrol.TLSCertBundle
+	(*ConfigSeed)(nil),                              // 179: helmsmancontrol.ConfigSeed
+	(*BalancerCapabilityUpdate)(nil),                // 180: helmsmancontrol.BalancerCapabilityUpdate
+	(*ConfigSeedApplyResult)(nil),                   // 181: helmsmancontrol.ConfigSeedApplyResult
+	(*SiteConfig)(nil),                              // 182: helmsmancontrol.SiteConfig
+	(*TranscodeProfile)(nil),                        // 183: helmsmancontrol.TranscodeProfile
+	(*TranscodeJobRequest)(nil),                     // 184: helmsmancontrol.TranscodeJobRequest
+	(*TranscodeJobProgress)(nil),                    // 185: helmsmancontrol.TranscodeJobProgress
+	(*TranscodeJobComplete)(nil),                    // 186: helmsmancontrol.TranscodeJobComplete
+	(*ProcessingJobRequest)(nil),                    // 187: helmsmancontrol.ProcessingJobRequest
+	(*DVRChapterSegmentRef)(nil),                    // 188: helmsmancontrol.DVRChapterSegmentRef
+	(*ProcessingJobResult)(nil),                     // 189: helmsmancontrol.ProcessingJobResult
+	(*ProcessingJobProgress)(nil),                   // 190: helmsmancontrol.ProcessingJobProgress
+	(*APIRequestBatch)(nil),                         // 191: helmsmancontrol.APIRequestBatch
+	(*APIAuthFailureBatch)(nil),                     // 192: helmsmancontrol.APIAuthFailureBatch
+	(*APIAuthFailureAggregate)(nil),                 // 193: helmsmancontrol.APIAuthFailureAggregate
+	(*IngestRefusalBatch)(nil),                      // 194: helmsmancontrol.IngestRefusalBatch
+	(*IngestRefusalAggregate)(nil),                  // 195: helmsmancontrol.IngestRefusalAggregate
+	(*APIRequestAggregate)(nil),                     // 196: helmsmancontrol.APIRequestAggregate
+	(*ValidateEdgeTokenRequest)(nil),                // 197: helmsmancontrol.ValidateEdgeTokenRequest
+	(*ValidateEdgeTokenResponse)(nil),               // 198: helmsmancontrol.ValidateEdgeTokenResponse
+	(*EdgeMistAdminSessionRequest)(nil),             // 199: helmsmancontrol.EdgeMistAdminSessionRequest
+	(*EdgeMistAdminSessionResponse)(nil),            // 200: helmsmancontrol.EdgeMistAdminSessionResponse
+	(*ThumbnailUploadRequest)(nil),                  // 201: helmsmancontrol.ThumbnailUploadRequest
+	(*ThumbnailUploadResponse)(nil),                 // 202: helmsmancontrol.ThumbnailUploadResponse
+	(*ThumbnailUploaded)(nil),                       // 203: helmsmancontrol.ThumbnailUploaded
+	(*GatewayTelemetryEvent)(nil),                   // 204: helmsmancontrol.GatewayTelemetryEvent
+	(*OrchestratorVantageGeo)(nil),                  // 205: helmsmancontrol.OrchestratorVantageGeo
+	(*OrchestratorDiscoveryObserved)(nil),           // 206: helmsmancontrol.OrchestratorDiscoveryObserved
+	(*OrchestratorStateUpdate)(nil),                 // 207: helmsmancontrol.OrchestratorStateUpdate
+	(*OrchestratorCapabilityPriceEntry)(nil),        // 208: helmsmancontrol.OrchestratorCapabilityPriceEntry
+	(*OrchestratorTranscodeOutcome)(nil),            // 209: helmsmancontrol.OrchestratorTranscodeOutcome
+	(*NetworkAmount)(nil),                           // 210: helmsmancontrol.NetworkAmount
+	(*OrchestratorAttemptAccounting)(nil),           // 211: helmsmancontrol.OrchestratorAttemptAccounting
+	(*OrchestratorAIOutcome)(nil),                   // 212: helmsmancontrol.OrchestratorAIOutcome
+	(*OrchestratorCandidateDecision)(nil),           // 213: helmsmancontrol.OrchestratorCandidateDecision
+	(*OrchestratorSegmentResult)(nil),               // 214: helmsmancontrol.OrchestratorSegmentResult
+	(*OrchestratorObserverReport)(nil),              // 215: helmsmancontrol.OrchestratorObserverReport
+	nil,                                             // 216: helmsmancontrol.PlaybackGrantPolicy.RequiredClaimsJsonEntry
+	nil,                                             // 217: helmsmancontrol.FreezeRequest.SegmentUrlsEntry
+	nil,                                             // 218: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry
+	nil,                                             // 219: helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
+	nil,                                             // 220: helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
+	nil,                                             // 221: helmsmancontrol.StreamProcess.ExtraEntry
+	nil,                                             // 222: helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
+	nil,                                             // 223: helmsmancontrol.ProcessingJobRequest.ParamsEntry
+	nil,                                             // 224: helmsmancontrol.ProcessingJobResult.OutputsEntry
+	(*ThumbnailUploadResponse_PresignedUpload)(nil), // 225: helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
+	(*timestamppb.Timestamp)(nil),                   // 226: google.protobuf.Timestamp
+	(*common.SignupAttribution)(nil),                // 227: common.SignupAttribution
+	(*structpb.Struct)(nil),                         // 228: google.protobuf.Struct
+	(capacity_values.BandwidthBudgetSource)(0),      // 229: helmsmancontrol.BandwidthBudgetSource
+	(capacity_values.ObservedSource)(0),             // 230: helmsmancontrol.ObservedSource
+	(*common.EdgeTelemetryConfig)(nil),              // 231: common.EdgeTelemetryConfig
+	(*events.DomainEventBatch)(nil),                 // 232: frameworks.events.DomainEventBatch
+	(*emptypb.Empty)(nil),                           // 233: google.protobuf.Empty
+	(*events.PublishDomainEventsResponse)(nil),      // 234: frameworks.events.PublishDomainEventsResponse
 }
 var file_ipc_proto_depIdxs = []int32{
-	229, // 0: helmsmancontrol.ServiceEvent.timestamp:type_name -> google.protobuf.Timestamp
-	194, // 1: helmsmancontrol.ServiceEvent.api_request_batch:type_name -> helmsmancontrol.APIRequestBatch
-	27,  // 2: helmsmancontrol.ServiceEvent.auth_event:type_name -> helmsmancontrol.AuthEvent
-	28,  // 3: helmsmancontrol.ServiceEvent.tenant_event:type_name -> helmsmancontrol.TenantEvent
-	29,  // 4: helmsmancontrol.ServiceEvent.cluster_event:type_name -> helmsmancontrol.ClusterEvent
-	30,  // 5: helmsmancontrol.ServiceEvent.stream_change_event:type_name -> helmsmancontrol.StreamChangeEvent
-	31,  // 6: helmsmancontrol.ServiceEvent.billing_event:type_name -> helmsmancontrol.BillingEvent
-	165, // 7: helmsmancontrol.ServiceEvent.support_event:type_name -> helmsmancontrol.MessageLifecycleData
-	32,  // 8: helmsmancontrol.ServiceEvent.artifact_event:type_name -> helmsmancontrol.ArtifactEvent
-	33,  // 9: helmsmancontrol.ServiceEvent.artifact_node_copy_event:type_name -> helmsmancontrol.ArtifactNodeCopyEvent
-	34,  // 10: helmsmancontrol.ServiceEvent.incident_event:type_name -> helmsmancontrol.IncidentEvent
-	195, // 11: helmsmancontrol.ServiceEvent.api_auth_failure_batch:type_name -> helmsmancontrol.APIAuthFailureBatch
-	197, // 12: helmsmancontrol.ServiceEvent.ingest_refusal_batch:type_name -> helmsmancontrol.IngestRefusalBatch
-	230, // 13: helmsmancontrol.TenantEvent.attribution:type_name -> common.SignupAttribution
+	226, // 0: helmsmancontrol.ServiceEvent.timestamp:type_name -> google.protobuf.Timestamp
+	191, // 1: helmsmancontrol.ServiceEvent.api_request_batch:type_name -> helmsmancontrol.APIRequestBatch
+	26,  // 2: helmsmancontrol.ServiceEvent.auth_event:type_name -> helmsmancontrol.AuthEvent
+	27,  // 3: helmsmancontrol.ServiceEvent.tenant_event:type_name -> helmsmancontrol.TenantEvent
+	28,  // 4: helmsmancontrol.ServiceEvent.cluster_event:type_name -> helmsmancontrol.ClusterEvent
+	29,  // 5: helmsmancontrol.ServiceEvent.stream_change_event:type_name -> helmsmancontrol.StreamChangeEvent
+	30,  // 6: helmsmancontrol.ServiceEvent.billing_event:type_name -> helmsmancontrol.BillingEvent
+	162, // 7: helmsmancontrol.ServiceEvent.support_event:type_name -> helmsmancontrol.MessageLifecycleData
+	31,  // 8: helmsmancontrol.ServiceEvent.artifact_event:type_name -> helmsmancontrol.ArtifactEvent
+	32,  // 9: helmsmancontrol.ServiceEvent.artifact_node_copy_event:type_name -> helmsmancontrol.ArtifactNodeCopyEvent
+	33,  // 10: helmsmancontrol.ServiceEvent.incident_event:type_name -> helmsmancontrol.IncidentEvent
+	192, // 11: helmsmancontrol.ServiceEvent.api_auth_failure_batch:type_name -> helmsmancontrol.APIAuthFailureBatch
+	194, // 12: helmsmancontrol.ServiceEvent.ingest_refusal_batch:type_name -> helmsmancontrol.IngestRefusalBatch
+	227, // 13: helmsmancontrol.TenantEvent.attribution:type_name -> common.SignupAttribution
 	0,   // 14: helmsmancontrol.ClusterEvent.reject_reason_code:type_name -> helmsmancontrol.ClusterRejectReason
-	231, // 15: helmsmancontrol.ClusterEvent.before_state:type_name -> google.protobuf.Struct
-	231, // 16: helmsmancontrol.ClusterEvent.after_state:type_name -> google.protobuf.Struct
-	13,  // 17: helmsmancontrol.ArtifactEvent.artifact_type:type_name -> helmsmancontrol.ArtifactEvent.ArtifactType
-	14,  // 18: helmsmancontrol.ArtifactNodeCopyEvent.transition:type_name -> helmsmancontrol.ArtifactNodeCopyEvent.Transition
-	229, // 19: helmsmancontrol.ControlMessage.sent_at:type_name -> google.protobuf.Timestamp
-	78,  // 20: helmsmancontrol.ControlMessage.register:type_name -> helmsmancontrol.Register
-	84,  // 21: helmsmancontrol.ControlMessage.error:type_name -> helmsmancontrol.ControlError
-	85,  // 22: helmsmancontrol.ControlMessage.heartbeat:type_name -> helmsmancontrol.Heartbeat
-	94,  // 23: helmsmancontrol.ControlMessage.dvr_start_request:type_name -> helmsmancontrol.DVRStartRequest
-	98,  // 24: helmsmancontrol.ControlMessage.dvr_progress:type_name -> helmsmancontrol.DVRProgress
-	99,  // 25: helmsmancontrol.ControlMessage.dvr_stopped:type_name -> helmsmancontrol.DVRStopped
-	100, // 26: helmsmancontrol.ControlMessage.dvr_stop_request:type_name -> helmsmancontrol.DVRStopRequest
-	86,  // 27: helmsmancontrol.ControlMessage.mist_trigger:type_name -> helmsmancontrol.MistTrigger
-	88,  // 28: helmsmancontrol.ControlMessage.mist_trigger_response:type_name -> helmsmancontrol.MistTriggerResponse
-	89,  // 29: helmsmancontrol.ControlMessage.mist_trigger_ack:type_name -> helmsmancontrol.MistTriggerAck
-	182, // 30: helmsmancontrol.ControlMessage.config_seed:type_name -> helmsmancontrol.ConfigSeed
-	183, // 31: helmsmancontrol.ControlMessage.balancer_capability_update:type_name -> helmsmancontrol.BalancerCapabilityUpdate
-	184, // 32: helmsmancontrol.ControlMessage.config_seed_apply_result:type_name -> helmsmancontrol.ConfigSeedApplyResult
-	77,  // 33: helmsmancontrol.ControlMessage.artifact_deleted:type_name -> helmsmancontrol.ArtifactDeleted
-	111, // 34: helmsmancontrol.ControlMessage.clip_delete:type_name -> helmsmancontrol.ClipDeleteRequest
-	112, // 35: helmsmancontrol.ControlMessage.dvr_delete:type_name -> helmsmancontrol.DVRDeleteRequest
-	113, // 36: helmsmancontrol.ControlMessage.vod_delete:type_name -> helmsmancontrol.VodDeleteRequest
-	114, // 37: helmsmancontrol.ControlMessage.freeze_permission_request:type_name -> helmsmancontrol.FreezePermissionRequest
-	116, // 38: helmsmancontrol.ControlMessage.freeze_permission_response:type_name -> helmsmancontrol.FreezePermissionResponse
-	118, // 39: helmsmancontrol.ControlMessage.freeze_progress:type_name -> helmsmancontrol.FreezeProgress
-	120, // 40: helmsmancontrol.ControlMessage.can_delete_request:type_name -> helmsmancontrol.CanDeleteRequest
-	121, // 41: helmsmancontrol.ControlMessage.can_delete_response:type_name -> helmsmancontrol.CanDeleteResponse
-	126, // 42: helmsmancontrol.ControlMessage.sync_complete:type_name -> helmsmancontrol.SyncComplete
-	127, // 43: helmsmancontrol.ControlMessage.dtsh_sync_request:type_name -> helmsmancontrol.DtshSyncRequest
-	117, // 44: helmsmancontrol.ControlMessage.freeze_request:type_name -> helmsmancontrol.FreezeRequest
-	187, // 45: helmsmancontrol.ControlMessage.transcode_job_request:type_name -> helmsmancontrol.TranscodeJobRequest
-	188, // 46: helmsmancontrol.ControlMessage.transcode_job_progress:type_name -> helmsmancontrol.TranscodeJobProgress
-	189, // 47: helmsmancontrol.ControlMessage.transcode_job_complete:type_name -> helmsmancontrol.TranscodeJobComplete
-	190, // 48: helmsmancontrol.ControlMessage.processing_job_request:type_name -> helmsmancontrol.ProcessingJobRequest
-	192, // 49: helmsmancontrol.ControlMessage.processing_job_result:type_name -> helmsmancontrol.ProcessingJobResult
-	193, // 50: helmsmancontrol.ControlMessage.processing_job_progress:type_name -> helmsmancontrol.ProcessingJobProgress
-	173, // 51: helmsmancontrol.ControlMessage.processing_memory_reservation:type_name -> helmsmancontrol.ProcessingMemoryReservation
-	61,  // 52: helmsmancontrol.ControlMessage.stop_sessions_request:type_name -> helmsmancontrol.StopSessionsRequest
-	64,  // 53: helmsmancontrol.ControlMessage.invalidate_sessions_request:type_name -> helmsmancontrol.InvalidateSessionsRequest
-	55,  // 54: helmsmancontrol.ControlMessage.mode_change_request:type_name -> helmsmancontrol.ModeChangeRequest
-	70,  // 55: helmsmancontrol.ControlMessage.activate_push_targets:type_name -> helmsmancontrol.ActivatePushTargets
-	72,  // 56: helmsmancontrol.ControlMessage.deactivate_push_targets:type_name -> helmsmancontrol.DeactivatePushTargets
-	76,  // 57: helmsmancontrol.ControlMessage.push_target_status:type_name -> helmsmancontrol.PushTargetStatusReport
-	200, // 58: helmsmancontrol.ControlMessage.validate_edge_token_request:type_name -> helmsmancontrol.ValidateEdgeTokenRequest
-	201, // 59: helmsmancontrol.ControlMessage.validate_edge_token_response:type_name -> helmsmancontrol.ValidateEdgeTokenResponse
-	202, // 60: helmsmancontrol.ControlMessage.edge_mist_admin_session_request:type_name -> helmsmancontrol.EdgeMistAdminSessionRequest
-	203, // 61: helmsmancontrol.ControlMessage.edge_mist_admin_session_response:type_name -> helmsmancontrol.EdgeMistAdminSessionResponse
-	204, // 62: helmsmancontrol.ControlMessage.thumbnail_upload_request:type_name -> helmsmancontrol.ThumbnailUploadRequest
-	205, // 63: helmsmancontrol.ControlMessage.thumbnail_upload_response:type_name -> helmsmancontrol.ThumbnailUploadResponse
-	206, // 64: helmsmancontrol.ControlMessage.thumbnail_uploaded:type_name -> helmsmancontrol.ThumbnailUploaded
-	58,  // 65: helmsmancontrol.ControlMessage.desired_state_update:type_name -> helmsmancontrol.DesiredStateUpdate
-	60,  // 66: helmsmancontrol.ControlMessage.update_apply_result:type_name -> helmsmancontrol.UpdateApplyResult
-	101, // 67: helmsmancontrol.ControlMessage.record_dvr_segment_request:type_name -> helmsmancontrol.RecordDVRSegmentRequest
-	102, // 68: helmsmancontrol.ControlMessage.record_dvr_segment_response:type_name -> helmsmancontrol.RecordDVRSegmentResponse
-	103, // 69: helmsmancontrol.ControlMessage.mark_dvr_segment_uploaded:type_name -> helmsmancontrol.MarkDVRSegmentUploaded
-	104, // 70: helmsmancontrol.ControlMessage.dvr_segment_dropped:type_name -> helmsmancontrol.DVRSegmentDropped
-	105, // 71: helmsmancontrol.ControlMessage.evictable_segments_request:type_name -> helmsmancontrol.EvictableSegmentsRequest
-	106, // 72: helmsmancontrol.ControlMessage.evictable_segments_response:type_name -> helmsmancontrol.EvictableSegmentsResponse
-	107, // 73: helmsmancontrol.ControlMessage.retry_dvr_segment_upload:type_name -> helmsmancontrol.RetryDVRSegmentUpload
-	108, // 74: helmsmancontrol.ControlMessage.reclaim_dvr_segment:type_name -> helmsmancontrol.ReclaimDVRSegment
-	109, // 75: helmsmancontrol.ControlMessage.restore_local_segment_index_request:type_name -> helmsmancontrol.RestoreLocalSegmentIndexRequest
-	110, // 76: helmsmancontrol.ControlMessage.restore_local_segment_index_response:type_name -> helmsmancontrol.RestoreLocalSegmentIndexResponse
-	122, // 77: helmsmancontrol.ControlMessage.relay_resolve_request:type_name -> helmsmancontrol.RelayResolveRequest
-	123, // 78: helmsmancontrol.ControlMessage.relay_resolve_response:type_name -> helmsmancontrol.RelayResolveResponse
-	49,  // 79: helmsmancontrol.ControlMessage.apply_managed_stream:type_name -> helmsmancontrol.ApplyManagedStream
-	51,  // 80: helmsmancontrol.ControlMessage.retract_managed_stream:type_name -> helmsmancontrol.RetractManagedStream
-	53,  // 81: helmsmancontrol.ControlMessage.drain_stream_request:type_name -> helmsmancontrol.DrainStreamRequest
-	54,  // 82: helmsmancontrol.ControlMessage.drain_stream_response:type_name -> helmsmancontrol.DrainStreamResponse
-	124, // 83: helmsmancontrol.ControlMessage.authorize_relay_pull_request:type_name -> helmsmancontrol.AuthorizeRelayPullRequest
-	125, // 84: helmsmancontrol.ControlMessage.authorize_relay_pull_response:type_name -> helmsmancontrol.AuthorizeRelayPullResponse
-	74,  // 85: helmsmancontrol.ControlMessage.activate_push_targets_result:type_name -> helmsmancontrol.ActivatePushTargetsResult
-	73,  // 86: helmsmancontrol.ControlMessage.deactivate_push_targets_result:type_name -> helmsmancontrol.DeactivatePushTargetsResult
-	47,  // 87: helmsmancontrol.ControlMessage.going_away:type_name -> helmsmancontrol.GoingAway
-	48,  // 88: helmsmancontrol.ControlMessage.stream_transcode_degraded:type_name -> helmsmancontrol.StreamTranscodeDegraded
-	65,  // 89: helmsmancontrol.ControlMessage.playback_grant:type_name -> helmsmancontrol.PlaybackGrant
-	68,  // 90: helmsmancontrol.ControlMessage.playback_grant_request:type_name -> helmsmancontrol.PlaybackGrantRequest
-	69,  // 91: helmsmancontrol.ControlMessage.playback_grant_response:type_name -> helmsmancontrol.PlaybackGrantResponse
-	43,  // 92: helmsmancontrol.ControlMessage.control_capabilities:type_name -> helmsmancontrol.ControlCapabilities
-	46,  // 93: helmsmancontrol.ControlMessage.durable_delivery_ack:type_name -> helmsmancontrol.DurableDeliveryAck
-	44,  // 94: helmsmancontrol.ControlMessage.publisher_admission_session:type_name -> helmsmancontrol.PublisherAdmissionSession
-	63,  // 95: helmsmancontrol.ControlMessage.stop_sessions_result:type_name -> helmsmancontrol.StopSessionsResult
-	159, // 96: helmsmancontrol.ControlMessage.media_index_built:type_name -> helmsmancontrol.MediaIndexBuilt
-	96,  // 97: helmsmancontrol.ControlMessage.dvr_source_request:type_name -> helmsmancontrol.DVRSourceRequest
-	97,  // 98: helmsmancontrol.ControlMessage.dvr_source_response:type_name -> helmsmancontrol.DVRSourceResponse
-	42,  // 99: helmsmancontrol.ControlMessage.helmsman_restart_request:type_name -> helmsmancontrol.HelmsmanRestartRequest
-	40,  // 100: helmsmancontrol.ControlMessage.mist_package_proof_request:type_name -> helmsmancontrol.MistPackageProofRequest
-	38,  // 101: helmsmancontrol.ControlMessage.local_warmup_check_request:type_name -> helmsmancontrol.LocalWarmupCheckRequest
-	36,  // 102: helmsmancontrol.ControlMessage.host_profile:type_name -> helmsmancontrol.EdgeHostProfile
-	1,   // 103: helmsmancontrol.EdgeHostProfileStatus.state:type_name -> helmsmancontrol.EdgeHostProfileState
-	86,  // 104: helmsmancontrol.AdmitPublisherRequest.trigger:type_name -> helmsmancontrol.MistTrigger
-	50,  // 105: helmsmancontrol.ApplyManagedStream.placement_admission:type_name -> helmsmancontrol.ManagedStreamAdmission
-	229, // 106: helmsmancontrol.ManagedStreamAdmission.issued_at:type_name -> google.protobuf.Timestamp
-	229, // 107: helmsmancontrol.ManagedStreamAdmission.expires_at:type_name -> google.protobuf.Timestamp
-	52,  // 108: helmsmancontrol.RetractManagedStream.placement_retraction:type_name -> helmsmancontrol.ManagedStreamRetraction
-	229, // 109: helmsmancontrol.ManagedStreamRetraction.issued_at:type_name -> google.protobuf.Timestamp
-	229, // 110: helmsmancontrol.ManagedStreamRetraction.expires_at:type_name -> google.protobuf.Timestamp
-	11,  // 111: helmsmancontrol.ModeChangeRequest.requested_mode:type_name -> helmsmancontrol.NodeOperationalMode
-	57,  // 112: helmsmancontrol.DesiredStateUpdate.components:type_name -> helmsmancontrol.DesiredComponent
-	229, // 113: helmsmancontrol.DesiredStateUpdate.cordon_token_expires_at:type_name -> google.protobuf.Timestamp
-	41,  // 114: helmsmancontrol.ComponentApplyResult.mist_package_proof:type_name -> helmsmancontrol.MistPackageProof
-	59,  // 115: helmsmancontrol.UpdateApplyResult.components:type_name -> helmsmancontrol.ComponentApplyResult
-	229, // 116: helmsmancontrol.StopSessionsRequest.expires_at:type_name -> google.protobuf.Timestamp
-	62,  // 117: helmsmancontrol.StopSessionsRequest.targets:type_name -> helmsmancontrol.StopSessionsTarget
-	66,  // 118: helmsmancontrol.PlaybackGrant.policy:type_name -> helmsmancontrol.PlaybackGrantPolicy
-	229, // 119: helmsmancontrol.PlaybackGrant.valid_until:type_name -> google.protobuf.Timestamp
-	2,   // 120: helmsmancontrol.PlaybackGrantPolicy.kind:type_name -> helmsmancontrol.PlaybackGrantPolicyKind
-	67,  // 121: helmsmancontrol.PlaybackGrantPolicy.active_keys:type_name -> helmsmancontrol.PlaybackGrantKey
-	219, // 122: helmsmancontrol.PlaybackGrantPolicy.required_claims_json:type_name -> helmsmancontrol.PlaybackGrantPolicy.RequiredClaimsJsonEntry
-	65,  // 123: helmsmancontrol.PlaybackGrantResponse.grant:type_name -> helmsmancontrol.PlaybackGrant
-	71,  // 124: helmsmancontrol.ActivatePushTargets.targets:type_name -> helmsmancontrol.PushTargetSpec
-	75,  // 125: helmsmancontrol.DeactivatePushTargetsResult.targets:type_name -> helmsmancontrol.PushTargetConvergence
-	75,  // 126: helmsmancontrol.ActivatePushTargetsResult.targets:type_name -> helmsmancontrol.PushTargetConvergence
-	4,   // 127: helmsmancontrol.PushTargetConvergence.reason:type_name -> helmsmancontrol.RestreamReason
-	3,   // 128: helmsmancontrol.PushTargetStatusReport.state:type_name -> helmsmancontrol.RestreamState
-	4,   // 129: helmsmancontrol.PushTargetStatusReport.reason:type_name -> helmsmancontrol.RestreamReason
-	82,  // 130: helmsmancontrol.Register.fingerprint:type_name -> helmsmancontrol.NodeFingerprint
-	11,  // 131: helmsmancontrol.Register.requested_mode:type_name -> helmsmancontrol.NodeOperationalMode
-	81,  // 132: helmsmancontrol.Register.applied_managed_streams:type_name -> helmsmancontrol.AppliedManagedStream
-	229, // 133: helmsmancontrol.Register.node_identity_proof_issued_at:type_name -> google.protobuf.Timestamp
-	80,  // 134: helmsmancontrol.Register.live_ingest_generations:type_name -> helmsmancontrol.LiveIngestGeneration
-	79,  // 135: helmsmancontrol.Register.live_source_buffers:type_name -> helmsmancontrol.LiveSourceBuffer
-	50,  // 136: helmsmancontrol.AppliedManagedStream.placement_admission:type_name -> helmsmancontrol.ManagedStreamAdmission
-	15,  // 137: helmsmancontrol.ClipPullRequest.source_kind:type_name -> helmsmancontrol.ClipPullRequest.SourceKind
-	81,  // 138: helmsmancontrol.Heartbeat.applied_managed_streams:type_name -> helmsmancontrol.AppliedManagedStream
-	80,  // 139: helmsmancontrol.Heartbeat.live_ingest_generations:type_name -> helmsmancontrol.LiveIngestGeneration
-	129, // 140: helmsmancontrol.MistTrigger.push_rewrite:type_name -> helmsmancontrol.PushRewriteTrigger
-	130, // 141: helmsmancontrol.MistTrigger.play_rewrite:type_name -> helmsmancontrol.ViewerResolveTrigger
-	131, // 142: helmsmancontrol.MistTrigger.stream_source:type_name -> helmsmancontrol.StreamSourceTrigger
-	133, // 143: helmsmancontrol.MistTrigger.push_out_start:type_name -> helmsmancontrol.PushOutStartTrigger
-	134, // 144: helmsmancontrol.MistTrigger.push_end:type_name -> helmsmancontrol.PushEndTrigger
-	136, // 145: helmsmancontrol.MistTrigger.viewer_connect:type_name -> helmsmancontrol.ViewerConnectTrigger
-	137, // 146: helmsmancontrol.MistTrigger.viewer_disconnect:type_name -> helmsmancontrol.ViewerDisconnectTrigger
-	139, // 147: helmsmancontrol.MistTrigger.stream_buffer:type_name -> helmsmancontrol.StreamBufferTrigger
-	140, // 148: helmsmancontrol.MistTrigger.stream_end:type_name -> helmsmancontrol.StreamEndTrigger
-	141, // 149: helmsmancontrol.MistTrigger.track_list:type_name -> helmsmancontrol.StreamTrackListTrigger
-	143, // 150: helmsmancontrol.MistTrigger.recording_complete:type_name -> helmsmancontrol.RecordingCompleteTrigger
-	145, // 151: helmsmancontrol.MistTrigger.stream_lifecycle_update:type_name -> helmsmancontrol.StreamLifecycleUpdate
-	149, // 152: helmsmancontrol.MistTrigger.client_lifecycle_update:type_name -> helmsmancontrol.ClientLifecycleUpdate
-	155, // 153: helmsmancontrol.MistTrigger.node_lifecycle_update:type_name -> helmsmancontrol.NodeLifecycleUpdate
-	161, // 154: helmsmancontrol.MistTrigger.load_balancing_data:type_name -> helmsmancontrol.LoadBalancingData
-	162, // 155: helmsmancontrol.MistTrigger.clip_lifecycle_data:type_name -> helmsmancontrol.ClipLifecycleData
-	163, // 156: helmsmancontrol.MistTrigger.dvr_lifecycle_data:type_name -> helmsmancontrol.DVRLifecycleData
-	90,  // 157: helmsmancontrol.MistTrigger.storage_snapshot:type_name -> helmsmancontrol.StorageSnapshot
-	128, // 158: helmsmancontrol.MistTrigger.storage_lifecycle_data:type_name -> helmsmancontrol.StorageLifecycleData
-	144, // 159: helmsmancontrol.MistTrigger.recording_segment:type_name -> helmsmancontrol.RecordingSegmentTrigger
-	170, // 160: helmsmancontrol.MistTrigger.process_billing:type_name -> helmsmancontrol.ProcessBillingEvent
-	164, // 161: helmsmancontrol.MistTrigger.vod_lifecycle_data:type_name -> helmsmancontrol.VodLifecycleData
-	194, // 162: helmsmancontrol.MistTrigger.api_request_batch:type_name -> helmsmancontrol.APIRequestBatch
-	165, // 163: helmsmancontrol.MistTrigger.message_lifecycle_data:type_name -> helmsmancontrol.MessageLifecycleData
-	166, // 164: helmsmancontrol.MistTrigger.federation_event_data:type_name -> helmsmancontrol.FederationEventData
-	132, // 165: helmsmancontrol.MistTrigger.stream_process:type_name -> helmsmancontrol.StreamProcessTrigger
-	150, // 166: helmsmancontrol.MistTrigger.client_lifecycle_batch:type_name -> helmsmancontrol.ClientLifecycleBatch
-	87,  // 167: helmsmancontrol.MistTrigger.raw_mist_webhook:type_name -> helmsmancontrol.RawMistWebhookTrigger
-	135, // 168: helmsmancontrol.MistTrigger.push_input_close:type_name -> helmsmancontrol.PushInputCloseTrigger
-	152, // 169: helmsmancontrol.MistTrigger.playback_boot_trace:type_name -> helmsmancontrol.PlaybackBootTrace
-	153, // 170: helmsmancontrol.MistTrigger.playback_session_qoe:type_name -> helmsmancontrol.PlaybackSessionQoe
-	146, // 171: helmsmancontrol.MistTrigger.ingest_runtime_absent:type_name -> helmsmancontrol.IngestRuntimeAbsent
-	76,  // 172: helmsmancontrol.MistTrigger.restream_status:type_name -> helmsmancontrol.PushTargetStatusReport
-	147, // 173: helmsmancontrol.MistTrigger.ingest_admission_abandoned:type_name -> helmsmancontrol.IngestAdmissionAbandoned
-	229, // 174: helmsmancontrol.MistTrigger.publisher_deadline:type_name -> google.protobuf.Timestamp
-	7,   // 175: helmsmancontrol.MistTriggerResponse.error_code:type_name -> helmsmancontrol.IngestErrorCode
-	5,   // 176: helmsmancontrol.MistTriggerResponse.action:type_name -> helmsmancontrol.MistTriggerAction
-	6,   // 177: helmsmancontrol.MistTriggerAck.error_code:type_name -> helmsmancontrol.TriggerAckErrorCode
-	167, // 178: helmsmancontrol.StorageSnapshot.capabilities:type_name -> helmsmancontrol.NodeCapabilities
-	91,  // 179: helmsmancontrol.StorageSnapshot.usage:type_name -> helmsmancontrol.TenantStorageUsage
-	95,  // 180: helmsmancontrol.DVRStartRequest.config:type_name -> helmsmancontrol.DVRConfig
-	8,   // 181: helmsmancontrol.DVRStopped.source_state:type_name -> helmsmancontrol.DVRSourceState
-	119, // 182: helmsmancontrol.RetryDVRSegmentUpload.segments:type_name -> helmsmancontrol.DVRSegmentRef
-	119, // 183: helmsmancontrol.RestoreLocalSegmentIndexResponse.segments:type_name -> helmsmancontrol.DVRSegmentRef
-	115, // 184: helmsmancontrol.FreezePermissionResponse.multipart:type_name -> helmsmancontrol.MultipartFreeze
-	220, // 185: helmsmancontrol.FreezeRequest.segment_urls:type_name -> helmsmancontrol.FreezeRequest.SegmentUrlsEntry
-	115, // 186: helmsmancontrol.FreezeRequest.multipart:type_name -> helmsmancontrol.MultipartFreeze
-	16,  // 187: helmsmancontrol.RelayResolveRequest.hint:type_name -> helmsmancontrol.RelayResolveRequest.RelayHint
-	10,  // 188: helmsmancontrol.RelayResolveResponse.state:type_name -> helmsmancontrol.AssetState
-	17,  // 189: helmsmancontrol.RelayResolveResponse.policy_hint:type_name -> helmsmancontrol.RelayResolveResponse.CacheDecisionHint
-	18,  // 190: helmsmancontrol.StorageLifecycleData.action:type_name -> helmsmancontrol.StorageLifecycleData.Action
-	19,  // 191: helmsmancontrol.StorageLifecycleData.reason:type_name -> helmsmancontrol.StorageLifecycleData.CacheFailureReason
-	25,  // 192: helmsmancontrol.PushRewriteTrigger.publisher_bucket:type_name -> helmsmancontrol.GeoBucket
-	25,  // 193: helmsmancontrol.PushRewriteTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	25,  // 194: helmsmancontrol.ViewerResolveTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	25,  // 195: helmsmancontrol.ViewerResolveTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	25,  // 196: helmsmancontrol.ViewerConnectTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	25,  // 197: helmsmancontrol.ViewerConnectTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	25,  // 198: helmsmancontrol.ViewerDisconnectTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	25,  // 199: helmsmancontrol.ViewerDisconnectTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	138, // 200: helmsmancontrol.ViewerDisconnectTrigger.stream_times:type_name -> helmsmancontrol.SessionTimeShare
-	138, // 201: helmsmancontrol.ViewerDisconnectTrigger.connector_times:type_name -> helmsmancontrol.SessionTimeShare
-	138, // 202: helmsmancontrol.ViewerDisconnectTrigger.host_times:type_name -> helmsmancontrol.SessionTimeShare
-	176, // 203: helmsmancontrol.StreamBufferTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
-	176, // 204: helmsmancontrol.StreamTrackListTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
-	176, // 205: helmsmancontrol.RecordingCompleteTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
-	142, // 206: helmsmancontrol.RecordingCompleteTrigger.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
-	148, // 207: helmsmancontrol.StreamLifecycleUpdate.process_observation:type_name -> helmsmancontrol.MistStreamProcessObservation
-	145, // 208: helmsmancontrol.IngestRuntimeAbsent.lifecycle:type_name -> helmsmancontrol.StreamLifecycleUpdate
-	149, // 209: helmsmancontrol.ClientLifecycleBatch.samples:type_name -> helmsmancontrol.ClientLifecycleUpdate
-	151, // 210: helmsmancontrol.PlaybackBootTrace.resources:type_name -> helmsmancontrol.PlaybackBootResource
-	232, // 211: helmsmancontrol.NodeBandwidthCapacity.egress_source:type_name -> helmsmancontrol.BandwidthBudgetSource
-	232, // 212: helmsmancontrol.NodeBandwidthCapacity.ingress_source:type_name -> helmsmancontrol.BandwidthBudgetSource
-	167, // 213: helmsmancontrol.NodeLifecycleUpdate.capabilities:type_name -> helmsmancontrol.NodeCapabilities
-	171, // 214: helmsmancontrol.NodeLifecycleUpdate.storage:type_name -> helmsmancontrol.StorageInfo
-	174, // 215: helmsmancontrol.NodeLifecycleUpdate.limits:type_name -> helmsmancontrol.NodeLimits
-	221, // 216: helmsmancontrol.NodeLifecycleUpdate.streams:type_name -> helmsmancontrol.NodeLifecycleUpdate.StreamsEntry
-	177, // 217: helmsmancontrol.NodeLifecycleUpdate.artifacts:type_name -> helmsmancontrol.StoredArtifact
-	56,  // 218: helmsmancontrol.NodeLifecycleUpdate.component_versions:type_name -> helmsmancontrol.EdgeComponentVersion
-	11,  // 219: helmsmancontrol.NodeLifecycleUpdate.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
-	160, // 220: helmsmancontrol.NodeLifecycleUpdate.provisioned_config:type_name -> helmsmancontrol.EdgeProvisionedConfig
-	232, // 221: helmsmancontrol.NodeLifecycleUpdate.budget_source:type_name -> helmsmancontrol.BandwidthBudgetSource
-	233, // 222: helmsmancontrol.NodeLifecycleUpdate.observed_source:type_name -> helmsmancontrol.ObservedSource
-	158, // 223: helmsmancontrol.NodeLifecycleUpdate.media_index_rules:type_name -> helmsmancontrol.MediaIndexRule
-	157, // 224: helmsmancontrol.NodeLifecycleUpdate.host_facts:type_name -> helmsmancontrol.EdgeHostFacts
-	41,  // 225: helmsmancontrol.NodeLifecycleUpdate.mist_package_proof:type_name -> helmsmancontrol.MistPackageProof
-	39,  // 226: helmsmancontrol.NodeLifecycleUpdate.local_warmup_check:type_name -> helmsmancontrol.LocalWarmupCheck
-	156, // 227: helmsmancontrol.NodeLifecycleUpdate.delivery_health:type_name -> helmsmancontrol.NodeDeliveryHealth
-	37,  // 228: helmsmancontrol.NodeLifecycleUpdate.host_profile_status:type_name -> helmsmancontrol.EdgeHostProfileStatus
-	222, // 229: helmsmancontrol.EdgeHostFacts.mist_sandbox_env:type_name -> helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
-	25,  // 230: helmsmancontrol.LoadBalancingData.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	25,  // 231: helmsmancontrol.LoadBalancingData.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	20,  // 232: helmsmancontrol.ClipLifecycleData.stage:type_name -> helmsmancontrol.ClipLifecycleData.Stage
-	142, // 233: helmsmancontrol.ClipLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
-	21,  // 234: helmsmancontrol.DVRLifecycleData.status:type_name -> helmsmancontrol.DVRLifecycleData.Status
-	22,  // 235: helmsmancontrol.VodLifecycleData.status:type_name -> helmsmancontrol.VodLifecycleData.Status
-	142, // 236: helmsmancontrol.VodLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
-	23,  // 237: helmsmancontrol.MessageLifecycleData.event_type:type_name -> helmsmancontrol.MessageLifecycleData.EventType
-	12,  // 238: helmsmancontrol.FederationEventData.event_type:type_name -> helmsmancontrol.FederationEventType
-	223, // 239: helmsmancontrol.ProcessMeterQuantity.dimensions:type_name -> helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
-	169, // 240: helmsmancontrol.ProcessBillingEvent.meter_quantities:type_name -> helmsmancontrol.ProcessMeterQuantity
-	172, // 241: helmsmancontrol.NodeLimits.processing_classes:type_name -> helmsmancontrol.ProcessingClassCapacity
-	13,  // 242: helmsmancontrol.StoredArtifact.artifact_type:type_name -> helmsmancontrol.ArtifactEvent.ArtifactType
-	24,  // 243: helmsmancontrol.StoredArtifact.role:type_name -> helmsmancontrol.StoredArtifact.Role
-	224, // 244: helmsmancontrol.StreamProcess.extra:type_name -> helmsmancontrol.StreamProcess.ExtraEntry
-	178, // 245: helmsmancontrol.StreamDef.processes:type_name -> helmsmancontrol.StreamProcess
-	179, // 246: helmsmancontrol.StreamTemplate.def:type_name -> helmsmancontrol.StreamDef
-	180, // 247: helmsmancontrol.ConfigSeed.templates:type_name -> helmsmancontrol.StreamTemplate
-	11,  // 248: helmsmancontrol.ConfigSeed.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
-	181, // 249: helmsmancontrol.ConfigSeed.tls:type_name -> helmsmancontrol.TLSCertBundle
-	185, // 250: helmsmancontrol.ConfigSeed.site:type_name -> helmsmancontrol.SiteConfig
-	234, // 251: helmsmancontrol.ConfigSeed.telemetry:type_name -> common.EdgeTelemetryConfig
-	181, // 252: helmsmancontrol.ConfigSeed.tls_bundles:type_name -> helmsmancontrol.TLSCertBundle
-	154, // 253: helmsmancontrol.ConfigSeed.capacity:type_name -> helmsmancontrol.NodeBandwidthCapacity
-	173, // 254: helmsmancontrol.ConfigSeed.processing_memory_reservation:type_name -> helmsmancontrol.ProcessingMemoryReservation
-	229, // 255: helmsmancontrol.ConfigSeedApplyResult.applied_at:type_name -> google.protobuf.Timestamp
-	225, // 256: helmsmancontrol.ConfigSeedApplyResult.bundle_versions:type_name -> helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
-	186, // 257: helmsmancontrol.TranscodeJobRequest.profiles:type_name -> helmsmancontrol.TranscodeProfile
-	226, // 258: helmsmancontrol.ProcessingJobRequest.params:type_name -> helmsmancontrol.ProcessingJobRequest.ParamsEntry
-	191, // 259: helmsmancontrol.ProcessingJobRequest.source_segments:type_name -> helmsmancontrol.DVRChapterSegmentRef
-	227, // 260: helmsmancontrol.ProcessingJobResult.outputs:type_name -> helmsmancontrol.ProcessingJobResult.OutputsEntry
-	176, // 261: helmsmancontrol.ProcessingJobResult.tracks:type_name -> helmsmancontrol.StreamTrack
-	199, // 262: helmsmancontrol.APIRequestBatch.aggregates:type_name -> helmsmancontrol.APIRequestAggregate
-	196, // 263: helmsmancontrol.APIAuthFailureBatch.aggregates:type_name -> helmsmancontrol.APIAuthFailureAggregate
-	198, // 264: helmsmancontrol.IngestRefusalBatch.aggregates:type_name -> helmsmancontrol.IngestRefusalAggregate
-	228, // 265: helmsmancontrol.ThumbnailUploadResponse.uploads:type_name -> helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
-	229, // 266: helmsmancontrol.GatewayTelemetryEvent.timestamp:type_name -> google.protobuf.Timestamp
-	209, // 267: helmsmancontrol.GatewayTelemetryEvent.discovery:type_name -> helmsmancontrol.OrchestratorDiscoveryObserved
-	210, // 268: helmsmancontrol.GatewayTelemetryEvent.state:type_name -> helmsmancontrol.OrchestratorStateUpdate
-	212, // 269: helmsmancontrol.GatewayTelemetryEvent.transcode:type_name -> helmsmancontrol.OrchestratorTranscodeOutcome
-	215, // 270: helmsmancontrol.GatewayTelemetryEvent.ai:type_name -> helmsmancontrol.OrchestratorAIOutcome
-	216, // 271: helmsmancontrol.GatewayTelemetryEvent.decision:type_name -> helmsmancontrol.OrchestratorCandidateDecision
-	217, // 272: helmsmancontrol.GatewayTelemetryEvent.segment_result:type_name -> helmsmancontrol.OrchestratorSegmentResult
-	218, // 273: helmsmancontrol.GatewayTelemetryEvent.observer_report:type_name -> helmsmancontrol.OrchestratorObserverReport
-	229, // 274: helmsmancontrol.OrchestratorVantageGeo.geo_resolved_at:type_name -> google.protobuf.Timestamp
-	208, // 275: helmsmancontrol.OrchestratorDiscoveryObserved.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
-	208, // 276: helmsmancontrol.OrchestratorStateUpdate.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
-	211, // 277: helmsmancontrol.OrchestratorStateUpdate.capability_price_entries:type_name -> helmsmancontrol.OrchestratorCapabilityPriceEntry
-	214, // 278: helmsmancontrol.OrchestratorTranscodeOutcome.accounting:type_name -> helmsmancontrol.OrchestratorAttemptAccounting
-	213, // 279: helmsmancontrol.OrchestratorAttemptAccounting.service_charge:type_name -> helmsmancontrol.NetworkAmount
-	213, // 280: helmsmancontrol.OrchestratorAttemptAccounting.ticket_credit_sent:type_name -> helmsmancontrol.NetworkAmount
-	175, // 281: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry.value:type_name -> helmsmancontrol.StreamData
-	35,  // 282: helmsmancontrol.HelmsmanControl.Connect:input_type -> helmsmancontrol.ControlMessage
-	92,  // 283: helmsmancontrol.HelmsmanControl.ResolveClipHash:input_type -> helmsmancontrol.ClipHashRequest
-	45,  // 284: helmsmancontrol.HelmsmanControl.AdmitPublisher:input_type -> helmsmancontrol.AdmitPublisherRequest
-	86,  // 285: helmsmancontrol.DecklogService.SendEvent:input_type -> helmsmancontrol.MistTrigger
-	26,  // 286: helmsmancontrol.DecklogService.SendServiceEvent:input_type -> helmsmancontrol.ServiceEvent
-	207, // 287: helmsmancontrol.DecklogService.SendGatewayTelemetry:input_type -> helmsmancontrol.GatewayTelemetryEvent
-	235, // 288: helmsmancontrol.DecklogService.PublishDomainEvents:input_type -> frameworks.events.DomainEventBatch
-	35,  // 289: helmsmancontrol.HelmsmanControl.Connect:output_type -> helmsmancontrol.ControlMessage
-	93,  // 290: helmsmancontrol.HelmsmanControl.ResolveClipHash:output_type -> helmsmancontrol.ClipHashResponse
-	88,  // 291: helmsmancontrol.HelmsmanControl.AdmitPublisher:output_type -> helmsmancontrol.MistTriggerResponse
-	236, // 292: helmsmancontrol.DecklogService.SendEvent:output_type -> google.protobuf.Empty
-	236, // 293: helmsmancontrol.DecklogService.SendServiceEvent:output_type -> google.protobuf.Empty
-	236, // 294: helmsmancontrol.DecklogService.SendGatewayTelemetry:output_type -> google.protobuf.Empty
-	237, // 295: helmsmancontrol.DecklogService.PublishDomainEvents:output_type -> frameworks.events.PublishDomainEventsResponse
-	289, // [289:296] is the sub-list for method output_type
-	282, // [282:289] is the sub-list for method input_type
-	282, // [282:282] is the sub-list for extension type_name
-	282, // [282:282] is the sub-list for extension extendee
-	0,   // [0:282] is the sub-list for field type_name
+	228, // 15: helmsmancontrol.ClusterEvent.before_state:type_name -> google.protobuf.Struct
+	228, // 16: helmsmancontrol.ClusterEvent.after_state:type_name -> google.protobuf.Struct
+	12,  // 17: helmsmancontrol.ArtifactEvent.artifact_type:type_name -> helmsmancontrol.ArtifactEvent.ArtifactType
+	13,  // 18: helmsmancontrol.ArtifactNodeCopyEvent.transition:type_name -> helmsmancontrol.ArtifactNodeCopyEvent.Transition
+	226, // 19: helmsmancontrol.ControlMessage.sent_at:type_name -> google.protobuf.Timestamp
+	75,  // 20: helmsmancontrol.ControlMessage.register:type_name -> helmsmancontrol.Register
+	81,  // 21: helmsmancontrol.ControlMessage.error:type_name -> helmsmancontrol.ControlError
+	82,  // 22: helmsmancontrol.ControlMessage.heartbeat:type_name -> helmsmancontrol.Heartbeat
+	91,  // 23: helmsmancontrol.ControlMessage.dvr_start_request:type_name -> helmsmancontrol.DVRStartRequest
+	95,  // 24: helmsmancontrol.ControlMessage.dvr_progress:type_name -> helmsmancontrol.DVRProgress
+	96,  // 25: helmsmancontrol.ControlMessage.dvr_stopped:type_name -> helmsmancontrol.DVRStopped
+	97,  // 26: helmsmancontrol.ControlMessage.dvr_stop_request:type_name -> helmsmancontrol.DVRStopRequest
+	83,  // 27: helmsmancontrol.ControlMessage.mist_trigger:type_name -> helmsmancontrol.MistTrigger
+	85,  // 28: helmsmancontrol.ControlMessage.mist_trigger_response:type_name -> helmsmancontrol.MistTriggerResponse
+	86,  // 29: helmsmancontrol.ControlMessage.mist_trigger_ack:type_name -> helmsmancontrol.MistTriggerAck
+	179, // 30: helmsmancontrol.ControlMessage.config_seed:type_name -> helmsmancontrol.ConfigSeed
+	180, // 31: helmsmancontrol.ControlMessage.balancer_capability_update:type_name -> helmsmancontrol.BalancerCapabilityUpdate
+	181, // 32: helmsmancontrol.ControlMessage.config_seed_apply_result:type_name -> helmsmancontrol.ConfigSeedApplyResult
+	74,  // 33: helmsmancontrol.ControlMessage.artifact_deleted:type_name -> helmsmancontrol.ArtifactDeleted
+	108, // 34: helmsmancontrol.ControlMessage.clip_delete:type_name -> helmsmancontrol.ClipDeleteRequest
+	109, // 35: helmsmancontrol.ControlMessage.dvr_delete:type_name -> helmsmancontrol.DVRDeleteRequest
+	110, // 36: helmsmancontrol.ControlMessage.vod_delete:type_name -> helmsmancontrol.VodDeleteRequest
+	111, // 37: helmsmancontrol.ControlMessage.freeze_permission_request:type_name -> helmsmancontrol.FreezePermissionRequest
+	113, // 38: helmsmancontrol.ControlMessage.freeze_permission_response:type_name -> helmsmancontrol.FreezePermissionResponse
+	115, // 39: helmsmancontrol.ControlMessage.freeze_progress:type_name -> helmsmancontrol.FreezeProgress
+	117, // 40: helmsmancontrol.ControlMessage.can_delete_request:type_name -> helmsmancontrol.CanDeleteRequest
+	118, // 41: helmsmancontrol.ControlMessage.can_delete_response:type_name -> helmsmancontrol.CanDeleteResponse
+	123, // 42: helmsmancontrol.ControlMessage.sync_complete:type_name -> helmsmancontrol.SyncComplete
+	124, // 43: helmsmancontrol.ControlMessage.dtsh_sync_request:type_name -> helmsmancontrol.DtshSyncRequest
+	114, // 44: helmsmancontrol.ControlMessage.freeze_request:type_name -> helmsmancontrol.FreezeRequest
+	184, // 45: helmsmancontrol.ControlMessage.transcode_job_request:type_name -> helmsmancontrol.TranscodeJobRequest
+	185, // 46: helmsmancontrol.ControlMessage.transcode_job_progress:type_name -> helmsmancontrol.TranscodeJobProgress
+	186, // 47: helmsmancontrol.ControlMessage.transcode_job_complete:type_name -> helmsmancontrol.TranscodeJobComplete
+	187, // 48: helmsmancontrol.ControlMessage.processing_job_request:type_name -> helmsmancontrol.ProcessingJobRequest
+	189, // 49: helmsmancontrol.ControlMessage.processing_job_result:type_name -> helmsmancontrol.ProcessingJobResult
+	190, // 50: helmsmancontrol.ControlMessage.processing_job_progress:type_name -> helmsmancontrol.ProcessingJobProgress
+	170, // 51: helmsmancontrol.ControlMessage.processing_memory_reservation:type_name -> helmsmancontrol.ProcessingMemoryReservation
+	58,  // 52: helmsmancontrol.ControlMessage.stop_sessions_request:type_name -> helmsmancontrol.StopSessionsRequest
+	61,  // 53: helmsmancontrol.ControlMessage.invalidate_sessions_request:type_name -> helmsmancontrol.InvalidateSessionsRequest
+	52,  // 54: helmsmancontrol.ControlMessage.mode_change_request:type_name -> helmsmancontrol.ModeChangeRequest
+	67,  // 55: helmsmancontrol.ControlMessage.activate_push_targets:type_name -> helmsmancontrol.ActivatePushTargets
+	69,  // 56: helmsmancontrol.ControlMessage.deactivate_push_targets:type_name -> helmsmancontrol.DeactivatePushTargets
+	73,  // 57: helmsmancontrol.ControlMessage.push_target_status:type_name -> helmsmancontrol.PushTargetStatusReport
+	197, // 58: helmsmancontrol.ControlMessage.validate_edge_token_request:type_name -> helmsmancontrol.ValidateEdgeTokenRequest
+	198, // 59: helmsmancontrol.ControlMessage.validate_edge_token_response:type_name -> helmsmancontrol.ValidateEdgeTokenResponse
+	199, // 60: helmsmancontrol.ControlMessage.edge_mist_admin_session_request:type_name -> helmsmancontrol.EdgeMistAdminSessionRequest
+	200, // 61: helmsmancontrol.ControlMessage.edge_mist_admin_session_response:type_name -> helmsmancontrol.EdgeMistAdminSessionResponse
+	201, // 62: helmsmancontrol.ControlMessage.thumbnail_upload_request:type_name -> helmsmancontrol.ThumbnailUploadRequest
+	202, // 63: helmsmancontrol.ControlMessage.thumbnail_upload_response:type_name -> helmsmancontrol.ThumbnailUploadResponse
+	203, // 64: helmsmancontrol.ControlMessage.thumbnail_uploaded:type_name -> helmsmancontrol.ThumbnailUploaded
+	55,  // 65: helmsmancontrol.ControlMessage.desired_state_update:type_name -> helmsmancontrol.DesiredStateUpdate
+	57,  // 66: helmsmancontrol.ControlMessage.update_apply_result:type_name -> helmsmancontrol.UpdateApplyResult
+	98,  // 67: helmsmancontrol.ControlMessage.record_dvr_segment_request:type_name -> helmsmancontrol.RecordDVRSegmentRequest
+	99,  // 68: helmsmancontrol.ControlMessage.record_dvr_segment_response:type_name -> helmsmancontrol.RecordDVRSegmentResponse
+	100, // 69: helmsmancontrol.ControlMessage.mark_dvr_segment_uploaded:type_name -> helmsmancontrol.MarkDVRSegmentUploaded
+	101, // 70: helmsmancontrol.ControlMessage.dvr_segment_dropped:type_name -> helmsmancontrol.DVRSegmentDropped
+	102, // 71: helmsmancontrol.ControlMessage.evictable_segments_request:type_name -> helmsmancontrol.EvictableSegmentsRequest
+	103, // 72: helmsmancontrol.ControlMessage.evictable_segments_response:type_name -> helmsmancontrol.EvictableSegmentsResponse
+	104, // 73: helmsmancontrol.ControlMessage.retry_dvr_segment_upload:type_name -> helmsmancontrol.RetryDVRSegmentUpload
+	105, // 74: helmsmancontrol.ControlMessage.reclaim_dvr_segment:type_name -> helmsmancontrol.ReclaimDVRSegment
+	106, // 75: helmsmancontrol.ControlMessage.restore_local_segment_index_request:type_name -> helmsmancontrol.RestoreLocalSegmentIndexRequest
+	107, // 76: helmsmancontrol.ControlMessage.restore_local_segment_index_response:type_name -> helmsmancontrol.RestoreLocalSegmentIndexResponse
+	119, // 77: helmsmancontrol.ControlMessage.relay_resolve_request:type_name -> helmsmancontrol.RelayResolveRequest
+	120, // 78: helmsmancontrol.ControlMessage.relay_resolve_response:type_name -> helmsmancontrol.RelayResolveResponse
+	46,  // 79: helmsmancontrol.ControlMessage.apply_managed_stream:type_name -> helmsmancontrol.ApplyManagedStream
+	48,  // 80: helmsmancontrol.ControlMessage.retract_managed_stream:type_name -> helmsmancontrol.RetractManagedStream
+	50,  // 81: helmsmancontrol.ControlMessage.drain_stream_request:type_name -> helmsmancontrol.DrainStreamRequest
+	51,  // 82: helmsmancontrol.ControlMessage.drain_stream_response:type_name -> helmsmancontrol.DrainStreamResponse
+	121, // 83: helmsmancontrol.ControlMessage.authorize_relay_pull_request:type_name -> helmsmancontrol.AuthorizeRelayPullRequest
+	122, // 84: helmsmancontrol.ControlMessage.authorize_relay_pull_response:type_name -> helmsmancontrol.AuthorizeRelayPullResponse
+	71,  // 85: helmsmancontrol.ControlMessage.activate_push_targets_result:type_name -> helmsmancontrol.ActivatePushTargetsResult
+	70,  // 86: helmsmancontrol.ControlMessage.deactivate_push_targets_result:type_name -> helmsmancontrol.DeactivatePushTargetsResult
+	44,  // 87: helmsmancontrol.ControlMessage.going_away:type_name -> helmsmancontrol.GoingAway
+	45,  // 88: helmsmancontrol.ControlMessage.stream_transcode_degraded:type_name -> helmsmancontrol.StreamTranscodeDegraded
+	62,  // 89: helmsmancontrol.ControlMessage.playback_grant:type_name -> helmsmancontrol.PlaybackGrant
+	65,  // 90: helmsmancontrol.ControlMessage.playback_grant_request:type_name -> helmsmancontrol.PlaybackGrantRequest
+	66,  // 91: helmsmancontrol.ControlMessage.playback_grant_response:type_name -> helmsmancontrol.PlaybackGrantResponse
+	40,  // 92: helmsmancontrol.ControlMessage.control_capabilities:type_name -> helmsmancontrol.ControlCapabilities
+	43,  // 93: helmsmancontrol.ControlMessage.durable_delivery_ack:type_name -> helmsmancontrol.DurableDeliveryAck
+	41,  // 94: helmsmancontrol.ControlMessage.publisher_admission_session:type_name -> helmsmancontrol.PublisherAdmissionSession
+	60,  // 95: helmsmancontrol.ControlMessage.stop_sessions_result:type_name -> helmsmancontrol.StopSessionsResult
+	156, // 96: helmsmancontrol.ControlMessage.media_index_built:type_name -> helmsmancontrol.MediaIndexBuilt
+	93,  // 97: helmsmancontrol.ControlMessage.dvr_source_request:type_name -> helmsmancontrol.DVRSourceRequest
+	94,  // 98: helmsmancontrol.ControlMessage.dvr_source_response:type_name -> helmsmancontrol.DVRSourceResponse
+	39,  // 99: helmsmancontrol.ControlMessage.helmsman_restart_request:type_name -> helmsmancontrol.HelmsmanRestartRequest
+	37,  // 100: helmsmancontrol.ControlMessage.mist_package_proof_request:type_name -> helmsmancontrol.MistPackageProofRequest
+	35,  // 101: helmsmancontrol.ControlMessage.local_warmup_check_request:type_name -> helmsmancontrol.LocalWarmupCheckRequest
+	83,  // 102: helmsmancontrol.AdmitPublisherRequest.trigger:type_name -> helmsmancontrol.MistTrigger
+	47,  // 103: helmsmancontrol.ApplyManagedStream.placement_admission:type_name -> helmsmancontrol.ManagedStreamAdmission
+	226, // 104: helmsmancontrol.ManagedStreamAdmission.issued_at:type_name -> google.protobuf.Timestamp
+	226, // 105: helmsmancontrol.ManagedStreamAdmission.expires_at:type_name -> google.protobuf.Timestamp
+	49,  // 106: helmsmancontrol.RetractManagedStream.placement_retraction:type_name -> helmsmancontrol.ManagedStreamRetraction
+	226, // 107: helmsmancontrol.ManagedStreamRetraction.issued_at:type_name -> google.protobuf.Timestamp
+	226, // 108: helmsmancontrol.ManagedStreamRetraction.expires_at:type_name -> google.protobuf.Timestamp
+	10,  // 109: helmsmancontrol.ModeChangeRequest.requested_mode:type_name -> helmsmancontrol.NodeOperationalMode
+	54,  // 110: helmsmancontrol.DesiredStateUpdate.components:type_name -> helmsmancontrol.DesiredComponent
+	226, // 111: helmsmancontrol.DesiredStateUpdate.cordon_token_expires_at:type_name -> google.protobuf.Timestamp
+	38,  // 112: helmsmancontrol.ComponentApplyResult.mist_package_proof:type_name -> helmsmancontrol.MistPackageProof
+	56,  // 113: helmsmancontrol.UpdateApplyResult.components:type_name -> helmsmancontrol.ComponentApplyResult
+	226, // 114: helmsmancontrol.StopSessionsRequest.expires_at:type_name -> google.protobuf.Timestamp
+	59,  // 115: helmsmancontrol.StopSessionsRequest.targets:type_name -> helmsmancontrol.StopSessionsTarget
+	63,  // 116: helmsmancontrol.PlaybackGrant.policy:type_name -> helmsmancontrol.PlaybackGrantPolicy
+	226, // 117: helmsmancontrol.PlaybackGrant.valid_until:type_name -> google.protobuf.Timestamp
+	1,   // 118: helmsmancontrol.PlaybackGrantPolicy.kind:type_name -> helmsmancontrol.PlaybackGrantPolicyKind
+	64,  // 119: helmsmancontrol.PlaybackGrantPolicy.active_keys:type_name -> helmsmancontrol.PlaybackGrantKey
+	216, // 120: helmsmancontrol.PlaybackGrantPolicy.required_claims_json:type_name -> helmsmancontrol.PlaybackGrantPolicy.RequiredClaimsJsonEntry
+	62,  // 121: helmsmancontrol.PlaybackGrantResponse.grant:type_name -> helmsmancontrol.PlaybackGrant
+	68,  // 122: helmsmancontrol.ActivatePushTargets.targets:type_name -> helmsmancontrol.PushTargetSpec
+	72,  // 123: helmsmancontrol.DeactivatePushTargetsResult.targets:type_name -> helmsmancontrol.PushTargetConvergence
+	72,  // 124: helmsmancontrol.ActivatePushTargetsResult.targets:type_name -> helmsmancontrol.PushTargetConvergence
+	3,   // 125: helmsmancontrol.PushTargetConvergence.reason:type_name -> helmsmancontrol.RestreamReason
+	2,   // 126: helmsmancontrol.PushTargetStatusReport.state:type_name -> helmsmancontrol.RestreamState
+	3,   // 127: helmsmancontrol.PushTargetStatusReport.reason:type_name -> helmsmancontrol.RestreamReason
+	79,  // 128: helmsmancontrol.Register.fingerprint:type_name -> helmsmancontrol.NodeFingerprint
+	10,  // 129: helmsmancontrol.Register.requested_mode:type_name -> helmsmancontrol.NodeOperationalMode
+	78,  // 130: helmsmancontrol.Register.applied_managed_streams:type_name -> helmsmancontrol.AppliedManagedStream
+	226, // 131: helmsmancontrol.Register.node_identity_proof_issued_at:type_name -> google.protobuf.Timestamp
+	77,  // 132: helmsmancontrol.Register.live_ingest_generations:type_name -> helmsmancontrol.LiveIngestGeneration
+	76,  // 133: helmsmancontrol.Register.live_source_buffers:type_name -> helmsmancontrol.LiveSourceBuffer
+	47,  // 134: helmsmancontrol.AppliedManagedStream.placement_admission:type_name -> helmsmancontrol.ManagedStreamAdmission
+	14,  // 135: helmsmancontrol.ClipPullRequest.source_kind:type_name -> helmsmancontrol.ClipPullRequest.SourceKind
+	78,  // 136: helmsmancontrol.Heartbeat.applied_managed_streams:type_name -> helmsmancontrol.AppliedManagedStream
+	77,  // 137: helmsmancontrol.Heartbeat.live_ingest_generations:type_name -> helmsmancontrol.LiveIngestGeneration
+	126, // 138: helmsmancontrol.MistTrigger.push_rewrite:type_name -> helmsmancontrol.PushRewriteTrigger
+	127, // 139: helmsmancontrol.MistTrigger.play_rewrite:type_name -> helmsmancontrol.ViewerResolveTrigger
+	128, // 140: helmsmancontrol.MistTrigger.stream_source:type_name -> helmsmancontrol.StreamSourceTrigger
+	130, // 141: helmsmancontrol.MistTrigger.push_out_start:type_name -> helmsmancontrol.PushOutStartTrigger
+	131, // 142: helmsmancontrol.MistTrigger.push_end:type_name -> helmsmancontrol.PushEndTrigger
+	133, // 143: helmsmancontrol.MistTrigger.viewer_connect:type_name -> helmsmancontrol.ViewerConnectTrigger
+	134, // 144: helmsmancontrol.MistTrigger.viewer_disconnect:type_name -> helmsmancontrol.ViewerDisconnectTrigger
+	136, // 145: helmsmancontrol.MistTrigger.stream_buffer:type_name -> helmsmancontrol.StreamBufferTrigger
+	137, // 146: helmsmancontrol.MistTrigger.stream_end:type_name -> helmsmancontrol.StreamEndTrigger
+	138, // 147: helmsmancontrol.MistTrigger.track_list:type_name -> helmsmancontrol.StreamTrackListTrigger
+	140, // 148: helmsmancontrol.MistTrigger.recording_complete:type_name -> helmsmancontrol.RecordingCompleteTrigger
+	142, // 149: helmsmancontrol.MistTrigger.stream_lifecycle_update:type_name -> helmsmancontrol.StreamLifecycleUpdate
+	146, // 150: helmsmancontrol.MistTrigger.client_lifecycle_update:type_name -> helmsmancontrol.ClientLifecycleUpdate
+	152, // 151: helmsmancontrol.MistTrigger.node_lifecycle_update:type_name -> helmsmancontrol.NodeLifecycleUpdate
+	158, // 152: helmsmancontrol.MistTrigger.load_balancing_data:type_name -> helmsmancontrol.LoadBalancingData
+	159, // 153: helmsmancontrol.MistTrigger.clip_lifecycle_data:type_name -> helmsmancontrol.ClipLifecycleData
+	160, // 154: helmsmancontrol.MistTrigger.dvr_lifecycle_data:type_name -> helmsmancontrol.DVRLifecycleData
+	87,  // 155: helmsmancontrol.MistTrigger.storage_snapshot:type_name -> helmsmancontrol.StorageSnapshot
+	125, // 156: helmsmancontrol.MistTrigger.storage_lifecycle_data:type_name -> helmsmancontrol.StorageLifecycleData
+	141, // 157: helmsmancontrol.MistTrigger.recording_segment:type_name -> helmsmancontrol.RecordingSegmentTrigger
+	167, // 158: helmsmancontrol.MistTrigger.process_billing:type_name -> helmsmancontrol.ProcessBillingEvent
+	161, // 159: helmsmancontrol.MistTrigger.vod_lifecycle_data:type_name -> helmsmancontrol.VodLifecycleData
+	191, // 160: helmsmancontrol.MistTrigger.api_request_batch:type_name -> helmsmancontrol.APIRequestBatch
+	162, // 161: helmsmancontrol.MistTrigger.message_lifecycle_data:type_name -> helmsmancontrol.MessageLifecycleData
+	163, // 162: helmsmancontrol.MistTrigger.federation_event_data:type_name -> helmsmancontrol.FederationEventData
+	129, // 163: helmsmancontrol.MistTrigger.stream_process:type_name -> helmsmancontrol.StreamProcessTrigger
+	147, // 164: helmsmancontrol.MistTrigger.client_lifecycle_batch:type_name -> helmsmancontrol.ClientLifecycleBatch
+	84,  // 165: helmsmancontrol.MistTrigger.raw_mist_webhook:type_name -> helmsmancontrol.RawMistWebhookTrigger
+	132, // 166: helmsmancontrol.MistTrigger.push_input_close:type_name -> helmsmancontrol.PushInputCloseTrigger
+	149, // 167: helmsmancontrol.MistTrigger.playback_boot_trace:type_name -> helmsmancontrol.PlaybackBootTrace
+	150, // 168: helmsmancontrol.MistTrigger.playback_session_qoe:type_name -> helmsmancontrol.PlaybackSessionQoe
+	143, // 169: helmsmancontrol.MistTrigger.ingest_runtime_absent:type_name -> helmsmancontrol.IngestRuntimeAbsent
+	73,  // 170: helmsmancontrol.MistTrigger.restream_status:type_name -> helmsmancontrol.PushTargetStatusReport
+	144, // 171: helmsmancontrol.MistTrigger.ingest_admission_abandoned:type_name -> helmsmancontrol.IngestAdmissionAbandoned
+	226, // 172: helmsmancontrol.MistTrigger.publisher_deadline:type_name -> google.protobuf.Timestamp
+	6,   // 173: helmsmancontrol.MistTriggerResponse.error_code:type_name -> helmsmancontrol.IngestErrorCode
+	4,   // 174: helmsmancontrol.MistTriggerResponse.action:type_name -> helmsmancontrol.MistTriggerAction
+	5,   // 175: helmsmancontrol.MistTriggerAck.error_code:type_name -> helmsmancontrol.TriggerAckErrorCode
+	164, // 176: helmsmancontrol.StorageSnapshot.capabilities:type_name -> helmsmancontrol.NodeCapabilities
+	88,  // 177: helmsmancontrol.StorageSnapshot.usage:type_name -> helmsmancontrol.TenantStorageUsage
+	92,  // 178: helmsmancontrol.DVRStartRequest.config:type_name -> helmsmancontrol.DVRConfig
+	7,   // 179: helmsmancontrol.DVRStopped.source_state:type_name -> helmsmancontrol.DVRSourceState
+	116, // 180: helmsmancontrol.RetryDVRSegmentUpload.segments:type_name -> helmsmancontrol.DVRSegmentRef
+	116, // 181: helmsmancontrol.RestoreLocalSegmentIndexResponse.segments:type_name -> helmsmancontrol.DVRSegmentRef
+	112, // 182: helmsmancontrol.FreezePermissionResponse.multipart:type_name -> helmsmancontrol.MultipartFreeze
+	217, // 183: helmsmancontrol.FreezeRequest.segment_urls:type_name -> helmsmancontrol.FreezeRequest.SegmentUrlsEntry
+	112, // 184: helmsmancontrol.FreezeRequest.multipart:type_name -> helmsmancontrol.MultipartFreeze
+	15,  // 185: helmsmancontrol.RelayResolveRequest.hint:type_name -> helmsmancontrol.RelayResolveRequest.RelayHint
+	9,   // 186: helmsmancontrol.RelayResolveResponse.state:type_name -> helmsmancontrol.AssetState
+	16,  // 187: helmsmancontrol.RelayResolveResponse.policy_hint:type_name -> helmsmancontrol.RelayResolveResponse.CacheDecisionHint
+	17,  // 188: helmsmancontrol.StorageLifecycleData.action:type_name -> helmsmancontrol.StorageLifecycleData.Action
+	18,  // 189: helmsmancontrol.StorageLifecycleData.reason:type_name -> helmsmancontrol.StorageLifecycleData.CacheFailureReason
+	24,  // 190: helmsmancontrol.PushRewriteTrigger.publisher_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 191: helmsmancontrol.PushRewriteTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 192: helmsmancontrol.ViewerResolveTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 193: helmsmancontrol.ViewerResolveTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 194: helmsmancontrol.ViewerConnectTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 195: helmsmancontrol.ViewerConnectTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 196: helmsmancontrol.ViewerDisconnectTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 197: helmsmancontrol.ViewerDisconnectTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	135, // 198: helmsmancontrol.ViewerDisconnectTrigger.stream_times:type_name -> helmsmancontrol.SessionTimeShare
+	135, // 199: helmsmancontrol.ViewerDisconnectTrigger.connector_times:type_name -> helmsmancontrol.SessionTimeShare
+	135, // 200: helmsmancontrol.ViewerDisconnectTrigger.host_times:type_name -> helmsmancontrol.SessionTimeShare
+	173, // 201: helmsmancontrol.StreamBufferTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
+	173, // 202: helmsmancontrol.StreamTrackListTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
+	173, // 203: helmsmancontrol.RecordingCompleteTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
+	139, // 204: helmsmancontrol.RecordingCompleteTrigger.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
+	145, // 205: helmsmancontrol.StreamLifecycleUpdate.process_observation:type_name -> helmsmancontrol.MistStreamProcessObservation
+	142, // 206: helmsmancontrol.IngestRuntimeAbsent.lifecycle:type_name -> helmsmancontrol.StreamLifecycleUpdate
+	146, // 207: helmsmancontrol.ClientLifecycleBatch.samples:type_name -> helmsmancontrol.ClientLifecycleUpdate
+	148, // 208: helmsmancontrol.PlaybackBootTrace.resources:type_name -> helmsmancontrol.PlaybackBootResource
+	229, // 209: helmsmancontrol.NodeBandwidthCapacity.egress_source:type_name -> helmsmancontrol.BandwidthBudgetSource
+	229, // 210: helmsmancontrol.NodeBandwidthCapacity.ingress_source:type_name -> helmsmancontrol.BandwidthBudgetSource
+	164, // 211: helmsmancontrol.NodeLifecycleUpdate.capabilities:type_name -> helmsmancontrol.NodeCapabilities
+	168, // 212: helmsmancontrol.NodeLifecycleUpdate.storage:type_name -> helmsmancontrol.StorageInfo
+	171, // 213: helmsmancontrol.NodeLifecycleUpdate.limits:type_name -> helmsmancontrol.NodeLimits
+	218, // 214: helmsmancontrol.NodeLifecycleUpdate.streams:type_name -> helmsmancontrol.NodeLifecycleUpdate.StreamsEntry
+	174, // 215: helmsmancontrol.NodeLifecycleUpdate.artifacts:type_name -> helmsmancontrol.StoredArtifact
+	53,  // 216: helmsmancontrol.NodeLifecycleUpdate.component_versions:type_name -> helmsmancontrol.EdgeComponentVersion
+	10,  // 217: helmsmancontrol.NodeLifecycleUpdate.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
+	157, // 218: helmsmancontrol.NodeLifecycleUpdate.provisioned_config:type_name -> helmsmancontrol.EdgeProvisionedConfig
+	229, // 219: helmsmancontrol.NodeLifecycleUpdate.budget_source:type_name -> helmsmancontrol.BandwidthBudgetSource
+	230, // 220: helmsmancontrol.NodeLifecycleUpdate.observed_source:type_name -> helmsmancontrol.ObservedSource
+	155, // 221: helmsmancontrol.NodeLifecycleUpdate.media_index_rules:type_name -> helmsmancontrol.MediaIndexRule
+	154, // 222: helmsmancontrol.NodeLifecycleUpdate.host_facts:type_name -> helmsmancontrol.EdgeHostFacts
+	38,  // 223: helmsmancontrol.NodeLifecycleUpdate.mist_package_proof:type_name -> helmsmancontrol.MistPackageProof
+	36,  // 224: helmsmancontrol.NodeLifecycleUpdate.local_warmup_check:type_name -> helmsmancontrol.LocalWarmupCheck
+	153, // 225: helmsmancontrol.NodeLifecycleUpdate.delivery_health:type_name -> helmsmancontrol.NodeDeliveryHealth
+	219, // 226: helmsmancontrol.EdgeHostFacts.mist_sandbox_env:type_name -> helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
+	24,  // 227: helmsmancontrol.LoadBalancingData.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 228: helmsmancontrol.LoadBalancingData.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	19,  // 229: helmsmancontrol.ClipLifecycleData.stage:type_name -> helmsmancontrol.ClipLifecycleData.Stage
+	139, // 230: helmsmancontrol.ClipLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
+	20,  // 231: helmsmancontrol.DVRLifecycleData.status:type_name -> helmsmancontrol.DVRLifecycleData.Status
+	21,  // 232: helmsmancontrol.VodLifecycleData.status:type_name -> helmsmancontrol.VodLifecycleData.Status
+	139, // 233: helmsmancontrol.VodLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
+	22,  // 234: helmsmancontrol.MessageLifecycleData.event_type:type_name -> helmsmancontrol.MessageLifecycleData.EventType
+	11,  // 235: helmsmancontrol.FederationEventData.event_type:type_name -> helmsmancontrol.FederationEventType
+	220, // 236: helmsmancontrol.ProcessMeterQuantity.dimensions:type_name -> helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
+	166, // 237: helmsmancontrol.ProcessBillingEvent.meter_quantities:type_name -> helmsmancontrol.ProcessMeterQuantity
+	169, // 238: helmsmancontrol.NodeLimits.processing_classes:type_name -> helmsmancontrol.ProcessingClassCapacity
+	12,  // 239: helmsmancontrol.StoredArtifact.artifact_type:type_name -> helmsmancontrol.ArtifactEvent.ArtifactType
+	23,  // 240: helmsmancontrol.StoredArtifact.role:type_name -> helmsmancontrol.StoredArtifact.Role
+	221, // 241: helmsmancontrol.StreamProcess.extra:type_name -> helmsmancontrol.StreamProcess.ExtraEntry
+	175, // 242: helmsmancontrol.StreamDef.processes:type_name -> helmsmancontrol.StreamProcess
+	176, // 243: helmsmancontrol.StreamTemplate.def:type_name -> helmsmancontrol.StreamDef
+	177, // 244: helmsmancontrol.ConfigSeed.templates:type_name -> helmsmancontrol.StreamTemplate
+	10,  // 245: helmsmancontrol.ConfigSeed.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
+	178, // 246: helmsmancontrol.ConfigSeed.tls:type_name -> helmsmancontrol.TLSCertBundle
+	182, // 247: helmsmancontrol.ConfigSeed.site:type_name -> helmsmancontrol.SiteConfig
+	231, // 248: helmsmancontrol.ConfigSeed.telemetry:type_name -> common.EdgeTelemetryConfig
+	178, // 249: helmsmancontrol.ConfigSeed.tls_bundles:type_name -> helmsmancontrol.TLSCertBundle
+	151, // 250: helmsmancontrol.ConfigSeed.capacity:type_name -> helmsmancontrol.NodeBandwidthCapacity
+	170, // 251: helmsmancontrol.ConfigSeed.processing_memory_reservation:type_name -> helmsmancontrol.ProcessingMemoryReservation
+	226, // 252: helmsmancontrol.ConfigSeedApplyResult.applied_at:type_name -> google.protobuf.Timestamp
+	222, // 253: helmsmancontrol.ConfigSeedApplyResult.bundle_versions:type_name -> helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
+	183, // 254: helmsmancontrol.TranscodeJobRequest.profiles:type_name -> helmsmancontrol.TranscodeProfile
+	223, // 255: helmsmancontrol.ProcessingJobRequest.params:type_name -> helmsmancontrol.ProcessingJobRequest.ParamsEntry
+	188, // 256: helmsmancontrol.ProcessingJobRequest.source_segments:type_name -> helmsmancontrol.DVRChapterSegmentRef
+	224, // 257: helmsmancontrol.ProcessingJobResult.outputs:type_name -> helmsmancontrol.ProcessingJobResult.OutputsEntry
+	173, // 258: helmsmancontrol.ProcessingJobResult.tracks:type_name -> helmsmancontrol.StreamTrack
+	196, // 259: helmsmancontrol.APIRequestBatch.aggregates:type_name -> helmsmancontrol.APIRequestAggregate
+	193, // 260: helmsmancontrol.APIAuthFailureBatch.aggregates:type_name -> helmsmancontrol.APIAuthFailureAggregate
+	195, // 261: helmsmancontrol.IngestRefusalBatch.aggregates:type_name -> helmsmancontrol.IngestRefusalAggregate
+	225, // 262: helmsmancontrol.ThumbnailUploadResponse.uploads:type_name -> helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
+	226, // 263: helmsmancontrol.GatewayTelemetryEvent.timestamp:type_name -> google.protobuf.Timestamp
+	206, // 264: helmsmancontrol.GatewayTelemetryEvent.discovery:type_name -> helmsmancontrol.OrchestratorDiscoveryObserved
+	207, // 265: helmsmancontrol.GatewayTelemetryEvent.state:type_name -> helmsmancontrol.OrchestratorStateUpdate
+	209, // 266: helmsmancontrol.GatewayTelemetryEvent.transcode:type_name -> helmsmancontrol.OrchestratorTranscodeOutcome
+	212, // 267: helmsmancontrol.GatewayTelemetryEvent.ai:type_name -> helmsmancontrol.OrchestratorAIOutcome
+	213, // 268: helmsmancontrol.GatewayTelemetryEvent.decision:type_name -> helmsmancontrol.OrchestratorCandidateDecision
+	214, // 269: helmsmancontrol.GatewayTelemetryEvent.segment_result:type_name -> helmsmancontrol.OrchestratorSegmentResult
+	215, // 270: helmsmancontrol.GatewayTelemetryEvent.observer_report:type_name -> helmsmancontrol.OrchestratorObserverReport
+	226, // 271: helmsmancontrol.OrchestratorVantageGeo.geo_resolved_at:type_name -> google.protobuf.Timestamp
+	205, // 272: helmsmancontrol.OrchestratorDiscoveryObserved.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
+	205, // 273: helmsmancontrol.OrchestratorStateUpdate.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
+	208, // 274: helmsmancontrol.OrchestratorStateUpdate.capability_price_entries:type_name -> helmsmancontrol.OrchestratorCapabilityPriceEntry
+	211, // 275: helmsmancontrol.OrchestratorTranscodeOutcome.accounting:type_name -> helmsmancontrol.OrchestratorAttemptAccounting
+	210, // 276: helmsmancontrol.OrchestratorAttemptAccounting.service_charge:type_name -> helmsmancontrol.NetworkAmount
+	210, // 277: helmsmancontrol.OrchestratorAttemptAccounting.ticket_credit_sent:type_name -> helmsmancontrol.NetworkAmount
+	172, // 278: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry.value:type_name -> helmsmancontrol.StreamData
+	34,  // 279: helmsmancontrol.HelmsmanControl.Connect:input_type -> helmsmancontrol.ControlMessage
+	89,  // 280: helmsmancontrol.HelmsmanControl.ResolveClipHash:input_type -> helmsmancontrol.ClipHashRequest
+	42,  // 281: helmsmancontrol.HelmsmanControl.AdmitPublisher:input_type -> helmsmancontrol.AdmitPublisherRequest
+	83,  // 282: helmsmancontrol.DecklogService.SendEvent:input_type -> helmsmancontrol.MistTrigger
+	25,  // 283: helmsmancontrol.DecklogService.SendServiceEvent:input_type -> helmsmancontrol.ServiceEvent
+	204, // 284: helmsmancontrol.DecklogService.SendGatewayTelemetry:input_type -> helmsmancontrol.GatewayTelemetryEvent
+	232, // 285: helmsmancontrol.DecklogService.PublishDomainEvents:input_type -> frameworks.events.DomainEventBatch
+	34,  // 286: helmsmancontrol.HelmsmanControl.Connect:output_type -> helmsmancontrol.ControlMessage
+	90,  // 287: helmsmancontrol.HelmsmanControl.ResolveClipHash:output_type -> helmsmancontrol.ClipHashResponse
+	85,  // 288: helmsmancontrol.HelmsmanControl.AdmitPublisher:output_type -> helmsmancontrol.MistTriggerResponse
+	233, // 289: helmsmancontrol.DecklogService.SendEvent:output_type -> google.protobuf.Empty
+	233, // 290: helmsmancontrol.DecklogService.SendServiceEvent:output_type -> google.protobuf.Empty
+	233, // 291: helmsmancontrol.DecklogService.SendGatewayTelemetry:output_type -> google.protobuf.Empty
+	234, // 292: helmsmancontrol.DecklogService.PublishDomainEvents:output_type -> frameworks.events.PublishDomainEventsResponse
+	286, // [286:293] is the sub-list for method output_type
+	279, // [279:286] is the sub-list for method input_type
+	279, // [279:279] is the sub-list for extension type_name
+	279, // [279:279] is the sub-list for extension extendee
+	0,   // [0:279] is the sub-list for field type_name
 }
 
 func init() { file_ipc_proto_init() }
@@ -29610,12 +29293,11 @@ func file_ipc_proto_init() {
 		(*ControlMessage_HelmsmanRestartRequest)(nil),
 		(*ControlMessage_MistPackageProofRequest)(nil),
 		(*ControlMessage_LocalWarmupCheckRequest)(nil),
-		(*ControlMessage_HostProfile)(nil),
 	}
-	file_ipc_proto_msgTypes[53].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[57].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[58].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[61].OneofWrappers = []any{
+	file_ipc_proto_msgTypes[51].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[55].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[56].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[59].OneofWrappers = []any{
 		(*MistTrigger_PushRewrite)(nil),
 		(*MistTrigger_PlayRewrite)(nil),
 		(*MistTrigger_StreamSource)(nil),
@@ -29651,45 +29333,45 @@ func file_ipc_proto_init() {
 		(*MistTrigger_RestreamStatus)(nil),
 		(*MistTrigger_IngestAdmissionAbandoned)(nil),
 	}
-	file_ipc_proto_msgTypes[65].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[75].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[63].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[73].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[99].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[101].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[102].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[103].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[104].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[105].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[106].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[107].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[108].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[109].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[110].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[111].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[112].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[113].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[114].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[115].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[116].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[117].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[118].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[119].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[120].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[121].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[122].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[123].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[124].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[125].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[126].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[127].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[128].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[130].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[132].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[134].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[135].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[136].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[137].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[138].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[139].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[140].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[141].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[145].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[143].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[148].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[149].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[150].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[151].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[152].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[167].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[182].OneofWrappers = []any{
+	file_ipc_proto_msgTypes[165].OneofWrappers = []any{}
+	file_ipc_proto_msgTypes[180].OneofWrappers = []any{
 		(*GatewayTelemetryEvent_Discovery)(nil),
 		(*GatewayTelemetryEvent_State)(nil),
 		(*GatewayTelemetryEvent_Transcode)(nil),
@@ -29703,8 +29385,8 @@ func file_ipc_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ipc_proto_rawDesc), len(file_ipc_proto_rawDesc)),
-			NumEnums:      25,
-			NumMessages:   204,
+			NumEnums:      24,
+			NumMessages:   202,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

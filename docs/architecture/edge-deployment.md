@@ -139,19 +139,6 @@ Foghorn never connects to an address the node relay guard refuses: a private add
 
 Foghorn runs an edge release reconciler against Quartermaster's `cluster_release_targets`. It resolves the target release row, diffs **per-component** desired versions against `foghorn.node_components`, and pushes direct Helmsman/Caddy updates over the existing Helmsman stream. The diff is per-component, not row-level: a new release whose row-level `EdgeRelease.Version` advances but whose per-component `service_version` strings are unchanged (because those components carried forward — see `docs/architecture/build-and-packaging.md`) does not roll any edge node.
 
-The same reconciler delivers the edge host profile (resolver multicast policy,
-source-port range and reservations) to every node whose Helmsman registered
-with `Register.host_profile`, from the replica holding the node's connection,
-while the cluster's target is not paused. A root helper on the edge host
-applies it, and Helmsman reports its status in every lifecycle update; Foghorn
-returns it as `NodeHostProfile` in node health and rollout status. Host profile
-convergence is reported apart from the release: an edge at the target release
-with its profile pending is converged for the release, and `cluster edges
-rollout status` prints a separate host profile verdict. An edge provisioned
-before the helper existed reports `unsupported` (`helper_missing`) until one
-`frameworks edge provision` installs it. See
-[Edge host profile](os-tuning.md#edge-host-profile).
-
 That in-band update path exists only after Helmsman has passed Foghorn's minimum
 control-protocol check. An edge below the minimum is rejected before its control
 connection is published, so it cannot receive an updater command over that
@@ -418,10 +405,6 @@ Data comes from Helmsman's in-memory state (already tracked from polling and tri
 - `api_sidecar/internal/updater/procctl*.go` — systemd/launchd/s6 service-control seam
 - `ansible/collections/ansible_collections/frameworks/infra/roles/edge/` — container/native edge role
 - `cli/internal/preflight/preflight.go` — `HasServiceManager()`, OS-aware checks
-- `pkg/edgehostprofile/` — the edge host profile and its convergence states
-- `api_sidecar/internal/hostprofile/` — Helmsman's host profile spool and status, and the root helper
-- `api_balancing/internal/control/host_profile.go`, `api_balancing/internal/orchestrator/host_profile.go` — host profile delivery
-- `cli/cmd/edge_host_profile.go` — doctor check, diagnose and rollout status rendering
 
 ## Gotchas
 

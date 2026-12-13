@@ -217,20 +217,6 @@
 # compose_stack renders the compose file; a different file (a new image
 # digest, env layout, or volume) recreates the edge container on apply.
 # prepare.yml read the deployed file.
-# Linux container edges share the host's network namespace, so the helper on
-# the host applies the profile Helmsman spools into the state bind. It runs
-# before compose so the status directory exists for its read-only bind. An
-# install without a release version has no pinned Helmsman artifact; its
-# edge then reports the helper as missing.
-- name: Install the host profile helper
-  ansible.builtin.import_tasks: host-profile.yml
-  vars:
-    edge_host_profile_spool: "{{ edge_base_dir }}/state/host-profile/desired.json"
-  when:
-    - edge_container_flavor | default('linux') == 'linux'
-    - ansible_facts.service_mgr == 'systemd'
-    - edge_helmsman_artifact_url | length > 0
-
 - name: Detect edge compose file drift
   ansible.builtin.debug:
     msg: The edge compose file differs from the deployed one

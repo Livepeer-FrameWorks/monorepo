@@ -77,9 +77,6 @@ type edgeNodeRollout struct {
 	// MistProof is the node's newest check of its installed MistServer; nil
 	// from a Helmsman or Foghorn that does not report one.
 	MistProof *foghorncontrolpb.NodeMistPackageProof `json:"mist_package_proof,omitempty"`
-	// HostProfile is the node's host profile convergence, apart from its
-	// release; nil from a Foghorn that predates host profiles.
-	HostProfile *foghorncontrolpb.NodeHostProfile `json:"host_profile,omitempty"`
 }
 
 // mistProofFails reports whether the installed MistServer did not match its
@@ -216,16 +213,15 @@ func (o edgeRolloutOutcome) settled() bool {
 // when some components already moved.
 func evaluateEdgeNode(exp edgeRolloutExpectation, status *foghorncontrolpb.NodeUpdateStatus) edgeNodeRollout {
 	node := edgeNodeRollout{
-		ClusterID:   exp.ClusterID,
-		NodeID:      status.GetNodeId(),
-		Phase:       status.GetPhase(),
-		LastError:   status.GetLastError(),
-		Deadline:    status.GetPhaseDeadline(),
-		Reported:    true,
-		Connected:   status.GetConnected(),
-		Attempt:     status.GetAttempt(),
-		MistProof:   status.GetMistPackageProof(),
-		HostProfile: status.GetHostProfile(),
+		ClusterID: exp.ClusterID,
+		NodeID:    status.GetNodeId(),
+		Phase:     status.GetPhase(),
+		LastError: status.GetLastError(),
+		Deadline:  status.GetPhaseDeadline(),
+		Reported:  true,
+		Connected: status.GetConnected(),
+		Attempt:   status.GetAttempt(),
+		MistProof: status.GetMistPackageProof(),
 	}
 	reported := map[string]string{}
 	for _, cv := range status.GetComponentVersions() {
@@ -418,9 +414,6 @@ func renderEdgeRollout(w io.Writer, outcome edgeRolloutOutcome) {
 			if node.MistProof != nil {
 				line += " mist_proof=" + mistProofText(node.MistProof)
 			}
-			if node.HostProfile != nil {
-				line += " host_profile=" + hostProfileText(node.HostProfile)
-			}
 			if len(node.Behind) > 0 {
 				line += " behind=[" + strings.Join(node.Behind, ", ") + "]"
 			}
@@ -442,55 +435,11 @@ func pausedSuffix(paused bool) string {
 	return ""
 }
 
-// hostProfileSummary is the host profile verdict over the reported nodes,
-// kept apart from the release verdict: a node can run the target release with
-// its host profile still pending, and the release never claims it. Empty
-// when no node reported a host profile.
-func (o edgeRolloutOutcome) hostProfileSummary() (string, bool) {
-	total, applied := 0, 0
-	byState := map[string]int{}
-	var revision uint32
-	for _, cluster := range o.Clusters {
-		for _, node := range cluster.Nodes {
-			if node.HostProfile == nil {
-				continue
-			}
-			total++
-			revision = max(revision, node.HostProfile.GetDesiredRevision())
-			if node.HostProfile.GetState() == "applied" {
-				applied++
-				continue
-			}
-			byState[node.HostProfile.GetState()]++
-		}
-	}
-	if total == 0 {
-		return "", true
-	}
-	text := fmt.Sprintf("Host profile revision %d applied on %d/%d edge(s)", revision, applied, total)
-	if applied == total {
-		return text, true
-	}
-	states := make([]string, 0, len(byState))
-	for state, n := range byState {
-		states = append(states, fmt.Sprintf("%d %s", n, state))
-	}
-	sort.Strings(states)
-	return text + " (" + strings.Join(states, ", ") + "); `frameworks cluster doctor` shows why", false
-}
-
 // reportEdgeRollout renders the outcome and its verdict. It returns an error
 // only when a node failed its update; an unconverged fleet is a warning that
 // names the command to follow up with.
 func reportEdgeRollout(w io.Writer, outcome edgeRolloutOutcome, waited time.Duration) error {
 	renderEdgeRollout(w, outcome)
-	if summary, converged := outcome.hostProfileSummary(); summary != "" {
-		if converged {
-			ux.Success(w, summary)
-		} else {
-			ux.Warn(w, summary)
-		}
-	}
 	failed := outcome.count(edgeNodeFailed)
 	if failed > 0 {
 		ux.Fail(w, fmt.Sprintf("Edge rollout failed on %d node(s); inspect with `%s` and the Foghorn logs", failed, edgeRolloutStatusCommand))

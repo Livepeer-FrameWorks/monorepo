@@ -875,9 +875,7 @@ type GetNodeHealthResponse struct {
 	EgressReservedMbps            float64                               `protobuf:"fixed64,29,opt,name=egress_reserved_mbps,json=egressReservedMbps,proto3" json:"egress_reserved_mbps,omitempty"`
 	ObservedSource                capacity_values.ObservedSource        `protobuf:"varint,30,opt,name=observed_source,json=observedSource,proto3,enum=helmsmancontrol.ObservedSource" json:"observed_source,omitempty"`
 	// Host facts the node's Helmsman last reported; unset when it reports none.
-	HostFacts *NodeHostFacts `protobuf:"bytes,31,opt,name=host_facts,json=hostFacts,proto3" json:"host_facts,omitempty"`
-	// The node's host profile against the profile this Foghorn delivers.
-	HostProfile   *NodeHostProfile `protobuf:"bytes,32,opt,name=host_profile,json=hostProfile,proto3" json:"host_profile,omitempty"`
+	HostFacts     *NodeHostFacts `protobuf:"bytes,31,opt,name=host_facts,json=hostFacts,proto3" json:"host_facts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1129,120 +1127,6 @@ func (x *GetNodeHealthResponse) GetHostFacts() *NodeHostFacts {
 	return nil
 }
 
-func (x *GetNodeHealthResponse) GetHostProfile() *NodeHostProfile {
-	if x != nil {
-		return x.HostProfile
-	}
-	return nil
-}
-
-// NodeHostProfile compares the host profile revision a Foghorn delivers with
-// what the node's helper reports.
-type NodeHostProfile struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The revision this Foghorn delivers.
-	DesiredRevision uint32 `protobuf:"varint,1,opt,name=desired_revision,json=desiredRevision,proto3" json:"desired_revision,omitempty"`
-	// The revision the node last received, and the newest its helper applied.
-	NodeDesiredRevision uint32 `protobuf:"varint,2,opt,name=node_desired_revision,json=nodeDesiredRevision,proto3" json:"node_desired_revision,omitempty"`
-	AppliedRevision     uint32 `protobuf:"varint,3,opt,name=applied_revision,json=appliedRevision,proto3" json:"applied_revision,omitempty"`
-	// applied, pending, failed, unsupported, or not_reported (a Helmsman that
-	// does not report host profiles, or no report yet).
-	State string `protobuf:"bytes,4,opt,name=state,proto3" json:"state,omitempty"`
-	// helmsmancontrol.EdgeHostProfileStatus.reason and detail.
-	Reason         string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
-	Detail         string `protobuf:"bytes,6,opt,name=detail,proto3" json:"detail,omitempty"`
-	HelperVersion  string `protobuf:"bytes,7,opt,name=helper_version,json=helperVersion,proto3" json:"helper_version,omitempty"`
-	ReportedAtUnix int64  `protobuf:"varint,8,opt,name=reported_at_unix,json=reportedAtUnix,proto3" json:"reported_at_unix,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
-}
-
-func (x *NodeHostProfile) Reset() {
-	*x = NodeHostProfile{}
-	mi := &file_foghorn_control_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *NodeHostProfile) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*NodeHostProfile) ProtoMessage() {}
-
-func (x *NodeHostProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use NodeHostProfile.ProtoReflect.Descriptor instead.
-func (*NodeHostProfile) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *NodeHostProfile) GetDesiredRevision() uint32 {
-	if x != nil {
-		return x.DesiredRevision
-	}
-	return 0
-}
-
-func (x *NodeHostProfile) GetNodeDesiredRevision() uint32 {
-	if x != nil {
-		return x.NodeDesiredRevision
-	}
-	return 0
-}
-
-func (x *NodeHostProfile) GetAppliedRevision() uint32 {
-	if x != nil {
-		return x.AppliedRevision
-	}
-	return 0
-}
-
-func (x *NodeHostProfile) GetState() string {
-	if x != nil {
-		return x.State
-	}
-	return ""
-}
-
-func (x *NodeHostProfile) GetReason() string {
-	if x != nil {
-		return x.Reason
-	}
-	return ""
-}
-
-func (x *NodeHostProfile) GetDetail() string {
-	if x != nil {
-		return x.Detail
-	}
-	return ""
-}
-
-func (x *NodeHostProfile) GetHelperVersion() string {
-	if x != nil {
-		return x.HelperVersion
-	}
-	return ""
-}
-
-func (x *NodeHostProfile) GetReportedAtUnix() int64 {
-	if x != nil {
-		return x.ReportedAtUnix
-	}
-	return 0
-}
-
 // NodeHostFacts mirrors helmsmancontrol.EdgeHostFacts as Foghorn holds it.
 type NodeHostFacts struct {
 	state                         protoimpl.MessageState `protogen:"open.v1"`
@@ -1264,7 +1148,7 @@ type NodeHostFacts struct {
 
 func (x *NodeHostFacts) Reset() {
 	*x = NodeHostFacts{}
-	mi := &file_foghorn_control_proto_msgTypes[10]
+	mi := &file_foghorn_control_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1276,7 +1160,7 @@ func (x *NodeHostFacts) String() string {
 func (*NodeHostFacts) ProtoMessage() {}
 
 func (x *NodeHostFacts) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[10]
+	mi := &file_foghorn_control_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1289,7 +1173,7 @@ func (x *NodeHostFacts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeHostFacts.ProtoReflect.Descriptor instead.
 func (*NodeHostFacts) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{10}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *NodeHostFacts) GetKernelVersion() string {
@@ -1386,7 +1270,7 @@ type NodeComponentVersion struct {
 
 func (x *NodeComponentVersion) Reset() {
 	*x = NodeComponentVersion{}
-	mi := &file_foghorn_control_proto_msgTypes[11]
+	mi := &file_foghorn_control_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1398,7 +1282,7 @@ func (x *NodeComponentVersion) String() string {
 func (*NodeComponentVersion) ProtoMessage() {}
 
 func (x *NodeComponentVersion) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[11]
+	mi := &file_foghorn_control_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1411,7 +1295,7 @@ func (x *NodeComponentVersion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeComponentVersion.ProtoReflect.Descriptor instead.
 func (*NodeComponentVersion) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{11}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *NodeComponentVersion) GetComponent() string {
@@ -1437,7 +1321,7 @@ type ListNodeUpdateStatusRequest struct {
 
 func (x *ListNodeUpdateStatusRequest) Reset() {
 	*x = ListNodeUpdateStatusRequest{}
-	mi := &file_foghorn_control_proto_msgTypes[12]
+	mi := &file_foghorn_control_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1449,7 +1333,7 @@ func (x *ListNodeUpdateStatusRequest) String() string {
 func (*ListNodeUpdateStatusRequest) ProtoMessage() {}
 
 func (x *ListNodeUpdateStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[12]
+	mi := &file_foghorn_control_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1462,7 +1346,7 @@ func (x *ListNodeUpdateStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodeUpdateStatusRequest.ProtoReflect.Descriptor instead.
 func (*ListNodeUpdateStatusRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{12}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListNodeUpdateStatusRequest) GetClusterId() string {
@@ -1481,7 +1365,7 @@ type ListNodeUpdateStatusResponse struct {
 
 func (x *ListNodeUpdateStatusResponse) Reset() {
 	*x = ListNodeUpdateStatusResponse{}
-	mi := &file_foghorn_control_proto_msgTypes[13]
+	mi := &file_foghorn_control_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1493,7 +1377,7 @@ func (x *ListNodeUpdateStatusResponse) String() string {
 func (*ListNodeUpdateStatusResponse) ProtoMessage() {}
 
 func (x *ListNodeUpdateStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[13]
+	mi := &file_foghorn_control_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1506,7 +1390,7 @@ func (x *ListNodeUpdateStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodeUpdateStatusResponse.ProtoReflect.Descriptor instead.
 func (*ListNodeUpdateStatusResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{13}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListNodeUpdateStatusResponse) GetNodes() []*NodeUpdateStatus {
@@ -1546,16 +1430,13 @@ type NodeUpdateStatus struct {
 	// file list. Unset for a Helmsman that does not check, or a node this
 	// Foghorn holds no state for.
 	MistPackageProof *NodeMistPackageProof `protobuf:"bytes,13,opt,name=mist_package_proof,json=mistPackageProof,proto3" json:"mist_package_proof,omitempty"`
-	// The node's host profile, reported apart from its component versions: a
-	// node can run the target release with its host profile still pending.
-	HostProfile   *NodeHostProfile `protobuf:"bytes,14,opt,name=host_profile,json=hostProfile,proto3" json:"host_profile,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *NodeUpdateStatus) Reset() {
 	*x = NodeUpdateStatus{}
-	mi := &file_foghorn_control_proto_msgTypes[14]
+	mi := &file_foghorn_control_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1567,7 +1448,7 @@ func (x *NodeUpdateStatus) String() string {
 func (*NodeUpdateStatus) ProtoMessage() {}
 
 func (x *NodeUpdateStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[14]
+	mi := &file_foghorn_control_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1580,7 +1461,7 @@ func (x *NodeUpdateStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeUpdateStatus.ProtoReflect.Descriptor instead.
 func (*NodeUpdateStatus) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{14}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *NodeUpdateStatus) GetNodeId() string {
@@ -1674,13 +1555,6 @@ func (x *NodeUpdateStatus) GetMistPackageProof() *NodeMistPackageProof {
 	return nil
 }
 
-func (x *NodeUpdateStatus) GetHostProfile() *NodeHostProfile {
-	if x != nil {
-		return x.HostProfile
-	}
-	return nil
-}
-
 // NodeMistPackageProof mirrors helmsmancontrol.MistPackageProof as Foghorn
 // holds it.
 type NodeMistPackageProof struct {
@@ -1700,7 +1574,7 @@ type NodeMistPackageProof struct {
 
 func (x *NodeMistPackageProof) Reset() {
 	*x = NodeMistPackageProof{}
-	mi := &file_foghorn_control_proto_msgTypes[15]
+	mi := &file_foghorn_control_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1712,7 +1586,7 @@ func (x *NodeMistPackageProof) String() string {
 func (*NodeMistPackageProof) ProtoMessage() {}
 
 func (x *NodeMistPackageProof) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[15]
+	mi := &file_foghorn_control_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1725,7 +1599,7 @@ func (x *NodeMistPackageProof) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeMistPackageProof.ProtoReflect.Descriptor instead.
 func (*NodeMistPackageProof) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{15}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *NodeMistPackageProof) GetState() string {
@@ -1809,7 +1683,7 @@ type NodeUpdateAttemptStatus struct {
 
 func (x *NodeUpdateAttemptStatus) Reset() {
 	*x = NodeUpdateAttemptStatus{}
-	mi := &file_foghorn_control_proto_msgTypes[16]
+	mi := &file_foghorn_control_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1821,7 +1695,7 @@ func (x *NodeUpdateAttemptStatus) String() string {
 func (*NodeUpdateAttemptStatus) ProtoMessage() {}
 
 func (x *NodeUpdateAttemptStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[16]
+	mi := &file_foghorn_control_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1834,7 +1708,7 @@ func (x *NodeUpdateAttemptStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeUpdateAttemptStatus.ProtoReflect.Descriptor instead.
 func (*NodeUpdateAttemptStatus) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{16}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *NodeUpdateAttemptStatus) GetAttemptId() string {
@@ -1923,7 +1797,7 @@ type RetryNodeUpdateRequest struct {
 
 func (x *RetryNodeUpdateRequest) Reset() {
 	*x = RetryNodeUpdateRequest{}
-	mi := &file_foghorn_control_proto_msgTypes[17]
+	mi := &file_foghorn_control_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1935,7 +1809,7 @@ func (x *RetryNodeUpdateRequest) String() string {
 func (*RetryNodeUpdateRequest) ProtoMessage() {}
 
 func (x *RetryNodeUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[17]
+	mi := &file_foghorn_control_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1948,7 +1822,7 @@ func (x *RetryNodeUpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryNodeUpdateRequest.ProtoReflect.Descriptor instead.
 func (*RetryNodeUpdateRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{17}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RetryNodeUpdateRequest) GetClusterId() string {
@@ -1995,7 +1869,7 @@ type RetryNodeUpdateResponse struct {
 
 func (x *RetryNodeUpdateResponse) Reset() {
 	*x = RetryNodeUpdateResponse{}
-	mi := &file_foghorn_control_proto_msgTypes[18]
+	mi := &file_foghorn_control_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2007,7 +1881,7 @@ func (x *RetryNodeUpdateResponse) String() string {
 func (*RetryNodeUpdateResponse) ProtoMessage() {}
 
 func (x *RetryNodeUpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[18]
+	mi := &file_foghorn_control_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2020,7 +1894,7 @@ func (x *RetryNodeUpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryNodeUpdateResponse.ProtoReflect.Descriptor instead.
 func (*RetryNodeUpdateResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{18}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RetryNodeUpdateResponse) GetRowVersion() int64 {
@@ -2046,7 +1920,7 @@ type GetClusterUpdateCompletionRequest struct {
 
 func (x *GetClusterUpdateCompletionRequest) Reset() {
 	*x = GetClusterUpdateCompletionRequest{}
-	mi := &file_foghorn_control_proto_msgTypes[19]
+	mi := &file_foghorn_control_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2058,7 +1932,7 @@ func (x *GetClusterUpdateCompletionRequest) String() string {
 func (*GetClusterUpdateCompletionRequest) ProtoMessage() {}
 
 func (x *GetClusterUpdateCompletionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[19]
+	mi := &file_foghorn_control_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2071,7 +1945,7 @@ func (x *GetClusterUpdateCompletionRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetClusterUpdateCompletionRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterUpdateCompletionRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{19}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetClusterUpdateCompletionRequest) GetClusterId() string {
@@ -2122,7 +1996,7 @@ type NodeUpdateCompletion struct {
 
 func (x *NodeUpdateCompletion) Reset() {
 	*x = NodeUpdateCompletion{}
-	mi := &file_foghorn_control_proto_msgTypes[20]
+	mi := &file_foghorn_control_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2134,7 +2008,7 @@ func (x *NodeUpdateCompletion) String() string {
 func (*NodeUpdateCompletion) ProtoMessage() {}
 
 func (x *NodeUpdateCompletion) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[20]
+	mi := &file_foghorn_control_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2147,7 +2021,7 @@ func (x *NodeUpdateCompletion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeUpdateCompletion.ProtoReflect.Descriptor instead.
 func (*NodeUpdateCompletion) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{20}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *NodeUpdateCompletion) GetNodeId() string {
@@ -2196,7 +2070,7 @@ type GetClusterUpdateCompletionResponse struct {
 
 func (x *GetClusterUpdateCompletionResponse) Reset() {
 	*x = GetClusterUpdateCompletionResponse{}
-	mi := &file_foghorn_control_proto_msgTypes[21]
+	mi := &file_foghorn_control_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2208,7 +2082,7 @@ func (x *GetClusterUpdateCompletionResponse) String() string {
 func (*GetClusterUpdateCompletionResponse) ProtoMessage() {}
 
 func (x *GetClusterUpdateCompletionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[21]
+	mi := &file_foghorn_control_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2221,7 +2095,7 @@ func (x *GetClusterUpdateCompletionResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetClusterUpdateCompletionResponse.ProtoReflect.Descriptor instead.
 func (*GetClusterUpdateCompletionResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{21}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetClusterUpdateCompletionResponse) GetDone() bool {
@@ -2248,7 +2122,7 @@ type InvalidateTenantCacheRequest struct {
 
 func (x *InvalidateTenantCacheRequest) Reset() {
 	*x = InvalidateTenantCacheRequest{}
-	mi := &file_foghorn_control_proto_msgTypes[22]
+	mi := &file_foghorn_control_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2260,7 +2134,7 @@ func (x *InvalidateTenantCacheRequest) String() string {
 func (*InvalidateTenantCacheRequest) ProtoMessage() {}
 
 func (x *InvalidateTenantCacheRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[22]
+	mi := &file_foghorn_control_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2273,7 +2147,7 @@ func (x *InvalidateTenantCacheRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvalidateTenantCacheRequest.ProtoReflect.Descriptor instead.
 func (*InvalidateTenantCacheRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{22}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *InvalidateTenantCacheRequest) GetTenantId() string {
@@ -2300,7 +2174,7 @@ type InvalidateTenantCacheResponse struct {
 
 func (x *InvalidateTenantCacheResponse) Reset() {
 	*x = InvalidateTenantCacheResponse{}
-	mi := &file_foghorn_control_proto_msgTypes[23]
+	mi := &file_foghorn_control_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2312,7 +2186,7 @@ func (x *InvalidateTenantCacheResponse) String() string {
 func (*InvalidateTenantCacheResponse) ProtoMessage() {}
 
 func (x *InvalidateTenantCacheResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[23]
+	mi := &file_foghorn_control_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2325,7 +2199,7 @@ func (x *InvalidateTenantCacheResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvalidateTenantCacheResponse.ProtoReflect.Descriptor instead.
 func (*InvalidateTenantCacheResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{23}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *InvalidateTenantCacheResponse) GetEntriesInvalidated() int32 {
@@ -2346,7 +2220,7 @@ type TerminateTenantStreamsRequest struct {
 
 func (x *TerminateTenantStreamsRequest) Reset() {
 	*x = TerminateTenantStreamsRequest{}
-	mi := &file_foghorn_control_proto_msgTypes[24]
+	mi := &file_foghorn_control_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2358,7 +2232,7 @@ func (x *TerminateTenantStreamsRequest) String() string {
 func (*TerminateTenantStreamsRequest) ProtoMessage() {}
 
 func (x *TerminateTenantStreamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[24]
+	mi := &file_foghorn_control_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2371,7 +2245,7 @@ func (x *TerminateTenantStreamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminateTenantStreamsRequest.ProtoReflect.Descriptor instead.
 func (*TerminateTenantStreamsRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{24}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TerminateTenantStreamsRequest) GetTenantId() string {
@@ -2403,7 +2277,7 @@ type TerminateStreamSessionsRequest struct {
 
 func (x *TerminateStreamSessionsRequest) Reset() {
 	*x = TerminateStreamSessionsRequest{}
-	mi := &file_foghorn_control_proto_msgTypes[25]
+	mi := &file_foghorn_control_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2415,7 +2289,7 @@ func (x *TerminateStreamSessionsRequest) String() string {
 func (*TerminateStreamSessionsRequest) ProtoMessage() {}
 
 func (x *TerminateStreamSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[25]
+	mi := &file_foghorn_control_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2428,7 +2302,7 @@ func (x *TerminateStreamSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminateStreamSessionsRequest.ProtoReflect.Descriptor instead.
 func (*TerminateStreamSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{25}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *TerminateStreamSessionsRequest) GetTenantId() string {
@@ -2478,7 +2352,7 @@ type TerminateTenantStreamsResponse struct {
 
 func (x *TerminateTenantStreamsResponse) Reset() {
 	*x = TerminateTenantStreamsResponse{}
-	mi := &file_foghorn_control_proto_msgTypes[26]
+	mi := &file_foghorn_control_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2490,7 +2364,7 @@ func (x *TerminateTenantStreamsResponse) String() string {
 func (*TerminateTenantStreamsResponse) ProtoMessage() {}
 
 func (x *TerminateTenantStreamsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[26]
+	mi := &file_foghorn_control_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2503,7 +2377,7 @@ func (x *TerminateTenantStreamsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TerminateTenantStreamsResponse.ProtoReflect.Descriptor instead.
 func (*TerminateTenantStreamsResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{26}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *TerminateTenantStreamsResponse) GetStreamsTerminated() int32 {
@@ -2559,7 +2433,7 @@ type TestPlaybackAccessRequest struct {
 
 func (x *TestPlaybackAccessRequest) Reset() {
 	*x = TestPlaybackAccessRequest{}
-	mi := &file_foghorn_control_proto_msgTypes[27]
+	mi := &file_foghorn_control_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2571,7 +2445,7 @@ func (x *TestPlaybackAccessRequest) String() string {
 func (*TestPlaybackAccessRequest) ProtoMessage() {}
 
 func (x *TestPlaybackAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[27]
+	mi := &file_foghorn_control_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2584,7 +2458,7 @@ func (x *TestPlaybackAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestPlaybackAccessRequest.ProtoReflect.Descriptor instead.
 func (*TestPlaybackAccessRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{27}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *TestPlaybackAccessRequest) GetTenantId() string {
@@ -2684,7 +2558,7 @@ type TestPlaybackAccessResponse struct {
 
 func (x *TestPlaybackAccessResponse) Reset() {
 	*x = TestPlaybackAccessResponse{}
-	mi := &file_foghorn_control_proto_msgTypes[28]
+	mi := &file_foghorn_control_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2696,7 +2570,7 @@ func (x *TestPlaybackAccessResponse) String() string {
 func (*TestPlaybackAccessResponse) ProtoMessage() {}
 
 func (x *TestPlaybackAccessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[28]
+	mi := &file_foghorn_control_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2709,7 +2583,7 @@ func (x *TestPlaybackAccessResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestPlaybackAccessResponse.ProtoReflect.Descriptor instead.
 func (*TestPlaybackAccessResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{28}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *TestPlaybackAccessResponse) GetAllowed() bool {
@@ -2790,7 +2664,7 @@ type StreamIngest struct {
 
 func (x *StreamIngest) Reset() {
 	*x = StreamIngest{}
-	mi := &file_foghorn_control_proto_msgTypes[29]
+	mi := &file_foghorn_control_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2802,7 +2676,7 @@ func (x *StreamIngest) String() string {
 func (*StreamIngest) ProtoMessage() {}
 
 func (x *StreamIngest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[29]
+	mi := &file_foghorn_control_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2815,7 +2689,7 @@ func (x *StreamIngest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamIngest.ProtoReflect.Descriptor instead.
 func (*StreamIngest) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{29}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *StreamIngest) GetState() StreamIngestState {
@@ -2877,7 +2751,7 @@ type GetStreamIngestStatesRequest struct {
 
 func (x *GetStreamIngestStatesRequest) Reset() {
 	*x = GetStreamIngestStatesRequest{}
-	mi := &file_foghorn_control_proto_msgTypes[30]
+	mi := &file_foghorn_control_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2889,7 +2763,7 @@ func (x *GetStreamIngestStatesRequest) String() string {
 func (*GetStreamIngestStatesRequest) ProtoMessage() {}
 
 func (x *GetStreamIngestStatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[30]
+	mi := &file_foghorn_control_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2902,7 +2776,7 @@ func (x *GetStreamIngestStatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamIngestStatesRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamIngestStatesRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{30}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetStreamIngestStatesRequest) GetTenantId() string {
@@ -2930,7 +2804,7 @@ type GetStreamIngestStatesResponse struct {
 
 func (x *GetStreamIngestStatesResponse) Reset() {
 	*x = GetStreamIngestStatesResponse{}
-	mi := &file_foghorn_control_proto_msgTypes[31]
+	mi := &file_foghorn_control_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2942,7 +2816,7 @@ func (x *GetStreamIngestStatesResponse) String() string {
 func (*GetStreamIngestStatesResponse) ProtoMessage() {}
 
 func (x *GetStreamIngestStatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_control_proto_msgTypes[31]
+	mi := &file_foghorn_control_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2955,7 +2829,7 @@ func (x *GetStreamIngestStatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamIngestStatesResponse.ProtoReflect.Descriptor instead.
 func (*GetStreamIngestStatesResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_control_proto_rawDescGZIP(), []int{31}
+	return file_foghorn_control_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *GetStreamIngestStatesResponse) GetStates() map[string]*StreamIngest {
@@ -3051,7 +2925,7 @@ const file_foghorn_control_proto_rawDesc = "" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12:\n" +
 	"\x06status\x18\x04 \x01(\x0e2\".foghorn_control.SetNodeModeStatusR\x06status\"/\n" +
 	"\x14GetNodeHealthRequest\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xb3\f\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xee\v\n" +
 	"\x15GetNodeHealthResponse\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12)\n" +
 	"\x10operational_mode\x18\x02 \x01(\tR\x0foperationalMode\x12\x1d\n" +
@@ -3089,21 +2963,11 @@ const file_foghorn_control_proto_rawDesc = "" +
 	"\x14egress_reserved_mbps\x18\x1d \x01(\x01R\x12egressReservedMbps\x12H\n" +
 	"\x0fobserved_source\x18\x1e \x01(\x0e2\x1f.helmsmancontrol.ObservedSourceR\x0eobservedSource\x12=\n" +
 	"\n" +
-	"host_facts\x18\x1f \x01(\v2\x1e.foghorn_control.NodeHostFactsR\thostFacts\x12C\n" +
-	"\fhost_profile\x18  \x01(\v2 .foghorn_control.NodeHostProfileR\vhostProfileB\v\n" +
+	"host_facts\x18\x1f \x01(\v2\x1e.foghorn_control.NodeHostFactsR\thostFactsB\v\n" +
 	"\t_latitudeB\f\n" +
 	"\n" +
 	"_longitudeB\x1c\n" +
-	"\x1a_capacity_revision_applied\"\xb2\x02\n" +
-	"\x0fNodeHostProfile\x12)\n" +
-	"\x10desired_revision\x18\x01 \x01(\rR\x0fdesiredRevision\x122\n" +
-	"\x15node_desired_revision\x18\x02 \x01(\rR\x13nodeDesiredRevision\x12)\n" +
-	"\x10applied_revision\x18\x03 \x01(\rR\x0fappliedRevision\x12\x14\n" +
-	"\x05state\x18\x04 \x01(\tR\x05state\x12\x16\n" +
-	"\x06reason\x18\x05 \x01(\tR\x06reason\x12\x16\n" +
-	"\x06detail\x18\x06 \x01(\tR\x06detail\x12%\n" +
-	"\x0ehelper_version\x18\a \x01(\tR\rhelperVersion\x12(\n" +
-	"\x10reported_at_unix\x18\b \x01(\x03R\x0ereportedAtUnix\"\x81\x06\n" +
+	"\x1a_capacity_revision_applied\"\x81\x06\n" +
 	"\rNodeHostFacts\x12%\n" +
 	"\x0ekernel_version\x18\x01 \x01(\tR\rkernelVersion\x12!\n" +
 	"\flandlock_abi\x18\x02 \x01(\x05R\vlandlockAbi\x12(\n" +
@@ -3132,7 +2996,7 @@ const file_foghorn_control_proto_rawDesc = "" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\"W\n" +
 	"\x1cListNodeUpdateStatusResponse\x127\n" +
-	"\x05nodes\x18\x01 \x03(\v2!.foghorn_control.NodeUpdateStatusR\x05nodes\"\xa1\x05\n" +
+	"\x05nodes\x18\x01 \x03(\v2!.foghorn_control.NodeUpdateStatusR\x05nodes\"\xdc\x04\n" +
 	"\x10NodeUpdateStatus\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1d\n" +
 	"\n" +
@@ -3149,8 +3013,7 @@ const file_foghorn_control_proto_rawDesc = "" +
 	" \x01(\tR\x0foperationalMode\x12+\n" +
 	"\x11automatic_updates\x18\v \x01(\bR\x10automaticUpdates\x12B\n" +
 	"\aattempt\x18\f \x01(\v2(.foghorn_control.NodeUpdateAttemptStatusR\aattempt\x12S\n" +
-	"\x12mist_package_proof\x18\r \x01(\v2%.foghorn_control.NodeMistPackageProofR\x10mistPackageProof\x12C\n" +
-	"\fhost_profile\x18\x0e \x01(\v2 .foghorn_control.NodeHostProfileR\vhostProfile\"\x92\x02\n" +
+	"\x12mist_package_proof\x18\r \x01(\v2%.foghorn_control.NodeMistPackageProofR\x10mistPackageProof\"\x92\x02\n" +
 	"\x14NodeMistPackageProof\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12\x1f\n" +
@@ -3299,7 +3162,7 @@ func file_foghorn_control_proto_rawDescGZIP() []byte {
 }
 
 var file_foghorn_control_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_foghorn_control_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_foghorn_control_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_foghorn_control_proto_goTypes = []any{
 	(SetNodeModeStatus)(0),                     // 0: foghorn_control.SetNodeModeStatus
 	(StreamIngestState)(0),                     // 1: foghorn_control.StreamIngestState
@@ -3312,69 +3175,66 @@ var file_foghorn_control_proto_goTypes = []any{
 	(*SetNodeModeResponse)(nil),                // 8: foghorn_control.SetNodeModeResponse
 	(*GetNodeHealthRequest)(nil),               // 9: foghorn_control.GetNodeHealthRequest
 	(*GetNodeHealthResponse)(nil),              // 10: foghorn_control.GetNodeHealthResponse
-	(*NodeHostProfile)(nil),                    // 11: foghorn_control.NodeHostProfile
-	(*NodeHostFacts)(nil),                      // 12: foghorn_control.NodeHostFacts
-	(*NodeComponentVersion)(nil),               // 13: foghorn_control.NodeComponentVersion
-	(*ListNodeUpdateStatusRequest)(nil),        // 14: foghorn_control.ListNodeUpdateStatusRequest
-	(*ListNodeUpdateStatusResponse)(nil),       // 15: foghorn_control.ListNodeUpdateStatusResponse
-	(*NodeUpdateStatus)(nil),                   // 16: foghorn_control.NodeUpdateStatus
-	(*NodeMistPackageProof)(nil),               // 17: foghorn_control.NodeMistPackageProof
-	(*NodeUpdateAttemptStatus)(nil),            // 18: foghorn_control.NodeUpdateAttemptStatus
-	(*RetryNodeUpdateRequest)(nil),             // 19: foghorn_control.RetryNodeUpdateRequest
-	(*RetryNodeUpdateResponse)(nil),            // 20: foghorn_control.RetryNodeUpdateResponse
-	(*GetClusterUpdateCompletionRequest)(nil),  // 21: foghorn_control.GetClusterUpdateCompletionRequest
-	(*NodeUpdateCompletion)(nil),               // 22: foghorn_control.NodeUpdateCompletion
-	(*GetClusterUpdateCompletionResponse)(nil), // 23: foghorn_control.GetClusterUpdateCompletionResponse
-	(*InvalidateTenantCacheRequest)(nil),       // 24: foghorn_control.InvalidateTenantCacheRequest
-	(*InvalidateTenantCacheResponse)(nil),      // 25: foghorn_control.InvalidateTenantCacheResponse
-	(*TerminateTenantStreamsRequest)(nil),      // 26: foghorn_control.TerminateTenantStreamsRequest
-	(*TerminateStreamSessionsRequest)(nil),     // 27: foghorn_control.TerminateStreamSessionsRequest
-	(*TerminateTenantStreamsResponse)(nil),     // 28: foghorn_control.TerminateTenantStreamsResponse
-	(*TestPlaybackAccessRequest)(nil),          // 29: foghorn_control.TestPlaybackAccessRequest
-	(*TestPlaybackAccessResponse)(nil),         // 30: foghorn_control.TestPlaybackAccessResponse
-	(*StreamIngest)(nil),                       // 31: foghorn_control.StreamIngest
-	(*GetStreamIngestStatesRequest)(nil),       // 32: foghorn_control.GetStreamIngestStatesRequest
-	(*GetStreamIngestStatesResponse)(nil),      // 33: foghorn_control.GetStreamIngestStatesResponse
-	nil,                                        // 34: foghorn_control.NodeHostFacts.MistSandboxEnvEntry
-	nil,                                        // 35: foghorn_control.TerminateStreamSessionsRequest.ClaimFencesEntry
-	nil,                                        // 36: foghorn_control.GetStreamIngestStatesResponse.StatesEntry
-	(*common.CursorPaginationRequest)(nil),     // 37: common.CursorPaginationRequest
-	(*common.CursorPaginationResponse)(nil),    // 38: common.CursorPaginationResponse
-	(capacity_values.BandwidthBudgetSource)(0), // 39: helmsmancontrol.BandwidthBudgetSource
-	(capacity_values.ObservedSource)(0),        // 40: helmsmancontrol.ObservedSource
-	(*timestamppb.Timestamp)(nil),              // 41: google.protobuf.Timestamp
+	(*NodeHostFacts)(nil),                      // 11: foghorn_control.NodeHostFacts
+	(*NodeComponentVersion)(nil),               // 12: foghorn_control.NodeComponentVersion
+	(*ListNodeUpdateStatusRequest)(nil),        // 13: foghorn_control.ListNodeUpdateStatusRequest
+	(*ListNodeUpdateStatusResponse)(nil),       // 14: foghorn_control.ListNodeUpdateStatusResponse
+	(*NodeUpdateStatus)(nil),                   // 15: foghorn_control.NodeUpdateStatus
+	(*NodeMistPackageProof)(nil),               // 16: foghorn_control.NodeMistPackageProof
+	(*NodeUpdateAttemptStatus)(nil),            // 17: foghorn_control.NodeUpdateAttemptStatus
+	(*RetryNodeUpdateRequest)(nil),             // 18: foghorn_control.RetryNodeUpdateRequest
+	(*RetryNodeUpdateResponse)(nil),            // 19: foghorn_control.RetryNodeUpdateResponse
+	(*GetClusterUpdateCompletionRequest)(nil),  // 20: foghorn_control.GetClusterUpdateCompletionRequest
+	(*NodeUpdateCompletion)(nil),               // 21: foghorn_control.NodeUpdateCompletion
+	(*GetClusterUpdateCompletionResponse)(nil), // 22: foghorn_control.GetClusterUpdateCompletionResponse
+	(*InvalidateTenantCacheRequest)(nil),       // 23: foghorn_control.InvalidateTenantCacheRequest
+	(*InvalidateTenantCacheResponse)(nil),      // 24: foghorn_control.InvalidateTenantCacheResponse
+	(*TerminateTenantStreamsRequest)(nil),      // 25: foghorn_control.TerminateTenantStreamsRequest
+	(*TerminateStreamSessionsRequest)(nil),     // 26: foghorn_control.TerminateStreamSessionsRequest
+	(*TerminateTenantStreamsResponse)(nil),     // 27: foghorn_control.TerminateTenantStreamsResponse
+	(*TestPlaybackAccessRequest)(nil),          // 28: foghorn_control.TestPlaybackAccessRequest
+	(*TestPlaybackAccessResponse)(nil),         // 29: foghorn_control.TestPlaybackAccessResponse
+	(*StreamIngest)(nil),                       // 30: foghorn_control.StreamIngest
+	(*GetStreamIngestStatesRequest)(nil),       // 31: foghorn_control.GetStreamIngestStatesRequest
+	(*GetStreamIngestStatesResponse)(nil),      // 32: foghorn_control.GetStreamIngestStatesResponse
+	nil,                                        // 33: foghorn_control.NodeHostFacts.MistSandboxEnvEntry
+	nil,                                        // 34: foghorn_control.TerminateStreamSessionsRequest.ClaimFencesEntry
+	nil,                                        // 35: foghorn_control.GetStreamIngestStatesResponse.StatesEntry
+	(*common.CursorPaginationRequest)(nil),     // 36: common.CursorPaginationRequest
+	(*common.CursorPaginationResponse)(nil),    // 37: common.CursorPaginationResponse
+	(capacity_values.BandwidthBudgetSource)(0), // 38: helmsmancontrol.BandwidthBudgetSource
+	(capacity_values.ObservedSource)(0),        // 39: helmsmancontrol.ObservedSource
+	(*timestamppb.Timestamp)(nil),              // 40: google.protobuf.Timestamp
 }
 var file_foghorn_control_proto_depIdxs = []int32{
-	37, // 0: foghorn_control.ListDVRChaptersRequest.pagination:type_name -> common.CursorPaginationRequest
+	36, // 0: foghorn_control.ListDVRChaptersRequest.pagination:type_name -> common.CursorPaginationRequest
 	5,  // 1: foghorn_control.ListDVRChaptersResponse.chapters:type_name -> foghorn_control.ChapterRef
-	38, // 2: foghorn_control.ListDVRChaptersResponse.pagination:type_name -> common.CursorPaginationResponse
+	37, // 2: foghorn_control.ListDVRChaptersResponse.pagination:type_name -> common.CursorPaginationResponse
 	0,  // 3: foghorn_control.SetNodeModeResponse.status:type_name -> foghorn_control.SetNodeModeStatus
-	13, // 4: foghorn_control.GetNodeHealthResponse.component_versions:type_name -> foghorn_control.NodeComponentVersion
-	39, // 5: foghorn_control.GetNodeHealthResponse.budget_source:type_name -> helmsmancontrol.BandwidthBudgetSource
-	40, // 6: foghorn_control.GetNodeHealthResponse.observed_source:type_name -> helmsmancontrol.ObservedSource
-	12, // 7: foghorn_control.GetNodeHealthResponse.host_facts:type_name -> foghorn_control.NodeHostFacts
-	11, // 8: foghorn_control.GetNodeHealthResponse.host_profile:type_name -> foghorn_control.NodeHostProfile
-	34, // 9: foghorn_control.NodeHostFacts.mist_sandbox_env:type_name -> foghorn_control.NodeHostFacts.MistSandboxEnvEntry
-	16, // 10: foghorn_control.ListNodeUpdateStatusResponse.nodes:type_name -> foghorn_control.NodeUpdateStatus
-	13, // 11: foghorn_control.NodeUpdateStatus.component_versions:type_name -> foghorn_control.NodeComponentVersion
-	18, // 12: foghorn_control.NodeUpdateStatus.attempt:type_name -> foghorn_control.NodeUpdateAttemptStatus
-	17, // 13: foghorn_control.NodeUpdateStatus.mist_package_proof:type_name -> foghorn_control.NodeMistPackageProof
-	11, // 14: foghorn_control.NodeUpdateStatus.host_profile:type_name -> foghorn_control.NodeHostProfile
-	13, // 15: foghorn_control.GetClusterUpdateCompletionRequest.components:type_name -> foghorn_control.NodeComponentVersion
-	22, // 16: foghorn_control.GetClusterUpdateCompletionResponse.nodes:type_name -> foghorn_control.NodeUpdateCompletion
-	35, // 17: foghorn_control.TerminateStreamSessionsRequest.claim_fences:type_name -> foghorn_control.TerminateStreamSessionsRequest.ClaimFencesEntry
-	1,  // 18: foghorn_control.StreamIngest.state:type_name -> foghorn_control.StreamIngestState
-	41, // 19: foghorn_control.StreamIngest.connected_at:type_name -> google.protobuf.Timestamp
-	41, // 20: foghorn_control.StreamIngest.live_since:type_name -> google.protobuf.Timestamp
-	41, // 21: foghorn_control.StreamIngest.ended_at:type_name -> google.protobuf.Timestamp
-	41, // 22: foghorn_control.StreamIngest.resumable_until:type_name -> google.protobuf.Timestamp
-	36, // 23: foghorn_control.GetStreamIngestStatesResponse.states:type_name -> foghorn_control.GetStreamIngestStatesResponse.StatesEntry
-	31, // 24: foghorn_control.GetStreamIngestStatesResponse.StatesEntry.value:type_name -> foghorn_control.StreamIngest
-	25, // [25:25] is the sub-list for method output_type
-	25, // [25:25] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	12, // 4: foghorn_control.GetNodeHealthResponse.component_versions:type_name -> foghorn_control.NodeComponentVersion
+	38, // 5: foghorn_control.GetNodeHealthResponse.budget_source:type_name -> helmsmancontrol.BandwidthBudgetSource
+	39, // 6: foghorn_control.GetNodeHealthResponse.observed_source:type_name -> helmsmancontrol.ObservedSource
+	11, // 7: foghorn_control.GetNodeHealthResponse.host_facts:type_name -> foghorn_control.NodeHostFacts
+	33, // 8: foghorn_control.NodeHostFacts.mist_sandbox_env:type_name -> foghorn_control.NodeHostFacts.MistSandboxEnvEntry
+	15, // 9: foghorn_control.ListNodeUpdateStatusResponse.nodes:type_name -> foghorn_control.NodeUpdateStatus
+	12, // 10: foghorn_control.NodeUpdateStatus.component_versions:type_name -> foghorn_control.NodeComponentVersion
+	17, // 11: foghorn_control.NodeUpdateStatus.attempt:type_name -> foghorn_control.NodeUpdateAttemptStatus
+	16, // 12: foghorn_control.NodeUpdateStatus.mist_package_proof:type_name -> foghorn_control.NodeMistPackageProof
+	12, // 13: foghorn_control.GetClusterUpdateCompletionRequest.components:type_name -> foghorn_control.NodeComponentVersion
+	21, // 14: foghorn_control.GetClusterUpdateCompletionResponse.nodes:type_name -> foghorn_control.NodeUpdateCompletion
+	34, // 15: foghorn_control.TerminateStreamSessionsRequest.claim_fences:type_name -> foghorn_control.TerminateStreamSessionsRequest.ClaimFencesEntry
+	1,  // 16: foghorn_control.StreamIngest.state:type_name -> foghorn_control.StreamIngestState
+	40, // 17: foghorn_control.StreamIngest.connected_at:type_name -> google.protobuf.Timestamp
+	40, // 18: foghorn_control.StreamIngest.live_since:type_name -> google.protobuf.Timestamp
+	40, // 19: foghorn_control.StreamIngest.ended_at:type_name -> google.protobuf.Timestamp
+	40, // 20: foghorn_control.StreamIngest.resumable_until:type_name -> google.protobuf.Timestamp
+	35, // 21: foghorn_control.GetStreamIngestStatesResponse.states:type_name -> foghorn_control.GetStreamIngestStatesResponse.StatesEntry
+	30, // 22: foghorn_control.GetStreamIngestStatesResponse.StatesEntry.value:type_name -> foghorn_control.StreamIngest
+	23, // [23:23] is the sub-list for method output_type
+	23, // [23:23] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_foghorn_control_proto_init() }
@@ -3383,14 +3243,14 @@ func file_foghorn_control_proto_init() {
 		return
 	}
 	file_foghorn_control_proto_msgTypes[8].OneofWrappers = []any{}
-	file_foghorn_control_proto_msgTypes[10].OneofWrappers = []any{}
+	file_foghorn_control_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_foghorn_control_proto_rawDesc), len(file_foghorn_control_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   35,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

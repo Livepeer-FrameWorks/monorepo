@@ -196,27 +196,3 @@ func TestEdgeRoleVarsCarryOpenVINODeviceAvailability(t *testing.T) {
 		}
 	}
 }
-
-// A Linux container edge's host gets the host profile helper, installed from
-// the release's pinned Helmsman artifact, as a native edge does. A macOS
-// container edge has no helper.
-func TestEdgeRoleVarsPinHelmsmanForTheHostProfileHelper(t *testing.T) {
-	for _, tc := range []struct {
-		mode, os string
-		want     bool
-	}{
-		{"native", "linux", true},
-		{"container", "linux", true},
-		{"container", "darwin", false},
-	} {
-		vars, err := edgeRoleVarsFrom(edgeRenderFixtureConfig(tc.mode), tc.os, "amd64", edgeTelemetryTestSources())
-		if err != nil {
-			t.Fatalf("%s %s: %v", tc.mode, tc.os, err)
-		}
-		url, _ := vars["edge_helmsman_artifact_url"].(string)
-		sum, _ := vars["edge_helmsman_artifact_checksum"].(string)
-		if got := url != "" && sum != ""; got != tc.want {
-			t.Errorf("%s %s: helmsman artifact %q %q, want pinned=%t", tc.mode, tc.os, url, sum, tc.want)
-		}
-	}
-}

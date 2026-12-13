@@ -462,63 +462,7 @@ message ControlMessage {
     // its next NodeLifecycleUpdate. A Helmsman that predates the message
     // ignores it.
     LocalWarmupCheckRequest local_warmup_check_request = 192;
-    // Foghorn -> Helmsman: the host profile this edge should run. Helmsman
-    // hands it to the edge's host profile helper and reports the outcome in
-    // NodeLifecycleUpdate.host_profile_status. Foghorn sends it only over a
-    // connection that registered with Register.host_profile; a Helmsman that
-    // predates the message ignores it.
-    EdgeHostProfile host_profile = 193;
   }
-}
-
-// EdgeHostProfile is the host configuration an edge's host profile helper
-// owns. Every field is the whole desired value: the helper writes it, it
-// never merges. Revisions only grow; a helper refuses a revision below the
-// one it applied.
-message EdgeHostProfile {
-  uint32 revision = 1;
-  // LLMNR=no and MulticastDNS=no for systemd-resolved, so the host has no
-  // multicast name listeners on 5353/5355.
-  bool disable_multicast_resolution = 2;
-  // net.ipv4.ip_local_port_range.
-  uint32 local_port_range_low = 3;
-  uint32 local_port_range_high = 4;
-  // net.ipv4.ip_local_reserved_ports: the edge's fixed listener ports,
-  // ascending. Automatic source-port assignment skips them, so an outbound
-  // connection never holds one while its listener restarts.
-  repeated uint32 reserved_ports = 5;
-}
-
-enum EdgeHostProfileState {
-  EDGE_HOST_PROFILE_STATE_UNSPECIFIED = 0;
-  // The helper applied desired_revision (or a newer one).
-  EDGE_HOST_PROFILE_STATE_APPLIED = 1;
-  // Helmsman handed desired_revision to the helper, which has not finished it.
-  EDGE_HOST_PROFILE_STATE_PENDING = 2;
-  // The helper refused or failed desired_revision; reason and detail say why.
-  // The host keeps applied_revision.
-  EDGE_HOST_PROFILE_STATE_FAILED = 3;
-  // This edge has no host profile helper (macOS, or an install that predates
-  // it); nothing changes on the host until it is installed.
-  EDGE_HOST_PROFILE_STATE_UNSUPPORTED = 4;
-}
-
-// EdgeHostProfileStatus is Helmsman's view of its host profile helper.
-message EdgeHostProfileStatus {
-  // The revision Foghorn last sent; 0 when none arrived.
-  uint32 desired_revision = 1;
-  // The newest revision the helper applied; 0 when it applied none.
-  uint32 applied_revision = 2;
-  EdgeHostProfileState state = 3;
-  // Typed cause for failed and unsupported: helper_missing, unsupported_os,
-  // helper_stalled, older_revision, invalid_profile, invalid_spool,
-  // sysctl_failed, resolver_failed, resolution_failed, listener_still_bound,
-  // status_unreadable.
-  string reason = 4;
-  string detail = 5;
-  // The helper's build version; empty without a helper.
-  string helper_version = 6;
-  int64 updated_at_unix = 7;
 }
 
 // LocalWarmupCheckRequest asks Helmsman for a new LocalWarmupCheck.
@@ -1159,9 +1103,6 @@ message Register {
   // check in NodeLifecycleUpdate. Foghorn then ends the warm-up of an update
   // whose address it may not connect to on a passing check of that update.
   bool local_warmup_check = 34;
-  // True when this Helmsman accepts ControlMessage.host_profile and reports
-  // NodeLifecycleUpdate.host_profile_status.
-  bool host_profile = 35;
 }
 
 message LiveSourceBuffer {
@@ -2967,9 +2908,6 @@ message NodeLifecycleUpdate {
   LocalWarmupCheck local_warmup_check = 68;
   // Helmsman's local durable delivery queues as of this lifecycle report.
   NodeDeliveryHealth delivery_health = 69;
-  // Helmsman's view of the edge's host profile helper. Unset from sidecars
-  // that do not report one.
-  EdgeHostProfileStatus host_profile_status = 70;
 }
 
 message NodeDeliveryHealth {

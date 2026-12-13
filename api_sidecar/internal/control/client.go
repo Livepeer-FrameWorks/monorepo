@@ -2226,9 +2226,6 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 		MistPackageProof: true,
 		// LocalWarmupCheckRequest is answered by checkLocalWarmup.
 		LocalWarmupCheck: true,
-		// ControlMessage.host_profile is spooled for the host profile helper
-		// and every node report carries hostprofile.CurrentStatus.
-		HostProfile: true,
 	}
 	registration.LiveIngestGenerations, registration.LiveIngestGenerationsReported = liveIngestGenerationsForRegister()
 	registration.LiveSourceBuffers, registration.LiveSourceBuffersReported, registration.LiveSourceBuffersSampledUnixMillis = liveSourceBuffersForRegister(logger, cfg)
@@ -2463,8 +2460,6 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 				handleMistPackageProofRequest(logger, msg.GetRequestId())
 			case *ipcpb.ControlMessage_LocalWarmupCheckRequest:
 				handleLocalWarmupCheckRequest(logger, msg.GetRequestId(), x.LocalWarmupCheckRequest)
-			case *ipcpb.ControlMessage_HostProfile:
-				handleHostProfile(logger, x.HostProfile)
 			case *ipcpb.ControlMessage_FreezePermissionResponse:
 				// Handle freeze permission response from Foghorn
 				go handleFreezePermissionResponse(x.FreezePermissionResponse)

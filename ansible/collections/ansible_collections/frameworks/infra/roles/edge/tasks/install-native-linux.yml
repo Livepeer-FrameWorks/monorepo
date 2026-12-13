@@ -343,12 +343,6 @@
   ansible.builtin.import_tasks: install-native-linux-vmagent.yml
   when: edge_telemetry_url | length > 0
 
-- name: Install the host profile helper
-  ansible.builtin.import_tasks: host-profile.yml
-  vars:
-    edge_host_profile_spool: /var/lib/frameworks/helmsman/host-profile/desired.json
-  when: ansible_facts.service_mgr == 'systemd'
-
 # helmsman_state_dir is the Helmsman role's Linux default; the edge role does
 # not override it for native Linux installs.
 - name: Record provisioned edge config

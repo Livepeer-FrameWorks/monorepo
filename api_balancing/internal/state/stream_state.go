@@ -450,14 +450,6 @@ type NodeState struct {
 	// mutated.
 	LocalWarmupCheck   *ipcpb.LocalWarmupCheck `json:"local_warmup_check,omitempty"`
 	LocalWarmupCheckAt time.Time               `json:"local_warmup_check_at"`
-	// HostProfileReported is Register.host_profile of the node's newest
-	// registration, made at HostProfileReportedAt.
-	HostProfileReported   bool      `json:"host_profile_reported,omitempty"`
-	HostProfileReportedAt time.Time `json:"host_profile_reported_at"`
-	// HostProfileStatus is the node's newest report of its host profile
-	// helper, received at HostProfileStatusAt; replaced whole, never mutated.
-	HostProfileStatus   *ipcpb.EdgeHostProfileStatus `json:"host_profile_status,omitempty"`
-	HostProfileStatusAt time.Time                    `json:"host_profile_status_at"`
 	// MediaIndexRules is the index version the node's MistServer writes, by media format.
 	MediaIndexRules             map[string]int64             `json:"media_index_rules,omitempty"`
 	Latitude                    *float64                     `json:"latitude,omitempty"`
@@ -4247,7 +4239,6 @@ func (sm *StreamStateManager) ApplyNodeLifecycle(ctx context.Context, update *ip
 	healthy := NodeLifecycleHealthy(update)
 	sm.SetNodeMistPackageProof(update.GetNodeId(), update.GetMistPackageProof())
 	sm.SetNodeLocalWarmupCheck(update.GetNodeId(), update.GetLocalWarmupCheck())
-	sm.SetNodeHostProfileStatus(update.GetNodeId(), update.GetHostProfileStatus())
 	sm.TouchNode(update.GetNodeId(), healthy)
 	sm.SetNodeInfo(update.GetNodeId(), update.GetBaseUrl(), healthy, latPtr, lonPtr, update.GetLocation(), update.GetOutputsJson(), nil)
 	sm.SetNodeRuntimeInfo(update.GetNodeId(), update.GetDeployMode(), update.GetOs(), update.GetArch(), update.GetOnnxProfile())
@@ -4443,42 +4434,6 @@ func (sm *StreamStateManager) SetNodeLocalWarmupCheck(nodeID string, check *ipcp
 	}
 	n.LocalWarmupCheck = copied
 	n.LocalWarmupCheckAt = time.Now()
-}
-
-// SetNodeHostProfileReported records whether the node's Helmsman registered
-// as one that accepts host profiles. Every registration replaces it.
-func (sm *StreamStateManager) SetNodeHostProfileReported(nodeID string, reported bool) {
-	if strings.TrimSpace(nodeID) == "" {
-		return
-	}
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-	n := sm.nodes[nodeID]
-	if n == nil {
-		n = newNodeState(nodeID)
-		sm.nodes[nodeID] = n
-	}
-	n.HostProfileReported = reported
-	n.HostProfileReportedAt = time.Now()
-}
-
-// SetNodeHostProfileStatus records the node's newest host profile report. A
-// report without one (the restart announcement, or an older sidecar) keeps
-// the recorded status.
-func (sm *StreamStateManager) SetNodeHostProfileStatus(nodeID string, status *ipcpb.EdgeHostProfileStatus) {
-	if strings.TrimSpace(nodeID) == "" || status == nil {
-		return
-	}
-	copied := proto.CloneOf(status)
-	sm.mu.Lock()
-	defer sm.mu.Unlock()
-	n := sm.nodes[nodeID]
-	if n == nil {
-		n = newNodeState(nodeID)
-		sm.nodes[nodeID] = n
-	}
-	n.HostProfileStatus = copied
-	n.HostProfileStatusAt = time.Now()
 }
 
 func (sm *StreamStateManager) queueNodeLifecycleWrite(update *ipcpb.NodeLifecycleUpdate) {

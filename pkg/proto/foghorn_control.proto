@@ -139,26 +139,6 @@ message GetNodeHealthResponse {
   helmsmancontrol.ObservedSource observed_source = 30;
   // Host facts the node's Helmsman last reported; unset when it reports none.
   NodeHostFacts host_facts = 31;
-  // The node's host profile against the profile this Foghorn delivers.
-  NodeHostProfile host_profile = 32;
-}
-
-// NodeHostProfile compares the host profile revision a Foghorn delivers with
-// what the node's helper reports.
-message NodeHostProfile {
-  // The revision this Foghorn delivers.
-  uint32 desired_revision = 1;
-  // The revision the node last received, and the newest its helper applied.
-  uint32 node_desired_revision = 2;
-  uint32 applied_revision = 3;
-  // applied, pending, failed, unsupported, or not_reported (a Helmsman that
-  // does not report host profiles, or no report yet).
-  string state = 4;
-  // helmsmancontrol.EdgeHostProfileStatus.reason and detail.
-  string reason = 5;
-  string detail = 6;
-  string helper_version = 7;
-  int64 reported_at_unix = 8;
 }
 
 // NodeHostFacts mirrors helmsmancontrol.EdgeHostFacts as Foghorn holds it.
@@ -219,9 +199,6 @@ message NodeUpdateStatus {
   // file list. Unset for a Helmsman that does not check, or a node this
   // Foghorn holds no state for.
   NodeMistPackageProof mist_package_proof = 13;
-  // The node's host profile, reported apart from its component versions: a
-  // node can run the target release with its host profile still pending.
-  NodeHostProfile host_profile = 14;
 }
 
 // NodeMistPackageProof mirrors helmsmancontrol.MistPackageProof as Foghorn
