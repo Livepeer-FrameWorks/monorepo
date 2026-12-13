@@ -22,8 +22,8 @@ grant_notices_abandoned=0
 
 func evaluatePurserLifecycle(t *testing.T, purser string) accountRecoveryDoctorReport {
 	t.Helper()
-	output := "\n######## database purser\nheld_downgrades=0\nrecovery_open=0\nrecovery_stuck=0\nspend_held=0\nspend_held_below_limit=0\n" + purser
-	return evaluateAccountRecoveryDoctor([]string{"purser"}, parseAccountRecoveryDoctorOutput(output))
+	probe := "\n######## database purser\nheld_downgrades=0\nrecovery_open=0\nrecovery_stuck=0\nspend_held=0\nspend_held_below_limit=0\n" + purser
+	return evaluateAccountRecoveryDoctor([]string{"purser"}, parseAccountRecoveryDoctorOutput(probe))
 }
 
 func TestBillingLifecycleDoctorPassesAQuietPlatform(t *testing.T) {
