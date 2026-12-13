@@ -74,7 +74,7 @@ removal writes a `platform_blocklist_audit` row in the same transaction.
   until its first load; when Commodore is unreachable it keeps the last list
   it loaded and logs once. A change reaches Foghorn within 15 seconds.
 - **Blocked saved destinations.** At dispatch Foghorn fails a push target on a
-  blocked host with status `failed` and reason `configuration_error`, removes
+  blocked host with status `failed` and reason `blocked_destination`, removes
   it from the activation, and records a pull source on a blocked host as
   `blocked_uri` without placing it.
 - **Blocked referrers.** Playback admission compares the host of the viewer's

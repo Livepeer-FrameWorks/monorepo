@@ -31,4 +31,8 @@ func TestEveryRestreamReasonIsStored_RealPG(t *testing.T) {
 			}
 		})
 	}
+	// Foghorn sets this reason itself when it refuses a target.
+	if err := pushstatusoutbox.Enqueue(t.Context(), db, uuid.NewString(), tenant, "failed", pushstatusoutbox.ReasonBlockedDestination, nil, 1); err != nil {
+		t.Fatalf("store %q: %v", pushstatusoutbox.ReasonBlockedDestination, err)
+	}
 }

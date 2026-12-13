@@ -2,6 +2,7 @@ package triggers
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -11,6 +12,9 @@ import (
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/ingesterrors"
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
+	"frameworks/api_balancing/internal/pushstatusoutbox"
+
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -84,8 +88,19 @@ func TestStreamBlockedRejectionMapsToBlockedIngestError(t *testing.T) {
 }
 
 // A push target whose host is blocked is dropped from the activation and
-// marked failed; other targets stay.
+// marked failed with reason blocked_destination; other targets stay.
 func TestRetireBlockedPushTargetsDropsBlockedHosts(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	previousDB := control.GetDB()
+	control.SetDB(db)
+	t.Cleanup(func() { control.SetDB(previousDB) })
+	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO foghorn.push_target_status_outbox")).
+		WithArgs("blocked", "tenant-1", "failed", pushstatusoutbox.ReasonBlockedDestination, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(1, 1))
 	p := newTestProcessor(t)
 	p.SetBlocklist(blocklistWith(t, blocklist.Entry{ID: "entry-1", Type: blocklist.TargetHost, Value: "pirate-cdn.example"}))
 	activation := &ipcpb.ActivatePushTargets{StreamName: "live+internal-1", Targets: []*ipcpb.PushTargetSpec{
@@ -99,6 +114,9 @@ func TestRetireBlockedPushTargetsDropsBlockedHosts(t *testing.T) {
 	}
 	if got := testutil.ToFloat64(refusals.WithLabelValues("tenant-1", abuse.ReasonBlocklistedTarget)); got != 1 {
 		t.Fatalf("blocklisted target refusals = %v, want 1 for the tenant", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 

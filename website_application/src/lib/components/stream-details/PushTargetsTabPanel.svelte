@@ -96,6 +96,7 @@
       configuration_error: "Configuration error",
       edge_upgrade_required: "Edge upgrade required",
       media_selection_failed: "No compatible media tracks",
+      blocked_destination: "Destination not allowed",
       stopped: "Delivery stopped",
     };
     return labels[reasonCode ?? ""] ?? null;

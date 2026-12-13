@@ -1312,7 +1312,7 @@ CREATE TABLE IF NOT EXISTS foghorn.push_target_status_outbox (
     CONSTRAINT ck_foghorn_push_target_status_outbox_status
         CHECK (status IN ('pending', 'pushing', 'retrying', 'stopping', 'idle', 'failed')),
     CONSTRAINT ck_foghorn_push_target_status_outbox_reason
-        CHECK (reason_code IN ('unspecified', 'connected', 'completed', 'destination_rejected', 'network_error', 'process_error', 'capacity_exhausted', 'configuration_error', 'edge_upgrade_required', 'media_selection_failed', 'stopped'))
+        CHECK (reason_code IN ('unspecified', 'connected', 'completed', 'destination_rejected', 'network_error', 'process_error', 'capacity_exhausted', 'configuration_error', 'edge_upgrade_required', 'media_selection_failed', 'blocked_destination', 'stopped'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_foghorn_push_target_status_outbox_due_range

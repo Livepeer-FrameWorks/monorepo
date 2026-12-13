@@ -31,6 +31,9 @@ const (
 	ReasonEdgeUpgradeRequired  = "edge_upgrade_required"
 	ReasonMediaSelectionFailed = "media_selection_failed"
 	ReasonStopped              = "stopped"
+	// ReasonBlockedDestination is set by Foghorn itself, never reported by an
+	// edge: the target's host is on the platform blocklist.
+	ReasonBlockedDestination = "blocked_destination"
 )
 
 // Metrics contains bounded-label status-delivery outcomes.

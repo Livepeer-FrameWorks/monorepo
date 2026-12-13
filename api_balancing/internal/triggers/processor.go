@@ -5905,7 +5905,7 @@ func (p *Processor) retireBlockedPushTargets(effect control.AdmissionEffect, act
 		})
 		targetErr = errors.Join(targetErr, p.updatePushTargetStatusByID(
 			target.GetTargetId(), effect.TenantID, activation.GetStreamName(), "failed",
-			pushstatusoutbox.ReasonConfigurationError, &message, time.Now().UnixMilli(),
+			pushstatusoutbox.ReasonBlockedDestination, &message, time.Now().UnixMilli(),
 		))
 		if targetErr == nil {
 			retirePushTargetID(activation.GetStreamName(), target.GetTargetId(), effect.SourceGeneration,

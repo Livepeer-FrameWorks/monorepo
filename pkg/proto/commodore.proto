@@ -2667,6 +2667,8 @@ enum PushTargetStatusReason {
   PUSH_TARGET_STATUS_REASON_STOPPED = 8;
   PUSH_TARGET_STATUS_REASON_EDGE_UPGRADE_REQUIRED = 9;
   PUSH_TARGET_STATUS_REASON_MEDIA_SELECTION_FAILED = 10;
+  // The target's host is on the platform blocklist; Foghorn refused to dial it.
+  PUSH_TARGET_STATUS_REASON_BLOCKED_DESTINATION = 11;
 }
 
 // ============================================================================

@@ -1628,6 +1628,8 @@ func pushTargetStatusReason(reasonCode string) commodorepb.PushTargetStatusReaso
 		return commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_EDGE_UPGRADE_REQUIRED
 	case "media_selection_failed":
 		return commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_MEDIA_SELECTION_FAILED
+	case "blocked_destination":
+		return commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_BLOCKED_DESTINATION
 	case "stopped":
 		return commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_STOPPED
 	default:

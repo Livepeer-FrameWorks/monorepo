@@ -111,7 +111,9 @@ Commodore stores the bounded machine `reason_code` separately from the
 sanitized operator-facing `last_error`, so automation never has to parse prose.
 The stable vocabulary is `unspecified`, `connected`, `completed`,
 `destination_rejected`, `network_error`, `process_error`, `capacity_exhausted`,
-`configuration_error`, `edge_upgrade_required`, `media_selection_failed`, and `stopped`.
+`configuration_error`, `edge_upgrade_required`, `media_selection_failed`,
+`blocked_destination`, and `stopped`. Foghorn sets `blocked_destination` itself
+when the target's host is on the platform blocklist; edges never report it.
 
 `streams.live_video_abr` defaults to `INHERIT`. `OFF` filters video rendition jobs from the effective live process policy after tier and override resolution; audio conversion and thumbnails remain. `push_targets.video_choice` defaults to `AUTO` and accepts `SOURCE_VIDEO` or `PROCESSED_VIDEO` for RTMP. Both settings are stored with the stream or target and included in versioned authority and runtime reconciliation. Foghorn requires sidecar control protocol 8 for an explicit RTMP video choice; it dispatches default `AUTO` and SRT targets even when another target needs the upgrade. Mist advertises `push_track_params_v1`; an older Mist uses the existing unparameterized push for `AUTO`, while explicit video choices yield `edge_upgrade_required`. For a same-URI choice change, Helmsman stops the old Mist process and waits until its process ID leaves inventory before starting the replacement. Runtime binding and convergence require the new process parameters, so a delayed old `PUSH_END` cannot settle the replacement. An unchanged push retains its process identity across activation attempts, and its final report uses the current attempt. A temporary absence of compatible tracks is retryable after 30 seconds from first source-track discovery.
 

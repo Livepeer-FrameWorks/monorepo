@@ -8604,6 +8604,8 @@ func pushTargetStatusReasonMessage(reason commodorepb.PushTargetStatusReason) st
 		return "edge sidecar upgrade required for restream activation"
 	case commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_MEDIA_SELECTION_FAILED:
 		return "no compatible video and audio tracks for this destination"
+	case commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_BLOCKED_DESTINATION:
+		return "destination host is not allowed on this platform"
 	default:
 		return ""
 	}
@@ -8629,6 +8631,8 @@ func pushTargetStatusReasonCode(reason commodorepb.PushTargetStatusReason) strin
 		return "edge_upgrade_required"
 	case commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_MEDIA_SELECTION_FAILED:
 		return "media_selection_failed"
+	case commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_BLOCKED_DESTINATION:
+		return "blocked_destination"
 	case commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_STOPPED:
 		return "stopped"
 	default:

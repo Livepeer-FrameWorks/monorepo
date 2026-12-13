@@ -619,7 +619,7 @@ ALTER TABLE commodore.push_targets
         'unspecified', 'connected', 'completed', 'destination_rejected',
         'network_error', 'process_error', 'capacity_exhausted',
         'configuration_error', 'edge_upgrade_required', 'media_selection_failed',
-        'stopped'
+        'blocked_destination', 'stopped'
     ));
 
 -- Rows whose ciphertext cannot be decrypted are isolated by exact ciphertext

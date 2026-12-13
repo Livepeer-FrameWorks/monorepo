@@ -433,6 +433,7 @@ func TestSanitizePushTargetStatusErrorPreservesOnlyBoundedReasons(t *testing.T) 
 		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_CAPACITY_EXHAUSTED:    "delivery capacity exhausted",
 		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_CONFIGURATION_ERROR:   "restream target configuration is invalid",
 		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_EDGE_UPGRADE_REQUIRED: "edge sidecar upgrade required for restream activation",
+		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_BLOCKED_DESTINATION:   "destination host is not allowed on this platform",
 	}
 	for reason, want := range reasons {
 		if got := pushTargetStatusReasonMessage(reason); got != want {
@@ -448,6 +449,9 @@ func TestSanitizePushTargetStatusErrorPreservesOnlyBoundedReasons(t *testing.T) 
 	}
 	if got := pushTargetStatusReasonCode(commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_EDGE_UPGRADE_REQUIRED); got != "edge_upgrade_required" {
 		t.Fatalf("edge-upgrade reason code mapped to %q", got)
+	}
+	if got := pushTargetStatusReasonCode(commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_BLOCKED_DESTINATION); got != "blocked_destination" {
+		t.Fatalf("blocked-destination reason code mapped to %q", got)
 	}
 	if got := sanitizePushTargetStatusError("dial tcp rtmp://example/live/secret"); got != "restream push failed" {
 		t.Fatalf("unbounded runtime error was not collapsed: %q", got)
