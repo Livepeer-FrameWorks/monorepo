@@ -17,6 +17,7 @@ import (
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/electedjob"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
@@ -181,6 +182,17 @@ func main() {
 	// from its source table into the append-only ledger. See
 	// docs/architecture/meter-contracts.md.
 	ledgerScheduler := handlers.NewLedgerScheduler(analyticsHandler, handlers.NewPostgresLedgerLease(postgres))
+	electedJobs, err := electedjob.NewPostgresStore(postgres, "periscope")
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to open the elected job store")
+	}
+	replicaID := electedjob.ReplicaID()
+	ledgerScheduler.ReportElectedJobs(electedjob.NewReporter(electedJobs, replicaID, logger))
+	electedJobExporter := electedjob.NewExporter(electedJobs, replicaID, handlers.LedgerElectedJobDeadlines(), logger)
+	for name, collector := range electedJobExporter.Collectors() {
+		metricsCollector.RegisterCustomMetric(name, collector)
+	}
+	go electedJobExporter.Run(consumerCtx)
 	ledgerScheduler.Start(consumerCtx)
 	logger.Info("Started 5-minute ledger rebuilders")
 

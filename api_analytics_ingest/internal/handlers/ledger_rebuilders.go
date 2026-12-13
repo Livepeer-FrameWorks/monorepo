@@ -15,6 +15,7 @@ import (
 
 	"frameworks/api_analytics_ingest/internal/database/periscopeingestdb"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/electedjob"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ingestsession"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -114,6 +115,24 @@ type LedgerScheduler struct {
 	lease        LedgerLease
 	chunkTimeout time.Duration
 	interval     time.Duration
+	jobs         *electedjob.Reporter
+}
+
+// LedgerElectedJobDeadlines names the elected job of each ledger rebuilder
+// and the longest it may go without a checkpointed chunk while healthy: three
+// rebuild intervals, the 15 minutes the delivery ledger's rollout gate allows.
+func LedgerElectedJobDeadlines() map[string]time.Duration {
+	deadlines := map[string]time.Duration{}
+	for _, name := range []string{"viewer_usage_5m", "delivery_usage_5m", "stream_runtime_5m", "storage_gb_seconds_5m", "processing_5m", "api_usage_5m"} {
+		deadlines["ledger:"+name] = 3 * LedgerRebuildInterval
+	}
+	return deadlines
+}
+
+// ReportElectedJobs records each ledger lease this replica wins, and each
+// chunk it checkpoints under one, through reporter.
+func (s *LedgerScheduler) ReportElectedJobs(reporter *electedjob.Reporter) {
+	s.jobs = reporter
 }
 
 func NewLedgerScheduler(h *AnalyticsHandler, optionalLease ...LedgerLease) *LedgerScheduler {
@@ -518,9 +537,13 @@ func (s *LedgerScheduler) runLoop(ctx context.Context, name string, run func(con
 				return false
 			}
 			s.setLedgerLeader(name, true)
+			s.jobs.Held(ctx, "ledger:"+name)
 			chunkCtx, chunkCancel := context.WithTimeout(withLedgerLeaseAttempt(ctx, attemptedAt), s.chunkTimeout)
 			caughtUp, passErr := s.runLedgerChunk(chunkCtx, name, windowEnd, run)
 			chunkCancel()
+			if passErr == nil {
+				s.jobs.Progressed(ctx, "ledger:"+name)
+			}
 			releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			releaseErr := release(releaseCtx)
 			cancel()

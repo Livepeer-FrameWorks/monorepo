@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/electedjob"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -1026,5 +1028,49 @@ func TestFailedLedgerPassYieldsLeaseForAFullInterval(t *testing.T) {
 	}
 	if gap := lease.acquiredAt[1].Sub(lease.releasedAt[0]); gap < scheduler.interval*3/4 {
 		t.Fatalf("lease re-acquired %s after the failed pass released it, want about one %s interval", gap, scheduler.interval)
+	}
+}
+
+type recordedJobs struct {
+	held       []string
+	progressed []string
+}
+
+func (r *recordedJobs) Held(_ context.Context, job, holder string) error {
+	r.held = append(r.held, job+"@"+holder)
+	return nil
+}
+
+func (r *recordedJobs) Progressed(_ context.Context, job, holder string) error {
+	r.progressed = append(r.progressed, job+"@"+holder)
+	return nil
+}
+
+// A replica that wins a ledger lease records that it holds it and, once its
+// chunk is checkpointed, that the ledger progressed, so every replica can
+// export who leads the ledger and when it last advanced even when the leader
+// cannot be scraped. A failed chunk records the hold but no progress.
+func TestLedgerRunLoopRecordsTheHolderAndItsProgress(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	lease := &scriptedLedgerLease{results: []bool{true, true}, cancel: cancel}
+	conn := newFakeClickhouseConn()
+	recorded := &recordedJobs{}
+	scheduler := NewLedgerScheduler(NewAnalyticsHandler(conn, logging.NewLogger(), nil), lease)
+	scheduler.ReportElectedJobs(electedjob.NewReporter(recorded, "replica-a", nil))
+	runs := 0
+	scheduler.runLoop(ctx, "delivery_usage_5m", func(context.Context, time.Time, time.Time) error {
+		runs++
+		if runs == 2 {
+			cancel()
+			return errors.New("clickhouse unavailable")
+		}
+		return nil
+	})
+	want := "ledger:delivery_usage_5m@replica-a"
+	if len(recorded.held) != 2 || recorded.held[0] != want {
+		t.Fatalf("held records = %v, want two for %s", recorded.held, want)
+	}
+	if len(recorded.progressed) != 1 || recorded.progressed[0] != want {
+		t.Fatalf("progress records = %v, want one for the checkpointed chunk", recorded.progressed)
 	}
 }
