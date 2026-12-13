@@ -61,14 +61,21 @@ var (
 	_ outbox.LeaseRenewer     = (*Store)(nil)
 )
 
+// preRenewalLease is the lease a Lookout replica that does not renew its
+// claims holds a delivery or operator activity row for, measured from
+// claimed_at. Its claims carry no lease end after claimed_at, and the claim
+// queries keep them for this long so a rolling upgrade does not send a row
+// such a replica may still be sending.
+const preRenewalLease = 5 * time.Minute
+
 // ClaimBatch leases due rows under a fresh token each.
 func (s *Store) ClaimBatch(ctx context.Context, batchSize int, lease time.Duration) ([]outbox.Claim[Delivery], error) {
 	var claims []outbox.Claim[Delivery]
 	err := database.WithRetryablePostgresTx(ctx, s.DB, nil, func(tx *sql.Tx) error {
 		q := lookoutdb.New(tx)
 		candidates, err := q.ClaimDeliveryCandidates(ctx, lookoutdb.ClaimDeliveryCandidatesParams{
-			LeaseMilliseconds: lease.Milliseconds(),
-			BatchSize:         int32(batchSize),
+			PreRenewalLeaseMilliseconds: preRenewalLease.Milliseconds(),
+			BatchSize:                   int32(batchSize),
 		})
 		if err != nil {
 			return fmt.Errorf("select delivery outbox: %w", err)
@@ -77,9 +84,10 @@ func (s *Store) ClaimBatch(ctx context.Context, batchSize int, lease time.Durati
 		for _, candidate := range candidates {
 			token := uuid.NewString()
 			affected, leaseErr := q.LeaseDelivery(ctx, lookoutdb.LeaseDeliveryParams{
-				LeaseToken: token,
-				ID:         candidate.ID,
-				TenantID:   candidate.TenantID,
+				LeaseMilliseconds: lease.Milliseconds(),
+				LeaseToken:        token,
+				ID:                candidate.ID,
+				TenantID:          candidate.TenantID,
 			})
 			if leaseErr != nil {
 				return fmt.Errorf("lease delivery outbox: %w", leaseErr)
@@ -109,17 +117,18 @@ func (s *Store) ClaimBatch(ctx context.Context, batchSize int, lease time.Durati
 	return claims, nil
 }
 
-// RenewLease restarts the lease of a row the token still owns. The claim
-// query measures the lease from claimed_at, so the duration is not stored.
-func (s *Store) RenewLease(ctx context.Context, id, leaseToken string, _ time.Duration) (bool, error) {
+// RenewLease moves the lease end of a row the token still owns to lease from
+// now.
+func (s *Store) RenewLease(ctx context.Context, id, leaseToken string, lease time.Duration) (bool, error) {
 	tenantID, outboxID, err := parseClaimID(id)
 	if err != nil {
 		return false, err
 	}
 	affected, err := lookoutdb.New(s.DB).RenewDeliveryLease(ctx, lookoutdb.RenewDeliveryLeaseParams{
-		ID:         outboxID,
-		TenantID:   nullTenant(tenantID),
-		LeaseToken: leaseToken,
+		LeaseMilliseconds: lease.Milliseconds(),
+		ID:                outboxID,
+		TenantID:          nullTenant(tenantID),
+		LeaseToken:        leaseToken,
 	})
 	if err != nil {
 		return false, fmt.Errorf("renew delivery lease: %w", err)

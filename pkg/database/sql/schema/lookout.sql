@@ -262,6 +262,16 @@ CREATE TABLE IF NOT EXISTS lookout.platform_issue_operations (
     PRIMARY KEY (tenant_id, request_id)
 );
 
+-- When the claim of a delivery row runs out. A claim sets it one lease ahead
+-- of claimed_at and each renewal moves both on, so leased_until > claimed_at
+-- marks a claim whose worker renews it. A worker that does not renew records
+-- only claimed_at, and the claim queries hold its row for that worker's longer
+-- lease from claimed_at instead.
+ALTER TABLE lookout.notification_outbox
+    ADD COLUMN IF NOT EXISTS leased_until TIMESTAMPTZ;
+ALTER TABLE lookout.operator_activity_outbox
+    ADD COLUMN IF NOT EXISTS leased_until TIMESTAMPTZ;
+
 -- Schema baseline identity marker. Records that this database was created from the
 -- consolidated baseline at this floor, so the migration min-version guard treats
 -- below-floor migrations as folded into the baseline (not missing). An existing

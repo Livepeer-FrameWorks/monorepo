@@ -86,15 +86,17 @@ WHERE delivered_at IS NULL
   AND failed_at IS NULL
   AND next_attempt_at <= NOW()
   AND (claimed_at IS NULL
-       OR claimed_at < NOW() - ($1::bigint * interval '1 millisecond'))
+       OR (leased_until > claimed_at AND leased_until <= NOW())
+       OR (COALESCE(leased_until <= claimed_at, TRUE)
+           AND claimed_at < NOW() - ($1::bigint * interval '1 millisecond')))
 ORDER BY next_attempt_at, created_at
 LIMIT $2::integer
 FOR UPDATE SKIP LOCKED
 `
 
 type ClaimDeliveryCandidatesParams struct {
-	LeaseMilliseconds int64 `db:"lease_milliseconds" json:"lease_milliseconds"`
-	BatchSize         int32 `db:"batch_size" json:"batch_size"`
+	PreRenewalLeaseMilliseconds int64 `db:"pre_renewal_lease_milliseconds" json:"pre_renewal_lease_milliseconds"`
+	BatchSize                   int32 `db:"batch_size" json:"batch_size"`
 }
 
 type ClaimDeliveryCandidatesRow struct {
@@ -108,7 +110,7 @@ type ClaimDeliveryCandidatesRow struct {
 }
 
 func (q *Queries) ClaimDeliveryCandidates(ctx context.Context, arg ClaimDeliveryCandidatesParams) ([]ClaimDeliveryCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, claimDeliveryCandidates, arg.LeaseMilliseconds, arg.BatchSize)
+	rows, err := q.db.QueryContext(ctx, claimDeliveryCandidates, arg.PreRenewalLeaseMilliseconds, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}
@@ -309,22 +311,29 @@ func (q *Queries) FailDelivery(ctx context.Context, arg FailDeliveryParams) (Fai
 const leaseDelivery = `-- name: LeaseDelivery :execrows
 UPDATE lookout.notification_outbox
 SET claimed_at = NOW(),
-    lease_token = $1::uuid,
+    leased_until = NOW() + ($1::bigint * interval '1 millisecond'),
+    lease_token = $2::uuid,
     updated_at = NOW()
-WHERE id = $2
-  AND tenant_id IS NOT DISTINCT FROM $3::uuid
+WHERE id = $3
+  AND tenant_id IS NOT DISTINCT FROM $4::uuid
   AND delivered_at IS NULL
   AND failed_at IS NULL
 `
 
 type LeaseDeliveryParams struct {
-	LeaseToken string         `db:"lease_token" json:"lease_token"`
-	ID         string         `db:"id" json:"id"`
-	TenantID   sql.NullString `db:"tenant_id" json:"tenant_id"`
+	LeaseMilliseconds int64          `db:"lease_milliseconds" json:"lease_milliseconds"`
+	LeaseToken        string         `db:"lease_token" json:"lease_token"`
+	ID                string         `db:"id" json:"id"`
+	TenantID          sql.NullString `db:"tenant_id" json:"tenant_id"`
 }
 
 func (q *Queries) LeaseDelivery(ctx context.Context, arg LeaseDeliveryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, leaseDelivery, arg.LeaseToken, arg.ID, arg.TenantID)
+	result, err := q.db.ExecContext(ctx, leaseDelivery,
+		arg.LeaseMilliseconds,
+		arg.LeaseToken,
+		arg.ID,
+		arg.TenantID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -334,23 +343,30 @@ func (q *Queries) LeaseDelivery(ctx context.Context, arg LeaseDeliveryParams) (i
 const renewDeliveryLease = `-- name: RenewDeliveryLease :execrows
 UPDATE lookout.notification_outbox
 SET claimed_at = NOW(),
+    leased_until = NOW() + ($1::bigint * interval '1 millisecond'),
     updated_at = NOW()
-WHERE id = $1
-  AND tenant_id IS NOT DISTINCT FROM $2::uuid
-  AND lease_token = $3::uuid
+WHERE id = $2
+  AND tenant_id IS NOT DISTINCT FROM $3::uuid
+  AND lease_token = $4::uuid
   AND delivered_at IS NULL
   AND failed_at IS NULL
 `
 
 type RenewDeliveryLeaseParams struct {
-	ID         string         `db:"id" json:"id"`
-	TenantID   sql.NullString `db:"tenant_id" json:"tenant_id"`
-	LeaseToken string         `db:"lease_token" json:"lease_token"`
+	LeaseMilliseconds int64          `db:"lease_milliseconds" json:"lease_milliseconds"`
+	ID                string         `db:"id" json:"id"`
+	TenantID          sql.NullString `db:"tenant_id" json:"tenant_id"`
+	LeaseToken        string         `db:"lease_token" json:"lease_token"`
 }
 
 // Extends the lease of a row the token still owns while its worker sends it.
 func (q *Queries) RenewDeliveryLease(ctx context.Context, arg RenewDeliveryLeaseParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renewDeliveryLease, arg.ID, arg.TenantID, arg.LeaseToken)
+	result, err := q.db.ExecContext(ctx, renewDeliveryLease,
+		arg.LeaseMilliseconds,
+		arg.ID,
+		arg.TenantID,
+		arg.LeaseToken,
+	)
 	if err != nil {
 		return 0, err
 	}

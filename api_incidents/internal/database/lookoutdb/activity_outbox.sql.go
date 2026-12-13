@@ -19,15 +19,17 @@ WHERE delivered_at IS NULL
   AND failed_at IS NULL
   AND next_attempt_at <= NOW()
   AND (claimed_at IS NULL
-       OR claimed_at < NOW() - ($1::bigint * interval '1 millisecond'))
+       OR (leased_until > claimed_at AND leased_until <= NOW())
+       OR (COALESCE(leased_until <= claimed_at, TRUE)
+           AND claimed_at < NOW() - ($1::bigint * interval '1 millisecond')))
 ORDER BY next_attempt_at, created_at
 LIMIT $2::integer
 FOR UPDATE SKIP LOCKED
 `
 
 type ClaimOperatorActivityCandidatesParams struct {
-	LeaseMilliseconds int64 `db:"lease_milliseconds" json:"lease_milliseconds"`
-	BatchSize         int32 `db:"batch_size" json:"batch_size"`
+	PreRenewalLeaseMilliseconds int64 `db:"pre_renewal_lease_milliseconds" json:"pre_renewal_lease_milliseconds"`
+	BatchSize                   int32 `db:"batch_size" json:"batch_size"`
 }
 
 type ClaimOperatorActivityCandidatesRow struct {
@@ -43,7 +45,7 @@ type ClaimOperatorActivityCandidatesRow struct {
 // Platform worker claim across all tenants; it returns only opaque delivery
 // snapshots, and the token-fenced updates below retain each row's tenant key.
 func (q *Queries) ClaimOperatorActivityCandidates(ctx context.Context, arg ClaimOperatorActivityCandidatesParams) ([]ClaimOperatorActivityCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, claimOperatorActivityCandidates, arg.LeaseMilliseconds, arg.BatchSize)
+	rows, err := q.db.QueryContext(ctx, claimOperatorActivityCandidates, arg.PreRenewalLeaseMilliseconds, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}
@@ -241,22 +243,29 @@ func (q *Queries) FailOperatorActivity(ctx context.Context, arg FailOperatorActi
 const leaseOperatorActivity = `-- name: LeaseOperatorActivity :execrows
 UPDATE lookout.operator_activity_outbox
 SET claimed_at = NOW(),
-    lease_token = $1::uuid,
+    leased_until = NOW() + ($1::bigint * interval '1 millisecond'),
+    lease_token = $2::uuid,
     updated_at = NOW()
-WHERE id = $2
-  AND tenant_id IS NOT DISTINCT FROM $3::uuid
+WHERE id = $3
+  AND tenant_id IS NOT DISTINCT FROM $4::uuid
   AND delivered_at IS NULL
   AND failed_at IS NULL
 `
 
 type LeaseOperatorActivityParams struct {
-	LeaseToken string         `db:"lease_token" json:"lease_token"`
-	ID         string         `db:"id" json:"id"`
-	TenantID   sql.NullString `db:"tenant_id" json:"tenant_id"`
+	LeaseMilliseconds int64          `db:"lease_milliseconds" json:"lease_milliseconds"`
+	LeaseToken        string         `db:"lease_token" json:"lease_token"`
+	ID                string         `db:"id" json:"id"`
+	TenantID          sql.NullString `db:"tenant_id" json:"tenant_id"`
 }
 
 func (q *Queries) LeaseOperatorActivity(ctx context.Context, arg LeaseOperatorActivityParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, leaseOperatorActivity, arg.LeaseToken, arg.ID, arg.TenantID)
+	result, err := q.db.ExecContext(ctx, leaseOperatorActivity,
+		arg.LeaseMilliseconds,
+		arg.LeaseToken,
+		arg.ID,
+		arg.TenantID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -266,23 +275,30 @@ func (q *Queries) LeaseOperatorActivity(ctx context.Context, arg LeaseOperatorAc
 const renewOperatorActivityLease = `-- name: RenewOperatorActivityLease :execrows
 UPDATE lookout.operator_activity_outbox
 SET claimed_at = NOW(),
+    leased_until = NOW() + ($1::bigint * interval '1 millisecond'),
     updated_at = NOW()
-WHERE id = $1
-  AND tenant_id IS NOT DISTINCT FROM $2::uuid
-  AND lease_token = $3::uuid
+WHERE id = $2
+  AND tenant_id IS NOT DISTINCT FROM $3::uuid
+  AND lease_token = $4::uuid
   AND delivered_at IS NULL
   AND failed_at IS NULL
 `
 
 type RenewOperatorActivityLeaseParams struct {
-	ID         string         `db:"id" json:"id"`
-	TenantID   sql.NullString `db:"tenant_id" json:"tenant_id"`
-	LeaseToken string         `db:"lease_token" json:"lease_token"`
+	LeaseMilliseconds int64          `db:"lease_milliseconds" json:"lease_milliseconds"`
+	ID                string         `db:"id" json:"id"`
+	TenantID          sql.NullString `db:"tenant_id" json:"tenant_id"`
+	LeaseToken        string         `db:"lease_token" json:"lease_token"`
 }
 
 // Extends the lease of a row the token still owns while its worker sends it.
 func (q *Queries) RenewOperatorActivityLease(ctx context.Context, arg RenewOperatorActivityLeaseParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renewOperatorActivityLease, arg.ID, arg.TenantID, arg.LeaseToken)
+	result, err := q.db.ExecContext(ctx, renewOperatorActivityLease,
+		arg.LeaseMilliseconds,
+		arg.ID,
+		arg.TenantID,
+		arg.LeaseToken,
+	)
 	if err != nil {
 		return 0, err
 	}

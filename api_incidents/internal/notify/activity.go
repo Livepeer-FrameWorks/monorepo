@@ -351,7 +351,7 @@ func (s *ActivityStore) ClaimBatch(ctx context.Context, batchSize int, lease tim
 	err := database.WithRetryablePostgresTx(ctx, s.DB, nil, func(tx *sql.Tx) error {
 		q := lookoutdb.New(tx)
 		rows, err := q.ClaimOperatorActivityCandidates(ctx, lookoutdb.ClaimOperatorActivityCandidatesParams{
-			LeaseMilliseconds: lease.Milliseconds(), BatchSize: int32(batchSize),
+			PreRenewalLeaseMilliseconds: preRenewalLease.Milliseconds(), BatchSize: int32(batchSize),
 		})
 		if err != nil {
 			return fmt.Errorf("select operator activity outbox: %w", err)
@@ -360,7 +360,7 @@ func (s *ActivityStore) ClaimBatch(ctx context.Context, batchSize int, lease tim
 		for _, row := range rows {
 			token := uuid.NewString()
 			affected, err := q.LeaseOperatorActivity(ctx, lookoutdb.LeaseOperatorActivityParams{
-				LeaseToken: token, ID: row.ID, TenantID: row.TenantID,
+				LeaseMilliseconds: lease.Milliseconds(), LeaseToken: token, ID: row.ID, TenantID: row.TenantID,
 			})
 			if err != nil {
 				return fmt.Errorf("lease operator activity outbox: %w", err)
@@ -384,15 +384,15 @@ func (s *ActivityStore) ClaimBatch(ctx context.Context, batchSize int, lease tim
 	return claims, nil
 }
 
-// RenewLease restarts the lease of a row the token still owns. The claim
-// query measures the lease from claimed_at, so the duration is not stored.
-func (s *ActivityStore) RenewLease(ctx context.Context, id, leaseToken string, _ time.Duration) (bool, error) {
+// RenewLease moves the lease end of a row the token still owns to lease from
+// now.
+func (s *ActivityStore) RenewLease(ctx context.Context, id, leaseToken string, lease time.Duration) (bool, error) {
 	tenantID, outboxID, err := parseClaimID(id)
 	if err != nil {
 		return false, err
 	}
 	affected, err := lookoutdb.New(s.DB).RenewOperatorActivityLease(ctx, lookoutdb.RenewOperatorActivityLeaseParams{
-		ID: outboxID, TenantID: nullTenant(tenantID), LeaseToken: leaseToken,
+		LeaseMilliseconds: lease.Milliseconds(), ID: outboxID, TenantID: nullTenant(tenantID), LeaseToken: leaseToken,
 	})
 	if err != nil {
 		return false, fmt.Errorf("renew operator activity lease: %w", err)

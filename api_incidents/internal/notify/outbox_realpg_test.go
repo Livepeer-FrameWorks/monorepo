@@ -467,3 +467,66 @@ func runDeliveryRetention(t *testing.T, db *sql.DB) {
 		t.Fatalf("second sweep deleted = %d, err = %v, want 0", again, err)
 	}
 }
+
+func TestLookoutPreRenewalClaimsHonoured_RealPG(t *testing.T) {
+	runPreRenewalClaimsHonoured(t, lookouttest.StartPostgres(t))
+}
+
+func TestLookoutPreRenewalClaimsHonoured_RealYugabyte(t *testing.T) {
+	runPreRenewalClaimsHonoured(t, lookouttest.StartYugabyte(t))
+}
+
+// During a rolling upgrade a replica that does not renew claims a row for the
+// five minutes it was configured with, recording only claimed_at. A replica
+// with one-minute renewed leases must not re-claim that row after a minute and
+// send it a second time while the first send may still run, including when the
+// row still carries the lease end of an earlier renewed claim; it takes the
+// row once the pre-renewal lease ran out.
+func runPreRenewalClaimsHonoured(t *testing.T, db *sql.DB) {
+	ctx := context.Background()
+	svc := &incidents.Service{DB: db, Router: slackOnlyRouter{}}
+	ingestPlatformIncident(t, svc, "pre-renewal-group")
+	store := &Store{DB: db, Channels: allEnabled{}}
+	const lease = time.Minute
+	preRenewalClaim := func(age string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, `UPDATE lookout.notification_outbox
+			SET claimed_at = NOW() - $1::interval, lease_token = gen_random_uuid()
+			WHERE delivered_at IS NULL AND failed_at IS NULL`, age); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	preRenewalClaim("90 seconds")
+	claimOne(t, store, lease, 0)
+	preRenewalClaim("6 minutes")
+	claim := claimOne(t, store, lease, 1)[0]
+
+	// A pre-renewal replica re-claims the row after the renewed claim lapsed:
+	// the row keeps that claim's past lease end and gets a fresh claimed_at.
+	if _, err := db.ExecContext(ctx, `UPDATE lookout.notification_outbox
+		SET leased_until = NOW() - INTERVAL '10 seconds' WHERE delivered_at IS NULL AND failed_at IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	preRenewalClaim("90 seconds")
+	claimOne(t, store, lease, 0)
+	if held, err := store.RenewLease(ctx, claim.ID, claim.LeaseToken, lease); err != nil || held {
+		t.Fatalf("renew of a re-claimed row held=%v err=%v, want not held", held, err)
+	}
+
+	activity := &ActivityStore{DB: db, Metrics: testMetrics()}
+	if err := activity.EnqueueActivity(ctx, OperatorActivity{
+		SourceEventID: "event-pre-renewal-1", EventType: "tenant_created",
+		Payload: ActivityPayload{Headline: "New tenant signup", Category: "growth"},
+	}, []string{incidents.ChannelSlack}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE lookout.operator_activity_outbox
+		SET claimed_at = NOW() - INTERVAL '90 seconds', lease_token = gen_random_uuid()
+		WHERE delivered_at IS NULL AND failed_at IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := activity.ClaimBatch(ctx, 10, lease); err != nil || len(again) != 0 {
+		t.Fatalf("re-claimed %d activity rows a pre-renewal replica holds, %v", len(again), err)
+	}
+}

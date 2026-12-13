@@ -17,7 +17,9 @@ WHERE delivered_at IS NULL
   AND failed_at IS NULL
   AND next_attempt_at <= NOW()
   AND (claimed_at IS NULL
-       OR claimed_at < NOW() - (sqlc.arg(lease_milliseconds)::bigint * interval '1 millisecond'))
+       OR (leased_until > claimed_at AND leased_until <= NOW())
+       OR (COALESCE(leased_until <= claimed_at, TRUE)
+           AND claimed_at < NOW() - (sqlc.arg(pre_renewal_lease_milliseconds)::bigint * interval '1 millisecond')))
 ORDER BY next_attempt_at, created_at
 LIMIT sqlc.arg(batch_size)::integer
 FOR UPDATE SKIP LOCKED;
@@ -25,6 +27,7 @@ FOR UPDATE SKIP LOCKED;
 -- name: LeaseOperatorActivity :execrows
 UPDATE lookout.operator_activity_outbox
 SET claimed_at = NOW(),
+    leased_until = NOW() + (sqlc.arg(lease_milliseconds)::bigint * interval '1 millisecond'),
     lease_token = sqlc.arg(lease_token)::uuid,
     updated_at = NOW()
 WHERE id = sqlc.arg(id)
@@ -36,6 +39,7 @@ WHERE id = sqlc.arg(id)
 -- Extends the lease of a row the token still owns while its worker sends it.
 UPDATE lookout.operator_activity_outbox
 SET claimed_at = NOW(),
+    leased_until = NOW() + (sqlc.arg(lease_milliseconds)::bigint * interval '1 millisecond'),
     updated_at = NOW()
 WHERE id = sqlc.arg(id)
   AND tenant_id IS NOT DISTINCT FROM sqlc.narg(tenant_id)::uuid
