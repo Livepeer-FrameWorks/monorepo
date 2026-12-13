@@ -5852,7 +5852,8 @@ func classifyTriggerError(err error) (ipcpb.TriggerAckErrorCode, bool) {
 			ipcpb.IngestErrorCode_INGEST_ERROR_DUPLICATE_INGEST,
 			ipcpb.IngestErrorCode_INGEST_ERROR_FREE_TIER_EXHAUSTED,
 			ipcpb.IngestErrorCode_INGEST_ERROR_TENANT_STREAM_CAP,
-			ipcpb.IngestErrorCode_INGEST_ERROR_PLACEMENT_DENIED:
+			ipcpb.IngestErrorCode_INGEST_ERROR_PLACEMENT_DENIED,
+			ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED:
 			return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_SCHEMA, false
 		case ipcpb.IngestErrorCode_INGEST_ERROR_TIMEOUT:
 			return ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE, true

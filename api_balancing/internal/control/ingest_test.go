@@ -459,6 +459,14 @@ func TestEvaluateIngestAdmission_ReasonMapping(t *testing.T) {
 			wantDenied: true,
 		},
 		{
+			name:       "operator-blocked stream is refused as blocked",
+			resp:       denied(commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED),
+			wantHTTP:   403,
+			wantCode:   "STREAM_BLOCKED",
+			wantGRPC:   codes.PermissionDenied,
+			wantDenied: true,
+		},
+		{
 			name:       "not admitted with no reason fails closed",
 			resp:       denied(commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_UNSPECIFIED),
 			wantHTTP:   403,

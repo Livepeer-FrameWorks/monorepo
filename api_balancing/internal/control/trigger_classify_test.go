@@ -69,6 +69,12 @@ func TestClassifyTriggerError(t *testing.T) {
 			wantRetryable: false,
 		},
 		{
+			name:          "blocked_terminal",
+			err:           ingesterrors.New(ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED, "blocked"),
+			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_SCHEMA,
+			wantRetryable: false,
+		},
+		{
 			name:          "timeout_is_downstream_retryable",
 			err:           ingesterrors.New(ipcpb.IngestErrorCode_INGEST_ERROR_TIMEOUT, "timed out"),
 			wantCode:      ipcpb.TriggerAckErrorCode_TRIGGER_ACK_ERROR_DOWNSTREAM_UNAVAILABLE,

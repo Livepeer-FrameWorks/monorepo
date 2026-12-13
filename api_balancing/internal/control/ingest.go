@@ -227,6 +227,8 @@ func EvaluateIngestAdmission(resp *commodorepb.ResolveStreamContextResponse) *In
 		return denial(409, "DUPLICATE_INGEST", codes.AlreadyExists, "stream is already ingesting elsewhere")
 	case commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_GRANT_EXPIRED:
 		return denial(402, "GRANT_EXPIRED", codes.FailedPrecondition, "operator grant has expired")
+	case commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED:
+		return denial(403, "STREAM_BLOCKED", codes.PermissionDenied, "stream is blocked by the platform operator")
 	default:
 		return denial(403, "INGEST_DENIED", codes.PermissionDenied, "ingest denied")
 	}

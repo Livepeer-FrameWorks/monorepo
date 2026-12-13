@@ -18,6 +18,7 @@ import (
 	"frameworks/api_balancing/internal/artifactoutbox"
 	"frameworks/api_balancing/internal/artifacts"
 	"frameworks/api_balancing/internal/balancer"
+	"frameworks/api_balancing/internal/blocklistcache"
 	foghornconfig "frameworks/api_balancing/internal/config"
 	"frameworks/api_balancing/internal/configseedackoutbox"
 	"frameworks/api_balancing/internal/control"
@@ -1811,6 +1812,16 @@ func main() {
 	}
 	var commodoreDependentWorkers sync.Once
 	var placementCommodore atomic.Pointer[commodore.GRPCClient]
+	platformBlocklist := blocklistcache.New(func() blocklistcache.Source {
+		if current := placementCommodore.Load(); current != nil {
+			return current
+		}
+		return nil
+	}, logger)
+	triggerProcessor.SetBlocklist(platformBlocklist)
+	blocklistCtx, cancelBlocklist := context.WithCancel(context.Background())
+	defer cancelBlocklist()
+	go platformBlocklist.Run(blocklistCtx)
 	// The cell's placement capability goes to Commodore after each replica
 	// heartbeat that changes it, and when Commodore (re)connects, so readiness
 	// does not wait for Commodore's probe or the next acknowledgement.

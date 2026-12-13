@@ -18,6 +18,7 @@ import (
 	"frameworks/api_balancing/internal/appconfig"
 	"frameworks/api_balancing/internal/artifactoutbox"
 	"frameworks/api_balancing/internal/balancer"
+	"frameworks/api_balancing/internal/blocklistcache"
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/domainevents"
@@ -217,6 +218,10 @@ type Processor struct {
 	// ingestRefusals counts refused publishes for ingest_refusal_batch.
 	ingestRefusals   *ingestRefusalRecorder
 	ingestRefusalsMu sync.Mutex
+
+	// blocklist holds the platform blocklist's publisher networks and
+	// destination hosts. Nil enforces nothing.
+	blocklist *blocklistcache.Cache
 
 	// drainStream dispatches a DrainStreamRequest to the named owner node
 	// over the long-lived Connect(stream ControlMessage) channel. Set by
@@ -1147,6 +1152,12 @@ func (p *Processor) SetCommodoreClient(c *commodore.GRPCClient) {
 	p.commodoreClient = c
 }
 
+// SetBlocklist installs the platform blocklist cache enforced at ingest
+// admission and at push and pull dispatch.
+func (p *Processor) SetBlocklist(cache *blocklistcache.Cache) {
+	p.blocklist = cache
+}
+
 // SetCommodoreOutageBackoff shares the process-wide Commodore outage backoff
 // with the ingest-ownership fence.
 func (p *Processor) SetCommodoreOutageBackoff(backoff *federation.CentralOutageBackoff) {
@@ -1856,6 +1867,8 @@ func ingestErrorCodeForStreamKeyRejection(reason commodorepb.StreamKeyRejectionR
 		return ipcpb.IngestErrorCode_INGEST_ERROR_PAYMENT_REQUIRED
 	case commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_DUPLICATE_INGEST:
 		return ipcpb.IngestErrorCode_INGEST_ERROR_DUPLICATE_INGEST
+	case commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED:
+		return ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED
 	case commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_CLUSTER_UNHEALTHY,
 		commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_UNSPECIFIED:
 		return ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL
@@ -1953,6 +1966,16 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 	}
 	if claimToken != pushRewrite.GetTriggerUuid() {
 		return "", true, ingesterrors.NewTerminal(ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL, "push rewrite trigger identity must be canonical")
+	}
+	// A blocked publisher network is refused before the stream key is
+	// resolved, so it claims no placement and reaches no tenant.
+	if entryID, blocked := p.blocklist.BlockedPublisher(pushRewrite.GetHostname()); blocked {
+		p.logger.WithFields(logging.Fields{
+			"publisher_address":  pushRewrite.GetHostname(),
+			"blocklist_entry_id": entryID,
+			"node_id":            trigger.GetNodeId(),
+		}).Warn("Refused publish from a blocked network")
+		return "", true, ingesterrors.NewTerminal(ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED, "publishing from this network is not allowed")
 	}
 	// Cold-authority fetch and admission share the trigger's overall budget,
 	// not the shorter individual capacity-operation budget.
@@ -3933,6 +3956,16 @@ func (p *Processor) resolvePullSource(requestCtx context.Context, streamName str
 // when it may. usedLocal marks a signed local source pair, whose ingest policy is
 // evaluated for this exact node in addition to the cluster pin and consent.
 func (p *Processor) placeResolvedPullSource(requestCtx context.Context, streamName, internalName string, trigger *ipcpb.MistTrigger, resp *commodorepb.ResolvePullSourceByInternalNameResponse, localSnapshot localauthority.SourceSnapshot, usedLocal bool) (string, bool, error) {
+	// A source whose host was blocked after it was saved is never dialed.
+	if entryID, blocked := p.blocklist.BlockedTarget(resp.GetSourceUri()); blocked {
+		p.logger.WithFields(logging.Fields{
+			"stream_name":        streamName,
+			"tenant_id":          resp.GetTenantId(),
+			"blocklist_entry_id": entryID,
+		}).Warn("Refused pull from a blocked source host")
+		p.recordPullSourceEvent(resp, internalName, "blocked_uri", "source host is not allowed on this platform")
+		return control.OfflineNotPlaced, false, nil
+	}
 	class, classErr := pullsource.Classify(resp.GetSourceUri())
 	if classErr != nil {
 		// Classify reports ClassBlocked with the error; placement below denies it.
@@ -5841,6 +5874,47 @@ func inferredStreamEnd(effect control.OfflineEffect, vanish *ipcpb.MistTrigger, 
 // sendOnConnBounded, while a stalled underlying gRPC write may outlive that caller and is made safe
 // by the receiver's age/generation fences. Decklog is bounded by ctx; no lock is held here in any
 // case (the worker's phase split). All legs are idempotent; errors release the lease for retry.
+// retireBlockedPushTargets removes the targets whose host is on the platform
+// blocklist from activation, releases their capacity and marks them failed.
+// They are removed even when that bookkeeping fails, which is then returned
+// so the leg retries it.
+func (p *Processor) retireBlockedPushTargets(effect control.AdmissionEffect, activation *ipcpb.ActivatePushTargets) error {
+	if p.blocklist == nil {
+		return nil
+	}
+	var retireErr error
+	allowed := make([]*ipcpb.PushTargetSpec, 0, len(activation.GetTargets()))
+	for _, target := range activation.GetTargets() {
+		entryID, blocked := p.blocklist.BlockedTarget(target.GetTargetUri())
+		if !blocked {
+			allowed = append(allowed, target)
+			continue
+		}
+		p.logger.WithFields(logging.Fields{
+			"tenant_id":          effect.TenantID,
+			"push_target_id":     target.GetTargetId(),
+			"blocklist_entry_id": entryID,
+		}).Warn("Refused push to a blocked destination host")
+		message := "destination host is not allowed on this platform"
+		targetErr := p.releaseRestreamCapacity(pushTargetInfo{
+			TargetID: target.GetTargetId(), TenantID: effect.TenantID, NodeID: effect.NodeID,
+			SourceGeneration: effect.SourceGeneration, TargetRevision: activation.GetTargetRevision(),
+			MaxViewers: activation.GetMaxViewers(),
+		})
+		targetErr = errors.Join(targetErr, p.updatePushTargetStatusByID(
+			target.GetTargetId(), effect.TenantID, activation.GetStreamName(), "failed",
+			pushstatusoutbox.ReasonConfigurationError, &message, time.Now().UnixMilli(),
+		))
+		if targetErr == nil {
+			retirePushTargetID(activation.GetStreamName(), target.GetTargetId(), effect.SourceGeneration,
+				activation.GetTargetRevision(), activation.GetActivationAttempt())
+		}
+		retireErr = errors.Join(retireErr, targetErr)
+	}
+	activation.Targets = allowed
+	return retireErr
+}
+
 func (p *Processor) ApplyAdmissionEffect(ctx context.Context, effect control.AdmissionEffect) (control.AdmissionEffectLegResults, error) {
 	var legs control.AdmissionEffectLegResults
 	var effectErr error
@@ -5910,6 +5984,11 @@ func (p *Processor) ApplyAdmissionEffect(ctx context.Context, effect control.Adm
 				legs.PoisonNote = appendPoisonNote(legs.PoisonNote, "push-target payload undecodable: "+err.Error())
 			} else {
 				activation.SourceGeneration = effect.SourceGeneration
+				// A target whose host was blocked after it was saved is failed
+				// here instead of being pushed to.
+				if blockedErr := p.retireBlockedPushTargets(effect, &activation); blockedErr != nil {
+					effectErr = errors.Join(effectErr, blockedErr)
+				}
 				attemptSupport := control.CheckLocalRestreamAttemptSupport
 				policySupport := control.CheckLocalRestreamTrackPolicySupport
 				if p.restreamAttemptSupport != nil {
