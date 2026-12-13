@@ -168,6 +168,7 @@ type clipSourceDecision struct {
 	sourceNodeID        string // recording/source node for live-style pulls when known
 	dvrHash             string // populated for DVR_ROLLING
 	chapterArtifactHash string // populated for CHAPTER
+	chapterMediaStartMs int64  // CHAPTER: Unix ms of the chapter MKV's first media, 0 when unrecorded
 	effectiveStartMs    int64  // fulfilled range start (== requested when fully covered)
 	effectiveEndMs      int64  // fulfilled range end
 	partial             bool   // fulfilled range narrower than requested
@@ -185,6 +186,7 @@ type clipCoverage struct {
 	sourceNodeID        string
 	dvrHash             string
 	chapterArtifactHash string
+	chapterMediaStartMs int64
 	covStart            int64
 	covEnd              int64
 }
@@ -261,6 +263,7 @@ func (c clipCoverage) alignedDecision(reqStartMs, reqEndMs int64) (clipSourceDec
 		sourceNodeID:        c.sourceNodeID,
 		dvrHash:             c.dvrHash,
 		chapterArtifactHash: c.chapterArtifactHash,
+		chapterMediaStartMs: c.chapterMediaStartMs,
 		effectiveStartMs:    effStart,
 		effectiveEndMs:      effEnd,
 		partial:             !full,
@@ -382,15 +385,16 @@ func (s *FoghornGRPCServer) computeRecordedCoverages(ctx context.Context, tenant
 	}
 
 	// CHAPTER — best single finalized chapter overlapping the range.
-	chHash, chStart, chEnd, chErr := s.chapterArtifactBestOverlap(ctx, tenantID, streamInternalName, clipStartMs, clipEndMs)
+	ch, chErr := s.chapterArtifactBestOverlap(ctx, tenantID, streamInternalName, clipStartMs, clipEndMs)
 	if chErr != nil {
 		return dvr, chap, chErr
 	}
-	if chHash != "" && chEnd > chStart {
-		chap.streamName = "vod+" + chHash
-		chap.chapterArtifactHash = chHash
-		chap.covStart = chStart
-		chap.covEnd = chEnd
+	if ch.PlaybackArtifactHash != "" && ch.OverlapEnd > ch.OverlapStart {
+		chap.streamName = "vod+" + ch.PlaybackArtifactHash
+		chap.chapterArtifactHash = ch.PlaybackArtifactHash
+		chap.chapterMediaStartMs = ch.MediaStartMs
+		chap.covStart = ch.OverlapStart
+		chap.covEnd = ch.OverlapEnd
 	}
 
 	return dvr, chap, nil
@@ -550,35 +554,36 @@ func (s *FoghornGRPCServer) findRecordingDVR(ctx context.Context, tenantID, stre
 	}
 }
 
-// chapterArtifactBestOverlap returns the playback_artifact_hash of the
-// finalized chapter for the given stream with the largest overlap of
-// [clipStartMs, clipEndMs), along with the overlapping interval. Searches
-// across every DVR recording the stream has produced, so a clip from an
-// old chapter works regardless of which DVR is currently active. Uses the
-// chapter's actual media span when known (it can differ from the scheduled
-// start_ms/end_ms when segment boundaries don't align to rotation), so the
-// reported overlap reflects real media. Returns "" when no chapter overlaps.
-func (s *FoghornGRPCServer) chapterArtifactBestOverlap(ctx context.Context, tenantID, streamInternalName string, clipStartMs, clipEndMs int64) (hash string, covStart, covEnd int64, err error) {
+// chapterArtifactBestOverlap returns the finalized chapter for the given
+// stream with the largest overlap of [clipStartMs, clipEndMs): its
+// playback_artifact_hash, the overlapping interval and the chapter's recorded
+// media start. Searches across every DVR recording the stream has produced, so
+// a clip from an old chapter works regardless of which DVR is currently
+// active. Uses the chapter's actual media span when known (it can differ from
+// the scheduled start_ms/end_ms when segment boundaries don't align to
+// rotation), so the reported overlap reflects real media. Returns a zero row
+// when no chapter overlaps.
+func (s *FoghornGRPCServer) chapterArtifactBestOverlap(ctx context.Context, tenantID, streamInternalName string, clipStartMs, clipEndMs int64) (foghorndb.FindBestDVRChapterOverlapRow, error) {
 	if s.db == nil {
-		return "", 0, 0, fmt.Errorf("db not configured")
+		return foghorndb.FindBestDVRChapterOverlapRow{}, fmt.Errorf("db not configured")
 	}
 	if tenantID == "" {
-		return "", 0, 0, fmt.Errorf("tenant_id is required")
+		return foghorndb.FindBestDVRChapterOverlapRow{}, fmt.Errorf("tenant_id is required")
 	}
 	row, err := foghorndb.New(s.db).FindBestDVRChapterOverlap(ctx, foghorndb.FindBestDVRChapterOverlapParams{
 		ClipStartMs: clipStartMs, ClipEndMs: clipEndMs,
 		StreamInternalName: sql.NullString{String: streamInternalName, Valid: true}, TenantID: tenantID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, 0, nil
+		return foghorndb.FindBestDVRChapterOverlapRow{}, nil
 	}
 	if err != nil {
-		return "", 0, 0, err
+		return foghorndb.FindBestDVRChapterOverlapRow{}, err
 	}
 	if row.PlaybackArtifactHash == "" || row.OverlapEnd <= row.OverlapStart {
-		return "", 0, 0, nil
+		return foghorndb.FindBestDVRChapterOverlapRow{}, nil
 	}
-	return row.PlaybackArtifactHash, row.OverlapStart, row.OverlapEnd, nil
+	return row, nil
 }
 
 func nonEmptyStrings(values []string) []string {

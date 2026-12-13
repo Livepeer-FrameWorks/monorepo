@@ -34,7 +34,8 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
 -- name: FindBestDVRChapterOverlap :one
 SELECT COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
        GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), sqlc.arg(clip_start_ms)::bigint)::bigint AS overlap_start,
-       LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), sqlc.arg(clip_end_ms)::bigint)::bigint AS overlap_end
+       LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), sqlc.arg(clip_end_ms)::bigint)::bigint AS overlap_end,
+       COALESCE(c.actual_media_start_ms, 0)::bigint AS media_start_ms
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts a ON a.artifact_hash = c.artifact_hash
 WHERE a.artifact_type = 'dvr'

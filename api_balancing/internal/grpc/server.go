@@ -947,6 +947,22 @@ func buildClipLifecycleData(stage ipcpb.ClipLifecycleData_Stage, req *sharedpb.C
 	return data
 }
 
+// addChapterClipSourceParams names the chapter a CHAPTER clip is cut from and
+// the Unix ms of the chapter MKV's first media, recorded when it was finalized.
+// Helmsman cuts the chapter by media position from that start. The MKV's own
+// wall clock is not used: chapters finalized while Mist wrote the finalize time
+// as the MKV's DateUTC are still served, and Mist places a unix-time cut of
+// them outside the chapter.
+func addChapterClipSourceParams(sourceParams map[string]string, dispatch clipSourceDecision) {
+	if dispatch.chapterArtifactHash == "" {
+		return
+	}
+	sourceParams["source_chapter_artifact_hash"] = dispatch.chapterArtifactHash
+	if dispatch.chapterMediaStartMs > 0 {
+		sourceParams["source_chapter_media_start_ms"] = strconv.FormatInt(dispatch.chapterMediaStartMs, 10)
+	}
+}
+
 func clipProcessingSourceKind(kind ipcpb.ClipPullRequest_SourceKind) string {
 	switch kind {
 	case ipcpb.ClipPullRequest_SOURCE_KIND_LIVE:
@@ -1399,9 +1415,7 @@ resolve:
 	if dispatch.dvrHash != "" {
 		sourceParams["source_dvr_hash"] = dispatch.dvrHash
 	}
-	if dispatch.chapterArtifactHash != "" {
-		sourceParams["source_chapter_artifact_hash"] = dispatch.chapterArtifactHash
-	}
+	addChapterClipSourceParams(sourceParams, dispatch)
 
 	// Create the clip artifact (directly as 'queued'), insert its processing job, and emit the QUEUED
 	// lifecycle event in ONE transaction (durable outbox). Every resolution/validation that can reject

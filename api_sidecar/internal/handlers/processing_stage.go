@@ -85,10 +85,25 @@ func (h *ProcessingJobHandler) buildLocalProcessingSourceURL(req *ipcpb.Processi
 	// The read's own Mist session token keeps its end out of viewer accounting: Mist treats an
 	// HTTP read as a viewer session and reports its end with this token.
 	query.Set("tkn", mist.ProcessingReadSessionPrefix+uuid.NewString())
-	if params["source_kind"] == "live" {
+	chapterMediaStartMs, chapterErr := strconv.ParseInt(params["source_chapter_media_start_ms"], 10, 64)
+	switch {
+	case params["source_kind"] == "live":
 		query.Set("startunix", strconv.FormatInt(startUnix-time.Now().Unix(), 10))
 		query.Set("duration", strconv.FormatInt(stopUnix-startUnix, 10))
-	} else {
+	case params["source_kind"] == "chapter" && chapterErr == nil && chapterMediaStartMs > 0:
+		// A chapter MKV's timeline starts at 0 at the chapter's first media, which
+		// Foghorn recorded as the chapter's media start at finalize. The cut is
+		// placed by that media position: the MKV's own DateUTC is the finalize
+		// time in chapters finalized before Mist kept the source's wall clock, and
+		// Mist would map the requested times outside the chapter.
+		startMs := startUnix*1000 - chapterMediaStartMs
+		stopMs := stopUnix*1000 - chapterMediaStartMs
+		if startMs < 0 {
+			return ""
+		}
+		query.Set("start", strconv.FormatInt(startMs, 10))
+		query.Set("stop", strconv.FormatInt(stopMs, 10))
+	default:
 		query.Set("startunix", strconv.FormatInt(startUnix, 10))
 		query.Set("stopunix", strconv.FormatInt(stopUnix, 10))
 	}

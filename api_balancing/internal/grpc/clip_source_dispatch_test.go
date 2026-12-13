@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -294,9 +295,15 @@ func expectActiveDVR(mock sqlmock.Sqlmock, startedAtMs, windowSec, lowerBound, e
 
 // expectChapter mocks chapterArtifactBestOverlap. Pass hash=="" for no match.
 func expectChapter(mock sqlmock.Sqlmock, reqStart, reqEnd int64, hash string, ovStart, ovEnd int64) {
-	rows := sqlmock.NewRows([]string{"playback_artifact_hash", "ov_start", "ov_end"})
+	expectChapterWithMediaStart(mock, reqStart, reqEnd, hash, ovStart, ovEnd, ovStart)
+}
+
+// expectChapterWithMediaStart mocks chapterArtifactBestOverlap for a chapter
+// whose recorded media starts at mediaStartMs.
+func expectChapterWithMediaStart(mock sqlmock.Sqlmock, reqStart, reqEnd int64, hash string, ovStart, ovEnd, mediaStartMs int64) {
+	rows := sqlmock.NewRows([]string{"playback_artifact_hash", "ov_start", "ov_end", "media_start_ms"})
 	if hash != "" {
-		rows.AddRow(hash, ovStart, ovEnd)
+		rows.AddRow(hash, ovStart, ovEnd, mediaStartMs)
 	}
 	mock.ExpectQuery(`SELECT COALESCE\(c.playback_artifact_hash, ''\)`).
 		WithArgs(reqStart, reqEnd, "stream-1", testTenantID).
@@ -347,6 +354,48 @@ func TestPickClipSource_ChapterFullWhenNoDVR(t *testing.T) {
 	}
 	if dec.streamName != "vod+chap-art-hash" || dec.chapterArtifactHash != "chap-art-hash" {
 		t.Fatalf("unexpected chapter routing: %q", dec.streamName)
+	}
+}
+
+// A CHAPTER clip carries the chapter's recorded media start, so Helmsman cuts
+// the chapter MKV by media position instead of by the MKV's own wall clock.
+func TestPickClipSource_ChapterCarriesRecordedMediaStart(t *testing.T) {
+	srv, mock := newDispatchServer(t)
+	nowMs := time.Now().Unix() * 1000
+	mediaStartMs := nowMs - 7_200_700
+	startMs := nowMs - 7_100_000
+	endMs := nowMs - 7_090_000
+	expectNoDVR(mock)
+	expectChapterWithMediaStart(mock, startMs, endMs, "chap-art-hash", startMs, endMs, mediaStartMs)
+
+	dec, err := srv.pickClipSource(context.Background(), testTenantID, "stream-1", startMs, endMs)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if dec.chapterMediaStartMs != mediaStartMs {
+		t.Fatalf("chapter media start = %d, want the chapter's recorded %d", dec.chapterMediaStartMs, mediaStartMs)
+	}
+	params := map[string]string{}
+	addChapterClipSourceParams(params, dec)
+	if params["source_chapter_artifact_hash"] != "chap-art-hash" {
+		t.Fatalf("source params = %v, want the chapter's playback artifact", params)
+	}
+	if params["source_chapter_media_start_ms"] != strconv.FormatInt(mediaStartMs, 10) {
+		t.Fatalf("source params = %v, want source_chapter_media_start_ms=%d", params, mediaStartMs)
+	}
+}
+
+// A chapter without a recorded media start dispatches no position anchor.
+func TestAddChapterClipSourceParams_NoRecordedMediaStart(t *testing.T) {
+	params := map[string]string{}
+	addChapterClipSourceParams(params, clipSourceDecision{chapterArtifactHash: "chap-art-hash"})
+	if _, ok := params["source_chapter_media_start_ms"]; ok {
+		t.Fatalf("source params = %v, want no media start for a chapter without one", params)
+	}
+	nonChapter := map[string]string{}
+	addChapterClipSourceParams(nonChapter, clipSourceDecision{chapterMediaStartMs: 5})
+	if len(nonChapter) != 0 {
+		t.Fatalf("source params = %v, a non-chapter decision must add nothing", nonChapter)
 	}
 }
 

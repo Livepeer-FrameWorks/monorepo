@@ -107,6 +107,13 @@ the last-good record for the next pass.
    of its frames (a rendition replaced just before the cut); the processing stream does not
    register those, so Helmsman scans the staged file's blocks and leaves them out by the same rule
    (no frames, or video without a keyframe). A mapping that still does not line up fails the clip.
+5. A clip of a range that only a finalized DVR chapter still holds is cut from `vod+<chapter>`
+   by media position, not by wall clock: Foghorn sends the chapter's recorded
+   `actual_media_start_ms` as `source_chapter_media_start_ms`, and Helmsman requests
+   `start`/`stop` as the requested Unix ms minus that start, since the chapter MKV's timeline
+   starts at 0 at its first media. The MKV's own DateUTC is not used: chapters finalized while
+   Mist wrote the finalize time there are still served, and a unix-time cut of them lands outside
+   the chapter. A range that starts before the chapter's media fails the job.
 
 ### Rendition completeness
 

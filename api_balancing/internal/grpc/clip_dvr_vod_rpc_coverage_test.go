@@ -188,7 +188,7 @@ func TestRecordedCoverages_DBNilErrors_ClipDvrVod(t *testing.T) {
 		t.Fatalf("expected db-not-configured error from findRecordingDVR")
 	}
 	// chapterArtifactBestOverlap with nil db:
-	_, _, _, cErr := srv.chapterArtifactBestOverlap(context.Background(), testTenantID, "stream-1", 1000, 2000)
+	_, cErr := srv.chapterArtifactBestOverlap(context.Background(), testTenantID, "stream-1", 1000, 2000)
 	if cErr == nil {
 		t.Fatalf("expected db-not-configured error from chapterArtifactBestOverlap")
 	}

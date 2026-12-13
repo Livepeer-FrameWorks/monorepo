@@ -13,7 +13,8 @@ import (
 const findBestDVRChapterOverlap = `-- name: FindBestDVRChapterOverlap :one
 SELECT COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
        GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), $1::bigint)::bigint AS overlap_start,
-       LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), $2::bigint)::bigint AS overlap_end
+       LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), $2::bigint)::bigint AS overlap_end,
+       COALESCE(c.actual_media_start_ms, 0)::bigint AS media_start_ms
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts a ON a.artifact_hash = c.artifact_hash
 WHERE a.artifact_type = 'dvr'
@@ -39,6 +40,7 @@ type FindBestDVRChapterOverlapRow struct {
 	PlaybackArtifactHash string `db:"playback_artifact_hash" json:"playback_artifact_hash"`
 	OverlapStart         int64  `db:"overlap_start" json:"overlap_start"`
 	OverlapEnd           int64  `db:"overlap_end" json:"overlap_end"`
+	MediaStartMs         int64  `db:"media_start_ms" json:"media_start_ms"`
 }
 
 func (q *Queries) FindBestDVRChapterOverlap(ctx context.Context, arg FindBestDVRChapterOverlapParams) (FindBestDVRChapterOverlapRow, error) {
@@ -49,7 +51,12 @@ func (q *Queries) FindBestDVRChapterOverlap(ctx context.Context, arg FindBestDVR
 		arg.TenantID,
 	)
 	var i FindBestDVRChapterOverlapRow
-	err := row.Scan(&i.PlaybackArtifactHash, &i.OverlapStart, &i.OverlapEnd)
+	err := row.Scan(
+		&i.PlaybackArtifactHash,
+		&i.OverlapStart,
+		&i.OverlapEnd,
+		&i.MediaStartMs,
+	)
 	return i, err
 }
 

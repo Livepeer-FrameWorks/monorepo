@@ -34,8 +34,10 @@ import (
 // stream's UTCOffset, which the processing stream's simulated-live feed
 // keeps; output_ebml writes that timestamp as DateUTC into the .mkv.
 // The chain preserves wall-clock end-to-end so chapter playback shows the
-// original recording time without any extra metadata hop, and clips of
-// the chapter, which are unix-time cuts of it, land inside it.
+// original recording time without any extra metadata hop. Clips of a
+// chapter do not rely on that DateUTC: they are cut by media position from
+// the chapter_media_start_ms reported below, because chapters whose MKV
+// carries its finalize time as DateUTC are still served.
 // PROGRAM-DATE-TIME is rendered from segment.media_start_ms (absolute
 // Unix epoch ms) directly — no offset addition.
 

@@ -1232,6 +1232,66 @@ func TestBuildLocalProcessingSourceURL_DefaultsToMKV(t *testing.T) {
 	}
 }
 
+// A chapter is cut by media position from the chapter's recorded media start,
+// so a chapter MKV whose DateUTC is its finalize time still yields the
+// requested range instead of a cut Mist places outside the chapter.
+func TestBuildLocalProcessingSourceURL_ChapterCutsByMediaPosition(t *testing.T) {
+	h := &ProcessingJobHandler{mistServerURL: "http://mistserver:4242/api2"}
+	req := &ipcpb.ProcessingJobRequest{Params: map[string]string{
+		"source_kind":                   "chapter",
+		"source_stream_name":            "vod+chapter-1",
+		"source_start_unix":             "1797174826",
+		"source_stop_unix":              "1797174832",
+		"source_chapter_media_start_ms": "1797174818701",
+	}}
+
+	u, err := url.Parse(h.buildLocalProcessingSourceURL(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if q.Get("start") != "7299" || q.Get("stop") != "13299" {
+		t.Fatalf("source URL %q, want start=7299 stop=13299 in the chapter's media timeline", u)
+	}
+	if q.Has("startunix") || q.Has("stopunix") {
+		t.Fatalf("source URL %q must not place the chapter cut by the MKV's wall clock", u)
+	}
+}
+
+// A requested start before the chapter's first media is outside the chapter:
+// the job fails instead of Mist clamping the cut to the chapter start.
+func TestBuildLocalProcessingSourceURL_ChapterRangeBeforeMediaStartFails(t *testing.T) {
+	h := &ProcessingJobHandler{mistServerURL: "http://mistserver:4242/api2"}
+	req := &ipcpb.ProcessingJobRequest{Params: map[string]string{
+		"source_kind":                   "chapter",
+		"source_stream_name":            "vod+chapter-1",
+		"source_start_unix":             "1797174818",
+		"source_stop_unix":              "1797174828",
+		"source_chapter_media_start_ms": "1797174818701",
+	}}
+	if got := h.buildLocalProcessingSourceURL(req); got != "" {
+		t.Fatalf("source URL = %q, want none for a range starting before the chapter", got)
+	}
+}
+
+// A chapter job without a recorded media start keeps the unix-time cut.
+func TestBuildLocalProcessingSourceURL_ChapterWithoutMediaStartCutsByUnixTime(t *testing.T) {
+	h := &ProcessingJobHandler{mistServerURL: "http://mistserver:4242/api2"}
+	req := &ipcpb.ProcessingJobRequest{Params: map[string]string{
+		"source_kind":        "chapter",
+		"source_stream_name": "vod+chapter-1",
+		"source_start_unix":  "1797174826",
+		"source_stop_unix":   "1797174832",
+	}}
+	u, err := url.Parse(h.buildLocalProcessingSourceURL(req))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := u.Query(); q.Get("startunix") != "1797174826" || q.Get("stopunix") != "1797174832" || q.Has("start") {
+		t.Fatalf("source URL %q, want the unix-time cut", u)
+	}
+}
+
 // A remote source node's Mist HTTP listens only on that node's loopback; the
 // read goes to the node's public playback base, whose Caddy serves TLS on 443
 // and routes /view to Mist.
