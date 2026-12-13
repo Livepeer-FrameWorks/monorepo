@@ -292,6 +292,8 @@ func newAdminCmd() *cobra.Command {
 	adm.AddCommand(newAdminBillingCmd())
 	adm.AddCommand(newAdminUsersCmd())
 	adm.AddCommand(newAdminSignalsCmd())
+	adm.AddCommand(newAdminBlocklistCmd())
+	adm.AddCommand(newAdminStreamsCmd())
 	return adm
 }
 

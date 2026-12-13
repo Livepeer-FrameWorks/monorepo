@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"frameworks/cli/internal/ux"
 
@@ -18,7 +19,7 @@ import (
 // interactive confirmation needs Quartermaster, for the tenant's name.
 func newAdminTenantsSuspendCmd() *cobra.Command {
 	var reason string
-	var yes bool
+	var yes, block bool
 	cmd := &cobra.Command{
 		Use:   "suspend <tenant-id>",
 		Short: "Suspend a tenant's access reversibly",
@@ -33,7 +34,13 @@ stay signed out.
 Reachable cells receive the refusal and a stop for the streams they report as
 live. A settled stop does not prove that a pull input already running has
 ended, so check the edges for running inputs. A cell that cannot receive the
-refusal can keep using the authority it already holds for up to 24 hours.`,
+refusal can keep using the authority it already holds for up to 24 hours.
+
+--block also adds the tenant's wallet addresses, mailboxes and the publisher
+addresses Periscope recorded in the last 30 days to the platform blocklist,
+so the same identities cannot sign up or publish again, and prints every
+entry it added. Unsuspending does not remove them; use
+'frameworks admin blocklist remove'.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateUUID(args[0]); err != nil {
@@ -60,9 +67,27 @@ refusal can keep using the authority it already holds for up to 24 hours.`,
 			if err != nil {
 				return err
 			}
-			return writeTenantSuspension(cmd.OutOrStdout(), response, output == "json")
+			if !block {
+				return writeTenantSuspension(cmd.OutOrStdout(), response, output == "json")
+			}
+			if output != "json" {
+				if err = writeTenantSuspension(cmd.OutOrStdout(), response, false); err != nil {
+					return err
+				}
+			}
+			ps, _, psCleanup, err := periscopeGRPCClientFromContext(cmd.Context())
+			if err != nil {
+				return fmt.Errorf("tenant suspended, but its identifiers were not blocked: %w", err)
+			}
+			defer psCleanup()
+			defer func() { _ = ps.Close() }()
+			if err = runTenantBlockIdentifiers(cmd.Context(), cmd.OutOrStdout(), client, ps, cfg.Auth.JWT, tenantID, reason, time.Now(), output == "json"); err != nil {
+				return fmt.Errorf("tenant suspended, but its identifiers were not blocked: %w", err)
+			}
+			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&block, "block", false, "also block the tenant's wallets, mailboxes and publisher addresses of the last 30 days")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip typing the tenant name to confirm")
 	cmd.Flags().StringVar(&reason, "reason", "", "reason recorded in the private operator audit (required)")
 	return cmd
