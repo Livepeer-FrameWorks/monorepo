@@ -97,6 +97,15 @@ grpcurl_verifies_the_internal_ca() (
 )
 expect 'stack grpcurl calls and CLI contexts verify the internal CA' grpcurl_verifies_the_internal_ca
 
+# A quoted expansion glued to the next flag ("$CA"-max-time) reaches the tool
+# as one argument, so grpcurl sees no address and exits before the RPC.
+quoted_arguments_are_separated() (
+  local glued
+  glued=$(grep -rnE --include='*.sh' -- '"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?"-[a-z]' "$here" "$here/../verify-two-cell-media.sh" | grep -v "^$here/test_lib.sh:")
+  [ -z "$glued" ] || { echo "    expansion glued to the next flag:"; printf '      %s\n' "$glued"; return 1; }
+)
+expect 'stack scripts separate every quoted expansion from the following flag' quoted_arguments_are_separated
+
 # Values are read by the extracted production loop and ingress_specs.
 # shellcheck disable=SC2034
 session_ingress_loop_preserves_input() (

@@ -37,7 +37,7 @@ as_guest() { export STACK_API_TOKEN=$GUEST_TOKEN STACK_TENANT_ID=$GUEST_TENANT S
 
 rpc_cluster() { # rpc_cluster <method> <JSON>
   printf '%s' "$2" | stack_exec commodore sh -c \
-    'grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" "quartermaster.ClusterService/$1"' sh "$1"
+    'grpcurl -cacert "$GRPC_TLS_CA_PATH" -max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" "quartermaster.ClusterService/$1"' sh "$1"
 }
 # cluster_facts: what PrivateSourceAllowed decides on.
 cluster_facts() {
