@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"net/url"
 	"strings"
 	"time"
@@ -80,7 +81,7 @@ func (t postgresContractTracer) TraceQueryEnd(_ context.Context, _ *pgx.Conn, da
 // once: database/sql discards a connection whose query fails at the
 // transport or is cut off by its context (validatingConn), the driver pings
 // a connection reused after more than a second idle and discards it when the
-// ping fails, and TCP keepalive (Go's 15 s probes) closes an idle one whose
+// ping fails, and TCP keepalive (clientKeepAlive) closes an idle one whose
 // host stopped answering.
 func DefaultConfig() Config {
 	return Config{
@@ -231,22 +232,10 @@ func withPgxExecMode(rawDSN string) (string, error) {
 	return u.String(), nil
 }
 
-// Connect establishes a database connection with the given configuration
-func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
-	if cfg.URL == "" {
-		return nil, fmt.Errorf("database URL is required")
-	}
-
-	// Use pgx's unnamed-statement exec mode (no server-side prepared-statement
-	// cache). The smart driver's default (cache_statement) returns "cached plan
-	// must not change result type" TO THE CALLER on the first query after online
-	// (expand/contract) DDL changes a table's result columns; it invalidates the
-	// cache for the next call but does NOT transparently retry the failing one,
-	// and most query paths are not wrapped in RetryPostgres. Exec mode avoids that
-	// class entirely (and is closest to lib/pq's per-query behavior). Set here,
-	// not in the provisioned DATABASE_URL, so it never leaks into psql diagnostics.
-	// See docs/architecture/database-ha.md.
-	dsn, err := withPgxExecMode(cfg.URL)
+// connConfig is the driver configuration every physical connection Connect
+// opens uses.
+func connConfig(rawURL string) (*pgx.ConnConfig, error) {
+	dsn, err := withPgxExecMode(rawURL)
 	if err != nil {
 		return nil, err
 	}
@@ -263,6 +252,61 @@ func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
 		}
 	}
 	pgxConfig.RuntimeParams["timezone"] = "UTC"
+	for key, value := range serverSocketParams {
+		pgxConfig.RuntimeParams[key] = value
+	}
+	dialer := &net.Dialer{Timeout: pgxConfig.ConnectTimeout, KeepAliveConfig: clientKeepAlive}
+	pgxConfig.DialFunc = dialer.DialContext
+	return pgxConfig, nil
+}
+
+// serverSocketParams are startup parameters that set the server backend's own
+// socket. A session advisory lock lasts until the server ends the session that
+// holds it, and a client host that vanishes without closing its connection (a
+// null route, a power loss) sends no FIN: with operating system defaults the
+// server keeps that backend, and its locks, for about two hours of keepalive on
+// an idle socket, or about fifteen minutes of retransmissions after it sent
+// something. With these the server probes an idle socket after 10 s, every 5 s,
+// and gives up after 4 unanswered probes, and tcp_user_timeout drops a socket
+// whose sent data stays unacknowledged for 30 s, so a vanished client's session
+// and every lock it held end within about 30 s. Every pool session gets them
+// because any of them can come to hold a session lock, and a vanished client's
+// open transactions end with its session too. PostgreSQL 12 and later and the
+// PostgreSQL 15 based YSQL of YugabyteDB 2025.2 and 2026.1 accept all four as USERSET
+// parameters; on a Unix socket the server ignores them.
+var serverSocketParams = map[string]string{
+	"tcp_keepalives_idle":     "10s",
+	"tcp_keepalives_interval": "5s",
+	"tcp_keepalives_count":    "4",
+	"tcp_user_timeout":        "30s",
+}
+
+// clientKeepAlive is the same probing on this side, so a replica cut off from
+// the database finds an idle session dead within about 30 s: the next
+// statement on it fails at once, which is how a SessionLeader proving its hold
+// learns it lost the lock, instead of after Go's default of two and a half
+// minutes.
+var clientKeepAlive = net.KeepAliveConfig{Enable: true, Idle: 10 * time.Second, Interval: 5 * time.Second, Count: 4}
+
+// Connect establishes a database connection with the given configuration
+func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
+	if cfg.URL == "" {
+		return nil, fmt.Errorf("database URL is required")
+	}
+
+	// Use pgx's unnamed-statement exec mode (no server-side prepared-statement
+	// cache). The smart driver's default (cache_statement) returns "cached plan
+	// must not change result type" TO THE CALLER on the first query after online
+	// (expand/contract) DDL changes a table's result columns; it invalidates the
+	// cache for the next call but does NOT transparently retry the failing one,
+	// and most query paths are not wrapped in RetryPostgres. Exec mode avoids that
+	// class entirely (and is closest to lib/pq's per-query behavior). Set here,
+	// not in the provisioned DATABASE_URL, so it never leaks into psql diagnostics.
+	// See docs/architecture/database-ha.md.
+	pgxConfig, err := connConfig(cfg.URL)
+	if err != nil {
+		return nil, err
+	}
 	if cfg.ServiceName != "" {
 		pgxConfig.Tracer = postgresContractTracer{service: cfg.ServiceName}
 	}

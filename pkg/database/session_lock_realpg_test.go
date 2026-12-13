@@ -35,11 +35,13 @@ func TestSessionLeader_RealPG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	open := sessionLockOpener(t, fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port))
+	dsn := fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port)
+	open := sessionLockOpener(t, dsn)
 	if err := dockerpg.WaitReady(open(), name); err != nil {
 		t.Fatal(err)
 	}
 	runSessionLockContract(t, open)
+	requireServerDropsVanishedClient(t, dsn)
 }
 
 // TestSessionLeader_RealYugabyte runs the session lock contract against
@@ -52,6 +54,7 @@ func TestSessionLeader_RealYugabyte(t *testing.T) {
 	}
 	open := sessionLockOpener(t, dsn)
 	runSessionLockContract(t, open)
+	requireServerDropsVanishedClient(t, dsn)
 
 	// YugabyteDB keeps a session's advisory locks in a session-level
 	// transaction. Aborting it, as an expiry during a storage stall does, drops
@@ -87,6 +90,30 @@ func TestSessionLeader_RealYugabyte(t *testing.T) {
 	}
 	eventuallyLeads(t, b, "B never took the lock of the expired session")
 	b.Release()
+}
+
+// requireServerDropsVanishedClient proves that the engine accepts the startup
+// parameters Connect sends and applies them to the backend's own socket: SHOW
+// of these parameters reads the socket the backend serves, so a session lock
+// held by a client that vanishes ends within about 30 s.
+func requireServerDropsVanishedClient(t *testing.T, dsn string) {
+	t.Helper()
+	db := connectPoolRealPG(t, Config{URL: dsn, MaxOpenConns: 1, MaxIdleConns: 1, ConnMaxLifetime: time.Hour})
+	want := map[string]string{
+		"tcp_keepalives_idle":     "10",
+		"tcp_keepalives_interval": "5",
+		"tcp_keepalives_count":    "4",
+		"tcp_user_timeout":        "30000",
+	}
+	for name, value := range want {
+		var got string
+		if err := db.QueryRowContext(context.Background(), "SHOW "+name).Scan(&got); err != nil {
+			t.Fatalf("SHOW %s: %v", name, err)
+		}
+		if got != value {
+			t.Errorf("backend socket %s = %s, want %s", name, got, value)
+		}
+	}
 }
 
 // sessionLockOpener returns a function that opens a pool on dsn with extra

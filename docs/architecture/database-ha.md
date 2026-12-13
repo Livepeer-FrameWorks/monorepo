@@ -204,6 +204,14 @@ query errors and must be retried by the caller (`database.RetryPostgres` /
   whose host stopped answering. `make verify-yugabyte-ha` partitions a tserver under
   the services' pool policy and proves the pool serves only the survivors within a
   few requests, without dropping its idle connections by hand.
+- Dead-peer detection on both ends — every connection `database.Connect` opens probes
+  an idle socket after 10 s, every 5 s, and gives up after 4 unanswered probes, and
+  sends the same as startup parameters (`tcp_keepalives_idle`, `_interval`, `_count`,
+  plus `tcp_user_timeout` 30 s) so the server backend applies them to its own socket.
+  A session advisory lock (ledger leases, `SessionLeader`, `WithSessionLock`) ends
+  only when the server ends the holder's session, and a holder host that vanishes
+  without a FIN would otherwise keep its backend and locks for the operating system's
+  two-hour keepalive default; with these the server ends it within about 30 s.
 - Long-lived connections — a new YSQL backend loads each relation's catalog entries
   one read at a time from the master leader on first use: the Purser admission read
   issues 638 such reads on a fresh backend, ~140 ms on a backend beside the master
