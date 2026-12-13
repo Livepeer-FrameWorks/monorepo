@@ -940,6 +940,21 @@ func (c *GRPCClient) AdminResolveAutomaticTopup(ctx context.Context, req *purser
 	return c.prepaid.AdminResolveAutomaticTopup(ctx, req)
 }
 
+// GetTenantVerification returns a tenant's trust level.
+func (c *GRPCClient) GetTenantVerification(ctx context.Context, req *purserpb.GetTenantVerificationRequest) (*purserpb.TenantVerification, error) {
+	return c.prepaid.GetTenantVerification(ctx, req)
+}
+
+// StartCardVerification starts a no-charge Stripe card verification.
+func (c *GRPCClient) StartCardVerification(ctx context.Context, req *purserpb.StartCardVerificationRequest) (*purserpb.StartCardVerificationResponse, error) {
+	return c.prepaid.StartCardVerification(ctx, req)
+}
+
+// AdminSetTenantVerification verifies or unverifies a tenant by hand.
+func (c *GRPCClient) AdminSetTenantVerification(ctx context.Context, req *purserpb.AdminSetTenantVerificationRequest) (*purserpb.TenantVerification, error) {
+	return c.prepaid.AdminSetTenantVerification(ctx, req)
+}
+
 func (c *GRPCClient) PreviewFreeCancellation(ctx context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.FreeCancellationQuote, error) {
 	return c.prepaid.PreviewFreeCancellation(ctx, req)
 }

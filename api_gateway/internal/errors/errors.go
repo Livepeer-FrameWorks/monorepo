@@ -240,6 +240,13 @@ func PublicGRPCError(err error) (string, map[string]any, bool) {
 			return "stream is offline", map[string]any{"code": reason}, true
 		}
 	}
+	if verifyURL, verificationRequired := grpcutil.AccountVerificationRequired(err); verificationRequired {
+		extensions := map[string]any{"code": grpcutil.AccountVerificationRequiredReason}
+		if verifyURL != "" {
+			extensions["verify_url"] = verifyURL
+		}
+		return grpcutil.AccountVerificationRequiredMessage, extensions, true
+	}
 	if used, additional, limit, storageLimit := grpcutil.StorageLimitState(err); storageLimit {
 		return "storage limit reached", map[string]any{"code": grpcutil.StorageLimitReachedReason, "used_bytes": used, "limit_bytes": limit, "additional_bytes": additional}, true
 	}

@@ -583,3 +583,20 @@ func TestErrorPresenterTreatsOversizedResponsesAsPlatformFaults(t *testing.T) {
 		t.Fatal("quota refusal counted as a platform fault")
 	}
 }
+
+// An action refused until the account is verified reaches GraphQL and MCP
+// clients as ACCOUNT_VERIFICATION_REQUIRED with the page to verify on.
+func TestErrorPresenterPresentsAccountVerificationRequired(t *testing.T) {
+	refusal := grpcutil.AccountVerificationRequiredError("https://app.example.com/account/verify")
+	got := ErrorPresenter(logging.NewLogger())(context.Background(), fmt.Errorf("create push target: %w", refusal))
+	if got.Message != grpcutil.AccountVerificationRequiredMessage || got.Extensions["code"] != "ACCOUNT_VERIFICATION_REQUIRED" {
+		t.Fatalf("verification refusal = %q %v", got.Message, got.Extensions)
+	}
+	if got.Extensions["verify_url"] != "https://app.example.com/account/verify" {
+		t.Fatalf("verify_url = %v", got.Extensions["verify_url"])
+	}
+	message, extensions, ok := PublicGRPCError(refusal)
+	if !ok || message != grpcutil.AccountVerificationRequiredMessage || extensions["code"] != "ACCOUNT_VERIFICATION_REQUIRED" {
+		t.Fatalf("PublicGRPCError = %q %v %v", message, extensions, ok)
+	}
+}
