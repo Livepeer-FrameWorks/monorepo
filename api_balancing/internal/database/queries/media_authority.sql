@@ -430,6 +430,15 @@ WHERE object_projection.tenant_id = sqlc.arg(tenant_id)::uuid
   AND object_projection.internal_name = sqlc.arg(internal_name);
 
 -- name: GetPublisherAuthorityPreflight :one
+-- The credential's projection rows are read first through the credential
+-- index; joined directly, a planner whose statistics undercount
+-- media_authorities drives from every media_object authority instead.
+WITH object_projection AS MATERIALIZED (
+    SELECT authority_id, authority_version, tenant_id, lifecycle,
+           local_read_ready, local_ingest_ready, local_source_ready
+    FROM foghorn.media_object_authority_projection
+    WHERE publishing_credential_sha256 = sqlc.arg(credential_digest)
+)
 SELECT COALESCE((SELECT session.ingest_cluster_id FROM foghorn.ingest_sessions session
            WHERE session.tenant_id=object_projection.tenant_id AND session.node_id=sqlc.arg(node_id)
              AND session.start_trigger_uuid=sqlc.arg(trigger_uuid) AND session.ended_at IS NULL), '')::text AS session_cluster_id,
@@ -453,7 +462,7 @@ SELECT COALESCE((SELECT session.ingest_cluster_id FROM foghorn.ingest_sessions s
        tenant_projection.previous_placement_policy AS tenant_previous_placement_policy,
        tenant_projection.placement_superseded_at AS tenant_placement_superseded_at,
        COALESCE(tenant_projection.objects_trusted_from > object_authority.confirmed_at, FALSE)::boolean AS object_withheld_by_tenant_revival
-FROM foghorn.media_object_authority_projection AS object_projection
+FROM object_projection
 JOIN foghorn.media_authorities AS object_authority
   ON object_authority.authority_kind = 'media_object'
  AND object_authority.authority_id = object_projection.authority_id
@@ -464,7 +473,6 @@ JOIN foghorn.media_authorities AS tenant_authority
   ON tenant_authority.authority_kind = 'tenant'
  AND tenant_authority.authority_id = tenant_projection.tenant_id::text
  AND tenant_authority.authority_version = tenant_projection.authority_version
-WHERE object_projection.publishing_credential_sha256 = sqlc.arg(credential_digest)
 ORDER BY (object_projection.lifecycle = 'active') DESC, object_projection.authority_version DESC
 LIMIT 1;
 

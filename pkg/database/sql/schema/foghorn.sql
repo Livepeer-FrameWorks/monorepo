@@ -481,6 +481,9 @@ ALTER TABLE foghorn.artifacts
 
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_internal_name ON foghorn.artifacts(internal_name);
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_tenant ON foghorn.artifacts(tenant_id) WHERE tenant_id IS NOT NULL;
+-- Tenant thumbnail export walks a tenant's artifacts that have thumbnails in hash order.
+CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_tenant_thumbnails
+    ON foghorn.artifacts(tenant_id, artifact_hash ASC) WHERE has_thumbnails = true;
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_user ON foghorn.artifacts(user_id) WHERE user_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_retention_range ON foghorn.artifacts(retention_until ASC) WHERE retention_until IS NOT NULL;
 
@@ -698,6 +701,17 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_segments_evictable
 CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_segments_pending
     ON foghorn.dvr_segments(artifact_hash, status, created_at)
     WHERE status IN ('pending', 'failed_upload');
+-- Operator DVR pressure: the unuploaded backlog, and bytes uploaded and
+-- segments lost within a window.
+CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_segments_unuploaded_range
+    ON foghorn.dvr_segments(created_at ASC) INCLUDE (size_bytes)
+    WHERE status IN ('pending', 'failed_upload');
+CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_segments_uploaded_range
+    ON foghorn.dvr_segments(uploaded_at ASC) INCLUDE (size_bytes)
+    WHERE uploaded_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_segments_lost_range
+    ON foghorn.dvr_segments(dropped_at ASC)
+    WHERE status = 'lost_local';
 
 -- ============================================================================
 -- DVR CHAPTERS - RANGE METADATA + FINALIZATION STATE MACHINE
@@ -796,6 +810,10 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_chapters_reclaim
     WHERE state = 'frozen';
 CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_chapters_playback_id
     ON foghorn.dvr_chapters(playback_id) WHERE playback_id IS NOT NULL;
+-- Operator chapter health: finalize failures within a window.
+CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_chapters_failed_range
+    ON foghorn.dvr_chapters(last_finalize_ended_at ASC) INCLUDE (state)
+    WHERE state IN ('failed_source_missing', 'failed_permanent');
 
 -- Durable ingest-session identity: one publisher connection = (tenant, node, Mist
 -- connector PID), fenced by the start trigger UUID/time. Minted on the accepted
@@ -1678,6 +1696,9 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_superseded_range
     ON foghorn.thumbnail_task_assignment(superseded_at ASC)
     INCLUDE (attempt_id, asset_key, version)
     WHERE status = 'published' AND superseded_at IS NOT NULL;
+-- Tenant thumbnail export walks a tenant's asset keys in order.
+CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_task_tenant_asset
+    ON foghorn.thumbnail_task_assignment(tenant_id, asset_key ASC);
 
 -- One row per file an attempt owns (allowlisted: poster.jpg / sprite.jpg / sprite.vtt). staging_key is the
 -- per-attempt upload target; version_key is the immutable published object; etag/size are provider-observed at
@@ -1717,6 +1738,8 @@ CREATE TABLE IF NOT EXISTS foghorn.thumbnail_active_pointer (
 );
 CREATE INDEX IF NOT EXISTS idx_foghorn_thumbnail_active_pointer_version
     ON foghorn.thumbnail_active_pointer(active_version);
+CREATE INDEX IF NOT EXISTS idx_foghorn_thumbnail_active_pointer_tenant_asset
+    ON foghorn.thumbnail_active_pointer(tenant_id, asset_key ASC);
 
 -- Durable stream tombstone + thumbnail-cleanup obligation. A LIVE stream's thumbnails are keyed by
 -- asset_key = stream_id, which has NO foghorn.artifacts row — so the purge job never reaches it, version GC
@@ -1749,6 +1772,8 @@ CREATE TABLE IF NOT EXISTS foghorn.stream_cleanup_obligation (
 );
 -- Drainer scan: only pending rows are due for a sweep (cleaned rows persist purely as the tombstone).
 CREATE INDEX IF NOT EXISTS idx_foghorn_stream_cleanup_due_range ON foghorn.stream_cleanup_obligation(next_attempt_at ASC) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_foghorn_stream_cleanup_tenant_pending
+    ON foghorn.stream_cleanup_obligation(tenant_id, asset_key ASC) WHERE status = 'pending';
 
 CREATE TABLE IF NOT EXISTS foghorn.vod_metadata (
     -- ===== IDENTITY =====
@@ -1923,6 +1948,10 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_processing_jobs_index_jobs_range
 -- Retention scan for terminal jobs, oldest-first by their terminal write.
 CREATE INDEX IF NOT EXISTS idx_foghorn_processing_jobs_terminal_range
     ON foghorn.processing_jobs(updated_at ASC)
+    WHERE status IN ('completed', 'failed');
+-- Operator processing health: jobs finished within a window, per job type.
+CREATE INDEX IF NOT EXISTS idx_foghorn_processing_jobs_completed_range
+    ON foghorn.processing_jobs(completed_at ASC) INCLUDE (job_type, status)
     WHERE status IN ('completed', 'failed');
 
 -- ============================================================================

@@ -454,8 +454,11 @@ type Querier interface {
 	GetOpenIngestSessionCluster(ctx context.Context, arg GetOpenIngestSessionClusterParams) (string, error)
 	GetOperatorAssetRestoreAttempt(ctx context.Context, arg GetOperatorAssetRestoreAttemptParams) (FoghornOperatorAssetRestore, error)
 	GetOperatorAssetRestoreForSource(ctx context.Context, arg GetOperatorAssetRestoreForSourceParams) (FoghornOperatorAssetRestore, error)
+	// Pending chapters and recent failures are read from separate partial indexes.
 	GetOperatorChapterHealth(ctx context.Context, sinceAt time.Time) (GetOperatorChapterHealthRow, error)
 	GetOperatorCleanupHealth(ctx context.Context) (GetOperatorCleanupHealthRow, error)
+	// Unuploaded, recently uploaded and recently lost segments are each read from
+	// their own partial index; one OR over all three scans every segment.
 	GetOperatorDVRPressure(ctx context.Context, sinceAt time.Time) (GetOperatorDVRPressureRow, error)
 	GetOperatorRetentionRoot(ctx context.Context, arg GetOperatorRetentionRootParams) (GetOperatorRetentionRootRow, error)
 	GetPersistedNodeOutputs(ctx context.Context, nodeID string) (GetPersistedNodeOutputsRow, error)
@@ -465,6 +468,9 @@ type Querier interface {
 	GetProcessingJobAuthContext(ctx context.Context, arg GetProcessingJobAuthContextParams) (GetProcessingJobAuthContextRow, error)
 	GetProcessingMemoryReservation(ctx context.Context, nodeID string) (GetProcessingMemoryReservationRow, error)
 	GetPublisherAdmission(ctx context.Context, arg GetPublisherAdmissionParams) (GetPublisherAdmissionRow, error)
+	// The credential's projection rows are read first through the credential
+	// index; joined directly, a planner whose statistics undercount
+	// media_authorities drives from every media_object authority instead.
 	GetPublisherAuthorityPreflight(ctx context.Context, arg GetPublisherAuthorityPreflightParams) (GetPublisherAuthorityPreflightRow, error)
 	GetPublisherRuntimeBinding(ctx context.Context, arg GetPublisherRuntimeBindingParams) (GetPublisherRuntimeBindingRow, error)
 	GetPublisherSourceLeaseBinding(ctx context.Context, arg GetPublisherSourceLeaseBindingParams) (GetPublisherSourceLeaseBindingRow, error)
@@ -674,6 +680,7 @@ type Querier interface {
 	ListOpenProjectedIngestSessions(ctx context.Context) ([]ListOpenProjectedIngestSessionsRow, error)
 	ListOperatorEdgeDeliveryHealth(ctx context.Context, freshAfter time.Time) ([]ListOperatorEdgeDeliveryHealthRow, error)
 	ListOperatorOutboxHealth(ctx context.Context) ([]ListOperatorOutboxHealthRow, error)
+	// Open jobs and jobs finished in the window are read from separate indexes.
 	ListOperatorProcessingHealth(ctx context.Context, sinceAt time.Time) ([]ListOperatorProcessingHealthRow, error)
 	ListOriginNodes(ctx context.Context, artifactHash string) ([]string, error)
 	// Assets this cell stores whose index is older than the version the
@@ -888,6 +895,8 @@ type Querier interface {
 	// Commodore guarantees stream_internal_name is globally unique, which is why the corresponding
 	// Redis source projection can remain keyed by internal name alone.
 	NextSourceProjectionRevision(ctx context.Context, arg NextSourceProjectionRevisionParams) (int64, error)
+	// Each source reads at most its first key at or after the cursor through a
+	// (tenant, key) index; the smallest of those is the next key.
 	NextTenantThumbnailExportKey(ctx context.Context, arg NextTenantThumbnailExportKeyParams) (string, error)
 	// A federated pointer's delete is not sent to a node holding an origin copy of
 	// it, as in the holder passes above.

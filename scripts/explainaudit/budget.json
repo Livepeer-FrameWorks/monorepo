@@ -869,6 +869,42 @@
     "rows_scanned": 7698,
     "reason": "Synthetic duplicate miss: 917 projections share this playback ID but lack matching authority versions. The hash plan scans 7698 rows in 8 RPCs. TestMediaAuthorityLookupIndexes_RealYugabyte separately gates a successful object+tenant pair among 20000 objects at <=20 rows / <=15 RPCs and compares identical duplicate misses against the original lookup in both layouts."
   },
+  "foghorn:GetOperatorChapterHealth@declared": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 11,
+    "rows_scanned": 9164,
+    "reason": "Operator health metric: counts the chapters waiting to finalize, which is the whole closed/finalizing partial index (4544 fixture rows, a quarter of the table; transient in production), plus window failures from idx_foghorn_dvr_chapters_failed_range. The count reads one row per waiting chapter by definition; no table scan."
+  },
+  "foghorn:GetOperatorChapterHealth@distributed": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 11,
+    "rows_scanned": 9164,
+    "reason": "Operator health metric: counts the chapters waiting to finalize, which is the whole closed/finalizing partial index (4544 fixture rows, a quarter of the table; transient in production), plus window failures from idx_foghorn_dvr_chapters_failed_range. The count reads one row per waiting chapter by definition; no table scan."
+  },
+  "foghorn:GetOperatorCleanupHealth@declared": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 10,
+    "rows_scanned": 9932,
+    "reason": "Operator health metric over the whole staging_cleanup_queue: a row exists only until its object is deleted (staging_cleanup.sql deletes it), so every row is backlog and counting the backlog reads the table. The fixture seeds 9932 queue rows; a healthy cell holds few."
+  },
+  "foghorn:GetOperatorCleanupHealth@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 10,
+    "rows_scanned": 9932,
+    "reason": "Operator health metric over the whole staging_cleanup_queue: a row exists only until its object is deleted (staging_cleanup.sql deletes it), so every row is backlog and counting the backlog reads the table. The fixture seeds 9932 queue rows; a healthy cell holds few."
+  },
+  "foghorn:GetOperatorDVRPressure@declared": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 11,
+    "rows_scanned": 8841,
+    "reason": "Operator health metric: counts and sums the unuploaded segment backlog index-only from idx_foghorn_dvr_segments_unuploaded_range (8226 fixture rows, 41% of the table; transient in production) and the window from the uploaded and lost range indexes. One index row per backlog segment by definition; no table scan."
+  },
+  "foghorn:GetOperatorDVRPressure@distributed": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 11,
+    "rows_scanned": 8841,
+    "reason": "Operator health metric: counts and sums the unuploaded segment backlog index-only from idx_foghorn_dvr_segments_unuploaded_range (8226 fixture rows, 41% of the table; transient in production) and the window from the uploaded and lost range indexes. One index row per backlog segment by definition; no table scan."
+  },
   "foghorn:HasMediaAuthorityConfirmationRequired@declared": {
     "flags": ["READ_AMPLIFICATION"],
     "read_requests": 7,
@@ -1050,6 +1086,18 @@
     "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
     "read_requests": 6,
     "rows_scanned": 4410
+  },
+  "foghorn:ListOperatorOutboxHealth@declared": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 4,
+    "rows_scanned": 3982,
+    "reason": "Operator health metric: counts the incomplete rows of both outboxes through their completed_at IS NULL partial indexes (3982 fixture rows). One row per undelivered event by definition; no table scan."
+  },
+  "foghorn:ListOperatorOutboxHealth@distributed": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 4,
+    "rows_scanned": 3982,
+    "reason": "Operator health metric: counts the incomplete rows of both outboxes through their completed_at IS NULL partial indexes (3982 fixture rows). One row per undelivered event by definition; no table scan."
   },
   "foghorn:ListPurgeableArtifacts@declared": {
     "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],

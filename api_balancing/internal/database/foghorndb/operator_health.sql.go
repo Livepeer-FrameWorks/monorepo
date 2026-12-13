@@ -11,13 +11,16 @@ import (
 )
 
 const getOperatorChapterHealth = `-- name: GetOperatorChapterHealth :one
-SELECT COUNT(*) FILTER (WHERE state IN ('closed', 'finalizing'))::bigint AS pending,
-       COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(created_at) FILTER (WHERE state IN ('closed', 'finalizing'))), 0)::float8 AS oldest_seconds,
-       COUNT(*) FILTER (WHERE state = 'failed_source_missing')::bigint AS missing_source,
-       COUNT(*) FILTER (WHERE state = 'failed_permanent')::bigint AS permanent_failure
-FROM foghorn.dvr_chapters
-WHERE state IN ('closed', 'finalizing')
-   OR (state IN ('failed_source_missing', 'failed_permanent') AND last_finalize_ended_at >= $1::timestamptz)
+SELECT pending.pending, pending.oldest_seconds, failed.missing_source, failed.permanent_failure
+FROM (SELECT COUNT(*)::bigint AS pending,
+             COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(created_at)), 0)::float8 AS oldest_seconds
+      FROM foghorn.dvr_chapters
+      WHERE state IN ('closed', 'finalizing')) AS pending,
+     (SELECT COUNT(*) FILTER (WHERE state = 'failed_source_missing')::bigint AS missing_source,
+             COUNT(*) FILTER (WHERE state = 'failed_permanent')::bigint AS permanent_failure
+      FROM foghorn.dvr_chapters
+      WHERE state IN ('failed_source_missing', 'failed_permanent')
+        AND last_finalize_ended_at >= $1::timestamptz) AS failed
 `
 
 type GetOperatorChapterHealthRow struct {
@@ -27,6 +30,7 @@ type GetOperatorChapterHealthRow struct {
 	PermanentFailure int64   `db:"permanent_failure" json:"permanent_failure"`
 }
 
+// Pending chapters and recent failures are read from separate partial indexes.
 func (q *Queries) GetOperatorChapterHealth(ctx context.Context, sinceAt time.Time) (GetOperatorChapterHealthRow, error) {
 	row := q.db.QueryRowContext(ctx, getOperatorChapterHealth, sinceAt)
 	var i GetOperatorChapterHealthRow
@@ -59,14 +63,19 @@ func (q *Queries) GetOperatorCleanupHealth(ctx context.Context) (GetOperatorClea
 }
 
 const getOperatorDVRPressure = `-- name: GetOperatorDVRPressure :one
-SELECT COUNT(*) FILTER (WHERE status IN ('pending', 'failed_upload'))::bigint AS unuploaded_segments,
-       COALESCE(SUM(size_bytes) FILTER (WHERE status IN ('pending', 'failed_upload')), 0)::bigint AS unuploaded_bytes,
-       COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(created_at) FILTER (WHERE status IN ('pending', 'failed_upload'))), 0)::float8 AS oldest_unuploaded_seconds,
-       COALESCE(SUM(size_bytes) FILTER (WHERE uploaded_at >= $1::timestamptz), 0)::bigint AS recently_uploaded_bytes,
-       COUNT(*) FILTER (WHERE status = 'lost_local')::bigint AS lost_segments
-FROM foghorn.dvr_segments
-WHERE status IN ('pending', 'failed_upload') OR uploaded_at >= $1::timestamptz
-   OR (status = 'lost_local' AND dropped_at >= $1::timestamptz)
+SELECT unuploaded.segments AS unuploaded_segments, unuploaded.bytes AS unuploaded_bytes,
+       unuploaded.oldest_seconds AS oldest_unuploaded_seconds,
+       uploaded.bytes AS recently_uploaded_bytes, lost.segments AS lost_segments
+FROM (SELECT COUNT(*)::bigint AS segments, COALESCE(SUM(size_bytes), 0)::bigint AS bytes,
+             COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(created_at)), 0)::float8 AS oldest_seconds
+      FROM foghorn.dvr_segments
+      WHERE status IN ('pending', 'failed_upload')) AS unuploaded,
+     (SELECT COALESCE(SUM(size_bytes), 0)::bigint AS bytes
+      FROM foghorn.dvr_segments
+      WHERE uploaded_at >= $1::timestamptz) AS uploaded,
+     (SELECT COUNT(*)::bigint AS segments
+      FROM foghorn.dvr_segments
+      WHERE status = 'lost_local' AND dropped_at >= $1::timestamptz) AS lost
 `
 
 type GetOperatorDVRPressureRow struct {
@@ -77,6 +86,8 @@ type GetOperatorDVRPressureRow struct {
 	LostSegments            int64   `db:"lost_segments" json:"lost_segments"`
 }
 
+// Unuploaded, recently uploaded and recently lost segments are each read from
+// their own partial index; one OR over all three scans every segment.
 func (q *Queries) GetOperatorDVRPressure(ctx context.Context, sinceAt time.Time) (GetOperatorDVRPressureRow, error) {
 	row := q.db.QueryRowContext(ctx, getOperatorDVRPressure, sinceAt)
 	var i GetOperatorDVRPressureRow
@@ -177,9 +188,11 @@ SELECT job_type, COUNT(*) FILTER (WHERE status = 'queued')::bigint AS pending,
        COALESCE(EXTRACT(EPOCH FROM NOW() - MIN(created_at) FILTER (WHERE status = 'queued')), 0)::float8 AS oldest_seconds,
        COUNT(*) FILTER (WHERE status = 'failed')::bigint AS failed,
        COUNT(*) FILTER (WHERE status = 'completed')::bigint AS completed
-FROM foghorn.processing_jobs
-WHERE status IN ('queued', 'dispatched', 'processing')
-   OR (status IN ('failed', 'completed') AND completed_at >= $1::timestamptz)
+FROM (SELECT job_type, status, created_at FROM foghorn.processing_jobs
+      WHERE status IN ('queued', 'dispatched', 'processing')
+      UNION ALL
+      SELECT job_type, status, created_at FROM foghorn.processing_jobs
+      WHERE status IN ('failed', 'completed') AND completed_at >= $1::timestamptz) AS jobs
 GROUP BY job_type ORDER BY job_type
 `
 
@@ -192,6 +205,7 @@ type ListOperatorProcessingHealthRow struct {
 	Completed     int64   `db:"completed" json:"completed"`
 }
 
+// Open jobs and jobs finished in the window are read from separate indexes.
 func (q *Queries) ListOperatorProcessingHealth(ctx context.Context, sinceAt time.Time) ([]ListOperatorProcessingHealthRow, error) {
 	rows, err := q.db.QueryContext(ctx, listOperatorProcessingHealth, sinceAt)
 	if err != nil {
