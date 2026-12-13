@@ -5,8 +5,8 @@
 --     probes http://<proxy>/healthz), on an active node with an external IP, and
 --     covered by a desired physical ingress site for its infra FQDN;
 --   * the second cell-B Foghorn replica (foghorn-b-2);
---   * central-node-2, the node the second Commodore and Quartermaster replicas
---     (commodore-2, quartermaster-2) register from.
+--   * central-node-2, the node the second Commodore, Quartermaster and Periscope ingest replicas
+--     (commodore-2, quartermaster-2, periscope-ingest-2) register from.
 -- Seeded before those services start: Foghorn loads its served clusters at boot.
 
 -- Cell A's gateway runs on a host of a regional services cluster, the way

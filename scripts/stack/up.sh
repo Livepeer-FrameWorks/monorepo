@@ -37,7 +37,7 @@ psql_db() { stack_compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$1" -d "$
 STACK_SERVICES=(
   internal-pki postgres kafka kafka-init clickhouse
   quartermaster quartermaster-2 commodore commodore-2 purser bridge bridge-2 decklog signalman bosun lookout chandler skipper
-  periscope-ingest periscope-query periscope-metering
+  periscope-ingest periscope-ingest-2 periscope-query periscope-metering
   storage-init storage-init-b "s3-$STACK_S3" s3-proxy
   foghorn foghorn-2 foghorn-redis foghorn-b foghorn-b-2 foghorn-redis-b
   edge edge-b stack-navigator
