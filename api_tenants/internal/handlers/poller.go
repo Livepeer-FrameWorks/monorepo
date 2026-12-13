@@ -24,6 +24,7 @@ import (
 	fwserver "github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -66,10 +67,34 @@ type HealthPollerConfig struct {
 	// elected-job store. Nil records nothing.
 	Jobs *electedjob.Reporter
 
+	// Metrics counts the rounds the poller suppressed. Nil counts nothing.
+	Metrics *HealthPollerMetrics
+
 	// TLS returns the TLS settings for a gRPC health probe or watch of the
 	// given service type. It is called for every dial, so a configuration
 	// reload applies to dials made afterwards. Nil dials with no TLS overrides.
 	TLS func(serviceID string) HealthWatchTLS
+}
+
+// HealthPollerMetrics counts the poll rounds that looked like the poller was
+// cut off from the network. Nil fields count nothing.
+type HealthPollerMetrics struct {
+	// SuppressedRounds counts rounds that held unhealthy verdicts back.
+	SuppressedRounds prometheus.Counter
+	// HeldVerdicts counts the instances those rounds kept healthy.
+	HeldVerdicts prometheus.Counter
+}
+
+func (m *HealthPollerMetrics) recordSuppressed(round pollRound) {
+	if m == nil {
+		return
+	}
+	if m.SuppressedRounds != nil {
+		m.SuppressedRounds.Inc()
+	}
+	if m.HeldVerdicts != nil {
+		m.HeldVerdicts.Add(float64(round.held))
+	}
 }
 
 // HealthWatchTLS is the TLS material for one gRPC health probe or watch dial.
@@ -135,10 +160,17 @@ func StartHealthPoller(workers *fwserver.Workers, cfg HealthPollerConfig) {
 			wait := interval
 			if atomic.CompareAndSwapInt32(&pollerInFlight, 0, 1) {
 				if leader.lead() {
-					if err := runElectedPollRound(ctx, cfg.Jobs, func() error {
+					round, err := runElectedPollRound(ctx, cfg.Jobs, func() (pollRound, error) {
 						return pollOnce(client, sem, batchSize, minAge, schedule, tls)
-					}); err != nil {
+					})
+					if err != nil {
 						logger.WithError(err).Warn("health poller iteration failed")
+					}
+					if round.suppressed {
+						cfg.Metrics.recordSuppressed(round)
+						// One longest jittered round lets every peer's poll loop
+						// ask for the election before this replica asks again.
+						leader.standDown(interval + interval/4)
 					}
 				}
 				atomic.StoreInt32(&pollerInFlight, 0)
@@ -167,14 +199,20 @@ func HealthPollerProgressDeadline(interval time.Duration) time.Duration {
 }
 
 // runElectedPollRound runs one round on the elected replica, recording the
-// hold before it and the progress after a round that finished.
-func runElectedPollRound(ctx context.Context, jobs *electedjob.Reporter, poll func() error) error {
+// hold before it and the progress after a round that finished. A suppressed
+// round records no progress: the poller could not judge the instances it held,
+// so a poller that keeps being cut off shows as an elected job that stopped
+// progressing, from every replica.
+func runElectedPollRound(ctx context.Context, jobs *electedjob.Reporter, poll func() (pollRound, error)) (pollRound, error) {
 	jobs.Held(ctx, HealthPollerElectedJob)
-	if err := poll(); err != nil {
-		return err
+	round, err := poll()
+	if err != nil {
+		return round, err
 	}
-	jobs.Progressed(ctx, HealthPollerElectedJob)
-	return nil
+	if !round.suppressed {
+		jobs.Progressed(ctx, HealthPollerElectedJob)
+	}
+	return round, nil
 }
 
 type serviceInstance struct {
@@ -184,6 +222,9 @@ type serviceInstance struct {
 	// checkReset is set when the stored health check is empty: the instance
 	// was just registered or re-registered after a restart.
 	checkReset bool
+	// storedStatus is the health status recorded when the round listed the
+	// instance.
+	storedStatus string
 }
 
 type serviceHealthCounts struct {
@@ -314,7 +355,7 @@ func (p *probeSchedule) due(candidates []serviceInstance, minAge time.Duration, 
 	return due
 }
 
-func pollOnce(client *http.Client, sem chan struct{}, batchSize int, minAge time.Duration, schedule *probeSchedule, tls func(serviceID string) HealthWatchTLS) error {
+func pollOnce(client *http.Client, sem chan struct{}, batchSize int, minAge time.Duration, schedule *probeSchedule, tls func(serviceID string) HealthWatchTLS) (pollRound, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var list []serviceInstance
@@ -334,22 +375,24 @@ func pollOnce(client *http.Client, sem chan struct{}, batchSize int, minAge time
 				id: row.InstanceID, serviceID: row.ServiceID, proto: row.Protocol,
 				host: row.AdvertiseHost, port: port, path: row.Path, defaultProto: row.DefaultProtocol,
 				assignedClusterID: row.AssignedClusterID, assignedBaseURL: row.AssignedBaseUrl,
-				checkReset: !row.LastHealthCheck.Valid,
+				checkReset: !row.LastHealthCheck.Valid, storedStatus: row.HealthStatus,
 			})
 		}
 		list = nextList
 		return nil
 	}); err != nil {
-		return err
+		return pollRound{}, err
 	}
 	list = schedule.due(list, minAge, batchSize, time.Now())
 
 	logger.WithField("count", len(list)).Debug("Health poller checking instances")
 
 	var wg sync.WaitGroup
-	var checked, healthy, unhealthy, skipped int32
+	var skipped int32
 	serviceSummary := newServiceHealthSummary()
 	probe := healthProbe{client: client, tls: tls}
+	results := make([]probeResult, 0, len(list))
+	var resultsMu sync.Mutex
 	for _, it := range list {
 		applyServiceDefinitionFallback(&it)
 		proto, skipReason := healthProbeProtocol(it)
@@ -365,23 +408,53 @@ func pollOnce(client *http.Client, sem chan struct{}, batchSize int, minAge time
 		go func(ii serviceInstance) {
 			defer wg.Done()
 			defer func() { <-sem }()
-			atomic.AddInt32(&checked, 1)
-			status := probe.checkAndPersist(ii, proto)
-			if status == "healthy" {
+			res := probeResult{inst: ii, proto: proto, err: probe.check(ii, proto)}
+			resultsMu.Lock()
+			results = append(results, res)
+			resultsMu.Unlock()
+		}(it)
+	}
+	wg.Wait()
+
+	round := pollRound{held: holdUnhealthyVerdicts(results)}
+	round.suppressed = round.held > 0
+	if round.suppressed {
+		logger.WithFields(logging.Fields{
+			"held":            round.held,
+			"held_instances":  heldInstanceIDs(results),
+			"reachable_hosts": reachableHosts(results),
+		}).Warn("Health poller kept instances on several unreachable hosts healthy: no host other than one answered this round, so the poller is treated as cut off")
+	}
+
+	var healthy, unhealthy int32
+	for _, res := range results {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(r probeResult) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			status := r.verdict()
+			if r.held {
+				persistHeldVerdict(r)
+			} else {
+				probe.persist(r.inst, r.proto, status, r.err)
+			}
+			if r.err == nil {
 				atomic.AddInt32(&healthy, 1)
 			} else {
 				atomic.AddInt32(&unhealthy, 1)
 			}
-			serviceSummary.recordResult(ii.serviceID, status)
-		}(it)
+			serviceSummary.recordResult(r.inst.serviceID, status)
+		}(res)
 	}
 	wg.Wait()
 	serviceHealth, healthyServices, unhealthyServices, skippedServices := serviceSummary.snapshot()
 	summary := logger.
 		WithField("queued", len(list)).
-		WithField("checked", atomic.LoadInt32(&checked)).
+		WithField("checked", len(results)).
 		WithField("healthy", atomic.LoadInt32(&healthy)).
 		WithField("unhealthy", atomic.LoadInt32(&unhealthy)).
+		WithField("held", round.held).
 		WithField("skipped", atomic.LoadInt32(&skipped)).
 		WithField("service_health", serviceHealth).
 		WithField("healthy_services", healthyServices).
@@ -392,7 +465,130 @@ func pollOnce(client *http.Client, sem chan struct{}, batchSize int, minAge time
 	} else {
 		summary.Debug("Health poller completed")
 	}
-	return nil
+	return round, nil
+}
+
+// pollRound is what one poll round did.
+type pollRound struct {
+	// suppressed is set when the round looked like the poller was cut off and
+	// held verdicts back.
+	suppressed bool
+	// held counts the instances whose healthy status the round kept although
+	// their probe failed.
+	held int
+}
+
+// probeResult is one instance's probe in a round.
+type probeResult struct {
+	inst  serviceInstance
+	proto string
+	err   error
+	// held is set when the failed probe is not recorded as unhealthy.
+	held bool
+}
+
+func (r probeResult) verdict() string {
+	if r.err != nil {
+		return "unhealthy"
+	}
+	return "healthy"
+}
+
+// host is the host the probe dialed: the URL host of an absolute HTTP health
+// endpoint, the advertise host otherwise.
+func (r probeResult) host() string {
+	if r.proto == "http" {
+		if probeURL, err := httpHealthURL(r.inst); err == nil {
+			if parsed, err := url.Parse(probeURL); err == nil && parsed.Hostname() != "" {
+				return parsed.Hostname()
+			}
+		}
+	}
+	return r.inst.host
+}
+
+// holdUnhealthyVerdicts marks, and counts, the failed probes of a round that
+// are kept healthy because the round is what a poller cut off from the network
+// sees rather than evidence about the instances.
+//
+// A replica that reaches its database but nothing else (a half partition)
+// still holds the poller election. Its probes of every other host fail, and
+// recording them would take healthy instances out of DNS everywhere. The
+// round's own results tell the cases apart: a poller that got a healthy
+// answer from two or more hosts has a working path off its host, so failures
+// are real, including a whole region failing. When at most one host answered
+// and instances on two or more other hosts would turn from healthy to
+// unhealthy, the failures say more about the poller than about them, and
+// those transitions are held. Failures on the one host that answered, and
+// instances not stored as healthy, are recorded as usual; a failure confined
+// to a single other host is always recorded, so one dead server is marked
+// even in a two-server deployment.
+func holdUnhealthyVerdicts(results []probeResult) int {
+	reachable := map[string]struct{}{}
+	for _, r := range results {
+		if r.err == nil {
+			reachable[r.host()] = struct{}{}
+		}
+	}
+	if len(reachable) > 1 {
+		return 0
+	}
+	flipping := map[string][]int{}
+	for i, r := range results {
+		if r.err == nil || r.inst.storedStatus != "healthy" {
+			continue
+		}
+		if _, ok := reachable[r.host()]; ok {
+			continue
+		}
+		flipping[r.host()] = append(flipping[r.host()], i)
+	}
+	if len(flipping) < 2 {
+		return 0
+	}
+	held := 0
+	for _, idx := range flipping {
+		for _, i := range idx {
+			results[i].held = true
+			held++
+		}
+	}
+	return held
+}
+
+func heldInstanceIDs(results []probeResult) []string {
+	var ids []string
+	for _, r := range results {
+		if r.held {
+			ids = append(ids, r.inst.id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+func reachableHosts(results []probeResult) []string {
+	seen := map[string]struct{}{}
+	var hosts []string
+	for _, r := range results {
+		if _, ok := seen[r.host()]; r.err == nil && !ok {
+			seen[r.host()] = struct{}{}
+			hosts = append(hosts, r.host())
+		}
+	}
+	sort.Strings(hosts)
+	return hosts
+}
+
+// persistHeldVerdict rewrites a held instance's stored healthy status, which
+// refreshes its last check once the DNS freshness gate needs it, so DNS keeps
+// serving the instance while the poller cannot judge it.
+func persistHeldVerdict(r probeResult) {
+	if _, err := persistHealthTransition(context.Background(), r.inst.id, r.inst.storedStatus); err != nil {
+		logger.WithError(err).WithField("service", r.inst.serviceID).WithField("instance_id", r.inst.id).Warn("Failed to persist held health status")
+	}
+	logger.WithError(r.err).WithField("service", r.inst.serviceID).WithField("instance_id", r.inst.id).
+		WithField("probe", healthProbeTarget(r.inst, r.proto)).Debug("Health check failed; status held")
 }
 
 // healthProbeTimeout bounds one health check of one instance.
@@ -485,15 +681,22 @@ func (p healthProbe) checkAndPersist(inst serviceInstance, proto string) string 
 	checkErr := p.check(inst, proto)
 	if checkErr != nil {
 		status = "unhealthy"
+	}
+	p.persist(inst, proto, status, checkErr)
+	return status
+}
+
+// persist records the verdict of a check and logs the transition it makes.
+func (p healthProbe) persist(inst serviceInstance, proto, status string, checkErr error) {
+	if checkErr != nil {
 		logger.WithError(checkErr).WithField("service", inst.serviceID).WithField("instance_id", inst.id).Debug("Health check failed")
 	}
 	previous, err := persistHealthTransition(context.Background(), inst.id, status)
 	if err != nil {
 		logger.WithError(err).WithField("service", inst.serviceID).WithField("instance_id", inst.id).Warn("Failed to persist health status")
-		return status
+		return
 	}
 	logHealthTransition(inst, healthProbeTarget(inst, proto), previous, status, checkErr)
-	return status
 }
 
 // healthProbeTarget is what a probe of the instance dials: the URL for HTTP,
@@ -766,15 +969,44 @@ type healthLeader interface {
 type pollerLeadership struct {
 	lock interface {
 		Lead(ctx context.Context) (bool, error)
+		Release()
 	}
+	// now is time.Now when nil.
+	now     func() time.Time
 	mu      sync.Mutex
 	leading bool
 	failing bool
+	// standingDownUntil is when this replica asks for the election again
+	// after it stood down.
+	standingDownUntil time.Time
+}
+
+func (p *pollerLeadership) clock() time.Time {
+	if p.now != nil {
+		return p.now()
+	}
+	return time.Now()
+}
+
+// standDown gives the election up and keeps this replica from asking for it
+// for d, so a replica with a different view of the network can take it. A
+// poller that looks cut off stands down; when no peer takes the election in
+// time, as with a single replica, this replica takes it back.
+func (p *pollerLeadership) standDown(d time.Duration) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.lock.Release()
+	p.leading = false
+	p.standingDownUntil = p.clock().Add(d)
+	logger.WithField("for", d.String()).Warn("Health poller stood down on this replica: its last round looked cut off from the network")
 }
 
 func (p *pollerLeadership) lead() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.clock().Before(p.standingDownUntil) {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	leading, err := p.lock.Lead(ctx)

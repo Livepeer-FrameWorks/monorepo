@@ -132,14 +132,14 @@ func TestPollOnceRetriesSchemaVersionMismatch(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"instance_id", "service_id", "cluster_id", "protocol", "advertise_host", "port",
-		"path", "last_health_check", "default_protocol", "assigned_cluster_id", "assigned_base_url",
+		"path", "last_health_check", "default_protocol", "assigned_cluster_id", "assigned_base_url", "health_status",
 	})
 	mock.ExpectQuery("SELECT si.instance_id, si.service_id").
 		WillReturnError(&pq.Error{Code: "40001", Message: "schema version mismatch for table x: expected 121, got 120"})
 	mock.ExpectQuery("SELECT si.instance_id, si.service_id").
 		WillReturnRows(rows)
 
-	if err := pollOnce(&http.Client{Timeout: time.Millisecond}, make(chan struct{}, 1), 10, 0, newProbeSchedule(), func(string) HealthWatchTLS { return HealthWatchTLS{} }); err != nil {
+	if _, err := pollOnce(&http.Client{Timeout: time.Millisecond}, make(chan struct{}, 1), 10, 0, newProbeSchedule(), func(string) HealthWatchTLS { return HealthWatchTLS{} }); err != nil {
 		t.Fatalf("pollOnce returned error after retry: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -168,11 +168,11 @@ func TestPollOnceExcludesFoghornOwnedEdgeServices(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"instance_id", "service_id", "cluster_id", "protocol", "advertise_host", "port",
-		"path", "last_health_check", "default_protocol", "assigned_cluster_id", "assigned_base_url",
+		"path", "last_health_check", "default_protocol", "assigned_cluster_id", "assigned_base_url", "health_status",
 	})
 	mock.ExpectQuery("poller excludes edge services").WillReturnRows(rows)
 
-	if err := pollOnce(&http.Client{Timeout: time.Millisecond}, make(chan struct{}, 1), 10, 0, newProbeSchedule(), func(string) HealthWatchTLS { return HealthWatchTLS{} }); err != nil {
+	if _, err := pollOnce(&http.Client{Timeout: time.Millisecond}, make(chan struct{}, 1), 10, 0, newProbeSchedule(), func(string) HealthWatchTLS { return HealthWatchTLS{} }); err != nil {
 		t.Fatalf("pollOnce returned error: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -189,9 +189,14 @@ type scriptedElection struct {
 	err     error
 	// errs, when set, is the error of each answer in turn.
 	errs []error
+	// asked and released count Lead and Release calls.
+	asked, released int
 }
 
+func (s *scriptedElection) Release() { s.released++ }
+
 func (s *scriptedElection) Lead(context.Context) (bool, error) {
+	s.asked++
 	next := s.answers[0]
 	if len(s.answers) > 1 {
 		s.answers = s.answers[1:]

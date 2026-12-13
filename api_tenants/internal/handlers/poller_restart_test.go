@@ -71,10 +71,10 @@ func TestPollOnceProbesAReRegisteredInstanceDespiteMinAge(t *testing.T) {
 	checkedAt := time.Now().Add(-time.Second)
 	mock.ExpectQuery(`SELECT si\.instance_id, si\.service_id`).WillReturnRows(sqlmock.NewRows([]string{
 		"instance_id", "service_id", "cluster_id", "protocol", "advertise_host", "port",
-		"path", "last_health_check", "default_protocol", "assigned_cluster_id", "assigned_base_url",
+		"path", "last_health_check", "default_protocol", "assigned_cluster_id", "assigned_base_url", "health_status",
 	}).
-		AddRow("inst-reregistered", "bridge", "c1", "http", host, port, "/reregistered", nil, "http", "", "").
-		AddRow("inst-steady", "bridge", "c1", "http", host, port, "/steady", checkedAt, "http", "", ""))
+		AddRow("inst-reregistered", "bridge", "c1", "http", host, port, "/reregistered", nil, "http", "", "", "unknown").
+		AddRow("inst-steady", "bridge", "c1", "http", host, port, "/steady", checkedAt, "http", "", "", "healthy"))
 	mock.ExpectQuery(`UPDATE quartermaster\.service_instances`).
 		WithArgs("inst-reregistered", "healthy", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"old_status", "service_id"}).AddRow("unknown", "bridge"))
@@ -82,7 +82,7 @@ func TestPollOnceProbesAReRegisteredInstanceDespiteMinAge(t *testing.T) {
 	schedule := newProbeSchedule()
 	schedule.probed["inst-reregistered"] = time.Now().Add(-time.Second)
 	schedule.probed["inst-steady"] = time.Now().Add(-time.Second)
-	if err := pollOnce(&http.Client{Timeout: time.Second}, make(chan struct{}, 2), 10, 30*time.Second, schedule, func(string) HealthWatchTLS { return HealthWatchTLS{} }); err != nil {
+	if _, err := pollOnce(&http.Client{Timeout: time.Second}, make(chan struct{}, 2), 10, 30*time.Second, schedule, func(string) HealthWatchTLS { return HealthWatchTLS{} }); err != nil {
 		t.Fatalf("pollOnce: %v", err)
 	}
 

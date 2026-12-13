@@ -86,7 +86,8 @@ SELECT si.instance_id,
        si.last_health_check,
        COALESCE(s.protocol, '')::text AS default_protocol,
        COALESCE(assigned.cluster_id, '')::text AS assigned_cluster_id,
-       COALESCE(assigned.base_url, '')::text AS assigned_base_url
+       COALESCE(assigned.base_url, '')::text AS assigned_base_url,
+       COALESCE(si.health_status, '')::text AS health_status
 FROM quartermaster.service_instances si
 JOIN quartermaster.services s ON si.service_id = s.service_id
 LEFT JOIN (
@@ -115,6 +116,7 @@ type ListHealthPollCandidatesRow struct {
 	DefaultProtocol   string        `db:"default_protocol" json:"default_protocol"`
 	AssignedClusterID string        `db:"assigned_cluster_id" json:"assigned_cluster_id"`
 	AssignedBaseUrl   string        `db:"assigned_base_url" json:"assigned_base_url"`
+	HealthStatus      string        `db:"health_status" json:"health_status"`
 }
 
 func (q *Queries) ListHealthPollCandidates(ctx context.Context) ([]ListHealthPollCandidatesRow, error) {
@@ -138,6 +140,7 @@ func (q *Queries) ListHealthPollCandidates(ctx context.Context) ([]ListHealthPol
 			&i.DefaultProtocol,
 			&i.AssignedClusterID,
 			&i.AssignedBaseUrl,
+			&i.HealthStatus,
 		); err != nil {
 			return nil, err
 		}

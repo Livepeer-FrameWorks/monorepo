@@ -32,14 +32,31 @@ func (r *pollerJobRecords) Progressed(_ context.Context, job, _ string) error {
 func TestElectedPollRoundRecordsHoldAndProgress(t *testing.T) {
 	records := &pollerJobRecords{}
 	reporter := electedjob.NewReporter(records, "qm-a", nil)
-	if err := runElectedPollRound(context.Background(), reporter, func() error { return nil }); err != nil {
+	if _, err := runElectedPollRound(context.Background(), reporter, func() (pollRound, error) { return pollRound{}, nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err := runElectedPollRound(context.Background(), reporter, func() error { return errors.New("list failed") }); err == nil {
+	if _, err := runElectedPollRound(context.Background(), reporter, func() (pollRound, error) { return pollRound{}, errors.New("list failed") }); err == nil {
 		t.Fatal("a failed round reported success")
 	}
 	if records.held != 2 || records.progressed != 1 {
 		t.Fatalf("held %d, progressed %d; want 2 and 1", records.held, records.progressed)
+	}
+}
+
+// A round that held verdicts back because the poller looked cut off records
+// the hold but no progress, so a poller that stays cut off shows as a stalled
+// elected job from every replica, including when it cannot be scraped.
+func TestSuppressedPollRoundRecordsNoProgress(t *testing.T) {
+	records := &pollerJobRecords{}
+	reporter := electedjob.NewReporter(records, "qm-a", nil)
+	round, err := runElectedPollRound(context.Background(), reporter, func() (pollRound, error) {
+		return pollRound{suppressed: true, held: 3}, nil
+	})
+	if err != nil || !round.suppressed || round.held != 3 {
+		t.Fatalf("round = %+v, err = %v; want the suppressed round passed through", round, err)
+	}
+	if records.held != 1 || records.progressed != 0 {
+		t.Fatalf("held %d, progressed %d; want 1 and 0", records.held, records.progressed)
 	}
 }
 

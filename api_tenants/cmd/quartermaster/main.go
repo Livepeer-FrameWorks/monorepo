@@ -392,9 +392,15 @@ func main() {
 	}
 	workers.Go(electedJobExporter.Run)
 
+	pollerMetrics := &handlers.HealthPollerMetrics{
+		SuppressedRounds: metricsCollector.NewCounter("health_poller_suppressed_rounds_total", "Health poll rounds that kept instances on several unreachable hosts healthy because the poller looked cut off from the network", nil).WithLabelValues(),
+		HeldVerdicts:     metricsCollector.NewCounter("health_poller_held_verdicts_total", "Failed health probes that suppressed rounds did not record as unhealthy", nil).WithLabelValues(),
+	}
+
 	// Start health poller before serving
 	handlers.StartHealthPoller(workers, handlers.HealthPollerConfig{
 		Jobs:                electedjob.NewReporter(electedJobs, replicaID, logger),
+		Metrics:             pollerMetrics,
 		PollIntervalSeconds: cfg.HealthPollIntervalSeconds,
 		TimeoutMS:           cfg.HealthTimeoutMS,
 		MaxConcurrency:      cfg.HealthMaxConcurrency,
