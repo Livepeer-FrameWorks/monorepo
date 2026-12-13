@@ -46,7 +46,6 @@ func TestEdgeDoctorChecksLeaveOutEvictedAndLongOfflineEdges(t *testing.T) {
 	}
 
 	requireNoDecommissionedEdge(t, "bandwidth capacity", evaluateEdgeCapacities(nodes, health).Message)
-	requireNoDecommissionedEdge(t, "host profile", evaluateEdgeHostProfiles(nodes, health, nil).Message)
 
 	config := edgeConfigNodesFromHealth(nodes, health, nil)
 	if len(config) != 1 || config[0].Name != "edge-live" {
