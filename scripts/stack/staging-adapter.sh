@@ -138,6 +138,11 @@ netfault() {
   ssh -o BatchMode=yes "$host" sudo -n "$@"
 }
 netfault_clear() { netfault "$1" sh -c 'iptables -F FW_FAULT_IN && iptables -F FW_FAULT_OUT'; }
+# A staging host's rules are lifted over SSH, which a blackhole would also drop.
+netfault_blackhole() {
+  blocked "black-holing $1 on staging would also drop the SSH session that lifts it"
+  return 1
+}
 netfault_stop() {
   local target host
   target=$(staging_target "$1") || return 1

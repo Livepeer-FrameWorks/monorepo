@@ -312,6 +312,14 @@ netfault() { # netfault <service> <command...>: runs in the helper, inside the s
   docker exec "$name" "$@"
 }
 netfault_clear() { netfault "$1" sh -c 'iptables -F FW_FAULT_IN && iptables -F FW_FAULT_OUT'; }
+# netfault_blackhole <service>: drops everything the service sends or receives
+# off loopback, as a null-routed host does. DROP, never REJECT: no FIN, RST or
+# ICMP reaches a peer, so its open connections go silent instead of failing,
+# and the process keeps running with nobody told. Needs netfault_start.
+netfault_blackhole() { netfault "$1" sh -c 'iptables -A FW_FAULT_IN ! -i lo -j DROP && iptables -A FW_FAULT_OUT ! -o lo -j DROP'; }
+# stack_ipv4 <service>: the service container's address on the stack network,
+# the client address Postgres sees for its sessions.
+stack_ipv4() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(container_of "$1")" 2>/dev/null | awk '{print $1}'; }
 netfault_rules() { netfault "$1" sh -c 'iptables -S FW_FAULT_IN; iptables -S FW_FAULT_OUT' 2>/dev/null; }
 netfault_stop() { # netfault_stop <service>: removes the rules, their chains and the helper
   local name

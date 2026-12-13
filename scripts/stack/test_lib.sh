@@ -55,6 +55,39 @@ obsolete_edge_probe_reports_only_existing_files() (
 )
 expect 'the edge baseline probe lists obsolete files and succeeds when they are absent' obsolete_edge_probe_reports_only_existing_files
 
+# A null-routed host answers nothing: the blackhole drops both directions off
+# loopback and never rejects, which would tell the peers with an RST.
+blackhole_drops_silently() (
+  local rules
+  netfault() { shift; printf '%s\n' "$*" >>"$work/blackhole-rules"; }
+  : >"$work/blackhole-rules"
+  netfault_blackhole periscope-ingest || return 1
+  rules=$(cat "$work/blackhole-rules")
+  grep -qF 'iptables -A FW_FAULT_IN ! -i lo -j DROP' <<<"$rules" || return 1
+  grep -qF 'iptables -A FW_FAULT_OUT ! -o lo -j DROP' <<<"$rules" || return 1
+  ! grep -q 'REJECT' <<<"$rules"
+)
+expect 'netfault_blackhole drops all non-loopback traffic both ways without a reset' blackhole_drops_silently
+
+# Scenario 115 cuts off the replica that holds the service's session lock, and
+# the first replica when neither holds one.
+silent_replica_targets_the_lock_holder() (
+  eval "$(sed -n '/^advisory_holder() {$/,/^}$/p' "$here/scenarios/115-silent-replica.sh")"
+  eval "$(sed -n '/^foghorn_service_of() {/,/^}$/p' "$here/scenarios/115-silent-replica.sh")"
+  stack_ipv4() { case "$1" in quartermaster) echo 172.20.0.5 ;; quartermaster-2) echo 172.20.0.9 ;; esac; }
+  pg() { printf '%s\n' "${HOLDERS:-}"; }
+  HOLDERS=$'172.20.0.9'
+  [ "$(advisory_holder quartermaster quartermaster quartermaster-2)" = quartermaster-2 ] || return 1
+  HOLDERS=$'172.20.0.5'
+  [ "$(advisory_holder quartermaster quartermaster quartermaster-2)" = quartermaster ] || return 1
+  HOLDERS=''
+  [ "$(advisory_holder quartermaster quartermaster quartermaster-2)" = quartermaster ] || return 1
+  [ "$(foghorn_service_of foghorn-1)" = foghorn ] || return 1
+  [ "$(foghorn_service_of foghorn-b-2)" = foghorn-b-2 ] || return 1
+  ! foghorn_service_of '' >/dev/null
+)
+expect 'scenario 115 black-holes the session lock and lease holders' silent_replica_targets_the_lock_holder
+
 # Every internal gRPC listener serves an internal-CA leaf, so a plaintext
 # grpcurl call fails against the stack.
 grpcurl_verifies_the_internal_ca() (
