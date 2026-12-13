@@ -39,8 +39,8 @@ type TenantDirectory interface {
 	TenantCreatedAt(ctx context.Context, tenantID string) (time.Time, error)
 }
 
-// VerificationDirectory answers whether a tenant is verified. Until tenant
-// verification exists every tenant is VerificationUnknown.
+// VerificationDirectory answers whether a tenant is verified. Foghorn's
+// trigger processor answers from the tenant's trust level.
 type VerificationDirectory interface {
 	TenantVerification(ctx context.Context, tenantID string) Verification
 }

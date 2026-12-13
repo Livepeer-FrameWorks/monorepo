@@ -848,9 +848,12 @@ func main() {
 		}
 		return nil
 	}, logger)
+	// The trigger processor, which holds each tenant's trust level, is built
+	// after the evaluator starts; it is bound once it exists.
+	abuseVerification := &abuse.DeferredVerification{}
 	abuseEvaluator := &abuse.Evaluator{
 		Streams:      liveAbuseStreams,
-		Verification: abuse.UnknownVerification{},
+		Verification: abuseVerification,
 		Blocked:      platformBlocklist.BlockedHost,
 		Metrics:      abuseMetrics,
 		Logger:       logger,
@@ -1334,6 +1337,7 @@ func main() {
 		[]string{"reason", "service"},
 	)
 	triggerProcessor := triggers.NewProcessor(logger, commodoreClient, decklogClient, lb, geoipReader)
+	abuseVerification.Bind(triggerProcessor)
 	triggerProcessor.SetPublisherAdmissionRepository(control.NewPublisherAdmissionRepository(db))
 	control.SetTerminalPushTargetActivationHandler(triggerProcessor.HandleTerminalPushTargetActivation)
 	control.SetPushTargetActivationResultHandler(triggerProcessor.HandlePushTargetActivationResult)

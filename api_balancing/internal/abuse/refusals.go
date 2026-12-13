@@ -86,3 +86,26 @@ type UnknownVerification struct{}
 func (UnknownVerification) TenantVerification(context.Context, string) Verification {
 	return VerificationUnknown
 }
+
+// DeferredVerification forwards to a verification directory bound after the
+// evaluator starts, answering VerificationUnknown until then.
+type DeferredVerification struct {
+	directory atomic.Pointer[VerificationDirectory]
+}
+
+// Bind sets the directory later lookups use.
+func (d *DeferredVerification) Bind(directory VerificationDirectory) {
+	if directory == nil {
+		return
+	}
+	d.directory.Store(&directory)
+}
+
+// TenantVerification answers from the bound directory.
+func (d *DeferredVerification) TenantVerification(ctx context.Context, tenantID string) Verification {
+	directory := d.directory.Load()
+	if directory == nil {
+		return VerificationUnknown
+	}
+	return (*directory).TenantVerification(ctx, tenantID)
+}
