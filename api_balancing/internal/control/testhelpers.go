@@ -13,6 +13,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/noderelay"
+	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 	"github.com/google/uuid"
@@ -100,5 +101,24 @@ func SetupTestRelayAuthorityDB(database *sql.DB) func() {
 	return func() {
 		SetLocalMediaAuthorityStore(previousStore)
 		relayTenantAuthority = previousRead
+	}
+}
+
+// SetupTestClusterEntitlements answers the Quartermaster cluster entitlement
+// read with each tenant's granted clusters, behind a fresh cache. A tenant
+// absent from the map resolves with no entitlement.
+func SetupTestClusterEntitlements(byTenant map[string][]string) func() {
+	previousCache, previousRouting := clusterAccessCache, tenantStorageRoutingFn
+	clusterAccessCache = newClusterAccessCache(100)
+	tenantStorageRoutingFn = func(_ context.Context, tenantID string) (tenantStorageRouting, bool, error) {
+		peers := make([]*clusterpeerpb.TenantClusterPeer, 0, len(byTenant[tenantID]))
+		for _, clusterID := range byTenant[tenantID] {
+			peers = append(peers, &clusterpeerpb.TenantClusterPeer{ClusterId: clusterID})
+		}
+		return tenantStorageRouting{peers: peers}, true, nil
+	}
+	return func() {
+		clusterAccessCache = previousCache
+		tenantStorageRoutingFn = previousRouting
 	}
 }

@@ -974,6 +974,15 @@ func clipProcessingPreferredNode(nodeID string) string {
 	return nodeID
 }
 
+// clipSourceStoresForTenant reports whether a storage-capable clip source node
+// may also write the tenant's clip. It applies the same cluster entitlement the
+// balancer's storage selection uses for KeyClusterScope. NodeState.TenantID is
+// the tenant that enrolled the node, which for official edges is the platform
+// tenant, so it says nothing about which tenants the node may store for.
+func clipSourceStoresForTenant(ctx context.Context, sourceNode *state.NodeState, tenantID string) bool {
+	return sourceNode != nil && control.ClusterAccessibleForTenantContext(ctx, sourceNode.ClusterID, tenantID)
+}
+
 // CreateClip creates a new clip from a stream. It records the attempt in Foghorn's command
 // ledger — 'accepted' before any fallible precheck, then 'committed' atomically with the
 // artifact row, or a deferred 'rejected' on any pre-commit exit — which Commodore's
@@ -1293,20 +1302,19 @@ resolve:
 		if sourceNode := state.DefaultManager().GetNodeState(sourceNodeID); sourceNode != nil && sourceNode.CapStorage {
 			// Co-locate the clip write on the source node (avoids a cross-node pull) ONLY when that node is a
 			// valid tenant-scoped storage destination — the same isolation the initial GetBestNodeWithScore(sctx)
-			// applied. A source node dedicated to another tenant advertising storage must NOT silently replace
-			// the authorized destination; fall back to the tenant-scoped storage node in that case.
-			tenantOK := req.TenantId == "" || sourceNode.TenantID == "" || sourceNode.TenantID == req.TenantId
-			if tenantOK {
+			// applied. A storage-capable source node in a cluster the tenant is not entitled to must NOT silently
+			// replace the authorized destination; fall back to the tenant-scoped storage node in that case.
+			if clipSourceStoresForTenant(ctx, sourceNode, req.TenantId) {
 				storageNodeID = sourceNodeID
 				storageHost = sourceHost
 			} else {
 				s.logger.WithFields(logging.Fields{
 					"clip_hash":       clipHash,
 					"source_node_id":  sourceNodeID,
-					"source_tenant":   sourceNode.TenantID,
+					"source_cluster":  sourceNode.ClusterID,
 					"req_tenant":      req.TenantId,
 					"storage_node_id": storageNodeID,
-				}).Warn("Source node advertises storage but is dedicated to another tenant; keeping tenant-scoped storage destination")
+				}).Warn("Source node advertises storage but its cluster is not entitled to the tenant; keeping tenant-scoped storage destination")
 			}
 		}
 	}
