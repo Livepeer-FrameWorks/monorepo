@@ -108,7 +108,8 @@ Review the list with `frameworks admin blocklist list` and remove a mistaken ent
 - `referrer_host` entries match the Referer and Origin headers a browser sends. A player that
   strips both headers is not refused.
 - Card fingerprints are checked only where Purser calls the blocklist.
-- A poster already fetched through a CDN can stay visible for up to 30 seconds after it is
-  withheld.
+- Thumbnails are withheld within 15 seconds. A poster a CDN already cached can stay visible
+  there for up to 30 seconds more, so up to 45 seconds after the block; the platform does not
+  purge CDN caches. Sprites are revalidated and disappear with the withholding.
 - Foghorn and Chandler keep the last list they loaded while Commodore is unreachable, and take up
   to 15 seconds to see a change.

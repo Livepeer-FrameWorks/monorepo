@@ -147,6 +147,11 @@ serves a withheld asset with a valid grant as `private, no-store`.
 - `card_fingerprint` needs Purser to call `IsBlocked` in its card flow, and
   `tenants suspend --block` cannot collect fingerprints because Purser exposes
   none.
-- Posters are cached publicly for 30 seconds, so a CDN can still serve a
-  withheld poster for that long after Chandler withholds it.
+- Posters are served `public, max-age=30`, and nothing in the platform purges
+  a CDN: `POST /internal/assets/cache/invalidate` clears only Chandler's own
+  memory cache, which the withheld check runs before anyway. A CDN in front of
+  Chandler can serve a poster it already holds for up to 30 seconds after
+  Chandler withholds it, so up to 45 seconds after the block or suspension
+  with the 15-second poll. Sprites are `public, no-cache`, so a CDN revalidates
+  them and gets the 404 at once.
 - Chandler and Foghorn enforce nothing before their first successful poll.
