@@ -33,6 +33,10 @@
     true
   args:
     executable: /bin/bash
+  # The defaults read above template node_tuning_reserved_ports, which the
+  # converge leaves unset, so the baseline carries no reserved-ports sysctl.
+  vars:
+    node_tuning_reserved_ports: ""
   register: edge_host_baseline_state
   changed_when: false
 
