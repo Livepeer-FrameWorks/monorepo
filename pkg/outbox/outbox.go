@@ -15,7 +15,10 @@ type Config struct {
 	MaxBackoff  time.Duration
 	BatchSize   int
 	PollPeriod  time.Duration
-	Lease       time.Duration
+	// Lease is how long a claim stays with its worker. A store that implements
+	// LeaseRenewer has its claims renewed while the worker works on them, so the
+	// lease only bounds how long a dead or cut-off worker's rows stay claimed.
+	Lease time.Duration
 	// SettleTimeout, when > 0, bounds the ENTIRE settlement retry (MarkCompleted/RecordFailure incl. all
 	// RetryPostgres attempts + backoff), not one attempt — so a lease-budgeted worker can guarantee settlement
 	// finishes within the claim lease. Zero leaves settlement unbounded (the worker's context).
@@ -165,6 +168,7 @@ func (w *Worker[P]) ProcessBatch(ctx context.Context) {
 
 // processBatch reports claims and settled progress; a backoff store counts deferred failures as progress.
 func (w *Worker[P]) processBatch(ctx context.Context) (claimed, completed int) {
+	claimedAt := time.Now()
 	claims, err := w.Store.ClaimBatch(ctx, w.Config.BatchSize, w.Config.Lease)
 	if err != nil {
 		if w.Logger != nil {
@@ -172,28 +176,50 @@ func (w *Worker[P]) processBatch(ctx context.Context) (claimed, completed int) {
 		}
 		return 0, 0
 	}
+	keeper := keepLeases(w.Store, w.Config.Lease, claims, claimedAt)
+	defer keeper.stop()
 	for _, c := range claims {
-		failed, dispatchErr := w.Dispatcher.Dispatch(ctx, c.Payload)
-		if dispatchErr == nil && len(failed) == 0 {
-			sctx, scancel := w.settleCtx(ctx)
-			mErr := database.RetryPostgres(sctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
-				return w.markCompleted(sctx, c.ID, c.LeaseToken)
-			})
-			scancel()
-			if mErr != nil {
-				w.logCompletionFailure(mErr, c.ID)
-				continue
+		// Settlement below runs under ctx, not the dispatch context: a send
+		// that finished is settled even as its lease runs out, and the lease
+		// token refuses the settlement if another worker took the row.
+		dctx, dcancel, held := keeper.dispatchContext(ctx, c.ID)
+		if !held {
+			if w.Logger != nil {
+				w.Logger.WithField("outbox_id", c.ID).Warn("outbox lease no longer held; leaving the row to the next claim")
 			}
-			completed++
 			continue
 		}
-		if w.recordFailure(ctx, c.ID, c.Attempts, failed, dispatchErr, c.LeaseToken) {
-			if store, ok := w.Store.(BackoffStore); ok && store.DefersFailedClaims() {
-				completed++
-			}
+		failed, dispatchErr := w.Dispatcher.Dispatch(dctx, c.Payload)
+		dcancel()
+		if w.settle(ctx, c, failed, dispatchErr) {
+			completed++
 		}
+		keeper.settled(c.ID)
 	}
 	return len(claims), completed
+}
+
+// settle completes a dispatched claim or records its failure, and reports
+// whether the claim counts as progress for Drain.
+func (w *Worker[P]) settle(ctx context.Context, c Claim[P], failed []string, dispatchErr error) bool {
+	if dispatchErr == nil && len(failed) == 0 {
+		sctx, scancel := w.settleCtx(ctx)
+		defer scancel()
+		mErr := database.RetryPostgres(sctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+			return w.markCompleted(sctx, c.ID, c.LeaseToken)
+		})
+		if mErr != nil {
+			w.logCompletionFailure(mErr, c.ID)
+			return false
+		}
+		return true
+	}
+	if w.recordFailure(ctx, c.ID, c.Attempts, failed, dispatchErr, c.LeaseToken) {
+		if store, ok := w.Store.(BackoffStore); ok && store.DefersFailedClaims() {
+			return true
+		}
+	}
+	return false
 }
 
 // TryDispatch runs a single dispatch attempt synchronously, intended for the
