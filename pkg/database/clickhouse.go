@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"net"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
@@ -67,18 +68,37 @@ func clickHouseProbeContext(cfg ClickHouseConfig) (context.Context, context.Canc
 	return context.WithTimeout(context.Background(), timeout)
 }
 
-// ConnectClickHouse establishes a connection to ClickHouse using database/sql interface
-// Use this for SELECT queries and standard SQL operations
-func ConnectClickHouse(cfg ClickHouseConfig, logger logging.Logger) (ClickHouseConn, error) {
-	conn := clickhouse.OpenDB(&clickhouse.Options{
+// clickHouseDialer opens every ClickHouse connection. The driver's own dialer
+// spends its whole 30 s DialTimeout on an address that silently drops the
+// connect, before it tries the next replica, and leaves keepalive at Go's
+// defaults, so a query waiting on a replica that vanished without closing the
+// socket waits out the driver's five minute read timeout. A connect attempt
+// gets 5 s per address, and an idle socket is probed like a database session
+// (clientKeepAlive), failing such a query within about 30 s.
+var clickHouseDialer = &net.Dialer{Timeout: 5 * time.Second, KeepAliveConfig: clientKeepAlive}
+
+func dialClickHouse(ctx context.Context, addr string) (net.Conn, error) {
+	return clickHouseDialer.DialContext(ctx, "tcp", addr)
+}
+
+// clickHouseOptions is the driver configuration of both ClickHouse interfaces.
+func clickHouseOptions(cfg ClickHouseConfig) *clickhouse.Options {
+	return &clickhouse.Options{
 		Addr: cfg.Addr,
 		Auth: clickhouse.Auth{
 			Database: cfg.Database,
 			Username: cfg.Username,
 			Password: cfg.Password,
 		},
-		Debug: cfg.Debug,
-	})
+		Debug:       cfg.Debug, //nolint:staticcheck // ClickHouseConfig.Debug is the driver's stdout debug switch
+		DialContext: dialClickHouse,
+	}
+}
+
+// ConnectClickHouse establishes a connection to ClickHouse using database/sql interface
+// Use this for SELECT queries and standard SQL operations
+func ConnectClickHouse(cfg ClickHouseConfig, logger logging.Logger) (ClickHouseConn, error) {
+	conn := clickhouse.OpenDB(clickHouseOptions(cfg))
 
 	probeCtx, cancel := clickHouseProbeContext(cfg)
 	defer cancel()
@@ -112,15 +132,7 @@ func ConnectClickHouse(cfg ClickHouseConfig, logger logging.Logger) (ClickHouseC
 // ConnectClickHouseNative establishes a native connection to ClickHouse
 // Use this for batch operations and ClickHouse-specific features
 func ConnectClickHouseNative(cfg ClickHouseConfig, logger logging.Logger) (ClickHouseNativeConn, error) {
-	conn, err := clickhouse.Open(&clickhouse.Options{
-		Addr: cfg.Addr,
-		Auth: clickhouse.Auth{
-			Database: cfg.Database,
-			Username: cfg.Username,
-			Password: cfg.Password,
-		},
-		Debug: cfg.Debug,
-	})
+	conn, err := clickhouse.Open(clickHouseOptions(cfg))
 
 	if err != nil {
 		logger.WithError(err).Error("Failed to connect to ClickHouse native")
