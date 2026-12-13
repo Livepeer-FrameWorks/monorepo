@@ -50,7 +50,7 @@ func expectBlockedValue(mock sqlmock.Sqlmock, entryType, value string) {
 }
 
 func registerRequest(email string) *commodorepb.RegisterRequest {
-	return &commodorepb.RegisterRequest{Email: email, Password: "pw", HumanCheck: "human", Behavior: goodBehavior()}
+	return &commodorepb.RegisterRequest{Email: email, Password: "pw", HumanCheck: "human", Behavior: goodBehavior(), TermsVersion: currentTermsVersion}
 }
 
 func TestRegisterRefusesBlockedIdentifiers(t *testing.T) {
