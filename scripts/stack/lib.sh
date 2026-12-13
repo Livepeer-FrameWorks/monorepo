@@ -317,6 +317,19 @@ netfault_clear() { netfault "$1" sh -c 'iptables -F FW_FAULT_IN && iptables -F F
 # ICMP reaches a peer, so its open connections go silent instead of failing,
 # and the process keeps running with nobody told. Needs netfault_start.
 netfault_blackhole() { netfault "$1" sh -c 'iptables -A FW_FAULT_IN ! -i lo -j DROP && iptables -A FW_FAULT_OUT ! -o lo -j DROP'; }
+# netfault_partition <service> <address>...: a half-partitioned host. The
+# service still exchanges traffic with the given addresses (its stores) and
+# with loopback; everything else, its peers and monitoring included, is dropped
+# both ways as by netfault_blackhole. Needs netfault_start.
+netfault_partition() {
+  local svc=$1
+  shift
+  [ "$#" -gt 0 ] || return 1
+  netfault "$svc" sh -c 'for a in "$@"; do
+      iptables -A FW_FAULT_IN -s "$a" -j ACCEPT && iptables -A FW_FAULT_OUT -d "$a" -j ACCEPT || exit 1
+    done
+    iptables -A FW_FAULT_IN ! -i lo -j DROP && iptables -A FW_FAULT_OUT ! -o lo -j DROP' sh "$@"
+}
 # stack_ipv4 <service>: the service container's address on the stack network,
 # the client address Postgres sees for its sessions.
 stack_ipv4() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(container_of "$1")" 2>/dev/null | awk '{print $1}'; }

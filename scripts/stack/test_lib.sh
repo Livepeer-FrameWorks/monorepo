@@ -69,6 +69,43 @@ blackhole_drops_silently() (
 )
 expect 'netfault_blackhole drops all non-loopback traffic both ways without a reset' blackhole_drops_silently
 
+# A half-partitioned host keeps its stores: every allowed address is accepted
+# both ways before the silent drop of everything else, and an empty address
+# list is refused instead of degrading into a full blackhole.
+partition_keeps_only_the_stores() (
+  local script
+  netfault() { shift 3; printf '%s\n' "$1" >"$work/partition-script"; shift 2; printf '%s\n' "$@" >"$work/partition-args"; }
+  netfault_partition periscope-ingest 172.20.0.2 172.20.0.3 || return 1
+  script=$(cat "$work/partition-script")
+  [ "$(cat "$work/partition-args")" = $'172.20.0.2\n172.20.0.3' ] || return 1
+  grep -qF 'iptables -A FW_FAULT_IN -s "$a" -j ACCEPT' <<<"$script" || return 1
+  grep -qF 'iptables -A FW_FAULT_OUT -d "$a" -j ACCEPT' <<<"$script" || return 1
+  [ "$(grep -n 'ACCEPT' <<<"$script" | head -1 | cut -d: -f1)" -lt "$(grep -n 'DROP' <<<"$script" | head -1 | cut -d: -f1)" ] || return 1
+  ! grep -q 'REJECT' <<<"$script" || return 1
+  ! netfault_partition periscope-ingest
+)
+expect 'netfault_partition accepts the stores both ways and drops the rest silently' partition_keeps_only_the_stores
+
+# Scenario 116 reads the delivery ledger's holder, timestamps and the scraped
+# replica identities from Prometheus text.
+half_partition_reads_the_exported_job() (
+  local metrics
+  eval "$(sed -n '/^LEDGER_JOB=/p' "$here/scenarios/116-half-partitioned-leader.sh")"
+  eval "$(sed -n '/^exported_holder() {$/,/^}$/p;/^exported_value() {$/,/^}$/p;/^replica_ids() {$/,/^}$/p' "$here/scenarios/116-half-partitioned-leader.sh")"
+  metrics='# HELP frameworks_elected_job_holder_info x
+frameworks_elected_job_holder_info{elected_job="ledger:daily_usage",holder="other"} 1
+frameworks_elected_job_holder_info{elected_job="ledger:delivery_usage_5m",holder="abc123"} 1
+frameworks_elected_job_progress_timestamp_seconds{elected_job="ledger:delivery_usage_5m"} 1.7655e+09
+frameworks_elected_job_progress_deadline_seconds{elected_job="ledger:delivery_usage_5m"} 900
+frameworks_elected_job_replica_info{holder="def456"} 1'
+  [ "$(exported_holder <<<"$metrics")" = abc123 ] || return 1
+  [ "$(exported_value frameworks_elected_job_progress_timestamp_seconds <<<"$metrics")" = 1765500000 ] || return 1
+  [ "$(exported_value frameworks_elected_job_progress_deadline_seconds <<<"$metrics")" = 900 ] || return 1
+  [ "$(replica_ids <<<"$metrics")" = def456 ] || return 1
+  [ -z "$(exported_holder <<<'frameworks_elected_job_replica_info{holder="x"} 1')" ]
+)
+expect 'scenario 116 reads the exported holder, progress and replica identities' half_partition_reads_the_exported_job
+
 # Scenario 115 cuts off the replica that holds the service's session lock, and
 # the first replica when neither holds one.
 silent_replica_targets_the_lock_holder() (
