@@ -111,6 +111,46 @@ func TestDiagnoseNetworkProbesEdgesAndCountsUnreachableHosts(t *testing.T) {
 	}
 }
 
+func TestDiagnoseNetworkTriesAnUnreachableSourceOnce(t *testing.T) {
+	var targets []diagnoseHost
+	for i, name := range []string{"core-1", "regional-eu-1", "regional-us-1", "regional-ap-1"} {
+		targets = append(targets, diagnoseHost{Name: name, Host: inventory.Host{Name: name, ExternalIP: fmt.Sprintf("192.0.2.%d", i+1)}})
+	}
+	var commands []string
+	reply := func(host, command string) (string, int) {
+		switch {
+		case host == "regional-eu-1":
+			return "", 255
+		case strings.Contains(command, "192.0.2.2"):
+			return "", 1
+		}
+		return "1 packets transmitted, 1 received", 0
+	}
+	var stdout, stderr bytes.Buffer
+	failures := diagnoseNetwork(context.Background(), &stdout, &stderr, targets, replyRunnerFor(reply, &commands))
+	fromDead := 0
+	for _, c := range commands {
+		if strings.HasPrefix(c, "regional-eu-1: ") {
+			fromDead++
+		}
+	}
+	if fromDead != 1 {
+		t.Fatalf("an unreachable source was tried %d times, want once:\n%s", fromDead, strings.Join(commands, "\n"))
+	}
+	if !strings.Contains(stderr.String(), "Cannot reach regional-eu-1 (192.0.2.2) over SSH") {
+		t.Fatalf("unreachable source not reported:\n%s", stderr.String())
+	}
+	// One unreachable source plus the three hosts that cannot ping it.
+	if failures != 4 {
+		t.Fatalf("failures = %d, want 4\nstdout:\n%s\nstderr:\n%s", failures, stdout.String(), stderr.String())
+	}
+	for _, pair := range []string{"regional-us-1 → regional-ap-1", "regional-ap-1 → core-1"} {
+		if !strings.Contains(stdout.String(), pair) {
+			t.Fatalf("pair %s not probed after the unreachable source:\n%s", pair, stdout.String())
+		}
+	}
+}
+
 // portHost answers both the per-port netstat probe and an ss listing for a
 // host whose only listeners are listening.
 func portHostReply(listening map[int]bool) func(host, command string) (string, int) {

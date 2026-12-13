@@ -59,7 +59,8 @@ func diagnoseHostLabel(target diagnoseHost) string {
 }
 
 // diagnoseNetwork pings every target from every other target and returns the
-// number of unreachable pairs and hosts that could not be reached over SSH.
+// number of unreachable pairs and hosts that could not be reached over SSH. A
+// source whose SSH connection fails is reported once and not tried again.
 func diagnoseNetwork(ctx context.Context, stdout, stderr io.Writer, targets []diagnoseHost, runnerFor func(inventory.Host) (ssh.Runner, error)) int {
 	fmt.Fprintln(stdout, "Network Connectivity Diagnostics")
 	failures := 0
@@ -75,6 +76,11 @@ func diagnoseNetwork(ctx context.Context, stdout, stderr io.Writer, targets []di
 				continue
 			}
 			result, err := runner.Run(ctx, fmt.Sprintf("ping -c 1 -W 2 %s", ssh.ShellQuote(target.Host.ExternalIP)))
+			if sshTransportFailed(result, err) {
+				failures++
+				ux.Fail(stderr, fmt.Sprintf("Cannot reach %s over SSH: %s", diagnoseHostLabel(source), diagnosticCommandError(result, err)))
+				break
+			}
 			pair := fmt.Sprintf("%s → %s", source.Name, target.Name)
 			if err != nil || result == nil || result.ExitCode != 0 {
 				failures++

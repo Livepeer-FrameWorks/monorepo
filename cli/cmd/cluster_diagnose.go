@@ -96,7 +96,6 @@ type diagnoseOptions struct {
 
 // runDiagnose executes diagnostic checks against an already-resolved cluster.
 func runDiagnose(cmd *cobra.Command, rc *resolvedCluster, component string, opts diagnoseOptions) error {
-	manifest := rc.Manifest
 	jsonMode := output == "json"
 	if jsonMode && component != "media" && component != "media-authority" && component != "kafka" && component != "infra-auth" {
 		return fmt.Errorf("--output json is supported for kafka, infra-auth, media, and media-authority diagnostics")
@@ -113,8 +112,15 @@ func runDiagnose(cmd *cobra.Command, rc *resolvedCluster, component string, opts
 	sshPool := ssh.NewPool(30*time.Second, sshKey)
 	defer sshPool.Close()
 
-	// Execute diagnostic based on component
-	runnerFor := func(host inventory.Host) (ssh.Runner, error) { return getRunner(host, sshPool) }
+	// Read probes use the short connect budget, and every host whose SSH
+	// transport fails is named in the summary.
+	unreachable := &unreachableHosts{}
+	runnerFor := unreachable.wrap(func(host inventory.Host) (ssh.Runner, error) { return getReadRunner(host, sshPool) })
+	return unreachable.annotate(runDiagnoseComponent(ctx, cmd, rc, component, opts, sshPool, runnerFor))
+}
+
+func runDiagnoseComponent(ctx context.Context, cmd *cobra.Command, rc *resolvedCluster, component string, opts diagnoseOptions, sshPool *ssh.Pool, runnerFor func(inventory.Host) (ssh.Runner, error)) error {
+	manifest := rc.Manifest
 	switch component {
 	case "network", "resources", "ports", "crashes":
 		targets := diagnoseHostTargets(cmd.ErrOrStderr(), rc, opts.EdgeManifest)
@@ -138,9 +144,7 @@ func runDiagnose(cmd *cobra.Command, rc *resolvedCluster, component string, opts
 	case "infra-auth":
 		return diagnoseInfraAuth(ctx, cmd.OutOrStdout(), manifest, runnerFor, opts.Since, opts.OutputJSON)
 	case "dns":
-		failures := checkPrivateerDNSScope(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), manifest, func(host inventory.Host) (ssh.Runner, error) {
-			return getRunner(host, sshPool)
-		}, privateerDNSObservationWindow)
+		failures := checkPrivateerDNSScope(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), manifest, runnerFor, privateerDNSObservationWindow)
 		if failures > 0 {
 			return fmt.Errorf("privateer dns diagnostics found %d host(s) with a problem", failures)
 		}

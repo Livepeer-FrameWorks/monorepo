@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -156,69 +157,115 @@ func runLogs(cmd *cobra.Command, manifest *inventory.Manifest, serviceName strin
 		}()
 	}
 
-	// Create SSH pool
 	sshKey := stringFlag(cmd, "ssh-key").Value
-	sshPool := ssh.NewPool(30*time.Second, sshKey)
+	sshPool := ssh.NewPool(hostReadConnectTimeout, sshKey)
 	defer sshPool.Close()
 
-	for _, target := range targets {
-		if len(targets) > 1 {
-			fmt.Fprintf(cmd.OutOrStdout(), "== %s (%s) ==\n", target.HostName, firstNonEmpty(target.Host.ExternalIP, "local"))
-		}
-
-		detector := detect.NewDetector(sshPool, target.Host)
-		state, err := detector.Detect(ctx, target.DeployName)
+	hostIO := logsHostIO{
+		detect: func(ctx context.Context, host inventory.Host, deployName string) (*detect.ServiceState, error) {
+			return detect.NewDetector(sshPool, host).Detect(ctx, deployName)
+		},
+		runnerFor: func(host inventory.Host) (ssh.Runner, error) { return getReadRunner(host, sshPool) },
+	}
+	if follow {
+		target := targets[0]
+		state, err := hostIO.detect(ctx, target.Host, target.DeployName)
 		if err != nil {
 			return fmt.Errorf("%s: failed to detect service: %w", target.HostName, err)
 		}
-
 		if !state.Exists {
 			return fmt.Errorf("service %s does not exist on %s", serviceName, target.Host.ExternalIP)
 		}
-
-		logCmd, err := buildLogCommand(target.DeployName, state.Mode, follow, tail)
+		logCmd, err := buildLogCommand(target.DeployName, state.Mode, true, tail)
 		if err != nil {
 			return err
 		}
+		return streamLogCommand(ctx, target.Host, sshKey, logCmd)
+	}
+	return fetchLogs(ctx, cmd.OutOrStdout(), cmd.ErrOrStderr(), serviceName, targets, tail, hostIO)
+}
 
-		if follow {
-			return streamLogCommand(ctx, target.Host, stringFlag(cmd, "ssh-key").Value, logCmd)
-		}
+// logsHostIO is how fetchLogs reaches a host: detect finds the service's
+// install mode, runnerFor runs the log command.
+type logsHostIO struct {
+	detect    func(ctx context.Context, host inventory.Host, deployName string) (*detect.ServiceState, error)
+	runnerFor func(inventory.Host) (ssh.Runner, error)
+}
 
-		var runner ssh.Runner
-		if target.Host.ExternalIP == "" || target.Host.ExternalIP == "localhost" || target.Host.ExternalIP == "127.0.0.1" {
-			runner = ssh.NewLocalRunner("")
-		} else {
-			sshConfig := &ssh.ConnectionConfig{
-				Address:  target.Host.ExternalIP,
-				Port:     22,
-				User:     target.Host.User,
-				KeyPath:  sshKey,
-				HostName: target.Host.Name,
-				Timeout:  30 * time.Second,
-			}
-			runner, err = sshPool.Get(sshConfig)
-			if err != nil {
-				return fmt.Errorf("%s: failed to connect to host: %w", target.HostName, err)
-			}
-		}
-
-		result, err := runner.Run(ctx, logCmd)
+// fetchLogs reads every target's last tail lines in parallel and prints them
+// in target order, each under its host header. A host that cannot be read
+// gets its error under its header and the others are still printed; the
+// returned error names every host that failed.
+func fetchLogs(ctx context.Context, stdout, stderr io.Writer, serviceName string, targets []logTarget, tail int, hostIO logsHostIO) error {
+	type hostLogs struct {
+		output, stderr string
+		err            error
+	}
+	results := forEachHost(ctx, targets, func(ctx context.Context, target logTarget) hostLogs {
+		state, err := hostIO.detect(ctx, target.Host, target.DeployName)
 		if err != nil {
-			return fmt.Errorf("%s: failed to fetch logs: %w", target.HostName, err)
+			return hostLogs{err: fmt.Errorf("%s: failed to detect service: %w", target.HostName, err)}
 		}
-
+		if !state.Exists {
+			return hostLogs{err: fmt.Errorf("service %s does not exist on %s", serviceName, target.Host.ExternalIP)}
+		}
+		logCmd, err := buildLogCommand(target.DeployName, state.Mode, false, tail)
+		if err != nil {
+			return hostLogs{err: fmt.Errorf("%s: %w", target.HostName, err)}
+		}
+		runner, err := hostIO.runnerFor(target.Host)
+		if err != nil {
+			return hostLogs{err: fmt.Errorf("%s: failed to connect to host: %w", target.HostName, err)}
+		}
+		result, err := runner.Run(ctx, logCmd)
+		if result == nil {
+			if err == nil {
+				err = fmt.Errorf("no result")
+			}
+			return hostLogs{err: fmt.Errorf("%s: failed to fetch logs: %w", target.HostName, err)}
+		}
 		if result.ExitCode != 0 {
-			fmt.Fprintf(cmd.OutOrStderr(), "Error fetching logs from %s: %s\n", target.HostName, result.Stderr)
-			return fmt.Errorf("%s: log command exited with code %d", target.HostName, result.ExitCode)
+			return hostLogs{stderr: result.Stderr, err: fmt.Errorf("%s: log command exited with code %d", target.HostName, result.ExitCode)}
 		}
+		if err != nil {
+			return hostLogs{err: fmt.Errorf("%s: failed to fetch logs: %w", target.HostName, err)}
+		}
+		return hostLogs{output: result.Stdout}
+	})
 
-		fmt.Fprint(cmd.OutOrStdout(), result.Stdout)
-		if len(targets) > 1 && !strings.HasSuffix(result.Stdout, "\n") {
-			fmt.Fprintln(cmd.OutOrStdout())
+	if len(targets) == 1 {
+		r := results[0]
+		if r.stderr != "" {
+			fmt.Fprintf(stderr, "Error fetching logs from %s: %s\n", targets[0].HostName, r.stderr)
+		}
+		if r.err != nil {
+			return r.err
+		}
+		fmt.Fprint(stdout, r.output)
+		return nil
+	}
+
+	var failed []string
+	for i, target := range targets {
+		r := results[i]
+		fmt.Fprintf(stdout, "== %s (%s) ==\n", target.HostName, firstNonEmpty(target.Host.ExternalIP, "local"))
+		if r.err != nil {
+			failed = append(failed, target.HostName)
+			fmt.Fprintf(stdout, "error: %v\n", r.err)
+			if r.stderr != "" {
+				fmt.Fprintf(stdout, "%s\n", strings.TrimRight(r.stderr, "\n"))
+			}
+			continue
+		}
+		fmt.Fprint(stdout, r.output)
+		if !strings.HasSuffix(r.output, "\n") {
+			fmt.Fprintln(stdout)
 		}
 	}
-	return nil
+	if len(failed) > 0 {
+		fmt.Fprintf(stdout, "\n%d of %d host(s) failed: %s\n", len(failed), len(targets), strings.Join(failed, ", "))
+	}
+	return hostReadSummary("logs for "+serviceName, failed, len(targets))
 }
 
 func buildLogCommand(deployName, mode string, follow bool, tail int) (string, error) {

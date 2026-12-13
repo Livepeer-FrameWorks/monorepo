@@ -932,6 +932,10 @@ frameworks cluster logs <service> [flags]
 - Docker Compose logs (`docker compose logs`)
 - Systemd journal logs (`journalctl -u`)
 
+A service on several hosts is read from all of them at once and printed host by host. A host that
+cannot be reached gets its error under its own header, the other hosts are still printed, and the
+command exits non-zero with a last line naming the hosts that failed.
+
 **Flags:**
 
 - `--manifest string` - Cluster manifest file
