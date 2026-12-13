@@ -33,14 +33,16 @@
     true
   args:
     executable: /bin/bash
-  # Reading edge_molecule_node_tuning templates every default in it, and
-  # node_tuning_sysctl_core_effective names node_tuning_sysctl_core and
-  # node_tuning_reserved_ports at top level. This task reads only the plain
-  # dictionaries, so those two get placeholder values here; the converge sets
-  # no reserved ports.
+  # Reading edge_molecule_node_tuning templates every default in it, and two
+  # defaults name top-level variables: node_tuning_sysctl_core_effective
+  # (node_tuning_sysctl_core, node_tuning_reserved_ports) and
+  # node_tuning_manage_timesync (node_tuning_profile). This task reads only the
+  # plain dictionaries, so those three get placeholder values here; the
+  # converge sets no reserved ports.
   vars:
     node_tuning_reserved_ports: ""
     node_tuning_sysctl_core: {}
+    node_tuning_profile: edge
   register: edge_host_baseline_state
   changed_when: false
 
