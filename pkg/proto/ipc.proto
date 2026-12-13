@@ -2245,6 +2245,9 @@ message ViewerConnectTrigger {
   optional string origin = 19;
   optional string referer = 20;
   optional string artifact_hash = 21; // Enriched by Foghorn for non-live content
+  // user_agent is the viewer request's User-Agent header, from a MistServer
+  // build that reports it as USER_NEW line 10. Absent when the build does not.
+  optional string user_agent = 22;
 }
 
 // ViewerDisconnectTrigger (formerly USER_END) indicates a viewer disconnect.

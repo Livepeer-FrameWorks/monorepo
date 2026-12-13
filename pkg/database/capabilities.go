@@ -98,6 +98,7 @@ var capabilityCatalog = map[string][]Capability{
 	"periscope-ingest": {
 		{Name: "node bandwidth capacity", Engine: EngineClickHouse, Probe: "SELECT egress_budget, budget_source FROM periscope.node_state_current LIMIT 0", IntroducedIn: "v0.3.16"},
 		{Name: "subsecond viewer lifecycle", Engine: EngineClickHouse, Probe: "SELECT tenant_id, source_timestamp_ms FROM periscope.viewer_connection_events LIMIT 0", IntroducedIn: "v0.3.14"},
+		{Name: "viewer referrer and user agent", Engine: EngineClickHouse, Probe: "SELECT referrer, user_agent FROM periscope.viewer_connection_events LIMIT 0", IntroducedIn: "v0.3.19"},
 		{Name: "network observations and snapshot rollups", Engine: EngineClickHouse, Probe: "SELECT n.tenant_id, n.event_id, n.inserted_at, n.accounting_version, toTypeName(r.latency_state), toTypeName(r.duration_ratio_state), r.snapshot_version, w.service_charge_numerator, w.accepted_source_ms, g.gateway_id, g.latency_sum FROM periscope.network_observations n, periscope.network_observation_rollups r, periscope.network_work_rollups w, periscope.network_gateway_rollups g LIMIT 0", IntroducedIn: "v0.3.13"},
 		{Name: "distributed ledger-worker locking", Engine: EnginePostgres, Probe: "SELECT pg_try_advisory_xact_lock(hashtext('periscope-ingest:capability'))", Executes: true},
 		{Name: "API delivery identity", Engine: EngineClickHouse, Probe: "SELECT tenant_id, source_event_id, ingested_at_ms FROM periscope.api_requests LIMIT 0"},

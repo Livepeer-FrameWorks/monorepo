@@ -967,7 +967,7 @@ func (h *AnalyticsHandler) processViewerConnection(ctx context.Context, event ka
 		return nil
 	}
 
-	var streamName, sessionID, connector, nodeID, host, requestURL string
+	var streamName, sessionID, connector, nodeID, host, requestURL, referrer, userAgent string
 	var duration, upBytes, downBytes int64
 	var secondsConnected uint64
 	countryCode := "--"
@@ -991,6 +991,10 @@ func (h *AnalyticsHandler) processViewerConnection(ctx context.Context, event ka
 		connector = vc.GetConnector()
 		host = vc.GetHost()
 		requestURL = vc.GetRequestUrl()
+		// Foghorn already strips query strings; reducing again keeps a token
+		// from an older Foghorn out of the stored row.
+		referrer = mist.ViewerReferrer(vc.GetOrigin(), vc.GetReferer())
+		userAgent = mist.ViewerUserAgent(vc.GetUserAgent())
 		nodeID = mt.GetNodeId()
 		if vc.GetClientCountry() != "" {
 			countryCode = vc.GetClientCountry()
@@ -1097,6 +1101,7 @@ func (h *AnalyticsHandler) processViewerConnection(ctx context.Context, event ka
 		EventType: eventType, SessionDuration: durationUI, BytesTransferred: bytesTransferred,
 		SourceRegion: env.sourceRegion, StreamOriginRegion: env.streamOriginRegion,
 		StreamOriginClusterID: env.streamOriginClusterID, SchemaVersion: env.schemaVersion,
+		Referrer: referrer, UserAgent: userAgent,
 	}); err != nil {
 		return err
 	}

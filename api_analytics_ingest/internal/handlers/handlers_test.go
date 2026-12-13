@@ -1116,6 +1116,40 @@ func TestViewerConnectTenantAttribution(t *testing.T) {
 	}
 }
 
+// The viewer's referrer is stored as host and path only and its user agent as
+// given; a query string or fragment never reaches the row.
+func TestViewerConnectRecordsReferrerAndUserAgent(t *testing.T) {
+	conn := newFakeClickhouseConn()
+	handler := NewAnalyticsHandler(conn, logging.NewLogger(), nil)
+	streamID := uuid.NewString()
+	origin, referer, userAgent := "https://pirate.example", "https://Pirate.Example/watch/ch1?token=secret&sid=9#frag", "IPTVSmarters/3.1 (Linux; Android 11)"
+	data := mustMistTriggerData(t, &ipcpb.MistTrigger{
+		StreamId: &streamID,
+		TriggerPayload: &ipcpb.MistTrigger_ViewerConnect{ViewerConnect: &ipcpb.ViewerConnectTrigger{
+			StreamName: "live+demo", SessionId: "mist-session", Connector: "HLS",
+			Origin: &origin, Referer: &referer, UserAgent: &userAgent,
+		}},
+	})
+	event := kafka.AnalyticsEvent{
+		EventID: uuid.NewString(), EventType: "viewer_connect", Timestamp: time.Now(),
+		TenantID: uuid.NewString(), Data: data,
+	}
+	if err := handler.HandleAnalyticsEvent(event); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	row := conn.batches["viewer_connection_events"].rows[0]
+	// The writer appends ingest_id after the listed columns.
+	if len(row) != 34 {
+		t.Fatalf("row has %d columns, want 34", len(row))
+	}
+	if row[31] != "pirate.example/watch/ch1" {
+		t.Fatalf("referrer = %#v", row[31])
+	}
+	if row[32] != userAgent {
+		t.Fatalf("user_agent = %#v", row[32])
+	}
+}
+
 func TestViewerConnectExtractsClientSessionAndRedactsCredentials(t *testing.T) {
 	conn := newFakeClickhouseConn()
 	handler := NewAnalyticsHandler(conn, logging.NewLogger(), nil)

@@ -594,6 +594,42 @@ func TestHandleUserNew_AdmittedViewerRegistersUnderCap(t *testing.T) {
 	}
 }
 
+// The admitted viewer's trigger is forwarded to analytics with its Referer and
+// Origin reduced to scheme, host and path: no query string or token leaves
+// Foghorn. The User-Agent is forwarded as given.
+func TestHandleUserNew_ForwardsSanitizedViewerHeaders(t *testing.T) {
+	resetStateTrigHandlers(t)
+	p := minimalProcessorTrigHandlers(t)
+	admitViewerPlacementForTest(t, p)
+
+	const internal = "header-stream"
+	const tenantID = "tenant-headers"
+	p.streamCache.Set(streamContextCacheKey("live+"+internal), streamContext{
+		TenantID: tenantID, MaxViewers: 5, RequiresAuthKnown: true,
+	}, time.Minute)
+	origin, referer, userAgent := "https://Pirate.Example", "https://pirate.example/watch/ch1?token=secret#t=1", "IPTVSmarters/3.1"
+	trigger := &ipcpb.MistTrigger{
+		NodeId:    "node-headers",
+		ClusterId: ptrTrigHandlers("test-cluster"),
+		TenantId:  ptrTrigHandlers(tenantID),
+		TriggerPayload: &ipcpb.MistTrigger_ViewerConnect{ViewerConnect: &ipcpb.ViewerConnectTrigger{
+			StreamName: "live+" + internal, Connector: "HLS", SessionId: "sess-headers",
+			RequestUrl: "https://edge.example/hls/" + internal + "/index.m3u8",
+			Origin:     &origin, Referer: &referer, UserAgent: &userAgent,
+		}},
+	}
+	if resp, abort, err := p.handleUserNew(trigger); err != nil || abort || resp != "true" {
+		t.Fatalf("handleUserNew = %q abort=%v err=%v", resp, abort, err)
+	}
+	viewer := trigger.GetViewerConnect()
+	if viewer.GetReferer() != "https://pirate.example/watch/ch1" || viewer.GetOrigin() != "https://pirate.example" {
+		t.Fatalf("forwarded origin=%q referer=%q", viewer.GetOrigin(), viewer.GetReferer())
+	}
+	if viewer.GetUserAgent() != userAgent {
+		t.Fatalf("forwarded user agent = %q", viewer.GetUserAgent())
+	}
+}
+
 func TestHandleUserNew_UnentitledServingClusterHasNoViewerSideEffect(t *testing.T) {
 	resetStateTrigHandlers(t)
 	p := minimalProcessorTrigHandlers(t)

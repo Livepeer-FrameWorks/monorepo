@@ -13874,9 +13874,12 @@ type ViewerConnectTrigger struct {
 	// Presence means the path observed the request headers (possibly empty);
 	// absence means it could not, as with a MistServer build that does not
 	// report them.
-	Origin        *string `protobuf:"bytes,19,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
-	Referer       *string `protobuf:"bytes,20,opt,name=referer,proto3,oneof" json:"referer,omitempty"`
-	ArtifactHash  *string `protobuf:"bytes,21,opt,name=artifact_hash,json=artifactHash,proto3,oneof" json:"artifact_hash,omitempty"` // Enriched by Foghorn for non-live content
+	Origin       *string `protobuf:"bytes,19,opt,name=origin,proto3,oneof" json:"origin,omitempty"`
+	Referer      *string `protobuf:"bytes,20,opt,name=referer,proto3,oneof" json:"referer,omitempty"`
+	ArtifactHash *string `protobuf:"bytes,21,opt,name=artifact_hash,json=artifactHash,proto3,oneof" json:"artifact_hash,omitempty"` // Enriched by Foghorn for non-live content
+	// user_agent is the viewer request's User-Agent header, from a MistServer
+	// build that reports it as USER_NEW line 10. Absent when the build does not.
+	UserAgent     *string `protobuf:"bytes,22,opt,name=user_agent,json=userAgent,proto3,oneof" json:"user_agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -14047,6 +14050,13 @@ func (x *ViewerConnectTrigger) GetReferer() string {
 func (x *ViewerConnectTrigger) GetArtifactHash() string {
 	if x != nil && x.ArtifactHash != nil {
 		return *x.ArtifactHash
+	}
+	return ""
+}
+
+func (x *ViewerConnectTrigger) GetUserAgent() string {
+	if x != nil && x.UserAgent != nil {
+		return *x.UserAgent
 	}
 	return ""
 }
@@ -26724,7 +26734,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\n" +
 	"\b_node_idB\f\n" +
 	"\n" +
-	"_stream_id\"\x9c\b\n" +
+	"_stream_id\"\xcf\b\n" +
 	"\x14ViewerConnectTrigger\x12\x1f\n" +
 	"\vstream_name\x18\x01 \x01(\tR\n" +
 	"streamName\x12\x12\n" +
@@ -26753,7 +26763,9 @@ const file_ipc_proto_rawDesc = "" +
 	"R\rcontrolCellId\x88\x01\x01\x12\x1b\n" +
 	"\x06origin\x18\x13 \x01(\tH\vR\x06origin\x88\x01\x01\x12\x1d\n" +
 	"\areferer\x18\x14 \x01(\tH\fR\areferer\x88\x01\x01\x12(\n" +
-	"\rartifact_hash\x18\x15 \x01(\tH\rR\fartifactHash\x88\x01\x01B\n" +
+	"\rartifact_hash\x18\x15 \x01(\tH\rR\fartifactHash\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"user_agent\x18\x16 \x01(\tH\x0eR\tuserAgent\x88\x01\x01B\n" +
 	"\n" +
 	"\b_node_idB\x11\n" +
 	"\x0f_client_countryB\x0e\n" +
@@ -26770,7 +26782,8 @@ const file_ipc_proto_rawDesc = "" +
 	"\a_originB\n" +
 	"\n" +
 	"\b_refererB\x10\n" +
-	"\x0e_artifact_hashJ\x04\b\b\x10\t\"\x91\n" +
+	"\x0e_artifact_hashB\r\n" +
+	"\v_user_agentJ\x04\b\b\x10\t\"\x91\n" +
 	"\n" +
 	"\x17ViewerDisconnectTrigger\x12\x1d\n" +
 	"\n" +

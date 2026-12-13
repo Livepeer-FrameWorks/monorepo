@@ -432,6 +432,28 @@ func ResolveViewerHeaders(origin, referer string) (*string, *string) {
 	return &origin, &referer
 }
 
+// sanitizeViewerHeaders reduces an admitted viewer's Origin and Referer to
+// scheme, host and path and bounds its User-Agent before the trigger leaves
+// Foghorn for analytics. Playback policy has already read the full values;
+// query strings and fragments can carry tokens and are not forwarded.
+func sanitizeViewerHeaders(userNew *ipcpb.ViewerConnectTrigger) {
+	if userNew == nil {
+		return
+	}
+	if userNew.Origin != nil {
+		origin := mist.SanitizedViewerURL(userNew.GetOrigin())
+		userNew.Origin = &origin
+	}
+	if userNew.Referer != nil {
+		referer := mist.SanitizedViewerURL(userNew.GetReferer())
+		userNew.Referer = &referer
+	}
+	if userNew.UserAgent != nil {
+		userAgent := mist.ViewerUserAgent(userNew.GetUserAgent())
+		userNew.UserAgent = &userAgent
+	}
+}
+
 // enforceWebhookPolicy POSTs to the customer URL with an HMAC-signed body.
 // Any 2xx allows; everything else (403, redirects, other 4xx, 5xx, timeout,
 // network error, blocked SSRF target) denies.

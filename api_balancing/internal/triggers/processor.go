@@ -5062,6 +5062,8 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 	// Note: Client IP redaction now happens at API layer (GraphQL resolvers, Signalman)
 	// Raw IP in 'host' field is preserved for ClickHouse storage and future analysis
 
+	sanitizeViewerHeaders(userNew)
+
 	// Send enriched trigger to Decklog
 	if err := p.sendTriggerToDecklogContext(requestCtx, trigger); err != nil {
 		p.logger.WithFields(logging.Fields{

@@ -251,7 +251,8 @@ const insertViewerConnectionEvent = `INSERT INTO viewer_connection_events (
 	country_code, city, latitude, longitude,
 	client_bucket_h3, client_bucket_res, node_bucket_h3, node_bucket_res,
 	event_type, session_duration, bytes_transferred,
-	source_region, stream_origin_region, stream_origin_cluster_id, schema_version, source_timestamp_ms
+	source_region, stream_origin_region, stream_origin_cluster_id, schema_version, source_timestamp_ms,
+	referrer, user_agent
 )`
 
 type ViewerConnectionEventRow struct {
@@ -285,6 +286,10 @@ type ViewerConnectionEventRow struct {
 	StreamOriginRegion    string
 	StreamOriginClusterID string
 	SchemaVersion         uint8
+	// Referrer is the viewer page's host and path; UserAgent is the request's
+	// User-Agent as given. Both are empty when Mist did not report them.
+	Referrer  string
+	UserAgent string
 }
 
 func PrepareViewerConnectionEvent(ctx context.Context, db BatchPreparer) (*Writer[ViewerConnectionEventRow], error) {
@@ -298,6 +303,7 @@ func PrepareViewerConnectionEvent(ctx context.Context, db BatchPreparer) (*Write
 			row.ClientBucketH3, row.ClientBucketRes, row.NodeBucketH3, row.NodeBucketRes,
 			row.EventType, row.SessionDuration, row.BytesTransferred,
 			row.SourceRegion, row.StreamOriginRegion, row.StreamOriginClusterID, row.SchemaVersion, row.Timestamp.UnixMilli(),
+			row.Referrer, row.UserAgent,
 		}
 	})
 }

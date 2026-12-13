@@ -492,6 +492,11 @@ CREATE TABLE IF NOT EXISTS viewer_connection_events (
     schema_version UInt8 DEFAULT 0,
     -- Kafka record identity; Periscope Ingest drops redelivered rows by it.
     ingest_id UUID,
+    -- Connect rows only: the viewer page's host and path (never its query string
+    -- or fragment) and the request's User-Agent as given. Empty when Mist did not
+    -- report the header. Abuse review reads them to spot IPTV apps and embeds.
+    referrer String DEFAULT '',
+    user_agent String DEFAULT '',
     INDEX idx_viewer_client_session client_session_id TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX idx_ingest_id ingest_id TYPE bloom_filter(0.01) GRANULARITY 1
 ) ENGINE = ReplicatedMergeTree()

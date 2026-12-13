@@ -252,6 +252,11 @@ func ParseTriggerToProtobuf(triggerType TriggerType, rawPayload []byte, nodeID s
 // the viewer's Origin and Referer (lines 8 and 9).
 const userNewOriginFields = 9
 
+// userNewUserAgentFields is the USER_NEW field count, including the empty
+// field after Mist's terminating newline, of a build that also reports the
+// viewer's User-Agent on line 10.
+const userNewUserAgentFields = 11
+
 // playRewriteViewerFields is the PLAY_REWRITE line count of a Mist build that
 // reports the viewer's Origin, Referer (lines 5 and 6) and session token (line 7).
 const playRewriteViewerFields = 7
@@ -425,6 +430,13 @@ func ParseTriggerToProtobufWithHeaders(triggerType TriggerType, rawPayload []byt
 		if len(params) >= userNewOriginFields {
 			origin, referer := params[7], params[8]
 			viewer.Origin, viewer.Referer = &origin, &referer
+		}
+		// Line 10 is the viewer request's User-Agent from builds that report
+		// it. The payload ends in a newline, so such a build yields 11 fields;
+		// the 10th field of an older build is that empty terminator.
+		if len(params) >= userNewUserAgentFields {
+			userAgent := ViewerUserAgent(params[9])
+			viewer.UserAgent = &userAgent
 		}
 		mistTrigger.TriggerPayload = &ipcpb.MistTrigger_ViewerConnect{ViewerConnect: viewer}
 
