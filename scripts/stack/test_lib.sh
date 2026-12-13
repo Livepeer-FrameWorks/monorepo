@@ -86,25 +86,55 @@ partition_keeps_only_the_stores() (
 )
 expect 'netfault_partition accepts the stores both ways and drops the rest silently' partition_keeps_only_the_stores
 
-# Scenario 116 reads the delivery ledger's holder, timestamps and the scraped
-# replica identities from Prometheus text.
+# Scenario 116 finds the ledgers a replica holds and reads a ledger's holder,
+# timestamps and the scraped replica identities from Prometheus text.
 half_partition_reads_the_exported_job() (
   local metrics
-  eval "$(sed -n '/^LEDGER_JOB=/p' "$here/scenarios/116-half-partitioned-leader.sh")"
-  eval "$(sed -n '/^exported_holder() {$/,/^}$/p;/^exported_value() {$/,/^}$/p;/^replica_ids() {$/,/^}$/p' "$here/scenarios/116-half-partitioned-leader.sh")"
+  eval "$(sed -n '/^ledgers_held_by() {$/,/^}$/p;/^exported_holder() {$/,/^}$/p;/^exported_value() {$/,/^}$/p;/^replica_ids() {$/,/^}$/p' "$here/scenarios/116-half-partitioned-leader.sh")"
   metrics='# HELP frameworks_elected_job_holder_info x
 frameworks_elected_job_holder_info{elected_job="ledger:daily_usage",holder="other"} 1
 frameworks_elected_job_holder_info{elected_job="ledger:delivery_usage_5m",holder="abc123"} 1
+frameworks_elected_job_holder_info{elected_job="ledger:api_usage_5m",holder="abc123"} 1
+frameworks_elected_job_holder_info{elected_job="quartermaster-health-poller",holder="abc123"} 1
 frameworks_elected_job_progress_timestamp_seconds{elected_job="ledger:delivery_usage_5m"} 1.7655e+09
 frameworks_elected_job_progress_deadline_seconds{elected_job="ledger:delivery_usage_5m"} 900
 frameworks_elected_job_replica_info{holder="def456"} 1'
-  [ "$(exported_holder <<<"$metrics")" = abc123 ] || return 1
-  [ "$(exported_value frameworks_elected_job_progress_timestamp_seconds <<<"$metrics")" = 1765500000 ] || return 1
-  [ "$(exported_value frameworks_elected_job_progress_deadline_seconds <<<"$metrics")" = 900 ] || return 1
+  [ "$(ledgers_held_by abc123 <<<"$metrics")" = $'ledger:delivery_usage_5m\nledger:api_usage_5m' ] || return 1
+  [ -z "$(ledgers_held_by abc12 <<<"$metrics")" ] || return 1
+  [ "$(exported_holder ledger:delivery_usage_5m <<<"$metrics")" = abc123 ] || return 1
+  [ "$(exported_holder ledger:daily_usage <<<"$metrics")" = other ] || return 1
+  [ "$(exported_value frameworks_elected_job_progress_timestamp_seconds ledger:delivery_usage_5m <<<"$metrics")" = 1765500000 ] || return 1
+  [ "$(exported_value frameworks_elected_job_progress_deadline_seconds ledger:delivery_usage_5m <<<"$metrics")" = 900 ] || return 1
+  [ -z "$(exported_value frameworks_elected_job_progress_deadline_seconds ledger:daily_usage <<<"$metrics")" ] || return 1
   [ "$(replica_ids <<<"$metrics")" = def456 ] || return 1
-  [ -z "$(exported_holder <<<'frameworks_elected_job_replica_info{holder="x"} 1')" ]
+  [ -z "$(exported_holder ledger:delivery_usage_5m <<<'frameworks_elected_job_replica_info{holder="x"} 1')" ]
 )
-expect 'scenario 116 reads the exported holder, progress and replica identities' half_partition_reads_the_exported_job
+expect 'scenario 116 finds the ledgers a replica holds and reads their holder, progress and replica identities' half_partition_reads_the_exported_job
+
+# Scenario 116 accepts one reading only when it shows the cut replica as the
+# tracked ledger's holder, with a heartbeat after the cut, progress recorded
+# with it inside the deadline, and no scraped replica identifying as it. The
+# survivor taking the ledger back, a heartbeat from before the cut, progress
+# lagging the heartbeat, a stale deadline or the cut replica answering scrapes
+# each refuse it.
+half_partition_judges_one_reading() (
+  local job=ledger:delivery_usage_5m reading
+  eval "$(sed -n '/^exported_holder() {$/,/^}$/p;/^exported_value() {$/,/^}$/p;/^unobservable_progress_in() {$/,/^}$/p' "$here/scenarios/116-half-partitioned-leader.sh")"
+  reading() {
+    printf 'frameworks_elected_job_holder_info{elected_job="%s",holder="%s"} 1\n' "$job" "$1"
+    printf 'frameworks_elected_job_heartbeat_timestamp_seconds{elected_job="%s"} %s\n' "$job" "$2"
+    printf 'frameworks_elected_job_progress_timestamp_seconds{elected_job="%s"} %s\n' "$job" "$3"
+    printf 'frameworks_elected_job_progress_deadline_seconds{elected_job="%s"} 900\n' "$job"
+  }
+  unobservable_progress_in "$(reading cut 1100 1100)" "$job" cut 1000 1200 survivor || return 1
+  ! unobservable_progress_in "$(reading survivor 1100 1100)" "$job" cut 1000 1200 survivor || return 1
+  ! unobservable_progress_in "$(reading cut 990 990)" "$job" cut 1000 1200 survivor || return 1
+  ! unobservable_progress_in "$(reading cut 1100 1050)" "$job" cut 1000 1200 survivor || return 1
+  ! unobservable_progress_in "$(reading cut 1100 1100)" "$job" cut 1000 2100 survivor || return 1
+  ! unobservable_progress_in "$(reading cut 1100 1100)" "$job" cut 1000 1200 $'survivor\ncut' || return 1
+  ! unobservable_progress_in "$(reading cut 1100 1100 | grep -v deadline)" "$job" cut 1000 1200 survivor
+)
+expect 'scenario 116 accepts only a reading that shows the cut replica unobservable but progressing' half_partition_judges_one_reading
 
 # Scenario 115 cuts off the replica that holds the service's session lock, and
 # the first replica when neither holds one.

@@ -10,13 +10,18 @@
 #   - the cut replica's metrics cannot be scraped, and Postgres keeps its
 #     sessions: it is half-partitioned, not gone;
 #   - the surviving replica exports, from the shared elected-job store, the cut
-#     replica as the delivery ledger's holder with progress recorded after the
-#     cut;
-#   - the series the alert rules join (pkg/grafana/rules/frameworks.yml) then
-#     say ElectedJobLeaderUnobservable and not ElectedJobNoProgress;
+#     replica as the holder of a ledger it was the recorded holder of before
+#     the cut, with progress recorded after the cut, while monitoring cannot
+#     scrape it: the series the alert rules join (pkg/grafana/rules/
+#     frameworks.yml) then say ElectedJobLeaderUnobservable and not
+#     ElectedJobNoProgress;
 #   - with the partition lifted the replica can be scraped again and
-#     identifies as the holder it records, which clears the unobservable
-#     condition.
+#     identifies as the holder it records.
+# Both replicas take each ledger's chunk lock in turn, so each ledger's record
+# names whichever replica checkpointed last. The scenario cuts the replica the
+# survivor exports as a ledger's holder and watches that ledger's record for
+# the cut replica's next chunk; it recurs at the same point of every 5-minute
+# pass, so the survivor's next chunk overwriting the record cannot hide it.
 # Catches: an elected job observable only through its leader's own scrape, so
 # a half-partitioned leader is indistinguishable from a stalled job.
 . "$(dirname "$0")/../lib.sh"
@@ -26,12 +31,12 @@ need jq curl psql docker || finish
 
 SESSION_BOUND=${STACK_PARTITION_SESSION_SECONDS:-60}
 EXPORT_BOUND=${STACK_PARTITION_EXPORT_SECONDS:-360}
-# Each replica runs a ledger pass every 5 minutes, so the cut replica holds the
-# lease and checkpoints a chunk within two passes.
+# Each replica runs a pass of every ledger every 5 minutes, so it is a
+# ledger's recorded holder, and checkpoints its next chunk, within two passes.
 LEDGER_BOUND=${STACK_PARTITION_LEDGER_SECONDS:-720}
 RECOVER_BOUND=${STACK_PARTITION_RECOVER_SECONDS:-180}
-LEDGER_JOB=ledger:delivery_usage_5m
-REPLICAS=(periscope-ingest periscope-ingest-2)
+CUT=periscope-ingest SURVIVOR=periscope-ingest-2
+REPLICAS=("$CUT" "$SURVIVOR")
 
 for svc in "${REPLICAS[@]}"; do
   stack_service_exists "$svc" || { blocked "$svc is not running; the stack lacks a second Periscope ingest replica"; finish; }
@@ -40,18 +45,39 @@ done
 # replica_id <service>: the identity the replica records and exports, its host name.
 replica_id() { docker inspect -f '{{.Config.Hostname}}' "$(container_of "$1")" 2>/dev/null; }
 metrics_of() { curl -fsS -m 5 "http://$1:18005/metrics" 2>/dev/null; }
-# exported_holder: the holder of LEDGER_JOB in the metrics on stdin.
+# ledgers_held_by <holder>: the ledger jobs the metrics on stdin name holder
+# as the latest holder of.
+ledgers_held_by() {
+  awk -v h="$1" 'index($1, "frameworks_elected_job_holder_info{") == 1 && index($1, "holder=\"" h "\"") &&
+    match($1, /elected_job="ledger:[^"]*"/) { print substr($1, RSTART + 13, RLENGTH - 14) }'
+}
+# exported_holder <job>: the holder of the job in the metrics on stdin.
 exported_holder() {
-  awk -v job="$LEDGER_JOB" 'index($1, "frameworks_elected_job_holder_info{") == 1 && index($1, "elected_job=\"" job "\"") &&
+  awk -v job="$1" 'index($1, "frameworks_elected_job_holder_info{") == 1 && index($1, "elected_job=\"" job "\"") &&
     match($1, /holder="[^"]*"/) { print substr($1, RSTART + 8, RLENGTH - 9); exit }'
 }
-# exported_value <metric>: LEDGER_JOB's value of the metric on stdin, in whole units.
+# exported_value <metric> <job>: the job's value of the metric on stdin, in whole units.
 exported_value() {
-  awk -v m="$1" -v job="$LEDGER_JOB" 'index($1, m "{") == 1 && index($1, "elected_job=\"" job "\"") { printf "%d\n", $2; exit }'
+  awk -v m="$1" -v job="$2" 'index($1, m "{") == 1 && index($1, "elected_job=\"" job "\"") { printf "%d\n", $2; exit }'
 }
 # replica_ids: the identities the metrics on stdin export as their own.
 replica_ids() {
   awk 'index($1, "frameworks_elected_job_replica_info{") == 1 && match($1, /holder="[^"]*"/) { print substr($1, RSTART + 8, RLENGTH - 9) }'
+}
+# unobservable_progress_in <metrics> <job> <holder> <cut-at> <now> <scraped-ids>:
+# the metrics name holder as the job's holder with a heartbeat after cut-at and
+# progress recorded with it, within the job's deadline at now, and holder is
+# not among the scraped identities.
+unobservable_progress_in() {
+  local holder heartbeat progress deadline
+  holder=$(exported_holder "$2" <<<"$1")
+  heartbeat=$(exported_value frameworks_elected_job_heartbeat_timestamp_seconds "$2" <<<"$1")
+  progress=$(exported_value frameworks_elected_job_progress_timestamp_seconds "$2" <<<"$1")
+  deadline=$(exported_value frameworks_elected_job_progress_deadline_seconds "$2" <<<"$1")
+  [ "$holder" = "$3" ] && [ -n "$deadline" ] || return 1
+  [ "${heartbeat:-0}" -gt "$4" ] && [ "${progress:-0}" -ge $((${heartbeat:-0} - 1)) ] || return 1
+  ! grep -qxF "$3" <<<"$6" || return 1
+  [ $(($5 - progress)) -lt "$deadline" ]
 }
 # scraped_ids: the identities of every replica the stack-runner can scrape.
 scraped_ids() {
@@ -59,12 +85,6 @@ scraped_ids() {
   for svc in "${REPLICAS[@]}"; do metrics_of "$svc" | replica_ids; done
 }
 
-# The cut replica is the one the store names as the ledger's latest holder.
-CUT=periscope-ingest SURVIVOR=periscope-ingest-2
-STORED=$(pg periscope "SELECT holder FROM periscope.elected_jobs WHERE job_name = '$LEDGER_JOB'")
-if [ -n "$STORED" ] && [ "$STORED" = "$(replica_id periscope-ingest-2)" ]; then
-  CUT=periscope-ingest-2 SURVIVOR=periscope-ingest
-fi
 CUT_ID=$(replica_id "$CUT")
 CUT_IP=$(stack_ipv4 "$CUT")
 [ -n "$CUT_ID" ] && [ -n "$CUT_IP" ] || { blocked "no identity or address for $CUT"; finish; }
@@ -75,14 +95,21 @@ for svc in postgres kafka clickhouse; do
   STORES+=("$ip")
 done
 
-survivor_exports_the_job() { [ -n "$(metrics_of "$SURVIVOR" | exported_holder)" ]; }
-eventually "$EXPORT_BOUND" "before the cut, $SURVIVOR exports the delivery ledger's holder from the store" survivor_exports_the_job
 both_identify() {
   local ids
   ids=$(scraped_ids)
   grep -qxF "$CUT_ID" <<<"$ids" && grep -qxF "$(replica_id "$SURVIVOR")" <<<"$ids"
 }
 eventually "$EXPORT_BOUND" "before the cut, both replicas can be scraped and export their identities" both_identify
+
+# Cut the replica right after the survivor exported it as a ledger's holder.
+LEDGER_JOB=
+cut_holds_a_ledger() {
+  LEDGER_JOB=$(metrics_of "$SURVIVOR" | ledgers_held_by "$CUT_ID" | head -1)
+  [ -n "$LEDGER_JOB" ]
+}
+eventually "$LEDGER_BOUND" "before the cut, $SURVIVOR exports $CUT ($CUT_ID) as the holder of a ledger" cut_holds_a_ledger || finish
+log "$CUT holds $LEDGER_JOB"
 
 netfault_start "$CUT" || finish
 PARTITIONED=1
@@ -103,33 +130,17 @@ keeps_sessions() {
 }
 check "Postgres keeps the sessions of the half-partitioned $CUT after ${SESSION_BOUND}s" keeps_sessions
 
-# The survivor exports the cut replica as the holder, with a heartbeat after
-# the cut and progress recorded together with it, so the cut replica itself
-# checkpointed a chunk while partitioned.
-cut_leader_progresses() {
-  local metrics holder heartbeat progress
+# One reading of the survivor's metrics must show the cut replica as the
+# ledger's holder, with a heartbeat after the cut and progress recorded with
+# it (so the cut replica checkpointed a chunk while partitioned), no scraped
+# replica identifying as it (ElectedJobLeaderUnobservable) and that progress
+# within the job's deadline (no ElectedJobNoProgress).
+cut_leader_unobservable_but_progressing() {
+  local metrics
   metrics=$(metrics_of "$SURVIVOR") || return 1
-  holder=$(exported_holder <<<"$metrics")
-  heartbeat=$(exported_value frameworks_elected_job_heartbeat_timestamp_seconds <<<"$metrics")
-  progress=$(exported_value frameworks_elected_job_progress_timestamp_seconds <<<"$metrics")
-  [ "$holder" = "$CUT_ID" ] && [ "${heartbeat:-0}" -gt "$CUT_AT" ] && [ "${progress:-0}" -ge $((${heartbeat:-0} - 1)) ]
+  unobservable_progress_in "$metrics" "$LEDGER_JOB" "$CUT_ID" "$CUT_AT" "$(date +%s)" "$(scraped_ids)"
 }
-eventually "$LEDGER_BOUND" "$SURVIVOR exports the half-partitioned $CUT as the delivery ledger's holder, progressing after the cut" cut_leader_progresses
-
-# The alert rules' joins, evaluated on what monitoring can scrape: the stored
-# holder is no scraped replica (ElectedJobLeaderUnobservable) and its progress
-# is within the job's deadline (no ElectedJobNoProgress).
-unobservable_but_progressing() {
-  local metrics holder progress deadline
-  metrics=$(metrics_of "$SURVIVOR") || return 1
-  holder=$(exported_holder <<<"$metrics")
-  progress=$(exported_value frameworks_elected_job_progress_timestamp_seconds <<<"$metrics")
-  deadline=$(exported_value frameworks_elected_job_progress_deadline_seconds <<<"$metrics")
-  [ "$holder" = "$CUT_ID" ] && [ -n "$deadline" ] || return 1
-  ! grep -qxF "$holder" <<<"$(scraped_ids)" || return 1
-  [ $(($(date +%s) - ${progress:-0})) -lt "$deadline" ]
-}
-eventually "$LEDGER_BOUND" "the exported series say the ledger's leader is unobservable but progressing" unobservable_but_progressing
+eventually "$LEDGER_BOUND" "$SURVIVOR exports the half-partitioned $CUT as $LEDGER_JOB's holder, progressing after the cut and unobservable" cut_leader_unobservable_but_progressing
 
 # ---- lifted ---------------------------------------------------------------------
 
@@ -138,5 +149,6 @@ netfault_stop "$CUT"
 PARTITIONED=0
 identifies_again() { grep -qxF "$CUT_ID" <<<"$(scraped_ids)"; }
 eventually "$RECOVER_BOUND" "$CUT can be scraped again and identifies as $CUT_ID" identifies_again
-eventually "$RECOVER_BOUND" "$SURVIVOR still exports the delivery ledger's holder" survivor_exports_the_job
+survivor_exports_the_job() { [ -n "$(metrics_of "$SURVIVOR" | exported_holder "$LEDGER_JOB")" ]; }
+eventually "$RECOVER_BOUND" "$SURVIVOR still exports $LEDGER_JOB's holder" survivor_exports_the_job
 finish
