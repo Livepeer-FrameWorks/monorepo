@@ -760,6 +760,8 @@ Read by `api_assets/cmd/chandler`.
 | `QUARTERMASTER_HOST` | string | `quartermaster` |  | v0.3.0 | Quartermaster host used when QUARTERMASTER_GRPC_ADDR is empty. |
 | `QUARTERMASTER_GRPC_PORT` | string | `19002` |  | v0.3.0 | Quartermaster gRPC port used when QUARTERMASTER_GRPC_ADDR is empty. |
 | `QUARTERMASTER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Quartermaster connection. Empty uses the canonical internal name. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.19 | Commodore gRPC address for the list of thumbnails withheld from the public: those of operator-blocked streams and suspended tenants. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.19 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `CHANDLER_HOST` | string | `chandler` |  | v0.3.0 | Host name this instance advertises when it registers with Quartermaster. |
 | `STORAGE_S3_BUCKET` | string |  |  | v0.3.0 | S3 bucket served without a CLUSTER_ID when CHANDLER_DEV_ALLOW_ENV_S3 is true. With a CLUSTER_ID the Quartermaster cluster row supplies the bucket. |
 | `STORAGE_S3_PREFIX` | string |  |  | v0.3.0 | Object key prefix paired with STORAGE_S3_BUCKET. With a CLUSTER_ID the Quartermaster cluster row supplies the prefix. |

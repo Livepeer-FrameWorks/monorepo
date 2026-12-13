@@ -29,6 +29,8 @@ type Chandler struct {
 	QuartermasterHost              string `env:"QUARTERMASTER_HOST" default:"quartermaster" desc:"Quartermaster host used when QUARTERMASTER_GRPC_ADDR is empty." introduced:"v0.3.0"`
 	QuartermasterGRPCPort          string `env:"QUARTERMASTER_GRPC_PORT" default:"@port(quartermaster.grpc)" desc:"Quartermaster gRPC port used when QUARTERMASTER_GRPC_ADDR is empty." introduced:"v0.3.0"`
 	QuartermasterGRPCTLSServerName string `env:"QUARTERMASTER_GRPC_TLS_SERVER_NAME" desc:"TLS server name override for the Quartermaster connection. Empty uses the canonical internal name." introduced:"v0.3.0"`
+	CommodoreGRPCAddr              string `env:"COMMODORE_GRPC_ADDR" default:"commodore:@port(commodore.grpc)" desc:"Commodore gRPC address for the list of thumbnails withheld from the public: those of operator-blocked streams and suspended tenants." introduced:"v0.3.19"`
+	CommodoreGRPCTLSServerName     string `env:"COMMODORE_GRPC_TLS_SERVER_NAME" desc:"TLS server name override for the Commodore connection. Empty uses the canonical internal name." introduced:"v0.3.19"`
 	AdvertiseHost                  string `env:"CHANDLER_HOST" default:"chandler" desc:"Host name this instance advertises when it registers with Quartermaster." introduced:"v0.3.0"`
 
 	S3Bucket    string `env:"STORAGE_S3_BUCKET" desc:"S3 bucket served without a CLUSTER_ID when CHANDLER_DEV_ALLOW_ENV_S3 is true. With a CLUSTER_ID the Quartermaster cluster row supplies the bucket." introduced:"v0.3.0"`

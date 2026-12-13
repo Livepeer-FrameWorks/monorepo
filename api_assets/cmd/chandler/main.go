@@ -9,6 +9,8 @@ import (
 	"frameworks/api_assets/internal/appconfig"
 	"frameworks/api_assets/internal/cache"
 	"frameworks/api_assets/internal/handlers"
+	"frameworks/api_assets/internal/withheld"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
@@ -95,6 +97,12 @@ func main() {
 
 	go assetHandler.RunStoreProbe(ctx)
 	go registerWithQuartermaster(ctx, cfg, qmConfig, logger)
+	if commodoreClient := newCommodoreClient(cfg, logger); commodoreClient != nil {
+		defer func() { _ = commodoreClient.Close() }()
+		withheldAssets := withheld.New(commodoreClient, logger)
+		assetHandler.SetWithheld(withheldAssets)
+		go withheldAssets.Run(ctx)
+	}
 
 	server.RegisterEnvFileReload("chandler", logger)
 	if runErr := server.Run(ctx, server.RunSpec{
@@ -117,6 +125,30 @@ func newChandlerRouter(spec server.RouterSpec, assetHandler *handlers.AssetHandl
 	router := server.NewServiceRouter(spec)
 	assetHandler.RegisterRoutes(router)
 	return router
+}
+
+// newCommodoreClient connects to Commodore for the withheld asset list. It
+// needs the service token; without one, or when the client cannot be built,
+// nothing is withheld and the failure is logged.
+func newCommodoreClient(cfg *appconfig.Chandler, logger logging.Logger) *commodore.GRPCClient {
+	if cfg.ServiceToken == "" {
+		logger.Error("Chandler has no SERVICE_TOKEN: thumbnails of blocked streams and suspended tenants are served publicly")
+		return nil
+	}
+	client, err := commodore.NewGRPCClient(commodore.GRPCConfig{
+		GRPCAddr:      cfg.CommodoreGRPCAddr,
+		Timeout:       10 * time.Second,
+		Logger:        logger,
+		ServiceToken:  cfg.ServiceToken,
+		AllowInsecure: cfg.AllowInsecure,
+		CACertFile:    cfg.CAPath,
+		ServerName:    cfg.CommodoreGRPCTLSServerName,
+	})
+	if err != nil {
+		logger.WithError(err).Error("Commodore client unavailable: thumbnails of blocked streams and suspended tenants are served publicly")
+		return nil
+	}
+	return client
 }
 
 func quartermasterClientConfig(cfg *appconfig.Chandler, logger logging.Logger) qmclient.GRPCConfig {

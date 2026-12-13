@@ -4183,6 +4183,19 @@
           "description": "TLS server name override for the Quartermaster connection. Empty uses the canonical internal name."
         },
         {
+          "key": "COMMODORE_GRPC_ADDR",
+          "type": "string",
+          "default": "commodore:19001",
+          "introduced": "v0.3.19",
+          "description": "Commodore gRPC address for the list of thumbnails withheld from the public: those of operator-blocked streams and suspended tenants."
+        },
+        {
+          "key": "COMMODORE_GRPC_TLS_SERVER_NAME",
+          "type": "string",
+          "introduced": "v0.3.19",
+          "description": "TLS server name override for the Commodore connection. Empty uses the canonical internal name."
+        },
+        {
           "key": "CHANDLER_HOST",
           "type": "string",
           "default": "chandler",

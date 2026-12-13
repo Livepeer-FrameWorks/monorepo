@@ -21,6 +21,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"frameworks/api_assets/internal/cache"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/assetview"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mediakeys"
@@ -91,6 +92,9 @@ type AssetHandler struct {
 	storeProbes *prometheus.CounterVec
 
 	storeState storeProbeState
+
+	// withheld lists the asset keys served only with an operator view grant.
+	withheld WithheldAssets
 
 	// storeProbeFn overrides the sentinel read (test seam); nil in production, where probeStore performs the real
 	// bounded GetObject against the immutable backend.
@@ -242,6 +246,16 @@ func (h *AssetHandler) RunStoreProbe(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// WithheldAssets reports the asset keys withheld from the public.
+type WithheldAssets interface {
+	Withheld(assetKey string) bool
+}
+
+// SetWithheld installs the withheld asset list. Nil withholds nothing.
+func (h *AssetHandler) SetWithheld(withheld WithheldAssets) {
+	h.withheld = withheld
 }
 
 // SetStoreProbeCounter wires the counter of sentinel probe outcomes, labelled by result.
@@ -414,6 +428,17 @@ func (h *AssetHandler) handleGetAsset(c *gin.Context) {
 	if strings.Contains(assetKey, "/") || strings.Contains(assetKey, "..") {
 		c.Status(http.StatusBadRequest)
 		return
+	}
+
+	// A withheld asset answers as absent unless the request carries an
+	// operator view grant, and an operator's copy is never stored by a cache.
+	if h.withheld != nil && h.withheld.Withheld(assetKey) {
+		if !assetview.Verify([]string{h.serviceToken, h.serviceTokenAccepted}, assetKey, c.Query(assetview.QueryParam), h.clock()) {
+			c.Header("Cache-Control", "no-store")
+			c.Status(http.StatusNotFound)
+			return
+		}
+		policy.cacheControl = "private, no-store"
 	}
 
 	h.serveObjectKey(c, h.fullKey(path.Join("thumbnails", assetKey, file)), policy)
