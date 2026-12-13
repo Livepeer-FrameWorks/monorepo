@@ -2175,6 +2175,8 @@ func doctorServiceRemediation(serviceName string) ux.NextStep {
 	baseName, _, _ := strings.Cut(serviceName, "@")
 	n := strings.ToLower(baseName)
 	switch {
+	case strings.HasPrefix(n, "source-port range on "), strings.HasPrefix(n, "listeners on "):
+		return hostBaselineRemediation(strings.HasSuffix(n, " (edge)"))
 	case n == "yugabyte layout":
 		return ux.NextStep{
 			Cmd: "frameworks cluster yugabyte relayout plan --database <name>",
@@ -2209,6 +2211,25 @@ func doctorServiceRemediation(serviceName string) ux.NextStep {
 	return ux.NextStep{
 		Cmd: fmt.Sprintf("frameworks cluster logs %s", baseName),
 		Why: "Review service logs for startup or dependency errors.",
+	}
+}
+
+// hostBaselineRemediation is the fix for a host's source-port range or
+// listener exposure: both come from the host baseline (node_tuning's sysctls
+// and resolver policy) and the services' rendered binds, which the provision
+// flow converges. An edge re-applies them through `edge provision`, without
+// interrupting media; a self-hosted edge applies the host baseline on the
+// host itself.
+func hostBaselineRemediation(edge bool) ux.NextStep {
+	if edge {
+		return ux.NextStep{
+			Cmd: "frameworks edge provision --manifest <edge.yaml>",
+			Why: "Re-applies the edge role, host baseline included, to edges that drifted; a host-baseline-only change applies without a drain or media restart. On a self-hosted edge run `sudo frameworks edge tune --write` on the host.",
+		}
+	}
+	return ux.NextStep{
+		Cmd: "frameworks cluster provision",
+		Why: "Converges node_tuning (source-port range, reserved ports, resolver policy) and each service's listen addresses on platform hosts.",
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"frameworks/cli/internal/templates"
 	"frameworks/cli/pkg/health"
 	"frameworks/cli/pkg/inventory"
 	fwssh "frameworks/cli/pkg/ssh"
@@ -139,9 +138,9 @@ func checkEphemeralRange(ctx context.Context, runner func() (fwssh.Runner, error
 	return result
 }
 
-// doctorEphemeralRangeChecks audits each platform host and native edge.
-// A container edge's listeners live in the container's network namespace,
-// whose range the edge compose file sets.
+// doctorEphemeralRangeChecks audits each platform host and edge. A Linux
+// edge, native or container, uses host networking, so its listeners share
+// the host's source-port range, which the host baseline sets.
 func doctorEphemeralRangeChecks(pool *fwssh.Pool, manifest *inventory.Manifest, targets []diagnoseHost) []doctorCheck {
 	planned := diagnosePlannedPorts(manifest)
 	checks := make([]doctorCheck, 0, len(targets))
@@ -150,9 +149,6 @@ func doctorEphemeralRangeChecks(pool *fwssh.Pool, manifest *inventory.Manifest, 
 		label := "Source-port range on " + target.Name
 		var fixed []plannedListener
 		if target.Edge {
-			if templates.NormalizeEdgeMode(target.EdgeMode) != "native" {
-				continue
-			}
 			label += " (edge)"
 			fixed = edgeBundleListeners(target.EdgeMode, true)
 		} else {

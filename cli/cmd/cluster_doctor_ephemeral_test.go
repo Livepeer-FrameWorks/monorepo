@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"frameworks/cli/pkg/inventory"
@@ -51,5 +52,43 @@ func TestHostFixedListenersIncludeWireGuard(t *testing.T) {
 	}
 	if !wg || len(got) != 2 {
 		t.Fatalf("fixed listeners %+v, want decklog and the WireGuard port", got)
+	}
+}
+
+// A Linux container edge uses host networking, so its listeners share the
+// host's source-port range: the doctor checks it like a native edge.
+func TestDoctorEphemeralRangeChecksCoverContainerEdges(t *testing.T) {
+	manifest := &inventory.Manifest{Hosts: map[string]inventory.Host{"core-1": {}}}
+	checks := doctorEphemeralRangeChecks(nil, manifest, []diagnoseHost{
+		{Name: "core-1"},
+		{Name: "edge-native", Edge: true, EdgeMode: "native"},
+		{Name: "edge-container", Edge: true, EdgeMode: "container"},
+	})
+	var names []string
+	for _, c := range checks {
+		names = append(names, c.name)
+	}
+	want := []string{"Source-port range on core-1", "Source-port range on edge-native (edge)", "Source-port range on edge-container (edge)"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("checks = %v, want %v", names, want)
+	}
+}
+
+// A failing source-port range or listener check points at the flow that
+// converges the host baseline, not at `cluster logs "<check label>"`.
+func TestHostBaselineChecksRemediateThroughProvision(t *testing.T) {
+	for label, want := range map[string]string{
+		"Source-port range on edge-eu-1 (edge)": "frameworks edge provision --manifest",
+		"Listeners on edge-eu-1 (edge)":         "frameworks edge provision --manifest",
+		"Source-port range on core-eu-1":        "frameworks cluster provision",
+		"Listeners on core-eu-1":                "frameworks cluster provision",
+	} {
+		step := doctorServiceRemediation(label)
+		if !strings.HasPrefix(step.Cmd, want) {
+			t.Errorf("%q: remediation %q, want %q", label, step.Cmd, want)
+		}
+		if strings.HasSuffix(label, "(edge)") && !strings.Contains(step.Why, "sudo frameworks edge tune --write") {
+			t.Errorf("%q: remediation does not name the self-hosted fix: %q", label, step.Why)
+		}
 	}
 }
