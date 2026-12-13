@@ -46,6 +46,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/datamigrate"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/electedjob"
 	eventsoutbox "github.com/Livepeer-FrameWorks/monorepo/pkg/events/outbox"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
@@ -1293,6 +1294,18 @@ func main() {
 			},
 		})
 		defer fedPeers.Close()
+		// Every replica of the cell exports the PeerManager lease holder and
+		// its last advertisement round from the cell's Redis, so the cell's
+		// federation leader stays observable when it cannot be scraped.
+		peerManagerJob := electedjob.NewExporter(federation.NewPeerManagerElectedJobs(fedPeers.cache), instanceID, map[string]time.Duration{
+			federation.PeerManagerElectedJob(foghornCfg.ClusterID): federation.PeerManagerProgressDeadline,
+		}, logger)
+		for name, collector := range peerManagerJob.Collectors() {
+			metricsCollector.RegisterCustomMetric(name, collector)
+		}
+		peerManagerJobCtx, stopPeerManagerJob := context.WithCancel(context.Background())
+		defer stopPeerManagerJob()
+		go peerManagerJob.Run(peerManagerJobCtx)
 		remoteEdgeCache = fedPeers.cache
 		peerManager = fedPeers.peerManager
 		fedClient = fedPeers.client

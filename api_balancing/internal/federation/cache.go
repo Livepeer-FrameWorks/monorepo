@@ -87,6 +87,58 @@ func (c *RemoteEdgeCache) GetLeaderInstance(ctx context.Context, role string) st
 	return v
 }
 
+// leaderProgressTTL keeps a role's last progress record long after its
+// leader is gone, so the record still tells when the role last progressed.
+const leaderProgressTTL = 24 * time.Hour
+
+// RecordLeaderProgress records that instanceID, holding role's lease,
+// finished a round of the role's work now.
+func (c *RemoteEdgeCache) RecordLeaderProgress(ctx context.Context, role, instanceID string) error {
+	value := instanceID + " " + strconv.FormatInt(time.Now().UnixMilli(), 10)
+	return c.client.Set(ctx, c.keyLeaderProgress(role), value, leaderProgressTTL).Err()
+}
+
+// LeaderRecord is what the cell's Redis holds about a role's leader.
+type LeaderRecord struct {
+	// Holder holds the lease now; empty when nobody does.
+	Holder string
+	// Renewed is when Holder last renewed the lease, from the lease's
+	// remaining TTL; zero when nobody holds it.
+	Renewed time.Time
+	// ProgressHolder is the leader that last recorded progress, at Progress;
+	// both are empty when none did within leaderProgressTTL.
+	ProgressHolder string
+	Progress       time.Time
+}
+
+// ReadLeaderRecord reads role's lease and its last progress record.
+func (c *RemoteEdgeCache) ReadLeaderRecord(ctx context.Context, role string) (LeaderRecord, error) {
+	leaseKey := fmt.Sprintf("{%s}:leader:%s", c.clusterID, role)
+	pipe := c.client.Pipeline()
+	holderCmd := pipe.Get(ctx, leaseKey)
+	ttlCmd := pipe.PTTL(ctx, leaseKey)
+	progressCmd := pipe.Get(ctx, c.keyLeaderProgress(role))
+	readAt := time.Now()
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
+		return LeaderRecord{}, err
+	}
+	var rec LeaderRecord
+	if holder, err := holderCmd.Result(); err == nil {
+		rec.Holder = holder
+		if ttl, ttlErr := ttlCmd.Result(); ttlErr == nil && ttl > 0 {
+			rec.Renewed = readAt.Add(ttl - leaderLeaseTTL)
+		}
+	}
+	if raw, err := progressCmd.Result(); err == nil {
+		holder, at, ok := strings.Cut(raw, " ")
+		if ms, parseErr := strconv.ParseInt(at, 10, 64); ok && parseErr == nil {
+			rec.ProgressHolder = holder
+			rec.Progress = time.UnixMilli(ms)
+		}
+	}
+	return rec, nil
+}
+
 // RenewLeaderLease atomically extends the TTL if we still hold the lease.
 func (c *RemoteEdgeCache) RenewLeaderLease(ctx context.Context, role, instanceID string) bool {
 	key := fmt.Sprintf("{%s}:leader:%s", c.clusterID, role)
@@ -102,6 +154,10 @@ func (c *RemoteEdgeCache) ReleaseLeaderLease(ctx context.Context, role, instance
 }
 
 // --- Key helpers ---
+
+func (c *RemoteEdgeCache) keyLeaderProgress(role string) string {
+	return fmt.Sprintf("{%s}:leader_progress:%s", c.clusterID, role)
+}
 
 func (c *RemoteEdgeCache) keyRemoteReplication(streamName, peerClusterID string) string {
 	return fmt.Sprintf("{%s}:remote_replications:%s:%s", c.clusterID, streamName, peerClusterID)

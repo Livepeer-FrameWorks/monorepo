@@ -1187,6 +1187,7 @@ func (pm *PeerManager) runAsLeader() {
 			pm.publishPeerConnectivity()
 			pm.pushStreamAds()
 			pm.checkReplicationCompletion()
+			pm.recordProgress()
 		case <-artifactTicker.C:
 			pm.pushArtifacts()
 		case <-maintenanceTicker.C:
