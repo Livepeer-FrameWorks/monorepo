@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# stack-scenario: default
+# staging: safe
+# Every provisioned edge runs the host baseline node_tuning's defaults declare,
+# which `edge provision` applies through the edge role. Per edge, read-only:
+#   1. each baseline sysctl's running value (/proc/sys) equals node_tuning's;
+#   2. no obsolete host file of an earlier release (node_tuning_obsolete_files)
+#      exists;
+#   3. no systemd-resolved LLMNR (5355) or mDNS (5353) listener is open.
+# Catches: an edge whose drop-in is stale or was never loaded (production edges
+# ran ip_local_port_range 10000 65535 against a 32768 60999 baseline), a
+# leftover `edge tune` frameworks-edge.conf overriding the baseline at boot,
+# and a resolver answering multicast name queries on a public interface.
+# Stack edges are containers that `edge provision` never touches, so on the
+# stack the scenario reports blocked.
+. "$(dirname "$0")/../lib.sh"
+
+if [ "${STACK_TARGET:-stack}" != staging ]; then
+  blocked 'stack edges are containers that edge provision never provisions; the host baseline is checked on provisioned edges (STACK_TARGET=staging)'
+  finish
+fi
+need awk || finish
+
+DEFAULTS="${STACK_REPO:-$STACK_LIB_DIR/../..}/ansible/collections/ansible_collections/frameworks/infra/roles/node_tuning/defaults/main.yml"
+[ -r "$DEFAULTS" ] || { blocked "node_tuning defaults not readable at $DEFAULTS"; finish; }
+
+# yaml_map <key>: the "name value" pairs of a flat mapping in the defaults.
+yaml_map() {
+  awk -v key="$1:" '
+    $0 == key { on = 1; next }
+    on && /^[^ #]/ { on = 0 }
+    on && /^  [a-z]/ { k = $1; sub(/:$/, "", k); v = $0; sub(/^[^:]*:[ ]*/, "", v); gsub(/"/, "", v); print k " " v }
+  ' "$DEFAULTS"
+}
+# yaml_list <key>: the items of a flat list in the defaults.
+yaml_list() {
+  awk -v key="$1:" '
+    $0 == key { on = 1; next }
+    on && /^[^ #]/ { on = 0 }
+    on && /^  - / { sub(/^  - /, ""); print }
+  ' "$DEFAULTS"
+}
+
+baseline=$( { yaml_map node_tuning_sysctl_core; yaml_map node_tuning_sysctl_edge; })
+obsolete=$(yaml_list node_tuning_obsolete_files)
+[ -n "$baseline" ] && [ -n "$obsolete" ] || { fail 'read the baseline and the obsolete files from node_tuning defaults'; finish; }
+
+# drifted_sysctls <edge>: "key running want" for every baseline key whose
+# running value differs; a key the kernel does not expose is skipped.
+drifted_sysctls() {
+  local script="" key want
+  while read -r key want; do
+    script+="f=/proc/sys/${key//.//}; if [ -r \"\$f\" ]; then cur=\$(tr -s ' \\t' '  ' < \"\$f\"); [ \"\$cur\" = '$want' ] || echo \"$key \$cur (want $want)\"; fi;"
+  done <<<"$baseline"
+  stack_exec "$1" sh -c "$script"
+}
+present_obsolete() {
+  local script="" path
+  while read -r path; do
+    script+="for f in ${path%/*}/${path##*/}; do [ -e \"\$f\" ] && echo \"\$f\"; done;"
+  done <<<"$obsolete"
+  stack_exec "$1" sh -c "$script"
+}
+# multicast_listeners <edge>: sockets on the mDNS (UDP 5353) and LLMNR (UDP
+# and TCP 5355) ports; an edge serves neither, so any one is systemd-resolved
+# (or another responder) answering on the host's interfaces.
+multicast_listeners() {
+  stack_exec "$1" sh -c "ss -Hlnu '( sport = :5353 or sport = :5355 )'; ss -Hlnt '( sport = :5355 )'"
+}
+
+edges=$(stack_services | grep -E '^edge(-[a-z0-9]+)?$' || true)
+[ -n "$edges" ] || { blocked 'the staging service map lists no edge'; finish; }
+for edge in $edges; do
+  log "$edge"
+  if ! drift=$(drifted_sysctls "$edge"); then
+    fail "$edge: read the running sysctls"
+  elif [ -n "$drift" ]; then
+    printf '    %s\n' "$drift"
+    fail "$edge: running sysctls differ from node_tuning's baseline"
+  else
+    pass "$edge: every running baseline sysctl equals node_tuning's"
+  fi
+  if ! found=$(present_obsolete "$edge"); then
+    fail "$edge: list obsolete host files"
+  elif [ -n "$found" ]; then
+    printf '    %s\n' "$found"
+    fail "$edge: obsolete host files of earlier releases remain"
+  else
+    pass "$edge: no obsolete host file remains"
+  fi
+  if ! listeners=$(multicast_listeners "$edge"); then
+    fail "$edge: list the multicast name listeners"
+  elif [ -n "$listeners" ]; then
+    printf '    %s\n' "$listeners"
+    fail "$edge: LLMNR or mDNS listener open"
+  else
+    pass "$edge: no LLMNR or mDNS listener"
+  fi
+done
+finish
