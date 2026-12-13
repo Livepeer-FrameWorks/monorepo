@@ -1,6 +1,7 @@
 package triggers
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -82,5 +83,52 @@ func TestLiveLifecycleForwardsOnlyTheSource(t *testing.T) {
 	// Load-balancer state still learns about every copy.
 	if _, ok := sm.GetStreamInstances(owned)["edge-relay"]; !ok {
 		t.Fatal("relay copy must still update routing state")
+	}
+}
+
+// Periscope's stream_viewer_5m takes each bucket's peak from the forwarded
+// report's total_viewers, so the report must carry the stream's audience on
+// every node serving it, not the reporting node's own count.
+func TestLiveLifecycleForwardsStreamWideViewers(t *testing.T) {
+	reg := installRegistryForTest(t)
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	capture, client := startDecklogCapture(t)
+	p := NewProcessor(logging.NewLogger(), nil, nil, nil, nil)
+	p.decklogClient = client
+	const tenant, internal, streamID = "tenant-peak", "peak", "11111111-1111-4111-8111-000000000009"
+	p.streamCache.Set(streamContextCacheKey("live+"+internal), streamContext{TenantID: tenant, StreamID: streamID}, time.Minute)
+	projectSourceForTest(t, reg, internal, "edge-origin", 0, "", "gen-1", 1)
+
+	for node, viewers := range map[string]uint32{"edge-origin": 4, "edge-relay": 37} {
+		sm.TouchNode(node, true)
+		sm.EnsureViewerStreamIdentity(internal, node, tenant)
+		if err := sm.SetNodeStreamCounts(context.Background(), state.NodeStreamCountsSnapshot{NodeID: node, Fence: 1, Seq: 1, Streams: map[string]uint32{internal: viewers}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sm.UpdateRuntimeNodeStats(internal, "edge-relay", "live+"+internal, 37, 1, 0, 0, true)
+
+	tenantID, inputs, nodeViewers := tenant, uint32(1), uint32(4)
+	if _, _, err := p.handleStreamLifecycleUpdate(&ipcpb.MistTrigger{
+		TriggerType: "STREAM_LIFECYCLE_UPDATE",
+		NodeId:      "edge-origin",
+		TriggerPayload: &ipcpb.MistTrigger_StreamLifecycleUpdate{StreamLifecycleUpdate: &ipcpb.StreamLifecycleUpdate{
+			TenantId: &tenantID, NodeId: "edge-origin", InternalName: internal, Status: "live", TotalInputs: &inputs, TotalViewers: &nodeViewers,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var forwarded *ipcpb.StreamLifecycleUpdate
+	for _, trigger := range capture.received() {
+		if update := trigger.GetStreamLifecycleUpdate(); update != nil && update.GetInternalName() == internal {
+			forwarded = update
+		}
+	}
+	if forwarded == nil {
+		t.Fatal("source lifecycle report was not forwarded")
+	}
+	if forwarded.GetTotalViewers() != 41 {
+		t.Fatalf("forwarded total_viewers = %d, want 41 (both nodes)", forwarded.GetTotalViewers())
 	}
 }
