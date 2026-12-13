@@ -246,6 +246,9 @@ func (s *Service) VerifyByCard(ctx context.Context, tenantID string, card Card) 
 		case fingerprint == "":
 			refusal = RefusalCardUnavailable
 		default:
+			if err := queries.LockCardFingerprintClaim(ctx, fingerprint); err != nil {
+				return fmt.Errorf("lock card fingerprint claim: %w", err)
+			}
 			refusal, err = s.checker().CardRefusal(ctx, tx, tenantID, fingerprint)
 			if err != nil {
 				return err

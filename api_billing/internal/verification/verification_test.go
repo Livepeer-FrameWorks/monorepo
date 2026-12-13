@@ -17,6 +17,10 @@ func lockRow(status string, hold bool) *sqlmock.Rows {
 	return sqlmock.NewRows([]string{"status", "operator_hold", "card_fingerprint"}).AddRow(status, hold, "")
 }
 
+func expectCardLock(mock sqlmock.Sqlmock) {
+	mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
+}
+
 func newService(t *testing.T) (*Service, sqlmock.Sqlmock) {
 	t.Helper()
 	db, mock, err := sqlmock.New()
@@ -33,6 +37,7 @@ func TestVerifyByCardVerifiesTenant(t *testing.T) {
 	svc, mock := newService(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WithArgs(tenant).WillReturnRows(lockRow("unverified", false))
+	expectCardLock(mock)
 	mock.ExpectQuery(`SELECT EXISTS`).WithArgs(sql.NullString{String: "fp_1", Valid: true}, tenant).
 		WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
 	mock.ExpectExec(`UPDATE purser.tenant_verifications\s+SET status = 'verified', method = 'card'`).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -59,6 +64,7 @@ func TestVerifyByCardRefusesDuplicateFingerprint(t *testing.T) {
 	svc, mock := newService(t)
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WithArgs(tenant).WillReturnRows(lockRow("unverified", false))
+	expectCardLock(mock)
 	mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(true))
 	mock.ExpectExec(`SET last_refusal`).WithArgs(sql.NullString{String: RefusalDuplicateCard, Valid: true}, tenant).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO purser.tenant_verification_events`).WithArgs(tenant, "refused", MethodCard, ActorTenant, "", RefusalDuplicateCard, "fp_dup").
@@ -71,6 +77,33 @@ func TestVerifyByCardRefusesDuplicateFingerprint(t *testing.T) {
 	}
 	if outcome.Verified || outcome.Refusal != RefusalDuplicateCard {
 		t.Fatalf("outcome = %+v, want a duplicate-card refusal", outcome)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two tenants verifying the same card at once cannot both pass the
+// duplicate-card check: the card's claim is locked across tenants before the
+// check, so the second attempt reads the first's committed claim.
+func TestVerifyByCardLocksCardFingerprintBeforeDuplicateCheck(t *testing.T) {
+	svc, mock := newService(t)
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WithArgs(tenant).WillReturnRows(lockRow("unverified", false))
+	mock.ExpectExec(`pg_advisory_xact_lock\(hashtextextended\('purser-card-fingerprint:'`).WithArgs("fp_1").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT EXISTS`).WithArgs(sql.NullString{String: "fp_1", Valid: true}, tenant).
+		WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(true))
+	mock.ExpectExec(`SET last_refusal`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO purser.tenant_verification_events`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	outcome, err := svc.VerifyByCard(context.Background(), tenant, Card{Fingerprint: "fp_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outcome.Verified || outcome.Refusal != RefusalDuplicateCard {
+		t.Fatalf("outcome = %+v, want the duplicate-card refusal", outcome)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -102,6 +135,7 @@ func TestVerifyByCardAppliesExtraCheckers(t *testing.T) {
 	svc := New(db, cardBlocklist{}, blocklist{"fp_bad": "risky_card"})
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WillReturnRows(lockRow("unverified", false))
+	expectCardLock(mock)
 	mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
 	mock.ExpectExec(`SET last_refusal`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO purser.tenant_verification_events`).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -180,6 +214,7 @@ func TestVerifyByCardRefusesBlocklistedCardWithGenericRefusal(t *testing.T) {
 	svc := New(db, cardBlocklist{blocked: map[string]bool{"fp_blocked": true}})
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WithArgs(tenant).WillReturnRows(lockRow("unverified", false))
+	expectCardLock(mock)
 	mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
 	mock.ExpectExec(`SET last_refusal`).WithArgs(sql.NullString{String: RefusalCardUnavailable, Valid: true}, tenant).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO purser.tenant_verification_events`).WithArgs(tenant, "refused", MethodCard, ActorTenant, "", RefusalBlockedCard, "fp_blocked").
@@ -209,6 +244,7 @@ func TestVerifyByCardFailsClosedWithoutBlocklistAnswer(t *testing.T) {
 			defer func() { _ = db.Close() }()
 			mock.ExpectBegin()
 			mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WillReturnRows(lockRow("unverified", false))
+			expectCardLock(mock)
 			mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
 			mock.ExpectRollback()
 			outcome, err := New(db, list).VerifyByCard(context.Background(), tenant, Card{Fingerprint: "fp_1"})

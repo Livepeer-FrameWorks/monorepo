@@ -272,6 +272,18 @@ func (q *Queries) ListVerificationRemindersDue(ctx context.Context) ([]string, e
 	return items, nil
 }
 
+const lockCardFingerprintClaim = `-- name: LockCardFingerprintClaim :exec
+SELECT pg_advisory_xact_lock(hashtextextended('purser-card-fingerprint:' || $1::text, 0))
+`
+
+// Serializes the card verifications of one card across tenants until the
+// transaction ends, so two tenants verifying the same card at once cannot both
+// pass the duplicate-card check: the second reads the first's committed claim.
+func (q *Queries) LockCardFingerprintClaim(ctx context.Context, cardFingerprint string) error {
+	_, err := q.db.ExecContext(ctx, lockCardFingerprintClaim, cardFingerprint)
+	return err
+}
+
 const lockTenantVerification = `-- name: LockTenantVerification :one
 INSERT INTO purser.tenant_verifications (tenant_id)
 VALUES ($1::text::uuid)

@@ -944,6 +944,10 @@ type Querier interface {
 	LockBillingCollectionBalance(ctx context.Context, arg LockBillingCollectionBalanceParams) (int64, error)
 	LockBillingPaymentStatus(ctx context.Context, arg LockBillingPaymentStatusParams) (string, error)
 	LockBillingTaxReview(ctx context.Context, arg LockBillingTaxReviewParams) (json.RawMessage, error)
+	// Serializes the card verifications of one card across tenants until the
+	// transaction ends, so two tenants verifying the same card at once cannot both
+	// pass the duplicate-card check: the second reads the first's committed claim.
+	LockCardFingerprintClaim(ctx context.Context, cardFingerprint string) error
 	LockConfirmedCryptoInvoicePayment(ctx context.Context, arg LockConfirmedCryptoInvoicePaymentParams) (LockConfirmedCryptoInvoicePaymentRow, error)
 	LockCryptoSweepRelayItem(ctx context.Context, itemID string) (LockCryptoSweepRelayItemRow, error)
 	LockCryptoSweepReleaseItem(ctx context.Context, itemID string) (LockCryptoSweepReleaseItemRow, error)

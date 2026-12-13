@@ -21,6 +21,12 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
 ORDER BY created_at DESC
 LIMIT sqlc.arg(row_limit);
 
+-- name: LockCardFingerprintClaim :exec
+-- Serializes the card verifications of one card across tenants until the
+-- transaction ends, so two tenants verifying the same card at once cannot both
+-- pass the duplicate-card check: the second reads the first's committed claim.
+SELECT pg_advisory_xact_lock(hashtextextended('purser-card-fingerprint:' || sqlc.arg(card_fingerprint)::text, 0));
+
 -- name: CardFingerprintVerifiesAnotherFreeTenant :one
 -- One free account per card. The lookup spans tenants by design: it asks
 -- whether any other tenant holds this card's fingerprint. A holder that is now
