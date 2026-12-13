@@ -136,6 +136,26 @@ half_partition_judges_one_reading() (
 )
 expect 'scenario 116 accepts only a reading that shows the cut replica unobservable but progressing' half_partition_judges_one_reading
 
+# Scenario 120 reads the poller's suppressed-round counter from Prometheus
+# text, ignoring its HELP and TYPE lines and other counters with the same
+# prefix, and the healthy DNS member count from a ListHealthyNodesForDNS
+# answer, where proto3 JSON leaves a zero count out.
+health_poller_partition_reads_counter_and_dns() (
+  local metrics
+  eval "$(sed -n '/^counter_value() {$/,/^}$/p;/^dns_healthy_count() /p' "$here/scenarios/120-half-partitioned-health-poller.sh")"
+  metrics='# HELP quartermaster_health_poller_suppressed_rounds_total x
+# TYPE quartermaster_health_poller_suppressed_rounds_total counter
+quartermaster_health_poller_suppressed_rounds_total_created 1.7e+09
+quartermaster_health_poller_suppressed_rounds_total 3
+quartermaster_health_poller_held_verdicts_total 12'
+  [ "$(counter_value quartermaster_health_poller_suppressed_rounds_total <<<"$metrics")" = 3 ] || return 1
+  [ "$(counter_value quartermaster_health_poller_suppressed_rounds_total <<<'# HELP x')" = 0 ] || return 1
+  [ "$(dns_healthy_count <<<'{"nodes":[{}],"totalNodes":2,"healthyNodes":2}')" = 2 ] || return 1
+  [ "$(dns_healthy_count <<<'{"totalNodes":2}')" = 0 ] || return 1
+  [ -z "$(dns_healthy_count <<<'Failed to dial target host')" ]
+)
+expect 'scenario 120 reads the suppressed-round counter and the healthy DNS member count' health_poller_partition_reads_counter_and_dns
+
 # Scenario 115 cuts off the replica that holds the service's session lock, and
 # the first replica when neither holds one.
 silent_replica_targets_the_lock_holder() (
