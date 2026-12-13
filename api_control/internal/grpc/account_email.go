@@ -7,10 +7,14 @@ import (
 	"strings"
 
 	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 )
 
 type accountEmailContent struct {
-	Intro       string
+	Intro string
+	// Detail is an optional second paragraph, with DetailURL linked after it.
+	Detail      string
+	DetailURL   string
 	Action      emailpkg.Action
 	Notice      emailpkg.Notice
 	FallbackURL string
@@ -19,6 +23,7 @@ type accountEmailContent struct {
 const accountEmailContentTemplate = `
 <p style="margin:0 0 16px; color:#24283b; font-size:15px; line-height:23px;">{{.Intro}}</p>
 {{template "action" .Action}}
+{{if .Detail}}<p style="margin:0 0 16px; color:#24283b; font-size:15px; line-height:23px;">{{.Detail}}{{if .DetailURL}} <a href="{{.DetailURL}}" style="color:#3f5bd9;">Verify your account</a>{{end}}</p>{{end}}
 {{template "notice" .Notice}}
 {{template "fallbackURL" .FallbackURL}}`
 
@@ -32,6 +37,8 @@ func (r RuntimeSettings) renderVerificationEmail(baseURL, token string) (emailpk
 			Text:  "If you did not create a FrameWorks account, no action is required.",
 		},
 		FallbackURL: verifyURL,
+		Detail:      accountTrustDetail,
+		DetailURL:   strings.TrimRight(baseURL, "/") + grpcutil.AccountVerificationPath,
 	}
 	htmlBody, err := emailpkg.RenderLayout(r.accountEmailLayout(
 		"Confirm your email address to finish setting up FrameWorks.",
@@ -45,10 +52,15 @@ func (r RuntimeSettings) renderVerificationEmail(baseURL, token string) (emailpk
 	return emailpkg.Message{
 		Subject:  "Verify your email to finish setting up FrameWorks",
 		HTMLBody: htmlBody,
-		TextBody: emailpkg.PlainTextAction(content.Intro, content.Action, content.Notice, content.FallbackURL),
-		ReplyTo:  r.Branding.Support(),
+		TextBody: emailpkg.PlainTextAction(content.Intro, content.Action, content.Notice, content.FallbackURL) +
+			"\n\n" + content.Detail + " Verify your account: " + content.DetailURL + "\n",
+		ReplyTo: r.Branding.Support(),
 	}, nil
 }
+
+// accountTrustDetail explains, at sign-up, that a new account's streams are
+// previews until the account is verified.
+const accountTrustDetail = "Your streams work right away, but only you can watch them until you verify your account. Add a card (no charge) or top up any amount to turn on public playback, restreaming and the full free tier. We only charge if you upgrade or choose pay-as-you-go. One free account per card."
 
 func (r RuntimeSettings) renderPasswordResetEmail(baseURL, token string) (emailpkg.Message, error) {
 	resetURL := strings.TrimRight(baseURL, "/") + "/reset-password#token=" + url.QueryEscape(token)

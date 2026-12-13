@@ -73,3 +73,20 @@ func TestValidatedAccountEmailBaseURL(t *testing.T) {
 		})
 	}
 }
+
+// The sign-up email tells a new owner their streams are previews until the
+// account is verified, and links the verification page.
+func TestRenderVerificationEmailExplainsPreviewUntilVerified(t *testing.T) {
+	settings := RuntimeSettings{Branding: config.EmailBranding{WebAppURL: "https://app.example.test"}}
+	message, err := settings.renderVerificationEmail("https://app.example.test/", "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{message.HTMLBody, message.TextBody} {
+		for _, want := range []string{"only you can watch them until you verify", "Add a card (no charge)", "https://app.example.test/account/verify"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("sign-up email body lacks %q", want)
+			}
+		}
+	}
+}
