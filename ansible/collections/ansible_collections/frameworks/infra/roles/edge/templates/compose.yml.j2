@@ -9,7 +9,8 @@
   Flavors: linux = host networking (host node_tuning sysctls apply);
   darwin = bridge + bounded published port set (Mist pins WebRTC/SRT to
   single UDP ports) + privileged edge-tuning oneshot for the Docker VM's
-  non-namespaced media sysctls.
+  non-namespaced media sysctls. Every sysctl value comes from node_tuning's
+  defaults (edge_host_baseline_sysctls).
 #}
 services:
   edge:
@@ -37,8 +38,8 @@ services:
       - "8889:8889/udp"
       - "18203:18203/udp"
     sysctls:
-      net.core.somaxconn: 16384
-      net.ipv4.ip_local_port_range: "32768 60999"
+      net.core.somaxconn: {{ edge_host_baseline_sysctls['net.core.somaxconn'] }}
+      net.ipv4.ip_local_port_range: "{{ edge_host_baseline_sysctls['net.ipv4.ip_local_port_range'] }}"
     depends_on:
       edge-tuning:
         condition: service_completed_successfully
@@ -94,13 +95,13 @@ services:
       - -c
       - |
         set -x
-        sysctl -w net.core.rmem_max=67108864
-        sysctl -w net.core.wmem_max=67108864
-        sysctl -w net.core.somaxconn=16384
-        sysctl -w net.ipv4.ip_local_port_range="32768 60999"
-        sysctl -w net.ipv4.tcp_notsent_lowat=16384
-        sysctl -w net.core.default_qdisc=fq || true
-        sysctl -w net.ipv4.tcp_congestion_control=bbr || true
+        sysctl -w net.core.rmem_max={{ edge_host_baseline_sysctls['net.core.rmem_max'] }}
+        sysctl -w net.core.wmem_max={{ edge_host_baseline_sysctls['net.core.wmem_max'] }}
+        sysctl -w net.core.somaxconn={{ edge_host_baseline_sysctls['net.core.somaxconn'] }}
+        sysctl -w net.ipv4.ip_local_port_range="{{ edge_host_baseline_sysctls['net.ipv4.ip_local_port_range'] }}"
+        sysctl -w net.ipv4.tcp_notsent_lowat={{ edge_host_baseline_sysctls['net.ipv4.tcp_notsent_lowat'] }}
+        sysctl -w net.core.default_qdisc={{ edge_host_baseline_sysctls['net.core.default_qdisc'] }} || true
+        sysctl -w net.ipv4.tcp_congestion_control={{ edge_host_baseline_sysctls['net.ipv4.tcp_congestion_control'] }} || true
     restart: "no"
     logging:
       driver: local

@@ -9,6 +9,25 @@
 # the release manifest via the Go-side vars builder.
 
 edge_mode: container # container | native ("docker" is a deprecated alias for container)
+
+# Host baseline (tasks/host_baseline.yml). edge_host_policy: managed is a
+# platform-managed host, which also gets the fleet OS policy (apt policy,
+# needrestart, background timers, snapd removal); selfhosted is an
+# operator's own machine, which gets the baseline only. edge_host_baseline:
+# apply converges the baseline, check leaves the host unchanged.
+# edge_keep_local_discovery keeps systemd-resolved's LLMNR and mDNS.
+edge_host_policy: selfhosted # managed | selfhosted
+edge_host_baseline: apply # apply | check
+edge_keep_local_discovery: false
+
+# The edge sysctl baseline as node_tuning's defaults declare it (core plus
+# edge keys), read from that file so the macOS compose file
+# (templates/compose.yml.j2) never keeps its own copy of a value. The path is
+# relative to whichever role of this collection evaluates it.
+edge_node_tuning_defaults_file: "{{ role_path }}/../node_tuning/defaults/main.yml"
+edge_host_baseline_sysctls: >-
+  {{ (lookup('ansible.builtin.file', edge_node_tuning_defaults_file) | from_yaml).node_tuning_sysctl_core
+     | combine((lookup('ansible.builtin.file', edge_node_tuning_defaults_file) | from_yaml).node_tuning_sysctl_edge) }}
 edge_node_id: ""
 edge_cluster_id: ""
 # Region label stamped with edge_cluster_id on every series edge vmagent scrapes.

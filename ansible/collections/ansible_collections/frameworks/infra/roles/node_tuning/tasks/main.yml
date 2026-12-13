@@ -31,6 +31,10 @@
 - name: Node_tuning | apply Linux kernel and limits policy
   when: (ansible_facts['system'] | default('')) == "Linux"
   block:
+    - name: Node_tuning | obsolete host files
+      ansible.builtin.import_tasks: obsolete.yml
+      tags: [configure, sysctl, limits, obsolete]
+
     - name: Node_tuning | sysctl baseline
       ansible.builtin.import_tasks: sysctl.yml
       tags: [configure, sysctl]

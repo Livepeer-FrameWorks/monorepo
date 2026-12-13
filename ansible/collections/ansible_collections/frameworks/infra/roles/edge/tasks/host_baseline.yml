@@ -1,0 +1,105 @@
+---
+# The edge host baseline: node_tuning's sysctls, limits and resolver policy,
+# with the obsolete files of earlier releases removed first. node_tuning's
+# defaults are the only source of the values. Every `edge provision` runs
+# these tasks, so the role's check-mode precheck covers the host baseline
+# together with the edge stack.
+#
+# None of these tasks notifies a MistServer, Caddy or edge container handler:
+# a change that touches only the host baseline applies without interrupting
+# media. The only service restarted is a running systemd-resolved, when the
+# resolver policy changes.
+#
+# edge_host_baseline: check leaves the host as it is (advise-only); the CLI
+# shows the drift instead. edge_keep_local_discovery keeps LLMNR and mDNS.
+#
+# Fleet OS policy (apt policy, needrestart, background timers, snapd) runs
+# only on platform-managed hosts (edge_host_policy: managed), never on a
+# self-hosted operator's machine.
+
+- name: Edge host baseline | apply node_tuning to a Linux edge host
+  when:
+    - (ansible_facts['system'] | default('')) == 'Linux'
+    - edge_host_baseline == 'apply'
+  block:
+    - name: Edge host baseline | obsolete host files
+      ansible.builtin.include_role:
+        name: frameworks.infra.node_tuning
+        tasks_from: obsolete.yml
+        apply:
+          tags: [install, configure, host_baseline]
+      tags: [install, configure, host_baseline]
+
+    - name: Edge host baseline | sysctl baseline
+      ansible.builtin.include_role:
+        name: frameworks.infra.node_tuning
+        tasks_from: sysctl.yml
+        apply:
+          tags: [install, configure, host_baseline]
+      vars:
+        node_tuning_profile: edge
+      tags: [install, configure, host_baseline]
+
+    - name: Edge host baseline | limits baseline
+      ansible.builtin.include_role:
+        name: frameworks.infra.node_tuning
+        tasks_from: limits.yml
+        apply:
+          tags: [install, configure, host_baseline]
+      tags: [install, configure, host_baseline]
+
+    - name: Edge host baseline | resolver listener policy
+      ansible.builtin.include_role:
+        name: frameworks.infra.node_tuning
+        tasks_from: resolved.yml
+        apply:
+          tags: [install, configure, host_baseline]
+      vars:
+        node_tuning_disable_multicast_resolution: "{{ not (edge_keep_local_discovery | bool) }}"
+      when: ansible_facts.service_mgr == 'systemd'
+      tags: [install, configure, host_baseline]
+
+- name: Edge host baseline | fleet OS policy on platform-managed hosts
+  when:
+    - edge_host_policy == 'managed'
+    - ansible_facts.os_family == 'Debian'
+  block:
+    - name: Edge host baseline | update support packages
+      ansible.builtin.include_role:
+        name: frameworks.infra.node_tuning
+        tasks_from: packages.yml
+        apply:
+          tags: [install, configure]
+      tags: [install, configure]
+
+    - name: Edge host baseline | apt policy
+      ansible.builtin.include_role:
+        name: frameworks.infra.node_tuning
+        tasks_from: apt_policy.yml
+        apply:
+          tags: [install, configure]
+      tags: [install, configure]
+
+    - name: Edge host baseline | needrestart policy
+      ansible.builtin.include_role:
+        name: frameworks.infra.node_tuning
+        tasks_from: needrestart.yml
+        apply:
+          tags: [install, configure]
+      tags: [install, configure]
+
+    - name: Edge host baseline | background timers
+      ansible.builtin.include_role:
+        name: frameworks.infra.node_tuning
+        tasks_from: timers.yml
+        apply:
+          tags: [install, configure]
+      tags: [install, configure]
+
+    - name: Edge host baseline | snapd removal
+      ansible.builtin.include_role:
+        name: frameworks.infra.node_tuning
+        tasks_from: snapd.yml
+        apply:
+          tags: [install, configure]
+      tags: [install, configure]

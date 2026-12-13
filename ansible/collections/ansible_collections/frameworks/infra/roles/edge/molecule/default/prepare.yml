@@ -22,3 +22,70 @@
       when: item.source | length > 0
       loop_control:
         label: "{{ item.name }}"
+
+# The host state an edge provisioned by an earlier release carries: a stale
+# 90-frameworks-baseline.conf whose source-port range was loaded, the
+# `edge tune` frameworks-edge.conf (changed by its operator), the host profile
+# drop-in and path unit, and systemd-resolved answering LLMNR and mDNS.
+- name: Seed the host files of earlier releases
+  hosts: all
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Install the systemd resolver
+      ansible.builtin.apt:
+        name: systemd-resolved
+        state: present
+
+    - name: Create the resolver drop-in directory
+      ansible.builtin.file:
+        path: /etc/systemd/resolved.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Enable multicast resolution before convergence
+      ansible.builtin.copy:
+        dest: /etc/systemd/resolved.conf.d/10-molecule-multicast.conf
+        mode: "0644"
+        content: |
+          [Resolve]
+          LLMNR=yes
+          MulticastDNS=yes
+
+    - name: Start the unconverged resolver
+      ansible.builtin.systemd_service:
+        name: systemd-resolved
+        masked: false
+        state: restarted
+
+    - name: Write the stale sysctl baseline
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/90-frameworks-baseline.conf
+        mode: "0644"
+        content: |
+          net.ipv4.ip_local_port_range = 10000 65535
+
+    - name: Write the operator-changed edge tune file
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/frameworks-edge.conf
+        mode: "0644"
+        content: |
+          # Frameworks Edge recommended network tuning
+          net.core.rmem_max = 16777216
+          net.ipv4.ip_local_port_range = 10000 65535
+          # operator addition
+          net.core.somaxconn = 8192
+
+    - name: Write the host profile drop-in and path unit
+      ansible.builtin.copy:
+        dest: "{{ item }}"
+        mode: "0644"
+        content: "# host profile\n"
+      loop:
+        - /etc/sysctl.d/92-frameworks-edge-host-profile.conf
+        - /etc/systemd/system/frameworks-host-profile.path
+
+    - name: Load the stale source-port range
+      ansible.builtin.command:
+        argv: [sysctl, -w, net.ipv4.ip_local_port_range=10000 65535]
+      changed_when: true

@@ -27,9 +27,14 @@ node_tuning_snapd_units:
   - snapd.seeded.service
 
 # Core sysctl baseline. Keys are sysctl names, values are sysctl values.
-# Applied via /etc/sysctl.d/90-frameworks-baseline.conf + `sysctl --system`.
-# The late prefix intentionally wins over distro defaults such as Arch's
+# Written to /etc/sysctl.d/90-frameworks-baseline.conf; a key whose running
+# value differs is set at runtime (tasks/sysctl.yml). The late prefix
+# intentionally wins over distro defaults such as Arch's
 # /usr/lib/sysctl.d/50-default.conf.
+#
+# These defaults are the only source of the host baseline values: the edge
+# role, `frameworks edge tune` and the macOS edge compose file read them
+# (cli/internal/hostbaseline).
 node_tuning_sysctl_core:
   net.core.somaxconn: 16384
   net.core.netdev_max_backlog: 16384
@@ -68,8 +73,8 @@ node_tuning_sysctl_edge:
   net.core.default_qdisc: fq
   net.ipv4.tcp_congestion_control: bbr
 
-# Docker-based Molecule can read these namespaced values but may keep the
-# container runtime defaults even after sysctl --system succeeds.
+# Docker-based Molecule can read these values but keeps the container runtime
+# defaults even after a write succeeds.
 node_tuning_container_runtime_sysctl_exceptions:
   - net.core.rmem_max
   - net.core.wmem_max
@@ -82,6 +87,43 @@ node_tuning_limits:
   - { domain: "*", type: hard, item: nproc, value: 65535 }
   - { domain: "root", type: soft, item: nofile, value: 1048576 }
   - { domain: "root", type: hard, item: nofile, value: 1048576 }
+
+# Host files earlier FrameWorks releases wrote. tasks/obsolete.yml removes
+# every one that exists, stopping and disabling a systemd unit first, the way
+# dpkg removes an obsolete conffile. Entries stay forever, because a host can
+# skip any number of releases; a basename may be a glob.
+#   frameworks-edge.conf (sysctl.d, limits.d): `frameworks edge tune --write`
+#     before it applied the baseline; sorting after 90-, it overrode
+#     rmem/wmem_max, somaxconn and the source-port range.
+#   10-/20-frameworks-*.conf: the first node_tuning names, which lost the sort
+#     to distro defaults.
+#   92-frameworks-edge-host-profile.conf, frameworks-host-profile.{path,service},
+#     the helper and its .host-profile-* sentinels, its status directory and
+#     both Helmsman spool directories: the withdrawn edge host profile helper.
+node_tuning_obsolete_files:
+  - /etc/sysctl.d/frameworks-edge.conf
+  - /etc/security/limits.d/frameworks-edge.conf
+  - /etc/sysctl.d/10-frameworks-baseline.conf
+  - /etc/sysctl.d/20-frameworks-edge.conf
+  - /etc/sysctl.d/92-frameworks-edge-host-profile.conf
+  - /etc/systemd/system/frameworks-host-profile.path
+  - /etc/systemd/system/frameworks-host-profile.service
+  - /usr/local/libexec/frameworks/frameworks-host-profile
+  - /usr/local/libexec/frameworks/.host-profile-*
+  - /var/lib/frameworks/host-profile
+  - /opt/frameworks/edge/state/host-profile
+  - /var/lib/frameworks/helmsman/host-profile
+
+# Obsolete files an operator may have edited, with the SHA-1 of every content
+# a FrameWorks release wrote there. Any other content is kept beside the
+# removed file as <path>.frameworks-bak, a name neither sysctl nor pam_limits
+# loads.
+node_tuning_obsolete_preserve_modified:
+  /etc/sysctl.d/frameworks-edge.conf:
+    - 07efc64fb68b3841066d45a8f713cd9df09a4dfb
+    - a25936a63acd39baf03facb08fa8c9778781d697
+  /etc/security/limits.d/frameworks-edge.conf:
+    - 0141e36d3fa50a00d5be98fb62c2a2c8a97fde3f
 
 # Time sync. Platform (core profile) hosts run chrony from the managed
 # templates/chrony.conf.j2; edge nodes keep their own time sync.

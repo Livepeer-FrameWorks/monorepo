@@ -1,4 +1,12 @@
 ---
+# Writes the baseline drop-ins, then sets at runtime exactly the baseline keys
+# whose running value differs. Nothing else is reloaded: `sysctl --system`
+# would also re-apply every other package's and operator's drop-in. A key a
+# drop-in sorting after ours sets belongs to that file's owner (yugabyte's
+# 99-yugabyte.conf sets vm.swappiness), so it is neither compared nor set.
+# The probe runs in check mode too, so a correct file whose values were never
+# loaded is drift in a check-mode plan.
+
 - name: Node_tuning | write core sysctl baseline
   ansible.builtin.template:
     src: sysctl_10-frameworks-baseline.conf.j2
@@ -6,7 +14,6 @@
     owner: root
     group: root
     mode: "0644"
-  register: sysctl_core
 
 - name: Node_tuning | write edge sysctl additions
   ansible.builtin.template:
@@ -16,33 +23,82 @@
     group: root
     mode: "0644"
   when: node_tuning_profile == "edge"
-  register: sysctl_edge
-
-- name: Node_tuning | remove stale early core sysctl file
-  ansible.builtin.file:
-    path: /etc/sysctl.d/10-frameworks-baseline.conf
-    state: absent
-  register: sysctl_core_removed
-
-- name: Node_tuning | remove stale early edge sysctl file
-  ansible.builtin.file:
-    path: /etc/sysctl.d/20-frameworks-edge.conf
-    state: absent
-  register: sysctl_edge_removed_old
 
 - name: Node_tuning | remove stale edge sysctl on core nodes
   ansible.builtin.file:
     path: /etc/sysctl.d/91-frameworks-edge.conf
     state: absent
   when: node_tuning_profile != "edge"
-  register: sysctl_edge_removed
 
-- name: Node_tuning | reload sysctl
-  ansible.builtin.command: sysctl --system
+- name: Node_tuning | expected sysctl map
+  ansible.builtin.set_fact:
+    node_tuning_expected_sysctl: >-
+      {{
+        node_tuning_sysctl_core_effective
+        | combine((node_tuning_profile == 'edge') | ternary(node_tuning_sysctl_edge, {}))
+      }}
+
+# systemd-sysctl and `sysctl --system` read these directories in file-name
+# order (a name in an earlier directory masks the same name in a later one)
+# and /etc/sysctl.conf last. Obsolete files are left out: obsolete.yml removes
+# them, and in check mode they are still on disk.
+# POSIX sh (no pipefail) so it runs on every Linux family; an unreadable file
+# only drops its keys, which keeps them compared.
+- name: Node_tuning | sysctl keys later drop-ins set # noqa: risky-shell-pipe
+  ansible.builtin.shell: |
+    set -eu
+    {
+      for dir in /etc/sysctl.d /run/sysctl.d /usr/local/lib/sysctl.d /usr/lib/sysctl.d /lib/sysctl.d; do
+        [ -d "$dir" ] || continue
+        for file in "$dir"/*.conf; do
+          [ -f "$file" ] && echo "$file"
+        done
+      done | LC_ALL=C awk -F/ -v skip="$NODE_TUNING_SKIP" '
+        BEGIN { n = split(skip, s, " "); for (i = 1; i <= n; i++) skipped[s[i]] = 1 }
+        !($0 in skipped) && $NF > "90-frameworks-baseline.conf" && $NF != "91-frameworks-edge.conf"'
+      [ -f /etc/sysctl.conf ] && echo /etc/sysctl.conf || true
+    } | while read -r file; do
+      sed -n 's/^[[:space:]]*-\{0,1\}\([A-Za-z0-9_./-]*\)[[:space:]]*=.*/\1/p' "$file"
+    done | LC_ALL=C sort -u
+  environment:
+    NODE_TUNING_SKIP: "{{ node_tuning_obsolete_files | select('match', '^/etc/sysctl\\.d/') | join(' ') }}"
+  register: node_tuning_sysctl_overridden
   changed_when: false
-  when: >-
-    sysctl_core.changed
-    or (sysctl_edge is defined and sysctl_edge.changed)
-    or sysctl_core_removed.changed
-    or sysctl_edge_removed_old.changed
-    or (sysctl_edge_removed is defined and sysctl_edge_removed.changed)
+  check_mode: false
+
+- name: Node_tuning | baseline keys compared at runtime
+  ansible.builtin.set_fact:
+    node_tuning_runtime_sysctl: >-
+      {{
+        node_tuning_expected_sysctl
+        | dict2items
+        | rejectattr('key', 'in', node_tuning_sysctl_overridden.stdout_lines)
+        | rejectattr('key', 'in',
+            node_tuning_container_runtime_sysctl_exceptions
+            if (ansible_facts['virtualization_type'] | default('')) in ['docker', 'container', 'containerd', 'podman']
+            else [])
+        | items2dict
+      }}
+
+# Prints "key<TAB>running<TAB>baseline" for every key whose running value
+# differs. A key the kernel does not expose here (a host-only key inside a
+# container) is skipped.
+- name: Report host baseline runtime drift
+  ansible.builtin.shell: |
+    set -eu
+    {% for key, value in node_tuning_runtime_sysctl | dictsort %}
+    f=/proc/sys/{{ key | replace('.', '/') }}
+    if [ -r "$f" ]; then
+      cur=$(tr -s ' \t' '  ' < "$f")
+      [ "$cur" = {{ value | string | quote }} ] || printf '%s\t%s\t%s\n' {{ key | quote }} "$cur" {{ value | string | quote }}
+    fi
+    {% endfor %}
+  register: node_tuning_runtime_drift
+  changed_when: node_tuning_runtime_drift.stdout | trim | length > 0
+  check_mode: false
+
+- name: Node_tuning | set drifted baseline sysctls at runtime
+  ansible.builtin.command:
+    argv: [sysctl, -w, "{{ (item.split('\t'))[0] }}={{ (item.split('\t'))[2] }}"]
+  loop: "{{ node_tuning_runtime_drift.stdout_lines }}"
+  changed_when: true

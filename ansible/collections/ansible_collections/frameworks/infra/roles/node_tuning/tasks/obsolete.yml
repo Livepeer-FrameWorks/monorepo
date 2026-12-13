@@ -1,0 +1,69 @@
+---
+# Removes the host files earlier releases wrote (node_tuning_obsolete_files)
+# before the baseline is written, so none of them overrides a baseline value.
+# A systemd unit is stopped and disabled before its file goes, and units are
+# reloaded only when a unit file was removed.
+
+- name: Node_tuning | find obsolete host files
+  ansible.builtin.find:
+    paths: "{{ item | dirname }}"
+    patterns: "{{ item | basename }}"
+    file_type: any
+    hidden: true
+  loop: "{{ node_tuning_obsolete_files }}"
+  register: node_tuning_obsolete_found
+  check_mode: false
+
+- name: Node_tuning | obsolete host files present
+  ansible.builtin.set_fact:
+    node_tuning_obsolete_present: >-
+      {{ node_tuning_obsolete_found.results | map(attribute='files') | flatten
+         | map(attribute='path') | unique | sort }}
+
+- name: Node_tuning | obsolete systemd units present
+  ansible.builtin.set_fact:
+    node_tuning_obsolete_units: >-
+      {{ node_tuning_obsolete_present
+         | select('match', '^/etc/systemd/system/[^/]+\.(path|service|socket|timer)$') | list }}
+
+- name: Node_tuning | stop and disable obsolete units
+  ansible.builtin.systemd_service:
+    name: "{{ item | basename }}"
+    state: stopped
+    enabled: false
+  loop: "{{ node_tuning_obsolete_units }}"
+
+- name: Node_tuning | read obsolete files an operator may have edited
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha1
+  loop: "{{ node_tuning_obsolete_present | select('in', node_tuning_obsolete_preserve_modified) | list }}"
+  register: node_tuning_obsolete_editable
+  check_mode: false
+
+- name: Node_tuning | keep an edited obsolete file beside it
+  ansible.builtin.copy:
+    src: "{{ item.item }}"
+    dest: "{{ item.item }}.frameworks-bak"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ node_tuning_obsolete_editable.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stat.checksum | default('') not in node_tuning_obsolete_preserve_modified[item.item]
+
+- name: Node_tuning | remove obsolete host files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop: "{{ node_tuning_obsolete_present }}"
+  register: node_tuning_obsolete_removed
+
+- name: Node_tuning | reload units after removing obsolete units
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when:
+    - node_tuning_obsolete_units | length > 0
+    - node_tuning_obsolete_removed is changed

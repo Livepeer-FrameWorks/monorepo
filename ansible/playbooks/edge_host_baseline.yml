@@ -1,0 +1,16 @@
+---
+# The edge role's host baseline alone, for a self-hosted container edge whose
+# stack `edge init` rendered (`sudo frameworks edge tune --write`, local
+# connection). The tasks are the ones `edge provision` runs as part of the
+# edge role.
+- name: Apply the edge host baseline
+  hosts: all
+  # The CLI runs as root already (edge_become false); any other caller
+  # escalates.
+  become: "{{ edge_become | default(true) }}"
+  gather_facts: true
+  tasks:
+    - name: Edge host baseline
+      ansible.builtin.import_role:
+        name: frameworks.infra.edge
+        tasks_from: host_baseline.yml

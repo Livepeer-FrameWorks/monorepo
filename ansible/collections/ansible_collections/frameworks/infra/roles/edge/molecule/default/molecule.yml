@@ -28,6 +28,10 @@ provisioner:
     group_vars:
       all:
         edge_mode: native
+        # A platform-managed edge: the fleet OS policy runs with the host
+        # baseline. verify.yml applies the host baseline as a self-hosted
+        # operator's machine too.
+        edge_host_policy: managed
         edge_node_id: molecule-edge
         edge_domain: edge.molecule.local
         edge_acme_email: ops@molecule.local

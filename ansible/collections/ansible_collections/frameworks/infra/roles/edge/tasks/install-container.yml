@@ -216,14 +216,34 @@
 
 # compose_stack renders the compose file; a different file (a new image
 # digest, env layout, or volume) recreates the edge container on apply.
-# prepare.yml read the deployed file.
+# prepare.yml read the deployed file. The macOS edge-tuning oneshot is its own
+# service: Compose reruns only that service when its sysctl command changes,
+# so that change is host baseline drift and leaves the edge container (and
+# media) running. A changed namespaced sysctl of the edge service itself
+# still recreates it.
 - name: Detect edge compose file drift
   ansible.builtin.debug:
     msg: The edge compose file differs from the deployed one
   changed_when: >-
-    (edge_existing_compose_file.content | default('') | b64decode)
-    != lookup('ansible.builtin.template', 'compose.yml.j2')
+    edge_compose_deployed.services | default({}) | dict2items | rejectattr('key', 'eq', 'edge-tuning') | items2dict
+    != edge_compose_rendered.services | default({}) | dict2items | rejectattr('key', 'eq', 'edge-tuning') | items2dict
+    or edge_compose_deployed | dict2items | rejectattr('key', 'eq', 'services') | items2dict
+    != edge_compose_rendered | dict2items | rejectattr('key', 'eq', 'services') | items2dict
+  vars:
+    edge_compose_deployed: "{{ (edge_existing_compose_file.content | default('') | b64decode | from_yaml) | default({}, true) }}"
+    edge_compose_rendered: "{{ lookup('ansible.builtin.template', 'compose.yml.j2') | from_yaml }}"
   notify: edge container recreate
+
+- name: Report edge host tuning drift
+  ansible.builtin.debug:
+    msg: The macOS edge-tuning oneshot would rerun with node_tuning's sysctl values
+  changed_when: >-
+    (edge_compose_deployed.services | default({}))['edge-tuning'] | default({})
+    != (edge_compose_rendered.services | default({}))['edge-tuning'] | default({})
+  vars:
+    edge_compose_deployed: "{{ (edge_existing_compose_file.content | default('') | b64decode | from_yaml) | default({}, true) }}"
+    edge_compose_rendered: "{{ lookup('ansible.builtin.template', 'compose.yml.j2') | from_yaml }}"
+  when: edge_container_flavor | default('linux') == 'darwin'
 
 - name: Delegate to compose_stack for edge
   ansible.builtin.include_role:

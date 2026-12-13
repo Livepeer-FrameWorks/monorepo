@@ -1,0 +1,42 @@
+---
+# Asserts the host carries the edge host baseline as node_tuning declares it:
+# the canonical drop-ins, no obsolete file of an earlier release, every
+# running baseline sysctl at its value, the user-modified frameworks-edge.conf
+# that prepare.yml seeded kept as .frameworks-bak, and no LLMNR or mDNS
+# listener. host_baseline_when names the run being checked.
+- name: "Read node_tuning defaults: {{ host_baseline_when }}"
+  ansible.builtin.include_vars:
+    file: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}/../node_tuning/defaults/main.yml"
+    name: edge_molecule_node_tuning
+
+- name: "Read the host baseline state: {{ host_baseline_when }}"
+  ansible.builtin.shell: |
+    set -u
+    for f in /etc/sysctl.d/90-frameworks-baseline.conf /etc/sysctl.d/91-frameworks-edge.conf \
+             /etc/security/limits.d/10-frameworks-baseline.conf /etc/systemd/resolved.conf.d/70-frameworks-unicast.conf \
+             /etc/sysctl.d/frameworks-edge.conf.frameworks-bak; do
+      [ -f "$f" ] || echo "missing $f"
+    done
+    for f in {{ edge_molecule_node_tuning.node_tuning_obsolete_files | join(' ') }}; do
+      [ -e "$f" ] && echo "obsolete $f"
+    done
+    {% for key, value in (edge_molecule_node_tuning.node_tuning_sysctl_core | combine(edge_molecule_node_tuning.node_tuning_sysctl_edge)) | dictsort %}
+    {% if key not in edge_molecule_node_tuning.node_tuning_container_runtime_sysctl_exceptions %}
+    f=/proc/sys/{{ key | replace('.', '/') }}
+    if [ -r "$f" ]; then
+      cur=$(tr -s ' \t' '  ' < "$f")
+      [ "$cur" = {{ value | string | quote }} ] || echo "sysctl {{ key }} running $cur, baseline {{ value }}"
+    fi
+    {% endif %}
+    {% endfor %}
+    ss -H -lntu | grep -E ':(5353|5355)\s' | sed 's/^/listener /'
+    true
+  args:
+    executable: /bin/bash
+  register: edge_host_baseline_state
+  changed_when: false
+
+- name: "Assert the host carries the edge host baseline: {{ host_baseline_when }}"
+  ansible.builtin.assert:
+    that: edge_host_baseline_state.stdout | trim | length == 0
+    fail_msg: "{{ edge_host_baseline_state.stdout_lines }}"
