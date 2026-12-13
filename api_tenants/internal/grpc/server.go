@@ -435,7 +435,7 @@ func (s *QuartermasterServer) ValidateTenant(ctx context.Context, req *quarterma
 	// Get billing info via Purser gRPC (cross-service API call, not DB join)
 	var billingModel, collectionProvider, tierName string
 	var isSuspended, isBalanceNegative, billingStatusUnavailable bool
-	var collectionReady bool
+	var collectionReady, accountUnverified bool
 	var billingReadAt *timestamppb.Timestamp
 
 	if s.tenantAdmission != nil {
@@ -454,6 +454,7 @@ func (s *QuartermasterServer) ValidateTenant(ctx context.Context, req *quarterma
 			collectionProvider = billingStatus.CollectionProvider
 			tierName = billingStatus.TierName
 			billingReadAt = billingStatus.GetReadAt()
+			accountUnverified = billingStatus.GetAccountUnverified()
 		}
 	} else {
 		billingStatusUnavailable = true
@@ -474,6 +475,7 @@ func (s *QuartermasterServer) ValidateTenant(ctx context.Context, req *quarterma
 		CollectionProvider:       collectionProvider,
 		TierName:                 tierName,
 		BillingReadAt:            billingReadAt,
+		AccountUnverified:        accountUnverified,
 	}, nil
 }
 
