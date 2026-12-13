@@ -143,8 +143,10 @@ func (p *FoghornPool) GetOrCreate(clusterID, addr string) (*GRPCClient, error) {
 	return client, nil
 }
 
+// AllowInsecure admits plaintext only when no CA is configured; a pool with
+// the internal CA verifies its peers with it either way.
 func (p *FoghornPool) serverName(addr string) string {
-	if p.config.AllowInsecure {
+	if p.config.AllowInsecure && p.config.CACertFile == "" {
 		return p.config.ServerName
 	}
 	if grpcutil.AddrIsFQDN(addr) && !isInternalFoghornAddr(addr) {
@@ -164,9 +166,6 @@ func (p *FoghornPool) serverName(addr string) string {
 }
 
 func (p *FoghornPool) caCertFile(addr string) string {
-	if p.config.AllowInsecure {
-		return ""
-	}
 	if grpcutil.AddrIsFQDN(addr) && !isInternalFoghornAddr(addr) {
 		return ""
 	}

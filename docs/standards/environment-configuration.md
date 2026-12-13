@@ -309,7 +309,6 @@ These are real operator-owned inputs that should stay covered by env examples an
 - `NAVIGATOR_GOOGLE_TRUST_EAB_KID`
 - `NAVIGATOR_GOOGLE_TRUST_EAB_HMAC_KEY`
 - `FEDERATION_ENABLED`
-- `FEDERATION_ALLOW_INSECURE_DEV` (isolated development only)
 - `RERANKER_API_URL`
 - `TURNSTILE_FAIL_OPEN`
 - `QUARTERMASTER_GRPC_TLS_SERVER_NAME`

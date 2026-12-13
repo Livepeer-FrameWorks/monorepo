@@ -180,8 +180,7 @@ type Foghorn struct {
 
 	PlaybackWebhookAllowPrivateDestinations bool `env:"PLAYBACK_WEBHOOK_ALLOW_PRIVATE_DESTINATIONS" default:"false" desc:"Lets playback-auth webhook calls connect to private (RFC 1918 / ULA) addresses, so an isolated staging or development cluster can authorize playback against a receiver on its own network. It never opens the platform itself: loopback, link-local, cloud metadata, the host's own addresses, and mesh-routed addresses stay blocked. Must match Commodore's setting. Never set it on a cluster that serves untrusted tenants." introduced:"v0.3.11"`
 
-	FederationEnabled          string `env:"FEDERATION_ENABLED" default:"false" desc:"Enables cross-cluster federation when exactly true; any other value leaves it off. Requires Quartermaster, an active platform-official cluster, Redis, and authenticated TLS." introduced:"v0.3.0"`
-	FederationAllowInsecureDev bool   `env:"FEDERATION_ALLOW_INSECURE_DEV" default:"false" desc:"Allows federation together with GRPC_ALLOW_INSECURE. Isolated development only." introduced:"v0.3.0"`
+	FederationEnabled string `env:"FEDERATION_ENABLED" default:"false" desc:"Enables cross-cluster federation when exactly true; any other value leaves it off. Requires Quartermaster, an active platform-official cluster, Redis, and the internal CA with this node's leaf (GRPC_TLS_CA_PATH, GRPC_TLS_CERT_PATH, GRPC_TLS_KEY_PATH)." introduced:"v0.3.0"`
 
 	CPUWeight       int `env:"CPU_WEIGHT" default:"500" desc:"Load balancer CPU score weight. The five balancer weights apply only when all are greater than 0." introduced:"v0.3.0"`
 	RAMWeight       int `env:"RAM_WEIGHT" default:"500" desc:"Load balancer memory score weight." introduced:"v0.3.0"`

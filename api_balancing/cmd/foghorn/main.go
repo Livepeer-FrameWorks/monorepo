@@ -102,6 +102,27 @@ func federationFoghornPoolConfig(serviceToken string, logger logging.Logger, all
 	}
 }
 
+// federationIdentityMaterialError reports what a federating Foghorn lacks.
+// Peers admit a PeerChannel only from a caller whose internal-CA leaf names a
+// node serving the claimed cluster, so this Foghorn needs that leaf to dial
+// them and the CA to verify theirs, whatever GRPC_ALLOW_INSECURE says.
+func federationIdentityMaterialError(caPath, certPath, keyPath string) error {
+	var missing []string
+	for _, setting := range []struct{ name, value string }{
+		{"GRPC_TLS_CA_PATH", caPath},
+		{"GRPC_TLS_CERT_PATH", certPath},
+		{"GRPC_TLS_KEY_PATH", keyPath},
+	} {
+		if strings.TrimSpace(setting.value) == "" {
+			missing = append(missing, setting.name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("missing %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
 // newServiceCache binds cache activity to a fixed namespace. Cache hooks
 // receive the full lookup key, which can be a publishing credential or client
 // address and must never become a Prometheus label.
@@ -1112,8 +1133,8 @@ func main() {
 				"is_platform_official": cluster.GetIsPlatformOfficial(),
 			}).Fatal("FEDERATION_ENABLED is restricted to active platform-operated Foghorn clusters")
 		}
-		if cfg.AllowInsecure && !cfg.FederationAllowInsecureDev {
-			logger.Fatal("FEDERATION_ENABLED requires authenticated TLS; FEDERATION_ALLOW_INSECURE_DEV is permitted only for isolated development")
+		if err := federationIdentityMaterialError(cfg.CAPath, cfg.CertPath, cfg.KeyPath); err != nil {
+			logger.WithError(err).Fatal("FEDERATION_ENABLED requires this node's internal-CA identity")
 		}
 	}
 	var federationServer *federation.FederationServer

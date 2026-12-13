@@ -48,10 +48,16 @@ func TestFoghornPoolServerNameForManagedTLS(t *testing.T) {
 			want: "foghorn.media-us-1.frameworks.network",
 		},
 		{
-			name: "insecure does not default",
-			cfg:  PoolConfig{CACertFile: "/etc/frameworks/pki/ca.crt", AllowInsecure: true},
+			name: "insecure without a CA does not default",
+			cfg:  PoolConfig{AllowInsecure: true},
 			addr: "foghorn.internal:18019",
 			want: "",
+		},
+		{
+			name: "insecure with a CA verifies the internal name",
+			cfg:  PoolConfig{CACertFile: "/etc/frameworks/pki/ca.crt", AllowInsecure: true},
+			addr: "foghorn-b:18019",
+			want: defaultInternalServerName,
 		},
 		{
 			name: "development plaintext default",
@@ -114,10 +120,10 @@ func TestFoghornPoolCAFileForManagedTLS(t *testing.T) {
 			want: "",
 		},
 		{
-			name: "insecure never carries CA",
+			name: "insecure with a CA still verifies with it",
 			cfg:  PoolConfig{CACertFile: "/etc/frameworks/pki/ca.crt", AllowInsecure: true},
 			addr: "foghorn.internal:18019",
-			want: "",
+			want: "/etc/frameworks/pki/ca.crt",
 		},
 	}
 
@@ -131,5 +137,32 @@ func TestFoghornPoolCAFileForManagedTLS(t *testing.T) {
 				t.Fatalf("caCertFile(%q) = %q, want %q", tc.addr, got, tc.want)
 			}
 		})
+	}
+}
+
+// GRPC_ALLOW_INSECURE admits plaintext only where no TLS material is
+// configured. A Foghorn with the internal CA and its leaf presents that leaf
+// to peers either way: federation authenticates the caller by it.
+func TestFoghornPoolPresentsLeafWheneverTheCAIsConfigured(t *testing.T) {
+	t.Parallel()
+
+	for _, allowInsecure := range []bool{false, true} {
+		pool := NewPool(PoolConfig{
+			AllowInsecure:  allowInsecure,
+			CACertFile:     "/etc/frameworks/pki/ca.crt",
+			ClientCertFile: "/etc/frameworks/pki/services/foghorn/tls.crt",
+			ClientKeyFile:  "/etc/frameworks/pki/services/foghorn/tls.key",
+		})
+		cert, key := pool.clientCertFile("foghorn-b:18019"), pool.clientKeyFile("foghorn-b:18019")
+		pool.Close()
+		if cert != "/etc/frameworks/pki/services/foghorn/tls.crt" || key != "/etc/frameworks/pki/services/foghorn/tls.key" {
+			t.Fatalf("AllowInsecure=%t: peer dial presents cert=%q key=%q, want the node leaf", allowInsecure, cert, key)
+		}
+	}
+
+	pool := NewPool(PoolConfig{AllowInsecure: true})
+	defer pool.Close()
+	if cert := pool.clientCertFile("foghorn-b:18019"); cert != "" {
+		t.Fatalf("plaintext development pool presents cert %q", cert)
 	}
 }

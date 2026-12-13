@@ -40314,8 +40314,7 @@ Read by `api_balancing/cmd/foghorn`.
 | `BRAND_DOMAIN` | string | `frameworks.network` |  | v0.3.0 | Platform root domain for cluster-scoped Foghorn, edge, telemetry, and certificate host names. |
 | `ACME_EMAIL` | string |  |  | v0.3.0 | Contact email sent to edge nodes in their site configuration for ACME certificate issuance. |
 | `PLAYBACK_WEBHOOK_ALLOW_PRIVATE_DESTINATIONS` | boolean | `false` |  | v0.3.11 | Lets playback-auth webhook calls connect to private (RFC 1918 / ULA) addresses, so an isolated staging or development cluster can authorize playback against a receiver on its own network. It never opens the platform itself: loopback, link-local, cloud metadata, the host's own addresses, and mesh-routed addresses stay blocked. Must match Commodore's setting. Never set it on a cluster that serves untrusted tenants. |
-| `FEDERATION_ENABLED` | string | `false` |  | v0.3.0 | Enables cross-cluster federation when exactly true; any other value leaves it off. Requires Quartermaster, an active platform-official cluster, Redis, and authenticated TLS. |
-| `FEDERATION_ALLOW_INSECURE_DEV` | boolean | `false` |  | v0.3.0 | Allows federation together with GRPC_ALLOW_INSECURE. Isolated development only. |
+| `FEDERATION_ENABLED` | string | `false` |  | v0.3.0 | Enables cross-cluster federation when exactly true; any other value leaves it off. Requires Quartermaster, an active platform-official cluster, Redis, and the internal CA with this node's leaf (GRPC_TLS_CA_PATH, GRPC_TLS_CERT_PATH, GRPC_TLS_KEY_PATH). |
 | `CPU_WEIGHT` | integer | `500` |  | v0.3.0 | Load balancer CPU score weight. The five balancer weights apply only when all are greater than 0. |
 | `RAM_WEIGHT` | integer | `500` |  | v0.3.0 | Load balancer memory score weight. |
 | `BANDWIDTH_WEIGHT` | integer | `1000` |  | v0.3.0 | Load balancer bandwidth score weight. |

@@ -4931,14 +4931,7 @@
           "type": "string",
           "default": "false",
           "introduced": "v0.3.0",
-          "description": "Enables cross-cluster federation when exactly true; any other value leaves it off. Requires Quartermaster, an active platform-official cluster, Redis, and authenticated TLS."
-        },
-        {
-          "key": "FEDERATION_ALLOW_INSECURE_DEV",
-          "type": "boolean",
-          "default": "false",
-          "introduced": "v0.3.0",
-          "description": "Allows federation together with GRPC_ALLOW_INSECURE. Isolated development only."
+          "description": "Enables cross-cluster federation when exactly true; any other value leaves it off. Requires Quartermaster, an active platform-official cluster, Redis, and the internal CA with this node's leaf (GRPC_TLS_CA_PATH, GRPC_TLS_CERT_PATH, GRPC_TLS_KEY_PATH)."
         },
         {
           "key": "CPU_WEIGHT",
