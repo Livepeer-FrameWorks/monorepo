@@ -1,6 +1,7 @@
 package placement
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ func TestCapacityPreviewWireBindsScopeAndRejectsSourceClaims(t *testing.T) {
 	for _, scenario := range []string{"tenant", "cell", "clusters", "verb", "protocol", "stream", "expired", "future", "long lease", "source", "presence", "price", "foreign candidate", "duplicate", "unknown field", "missing consent", "extra consent", "unknown consent"} {
 		t.Run(scenario, func(t *testing.T) {
 			query, response := capacityWireFixture()
+			var reason string
 			switch scenario {
 			case "missing consent":
 				response.ClusterConsents = nil
@@ -33,8 +35,10 @@ func TestCapacityPreviewWireBindsScopeAndRejectsSourceClaims(t *testing.T) {
 				response.TenantId = "foreign"
 			case "cell":
 				response.ControlCellId = "foreign"
+				reason = "scope differs"
 			case "clusters":
 				response.ClusterIds = nil
+				reason = "cluster census differs"
 			case "verb":
 				response.Verb = placementpb.Verb_VERB_INGEST
 			case "protocol":
@@ -43,12 +47,16 @@ func TestCapacityPreviewWireBindsScopeAndRejectsSourceClaims(t *testing.T) {
 				response.InternalName = "other"
 			case "expired":
 				response.ExpiresAt = timestamppb.New(testNow)
+				reason = "expired"
 			case "future":
 				response.ObservedAt = timestamppb.New(testNow.Add(time.Second))
+				reason = "receiver clock"
 			case "long lease":
 				response.ExpiresAt = timestamppb.New(testNow.Add(time.Minute))
+				reason = "lease exceeds"
 			case "source":
 				response.Candidates[0].SourceFeasible = true
+				reason = "candidate includes source or pricing evidence"
 			case "presence":
 				response.Candidates[0].Presence = placementpb.Presence_PRESENCE_PRESENT
 			case "price":
@@ -60,8 +68,12 @@ func TestCapacityPreviewWireBindsScopeAndRejectsSourceClaims(t *testing.T) {
 			case "unknown field":
 				response.ProtoReflect().SetUnknown([]byte{0xa0, 0x06, 0x01})
 			}
-			if _, err := DecodeCapacityPreviewObservation(query, response, testNow); err == nil {
+			_, err := DecodeCapacityPreviewObservation(query, response, testNow)
+			if err == nil {
 				t.Fatalf("accepted %s", scenario)
+			}
+			if reason != "" && !strings.Contains(err.Error(), reason) {
+				t.Fatalf("rejection = %v, want reason %q", err, reason)
 			}
 		})
 	}

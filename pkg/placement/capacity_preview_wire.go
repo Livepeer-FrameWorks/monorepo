@@ -57,38 +57,47 @@ func DecodeCapacityPreviewObservation(query *placementpb.CapacityPreviewQuery, r
 	if err := ValidateCapacityPreviewQuery(query); err != nil {
 		return CapacitySnapshot{}, err
 	}
-	invalid := fmt.Errorf("capacity preview observation is inconsistent")
 	if response == nil || proto.Size(response) > 8<<20 || len(response.GetCandidates()) > maxCandidates || now.IsZero() {
-		return CapacitySnapshot{}, invalid
+		return CapacitySnapshot{}, fmt.Errorf("capacity preview observation or receiver time is missing or out of bounds")
 	}
 	if err := rejectUnknownWire(response); err != nil {
 		return CapacitySnapshot{}, err
 	}
 	if response.GetTenantId() != query.GetTenantId() || response.GetControlCellId() != query.GetControlCellId() || response.GetVerb() != query.GetVerb() || response.GetProtocol() != query.GetProtocol() || response.GetInternalName() != query.GetInternalName() {
-		return CapacitySnapshot{}, invalid
+		return CapacitySnapshot{}, fmt.Errorf("capacity preview observation scope differs from the query")
 	}
 	requested, returned := slices.Clone(query.GetClusterIds()), slices.Clone(response.GetClusterIds())
 	slices.Sort(requested)
 	slices.Sort(returned)
 	if !slices.Equal(requested, returned) {
-		return CapacitySnapshot{}, invalid
+		return CapacitySnapshot{}, fmt.Errorf("capacity preview observation cluster census differs from the query")
 	}
 	if len(response.GetClusterConsents()) != len(requested) {
-		return CapacitySnapshot{}, invalid
+		return CapacitySnapshot{}, fmt.Errorf("capacity preview observation consent census differs from the query")
 	}
 	consents := make(map[string]*placementpb.CapacityConsent, len(requested))
 	for _, id := range requested {
 		consent := response.GetClusterConsents()[id]
 		if consent == nil || consent.GetRevision() > math.MaxInt64 {
-			return CapacitySnapshot{}, invalid
+			return CapacitySnapshot{}, fmt.Errorf("capacity preview observation is missing a valid cluster consent")
 		}
 		consents[id] = proto.CloneOf(consent)
 	}
 	stamp, expiry := response.GetObservedAt(), response.GetExpiresAt()
-	if stamp == nil || expiry == nil || !stamp.IsValid() || !expiry.IsValid() || stamp.AsTime().After(now) || !now.Before(expiry.AsTime()) || expiry.AsTime().After(stamp.AsTime().Add(30*time.Second)) {
-		return CapacitySnapshot{}, invalid
+	if stamp == nil || expiry == nil || !stamp.IsValid() || !expiry.IsValid() {
+		return CapacitySnapshot{}, fmt.Errorf("capacity preview observation has an invalid timestamp")
 	}
-	out := CapacitySnapshot{Complete: response.GetComplete(), ObservedAt: stamp.AsTime(), ExpiresAt: expiry.AsTime(), Consents: consents}
+	observedAt, expiresAt := stamp.AsTime(), expiry.AsTime()
+	if observedAt.After(now) {
+		return CapacitySnapshot{}, fmt.Errorf("capacity preview observation is %s ahead of the receiver clock", observedAt.Sub(now))
+	}
+	if !now.Before(expiresAt) {
+		return CapacitySnapshot{}, fmt.Errorf("capacity preview observation expired %s ago", now.Sub(expiresAt))
+	}
+	if expiresAt.After(observedAt.Add(30 * time.Second)) {
+		return CapacitySnapshot{}, fmt.Errorf("capacity preview observation lease exceeds 30s")
+	}
+	out := CapacitySnapshot{Complete: response.GetComplete(), ObservedAt: observedAt, ExpiresAt: expiresAt, Consents: consents}
 	verb := Serve
 	if query.GetVerb() == placementpb.Verb_VERB_INGEST {
 		verb = Ingest
@@ -96,8 +105,14 @@ func DecodeCapacityPreviewObservation(query *placementpb.CapacityPreviewQuery, r
 	seen := make(map[string]bool)
 	for _, wire := range response.GetCandidates() {
 		candidate, err := CandidateFromProto(wire, verb)
-		if err != nil || candidate.TenantID != query.GetTenantId() || !slices.Contains(requested, candidate.ClusterID) || candidate.NodeID == "" || seen[candidate.NodeID] || candidate.Presence != "" || candidate.SourceFeasible || wire.GetCommercialFacts() != nil {
-			return CapacitySnapshot{}, invalid
+		if err != nil {
+			return CapacitySnapshot{}, fmt.Errorf("capacity preview observation candidate is invalid: %w", err)
+		}
+		if candidate.TenantID != query.GetTenantId() || !slices.Contains(requested, candidate.ClusterID) || candidate.NodeID == "" || seen[candidate.NodeID] {
+			return CapacitySnapshot{}, fmt.Errorf("capacity preview observation candidate identity is missing, outside the query, or duplicated")
+		}
+		if candidate.Presence != "" || candidate.SourceFeasible || wire.GetCommercialFacts() != nil {
+			return CapacitySnapshot{}, fmt.Errorf("capacity preview observation candidate includes source or pricing evidence")
 		}
 		seen[candidate.NodeID] = true
 		if candidate.ExpiresAt.After(out.ExpiresAt) {
