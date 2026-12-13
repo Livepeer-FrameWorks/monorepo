@@ -158,7 +158,46 @@ func checkServerSource(t *testing.T, root string, allowed map[string]bool, path 
 	if calls(src, "grpc.KeepaliveParams(") || calls(src, "grpc.KeepaliveEnforcementPolicy(") {
 		t.Errorf("%s sets its own server keepalive option; grpcutil.NewServer owns it", rel)
 	}
+	if calls(src, "grpc.NewClient(") && !clientKeepaliveExempt[rel] && !usesClientKeepalive(src) {
+		t.Errorf("%s dials gRPC without a shared client keepalive; a peer that vanishes without closing its sockets keeps every RPC on that connection hanging until TCP gives up", rel)
+	}
 	return nil
+}
+
+// clientKeepaliveExempt lists dials this scan cannot see a keepalive on. The
+// Livepeer probe's connection lives for one bounded probe of a server outside
+// FrameWorks, which does not admit our ping rate. Helmsman's control client
+// takes ControlStreamKeepalive through controlKeepalive in endpoints.go, which
+// api_sidecar's endpoints_keepalive_test.go asserts.
+var clientKeepaliveExempt = map[string]bool{
+	"api_network_observer/internal/providers/livepeer/probe.go": true,
+	"api_sidecar/internal/control/client.go":                    true,
+}
+
+// usesClientKeepalive reports whether src applies one of this package's client
+// keepalives. Without one, gRPC neither pings nor sets TCP_USER_TIMEOUT, so a
+// connection to a silent peer stays READY, and keeps receiving RPCs, for the
+// many minutes TCP retransmission takes to give up.
+func usesClientKeepalive(src []byte) bool {
+	for _, helper := range []string{"grpcutil.ReplicaClientKeepalive(", "grpcutil.ReplicaTarget(", "grpcutil.ControlStreamKeepalive("} {
+		if calls(src, helper) {
+			return true
+		}
+	}
+	return false
+}
+
+// The client keepalive also sets TCP_USER_TIMEOUT to its Timeout, which is
+// what bounds a unary RPC whose request a silent peer never acknowledges: the
+// kernel drops the connection after Timeout and the next RPC goes to another
+// replica. A dial without keepalive leaves both at the operating system's
+// defaults.
+func TestReplicaClientKeepaliveDropsASilentPeerWithinHalfAMinute(t *testing.T) {
+	t.Parallel()
+	params := replicaClientKeepalive
+	if params.Timeout <= 0 || params.Time+params.Timeout > 45*time.Second {
+		t.Fatalf("replica keepalive detects a dead peer after %s+%s, want at most 45s", params.Time, params.Timeout)
+	}
 }
 
 // A replica client holds a health Watch open on every replica, idle while the

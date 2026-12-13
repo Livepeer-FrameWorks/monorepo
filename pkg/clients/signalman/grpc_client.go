@@ -99,6 +99,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 		config.GRPCAddr,
 		transport,
 		grpcutil.WithReconnectBackoff(),
+		grpcutil.ReplicaClientKeepalive(),
 		grpc.WithChainUnaryInterceptor(
 			authInterceptor(config.ServiceToken),
 			clients.FailsafeUnaryInterceptor("signalman", config.Logger, clients.WithRPCTimeout(config.Timeout)),

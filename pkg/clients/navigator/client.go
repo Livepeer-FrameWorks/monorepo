@@ -77,6 +77,7 @@ func NewClient(config Config) (*Client, error) {
 		config.Addr,
 		transport,
 		grpcutil.WithReconnectBackoff(),
+		grpcutil.ReplicaClientKeepalive(),
 		grpc.WithUnaryInterceptor(authInterceptor(config.ServiceToken)),
 	)
 	if err != nil {

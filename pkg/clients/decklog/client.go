@@ -67,7 +67,7 @@ func NewClient(cfg ClientConfig, logger logging.Logger) (*Client, error) {
 		return nil, fmt.Errorf("configure Decklog gRPC TLS: %w", err)
 	}
 	opts = append(opts, transport)
-	opts = append(opts, grpc.WithDefaultServiceConfig(RoundRobinServiceConfig))
+	opts = append(opts, grpc.WithDefaultServiceConfig(RoundRobinServiceConfig), grpcutil.ReplicaClientKeepalive())
 
 	// Connect to server
 	if cfg.Timeout > 0 {
@@ -172,7 +172,7 @@ func NewBatchedClient(cfg BatchedClientConfig, logger logging.Logger) (*BatchedC
 		return nil, fmt.Errorf("configure Decklog batched client TLS: %w", err)
 	}
 	opts = append(opts, transport)
-	opts = append(opts, grpc.WithDefaultServiceConfig(RoundRobinServiceConfig))
+	opts = append(opts, grpc.WithDefaultServiceConfig(RoundRobinServiceConfig), grpcutil.ReplicaClientKeepalive())
 
 	// Connect to server
 	if cfg.Timeout > 0 {

@@ -19,7 +19,6 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -200,7 +199,7 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 		// side blocks forever, the peer still reads as connected, and the first
 		// lifecycle broadcast after that is enqueued into a mailbox whose Send is
 		// already doomed. PermitWithoutStream is off; the stream is always open.
-		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second}),
+		grpcutil.ReplicaClientKeepalive(),
 		grpcutil.WithReconnectBackoff(),
 	}
 	opts = append(opts, replicaOpts...)

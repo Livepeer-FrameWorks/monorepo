@@ -430,7 +430,7 @@ func (p healthProbe) check(inst serviceInstance, proto string) error {
 		if err != nil {
 			return fmt.Errorf("gRPC TLS config for %s: %w", addr, err)
 		}
-		conn, err := grpc.NewClient(addr, transport, grpcutil.WithConnectParams(healthProbeTimeout))
+		conn, err := grpc.NewClient(addr, transport, grpcutil.WithConnectParams(healthProbeTimeout), grpcutil.ReplicaClientKeepalive())
 		if err != nil {
 			return fmt.Errorf("gRPC dial %s: %w", addr, err)
 		}
@@ -910,6 +910,7 @@ func (m *grpcWatchManager) watchGrpcInstance(ctx context.Context, inst serviceIn
 		addr,
 		transport,
 		grpcutil.WithConnectParams(dialTimeout),
+		grpcutil.ReplicaClientKeepalive(),
 	)
 	if err != nil {
 		logger.WithError(err).WithField("service", inst.serviceID).WithField("addr", addr).Debug("gRPC watch dial failed")

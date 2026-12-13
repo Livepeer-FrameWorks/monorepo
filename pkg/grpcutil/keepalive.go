@@ -37,11 +37,16 @@ func newServerWithEnforcement(enforcement keepalive.EnforcementPolicy, opts ...g
 	}, opts...)...)
 }
 
-// ReplicaClientKeepalive pings every connection that carries a stream, which
-// includes the health Watch that ReplicaServiceConfig keeps open on each
-// replica. A replica whose host dies without closing its sockets is then torn
-// down within Time+Timeout instead of holding the RPCs balanced onto it until
-// TCP gives up. Servers built by NewServer accept it.
+// ReplicaClientKeepalive is the keepalive of every FrameWorks client that
+// does not ride one long-lived control stream. It pings a connection that
+// carries a stream or an RPC, which includes the health Watch that
+// ReplicaServiceConfig keeps open on each replica, and gRPC sets the socket's
+// TCP_USER_TIMEOUT to Timeout, so a request a silent peer never acknowledges
+// drops the connection after Timeout. A peer whose host vanishes without
+// closing its sockets (a null route, a partition) is then torn down within
+// Time+Timeout of an open stream going quiet, or Timeout after an RPC is sent
+// to it, instead of holding the RPCs balanced onto it until TCP gives up many
+// minutes later. Servers built by NewServer accept it.
 func ReplicaClientKeepalive() grpc.DialOption {
 	return grpc.WithKeepaliveParams(replicaClientKeepalive)
 }
