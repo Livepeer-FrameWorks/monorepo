@@ -2057,6 +2057,21 @@ func viewerPlaybackTokenFromHTTPRequest(req *http.Request) string {
 	return ""
 }
 
+// refuseBlockedHTTPResolveReferrer reports whether the request's Origin or
+// Referer host is a blocklisted referrer host, refusing it the way USER_NEW
+// would.
+func refuseBlockedHTTPResolveReferrer(c *gin.Context, contentID, internalName, tenantID string) bool {
+	if triggerProcessor == nil {
+		return false
+	}
+	viewer := &ipcpb.ViewerConnectTrigger{
+		StreamName: internalName, SessionId: "resolve:" + contentID, Host: trustedClientIP(c),
+		RequestUrl: "viewer://" + contentID, Connector: triggers.ResolveHTTPConnector,
+	}
+	viewer.Origin, viewer.Referer = triggers.ResolveViewerHeaders(c.GetHeader("Origin"), c.GetHeader("Referer"))
+	return triggerProcessor.RefuseBlockedReferrer(c.Request.Context(), internalName, tenantID, viewer)
+}
+
 func enforceHTTPResolvePlaybackPolicy(ctx context.Context, req *sharedpb.ViewerEndpointRequest, internalName string) bool {
 	viewer := &ipcpb.ViewerConnectTrigger{
 		StreamName: internalName, SessionId: "resolve:" + req.GetContentId(), Host: req.GetViewerIp(),
@@ -2468,6 +2483,13 @@ func HandleGenericViewerPlayback(c *gin.Context) {
 		"content_id":   contentID,
 		"fixed_node":   resolution.FixedNode,
 	}).Info("Resolved content via unified resolution")
+
+	// The platform referrer blocklist covers public content too, so it runs
+	// before billing, playback policy and endpoint selection.
+	if refuseBlockedHTTPResolveReferrer(c, contentID, internalName, resolution.TenantId) {
+		respondPlaybackError(c, http.StatusForbidden, "PLAYBACK_ACCESS_DENIED", "Playback access denied", nil)
+		return
+	}
 
 	// Prepaid billing check (402)
 	var resolvedBilling *triggers.BillingStatus

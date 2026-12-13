@@ -114,7 +114,7 @@ func denyDecision(policyType, reason, detail string) *PlaybackDecision {
 func (p *Processor) enforcePlaybackPolicy(ctx context.Context, internalName string, marker streamContext, userNew *ipcpb.ViewerConnectTrigger) (string, error) {
 	// The platform blocklist applies to every stream, public ones included,
 	// so it runs before any policy can admit the viewer.
-	if p.refuseBlockedReferrer(ctx, internalName, marker.TenantID, userNew) {
+	if p.RefuseBlockedReferrer(ctx, internalName, marker.TenantID, userNew) {
 		return "false", nil
 	}
 	// A marked signed authority is the local source of truth. Consult it before
@@ -169,9 +169,11 @@ func (p *Processor) enforcePlaybackPolicy(ctx context.Context, internalName stri
 	return d.MistDecision(), nil
 }
 
-// refuseBlockedReferrer reports whether the viewer's Referer or Origin host is
-// a blocklisted referrer host, and logs and counts the refusal.
-func (p *Processor) refuseBlockedReferrer(ctx context.Context, internalName, tenantID string, userNew *ipcpb.ViewerConnectTrigger) bool {
+// RefuseBlockedReferrer reports whether the viewer's Referer or Origin host is
+// a blocklisted referrer host, and logs and counts the refusal. The HTTP
+// resolve path refuses through it too, so a blocked referrer is not handed an
+// endpoint that USER_NEW would refuse.
+func (p *Processor) RefuseBlockedReferrer(ctx context.Context, internalName, tenantID string, userNew *ipcpb.ViewerConnectTrigger) bool {
 	entryID, blocked := p.blocklist.BlockedReferrer(userNew.GetOrigin(), userNew.GetReferer())
 	if !blocked {
 		return false
