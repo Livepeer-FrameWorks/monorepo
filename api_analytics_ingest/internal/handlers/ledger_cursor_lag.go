@@ -21,9 +21,9 @@ type LedgerCursorLag struct {
 	cursors map[string]time.Time
 }
 
-func NewLedgerCursorLag(name, help string) *LedgerCursorLag {
+func NewLedgerCursorLag() *LedgerCursorLag {
 	return &LedgerCursorLag{
-		desc:    prometheus.NewDesc(name, help, []string{"ledger"}, nil),
+		desc:    prometheus.NewDesc("periscope_ingest_ledger_rebuild_cursor_lag_seconds", "Wall-clock age, at scrape time, of the ledger rebuild cursor this replica last read", []string{"ledger"}, nil),
 		now:     time.Now,
 		cursors: make(map[string]time.Time),
 	}

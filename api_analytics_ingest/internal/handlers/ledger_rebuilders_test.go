@@ -965,7 +965,7 @@ func TestNonLeaderReportsSharedLedgerCursorAge(t *testing.T) {
 	now := time.Date(2026, 12, 13, 20, 45, 0, 0, time.UTC)
 	conn := newFakeClickhouseConn()
 	conn.addQueryRow("periscope.ledger_rebuild_cursors_v2", now.Add(-4273*time.Second).UnixMilli())
-	lag := NewLedgerCursorLag("lag", "")
+	lag := NewLedgerCursorLag()
 	lag.now = func() time.Time { return now }
 	h := NewAnalyticsHandler(conn, logging.NewLogger(), &PeriscopeMetrics{LedgerCursorLag: lag})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -987,7 +987,7 @@ func TestLedgerCursorLagKeepsAgingWhileLeaderChunkHangs(t *testing.T) {
 	now := time.Date(2026, 12, 13, 19, 45, 0, 0, time.UTC)
 	conn := newFakeClickhouseConn()
 	conn.addQueryRow("periscope.ledger_rebuild_cursors_v2", now.Add(-672*time.Second).UnixMilli())
-	lag := NewLedgerCursorLag("lag", "")
+	lag := NewLedgerCursorLag()
 	lag.now = func() time.Time { return now }
 	h := NewAnalyticsHandler(conn, logging.NewLogger(), &PeriscopeMetrics{LedgerCursorLag: lag})
 	ctx, cancel := context.WithCancel(context.Background())

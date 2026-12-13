@@ -88,7 +88,7 @@ func main() {
 			[]float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600}),
 	}
 
-	metrics.LedgerCursorLag = handlers.NewLedgerCursorLag("periscope_ingest_ledger_rebuild_cursor_lag_seconds", "Wall-clock age, at scrape time, of the ledger rebuild cursor this replica last read")
+	metrics.LedgerCursorLag = handlers.NewLedgerCursorLag()
 	metricsCollector.RegisterCustomMetric("ledger_rebuild_cursor_lag_seconds", metrics.LedgerCursorLag)
 
 	// Create Kafka metrics

@@ -506,6 +506,11 @@ func loadDeclaredMetrics(t *testing.T, repoRoot string) map[string]bool {
 				addMetric(metrics, namespace+"_"+name)
 			}
 		}
+		// Custom collectors describe their series with prometheus.NewDesc; a
+		// literal first argument is the full metric name.
+		for _, match := range prometheusDescNameRe.FindAllStringSubmatch(content, -1) {
+			addMetric(metrics, match[1])
+		}
 		return nil
 	})
 	if err != nil {
@@ -548,6 +553,7 @@ var collectorPrefixRe = regexp.MustCompile(`NewMetricsCollector\(\s*"([^"]+)"`)
 var metricCollectorNameRe = regexp.MustCompile(`(?s)\.New(?:Counter|Gauge|Histogram|Summary)\(\s*"([^"]+)"`)
 var prometheusNameRe = regexp.MustCompile(`Name:\s*"([^"]+)"`)
 var prometheusNamespaceRe = regexp.MustCompile(`Namespace:\s*"([^"]+)"`)
+var prometheusDescNameRe = regexp.MustCompile(`prometheus\.NewDesc\(\s*"([^"]+)"\s*,`)
 
 func collectorPrefixes(content string) []string {
 	var prefixes []string
