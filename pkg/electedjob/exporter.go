@@ -55,27 +55,27 @@ func NewExporter(source Source, holder string, deadlines map[string]time.Duratio
 		deadlines: deadlines,
 		logger:    logger,
 		holderInfo: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-			Name: metricHolder,
+			Name: "frameworks_elected_job_holder_info",
 			Help: "Replica the shared store records as the latest holder of each elected job's lease; exported by every replica",
 		}, []string{"elected_job", "holder"}),
 		heartbeat: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-			Name: metricHeartbeat,
+			Name: "frameworks_elected_job_heartbeat_timestamp_seconds",
 			Help: "Unix time the holder of each elected job last recorded that it holds the lease, from the shared store",
 		}, []string{"elected_job"}),
 		progress: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-			Name: metricProgress,
+			Name: "frameworks_elected_job_progress_timestamp_seconds",
 			Help: "Unix time the holder of each elected job last recorded finished work, from the shared store",
 		}, []string{"elected_job"}),
 		deadline: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-			Name: metricDeadline,
+			Name: "frameworks_elected_job_progress_deadline_seconds",
 			Help: "Longest each elected job may go without recorded progress while healthy",
 		}, []string{"elected_job"}),
 		replica: prometheus.NewGaugeVec(prometheus.GaugeOpts{
-			Name: metricReplica,
+			Name: "frameworks_elected_job_replica_info",
 			Help: "Identity this replica records when it holds an elected job's lease",
 		}, []string{"holder"}),
 		observation: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: metricObservation,
+			Name: "frameworks_elected_job_observation_timestamp_seconds",
 			Help: "Unix time this replica last read the elected-job store",
 		}),
 	}
