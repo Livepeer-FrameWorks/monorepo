@@ -62,6 +62,8 @@ export interface BotProtectionData {
   phone_number?: string;
   human_check?: string;
   behavior?: string;
+  // Registration only: the Terms of Service version the user ticked to accept.
+  terms_version?: string;
 }
 
 async function authFetch(path: string, init?: RequestInit): Promise<Response> {
@@ -148,6 +150,7 @@ export async function register(
         phone_number: botProtection.phone_number,
         human_check: botProtection.human_check,
         behavior: botProtection.behavior,
+        terms_version: botProtection.terms_version,
       }),
     });
     const data = await res.json();

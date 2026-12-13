@@ -83,4 +83,24 @@ describe("docs auth coordinator", () => {
     expect(first).toEqual([null, user.id, null]);
     expect(second).toEqual(first);
   });
+
+  it("sends the accepted terms version with a registration", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ success: true }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { register } = await loadAuth();
+
+    await register("viewer@example.com", "long-enough-password", "Viewer", {
+      terms_version: "2026-12-13",
+    });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toMatch(/\/auth\/register$/);
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
+      terms_version: "2026-12-13",
+    });
+  });
 });

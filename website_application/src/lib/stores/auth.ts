@@ -30,6 +30,7 @@ interface BotProtectionData {
   utm_term?: string;
   referral_code?: string;
   landing_page?: string;
+  terms_version?: string; // Terms of Service version the user ticked to accept
 }
 
 interface AuthState {

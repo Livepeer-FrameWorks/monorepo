@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Turnstile } from "svelte-turnstile";
+  import { MARKETING_SITE_URL, TERMS_VERSION } from "@frameworks/site-config";
   import type { BotProtectionData } from "../../lib/auth";
 
   type LoginHandler = (
@@ -27,7 +28,12 @@
   let password = $state("");
   let confirmPassword = $state("");
   let displayName = $state("");
+  let acceptedTerms = $state(false);
   let error = $state("");
+  const marketingSiteUrl = (import.meta.env.VITE_MARKETING_SITE_URL || MARKETING_SITE_URL).replace(
+    /\/$/,
+    ""
+  );
   let submitting = $state(false);
 
   // Bot protection
@@ -72,6 +78,7 @@
         typed: interactions.typed,
         focused: interactions.focused,
       }),
+      terms_version: mode === "register" && acceptedTerms ? TERMS_VERSION : undefined,
     };
   }
 
@@ -103,6 +110,10 @@
       }
       if (password.length < 8) {
         error = "Password must be at least 8 characters.";
+        return;
+      }
+      if (!acceptedTerms) {
+        error = "Accept the Terms of Service and Acceptable Use Policy to create an account.";
         return;
       }
     }
@@ -200,6 +211,20 @@
         placeholder="Confirm your password"
         minlength={8}
       />
+    </label>
+
+    <label class="docs-auth-form__radio">
+      <input type="checkbox" bind:checked={acceptedTerms} />
+      <span>
+        I agree to the
+        <a href={`${marketingSiteUrl}/terms`} target="_blank" rel="noopener noreferrer"
+          >Terms of Service</a
+        >
+        and
+        <a href={`${marketingSiteUrl}/aup`} target="_blank" rel="noopener noreferrer"
+          >Acceptable Use Policy</a
+        >
+      </span>
     </label>
   {/if}
 

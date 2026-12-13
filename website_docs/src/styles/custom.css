@@ -1093,7 +1093,8 @@ h6.docs-skipper-message__heading {
   cursor: pointer;
 }
 
-.docs-auth-form__radio input[type="radio"] {
+.docs-auth-form__radio input[type="radio"],
+.docs-auth-form__radio input[type="checkbox"] {
   accent-color: hsl(var(--primary));
 }
 

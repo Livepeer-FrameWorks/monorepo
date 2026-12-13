@@ -11,13 +11,18 @@
   import { Label } from "$lib/components/ui/label";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
+  import { Checkbox } from "$lib/components/ui/checkbox";
+  import { getMarketingSiteUrl } from "$lib/config";
+  import { TERMS_VERSION } from "@frameworks/site-config";
   import { Turnstile } from "svelte-turnstile";
 
   const AlertTriangle = getIconComponent("AlertTriangle");
+  const marketingSiteUrl = getMarketingSiteUrl().replace(/\/$/, "");
 
   let email = $state("");
   let password = $state("");
   let confirmPassword = $state("");
+  let acceptedTerms = $state(false);
   /** @type {string | null} */
   let error = $state(null);
   let authLoading = $state(false);
@@ -147,6 +152,11 @@
       return;
     }
 
+    if (!acceptedTerms) {
+      error = "Accept the Terms of Service and Acceptable Use Policy to create an account.";
+      return;
+    }
+
     // Prepare bot protection data
     const behaviorData = {
       formShownAt,
@@ -166,6 +176,7 @@
       human_check,
       behavior: JSON.stringify(behaviorData),
       turnstileToken: turnstileToken || undefined,
+      terms_version: TERMS_VERSION,
       ...attribution,
     });
 
@@ -367,6 +378,33 @@
             </RadioGroup>
           </div>
         {/if}
+
+        <!-- The legal pages live on the marketing site, outside this app's routes. -->
+        <!-- eslint-disable svelte/no-navigation-without-resolve -->
+        <div class="px-4 py-3 border-b border-[hsl(var(--tn-fg-gutter)/0.3)]">
+          <div class="flex items-start gap-3">
+            <Checkbox id="accept-terms" bind:checked={acceptedTerms} class="mt-0.5" />
+            <label for="accept-terms" class="text-sm text-muted-foreground cursor-pointer">
+              I agree to the
+              <a
+                href={`${marketingSiteUrl}/terms`}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-info underline underline-offset-4 hover:text-primary"
+                >Terms of Service</a
+              >
+              and
+              <a
+                href={`${marketingSiteUrl}/aup`}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-info underline underline-offset-4 hover:text-primary"
+                >Acceptable Use Policy</a
+              >
+            </label>
+          </div>
+        </div>
+        <!-- eslint-enable svelte/no-navigation-without-resolve -->
 
         {#if error}
           <div class="px-4 py-3 bg-destructive/10 border-b border-destructive/30">
