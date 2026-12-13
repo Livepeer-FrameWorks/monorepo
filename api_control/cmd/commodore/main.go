@@ -23,6 +23,7 @@ import (
 	fieldcrypt "github.com/Livepeer-FrameWorks/monorepo/pkg/crypto"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/datamigrate"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/electedjob"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	eventoutbox "github.com/Livepeer-FrameWorks/monorepo/pkg/events/outbox"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
@@ -418,6 +419,23 @@ func main() {
 		domainEventsCommitted = relay.Notify
 	}
 
+	// Every replica exports the media authority sweep leader and its progress
+	// from the store, so the sweeps stay observable when their leader cannot be
+	// scraped.
+	electedJobs, err := electedjob.NewPostgresStore(db, "commodore")
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to open the elected job store")
+	}
+	replicaID := electedjob.ReplicaID()
+	electedJobExporter := electedjob.NewExporter(electedJobs, replicaID, map[string]time.Duration{
+		commodoregrpc.MediaAuthoritySweepsElectedJob: commodoregrpc.MediaAuthoritySweepsProgressDeadline(),
+	}, logger)
+	for name, collector := range electedJobExporter.Collectors() {
+		metricsCollector.RegisterCustomMetric(name, collector)
+	}
+	workers.Go(electedJobExporter.Run)
+	electedJobReporter := electedjob.NewReporter(electedJobs, replicaID, logger)
+
 	// NewGRPCServer waits for the gRPC TLS files, so the server builds in the
 	// background while HTTP health already serves.
 	buildGRPCServer := func(ctx context.Context) (*grpc.Server, error) {
@@ -432,6 +450,7 @@ func main() {
 			ListmonkClient:                  listmonkClient,
 			DecklogClient:                   decklogClient,
 			TokenHasher:                     tokenHasher,
+			ElectedJobs:                     electedJobReporter,
 			DomainEventsCommitted:           domainEventsCommitted,
 			ClusterURLs:                     clusterURLsResolver,
 			DefaultMailingListID:            cfg.DefaultMailingListID,

@@ -5,6 +5,7 @@
 database: commodore
 layout: colocated
 colocated_tables:
+  - commodore.elected_jobs
   - commodore.users
   - commodore.wallet_identities
   - commodore.stream_keys

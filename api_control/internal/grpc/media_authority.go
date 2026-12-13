@@ -1965,7 +1965,10 @@ func (s *CommodoreServer) runMediaAuthorityReconciler(ctx context.Context) {
 // Objects are recompiled only when the compiler itself changed (its signing key
 // or the shape of what it signs): that is the one change no source event
 // announces, and an unchanged compile would otherwise never re-issue them.
-func (s *CommodoreServer) reconcileMediaAuthorities(ctx context.Context) {
+//
+// It returns an error only when it could not list the tenants in use, so
+// reconciled nothing; a failure for one tenant is logged and the rest go on.
+func (s *CommodoreServer) reconcileMediaAuthorities(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	queries := commodoredb.New(s.db)
@@ -1975,7 +1978,7 @@ func (s *CommodoreServer) reconcileMediaAuthorities(ctx context.Context) {
 	tenants, err := queries.ListWarmTenantIDs(ctx)
 	if err != nil {
 		s.logger.WithError(err).Warn("Failed to enumerate tenants in use for media authority reconciliation")
-		return
+		return err
 	}
 	reissue := s.mediaAuthorityCompilerChanged(ctx, queries)
 	now := time.Now().UTC()
@@ -2004,6 +2007,7 @@ func (s *CommodoreServer) reconcileMediaAuthorities(ctx context.Context) {
 	} else if rearmed > 0 {
 		s.logger.WithField("targets", rearmed).Info("Re-armed parked media authority refresh obligations")
 	}
+	return nil
 }
 
 // neverCompiledTenants returns the active tenants that have no authority at all.
@@ -2140,7 +2144,9 @@ func (s *CommodoreServer) runMediaAuthorityRetention(ctx context.Context) {
 		}
 		sweepCtx, cancel := context.WithTimeout(ctx, mediaAuthorityRetentionTimeout)
 		defer cancel()
-		if err := s.sweepMediaAuthorityRetention(sweepCtx, time.Now().UTC()); err != nil && ctx.Err() == nil {
+		if err := s.runElectedMediaAuthoritySweep(ctx, func() error {
+			return s.sweepMediaAuthorityRetention(sweepCtx, time.Now().UTC())
+		}); err != nil && ctx.Err() == nil {
 			s.logger.WithError(err).Warn("Failed to retain media authority history")
 		}
 	}

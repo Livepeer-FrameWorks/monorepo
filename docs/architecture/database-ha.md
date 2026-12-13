@@ -414,7 +414,7 @@ cluster for tables that hold a few hundred rows.
 | quartermaster    | colocated   | 25                 | 7                  |
 | navigator        | colocated   | 11                 | 2                  |
 | periscope        | colocated   | 6                  | 1                  |
-| commodore        | colocated   | 21, plus 1 retired | 39                 |
+| commodore        | colocated   | 22, plus 1 retired | 39                 |
 | foghorn          | colocated   | 23                 | 37, plus 1 retired |
 | purser           | colocated   | 30                 | 66                 |
 | skipper          | distributed | 0                  | 10                 |

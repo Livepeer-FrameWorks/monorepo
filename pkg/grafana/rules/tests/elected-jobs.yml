@@ -150,3 +150,46 @@ tests:
             exp_annotations:
               summary: No foghorn replica can read its elected-job records
               description: "Every scraped foghorn replica has failed to read the elected-job store for more than five minutes, so the leader and progress of its elected jobs are unknown. Check the replicas' database (or, for Foghorn, Redis) access."
+
+  # The Commodore media authority sweeps finish a reconciliation and a
+  # retention sweep once an hour each. A leader that keeps its election but
+  # stops finishing sweeps alerts only after its deadline (two hourly rounds
+  # plus the retention timeout, 7800 s), not after one missed sweep.
+  - interval: 1m
+    input_series:
+      - series: frameworks_elected_job_holder_info{frameworks_service="commodore",instance="c1",elected_job="commodore-media-authority-sweeps",holder="commodore-a"}
+        values: "1x160"
+      - series: frameworks_elected_job_heartbeat_timestamp_seconds{frameworks_service="commodore",instance="c1",elected_job="commodore-media-authority-sweeps"}
+        values: "0+60x160"
+      - series: frameworks_elected_job_progress_timestamp_seconds{frameworks_service="commodore",instance="c1",elected_job="commodore-media-authority-sweeps"}
+        values: "0x160"
+      - series: frameworks_elected_job_progress_deadline_seconds{frameworks_service="commodore",instance="c1",elected_job="commodore-media-authority-sweeps"}
+        values: "7800x160"
+      - series: frameworks_elected_job_replica_info{frameworks_service="commodore",instance="c1",holder="commodore-a"}
+        values: "1x160"
+      - series: frameworks_elected_job_observation_timestamp_seconds{frameworks_service="commodore",instance="c1"}
+        values: "0+60x160"
+    alert_rule_test:
+      - eval_time: 75m
+        groupname: frameworks.rules
+        alertname: ElectedJobNoProgress
+        exp_alerts: []
+      - eval_time: 135m
+        groupname: frameworks.rules
+        alertname: ElectedJobNoProgress
+        exp_alerts: []
+      - eval_time: 145m
+        groupname: frameworks.rules
+        alertname: ElectedJobNoProgress
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              frameworks_service: commodore
+              elected_job: commodore-media-authority-sweeps
+            exp_annotations:
+              summary: Elected job commodore-media-authority-sweeps of commodore is not progressing
+              description: "No holder of commodore-media-authority-sweeps has recorded finished work within its deadline, according to the store every commodore replica reads. frameworks_elected_job_holder_info names the last holder; check its logs and its database and ClickHouse access. If ElectedJobLeaderUnobservable fires too, the holder is cut off from monitoring and stalled."
+      - eval_time: 145m
+        groupname: frameworks.rules
+        alertname: ElectedJobLeaderUnobservable
+        exp_alerts: []

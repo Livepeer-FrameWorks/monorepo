@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
@@ -40,15 +41,68 @@ type mediaAuthoritySweepLeadership struct {
 	lock    *database.SessionLeader
 	leading bool
 	failing bool
+	// heldRecordedAt is when this replica last recorded its hold in the
+	// elected-job store; zero while it does not lead.
+	heldRecordedAt time.Time
+}
+
+// MediaAuthoritySweepsElectedJob is the sweeps' name in the elected-job store.
+const MediaAuthoritySweepsElectedJob = "commodore-media-authority-sweeps"
+
+// mediaAuthoritySweepHeldEvery spaces the leader's hold records. Every sweep
+// asks the election, the activation backlog every second, and the record only
+// has to show a live holder well within the progress deadline.
+const mediaAuthoritySweepHeldEvery = time.Minute
+
+// MediaAuthoritySweepsProgressDeadline is the longest the sweep leader may go
+// without finishing a sweep while healthy. Reconciliation and retention each
+// finish once an hour; the deadline outlasts one missed round of both plus the
+// longest a retention sweep may run.
+func MediaAuthoritySweepsProgressDeadline() time.Duration {
+	return 2*max(mediaAuthorityReconcileInterval, mediaAuthorityRetentionInterval) + mediaAuthorityRetentionTimeout
+}
+
+// noteMediaAuthoritySweepsHeld records that this replica leads the sweeps:
+// at once when it was just elected, then at most once per
+// mediaAuthoritySweepHeldEvery.
+func (s *CommodoreServer) noteMediaAuthoritySweepsHeld(ctx context.Context, now time.Time) {
+	if s.electedJobs == nil {
+		return
+	}
+	election := &s.mediaAuthoritySweeps
+	election.mu.Lock()
+	due := election.heldRecordedAt.IsZero() || now.Sub(election.heldRecordedAt) >= mediaAuthoritySweepHeldEvery
+	if due {
+		election.heldRecordedAt = now
+	}
+	election.mu.Unlock()
+	if due {
+		s.electedJobs.Held(ctx, MediaAuthoritySweepsElectedJob)
+	}
+}
+
+// runElectedMediaAuthoritySweep runs one sweep on the leader and records the
+// progress of a sweep that finished.
+func (s *CommodoreServer) runElectedMediaAuthoritySweep(ctx context.Context, sweep func() error) error {
+	if err := sweep(); err != nil {
+		return err
+	}
+	s.electedJobs.Progressed(ctx, MediaAuthoritySweepsElectedJob)
+	return nil
 }
 
 // leadsMediaAuthoritySweeps reports whether this replica runs the sweeps now,
 // taking the lock when nobody holds it. Every sweep asks before it runs, so a
 // replica that loses its database session stops sweeping at its next tick.
-func (s *CommodoreServer) leadsMediaAuthoritySweeps(ctx context.Context) bool {
+func (s *CommodoreServer) leadsMediaAuthoritySweeps(ctx context.Context) (leading bool) {
 	if s == nil || s.db == nil {
 		return false
 	}
+	defer func() {
+		if leading {
+			s.noteMediaAuthoritySweepsHeld(ctx, time.Now())
+		}
+	}()
 	election := &s.mediaAuthoritySweeps
 	election.mu.Lock()
 	if election.lock == nil {
@@ -76,6 +130,9 @@ func (s *CommodoreServer) leadsMediaAuthoritySweeps(ctx context.Context) bool {
 		}
 	}
 	election.failing = err != nil && !lost
+	if !leading {
+		election.heldRecordedAt = time.Time{}
+	}
 	if leading != election.leading {
 		election.leading = leading
 		if s.logger != nil {
@@ -96,6 +153,7 @@ func (s *CommodoreServer) releaseMediaAuthoritySweeps() {
 	election.mu.Lock()
 	lock := election.lock
 	election.leading = false
+	election.heldRecordedAt = time.Time{}
 	election.mu.Unlock()
 	if lock != nil {
 		lock.Release()
@@ -104,7 +162,11 @@ func (s *CommodoreServer) releaseMediaAuthoritySweeps() {
 
 func (s *CommodoreServer) reconcileMediaAuthoritiesOnLeader(ctx context.Context) {
 	if s.leadsMediaAuthoritySweeps(ctx) {
-		s.reconcileMediaAuthorities(ctx)
+		// reconcileMediaAuthorities logs its own failure; a failed one records
+		// no progress.
+		if err := s.runElectedMediaAuthoritySweep(ctx, func() error { return s.reconcileMediaAuthorities(ctx) }); err != nil {
+			return
+		}
 	}
 }
 

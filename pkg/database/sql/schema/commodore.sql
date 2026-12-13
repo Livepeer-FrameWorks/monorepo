@@ -2461,6 +2461,18 @@ BEFORE INSERT OR UPDATE OF active_ingest_cluster_id, active_ingest_claim_id,
     active_ingest_node_id, active_ingest_control_cell_id, publisher_lease_epoch
 ON commodore.streams FOR EACH ROW EXECUTE FUNCTION commodore.streams_fence_publisher_lease();
 
+-- The latest holder of each elected job's lease: who it is, when it last
+-- recorded that it holds the lease and when it last finished work. Every
+-- replica reads the table to export the job's leader and progress, so the job
+-- stays observable when its leader cannot be scraped (pkg/electedjob). Times
+-- are the database clock's. One row per job of this service, no tenant data.
+CREATE TABLE IF NOT EXISTS commodore.elected_jobs (
+    job_name VARCHAR(128) PRIMARY KEY,
+    holder VARCHAR(255) NOT NULL,
+    heartbeat_at TIMESTAMPTZ NOT NULL,
+    progress_at TIMESTAMPTZ
+);
+
 -- Schema baseline identity marker. Records that this database was created from the
 -- consolidated baseline at this floor, so the migration min-version guard treats
 -- below-floor migrations as folded into the baseline (not missing). An existing

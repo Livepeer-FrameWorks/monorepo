@@ -43,6 +43,7 @@ import (
 	fwdb "github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/electedjob"
 	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
@@ -204,6 +205,9 @@ type CommodoreServer struct {
 	// mediaAuthoritySweeps elects the one replica that runs the whole-catalog
 	// sweeps; see mediaAuthoritySweepLeadership.
 	mediaAuthoritySweeps mediaAuthoritySweepLeadership
+	// electedJobs records the sweep election and finished sweeps in the
+	// elected-job store. Nil records nothing.
+	electedJobs *electedjob.Reporter
 	// mediaAuthorityCompileInputs holds what a tenant's compiles share across
 	// claims; see mediaAuthorityCompileMemo.
 	mediaAuthorityCompileInputs     *mediaAuthorityCompileMemo
@@ -882,6 +886,9 @@ type CommodoreServerConfig struct {
 	ListmonkClient      *listmonk.Client
 	DecklogClient       *decklogclient.BatchedClient
 	TokenHasher         *events.TokenHasher
+	// ElectedJobs records the media authority sweep election and finished
+	// sweeps in the elected-job store. Nil records nothing.
+	ElectedJobs *electedjob.Reporter
 	// DomainEventsCommitted wakes the domain event relay after a transaction
 	// that may have enqueued domain events commits; nil leaves delivery to
 	// the relay's poll.
@@ -1003,6 +1010,7 @@ func NewCommodoreServer(cfg CommodoreServerConfig) *CommodoreServer {
 		mediaAuthorityRecipients: cfg.MediaAuthoritySealRecipients,
 		listmonkClient:           cfg.ListmonkClient,
 		decklogClient:            cfg.DecklogClient,
+		electedJobs:              cfg.ElectedJobs,
 		tokenHasher:              cfg.TokenHasher,
 		domainEventsCommitted:    cfg.DomainEventsCommitted,
 		clusterURLs:              cfg.ClusterURLs,
