@@ -54,10 +54,27 @@ const routes = [
     "Terms governing your use of FrameWorks.",
     'href="/aup" class="text-accent underline">FrameWorks Acceptable Use Policy</a>',
     'href="/privacy" class="text-accent underline">our Privacy Policy</a>',
+    'href="/abuse" class="text-accent underline">Report abuse</a>',
     "For prepaid accounts, metered usage is deducted from your prepaid balance as usage is reported.",
     "For postpaid accounts, metered usage is invoiced after each billing period, with payment due 14 days after that period ends.",
   ],
-  ["aup/index.html", "FrameWorks Acceptable Use Policy"],
+  [
+    "aup/index.html",
+    "FrameWorks Acceptable Use Policy",
+    "restreaming TV or sports channels you are not licensed to redistribute",
+    "online cockfighting (e-sabong)",
+    "New free accounts must verify a payment method before their streams reach a public audience.",
+    'href="/abuse" class="text-accent underline">Report abuse</a>',
+  ],
+  // Snippets stop before the ampersand because the built HTML encodes it.
+  [
+    "abuse/index.html",
+    "Report Abuse",
+    "What a notice must contain",
+    "We terminate accounts that receive repeated valid notices.",
+    "Counter-notices and appeals",
+    'href="mailto:abuse@frameworks.network?subject=Copyright%20notice&amp;body=',
+  ],
   // Snippet stops before "& Responsible" because the built title HTML-encodes the ampersand.
   ["security/index.html", "FrameWorks Security"],
   // serve answers unknown paths with this page.
@@ -73,6 +90,7 @@ const staticFiles = [
   "favicon-192.png",
   "apple-touch-icon.png",
   "site.webmanifest",
+  ".well-known/security.txt",
 ];
 const failures = [];
 

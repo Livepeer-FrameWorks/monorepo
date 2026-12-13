@@ -14,6 +14,7 @@ export default [
   route("privacy", "./routes/privacy.jsx"),
   route("terms", "./routes/terms.jsx"),
   route("aup", "./routes/aup.jsx"),
+  route("abuse", "./routes/abuse.jsx"),
   route("security", "./routes/security.jsx"),
   route("sitemap.xml", "./routes/sitemap.xml.js"),
   route("*", "./routes/not-found.jsx"),

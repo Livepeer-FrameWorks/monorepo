@@ -15,6 +15,7 @@ const marketingRoutes = [
   "/privacy",
   "/terms",
   "/aup",
+  "/abuse",
   "/security",
   "/sitemap.xml",
 ];

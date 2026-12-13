@@ -11,6 +11,10 @@ export const FORMS_SITE_URL = "https://steward.frameworks.network";
 export const CONTACT_EMAIL = "info@frameworks.network";
 export const ABUSE_EMAIL = "abuse@frameworks.network";
 
+// Version of the Terms of Service and Acceptable Use Policy as published on
+// the marketing site. Change it whenever either text changes.
+export const TERMS_VERSION = "2026-12-13";
+
 export const GITHUB_URL = "https://github.com/livepeer-frameworks/monorepo";
 export const LIVEPEER_URL = "https://livepeer.org";
 export const LIVEPEER_EXPLORER_URL = "https://explorer.livepeer.org";
@@ -110,6 +114,13 @@ export const MARKETING_ROUTES: MarketingRouteSeo[] = [
     title: "FrameWorks Acceptable Use Policy",
     description:
       "Read the FrameWorks acceptable use policy for live streaming, hosted infrastructure, self-hosted clusters, and platform accounts.",
+  },
+  {
+    id: "abuse",
+    path: "/abuse",
+    title: "Report Abuse & Copyright Infringement - FrameWorks",
+    description:
+      "Report illegal content or copyright infringement on FrameWorks. What a notice must contain, how we review it, our repeat-infringer policy, and how to appeal a decision.",
   },
   {
     id: "security",

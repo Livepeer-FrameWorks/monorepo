@@ -49,6 +49,14 @@ test("footer groups links into product, company, resources and legal", () => {
   );
 });
 
+test("the legal column links the abuse reporting and security disclosure pages", () => {
+  const legal = footerColumns(config).find((column) => column.id === "legal");
+  assert.deepEqual(
+    legal.links.map((link) => link.to),
+    ["/privacy", "/terms", "/aup", "/abuse", "/security"]
+  );
+});
+
 test("a menu is active when one of its children is the current page", () => {
   const resources = headerNav(config).find((item) => item.children);
   assert.equal(isActiveLink(resources, "/stream-test"), true);

@@ -1,4 +1,5 @@
 import { Section, SectionContainer } from "@/components/ui/section";
+import { TERMS_VERSION } from "@frameworks/site-config";
 import config from "../../config";
 import { MarketingHero, MarketingScrollProgress, SectionDivider } from "@/components/marketing";
 
@@ -20,6 +21,14 @@ const termsSections = [
           FrameWorks Acceptable Use Policy
         </a>
         .
+      </>,
+      <>
+        We act on notices of illegal content and copyright infringement as described on{" "}
+        <a href="/abuse" className="text-accent underline">
+          Report abuse
+        </a>
+        . We may stop streams or suspend accounts in response to a valid notice, and we terminate
+        the accounts of repeat infringers.
       </>,
     ],
   },
@@ -57,6 +66,7 @@ const termsSections = [
     paragraphs: [
       "We may update these terms as FrameWorks evolves. Using the service means you agree to the version of these terms that is published at time of use.",
       `Questions about these terms? Reach out to us at ${config.contactEmail ?? "legal@frameworks.network"}.`,
+      `Version ${TERMS_VERSION}.`,
     ],
   },
 ];

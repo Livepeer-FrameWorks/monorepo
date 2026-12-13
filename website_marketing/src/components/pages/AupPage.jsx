@@ -1,4 +1,5 @@
 import { Section, SectionContainer } from "@/components/ui/section";
+import { TERMS_VERSION } from "@frameworks/site-config";
 import config from "../../config";
 import { MarketingHero, MarketingScrollProgress, SectionDivider } from "@/components/marketing";
 
@@ -9,6 +10,18 @@ const rules = [
   "Do not use FrameWorks to send spam.",
   "Respect shared resources. Processing and bandwidth allocations are provided on a fair-use basis and are not intended for unattended bulk re-encoding or crypto-style workloads.",
   "Do not re-sell or share accounts, API tokens, or stream keys without written permission.",
+];
+
+// Examples for the unlawful-content rule; the rule itself is not limited to them.
+const illegalContent = [
+  "Copyright and broadcast piracy, including restreaming TV or sports channels you are not licensed to redistribute.",
+  "Illegal gambling: gambling broadcasts or betting operations that are not licensed where they are offered or viewed, such as online cockfighting (e-sabong).",
+  "Animal cruelty, including animal fighting.",
+  "Child sexual abuse material.",
+  "Terrorist content.",
+  "Intimate images or video of a person shared without their consent.",
+  "Incitement to violence, or hate speech that is illegal.",
+  "Fraud and scams.",
 ];
 
 const fairUse = [
@@ -68,9 +81,27 @@ const AupPage = () => (
                 </li>
               ))}
             </ul>
+            <p>Unlawful content includes, among other things:</p>
+            <ul className="space-y-3">
+              {illegalContent.map((item) => (
+                <li key={item} className="flex items-start gap-3">
+                  <span className="mt-[6px] h-2 w-2 rounded-full bg-rose-400 flex-shrink-0" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
             <p>
               We may throttle, suspend, or terminate accounts that violate these rules. Serious
               violations may be reported to the relevant authorities.
+            </p>
+          </div>
+        </div>
+        <div className="space-y-4">
+          <h2 className="text-xl font-semibold text-foreground">Public streams on free accounts</h2>
+          <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
+            <p>
+              New free accounts must verify a payment method before their streams reach a public
+              audience.
             </p>
           </div>
         </div>
@@ -97,6 +128,13 @@ const AupPage = () => (
               or terminating the account without refund.
             </p>
             <p>
+              We act on notices of illegal content and copyright infringement as described on{" "}
+              <a href="/abuse" className="text-accent underline">
+                Report abuse
+              </a>
+              , and we terminate the accounts of repeat infringers.
+            </p>
+            <p>
               This policy works alongside our Terms of Service and Privacy Policy. If they appear to
               conflict for a specific situation, contact us and we will clarify how it applies.
             </p>
@@ -110,12 +148,17 @@ const AupPage = () => (
               We are happy to confirm whether a workload is acceptable or suggest alternatives.
             </p>
             <p>
-              Report suspected abuse to{" "}
-              <a href={`mailto:${config.contactEmail}`} className="text-accent underline">
-                {config.contactEmail}
+              Report suspected abuse or copyright infringement to{" "}
+              <a href={`mailto:${config.abuseEmail}`} className="text-accent underline">
+                {config.abuseEmail}
               </a>
-              .
+              . The{" "}
+              <a href="/abuse" className="text-accent underline">
+                Report abuse
+              </a>{" "}
+              page explains what a notice must contain and how we handle it.
             </p>
+            <p>Version {TERMS_VERSION}.</p>
           </div>
         </div>
       </SectionContainer>

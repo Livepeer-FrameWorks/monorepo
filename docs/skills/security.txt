@@ -1,6 +1,10 @@
+# Security vulnerabilities: use the contacts below.
+# Abuse, illegal content and copyright notices: mailto:abuse@frameworks.network
+# (see https://frameworks.network/abuse).
 Contact: mailto:security@frameworks.network
 Contact: https://github.com/livepeer-frameworks/monorepo/security/advisories
+Policy: https://frameworks.network/security
 Policy: https://github.com/livepeer-frameworks/monorepo/blob/master/SECURITY.md
-Expires: 2027-02-01T00:00:00.000Z
+Expires: 2027-12-01T00:00:00.000Z
 Preferred-Languages: en
 Canonical: https://frameworks.network/.well-known/security.txt

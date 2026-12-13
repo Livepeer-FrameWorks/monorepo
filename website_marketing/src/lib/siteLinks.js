@@ -69,6 +69,8 @@ export function siteLinks({ docsUrl, githubUrl }) {
     privacy: { id: "privacy", label: "Privacy", to: "/privacy" },
     terms: { id: "terms", label: "Terms", to: "/terms" },
     aup: { id: "aup", label: "AUP", to: "/aup" },
+    abuse: { id: "abuse", label: "Report abuse", to: "/abuse" },
+    security: { id: "security", label: "Security", to: "/security" },
   };
 }
 
@@ -107,7 +109,11 @@ export function footerColumns(config) {
       title: "Resources",
       links: [{ ...l.docs, label: "Documentation" }, l.roadmap, l.blog, l.status, l.github],
     },
-    { id: "legal", title: "Legal", links: [l.privacy, l.terms, l.aup] },
+    {
+      id: "legal",
+      title: "Legal",
+      links: [l.privacy, l.terms, l.aup, l.abuse, l.security],
+    },
   ];
 }
 

@@ -68,7 +68,7 @@ Public metadata served by the API gateway for agent and skill discovery. Source 
 | `/.well-known/mcp.json`                 | MCP          | Server discovery (endpoint, transports, auth schemes) |
 | `/.well-known/did.json`                 | W3C DID      | Decentralized identity; x402 verification + services  |
 | `/.well-known/oauth-protected-resource` | RFC 8707     | OAuth resource metadata with wallet/x402 extensions   |
-| `/.well-known/security.txt`             | RFC 9116     | Security contact and advisories                       |
+| `/.well-known/security.txt`             | RFC 9116     | Security contact, advisories, abuse contact (comment) |
 | `/skill.json`                           | Agent Skills | Machine-readable skill metadata                       |
 | `/SKILL.md`                             | Agent Skills | Human/LLM-readable quick-start guide                  |
 | `/llms.txt`                             | Emerging     | LLM-friendly documentation index                      |
