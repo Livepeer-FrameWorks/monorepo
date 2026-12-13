@@ -128,7 +128,12 @@ next sync gives every node one. On PeerChannel the receiver:
 
 Starting with `v0.3.19`, each peer must present its Navigator-issued Foghorn
 service identity. The `v0.3.18` rollout allowed old peers to connect while
-Privateer refreshed their certificates.
+Privateer refreshed their certificates. Foghorn refuses to start with
+`FEDERATION_ENABLED=true` unless `GRPC_TLS_CA_PATH`, `GRPC_TLS_CERT_PATH` and
+`GRPC_TLS_KEY_PATH` are all set; `GRPC_ALLOW_INSECURE` does not change that,
+and a pool with the CA verifies peers and presents the leaf under it. The
+compose environments federate the same way, on the leaves `internal-pki`
+issues (see the internal CA section of `tls.md`).
 
 The unary federation RPCs go through the same check
 (`authenticatePeerCaller`) before their handler acts, with the cluster the

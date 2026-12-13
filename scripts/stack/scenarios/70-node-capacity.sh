@@ -131,7 +131,7 @@ rpc() {
   local address=$1 method=$2 body=$3 credential=${4:-$STACK_API_TOKEN}
   printf '%s\n' "$credential" | stack_exec commodore sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -H "authorization: Bearer $token" -d "$3" "$1" "$2"
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -H "authorization: Bearer $token" -d "$3" "$1" "$2"
   ' sh "$address" "$method" "$body"
 }
 node_body=$(jq -cn --arg id "$node" '{nodeId:$id}')

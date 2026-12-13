@@ -283,7 +283,24 @@ such as Bridge must pass one ServerName per downstream client.
 `GRPC_ALLOW_INSECURE` is not a production option: both `ServerTLS` and
 `ClientTLS` return an error when it is set and `config.IsProduction()` is true.
 Transport TLS is therefore mandatory in production even though the helpers accept
-a plaintext mode for dev and test.
+a plaintext mode for dev and test. It admits plaintext only where no TLS material
+is configured: a client with `GRPC_TLS_CA_PATH` verifies its servers with it, and a
+listener with a leaf serves it.
+
+The compose environments (`docker-compose.yml`, and the stack overlay) run internal
+gRPC on an internal CA as production does. The one-shot `internal-pki` service
+(`scripts/internalpki`) keeps a root and intermediate in the `internal_pki_ca`
+volume and writes `ca.crt` and one leaf per gRPC server into the `internal_pki`
+volume, in Privateer's layout (`/etc/frameworks/pki/ca.crt`,
+`/etc/frameworks/pki/services/<name>/tls.{crt,key}`). Each leaf carries the
+`<service>.internal` DNS name and the URI SAN of the node and service it is issued
+to. Every Go service mounts that volume read-only with `GRPC_TLS_CA_PATH`, and every
+gRPC server also its leaf. The Foghorn leaves name the `NODE_ID` of the Foghorns
+that mount them (`central-node-1` for cell A's pair, `us-node-1` for cell B's), so
+federation between the compose cells authenticates each PeerChannel through
+Quartermaster's cluster assignments exactly as between production cells.
+`scripts/stack/test_compose_internal_tls.py` (run by `make test-stack-lib`) checks
+the rendered compose configuration for this.
 
 Bridge is not a general Foghorn client. Its only permitted direct Foghorn RPC is
 the public edge-bootstrap `PreRegisterEdge` rendezvous after Quartermaster has

@@ -60,7 +60,7 @@ pg_fixture commodore "INSERT INTO commodore.users(id,tenant_id,email,password_ha
 for service in commodore commodore-2; do
   { cat "$WORK/current.jwt"; echo; } | stack_exec "$service" sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -protoset-out "$1" -H "authorization: Bearer $token" \
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -protoset-out "$1" -H "authorization: Bearer $token" \
       "localhost:$GRPC_PORT" describe commodore.UserService >/dev/null
   ' sh "$descriptor" || { fail "RPC descriptor on $service"; finish; }
 done
@@ -68,7 +68,7 @@ rpc() {
   local service=$1 credential=$2 method=$3 body=$4
   { cat "$credential"; echo; } | stack_exec "$service" sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
       -d "$3" "localhost:$GRPC_PORT" "$2"
   ' sh "$descriptor" "$method" "$body"
 }

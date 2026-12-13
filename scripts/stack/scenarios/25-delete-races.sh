@@ -138,7 +138,7 @@ late_freeze=$(jq -cn --arg node "${STACK_EDGE_A_NODE:-edge-node-1}" --arg hash "
 late_delivered=false
 for svc in "${FOGHORN_A_SERVICES[@]}"; do
   result=$(printf '%s' "$late_freeze" | stack_exec "$svc" sh -c \
-    'grpcurl -plaintext -max-time 8 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "localhost:$FOGHORN_INTERNAL_GRPC_PORT" foghorn_relay.FoghornRelay/ForwardCommand' 2>/dev/null) || continue
+    'grpcurl -cacert "$GRPC_TLS_CA_PATH" -servername foghorn.internal -max-time 8 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "localhost:$FOGHORN_INTERNAL_GRPC_PORT" foghorn_relay.FoghornRelay/ForwardCommand' 2>/dev/null) || continue
   if json_has "$result" '.delivered == true'; then late_delivered=true; break; fi
 done
 check 'late freeze request reached the edge through Foghorn relay' [ "$late_delivered" = true ]

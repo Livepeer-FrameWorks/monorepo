@@ -867,6 +867,11 @@ test-cli: cli-embed-assets
 test-pkg:
 	$(call run-go-tests,pkg,$(SERVICE_DIR_pkg))
 
+# The internal CA and leaves the compose environments run on (scripts/internalpki).
+.PHONY: test-internalpki
+test-internalpki:
+	$(call run-go-tests,internalpki,scripts/internalpki)
+
 .PHONY: verify-mist-protocols
 .PHONY: verify-mist-source-credential
 .PHONY: verify-mist-viewer-credentials

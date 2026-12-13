@@ -37,6 +37,10 @@ volumes:
   edge_private_caddy_data:
   edge_private_storage:
   edge_private_state:
+  # The internal CA's keys (internal-pki only) and what every service mounts:
+  # ca.crt and services/<leaf>/tls.{crt,key}.
+  internal_pki_ca:
+  internal_pki:
 
 x-default-env: &default-env
   env_file:
@@ -44,6 +48,20 @@ x-default-env: &default-env
   environment:
     GRPC_METADATA_POLICY: ${GRPC_METADATA_POLICY}
     GRPC_ALLOW_INSECURE: ${GRPC_ALLOW_INSECURE}
+
+# Internal gRPC runs on the internal CA, as production renders it
+# (cli/cmd/cluster_provision.go): every Go service verifies servers with the CA
+# and every gRPC server serves its leaf from internal-pki. A service merges
+# *internal-ca into its environment, adds the internal_pki mount
+# (/etc/frameworks/pki, read-only) and merges *internal-pki-ready into its
+# depends_on; a gRPC server also sets GRPC_TLS_CERT_PATH/GRPC_TLS_KEY_PATH to
+# its leaf.
+x-internal-ca: &internal-ca
+  GRPC_TLS_CA_PATH: /etc/frameworks/pki/ca.crt
+
+x-internal-pki-ready: &internal-pki-ready
+  internal-pki:
+    condition: service_completed_successfully
 
 services:
   # Bridge - GraphQL API Gateway
@@ -54,6 +72,7 @@ services:
       context: .
       dockerfile: api_gateway/Dockerfile
     environment:
+      <<: *internal-ca
       BUILD_ENV: ${BUILD_ENV}
       PORT: ${BRIDGE_PORT}
       LOG_LEVEL: ${LOG_LEVEL}
@@ -77,9 +96,12 @@ services:
       CLUSTER_ID: central-primary
       SKIPPER_SPOKE_URL: http://skipper:18018/mcp/spoke
       NODE_ID: central-node-1
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     ports:
       - "18000:18000"
     depends_on:
+      <<: *internal-pki-ready
       quartermaster:
         condition: service_healthy
       commodore:
@@ -258,6 +280,11 @@ services:
       context: .
       dockerfile: api_balancing/Dockerfile
     environment:
+      <<: *internal-ca
+      # This node's Foghorn leaf: it serves the internal listener and is the
+      # identity federation binds to the clusters this node serves.
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/foghorn/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/foghorn/tls.key
       DATABASE_URL: postgresql://foghorn:${POSTGRES_PASSWORD}@postgres:5432/foghorn?sslmode=disable
       PORT: ${FOGHORN_PORT}
       FOGHORN_PUBLIC_HTTP_BIND_ADDR: 0.0.0.0
@@ -318,14 +345,16 @@ services:
       NODE_ID: central-node-1
       REDIS_URL: ${FOGHORN_REDIS_URL}
       FOGHORN_INSTANCE_ID: foghorn-1
-      # Off by default (.env); the two-cell proof exports both as true.
+      # Off by default (.env); the two-cell proof and the stack turn it on.
       FEDERATION_ENABLED: ${FEDERATION_ENABLED:-false}
-      FEDERATION_ALLOW_INSECURE_DEV: ${FEDERATION_ALLOW_INSECURE_DEV:-false}
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     ports:
       - "18008:18008"
       - "18019:18019"
       - "18029:18029"
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       quartermaster:
@@ -361,6 +390,10 @@ services:
       context: .
       dockerfile: api_balancing/Dockerfile
     environment:
+      <<: *internal-ca
+      # Same node as foghorn, so the same node identity.
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/foghorn/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/foghorn/tls.key
       DATABASE_URL: postgresql://foghorn:${POSTGRES_PASSWORD}@postgres:5432/foghorn?sslmode=disable
       PORT: 18018
       FOGHORN_INTERNAL_HTTP_PORT: 18027
@@ -403,11 +436,13 @@ services:
       FOGHORN_INSTANCE_ID: foghorn-2
       FOGHORN_HOST: foghorn-2
       FEDERATION_ENABLED: ${FEDERATION_ENABLED:-false}
-      FEDERATION_ALLOW_INSECURE_DEV: ${FEDERATION_ALLOW_INSECURE_DEV:-false}
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     ports:
       - "18028:18018"
       - "18039:18029"
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       quartermaster:
@@ -539,6 +574,9 @@ services:
       - "18002:18002" # HTTP (health)
       - "19002:19002" # gRPC (internal)
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/quartermaster/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/quartermaster/tls.key
       DATABASE_URL: postgresql://quartermaster:${POSTGRES_PASSWORD}@postgres:5432/quartermaster?sslmode=disable
       PORT: ${QUARTERMASTER_PORT}
       GRPC_PORT: ${QUARTERMASTER_GRPC_PORT}
@@ -556,7 +594,10 @@ services:
       GEOIP_CACHE_NEG_TTL: ${GEOIP_CACHE_NEG_TTL}
       GEOIP_CACHE_MAX: ${GEOIP_CACHE_MAX}
       NODE_ID: central-node-1
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
     restart: unless-stopped
@@ -587,6 +628,9 @@ services:
       dockerfile: api_firehose/Dockerfile
     hostname: decklog
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/decklog/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/decklog/tls.key
       KAFKA_BROKERS: ${KAFKA_BROKERS}
       KAFKA_CLUSTER_ID: ${KAFKA_CLUSTER_ID}
       ANALYTICS_KAFKA_TOPIC: ${ANALYTICS_KAFKA_TOPIC}
@@ -599,10 +643,13 @@ services:
       SERVICE_TOKEN: ${SERVICE_TOKEN}
       CLUSTER_ID: ${CLUSTER_ID}
       NODE_ID: central-node-1
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     ports:
       - "18006:18006"
       - "18026:18026"
     depends_on:
+      <<: *internal-pki-ready
       kafka:
         condition: service_healthy
       kafka-init:
@@ -619,7 +666,17 @@ services:
         max-size: "50m"
         max-file: "3"
     healthcheck:
-      test: ["CMD", "grpcurl", "-plaintext", "localhost:18006", "grpc.health.v1.Health/Check"]
+      test:
+        [
+          "CMD",
+          "grpcurl",
+          "-cacert",
+          "/etc/frameworks/pki/ca.crt",
+          "-servername",
+          "decklog.internal",
+          "localhost:18006",
+          "grpc.health.v1.Health/Check",
+        ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -634,11 +691,17 @@ services:
       dockerfile: api_realtime/Dockerfile
     hostname: signalman
     depends_on:
+      <<: *internal-pki-ready
       kafka:
         condition: service_healthy
       quartermaster:
         condition: service_healthy
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/signalman/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/signalman/tls.key
       PORT: ${SIGNALMAN_PORT}
       GRPC_PORT: ${SIGNALMAN_GRPC_PORT}
       KAFKA_BROKERS: ${KAFKA_BROKERS}
@@ -678,6 +741,9 @@ services:
       context: .
       dockerfile: api_control/Dockerfile
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/commodore/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/commodore/tls.key
       DATABASE_URL: postgresql://commodore:${POSTGRES_PASSWORD}@postgres:5432/commodore?sslmode=disable
       JWT_SECRET: ${JWT_SECRET}
       PASSWORD_RESET_SECRET: ${PASSWORD_RESET_SECRET}
@@ -704,10 +770,13 @@ services:
       DEFAULT_MAILING_LIST_ID: ${DEFAULT_MAILING_LIST_ID:-1}
       CLUSTER_ID: central-primary
       NODE_ID: central-node-1
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     ports:
       - "18001:18001" # HTTP (auth, webhooks, health)
       - "19001:19001" # gRPC (internal)
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       quartermaster:
@@ -740,6 +809,7 @@ services:
     ports:
       - "18005:18005"
     environment:
+      <<: *internal-ca
       KAFKA_BROKERS: ${KAFKA_BROKERS}
       KAFKA_CLUSTER_ID: ${KAFKA_CLUSTER_ID}
       ANALYTICS_KAFKA_TOPIC: ${ANALYTICS_KAFKA_TOPIC}
@@ -754,7 +824,10 @@ services:
       SERVICE_TOKEN: ${SERVICE_TOKEN}
       CLUSTER_ID: ${CLUSTER_ID}
       NODE_ID: central-node-1
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       kafka:
@@ -793,6 +866,9 @@ services:
       - "18004:18004"
       - "19004:19004"
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/periscope-query/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/periscope-query/tls.key
       PORT: ${PERISCOPE_QUERY_PORT}
       GRPC_PORT: ${PERISCOPE_QUERY_GRPC_PORT}
       LOG_LEVEL: ${LOG_LEVEL}
@@ -807,7 +883,10 @@ services:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
       CLUSTER_ID: ${CLUSTER_ID}
       NODE_ID: central-node-1
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       clickhouse:
@@ -846,6 +925,7 @@ services:
     ports:
       - "18021:18021"
     environment:
+      <<: *internal-ca
       DATABASE_URL: postgresql://periscope:${POSTGRES_PASSWORD}@postgres:5432/periscope?sslmode=disable
       KAFKA_BROKERS: ${KAFKA_BROKERS}
       BILLING_KAFKA_TOPIC: ${BILLING_KAFKA_TOPIC}
@@ -860,7 +940,10 @@ services:
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
       METERING_SOURCE_ID: ${METERING_SOURCE_ID:-periscope-local}
       METERING_SOURCE_REGION: ${METERING_SOURCE_REGION:-local}
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       clickhouse:
@@ -899,6 +982,9 @@ services:
       - "18003:18003" # HTTP (webhooks, health)
       - "19003:19003" # gRPC (internal)
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/purser/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/purser/tls.key
       DATABASE_URL: postgresql://purser:${POSTGRES_PASSWORD}@postgres:5432/purser?sslmode=disable
       KAFKA_BROKERS: ${KAFKA_BROKERS}
       BILLING_KAFKA_TOPIC: ${BILLING_KAFKA_TOPIC}
@@ -984,7 +1070,10 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD}
       FROM_EMAIL: ${FROM_EMAIL}
       FROM_NAME: ${FROM_NAME}
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       quartermaster:
@@ -1023,6 +1112,9 @@ services:
       - "18018:18018"
       - "19007:19007"
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/skipper/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/skipper/tls.key
       DATABASE_URL: postgresql://skipper:${POSTGRES_PASSWORD}@postgres:5432/skipper?sslmode=disable
       PORT: ${SKIPPER_PORT}
       GRPC_PORT: ${SKIPPER_GRPC_PORT}
@@ -1069,7 +1161,9 @@ services:
     volumes:
       - ./config/skipper/sitemaps:/etc/skipper/sitemaps:ro
       - ./config/skipper/faq:/etc/skipper/faq:ro
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       quartermaster:
@@ -1109,6 +1203,9 @@ services:
       - "18022:18022"
       - "19008:19008"
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/lookout/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/lookout/tls.key
       DATABASE_URL: postgresql://lookout:${POSTGRES_PASSWORD}@postgres:5432/lookout?sslmode=disable
       LOOKOUT_PORT: ${LOOKOUT_PORT:-18022}
       LOOKOUT_GRPC_PORT: ${LOOKOUT_GRPC_PORT:-19008}
@@ -1137,7 +1234,10 @@ services:
       WEBAPP_PUBLIC_URL: ${WEBAPP_PUBLIC_URL}
       CLUSTER_ID: central-primary
       NODE_ID: central-node-1
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       quartermaster:
@@ -1176,6 +1276,9 @@ services:
       - "18013:18013"
       - "19009:19009"
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/bosun/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/bosun/tls.key
       DATABASE_URL: postgresql://bosun:${POSTGRES_PASSWORD}@postgres:5432/bosun?sslmode=disable
       BOSUN_PORT: ${BOSUN_PORT:-18013}
       BOSUN_GRPC_PORT: ${BOSUN_GRPC_PORT:-19009}
@@ -1200,7 +1303,10 @@ services:
       WEBAPP_PUBLIC_URL: ${WEBAPP_PUBLIC_URL}
       CLUSTER_ID: central-primary
       NODE_ID: central-node-1
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       quartermaster:
@@ -1244,6 +1350,7 @@ services:
     ports:
       - "18024:18024"
     environment:
+      <<: *internal-ca
       DATABASE_URL: postgresql://network_observer:${POSTGRES_PASSWORD}@postgres:5432/network_observer?sslmode=disable
       LOG_LEVEL: ${LOG_LEVEL}
       NETWORK_OBSERVER_SECRET: ${NETWORK_OBSERVER_SECRET:-}
@@ -1256,7 +1363,10 @@ services:
       SERVICE_TOKEN: ${SERVICE_TOKEN}
       KAFKA_BROKERS: ${KAFKA_BROKERS}
       KAFKA_CLUSTER_ID: ${KAFKA_CLUSTER_ID}
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       decklog:
@@ -1385,6 +1495,41 @@ services:
     networks:
       - frameworks
 
+  # One-shot: the internal CA and every service leaf (scripts/internalpki), in
+  # the layout Privateer writes on a production host. Each leaf names the node
+  # and service it is issued to. The Foghorn leaves name the NODE_ID of the
+  # Foghorns that mount them; federation authenticates a peer cell by that
+  # node, through Quartermaster's cluster assignments of the node's Foghorn
+  # instances. The CA stays in internal_pki_ca across runs; a rerun reissues
+  # only leaves that changed or near expiry.
+  internal-pki:
+    container_name: frameworks-internal-pki
+    build:
+      context: .
+      dockerfile: scripts/internalpki/Dockerfile
+    command:
+      - -ca
+      - /ca
+      - -out
+      - /pki
+      - quartermaster=central-node-1/quartermaster
+      - commodore=central-node-1/commodore
+      - purser=central-node-1/purser
+      - periscope-query=central-node-1/periscope-query
+      - decklog=central-node-1/decklog
+      - signalman=central-node-1/signalman
+      - deckhand=central-node-1/deckhand
+      - skipper=central-node-1/skipper
+      - lookout=central-node-1/lookout
+      - bosun=central-node-1/bosun
+      - navigator=central-node-1/navigator
+      - foghorn=central-node-1/foghorn
+      - foghorn-b=us-node-1/foghorn
+    volumes:
+      - internal_pki_ca:/ca
+      - internal_pki:/pki
+    network_mode: none
+
   chandler:
     stop_grace_period: 110s
     <<: *default-env
@@ -1395,6 +1540,7 @@ services:
     ports:
       - "18020:18020"
     environment:
+      <<: *internal-ca
       PORT: ${CHANDLER_PORT}
       LOG_LEVEL: ${LOG_LEVEL}
       GIN_MODE: ${GIN_MODE}
@@ -1411,7 +1557,10 @@ services:
       # resolver call (docs/architecture/thumbnails.md).
       CLUSTER_ID: central-primary
       NODE_ID: central-node-1
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       quartermaster:
         condition: service_healthy
       storage-init:
@@ -1463,6 +1612,7 @@ services:
     ports:
       - "18032:18032"
     environment:
+      <<: *internal-ca
       PORT: ${API_FORMS_PORT}
       NODE_ENV: ${NODE_ENV}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS}
@@ -1484,6 +1634,10 @@ services:
       LISTMONK_API_USERNAME: ${LISTMONK_API_USERNAME}
       LISTMONK_API_TOKEN: ${LISTMONK_API_TOKEN}
       DEFAULT_MAILING_LIST_ID: ${DEFAULT_MAILING_LIST_ID:-1}
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
+    depends_on:
+      <<: *internal-pki-ready
     restart: unless-stopped
     networks:
       - frameworks
@@ -1929,6 +2083,9 @@ services:
       context: .
       dockerfile: api_ticketing/Dockerfile
     environment:
+      <<: *internal-ca
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/deckhand/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/deckhand/tls.key
       DECKHAND_PORT: ${DECKHAND_PORT:-18015}
       DECKHAND_GRPC_PORT: ${DECKHAND_GRPC_PORT:-19006}
       DECKHAND_WEBHOOK_RATE_LIMIT_PER_MIN: ${DECKHAND_WEBHOOK_RATE_LIMIT_PER_MIN:-600}
@@ -1947,7 +2104,10 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       SERVICE_TOKEN: ${SERVICE_TOKEN}
       REDIS_ADDR: ${REDIS_ADDR:-}
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     depends_on:
+      <<: *internal-pki-ready
       quartermaster:
         condition: service_healthy
       purser:
@@ -2005,6 +2165,11 @@ services:
       context: .
       dockerfile: api_balancing/Dockerfile
     environment:
+      <<: *internal-ca
+      # Cell B's node identity (us-node-1), which Quartermaster assigns to
+      # us-primary, demo-media-us and demo-selfhosted.
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/foghorn-b/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/foghorn-b/tls.key
       DATABASE_URL: postgresql://foghorn_b:${POSTGRES_PASSWORD}@postgres:5432/foghorn_b?sslmode=disable
       PORT: 18008
       FOGHORN_PUBLIC_HTTP_BIND_ADDR: 0.0.0.0
@@ -2051,7 +2216,6 @@ services:
       MEDIA_AUTHORITY_SEAL_KEY_ID: media-seal-fe22e8cc7aa21780
       # Cross-cell placement discovery and origin pull run over federation.
       FEDERATION_ENABLED: "true"
-      FEDERATION_ALLOW_INSECURE_DEV: "true"
       MEDIA_AUTHORITY_SEAL_PRIVATE_KEY_PEM_B64: ${MEDIA_AUTHORITY_SEAL_PRIVATE_KEY_PEM_B64:-LS0tLS1CRUdJTiBQUklWQVRFIEtFWS0tLS0tCk1DNENBUUF3QlFZREsyVnVCQ0lFSUFoTVd3ZXZPY1Q3TUZGL2NXYXRHcGhndW9Ha0tMaUpxQTJsZ3h0ZDVpaCsKLS0tLS1FTkQgUFJJVkFURSBLRVktLS0tLQo=}
       GRPC_METADATA_POLICY: deny
       CLUSTER_ID: us-primary
@@ -2059,10 +2223,13 @@ services:
       REDIS_URL: redis://foghorn-redis-b:6379
       FOGHORN_INSTANCE_ID: foghorn-b
       FOGHORN_HOST: foghorn-b
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
     ports:
       - "18058:18008"
       - "18069:18029"
     depends_on:
+      <<: *internal-pki-ready
       postgres:
         condition: service_healthy
       quartermaster:

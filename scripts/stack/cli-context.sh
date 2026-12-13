@@ -26,8 +26,9 @@ mkdir -p "$XDG_CONFIG_HOME/frameworks" "$XDG_DATA_HOME"
 
 # stack_cli_write_config <manifest path> [cluster id]: points the stack
 # context at the manifest. With a cluster id, the context names that cluster
-# and reaches cell A's first Foghorn replica directly, on its plaintext
-# internal gRPC port.
+# and reaches cell A's first Foghorn replica directly, on its internal gRPC
+# port. Every gRPC endpoint serves an internal-pki leaf, which the CLI
+# verifies with the internal CA, as an operator's context does.
 stack_cli_write_config() {
   local manifest=$1 cluster=${2:-} cluster_line='' foghorn_line=''
   if [ -n "$cluster" ]; then
@@ -49,7 +50,8 @@ contexts:
       purser_grpc_addr: purser:19003
       bosun_grpc_addr: ${STACK_BOSUN_GRPC_ADDR:-bosun:19009}
       commodore_grpc_addr: commodore:19001$foghorn_line
-      allow_insecure: true
+      use_tls: true
+      tls_ca_cert: ${GRPC_TLS_CA_PATH:?stack CLI context: missing GRPC_TLS_CA_PATH}
     gitops:
       source: manifest
       manifest_path: "$manifest"

@@ -13,6 +13,8 @@
 //
 // Environment: STACK_NAVIGATOR_LISTEN (default :18011), STACK_CA_CERT and
 // STACK_CA_KEY (PEM files), STACK_ROOT_DOMAIN (default frameworks.network).
+// With GRPC_TLS_CERT_PATH and GRPC_TLS_KEY_PATH the gRPC listener serves that
+// internal-CA leaf, as Navigator's does.
 package main
 
 import (
@@ -40,6 +42,7 @@ import (
 
 	dnspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/dns"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 )
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
@@ -171,7 +174,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("listen %s: %v", addr, err)
 	}
-	server := grpc.NewServer()
+	var opts []grpc.ServerOption
+	if certFile, keyFile := os.Getenv("GRPC_TLS_CERT_PATH"), os.Getenv("GRPC_TLS_KEY_PATH"); certFile != "" || keyFile != "" {
+		pair, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			log.Fatalf("load gRPC TLS leaf: %v", err)
+		}
+		opts = append(opts, grpc.Creds(credentials.NewTLS(&tls.Config{
+			Certificates: []tls.Certificate{pair},
+			MinVersion:   tls.VersionTLS12,
+		})))
+	}
+	server := grpc.NewServer(opts...)
 	dnspb.RegisterNavigatorServiceServer(server, &navigator{
 		ca: ca, caKey: caKey,
 		root:   strings.Trim(envOr("STACK_ROOT_DOMAIN", "frameworks.network"), "."),

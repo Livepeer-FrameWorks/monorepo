@@ -35,7 +35,7 @@ psql_db() { stack_compose exec -T postgres psql -v ON_ERROR_STOP=1 -U "$1" -d "$
 # webapps and docs (chartroom, foredeck, logbook, nginx), support and AI
 # (deckhand, steward, chatwoot, ollama).
 STACK_SERVICES=(
-  postgres kafka kafka-init clickhouse
+  internal-pki postgres kafka kafka-init clickhouse
   quartermaster quartermaster-2 commodore commodore-2 purser bridge bridge-2 decklog signalman bosun lookout chandler skipper
   periscope-ingest periscope-query periscope-metering
   storage-init storage-init-b "s3-$STACK_S3" s3-proxy
@@ -75,13 +75,13 @@ if [ ! -s "$ENV_FILE" ]; then
     printf 'NETWORK_OBSERVER_SECRET=%s\n' "$(openssl rand -hex 32)"
     # Cross-cell placement and origin pull run over federation, which the dev
     # .env leaves off for cell A (cell B's compose service hardcodes it on).
+    # Each Foghorn authenticates to its peers with its internal-pki leaf.
     # Edges advertise their node domain, which resolves inside the slot
     # network: the other cell's Mist pulls DTSC from the public URL's host,
     # and the runner follows viewer redirects (docker-compose.stack.yml).
     printf 'CHANDLER_BASE_URL=http://chandler:18020\n'
     printf 'EDGE_PUBLIC_URL=https://edge-node-1.demo-media.frameworks.network/view\n'
     printf 'FEDERATION_ENABLED=true\n'
-    printf 'FEDERATION_ALLOW_INSECURE_DEV=true\n'
     printf 'CLICKHOUSE_PASSWORD=frameworks_dev\n'
     printf 'CLICKHOUSE_READONLY_PASSWORD=readonly_dev\n'
     printf 'CLICKHOUSE_ANALYTICS_PASSWORD=analytics_dev\n'

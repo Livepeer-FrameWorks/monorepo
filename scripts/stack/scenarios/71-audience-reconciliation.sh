@@ -56,7 +56,7 @@ rpc_health() {
   local service=$1 node=$2
   printf '%s\n' "$SERVICE_TOKEN" | stack_exec commodore sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -H "authorization: Bearer $token" -d "$2" "$1:18019" foghorn.NodeControlService/GetNodeHealth
+    grpcurl -cacert "$GRPC_TLS_CA_PATH" -servername foghorn.internal -max-time 10 -H "authorization: Bearer $token" -d "$2" "$1:18019" foghorn.NodeControlService/GetNodeHealth
   ' sh "$service" "$(jq -cn --arg node "$node" '{nodeId:$node}')"
 }
 health_matches() {

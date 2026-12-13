@@ -41,7 +41,7 @@ export STACK_API_TOKEN STACK_TENANT_ID
 # runs this script, restores the owner when it ends.
 own_source_cluster() {
   jq -cn --arg id "$CELL_B_CLUSTER" --arg owner "$STACK_TENANT_ID" '{clusterId:$id,ownerTenantId:$owner}' | stack_exec commodore sh -c \
-    'grpcurl -plaintext -max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" quartermaster.ClusterService/UpdateCluster' |
+    'grpcurl -cacert "$GRPC_TLS_CA_PATH" -servername quartermaster.internal -max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" quartermaster.ClusterService/UpdateCluster' |
     jq -e --arg owner "$STACK_TENANT_ID" '.cluster.ownerTenantId==$owner' >/dev/null
 }
 own_source_cluster || { fail 'make the Free account the source cluster owner'; finish; }

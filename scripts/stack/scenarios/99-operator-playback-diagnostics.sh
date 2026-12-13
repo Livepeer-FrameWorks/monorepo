@@ -45,7 +45,8 @@ OPERATOR_TOKEN=$(awk '$6=="access_token"{print $7}' "$WORK/cookies" | tail -1)
 # shellcheck source=scripts/stack/cli-context.sh
 . "$STACK_LIB_DIR/cli-context.sh"
 # The stack context is local access: Foghorn is cell A's first replica on its
-# plaintext internal gRPC port, which serves the operator diagnostics.
+# internal gRPC port, which serves the operator diagnostics. Every endpoint is
+# verified with the internal CA.
 cat >"$XDG_CONFIG_HOME/frameworks/config.yaml" <<EOF
 current: stack
 contexts:
@@ -59,7 +60,8 @@ contexts:
       purser_grpc_addr: purser:19003
       commodore_grpc_addr: commodore:19001
       foghorn_grpc_addr: foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}
-      allow_insecure: true
+      use_tls: true
+      tls_ca_cert: $GRPC_TLS_CA_PATH
     gitops:
       source: manifest
       manifest_path: "$manifest_path"
@@ -151,7 +153,8 @@ cat >>"$XDG_CONFIG_HOME/frameworks/config.yaml" <<EOF
       purser_grpc_addr: purser:19003
       commodore_grpc_addr: commodore:19001
       foghorn_grpc_addr: foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}
-      allow_insecure: true
+      use_tls: true
+      tls_ca_cert: $GRPC_TLS_CA_PATH
     gitops:
       source: manifest
       manifest_path: "$doctor_manifest"

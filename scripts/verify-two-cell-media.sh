@@ -57,8 +57,9 @@ export MIST_RTMP_HOST_PORT=${MIST_RTMP_HOST_PORT:-11935} MIST_RTSP_HOST_PORT=${M
 # Both edges enroll with bootstrap tokens: edge-node-1 with the demo token (the .env
 # default; the demo seed does not pre-provision it), edge-node-private with its own token in compose.
 export EDGE_ENROLLMENT_TOKEN=${EDGE_ENROLLMENT_TOKEN:-demo_bootstrap_token_for_local_development_testing_only}
-# Cross-cell placement discovery and origin pull run over Foghorn federation (off in .env).
-export FEDERATION_ENABLED=true FEDERATION_ALLOW_INSECURE_DEV=true
+# Cross-cell placement discovery and origin pull run over Foghorn federation (off in .env),
+# authenticated by each Foghorn's internal-pki leaf.
+export FEDERATION_ENABLED=true
 compose() { docker compose --profile edge --profile two-cell --profile selfhosted "$@"; }
 # The network this project's postgres is attached to. Other compose projects on the
 # same engine (stack slots, leftover test projects) also own a *_frameworks network,

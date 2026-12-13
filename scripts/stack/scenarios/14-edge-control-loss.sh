@@ -51,7 +51,7 @@ trap cleanup EXIT
 
 rpc_cluster() {
   printf '%s' "$2" | stack_exec commodore sh -c \
-    'grpcurl -plaintext -max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" "quartermaster.ClusterService/$1"' sh "$1"
+    'grpcurl -cacert "$GRPC_TLS_CA_PATH" -servername quartermaster.internal -max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" "quartermaster.ClusterService/$1"' sh "$1"
 }
 set_private() {
   rpc_cluster UpdateCluster "$(jq -cn --arg id "$CELL_A_CLUSTER" --argjson allowed "$1" '{clusterId:$id,allowPrivatePullSources:$allowed}')" |

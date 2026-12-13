@@ -48,6 +48,7 @@ func writeStackCLIContext(t *testing.T, then string) string {
 		"STACK_LIB_DIR="+stackRepoPath(t, "scripts/stack"),
 		"STACK_BOSUN_GRPC_ADDR=bosun:19009",
 		"SERVICE_TOKEN=stack-service-token",
+		"GRPC_TLS_CA_PATH=/etc/frameworks/pki/ca.crt",
 		"STACK_CLI_MANIFEST=",
 	)
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -92,6 +93,11 @@ func TestStackCLIClusterContextLoadsAsClusterManifest(t *testing.T) {
 	}
 	if got := ctx.Endpoints.BosunGRPCAddr; got != "bosun:19009" {
 		t.Fatalf("stack context Bosun address = %q, want bosun:19009", got)
+	}
+	// The stack's gRPC listeners serve internal-CA leaves only.
+	if !ctx.Endpoints.UseTLS || ctx.Endpoints.AllowInsecure || ctx.Endpoints.TLSCACert != "/etc/frameworks/pki/ca.crt" {
+		t.Fatalf("stack context transport: use_tls=%t allow_insecure=%t tls_ca_cert=%q, want TLS verified by the internal CA",
+			ctx.Endpoints.UseTLS, ctx.Endpoints.AllowInsecure, ctx.Endpoints.TLSCACert)
 	}
 }
 

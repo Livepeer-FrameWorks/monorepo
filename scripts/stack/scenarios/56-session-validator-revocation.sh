@@ -74,9 +74,9 @@ pg_fixture commodore "INSERT INTO commodore.auth_sessions
 for service in commodore commodore-2; do
   { cat "$WORK/revoked.jwt"; echo; } | stack_exec "$service" sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -protoset-out "$1" -H "authorization: Bearer $token" \
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -protoset-out "$1" -H "authorization: Bearer $token" \
       "localhost:$GRPC_PORT" describe commodore.UserService >/dev/null || exit 1
-    grpcurl -plaintext -max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
       -d "{}" "localhost:$GRPC_PORT" commodore.UserService/GetMe
   ' sh "$descriptor" >"$WORK/$service.initial" 2>&1
   must_check "named session authenticates directly to $service" profile_matches "$WORK/$service.initial" || { rpc_error "$WORK/$service.initial"; finish; }
@@ -96,14 +96,14 @@ ingress_rpc() {
   local service=$1 address=$2 method=$3 body=$4 credential=$5
   { cat "$credential"; echo; } | stack_exec commodore sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
       -d "$4" "$2" "$3"
   ' sh "$descriptor-$service" "$address" "$method" "$body"
 }
 while IFS='|' read -r service address method body; do
   { cat "$WORK/revoked.jwt"; echo; } | stack_exec commodore sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -protoset-out "$1" -H "authorization: Bearer $token" \
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -protoset-out "$1" -H "authorization: Bearer $token" \
       "$2" describe "$3" >/dev/null
   ' sh "$descriptor-$service" "$address" "${method%/*}" >"$WORK/$service.schema" 2>&1
   must_check "retain $service schema before revocation" stack_exec commodore test -s "$descriptor-$service" </dev/null || { rpc_error "$WORK/$service.schema"; finish; }
@@ -116,7 +116,7 @@ session_rpc() {
   local service=$1 credential=$2 method=$3 body=$4
   { cat "$credential"; echo; } | stack_exec "$service" sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
       -d "$3" "localhost:$GRPC_PORT" "$2"
   ' sh "$descriptor" "$method" "$body"
 }
@@ -167,7 +167,7 @@ for authority in commodore commodore-2; do
   # commodore is a shared replica alias; it may resolve to the probing peer.
   authority_ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(container_of "$authority")" | awk '{print $1}')
   [ -n "$authority_ip" ] || { fail "resolve exact container IP of $authority"; finish; }
-  stack_exec "$probe" sh -c 'grpcurl -plaintext -max-time 2 "$1:$2" list' sh "$authority_ip" "$authority_port" >"$WORK/$authority.unreachable" 2>&1
+  stack_exec "$probe" sh -c 'grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 2 "$1:$2" list' sh "$authority_ip" "$authority_port" >"$WORK/$authority.unreachable" 2>&1
   must_check "$authority RPC is actually unreachable from peers" grep -Eq 'Failed to dial|failed to dial|connection refused|context deadline|Unavailable' "$WORK/$authority.unreachable" || {
     rpc_error "$WORK/$authority.unreachable"; finish;
   }
@@ -203,13 +203,13 @@ check "all six ingresses refuse the revoked sid within five seconds (${revocatio
 for service in commodore commodore-2; do
   { cat "$WORK/revoked.jwt"; echo; } | stack_exec "$service" sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
       -d "{}" "localhost:$GRPC_PORT" commodore.UserService/GetMe
   ' sh "$descriptor" >"$WORK/$service.revoked" 2>&1
   must_check "revoked session refused by $service unary auth" grep -q 'Code: Unauthenticated' "$WORK/$service.revoked" || rpc_error "$WORK/$service.revoked"
   { cat "$WORK/other.jwt"; echo; } | stack_exec "$service" sh -c '
     read -r token
-    grpcurl -plaintext -max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
+    grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -protoset "$1" -H "authorization: Bearer $token" \
       -d "{}" "localhost:$GRPC_PORT" commodore.UserService/GetMe
   ' sh "$descriptor" >"$WORK/$service.other" 2>&1
   must_check "other device still authenticates to $service" profile_matches "$WORK/$service.other" || rpc_error "$WORK/$service.other"

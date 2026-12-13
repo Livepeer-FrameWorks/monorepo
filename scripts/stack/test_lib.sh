@@ -30,6 +30,16 @@ expect() { # expect <description> <command...>
 }
 
 expect 'Mist API commands carry their login and report a refused one' python3 "$here/test_mist_api.py"
+expect 'compose runs internal gRPC and Foghorn federation on the internal CA' python3 "$here/test_compose_internal_tls.py"
+
+# Every internal gRPC listener serves an internal-CA leaf, so a plaintext
+# grpcurl call fails against the stack.
+grpcurl_verifies_the_internal_ca() (
+  local plaintext
+  plaintext=$(grep -rlnE --include='*.sh' -- 'grpcurl -plaintext|allow_insecure: true' "$here" "$here/../verify-two-cell-media.sh" | grep -v "^$here/test_lib.sh$")
+  [ -z "$plaintext" ] || { echo "    plaintext gRPC clients:"; printf '      %s\n' $plaintext; return 1; }
+)
+expect 'stack grpcurl calls and CLI contexts verify the internal CA' grpcurl_verifies_the_internal_ca
 
 # Values are read by the extracted production loop and ingress_specs.
 # shellcheck disable=SC2034

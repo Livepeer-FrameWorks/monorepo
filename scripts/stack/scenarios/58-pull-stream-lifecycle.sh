@@ -12,7 +12,7 @@ SOURCE_PID='' PLAYER='' SID='' DVR='' PRIVATE_BEFORE='' OWNER_BEFORE='' RESTORE_
 rpc_cluster() {
   local method=$1 body=$2
   printf '%s' "$body" | stack_exec commodore sh -c \
-    'grpcurl -plaintext -max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" "quartermaster.ClusterService/$1"' sh "$method"
+    'grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$QUARTERMASTER_GRPC_ADDR" "quartermaster.ClusterService/$1"' sh "$method"
 }
 # set_private <flag> <owner>: on a platform cluster only its owner may use private
 # sources, so the fixture makes each tenant that pulls one the owner meanwhile.
@@ -80,7 +80,7 @@ ingest_matches() {
 ingest_diag() {
   echo "    public ingest: $(jq -c '.data.stream.ingest // .errors' <<<"$INGEST_LAST" 2>/dev/null)"
   echo "    cell B ingest: $(jq -cn --arg t "$STACK_TENANT_ID" --arg s "$UUID" '{tenantId:$t,streamIds:[$s]}' | stack_exec commodore sh -c \
-    'grpcurl -plaintext -max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ foghorn-b:18019 foghorn.TenantControlService/GetStreamIngestStates' 2>&1 | jq -c . 2>/dev/null)"
+    'grpcurl -cacert "$GRPC_TLS_CA_PATH"-max-time 10 -H "authorization: Bearer $SERVICE_TOKEN" -d @ foghorn-b:18019 foghorn.TenantControlService/GetStreamIngestStates' 2>&1 | jq -c . 2>/dev/null)"
 }
 eventually 30 'pull exposes its live session without push resumption' ingest_matches LIVE "${FIRST_ROW%%|*}" || ingest_diag
 pair_once() {

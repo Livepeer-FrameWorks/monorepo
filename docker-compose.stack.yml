@@ -25,7 +25,10 @@ x-go-livepeer-image: &go-livepeer-image ${GO_LIVEPEER_IMAGE:-go-livepeer-unresol
 x-stack-gateway-telemetry: &stack-gateway-telemetry
   SERVICE_TOKEN: ${SERVICE_TOKEN}
   FRAMEWORKS_DECKLOG_GRPC_ADDR: decklog:18006
-  FRAMEWORKS_DECKLOG_TLS_MODE: disabled
+  # Decklog serves its internal-CA leaf; the gateway verifies it with the CA
+  # from the internal_pki mount, as the CLI renders it with a Navigator.
+  FRAMEWORKS_DECKLOG_TLS_MODE: mtls
+  GRPC_TLS_CA_PATH: /etc/frameworks/pki/ca.crt
   FRAMEWORKS_CLUSTER_OWNER_TENANT_ID: 5eed517e-ba5e-da7a-517e-ba5eda7a0001
   FRAMEWORKS_ENVIRONMENT: stack
   FRAMEWORKS_NETWORK_ID: "42161"
@@ -205,7 +208,13 @@ services:
       FRAMEWORKS_GATEWAY_ID: stack-lp-a
       FRAMEWORKS_GATEWAY_REGION: eu-west
       FRAMEWORKS_CLUSTER_ID: central-primary
-    depends_on: [livepeer-orch-a]
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
+    depends_on:
+      livepeer-orch-a:
+        condition: service_started
+      internal-pki:
+        condition: service_completed_successfully
     networks: [frameworks]
     mem_limit: 1g
     logging: *stack-logging
@@ -271,7 +280,13 @@ services:
       FRAMEWORKS_GATEWAY_ID: stack-lp-b
       FRAMEWORKS_GATEWAY_REGION: us-east
       FRAMEWORKS_CLUSTER_ID: us-primary
-    depends_on: [livepeer-orch-b]
+    volumes:
+      - internal_pki:/etc/frameworks/pki:ro
+    depends_on:
+      livepeer-orch-b:
+        condition: service_started
+      internal-pki:
+        condition: service_completed_successfully
     networks: [frameworks]
     mem_limit: 1g
     logging: *stack-logging
@@ -349,6 +364,9 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       NETWORK_OBSERVER_SECRET: ${NETWORK_OBSERVER_SECRET}
       GRPC_ALLOW_INSECURE: "true"
+      # The services' gRPC listeners serve internal-CA leaves; the runner's Go
+      # drivers, the CLI and grpcurl verify them with this CA.
+      GRPC_TLS_CA_PATH: /etc/frameworks/pki/ca.crt
       SUPPLIER_NAME: ${SUPPLIER_NAME}
       SUPPLIER_ADDRESS: ${SUPPLIER_ADDRESS}
       SUPPLIER_VAT_NUMBER: ${SUPPLIER_VAT_NUMBER}
@@ -368,6 +386,10 @@ services:
       - ./:/repo:ro
       - /var/run/docker.sock:/var/run/docker.sock
       - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.crt:/usr/local/share/ca-certificates/stack-ca.crt:ro
+      - internal_pki:/etc/frameworks/pki:ro
+    depends_on:
+      internal-pki:
+        condition: service_completed_successfully
     networks: [frameworks]
     logging: *stack-logging
 
@@ -471,9 +493,17 @@ services:
     environment:
       STACK_CA_CERT: /etc/frameworks/stack-ca/ca.crt
       STACK_CA_KEY: /etc/frameworks/stack-ca/ca.key
+      # Its gRPC listener serves the navigator leaf, as Navigator's does:
+      # Foghorn dials it with the internal CA.
+      GRPC_TLS_CERT_PATH: /etc/frameworks/pki/services/navigator/tls.crt
+      GRPC_TLS_KEY_PATH: /etc/frameworks/pki/services/navigator/tls.key
     volumes:
       - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.crt:/etc/frameworks/stack-ca/ca.crt:ro
       - ${STACK_STATE_DIR:-./.stack/slot-1}/certs/stack-ca.key:/etc/frameworks/stack-ca/ca.key:ro
+      - internal_pki:/etc/frameworks/pki:ro
+    depends_on:
+      internal-pki:
+        condition: service_completed_successfully
     networks: [frameworks]
     logging: *stack-logging
   chandler:
