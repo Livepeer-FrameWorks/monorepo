@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const getTenantArtifactTotals = `-- name: GetTenantArtifactTotals :one
@@ -57,6 +59,192 @@ func (q *Queries) GetTenantArtifactTotals(ctx context.Context, arg GetTenantArti
 		&i.VodCreated,
 	)
 	return i, err
+}
+
+const listStreamAbuseContexts = `-- name: ListStreamAbuseContexts :many
+SELECT s.id::text AS stream_id, s.title, s.playback_id::text AS playback_id
+FROM commodore.streams s
+WHERE s.tenant_id = $1::uuid
+  AND s.id = ANY($2::uuid[])
+  AND s.deleted_at IS NULL
+`
+
+type ListStreamAbuseContextsParams struct {
+	TenantID  string   `db:"tenant_id" json:"tenant_id"`
+	StreamIds []string `db:"stream_ids" json:"stream_ids"`
+}
+
+type ListStreamAbuseContextsRow struct {
+	StreamID   string `db:"stream_id" json:"stream_id"`
+	Title      string `db:"title" json:"title"`
+	PlaybackID string `db:"playback_id" json:"playback_id"`
+}
+
+// Foghorn's abuse evaluator reads the streams of one tenant at a time; a stream
+// of another tenant matches nothing.
+func (q *Queries) ListStreamAbuseContexts(ctx context.Context, arg ListStreamAbuseContextsParams) ([]ListStreamAbuseContextsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStreamAbuseContexts, arg.TenantID, pq.Array(arg.StreamIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStreamAbuseContextsRow{}
+	for rows.Next() {
+		var i ListStreamAbuseContextsRow
+		if err := rows.Scan(&i.StreamID, &i.Title, &i.PlaybackID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStreamMistSourcesForAbuse = `-- name: ListStreamMistSourcesForAbuse :many
+SELECT m.stream_id::text AS stream_id, m.source_spec, m.source_kind
+FROM commodore.streams s
+JOIN commodore.stream_mist_sources m ON m.stream_id = s.id
+WHERE s.tenant_id = $1::uuid
+  AND s.id = ANY($2::uuid[])
+  AND s.deleted_at IS NULL
+`
+
+type ListStreamMistSourcesForAbuseParams struct {
+	TenantID  string   `db:"tenant_id" json:"tenant_id"`
+	StreamIds []string `db:"stream_ids" json:"stream_ids"`
+}
+
+type ListStreamMistSourcesForAbuseRow struct {
+	StreamID   string `db:"stream_id" json:"stream_id"`
+	SourceSpec string `db:"source_spec" json:"source_spec"`
+	SourceKind string `db:"source_kind" json:"source_kind"`
+}
+
+// The literal source is reduced to its scheme by the caller.
+func (q *Queries) ListStreamMistSourcesForAbuse(ctx context.Context, arg ListStreamMistSourcesForAbuseParams) ([]ListStreamMistSourcesForAbuseRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStreamMistSourcesForAbuse, arg.TenantID, pq.Array(arg.StreamIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStreamMistSourcesForAbuseRow{}
+	for rows.Next() {
+		var i ListStreamMistSourcesForAbuseRow
+		if err := rows.Scan(&i.StreamID, &i.SourceSpec, &i.SourceKind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStreamPullSourcesForAbuse = `-- name: ListStreamPullSourcesForAbuse :many
+SELECT p.stream_id::text AS stream_id, p.source_uri_enc, p.enabled
+FROM commodore.streams s
+JOIN commodore.stream_pull_sources p ON p.stream_id = s.id
+WHERE s.tenant_id = $1::uuid
+  AND s.id = ANY($2::uuid[])
+  AND s.deleted_at IS NULL
+`
+
+type ListStreamPullSourcesForAbuseParams struct {
+	TenantID  string   `db:"tenant_id" json:"tenant_id"`
+	StreamIds []string `db:"stream_ids" json:"stream_ids"`
+}
+
+type ListStreamPullSourcesForAbuseRow struct {
+	StreamID     string `db:"stream_id" json:"stream_id"`
+	SourceUriEnc string `db:"source_uri_enc" json:"source_uri_enc"`
+	Enabled      bool   `db:"enabled" json:"enabled"`
+}
+
+// The encrypted URI is reduced to scheme and host by the caller.
+func (q *Queries) ListStreamPullSourcesForAbuse(ctx context.Context, arg ListStreamPullSourcesForAbuseParams) ([]ListStreamPullSourcesForAbuseRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStreamPullSourcesForAbuse, arg.TenantID, pq.Array(arg.StreamIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStreamPullSourcesForAbuseRow{}
+	for rows.Next() {
+		var i ListStreamPullSourcesForAbuseRow
+		if err := rows.Scan(&i.StreamID, &i.SourceUriEnc, &i.Enabled); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStreamPushTargetsForAbuse = `-- name: ListStreamPushTargetsForAbuse :many
+SELECT p.id::text AS id, p.stream_id::text AS stream_id, COALESCE(p.platform, '')::text AS platform,
+  p.target_uri, COALESCE(p.is_enabled, false)::boolean AS is_enabled, COALESCE(p.status, '')::text AS status
+FROM commodore.push_targets p
+WHERE p.tenant_id = $1::uuid
+  AND p.stream_id = ANY($2::uuid[])
+ORDER BY p.stream_id, p.id
+`
+
+type ListStreamPushTargetsForAbuseParams struct {
+	TenantID  string   `db:"tenant_id" json:"tenant_id"`
+	StreamIds []string `db:"stream_ids" json:"stream_ids"`
+}
+
+type ListStreamPushTargetsForAbuseRow struct {
+	ID        string `db:"id" json:"id"`
+	StreamID  string `db:"stream_id" json:"stream_id"`
+	Platform  string `db:"platform" json:"platform"`
+	TargetUri string `db:"target_uri" json:"target_uri"`
+	IsEnabled bool   `db:"is_enabled" json:"is_enabled"`
+	Status    string `db:"status" json:"status"`
+}
+
+// The encrypted URI is reduced to scheme and host by the caller.
+func (q *Queries) ListStreamPushTargetsForAbuse(ctx context.Context, arg ListStreamPushTargetsForAbuseParams) ([]ListStreamPushTargetsForAbuseRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStreamPushTargetsForAbuse, arg.TenantID, pq.Array(arg.StreamIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStreamPushTargetsForAbuseRow{}
+	for rows.Next() {
+		var i ListStreamPushTargetsForAbuseRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.StreamID,
+			&i.Platform,
+			&i.TargetUri,
+			&i.IsEnabled,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTenantMistSourcesForInventory = `-- name: ListTenantMistSourcesForInventory :many

@@ -1583,6 +1583,16 @@ func (c *GRPCClient) GetStreamPushTargets(ctx context.Context, streamID, tenantI
 	return resp.GetPushTargets(), nil
 }
 
+// GetStreamAbuseContexts reads the titles and endpoint hosts of the given
+// tenant-scoped streams for Foghorn's abuse evaluator.
+func (c *GRPCClient) GetStreamAbuseContexts(ctx context.Context, refs []*commodorepb.StreamAbuseContextRef) ([]*commodorepb.StreamAbuseContext, error) {
+	resp, err := c.internal.GetStreamAbuseContexts(withServiceAuth(ctx), &commodorepb.GetStreamAbuseContextsRequest{Streams: refs})
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetStreams(), nil
+}
+
 // UpdatePushTargetStatus updates the status of a push target (internal, used by Foghorn).
 func (c *GRPCClient) UpdatePushTargetStatus(ctx context.Context, id, tenantID, status, reasonCode string, lastError *string) error {
 	req := &commodorepb.UpdatePushTargetStatusRequest{

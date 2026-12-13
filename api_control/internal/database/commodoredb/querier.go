@@ -516,10 +516,19 @@ type Querier interface {
 	ListSigningKeysAfter(ctx context.Context, arg ListSigningKeysAfterParams) ([]ListSigningKeysAfterRow, error)
 	ListSigningKeysByStatus(ctx context.Context, arg ListSigningKeysByStatusParams) ([]ListSigningKeysByStatusRow, error)
 	ListSigningKeysByStatusAfter(ctx context.Context, arg ListSigningKeysByStatusAfterParams) ([]ListSigningKeysByStatusAfterRow, error)
+	// Foghorn's abuse evaluator reads the streams of one tenant at a time; a stream
+	// of another tenant matches nothing.
+	ListStreamAbuseContexts(ctx context.Context, arg ListStreamAbuseContextsParams) ([]ListStreamAbuseContextsRow, error)
 	ListStreamCleanupClips(ctx context.Context, arg ListStreamCleanupClipsParams) ([]ListStreamCleanupClipsRow, error)
 	ListStreamCleanupDVRs(ctx context.Context, arg ListStreamCleanupDVRsParams) ([]ListStreamCleanupDVRsRow, error)
 	ListStreamMediaPlacementPolicies(ctx context.Context, arg ListStreamMediaPlacementPoliciesParams) ([]ListStreamMediaPlacementPoliciesRow, error)
+	// The literal source is reduced to its scheme by the caller.
+	ListStreamMistSourcesForAbuse(ctx context.Context, arg ListStreamMistSourcesForAbuseParams) ([]ListStreamMistSourcesForAbuseRow, error)
 	ListStreamMonitoring(ctx context.Context, dollar_1 string) ([]ListStreamMonitoringRow, error)
+	// The encrypted URI is reduced to scheme and host by the caller.
+	ListStreamPullSourcesForAbuse(ctx context.Context, arg ListStreamPullSourcesForAbuseParams) ([]ListStreamPullSourcesForAbuseRow, error)
+	// The encrypted URI is reduced to scheme and host by the caller.
+	ListStreamPushTargetsForAbuse(ctx context.Context, arg ListStreamPushTargetsForAbuseParams) ([]ListStreamPushTargetsForAbuseRow, error)
 	ListStreamsBackward(ctx context.Context, arg ListStreamsBackwardParams) ([]ListStreamsBackwardRow, error)
 	ListStreamsBackwardBefore(ctx context.Context, arg ListStreamsBackwardBeforeParams) ([]ListStreamsBackwardBeforeRow, error)
 	ListStreamsForward(ctx context.Context, arg ListStreamsForwardParams) ([]ListStreamsForwardRow, error)

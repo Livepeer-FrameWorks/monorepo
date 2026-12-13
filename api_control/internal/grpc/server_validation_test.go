@@ -51,6 +51,7 @@ func TestCommodoreServiceOnlyMethodsIncludePrivilegedCredentialRPCs(t *testing.T
 		commodorepb.InternalService_CreateUserInTenant_FullMethodName,
 		commodorepb.InternalService_RecordPullSourceEvent_FullMethodName,
 		commodorepb.InternalService_RequestMediaAuthorityReplay_FullMethodName,
+		commodorepb.InternalService_GetStreamAbuseContexts_FullMethodName,
 	} {
 		if !methods[method] {
 			t.Fatalf("privileged method %s is not service-only", method)

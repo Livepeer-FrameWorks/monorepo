@@ -95,6 +95,7 @@ const (
 	InternalService_FetchMediaAuthority_FullMethodName                = "/commodore.InternalService/FetchMediaAuthority"
 	InternalService_ReportMediaAuthorityUse_FullMethodName            = "/commodore.InternalService/ReportMediaAuthorityUse"
 	InternalService_ReportMediaCellPlacementCapability_FullMethodName = "/commodore.InternalService/ReportMediaCellPlacementCapability"
+	InternalService_GetStreamAbuseContexts_FullMethodName             = "/commodore.InternalService/GetStreamAbuseContexts"
 )
 
 // InternalServiceClient is the client API for InternalService service.
@@ -373,6 +374,10 @@ type InternalServiceClient interface {
 	// records the attestation. Unavailable: the cell could not be asked or its
 	// answer not recorded; report again later.
 	ReportMediaCellPlacementCapability(ctx context.Context, in *ReportMediaCellPlacementCapabilityRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Service-only. Foghorn's live abuse evaluator reads the titles and the
+	// source and push-target hosts of streams it sees drawing viewers. Each
+	// reference names its tenant; a stream of another tenant is not returned.
+	GetStreamAbuseContexts(ctx context.Context, in *GetStreamAbuseContextsRequest, opts ...grpc.CallOption) (*GetStreamAbuseContextsResponse, error)
 }
 
 type internalServiceClient struct {
@@ -1093,6 +1098,16 @@ func (c *internalServiceClient) ReportMediaCellPlacementCapability(ctx context.C
 	return out, nil
 }
 
+func (c *internalServiceClient) GetStreamAbuseContexts(ctx context.Context, in *GetStreamAbuseContextsRequest, opts ...grpc.CallOption) (*GetStreamAbuseContextsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetStreamAbuseContextsResponse)
+	err := c.cc.Invoke(ctx, InternalService_GetStreamAbuseContexts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InternalServiceServer is the server API for InternalService service.
 // All implementations must embed UnimplementedInternalServiceServer
 // for forward compatibility.
@@ -1369,6 +1384,10 @@ type InternalServiceServer interface {
 	// records the attestation. Unavailable: the cell could not be asked or its
 	// answer not recorded; report again later.
 	ReportMediaCellPlacementCapability(context.Context, *ReportMediaCellPlacementCapabilityRequest) (*emptypb.Empty, error)
+	// Service-only. Foghorn's live abuse evaluator reads the titles and the
+	// source and push-target hosts of streams it sees drawing viewers. Each
+	// reference names its tenant; a stream of another tenant is not returned.
+	GetStreamAbuseContexts(context.Context, *GetStreamAbuseContextsRequest) (*GetStreamAbuseContextsResponse, error)
 	mustEmbedUnimplementedInternalServiceServer()
 }
 
@@ -1591,6 +1610,9 @@ func (UnimplementedInternalServiceServer) ReportMediaAuthorityUse(context.Contex
 }
 func (UnimplementedInternalServiceServer) ReportMediaCellPlacementCapability(context.Context, *ReportMediaCellPlacementCapabilityRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportMediaCellPlacementCapability not implemented")
+}
+func (UnimplementedInternalServiceServer) GetStreamAbuseContexts(context.Context, *GetStreamAbuseContextsRequest) (*GetStreamAbuseContextsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetStreamAbuseContexts not implemented")
 }
 func (UnimplementedInternalServiceServer) mustEmbedUnimplementedInternalServiceServer() {}
 func (UnimplementedInternalServiceServer) testEmbeddedByValue()                         {}
@@ -2891,6 +2913,24 @@ func _InternalService_ReportMediaCellPlacementCapability_Handler(srv interface{}
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalService_GetStreamAbuseContexts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetStreamAbuseContextsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).GetStreamAbuseContexts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_GetStreamAbuseContexts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).GetStreamAbuseContexts(ctx, req.(*GetStreamAbuseContextsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InternalService_ServiceDesc is the grpc.ServiceDesc for InternalService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -3181,6 +3221,10 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportMediaCellPlacementCapability",
 			Handler:    _InternalService_ReportMediaCellPlacementCapability_Handler,
+		},
+		{
+			MethodName: "GetStreamAbuseContexts",
+			Handler:    _InternalService_GetStreamAbuseContexts_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

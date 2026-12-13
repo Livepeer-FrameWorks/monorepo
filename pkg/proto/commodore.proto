@@ -377,6 +377,33 @@ service InternalService {
   // records the attestation. Unavailable: the cell could not be asked or its
   // answer not recorded; report again later.
   rpc ReportMediaCellPlacementCapability(ReportMediaCellPlacementCapabilityRequest) returns (google.protobuf.Empty);
+
+  // Service-only. Foghorn's live abuse evaluator reads the titles and the
+  // source and push-target hosts of streams it sees drawing viewers. Each
+  // reference names its tenant; a stream of another tenant is not returned.
+  rpc GetStreamAbuseContexts(GetStreamAbuseContextsRequest) returns (GetStreamAbuseContextsResponse);
+}
+
+message StreamAbuseContextRef {
+  string tenant_id = 1;
+  string stream_id = 2;
+}
+
+message GetStreamAbuseContextsRequest {
+  repeated StreamAbuseContextRef streams = 1; // At most 100.
+}
+
+message StreamAbuseContext {
+  string tenant_id = 1;
+  string stream_id = 2;
+  string title = 3;
+  string playback_id = 4;
+  // Pull and Mist sources and push targets, reduced to scheme and host.
+  repeated TenantEndpoint endpoints = 5;
+}
+
+message GetStreamAbuseContextsResponse {
+  repeated StreamAbuseContext streams = 1;
 }
 
 message ReportMediaCellPlacementCapabilityRequest {
