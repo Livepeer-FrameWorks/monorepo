@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"frameworks/api_balancing/internal/abuse"
 	"frameworks/api_balancing/internal/appconfig"
 	"frameworks/api_balancing/internal/artifactoutbox"
 	"frameworks/api_balancing/internal/artifacts"
@@ -194,6 +195,21 @@ func localBackendFingerprint(s3 artifacts.S3Client) string {
 // descriptor empty → Established+!Complete as well: Foghorn does not establish an identity from its own env, so an
 // S3-enabled cell with no QM descriptor FAILS CLOSED until desired-state bootstrap establishes the descriptor in QM.
 // QM descriptor set → established + complete.
+// liveAbuseStreams lists the live streams the abuse evaluator reads, with
+// viewers summed across every node serving each stream.
+func liveAbuseStreams() []abuse.LiveStream {
+	var out []abuse.LiveStream
+	for _, s := range state.DefaultManager().GetAllStreamStates() {
+		if s == nil || s.Status != "live" {
+			continue
+		}
+		out = append(out, abuse.LiveStream{
+			TenantID: s.TenantID, StreamID: s.StreamID, PlaybackID: s.PlaybackID, StreamName: s.StreamName, Viewers: s.Viewers,
+		})
+	}
+	return out
+}
+
 func buildFirstBootBackendAuthority(qmClient *qmclient.GRPCClient, clusterID string, logger logging.Logger) control.LocalBackendAuthority {
 	if qmClient == nil {
 		logger.Warn("No Quartermaster client wired; a first boot cannot prove the existing backend and will fail closed")
@@ -812,6 +828,32 @@ func main() {
 	if commodoreClient != nil {
 		defer func() { _ = commodoreClient.Close() }()
 	}
+
+	abuseMetrics := &abuse.Metrics{
+		StreamViewers: metricsCollector.NewGauge("abuse_stream_viewers",
+			"Viewers of a live stream that matched abuse rules that alert; only flagged streams have a series",
+			[]string{"tenant_id", "stream_id", "playback_id", "rules", "severity", "evidence"}),
+		EvaluationErrors: metricsCollector.NewCounter("abuse_evaluation_errors_total",
+			"Abuse evaluator dependency reads that failed", []string{"source"}),
+		PublishRefusals: metricsCollector.NewCounter("abuse_publish_refusals_total",
+			"Refused publishes from suspended accounts and blocklisted publishers or targets", []string{"tenant_id", "reason"}),
+	}
+	abuse.SetRefusalMetrics(abuseMetrics)
+	abuseEvaluator := &abuse.Evaluator{
+		Streams:      liveAbuseStreams,
+		Verification: abuse.UnknownVerification{},
+		Metrics:      abuseMetrics,
+		Logger:       logger,
+	}
+	if qmClient != nil {
+		abuseEvaluator.Tenants = abuse.QuartermasterTenants{Client: qmClient}
+	}
+	if commodoreClient != nil {
+		abuseEvaluator.Contexts = commodoreClient
+	}
+	abuseCtx, cancelAbuse := context.WithCancel(context.Background())
+	defer cancelAbuse()
+	go abuseEvaluator.Run(abuseCtx)
 
 	var revocationAuthority atomic.Pointer[commodore.GRPCClient]
 	revocationAuthority.Store(commodoreClient)

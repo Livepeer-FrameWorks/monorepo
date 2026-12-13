@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"frameworks/api_balancing/internal/abuse"
 	"frameworks/api_balancing/internal/appconfig"
 	"frameworks/api_balancing/internal/artifactoutbox"
 	"frameworks/api_balancing/internal/balancer"
@@ -1909,6 +1910,7 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 	defer func() {
 		if retErr != nil {
 			p.getIngestRefusals().Record(pushRewrite.GetHostname(), pushRewrite.GetObservedConnector(), retErr, refusalTenantID)
+			abuse.RecordPublishRefusal(ingestRefusalReason(retErr), refusalTenantID)
 		}
 	}()
 	p.logger.WithFields(logging.Fields{

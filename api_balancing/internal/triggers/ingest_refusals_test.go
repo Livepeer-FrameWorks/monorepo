@@ -6,12 +6,15 @@ import (
 	"strings"
 	"testing"
 
+	"frameworks/api_balancing/internal/abuse"
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/state"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -145,5 +148,37 @@ func TestIngestRefusalBatchRetriesWithStableEventID(t *testing.T) {
 	}
 	if a := attempts[1].GetIngestRefusalBatch().GetAggregates(); len(a) != 1 || a[0].GetReason() != "internal" {
 		t.Fatalf("aggregates = %v", a)
+	}
+}
+
+// A publish refused because the account is suspended feeds the abuse
+// refusal counter that AbuseSuspendedPublisherRetrying alerts on; a mistyped
+// key does not.
+func TestSuspendedPublishRefusalFeedsAbuseCounter(t *testing.T) {
+	suspended := &commodorepb.ValidateStreamKeyResponse{
+		Valid: false, Error: "Tenant is suspended",
+		RejectionReason: commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_TENANT_SUSPENDED,
+	}
+	commodoreClient, cleanup, stub := setupCommodoreClientWithStub(t, suspended, nil)
+	t.Cleanup(cleanup)
+	stub.SetValidateResponseQueue(suspended, &commodorepb.ValidateStreamKeyResponse{
+		Valid: false, Error: "invalid stream key", RejectionReason: commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_INVALID_KEY,
+	})
+	p := newTestProcessor(t)
+	p.commodoreClient = commodoreClient
+	metrics := &abuse.Metrics{PublishRefusals: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "foghorn_abuse_publish_refusals_total"}, []string{"tenant_id", "reason"})}
+	abuse.SetRefusalMetrics(metrics)
+	t.Cleanup(func() { abuse.SetRefusalMetrics(nil) })
+
+	for i := range 2 {
+		if _, abort, err := p.handlePushRewrite(pushRewriteFrom("suspended-"+string(rune('a'+i)), "sk-suspended", "203.0.113.9", "RTMP")); err == nil || !abort {
+			t.Fatalf("publish %d must be refused: abort=%v err=%v", i, abort, err)
+		}
+	}
+	if got := testutil.ToFloat64(metrics.PublishRefusals.WithLabelValues("", "account_suspended")); got != 1 {
+		t.Fatalf("account_suspended refusals = %v, want 1", got)
+	}
+	if got := testutil.CollectAndCount(metrics.PublishRefusals); got != 1 {
+		t.Fatalf("refusal series = %d, want 1 (invalid keys are not abuse signals)", got)
 	}
 }
