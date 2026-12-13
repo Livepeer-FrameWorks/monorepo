@@ -5,6 +5,7 @@
 database: quartermaster
 layout: colocated
 colocated_tables:
+  - quartermaster.elected_jobs
   - quartermaster.billing_entitlement_handoffs
   - quartermaster.tenants
   - quartermaster.tenant_attribution

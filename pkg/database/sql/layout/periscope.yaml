@@ -5,6 +5,7 @@
 database: periscope
 layout: colocated
 colocated_tables:
+  - periscope.elected_jobs
   - periscope.billing_cursors
   - periscope.metering_leases
   - periscope.metering_sources

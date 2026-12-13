@@ -4,6 +4,7 @@
 # table listed here at or below that is never reported for being scanned.
 # <schema.table> <rows>
 quartermaster.services 30
+quartermaster.elected_jobs 10
 quartermaster.infrastructure_clusters 20
 quartermaster.cluster_services 120
 quartermaster.mesh_topology_state 20
@@ -52,5 +53,6 @@ navigator.internal_ca 5
 navigator.acme_accounts 10
 periscope.billing_cursors 50
 periscope.metering_leases 50
+periscope.elected_jobs 10
 periscope.metering_sources 200
 skipper.skipper_baselines 50
