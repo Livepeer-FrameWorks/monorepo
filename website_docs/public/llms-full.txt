@@ -2985,6 +2985,15 @@ Skipper reads/chat use `consultant:use`. The raw `liveFirehose` combines four ch
 Per-stream and per-asset retention changes use `streams:write`; the tenant-wide policy remains
 under `billing:read`/`billing:write`.
 
+`billingStatus`, including `billingStatus.liveUsage`, needs only `billing:read`. The live usage
+summary comes from the analytics pipeline, but it is billing data and does not need
+`analytics:read`.
+
+`capabilities` checks each section on its own. `capabilities.clusters` needs `placement:read`, and
+`capabilities.tenant` needs `billing:read` and `placement:read`. A section the token may not read is
+`null`, the response carries a `FORBIDDEN` error at its path, for example `["capabilities", "tenant"]`,
+with the missing scope in `extensions.required_scope`, and the other sections still resolve.
+
 A stream key lets whoever holds it publish to the stream, so it is a write credential: an API
 token reads or rotates the publishing key only with `streams:write`. With
 `streams:read` alone the rest of a stream resolves, `streamKey` is `null`, and the response carries
@@ -3333,6 +3342,11 @@ A GraphQL document may hold at most 15,000 tokens; a longer one fails validation
 | `INTERNAL_ERROR`                                    | An unexpected failure.                                           |
 | `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED` | The document does not match this server's schema (HTTP 422).     |
 
+A `FORBIDDEN` error refused because the API token lacks a scope names that scope in
+`extensions.required_scope`, for example `"analytics:read"`. Grant it to the token, or create a token
+that has it, and retry. A `FORBIDDEN` error without `required_scope` was refused for another reason,
+such as the caller's role.
+
 Some errors carry a more specific code, for example `BILLING_PROFILE_REQUIRED` with the missing
 fields in `extensions.required_fields`. Errors without a code are resolver messages, such as a
 missing required input.
@@ -3349,6 +3363,43 @@ return. Do not retry them automatically:
 After `PAYMENT_ENDED`, check any possible earlier payment with the payment provider or support before
 paying again. The invoice can still look unpaid after a payment.
 
+### Account verification
+
+A new free account is unverified. It can create streams and go live, and its owner can watch them
+as a preview in the dashboard. Public playback, restreaming, pull sources and the full free tier
+start once the account is verified: by saving a card (no charge) on the account's verification page,
+by any top-up or payment, or by support. One card verifies one free account.
+
+Operations an unverified account cannot use yet, such as adding a restream target or creating a
+pull stream, refuse with `extensions.code` `ACCOUNT_VERIFICATION_REQUIRED`:
+
+```json
+{
+  "errors": [
+    {
+      "message": "Verify your account (add a card with no charge, or top up) to enable public playback.",
+      "extensions": {
+        "code": "ACCOUNT_VERIFICATION_REQUIRED",
+        "verify_url": "https://app.frameworks.network/account/verify"
+      }
+    }
+  ]
+}
+```
+
+Send the account owner to `extensions.verify_url`. Retrying does not help until the account is
+verified. The MCP tools refuse with the same code, message and URL. The `accountVerification`
+query reports whether the account is verified, how, and why the last card was refused; the
+`startCardVerification` mutation returns a Stripe checkout URL that saves a card without charging
+it. A card that already verifies another free account is refused with "This card already verifies
+another free account. Upgrade this account or contact support."
+
+Viewers of an unverified account's streams are refused with `extensions.code` `STREAM_NOT_PUBLIC`
+and `extensions.reason` `tenant_unverified` from `resolveViewerEndpoint`, and the FrameWorks player
+shows "This stream isn't public yet". The `/play` endpoint answers HTTP `403` with the same code and
+reason, and direct HLS, DASH and WebRTC requests to an edge are refused the same way. The owner's
+dashboard preview keeps playing.
+
 `resolveViewerEndpoint` reports the state of a live stream that cannot be played yet:
 
 | `extensions.code` | Meaning                                                                                                                                                           |
@@ -3357,7 +3408,9 @@ paying again. The invoice can still look unpaid after a payment.
 | `STREAM_OFFLINE`  | No publisher is live. Wait for the stream to go live instead of retrying immediately.                                                                             |
 
 The `/play` endpoint reports the same states as HTTP `503` with code `STREAM_STARTING` and a
-`Retry-After` header, and HTTP `404` with code `STREAM_OFFLINE`.
+`Retry-After` header, and HTTP `404` with code `STREAM_OFFLINE`, `Retry-After: 2` and
+`Cache-Control: max-age=2`. A player or CDN polling an offline stream can reuse that answer for
+two seconds.
 
 `resolveIngestEndpoint` says why it refused a stream key in `extensions.reason`, next to the
 general `extensions.code`. Several reasons share a code, so read the reason to tell, for example,
@@ -3394,7 +3447,7 @@ a response has run:
     {
       "message": "insufficient permissions: requires analytics:read scope",
       "path": ["createStream", "metrics"],
-      "extensions": { "code": "FORBIDDEN" }
+      "extensions": { "code": "FORBIDDEN", "required_scope": "analytics:read" }
     }
   ]
 }
@@ -3825,7 +3878,7 @@ An API token for programmatic access to the GraphQL API. Tokens have scoped perm
 - **tokenValue**: `String` — The secret token value (only returned on creation, null thereafter).
 - **permissions**: `[String!]!` — List of granted permission scopes (streams:read, streams:write, etc.).
 - **status**: `String!` — Token status (active, revoked, expired).
-- **lastUsedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token was last used for API access.
+- **lastUsedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token was last used for API access, to the minute: repeated use within a minute does not move it.
 - **expiresAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token expires (null for non-expiring).
 - **createdAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the token was created.
 
@@ -4121,11 +4174,27 @@ https://logbook.frameworks.network/builders/api-schema/account
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
-The tenant, wallet and email identities, and self-service sign-in security.
+The tenant, wallet and email identities, account verification, and self-service sign-in security.
 
 Types used by more than one domain are on [Shared types](/builders/api-schema/shared/).
 
 ## Queries
+
+### Query.accountVerification
+
+The signed-in tenant&#39;s trust level. Until it is verified, its streams play only as the owner&#39;s preview, and restreaming and pull sources are off.
+
+```graphql
+accountVerification: AccountVerification!
+```
+
+**Returns:** `AccountVerification!` ([AccountVerification](/builders/api-schema/account/#accountverification))
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| GetAccountVerification | `GetAccountVerificationDocument` | `GetAccountVerification` | `get_account_verification` |
 
 ### Query.authSessionsConnection
 
@@ -4323,6 +4392,30 @@ revokeOtherAuthSessions: RevokeOtherAuthSessionsResult!
 | --- | --- | --- | --- |
 | RevokeOtherAuthSessions | `RevokeOtherAuthSessionsDocument` | `RevokeOtherAuthSessions` | `revoke_other_auth_sessions` |
 
+### Mutation.startCardVerification
+
+Start verifying the account by saving a card in Stripe Checkout. Nothing is charged. successUrl and cancelUrl are root-relative paths or absolute URLs on the web application; they default to the verification page.
+
+```graphql
+startCardVerification(
+  successUrl: String
+  cancelUrl: String
+): CardVerificationCheckout!
+```
+
+**Returns:** `CardVerificationCheckout!` ([CardVerificationCheckout](/builders/api-schema/account/#cardverificationcheckout))
+
+**Arguments**
+
+- `successUrl`: `String`
+- `cancelUrl`: `String`
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| StartCardVerification | `StartCardVerificationDocument` | `StartCardVerification` | `start_card_verification` |
+
 ### Mutation.unlinkWallet
 
 Unlink a wallet from the current user&#39;s account. Cannot unlink the last wallet if user has no email.
@@ -4391,6 +4484,22 @@ walletLogin(
 
 ## Types
 
+### AccountVerification
+
+**object**
+
+A tenant&#39;s trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator.
+
+- **verified**: `Boolean!`
+- **method**: `String!` — How the account was verified: card, payment, paid_tier or operator. Empty while unverified.
+- **verifiedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **cardBrand**: `String!`
+- **cardLast4**: `String!`
+- **onHold**: `Boolean!` — True when a platform operator holds the account unverified; a card or payment does not verify it.
+- **lastRefusal**: `String!` — Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused.
+- **lastRefusalMessage**: `String!` — The customer-facing text for lastRefusal. Empty when none was refused.
+- **lastRefusalAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+
 ### AuthClientKind
 
 **enum**
@@ -4448,6 +4557,15 @@ One of the signed-in user&#39;s own interactive sessions.
 
 - **cursor**: `String!`
 - **node**: `AuthSession!` ([AuthSession](/builders/api-schema/account/#authsession))
+
+### CardVerificationCheckout
+
+**object**
+
+A Stripe Checkout session that saves a card without charging it.
+
+- **checkoutUrl**: `String!`
+- **sessionId**: `String!`
 
 ### ChangePasswordPayload
 
@@ -4923,12 +5041,12 @@ Infrastructure analytics. `streamId` arguments accept Stream.id (Relay global ID
 
 Lifecycle analytics for streams and artifacts. `streamId` arguments accept Stream.id (Relay global ID).
 
-- **recordingEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection)) — Latest recording outcomes and broadcast boundaries, without buffer/track noise.
+- **recordingEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection)) — Latest recording outcomes and broadcast boundaries, without buffer/track noise. A page holds at most 100 events, fewer when their payloads would exceed the response size bound; follow pageInfo.endCursor while hasNextPage is true.
   - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID!`
   - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
   - `noCache`: `Boolean` (default `false`)
-- **streamEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection))
+- **streamEventsConnection**: `StreamEventsConnection!` ([StreamEventsConnection](/builders/api-schema/analytics-types-s-v/#streameventsconnection)) — Stream lifecycle, buffer, track and recording events. A page holds at most 100 events, fewer when their payloads would exceed the response size bound; follow pageInfo.endCursor while hasNextPage is true.
   - `page`: `ConnectionInput` ([ConnectionInput](/builders/api-schema/shared-types-a-s/#connectioninput))
   - `streamId`: `ID!`
   - `timeRange`: `TimeRangeInput` ([TimeRangeInput](/builders/api-schema/shared-types-t-v/#timerangeinput))
@@ -9840,7 +9958,7 @@ Generated from the public schema [`pkg/graphql/public/schema.public.graphql`](ht
 | [Analytics](/builders/api-schema/analytics/) | 1 | 0 | 0 | 122 |
 | [Webhooks](/builders/api-schema/webhooks/) | 5 | 9 | 0 | 24 |
 | [Incidents](/builders/api-schema/incidents/) | 2 | 3 | 0 | 7 |
-| [Account and tenant](/builders/api-schema/account/) | 3 | 9 | 0 | 30 |
+| [Account and tenant](/builders/api-schema/account/) | 4 | 10 | 0 | 32 |
 | [Billing and usage](/builders/api-schema/billing/) | 15 | 16 | 0 | 73 |
 | [Clusters and infrastructure](/builders/api-schema/clusters/) | 25 | 16 | 0 | 56 |
 | [Platform](/builders/api-schema/platform/) | 6 | 1 | 0 | 46 |
@@ -12767,7 +12885,7 @@ Types used by more than one domain are on [Shared types](/builders/api-schema/sh
 
 ### Query.capabilities
 
-What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself.
+What the current tenant can use, built only from gates the platform enforces. Describes enforcement; it never grants access itself. Each section needs its own scope on an API token (see Capabilities); a section the token may not read is null with a FORBIDDEN error at its path, and the others still resolve.
 
 ```graphql
 capabilities: Capabilities!
@@ -12925,8 +13043,8 @@ setNodeCapacity(
 
 Enforced gates for the current tenant. Each section is read from the service that enforces it and cached per tenant for 30 seconds. When that service is unavailable, the last cached section is returned; without one the section is null and the response carries an error.
 
-- **tenant**: `TenantCapabilities` ([TenantCapabilities](/builders/api-schema/platform/#tenantcapabilities))
-- **clusters**: `[ClusterCapabilities!]` ([ClusterCapabilities](/builders/api-schema/platform/#clustercapabilities))
+- **tenant**: `TenantCapabilities` ([TenantCapabilities](/builders/api-schema/platform/#tenantcapabilities)) — Tenant-wide gates. An API token needs billing:read and placement:read; without them this is null with a FORBIDDEN error naming the missing scope.
+- **clusters**: `[ClusterCapabilities!]` ([ClusterCapabilities](/builders/api-schema/platform/#clustercapabilities)) — Media capabilities per entitled cluster. An API token needs placement:read; without it this is null with a FORBIDDEN error naming the scope.
 - **observedAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time)) — When the oldest returned section was read from its source.
 
 ### ClusterCapabilities
@@ -16584,6 +16702,26 @@ Access to the shared Free service with the included allowances below. API reques
 - Analytics dashboard
 - API access
 
+### Verify your account
+
+A new Free account starts unverified. You can create streams, go live and watch them as a preview
+in the dashboard, so you can test your setup before anyone else sees it. Until you verify:
+
+- Viewers of your streams see "This stream isn't public yet", and direct HLS, DASH and WebRTC
+  requests are refused. At most 3 preview sessions can watch a stream at once.
+- Restream (multistream) targets and pull sources are held; the API refuses them with
+  `ACCOUNT_VERIFICATION_REQUIRED`.
+
+Verify on **Account → Verification** in one of two ways:
+
+- **Add a card (no charge).** A Stripe checkout saves the card without charging it. One card
+  verifies one free account; a card that already verifies another free account is refused.
+- **Top up balance.** Any settled top-up or payment verifies the account.
+
+We only charge if you upgrade or choose pay-as-you-go. Accounts with a payment or a paid plan are
+verified. Verification keeps free streaming available by stopping abuse. See
+[Error Handling](/builders/api-reference/#account-verification) for the API's refusal codes.
+
 A settled top-up automatically enables Pay As You Go with the existing PAYG prices, unless you
 explicitly chose to keep Free. Previously funded Free accounts follow the same rule at rollout.
 Your Free allowance is not carried into PAYG. Adding credit to a monthly plan keeps that plan.
@@ -16606,6 +16744,8 @@ Free closes on the normal monthly accounting cadence and produces an itemized �
 - **Fair-use caps.** Free tenants are capped at 3 concurrent live streams and 200 concurrent viewers.
 - **Storage cap.** At the 10 GB durable limit, new recordings, VOD uploads, and clip exports are rejected. Existing artifacts remain available until their effective retention deadline; the Free tier caps retention at 30 days.
 - Load is computed per media cluster as `max(avg(CPU%), uplink utilization %)` across healthy edge nodes.
+
+Public playback, restreaming and pull sources need a [verified account](#verify-your-account).
 
 **Not included:**
 
@@ -17398,7 +17538,7 @@ If a segment was lost from both local disk AND the recovery-bridge S3 (severe st
 
 Either failure emits one `recording.chapter_failed` [event](/builders/events) on the parent recording, carrying the chapter's `chapterId`, its `startMs`/`endMs` bounds, and a `reason`, so a webhook or `tenantEvents` subscriber learns which span of the recording was lost without polling `dvrChapters`.
 
-`hasGaps=true` on a successful chapter means the output media has missing timeline coverage. Recovery from the temporary S3 segment object produces the original bytes and does not count as a gap.
+`hasGaps=true` on a successful chapter means the recording has seconds without media inside the chapter, most often because the encoder disconnected and reconnected to the same stream. The chapter keeps those seconds as a jump in its timeline, so its wall-clock times stay correct, and plays the media on both sides. Recovery from the temporary S3 segment object produces the original bytes and does not count as a gap.
 
 ## Related guides
 
@@ -27248,11 +27388,12 @@ frameworks edge tune
 sudo frameworks edge tune --write
 ```
 
-This configures:
-
-- TCP buffer sizes and backlog tuning
-- Local port range for high connection counts
-- File descriptor limits
+This applies the edge host baseline: TCP buffer sizes and backlog tuning, the
+local port range, file descriptor limits and a resolver without LLMNR or mDNS
+listeners. It shows every file and value first and asks before it changes
+anything; `--yes` skips the question and `--keep-local-discovery` keeps LLMNR
+and mDNS. Files from earlier `edge tune` versions are removed; one you changed
+is kept as `<file>.frameworks-bak`. MistServer, Caddy and Helmsman keep running.
 
 ## Generate the Edge Stack
 
@@ -31476,6 +31617,41 @@ For accidental disclosure, withdraw the issue in Chartroom and verify that the f
 message were corrected. Invalidate the public feed cache where supported. Previously viewed or copied
 messages require separate handling. Withdrawal retains the operator audit history.
 
+## Abuse
+
+Foghorn checks every live stream every 30 seconds for signs of piracy or illegal restreaming and
+exports the streams that match. The alerts are platform incidents even when the stream runs on a
+tenant-owned cluster, and each flagged stream gets its own incident. The incident names the
+tenant, stream, playback ID, viewer count, the rules that matched with their evidence, and the
+command to inspect the stream. All commands need a platform-operator session.
+
+The rules behind the stream alerts:
+
+- `young_account_audience`: the account is younger than 14 days or unverified, and the stream has
+  more than 25 viewers.
+- `restream_host`: a pull source or push target host looks like an IPTV panel or relay (`xtream`,
+  `iptv`, `stalker`, `ministra`, `smarters`, `xui.one`, `m3u`) or is blocklisted.
+- `title_keywords`: the title or stream name names a pay-TV channel, sports league or betting term.
+  This rule alone never alerts.
+- `viewer_spike`: a young account's stream gained 50 or more viewers within 10 minutes.
+
+| Alert                             | Severity | Meaning                                                                                                                       | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AbuseStreamCritical`             | critical | A young account draws an audience on a stream with a pirate-looking title or relay host, or a young account's audience jumped | Run `frameworks admin streams inspect <stream>` and watch the stream. If it carries content the tenant has no rights to, `frameworks admin tenants suspend <tenant> --reason "<reason>"` refuses its access and stops the streams its cells report live; check the edges as [described for suspensions](/operators/trial-accounts/#what-a-suspension-does-not-end). Then run `frameworks admin tenants inspect <tenant>` for its other streams and endpoints. |
+| `AbuseStreamSuspected`            | warning  | A young account has more than 25 viewers, or a stream uses a relay-looking host                                               | Inspect the stream the same way. A legitimate new customer needs no action; the incident resolves when the stream ends or stops matching.                                                                                                                                                                                                                                                                                                                     |
+| `AbuseBlocklistRefusal`           | warning  | Foghorn refused a blocklisted publisher address or target host                                                                | The blocklist held. Run `frameworks admin signals` to see whether the same actor is publishing from another account or network.                                                                                                                                                                                                                                                                                                                               |
+| `AbuseSuspendedPublisherRetrying` | warning  | A suspended account's encoder retried three or more times in 10 minutes                                                       | Run `frameworks admin signals` for the publisher networks in the ingest refusals. Block the address if the same encoder turns up on a new account.                                                                                                                                                                                                                                                                                                            |
+
+A publish refused because Commodore rejected the key (suspended tenant, inactive user) carries no
+tenant, so `AbuseSuspendedPublisherRetrying` and `AbuseBlocklistRefusal` may say "tenant not
+resolved"; `frameworks admin signals` lists those refusals by publisher network.
+
+The review data behind these alerts: each admitted publisher's address on its ingest session,
+each viewer session's referrer page (host and path, no query string) and User-Agent, and each
+stream's peak concurrent viewers per five minutes. An account counts as young while it is younger
+than 14 days or [unverified](/operators/trial-accounts/#verify-a-tenant); an account whose
+verification cannot be read counts by its age alone.
+
 ## Billing and account lifecycle
 
 These warnings cover work Purser and Commodore retry on their own: provider recovery, downgrades,
@@ -33685,6 +33861,10 @@ frameworks cluster logs <service> [flags]
 - Docker Compose logs (`docker compose logs`)
 - Systemd journal logs (`journalctl -u`)
 
+A service on several hosts is read from all of them at once and printed host by host. A host that
+cannot be reached gets its error under its own header, the other hosts are still printed, and the
+command exits non-zero with a last line naming the hosts that failed.
+
 **Flags:**
 
 - `--manifest string` - Cluster manifest file
@@ -35603,7 +35783,9 @@ The report contains:
 
 `--check` adds findings from a fixed rule table: hosts on private, loopback,
 link-local, CGNAT or internal names (`private-host`), public tunnel services
-such as trycloudflare.com and ngrok (`tunnel-host`), Mist-native and exec or
+such as trycloudflare.com and ngrok (`tunnel-host`), hosts matching the IPTV
+panel and restream relay patterns Foghorn's live abuse alerts use, such as
+`xtream` or `iptv` (`restream-host`; webhooks excluded), Mist-native and exec or
 file sources (`non-network-scheme`), schemes or ingest protocols outside the
 usual set for their kind (`unusual-protocol`), three or more streams or two or
 more API tokens within an hour of signup (`burst-after-signup`), and five or
@@ -35653,6 +35835,35 @@ minute later. See [Suspend a tenant](/operators/trial-accounts/#suspend-a-tenant
 
 ```bash
 frameworks admin tenants unsuspend <UUID> --reason "Review finished"
+```
+
+#### frameworks admin tenants verify
+
+Verify a tenant by hand: public playback, restreaming, pull sources and the full free tier
+start for its streams. Requires a platform-operator session and an audit reason. It also lifts a
+hold set by `unverify`. See [Verify a tenant](/operators/trial-accounts/#verify-a-tenant).
+
+```bash
+frameworks admin tenants verify <UUID> --reason "Known customer, verified by support"
+```
+
+#### frameworks admin tenants unverify
+
+Unverify a tenant and hold it: its streams play only as the owner's preview, and no card or
+payment verifies it again until an operator runs `verify`. Requires an audit reason.
+
+```bash
+frameworks admin tenants unverify <UUID> --reason "Relaying a pay-TV channel"
+```
+
+#### frameworks admin tenants verification
+
+Show a tenant's trust level, how it was verified, the verifying card's brand and last four, the last
+refused card, and the audit of every change.
+
+```bash
+frameworks admin tenants verification <UUID>
+frameworks admin tenants verification <UUID> --output json
 ```
 
 #### frameworks admin tenants users
@@ -35745,7 +35956,7 @@ ingest address (`signup-shared-address`) or five sharing an ingest country
 (`signup-shared-country`), a first ingest within 10 minutes of signup
 (`quick-ingest`), publisher addresses shared by tenants (`shared-publisher`),
 the `admin tenants inspect` endpoint rules per tenant (`private-host`,
-`tunnel-host`, `non-network-scheme`, `unusual-protocol`), new tenants with 10
+`tunnel-host`, `restream-host`, `non-network-scheme`, `unusual-protocol`), new tenants with 10
 or more ingest hours, an hour of transcoding or 50 GB of egress
 (`heavy-new-tenant`), half or more of 100 or more API requests failing
 (`api-error-ratio`), 50 or more NotFound or Forbidden errors that are also a
@@ -37207,7 +37418,9 @@ pre-registration. No Foghorn address required.
 - `--ssh-key` - SSH private key path
 - `--mode` - Deployment mode: `container` (default; single edge image) or `native`. `docker` is a deprecated alias for `container`. Local deploys without `--ssh` default to `native` (no Docker dependency) unless `--mode` is passed explicitly.
 - `--email` - ACME email for TLS certificates
-- `--tune` - Apply sysctl/limits tuning (default: true)
+- `--host-baseline` - `apply` (default) applies the edge host baseline (node_tuning's sysctls, limits and resolver policy); `check` shows the plan and changes nothing
+- `--keep-local-discovery` - Keep systemd-resolved's LLMNR and mDNS listeners
+- `--yes` - Apply the host baseline plan on a self-hosted machine without asking
 - `--skip-preflight` - Skip preflight checks
 - `--version` - Platform version for binary resolution
 - `--timeout` - HTTPS verification timeout (default: 3m)
@@ -37235,30 +37448,29 @@ frameworks edge preflight --domain edge1.example.com
 
 ### frameworks edge tune
 
-Apply recommended sysctl and ulimit settings for streaming workloads.
+Show or apply the edge host baseline on this machine: the sysctl and limits
+drop-ins from node_tuning's defaults (`/etc/sysctl.d/90-frameworks-baseline.conf`,
+`/etc/sysctl.d/91-frameworks-edge.conf`, `/etc/security/limits.d/10-frameworks-baseline.conf`),
+the resolver policy, and removal of the files earlier releases wrote
+(such as `/etc/sysctl.d/frameworks-edge.conf`; a copy you changed is kept as
+`frameworks-edge.conf.frameworks-bak`).
 
 ```bash
-# Preview changes (writes local preview files)
+# Show the plan: each file with its content, each running sysctl that changes,
+# obsolete files, the services restarted and later sysctl.d overrides
 frameworks edge tune
 
-# Apply changes system-wide (requires sudo)
-frameworks edge tune --write
+# Apply it (asks once; --yes skips the question)
+sudo frameworks edge tune --write
 ```
 
 **Flags:**
 
-- `--write` - Write to system paths (requires sudo)
-- `--sysctl-path` - Target sysctl path (default: `/etc/sysctl.d/frameworks-edge.conf`)
-- `--limits-path` - Target limits path (default: `/etc/security/limits.d/frameworks-edge.conf`)
+- `--write` - Apply the plan (requires sudo). It runs the same edge role tasks as `edge provision`, never restarts MistServer, Caddy or Helmsman, and never changes apt, needrestart, timers or snapd.
+- `--yes` - Apply without asking
+- `--keep-local-discovery` - Keep systemd-resolved's LLMNR and mDNS listeners
 
-**Tuning Applied:**
-
-- `net.core.rmem_max = 16777216`
-- `net.core.wmem_max = 16777216`
-- `net.core.somaxconn = 8192`
-- `net.ipv4.ip_local_port_range = 32768 60999`
-- `* soft nofile = 1048576`
-- `* hard nofile = 1048576`
+On macOS it prints the native-mode commands with the same values; container mode needs nothing, because the edge compose file's `edge-tuning` service applies them.
 
 ---
 
@@ -37353,7 +37565,9 @@ frameworks edge provision --manifest edges.yaml
 - `--parallel int` - Number of fresh nodes installed concurrently (default: 1); enrolled nodes are always applied one at a time
 - `--dry-run` - Check every node in Ansible check mode and print its plan (`skip`, `apply`, `drain+apply`, `apply-in-place`, or `install`) and diff; change nothing
 - `--no-drain` - Apply a change that restarts media services without draining the node first, even when another node could take its sessions; its live sessions reconnect
-- `--tune` - Apply sysctl/limits tuning
+- `--host-baseline` - `apply` (default) applies the edge host baseline (node_tuning's sysctls, limits and resolver policy); `check` shows the plan and changes nothing
+- `--keep-local-discovery` - Keep systemd-resolved's LLMNR and mDNS listeners
+- `--yes` - Apply the host baseline plan on a self-hosted machine without asking
 - `--register` - Register node in Quartermaster (manual/admin path only — see note below)
 - `--fetch-cert` - Fetch TLS certificate from Navigator
 - `--skip-preflight` - Skip preflight checks
@@ -42246,6 +42460,8 @@ The request is recorded in Commodore's operator audit log first. Foghorn waits u
    | `failed_source_missing`              | Source segments lost from both local AND the recovery freeze, or the origin stayed offline past the grace. Inspect `lastFailureReason`; see below to retry. |
    | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts) or invalid ledger input. Inspect `lastFailureReason`; see below to retry.                                  |
 
+Every chapter that fails logs `DVR chapter failed` at Warn on Foghorn, with the chapter, its `dvr_hash`, the reason and the last attempt's error, and increments `foghorn_dvr_chapters_failed_total{state}`; the `FoghornDVRChapterFailed` alert fires on any increase. A recording gap, such as an encoder reconnect, does not fail a chapter: it finalizes with `hasGaps`.
+
 ## Retrying failed chapters
 
 A chapter in `failed_permanent` or `failed_source_missing` is retried on its own only when its recording is repaired as described above. Once the cause is fixed (the recording origin is back, a Helmsman or MistServer fix is deployed), send the recording's failed chapters back to the finalize queue:
@@ -44521,30 +44737,16 @@ than a Markdown table.
 
 ## Performance Tuning
 
-The CLI applies these automatically with `frameworks edge tune --write`. For manual application:
+Every `frameworks edge provision`, `edge deploy` and `cluster nodes add` applies
+the edge host baseline: node_tuning's sysctls (`/etc/sysctl.d/90-frameworks-baseline.conf`
+and `91-frameworks-edge.conf`), file descriptor limits
+(`/etc/security/limits.d/10-frameworks-baseline.conf`) and the resolver policy
+(no LLMNR or mDNS). It sets the changed values at runtime and never restarts
+MistServer, Caddy or Helmsman. On a machine you run yourself, see the plan with
+`frameworks edge tune` and apply it with `sudo frameworks edge tune --write`.
 
-**Network tuning** (`/etc/sysctl.d/frameworks-edge.conf`):
-
-```bash
-net.core.rmem_max = 16777216
-net.core.wmem_max = 16777216
-net.core.somaxconn = 8192
-net.ipv4.ip_local_port_range = 32768 60999
-```
-
-**File descriptors** (`/etc/security/limits.d/frameworks-edge.conf`):
-
-```
-* soft nofile 1048576
-* hard nofile 1048576
-```
-
-Apply changes:
-
-```bash
-sudo sysctl --system
-# Reboot or re-login for limits changes
-```
+`frameworks cluster doctor` reports an edge whose running source-port range or
+listeners drifted, with the command that fixes it.
 
 ## Troubleshooting
 
@@ -47280,7 +47482,9 @@ While a tenant is suspended, Commodore:
 - refuses email and wallet sign-in, wallet headers and agent access, browser and device
   authorization, refresh tokens, sessions, wallet bearer tokens, API tokens, and Mist admin
   sessions. A linked wallet stays linked, so it cannot create another tenant;
-- refuses API calls made for the tenant, including creating and changing streams;
+- refuses API calls made for the tenant, including creating and changing streams. The
+  instance that ran the command applies the change at once; the other Commodore instances
+  apply it within 10 seconds to calls whose API token or wallet was checked before it;
 - refuses its stream keys, publisher leases and stream lookups, and answers a pull-source
   lookup without the source address;
 - publishes a tenant-inactive authority, and separately withdraws the sealed source and
@@ -47318,6 +47522,24 @@ Retry a minute later.
   suspension can connect after the stop has run.
 - **Other accounts.** A new email address or a wallet that is not linked to the tenant can still
   create a new tenant.
+
+### Verify a tenant
+
+A new free tenant is unverified until it saves a card (no charge) or pays. Its streams play only
+as the owner's preview, restream targets and pull sources are held, and viewers see "This stream
+isn't public yet". Tenants with a payment or a paid tier are verified. An operator can verify a
+tenant by hand, for example a customer who cannot use a card, or unverify one that abuses the free
+tier without suspending its access:
+
+```bash
+frameworks admin tenants verification <UUID>
+frameworks admin tenants verify <UUID> --reason "Verified by support"
+frameworks admin tenants unverify <UUID> --reason "Relaying a pay-TV channel"
+```
+
+Unverifying holds the tenant: no card or payment verifies it again until an operator runs
+`verify`. A card that already verifies another free tenant is refused, and the customer is not
+told which tenant it verifies. Every change and refused card is in the tenant's audit.
 
 ### Close a tenant
 
@@ -48046,6 +48268,7 @@ Planned items in this area are detailed on the [Roadmap](/roadmap#commerce--bill
 | --- | --- | --- | --- |
 | **Billing & prepaid balance** | Available | API, Agents (MCP), CLI, Dashboard, Docs | Card / Mollie / crypto top-ups, billing details, invoices, prepaid balance. |
 | ↳ VAT assessment and original tax documents | Available | API, Dashboard, Docs | Shared personal/business tax assessment, exclusive VAT, frozen invoice evidence, original Stripe documents, and tax-aware Mollie and prepaid billing. |
+| ↳ Free account verification | Available | API, CLI, Dashboard, Docs | New free accounts ingest and preview their own streams; public playback, restreaming, pull sources and the full free tier start once the account saves a card (no charge) or pays. One card verifies one free account, and operators can verify or hold an account with an audited reason. |
 | ↳ Usage caps, alerts, retention cost preview | Expanding | — | Customer-set caps and alerts on storage / bandwidth / recording / transcode meters; cost-preview hypotheticals for retention policy changes. *Storage cost previews per asset ship. Caps and alerts you set per meter are not there yet.* |
 | ↳ Plan changes, payment grace, and Free fallback | Available | API, Agents (MCP), Dashboard, Docs | Self-serve upgrades start a fresh month and offset the unused part of the old fee; downgrades and cancellations keep the paid plan to the end of the period, then move the account to Free. A failed payment keeps the plan for 14 days with email notices, then moves the account to Free with a final invoice for usage up to the move. *Plan changes, the 14-day payment grace, and the move to Free run today. The billing page shows each of them, and agents change or keep the plan with the change_billing_tier MCP tool.* |
 | ↳ Operator trials and account closure | Expanding | API, CLI, Dashboard, Docs | Platform operators give a tenant a time-boxed billing arrangement — a different base fee, waived usage, or manual invoicing — for trials and custom deals, expiring back to the tenant's fallback plan, and close tenant accounts permanently. Every change is audited. *Trials and custom arrangements are set up by our team. The billing page shows the arrangement, when it ends, and the plan you return to, and we email you a week before it ends.* |
@@ -48209,6 +48432,7 @@ This broader inventory includes the [product capability matrix](/platform/featur
 | --- | --- | --- | --- |
 | **Billing & prepaid balance** | Available | API, Agents (MCP), CLI, Dashboard, Docs | Card / Mollie / crypto top-ups, billing details, invoices, prepaid balance. |
 | ↳ VAT assessment and original tax documents | Available | API, Dashboard, Docs | Shared personal/business tax assessment, exclusive VAT, frozen invoice evidence, original Stripe documents, and tax-aware Mollie and prepaid billing. |
+| ↳ Free account verification | Available | API, CLI, Dashboard, Docs | New free accounts ingest and preview their own streams; public playback, restreaming, pull sources and the full free tier start once the account saves a card (no charge) or pays. One card verifies one free account, and operators can verify or hold an account with an audited reason. |
 | ↳ Financial evidence archive and tax review *(foundation)* *(platform)* | Available | CLI, Docs | Paginated read-only Purser and Stripe evidence with hashes and exceptions, plus audited acknowledgment of exact retained tax-review evidence. The archive is not a reconciled close or journal export. |
 | ↳ Usage caps, alerts, retention cost preview | Expanding | — | Customer-set caps and alerts on storage / bandwidth / recording / transcode meters; cost-preview hypotheticals for retention policy changes. *Storage cost previews per asset ship. Caps and alerts you set per meter are not there yet.* |
 | ↳ Plan changes, payment grace, and Free fallback | Available | API, Agents (MCP), Dashboard, Docs | Self-serve upgrades start a fresh month and offset the unused part of the old fee; downgrades and cancellations keep the paid plan to the end of the period, then move the account to Free. A failed payment keeps the plan for 14 days with email notices, then moves the account to Free with a final invoice for usage up to the move. *Plan changes, the 14-day payment grace, and the move to Free run today. The billing page shows each of them, and agents change or keep the plan with the change_billing_tier MCP tool.* |
