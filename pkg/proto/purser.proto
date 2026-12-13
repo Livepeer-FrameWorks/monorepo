@@ -267,6 +267,10 @@ message GetTenantAdmissionStatusResponse {
   // across a database fault keeps its original read time, so every cache
   // downstream ages it from the source read, not from its own fetch.
   google.protobuf.Timestamp read_at = 14;
+  // True while the tenant is unverified: the media plane refuses its public
+  // playback, restreaming and pull sources. The inverse sense keeps an answer
+  // from a Purser that predates verification from refusing every tenant.
+  bool account_unverified = 15;
 }
 
 // Full billing status check for entitlement- and pricing-aware calls.
@@ -351,6 +355,8 @@ message GetTenantBillingStatusResponse {
   // True while a grant past its deadline awaits reconciliation.
   bool grant_expired = 16;
   PaymentGrace payment_grace = 17;
+  // Follows GetTenantAdmissionStatusResponse.account_unverified.
+  bool account_unverified = 18;
 }
 
 // Marginal storage pricing snapshot exposed via GetTenantBillingStatus.
@@ -1496,6 +1502,68 @@ service PrepaidService {
   // usage their prepaid balance had already paid, with what to refund. Read
   // only. Platform operators only.
   rpc AdminListPrepaidDoubleCharges(AdminListPrepaidDoubleChargesRequest) returns (AdminListPrepaidDoubleChargesResponse);
+
+  // The tenant's trust level. An unverified tenant ingests and previews its
+  // own streams; public playback, restreaming and pull sources need a verified
+  // tenant.
+  rpc GetTenantVerification(GetTenantVerificationRequest) returns (TenantVerification);
+  // Starts Stripe card verification: a setup-mode Checkout that saves a card
+  // without charging it. The completed session verifies the tenant unless the
+  // card already verifies another free account.
+  rpc StartCardVerification(StartCardVerificationRequest) returns (StartCardVerificationResponse);
+  // Operator verify or unverify, recorded in the verification audit. An
+  // unverify holds the tenant unverified until an operator verifies it.
+  // Platform operators only.
+  rpc AdminSetTenantVerification(AdminSetTenantVerificationRequest) returns (TenantVerification);
+}
+
+message GetTenantVerificationRequest {
+  string tenant_id = 1;
+  // Operators read the audit history; tenants do not receive it.
+  bool include_history = 2;
+}
+
+message TenantVerificationEvent {
+  string outcome = 1;    // verified, unverified, refused
+  string method = 2;     // card, payment, paid_tier, operator
+  string actor_kind = 3; // system, tenant, operator
+  string actor_id = 4;
+  string reason = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message TenantVerification {
+  string tenant_id = 1;
+  bool verified = 2;
+  // card, payment, paid_tier or operator; empty while never verified.
+  string method = 3;
+  google.protobuf.Timestamp verified_at = 4;
+  string card_brand = 5;
+  string card_last4 = 6;
+  // True while an operator holds the tenant unverified.
+  bool operator_hold = 7;
+  // The last card verification that did not verify the tenant:
+  // duplicate_card, operator_hold or card_unavailable.
+  string last_refusal = 8;
+  google.protobuf.Timestamp last_refusal_at = 9;
+  repeated TenantVerificationEvent history = 10;
+}
+
+message StartCardVerificationRequest {
+  string tenant_id = 1;
+  string success_url = 2;
+  string cancel_url = 3;
+}
+
+message StartCardVerificationResponse {
+  string checkout_url = 1;
+  string session_id = 2;
+}
+
+message AdminSetTenantVerificationRequest {
+  string tenant_id = 1;
+  bool verified = 2;
+  string reason = 3;
 }
 
 // ============================================================================

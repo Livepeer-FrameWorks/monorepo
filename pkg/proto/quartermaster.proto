@@ -472,6 +472,8 @@ message ValidateTenantResponse {
   // of a last-known answer by one TTL. Unset when billing is unavailable or
   // the billing source predates read_at.
   google.protobuf.Timestamp billing_read_at = 19;
+  // Purser's account_unverified: the tenant's public playback is refused.
+  bool account_unverified = 20;
 }
 
 // Matches pkg/api/quartermaster/types.go:TenantInfo (lines 29-35)

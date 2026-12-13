@@ -2503,6 +2503,9 @@ const (
 	PrepaidService_AdminRevokeBillingGrant_FullMethodName        = "/purser.PrepaidService/AdminRevokeBillingGrant"
 	PrepaidService_AdminRecordInvoicePayment_FullMethodName      = "/purser.PrepaidService/AdminRecordInvoicePayment"
 	PrepaidService_AdminListPrepaidDoubleCharges_FullMethodName  = "/purser.PrepaidService/AdminListPrepaidDoubleCharges"
+	PrepaidService_GetTenantVerification_FullMethodName          = "/purser.PrepaidService/GetTenantVerification"
+	PrepaidService_StartCardVerification_FullMethodName          = "/purser.PrepaidService/StartCardVerification"
+	PrepaidService_AdminSetTenantVerification_FullMethodName     = "/purser.PrepaidService/AdminSetTenantVerification"
 )
 
 // PrepaidServiceClient is the client API for PrepaidService service.
@@ -2612,6 +2615,18 @@ type PrepaidServiceClient interface {
 	// usage their prepaid balance had already paid, with what to refund. Read
 	// only. Platform operators only.
 	AdminListPrepaidDoubleCharges(ctx context.Context, in *AdminListPrepaidDoubleChargesRequest, opts ...grpc.CallOption) (*AdminListPrepaidDoubleChargesResponse, error)
+	// The tenant's trust level. An unverified tenant ingests and previews its
+	// own streams; public playback, restreaming and pull sources need a verified
+	// tenant.
+	GetTenantVerification(ctx context.Context, in *GetTenantVerificationRequest, opts ...grpc.CallOption) (*TenantVerification, error)
+	// Starts Stripe card verification: a setup-mode Checkout that saves a card
+	// without charging it. The completed session verifies the tenant unless the
+	// card already verifies another free account.
+	StartCardVerification(ctx context.Context, in *StartCardVerificationRequest, opts ...grpc.CallOption) (*StartCardVerificationResponse, error)
+	// Operator verify or unverify, recorded in the verification audit. An
+	// unverify holds the tenant unverified until an operator verifies it.
+	// Platform operators only.
+	AdminSetTenantVerification(ctx context.Context, in *AdminSetTenantVerificationRequest, opts ...grpc.CallOption) (*TenantVerification, error)
 }
 
 type prepaidServiceClient struct {
@@ -3042,6 +3057,36 @@ func (c *prepaidServiceClient) AdminListPrepaidDoubleCharges(ctx context.Context
 	return out, nil
 }
 
+func (c *prepaidServiceClient) GetTenantVerification(ctx context.Context, in *GetTenantVerificationRequest, opts ...grpc.CallOption) (*TenantVerification, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TenantVerification)
+	err := c.cc.Invoke(ctx, PrepaidService_GetTenantVerification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *prepaidServiceClient) StartCardVerification(ctx context.Context, in *StartCardVerificationRequest, opts ...grpc.CallOption) (*StartCardVerificationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StartCardVerificationResponse)
+	err := c.cc.Invoke(ctx, PrepaidService_StartCardVerification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *prepaidServiceClient) AdminSetTenantVerification(ctx context.Context, in *AdminSetTenantVerificationRequest, opts ...grpc.CallOption) (*TenantVerification, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TenantVerification)
+	err := c.cc.Invoke(ctx, PrepaidService_AdminSetTenantVerification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PrepaidServiceServer is the server API for PrepaidService service.
 // All implementations must embed UnimplementedPrepaidServiceServer
 // for forward compatibility.
@@ -3149,6 +3194,18 @@ type PrepaidServiceServer interface {
 	// usage their prepaid balance had already paid, with what to refund. Read
 	// only. Platform operators only.
 	AdminListPrepaidDoubleCharges(context.Context, *AdminListPrepaidDoubleChargesRequest) (*AdminListPrepaidDoubleChargesResponse, error)
+	// The tenant's trust level. An unverified tenant ingests and previews its
+	// own streams; public playback, restreaming and pull sources need a verified
+	// tenant.
+	GetTenantVerification(context.Context, *GetTenantVerificationRequest) (*TenantVerification, error)
+	// Starts Stripe card verification: a setup-mode Checkout that saves a card
+	// without charging it. The completed session verifies the tenant unless the
+	// card already verifies another free account.
+	StartCardVerification(context.Context, *StartCardVerificationRequest) (*StartCardVerificationResponse, error)
+	// Operator verify or unverify, recorded in the verification audit. An
+	// unverify holds the tenant unverified until an operator verifies it.
+	// Platform operators only.
+	AdminSetTenantVerification(context.Context, *AdminSetTenantVerificationRequest) (*TenantVerification, error)
 	mustEmbedUnimplementedPrepaidServiceServer()
 }
 
@@ -3284,6 +3341,15 @@ func (UnimplementedPrepaidServiceServer) AdminRecordInvoicePayment(context.Conte
 }
 func (UnimplementedPrepaidServiceServer) AdminListPrepaidDoubleCharges(context.Context, *AdminListPrepaidDoubleChargesRequest) (*AdminListPrepaidDoubleChargesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminListPrepaidDoubleCharges not implemented")
+}
+func (UnimplementedPrepaidServiceServer) GetTenantVerification(context.Context, *GetTenantVerificationRequest) (*TenantVerification, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetTenantVerification not implemented")
+}
+func (UnimplementedPrepaidServiceServer) StartCardVerification(context.Context, *StartCardVerificationRequest) (*StartCardVerificationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartCardVerification not implemented")
+}
+func (UnimplementedPrepaidServiceServer) AdminSetTenantVerification(context.Context, *AdminSetTenantVerificationRequest) (*TenantVerification, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminSetTenantVerification not implemented")
 }
 func (UnimplementedPrepaidServiceServer) mustEmbedUnimplementedPrepaidServiceServer() {}
 func (UnimplementedPrepaidServiceServer) testEmbeddedByValue()                        {}
@@ -4062,6 +4128,60 @@ func _PrepaidService_AdminListPrepaidDoubleCharges_Handler(srv interface{}, ctx 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PrepaidService_GetTenantVerification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetTenantVerificationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PrepaidServiceServer).GetTenantVerification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PrepaidService_GetTenantVerification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PrepaidServiceServer).GetTenantVerification(ctx, req.(*GetTenantVerificationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PrepaidService_StartCardVerification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartCardVerificationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PrepaidServiceServer).StartCardVerification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PrepaidService_StartCardVerification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PrepaidServiceServer).StartCardVerification(ctx, req.(*StartCardVerificationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PrepaidService_AdminSetTenantVerification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminSetTenantVerificationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PrepaidServiceServer).AdminSetTenantVerification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PrepaidService_AdminSetTenantVerification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PrepaidServiceServer).AdminSetTenantVerification(ctx, req.(*AdminSetTenantVerificationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PrepaidService_ServiceDesc is the grpc.ServiceDesc for PrepaidService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -4236,6 +4356,18 @@ var PrepaidService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminListPrepaidDoubleCharges",
 			Handler:    _PrepaidService_AdminListPrepaidDoubleCharges_Handler,
+		},
+		{
+			MethodName: "GetTenantVerification",
+			Handler:    _PrepaidService_GetTenantVerification_Handler,
+		},
+		{
+			MethodName: "StartCardVerification",
+			Handler:    _PrepaidService_StartCardVerification_Handler,
+		},
+		{
+			MethodName: "AdminSetTenantVerification",
+			Handler:    _PrepaidService_AdminSetTenantVerification_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

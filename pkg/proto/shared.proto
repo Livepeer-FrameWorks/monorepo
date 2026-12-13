@@ -326,6 +326,11 @@ message ViewerEndpointRequest {
   // only by a caller that received the viewer's request.
   optional string viewer_origin = 6;
   optional string viewer_referer = 7;
+  // Commodore's signed owner-preview token for a caller signed in to the
+  // tenant's own account. It admits the owner's preview of an unverified
+  // tenant's content and is stamped on the returned URLs for the media
+  // sessions they lead to.
+  optional string owner_preview_token = 8;
 }
 
 // OutputCapability - capabilities of an output protocol

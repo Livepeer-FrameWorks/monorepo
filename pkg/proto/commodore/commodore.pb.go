@@ -2299,8 +2299,11 @@ type ValidateStreamKeyResponse struct {
 	// Static entitlement projection used only to compare connected and signed
 	// authority. cluster_peers remains health-filtered routing input.
 	AuthorityClusterPeers []*cluster_peer.TenantClusterPeer `protobuf:"bytes,33,rep,name=authority_cluster_peers,json=authorityClusterPeers,proto3" json:"authority_cluster_peers,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// True while the owner is unverified: viewers other than the owner's
+	// preview are refused, and push_targets is empty.
+	AccountUnverified bool `protobuf:"varint,40,opt,name=account_unverified,json=accountUnverified,proto3" json:"account_unverified,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ValidateStreamKeyResponse) Reset() {
@@ -2536,6 +2539,13 @@ func (x *ValidateStreamKeyResponse) GetAuthorityClusterPeers() []*cluster_peer.T
 	return nil
 }
 
+func (x *ValidateStreamKeyResponse) GetAccountUnverified() bool {
+	if x != nil {
+		return x.AccountUnverified
+	}
+	return false
+}
+
 type ResolveStreamContextRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Identifier:
@@ -2716,8 +2726,10 @@ type ResolveStreamContextResponse struct {
 	// ===== RUNTIME RESOURCE CAPS =====
 	TenantResourceLimits  *tenant_limits.TenantResourceLimits `protobuf:"bytes,20,opt,name=tenant_resource_limits,json=tenantResourceLimits,proto3,oneof" json:"tenant_resource_limits,omitempty"`
 	AuthorityClusterPeers []*cluster_peer.TenantClusterPeer   `protobuf:"bytes,24,rep,name=authority_cluster_peers,json=authorityClusterPeers,proto3" json:"authority_cluster_peers,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// True while the owner is unverified. A pull stream is not admitted then.
+	AccountUnverified bool `protobuf:"varint,27,opt,name=account_unverified,json=accountUnverified,proto3" json:"account_unverified,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ResolveStreamContextResponse) Reset() {
@@ -2930,6 +2942,13 @@ func (x *ResolveStreamContextResponse) GetAuthorityClusterPeers() []*cluster_pee
 		return x.AuthorityClusterPeers
 	}
 	return nil
+}
+
+func (x *ResolveStreamContextResponse) GetAccountUnverified() bool {
+	if x != nil {
+		return x.AccountUnverified
+	}
+	return false
 }
 
 type ListManagedStreamsRequest struct {
@@ -21925,7 +21944,7 @@ const file_commodore_proto_rawDesc = "" +
 	"\vclaim_token\x18\x03 \x01(\tR\n" +
 	"claimToken\x12\x17\n" +
 	"\anode_id\x18\x04 \x01(\tR\x06nodeId\x12&\n" +
-	"\x0fcontrol_cell_id\x18\x05 \x01(\tR\rcontrolCellId\"\x8c\f\n" +
+	"\x0fcontrol_cell_id\x18\x05 \x01(\tR\rcontrolCellId\"\xbb\f\n" +
 	"\x19ValidateStreamKeyResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12%\n" +
 	"\x0eclaim_acquired\x18  \x01(\bR\rclaimAcquired\x12<\n" +
@@ -21960,7 +21979,8 @@ const file_commodore_proto_rawDesc = "" +
 	"allowances\x18\x12 \x03(\v2\x18.metering.MeterAllowanceR\n" +
 	"allowances\x12^\n" +
 	"\x16tenant_resource_limits\x18\x13 \x01(\v2#.tenant_limits.TenantResourceLimitsH\x03R\x14tenantResourceLimits\x88\x01\x01\x12W\n" +
-	"\x17authority_cluster_peers\x18! \x03(\v2\x1f.cluster_peer.TenantClusterPeerR\x15authorityClusterPeersB\x14\n" +
+	"\x17authority_cluster_peers\x18! \x03(\v2\x1f.cluster_peer.TenantClusterPeerR\x15authorityClusterPeers\x12-\n" +
+	"\x12account_unverified\x18( \x01(\bR\x11accountUnverifiedB\x14\n" +
 	"\x12_origin_cluster_idB\x16\n" +
 	"\x14_official_cluster_idB\x18\n" +
 	"\x16_push_targets_completeB\x19\n" +
@@ -21975,8 +21995,7 @@ const file_commodore_proto_rawDesc = "" +
 	"\n" +
 	"cluster_id\x18\x04 \x01(\tR\tclusterIdB\f\n" +
 	"\n" +
-	"identifier\"\xf3\n" +
-	"\n" +
+	"identifier\"\xa2\v\n" +
 	"\x1cResolveStreamContextResponse\x12\x1a\n" +
 	"\badmitted\x18\x01 \x01(\bR\badmitted\x12)\n" +
 	"\x10admission_reason\x18\x02 \x01(\tR\x0fadmissionReason\x12N\n" +
@@ -22009,7 +22028,8 @@ const file_commodore_proto_rawDesc = "" +
 	"allowances\x18\x13 \x03(\v2\x18.metering.MeterAllowanceR\n" +
 	"allowances\x12^\n" +
 	"\x16tenant_resource_limits\x18\x14 \x01(\v2#.tenant_limits.TenantResourceLimitsH\x03R\x14tenantResourceLimits\x88\x01\x01\x12W\n" +
-	"\x17authority_cluster_peers\x18\x18 \x03(\v2\x1f.cluster_peer.TenantClusterPeerR\x15authorityClusterPeersB\x14\n" +
+	"\x17authority_cluster_peers\x18\x18 \x03(\v2\x1f.cluster_peer.TenantClusterPeerR\x15authorityClusterPeers\x12-\n" +
+	"\x12account_unverified\x18\x1b \x01(\bR\x11accountUnverifiedB\x14\n" +
 	"\x12_origin_cluster_idB\x16\n" +
 	"\x14_official_cluster_idB\x1b\n" +
 	"\x19_active_ingest_cluster_idB\x19\n" +

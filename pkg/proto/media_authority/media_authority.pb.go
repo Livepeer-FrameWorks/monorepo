@@ -835,8 +835,13 @@ type TenantAuthority struct {
 	// still supplied locally by the media cell.
 	PreferredClusterId string                     `protobuf:"bytes,14,opt,name=preferred_cluster_id,json=preferredClusterId,proto3" json:"preferred_cluster_id,omitempty"`
 	MediaPlacement     *media_placement.PolicySet `protobuf:"bytes,15,opt,name=media_placement,json=mediaPlacement,proto3" json:"media_placement,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// True while the tenant is unverified: cells admit only the owner's preview
+	// viewers and start no restream or pull source for it. The field is set
+	// only for unverified tenants, so a verified tenant's payload is unchanged
+	// for cells that predate it.
+	AccountUnverified bool `protobuf:"varint,16,opt,name=account_unverified,json=accountUnverified,proto3" json:"account_unverified,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TenantAuthority) Reset() {
@@ -972,6 +977,13 @@ func (x *TenantAuthority) GetMediaPlacement() *media_placement.PolicySet {
 		return x.MediaPlacement
 	}
 	return nil
+}
+
+func (x *TenantAuthority) GetAccountUnverified() bool {
+	if x != nil {
+		return x.AccountUnverified
+	}
+	return false
 }
 
 type PlaybackSigningKey struct {
@@ -2030,7 +2042,7 @@ const file_media_authority_proto_rawDesc = "" +
 	"\tregion_id\x18\x0e \x01(\tR\bregionId\x12E\n" +
 	"\rmedia_consent\x18\x0f \x01(\v2 .media_placement.CapacityConsentR\fmediaConsent\x12K\n" +
 	"\x10commercial_facts\x18\x10 \x01(\v2 .media_placement.CommercialFactsR\x0fcommercialFactsB\r\n" +
-	"\v_expires_at\"\x82\a\n" +
+	"\v_expires_at\"\xb1\a\n" +
 	"\x0fTenantAuthority\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12A\n" +
@@ -2051,7 +2063,8 @@ const file_media_authority_proto_rawDesc = "" +
 	"\n" +
 	"tier_level\x18\r \x01(\x05R\ttierLevel\x120\n" +
 	"\x14preferred_cluster_id\x18\x0e \x01(\tR\x12preferredClusterId\x12C\n" +
-	"\x0fmedia_placement\x18\x0f \x01(\v2\x1a.media_placement.PolicySetR\x0emediaPlacement\"o\n" +
+	"\x0fmedia_placement\x18\x0f \x01(\v2\x1a.media_placement.PolicySetR\x0emediaPlacement\x12-\n" +
+	"\x12account_unverified\x18\x10 \x01(\bR\x11accountUnverified\"o\n" +
 	"\x12PlaybackSigningKey\x12\x15\n" +
 	"\x06key_id\x18\x01 \x01(\tR\x05keyId\x12\x1c\n" +
 	"\talgorithm\x18\x02 \x01(\tR\talgorithm\x12$\n" +

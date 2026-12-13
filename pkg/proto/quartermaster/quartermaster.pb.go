@@ -903,8 +903,10 @@ type ValidateTenantResponse struct {
 	// of a last-known answer by one TTL. Unset when billing is unavailable or
 	// the billing source predates read_at.
 	BillingReadAt *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=billing_read_at,json=billingReadAt,proto3" json:"billing_read_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Purser's account_unverified: the tenant's public playback is refused.
+	AccountUnverified bool `protobuf:"varint,20,opt,name=account_unverified,json=accountUnverified,proto3" json:"account_unverified,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ValidateTenantResponse) Reset() {
@@ -1040,6 +1042,13 @@ func (x *ValidateTenantResponse) GetBillingReadAt() *timestamppb.Timestamp {
 		return x.BillingReadAt
 	}
 	return nil
+}
+
+func (x *ValidateTenantResponse) GetAccountUnverified() bool {
+	if x != nil {
+		return x.AccountUnverified
+	}
+	return false
 }
 
 // Matches pkg/api/quartermaster/types.go:TenantInfo (lines 29-35)
@@ -15946,7 +15955,7 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"M\n" +
 	"\x15ValidateTenantRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x17\n" +
-	"\auser_id\x18\x02 \x01(\tR\x06userId\"\xef\x04\n" +
+	"\auser_id\x18\x02 \x01(\tR\x06userId\"\x9e\x05\n" +
 	"\x16ValidateTenantResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x1f\n" +
@@ -15964,7 +15973,8 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x10collection_ready\x18\x10 \x01(\bR\x0fcollectionReady\x12/\n" +
 	"\x13collection_provider\x18\x11 \x01(\tR\x12collectionProvider\x12\x1b\n" +
 	"\ttier_name\x18\x12 \x01(\tR\btierName\x12B\n" +
-	"\x0fbilling_read_at\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\rbillingReadAt\"\xaf\x01\n" +
+	"\x0fbilling_read_at\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\rbillingReadAt\x12-\n" +
+	"\x12account_unverified\x18\x14 \x01(\bR\x11accountUnverified\"\xaf\x01\n" +
 	"\n" +
 	"TenantInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +

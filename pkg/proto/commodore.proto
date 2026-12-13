@@ -747,6 +747,9 @@ message ValidateStreamKeyResponse {
   // Static entitlement projection used only to compare connected and signed
   // authority. cluster_peers remains health-filtered routing input.
   repeated cluster_peer.TenantClusterPeer authority_cluster_peers = 33;
+  // True while the owner is unverified: viewers other than the owner's
+  // preview are refused, and push_targets is empty.
+  bool account_unverified = 40;
 }
 
 // ============================================================================
@@ -831,6 +834,8 @@ message ResolveStreamContextResponse {
   // ===== RUNTIME RESOURCE CAPS =====
   optional tenant_limits.TenantResourceLimits tenant_resource_limits = 20;
   repeated cluster_peer.TenantClusterPeer authority_cluster_peers = 24;
+  // True while the owner is unverified. A pull stream is not admitted then.
+  bool account_unverified = 27;
 }
 
 // ============================================================================

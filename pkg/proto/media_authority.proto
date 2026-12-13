@@ -147,6 +147,11 @@ message TenantAuthority {
   // still supplied locally by the media cell.
   string preferred_cluster_id = 14;
   media_placement.PolicySet media_placement = 15;
+  // True while the tenant is unverified: cells admit only the owner's preview
+  // viewers and start no restream or pull source for it. The field is set
+  // only for unverified tenants, so a verified tenant's payload is unchanged
+  // for cells that predate it.
+  bool account_unverified = 16;
 }
 
 message PlaybackSigningKey {
