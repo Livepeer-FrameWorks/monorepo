@@ -18,6 +18,7 @@ import (
 	"frameworks/api_tenants/internal/database/quartermasterdb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/electedjob"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	fwserver "github.com/Livepeer-FrameWorks/monorepo/pkg/server"
@@ -60,6 +61,10 @@ type HealthPollerConfig struct {
 	WatchRefreshSeconds int
 	WatchBackoffSeconds int
 	WatchDialTimeoutMS  int
+
+	// Jobs records the poller election and each finished round in the
+	// elected-job store. Nil records nothing.
+	Jobs *electedjob.Reporter
 
 	// TLS returns the TLS settings for a gRPC health probe or watch of the
 	// given service type. It is called for every dial, so a configuration
@@ -130,7 +135,9 @@ func StartHealthPoller(workers *fwserver.Workers, cfg HealthPollerConfig) {
 			wait := interval
 			if atomic.CompareAndSwapInt32(&pollerInFlight, 0, 1) {
 				if leader.lead() {
-					if err := pollOnce(client, sem, batchSize, minAge, schedule, tls); err != nil {
+					if err := runElectedPollRound(ctx, cfg.Jobs, func() error {
+						return pollOnce(client, sem, batchSize, minAge, schedule, tls)
+					}); err != nil {
 						logger.WithError(err).Warn("health poller iteration failed")
 					}
 				}
@@ -147,6 +154,27 @@ func StartHealthPoller(workers *fwserver.Workers, cfg HealthPollerConfig) {
 			}
 		}
 	})
+}
+
+// HealthPollerElectedJob is the poller's name in the elected-job store.
+const HealthPollerElectedJob = "quartermaster-health-poller"
+
+// HealthPollerProgressDeadline is the longest the elected poller may go
+// without finishing a round while healthy: three rounds at the longest
+// jittered interval, plus a minute for the rounds themselves.
+func HealthPollerProgressDeadline(interval time.Duration) time.Duration {
+	return 3*(interval+interval/4) + time.Minute
+}
+
+// runElectedPollRound runs one round on the elected replica, recording the
+// hold before it and the progress after a round that finished.
+func runElectedPollRound(ctx context.Context, jobs *electedjob.Reporter, poll func() error) error {
+	jobs.Held(ctx, HealthPollerElectedJob)
+	if err := poll(); err != nil {
+		return err
+	}
+	jobs.Progressed(ctx, HealthPollerElectedJob)
+	return nil
 }
 
 type serviceInstance struct {

@@ -26,6 +26,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/datamigrate"
 	dns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/electedjob"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	eventoutbox "github.com/Livepeer-FrameWorks/monorepo/pkg/events/outbox"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
@@ -376,8 +377,24 @@ func main() {
 		})
 	}
 
+	// Every replica exports the elected poller's holder and progress from the
+	// store, so the poller stays observable when its replica cannot be scraped.
+	electedJobs, err := electedjob.NewPostgresStore(db, "quartermaster")
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to open the elected job store")
+	}
+	replicaID := electedjob.ReplicaID()
+	electedJobExporter := electedjob.NewExporter(electedJobs, replicaID, map[string]time.Duration{
+		handlers.HealthPollerElectedJob: handlers.HealthPollerProgressDeadline(time.Duration(cfg.HealthPollIntervalSeconds) * time.Second),
+	}, logger)
+	for name, collector := range electedJobExporter.Collectors() {
+		metricsCollector.RegisterCustomMetric(name, collector)
+	}
+	workers.Go(electedJobExporter.Run)
+
 	// Start health poller before serving
 	handlers.StartHealthPoller(workers, handlers.HealthPollerConfig{
+		Jobs:                electedjob.NewReporter(electedJobs, replicaID, logger),
 		PollIntervalSeconds: cfg.HealthPollIntervalSeconds,
 		TimeoutMS:           cfg.HealthTimeoutMS,
 		MaxConcurrency:      cfg.HealthMaxConcurrency,
