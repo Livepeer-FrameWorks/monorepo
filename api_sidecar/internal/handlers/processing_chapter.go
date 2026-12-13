@@ -31,11 +31,13 @@ import (
 // canonical .mkv VOD, and let PUSH_END trip the regular result path.
 //
 // MistServer's input_hls reads #EXT-X-PROGRAM-DATE-TIME and sets the
-// stream's UTCOffset; output_ebml writes that timestamp as DateUTC
-// into the .mkv. The chain preserves wall-clock end-to-end so chapter
-// playback shows the original recording time without any extra metadata
-// hop. PROGRAM-DATE-TIME is rendered from segment.media_start_ms
-// (absolute Unix epoch ms) directly — no offset addition.
+// stream's UTCOffset, which the processing stream's simulated-live feed
+// keeps; output_ebml writes that timestamp as DateUTC into the .mkv.
+// The chain preserves wall-clock end-to-end so chapter playback shows the
+// original recording time without any extra metadata hop, and clips of
+// the chapter, which are unix-time cuts of it, land inside it.
+// PROGRAM-DATE-TIME is rendered from segment.media_start_ms (absolute
+// Unix epoch ms) directly — no offset addition.
 
 // handleChapterFinalize runs one chapter finalization job. Mirrors the
 // shape of the normal processing job: build a local input, register the
