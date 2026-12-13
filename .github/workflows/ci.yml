@@ -426,6 +426,7 @@ jobs:
               - 'pkg/auth/**'
               - 'pkg/authz/**'
               - 'pkg/billing/**'
+              - 'pkg/blocklist/**'
               - 'pkg/cache/**'
               - 'pkg/capacity/**'
               - 'pkg/clients/*.go'
