@@ -1,0 +1,80 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # Two Foghorn replicas export the same critical finding from cluster c1.
+      - series: 'foghorn_abuse_stream_viewers{instance="foghorn-1",cluster="c1",tenant_id="t1",stream_id="s1",playback_id="p1",rules="title_keywords,young_account_audience",severity="critical",evidence="keywords=bein"}'
+        values: "_x2 120x10"
+      - series: 'foghorn_abuse_stream_viewers{instance="foghorn-2",cluster="c1",tenant_id="t1",stream_id="s1",playback_id="p1",rules="title_keywords,young_account_audience",severity="critical",evidence="keywords=bein"}'
+        values: "_x2 118x10"
+      - series: 'foghorn_abuse_stream_viewers{instance="foghorn-1",cluster="c1",tenant_id="t2",stream_id="s2",playback_id="p2",rules="young_account_audience",severity="warning",evidence=""}'
+        values: "40x12"
+      - series: 'foghorn_abuse_publish_refusals_total{instance="foghorn-1",tenant_id="",reason="publisher_blocked"}'
+        values: "0x3 1x9"
+      - series: 'foghorn_abuse_publish_refusals_total{instance="foghorn-1",tenant_id="t3",reason="account_suspended"}'
+        values: "0x3 1 2 4x7"
+      - series: 'foghorn_abuse_publish_refusals_total{instance="foghorn-1",tenant_id="t4",reason="account_suspended"}'
+        values: "0x3 1 2x8"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: frameworks.rules
+        alertname: AbuseStreamCritical
+        exp_alerts: []
+      - eval_time: 4m
+        groupname: frameworks.rules
+        alertname: AbuseStreamCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              tenant_id: t1
+              stream_id: s1
+              playback_id: p1
+              rules: title_keywords,young_account_audience
+              evidence: keywords=bein
+            exp_annotations:
+              summary: "Suspected piracy on stream s1"
+              description: "Tenant t1, stream s1, playback ID p1 has 120 viewers and matched title_keywords,young_account_audience (keywords=bein). Inspect it with frameworks admin streams inspect s1 and suspend the tenant if it is restreaming content it has no rights to."
+      - eval_time: 4m
+        groupname: frameworks.rules
+        alertname: AbuseStreamSuspected
+        exp_alerts: []
+      - eval_time: 6m
+        groupname: frameworks.rules
+        alertname: AbuseStreamSuspected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              tenant_id: t2
+              stream_id: s2
+              playback_id: p2
+              rules: young_account_audience
+            exp_annotations:
+              summary: "Stream s2 matched abuse rules"
+              description: "Tenant t2, stream s2, playback ID p2 has 40 viewers and matched young_account_audience. Review it with frameworks admin streams inspect s2."
+      - eval_time: 2m
+        groupname: frameworks.rules
+        alertname: AbuseBlocklistRefusal
+        exp_alerts: []
+      - eval_time: 5m
+        groupname: frameworks.rules
+        alertname: AbuseBlocklistRefusal
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: publisher_blocked
+            exp_annotations:
+              summary: "Foghorn refused a blocklisted publisher or target"
+              description: "Foghorn refused 1 attempt(s) in 10 minutes with reason publisher_blocked (tenant not resolved). The blocklist held; check whether the same actor is live under another account with frameworks admin signals."
+      - eval_time: 6m
+        groupname: frameworks.rules
+        alertname: AbuseSuspendedPublisherRetrying
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              tenant_id: t3
+              reason: account_suspended
+            exp_annotations:
+              summary: "A suspended account keeps trying to publish"
+              description: "Foghorn refused 4 publishes from a suspended account in 10 minutes (tenant t3). Read the publisher networks from the ingest refusals with frameworks admin signals and block the address if it moves to a new account."

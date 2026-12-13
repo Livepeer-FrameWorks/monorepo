@@ -747,6 +747,44 @@ groups:
           summary: "Foghorn refused a federation peer identity mismatch"
           description: "A federation caller's authenticated service or node did not match the cluster it claimed."
 
+      # Abuse alerts drop the cluster label, so Lookout opens a platform
+      # incident even when the stream runs on a tenant-owned cluster, and
+      # Alertmanager groups them per tenant and stream. Every Foghorn replica
+      # exports the same finding; max collapses them.
+      - alert: AbuseStreamCritical
+        expr: max by (tenant_id, stream_id, playback_id, rules, evidence) (foghorn_abuse_stream_viewers{severity="critical"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Suspected piracy on stream {{ $labels.stream_id }}"
+          description: 'Tenant {{ $labels.tenant_id }}, stream {{ $labels.stream_id }}, playback ID {{ $labels.playback_id }} has {{ printf "%.0f" $value }} viewers and matched {{ $labels.rules }}{{ if $labels.evidence }} ({{ $labels.evidence }}){{ end }}. Inspect it with frameworks admin streams inspect {{ $labels.stream_id }} and suspend the tenant if it is restreaming content it has no rights to.'
+
+      - alert: AbuseStreamSuspected
+        expr: max by (tenant_id, stream_id, playback_id, rules, evidence) (foghorn_abuse_stream_viewers{severity="warning"})
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Stream {{ $labels.stream_id }} matched abuse rules"
+          description: 'Tenant {{ $labels.tenant_id }}, stream {{ $labels.stream_id }}, playback ID {{ $labels.playback_id }} has {{ printf "%.0f" $value }} viewers and matched {{ $labels.rules }}{{ if $labels.evidence }} ({{ $labels.evidence }}){{ end }}. Review it with frameworks admin streams inspect {{ $labels.stream_id }}.'
+
+      - alert: AbuseBlocklistRefusal
+        expr: sum by (tenant_id, reason) (increase(foghorn_abuse_publish_refusals_total{reason=~".*block.*"}[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Foghorn refused a blocklisted publisher or target"
+          description: 'Foghorn refused {{ printf "%.0f" $value }} attempt(s) in 10 minutes with reason {{ $labels.reason }} (tenant {{ if $labels.tenant_id }}{{ $labels.tenant_id }}{{ else }}not resolved{{ end }}). The blocklist held; check whether the same actor is live under another account with frameworks admin signals.'
+
+      - alert: AbuseSuspendedPublisherRetrying
+        expr: sum by (tenant_id, reason) (increase(foghorn_abuse_publish_refusals_total{reason="account_suspended"}[10m])) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "A suspended account keeps trying to publish"
+          description: 'Foghorn refused {{ printf "%.0f" $value }} publishes from a suspended account in 10 minutes (tenant {{ if $labels.tenant_id }}{{ $labels.tenant_id }}{{ else }}not resolved{{ end }}). Read the publisher networks from the ingest refusals with frameworks admin signals and block the address if it moves to a new account.'
+
       - alert: PurserGasWalletRunwayLow
         expr: min by (network) (gas_wallet_days_remaining) < 1
         for: 15m

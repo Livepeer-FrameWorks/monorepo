@@ -8,7 +8,9 @@
    the trailing matcher-less route is what delivers critical alerts to Lookout
    after the email route continues past them. Groups split by alertname,
    region and cluster; Lookout derives one incident's scope from its cluster,
-   so a group never mixes clusters owned by different tenants. #}
+   so a group never mixes clusters owned by different tenants. Abuse alerts
+   carry no cluster and group per tenant and stream instead, so each flagged
+   stream is its own platform incident. #}
 {% if alertmanager_external_notifications_enabled | bool %}
 global:
   resolve_timeout: 5m
@@ -46,8 +48,18 @@ route:
         - alertname="Watchdog"
 {% endif %}
     - receiver: lookout
+      matchers:
+        - alertname=~"Abuse.+"
+      group_by: [alertname, tenant_id, stream_id, reason]
+      group_wait: 0s
+    - receiver: lookout
 
 inhibit_rules:
+  - source_matchers:
+      - alertname="AbuseStreamCritical"
+    target_matchers:
+      - alertname="AbuseStreamSuspected"
+    equal: [tenant_id, stream_id]
   - source_matchers:
       - severity="critical"
     target_matchers:
