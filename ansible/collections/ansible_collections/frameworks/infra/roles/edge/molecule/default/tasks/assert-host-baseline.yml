@@ -33,10 +33,14 @@
     true
   args:
     executable: /bin/bash
-  # The defaults read above template node_tuning_reserved_ports, which the
-  # converge leaves unset, so the baseline carries no reserved-ports sysctl.
+  # Reading edge_molecule_node_tuning templates every default in it, and
+  # node_tuning_sysctl_core_effective names node_tuning_sysctl_core and
+  # node_tuning_reserved_ports at top level. This task reads only the plain
+  # dictionaries, so those two get placeholder values here; the converge sets
+  # no reserved ports.
   vars:
     node_tuning_reserved_ports: ""
+    node_tuning_sysctl_core: {}
   register: edge_host_baseline_state
   changed_when: false
 
