@@ -304,9 +304,9 @@ func main() {
 			return
 		}
 
-		rows, err := quartermasterdb.New(db).ListIngressSitesForNode(c.Request.Context(), nodeID)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		rows, listErr := quartermasterdb.New(db).ListIngressSitesForNode(c.Request.Context(), nodeID)
+		if listErr != nil {
+			c.JSON(http.StatusInternalServerError, map[string]string{"error": listErr.Error()})
 			return
 		}
 		type ingressSite struct {
@@ -362,9 +362,9 @@ func main() {
 				for _, c := range clusters {
 					cid := c
 					log := logger.WithField("service_type", wakeType).WithField("cluster_id", c).WithField("instance_id", instanceID)
-					resp, err := navigatorClient.SyncDNS(ctx, &dnspb.SyncDNSRequest{ServiceType: wakeType, ClusterId: &cid})
-					if err != nil {
-						log.WithError(err).Warn("Navigator pool DNS wake failed; reconcile loop will converge")
+					resp, syncErr := navigatorClient.SyncDNS(ctx, &dnspb.SyncDNSRequest{ServiceType: wakeType, ClusterId: &cid})
+					if syncErr != nil {
+						log.WithError(syncErr).Warn("Navigator pool DNS wake failed; reconcile loop will converge")
 						continue
 					}
 					// Navigator folds physical-sync failures into Success=false/Errors,
