@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: safe
+# tenant: qa
 # Every provisioned edge runs the host baseline node_tuning's defaults declare,
 # which `edge provision` applies through the edge role. Per edge, read-only:
 #   1. each baseline sysctl's running value (/proc/sys) equals node_tuning's;
