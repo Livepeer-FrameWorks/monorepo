@@ -28,6 +28,16 @@ Commodore ── platform_blocklist (+ append-only platform_blocklist_audit)
    └─ IsBlocked (service-only) ◄── Purser card checks (client only)
 ```
 
+## Abuse detection hooks
+
+Foghorn's abuse evaluator (see [lookout.md](lookout.md)) treats a stream
+endpoint on a blocklisted `target_host` like a seed restream pattern: its
+`Blocked` lookup is the blocklist cache. Every blocklist refusal is counted in
+`foghorn_abuse_publish_refusals_total`: a refused publisher network with
+reason `blocked` and no tenant, a refused push target or pull source with
+reason `blocklisted_target` and its tenant. Both reasons contain `block`, which
+`AbuseBlocklistRefusal` keys on.
+
 ## Entry types
 
 | Type               | Normalized value                           | Enforced in                                                                  |
