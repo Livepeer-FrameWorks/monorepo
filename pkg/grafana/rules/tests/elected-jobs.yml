@@ -1,0 +1,152 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  # A half-partitioned leader: regional-eu-1 holds the delivery ledger lease
+  # and keeps progressing, but monitoring cannot scrape it. The surviving
+  # replica exports the stored leader and progress.
+  - interval: 1m
+    input_series:
+      - series: frameworks_elected_job_holder_info{frameworks_service="periscope-ingest",instance="us",elected_job="ledger:delivery_usage_5m",holder="regional-eu-1"}
+        values: "1x40"
+      - series: frameworks_elected_job_heartbeat_timestamp_seconds{frameworks_service="periscope-ingest",instance="us",elected_job="ledger:delivery_usage_5m"}
+        values: "0+60x40"
+      - series: frameworks_elected_job_progress_timestamp_seconds{frameworks_service="periscope-ingest",instance="us",elected_job="ledger:delivery_usage_5m"}
+        values: "0+60x40"
+      - series: frameworks_elected_job_progress_deadline_seconds{frameworks_service="periscope-ingest",instance="us",elected_job="ledger:delivery_usage_5m"}
+        values: "900x40"
+      - series: frameworks_elected_job_replica_info{frameworks_service="periscope-ingest",instance="us",holder="regional-us-1"}
+        values: "1x40"
+      - series: frameworks_elected_job_observation_timestamp_seconds{frameworks_service="periscope-ingest",instance="us"}
+        values: "0+60x40"
+    alert_rule_test:
+      - eval_time: 4m
+        groupname: frameworks.rules
+        alertname: ElectedJobLeaderUnobservable
+        exp_alerts: []
+      - eval_time: 10m
+        groupname: frameworks.rules
+        alertname: ElectedJobLeaderUnobservable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              frameworks_service: periscope-ingest
+              elected_job: ledger:delivery_usage_5m
+              holder: regional-eu-1
+            exp_annotations:
+              summary: The leader of ledger:delivery_usage_5m (regional-eu-1) cannot be scraped
+              description: "regional-eu-1 holds ledger:delivery_usage_5m of periscope-ingest and keeps recording heartbeats in the shared store, but no scraped periscope-ingest replica identifies as it, so monitoring cannot see the process that runs the job. The job last progressed 0s ago; ElectedJobNoProgress fires once that exceeds the job's deadline. A leader that progresses while unobservable is cut off from monitoring but not from its stores: check the network path to regional-eu-1."
+      - eval_time: 30m
+        groupname: frameworks.rules
+        alertname: ElectedJobNoProgress
+        exp_alerts: []
+      - eval_time: 30m
+        groupname: frameworks.rules
+        alertname: ElectedJobStoreUnobserved
+        exp_alerts: []
+
+  # A leader that monitoring can scrape holds the lease and heartbeats but its
+  # work stopped at minute 1.
+  - interval: 1m
+    input_series:
+      - series: frameworks_elected_job_holder_info{frameworks_service="periscope-ingest",instance="eu",elected_job="ledger:delivery_usage_5m",holder="regional-eu-1"}
+        values: "1x40"
+      - series: frameworks_elected_job_heartbeat_timestamp_seconds{frameworks_service="periscope-ingest",instance="eu",elected_job="ledger:delivery_usage_5m"}
+        values: "0+60x40"
+      - series: frameworks_elected_job_progress_timestamp_seconds{frameworks_service="periscope-ingest",instance="eu",elected_job="ledger:delivery_usage_5m"}
+        values: "60x40"
+      - series: frameworks_elected_job_progress_deadline_seconds{frameworks_service="periscope-ingest",instance="eu",elected_job="ledger:delivery_usage_5m"}
+        values: "900x40"
+      - series: frameworks_elected_job_replica_info{frameworks_service="periscope-ingest",instance="eu",holder="regional-eu-1"}
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 20m
+        groupname: frameworks.rules
+        alertname: ElectedJobNoProgress
+        exp_alerts: []
+      - eval_time: 30m
+        groupname: frameworks.rules
+        alertname: ElectedJobNoProgress
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              frameworks_service: periscope-ingest
+              elected_job: ledger:delivery_usage_5m
+            exp_annotations:
+              summary: Elected job ledger:delivery_usage_5m of periscope-ingest is not progressing
+              description: "No holder of ledger:delivery_usage_5m has recorded finished work within its deadline, according to the store every periscope-ingest replica reads. frameworks_elected_job_holder_info names the last holder; check its logs and its database and ClickHouse access. If ElectedJobLeaderUnobservable fires too, the holder is cut off from monitoring and stalled."
+      - eval_time: 30m
+        groupname: frameworks.rules
+        alertname: ElectedJobLeaderUnobservable
+        exp_alerts: []
+
+  # Nobody holds the lease any more (its heartbeat stopped at minute 1) and
+  # the old holder is gone: the job is reported as not progressing, not as an
+  # unobservable leader.
+  - interval: 1m
+    input_series:
+      - series: frameworks_elected_job_holder_info{frameworks_service="quartermaster",instance="qm-b",elected_job="quartermaster-health-poller",holder="qm-a"}
+        values: "1x40"
+      - series: frameworks_elected_job_heartbeat_timestamp_seconds{frameworks_service="quartermaster",instance="qm-b",elected_job="quartermaster-health-poller"}
+        values: "60x40"
+      - series: frameworks_elected_job_progress_timestamp_seconds{frameworks_service="quartermaster",instance="qm-b",elected_job="quartermaster-health-poller"}
+        values: "60x40"
+      - series: frameworks_elected_job_progress_deadline_seconds{frameworks_service="quartermaster",instance="qm-b",elected_job="quartermaster-health-poller"}
+        values: "232.5x40"
+      - series: frameworks_elected_job_replica_info{frameworks_service="quartermaster",instance="qm-b",holder="qm-b"}
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 3m
+        groupname: frameworks.rules
+        alertname: ElectedJobLeaderUnobservable
+        exp_alerts: []
+      - eval_time: 20m
+        groupname: frameworks.rules
+        alertname: ElectedJobLeaderUnobservable
+        exp_alerts: []
+      - eval_time: 20m
+        groupname: frameworks.rules
+        alertname: ElectedJobNoProgress
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              frameworks_service: quartermaster
+              elected_job: quartermaster-health-poller
+            exp_annotations:
+              summary: Elected job quartermaster-health-poller of quartermaster is not progressing
+              description: "No holder of quartermaster-health-poller has recorded finished work within its deadline, according to the store every quartermaster replica reads. frameworks_elected_job_holder_info names the last holder; check its logs and its database and ClickHouse access. If ElectedJobLeaderUnobservable fires too, the holder is cut off from monitoring and stalled."
+
+  # A job that never recorded progress, and a service whose replicas cannot
+  # read the store at all.
+  - interval: 1m
+    input_series:
+      - series: frameworks_elected_job_progress_deadline_seconds{frameworks_service="foghorn",instance="f1",elected_job="peer_manager:cell-a"}
+        values: "60x30"
+      - series: frameworks_elected_job_observation_timestamp_seconds{frameworks_service="foghorn",instance="f1"}
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 8m
+        groupname: frameworks.rules
+        alertname: ElectedJobNoProgress
+        exp_alerts: []
+      - eval_time: 11m
+        groupname: frameworks.rules
+        alertname: ElectedJobNoProgress
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              frameworks_service: foghorn
+              elected_job: peer_manager:cell-a
+            exp_annotations:
+              summary: Elected job peer_manager:cell-a of foghorn is not progressing
+              description: "No holder of peer_manager:cell-a has recorded finished work within its deadline, according to the store every foghorn replica reads. frameworks_elected_job_holder_info names the last holder; check its logs and its database and ClickHouse access. If ElectedJobLeaderUnobservable fires too, the holder is cut off from monitoring and stalled."
+      - eval_time: 11m
+        groupname: frameworks.rules
+        alertname: ElectedJobStoreUnobserved
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              frameworks_service: foghorn
+            exp_annotations:
+              summary: No foghorn replica can read its elected-job records
+              description: "Every scraped foghorn replica has failed to read the elected-job store for more than five minutes, so the leader and progress of its elected jobs are unknown. Check the replicas' database (or, for Foghorn, Redis) access."
