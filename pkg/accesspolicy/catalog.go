@@ -72,6 +72,7 @@ var graphqlMutationClasses = map[string]Class{
 	"createMollieFirstPayment":            PaymentRecovery,
 	"createMollieSubscription":            PaymentRecovery,
 	"createCardTopup":                     PaymentRecovery,
+	"startCardVerification":               PaymentRecovery,
 	"createCryptoTopup":                   PaymentRecovery,
 	"cryptoTopupStatus":                   PaymentRecovery,
 	"updateBillingDetails":                PaymentRecovery,

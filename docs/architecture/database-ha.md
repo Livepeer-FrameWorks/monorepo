@@ -416,7 +416,7 @@ cluster for tables that hold a few hundred rows.
 | periscope        | colocated   | 6                  | 1                  |
 | commodore        | colocated   | 22, plus 1 retired | 39                 |
 | foghorn          | colocated   | 23                 | 37, plus 1 retired |
-| purser           | colocated   | 30                 | 66                 |
+| purser           | colocated   | 31                 | 67                 |
 | skipper          | distributed | 0                  | 10                 |
 | lookout          | distributed | 0                  | 10                 |
 | bosun            | distributed | 0                  | 9                  |
