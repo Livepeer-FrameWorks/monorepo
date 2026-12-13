@@ -606,8 +606,8 @@ type Querier interface {
 	// a tenant nobody uses is compiled when it is next used.
 	ListWarmTenantIDs(ctx context.Context) ([]string, error)
 	// Thumbnail asset keys Chandler must not serve publicly: every stream an
-	// operator blocked, and the streams, clips, DVR recordings and VOD assets of
-	// every suspended tenant.
+	// operator blocked with the clips, DVR recordings, DVR chapters and VOD assets
+	// made from it, and the streams and every asset of every suspended tenant.
 	ListWithheldAssetKeys(ctx context.Context) ([]string, error)
 	LockArtifactCatalogKey(ctx context.Context, hashtext string) error
 	LockArtifactCreationIdentity(ctx context.Context, lockKey string) error

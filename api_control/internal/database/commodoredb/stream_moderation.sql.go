@@ -144,6 +144,23 @@ const listWithheldAssetKeys = `-- name: ListWithheldAssetKeys :many
 SELECT b.stream_id::text AS asset_key
 FROM commodore.stream_operator_blocks b
 UNION
+SELECT c.clip_hash::text
+FROM commodore.stream_operator_blocks b
+JOIN commodore.clips c ON c.tenant_id = b.tenant_id AND c.stream_id = b.stream_id
+UNION
+SELECT d.dvr_hash::text
+FROM commodore.stream_operator_blocks b
+JOIN commodore.dvr_recordings d ON d.tenant_id = b.tenant_id AND d.stream_id = b.stream_id
+UNION
+SELECT ch.artifact_hash::text
+FROM commodore.stream_operator_blocks b
+JOIN commodore.dvr_recordings d ON d.tenant_id = b.tenant_id AND d.stream_id = b.stream_id
+JOIN commodore.dvr_chapter_playback ch ON ch.tenant_id = d.tenant_id AND ch.dvr_hash = d.dvr_hash
+UNION
+SELECT v.vod_hash::text
+FROM commodore.stream_operator_blocks b
+JOIN commodore.vod_assets v ON v.tenant_id = b.tenant_id AND v.stream_id = b.stream_id
+UNION
 SELECT s.id::text
 FROM commodore.tenant_account_states t
 JOIN commodore.streams s ON s.tenant_id = t.tenant_id
@@ -163,11 +180,16 @@ SELECT v.vod_hash::text
 FROM commodore.tenant_account_states t
 JOIN commodore.vod_assets v ON v.tenant_id = t.tenant_id
 WHERE t.suspended_at IS NOT NULL
+UNION
+SELECT ch.artifact_hash::text
+FROM commodore.tenant_account_states t
+JOIN commodore.dvr_chapter_playback ch ON ch.tenant_id = t.tenant_id
+WHERE t.suspended_at IS NOT NULL
 `
 
 // Thumbnail asset keys Chandler must not serve publicly: every stream an
-// operator blocked, and the streams, clips, DVR recordings and VOD assets of
-// every suspended tenant.
+// operator blocked with the clips, DVR recordings, DVR chapters and VOD assets
+// made from it, and the streams and every asset of every suspended tenant.
 func (q *Queries) ListWithheldAssetKeys(ctx context.Context) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listWithheldAssetKeys)
 	if err != nil {

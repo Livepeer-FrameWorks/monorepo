@@ -32,7 +32,8 @@ frameworks admin streams block <PLAYBACK_ID> --reason "Pirated football, report 
 ```
 
 Blocking refuses every future publish and playback of the stream on every media cell, withholds
-its thumbnails from the public, and disconnects the current publisher once its cells received the
+from the public the thumbnails of the stream and of its clips, recordings, recording chapters and
+VOD assets, and disconnects the current publisher once its cells received the
 refusal. A reconnect with the same stream key is refused. `streams unblock` lifts the block.
 
 `streams stop` only disconnects the current publisher and leaves the stream usable. Use it when
@@ -50,7 +51,7 @@ frameworks admin tenants suspend <TENANT_UUID> --reason "Pirated football, repor
 ```
 
 Suspension refuses all of the tenant's access and withholds the thumbnails of all its streams,
-clips, recordings and VOD assets. Read
+clips, recordings, recording chapters and VOD assets. Read
 [what a suspension does not end](/operators/trial-accounts/#what-a-suspension-does-not-end).
 
 `--block` adds to the platform blocklist:

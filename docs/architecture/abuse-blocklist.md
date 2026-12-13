@@ -110,9 +110,11 @@ Every action writes the tenant's private operator history.
 ## Withheld thumbnails
 
 Chandler serves public thumbnails by asset key without per-request calls.
-It polls `ListWithheldAssetKeys` every 15 seconds: operator-blocked streams
-and every stream, clip, DVR recording and VOD asset of a suspended tenant. A
-withheld key answers 404 with `Cache-Control: no-store`.
+It polls `ListWithheldAssetKeys` every 15 seconds: an operator-blocked stream
+with the clips, DVR recordings, DVR chapters and VOD assets made from it, and
+every stream and asset of a suspended tenant. A DVR chapter is keyed by its
+own artifact hash and found through its parent recording. A withheld key
+answers 404 with `Cache-Control: no-store`.
 
 `frameworks admin streams inspect` gets links signed by Commodore with
 `pkg/assetview`: `operator_view=<expiry>.<hmac>`, keyed from the shared
@@ -140,4 +142,3 @@ serves a withheld asset with a valid grant as `private, no-store`.
 - Posters are cached publicly for 30 seconds, so a CDN can still serve a
   withheld poster for that long after Chandler withholds it.
 - Chandler and Foghorn enforce nothing before their first successful poll.
-- Chapter assets are not in the withheld list.

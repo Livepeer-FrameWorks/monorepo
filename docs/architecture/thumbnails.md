@@ -410,7 +410,8 @@ in-cell Foghorn, which establishes the `/ready` sentinel).
   projected object instead of a stale cached copy inside the TTL window.
 - No auth on asset reads (public assets; tenant isolation enforced at Commodore query layer),
   except withheld keys: Chandler polls Commodore `ListWithheldAssetKeys` every 15 seconds
-  (operator-blocked streams and every asset of a suspended tenant) and answers those keys
+  (operator-blocked streams with the clips, DVR recordings, DVR chapters and VOD assets
+  made from them, and every asset of a suspended tenant) and answers those keys
   404 unless the request carries an operator view grant. The poll keeps request serving free
   of cross-service calls. See [abuse-blocklist.md](abuse-blocklist.md#withheld-thumbnails).
 - Prometheus metrics: cache hits/misses, S3 fetch errors, request latency

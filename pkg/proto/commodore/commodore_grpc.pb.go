@@ -389,7 +389,8 @@ type InternalServiceClient interface {
 	// way Commodore matches it at its own enforcement points.
 	CheckBlocklist(ctx context.Context, in *CheckBlocklistRequest, opts ...grpc.CallOption) (*CheckBlocklistResponse, error)
 	// Service-only. Thumbnail asset keys Chandler serves only to operators:
-	// operator-blocked streams and every asset of a suspended tenant.
+	// operator-blocked streams with the assets made from them, and every asset
+	// of a suspended tenant.
 	ListWithheldAssetKeys(ctx context.Context, in *ListWithheldAssetKeysRequest, opts ...grpc.CallOption) (*ListWithheldAssetKeysResponse, error)
 }
 
@@ -1439,7 +1440,8 @@ type InternalServiceServer interface {
 	// way Commodore matches it at its own enforcement points.
 	CheckBlocklist(context.Context, *CheckBlocklistRequest) (*CheckBlocklistResponse, error)
 	// Service-only. Thumbnail asset keys Chandler serves only to operators:
-	// operator-blocked streams and every asset of a suspended tenant.
+	// operator-blocked streams with the assets made from them, and every asset
+	// of a suspended tenant.
 	ListWithheldAssetKeys(context.Context, *ListWithheldAssetKeysRequest) (*ListWithheldAssetKeysResponse, error)
 	mustEmbedUnimplementedInternalServiceServer()
 }
