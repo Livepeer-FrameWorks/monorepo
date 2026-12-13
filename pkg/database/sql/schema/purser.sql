@@ -350,6 +350,10 @@ CREATE INDEX IF NOT EXISTS idx_crypto_deposit_events_destination
 CREATE INDEX IF NOT EXISTS idx_crypto_deposit_events_allocation
     ON purser.crypto_deposit_events(status, block_number)
     WHERE canonical AND status IN ('observed', 'confirmed', 'review_required');
+-- Operator x402 diagnostics count unallocated deposits per asset, network and status.
+CREATE INDEX IF NOT EXISTS idx_crypto_deposit_events_unallocated_counts
+    ON purser.crypto_deposit_events(asset, network, status)
+    WHERE canonical AND status IN ('observed', 'confirmed', 'review_required');
 
 -- One row per deposit address, written when the address is issued. The
 -- baseline columns hold the last finalized native balance the deposit scanner
@@ -1647,6 +1651,11 @@ CREATE TABLE IF NOT EXISTS purser.cluster_subscriptions (
 CREATE INDEX IF NOT EXISTS idx_purser_cluster_subscriptions_tenant ON purser.cluster_subscriptions(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_purser_cluster_subscriptions_cluster ON purser.cluster_subscriptions(cluster_id);
 CREATE INDEX IF NOT EXISTS idx_purser_cluster_subscriptions_stripe_sub ON purser.cluster_subscriptions(stripe_subscription_id);
+-- Operator check of billed cluster subscriptions, read in (tenant, cluster) order.
+CREATE INDEX IF NOT EXISTS idx_purser_cluster_subscriptions_billed_range
+    ON purser.cluster_subscriptions(tenant_id ASC, cluster_id ASC)
+    INCLUDE (status, stripe_subscription_id, activated_at, created_at, updated_at)
+    WHERE status IN ('active', 'past_due');
 
 -- Closed active spans remain billable after the current subscription is reactivated.
 CREATE TABLE IF NOT EXISTS purser.cluster_subscription_active_periods (
@@ -1751,6 +1760,9 @@ CREATE INDEX IF NOT EXISTS idx_x402_nonces_tenant ON purser.x402_nonces(tenant_i
 CREATE INDEX IF NOT EXISTS idx_x402_nonces_payer ON purser.x402_nonces(payer_address, network);
 CREATE INDEX IF NOT EXISTS idx_x402_nonces_pending ON purser.x402_nonces(status, settled_at) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_x402_nonces_submitting_range ON purser.x402_nonces(settled_at ASC) WHERE status = 'submitting';
+-- Operator x402 diagnostics count payments created within a window.
+CREATE INDEX IF NOT EXISTS idx_x402_nonces_settled_range
+    ON purser.x402_nonces(settled_at ASC) INCLUDE (network, status, amount_cents);
 
 -- Immutable x402 v2 offers. A signed EIP-3009 authorization does not carry a
 -- FrameWorks tenant ID, so the quote binds the accepted requirements to the
