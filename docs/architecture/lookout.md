@@ -63,12 +63,80 @@ The `prometheus_stack` role renders `alertmanager.yml` with root receiver `looko
    reaches Lookout or email.
 2. `severity="critical"` → `email-fallback` with `continue: true`, so critical alerts still page
    when Lookout is down.
-3. A matcher-less route → `lookout` webhook (`ALERTMANAGER_LOOKOUT_URL`, rendered by the CLI as
+3. `alertname=~"Abuse.+"` → `lookout`, grouped by `[alertname, tenant_id, stream_id, reason]` with
+   no group wait, so each flagged stream or refusing tenant is its own incident (see
+   [Abuse incidents](#abuse-incidents)).
+4. A matcher-less route → `lookout` webhook (`ALERTMANAGER_LOOKOUT_URL`, rendered by the CLI as
    `http://lookout.internal:18022/v1/alertmanager`), bearer `LOOKOUT_ALERTMANAGER_TOKEN`,
    `send_resolved: true`. Alertmanager uses the parent receiver only when no child matches, which
    is why this trailing route exists.
 
 Grouping by cluster keeps every notification inside one cluster, so one group never mixes tenants.
+`AbuseStreamCritical` inhibits `AbuseStreamSuspected` for the same `tenant_id` and `stream_id`.
+
+## Abuse incidents
+
+Foghorn flags live streams that look like piracy or illegal restreaming (pay-TV channels and
+betting streams pushed through young or free accounts) while they are on air, from its own stream
+state rather than the Periscope rollups.
+
+**Evaluator.** Every Foghorn replica runs `api_balancing/internal/abuse.Evaluator` every 30 s over
+the live streams in its state manager, with viewers summed across every node serving each stream.
+Tenant age comes from Quartermaster `GetTenant` (`created_at`, cached for the process lifetime).
+Titles, playback IDs and the scheme and host of each pull source, Mist source and push target come
+from the service-only Commodore RPC `GetStreamAbuseContexts`, which reads each stream under the
+tenant the request names and is cached for 5 minutes. The rules:
+
+| Rule                     | Matches                                                                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `young_account_audience` | Tenant younger than 14 days, or known unverified, with more than 25 viewers on the stream                                           |
+| `restream_host`          | A source or push-target host matches an IPTV panel or relay pattern (`pkg/abuse.MatchRestreamHost`) or a blocklisted host           |
+| `title_keywords`         | The title or stream name names a pay-TV channel, league or betting term (`pkg/abuse.MatchTitleKeywords`)                            |
+| `viewer_spike`           | A young or unverified tenant's stream is 50 or more viewers above its lowest count of the last 10 minutes (needs an earlier sample) |
+
+`young_account_audience` with `restream_host` or `title_keywords`, and any `viewer_spike`, are
+`critical`. `young_account_audience` or `restream_host` alone are `warning`. `title_keywords` alone
+matches and is not exported. A tenant whose age cannot be read is not treated as young; the failure
+counts in `foghorn_abuse_evaluation_errors_total{source}`. Verification answers unknown for every
+tenant until tenant verification lands; the evaluator's `VerificationDirectory` is the seam, and the
+blocklist plugs into its `Blocked` function.
+
+**Metrics and alerts.** Flagged streams export
+`foghorn_abuse_stream_viewers{tenant_id, stream_id, playback_id, rules, severity, evidence}` with the
+stream's viewers as value; a stream that stops matching or ends loses its series. Refused publishes
+whose reason is `account_suspended` or contains `block` count in
+`foghorn_abuse_publish_refusals_total{tenant_id, reason}`; a push target or pull source refused for
+a blocklisted host counts as `blocklisted_target` through `abuse.RecordBlocklistRefusal`. The rules
+in `pkg/grafana/rules/frameworks.yml`:
+
+| Alert                             | Severity | Fires on                                                                         |
+| --------------------------------- | -------- | -------------------------------------------------------------------------------- |
+| `AbuseStreamCritical`             | critical | A `critical` finding held for 1 minute                                           |
+| `AbuseStreamSuspected`            | warning  | A `warning` finding held for 5 minutes                                           |
+| `AbuseBlocklistRefusal`           | warning  | Any refusal whose reason contains `block` in the last 10 minutes                 |
+| `AbuseSuspendedPublisherRetrying` | warning  | Three or more `account_suspended` refusals for one tenant in the last 10 minutes |
+
+The expressions aggregate away `cluster`, so the incident is platform scoped even when the stream
+runs on a tenant-owned cluster, and a critical one goes to the platform email, Slack and Discord
+destinations. The description names the tenant, stream, playback ID, viewer count, matched rules
+and evidence, and the command `frameworks admin streams inspect <stream_id>`.
+
+A refusal of a key Commodore rejected outright (suspended tenant, inactive user) names no tenant,
+because Foghorn never attributes a rejected key; its incident carries an empty tenant and the
+publisher networks are in the ingest refusals (`frameworks admin signals`).
+
+**Data the review reads.** `foghorn.ingest_sessions.publisher_address` holds each admitted
+publisher's address. `viewer_connection_events.referrer` and `user_agent` hold each viewer
+session's page host and path and User-Agent. `stream_viewer_5m.max_viewers` holds each stream's
+peak concurrent viewers per 5-minute bucket.
+
+**Not evaluated here.** The 15 rules of `frameworks admin signals` stay in the CLI: the report joins
+Quartermaster, Commodore, Bosun and Periscope reads under the operator's own JWT, and every run
+records a diagnostic-read audit entry naming the operator. A server-side schedule would need a
+service identity allowed to read across all four, and would either duplicate those rules or move
+them out of the CLI with their audit model. The live rules above cover the cases that need paging.
+Frame classification is not done either; Chandler's thumbnail sprite and poster for each live
+stream are the input a later classifier reads.
 
 ## Ingestion
 

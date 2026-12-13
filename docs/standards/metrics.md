@@ -562,6 +562,19 @@ Alert on `node_inventory_presence_age_seconds` above 60 and on sustained `failed
 
 `FoghornArtifactUnsaved` fires above 6 hours. The asset is named in the logs, never in a label.
 
+### Foghorn abuse signals
+
+| Metric                                  | Type    | Labels                                                                   | Meaning                                                                                                                                                                   |
+| --------------------------------------- | ------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `foghorn_abuse_stream_viewers`          | Gauge   | `tenant_id`, `stream_id`, `playback_id`, `rules`, `severity`, `evidence` | Viewers of a live stream whose abuse findings alert. Only flagged streams have a series; it is deleted when the stream stops matching or ends                             |
+| `foghorn_abuse_publish_refusals_total`  | Counter | `tenant_id`, `reason`                                                    | Refused publishes whose reason is `account_suspended` or contains `block`, and push targets or pull sources refused as `blocklisted_target`; tenant empty when unresolved |
+| `foghorn_abuse_evaluation_errors_total` | Counter | `source`                                                                 | Abuse evaluator reads that failed: `quartermaster` (tenant age) or `commodore` (titles and endpoint hosts)                                                                |
+
+These are the one exception to the no-tenant, no-stream label rule: the alert has to name the
+account and stream an operator must act on, and Lookout builds the incident from the labels. The
+series stay bounded because only flagged streams and suspended or blocklisted actors have one, and
+`evidence` is cut at 160 bytes. See [lookout.md](../architecture/lookout.md#abuse-incidents).
+
 ## Prometheus Metric Wiring Policy
 
 These rules govern how service-side Prometheus metrics are declared, updated, and cleaned up. They apply to every `*_total` counter, `*_seconds` histogram, and gauge exposed on a service's `/metrics` endpoint.

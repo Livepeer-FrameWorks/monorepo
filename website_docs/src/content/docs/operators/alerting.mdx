@@ -168,6 +168,39 @@ For accidental disclosure, withdraw the issue in Chartroom and verify that the f
 message were corrected. Invalidate the public feed cache where supported. Previously viewed or copied
 messages require separate handling. Withdrawal retains the operator audit history.
 
+## Abuse
+
+Foghorn checks every live stream every 30 seconds for signs of piracy or illegal restreaming and
+exports the streams that match. The alerts are platform incidents even when the stream runs on a
+tenant-owned cluster, and each flagged stream gets its own incident. The incident names the
+tenant, stream, playback ID, viewer count, the rules that matched with their evidence, and the
+command to inspect the stream. All commands need a platform-operator session.
+
+The rules behind the stream alerts:
+
+- `young_account_audience`: the account is younger than 14 days and the stream has more than 25 viewers.
+- `restream_host`: a pull source or push target host looks like an IPTV panel or relay (`xtream`,
+  `iptv`, `stalker`, `ministra`, `smarters`, `xui.one`, `m3u`) or is blocklisted.
+- `title_keywords`: the title or stream name names a pay-TV channel, sports league or betting term.
+  This rule alone never alerts.
+- `viewer_spike`: a young account's stream gained 50 or more viewers within 10 minutes.
+
+| Alert                             | Severity | Meaning                                                                                                                       | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AbuseStreamCritical`             | critical | A young account draws an audience on a stream with a pirate-looking title or relay host, or a young account's audience jumped | Run `frameworks admin streams inspect <stream>` and watch the stream. If it carries content the tenant has no rights to, `frameworks admin tenants suspend <tenant> --reason "<reason>"` refuses its access and stops the streams its cells report live; check the edges as [described for suspensions](/operators/trial-accounts/#what-a-suspension-does-not-end). Then run `frameworks admin tenants inspect <tenant>` for its other streams and endpoints. |
+| `AbuseStreamSuspected`            | warning  | A young account has more than 25 viewers, or a stream uses a relay-looking host                                               | Inspect the stream the same way. A legitimate new customer needs no action; the incident resolves when the stream ends or stops matching.                                                                                                                                                                                                                                                                                                                     |
+| `AbuseBlocklistRefusal`           | warning  | Foghorn refused a blocklisted publisher address or target host                                                                | The blocklist held. Run `frameworks admin signals` to see whether the same actor is publishing from another account or network.                                                                                                                                                                                                                                                                                                                               |
+| `AbuseSuspendedPublisherRetrying` | warning  | A suspended account's encoder retried three or more times in 10 minutes                                                       | Run `frameworks admin signals` for the publisher networks in the ingest refusals. Block the address if the same encoder turns up on a new account.                                                                                                                                                                                                                                                                                                            |
+
+A publish refused because Commodore rejected the key (suspended tenant, inactive user) carries no
+tenant, so `AbuseSuspendedPublisherRetrying` and `AbuseBlocklistRefusal` may say "tenant not
+resolved"; `frameworks admin signals` lists those refusals by publisher network.
+
+The review data behind these alerts: each admitted publisher's address on its ingest session,
+each viewer session's referrer page (host and path, no query string) and User-Agent, and each
+stream's peak concurrent viewers per five minutes. Account verification is not checked yet; until
+it is, only account age decides whether an account counts as young.
+
 ## Billing and account lifecycle
 
 These warnings cover work Purser and Commodore retry on their own: provider recovery, downgrades,
