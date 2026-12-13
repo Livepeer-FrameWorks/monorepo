@@ -1,0 +1,124 @@
+# Platform blocklist and operator stream moderation
+
+One platform-wide blocklist, owned by Commodore, refuses identities and
+networks that abused the platform, and operator stream actions stop or block
+any tenant's stream. Each check runs in the service that owns the decision;
+no service reads another service's database.
+
+## Architecture
+
+```
+frameworks admin blocklist / tenants suspend --block / streams ...
+        │ platform-operator JWT
+        ▼
+Commodore ── platform_blocklist (+ append-only platform_blocklist_audit)
+   │         stream_operator_blocks
+   │
+   ├─ sign-up, email linking, wallet sign-in/sign-up/linking,
+   │  API-token validation, push target / pull source writes    (checked in-process)
+   ├─ media authority: operator-blocked stream → denied publish and play
+   │
+   ├─ ListEnforcedBlocklist (service-only) ──► Foghorn blocklistcache, every 15 s
+   │      publisher_cidr  → PUSH_REWRITE refused, refusal reason `blocked`
+   │      target_host     → saved push targets failed, pull sources not placed
+   │
+   ├─ ListWithheldAssetKeys (service-only) ──► Chandler withheld set, every 15 s
+   │      withheld key → 404 unless the request carries an operator grant
+   │
+   └─ IsBlocked (service-only) ◄── Purser card checks (client only)
+```
+
+## Entry types
+
+| Type               | Normalized value                           | Enforced in                                                                  |
+| ------------------ | ------------------------------------------ | ---------------------------------------------------------------------------- |
+| `publisher_cidr`   | network (`/32`, `/128` for one address)    | Foghorn `ProcessPublisher`, before the stream key is resolved                |
+| `signup_cidr`      | network                                    | Commodore `Register` and wallet sign-up, against gRPC metadata `x-client-ip` |
+| `email`            | canonical mailbox (`+tag` cut, Gmail dots) | Commodore `Register`, `LinkEmail`                                            |
+| `email_domain`     | domain; subdomains match                   | Commodore `Register`, `LinkEmail`                                            |
+| `wallet_address`   | EIP-55 address                             | Commodore wallet sign-in, wallet sign-up, `LinkWallet`, `ValidateAPIToken`   |
+| `card_fingerprint` | opaque fingerprint                         | Nothing in-tree; Purser can call `IsBlocked`                                 |
+| `target_host`      | host; subdomains match, IP literals exact  | Commodore push target and pull source writes; Foghorn dispatch               |
+| `referrer_host`    | host                                       | Stored only                                                                  |
+
+`pkg/blocklist` owns parsing, normalization and matching, so the CLI, Commodore
+and Foghorn agree on what a value means. An entry has a reason, the operator
+who created it, an optional expiry and an optional source tenant. Adding an
+existing value replaces its reason and expiry. Every insert, replace and
+removal writes a `platform_blocklist_audit` row in the same transaction.
+
+## Enforcement rules
+
+- **Fail closed in Commodore.** A blocklist read failure refuses the request
+  with `Unavailable`. Sign-up refusals answer with the generic "registration
+  is not available"; a blocked wallet answers `PermissionDenied`.
+- **API tokens of blocked wallets.** `ValidateAPIToken` treats a token whose
+  owner has a blocked wallet as a deactivated account, so the block reaches
+  automation that never signs in again.
+- **Closed tenants keep their wallets blocked.** `AdminDeactivateTenant`
+  adds every wallet of the closed tenant to the blocklist before it deletes
+  the wallet identities, so the wallet cannot create a new tenant.
+- **Foghorn keeps the last list.** The cache starts empty and matches nothing
+  until its first load; when Commodore is unreachable it keeps the last list
+  it loaded and logs once. A change reaches Foghorn within 15 seconds.
+- **Blocked saved destinations.** At dispatch Foghorn fails a push target on a
+  blocked host with status `failed` and reason `configuration_error`, removes
+  it from the activation, and records a pull source on a blocked host as
+  `blocked_uri` without placing it.
+
+## Operator stream moderation
+
+`stream_operator_blocks` holds one row per blocked stream. A block is
+enforced at three points:
+
+1. Commodore's admission lookups (`validateStreamKey`,
+   `ResolveStreamContext`) return `STREAM_KEY_REJECTION_STREAM_BLOCKED`,
+   which Foghorn maps to the terminal `INGEST_ERROR_BLOCKED`.
+2. `compileLiveStreamAuthority` compiles a denied authority with revision
+   `operator_blocked`, and Commodore enqueues an authority refresh, so every
+   media cell refuses publish and play without calling Commodore.
+3. `ResolvePlaybackPolicy` refuses the stream with `PermissionDenied` for its
+   owner and services and `NotFound` for anyone else.
+
+`AdminBlockStream` then queues an ingest stop with `refresh_authority`, so the
+cells hold the denied authority before the publisher is disconnected and its
+reconnect is refused. `AdminStopStream` queues the stop without blocking, so
+the publisher may reconnect. Both act only on push streams with a claimed
+ingest. For a pull stream the block denies its authority on every cell, but
+no stop is queued for an input that is already running.
+Every action writes the tenant's private operator history.
+
+## Withheld thumbnails
+
+Chandler serves public thumbnails by asset key without per-request calls.
+It polls `ListWithheldAssetKeys` every 15 seconds: operator-blocked streams
+and every stream, clip, DVR recording and VOD asset of a suspended tenant. A
+withheld key answers 404 with `Cache-Control: no-store`.
+
+`frameworks admin streams inspect` gets links signed by Commodore with
+`pkg/assetview`: `operator_view=<expiry>.<hmac>`, keyed from the shared
+service token, bound to the asset key and valid for 15 minutes. Chandler
+serves a withheld asset with a valid grant as `private, no-store`.
+
+## Key Files
+
+- `pkg/blocklist/` - types, normalization, matching, snapshot
+- `pkg/assetview/` - operator view grants for withheld thumbnails
+- `api_control/internal/grpc/platform_blocklist.go` - store, admin RPCs, Commodore checks
+- `api_control/internal/grpc/stream_moderation.go` - stop, block, unblock, inspect, withheld keys
+- `api_balancing/internal/blocklistcache/` - Foghorn's cached copy
+- `api_balancing/internal/triggers/processor.go` - publisher, push target and pull source checks
+- `api_assets/internal/withheld/` and `api_assets/internal/handlers/assets.go` - Chandler withholding
+- `cli/cmd/admin_abuse.go` - operator commands
+
+## Gotchas
+
+- `referrer_host` is stored but not enforced: viewer requests carry no
+  trustworthy referrer at the point where playback is decided.
+- `card_fingerprint` needs Purser to call `IsBlocked` in its card flow, and
+  `tenants suspend --block` cannot collect fingerprints because Purser exposes
+  none.
+- Posters are cached publicly for 30 seconds, so a CDN can still serve a
+  withheld poster for that long after Chandler withholds it.
+- Chandler and Foghorn enforce nothing before their first successful poll.
+- Chapter assets are not in the withheld list.

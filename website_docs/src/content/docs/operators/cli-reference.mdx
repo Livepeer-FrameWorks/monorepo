@@ -2892,9 +2892,16 @@ is unavailable. The system tenant, closed tenants, and tenants with an active pl
 operator are refused. Suspending a suspended tenant changes nothing. Read what it
 [does not end](/operators/trial-accounts/#what-a-suspension-does-not-end) before you rely on it.
 
+`--block` also adds the tenant's wallet addresses, mailboxes and the publisher
+addresses Periscope recorded in the last 30 days to the
+[platform blocklist](#frameworks-admin-blocklist) and prints every entry it
+added. Unsuspending does not remove those entries. See
+[Handling abuse reports](/operators/abuse-reports/).
+
 ```bash
 frameworks admin tenants suspend <UUID> --reason "Account under review"
 frameworks admin tenants suspend <UUID> --reason "Account under review" --yes --output json
+frameworks admin tenants suspend <UUID> --reason "Restreamed pirated football" --block
 ```
 
 #### frameworks admin tenants unsuspend
@@ -3022,6 +3029,65 @@ frameworks admin signals --check
 frameworks admin signals --since 7d --top 20
 frameworks admin signals --write signals-before.json
 frameworks admin signals --diff signals-before.json --check --output json
+```
+
+---
+
+### frameworks admin blocklist
+
+Add, list and remove platform blocklist entries. Requires a platform-operator
+session. Commodore owns the list and audits every change with the operator and
+reason. An entry may expire (`--expires 72h`, `--expires 30d`); `list` hides
+expired entries unless `--include-expired` is passed.
+
+| Type               | Value                                 | Enforced by                                                                              |
+| ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `publisher_cidr`   | IP address or network                 | Foghorn refuses the publish before the stream key is read                                |
+| `signup_cidr`      | IP address or network                 | Commodore refuses new email and wallet accounts from the client address                  |
+| `email`            | mailbox; `+tags` and Gmail dots match | Commodore refuses sign-up and email linking                                              |
+| `email_domain`     | domain; subdomains match              | Commodore refuses sign-up and email linking                                              |
+| `wallet_address`   | EVM address                           | Commodore refuses wallet sign-in, sign-up, linking and the wallet owner's API tokens     |
+| `card_fingerprint` | card fingerprint                      | Stored; Purser can check it through the Commodore client's `IsBlocked`                   |
+| `target_host`      | host; subdomains match                | Commodore refuses push targets and pull sources; Foghorn fails saved ones before dialing |
+| `referrer_host`    | host                                  | Stored only; nothing enforces it                                                         |
+
+Foghorn reloads publisher networks and destination hosts every 15 seconds. A
+publish Foghorn refuses is counted with reason `blocked` in
+`frameworks admin signals`.
+
+```bash
+frameworks admin blocklist add --type publisher_cidr --value 203.0.113.0/24 --reason "Pirated football restream"
+frameworks admin blocklist add --type email_domain --value throwaway.example --reason "Abuse wave" --expires 30d
+frameworks admin blocklist list --type wallet_address
+frameworks admin blocklist remove <ENTRY_UUID> --reason "Appeal upheld"
+```
+
+### frameworks admin streams
+
+Act on any tenant's stream by stream UUID or playback ID. Requires a
+platform-operator session; every action takes `--reason` and is recorded in the
+tenant's private operator history.
+
+- `stop` disconnects the current push publisher. The stream stays usable, so
+  the publisher may connect again.
+- `block` refuses every future publish and playback of the stream on every
+  media cell, withholds its thumbnails from the public, and disconnects the
+  current push publisher after its cells received the refusal.
+- `unblock` lifts the block.
+- `inspect` shows the tenant, moderation state, recent ingest sessions with the
+  publisher address and country, current and peak viewers, and poster and
+  sprite links. The links carry an operator grant valid for 15 minutes, so they
+  open while Chandler withholds the thumbnails from the public. `--since`
+  (default 7 days) sets the session window.
+
+A pull stream has no publisher to disconnect; block it, or disable its pull
+source.
+
+```bash
+frameworks admin streams inspect <PLAYBACK_ID>
+frameworks admin streams block <PLAYBACK_ID> --reason "Pirated football"
+frameworks admin streams stop <STREAM_UUID> --reason "Takedown notice"
+frameworks admin streams unblock <STREAM_UUID> --reason "Rights confirmed"
 ```
 
 ---

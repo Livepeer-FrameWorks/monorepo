@@ -427,6 +427,7 @@ export default defineConfig({
               items: [
                 { slug: "operators/operations" },
                 { slug: "operators/trial-accounts" },
+                { slug: "operators/abuse-reports" },
                 { slug: "operators/billing-financials" },
                 { slug: "operators/crypto-payments" },
                 { slug: "operators/alerting" },

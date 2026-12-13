@@ -46,6 +46,10 @@ ingest through durable session-stop delivery; it preserves playback and the
 tenant's content. Failed stop delivery backs off without exhausting its retries.
 A failed stop has its own obligation lane so it does not change the compiler
 error classification.
+A stream an operator blocked (`stream_operator_blocks`) compiles to a denied
+live object with lifecycle `INACTIVE`, deny playback policy and source revision
+`operator_blocked`; blocking and unblocking enqueue its refresh. See
+[abuse-blocklist.md](abuse-blocklist.md#operator-stream-moderation).
 Tenant closure commits local revocation and its session-stop obligation, then
 synchronizes the inactive tenant with Quartermaster independently. Unreachable
 cells keep retrying in the stop lane; `CommodoreAccountIngestRevocationStuck`

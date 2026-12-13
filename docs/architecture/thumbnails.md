@@ -408,7 +408,11 @@ in-cell Foghorn, which establishes the `/ready` sentinel).
   calls it per instance (`CHANDLER_INTERNAL_URL` mesh URLs) with
   `{assetKey, files}` so the next viewer read serves the freshly
   projected object instead of a stale cached copy inside the TTL window.
-- No auth on asset reads (public assets; tenant isolation enforced at Commodore query layer)
+- No auth on asset reads (public assets; tenant isolation enforced at Commodore query layer),
+  except withheld keys: Chandler polls Commodore `ListWithheldAssetKeys` every 15 seconds
+  (operator-blocked streams and every asset of a suspended tenant) and answers those keys
+  404 unless the request carries an operator view grant. The poll keeps request serving free
+  of cross-service calls. See [abuse-blocklist.md](abuse-blocklist.md#withheld-thumbnails).
 - Prometheus metrics: cache hits/misses, S3 fetch errors, request latency
 
 **Per-cluster S3 config from Quartermaster at boot**: when `CLUSTER_ID` is

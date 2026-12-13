@@ -1,0 +1,107 @@
+---
+title: "Handling abuse reports"
+description: "Stop and block an abusive stream, suspend the account, and keep the same people from signing up or publishing again."
+---
+
+Use this page when a hosting provider, rights holder or viewer reports a stream: pirated sports,
+animal cruelty, or anything else your terms forbid. A provider that receives repeated reports can
+lock your server's address, so act within minutes, then gather what you need for your reply.
+
+Every command needs a platform-operator session (`frameworks login` with a platform-operator
+account). Every action takes `--reason`, which is stored in the tenant's private operator history
+and is never shown to the tenant.
+
+## 1. Find the stream
+
+A report usually contains a playback URL. The playback ID in it is enough:
+
+```bash
+frameworks admin streams inspect <PLAYBACK_ID>
+```
+
+The output shows the tenant, whether the stream is live, current and peak viewers, the ingest
+sessions of the last 7 days with the publisher address and country, and links to the poster and
+sprite. The links open for 15 minutes, even after the thumbnails are withheld from the public, so
+you can confirm the content without watching the stream. Keep the output for your reply to the
+provider.
+
+## 2. Stop and block the stream
+
+```bash
+frameworks admin streams block <PLAYBACK_ID> --reason "Pirated football, report #1234"
+```
+
+Blocking refuses every future publish and playback of the stream on every media cell, withholds
+its thumbnails from the public, and disconnects the current publisher once its cells received the
+refusal. A reconnect with the same stream key is refused. `streams unblock` lifts the block.
+
+`streams stop` only disconnects the current publisher and leaves the stream usable. Use it when
+the stream itself is fine, for example after a one-off takedown notice the tenant has resolved.
+
+A pull stream has no publisher to disconnect. Blocking denies it on every cell; to be sure the
+input has ended, check the edge, or disable the pull source.
+
+## 3. Suspend the account and block its identities
+
+When the account exists to abuse the platform, suspend it and block what it used:
+
+```bash
+frameworks admin tenants suspend <TENANT_UUID> --reason "Pirated football, report #1234" --block
+```
+
+Suspension refuses all of the tenant's access and withholds the thumbnails of all its streams,
+clips, recordings and VOD assets. Read
+[what a suspension does not end](/operators/trial-accounts/#what-a-suspension-does-not-end).
+
+`--block` adds to the platform blocklist:
+
+- the tenant's wallet addresses;
+- its users' mailboxes, so the same address with a `+tag` or extra Gmail dots is refused too;
+- every publisher address Periscope recorded for the tenant in the last 30 days.
+
+It prints every entry it added. Card fingerprints are not collected: block a card with
+`frameworks admin blocklist add --type card_fingerprint` once you have its fingerprint from the
+payment provider.
+
+Unsuspending does not remove these entries. Closing a tenant with `tenants deactivate` blocks
+its wallets automatically, so a closed account's wallet cannot sign up again.
+
+## 4. Block the wider pattern
+
+A determined abuser comes back with a new account. Block what they share:
+
+```bash
+# A hosting network the publisher moves within
+frameworks admin blocklist add --type publisher_cidr --value 203.0.113.0/24 --reason "Report #1234"
+
+# Sign-ups from a network, for a limited time
+frameworks admin blocklist add --type signup_cidr --value 198.51.100.0/24 --reason "Sign-up wave" --expires 7d
+
+# A throwaway mail domain
+frameworks admin blocklist add --type email_domain --value throwaway.example --reason "Sign-up wave"
+
+# The destination they restream to
+frameworks admin blocklist add --type target_host --value pirate-cdn.example --reason "Report #1234"
+```
+
+A blocked publisher network is refused within 15 seconds, before the stream key is read, so even
+a valid stream key on another account cannot publish from it. These refusals appear with reason
+`blocked` under "Publishes Foghorn refused" in `frameworks admin signals`. A blocked destination
+host refuses new push targets and pull sources on that host and its subdomains, and saved ones fail
+when the stream next goes live.
+
+`frameworks admin signals --check` lists sign-up bursts, shared publisher addresses and repeated
+refusals; run it after a block to see whether the pattern moved.
+
+Review the list with `frameworks admin blocklist list` and remove a mistaken entry with
+`frameworks admin blocklist remove <ENTRY_UUID> --reason "..."`. See the
+[blocklist reference](/operators/cli-reference/#frameworks-admin-blocklist) for every entry type.
+
+## Limits
+
+- `referrer_host` entries are stored but not enforced.
+- Card fingerprints are checked only where Purser calls the blocklist.
+- A poster already fetched through a CDN can stay visible for up to 30 seconds after it is
+  withheld.
+- Foghorn and Chandler keep the last list they loaded while Commodore is unreachable, and take up
+  to 15 seconds to see a change.
