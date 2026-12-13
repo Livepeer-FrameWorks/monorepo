@@ -43,7 +43,7 @@ check 'consumer profile requires no business identifiers' json_has "$(profile co
 check 'business profile can omit VAT number' json_has "$(profile business)" '.errors == null and .data.updateBillingDetails.customerType == "business"'
 opjwt=$(login_session operator@stack.test stack-operator-password "$STACK_STATE_DIR/finance-operator.cookies")
 [ -n "$opjwt" ] || { fail 'finance operator login'; finish; }
-operator_cli() { FW_USER_TOKEN="$opjwt" "$CLI" "$@"; }
+operator_cli() { opjwt=$(jar_session_token "$STACK_STATE_DIR/finance-operator.cookies") && FW_USER_TOKEN="$opjwt" "$CLI" "$@"; }
 if FW_USER_TOKEN="$jwt" "$CLI" admin billing finance reviews list --tenant-id "$tenant" >"$STACK_STATE_DIR/finance-denied.out" 2>&1; then
  fail 'customer inspected operator tax reviews'
 else

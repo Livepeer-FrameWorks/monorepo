@@ -958,6 +958,39 @@ registrations_use_register_account() (
 )
 expect 'every stack registration goes through register_account' registrations_use_register_account
 
+# Access tokens live 15 minutes and scenario 54's deployed renewal step alone
+# runs longer, so its operator CLI calls must refresh the operator session
+# instead of reusing the token from the scenario's first login.
+# Values are read by the extracted operator_cli.
+# shellcheck disable=SC2034
+operator_cli_refreshes_expired_session() (
+  local jar="$work/finance-operator.cookies" STACK_STATE_DIR="$work" CLI="$work/fake-cli" refreshes="$work/refreshes"
+  fake_jwt() { printf 'h.%s.s' "$(printf '{"exp":%s}' "$1" | base64 | tr -d '=\n' | tr '/+' '_-')"; }
+  local expired fresh
+  expired=$(fake_jwt $(($(date +%s) - 120)))
+  fresh=$(fake_jwt $(($(date +%s) + 900)))
+  printf '#HttpOnly_bridge\tFALSE\t/\tFALSE\t0\taccess_token\t%s\n' "$expired" >"$jar"
+  opjwt=$expired
+  printf '#!/bin/sh\nprintf "%%s" "$FW_USER_TOKEN"\n' >"$CLI"
+  chmod +x "$CLI"
+  # Bridge's /auth/refresh rotates the jar's cookies.
+  curl() {
+    local out=''
+    while [ $# -gt 0 ]; do
+      case $1 in -c) out=$2; shift ;; esac
+      shift
+    done
+    printf '#HttpOnly_bridge\tFALSE\t/\tFALSE\t0\taccess_token\t%s\n' "$fresh" >"$out"
+    echo refresh >>"$refreshes"
+    printf 200
+  }
+  eval "$(grep -E '^operator_cli\(\)' "$here/scenarios/54-billing-financials.sh")"
+  [ "$(operator_cli admin)" = "$fresh" ] || { echo '    operator_cli passed the expired token'; return 1; }
+  [ "$(operator_cli admin)" = "$fresh" ] || return 1
+  [ "$(wc -l <"$refreshes" | tr -d ' ')" = 1 ] || { echo '    a fresh operator token was refreshed again'; return 1; }
+)
+expect 'scenario 54 refreshes an expired operator session for its CLI calls' operator_cli_refreshes_expired_session
+
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"
   exit 1

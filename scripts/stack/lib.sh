@@ -393,6 +393,17 @@ refresh_session_token() { # refresh_session_token <cookie jar>: rotate the refre
   [ -n "$token" ] || { echo 'session refresh returned no access token' >&2; return 1; }
   printf '%s' "$token"
 }
+jar_session_token() { # jar_session_token <cookie jar>: the jar's access JWT, refreshed once it has a minute or less left
+  local jar=$1 token exp
+  token=$(awk '$6 == "access_token" { print $7 }' "$jar" 2>/dev/null | tail -1)
+  # Access tokens live 15 minutes, which one long scenario step outlasts.
+  exp=$(python3 -c 'import base64,json,sys; p=sys.argv[1].split(".")[1]; p+="="*(-len(p)%4); print(json.loads(base64.urlsafe_b64decode(p))["exp"])' "$token" 2>/dev/null || echo 0)
+  if [ -n "$token" ] && [ "${exp:-0}" -gt $(($(date +%s) + 60)) ]; then
+    printf '%s' "$token"
+    return 0
+  fi
+  refresh_session_token "$jar"
+}
 gql_session() { # gql_session <query> [variables-json]: as the logged-in demo user
   local jwt
   jwt=$(session_token) || return 1
