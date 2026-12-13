@@ -26,12 +26,43 @@
       {{ node_tuning_obsolete_present
          | select('match', '^/etc/systemd/system/[^/]+\.(path|service|socket|timer)$') | list }}
 
+- name: Node_tuning | read obsolete unit load state
+  ansible.builtin.command:
+    argv: [systemctl, show, --property=LoadState, --value, "{{ item | basename }}"]
+  loop: "{{ node_tuning_obsolete_units }}"
+  register: node_tuning_obsolete_unit_state
+  changed_when: false
+  check_mode: false
+
+# systemd refuses stop and disable for a unit file it cannot parse; such a unit
+# cannot run, so its file and enablement links are removed without them.
 - name: Node_tuning | stop and disable obsolete units
   ansible.builtin.systemd_service:
-    name: "{{ item | basename }}"
+    name: "{{ item.item | basename }}"
     state: stopped
     enabled: false
-  loop: "{{ node_tuning_obsolete_units }}"
+  loop: "{{ node_tuning_obsolete_unit_state.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stdout | trim == 'loaded'
+
+- name: Node_tuning | find enablement links of obsolete units
+  ansible.builtin.find:
+    paths: /etc/systemd/system
+    recurse: true
+    file_type: link
+    patterns: "{{ node_tuning_obsolete_units | map('basename') | list }}"
+  register: node_tuning_obsolete_unit_links
+  when: node_tuning_obsolete_units | length > 0
+  check_mode: false
+
+- name: Node_tuning | remove enablement links of obsolete units
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ node_tuning_obsolete_unit_links.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
 
 - name: Node_tuning | read obsolete files an operator may have edited
   ansible.builtin.stat:
