@@ -2488,6 +2488,11 @@ BEGIN
 END;
 $$;
 
+-- Network address the publisher connected from, as Mist's PUSH_REWRITE reported it at
+-- admission. NULL on sessions admitted before it was recorded. Abuse review and the publisher
+-- blocklist read it; it is never exposed to tenants.
+ALTER TABLE foghorn.ingest_sessions ADD COLUMN IF NOT EXISTS publisher_address VARCHAR(64);
+
 CREATE OR REPLACE FUNCTION foghorn.prepare_publisher_admission_v1(p jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path = pg_catalog, foghorn AS $$
 DECLARE
@@ -2631,10 +2636,12 @@ BEGIN
         END IF;
         INSERT INTO foghorn.ingest_sessions(id,tenant_id,node_id,stream_internal_name,connector_pid,start_trigger_uuid,
           started_at_unix_millis,dvr_intent,ingest_cluster_id,stream_id,media_authority_id,media_authority_version,
-          tenant_authority_version,processes_json,capacity_max_streams,publisher_admission_version,publisher_lease_strict_owner,publisher_lease_epoch,runtime_layout_version,runtime_name)
+          tenant_authority_version,processes_json,capacity_max_streams,publisher_admission_version,publisher_lease_strict_owner,publisher_lease_epoch,runtime_layout_version,runtime_name,
+          publisher_address)
         VALUES(generation,tid,node,stream,pid,execution,fired,NULLIF(p->'dvr_intent','null'::jsonb),NULLIF(p->>'ingest_cluster_id',''),sid,
           NULLIF(p->'authority'->>'MediaAuthorityID',''),NULLIF((p->'authority'->>'MediaAuthorityVersion')::bigint,0),
-          NULLIF((p->'authority'->>'TenantAuthorityVersion')::bigint,0),COALESCE(p->'authority'->>'ProcessesJSON',''),cap,1,COALESCE((p->>'strict_lease_owner')::boolean,false),lease_epoch,layout_version,bound_runtime);
+          NULLIF((p->'authority'->>'TenantAuthorityVersion')::bigint,0),COALESCE(p->'authority'->>'ProcessesJSON',''),cap,1,COALESCE((p->>'strict_lease_owner')::boolean,false),lease_epoch,layout_version,bound_runtime,
+          NULLIF(left(btrim(COALESCE(p->>'publisher_address','')),64),''));
         PERFORM foghorn.enqueue_publisher_session_event_v1(tid,sid,p->'connected_event', generation, p->>'connected_session_prefix');
         SELECT * INTO current_row FROM foghorn.ingest_sessions s WHERE s.id=generation AND s.tenant_id=tid;
     END IF;

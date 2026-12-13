@@ -629,8 +629,8 @@ func (q *Queries) InsertIngestCloseTombstone(ctx context.Context, arg InsertInge
 }
 
 const insertIngestSession = `-- name: InsertIngestSession :one
-INSERT INTO foghorn.ingest_sessions (tenant_id, node_id, stream_internal_name, connector_pid, start_trigger_uuid, started_at_unix_millis, dvr_intent, ingest_cluster_id, projection_state, stream_id)
-VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, NULLIF($8::text, ''), 'pending', NULLIF($9::text, '')::uuid) RETURNING id::text
+INSERT INTO foghorn.ingest_sessions (tenant_id, node_id, stream_internal_name, connector_pid, start_trigger_uuid, started_at_unix_millis, dvr_intent, ingest_cluster_id, projection_state, stream_id, publisher_address)
+VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::jsonb, NULLIF($8::text, ''), 'pending', NULLIF($9::text, '')::uuid, NULLIF($10::text, '')) RETURNING id::text
 `
 
 type InsertIngestSessionParams struct {
@@ -643,6 +643,7 @@ type InsertIngestSessionParams struct {
 	DvrIntent           sql.NullString `db:"dvr_intent" json:"dvr_intent"`
 	IngestClusterID     string         `db:"ingest_cluster_id" json:"ingest_cluster_id"`
 	StreamID            string         `db:"stream_id" json:"stream_id"`
+	PublisherAddress    string         `db:"publisher_address" json:"publisher_address"`
 }
 
 func (q *Queries) InsertIngestSession(ctx context.Context, arg InsertIngestSessionParams) (string, error) {
@@ -656,6 +657,7 @@ func (q *Queries) InsertIngestSession(ctx context.Context, arg InsertIngestSessi
 		arg.DvrIntent,
 		arg.IngestClusterID,
 		arg.StreamID,
+		arg.PublisherAddress,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -667,14 +669,14 @@ INSERT INTO foghorn.ingest_sessions
     (tenant_id, node_id, stream_internal_name, connector_pid, start_trigger_uuid,
      started_at_unix_millis, dvr_intent, ingest_cluster_id, projection_state,
      media_authority_id, media_authority_version, tenant_authority_version, processes_json,
-     capacity_max_streams, stream_id)
+     capacity_max_streams, stream_id, publisher_address)
 VALUES
     ($1::uuid, $2, $3,
      $4, $5, $6,
      $7::jsonb, NULLIF($8::text, ''), 'pending',
      $9, $10,
      $11, $12, $13,
-     NULLIF($14::text, '')::uuid)
+     NULLIF($14::text, '')::uuid, NULLIF($15::text, ''))
 RETURNING id::text
 `
 
@@ -693,6 +695,7 @@ type InsertIngestSessionWithAuthorityParams struct {
 	ProcessesJson          string         `db:"processes_json" json:"processes_json"`
 	CapacityMaxStreams     int32          `db:"capacity_max_streams" json:"capacity_max_streams"`
 	StreamID               string         `db:"stream_id" json:"stream_id"`
+	PublisherAddress       string         `db:"publisher_address" json:"publisher_address"`
 }
 
 func (q *Queries) InsertIngestSessionWithAuthority(ctx context.Context, arg InsertIngestSessionWithAuthorityParams) (string, error) {
@@ -711,6 +714,7 @@ func (q *Queries) InsertIngestSessionWithAuthority(ctx context.Context, arg Inse
 		arg.ProcessesJson,
 		arg.CapacityMaxStreams,
 		arg.StreamID,
+		arg.PublisherAddress,
 	)
 	var id string
 	err := row.Scan(&id)
@@ -723,13 +727,14 @@ INSERT INTO foghorn.ingest_sessions
  (id,tenant_id,node_id,stream_internal_name,connector_pid,start_trigger_uuid,started_at_unix_millis,
   dvr_intent,ingest_cluster_id,projection_state,stream_id,media_authority_id,media_authority_version,
   tenant_authority_version,processes_json,capacity_max_streams,publisher_lease_strict_owner,
-  publisher_lease_epoch,runtime_layout_version,runtime_name)
+  publisher_lease_epoch,runtime_layout_version,runtime_name,publisher_address)
 SELECT (p->>'generation')::uuid,(p->>'tenant_id')::uuid,p->>'node_id',p->>'internal_name',
  (p->>'connector_pid')::bigint,p->>'trigger_uuid',(p->>'started_at_millis')::bigint,
  NULLIF(p->'dvr_intent','null'::jsonb),NULLIF(p->>'ingest_cluster_id',''),'pending',NULLIF(p->>'stream_id','')::uuid,
  NULLIF(p->'authority'->>'MediaAuthorityID',''),NULLIF((p->'authority'->>'MediaAuthorityVersion')::bigint,0),
  NULLIF((p->'authority'->>'TenantAuthorityVersion')::bigint,0),COALESCE(p->'authority'->>'ProcessesJSON',''),
- COALESCE((p->'authority'->>'CapacityMaxStreams')::integer,0),true,(p->>'publisher_lease_epoch')::bigint,1,p->>'runtime_name'
+ COALESCE((p->'authority'->>'CapacityMaxStreams')::integer,0),true,(p->>'publisher_lease_epoch')::bigint,1,p->>'runtime_name',
+ NULLIF(p->>'publisher_address','')
 FROM request RETURNING id::text
 `
 

@@ -73,6 +73,7 @@ var capabilityCatalog = map[string][]Capability{
 		{Name: "ingest admission fencing", Engine: EnginePostgres, Probe: "SELECT id, tenant_id, node_id, stream_internal_name, connector_pid, projection_state, source_revision FROM foghorn.ingest_sessions LIMIT 0"},
 		{Name: "publisher admission operations", Engine: EnginePostgres, Probe: "SELECT foghorn.prepare_publisher_admission_v1(NULL::jsonb), foghorn.confirm_publisher_admission_v1(NULL::jsonb), foghorn.settle_publisher_admission_v1(NULL::jsonb) LIMIT 0", IntroducedIn: "v0.3.14"},
 		{Name: "publisher settlement queues", Engine: EnginePostgres, Probe: "SELECT publisher_sessions_settled_at, publisher_lease_settled_at FROM foghorn.ingest_admission_abandonments LIMIT 0", IntroducedIn: "v0.3.14"},
+		{Name: "ingest session publisher address", Engine: EnginePostgres, Probe: "SELECT publisher_address FROM foghorn.ingest_sessions LIMIT 0", IntroducedIn: "v0.3.19"},
 		{Name: "restream activation-attempt fencing", Engine: EnginePostgres, Probe: "SELECT source_generation, target_revision, activation_attempt, mist_push_ids FROM foghorn.admission_push_target_revisions LIMIT 0"},
 		{Name: "cell storage identity", Engine: EnginePostgres, Probe: "SELECT backend_id, bucket, endpoint, region, prefix FROM foghorn.cell_storage_identity LIMIT 0"},
 		{Name: "artifact placement stable identity", Engine: EnginePostgres, Probe: "SELECT a.artifact_hash, a.tenant_id, n.node_id, n.last_emitted_version FROM foghorn.artifacts a LEFT JOIN foghorn.artifact_nodes n ON n.artifact_hash = a.artifact_hash LIMIT 0"},

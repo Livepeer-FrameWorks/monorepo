@@ -33,21 +33,21 @@ ON CONFLICT (node_id, start_trigger_uuid) DO NOTHING;
 SELECT id::text AS session_id, tenant_id::text AS tenant_id, stream_internal_name FROM foghorn.ingest_sessions
 WHERE node_id  =  sqlc.arg(node_id) AND start_trigger_uuid  =  sqlc.arg(start_trigger_uuid) AND ended_at IS NULL;
 -- name: InsertIngestSession :one
-INSERT INTO foghorn.ingest_sessions (tenant_id, node_id, stream_internal_name, connector_pid, start_trigger_uuid, started_at_unix_millis, dvr_intent, ingest_cluster_id, projection_state, stream_id)
-VALUES (sqlc.arg(tenant_id)::uuid, sqlc.arg(node_id), sqlc.arg(stream_internal_name), sqlc.arg(connector_pid), sqlc.arg(start_trigger_uuid), sqlc.arg(started_at_unix_millis), sqlc.narg(dvr_intent)::jsonb, NULLIF(sqlc.arg(ingest_cluster_id)::text, ''), 'pending', NULLIF(sqlc.arg(stream_id)::text, '')::uuid) RETURNING id::text;
+INSERT INTO foghorn.ingest_sessions (tenant_id, node_id, stream_internal_name, connector_pid, start_trigger_uuid, started_at_unix_millis, dvr_intent, ingest_cluster_id, projection_state, stream_id, publisher_address)
+VALUES (sqlc.arg(tenant_id)::uuid, sqlc.arg(node_id), sqlc.arg(stream_internal_name), sqlc.arg(connector_pid), sqlc.arg(start_trigger_uuid), sqlc.arg(started_at_unix_millis), sqlc.narg(dvr_intent)::jsonb, NULLIF(sqlc.arg(ingest_cluster_id)::text, ''), 'pending', NULLIF(sqlc.arg(stream_id)::text, '')::uuid, NULLIF(sqlc.arg(publisher_address)::text, '')) RETURNING id::text;
 -- name: InsertIngestSessionWithAuthority :one
 INSERT INTO foghorn.ingest_sessions
     (tenant_id, node_id, stream_internal_name, connector_pid, start_trigger_uuid,
      started_at_unix_millis, dvr_intent, ingest_cluster_id, projection_state,
      media_authority_id, media_authority_version, tenant_authority_version, processes_json,
-     capacity_max_streams, stream_id)
+     capacity_max_streams, stream_id, publisher_address)
 VALUES
     (sqlc.arg(tenant_id)::uuid, sqlc.arg(node_id), sqlc.arg(stream_internal_name),
      sqlc.arg(connector_pid), sqlc.arg(start_trigger_uuid), sqlc.arg(started_at_unix_millis),
      sqlc.narg(dvr_intent)::jsonb, NULLIF(sqlc.arg(ingest_cluster_id)::text, ''), 'pending',
      sqlc.arg(media_authority_id), sqlc.arg(media_authority_version),
      sqlc.arg(tenant_authority_version), sqlc.arg(processes_json), sqlc.arg(capacity_max_streams),
-     NULLIF(sqlc.arg(stream_id)::text, '')::uuid)
+     NULLIF(sqlc.arg(stream_id)::text, '')::uuid, NULLIF(sqlc.arg(publisher_address)::text, ''))
 RETURNING id::text;
 -- name: MarkIngestSessionPlayable :one
 -- First playable buffer of the active session, from the session's own node only.
@@ -251,13 +251,14 @@ INSERT INTO foghorn.ingest_sessions
  (id,tenant_id,node_id,stream_internal_name,connector_pid,start_trigger_uuid,started_at_unix_millis,
   dvr_intent,ingest_cluster_id,projection_state,stream_id,media_authority_id,media_authority_version,
   tenant_authority_version,processes_json,capacity_max_streams,publisher_lease_strict_owner,
-  publisher_lease_epoch,runtime_layout_version,runtime_name)
+  publisher_lease_epoch,runtime_layout_version,runtime_name,publisher_address)
 SELECT (p->>'generation')::uuid,(p->>'tenant_id')::uuid,p->>'node_id',p->>'internal_name',
  (p->>'connector_pid')::bigint,p->>'trigger_uuid',(p->>'started_at_millis')::bigint,
  NULLIF(p->'dvr_intent','null'::jsonb),NULLIF(p->>'ingest_cluster_id',''),'pending',NULLIF(p->>'stream_id','')::uuid,
  NULLIF(p->'authority'->>'MediaAuthorityID',''),NULLIF((p->'authority'->>'MediaAuthorityVersion')::bigint,0),
  NULLIF((p->'authority'->>'TenantAuthorityVersion')::bigint,0),COALESCE(p->'authority'->>'ProcessesJSON',''),
- COALESCE((p->'authority'->>'CapacityMaxStreams')::integer,0),true,(p->>'publisher_lease_epoch')::bigint,1,p->>'runtime_name'
+ COALESCE((p->'authority'->>'CapacityMaxStreams')::integer,0),true,(p->>'publisher_lease_epoch')::bigint,1,p->>'runtime_name',
+ NULLIF(p->>'publisher_address','')
 FROM request RETURNING id::text;
 
 -- name: MarkBoundIngestSessionPlayable :one

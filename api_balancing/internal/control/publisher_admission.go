@@ -68,6 +68,7 @@ type preparePublisherRequest struct {
 	IdleSessionPrefix      []byte                   `json:"idle_session_prefix"`
 	ConnectedEvent         *events.Event            `json:"connected_event"`
 	IdleEvent              *events.Event            `json:"idle_event"`
+	PublisherAddress       string                   `json:"publisher_address,omitempty"`
 }
 
 func (r *PublisherAdmissionRepository) Prepare(ctx context.Context, request IngestSessionRequest, _ logging.Logger) (prepared PreparedPublisherAdmission, resultErr error) {
@@ -93,6 +94,7 @@ func (r *PublisherAdmissionRepository) Prepare(ctx context.Context, request Inge
 		ConnectorPID: request.ConnectorPID, TriggerUUID: request.TriggerUUID, StartedAtMillis: request.StartedAtMillis,
 		DVRIntent: request.DVRIntent, IngestClusterID: request.IngestClusterID, Authority: request.Authority, StrictLeaseOwner: request.StrictLeaseOwner,
 		Generation: uuid.NewString(), AdmissionWindowMS: IngestAdmissionWindow.Milliseconds(), PublisherLeaseEpoch: request.PublisherLeaseEpoch,
+		PublisherAddress: ingestPublisherAddress(request.PublisherAddress),
 	}
 	if request.RuntimeLayoutVersion < 0 || request.RuntimeLayoutVersion > 1 {
 		return PreparedPublisherAdmission{}, errors.New("unsupported publisher runtime layout")

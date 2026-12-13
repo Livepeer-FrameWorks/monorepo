@@ -2510,6 +2510,7 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 				StreamID: streamValidation.StreamId, PlaybackID: streamValidation.GetPlaybackId(), Protocol: domainevents.IngestProtocol(protocol),
 				ConnectorPID: connectorPID, TriggerUUID: pushRewrite.GetTriggerUuid(), StartedAtMillis: pushRewrite.GetTriggerUnixMillis(),
 				DVRIntent: dvrIntent, IngestClusterID: ingestClusterID, StrictLeaseOwner: publishedLease, DecisionExpiresAt: placementDecision.ExpiresAt,
+				PublisherAddress: pushRewrite.GetHostname(),
 			}
 			if publishedLease && mintReq.PublisherLeaseEpoch > 0 {
 				mintReq.RuntimeLayoutVersion = control.PublisherRuntimeLayout(admissionCtx)

@@ -3462,6 +3462,19 @@ type IngestSessionRequest struct {
 	PublisherLeaseEpoch  int64
 	DecisionExpiresAt    time.Time
 	Authority            *IngestAuthoritySnapshot
+	// PublisherAddress is the network address Mist's PUSH_REWRITE reported for
+	// the publisher. A new generation records it; an empty value stores NULL.
+	PublisherAddress string
+}
+
+// ingestPublisherAddress bounds a reported publisher address to the stored
+// column width; Mist reports a bare IP literal, which always fits.
+func ingestPublisherAddress(raw string) string {
+	address := strings.TrimSpace(raw)
+	if len(address) > 64 {
+		return ""
+	}
+	return address
 }
 
 const (
@@ -3588,7 +3601,7 @@ func MintIngestSession(ctx context.Context, req IngestSessionRequest, logger log
 		payload := preparePublisherRequest{TenantID: tenantID, NodeID: nodeID, InternalName: internalName, StreamID: streamID, ConnectorPID: connectorPID,
 			TriggerUUID: triggerUUID, StartedAtMillis: startedAtMillis, DVRIntent: dvrIntent, IngestClusterID: ingestClusterID,
 			Authority: authoritySnapshot, StrictLeaseOwner: true, PublisherLeaseEpoch: req.PublisherLeaseEpoch, Generation: generation,
-			RuntimeLayoutVersion: 1, RuntimeName: runtimeName}
+			RuntimeLayoutVersion: 1, RuntimeName: runtimeName, PublisherAddress: ingestPublisherAddress(req.PublisherAddress)}
 		isolatedInsert, err = json.Marshal(payload)
 		if err != nil {
 			return "", 0, err
@@ -3867,7 +3880,7 @@ func MintIngestSession(ctx context.Context, req IngestSessionRequest, logger log
 				TenantID: tenantID, NodeID: nodeID, StreamInternalName: internalName, ConnectorPid: connectorPID,
 				StartTriggerUuid: triggerUUID, StartedAtUnixMillis: startedAtMillis,
 				DvrIntent: sql.NullString{String: string(dvrIntent), Valid: len(dvrIntent) > 0}, IngestClusterID: ingestClusterID,
-				StreamID: streamID,
+				StreamID: streamID, PublisherAddress: ingestPublisherAddress(req.PublisherAddress),
 			})
 		} else {
 			newID, insErr = q.InsertIngestSessionWithAuthority(ctx, foghorndb.InsertIngestSessionWithAuthorityParams{
@@ -3880,6 +3893,7 @@ func MintIngestSession(ctx context.Context, req IngestSessionRequest, logger log
 				TenantAuthorityVersion: sql.NullInt64{Int64: authoritySnapshot.TenantAuthorityVersion, Valid: authoritySnapshot.TenantAuthorityVersion > 0},
 				ProcessesJson:          authoritySnapshot.ProcessesJSON,
 				CapacityMaxStreams:     authoritySnapshot.CapacityMaxStreams,
+				PublisherAddress:       ingestPublisherAddress(req.PublisherAddress),
 			})
 		}
 		if insErr != nil {
