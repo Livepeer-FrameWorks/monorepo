@@ -2,14 +2,19 @@ package grpc
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/sirupsen/logrus"
 	"google.golang.org/protobuf/proto"
 
 	fieldcrypt "github.com/Livepeer-FrameWorks/monorepo/pkg/crypto"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
+	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 )
 
 func verificationSecretServer(t *testing.T) (*CommodoreServer, sqlmock.Sqlmock, fieldcrypt.FieldCipher, fieldcrypt.FieldCipher) {
@@ -104,6 +109,50 @@ func TestVerificationChangesLiveStreamSecret(t *testing.T) {
 	}
 	if proto.Equal(unverified, verified) {
 		t.Fatal("verification left the live-stream secret unchanged; the object would not be republished and restreams stay held")
+	}
+}
+
+// downBilling is a Purser that cannot answer.
+type downBilling struct{}
+
+func (downBilling) GetTenantBillingStatus(context.Context, string) (*purserpb.GetTenantBillingStatusResponse, error) {
+	return nil, errors.New("purser unavailable")
+}
+
+// With Purser unreachable, a running stream's restream targets and pull source
+// follow the trust level of the tenant's current signed media authority, and
+// stay off when the tenant never had one.
+func TestTenantAccountUnverifiedWithoutPurserUsesSignedAuthority(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		authority *mediaauthoritypb.TenantAuthority
+		want      bool
+	}{
+		{"no signed authority", nil, true},
+		{"signed verified", &mediaauthoritypb.TenantAuthority{TenantId: "tenant-1"}, false},
+		{"signed unverified", &mediaauthoritypb.TenantAuthority{TenantId: "tenant-1", AccountUnverified: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			query := mock.ExpectQuery("FROM commodore.media_authority_current").WithArgs("tenant", "tenant-1")
+			if tc.authority == nil {
+				query.WillReturnError(sql.ErrNoRows)
+			} else {
+				payload, marshalErr := proto.Marshal(tc.authority)
+				if marshalErr != nil {
+					t.Fatal(marshalErr)
+				}
+				query.WillReturnRows(sqlmock.NewRows([]string{"payload", "valid_until"}).AddRow(payload, time.Now().Add(time.Hour)))
+			}
+			s := &CommodoreServer{db: db, streamAdmissionBilling: downBilling{}, logger: logrus.New()}
+			if got := s.tenantAccountUnverified(context.Background(), "tenant-1"); got != tc.want {
+				t.Fatalf("tenantAccountUnverified = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

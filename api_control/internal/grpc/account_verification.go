@@ -2,15 +2,20 @@ package grpc
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"frameworks/api_control/internal/database/commodoredb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
+	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 // accountVerificationURL is where an unverified account's owner verifies.
@@ -36,19 +41,45 @@ func (s *CommodoreServer) requireVerifiedAccount(ctx context.Context, tenantID s
 }
 
 // tenantAccountUnverified reports whether a running stream's restream targets
-// and pull source must stay off. A Purser outage keeps them running: the
-// account's trust level is also in its signed media authority, which every
-// Foghorn enforces on its own.
+// and pull source must stay off. When Purser cannot answer, the trust level
+// of the tenant's current signed media authority decides, so a verified
+// tenant keeps them through the outage; a tenant without a readable signed
+// authority is treated as unverified.
 func (s *CommodoreServer) tenantAccountUnverified(ctx context.Context, tenantID string) bool {
 	if s.streamAdmissionBilling == nil {
 		return false
 	}
 	billing, err := s.streamAdmissionBilling.GetTenantBillingStatus(ctx, tenantID)
-	if err != nil {
-		s.logger.WithFields(logging.Fields{"tenant_id": tenantID, "error": err}).Warn("Account verification status unavailable for a running stream")
-		return false
+	if err == nil {
+		return billing.GetAccountUnverified()
 	}
-	return billing.GetAccountUnverified()
+	unverified, signedErr := s.signedTenantAccountUnverified(ctx, tenantID)
+	s.logger.WithFields(logging.Fields{
+		"tenant_id": tenantID, "error": err, "signed_authority_error": signedErr, "account_unverified": unverified,
+	}).Warn("Account verification status unavailable for a running stream; using the signed tenant authority")
+	return unverified
+}
+
+// signedTenantAccountUnverified reads the trust level of the tenant's current
+// signed media authority. It reports unverified when there is none.
+func (s *CommodoreServer) signedTenantAccountUnverified(ctx context.Context, tenantID string) (bool, error) {
+	if s.db == nil {
+		return true, errors.New("no media authority database")
+	}
+	current, err := commodoredb.New(s.db).GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
+		AuthorityKind: "tenant", AuthorityID: tenantID,
+	})
+	if err != nil {
+		return true, err
+	}
+	tenant := &mediaauthoritypb.TenantAuthority{}
+	if err := proto.Unmarshal(current.Payload, tenant); err != nil {
+		return true, err
+	}
+	if tenant.GetTenantId() != tenantID {
+		return true, errors.New("signed tenant authority identity mismatch")
+	}
+	return tenant.GetAccountUnverified(), nil
 }
 
 // ownerPreviewToken mints a short-lived token for an authenticated caller's
