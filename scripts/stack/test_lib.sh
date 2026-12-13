@@ -143,6 +143,15 @@ quoted_arguments_are_separated() (
 )
 expect 'stack scripts separate every quoted expansion from the following flag' quoted_arguments_are_separated
 
+# Scenario numbers order the suite and name each scenario in reports and
+# SCENARIOS filters, so two files may not share one.
+scenario_numbers_are_unique() (
+  local dup
+  dup=$(find "$here/scenarios" -maxdepth 1 -name '[0-9]*-*.sh' -exec basename {} \; | cut -d- -f1 | sort | uniq -d)
+  [ -z "$dup" ] || { echo "    scenario numbers used twice: $dup"; return 1; }
+)
+expect 'every stack scenario has its own number' scenario_numbers_are_unique
+
 # Values are read by the extracted production loop and ingress_specs.
 # shellcheck disable=SC2034
 session_ingress_loop_preserves_input() (
