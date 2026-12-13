@@ -382,6 +382,13 @@ export const navigationConfig: Record<string, NavigationItem> = {
         active: true,
         description: "Manage your sign-ins, password and linked wallets",
       },
+      verification: {
+        name: "Verification",
+        href: "/account/verify",
+        icon: "ShieldCheck",
+        active: true,
+        description: "Verify your account for public playback, restreaming and the full free tier",
+      },
       billing: {
         name: "Billing & Plans",
         href: "/account/billing",

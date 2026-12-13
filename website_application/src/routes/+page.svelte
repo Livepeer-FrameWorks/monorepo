@@ -23,6 +23,8 @@
   import PrimaryStreamCard from "$lib/components/dashboard/PrimaryStreamCard.svelte";
   import DynamicHints from "$lib/components/dashboard/DynamicHints.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
+  import AccountVerificationBanner from "$lib/components/verification/AccountVerificationBanner.svelte";
+  import { accountVerification, loadAccountVerification } from "$lib/stores/account-verification";
   import { EventLog, type StreamEvent } from "$lib/components/stream-details";
   import TrendChart from "$lib/components/charts/TrendChart.svelte";
   import { palette } from "$lib/components/charts/theme";
@@ -224,6 +226,7 @@
 
     // Load dashboard data if authenticated (layout handles redirects)
     if (isAuthenticated) {
+      void loadAccountVerification();
       addPlatformEvent("info", "Dashboard loaded", `Welcome back!`);
       await loadDashboardData();
     }
@@ -335,6 +338,8 @@
         </div>
       </div>
     </div>
+
+    <AccountVerificationBanner verification={$accountVerification} />
 
     <!-- Scrollable Content -->
     <div class="flex-1 overflow-y-auto">

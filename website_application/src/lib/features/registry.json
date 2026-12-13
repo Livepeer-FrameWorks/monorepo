@@ -3803,6 +3803,74 @@
           }
         },
         {
+          "slug": "account-verification",
+          "name": "Free account verification",
+          "area": "",
+          "kind": "product",
+          "audience": "product",
+          "description": "New free accounts ingest and preview their own streams; public playback, restreaming, pull sources and the full free tier start once the account saves a card (no charge) or pays. One card verifies one free account, and operators can verify or hold an account with an audited reason.",
+          "status": "shipped",
+          "horizon": "now",
+          "required_surfaces": {
+            "cli": {
+              "required": true
+            },
+            "docs": {
+              "required": true
+            },
+            "graphql": {
+              "required": true
+            },
+            "mcp": {
+              "required": false,
+              "reason": "Verification needs the account owner in a browser checkout; MCP tools refuse held operations with ACCOUNT_VERIFICATION_REQUIRED and the verify URL."
+            },
+            "webapp": {
+              "required": true
+            }
+          },
+          "surfaces": {
+            "graphql": {
+              "mutations": [
+                "startCardVerification"
+              ],
+              "queries": [
+                "accountVerification"
+              ]
+            },
+            "mcp": {},
+            "cli": {
+              "commands": [
+                "admin tenants verify",
+                "admin tenants unverify",
+                "admin tenants verification"
+              ]
+            },
+            "webapp": {
+              "routes": [
+                "/account/verify"
+              ]
+            },
+            "docs": {
+              "pages": [
+                "builders/billing.mdx",
+                "builders/api-reference.mdx",
+                "operators/trial-accounts.mdx"
+              ]
+            }
+          },
+          "depends_on": [
+            "billing"
+          ],
+          "actual_surfaces": {
+            "cli": true,
+            "docs": true,
+            "graphql": true,
+            "mcp": false,
+            "webapp": true
+          }
+        },
+        {
           "slug": "usage-caps",
           "name": "Usage caps, alerts, retention cost preview",
           "area": "",
@@ -3989,6 +4057,7 @@
         "webapp": true
       },
       "enables": [
+        "account-verification",
         "financial-evidence-archive",
         "operator-trials",
         "plan-lifecycle",

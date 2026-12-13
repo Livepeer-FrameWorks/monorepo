@@ -33,6 +33,10 @@
   import { toast } from "$lib/stores/toast.js";
   import LoadingCard from "$lib/components/LoadingCard.svelte";
   import RecordingNotice from "$lib/components/stream-details/RecordingNotice.svelte";
+  import AccountVerificationBanner from "$lib/components/verification/AccountVerificationBanner.svelte";
+  import VerifyToPublishNotice from "$lib/components/verification/VerifyToPublishNotice.svelte";
+  import { VERIFICATION_COPY, accountHeld } from "$lib/verification";
+  import { accountVerification, loadAccountVerification } from "$lib/stores/account-verification";
   import { getIconComponent } from "$lib/iconUtils";
   import { Button } from "$lib/components/ui/button";
   import { Tabs, TabsContent, TabsList, TabsTrigger } from "$lib/components/ui/tabs";
@@ -388,6 +392,7 @@
   });
 
   onMount(async () => {
+    void loadAccountVerification();
     await Promise.allSettled([loadStreamData(), clustersAccessStore.fetch()]);
 
     // Set up auto-refresh every 60 seconds as fallback
@@ -890,6 +895,14 @@
                   REC
                 </span>
               {/if}
+              {#if accountHeld($accountVerification)}
+                <span
+                  data-testid="preview-badge"
+                  class="px-2 py-0.5 rounded text-[10px] font-medium bg-warning/20 text-warning"
+                >
+                  {VERIFICATION_COPY.previewBadge}
+                </span>
+              {/if}
             {/if}
           </div>
         </div>
@@ -1002,6 +1015,7 @@
       <!-- Main Content (scrollable) -->
       <div class="flex-1 overflow-y-auto">
         <div class="flex flex-col">
+          <AccountVerificationBanner verification={$accountVerification} />
           <RecordingNotice
             streamId={stream.streamId}
             enabled={stream.record}
@@ -1123,22 +1137,30 @@
               </TabsContent>
 
               <TabsContent value="multistream" class="p-0 min-h-[20rem]">
-                <PushTargetsTabPanel
-                  {pushTargets}
-                  onAdd={() => (showCreatePushTargetModal = true)}
-                  onEdit={(target) => {
-                    editingPushTarget = target;
-                    showEditPushTargetModal = true;
-                  }}
-                  onToggle={handleTogglePushTarget}
-                  onDelete={handleDeletePushTarget}
-                  deleteLoading={actionLoading.deletePushTarget}
-                  toggleLoading={actionLoading.togglePushTarget}
-                />
+                {#if accountHeld($accountVerification)}
+                  <VerifyToPublishNotice section="Restreaming" />
+                {:else}
+                  <PushTargetsTabPanel
+                    {pushTargets}
+                    onAdd={() => (showCreatePushTargetModal = true)}
+                    onEdit={(target) => {
+                      editingPushTarget = target;
+                      showEditPushTargetModal = true;
+                    }}
+                    onToggle={handleTogglePushTarget}
+                    onDelete={handleDeletePushTarget}
+                    deleteLoading={actionLoading.deletePushTarget}
+                    toggleLoading={actionLoading.togglePushTarget}
+                  />
+                {/if}
               </TabsContent>
 
               <TabsContent value="playback" class="p-0 min-h-[20rem]">
-                <PlaybackTabPanel playbackId={stream?.playbackId} />
+                {#if accountHeld($accountVerification)}
+                  <VerifyToPublishNotice section="Share, embed and playback URLs" />
+                {:else}
+                  <PlaybackTabPanel playbackId={stream?.playbackId} />
+                {/if}
               </TabsContent>
 
               <TabsContent value="playback-auth" class="p-0 min-h-[20rem]">
