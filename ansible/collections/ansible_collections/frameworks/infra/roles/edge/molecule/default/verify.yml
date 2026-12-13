@@ -56,10 +56,16 @@
       failed_when: false
 
     - name: Assert the self-hosted run left the fleet OS policy alone
+      # A skipped include_role still prints its own header, so only the fleet
+      # policy's node_tuning tasks count as having run.
+      vars:
+        edge_fleet_policy_task: >-
+          TASK \[frameworks\.infra\.node_tuning : Node_tuning \|
+          (install update support packages|write apt policy|[^]]*needrestart|mask |detect LVM|purge snapd)
       ansible.builtin.assert:
         that:
           - "'masked' not in edge_selfhosted_timers.stdout"
-          - install_runs['self-hosted host baseline'].stdout is not search('purge snapd packages|mask background units|needrestart|apt policy')
+          - install_runs['self-hosted host baseline'].stdout is not search(edge_fleet_policy_task)
         fail_msg: >-
           timers {{ edge_selfhosted_timers.stdout_lines }};
           {{ install_runs['self-hosted host baseline'].stdout_lines | select('search', 'TASK') | list }}
