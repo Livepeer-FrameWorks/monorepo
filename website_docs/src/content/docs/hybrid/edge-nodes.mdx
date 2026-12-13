@@ -71,11 +71,12 @@ frameworks edge tune
 sudo frameworks edge tune --write
 ```
 
-This configures:
-
-- TCP buffer sizes and backlog tuning
-- Local port range for high connection counts
-- File descriptor limits
+This applies the edge host baseline: TCP buffer sizes and backlog tuning, the
+local port range, file descriptor limits and a resolver without LLMNR or mDNS
+listeners. It shows every file and value first and asks before it changes
+anything; `--yes` skips the question and `--keep-local-discovery` keeps LLMNR
+and mDNS. Files from earlier `edge tune` versions are removed; one you changed
+is kept as `<file>.frameworks-bak`. MistServer, Caddy and Helmsman keep running.
 
 ## Generate the Edge Stack
 

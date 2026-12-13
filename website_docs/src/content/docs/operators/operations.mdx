@@ -100,30 +100,16 @@ than a Markdown table.
 
 ## Performance Tuning
 
-The CLI applies these automatically with `frameworks edge tune --write`. For manual application:
+Every `frameworks edge provision`, `edge deploy` and `cluster nodes add` applies
+the edge host baseline: node_tuning's sysctls (`/etc/sysctl.d/90-frameworks-baseline.conf`
+and `91-frameworks-edge.conf`), file descriptor limits
+(`/etc/security/limits.d/10-frameworks-baseline.conf`) and the resolver policy
+(no LLMNR or mDNS). It sets the changed values at runtime and never restarts
+MistServer, Caddy or Helmsman. On a machine you run yourself, see the plan with
+`frameworks edge tune` and apply it with `sudo frameworks edge tune --write`.
 
-**Network tuning** (`/etc/sysctl.d/frameworks-edge.conf`):
-
-```bash
-net.core.rmem_max = 16777216
-net.core.wmem_max = 16777216
-net.core.somaxconn = 8192
-net.ipv4.ip_local_port_range = 32768 60999
-```
-
-**File descriptors** (`/etc/security/limits.d/frameworks-edge.conf`):
-
-```
-* soft nofile 1048576
-* hard nofile 1048576
-```
-
-Apply changes:
-
-```bash
-sudo sysctl --system
-# Reboot or re-login for limits changes
-```
+`frameworks cluster doctor` reports an edge whose running source-port range or
+listeners drifted, with the command that fixes it.
 
 ## Troubleshooting
 

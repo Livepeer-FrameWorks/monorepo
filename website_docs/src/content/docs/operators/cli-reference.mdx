@@ -4454,7 +4454,9 @@ pre-registration. No Foghorn address required.
 - `--ssh-key` - SSH private key path
 - `--mode` - Deployment mode: `container` (default; single edge image) or `native`. `docker` is a deprecated alias for `container`. Local deploys without `--ssh` default to `native` (no Docker dependency) unless `--mode` is passed explicitly.
 - `--email` - ACME email for TLS certificates
-- `--tune` - Apply sysctl/limits tuning (default: true)
+- `--host-baseline` - `apply` (default) applies the edge host baseline (node_tuning's sysctls, limits and resolver policy); `check` shows the plan and changes nothing
+- `--keep-local-discovery` - Keep systemd-resolved's LLMNR and mDNS listeners
+- `--yes` - Apply the host baseline plan on a self-hosted machine without asking
 - `--skip-preflight` - Skip preflight checks
 - `--version` - Platform version for binary resolution
 - `--timeout` - HTTPS verification timeout (default: 3m)
@@ -4482,30 +4484,29 @@ frameworks edge preflight --domain edge1.example.com
 
 ### frameworks edge tune
 
-Apply recommended sysctl and ulimit settings for streaming workloads.
+Show or apply the edge host baseline on this machine: the sysctl and limits
+drop-ins from node_tuning's defaults (`/etc/sysctl.d/90-frameworks-baseline.conf`,
+`/etc/sysctl.d/91-frameworks-edge.conf`, `/etc/security/limits.d/10-frameworks-baseline.conf`),
+the resolver policy, and removal of the files earlier releases wrote
+(such as `/etc/sysctl.d/frameworks-edge.conf`; a copy you changed is kept as
+`frameworks-edge.conf.frameworks-bak`).
 
 ```bash
-# Preview changes (writes local preview files)
+# Show the plan: each file with its content, each running sysctl that changes,
+# obsolete files, the services restarted and later sysctl.d overrides
 frameworks edge tune
 
-# Apply changes system-wide (requires sudo)
-frameworks edge tune --write
+# Apply it (asks once; --yes skips the question)
+sudo frameworks edge tune --write
 ```
 
 **Flags:**
 
-- `--write` - Write to system paths (requires sudo)
-- `--sysctl-path` - Target sysctl path (default: `/etc/sysctl.d/frameworks-edge.conf`)
-- `--limits-path` - Target limits path (default: `/etc/security/limits.d/frameworks-edge.conf`)
+- `--write` - Apply the plan (requires sudo). It runs the same edge role tasks as `edge provision`, never restarts MistServer, Caddy or Helmsman, and never changes apt, needrestart, timers or snapd.
+- `--yes` - Apply without asking
+- `--keep-local-discovery` - Keep systemd-resolved's LLMNR and mDNS listeners
 
-**Tuning Applied:**
-
-- `net.core.rmem_max = 16777216`
-- `net.core.wmem_max = 16777216`
-- `net.core.somaxconn = 8192`
-- `net.ipv4.ip_local_port_range = 32768 60999`
-- `* soft nofile = 1048576`
-- `* hard nofile = 1048576`
+On macOS it prints the native-mode commands with the same values; container mode needs nothing, because the edge compose file's `edge-tuning` service applies them.
 
 ---
 
@@ -4600,7 +4601,9 @@ frameworks edge provision --manifest edges.yaml
 - `--parallel int` - Number of fresh nodes installed concurrently (default: 1); enrolled nodes are always applied one at a time
 - `--dry-run` - Check every node in Ansible check mode and print its plan (`skip`, `apply`, `drain+apply`, `apply-in-place`, or `install`) and diff; change nothing
 - `--no-drain` - Apply a change that restarts media services without draining the node first, even when another node could take its sessions; its live sessions reconnect
-- `--tune` - Apply sysctl/limits tuning
+- `--host-baseline` - `apply` (default) applies the edge host baseline (node_tuning's sysctls, limits and resolver policy); `check` shows the plan and changes nothing
+- `--keep-local-discovery` - Keep systemd-resolved's LLMNR and mDNS listeners
+- `--yes` - Apply the host baseline plan on a self-hosted machine without asking
 - `--register` - Register node in Quartermaster (manual/admin path only — see note below)
 - `--fetch-cert` - Fetch TLS certificate from Navigator
 - `--skip-preflight` - Skip preflight checks

@@ -80,9 +80,15 @@ the units needrestart lists.
 The role's policy tasks carry the `configure` tag and its verify tasks the
 `validate` tag, the tags `cluster provision` and `cluster release apply`
 select, so every host (not only standalone edges) converges and verifies the
-policy. The runtime sysctl check skips a key that a drop-in sorting after
+policy. After writing the drop-ins the role sets at runtime, with
+`sysctl -w`, exactly the baseline keys whose running value differs; it never
+runs `sysctl --system`, which would also re-apply every other drop-in. The
+runtime comparison skips a key that a drop-in sorting after
 `90-frameworks-baseline.conf` (or `/etc/sysctl.conf`) sets: that key belongs to
-the role writing the later file (Yugabyte, Redis).
+the role writing the later file (Yugabyte's `99-yugabyte.conf` sets
+`vm.swappiness`, Redis). The comparison (`Report host baseline runtime drift`)
+runs in check mode too, so a correct file whose values were never loaded shows
+up in a check-mode plan.
 
 ## Sysctl baseline (core profile)
 
@@ -166,7 +172,11 @@ precheck converge a host that lacks them.
 - `cli/cmd/cluster_os_update.go` - `frameworks cluster os update [--check|--apply]`
 - `cli/cmd/node_host_convergence.go` (`convergeNodeHost`) - Converges node_baseline then node_tuning on one host; `cluster provision` (`ensureNodeHosts`) and `cluster release apply` host convergence both call it
 - `cli/pkg/provisioner/node_tuning.go` - Provisioner wrapping the role
-- `cli/pkg/provisioner/node_tuning_role.go` - One-host helper used by `EdgeProvisioner`
+- `ansible/collections/ansible_collections/frameworks/infra/roles/node_tuning/tasks/obsolete.yml` - Removes the host files of earlier releases
+- `ansible/collections/ansible_collections/frameworks/infra/roles/edge/tasks/host_baseline.yml` - The edge host baseline inside the edge role
+- `ansible/playbooks/edge_host_baseline.yml` - Runs only the edge host baseline (`sudo frameworks edge tune --write`)
+- `cli/internal/hostbaseline/` - Reads node_tuning's defaults for the CLI (`edge tune`, the macOS edge compose file, the self-hosted plan)
+- `cli/pkg/provisioner/host_baseline.go` - Host policy, the self-hosted host baseline plan and its local apply
 - `docs/rfcs/cluster-os-update-drain.md` - Drain integration sequencing (follow-up)
 
 ## Cross-version contract
@@ -300,9 +310,71 @@ and `MulticastDNS=no`. A policy change restarts an already running
 the option false removes only this managed drop-in. Normal unicast DNS remains
 configured through the host's existing resolver inputs.
 
-Edges converge through the edge role's drift check, which does not cover a
-separate node_tuning run, so the edge role includes this policy (and the boot
-unit policies below) from node_tuning itself.
+Edges get this policy, with the rest of the host baseline, from the edge role
+(see Edge host baseline below). `edge_keep_local_discovery: true`
+(`--keep-local-discovery`) keeps LLMNR and mDNS on an edge that needs them. A
+host without systemd-resolved gets no resolver change.
+
+## Edge host baseline
+
+node_tuning's defaults are the only source of the host baseline values. The
+edge role applies the edge profile from them on every `edge provision`, `edge
+deploy` and `cluster nodes add` (`roles/edge/tasks/host_baseline.yml`): the
+obsolete files of earlier releases, the `90-`/`91-` sysctl drop-ins with the
+targeted runtime apply, the limits file and the resolver policy, tagged
+`install`, `configure` and `host_baseline`. The CLI reads the same defaults
+(`cli/internal/hostbaseline`) for `frameworks edge tune`, for the macOS edge
+compose file's VM sysctls and `edge-tuning` oneshot, and for the self-hosted
+plan; a parity test fails when any of them carries its own value.
+
+A host baseline change never interrupts media. None of these tasks notifies a
+MistServer, Caddy or edge container handler; the only service restarted is a
+running systemd-resolved when the resolver policy changes. When the edge
+role's check-mode precheck reports only host baseline tasks, the rollout plan
+says `host baseline drift only: N change(s); applies without interrupting
+media (no drain, no MistServer/Caddy/Helmsman restart, no container
+recreate)` and applies without a drain. On macOS a change to the `edge-tuning`
+oneshot alone does not recreate the edge container.
+
+**Obsolete files.** `node_tuning_obsolete_files` lists every host file an
+earlier release wrote: the `edge tune` files (`/etc/sysctl.d/frameworks-edge.conf`,
+`/etc/security/limits.d/frameworks-edge.conf`), the old `10-`/`20-` sysctl
+names, and the host profile's drop-in, units, helper and spool directories.
+`tasks/obsolete.yml` stops and disables a listed unit, then removes every
+entry. An `edge tune` file whose content differs from every version the CLI
+wrote (`node_tuning_obsolete_preserve_modified`) is copied to
+`<path>.frameworks-bak` first, so an operator's additions survive; systemd
+only reads `*.conf`, so the backup is inert.
+
+**Host policy.** `edge_host_policy` is `managed` for a platform-managed edge
+(`edge provision` from the platform persona or a manifest, `cluster nodes
+add`) and `selfhosted` otherwise (`edge deploy`, `edge provision` by a
+self-hosting operator). The fleet OS policy (apt policy, needrestart, timers,
+snapd) runs only on `managed` hosts. On a self-hosted host the CLI first
+shows the plan: each file with its content (create, update or unchanged), each
+running sysctl that changes (from → to), the obsolete files to remove and
+their backups, the services restarted (only systemd-resolved) and any later
+sysctl.d file that overrides a baseline key. It applies after one
+confirmation; `--yes` confirms in advance and a non-interactive run without
+`--yes` stops. `--host-baseline=check` shows the plan and leaves the host as
+it is (`edge_host_baseline: check`).
+
+**Self-hosted operators.** `frameworks edge tune` prints the plan for the
+machine it runs on; `sudo frameworks edge tune --write` applies it through
+`ansible/playbooks/edge_host_baseline.yml` over a local connection, the same
+tasks `edge provision` runs. `edge init`/enroll on Linux warns until the
+baseline is applied. On macOS `edge tune` prints the native-mode commands with
+node_tuning's values; container mode needs nothing.
+
+**Drift.** `frameworks cluster doctor` reports drift and never fixes it: the
+`Source-port range on <host>` and `Listeners on <host>` checks cover every
+edge (a Linux container edge uses host networking, so its source-port range is
+the host's) and name the fix: `frameworks edge provision --manifest
+<edge.yaml>` for managed edges, `sudo frameworks edge tune --write` on a
+self-hosted edge, `frameworks cluster provision` for platform hosts. The stack
+scenario `110-edge-host-baseline.sh` checks every provisioned edge's running
+sysctls, obsolete files and multicast listeners against node_tuning's
+defaults.
 
 ## Boot units
 

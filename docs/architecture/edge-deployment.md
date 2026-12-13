@@ -366,6 +366,35 @@ can see, not from file ownership.
   Landlock, so its launchd plist sets no `MIST_CONFIGURED_*` variables and
   configured commands run unconfined there.
 
+### Host baseline
+
+The edge role applies the edge host baseline (node_tuning's sysctls, limits
+and resolver policy, and removal of the host files earlier releases wrote) on
+every `edge provision`, `edge deploy` and `cluster nodes add`. A Linux edge,
+native or container, uses host networking, so the host's sysctls are the
+edge's. A host-baseline-only change applies without a drain and without
+restarting MistServer, Caddy or Helmsman or recreating the container.
+
+Platform-managed edges (`edge_host_policy: managed`) also get the fleet OS
+policy (apt, needrestart, timers, snapd). A self-hosted edge gets only the
+host baseline, after the CLI shows the plan (files and content, sysctl
+changes, obsolete files and backups, the restarted service, later sysctl.d
+overrides) and the operator confirms it (`--yes` confirms in advance).
+Flags on `edge provision` and `edge deploy`:
+
+- `--host-baseline=apply|check`: `check` shows the plan and changes nothing
+  (`--tune=false` is a hidden alias).
+- `--keep-local-discovery`: keep systemd-resolved's LLMNR and mDNS listeners.
+- `--yes`: apply the self-hosted plan without asking.
+
+On a self-hosted machine `frameworks edge tune` shows the plan and `sudo
+frameworks edge tune --write` applies it locally with the same role tasks; an
+`edge init` stack on a Linux host warns until it is applied. On macOS the
+compose file's VM sysctls and `edge-tuning` oneshot take node_tuning's values.
+`cluster doctor` reports drift (`Source-port range on`/`Listeners on` each
+edge) with the fix, and never changes the host itself. See
+`docs/architecture/os-tuning.md` (Edge host baseline).
+
 ### Preflight Checks
 
 | Check             | Linux                                                                       | macOS                                                                  |
