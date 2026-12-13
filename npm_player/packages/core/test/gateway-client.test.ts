@@ -160,6 +160,25 @@ describe("GatewayClient", () => {
       client.destroy();
     });
 
+    // A stream of an unverified account plays only as its owner's preview;
+    // every other viewer sees that it is not public yet, without retries.
+    it("tells viewers a stream of an unverified account isn't public yet", async () => {
+      const fetchMock = mockFetchSuccess({
+        data: null,
+        errors: [
+          {
+            message: "playback refused",
+            extensions: { code: "STREAM_NOT_PUBLIC", reason: "tenant_unverified" },
+          },
+        ],
+      });
+      globalThis.fetch = fetchMock;
+
+      const client = new GatewayClient(makeConfig());
+      await expect(client.resolve()).rejects.toThrow("This stream isn't public yet");
+      client.destroy();
+    });
+
     it("throws on HTTP error", async () => {
       globalThis.fetch = mockFetchError(503);
 

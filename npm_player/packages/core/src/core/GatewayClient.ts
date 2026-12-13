@@ -101,9 +101,21 @@ type GraphQLErrorPayload = {
   message?: string;
   extensions?: {
     code?: string;
+    reason?: string;
     retry_after_ms?: number;
   };
 };
+
+// A stream of an unverified account plays only as its owner's preview; the
+// gateway refuses every other viewer with STREAM_NOT_PUBLIC.
+const STREAM_NOT_PUBLIC_MESSAGE = "This stream isn't public yet";
+
+function isStreamNotPublic(error: GraphQLErrorPayload): boolean {
+  return (
+    error.extensions?.code?.toUpperCase() === "STREAM_NOT_PUBLIC" ||
+    error.extensions?.reason === "tenant_unverified"
+  );
+}
 
 type ResolvedViewerEndpoint = NonNullable<
   NonNullable<ResolveViewerEndpointQuery["resolveViewerEndpoint"]>["primary"]
@@ -302,6 +314,10 @@ async function fetchResolvePayloadWithRetry(
         await sleep(delay, options.signal);
         attempt--;
         continue;
+      }
+
+      if (isStreamNotPublic(gqlError)) {
+        throw new Error(STREAM_NOT_PUBLIC_MESSAGE);
       }
 
       lastError = new Error(gqlError.message || "GraphQL error");
