@@ -304,9 +304,13 @@ Transitions enqueue outbox rows in the same transaction:
 | Tenant         | opened, or rescoped to a tenant   | `kafka` (`lookout.incidents`), keyed by the incident's opening event                       |
 
 Tenant incidents never notify operator channels. A `pkg/outbox` worker drains rows (batch 10,
-poll 5s, lease 5 minutes, backoff 5s doubling to 10 minutes). Each claim carries a fresh
-`lease_token`; completion and failure statements require that token, so a worker whose lease
-expired cannot settle a row another replica re-claimed. Completing an operator-channel row also
+poll 5s, lease 1 minute, backoff 5s doubling to 10 minutes). The worker renews the lease of every
+unsettled claim of its batch while it sends, and each claim and renewal stores the lease end in
+`leased_until`. A claim that stores no lease end after its `claimed_at` comes from a replica that
+does not renew, and other replicas leave it for that replica's 5-minute lease, so a rolling
+upgrade does not send a row twice. Each claim carries a fresh `lease_token`; completion and
+failure statements require that token, so a worker whose lease expired cannot settle a row
+another replica re-claimed. Completing an operator-channel row also
 inserts a `notified` timeline event (`body.channel`) in the same transaction.
 
 A row is settled once: `delivered_at` on success, or `failed_at` when the failed attempt that
