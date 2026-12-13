@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, uses the isolated stack's internal RTMP addresses
-# A stream update during a live restream re-arms the publisher's push targets.
+# A target edit during a live restream re-arms the publisher's push targets.
 # The re-armed activation must address that generation's isolated runtime
 # buffer, converge on the edge, and a later target revocation must stop the push.
+# An authority change that leaves the target set unchanged re-arms nothing, so
+# the edit renames the target: the set changes while the destination stays live.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg jq curl timeout || finish
@@ -61,7 +63,8 @@ admitted_with_target() {
   [ -n "$generation" ] && [ -n "$runtime" ]
 }
 eventually 30 'publisher admitted with a target revision' admitted_with_target || finish
-check 'publisher runs in an isolated generation buffer' [ "$runtime" = "live+${internal}_fw1p_${generation}" ]
+# The buffer name carries the generation UUID without its dashes.
+check "publisher runs in an isolated generation buffer ($runtime)" [ "$runtime" = "live+${internal}_fw1p_${generation//-/}" ]
 read -r -a a_bases <<< "$FOGHORN_A_URLS"
 destination_live() {
   [ "$(pg "$FOGHORN_A_DB" "SELECT count(*) FROM foghorn.ingest_sessions WHERE tenant_id='$STACK_TENANT_ID' AND stream_internal_name IN ('$destination_internal','live+$destination_internal') AND ended_at IS NULL AND projection_state='active'")" = 1 ]
@@ -72,13 +75,13 @@ destination_released() {
 eventually 30 'restream destination publisher is live' destination_live || finish
 eventually 60 'destination receives restream media' media_at "${a_bases[0]}" "$destination_playback" || finish
 
-# The chapter policy is part of the object authority but inert while recording
-# is off: the update only advances the authority version mid-session.
+# Helmsman matches a running push by destination and track parameters, so a
+# renamed target keeps its push while the desired set changes.
 before=$(authority_version)
-updated=$(gql 'mutation($id:ID!){updateStream(id:$id,input:{dvrChapterMode:FIXED_INTERVAL,dvrChapterIntervalSeconds:900}){__typename}}' \
-  "$(jq -cn --arg id "$source_id" '{id:$id}')")
-check 'mid-session stream update accepted' json_has "$updated" '.errors==null and .data.updateStream.__typename=="Stream"'
-eventually 90 'cell B holds the bumped stream authority' authority_ready || finish
+renamed=$(gql 'mutation($id:ID!,$input:UpdatePushTargetInput!){updatePushTarget(id:$id,input:$input){id name}}' \
+  "$(jq -cn --arg id "$target_id" '{id:$id,input:{name:"stack113-renamed"}}')")
+check 'mid-session target rename accepted' json_has "$renamed" '.errors==null and .data.updatePushTarget.name=="stack113-renamed"'
+eventually 90 'cell B holds the bumped target authority' authority_ready || finish
 bumped=$(authority_version)
 rearm_converged() {
   [ "$(pg "$FOGHORN_B_DB" "SELECT count(*) FROM foghorn.ingest_admission_effects WHERE tenant_id='$STACK_TENANT_ID' AND source_generation='$generation' AND target_revision>=$bumped AND activation_done AND state='applied_v2'")" = 1 ]
