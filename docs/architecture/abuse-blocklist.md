@@ -135,6 +135,8 @@ serves a withheld asset with a valid grant as `private, no-store`.
 - `pkg/assetview/` - operator view grants for withheld thumbnails
 - `api_control/internal/grpc/platform_blocklist.go` - store, admin RPCs, Commodore checks
 - `api_control/internal/grpc/stream_moderation.go` - stop, block, unblock, inspect, withheld keys
+- `api_control/internal/grpc/ingest_stop_api.go` - the durable ingest stop, including a blocked pull input
+- `api_balancing/internal/triggers/playback_auth.go` - referrer host refusal at playback admission
 - `api_balancing/internal/blocklistcache/` - Foghorn's cached copy
 - `api_balancing/internal/triggers/processor.go` - publisher, push target and pull source checks
 - `api_assets/internal/withheld/` and `api_assets/internal/handlers/assets.go` - Chandler withholding
