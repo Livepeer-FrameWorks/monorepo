@@ -516,7 +516,7 @@ func (s *CommodoreServer) compileLiveStreamAuthority(ctx context.Context, stream
 	}
 	var sealedSecrets []*mediaauthoritypb.SealedCellSecret
 	if lifecycle == mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE {
-		liveSecret, secretErr := s.compileLiveStreamSecret(ctx, authorityID, source.StreamID, source.TenantID, source.IngestMode)
+		liveSecret, secretErr := s.compileLiveStreamSecret(ctx, authorityID, source.StreamID, source.TenantID, source.IngestMode, tenant.GetAccountUnverified())
 		if secretErr != nil {
 			return secretErr
 		}
@@ -588,7 +588,7 @@ func (s *CommodoreServer) compileLiveStreamAuthority(ctx context.Context, stream
 		[]*mediaauthoritypb.AuthoritySourceRevision{{Service: "commodore", Revision: revision}}, issuedAt, validUntil, commitments)
 }
 
-func (s *CommodoreServer) compileLiveStreamSecret(ctx context.Context, authorityID, streamID, tenantID, ingestMode string) (*mediaauthoritypb.LiveStreamSecret, error) {
+func (s *CommodoreServer) compileLiveStreamSecret(ctx context.Context, authorityID, streamID, tenantID, ingestMode string, accountUnverified bool) (*mediaauthoritypb.LiveStreamSecret, error) {
 	if len(s.mediaAuthorityRecipients) == 0 {
 		return nil, nil
 	}
@@ -603,6 +603,13 @@ func (s *CommodoreServer) compileLiveStreamSecret(ctx context.Context, authority
 		if err != nil {
 			return nil, fmt.Errorf("load pull source for media authority: %w", err)
 		}
+		secret.AllowedClusterIds = sortedUnique(row.AllowedClusterIds)
+		// An unverified account's pull source is withheld, not only refused by
+		// the cell: a cell that does not read the trust level sees a disabled
+		// source, and the source address leaves Commodore only once verified.
+		if accountUnverified {
+			break
+		}
 		uri, err := s.pullSourceEncryptor.Decrypt(row.SourceUriEnc)
 		if err != nil {
 			s.observeFieldDecryptFailure("pull_source_uri", row.SourceUriEnc)
@@ -610,7 +617,6 @@ func (s *CommodoreServer) compileLiveStreamSecret(ctx context.Context, authority
 		}
 		secret.SourceUri = uri
 		secret.SourceEnabled = row.Enabled
-		secret.AllowedClusterIds = sortedUnique(row.AllowedClusterIds)
 	case "mist_native":
 		row, err := queries.GetNativeMediaAuthoritySecret(ctx, streamID)
 		if err != nil {
@@ -621,6 +627,12 @@ func (s *CommodoreServer) compileLiveStreamSecret(ctx context.Context, authority
 		secret.NativePlacementCount = row.PlacementCount
 		secret.NativeAllowedClusterIds = sortedUnique(row.AllowedClusterIds)
 		secret.NativeAlwaysOn = row.AlwaysOn
+	}
+	// An unverified account restreams nothing, so its sealed target set is
+	// empty. Verifying it changes this secret, which republishes the object
+	// and re-arms a live publisher's restreams on the cell's apply.
+	if accountUnverified {
+		return secret, nil
 	}
 	rows, err := queries.ListEnabledPushTargets(ctx, commodoredb.ListEnabledPushTargetsParams{StreamID: streamID, TenantID: tenantID})
 	if err != nil {

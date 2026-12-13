@@ -41,7 +41,7 @@ func TestCompileLiveStreamSecretPreservesAuthenticatedEmptyTargetSet(t *testing.
 			"cell-1": {},
 		},
 	}
-	secret, err := s.compileLiveStreamSecret(context.Background(), "live:stream-1", "stream-1", "tenant-1", "push")
+	secret, err := s.compileLiveStreamSecret(context.Background(), "live:stream-1", "stream-1", "tenant-1", "push", false)
 	if err != nil {
 		t.Fatal(err)
 	}
