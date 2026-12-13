@@ -37,8 +37,8 @@ const (
 	// TargetHost refuses push targets and pull sources whose host is the value
 	// or a subdomain of it.
 	TargetHost Type = "target_host"
-	// ReferrerHost names a viewer referrer host. It is stored and listed; no
-	// enforcement point reads it.
+	// ReferrerHost refuses playback to a viewer whose Referer or Origin host
+	// is the value or a subdomain of it.
 	ReferrerHost Type = "referrer_host"
 )
 

@@ -47,7 +47,7 @@ func RecordPublishRefusal(reason, tenantID string) {
 }
 
 // RecordBlocklistRefusal counts a push target or pull source Foghorn refused
-// to start because its host is blocklisted.
+// to start, or a viewer it refused, because a host it names is blocklisted.
 func RecordBlocklistRefusal(tenantID string) {
 	RecordPublishRefusal(ReasonBlocklistedTarget, tenantID)
 }

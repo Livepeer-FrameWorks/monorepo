@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"frameworks/api_balancing/internal/abuse"
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/playbackdiag"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
@@ -111,6 +112,11 @@ func denyDecision(policyType, reason, detail string) *PlaybackDecision {
 // distinguish "customer-misconfigured" from "actual attack" from
 // "infrastructure error."
 func (p *Processor) enforcePlaybackPolicy(ctx context.Context, internalName string, marker streamContext, userNew *ipcpb.ViewerConnectTrigger) (string, error) {
+	// The platform blocklist applies to every stream, public ones included,
+	// so it runs before any policy can admit the viewer.
+	if p.refuseBlockedReferrer(ctx, internalName, marker.TenantID, userNew) {
+		return "false", nil
+	}
 	// A marked signed authority is the local source of truth. Consult it before
 	// the connected-mode marker cache: that cache may still describe a stream as
 	// public after a tombstone, tenant denial, policy replacement, or hard expiry.
@@ -161,6 +167,23 @@ func (p *Processor) enforcePlaybackPolicy(ctx context.Context, internalName stri
 
 	d := p.evaluatePlaybackPolicyDetailed(ctx, internalName, userNew, policy, p.commodoreClient)
 	return d.MistDecision(), nil
+}
+
+// refuseBlockedReferrer reports whether the viewer's Referer or Origin host is
+// a blocklisted referrer host, and logs and counts the refusal.
+func (p *Processor) refuseBlockedReferrer(ctx context.Context, internalName, tenantID string, userNew *ipcpb.ViewerConnectTrigger) bool {
+	entryID, blocked := p.blocklist.BlockedReferrer(userNew.GetOrigin(), userNew.GetReferer())
+	if !blocked {
+		return false
+	}
+	ctx = withPlaybackDenyScope(ctx, func(s *playbackDenyScope) {
+		if s.tenantID == "" {
+			s.tenantID = tenantID
+		}
+	})
+	p.logPlaybackDeny(ctx, internalName, userNew, "referrer-blocked", "blocklist entry "+entryID)
+	abuse.RecordBlocklistRefusal(tenantID)
+	return true
 }
 
 // SigningKeyUseRecorder records successful viewer-token verification for key audit metadata.

@@ -82,13 +82,17 @@ frameworks admin blocklist add --type email_domain --value throwaway.example --r
 
 # The destination they restream to
 frameworks admin blocklist add --type target_host --value pirate-cdn.example --reason "Report #1234"
+
+# A site that embeds the stream
+frameworks admin blocklist add --type referrer_host --value pirate-embed.example --reason "Report #1234"
 ```
 
 A blocked publisher network is refused within 15 seconds, before the stream key is read, so even
 a valid stream key on another account cannot publish from it. These refusals appear with reason
 `blocked` under "Publishes Foghorn refused" in `frameworks admin signals`. A blocked destination
 host refuses new push targets and pull sources on that host and its subdomains, and saved ones fail
-when the stream next goes live.
+when the stream next goes live. A blocked referrer host refuses playback, on any stream, to
+viewers whose browser reports a page on that host or its subdomains.
 
 `frameworks admin signals --check` lists sign-up bursts, shared publisher addresses and repeated
 refusals; run it after a block to see whether the pattern moved.
@@ -99,7 +103,8 @@ Review the list with `frameworks admin blocklist list` and remove a mistaken ent
 
 ## Limits
 
-- `referrer_host` entries are stored but not enforced.
+- `referrer_host` entries match the Referer and Origin headers a browser sends. A player that
+  strips both headers is not refused.
 - Card fingerprints are checked only where Purser calls the blocklist.
 - A poster already fetched through a CDN can stay visible for up to 30 seconds after it is
   withheld.

@@ -35,7 +35,7 @@ func TestCacheRefreshKeepsLastListOnFailure(t *testing.T) {
 	if err := cache.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(source.types) != 2 {
+	if len(source.types) != 3 {
 		t.Fatalf("requested types %v", source.types)
 	}
 	if id, ok := cache.BlockedPublisher("203.0.113.9"); !ok || id != "net" {

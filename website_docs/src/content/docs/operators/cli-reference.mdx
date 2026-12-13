@@ -3049,9 +3049,9 @@ expired entries unless `--include-expired` is passed.
 | `wallet_address`   | EVM address                           | Commodore refuses wallet sign-in, sign-up, linking and the wallet owner's API tokens     |
 | `card_fingerprint` | card fingerprint                      | Stored; Purser can check it through the Commodore client's `IsBlocked`                   |
 | `target_host`      | host; subdomains match                | Commodore refuses push targets and pull sources; Foghorn fails saved ones before dialing |
-| `referrer_host`    | host                                  | Stored only; nothing enforces it                                                         |
+| `referrer_host`    | host; subdomains match                | Foghorn refuses playback to viewers whose Referer or Origin names the host               |
 
-Foghorn reloads publisher networks and destination hosts every 15 seconds. A
+Foghorn reloads publisher networks, destination hosts and referrer hosts every 15 seconds. A
 publish Foghorn refuses is counted with reason `blocked` in
 `frameworks admin signals`.
 

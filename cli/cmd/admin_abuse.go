@@ -44,7 +44,8 @@ Entry types and where they are enforced:
   card_fingerprint  Stored for Purser's card checks through the IsBlocked client call.
   target_host       Commodore refuses push targets and pull sources on the host or its subdomains;
                     Foghorn fails saved ones at dispatch.
-  referrer_host     Stored only; nothing enforces it yet.
+  referrer_host     Foghorn refuses playback to viewers whose Referer or Origin is on the host or its
+                    subdomains.
 
 Changes reach Foghorn within 15 seconds. Every change is audited.`,
 	}

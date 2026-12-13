@@ -21,6 +21,7 @@ Commodore ── platform_blocklist (+ append-only platform_blocklist_audit)
    ├─ ListEnforcedBlocklist (service-only) ──► Foghorn blocklistcache, every 15 s
    │      publisher_cidr  → PUSH_REWRITE refused, refusal reason `blocked`
    │      target_host     → saved push targets failed, pull sources not placed
+   │      referrer_host   → viewer refused at playback admission
    │
    ├─ ListWithheldAssetKeys (service-only) ──► Chandler withheld set, every 15 s
    │      withheld key → 404 unless the request carries an operator grant
@@ -35,8 +36,9 @@ endpoint on a blocklisted `target_host` like a seed restream pattern: its
 `Blocked` lookup is the blocklist cache. Every blocklist refusal is counted in
 `foghorn_abuse_publish_refusals_total`: a refused publisher network with
 reason `blocked` and no tenant, a refused push target or pull source with
-reason `blocklisted_target` and its tenant. Both reasons contain `block`, which
-`AbuseBlocklistRefusal` keys on.
+reason `blocklisted_target` and its tenant, and a viewer refused for its
+referrer under the same reason with the stream's tenant. Both reasons contain
+`block`, which `AbuseBlocklistRefusal` keys on.
 
 ## Entry types
 
@@ -49,7 +51,7 @@ reason `blocklisted_target` and its tenant. Both reasons contain `block`, which
 | `wallet_address`   | EIP-55 address                             | Commodore wallet sign-in, wallet sign-up, `LinkWallet`, `ValidateAPIToken`   |
 | `card_fingerprint` | opaque fingerprint                         | Nothing in-tree; Purser can call `IsBlocked`                                 |
 | `target_host`      | host; subdomains match, IP literals exact  | Commodore push target and pull source writes; Foghorn dispatch               |
-| `referrer_host`    | host                                       | Stored only                                                                  |
+| `referrer_host`    | host; subdomains match                     | Foghorn playback admission (USER_NEW and the PLAY_REWRITE policy path)       |
 
 `pkg/blocklist` owns parsing, normalization and matching, so the CLI, Commodore
 and Foghorn agree on what a value means. An entry has a reason, the operator
@@ -75,6 +77,13 @@ removal writes a `platform_blocklist_audit` row in the same transaction.
   blocked host with status `failed` and reason `configuration_error`, removes
   it from the activation, and records a pull source on a blocked host as
   `blocked_uri` without placing it.
+- **Blocked referrers.** Playback admission compares the host of the viewer's
+  Referer and Origin headers with `referrer_host` entries before any playback
+  policy, so a public stream is covered too. A match denies USER_NEW and
+  answers PLAY_REWRITE with the `policy_denied` refusal, never a retryable
+  unavailable answer; the deny log names reason `referrer-blocked`. A request
+  without either header is not matched: the headers are what the browser
+  sent and a non-browser client can omit them.
 
 ## Operator stream moderation
 
@@ -123,8 +132,8 @@ serves a withheld asset with a valid grant as `private, no-store`.
 
 ## Gotchas
 
-- `referrer_host` is stored but not enforced: viewer requests carry no
-  trustworthy referrer at the point where playback is decided.
+- `referrer_host` stops embeds on a blocked site in browsers, which send the
+  page's Referer or Origin. A client that strips both headers is not refused.
 - `card_fingerprint` needs Purser to call `IsBlocked` in its card flow, and
   `tenants suspend --block` cannot collect fingerprints because Purser exposes
   none.

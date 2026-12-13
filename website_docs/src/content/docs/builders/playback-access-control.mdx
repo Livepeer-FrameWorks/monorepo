@@ -568,6 +568,7 @@ Common deny reasons map 1:1 with what's logged on real denies:
 | `origin-not-allowed`     | The viewer's Origin (or Referer) is not in the policy's `allowedOrigins`                                                             |
 | `origin-missing`         | The policy restricts origins and the request carried no Origin or Referer                                                            |
 | `origin-unobservable`    | The policy restricts origins and the edge cannot report the viewer's headers (an edge running a MistServer build older than v0.3.11) |
+| `referrer-blocked`       | The viewer's Referer or Origin is on a site the platform operator blocked, whatever the stream's policy                              |
 
 To test [allowed origins](#allowed-origins), pass `origin` (and optionally `referer`) in the
 `testPlaybackAccess` input. Without either, a policy that restricts origins reports

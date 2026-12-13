@@ -1,7 +1,8 @@
 // Package blocklistcache holds Foghorn's copy of the platform blocklist
-// entries it enforces: publisher networks at ingest admission and destination
-// hosts at push and pull dispatch. Commodore owns the list; Foghorn polls it
-// so no publish waits on a cross-service call.
+// entries it enforces: publisher networks at ingest admission, destination
+// hosts at push and pull dispatch, and viewer referrer hosts at playback
+// admission. Commodore owns the list; Foghorn polls it so no publish or viewer
+// waits on a cross-service call.
 package blocklistcache
 
 import (
@@ -25,7 +26,7 @@ type Source interface {
 	ListEnforcedBlocklist(ctx context.Context, entryTypes []string) (*commodorepb.ListEnforcedBlocklistResponse, error)
 }
 
-var enforcedTypes = []string{string(blocklist.PublisherCIDR), string(blocklist.TargetHost)}
+var enforcedTypes = []string{string(blocklist.PublisherCIDR), string(blocklist.TargetHost), string(blocklist.ReferrerHost)}
 
 // Cache is safe for concurrent use. Until its first successful refresh it
 // matches nothing.
@@ -113,6 +114,21 @@ func (c *Cache) BlockedTarget(rawURI string) (string, bool) {
 		return "", false
 	}
 	return c.snapshot.Load().MatchHost(blocklist.TargetHost, blocklist.URIHost(rawURI))
+}
+
+// BlockedReferrer returns the entry blocking the host of a viewer's Referer
+// or Origin header. Either header naming a blocked host refuses the viewer.
+func (c *Cache) BlockedReferrer(origin, referer string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	snapshot := c.snapshot.Load()
+	for _, raw := range []string{referer, origin} {
+		if id, ok := snapshot.MatchHost(blocklist.ReferrerHost, blocklist.URIHost(raw)); ok {
+			return id, true
+		}
+	}
+	return "", false
 }
 
 type sourceError string
