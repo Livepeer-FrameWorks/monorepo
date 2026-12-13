@@ -100,6 +100,63 @@ func TestLookoutOperatorActivityOutbox_RealYugabyte(t *testing.T) {
 	runOperatorActivityOutbox(t, lookouttest.StartYugabyte(t))
 }
 
+func TestLookoutDeliveryLeaseRenewal_RealPG(t *testing.T) {
+	runDeliveryLeaseRenewal(t, lookouttest.StartPostgres(t))
+}
+
+func TestLookoutDeliveryLeaseRenewal_RealYugabyte(t *testing.T) {
+	runDeliveryLeaseRenewal(t, lookouttest.StartYugabyte(t))
+}
+
+// A renewed lease keeps the row from other workers past its original lease;
+// a renewal under a stale token or after settlement reports the lease lost.
+func runDeliveryLeaseRenewal(t *testing.T, db *sql.DB) {
+	ctx := context.Background()
+	svc := &incidents.Service{DB: db, Router: slackOnlyRouter{}}
+	ingestPlatformIncident(t, svc, "renewal-group")
+	store := &Store{DB: db, Channels: allEnabled{}}
+	const lease = 400 * time.Millisecond
+
+	claim := claimOne(t, store, lease, 1)[0]
+	for range 3 {
+		time.Sleep(lease / 2)
+		held, err := store.RenewLease(ctx, claim.ID, claim.LeaseToken, lease)
+		if err != nil || !held {
+			t.Fatalf("renew held=%v err=%v, want the lease renewed", held, err)
+		}
+	}
+	claimOne(t, store, lease, 0)
+	if held, err := store.RenewLease(ctx, claim.ID, "00000000-0000-4000-8000-000000000000", lease); err != nil || held {
+		t.Fatalf("renew under a stale token held=%v err=%v, want not held", held, err)
+	}
+	if err := store.MarkCompletedToken(ctx, claim.ID, claim.LeaseToken); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := store.RenewLease(ctx, claim.ID, claim.LeaseToken, lease); err != nil || held {
+		t.Fatalf("renew after settlement held=%v err=%v, want not held", held, err)
+	}
+
+	activity := &ActivityStore{DB: db, Metrics: testMetrics()}
+	if err := activity.EnqueueActivity(ctx, OperatorActivity{
+		SourceEventID: "event-renewal-1", EventType: "tenant_created",
+		Payload: ActivityPayload{Headline: "New tenant signup", Category: "growth"},
+	}, []string{incidents.ChannelSlack}); err != nil {
+		t.Fatal(err)
+	}
+	activityClaims, err := activity.ClaimBatch(ctx, 10, lease)
+	if err != nil || len(activityClaims) != 1 {
+		t.Fatalf("activity claims = %d, %v", len(activityClaims), err)
+	}
+	time.Sleep(lease / 2)
+	if held, err := activity.RenewLease(ctx, activityClaims[0].ID, activityClaims[0].LeaseToken, lease); err != nil || !held {
+		t.Fatalf("activity renew held=%v err=%v", held, err)
+	}
+	time.Sleep(lease * 3 / 4)
+	if again, err := activity.ClaimBatch(ctx, 10, lease); err != nil || len(again) != 0 {
+		t.Fatalf("re-claimed %d renewed activity rows, %v", len(again), err)
+	}
+}
+
 func runOperatorActivityOutbox(t *testing.T, db *sql.DB) {
 	t.Helper()
 	ctx := context.Background()

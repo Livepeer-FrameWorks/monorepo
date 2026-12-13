@@ -330,3 +330,29 @@ func (q *Queries) LeaseDelivery(ctx context.Context, arg LeaseDeliveryParams) (i
 	}
 	return result.RowsAffected()
 }
+
+const renewDeliveryLease = `-- name: RenewDeliveryLease :execrows
+UPDATE lookout.notification_outbox
+SET claimed_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1
+  AND tenant_id IS NOT DISTINCT FROM $2::uuid
+  AND lease_token = $3::uuid
+  AND delivered_at IS NULL
+  AND failed_at IS NULL
+`
+
+type RenewDeliveryLeaseParams struct {
+	ID         string         `db:"id" json:"id"`
+	TenantID   sql.NullString `db:"tenant_id" json:"tenant_id"`
+	LeaseToken string         `db:"lease_token" json:"lease_token"`
+}
+
+// Extends the lease of a row the token still owns while its worker sends it.
+func (q *Queries) RenewDeliveryLease(ctx context.Context, arg RenewDeliveryLeaseParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewDeliveryLease, arg.ID, arg.TenantID, arg.LeaseToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

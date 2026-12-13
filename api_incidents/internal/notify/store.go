@@ -58,6 +58,7 @@ type Store struct {
 var (
 	_ outbox.Store[Delivery]  = (*Store)(nil)
 	_ outbox.TokenFencedStore = (*Store)(nil)
+	_ outbox.LeaseRenewer     = (*Store)(nil)
 )
 
 // ClaimBatch leases due rows under a fresh token each.
@@ -106,6 +107,24 @@ func (s *Store) ClaimBatch(ctx context.Context, batchSize int, lease time.Durati
 		return nil, err
 	}
 	return claims, nil
+}
+
+// RenewLease restarts the lease of a row the token still owns. The claim
+// query measures the lease from claimed_at, so the duration is not stored.
+func (s *Store) RenewLease(ctx context.Context, id, leaseToken string, _ time.Duration) (bool, error) {
+	tenantID, outboxID, err := parseClaimID(id)
+	if err != nil {
+		return false, err
+	}
+	affected, err := lookoutdb.New(s.DB).RenewDeliveryLease(ctx, lookoutdb.RenewDeliveryLeaseParams{
+		ID:         outboxID,
+		TenantID:   nullTenant(tenantID),
+		LeaseToken: leaseToken,
+	})
+	if err != nil {
+		return false, fmt.Errorf("renew delivery lease: %w", err)
+	}
+	return affected == 1, nil
 }
 
 // MarkCompleted is never used: every claim carries a lease token.

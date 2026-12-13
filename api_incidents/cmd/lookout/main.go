@@ -42,14 +42,15 @@ import (
 	"google.golang.org/grpc/reflection"
 )
 
-// Delivery outbox tuning. The lease covers a full batch of slow webhook or
-// SMTP sends so a live worker keeps its claims until settlement.
+// Delivery outbox tuning. Both delivery stores renew the leases of a batch
+// while its slow webhook or SMTP sends run, so the lease only bounds how long
+// a replica that vanished keeps its unsent rows.
 var deliveryOutboxConfig = outbox.Config{
 	BaseBackoff:        5 * time.Second,
 	MaxBackoff:         10 * time.Minute,
 	BatchSize:          10,
 	PollPeriod:         5 * time.Second,
-	Lease:              5 * time.Minute,
+	Lease:              time.Minute,
 	SettleTimeout:      30 * time.Second,
 	AlertAfterAttempts: 12,
 }

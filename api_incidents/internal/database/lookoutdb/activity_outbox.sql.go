@@ -262,3 +262,29 @@ func (q *Queries) LeaseOperatorActivity(ctx context.Context, arg LeaseOperatorAc
 	}
 	return result.RowsAffected()
 }
+
+const renewOperatorActivityLease = `-- name: RenewOperatorActivityLease :execrows
+UPDATE lookout.operator_activity_outbox
+SET claimed_at = NOW(),
+    updated_at = NOW()
+WHERE id = $1
+  AND tenant_id IS NOT DISTINCT FROM $2::uuid
+  AND lease_token = $3::uuid
+  AND delivered_at IS NULL
+  AND failed_at IS NULL
+`
+
+type RenewOperatorActivityLeaseParams struct {
+	ID         string         `db:"id" json:"id"`
+	TenantID   sql.NullString `db:"tenant_id" json:"tenant_id"`
+	LeaseToken string         `db:"lease_token" json:"lease_token"`
+}
+
+// Extends the lease of a row the token still owns while its worker sends it.
+func (q *Queries) RenewOperatorActivityLease(ctx context.Context, arg RenewOperatorActivityLeaseParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewOperatorActivityLease, arg.ID, arg.TenantID, arg.LeaseToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

@@ -3,12 +3,14 @@ package main
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"frameworks/api_incidents/internal/appconfig"
 	"frameworks/api_incidents/internal/notify"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/email"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
 )
 
 func lookoutConfig(t *testing.T, values map[string]string) (*config.Live[appconfig.Lookout], map[string]string) {
@@ -96,5 +98,21 @@ func TestNotifySettingsFollowReload(t *testing.T) {
 	}
 	if !router.Enabled("slack") || live.Get().AlertmanagerToken != "alertmanager-token" {
 		t.Fatal("a failed reload must keep the previous configuration")
+	}
+}
+
+// A Lookout replica that vanishes mid-batch holds its claimed deliveries only
+// until its lease runs out, so the lease must be about a minute; a live
+// replica sending a slow batch keeps its claims because both delivery stores
+// renew them.
+func TestDeliveryOutboxLeaseReleasesASilentWorkersRowsWithinAMinute(t *testing.T) {
+	if deliveryOutboxConfig.Lease > time.Minute {
+		t.Fatalf("delivery outbox lease = %s, want at most a minute", deliveryOutboxConfig.Lease)
+	}
+	if _, ok := any(&notify.Store{}).(outbox.LeaseRenewer); !ok {
+		t.Fatal("the delivery outbox store does not renew leases; a short lease would hand a live worker's batch to another replica")
+	}
+	if _, ok := any(&notify.ActivityStore{}).(outbox.LeaseRenewer); !ok {
+		t.Fatal("the operator activity outbox store does not renew leases; a short lease would hand a live worker's batch to another replica")
 	}
 }

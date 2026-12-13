@@ -112,6 +112,10 @@ type Querier interface {
 	// Records that the open incidents were moved to the scope of this revision.
 	MarkClusterScopeApplied(ctx context.Context, arg MarkClusterScopeAppliedParams) error
 	ReconcilePlatformIssueDelivery(ctx context.Context, arg ReconcilePlatformIssueDeliveryParams) error
+	// Extends the lease of a row the token still owns while its worker sends it.
+	RenewDeliveryLease(ctx context.Context, arg RenewDeliveryLeaseParams) (int64, error)
+	// Extends the lease of a row the token still owns while its worker sends it.
+	RenewOperatorActivityLease(ctx context.Context, arg RenewOperatorActivityLeaseParams) (int64, error)
 	// Moves an open incident to the verified owner of its cluster. The current
 	// tenant is part of the predicate, so a concurrent rescope cannot be overwritten.
 	RescopeIncident(ctx context.Context, arg RescopeIncidentParams) (LookoutIncident, error)

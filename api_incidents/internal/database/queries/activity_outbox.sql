@@ -32,6 +32,17 @@ WHERE id = sqlc.arg(id)
   AND delivered_at IS NULL
   AND failed_at IS NULL;
 
+-- name: RenewOperatorActivityLease :execrows
+-- Extends the lease of a row the token still owns while its worker sends it.
+UPDATE lookout.operator_activity_outbox
+SET claimed_at = NOW(),
+    updated_at = NOW()
+WHERE id = sqlc.arg(id)
+  AND tenant_id IS NOT DISTINCT FROM sqlc.narg(tenant_id)::uuid
+  AND lease_token = sqlc.arg(lease_token)::uuid
+  AND delivered_at IS NULL
+  AND failed_at IS NULL;
+
 -- name: CompleteOperatorActivity :one
 UPDATE lookout.operator_activity_outbox
 SET delivered_at = NOW(),
