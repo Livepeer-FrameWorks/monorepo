@@ -1220,7 +1220,12 @@ unavailable, a 503 that players retry; from a Mist that reports the headers, its
 passes the playback policy first, so a request the policy refuses (an expired or missing token,
 a disallowed origin) is denied as `policy_denied` instead of being told to retry, and an
 unauthorized viewer does not learn that the stream is starting. A viewer the policy admits gets
-the starting answer, and `USER_NEW` checks the policy again once the source is live.
+the starting answer, and `USER_NEW` checks the policy again once the source is live. Because
+players repeat these requests about once a second, a webhook policy's 2xx or 403 answer to a
+`PLAY_REWRITE` is reused for 30 seconds for the same request (tenant, stream, policy URL, secret
+and context, and every viewer field of the webhook body except its timestamp), in a bounded
+in-process cache per Foghorn. Other statuses and failed calls are not reused. `USER_NEW` never
+reuses an answer, so a media session is always admitted on a fresh call.
 
 The hook is installed by production bootstrap together with the front-door resolvers, and the
 control-replica attestation chain (see "Activation barrier") gates schema-2 issuance on it.

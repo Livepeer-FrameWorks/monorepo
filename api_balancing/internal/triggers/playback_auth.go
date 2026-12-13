@@ -471,16 +471,35 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 	}
 	timeout := time.Duration(timeoutMs) * time.Millisecond
 
+	// The endpoint is tenant-controlled. A source pull that failed admission
+	// is evaluated here as a viewer, so its request URL can still carry the
+	// platform's per-attempt source credential; that never leaves with it.
+	requestURL := control.RedactSourcePullCredential(userNew.GetRequestUrl())
+	viewerToken := mist.ViewerJWT(userNew.GetRequestUrl(), userNew.GetViewerToken())
+
+	var decisionKey string
+	if p.webhookDecisions != nil && playbackWebhookDecisionReuse(ctx) {
+		decisionKey = playbackWebhookDecisionKey(playbackDenyScopeFrom(ctx).tenantID, internalName,
+			policy.GetUrl(), policy.GetSecretPt(), policy.GetContextJson(),
+			userNew.GetStreamName(), userNew.GetSessionId(), userNew.GetHost(), requestURL, viewerToken,
+			userNew.GetConnector(), userNew.GetOrigin(), userNew.GetReferer())
+		if cached, ok := p.webhookDecisions.get(decisionKey); ok {
+			// WebhookLatencyMs stays 0: no call was made for this request.
+			d := &PlaybackDecision{PolicyType: "webhook", Allowed: cached.allowed, Reason: cached.reason, WebhookStatus: cached.status}
+			if !d.Allowed {
+				p.logPlaybackDeny(ctx, internalName, userNew, d.Reason, "")
+			}
+			return d
+		}
+	}
+
 	// Build outbound payload. Customer signs against this exact body.
 	payload := map[string]any{
-		"streamName": userNew.GetStreamName(),
-		"sessionId":  userNew.GetSessionId(),
-		"viewerIp":   userNew.GetHost(),
-		// The endpoint is tenant-controlled. A source pull that failed admission
-		// is evaluated here as a viewer, so its request URL can still carry the
-		// platform's per-attempt source credential; that never leaves with it.
-		"requestUrl":  control.RedactSourcePullCredential(userNew.GetRequestUrl()),
-		"viewerToken": mist.ViewerJWT(userNew.GetRequestUrl(), userNew.GetViewerToken()),
+		"streamName":  userNew.GetStreamName(),
+		"sessionId":   userNew.GetSessionId(),
+		"viewerIp":    userNew.GetHost(),
+		"requestUrl":  requestURL,
+		"viewerToken": viewerToken,
 		"connector":   userNew.GetConnector(),
 		"origin":      userNew.GetOrigin(),
 		"referer":     userNew.GetReferer(),
@@ -500,7 +519,11 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 	mac.Write(body)
 	sig := hex.EncodeToString(mac.Sum(nil))
 
-	httpClient := newPlaybackWebhookClient(timeout, playbackWebhookDestinationPolicy())
+	destinations := playbackWebhookDestinationPolicy()
+	if p.playbackWebhookDestinations != nil {
+		destinations = *p.playbackWebhookDestinations
+	}
+	httpClient := newPlaybackWebhookClient(timeout, destinations)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(cctx, http.MethodPost, policy.GetUrl(), bytes.NewReader(body))
@@ -550,13 +573,21 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 		WebhookStatus:    resp.StatusCode,
 		WebhookLatencyMs: latencyMs,
 	}
+	// Only the customer's own answer is reused: a 2xx allow or a 403 deny.
+	// Other statuses and failures are re-asked on the next request.
 	switch {
 	case resp.StatusCode >= 200 && resp.StatusCode <= 299:
 		d.Allowed = true
+		if decisionKey != "" {
+			p.webhookDecisions.put(decisionKey, playbackWebhookDecision{allowed: true, status: resp.StatusCode})
+		}
 		return d
 	case resp.StatusCode == http.StatusForbidden:
 		p.logPlaybackDeny(ctx, internalName, userNew, "webhook-deny-403", "")
 		d.Reason = "webhook-deny-403"
+		if decisionKey != "" {
+			p.webhookDecisions.put(decisionKey, playbackWebhookDecision{status: resp.StatusCode, reason: d.Reason})
+		}
 		return d
 	default:
 		reason := "webhook-error-status"

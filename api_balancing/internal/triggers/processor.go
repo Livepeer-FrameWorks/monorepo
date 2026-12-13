@@ -50,6 +50,7 @@ import (
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
 	"github.com/google/uuid"
@@ -166,6 +167,12 @@ type Processor struct {
 	signingKeyUse            SigningKeyUseRecorder
 	playbackGrants           PlaybackGrantDelivery
 	playbackAuthorityBus     PlaybackAuthorityBus
+	// playbackWebhookDestinations replaces the process-wide playback webhook
+	// destination policy when set; tests use it to reach a local receiver.
+	playbackWebhookDestinations *restream.DestinationPolicy
+	// webhookDecisions holds customer webhook answers that PLAY_REWRITE
+	// requests reuse; nil disables reuse.
+	webhookDecisions *playbackWebhookDecisionCache
 
 	streamCache        *cache.Cache // Cache stream context (tenant + user)
 	billingCache       *cache.Cache // Cache tenant billing authority independently of stream identity.
@@ -379,6 +386,7 @@ func NewProcessor(logger logging.Logger, commodoreClient *commodore.GRPCClient, 
 		viewerClusterAccess:       control.ClusterServeAccessibleForTenantEnvelope,
 		sendDeactivatePushTargets: control.SendDeactivatePushTargets,
 		marshalAdmissionEffect:    proto.Marshal,
+		webhookDecisions:          newPlaybackWebhookDecisionCache(),
 	}
 
 	p.streamCache = cache.New(cache.Options{
@@ -3173,11 +3181,17 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 // playRewritePolicyError applies the stream's playback policy to a
 // PLAY_REWRITE request of the given kind: nil when it admits, an undecided
 // error when the policy could not be read, or a policy_denied refusal.
+//
+// Players repeat these requests about once a second (stream info polling,
+// retries while a source starts), so a webhook policy's answer for the same
+// request is reused for playbackWebhookDecisionTTL instead of calling the
+// customer on every repeat.
 func (p *Processor) playRewritePolicyError(ctx context.Context, trigger *ipcpb.MistTrigger, playRewrite *ipcpb.ViewerResolveTrigger, internalName string, streamInfo streamContext, kind string) error {
 	viewer := &ipcpb.ViewerConnectTrigger{StreamName: internalName, Host: playRewrite.GetViewerHost(),
 		Connector: playRewrite.GetOutputType(), RequestUrl: playRewrite.GetRequestUrl(),
 		ViewerToken: playRewrite.GetViewerToken(), Origin: playRewrite.Origin, Referer: playRewrite.Referer}
-	decision, policyErr := p.enforcePlaybackPolicy(WithPlaybackDenyNode(ctx, trigger.GetNodeId()), mist.ExtractInternalName(internalName), streamInfo, viewer)
+	policyCtx := withPlaybackWebhookDecisionReuse(WithPlaybackDenyNode(ctx, trigger.GetNodeId()))
+	decision, policyErr := p.enforcePlaybackPolicy(policyCtx, mist.ExtractInternalName(internalName), streamInfo, viewer)
 	if playbackUndecided(policyErr) {
 		return policyErr
 	}

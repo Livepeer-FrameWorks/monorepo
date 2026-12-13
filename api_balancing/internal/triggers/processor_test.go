@@ -1208,6 +1208,7 @@ func newTestProcessor(t *testing.T) *Processor {
 	p := &Processor{
 		logger:              logging.Logger(logrus.New()),
 		viewerClusterAccess: func(_, _, _ string, _ []*clusterpeerpb.TenantClusterPeer) bool { return true },
+		webhookDecisions:    newPlaybackWebhookDecisionCache(),
 	}
 	p.streamCache = cache.New(cache.Options{
 		TTL:                  10 * time.Minute,
