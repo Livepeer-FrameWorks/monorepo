@@ -33,11 +33,11 @@ func TestEphemeralPortRangeIsKernelDefault(t *testing.T) {
 		t.Fatalf("WriteEdgeTemplates: %v", err)
 	}
 
+	// The edge role's compose template and `edge tune` render the range from
+	// node_tuning's defaults (TestHostBaselineWritersMatchNodeTuning).
 	sources := map[string]string{
 		"rendered darwin docker-compose.edge.yml": readFile(t, filepath.Join(tmpDir, "docker-compose.edge.yml")),
-		"edge role compose.yml.j2":                readFile(t, ansibleTemplatePath(t, "compose.yml.j2")),
 		"node_tuning defaults":                    readFile(t, repositoryPath(t, "ansible/collections/ansible_collections/frameworks/infra/roles/node_tuning/defaults/main.yml")),
-		"cli edge tune":                           readFile(t, repositoryPath(t, "cli/cmd/edge.go")),
 	}
 	for name, content := range sources {
 		matches := ephemeralPortRangeValue.FindAllStringSubmatch(content, -1)

@@ -649,7 +649,7 @@ type EdgeNode struct {
 	FoghornTLSServerName string            `yaml:"foghorn_tls_server_name,omitempty"` // TLS certificate name when FoghornAddr entries are IPs or private aliases.
 	TelemetryAddress     string            `yaml:"telemetry_address,omitempty"`       // Optional private IP for the telemetry hostname; avoids publishing private staging services in public DNS.
 	Labels               map[string]string `yaml:"labels,omitempty"`                  // Additional labels
-	ApplyTune            bool              `yaml:"apply_tune,omitempty"`              // Apply sysctl tuning
+	ApplyTune            bool              `yaml:"apply_tune,omitempty"`              // Alias of the managed host policy every manifest edge has: the edge role applies the host baseline and fleet OS policy on every provision
 	RegisterQM           bool              `yaml:"register_qm,omitempty"`             // Register in Quartermaster
 	Mode                 string            `yaml:"mode,omitempty"`                    // Per-node mode override ("container"|"native"; "docker" = deprecated alias)
 	Capabilities         []string          `yaml:"capabilities,omitempty"`            // Per-node capability override

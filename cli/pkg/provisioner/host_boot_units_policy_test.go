@@ -15,29 +15,16 @@ import (
 // failed after every boot. The edge role carries both policies under the
 // tags its drift check and apply run.
 func TestEdgeRoleAppliesHostListenerAndBootUnitPolicies(t *testing.T) {
-	var tasks []map[string]any
-	if err := yaml.Unmarshal([]byte(readRepoFile(t, testRolesDir+"edge/tasks/main.yml")), &tasks); err != nil {
-		t.Fatal(err)
-	}
-	included := map[string][]any{}
-	for _, task := range tasks {
-		include, ok := task["ansible.builtin.include_role"].(map[string]any)
-		if !ok || include["name"] != "frameworks.infra.node_tuning" {
-			continue
-		}
-		from, _ := include["tasks_from"].(string)
-		tags, _ := task["tags"].([]any)
-		included[from] = tags
-	}
+	included := edgeRoleNodeTuningIncludes(t)
 	for _, from := range []string{"resolved.yml", "network_wait_online.yml", "cloud_init_hotplug.yml"} {
-		tags, ok := included[from]
+		inc, ok := included[from]
 		if !ok {
 			t.Errorf("edge role does not include node_tuning %s", from)
 			continue
 		}
 		for _, tag := range edgeCheckTags[:2] {
-			if !slices.Contains(tags, any(tag)) {
-				t.Errorf("edge include of node_tuning %s lacks tag %q (drift check tags %v): %v", from, tag, edgeCheckTags, tags)
+			if !slices.Contains(inc.tags, tag) {
+				t.Errorf("edge include of node_tuning %s lacks tag %q (drift check tags %v): %v", from, tag, edgeCheckTags, inc.tags)
 			}
 		}
 	}

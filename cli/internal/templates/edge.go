@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"frameworks/cli/internal/composelog"
+	"frameworks/cli/internal/hostbaseline"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/maintenance"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -143,8 +144,9 @@ func (v *EdgeVars) SetModeDefaults() {
 // edgeNetworkBlock renders the compose network settings for the edge
 // service: host networking on Linux; on macOS a bridge with the bounded
 // published port set (Mist pins WebRTC to UDP 18203 and SRT to UDP 8889 —
-// single ports, not ranges) plus namespaced sysctls.
-func edgeNetworkBlock(edgeOS string) string {
+// single ports, not ranges) plus namespaced sysctls with node_tuning's
+// values.
+func edgeNetworkBlock(edgeOS string, baseline hostbaseline.Baseline) string {
 	if edgeOS != "darwin" {
 		return "    network_mode: host"
 	}
@@ -157,8 +159,8 @@ func edgeNetworkBlock(edgeOS string) string {
       - "8889:8889/udp"
       - "18203:18203/udp"
     sysctls:
-      net.core.somaxconn: 16384
-      net.ipv4.ip_local_port_range: "32768 60999"
+      net.core.somaxconn: ` + baseline.MustValue("net.core.somaxconn") + `
+      net.ipv4.ip_local_port_range: "` + baseline.MustValue("net.ipv4.ip_local_port_range") + `"
     depends_on:
       edge-tuning:
         condition: service_completed_successfully`
@@ -184,13 +186,14 @@ func edgeAcceleratorBlock(profile string, driDevice, accelDevice bool) string {
 }
 
 // edgeTuningService renders the privileged oneshot that applies the
-// non-namespaced media sysctls inside the Docker Desktop Linux VM on macOS
-// (values mirror ansible roles/node_tuning defaults). On Linux the host
-// node_tuning role owns these, so the block is empty.
-func edgeTuningService(edgeOS string) string {
+// non-namespaced media sysctls inside the Docker Desktop Linux VM on macOS,
+// with node_tuning's values. On Linux the edge host baseline (the edge role,
+// or `frameworks edge tune --write`) owns these, so the block is empty.
+func edgeTuningService(edgeOS string, baseline hostbaseline.Baseline) string {
 	if edgeOS != "darwin" {
 		return ""
 	}
+	v := baseline.MustValue
 	return `  edge-tuning:
     image: busybox:1.37
     container_name: frameworks-edge-tuning
@@ -201,13 +204,13 @@ func edgeTuningService(edgeOS string) string {
       - -c
       - |
         set -x
-        sysctl -w net.core.rmem_max=67108864
-        sysctl -w net.core.wmem_max=67108864
-        sysctl -w net.core.somaxconn=16384
-        sysctl -w net.ipv4.ip_local_port_range="32768 60999"
-        sysctl -w net.ipv4.tcp_notsent_lowat=16384
-        sysctl -w net.core.default_qdisc=fq || true
-        sysctl -w net.ipv4.tcp_congestion_control=bbr || true
+        sysctl -w net.core.rmem_max=` + v("net.core.rmem_max") + `
+        sysctl -w net.core.wmem_max=` + v("net.core.wmem_max") + `
+        sysctl -w net.core.somaxconn=` + v("net.core.somaxconn") + `
+        sysctl -w net.ipv4.ip_local_port_range="` + v("net.ipv4.ip_local_port_range") + `"
+        sysctl -w net.ipv4.tcp_notsent_lowat=` + v("net.ipv4.tcp_notsent_lowat") + `
+        sysctl -w net.core.default_qdisc=` + v("net.core.default_qdisc") + ` || true
+        sysctl -w net.ipv4.tcp_congestion_control=` + v("net.ipv4.tcp_congestion_control") + ` || true
     restart: "no"
 ` + composelog.Block("    ") + `
 `
@@ -420,6 +423,16 @@ func RenderEdgeTemplates(vars EdgeVars) ([]EdgeRenderedFile, error) {
 			{"edge/docker-compose.edge.yml.tmpl", "docker-compose.edge.yml"},
 		}, tplFiles...)
 	}
+	// Only the macOS compose file carries baseline values; a Linux host gets
+	// them from the host baseline.
+	var baseline hostbaseline.Baseline
+	if vars.Mode != "native" && vars.EdgeOS == "darwin" {
+		loaded, err := hostbaseline.Load()
+		if err != nil {
+			return nil, err
+		}
+		baseline = loaded
+	}
 	for _, f := range tplFiles {
 		b, err := edgeFS.ReadFile(f.in)
 		if err != nil {
@@ -446,8 +459,8 @@ func RenderEdgeTemplates(vars EdgeVars) ([]EdgeRenderedFile, error) {
 		content = strings.ReplaceAll(content, "{{MIST_API_PASSWORD}}", vars.MistAPIPassword)
 		content = strings.ReplaceAll(content, "{{EDGE_IMAGE}}", vars.EdgeImage)
 		content = strings.ReplaceAll(content, "{{EDGE_ACCELERATOR_BLOCK}}", edgeAcceleratorBlock(vars.ONNXProfile, vars.ONNXDRIDevice, vars.ONNXAccelDevice))
-		content = strings.ReplaceAll(content, "{{EDGE_NETWORK_BLOCK}}", edgeNetworkBlock(vars.EdgeOS))
-		content = strings.ReplaceAll(content, "{{EDGE_TUNING_SERVICE}}", edgeTuningService(vars.EdgeOS))
+		content = strings.ReplaceAll(content, "{{EDGE_NETWORK_BLOCK}}", edgeNetworkBlock(vars.EdgeOS, baseline))
+		content = strings.ReplaceAll(content, "{{EDGE_TUNING_SERVICE}}", edgeTuningService(vars.EdgeOS, baseline))
 		content = strings.ReplaceAll(content, "{{CONTAINER_LOGGING}}", composelog.Block("    "))
 		content = strings.ReplaceAll(content, "{{CHANDLER_UPSTREAM}}", vars.ChandlerUpstream)
 		content = strings.ReplaceAll(content, "{{TELEMETRY_URL}}", vars.TelemetryURL)

@@ -27,9 +27,9 @@ import (
 // Linux + Darwin hosts. It resolves pinned artifacts for every edge
 // sub-service, renders a one-host inventory, and invokes the
 // frameworks.infra.edge playbook via ansiblerun. Preflight and HTTPS
-// verification stay in Go; sysctl/limits tuning is delegated to the
-// frameworks.infra.node_tuning role (invoked separately by Provision
-// step [2/7] when ApplyTuning is true). config is passed by pointer so
+// verification stay in Go; the role applies the host baseline itself
+// (tasks/host_baseline.yml, node_tuning's tasks), so one check-mode run
+// covers all host state. config is passed by pointer so
 // the generated MistServer API password persists on the caller's struct
 // — subsequent reads of that password (e.g. logging, retry) see the same
 // value.
@@ -203,6 +203,15 @@ func edgeRoleVarsFrom(config *EdgeProvisionConfig, remoteOS, remoteArch string, 
 		darwinDomain = string(DomainSystem)
 	}
 
+	hostPolicy, err := NormalizeHostPolicy(config.HostPolicy)
+	if err != nil {
+		return nil, fmt.Errorf("edge: %w", err)
+	}
+	hostBaseline, err := NormalizeHostBaseline(config.HostBaseline)
+	if err != nil {
+		return nil, fmt.Errorf("edge: %w", err)
+	}
+
 	mistPass, err := ensureEdgeMistPassword(config)
 	if err != nil {
 		return nil, fmt.Errorf("edge: generate MistServer API password: %w", err)
@@ -225,6 +234,9 @@ func edgeRoleVarsFrom(config *EdgeProvisionConfig, remoteOS, remoteArch string, 
 
 	vars := map[string]any{
 		"edge_manage_docker":                false,
+		"edge_host_policy":                  hostPolicy,
+		"edge_host_baseline":                hostBaseline,
+		"edge_keep_local_discovery":         config.KeepLocalDiscovery,
 		"edge_mode":                         mode,
 		"edge_node_id":                      config.NodeID,
 		"edge_cluster_id":                   config.ClusterID,

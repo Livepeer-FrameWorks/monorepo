@@ -20,6 +20,7 @@ import (
 
 	fwcfg "frameworks/cli/internal/config"
 	"frameworks/cli/internal/controlplane"
+	"frameworks/cli/internal/hostbaseline"
 	"frameworks/cli/internal/platformauth"
 	"frameworks/cli/internal/preflight"
 	"frameworks/cli/internal/readiness"
@@ -143,7 +144,7 @@ func newEdgePreflightCmd() *cobra.Command {
 		fmt.Fprintf(out, "\nSummary: %d/%d checks passed\n", okCount, len(results))
 		if okCount < len(results) {
 			ux.PrintNextSteps(out, []ux.NextStep{
-				{Cmd: "frameworks edge tune --write", Why: "Apply recommended sysctl/limits (reboot may be required)."},
+				{Cmd: "sudo frameworks edge tune --write", Why: "Apply the edge host baseline (sysctls, limits, resolver policy); no reboot needed."},
 			})
 			return fmt.Errorf("%d preflight check(s) failed", len(results)-okCount)
 		}
@@ -156,63 +157,100 @@ func newEdgePreflightCmd() *cobra.Command {
 	return cmd
 }
 
-func newEdgeTuneCmd() *cobra.Command {
-	var write bool
-	var sysctlPath string
-	var limitsPath string
-	cmd := &cobra.Command{Use: "tune", Short: "Apply recommended sysctl/limits (requires sudo)", RunE: func(cmd *cobra.Command, args []string) error {
-		out := cmd.OutOrStdout()
-		if runtime.GOOS == "darwin" {
-			ux.Heading(out, "Network tuning on macOS")
-			fmt.Fprintln(out, "  Container mode: the compose stack's edge-tuning oneshot applies the")
-			fmt.Fprintln(out, "  Linux VM sysctls (rmem_max/wmem_max/somaxconn/...) on every 'compose up' —")
-			fmt.Fprintln(out, "  nothing to do here. Native (launchd) mode tuning is manual:")
-			fmt.Fprintln(out, "  - File descriptors: launchctl limit maxfiles 1048576 1048576")
-			fmt.Fprintln(out, "  - Socket buffers: sysctl -w kern.ipc.maxsockbuf=16777216")
-			fmt.Fprintln(out, "  - Listen backlog: sysctl -w kern.ipc.somaxconn=8192")
-			ux.Warn(out, "The native-mode commands require sudo and reset on reboot unless added to /etc/sysctl.conf.")
-			return nil
-		}
-		ux.Heading(out, "Applying edge tuning (sysctl + limits)")
+// edgeTuneDeps are the host interactions of `edge tune`, replaced in tests.
+type edgeTuneDeps struct {
+	goos     string
+	euid     func() int
+	baseline func() (hostbaseline.Baseline, error)
+	plan     func(ctx context.Context, keepLocalDiscovery bool) (provisioner.HostBaselinePlan, error)
+	apply    func(ctx context.Context, keepLocalDiscovery bool) error
+	confirm  func(provisioner.HostBaselinePlan) error
+}
 
-		sysctl := `# Frameworks Edge recommended network tuning
-net.core.rmem_max = 16777216
-net.core.wmem_max = 16777216
-net.core.somaxconn = 8192
-net.ipv4.ip_local_port_range = 32768 60999
-`
-		limits := `# Frameworks Edge recommended file limits
-* soft nofile 1048576
-* hard nofile 1048576
-`
-		if write {
-			if err := os.WriteFile(sysctlPath, []byte(sysctl), 0o644); err != nil {
-				ux.FormatError(cmd.OutOrStdout(), fmt.Errorf("write %s: %w", sysctlPath, err), "re-run with sudo or pick a writable path via --sysctl-path")
-			} else {
-				ux.Success(cmd.OutOrStdout(), fmt.Sprintf("Wrote %s", sysctlPath))
-			}
-			if err := os.WriteFile(limitsPath, []byte(limits), 0o644); err != nil {
-				ux.FormatError(cmd.OutOrStdout(), fmt.Errorf("write %s: %w", limitsPath, err), "re-run with sudo or pick a writable path via --limits-path")
-			} else {
-				ux.Success(cmd.OutOrStdout(), fmt.Sprintf("Wrote %s", limitsPath))
-			}
-			fmt.Fprintln(cmd.OutOrStdout(), "Note: run 'sysctl --system' or reboot to apply sysctl. Relogin to apply limits.")
-			return nil
-		}
-		// Dry run: write to local files for review
-		if err := os.WriteFile("frameworks-edge.sysctl", []byte(sysctl), 0o644); err == nil {
-			fmt.Fprintln(cmd.OutOrStdout(), "Wrote frameworks-edge.sysctl (preview)")
-		}
-		if err := os.WriteFile("frameworks-edge.limits", []byte(limits), 0o644); err == nil {
-			fmt.Fprintln(cmd.OutOrStdout(), "Wrote frameworks-edge.limits (preview)")
-		}
-		fmt.Fprintf(cmd.OutOrStdout(), "To apply system-wide, run with --write (sudo), or manually place files at %s and %s.\n", sysctlPath, limitsPath)
-		return nil
-	}}
-	cmd.Flags().BoolVar(&write, "write", false, "write to system paths (requires sudo)")
-	cmd.Flags().StringVar(&sysctlPath, "sysctl-path", "/etc/sysctl.d/frameworks-edge.conf", "target sysctl path")
-	cmd.Flags().StringVar(&limitsPath, "limits-path", "/etc/security/limits.d/frameworks-edge.conf", "target limits path")
+func newEdgeTuneCmd() *cobra.Command {
+	var write, yes, keepLocalDiscovery bool
+	cmd := &cobra.Command{
+		Use:   "tune",
+		Short: "Show or apply the edge host baseline on this machine (--write requires sudo)",
+		Long: `Show the edge host baseline plan for this machine: node_tuning's sysctl and
+limits files with their exact content, each running sysctl that changes,
+obsolete files of earlier releases, the services restarted (only
+systemd-resolved) and any later sysctl.d file that overrides the baseline.
+
+With --write (as root) it applies the plan after one confirmation: the same
+edge role tasks 'frameworks edge provision' runs, over a local connection.
+Nothing restarts MistServer, Caddy or Helmsman. The fleet OS policy of
+platform-managed hosts (apt, needrestart, snapd) never runs here.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			pool := fwssh.NewPool(30*time.Second, "")
+			ep := provisioner.NewEdgeProvisioner(pool)
+			local := inventory.Host{ExternalIP: "localhost", User: os.Getenv("USER")}
+			return runEdgeTune(cmd, write, keepLocalDiscovery, edgeTuneDeps{
+				goos:     runtime.GOOS,
+				euid:     os.Geteuid,
+				baseline: hostbaseline.Load,
+				plan: func(ctx context.Context, keep bool) (provisioner.HostBaselinePlan, error) {
+					return ep.PlanHostBaseline(ctx, local, keep)
+				},
+				apply:   provisioner.ApplyLocalHostBaseline,
+				confirm: confirmHostBaseline(yes),
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&write, "write", false, "apply the host baseline to this machine (requires sudo)")
+	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "apply without asking for confirmation")
+	cmd.Flags().BoolVar(&keepLocalDiscovery, "keep-local-discovery", false, "keep systemd-resolved's LLMNR and mDNS listeners")
 	return cmd
+}
+
+func runEdgeTune(cmd *cobra.Command, write, keepLocalDiscovery bool, deps edgeTuneDeps) error {
+	out := cmd.OutOrStdout()
+	baseline, err := deps.baseline()
+	if err != nil {
+		return err
+	}
+	if deps.goos == "darwin" {
+		ux.Heading(out, "Network tuning on macOS")
+		fmt.Fprintln(out, "  Container mode: the compose stack's edge-tuning oneshot applies the")
+		fmt.Fprintln(out, "  Linux VM sysctls (node_tuning's rmem_max/wmem_max/somaxconn/...) on every")
+		fmt.Fprintln(out, "  'compose up'; nothing to do here. Native (launchd) mode tuning is manual:")
+		fmt.Fprintf(out, "  - File descriptors: launchctl limit maxfiles %s %s\n", baseline.NoFile(), baseline.NoFile())
+		fmt.Fprintf(out, "  - Socket buffers: sysctl -w kern.ipc.maxsockbuf=%s\n", baseline.MustValue("net.core.rmem_max"))
+		fmt.Fprintf(out, "  - Listen backlog: sysctl -w kern.ipc.somaxconn=%s\n", baseline.MustValue("net.core.somaxconn"))
+		ux.Warn(out, "The native-mode commands require sudo and reset on reboot unless added to /etc/sysctl.conf.")
+		return nil
+	}
+	if deps.goos != "linux" {
+		return fmt.Errorf("edge tune supports Linux and macOS, not %s", deps.goos)
+	}
+	ux.Heading(out, "Edge host baseline")
+	plan, err := deps.plan(cmd.Context(), keepLocalDiscovery)
+	if err != nil {
+		return err
+	}
+	plan.Render(out)
+	if !write {
+		if plan.Changes() {
+			ux.PrintNextSteps(out, []ux.NextStep{{Cmd: "sudo frameworks edge tune --write", Why: "Apply this plan."}})
+		}
+		return nil
+	}
+	if !plan.Changes() {
+		return nil
+	}
+	if deps.euid() != 0 {
+		return fmt.Errorf("applying the host baseline writes /etc/sysctl.d and sets kernel values; re-run as root: sudo frameworks edge tune --write")
+	}
+	if deps.confirm != nil {
+		if err := deps.confirm(plan); err != nil {
+			return err
+		}
+	}
+	if err := deps.apply(cmd.Context(), keepLocalDiscovery); err != nil {
+		return fmt.Errorf("apply host baseline: %w", err)
+	}
+	ux.Success(out, "Host baseline applied; MistServer, Caddy and Helmsman kept running")
+	return nil
 }
 
 func newEdgeInitCmd() *cobra.Command {
@@ -367,6 +405,7 @@ func newEdgeEnrollCmd() *cobra.Command {
 			target = "local"
 		}
 		ux.Heading(out, fmt.Sprintf("Enrolling edge node on %s", target))
+		warnEdgeHostBaselineNotApplied(cmd.Context(), out, sshTarget, sshKey)
 
 		var compose string
 		dir, compose = resolveEdgeComposeContext(cmd.Context(), dir, sshTarget, sshKey)
@@ -394,6 +433,33 @@ func newEdgeEnrollCmd() *cobra.Command {
 	cmd.Flags().StringVar(&sshTarget, "ssh", "", "run remotely on user@host via SSH")
 	cmd.Flags().StringVar(&sshKey, "ssh-key", "", "SSH private key path")
 	return cmd
+}
+
+// warnEdgeHostBaselineNotApplied warns, before an `edge init` stack starts,
+// when the Linux host it runs on lacks the edge host baseline: the stack uses
+// host networking, so the host's sysctls are the edge's. It never blocks the
+// enroll; a host that cannot be read is reported as unknown.
+func warnEdgeHostBaselineNotApplied(ctx context.Context, out io.Writer, sshTarget, sshKey string) {
+	ep := provisioner.NewEdgeProvisioner(fwssh.NewPool(30*time.Second, sshKey))
+	host := inventory.Host{ExternalIP: "localhost", User: os.Getenv("USER")}
+	if strings.TrimSpace(sshTarget) != "" {
+		host = sshTargetToHost(sshTarget)
+	}
+	remoteOS, _, err := ep.DetectRemoteArch(ctx, host)
+	if err != nil || remoteOS != "linux" {
+		return
+	}
+	plan, err := ep.PlanHostBaseline(ctx, host, false)
+	if err != nil {
+		ux.Warn(out, fmt.Sprintf("Could not read the host baseline: %v", err))
+		return
+	}
+	if !plan.Changes() {
+		return
+	}
+	ux.Warn(out, "The edge host baseline is not applied on this host (sysctls, limits, resolver policy):")
+	plan.Render(out)
+	ux.PrintNextSteps(out, []ux.NextStep{{Cmd: "sudo frameworks edge tune --write", Why: "Apply the host baseline on the edge host; it never restarts the edge stack."}})
 }
 
 // parseEdgeServiceStatus extracts per-service up/down state from docker
@@ -772,7 +838,7 @@ func newEdgeProvisionCmd() *cobra.Command {
 	var foghornAddr string
 	var timeout time.Duration
 	var skipPreflight bool
-	var applyTuning bool
+	var hostBaselineFlags edgeHostBaselineFlags
 	var registerNode bool
 	var forceReenroll bool
 	var fetchCert bool
@@ -881,6 +947,10 @@ Multi-node manifest example:
 					NoDrain:                 noDrain,
 					SkipPreflight:           skipPreflight,
 					ForceReenroll:           forceReenroll,
+					// Manifest edges are platform-managed hosts.
+					HostBaseline: func(cfg *provisioner.EdgeProvisionConfig) error {
+						return hostBaselineFlags.configure(cmd, cfg, provisioner.HostPolicyManaged)
+					},
 				})
 			}
 
@@ -1093,13 +1163,21 @@ Multi-node manifest example:
 				MaxTranscodes:   maxTranscodes,
 				StorageBytes:    storageCapacityBytes,
 				SkipPreflight:   skipPreflight,
-				ApplyTuning:     applyTuning,
 				Timeout:         timeout,
 				Version:         version,
 				ONNXProfile:     onnxProfile,
 				DarwinDomain:    darwinDomain,
 				AlreadyEnrolled: enrollment != nil,
 				ForceReenroll:   forceReenroll,
+			}
+			// A platform operator's edge is a managed host; a token-based
+			// provision by anyone else installs on the operator's own machine.
+			hostPolicy := provisioner.HostPolicySelfhosted
+			if cliCtx.Persona == fwcfg.PersonaPlatform {
+				hostPolicy = provisioner.HostPolicyManaged
+			}
+			if err := hostBaselineFlags.configure(cmd, &epConfig, hostPolicy); err != nil {
+				return err
 			}
 			if dryRun && (registerNode || fetchCert) {
 				fmt.Fprintln(cmd.OutOrStdout(), "  dry-run: Quartermaster registration and certificate fetch are skipped")
@@ -1182,7 +1260,7 @@ Multi-node manifest example:
 	cmd.Flags().StringVar(&foghornAddr, "foghorn-addr", "", "Foghorn gRPC address (host:port, or a comma-separated list of the cell's Foghorn instances) for PreRegisterEdge and the rendered FOGHORN_CONTROL_ADDR")
 	cmd.Flags().DurationVar(&timeout, "timeout", 3*time.Minute, "Timeout for HTTPS readiness")
 	cmd.Flags().BoolVar(&skipPreflight, "skip-preflight", false, "Skip preflight checks")
-	cmd.Flags().BoolVar(&applyTuning, "tune", false, "Apply sysctl/limits tuning")
+	hostBaselineFlags.register(cmd)
 	cmd.Flags().BoolVar(&registerNode, "register", false, "Register node in Quartermaster (DNS synced by Navigator reconciler)")
 	cmd.Flags().BoolVar(&forceReenroll, "force-reenroll", false, "Re-enroll an already-provisioned node (requires --enrollment-token; re-renders write-once bootstrap files)")
 	cmd.Flags().BoolVar(&fetchCert, "fetch-cert", false, "Fetch TLS certificate from Navigator (DNS-01 challenge)")
@@ -1224,6 +1302,8 @@ type edgeManifestProvisionOptions struct {
 	NoDrain                 bool
 	SkipPreflight           bool
 	ForceReenroll           bool
+	// HostBaseline sets each node's host baseline fields.
+	HostBaseline func(*provisioner.EdgeProvisionConfig) error
 }
 
 // runEdgeProvisionFromManifest provisions multiple edge nodes from a manifest file
@@ -1336,7 +1416,7 @@ func runEdgeProvisionFromManifest(cmd *cobra.Command, cliCtx fwcfg.Context, opts
 		nodeMode := modeFor(n)
 		nodeTelemetryURL := edgeManifestTelemetryWriteURL(manifest, clusterManifest, clusterID)
 		foghornAddr := edgeManifestNodeFoghornAddr(n, manifest.RootDomain, clusterID)
-		node, err := prepareManifestEdgeNode(cmd, controlCtx, n.SSH, opts.SSHKey, n.Name, nodeDomain, poolDomain, clusterID, n.Region, manifest.Email, token, n.ExternalIP, false, n.ApplyTune, n.RegisterQM, opts.SkipPreflight, opts.Timeout, nodeMode, effectiveVersion, opts.ONNXProfile, foghornAddr, n.FoghornTLSServerName, controlCABundlePEM, nodeTelemetryURL, "", n.TelemetryAddress, n.ResolvedCapabilities(manifest.Capabilities), n.ResolvedBandwidthMbps(manifest.BandwidthMbps), n.ResolvedMaxTranscodes(manifest.MaxTranscodes), n.ResolvedStorageBytes(manifest.StorageBytes), dryRun, opts.ForceReenroll)
+		node, err := prepareManifestEdgeNode(cmd, controlCtx, n.SSH, opts.SSHKey, n.Name, nodeDomain, poolDomain, clusterID, n.Region, manifest.Email, token, n.ExternalIP, false, n.RegisterQM, opts.SkipPreflight, opts.Timeout, nodeMode, effectiveVersion, opts.ONNXProfile, foghornAddr, n.FoghornTLSServerName, controlCABundlePEM, nodeTelemetryURL, "", n.TelemetryAddress, n.ResolvedCapabilities(manifest.Capabilities), n.ResolvedBandwidthMbps(manifest.BandwidthMbps), n.ResolvedMaxTranscodes(manifest.MaxTranscodes), n.ResolvedStorageBytes(manifest.StorageBytes), dryRun, opts.ForceReenroll, opts.HostBaseline)
 		if err != nil {
 			fmt.Fprintf(cmd.OutOrStdout(), "[%s] FAILED: %v\n", n.Name, err)
 			prepareFailures = append(prepareFailures, edgeRolloutResult{Name: n.Name, Err: err})
@@ -1691,7 +1771,7 @@ func populateEdgePreRegistration(ctx context.Context, cmd *cobra.Command, cliCtx
 // canonical IP from the manifest's hosts inventory; it bypasses the remote
 // ifconfig.me probe in both the preregistration and Quartermaster
 // registration paths.
-func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget, sshKey, nodeName, nodeDomain, poolDomain, clusterID, region, email, enrollmentToken, knownExternalIP string, fetchCert, applyTuning, registerNode, skipPreflight bool, timeout time.Duration, mode, version, onnxProfile, foghornGRPCAddr, foghornGRPCTLSServerName, caBundlePEM, telemetryURL, telemetryToken, telemetryAddress string, capabilities []string, bandwidthMbps, maxTranscodes int, storageCapacityBytes uint64, dryRun, forceReenroll bool) (edgeRolloutNode, error) {
+func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget, sshKey, nodeName, nodeDomain, poolDomain, clusterID, region, email, enrollmentToken, knownExternalIP string, fetchCert, registerNode, skipPreflight bool, timeout time.Duration, mode, version, onnxProfile, foghornGRPCAddr, foghornGRPCTLSServerName, caBundlePEM, telemetryURL, telemetryToken, telemetryAddress string, capabilities []string, bandwidthMbps, maxTranscodes int, storageCapacityBytes uint64, dryRun, forceReenroll bool, hostBaseline func(*provisioner.EdgeProvisionConfig) error) (edgeRolloutNode, error) {
 	// Already-enrolled detection: reuse the identity a completed install
 	// left on the host instead of re-running PreRegisterEdge (Foghorn
 	// resolves enrolled nodes by fingerprint; a re-presented token only
@@ -1807,13 +1887,18 @@ func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget
 		MaxTranscodes:            maxTranscodes,
 		StorageBytes:             storageCapacityBytes,
 		SkipPreflight:            skipPreflight,
-		ApplyTuning:              applyTuning,
 		Timeout:                  timeout,
 		Version:                  version,
 		ONNXProfile:              onnxProfile,
 		DryRun:                   dryRun,
 		AlreadyEnrolled:          enrollment != nil,
 		ForceReenroll:            forceReenroll,
+		HostPolicy:               provisioner.HostPolicyManaged,
+	}
+	if hostBaseline != nil {
+		if err := hostBaseline(&config); err != nil {
+			return edgeRolloutNode{}, err
+		}
 	}
 	if registerNode || fetchCert {
 		config.BeforeInstall = func(ctx context.Context, cfg *provisioner.EdgeProvisionConfig) error {

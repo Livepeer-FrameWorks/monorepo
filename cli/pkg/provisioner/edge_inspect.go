@@ -58,20 +58,42 @@ type EdgeInspection struct {
 	// PendingRestart is true when applying installs a unit or env change
 	// that takes effect at the service's next start.
 	PendingRestart bool
+	// HostBaselineOnly is true when every change is part of the host
+	// baseline (node_tuning's sysctls, limits, resolver policy, obsolete
+	// files and fleet OS policy, or the macOS edge-tuning oneshot).
+	HostBaselineOnly bool
 	// ChangedTasks names the tasks and handlers that reported a change.
 	ChangedTasks []string
+}
+
+// edgeHostBaselineReports are the changed results of the host baseline that
+// do not carry the node_tuning task prefix: the runtime drift probe and the
+// macOS edge-tuning oneshot drift (roles node_tuning and edge).
+var edgeHostBaselineReports = []string{
+	"Report host baseline runtime drift",
+	"Report edge host tuning drift",
+}
+
+// isHostBaselineTask reports whether a changed task belongs to the host
+// baseline: every node_tuning task and handler is named "Node_tuning | ...".
+func isHostBaselineTask(task string) bool {
+	return strings.HasPrefix(task, "Node_tuning | ") || slices.Contains(edgeHostBaselineReports, task)
 }
 
 // ClassifyEdgeChanges builds the verdict from the changed task names of a
 // check-mode run.
 func ClassifyEdgeChanges(changedTasks []string) EdgeInspection {
 	inspection := EdgeInspection{Changed: len(changedTasks) > 0, ChangedTasks: slices.Clone(changedTasks)}
+	inspection.HostBaselineOnly = inspection.Changed
 	for _, task := range changedTasks {
 		if slices.Contains(edgeInterruptingReports, task) {
 			inspection.Interrupting = true
 		}
 		if slices.Contains(edgePendingRestartReports, task) {
 			inspection.PendingRestart = true
+		}
+		if !isHostBaselineTask(task) {
+			inspection.HostBaselineOnly = false
 		}
 	}
 	return inspection
@@ -82,6 +104,8 @@ func (i EdgeInspection) Summary() string {
 	switch {
 	case !i.Changed:
 		return "in sync (no changes)"
+	case i.HostBaselineOnly && !i.Interrupting:
+		return fmt.Sprintf("host baseline drift only: %d change(s); applies without interrupting media (no drain, no MistServer/Caddy/Helmsman restart, no container recreate)", len(i.ChangedTasks))
 	case i.Interrupting:
 		return fmt.Sprintf("drift: %d change(s); applying restarts media services", len(i.ChangedTasks))
 	case i.PendingRestart:

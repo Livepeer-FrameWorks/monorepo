@@ -69,9 +69,23 @@ type EdgeProvisionConfig struct {
 	StorageBytes             uint64
 
 	SkipPreflight bool
-	ApplyTuning   bool
 	FetchCert     bool
 	DryRun        bool
+
+	// HostPolicy is HostPolicyManaged or HostPolicySelfhosted (empty is
+	// selfhosted). The edge role applies the host baseline on every run;
+	// a managed host also gets the fleet OS policy, a self-hosted host is
+	// shown the plan and asked first (ConfirmHostBaseline).
+	HostPolicy string
+	// HostBaseline is HostBaselineApply (default) or HostBaselineCheck, which
+	// leaves the host baseline unchanged and only reports it.
+	HostBaseline string
+	// KeepLocalDiscovery keeps systemd-resolved's LLMNR and mDNS.
+	KeepLocalDiscovery bool
+	// ConfirmHostBaseline is asked before a self-hosted host's baseline
+	// changes, with the plan; nil means no prompt (--yes). It returns an
+	// error to stop the provision.
+	ConfirmHostBaseline func(HostBaselinePlan) error
 
 	// AlreadyEnrolled marks a node whose prior provision completed: identity
 	// comes from the remote install and no enrollment token is needed —
@@ -142,7 +156,8 @@ func (c *EdgeProvisionConfig) requireEnrollmentToken() error {
 // Provision runs the edge pipeline. Steps:
 //
 //	[1] preflight (direct SSH probes — kept Go-side for fast-fail messages)
-//	[2] tuning   (frameworks.infra.node_tuning role, profile=edge)
+//	[2] host baseline plan (applied by the edge role; a self-hosted host
+//	    confirms it first)
 //	[3] registration / enrollment hook (after host readiness, before install)
 //	[4] certs   (post-enrollment via ConfigSeed — no-op here)
 //	[5-6] install + start (frameworks.infra.edge role, mode + OS aware)
@@ -214,20 +229,8 @@ func (e *EdgeProvisioner) provision(ctx context.Context, host inventory.Host, co
 		fmt.Println("[1/7] Skipping preflight checks")
 	}
 
-	switch {
-	case remoteOS == "darwin" && config.ApplyTuning:
-		fmt.Println("[2/7] Skipping OS tuning (macOS)")
-	case config.ApplyTuning:
-		if config.DryRun {
-			fmt.Println("[2/7] Checking OS tuning (node_tuning role, profile=edge)...")
-		} else {
-			fmt.Println("[2/7] Applying OS tuning (node_tuning role, profile=edge)...")
-		}
-		if err := runNodeTuningRole(ctx, e.sshPool, host, "edge", config.DryRun); err != nil {
-			return EdgeInspection{}, fmt.Errorf("node tuning failed: %w", err)
-		}
-	default:
-		fmt.Println("[2/7] Skipping OS tuning")
+	if err := e.prepareHostBaseline(ctx, host, &config, remoteOS); err != nil {
+		return EdgeInspection{}, err
 	}
 
 	if config.BeforeInstall != nil {

@@ -227,6 +227,30 @@ func TestEdgeRolloutDrainsAroundRestartingApply(t *testing.T) {
 	}
 }
 
+// A node whose only drift is the host baseline (a stale sysctl drop-in, a
+// correct file never loaded, obsolete files, the resolver policy) is applied
+// without a drain, and its plan says the apply does not interrupt media.
+func TestEdgeRolloutAppliesHostBaselineDriftWithoutDrain(t *testing.T) {
+	log := &rolloutLog{}
+	baseline, _ := liveNode(log, "baseline", provisioner.ClassifyEdgeChanges([]string{
+		"Node_tuning | remove obsolete host files",
+		"Node_tuning | write core sysctl baseline",
+		"Report host baseline runtime drift",
+		"Node_tuning | restart active resolver",
+	}))
+	var out strings.Builder
+	results := runEdgeRollout(context.Background(), &out, []edgeRolloutNode{baseline}, 1, false)
+
+	prechecksThen(t, log.snapshot(), []string{"baseline:inspect"}, []string{"baseline:apply"})
+	if results[0].Action != edgeActionApply || results[0].Err != nil {
+		t.Fatalf("baseline node = %s, %v; want apply", results[0].Action, results[0].Err)
+	}
+	if !strings.Contains(out.String(), "[baseline] plan: apply — host baseline drift only") ||
+		!strings.Contains(out.String(), "applies without interrupting media") {
+		t.Fatalf("plan text does not say the host baseline applies without interrupting media:\n%s", out.String())
+	}
+}
+
 // --no-drain applies a restarting change in place: the only edge of a cluster
 // has nowhere to move its sessions, so a drain would wait out its deadline.
 func TestEdgeRolloutNoDrainAppliesRestartingChangeInPlace(t *testing.T) {

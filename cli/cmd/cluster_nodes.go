@@ -73,19 +73,19 @@ not direct node lifecycle changes.`,
 
 func newClusterNodesAddCmd() *cobra.Command {
 	var (
-		clusterID     string
-		nodeName      string
-		sshTarget     string
-		sshKey        string
-		mode          string
-		email         string
-		version       string
-		tokenTTL      string
-		timeout       time.Duration
-		applyTuning   bool
-		skipPreflight bool
-		skipProbe     bool
-		forceReapply  bool
+		clusterID         string
+		nodeName          string
+		sshTarget         string
+		sshKey            string
+		mode              string
+		email             string
+		version           string
+		tokenTTL          string
+		timeout           time.Duration
+		hostBaselineFlags edgeHostBaselineFlags
+		skipPreflight     bool
+		skipProbe         bool
+		forceReapply      bool
 	)
 
 	cmd := &cobra.Command{
@@ -160,13 +160,16 @@ it into the existing edge deploy pipeline, and never prints the token.`,
 
 			ux.Heading(cmd.OutOrStdout(), fmt.Sprintf("Adding edge node to cluster %s", clusterID))
 			cfg := deployConfig{
-				clusterID:          clusterID,
-				nodeName:           nodeName,
-				sshTarget:          sshTarget,
-				sshKey:             sshKey,
-				mode:               mode,
-				email:              email,
-				applyTuning:        applyTuning,
+				clusterID: clusterID,
+				nodeName:  nodeName,
+				sshTarget: sshTarget,
+				sshKey:    sshKey,
+				mode:      mode,
+				email:     email,
+				// Nodes a platform operator adds are platform-managed hosts.
+				configureHostBaseline: func(cfg *provisioner.EdgeProvisionConfig) error {
+					return hostBaselineFlags.configure(cmd, cfg, provisioner.HostPolicyManaged)
+				},
 				skipPreflight:      skipPreflight,
 				version:            installVersion,
 				timeout:            timeout,
@@ -209,7 +212,7 @@ it into the existing edge deploy pipeline, and never prints the token.`,
 	cmd.Flags().StringVar(&version, "version", "stable", "platform version for binary resolution")
 	cmd.Flags().StringVar(&tokenTTL, "token-ttl", "5m", "short-lived enrollment token TTL")
 	cmd.Flags().DurationVar(&timeout, "timeout", 3*time.Minute, "HTTPS verification timeout")
-	cmd.Flags().BoolVar(&applyTuning, "tune", true, "apply sysctl/limits tuning")
+	hostBaselineFlags.register(cmd)
 	cmd.Flags().BoolVar(&skipPreflight, "skip-preflight", false, "skip deploy preflight checks")
 	cmd.Flags().BoolVar(&skipProbe, "skip-probe", false, "skip the existing-edge state probe")
 	cmd.Flags().BoolVar(&forceReapply, "force-reapply", false, "allow deployment over an existing detected edge stack")

@@ -22,26 +22,26 @@ import (
 
 func newEdgeDeployCmd() *cobra.Command {
 	var (
-		clusterID        string
-		clusterName      string
-		controlClusterID string
-		nodeName         string
-		enrollmentToken  string
-		foghornAddr      string
-		sshTarget        string
-		sshKey           string
-		mode             string
-		email            string
-		applyTuning      bool
-		skipPreflight    bool
-		version          string
-		onnxProfile      string
-		timeout          time.Duration
-		tokenTTL         string
-		capabilities     []string
-		bandwidthMbps    int
-		maxTranscodes    int
-		storageBytes     uint64
+		clusterID         string
+		clusterName       string
+		controlClusterID  string
+		nodeName          string
+		enrollmentToken   string
+		foghornAddr       string
+		sshTarget         string
+		sshKey            string
+		mode              string
+		email             string
+		hostBaselineFlags edgeHostBaselineFlags
+		skipPreflight     bool
+		version           string
+		onnxProfile       string
+		timeout           time.Duration
+		tokenTTL          string
+		capabilities      []string
+		bandwidthMbps     int
+		maxTranscodes     int
+		storageBytes      uint64
 	)
 
 	cmd := &cobra.Command{
@@ -107,18 +107,20 @@ Mode B — Pre-existing token (no login needed):
 			)
 
 			deployCfg := deployConfig{
-				clusterID:          clusterID,
-				clusterName:        clusterName,
-				controlClusterID:   controlClusterID,
-				nodeName:           nodeName,
-				enrollmentToken:    enrollmentToken,
-				foghornAddr:        foghornAddr,
-				sshTarget:          sshTarget,
-				sshKey:             sshKey,
-				mode:               mode,
-				modeExplicit:       cmd.Flags().Changed("mode"),
-				email:              email,
-				applyTuning:        applyTuning,
+				clusterID:        clusterID,
+				clusterName:      clusterName,
+				controlClusterID: controlClusterID,
+				nodeName:         nodeName,
+				enrollmentToken:  enrollmentToken,
+				foghornAddr:      foghornAddr,
+				sshTarget:        sshTarget,
+				sshKey:           sshKey,
+				mode:             mode,
+				modeExplicit:     cmd.Flags().Changed("mode"),
+				email:            email,
+				configureHostBaseline: func(cfg *provisioner.EdgeProvisionConfig) error {
+					return hostBaselineFlags.configure(cmd, cfg, provisioner.HostPolicySelfhosted)
+				},
 				skipPreflight:      skipPreflight,
 				version:            version,
 				onnxProfile:        onnxProfile,
@@ -179,7 +181,7 @@ Mode B — Pre-existing token (no login needed):
 	cmd.Flags().StringVar(&sshKey, "ssh-key", "", "SSH private key path")
 	cmd.Flags().StringVar(&mode, "mode", "container", "deployment mode: container (single edge image) or native; 'docker' is a deprecated alias for container. Local (no --ssh) deploys default to native unless --mode is passed explicitly")
 	cmd.Flags().StringVar(&email, "email", "", "ACME email for TLS certificates")
-	cmd.Flags().BoolVar(&applyTuning, "tune", true, "apply sysctl/limits tuning")
+	hostBaselineFlags.register(cmd)
 	cmd.Flags().BoolVar(&skipPreflight, "skip-preflight", false, "skip preflight checks")
 	cmd.Flags().StringVar(&version, "version", "", "platform version for binary resolution")
 	cmd.Flags().StringVar(&onnxProfile, "onnx-profile", "auto", "MistServer ONNX profile: auto, cpu, coreml, cuda, tensorrt, or openvino")
@@ -193,30 +195,32 @@ Mode B — Pre-existing token (no login needed):
 }
 
 type deployConfig struct {
-	receipt            *edgeDeployReceipt
-	receiptPath        string
-	clusterID          string
-	clusterName        string
-	controlClusterID   string
-	nodeName           string
-	enrollmentToken    string
-	foghornAddr        string
-	sshTarget          string
-	sshKey             string
-	mode               string
-	modeExplicit       bool // --mode was passed; local deploys otherwise default to native
-	email              string
-	applyTuning        bool
-	skipPreflight      bool
-	version            string
-	onnxProfile        string
-	timeout            time.Duration
-	enrollmentTokenTTL string
-	capabilities       []string
-	bandwidthMbps      int
-	capacitySet        bool
-	maxTranscodes      int
-	storageBytes       uint64
+	receipt          *edgeDeployReceipt
+	receiptPath      string
+	clusterID        string
+	clusterName      string
+	controlClusterID string
+	nodeName         string
+	enrollmentToken  string
+	foghornAddr      string
+	sshTarget        string
+	sshKey           string
+	mode             string
+	modeExplicit     bool // --mode was passed; local deploys otherwise default to native
+	email            string
+	// configureHostBaseline sets the host baseline fields of the provision
+	// (host policy, --host-baseline, confirmation).
+	configureHostBaseline func(*provisioner.EdgeProvisionConfig) error
+	skipPreflight         bool
+	version               string
+	onnxProfile           string
+	timeout               time.Duration
+	enrollmentTokenTTL    string
+	capabilities          []string
+	bandwidthMbps         int
+	capacitySet           bool
+	maxTranscodes         int
+	storageBytes          uint64
 }
 
 // deployWithToken runs Mode B and populates nodeID / domain /
@@ -481,13 +485,17 @@ func deployViaSSH(ctx context.Context, cmd *cobra.Command, cfg deployConfig, res
 		MaxTranscodes:   cfg.maxTranscodes,
 		StorageBytes:    cfg.storageBytes,
 		SkipPreflight:   cfg.skipPreflight,
-		ApplyTuning:     cfg.applyTuning,
 		Timeout:         cfg.timeout,
 		Version:         cfg.version,
 		ONNXProfile:     cfg.onnxProfile,
 	}
 	if err := applyEdgeDeployTelemetryConfig(&epConfig, resp); err != nil {
 		return err
+	}
+	if cfg.configureHostBaseline != nil {
+		if err := cfg.configureHostBaseline(&epConfig); err != nil {
+			return err
+		}
 	}
 
 	ep := provisioner.NewEdgeProvisioner(pool)
@@ -540,7 +548,6 @@ func deployLocal(ctx context.Context, cmd *cobra.Command, cfg deployConfig, resp
 		MaxTranscodes:   cfg.maxTranscodes,
 		StorageBytes:    cfg.storageBytes,
 		SkipPreflight:   cfg.skipPreflight,
-		ApplyTuning:     cfg.applyTuning,
 		Timeout:         cfg.timeout,
 		Version:         cfg.version,
 		ONNXProfile:     cfg.onnxProfile,
@@ -548,6 +555,11 @@ func deployLocal(ctx context.Context, cmd *cobra.Command, cfg deployConfig, resp
 	}
 	if err := applyEdgeDeployTelemetryConfig(&epConfig, resp); err != nil {
 		return err
+	}
+	if cfg.configureHostBaseline != nil {
+		if err := cfg.configureHostBaseline(&epConfig); err != nil {
+			return err
+		}
 	}
 
 	pool := fwssh.NewPool(30*time.Second, "")
