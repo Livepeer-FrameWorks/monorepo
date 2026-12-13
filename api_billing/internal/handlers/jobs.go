@@ -567,6 +567,7 @@ func (jm *JobManager) Start(workers *fwserver.Workers) {
 	workers.Go(jm.runFundedFreeSweep)
 	workers.Go(jm.runExhaustedPrepaidSweep)
 	workers.Go(jm.runPrepaidPaymentNotices)
+	workers.Go(jm.runVerificationReminders)
 	workers.Go(jm.runAutomaticTopups)
 
 	// Keep ECB reference rates current for presentment-currency conversions.

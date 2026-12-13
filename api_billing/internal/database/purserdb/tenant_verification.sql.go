@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const cardFingerprintVerifiesAnotherFreeTenant = `-- name: CardFingerprintVerifiesAnotherFreeTenant :one
@@ -39,6 +41,27 @@ func (q *Queries) CardFingerprintVerifiesAnotherFreeTenant(ctx context.Context, 
 	var blocked bool
 	err := row.Scan(&blocked)
 	return blocked, err
+}
+
+const claimVerificationReminder = `-- name: ClaimVerificationReminder :execrows
+INSERT INTO purser.tenant_verifications (tenant_id, reminder_sent_at)
+VALUES ($1::uuid, NOW())
+ON CONFLICT (tenant_id) DO UPDATE
+SET reminder_sent_at = NOW(), updated_at = NOW()
+WHERE purser.tenant_verifications.tenant_id = $1::uuid
+  AND purser.tenant_verifications.status = 'unverified'
+  AND purser.tenant_verifications.reminder_sent_at IS NULL
+  AND NOT purser.tenant_verifications.operator_hold
+`
+
+// Claims the tenant's one reminder before it is sent, so a crash never sends
+// it twice.
+func (q *Queries) ClaimVerificationReminder(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimVerificationReminder, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const enqueueTenantVerificationRefresh = `-- name: EnqueueTenantVerificationRefresh :exec
@@ -163,6 +186,45 @@ func (q *Queries) ListTenantVerificationEvents(ctx context.Context, arg ListTena
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVerificationRemindersDue = `-- name: ListVerificationRemindersDue :many
+SELECT ts.tenant_id::text AS tenant_id
+FROM purser.tenant_subscriptions ts
+LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = ts.tenant_id
+WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
+  AND ts.created_at > NOW() - INTERVAL '14 days'
+  AND ts.status <> 'cancelled'
+  AND (tv.tenant_id IS NULL OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
+  AND EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = ts.tenant_id)
+ORDER BY ts.created_at ASC, ts.tenant_id ASC
+LIMIT 50
+`
+
+// Tenants that signed up between one and fourteen days ago, are still
+// unverified, have ingested (any usage record), and were not reminded yet.
+// The sweep spans tenants by design; each claim below is per tenant.
+func (q *Queries) ListVerificationRemindersDue(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listVerificationRemindersDue)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var tenant_id string
+		if err := rows.Scan(&tenant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tenant_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

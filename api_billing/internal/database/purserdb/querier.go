@@ -119,6 +119,9 @@ type Querier interface {
 	ClaimPrepaidPaymentNotice(ctx context.Context, arg ClaimPrepaidPaymentNoticeParams) (int64, error)
 	ClaimProviderWebhooks(ctx context.Context, arg ClaimProviderWebhooksParams) ([]ClaimProviderWebhooksRow, error)
 	ClaimSubmittingX402Intent(ctx context.Context, id string) (int64, error)
+	// Claims the tenant's one reminder before it is sent, so a crash never sends
+	// it twice.
+	ClaimVerificationReminder(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	ClaimWebhookEvent(ctx context.Context, arg ClaimWebhookEventParams) (ClaimWebhookEventRow, error)
 	ClaimX402Mutation(ctx context.Context, arg ClaimX402MutationParams) (int64, error)
 	ClaimX402PaymentQuote(ctx context.Context, arg ClaimX402PaymentQuoteParams) (int64, error)
@@ -919,6 +922,10 @@ type Querier interface {
 	ListUnresolvedMollieNativeCheckouts(ctx context.Context, tenantID string) ([]string, error)
 	ListUsageAggregates(ctx context.Context, arg ListUsageAggregatesParams) ([]ListUsageAggregatesRow, error)
 	ListUsageRecords(ctx context.Context, arg ListUsageRecordsParams) ([]ListUsageRecordsRow, error)
+	// Tenants that signed up between one and fourteen days ago, are still
+	// unverified, have ingested (any usage record), and were not reminded yet.
+	// The sweep spans tenants by design; each claim below is per tenant.
+	ListVerificationRemindersDue(ctx context.Context) ([]string, error)
 	ListX402QuoteMetrics(ctx context.Context) ([]ListX402QuoteMetricsRow, error)
 	// granted_base_price and waive_usage come from an operator grant in force.
 	LoadActiveEffectiveTier(ctx context.Context, tenantID string) (LoadActiveEffectiveTierRow, error)

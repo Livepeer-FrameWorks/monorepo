@@ -4924,6 +4924,9 @@ CREATE TABLE IF NOT EXISTS purser.tenant_verifications (
     -- The last card verification attempt that did not verify the tenant.
     last_refusal TEXT CHECK (last_refusal IS NULL OR last_refusal IN ('duplicate_card', 'operator_hold', 'card_unavailable')),
     last_refusal_at TIMESTAMPTZ,
+    -- When the one reminder to verify was sent to an unverified tenant that
+    -- had ingested by its first day.
+    reminder_sent_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

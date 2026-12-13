@@ -50,6 +50,11 @@ var billingEmailMetaByName = map[string]billingEmailMeta{
 		Eyebrow:   "Payment reminder",
 		Title:     "Your invoice is overdue",
 	},
+	"verification_reminder": {
+		Preheader: "Your streams are working, but only you can watch them.",
+		Eyebrow:   "Account setup",
+		Title:     "Verify your account to go public",
+	},
 	"account_suspended": {
 		Preheader: "Your FrameWorks account needs a balance top-up.",
 		Eyebrow:   "Account notice",
@@ -212,6 +217,12 @@ var billingEmailTemplates = map[string]string{
 <div style="margin:20px 0; padding:13px 15px; border-left:3px solid #a66b16; background:#fff8e8; color:#6f4a16; font-size:14px; line-height:22px;"><strong>Invoice {{.InvoiceID}}</strong><br>Amount due: {{money .Amount}} {{.Currency}}{{if .FX.UnitsPerEUR}}<br>Invoice EUR total: {{.FX.EURAmount}} EUR at {{.FX.UnitsPerEUR}} {{.Currency}} per EUR (ECB reference rate of {{.FX.ReferenceDate}}){{end}}<br>Overdue by {{.DaysPastDue}} days</div>
 <p style="margin:0; color:#24283b; font-size:15px; line-height:23px;">Please make payment to avoid service interruption.</p>
 {{template "action" (action .LoginURL "Pay now")}}`,
+
+	"verification_reminder": `
+<p style="margin:0 0 16px; color:#24283b; font-size:15px; line-height:23px;">{{if .TenantName}}Hello {{.TenantName}},{{else}}Hello,{{end}}</p>
+<p style="margin:0 0 16px; color:#24283b; font-size:15px; line-height:23px;">Your streams work, but only you can watch them until you verify: in your dashboard they play as a preview, and viewers of your public links see that the stream isn't public yet.</p>
+<p style="margin:0 0 18px; color:#24283b; font-size:15px; line-height:23px;">Add a card (no charge) or top up any amount to turn on public playback, restreaming and the full free tier. We only charge if you upgrade or choose pay-as-you-go. One free account per card. This keeps free streaming available by stopping abuse.</p>
+{{template "action" (action .LoginURL "Verify now")}}`,
 
 	"account_suspended": `
 <p style="margin:0 0 16px; color:#24283b; font-size:15px; line-height:23px;">{{if .TenantName}}Hello {{.TenantName}},{{else}}Hello,{{end}}</p>

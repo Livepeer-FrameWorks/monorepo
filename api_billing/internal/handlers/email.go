@@ -481,6 +481,23 @@ func (es *EmailService) SendAccountSuspendedEmail(tenantEmail, tenantName string
 	return es.sendEmail(tenantEmail, subject, body)
 }
 
+// SendVerificationReminderEmail reminds the owner of an unverified tenant
+// that has ingested that its streams are previews until it verifies.
+func (es *EmailService) SendVerificationReminderEmail(tenantEmail, tenantName string) error {
+	if !es.IsConfigured() {
+		es.logger.Warn("Email service not configured, skipping verification reminder email")
+		return nil
+	}
+	body, err := es.renderTemplate("verification_reminder", EmailData{
+		TenantName: tenantName,
+		LoginURL:   strings.TrimRight(strings.TrimSpace(appconfig.Runtime().WebAppURL), "/") + "/account/verify",
+	})
+	if err != nil {
+		return fmt.Errorf("failed to render verification reminder template: %w", err)
+	}
+	return es.sendEmail(tenantEmail, "Verify your FrameWorks account to make your streams public", body)
+}
+
 // sendEmail sends an email via SMTP
 func (es *EmailService) sendEmail(to, subject, body string) error {
 	sender := emailpkg.NewSender(emailpkg.Config{

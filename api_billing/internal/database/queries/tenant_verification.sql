@@ -71,3 +71,30 @@ VALUES (sqlc.arg(tenant_id)::text::uuid, sqlc.arg(outcome), NULLIF(sqlc.arg(meth
 
 -- name: EnqueueTenantVerificationRefresh :exec
 SELECT purser.enqueue_media_authority_refresh(sqlc.arg(tenant_id)::text::uuid, 'tenant_verification_changed');
+
+-- name: ListVerificationRemindersDue :many
+-- Tenants that signed up between one and fourteen days ago, are still
+-- unverified, have ingested (any usage record), and were not reminded yet.
+-- The sweep spans tenants by design; each claim below is per tenant.
+SELECT ts.tenant_id::text AS tenant_id
+FROM purser.tenant_subscriptions ts
+LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = ts.tenant_id
+WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
+  AND ts.created_at > NOW() - INTERVAL '14 days'
+  AND ts.status <> 'cancelled'
+  AND (tv.tenant_id IS NULL OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
+  AND EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = ts.tenant_id)
+ORDER BY ts.created_at ASC, ts.tenant_id ASC
+LIMIT 50;
+
+-- name: ClaimVerificationReminder :execrows
+-- Claims the tenant's one reminder before it is sent, so a crash never sends
+-- it twice.
+INSERT INTO purser.tenant_verifications (tenant_id, reminder_sent_at)
+VALUES (sqlc.arg(tenant_id)::uuid, NOW())
+ON CONFLICT (tenant_id) DO UPDATE
+SET reminder_sent_at = NOW(), updated_at = NOW()
+WHERE purser.tenant_verifications.tenant_id = sqlc.arg(tenant_id)::uuid
+  AND purser.tenant_verifications.status = 'unverified'
+  AND purser.tenant_verifications.reminder_sent_at IS NULL
+  AND NOT purser.tenant_verifications.operator_hold;
