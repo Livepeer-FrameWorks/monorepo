@@ -376,7 +376,7 @@ func localBillingStatus(tenant localauthority.TenantSnapshot) *BillingStatus {
 		return &BillingStatus{State: BillingStatusUnavailable}
 	}
 	payload := tenant.Authority
-	status := &BillingStatus{TenantID: payload.GetTenantId(), BillingModel: localBillingModel(payload.GetBillingModel())}
+	status := &BillingStatus{TenantID: payload.GetTenantId(), BillingModel: localBillingModel(payload.GetBillingModel()), AccountUnverified: payload.GetAccountUnverified()}
 	if payload.GetLifecycle() != mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE {
 		status.State = BillingStatusDenied
 		status.DeniedReason = payload.GetDecisionReason()

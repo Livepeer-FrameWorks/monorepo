@@ -31,6 +31,7 @@ func getBillingStatus(ctx context.Context, internalName, tenantID string) *trigg
 			BillingModel:      resp.BillingModel,
 			IsSuspended:       resp.IsSuspended,
 			IsBalanceNegative: resp.IsBalanceNegative,
+			AccountUnverified: resp.GetAccountUnverified(),
 			FromCache:         false,
 			State:             triggers.BillingStatusHealthy,
 		}

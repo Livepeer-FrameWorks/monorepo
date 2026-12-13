@@ -58,6 +58,9 @@ func DescribeMediaSource(pair localauthority.PlacementPair, secrets MediaSourceS
 			if !secret.GetSourceEnabled() || secret.GetSourceUri() == "" {
 				return MediaSourceDescriptor{}, errors.New("pull source is disabled")
 			}
+			if pair.Tenant.Authority.GetAccountUnverified() {
+				return MediaSourceDescriptor{}, errors.New("pull source waits for account verification")
+			}
 			d.SourceURI = secret.GetSourceUri()
 			d.AllowedClusters = slices.Clone(secret.GetAllowedClusterIds())
 			class, classErr := pullsource.Classify(d.SourceURI)

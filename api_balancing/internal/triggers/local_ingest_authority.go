@@ -106,7 +106,8 @@ func (p *Processor) ResolveLocalIngestContext(ctx context.Context, credential st
 		IngestMode: "push", TenantId: validation.GetTenantId(), UserId: validation.GetUserId(),
 		IsRecordingEnabled: validation.GetIsRecordingEnabled(), BillingModel: validation.GetBillingModel(),
 		IsSuspended: validation.GetIsSuspended(), IsBalanceNegative: validation.GetIsBalanceNegative(),
-		OriginClusterId: validation.OriginClusterId, OfficialClusterId: validation.OfficialClusterId,
+		AccountUnverified: validation.GetAccountUnverified(),
+		OriginClusterId:   validation.OriginClusterId, OfficialClusterId: validation.OfficialClusterId,
 		ClusterPeers: validation.GetClusterPeers(), AuthorityClusterPeers: validation.GetAuthorityClusterPeers(), ProcessesJson: validation.GetProcessesJson(),
 		DvrProcessesJson: validation.GetDvrProcessesJson(), DvrPolicy: validation.GetDvrPolicy(),
 		DvrChapterMode: validation.GetDvrChapterMode(), DvrChapterIntervalSeconds: validation.GetDvrChapterIntervalSeconds(),
@@ -270,12 +271,18 @@ func (p *Processor) readReadyLocalIngest(ctx context.Context, credential string,
 		DvrChapterMode: live.GetDvrChapterMode(), DvrChapterIntervalSeconds: live.GetDvrChapterIntervalSeconds(),
 		PushTargetsComplete: proto.Bool(true),
 		DvrPolicy:           tenantPayload.GetDvrPolicy(), Allowances: tenantPayload.GetAllowances(), TenantResourceLimits: localTenantResourceLimits(tenantPayload, live.GetOutageIngestClusterId()),
+		AccountUnverified: tenantPayload.GetAccountUnverified(),
 	}
 	secret, secretErr := p.mediaAuthorityStore.OpenLiveStreamSecret(object)
 	if secretErr != nil && len(live.GetSealedCellSecrets()) > 0 {
 		return nil, result, true, fmt.Errorf("open local ingest output authority: %w", secretErr)
 	}
+	// An unverified account restreams nothing: its complete target set is
+	// empty until it verifies.
 	for _, target := range secret.GetPushTargets() {
+		if response.GetAccountUnverified() {
+			break
+		}
 		response.PushTargets = append(response.PushTargets, &commodorepb.PushTargetInternal{
 			Id: target.GetTargetId(), Platform: target.GetPlatform(), Name: target.GetName(), TargetUri: target.GetTargetUri(),
 			VideoChoice: target.GetVideoChoice(),
@@ -337,7 +344,11 @@ func (p *Processor) promoteLocalIngestIfMatching(ctx context.Context, credential
 		p.observeMediaAuthorityShadow("ingest_output_unavailable")
 		return
 	}
-	if !samePushTargets(secret.GetPushTargets(), connected.GetPushTargets()) {
+	localTargets := secret.GetPushTargets()
+	if connected.GetAccountUnverified() {
+		localTargets = nil
+	}
+	if !samePushTargets(localTargets, connected.GetPushTargets()) {
 		p.observeMediaAuthorityShadow("ingest_output_mismatch")
 		return
 	}

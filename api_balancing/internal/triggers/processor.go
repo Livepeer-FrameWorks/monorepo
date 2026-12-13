@@ -37,6 +37,7 @@ import (
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -74,6 +75,7 @@ type streamContext struct {
 	BillingModel          string                             // "postpaid" or "prepaid" - affects cache TTL
 	IsSuspended           bool                               // true if tenant is suspended (balance < -$10)
 	IsBalanceNegative     bool                               // true if prepaid balance <= 0 (should return 402)
+	AccountUnverified     bool                               // true while the owner's account is unverified: owner preview only
 	OfficialClusterID     string                             // billing-tier cluster for coverage routing
 	OriginClusterID       string                             // cluster where stream was originally ingested (for federation attribution)
 	ClusterPeers          []*clusterpeerpb.TenantClusterPeer // tenant's full cluster context for demand-driven peering
@@ -326,7 +328,9 @@ func (p *Processor) HandleMediaAuthorityApply(ctx context.Context, result locala
 			return nil
 		}
 		return fmt.Errorf("open applied push-target authority: %w", secretErr)
-	} else {
+	} else if !tenant.Authority.GetAccountUnverified() {
+		// An unverified account restreams nothing: its desired target set
+		// stays empty until it verifies.
 		for _, target := range secret.GetPushTargets() {
 			desired.Targets = append(desired.Targets, &ipcpb.PushTargetSpec{
 				TargetId: target.GetTargetId(), TargetUri: target.GetTargetUri(),
@@ -812,6 +816,9 @@ type BillingStatus struct {
 	FromCache         bool   // true if status came from cache
 	State             BillingStatusState
 	DeniedReason      string
+	// AccountUnverified holds the owner's streams to owner preview: ingest
+	// is admitted, public playback, restreaming and pull sources are not.
+	AccountUnverified bool
 }
 
 // viewerBillingRefusal is the refusal of a viewer that the owner's billing
@@ -874,6 +881,7 @@ func (p *Processor) GetBillingStatus(ctx context.Context, internalName, tenantID
 					BillingModel:      info.BillingModel,
 					IsSuspended:       info.IsSuspended,
 					IsBalanceNegative: info.IsBalanceNegative,
+					AccountUnverified: info.AccountUnverified,
 					FromCache:         true,
 					State:             billingState(info.BillingModel, info.IsSuspended, info.IsBalanceNegative),
 				}
@@ -951,7 +959,7 @@ func (p *Processor) loadBillingStatus(ctx context.Context, tenantID string) (*Bi
 	if resp == nil || resp.GetBillingStatusUnavailable() {
 		return nil, fmt.Errorf("billing authority unavailable")
 	}
-	status := &BillingStatus{TenantID: tenantID, BillingModel: resp.BillingModel, IsSuspended: resp.IsSuspended, IsBalanceNegative: resp.IsBalanceNegative}
+	status := &BillingStatus{TenantID: tenantID, BillingModel: resp.BillingModel, IsSuspended: resp.IsSuspended, IsBalanceNegative: resp.IsBalanceNegative, AccountUnverified: resp.GetAccountUnverified()}
 	if !resp.Valid || !resp.IsActive {
 		status.State = BillingStatusDenied
 		status.DeniedReason = "tenant_inactive"
@@ -1854,7 +1862,8 @@ func ingestErrorCodeForStreamKeyRejection(reason commodorepb.StreamKeyRejectionR
 		commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_NON_PUSH_MODE,
 		commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_CLUSTER_NOT_ENTITLED,
 		commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_CLUSTER_CLASS_MISMATCH,
-		commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_PROTOCOL_NOT_SUPPORTED:
+		commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_PROTOCOL_NOT_SUPPORTED,
+		commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED:
 		// The IPC contract has no separate policy/protocol denial codes. These are
 		// terminal admission denials, so retain the terminal invalid-request code
 		// while preserving Commodore's specific message.
@@ -2807,6 +2816,7 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 			BillingModel:          streamValidation.BillingModel,
 			IsSuspended:           streamValidation.IsSuspended,
 			IsBalanceNegative:     streamValidation.IsBalanceNegative,
+			AccountUnverified:     streamValidation.GetAccountUnverified(),
 			OfficialClusterID:     streamValidation.GetOfficialClusterId(),
 			OriginClusterID:       streamValidation.GetOriginClusterId(),
 			ClusterPeers:          streamValidation.GetClusterPeers(),
@@ -3064,6 +3074,17 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 	if !acceptedPull {
 		if _, ok := p.acceptedProcessingSourceRead(target.TenantID, mist.ExtractInternalName(target.InternalName), trigger.GetNodeId(), playRewrite.GetOutputType(), playRewrite.GetRequestUrl()); ok {
 			acceptedPull, acceptedProcessingRead = true, true
+		}
+	}
+	if !acceptedPull && !playRewrite.GetSidecarRead() {
+		// An unverified account's streams play only for its owner's preview.
+		if refusal := control.UnverifiedPlaybackRefusal(billing.AccountUnverified, target.TenantID, mist.OwnerPreviewToken(playRewrite.GetRequestUrl())); refusal != nil {
+			p.logger.WithFields(logging.Fields{
+				"playback_id": playbackID,
+				"tenant_id":   target.TenantID,
+				"reason":      grpcutil.TenantUnverifiedPlaybackReason,
+			}).Info("Rejecting viewer: stream owner account is unverified")
+			return "", true, refusal
 		}
 	}
 	if !acceptedPull {
@@ -5005,6 +5026,20 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 		}
 		if decision != "true" {
 			return decision, false, nil
+		}
+		// An unverified account's streams play only for its owner's preview,
+		// whose token the resolved URLs carry. A billing read that cannot
+		// answer leaves the decision to the resolve and PLAY_REWRITE gates.
+		if billing := p.GetBillingStatus(requestCtx, internalName, info.TenantID); billing != nil && billing.State != BillingStatusUnavailable {
+			if refusal := control.UnverifiedPlaybackRefusal(billing.AccountUnverified, info.TenantID, mist.OwnerPreviewToken(userNew.GetRequestUrl())); refusal != nil {
+				p.logger.WithFields(logging.Fields{
+					"session_id":    userNew.GetSessionId(),
+					"internal_name": internalName,
+					"tenant_id":     info.TenantID,
+					"reason":        grpcutil.TenantUnverifiedPlaybackReason,
+				}).Info("Rejecting viewer: stream owner account is unverified")
+				return "false", false, nil
+			}
 		}
 	}
 

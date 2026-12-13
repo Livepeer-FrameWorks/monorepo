@@ -13,6 +13,7 @@ import (
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/state"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
@@ -229,6 +230,8 @@ func EvaluateIngestAdmission(resp *commodorepb.ResolveStreamContextResponse) *In
 		return denial(402, "GRANT_EXPIRED", codes.FailedPrecondition, "operator grant has expired")
 	case commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED:
 		return denial(403, "STREAM_BLOCKED", codes.PermissionDenied, "stream is blocked by the platform operator")
+	case commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED:
+		return denial(403, grpcutil.AccountVerificationRequiredReason, codes.FailedPrecondition, grpcutil.AccountVerificationRequiredMessage)
 	default:
 		return denial(403, "INGEST_DENIED", codes.PermissionDenied, "ingest denied")
 	}

@@ -2852,7 +2852,8 @@ func (s *FoghornGRPCServer) DeleteDVR(ctx context.Context, req *sharedpb.DeleteD
 // ResolveViewerEndpoint resolves the best endpoint(s) for a viewer. Every resolved playback leaves
 // with its FrameWorks playback session stamped on all of its URLs.
 func (s *FoghornGRPCServer) ResolveViewerEndpoint(ctx context.Context, req *sharedpb.ViewerEndpointRequest) (*sharedpb.ViewerEndpointResponse, error) {
-	response, err := s.resolveViewerEndpoint(ctx, req)
+	preview := &ownerPreviewAdmission{}
+	response, err := s.resolveViewerEndpoint(context.WithValue(ctx, ownerPreviewAdmissionKey{}, preview), req)
 	if err != nil {
 		return nil, err
 	}
@@ -2860,7 +2861,30 @@ func (s *FoghornGRPCServer) ResolveViewerEndpoint(ctx context.Context, req *shar
 	if sessionErr != nil {
 		return nil, status.Error(codes.Internal, sessionErr.Error())
 	}
+	control.AppendOwnerPreview(stamped, preview.token)
 	return stamped, nil
+}
+
+// ownerPreviewAdmission records the owner preview token that admitted a
+// resolve of an unverified account's content, so the resolved URLs carry it
+// to the media node's own admission.
+type ownerPreviewAdmission struct{ token string }
+
+type ownerPreviewAdmissionKey struct{}
+
+// admitUnverifiedViewer refuses a public viewer of an unverified account's
+// content and admits the owner's preview.
+func admitUnverifiedViewer(ctx context.Context, accountUnverified bool, tenantID, previewToken string) error {
+	if !accountUnverified {
+		return nil
+	}
+	if control.UnverifiedPlaybackRefusal(true, tenantID, previewToken) != nil {
+		return grpcutil.StreamNotPublicError()
+	}
+	if admission, ok := ctx.Value(ownerPreviewAdmissionKey{}).(*ownerPreviewAdmission); ok {
+		admission.token = previewToken
+	}
+	return nil
 }
 
 func (s *FoghornGRPCServer) resolveViewerEndpoint(ctx context.Context, req *sharedpb.ViewerEndpointRequest) (*sharedpb.ViewerEndpointResponse, error) {
@@ -2967,6 +2991,15 @@ func (s *FoghornGRPCServer) resolveViewerEndpoint(ctx context.Context, req *shar
 		if billing.State == triggers.BillingStatusDenied {
 			return nil, status.Error(codes.PermissionDenied, "content owner is not active")
 		}
+	}
+	accountUnverified := (localUsed && localAuthority.tenant.Authority.GetAccountUnverified()) ||
+		(resolvedBilling != nil && resolvedBilling.AccountUnverified)
+	if trustErr := admitUnverifiedViewer(ctx, accountUnverified, resolution.TenantId, req.GetOwnerPreviewToken()); trustErr != nil {
+		s.logger.WithFields(logging.Fields{
+			"content_id": req.ContentId,
+			"tenant_id":  resolution.TenantId,
+		}).Info("Rejecting public viewer: content owner account is unverified")
+		return nil, trustErr
 	}
 	if !localUsed && resolvedBilling != nil {
 		if observer, ok := s.cacheInvalidator.(interface {

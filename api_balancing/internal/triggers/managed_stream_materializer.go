@@ -75,6 +75,7 @@ func (m *ManagedStreamMaterializer) PopulateStreamContext(streamCtx *commodorepb
 		BillingModel:          streamCtx.GetBillingModel(),
 		IsSuspended:           streamCtx.GetIsSuspended(),
 		IsBalanceNegative:     streamCtx.GetIsBalanceNegative(),
+		AccountUnverified:     streamCtx.GetAccountUnverified(),
 		OfficialClusterID:     streamCtx.GetOfficialClusterId(),
 		OriginClusterID:       streamCtx.GetOriginClusterId(),
 		ClusterPeers:          streamCtx.GetClusterPeers(),

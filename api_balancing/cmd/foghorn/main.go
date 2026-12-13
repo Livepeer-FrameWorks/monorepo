@@ -1702,6 +1702,7 @@ func main() {
 		if trustErr != nil {
 			logger.WithError(trustErr).Fatal("Invalid MEDIA_AUTHORITY_TRUST_SET")
 		}
+		control.SetOwnerPreviewTrust(trust)
 		var storeErr error
 		authorityStore, storeErr = localauthority.NewStore(db, mediaAuthorityCellID, trust)
 		if storeErr != nil {

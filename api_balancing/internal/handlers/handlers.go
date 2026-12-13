@@ -34,6 +34,7 @@ import (
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -2549,6 +2550,17 @@ func HandleGenericViewerPlayback(c *gin.Context) {
 	}
 	if triggerProcessor != nil && resolvedBilling != nil && !resolution.LocalAuthority {
 		triggerProcessor.ObserveConnectedPlayback(c.Request.Context(), viewKey, resolution, resolvedBilling)
+	}
+	// An unverified account's content plays only for its owner's preview,
+	// whose token then rides on every resolved URL to the media node.
+	if resolvedBilling != nil && resolvedBilling.AccountUnverified {
+		preview := strings.TrimSpace(c.Query(mist.OwnerPreviewParam))
+		if control.UnverifiedPlaybackRefusal(true, resolution.TenantId, preview) != nil {
+			respondPlaybackError(c, http.StatusForbidden, grpcutil.StreamNotPublicReason, grpcutil.StreamNotPublicMessage,
+				gin.H{"reason": grpcutil.TenantUnverifiedPlaybackReason})
+			return
+		}
+		viewerParams.Set(mist.OwnerPreviewParam, preview)
 	}
 
 	// Normalize protocol

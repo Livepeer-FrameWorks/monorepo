@@ -68,3 +68,13 @@ func queryValue(requestURL, name string) string {
 	}
 	return strings.TrimSpace(u.Query().Get(name))
 }
+
+// OwnerPreviewParam carries an owner preview token on media URLs. It admits the
+// owner of an unverified account to the account's own streams, which public
+// viewers cannot play until the account is verified.
+const OwnerPreviewParam = "fwpreview"
+
+// OwnerPreviewToken returns the owner preview token a request URL carries, or "".
+func OwnerPreviewToken(requestURL string) string {
+	return queryValue(requestURL, OwnerPreviewParam)
+}

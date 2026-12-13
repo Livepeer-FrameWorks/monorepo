@@ -72,9 +72,12 @@ func (s *Store) ArtifactSource(ctx context.Context, internalName string) (Source
 	return result, true, nil
 }
 
+// SourceDecisionAllows reports whether a pull source may be fetched. An
+// unverified account's pull source waits for verification.
 func SourceDecisionAllows(snapshot SourceSnapshot) bool {
 	return snapshot.Object.Authority != nil && snapshot.Object.Authority.GetLifecycle() == mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE &&
 		snapshot.Tenant.Authority != nil && snapshot.Tenant.Authority.GetLifecycle() == mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE &&
 		snapshot.Tenant.Authority.GetBillingDecision() == mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_ALLOW &&
+		!snapshot.Tenant.Authority.GetAccountUnverified() &&
 		snapshot.Secret != nil && snapshot.Secret.GetSourceEnabled() && snapshot.Secret.GetSourceUri() != ""
 }
