@@ -120,3 +120,13 @@ type sourceError string
 func (e sourceError) Error() string { return string(e) }
 
 const errNoSource = sourceError("commodore is not connected")
+
+// BlockedHost reports whether a host, such as an endpoint host the abuse
+// evaluator reads, is a blocklisted target host or a subdomain of one.
+func (c *Cache) BlockedHost(host string) bool {
+	if c == nil {
+		return false
+	}
+	_, blocked := c.snapshot.Load().MatchHost(blocklist.TargetHost, host)
+	return blocked
+}

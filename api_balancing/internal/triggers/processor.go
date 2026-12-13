@@ -3963,6 +3963,7 @@ func (p *Processor) placeResolvedPullSource(requestCtx context.Context, streamNa
 			"tenant_id":          resp.GetTenantId(),
 			"blocklist_entry_id": entryID,
 		}).Warn("Refused pull from a blocked source host")
+		abuse.RecordBlocklistRefusal(resp.GetTenantId())
 		p.recordPullSourceEvent(resp, internalName, "blocked_uri", "source host is not allowed on this platform")
 		return control.OfflineNotPlaced, false, nil
 	}
@@ -5895,6 +5896,7 @@ func (p *Processor) retireBlockedPushTargets(effect control.AdmissionEffect, act
 			"push_target_id":     target.GetTargetId(),
 			"blocklist_entry_id": entryID,
 		}).Warn("Refused push to a blocked destination host")
+		abuse.RecordBlocklistRefusal(effect.TenantID)
 		message := "destination host is not allowed on this platform"
 		targetErr := p.releaseRestreamCapacity(pushTargetInfo{
 			TargetID: target.GetTargetId(), TenantID: effect.TenantID, NodeID: effect.NodeID,

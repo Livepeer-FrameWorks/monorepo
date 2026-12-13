@@ -841,9 +841,17 @@ func main() {
 			"Refused publishes from suspended accounts and blocklisted publishers or targets", []string{"tenant_id", "reason"}),
 	}
 	abuse.SetRefusalMetrics(abuseMetrics)
+	var placementCommodore atomic.Pointer[commodore.GRPCClient]
+	platformBlocklist := blocklistcache.New(func() blocklistcache.Source {
+		if current := placementCommodore.Load(); current != nil {
+			return current
+		}
+		return nil
+	}, logger)
 	abuseEvaluator := &abuse.Evaluator{
 		Streams:      liveAbuseStreams,
 		Verification: abuse.UnknownVerification{},
+		Blocked:      platformBlocklist.BlockedHost,
 		Metrics:      abuseMetrics,
 		Logger:       logger,
 	}
@@ -1811,13 +1819,6 @@ func main() {
 		pushStatusMetrics.Outcomes.WithLabelValues(outcome).Add(0)
 	}
 	var commodoreDependentWorkers sync.Once
-	var placementCommodore atomic.Pointer[commodore.GRPCClient]
-	platformBlocklist := blocklistcache.New(func() blocklistcache.Source {
-		if current := placementCommodore.Load(); current != nil {
-			return current
-		}
-		return nil
-	}, logger)
 	triggerProcessor.SetBlocklist(platformBlocklist)
 	blocklistCtx, cancelBlocklist := context.WithCancel(context.Background())
 	defer cancelBlocklist()
