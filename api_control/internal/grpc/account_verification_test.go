@@ -100,7 +100,7 @@ func TestValidateStreamKeyAdmitsUnverifiedIngestWithoutRestreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	mock.ExpectQuery("FROM commodore.streams").WithArgs("key").WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, ""))
+	mock.ExpectQuery("FROM commodore.streams").WithArgs("key").WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false))
 	mock.ExpectQuery("UPDATE commodore.streams").WithArgs("cluster-us", "claim", nil, nil, int64(activeIngestLease.Seconds()), "key").WillReturnRows(claimReserved())
 	server := &CommodoreServer{db: db, logger: logrus.New(), streamAdmissionBilling: trustBilling{unverified: true}, routeCache: map[string]*clusterRoute{"tenant-id": admittingRoute("cluster-us")}, routeCacheTTL: 5 * time.Minute}
 	response, err := server.ValidateStreamKey(serviceCtx(), &commodorepb.ValidateStreamKeyRequest{StreamKey: "key", ClusterId: "cluster-us", ClaimToken: "claim"})
