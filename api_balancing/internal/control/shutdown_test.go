@@ -36,7 +36,18 @@ func TestBeginShutdownHandsNodesOffWithoutMarkingThemUnhealthy(t *testing.T) {
 	started := time.Now()
 	// The node closes its stream as soon as it is told to go, which is what a
 	// current Helmsman does; the drain must not wait out its whole window then.
+	// The disconnect cleanup reads package state that later tests replace, so
+	// the test ends only after it returned.
+	disconnected := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-disconnected:
+		case <-time.After(5 * time.Second):
+			t.Error("the node's disconnect cleanup did not return")
+		}
+	})
 	go func() {
+		defer close(disconnected)
 		for stream.lastSent() == nil {
 			time.Sleep(5 * time.Millisecond)
 		}
