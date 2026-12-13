@@ -44,14 +44,15 @@ import (
 	"google.golang.org/grpc/reflection"
 )
 
-// notificationOutboxConfig paces the endpoint-disabled emails. The lease
-// covers one Purser lookup and one SMTP send.
+// notificationOutboxConfig paces the endpoint-disabled emails. The store
+// renews the leases of a batch while its Purser lookups and SMTP sends run, so
+// the lease only bounds how long a replica that vanished keeps its unsent rows.
 var notificationOutboxConfig = outbox.Config{
 	BaseBackoff:        30 * time.Second,
 	MaxBackoff:         time.Hour,
 	BatchSize:          10,
 	PollPeriod:         15 * time.Second,
-	Lease:              2 * time.Minute,
+	Lease:              time.Minute,
 	SettleTimeout:      30 * time.Second,
 	AlertAfterAttempts: 12,
 }

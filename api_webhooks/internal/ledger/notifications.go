@@ -29,6 +29,7 @@ type NotificationStore struct {
 var (
 	_ pkgoutbox.Store[Notification] = (*NotificationStore)(nil)
 	_ pkgoutbox.TokenFencedStore    = (*NotificationStore)(nil)
+	_ pkgoutbox.LeaseRenewer        = (*NotificationStore)(nil)
 )
 
 // errUnfencedSettlement is returned by the plain settlement methods, which the
@@ -78,6 +79,24 @@ func (n *NotificationStore) claimBatch(ctx context.Context, batchSize int, lease
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// RenewLease moves the lease end of a notification the token still owns to
+// lease from now; the claim stores the lease end in next_attempt_at.
+func (n *NotificationStore) RenewLease(ctx context.Context, id, leaseToken string, lease time.Duration) (bool, error) {
+	result, err := n.Store.DB.ExecContext(ctx, `
+		UPDATE bosun.webhook_notification_outbox
+		SET next_attempt_at = now() + make_interval(secs => $3)
+		WHERE id = $1 AND lease_token = $2 AND completed_at IS NULL`,
+		id, leaseToken, lease.Seconds())
+	if err != nil {
+		return false, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 1, nil
 }
 
 // MarkCompleted is not used; see MarkCompletedToken.

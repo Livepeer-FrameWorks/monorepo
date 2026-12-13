@@ -802,3 +802,52 @@ func TestBosunEndpointLimitAndSecrets_RealPG(t *testing.T) {
 		t.Fatalf("after revoking, keys = %v, %v; want only the newest", keys, err)
 	}
 }
+
+func TestBosunNotificationLeaseRenewal_RealPG(t *testing.T) {
+	runNotificationLeaseRenewal(t, startPostgres(t))
+}
+
+func TestBosunNotificationLeaseRenewal_RealYugabyte(t *testing.T) {
+	runNotificationLeaseRenewal(t, startYugabyte(t))
+}
+
+// A renewed notification lease keeps the row from other workers past its
+// original lease; a renewal under a stale token or after completion reports
+// the lease lost.
+func runNotificationLeaseRenewal(t *testing.T, db *sql.DB) {
+	store := newStore(t, db)
+	notifications := &ledger.NotificationStore{Store: store}
+	ctx := context.Background()
+	tenant := newTenant()
+	ep := createEndpoint(t, store, tenant, "https://renew.example/hook")
+	if _, err := db.Exec(`
+		INSERT INTO bosun.webhook_notification_outbox (id, tenant_id, endpoint_id, kind, endpoint_url)
+		VALUES (gen_random_uuid(), $1, $2, 'endpoint_disabled', 'https://renew.example/hook')`, tenant, ep.ID); err != nil {
+		t.Fatal(err)
+	}
+	const lease = time.Second
+	claims, err := notifications.ClaimBatch(ctx, 10, lease)
+	if err != nil || len(claims) != 1 {
+		t.Fatalf("claims = %d, %v", len(claims), err)
+	}
+	claim := claims[0]
+	for range 3 {
+		time.Sleep(lease / 2)
+		held, renewErr := notifications.RenewLease(ctx, claim.ID, claim.LeaseToken, lease)
+		if renewErr != nil || !held {
+			t.Fatalf("renew held=%v err=%v, want the lease renewed", held, renewErr)
+		}
+	}
+	if again, claimErr := notifications.ClaimBatch(ctx, 10, lease); claimErr != nil || len(again) != 0 {
+		t.Fatalf("re-claimed %d renewed rows, %v", len(again), claimErr)
+	}
+	if held, renewErr := notifications.RenewLease(ctx, claim.ID, uuid.NewString(), lease); renewErr != nil || held {
+		t.Fatalf("renew under a stale token held=%v err=%v, want not held", held, renewErr)
+	}
+	if err := notifications.MarkCompletedToken(ctx, claim.ID, claim.LeaseToken); err != nil {
+		t.Fatal(err)
+	}
+	if held, renewErr := notifications.RenewLease(ctx, claim.ID, claim.LeaseToken, lease); renewErr != nil || held {
+		t.Fatalf("renew after completion held=%v err=%v, want not held", held, renewErr)
+	}
+}
