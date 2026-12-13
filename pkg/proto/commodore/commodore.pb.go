@@ -8811,8 +8811,11 @@ type RegisterRequest struct {
 	HumanCheck     string                    `protobuf:"bytes,7,opt,name=human_check,json=humanCheck,proto3" json:"human_check,omitempty"`             // json:"human_check,omitempty" - Should be "human" if checkbox clicked
 	Behavior       *BehaviorData             `protobuf:"bytes,8,opt,name=behavior,proto3" json:"behavior,omitempty"`                                   // json:"behavior,omitempty" - Client-side behavioral signals
 	Attribution    *common.SignupAttribution `protobuf:"bytes,9,opt,name=attribution,proto3" json:"attribution,omitempty"`                             // json:"attribution,omitempty"
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Version of the Terms of Service and Acceptable Use Policy the user ticked
+	// to accept. Registration is refused unless it is the current version.
+	TermsVersion  string `protobuf:"bytes,10,opt,name=terms_version,json=termsVersion,proto3" json:"terms_version,omitempty"` // json:"terms_version"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RegisterRequest) Reset() {
@@ -8906,6 +8909,13 @@ func (x *RegisterRequest) GetAttribution() *common.SignupAttribution {
 		return x.Attribution
 	}
 	return nil
+}
+
+func (x *RegisterRequest) GetTermsVersion() string {
+	if x != nil {
+		return x.TermsVersion
+	}
+	return ""
 }
 
 // Matches pkg/api/commodore/types.go:AuthResponse (lines 101-105)
@@ -21075,7 +21085,7 @@ const file_commodore_proto_rawDesc = "" +
 	"\rform_shown_at\x18\x01 \x01(\x03R\vformShownAt\x12!\n" +
 	"\fsubmitted_at\x18\x02 \x01(\x03R\vsubmittedAt\x12\x14\n" +
 	"\x05mouse\x18\x03 \x01(\bR\x05mouse\x12\x14\n" +
-	"\x05typed\x18\x04 \x01(\bR\x05typed\"\xde\x02\n" +
+	"\x05typed\x18\x04 \x01(\bR\x05typed\"\x83\x03\n" +
 	"\x0fRegisterRequest\x12\x14\n" +
 	"\x05email\x18\x01 \x01(\tR\x05email\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\x12\x1d\n" +
@@ -21087,7 +21097,9 @@ const file_commodore_proto_rawDesc = "" +
 	"\vhuman_check\x18\a \x01(\tR\n" +
 	"humanCheck\x123\n" +
 	"\bbehavior\x18\b \x01(\v2\x17.commodore.BehaviorDataR\bbehavior\x12;\n" +
-	"\vattribution\x18\t \x01(\v2\x19.common.SignupAttributionR\vattribution\"\xc9\x01\n" +
+	"\vattribution\x18\t \x01(\v2\x19.common.SignupAttributionR\vattribution\x12#\n" +
+	"\rterms_version\x18\n" +
+	" \x01(\tR\ftermsVersion\"\xc9\x01\n" +
 	"\fAuthResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12#\n" +
 	"\x04user\x18\x02 \x01(\v2\x0f.commodore.UserR\x04user\x129\n" +

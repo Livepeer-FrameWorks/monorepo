@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"github.com/yugabyte/pgx/v5/pgconn"
 	"net/url"
 	"regexp"
@@ -40,7 +41,55 @@ func goodBehavior() *commodorepb.BehaviorData {
 	return &commodorepb.BehaviorData{FormShownAt: 0, SubmittedAt: 5000, Mouse: true}
 }
 
+// acceptedTermsVersion is the Terms of Service version the register page
+// currently publishes (TERMS_VERSION in packages/site-config).
+const acceptedTermsVersion = "2026-12-13"
+
+// recentTime matches a timestamp bound within the last minute.
+type recentTime struct{}
+
+func (recentTime) Match(v driver.Value) bool {
+	at, ok := v.(time.Time)
+	return ok && time.Since(at) >= 0 && time.Since(at) < time.Minute
+}
+
 func TestRegister(t *testing.T) {
+	// Registration without ticking the terms checkbox is refused before any
+	// account lookup or tenant is created.
+	t.Run("terms_not_accepted_refused", func(t *testing.T) {
+		s, mock, done := newMockServer(t)
+		defer done()
+		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
+			Email: "new@example.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if resp.GetSuccess() || !strings.Contains(resp.GetMessage(), "Terms of Service") {
+			t.Errorf("registration without terms = %+v, want refused naming the Terms of Service", resp)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet: %v", err)
+		}
+	})
+
+	// A version other than the published one means the page the user accepted
+	// is not the current text.
+	t.Run("stale_terms_version_refused", func(t *testing.T) {
+		s, _, done := newMockServer(t)
+		defer done()
+		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
+			Email: "new@example.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
+			TermsVersion: "2020-01-01",
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if resp.GetSuccess() || !strings.Contains(resp.GetMessage(), "Terms of Service have changed") {
+			t.Errorf("registration with stale terms = %+v, want refused as changed terms", resp)
+		}
+	})
+
 	t.Run("missing_credentials", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
@@ -69,6 +118,7 @@ func TestRegister(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
 			Email: " A@B.COM ", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
+			TermsVersion: acceptedTermsVersion,
 		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -84,6 +134,7 @@ func TestRegister(t *testing.T) {
 		defer done()
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
 			Email: "Someone@Mailinator.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
+			TermsVersion: acceptedTermsVersion,
 		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -103,6 +154,7 @@ func TestRegister(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
 			Email: "First.Last+promo@gmail.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
+			TermsVersion: acceptedTermsVersion,
 		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -130,6 +182,7 @@ func TestRegister(t *testing.T) {
 
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
 			Email: "new@example.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
+			TermsVersion: acceptedTermsVersion,
 		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -140,7 +193,8 @@ func TestRegister(t *testing.T) {
 	})
 
 	// Happy path with all cross-service clients nil: quartermaster nil →
-	// generated tenant id; first user of a fresh tenant becomes owner.
+	// generated tenant id; first user of a fresh tenant becomes owner. The
+	// accepted terms version and the acceptance time are stored on the user.
 	t.Run("happy_path_creates_owner", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
@@ -151,9 +205,10 @@ func TestRegister(t *testing.T) {
 			WithArgs(sqlmock.AnyArg()).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 		mock.ExpectBegin()
-		mock.ExpectExec("INSERT INTO commodore.users").
+		mock.ExpectExec(`(?s)INSERT INTO commodore.users \(.*terms_version, terms_accepted_at`).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "new@example.com", sqlmock.AnyArg(),
-				"", "", "owner", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+				"", "", "owner", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+				acceptedTermsVersion, recentTime{}).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		// The verification email obligation commits with the user row.
 		mock.ExpectExec("INSERT INTO commodore.account_email_outbox").
@@ -164,6 +219,7 @@ func TestRegister(t *testing.T) {
 
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
 			Email: "new@example.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
+			TermsVersion: acceptedTermsVersion,
 		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)

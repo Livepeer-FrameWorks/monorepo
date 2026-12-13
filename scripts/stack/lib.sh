@@ -338,6 +338,12 @@ bot_fields() {
     '{turnstile_token:"XXXX.DUMMY.TOKEN.XXXX", human_check:"human",
       behavior:({formShownAt:$shown, submittedAt:$now, mouse:true, typed:true}|tojson)}'
 }
+# terms_version: the Terms of Service version email sign-up must accept
+# (TERMS_VERSION in packages/site-config), which register_account sends the way
+# the register page's acceptance checkbox does.
+terms_version() {
+  sed -n 's/^export const TERMS_VERSION = "\(.*\)";$/\1/p' "$STACK_LIB_DIR/../../packages/site-config/index.ts"
+}
 # register_account <email> <password> <first_name> <last_name> [body_file]:
 # posts an email registration and prints the final HTTP status; the final
 # response body goes to body_file when one is given. Bridge admits five
@@ -348,8 +354,8 @@ register_account() {
   local email=$1 password=$2 first=$3 last=$4 body=${5:-/dev/null} headers code wait attempt
   headers=$(mktemp "${TMPDIR:-/tmp}/fw-register.XXXXXX")
   for attempt in 1 2 3 4; do
-    code=$(jq -cn --arg e "$email" --arg p "$password" --arg f "$first" --arg l "$last" --argjson b "$(bot_fields)" \
-      '{email:$e,password:$p,first_name:$f,last_name:$l}+$b' |
+    code=$(jq -cn --arg e "$email" --arg p "$password" --arg f "$first" --arg l "$last" --arg t "$(terms_version)" --argjson b "$(bot_fields)" \
+      '{email:$e,password:$p,first_name:$f,last_name:$l,terms_version:$t}+$b' |
       curl -s -m 20 -o "$body" -D "$headers" -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/register")
     [ "$code" = 429 ] && [ "$attempt" -lt 4 ] || break
     wait=$(awk -F': *' 'tolower($1) == "retry-after" {gsub(/\r/, "", $2); print $2}' "$headers")

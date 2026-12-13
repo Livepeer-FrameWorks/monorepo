@@ -33,8 +33,15 @@ func TestAccountSessionRepository_RealPG(t *testing.T) {
 		Permissions:       []string{"streams:read", "streams:write"},
 		VerificationToken: sql.NullString{String: "verification-hash", Valid: true},
 		TokenExpiresAt:    sql.NullTime{Time: time.Now().Add(time.Hour), Valid: true},
+		TermsVersion:      sql.NullString{String: "2026-12-13", Valid: true},
+		TermsAcceptedAt:   sql.NullTime{Time: time.Now(), Valid: true},
 	}); err != nil {
 		t.Fatalf("insert registered user: %v", err)
+	}
+	var termsVersion string
+	var termsAccepted bool
+	if err := db.QueryRowContext(ctx, `SELECT terms_version, terms_accepted_at IS NOT NULL FROM commodore.users WHERE id = $1`, userID).Scan(&termsVersion, &termsAccepted); err != nil || termsVersion != "2026-12-13" || !termsAccepted {
+		t.Fatalf("stored terms acceptance = %q accepted=%v err=%v", termsVersion, termsAccepted, err)
 	}
 	if count, err := q.CountUsersForTenant(ctx, tenantID); err != nil || count != 1 {
 		t.Fatalf("tenant user count=%d err=%v", count, err)

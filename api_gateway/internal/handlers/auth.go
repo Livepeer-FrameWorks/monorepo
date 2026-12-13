@@ -35,7 +35,7 @@ const (
 var (
 	loginAllowedErrors         = []string{"deactivated"}
 	walletLoginAllowedErrors   = []string{"signature", "expired"}
-	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email"}
+	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email", "terms of service"}
 	verifyEmailAllowedErrors   = []string{"invalid or expired", "already verified"}
 	resetPasswordAllowedErrors = []string{"invalid or expired", "password too weak"}
 )
@@ -393,6 +393,7 @@ func (h *AuthHandlers) Register() gin.HandlerFunc {
 			UTMTerm        string `json:"utm_term"`
 			ReferralCode   string `json:"referral_code"`
 			LandingPage    string `json:"landing_page"`
+			TermsVersion   string `json:"terms_version"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request: " + err.Error()})
@@ -435,6 +436,7 @@ func (h *AuthHandlers) Register() gin.HandlerFunc {
 			TurnstileToken: req.TurnstileToken,
 			HumanCheck:     req.HumanCheck,
 			Behavior:       parseBehavior(req.Behavior),
+			TermsVersion:   req.TermsVersion,
 			Attribution: attribution.Enrich(c.Request, &commonpb.SignupAttribution{
 				SignupChannel: "web",
 				SignupMethod:  "email_password",

@@ -58,6 +58,7 @@ func TestRegisterRefusesMailboxAlias_RealPG(t *testing.T) {
 	}
 	resp, err := server.Register(context.Background(), &commodorepb.RegisterRequest{
 		Email: "FirstLast+signup@googlemail.com", Password: "long-enough-password", HumanCheck: "human", Behavior: goodBehavior(),
+		TermsVersion: currentTermsVersion,
 	})
 	if err != nil {
 		t.Fatalf("Register: %v", err)

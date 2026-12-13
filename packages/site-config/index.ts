@@ -12,7 +12,9 @@ export const CONTACT_EMAIL = "info@frameworks.network";
 export const ABUSE_EMAIL = "abuse@frameworks.network";
 
 // Version of the Terms of Service and Acceptable Use Policy as published on
-// the marketing site. Change it whenever either text changes.
+// the marketing site. Change it whenever either text changes. Sign-up sends it
+// and Commodore stores it with the acceptance time, refusing any other value,
+// so change api_control's currentTermsVersion in the same commit.
 export const TERMS_VERSION = "2026-12-13";
 
 export const GITHUB_URL = "https://github.com/livepeer-frameworks/monorepo";

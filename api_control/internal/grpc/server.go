@@ -5096,6 +5096,12 @@ func (s *CommodoreServer) Login(ctx context.Context, req *commodorepb.LoginReque
 }
 
 // Register creates a new user account
+// currentTermsVersion is the Terms of Service and Acceptable Use Policy
+// version published on the marketing site (TERMS_VERSION in
+// packages/site-config). Email sign-up must accept exactly this version; the
+// register page sends it when the user ticks the acceptance checkbox.
+const currentTermsVersion = "2026-12-13"
+
 func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.RegisterRequest) (*commodorepb.RegisterResponse, error) {
 	email := normalizeEmail(req.GetEmail())
 	password := req.GetPassword()
@@ -5136,6 +5142,22 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 			s.logger.WithField("email", emailpkg.RedactAddress(email)).Warn("Behavioral bot check failed")
 			return nil, grpcutil.BotCheckFailedError()
 		}
+	}
+
+	// Checked before any lookup or tenant creation, so a refused sign-up
+	// leaves nothing behind.
+	switch req.GetTermsVersion() {
+	case currentTermsVersion:
+	case "":
+		return &commodorepb.RegisterResponse{
+			Success: false,
+			Message: "You must accept the Terms of Service and Acceptable Use Policy to create an account.",
+		}, nil
+	default:
+		return &commodorepb.RegisterResponse{
+			Success: false,
+			Message: "The Terms of Service have changed since this page was loaded. Reload the page and accept the current version.",
+		}, nil
 	}
 
 	if emailpkg.IsDisposableAddress(email) {
@@ -5230,6 +5252,8 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 			Permissions:       getDefaultPermissions(role),
 			VerificationToken: sql.NullString{String: tokenHash, Valid: true},
 			TokenExpiresAt:    sql.NullTime{Time: tokenExpiry, Valid: true},
+			TermsVersion:      sql.NullString{String: currentTermsVersion, Valid: true},
+			TermsAcceptedAt:   sql.NullTime{Time: time.Now().UTC(), Valid: true},
 		}); insertErr != nil {
 			return insertErr
 		}

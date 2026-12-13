@@ -381,9 +381,10 @@ func (q *Queries) InsertRefreshToken(ctx context.Context, arg InsertRefreshToken
 const insertRegisteredUser = `-- name: InsertRegisteredUser :exec
 INSERT INTO commodore.users (
     id, tenant_id, email, password_hash, first_name, last_name,
-    role, permissions, is_active, verified, verification_token, token_expires_at
+    role, permissions, is_active, verified, verification_token, token_expires_at,
+    terms_version, terms_accepted_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, false, $9, $10)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, false, $9, $10, $11, $12)
 `
 
 type InsertRegisteredUserParams struct {
@@ -397,6 +398,8 @@ type InsertRegisteredUserParams struct {
 	Permissions       []string       `db:"permissions" json:"permissions"`
 	VerificationToken sql.NullString `db:"verification_token" json:"verification_token"`
 	TokenExpiresAt    sql.NullTime   `db:"token_expires_at" json:"token_expires_at"`
+	TermsVersion      sql.NullString `db:"terms_version" json:"terms_version"`
+	TermsAcceptedAt   sql.NullTime   `db:"terms_accepted_at" json:"terms_accepted_at"`
 }
 
 func (q *Queries) InsertRegisteredUser(ctx context.Context, arg InsertRegisteredUserParams) error {
@@ -411,6 +414,8 @@ func (q *Queries) InsertRegisteredUser(ctx context.Context, arg InsertRegistered
 		pq.Array(arg.Permissions),
 		arg.VerificationToken,
 		arg.TokenExpiresAt,
+		arg.TermsVersion,
+		arg.TermsAcceptedAt,
 	)
 	return err
 }

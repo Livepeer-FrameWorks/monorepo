@@ -938,7 +938,7 @@ port_file,log,*plan=sys.argv[1:]
 class H(http.server.BaseHTTPRequestHandler):
   def do_POST(self):
     body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-    with open(log,'a') as f:f.write(self.path+' '+body['email']+' '+body['human_check']+'\n')
+    with open(log,'a') as f:f.write(self.path+' '+body['email']+' '+body['human_check']+' '+body.get('terms_version','')+'\n')
     status,_,retry=(plan.pop(0) if plan else '500').partition(':')
     reply=('{"status":%s}'%status).encode()
     self.send_response(int(status))
@@ -958,10 +958,11 @@ PY
   code=$(BRIDGE_URL="http://127.0.0.1:$(cat "$port_file")" register_account fixture@stack.test secret Stack Fixture "$work/register-body")
   kill "$pid" 2>/dev/null
   wait "$pid" 2>/dev/null
-  printf '%s %s slept:%s body:%s\n' "$code" "$(grep -c '^/auth/register fixture@stack.test human$' "$log")" "$(cat "$work/register-slept")" "$(cat "$work/register-body" 2>/dev/null)"
+  printf '%s %s slept:%s body:%s\n' "$code" "$(grep -c "^/auth/register fixture@stack.test human $(terms_version)\$" "$log")" "$(cat "$work/register-slept")" "$(cat "$work/register-body" 2>/dev/null)"
 )
 registration_waits_out_rate_limit() (
   local got
+  [ -n "$(terms_version)" ] || { echo "    no TERMS_VERSION in packages/site-config"; return 1; }
   got=$(registration_fixture 429:1 201)
   [ "$got" = '201 2 slept:1  body:{"status":201}' ] || { echo "    rate-limited then admitted: $got"; return 1; }
   got=$(registration_fixture 409)

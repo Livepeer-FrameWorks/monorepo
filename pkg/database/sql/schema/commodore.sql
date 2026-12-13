@@ -55,6 +55,13 @@ CREATE TABLE IF NOT EXISTS commodore.users (
     permissions TEXT[] DEFAULT ARRAY['streams:read'],
     platform_operator BOOLEAN NOT NULL DEFAULT FALSE, -- platform staff grant (RFC 9068 platform_operator role)
 
+    -- ===== LEGAL =====
+    -- Terms of Service / Acceptable Use Policy version accepted at email
+    -- sign-up, and when. NULL for wallet sign-ups and for users who signed up
+    -- before acceptance was recorded.
+    terms_version TEXT,
+    terms_accepted_at TIMESTAMPTZ,
+
     -- ===== STATUS & ACTIVITY =====
     is_active BOOLEAN DEFAULT TRUE,
     last_login_at TIMESTAMP,

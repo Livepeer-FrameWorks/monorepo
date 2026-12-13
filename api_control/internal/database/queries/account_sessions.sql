@@ -87,9 +87,10 @@ WHERE tenant_id = $1;
 -- name: InsertRegisteredUser :exec
 INSERT INTO commodore.users (
     id, tenant_id, email, password_hash, first_name, last_name,
-    role, permissions, is_active, verified, verification_token, token_expires_at
+    role, permissions, is_active, verified, verification_token, token_expires_at,
+    terms_version, terms_accepted_at
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, false, $9, $10);
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, false, $9, $10, $11, $12);
 
 -- name: GetUserProfile :one
 -- is_active is false for every user of a suspended tenant.
