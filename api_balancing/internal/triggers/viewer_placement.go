@@ -121,6 +121,22 @@ func playRewritePolicyRequest(play *ipcpb.ViewerResolveTrigger) string {
 	return ""
 }
 
+// playRewriteStartingPolicyRequest returns the kind of a PLAY_REWRITE request
+// whose playback policy decides before it is told its source is starting, or
+// "". Media requests are included, which USER_NEW otherwise checks once the
+// source is live, but only from a Mist that reports the request's headers:
+// without them the bearer token and origin a viewer presents cannot be
+// checked, so the policy would refuse viewers USER_NEW admits.
+func playRewriteStartingPolicyRequest(play *ipcpb.ViewerResolveTrigger) string {
+	if kind := playRewritePolicyRequest(play); kind != "" {
+		return kind
+	}
+	if play.GetSidecarRead() || play.Origin == nil || !mist.IsPlaybackViewerRequest(play.GetOutputType(), play.GetRequestUrl()) {
+		return ""
+	}
+	return "playback"
+}
+
 // ViewerPlacementConnection contains server-resolved identity and Mist connection
 // evidence. A resolver must derive canonical protocol, signed object identity and
 // owner generation itself; URL query parameters and prefilled geo are not inputs.

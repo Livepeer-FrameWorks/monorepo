@@ -1215,7 +1215,12 @@ generation) carry a per-process `fwsidecar` marker that Helmsman verifies, strip
 lines reports no headers, so its stream info stays unchecked (it cannot report the bearer token
 or origin the viewer's media session presents at `USER_NEW`), while its JPG and ThumbVTT previews
 keep the earlier behaviour: checked, and refused as `origin-unobservable` when the policy
-restricts origins.
+restricts origins. A media request whose source is still starting would be answered as
+unavailable, a 503 that players retry; from a Mist that reports the headers, its `PLAY_REWRITE`
+passes the playback policy first, so a request the policy refuses (an expired or missing token,
+a disallowed origin) is denied as `policy_denied` instead of being told to retry, and an
+unauthorized viewer does not learn that the stream is starting. A viewer the policy admits gets
+the starting answer, and `USER_NEW` checks the policy again once the source is live.
 
 The hook is installed by production bootstrap together with the front-door resolvers, and the
 control-replica attestation chain (see "Activation barrier") gates schema-2 issuance on it.

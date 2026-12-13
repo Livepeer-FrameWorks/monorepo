@@ -3047,19 +3047,22 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 			Connector: playRewrite.GetOutputType(), ClientAddress: playRewrite.GetViewerHost(), PreSource: true})
 		if placementErr != nil {
 			placementErr = playbackPlacementError(playRewrite.GetOutputType(), placementErr)
+			// A starting source is answered as unavailable, which players retry.
+			// A request the playback policy refuses is denied instead, so a
+			// refused viewer is never told to retry nor learns the source state.
+			if errors.Is(placementErr, control.ErrLiveSourceStarting) {
+				if kind := playRewriteStartingPolicyRequest(playRewrite); kind != "" {
+					if refusal := p.playRewritePolicyError(requestCtx, trigger, playRewrite, target.InternalName, streamInfo, kind); isPlaybackRefusal(refusal) {
+						return "", true, refusal
+					}
+				}
+			}
 			return "", isPlaybackRefusal(placementErr), placementErr
 		}
 		placementValidUntil = placementDecision.ExpiresAt
 		if kind := playRewritePolicyRequest(playRewrite); kind != "" {
-			viewer := &ipcpb.ViewerConnectTrigger{StreamName: target.InternalName, Host: playRewrite.GetViewerHost(),
-				Connector: playRewrite.GetOutputType(), RequestUrl: playRewrite.GetRequestUrl(),
-				ViewerToken: playRewrite.GetViewerToken(), Origin: playRewrite.Origin, Referer: playRewrite.Referer}
-			decision, policyErr := p.enforcePlaybackPolicy(WithPlaybackDenyNode(requestCtx, trigger.GetNodeId()), mist.ExtractInternalName(target.InternalName), streamInfo, viewer)
-			if playbackUndecided(policyErr) {
-				return "", false, policyErr
-			}
-			if policyErr != nil || decision != "true" {
-				return "", true, &control.PlaybackRefusal{Reason: "policy_denied", Message: kind + " refused by the stream's playback policy", Cause: policyErr}
+			if policyErr := p.playRewritePolicyError(requestCtx, trigger, playRewrite, target.InternalName, streamInfo, kind); policyErr != nil {
+				return "", !playbackUndecided(policyErr), policyErr
 			}
 		}
 	}
@@ -3165,6 +3168,23 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 
 	// Return the resolved fully-qualified stream name (e.g. "live+uuid") to MistServer.
 	return target.InternalName, false, nil
+}
+
+// playRewritePolicyError applies the stream's playback policy to a
+// PLAY_REWRITE request of the given kind: nil when it admits, an undecided
+// error when the policy could not be read, or a policy_denied refusal.
+func (p *Processor) playRewritePolicyError(ctx context.Context, trigger *ipcpb.MistTrigger, playRewrite *ipcpb.ViewerResolveTrigger, internalName string, streamInfo streamContext, kind string) error {
+	viewer := &ipcpb.ViewerConnectTrigger{StreamName: internalName, Host: playRewrite.GetViewerHost(),
+		Connector: playRewrite.GetOutputType(), RequestUrl: playRewrite.GetRequestUrl(),
+		ViewerToken: playRewrite.GetViewerToken(), Origin: playRewrite.Origin, Referer: playRewrite.Referer}
+	decision, policyErr := p.enforcePlaybackPolicy(WithPlaybackDenyNode(ctx, trigger.GetNodeId()), mist.ExtractInternalName(internalName), streamInfo, viewer)
+	if playbackUndecided(policyErr) {
+		return policyErr
+	}
+	if policyErr != nil || decision != "true" {
+		return &control.PlaybackRefusal{Reason: "policy_denied", Message: kind + " refused by the stream's playback policy", Cause: policyErr}
+	}
+	return nil
 }
 
 func (p *Processor) resolveBarePlayRewriteTarget(ctx context.Context, streamName string) (*control.StreamTarget, bool, error) {

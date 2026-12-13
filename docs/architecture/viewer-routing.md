@@ -185,7 +185,9 @@ accounting applies. `USER_NEW` rechecks admission without preparing media again.
   every other Foghorn error (billing authority unavailable, placement faults or
   expiry, a bandwidth store error, a starting source), is never admitted on the
   grant: Foghorn may still refuse it, and the grant checks no capacity, viewer
-  cap or suspension it has not learned of. A `PLAY_REWRITE` is answered 503,
+  cap or suspension it has not learned of. A starting source is a 503 only for
+  a request the playback policy admits; one it refuses is denied (see
+  [media placement policy](media-placement-policy.md)). A `PLAY_REWRITE` is answered 503,
   which players retry; a `USER_NEW` is denied by Helmsman itself (`false` with
   the reason), so Mist never falls back to the trigger's on-fail setting. Refusals (deleted or
   inactive stream, owner suspended, inactive or unpaid, placement denial, a
