@@ -71,6 +71,11 @@ refresh() { STACK_API_TOKEN=$(refresh_session_token "$cookies") && export STACK_
 cli_json admin billing credit --tenant-id "$tenant" --amount 10.00 --reason 'stack spent prepaid test credit' \
   --output json >/dev/null || { fail 'operator credited EUR 10'; finish; }
 eventually 90 'settled credit moves the tenant to prepaid' saved_plan_is "$tenant" payg/prepaid || finish
+# An operator credit is not a payment, so the account stays unverified and
+# its viewers would be refused for that instead of the spent balance.
+# shellcheck source=scripts/stack/verification.sh
+. "$STACK_LIB_DIR/verification.sh"
+operator_verify_tenant "$tenant" 'stack spent prepaid fixture plays publicly' >/dev/null || { fail 'operator verified the tenant'; finish; }
 # Verified eligible accounts return to Free at zero (scenario 87). This
 # fixture instead exercises the unchanged prepaid-only enforcement path.
 hold_empty_paid_plan "$tenant" || { fail 'prepaid-only fixture'; finish; }

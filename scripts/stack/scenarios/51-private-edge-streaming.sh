@@ -70,6 +70,12 @@ export STACK_API_TOKEN STACK_TENANT_ID="$tenant"
 next_session_refresh=$(($(date +%s) + 300))
 free_plan() { [ "$(pg purser "SELECT bt.tier_name FROM purser.tenant_subscriptions ts JOIN purser.billing_tiers bt ON bt.id=ts.tier_id WHERE ts.tenant_id='$tenant' AND ts.status='active'")" = free ]; }
 eventually 90 'ordinary signup has an active Free plan' free_plan || end_scenario
+# A fresh signup is unverified and plays only as its owner's preview
+# (scenario 116); this scenario's viewers are public, so an operator verifies it.
+# shellcheck source=scripts/stack/verification.sh
+. "$STACK_LIB_DIR/verification.sh"
+check 'a fresh signup starts unverified' [ "$(account_verified)" = false ]
+operator_verify_tenant "$tenant" 'stack private edge viewers play publicly' >/dev/null || { fail 'operator verified the fresh tenant'; end_scenario; }
 . "$STACK_LIB_DIR/tenant-lifecycle.sh"
 setup_tenant_webhooks || { fail 'Free tenant creates its own webhook endpoint'; end_scenario; }
 pass 'Free tenant creates its own webhook endpoint'

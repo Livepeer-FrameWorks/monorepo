@@ -495,7 +495,12 @@ register_guest() {
   GUEST_TENANT=$(GUEST_TOKEN=$GUEST_TOKEN python3 -c 'import base64, json, os
 payload = os.environ["GUEST_TOKEN"].split(".")[1]
 print(json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))["tenant_id"])')
-  [ -n "$GUEST_TENANT" ] && [ "$GUEST_TENANT" != "$OWNER_TENANT" ]
+  [ -n "$GUEST_TENANT" ] && [ "$GUEST_TENANT" != "$OWNER_TENANT" ] || return 1
+  # An unverified guest is refused every pull source; verify it so the refusal
+  # under test is the cluster's.
+  # shellcheck source=scripts/stack/verification.sh
+  . "$STACK_LIB_DIR/verification.sh"
+  operator_verify_tenant "$GUEST_TENANT" 'stack pull boundary guest' >/dev/null
 }
 if register_guest; then
   as_guest
