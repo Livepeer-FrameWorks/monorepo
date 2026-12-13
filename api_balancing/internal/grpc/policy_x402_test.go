@@ -18,6 +18,10 @@ func (f playbackPolicyEvaluatorFunc) EvaluateLocalPlaybackPolicy(ctx context.Con
 	return f(ctx, contentID, internalName, viewer)
 }
 
+func (f playbackPolicyEvaluatorFunc) RefuseBlockedReferrer(context.Context, string, string, *ipcpb.ViewerConnectTrigger) bool {
+	return false
+}
+
 // enforceResolvePlaybackPolicy must FAIL CLOSED: with no Commodore client wired
 // it cannot fetch a policy, so a protected resolve is denied (never silently
 // allowed). The policy-evaluation logic itself is unit-tested in triggers; this

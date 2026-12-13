@@ -106,6 +106,7 @@ type localIngestResolver interface {
 
 type localPlaybackPolicyEvaluator interface {
 	EvaluateLocalPlaybackPolicy(context.Context, string, string, *ipcpb.ViewerConnectTrigger) (string, bool)
+	RefuseBlockedReferrer(context.Context, string, string, *ipcpb.ViewerConnectTrigger) bool
 }
 
 type federationRPC interface {
@@ -2895,6 +2896,12 @@ func (s *FoghornGRPCServer) resolveViewerEndpoint(ctx context.Context, req *shar
 		"content_type": resolvedType,
 	}).Info("Resolved content type from ID")
 
+	// The platform referrer blocklist covers public content too, so it runs
+	// before payment, billing, playback policy and endpoint selection.
+	if s.refuseBlockedResolveReferrer(ctx, req, resolution) {
+		return nil, status.Error(codes.PermissionDenied, "playback access denied")
+	}
+
 	resourcePath := "viewer://" + req.ContentId
 	x402Processed := false
 	clientIP := req.GetViewerIp()
@@ -3032,6 +3039,23 @@ func (s *FoghornGRPCServer) viewerBillingStatus(ctx context.Context, internalNam
 	freshCtx, cancel := context.WithTimeout(ctx, triggers.MediaAdmissionTimeout)
 	defer cancel()
 	return s.cacheInvalidator.GetBillingStatus(freshCtx, internalName, tenantID)
+}
+
+// refuseBlockedResolveReferrer reports whether the request's viewer Origin or
+// Referer host is a blocklisted referrer host, refusing it the way USER_NEW
+// would. A caller that did not receive the viewer's request sends no viewer
+// headers, and the blocklist has nothing to match.
+func (s *FoghornGRPCServer) refuseBlockedResolveReferrer(ctx context.Context, req *sharedpb.ViewerEndpointRequest, resolution *control.ContentResolution) bool {
+	if s.localPlaybackPolicy == nil {
+		return false
+	}
+	internalName := mist.ExtractInternalName(resolution.InternalName)
+	viewer := &ipcpb.ViewerConnectTrigger{
+		StreamName: internalName, SessionId: "resolve:" + req.GetContentId(), Host: req.GetViewerIp(),
+		RequestUrl: "viewer://" + req.GetContentId(), Connector: triggers.ResolveConnector,
+	}
+	viewer.Origin, viewer.Referer = triggers.ResolveViewerHeaders(req.GetViewerOrigin(), req.GetViewerReferer())
+	return s.localPlaybackPolicy.RefuseBlockedReferrer(ctx, internalName, resolution.TenantId, viewer)
 }
 
 func (s *FoghornGRPCServer) enforceResolvePlaybackPolicy(ctx context.Context, req *sharedpb.ViewerEndpointRequest, resolution *control.ContentResolution) error {

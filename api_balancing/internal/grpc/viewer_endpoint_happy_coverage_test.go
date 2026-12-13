@@ -574,3 +574,66 @@ func TestResolveViewerEndpoint_HealthyPrepaidProceeds(t *testing.T) {
 		t.Fatalf("healthy prepaid should resolve to the live edge, got %+v", resp.GetPrimary())
 	}
 }
+
+// referrerBlockingPolicy is a localPlaybackPolicyEvaluator whose referrer
+// blocklist refuses one Referer host and whose policy evaluation is never
+// reached for public content.
+type referrerBlockingPolicy struct {
+	blockedReferer string
+	refusals       int
+	gotTenant      string
+	gotInternal    string
+	gotConnector   string
+}
+
+func (r *referrerBlockingPolicy) EvaluateLocalPlaybackPolicy(context.Context, string, string, *ipcpb.ViewerConnectTrigger) (string, bool) {
+	return "", false
+}
+
+func (r *referrerBlockingPolicy) RefuseBlockedReferrer(_ context.Context, internalName, tenantID string, viewer *ipcpb.ViewerConnectTrigger) bool {
+	if viewer.GetReferer() != r.blockedReferer {
+		return false
+	}
+	r.refusals++
+	r.gotTenant, r.gotInternal, r.gotConnector = tenantID, internalName, viewer.GetConnector()
+	return true
+}
+
+// Invariant: the gRPC resolve path refuses a blocklisted referrer host for
+// public content with PermissionDenied before billing or endpoint selection,
+// matching the HTTP resolve path and USER_NEW.
+func TestResolveViewerEndpoint_BlockedReferrerRefusedForPublicContent(t *testing.T) {
+	t.Cleanup(control.SetupTestRegistry("", nil))
+	sm, lb := newViewerHappyManager(t)
+	seedLiveEdgeViewerHappy(t, sm, "edge-live-1", "https://edge1.example.com", "demo_stream", "tenant-live")
+
+	startViewerHappyCommodoreFake(t, &commodoreViewerHappyFake{
+		playbackID: func(context.Context, *commodorepb.ResolvePlaybackIDRequest) (*commodorepb.ResolvePlaybackIDResponse, error) {
+			return &commodorepb.ResolvePlaybackIDResponse{InternalName: "live+demo_stream", TenantId: "tenant-live", StreamId: "stream-77"}, nil
+		},
+	})
+
+	billing := &billingCacheViewerHappy{status: &triggers.BillingStatus{TenantID: "tenant-live", BillingModel: "postpaid"}}
+	policy := &referrerBlockingPolicy{blockedReferer: "https://blocked.example/page"}
+	s := &FoghornGRPCServer{logger: logrus.New(), lb: lb, cacheInvalidator: billing}
+	s.SetViewerPlacementPreparer(viewerPlacementFunc(prepareViewerFromNodeState))
+	s.SetLocalPlaybackPolicyEvaluator(policy)
+
+	blocked := "https://blocked.example/page"
+	_, err := s.ResolveViewerEndpoint(context.Background(), &sharedpb.ViewerEndpointRequest{ContentId: "live-pid", ViewerReferer: &blocked})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("blocked referrer resolve: want PermissionDenied, got %v", err)
+	}
+	if policy.refusals != 1 || policy.gotTenant != "tenant-live" || policy.gotInternal != "demo_stream" || policy.gotConnector != triggers.ResolveConnector {
+		t.Fatalf("referrer check input: refusals=%d tenant=%q internal=%q connector=%q", policy.refusals, policy.gotTenant, policy.gotInternal, policy.gotConnector)
+	}
+	if billing.calls != 0 {
+		t.Fatalf("billing consulted %d times before the referrer refusal", billing.calls)
+	}
+
+	allowed := "https://allowed.example/page"
+	resp, err := s.ResolveViewerEndpoint(context.Background(), &sharedpb.ViewerEndpointRequest{ContentId: "live-pid", ViewerReferer: &allowed})
+	if err != nil || resp.GetPrimary().GetNodeId() != "edge-live-1" {
+		t.Fatalf("allowed referrer resolve: resp=%+v err=%v", resp, err)
+	}
+}
