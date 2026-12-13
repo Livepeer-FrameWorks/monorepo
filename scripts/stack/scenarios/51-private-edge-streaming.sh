@@ -13,7 +13,8 @@
 . "$(dirname "$0")/../lib.sh"
 . "$STACK_LIB_DIR/extra_edge.sh"
 
-need ffmpeg jq curl python3 docker openssl psql timeout || finish
+need jq curl python3 docker openssl psql timeout || finish
+need_srt_publisher || finish
 [ -S /var/run/docker.sock ] || { blocked 'private edge enrollment needs the stack Docker socket'; finish; }
 run="tenant51-$(date +%s)-$RANDOM"
 # Keep this tenant's ledger and webhook secret separate from the demo account.

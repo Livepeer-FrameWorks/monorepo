@@ -10,7 +10,8 @@
 # "temporarily unavailable; retry" on a direct publish).
 . "$(dirname "$0")/../lib.sh"
 
-need ffmpeg jq curl || finish
+need jq curl || finish
+need_srt_publisher || finish
 
 S=$(create_stream "stack-srt-$(date +%s)" false)
 SID=$(echo "$S" | jq -r '.id // empty')

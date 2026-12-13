@@ -97,6 +97,18 @@ need() { # need <tool>...: BLOCKED when a tool is missing
   done
 }
 
+need_srt_publisher() {
+  need ffmpeg || return 1
+  if ! ffmpeg -hide_banner -protocols 2>/dev/null | awk '
+    $1 == "Output:" { output = 1 }
+    output && $1 == "srt" { found = 1 }
+    END { exit !found }
+  '; then
+    blocked "stack-runner FFmpeg at $(command -v ffmpeg) lacks SRT output support"
+    return 1
+  fi
+}
+
 # eventually <secs> <description> <command...>: a bounded wait for an eventual
 # state. Returns 2 from the command to stop early with a refusal. Never use it
 # for a correctness check that must hold on the first attempt.

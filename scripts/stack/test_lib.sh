@@ -32,6 +32,29 @@ expect() { # expect <description> <command...>
 expect 'Mist API commands carry their login and report a refused one' python3 "$here/test_mist_api.py"
 expect 'compose runs internal gRPC and Foghorn federation on the internal CA' python3 "$here/test_compose_internal_tls.py"
 
+srt_publishing_requires_output_support() (
+  ffmpeg() { printf '%s\n' 'Input:' '  srt' 'Output:' '  rtmp' '  srtp'; }
+  if need_srt_publisher >"$work/no-srt.log"; then return 1; fi
+  grep -q '^BLOCKED.*lacks SRT output support' "$work/no-srt.log" || return 1
+  ffmpeg() { printf '%s\n' 'Input:' '  udp' 'Output:' '  srt'; }
+  need_srt_publisher
+)
+expect 'SRT publishing requires SRT in the FFmpeg output protocols' srt_publishing_requires_output_support
+
+obsolete_edge_probe_reports_only_existing_files() (
+  local obsolete output
+  eval "$(sed -n '/^present_obsolete() {$/,/^}$/p' "$here/scenarios/110-edge-host-baseline.sh")"
+  stack_exec() { shift; "$@"; }
+  obsolete="$work/absent-*"
+  output=$(present_obsolete edge) || return 1
+  [ -z "$output" ] || return 1
+  touch "$work/obsolete-file" || return 1
+  obsolete="$work/obsolete-file"$'\n'"$work/absent"
+  output=$(present_obsolete edge) || return 1
+  [ "$output" = "$work/obsolete-file" ]
+)
+expect 'the edge baseline probe lists obsolete files and succeeds when they are absent' obsolete_edge_probe_reports_only_existing_files
+
 # Every internal gRPC listener serves an internal-CA leaf, so a plaintext
 # grpcurl call fails against the stack.
 grpcurl_verifies_the_internal_ca() (

@@ -6,7 +6,8 @@
 # relay buffer even when its HLS endpoint still answers successfully.
 . "$(dirname "$0")/../lib.sh"
 
-need ffmpeg python3 jq curl timeout || finish
+need python3 jq curl timeout || finish
+need_srt_publisher || finish
 PUB="" SID=""
 cleanup() {
   [ -z "$PUB" ] || kill "$PUB" 2>/dev/null || true

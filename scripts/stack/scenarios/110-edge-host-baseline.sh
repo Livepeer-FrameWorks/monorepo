@@ -58,7 +58,7 @@ drifted_sysctls() {
 present_obsolete() {
   local script="" path
   while read -r path; do
-    script+="for f in ${path%/*}/${path##*/}; do [ -e \"\$f\" ] && echo \"\$f\"; done;"
+    script+="for f in ${path%/*}/${path##*/}; do if [ -e \"\$f\" ]; then echo \"\$f\"; fi; done;"
   done <<<"$obsolete"
   stack_exec "$1" sh -c "$script"
 }

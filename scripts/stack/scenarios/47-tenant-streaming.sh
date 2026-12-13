@@ -11,7 +11,8 @@
 # scenario 51 covers a fresh Free signup and its private cluster on the stack.
 . "$(dirname "$0")/../lib.sh"
 
-need ffmpeg jq curl python3 timeout || finish
+need jq curl python3 timeout || finish
+need_srt_publisher || finish
 run="tenant47-$(date +%s)-$RANDOM"
 # Keep this run's ledger and webhook secret apart from the tenant's other runs.
 export STACK_STATE_DIR="$STACK_STATE_DIR/$run"
