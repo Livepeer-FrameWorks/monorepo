@@ -1051,6 +1051,13 @@ type Querier interface {
 	ReleaseSigningKeyUseLease(ctx context.Context, arg ReleaseSigningKeyUseLeaseParams) (int64, error)
 	// Stale recovery counts from last_sync_attempt, so an upload that still makes progress keeps its attempt.
 	RenewFreezeAttempt(ctx context.Context, arg RenewFreezeAttemptParams) (int64, error)
+	// Extends the lease of the listed rows the token still owns while their delete runs, fenced like
+	// FailStagingCleanupItems.
+	RenewStagingCleanupItems(ctx context.Context, arg RenewStagingCleanupItemsParams) (int64, error)
+	// Extends the lease of a pending obligation the token still owns while its worker sweeps it.
+	RenewStreamCleanupObligationLease(ctx context.Context, arg RenewStreamCleanupObligationLeaseParams) (int64, error)
+	// Extends the recovery lease of an attempt the token still owns while its re-drive runs.
+	RenewThumbnailRecoveryLease(ctx context.Context, arg RenewThumbnailRecoveryLeaseParams) (int64, error)
 	RepairAdmissionPushTargetRevision(ctx context.Context, arg RepairAdmissionPushTargetRevisionParams) (int64, error)
 	RequeueActivePushTargetActivationByID(ctx context.Context, arg RequeueActivePushTargetActivationByIDParams) (int64, error)
 	// Capacity backpressure is not a failed processing attempt. Only the assigned

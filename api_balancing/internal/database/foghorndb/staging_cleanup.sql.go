@@ -130,3 +130,25 @@ func (q *Queries) FailStagingCleanupItems(ctx context.Context, arg FailStagingCl
 	}
 	return result.RowsAffected()
 }
+
+const renewStagingCleanupItems = `-- name: RenewStagingCleanupItems :execrows
+UPDATE foghorn.staging_cleanup_queue
+SET leased_until = NOW() + $1::bigint * INTERVAL '1 second'
+WHERE object_key = ANY($2::text[]) AND lease_token = $3::text
+`
+
+type RenewStagingCleanupItemsParams struct {
+	LeaseSeconds int64    `db:"lease_seconds" json:"lease_seconds"`
+	ObjectKeys   []string `db:"object_keys" json:"object_keys"`
+	LeaseToken   string   `db:"lease_token" json:"lease_token"`
+}
+
+// Extends the lease of the listed rows the token still owns while their delete runs, fenced like
+// FailStagingCleanupItems.
+func (q *Queries) RenewStagingCleanupItems(ctx context.Context, arg RenewStagingCleanupItemsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewStagingCleanupItems, arg.LeaseSeconds, pq.Array(arg.ObjectKeys), arg.LeaseToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

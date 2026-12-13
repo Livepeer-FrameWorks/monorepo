@@ -9,6 +9,7 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
 )
 
 // ThumbnailRecoveryJob is the crash-recovery reconciler for the thumbnail publication state machine. Each pass
@@ -22,9 +23,10 @@ type ThumbnailRecoveryJob struct {
 	interval    time.Duration
 	batch       int
 	staleness   time.Duration
-	leaseTTL    time.Duration // how long a claimed completion re-drive stays leased before a peer may re-claim it
+	leaseTTL    time.Duration // how long a claimed re-drive stays leased past its last renewal
 	itemTimeout time.Duration // per-attempt re-drive deadline (so one slow completion can't eat the pass budget)
 	backoffBase time.Duration // per-attempt backoff step for a non-progressing (poison) re-drive, capped
+	renewer     outbox.LeaseRenewer
 	complete    func(ctx context.Context, attemptID string) (bool, error)
 	reproject   func(ctx context.Context, attemptID string) (bool, error)
 	reassert    func(ctx context.Context, attemptID string) (bool, error)
@@ -32,12 +34,21 @@ type ThumbnailRecoveryJob struct {
 	wg          sync.WaitGroup
 }
 
+const (
+	thumbnailRecoveryDefaultBatch = 20
+	// thumbnailRecoveryMaxBatch bounds the attempts one replica claims per
+	// phase. It re-drives them one after another, so a larger batch only keeps
+	// the tail from peers that could re-drive it meanwhile.
+	thumbnailRecoveryMaxBatch    = 100
+	thumbnailRecoveryItemTimeout = 20 * time.Second
+)
+
 // ThumbnailRecoveryConfig configures the reconciler.
 type ThumbnailRecoveryConfig struct {
 	DB       *sql.DB
 	Logger   logging.Logger
 	Interval time.Duration // How often to run (default: 1 minute)
-	Batch    int           // Max attempts re-driven / failed per phase per pass (default: 100)
+	Batch    int           // Max attempts re-driven / failed per phase per pass (default: 20, at most 100)
 	// Staleness is how long an incomplete (pre-publishing) attempt must be idle before recovery re-drives its
 	// completion — long enough that the node's completion is presumed lost, not in-flight (default: 2 minutes).
 	Staleness time.Duration
@@ -67,31 +78,20 @@ func NewThumbnailRecoveryJob(cfg ThumbnailRecoveryConfig) *ThumbnailRecoveryJob 
 	if staleness <= 0 {
 		staleness = 2 * time.Minute
 	}
-	// Budget invariant (mirrors StagingCleanupJob): the leased batch is processed SERIALLY, each item under its own
-	// itemTimeout plus a settle write, so the lease must PROVABLY cover the whole batch — otherwise the lease
-	// expires mid-batch, a peer re-claims the not-yet-processed tail, and the two workers double-drive the same
-	// completion. So cap batch ≤ (leaseTTL − claim/margin) / (itemTimeout + settleTimeout). With leaseTTL=10m,
-	// itemTimeout=20s, settleTimeout=10s, claim+margin≈40s: (600−40)/30 = 18.
-	const settleTimeout = 10 * time.Second
-	const claimAndMarginBudget = 40 * time.Second
-	leaseTTL := 10 * time.Minute
-	itemTimeout := 20 * time.Second
-	maxBatch := int((leaseTTL - claimAndMarginBudget) / (itemTimeout + settleTimeout))
 	batch := cfg.Batch
 	if batch <= 0 {
-		batch = maxBatch
+		batch = thumbnailRecoveryDefaultBatch
 	}
-	if batch > maxBatch {
-		batch = maxBatch
-	}
+	batch = min(batch, thumbnailRecoveryMaxBatch)
 	return &ThumbnailRecoveryJob{
 		db:          cfg.DB,
 		logger:      cfg.Logger,
 		interval:    interval,
 		batch:       batch,
 		staleness:   staleness,
-		leaseTTL:    leaseTTL,
-		itemTimeout: itemTimeout,
+		leaseTTL:    housekeepingLease,
+		itemTimeout: thumbnailRecoveryItemTimeout,
+		renewer:     thumbnailRecoveryLeaseRenewer(cfg.DB),
 		backoffBase: 30 * time.Second,
 		complete:    cfg.Complete,
 		reproject:   cfg.Reproject,
@@ -137,8 +137,8 @@ func (j *ThumbnailRecoveryJob) reconcile() {
 	}
 	// The claim + backlog queries run under a bounded ctx. Each re-drive item and its settlement/backoff write get
 	// their OWN FRESH context (NOT derived from a pass deadline), so a slow early item can neither cancel the tail
-	// nor cancel the settlement write that releases/backs-off its lease — the batch is capped to fit the lease, so
-	// its total serial cost is already bounded without a pass deadline that could strand a leased tail.
+	// nor cancel the settlement write that releases/backs-off its lease. The batch's claims are renewed until each is
+	// settled, so the tail stays claimed however long the items before it take.
 	staleBefore := time.Now().Add(-j.staleness)
 
 	// Phase 0: re-drive completions whose ThumbnailUploaded was lost — LEASED so replicas never double-drive one, each
@@ -254,12 +254,21 @@ func (j *ThumbnailRecoveryJob) drainLeasedRecoveryPhase(
 	drive func(ctx context.Context, attemptID string) (bool, error),
 	phase string,
 ) (progressed, backedOff int) {
+	claimedAt := time.Now()
 	claimCtx, claimCancel := stoppable(j.stopCh, 30*time.Second)
 	claimed, err := claim(claimCtx, j.db, staleBefore, j.leaseTTL, j.batch)
 	claimCancel()
 	if err != nil {
 		j.logger.WithError(err).WithField("phase", phase).Warn("Thumbnail recovery: claim failed")
 	}
+	claims := make([]outbox.LeaseClaim, 0, len(claimed))
+	for _, c := range claimed {
+		claims = append(claims, outbox.LeaseClaim{ID: c.AttemptID, Token: c.Token})
+	}
+	keeper := outbox.KeepLeases(j.renewer, j.leaseTTL, claims, claimedAt)
+	defer keeper.Stop()
+	base, baseCancel := untilStopped(j.stopCh)
+	defer baseCancel()
 	for _, c := range claimed {
 		select {
 		case <-j.stopCh:
@@ -267,9 +276,18 @@ func (j *ThumbnailRecoveryJob) drainLeasedRecoveryPhase(
 			return progressed, backedOff
 		default:
 		}
-		itemCtx, itemCancel := stoppable(j.stopCh, j.itemTimeout)
+		// The re-drive ends once its claim is no longer known to be held; the
+		// settlement below does not, since its token fences it.
+		held, heldCancel, ok := keeper.Context(base, c.AttemptID)
+		if !ok {
+			j.logger.WithField("attempt_id", c.AttemptID).WithField("phase", phase).Warn("Thumbnail recovery lease no longer held; leaving the attempt to the next claim")
+			continue
+		}
+		itemCtx, itemCancel := context.WithTimeout(held, j.itemTimeout)
 		ok, dErr := drive(itemCtx, c.AttemptID)
 		itemCancel()
+		heldCancel()
+		keeper.Settled(c.AttemptID)
 		// Settlement/backoff writes use their OWN fresh short context so they complete (releasing or backing-off
 		// the lease) even if the re-drive above spent its deadline. Stop cancels them too; the lease then runs out.
 		settleCtx, settleCancel := stoppable(j.stopCh, 10*time.Second)

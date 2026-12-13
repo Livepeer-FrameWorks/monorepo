@@ -218,6 +218,27 @@ func (q *Queries) ClaimUnprojectedPublishedThumbnailAttempts(ctx context.Context
 	return items, nil
 }
 
+const renewThumbnailRecoveryLease = `-- name: RenewThumbnailRecoveryLease :execrows
+UPDATE foghorn.thumbnail_task_assignment
+SET recovery_leased_until = NOW() + ($1::bigint * INTERVAL '1 second')
+WHERE attempt_id = $2 AND recovery_lease_token = $3
+`
+
+type RenewThumbnailRecoveryLeaseParams struct {
+	LeaseSeconds int64          `db:"lease_seconds" json:"lease_seconds"`
+	AttemptID    string         `db:"attempt_id" json:"attempt_id"`
+	LeaseToken   sql.NullString `db:"lease_token" json:"lease_token"`
+}
+
+// Extends the recovery lease of an attempt the token still owns while its re-drive runs.
+func (q *Queries) RenewThumbnailRecoveryLease(ctx context.Context, arg RenewThumbnailRecoveryLeaseParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewThumbnailRecoveryLease, arg.LeaseSeconds, arg.AttemptID, arg.LeaseToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const settleThumbnailRecoveryDone = `-- name: SettleThumbnailRecoveryDone :exec
 UPDATE foghorn.thumbnail_task_assignment
 SET recovery_leased_until = NULL, recovery_lease_token = NULL,

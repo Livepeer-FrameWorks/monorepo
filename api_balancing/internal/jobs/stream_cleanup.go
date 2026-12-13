@@ -13,6 +13,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
 )
 
 // StreamCleanupJob drains foghorn.stream_cleanup_obligation: for each pending tombstone it sweeps the deleted
@@ -30,9 +31,20 @@ type StreamCleanupJob struct {
 	backoffBase time.Duration
 	leaseTTL    time.Duration
 	itemTimeout time.Duration
+	renewer     outbox.LeaseRenewer
 	stopCh      chan struct{}
 	wg          sync.WaitGroup
 }
+
+const (
+	streamCleanupDefaultBatch = 20
+	// streamCleanupMaxBatch bounds the obligations one replica holds at once.
+	// It sweeps them one after another, so a larger batch only keeps the tail
+	// from peers that could sweep it meanwhile.
+	streamCleanupMaxBatch = 100
+	// streamCleanupItemTimeout bounds one local-store thumbnail-prefix sweep.
+	streamCleanupItemTimeout = 30 * time.Second
+)
 
 // StreamCleanupConfig configures the stream cleanup worker.
 type StreamCleanupConfig struct {
@@ -40,7 +52,7 @@ type StreamCleanupConfig struct {
 	Cleaner     *artifacts.Cleaner // required to sweep bytes (nil => no-op drain)
 	Logger      logging.Logger
 	Interval    time.Duration // how often to drain (default: 1 minute)
-	BatchSize   int           // max rows per pass (default: 20, capped to fit the lease)
+	BatchSize   int           // obligations per claim (default: 20, at most streamCleanupMaxBatch)
 	BackoffBase time.Duration // per-attempt backoff step, capped (default: 1 minute)
 }
 
@@ -54,23 +66,11 @@ func NewStreamCleanupJob(cfg StreamCleanupConfig) *StreamCleanupJob {
 	if backoffBase <= 0 {
 		backoffBase = 1 * time.Minute
 	}
-	// Budget invariant (mirrors StagingCleanupJob): a claimed batch must PROVABLY finish within its lease so the lease
-	// never expires mid-batch (which would let another worker re-claim and issue a duplicate sweep). The claim unit is
-	// a SINGLE obligation, so per unit settleObligation runs the local S3 sweep (itemTimeout) THEN bounded settlement
-	// writes — the window-gated finalize (control-row delete + mark-cleaned) or the second-sweep reschedule.
-	// settleTimeout bounds all of those.
-	const settleTimeout = 25 * time.Second // finalize (control-row delete + mark-cleaned) or second-sweep reschedule
-	const claimAndMarginBudget = 40 * time.Second
-	leaseTTL := 10 * time.Minute
-	itemTimeout := 30 * time.Second // one local-store thumbnail-prefix sweep
-	maxBatch := int((leaseTTL - claimAndMarginBudget) / (itemTimeout + settleTimeout))
 	batchSize := cfg.BatchSize
 	if batchSize <= 0 {
-		batchSize = 20
+		batchSize = streamCleanupDefaultBatch
 	}
-	if batchSize > maxBatch {
-		batchSize = maxBatch
-	}
+	batchSize = min(batchSize, streamCleanupMaxBatch)
 	return &StreamCleanupJob{
 		db:          cfg.DB,
 		cleaner:     cfg.Cleaner,
@@ -78,8 +78,9 @@ func NewStreamCleanupJob(cfg StreamCleanupConfig) *StreamCleanupJob {
 		interval:    interval,
 		batchSize:   batchSize,
 		backoffBase: backoffBase,
-		leaseTTL:    leaseTTL,
-		itemTimeout: itemTimeout,
+		leaseTTL:    housekeepingLease,
+		itemTimeout: streamCleanupItemTimeout,
+		renewer:     streamCleanupLeaseRenewer(cfg.DB),
 		stopCh:      make(chan struct{}),
 	}
 }
@@ -120,11 +121,12 @@ func (j *StreamCleanupJob) drain() {
 		return
 	}
 	// A pass keeps claiming batches until one comes back short, so throughput follows the enqueue rate instead of
-	// being capped at one batch per interval. Each batch carries its own lease and budget, and every claimed
-	// obligation leaves the due set (finalized, re-armed for its second sweep, or backed off), so the loop ends once
-	// fewer than a batch of obligations are due.
+	// being capped at one batch per interval. Each batch's claims are renewed until they are settled, and every
+	// claimed obligation leaves the due set (finalized, re-armed for its second sweep, or backed off), so the loop
+	// ends once fewer than a batch of obligations are due.
 	progressed := 0
 	for {
+		claimedAt := time.Now()
 		claimCtx, claimCancel := stoppable(j.stopCh, 15*time.Second)
 		items, err := j.claimBatch(claimCtx)
 		claimCancel()
@@ -132,16 +134,10 @@ func (j *StreamCleanupJob) drain() {
 			j.logger.WithError(err).Warn("Failed to claim stream cleanup batch")
 			break
 		}
-		for _, it := range items {
-			select {
-			case <-j.stopCh:
-				// The rest of the batch stays leased and is claimed again once the lease runs out.
-				return
-			default:
-			}
-			if j.settleObligation(it) {
-				progressed++
-			}
+		n, stopped := j.settleBatch(items, claimedAt)
+		progressed += n
+		if stopped {
+			return
 		}
 		if len(items) < j.batchSize {
 			break
@@ -155,6 +151,40 @@ func (j *StreamCleanupJob) drain() {
 	if progressed > 0 {
 		j.logger.WithField("count", progressed).Debug("Drained stream cleanup obligations")
 	}
+}
+
+// settleBatch settles a claimed batch one obligation after another, renewing
+// the claims it has not settled yet. An obligation whose claim is no longer
+// known to be held is left to the worker that holds it. It reports how many
+// obligations progressed and whether the job was stopped.
+func (j *StreamCleanupJob) settleBatch(items []streamCleanupItem, claimedAt time.Time) (progressed int, stopped bool) {
+	claims := make([]outbox.LeaseClaim, 0, len(items))
+	for _, it := range items {
+		claims = append(claims, outbox.LeaseClaim{ID: it.assetKey, Token: it.token})
+	}
+	keeper := outbox.KeepLeases(j.renewer, j.leaseTTL, claims, claimedAt)
+	defer keeper.Stop()
+	base, cancel := untilStopped(j.stopCh)
+	defer cancel()
+	for _, it := range items {
+		select {
+		case <-j.stopCh:
+			// The rest of the batch stays leased and is claimed again once the lease runs out.
+			return progressed, true
+		default:
+		}
+		work, done, held := keeper.Context(base, it.assetKey)
+		if !held {
+			j.logger.WithField("asset_key", it.assetKey).Warn("Stream cleanup lease no longer held; leaving the obligation to the next claim")
+			continue
+		}
+		if j.settleObligation(work, it) {
+			progressed++
+		}
+		done()
+		keeper.Settled(it.assetKey)
+	}
+	return progressed, false
 }
 
 // streamCleanupItem is one claimed obligation: the deleted asset, its tenant, the recorded backend fingerprint of the
@@ -171,7 +201,7 @@ type streamCleanupItem struct {
 // SKIP LOCKED + the lease keep HA replicas from double-sweeping ONE obligation; the token fences its settlement.
 func (j *StreamCleanupJob) claimBatch(ctx context.Context) ([]streamCleanupItem, error) {
 	rows, err := foghorndb.New(j.db).ClaimStreamCleanupObligations(ctx, foghorndb.ClaimStreamCleanupObligationsParams{
-		LeaseSeconds: int64(j.leaseTTL.Seconds()), BatchLimit: int32(j.batchSize),
+		LeaseSeconds: leaseSeconds(j.leaseTTL), BatchLimit: int32(j.batchSize),
 	})
 	if err != nil {
 		return nil, err
@@ -187,9 +217,10 @@ func (j *StreamCleanupJob) claimBatch(ctx context.Context) ([]streamCleanupItem,
 // settleObligation sweeps the deleted asset's thumbnails from THIS cell's local store, then either FINALIZES the
 // obligation (its second, post-window sweep: drops the control rows and marks it cleaned in ONE tx) or arms the delayed
 // second sweep — all token-fenced on the claim's lease. A failed sweep applies a capped backoff. Idempotent: DeletePrefix
-// on an absent prefix is a NotFound no-op; a stolen lease makes the settlement a no-op.
-func (j *StreamCleanupJob) settleObligation(it streamCleanupItem) (progressed bool) {
-	sweepCtx, cancel := stoppable(j.stopCh, j.itemTimeout)
+// on an absent prefix is a NotFound no-op; a stolen lease makes the settlement a no-op. The sweep runs under work,
+// which ends once the claim is no longer known to be held; the settlement does not, since its token fences it.
+func (j *StreamCleanupJob) settleObligation(work context.Context, it streamCleanupItem) (progressed bool) {
+	sweepCtx, cancel := context.WithTimeout(work, j.itemTimeout)
 	defer cancel()
 
 	// Always sweep LOCAL (backendLocal=true): a Foghorn DB owns one immutable store, and its live-stream thumbnails were

@@ -137,3 +137,24 @@ func (q *Queries) FinalizeStreamCleanupObligation(ctx context.Context, arg Final
 	}
 	return result.RowsAffected()
 }
+
+const renewStreamCleanupObligationLease = `-- name: RenewStreamCleanupObligationLease :execrows
+UPDATE foghorn.stream_cleanup_obligation
+SET leased_until = NOW() + $1::bigint * INTERVAL '1 second'
+WHERE asset_key = $2 AND lease_token = $3 AND status = 'pending'
+`
+
+type RenewStreamCleanupObligationLeaseParams struct {
+	LeaseSeconds int64          `db:"lease_seconds" json:"lease_seconds"`
+	AssetKey     string         `db:"asset_key" json:"asset_key"`
+	LeaseToken   sql.NullString `db:"lease_token" json:"lease_token"`
+}
+
+// Extends the lease of a pending obligation the token still owns while its worker sweeps it.
+func (q *Queries) RenewStreamCleanupObligationLease(ctx context.Context, arg RenewStreamCleanupObligationLeaseParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewStreamCleanupObligationLease, arg.LeaseSeconds, arg.AssetKey, arg.LeaseToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

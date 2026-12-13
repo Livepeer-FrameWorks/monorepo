@@ -90,3 +90,9 @@ WHERE status IN ('assigned', 'uploading', 'verifying')
   AND expiry > NOW() AND updated_at < $1
   AND (recovery_leased_until IS NULL OR recovery_leased_until <= NOW())
   AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at <= NOW());
+
+-- name: RenewThumbnailRecoveryLease :execrows
+-- Extends the recovery lease of an attempt the token still owns while its re-drive runs.
+UPDATE foghorn.thumbnail_task_assignment
+SET recovery_leased_until = NOW() + (sqlc.arg(lease_seconds)::bigint * INTERVAL '1 second')
+WHERE attempt_id = sqlc.arg(attempt_id) AND recovery_lease_token = sqlc.arg(lease_token);

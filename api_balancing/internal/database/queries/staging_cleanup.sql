@@ -32,3 +32,10 @@ WHERE q.object_key = f.object_key AND q.lease_token = sqlc.arg(lease_token)::tex
 -- Removes the listed rows once their objects are deleted, fenced on the lease token like FailStagingCleanupItems.
 DELETE FROM foghorn.staging_cleanup_queue
 WHERE object_key = ANY(sqlc.arg(object_keys)::text[]) AND lease_token = sqlc.arg(lease_token)::text;
+
+-- name: RenewStagingCleanupItems :execrows
+-- Extends the lease of the listed rows the token still owns while their delete runs, fenced like
+-- FailStagingCleanupItems.
+UPDATE foghorn.staging_cleanup_queue
+SET leased_until = NOW() + sqlc.arg(lease_seconds)::bigint * INTERVAL '1 second'
+WHERE object_key = ANY(sqlc.arg(object_keys)::text[]) AND lease_token = sqlc.arg(lease_token)::text;

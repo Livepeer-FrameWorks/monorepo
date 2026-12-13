@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"context"
 	"database/sql"
 	"math/rand/v2"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"frameworks/api_balancing/internal/storage"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
 	"github.com/google/uuid"
 )
 
@@ -24,14 +26,7 @@ const (
 	stagingCleanupClaimTimeout   = 15 * time.Second
 	stagingCleanupDeleteTimeout  = 2 * time.Minute
 	stagingCleanupSettleTimeout  = 15 * time.Second
-	stagingCleanupLeaseTTL       = 10 * time.Minute
 )
-
-// A claimed batch must finish within its lease, or another worker could re-claim it and send a second delete for the
-// same keys while the first is still in flight. A batch is one claim, one multi-object delete request (the batch never
-// exceeds one request's key limit), and two settlement statements. The conversion below stops compiling if their
-// deadlines add up to more than the lease.
-const _ = uint64(stagingCleanupLeaseTTL - stagingCleanupClaimTimeout - stagingCleanupDeleteTimeout - 2*stagingCleanupSettleTimeout)
 
 // StagingCleanupJob drains foghorn.staging_cleanup_queue: it deletes due, durably-enqueued objects from S3 in
 // multi-object requests, removing each row on success and applying a capped backoff on failure. The queue holds every
@@ -48,7 +43,9 @@ type StagingCleanupJob struct {
 	batchesPerPass int
 	batchPause     time.Duration
 	backoffBase    time.Duration
-	leaseTTL       time.Duration // how long a claimed batch stays leased before another worker may re-claim it
+	leaseTTL       time.Duration // how long a claimed batch stays leased past its last renewal
+	// newRenewer returns the renewer of a batch holding objectKeys.
+	newRenewer func(objectKeys []string) outbox.LeaseRenewer
 	// localBackendID is this cell's current local backend fingerprint. A queued object is deleted ONLY when its recorded
 	// backend_id EXACTLY equals this; empty (unattributed), unwired (empty localBackendID), and mismatched ownership all
 	// fail closed (the row is retained), never deleted from a guessed store. A cell's backend is immutable (enforced at
@@ -95,7 +92,10 @@ func NewStagingCleanupJob(cfg StagingCleanupConfig) *StagingCleanupJob {
 		batchesPerPass: stagingCleanupBatchesPerPass,
 		batchPause:     stagingCleanupBatchPause,
 		backoffBase:    backoffBase,
-		leaseTTL:       stagingCleanupLeaseTTL,
+		leaseTTL:       housekeepingLease,
+		newRenewer: func(objectKeys []string) outbox.LeaseRenewer {
+			return stagingCleanupLeaseRenewer(cfg.DB, objectKeys)
+		},
 		localBackendID: cfg.LocalBackendID,
 		stopCh:         make(chan struct{}),
 	}
@@ -207,18 +207,27 @@ func (j *StagingCleanupJob) pauseBetweenBatches() bool {
 // processBatch leases one batch under a fresh token, deletes the objects this cell owns in one multi-object request,
 // and settles the batch in at most two statements: one removing the deleted rows and one releasing the rest with a
 // backoff. Both are fenced on the token, so if the lease expired and another worker re-claimed a row (minting a new
-// token), this worker's settlement leaves that row to its current owner. bucket < 0 claims from any bucket.
+// token), this worker's settlement leaves that row to its current owner. The batch's lease is renewed while the
+// delete runs, and the delete is cancelled once the lease is no longer known to be held. bucket < 0 claims from any
+// bucket.
 func (j *StagingCleanupJob) processBatch(bucket int) (claimed, deleted int, err error) {
 	token := uuid.NewString()
+	claimedAt := time.Now()
 	claimCtx, claimCancel := stoppable(j.stopCh, stagingCleanupClaimTimeout)
 	rows, err := foghorndb.New(j.db).ClaimStagingCleanupItems(claimCtx, foghorndb.ClaimStagingCleanupItemsParams{
-		LeaseSeconds: int64(j.leaseTTL.Seconds()), LeaseToken: token,
+		LeaseSeconds: leaseSeconds(j.leaseTTL), LeaseToken: token,
 		ClaimBucket: int64(bucket), ClaimBuckets: stagingCleanupClaimBuckets, BatchLimit: int32(j.batchSize),
 	})
 	claimCancel()
 	if err != nil || len(rows) == 0 {
 		return 0, 0, err
 	}
+	claimedKeys := make([]string, 0, len(rows))
+	for _, row := range rows {
+		claimedKeys = append(claimedKeys, row.ObjectKey)
+	}
+	keeper := outbox.KeepLeases(j.newRenewer(claimedKeys), j.leaseTTL, []outbox.LeaseClaim{{ID: token, Token: token}}, claimedAt)
+	defer keeper.Stop()
 
 	owned := make([]string, 0, len(rows))
 	uploads := make(map[string]string)
@@ -241,7 +250,15 @@ func (j *StagingCleanupJob) processBatch(bucket int) (claimed, deleted int, err 
 
 	var done []string
 	if len(owned) > 0 {
-		delCtx, delCancel := stoppable(j.stopCh, stagingCleanupDeleteTimeout)
+		base, baseCancel := untilStopped(j.stopCh)
+		defer baseCancel()
+		held, heldCancel, ok := keeper.Context(base, token)
+		if !ok {
+			j.logger.WithField("count", len(rows)).Warn("Staging cleanup lease no longer held; leaving the batch to the next claim")
+			return len(rows), 0, nil
+		}
+		defer heldCancel()
+		delCtx, delCancel := context.WithTimeout(held, stagingCleanupDeleteTimeout)
 		// The abort comes first: a completion that beat it left an object, which the delete then removes.
 		deletable := owned[:0]
 		for _, key := range owned {

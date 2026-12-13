@@ -39,3 +39,9 @@ SET attempts = attempts + 1,
     next_attempt_at = NOW() + LEAST(attempts + 1, 30) * sqlc.arg(backoff_seconds)::bigint * INTERVAL '1 second',
     leased_until = NULL, lease_token = NULL, last_error = sqlc.arg(last_error)
 WHERE asset_key = sqlc.arg(asset_key) AND lease_token = sqlc.arg(lease_token);
+
+-- name: RenewStreamCleanupObligationLease :execrows
+-- Extends the lease of a pending obligation the token still owns while its worker sweeps it.
+UPDATE foghorn.stream_cleanup_obligation
+SET leased_until = NOW() + sqlc.arg(lease_seconds)::bigint * INTERVAL '1 second'
+WHERE asset_key = sqlc.arg(asset_key) AND lease_token = sqlc.arg(lease_token) AND status = 'pending';

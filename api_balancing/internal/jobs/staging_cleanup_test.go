@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/lib/pq"
@@ -89,6 +90,7 @@ func newStagingCleanupTestJob(t *testing.T, del *stubDeleter, batchSize int, loc
 		batchesPerPass: 20,
 		backoffBase:    time.Minute,
 		leaseTTL:       2 * time.Minute,
+		newRenewer:     func([]string) outbox.LeaseRenewer { return nil },
 		localBackendID: localBackendID,
 		stopCh:         make(chan struct{}),
 	}, mock
