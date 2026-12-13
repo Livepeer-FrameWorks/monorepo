@@ -2228,6 +2228,15 @@ CREATE TABLE IF NOT EXISTS foghorn.tenant_authority_grants (
         CHECK (subscription_status = 'active')
 );
 
+-- The last trust level a billing read returned for each tenant. When billing
+-- cannot be read, viewer admission holds a tenant to this level, and a tenant
+-- without a row to owner preview only.
+CREATE TABLE IF NOT EXISTS foghorn.tenant_trust_levels (
+    tenant_id UUID PRIMARY KEY,
+    account_unverified BOOLEAN NOT NULL,
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_tenant_authority_grants_cluster
     ON foghorn.tenant_authority_grants(cluster_id, tenant_id);
 

@@ -177,8 +177,12 @@ type Processor struct {
 	// requests reuse; nil disables reuse.
 	webhookDecisions *playbackWebhookDecisionCache
 
-	streamCache        *cache.Cache // Cache stream context (tenant + user)
-	billingCache       *cache.Cache // Cache tenant billing authority independently of stream identity.
+	streamCache  *cache.Cache // Cache stream context (tenant + user)
+	billingCache *cache.Cache // Cache tenant billing authority independently of stream identity.
+	// trustMemory and knownTrust hold the last trust level each tenant's
+	// billing read returned; knownTrust is the in-process copy of trustMemory.
+	trustMemory        TenantTrustMemory
+	knownTrust         sync.Map // tenant ID -> bool account unverified
 	streamCacheMetaMu  sync.Mutex
 	streamCacheHits    uint64
 	streamCacheMisses  uint64
@@ -848,7 +852,24 @@ const localTenantReadTimeout = time.Second
 // Parameters:
 //   - internalName: stream's internal name (e.g., "abc123-def456") - used for cache lookup
 //   - tenantID: tenant ID - used for Quartermaster fallback if not in cache
+//
+// A status whose billing state cannot be read carries the tenant's remembered
+// trust level, or unverified when none was ever observed, so viewer admission
+// that reads AccountUnverified holds such a tenant to owner preview.
 func (p *Processor) GetBillingStatus(ctx context.Context, internalName, tenantID string) *BillingStatus {
+	status := p.billingStatus(ctx, internalName, tenantID)
+	if tenantID == "" || status == nil {
+		return status
+	}
+	if status.State == BillingStatusUnavailable {
+		status.AccountUnverified = p.recallTenantTrust(ctx, tenantID)
+	} else {
+		p.rememberTenantTrust(ctx, tenantID, status.AccountUnverified)
+	}
+	return status
+}
+
+func (p *Processor) billingStatus(ctx context.Context, internalName, tenantID string) *BillingStatus {
 	if tenantID == "" {
 		return &BillingStatus{State: BillingStatusUnavailable}
 	}
@@ -5029,8 +5050,8 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 		}
 		// An unverified account's streams play only for its owner's preview,
 		// whose token the resolved URLs carry. A billing read that cannot
-		// answer leaves the decision to the resolve and PLAY_REWRITE gates.
-		if billing := p.GetBillingStatus(requestCtx, internalName, info.TenantID); billing != nil && billing.State != BillingStatusUnavailable {
+		// answer carries the remembered trust level, or unverified.
+		if billing := p.GetBillingStatus(requestCtx, internalName, info.TenantID); billing != nil {
 			if refusal := control.UnverifiedPlaybackRefusal(billing.AccountUnverified, info.TenantID, mist.OwnerPreviewToken(userNew.GetRequestUrl())); refusal != nil {
 				p.logger.WithFields(logging.Fields{
 					"session_id":    userNew.GetSessionId(),

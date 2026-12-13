@@ -13,6 +13,7 @@ func TestReviewBandwidthRefusedUserNewAbandonsUnconfirmedViewer(t *testing.T) {
 	p := minimalProcessorTrigHandlers(t)
 	admitViewerPlacementForTest(t, p)
 	const stream, tenant, node = "refused-stream", "tenant-refused", "refused-edge"
+	rememberVerifiedForTest(p, tenant)
 	p.streamCache.Set(streamContextCacheKey("live+"+stream), streamContext{TenantID: tenant, OriginClusterID: "cluster-origin", MaxViewers: 5, RequiresAuthKnown: true, RequiresAuth: false}, time.Minute)
 	sm := state.DefaultManager()
 	sm.SetNodeInfo(node, "", true, nil, nil, "", "", nil)

@@ -976,6 +976,7 @@ type Querier interface {
 	RearmAdmissionPushTargetsAfterRuntimeEnd(ctx context.Context, arg RearmAdmissionPushTargetsAfterRuntimeEndParams) (int64, error)
 	RearmCapacityPendingPushTargetEffectByID(ctx context.Context, arg RearmCapacityPendingPushTargetEffectByIDParams) (int64, error)
 	RearmCooledDownRuntimePushTargetEffectByID(ctx context.Context, arg RearmCooledDownRuntimePushTargetEffectByIDParams) (int64, error)
+	RecallTenantTrust(ctx context.Context, tenantID string) (bool, error)
 	// Moves a recording that failed for having no uploaded segment back to
 	// 'finalizing' once its ledger holds a stored segment again, so finalization
 	// can settle it from the ledger. The status guard is the fence: concurrent
@@ -1049,6 +1050,9 @@ type Querier interface {
 	ReleaseOfflineEffectNotOwner(ctx context.Context, arg ReleaseOfflineEffectNotOwnerParams) error
 	ReleasePushTargetStatusLease(ctx context.Context, arg ReleasePushTargetStatusLeaseParams) (int64, error)
 	ReleaseSigningKeyUseLease(ctx context.Context, arg ReleaseSigningKeyUseLeaseParams) (int64, error)
+	// Records the trust level a billing read returned for the tenant. The row is
+	// rewritten only when the level changes.
+	RememberTenantTrust(ctx context.Context, arg RememberTenantTrustParams) error
 	// Stale recovery counts from last_sync_attempt, so an upload that still makes progress keeps its attempt.
 	RenewFreezeAttempt(ctx context.Context, arg RenewFreezeAttemptParams) (int64, error)
 	// Extends the lease of the listed rows the token still owns while their delete runs, fenced like

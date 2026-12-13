@@ -24,6 +24,7 @@ func TestUserNewPlacementPrecedesViewerSideEffects(t *testing.T) {
 			resetStateTrigHandlers(t)
 			p := minimalProcessorTrigHandlers(t)
 			p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", MaxViewers: 1, RequiresAuthKnown: true}, time.Minute)
+			rememberVerifiedForTest(p, "tenant")
 			calls := 0
 			p.SetViewerPlacementAdmission(func(ctx context.Context, connection ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
 				calls++
@@ -116,6 +117,7 @@ func TestUserNewUsesGlobalPlacementGate(t *testing.T) {
 			resetStateTrigHandlers(t)
 			p := minimalProcessorTrigHandlers(t)
 			p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", MaxViewers: 1, RequiresAuthKnown: true}, time.Minute)
+			rememberVerifiedForTest(p, "tenant")
 			now := time.Now()
 			pair := localauthority.PlacementPair{
 				Tenant: localauthority.TenantSnapshot{Version: 1, Ready: true, ValidUntil: now.Add(20 * time.Second), Authority: &mediapb.TenantAuthority{

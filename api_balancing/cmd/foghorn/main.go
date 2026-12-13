@@ -1339,6 +1339,7 @@ func main() {
 	triggerProcessor := triggers.NewProcessor(logger, commodoreClient, decklogClient, lb, geoipReader)
 	abuseVerification.Bind(triggerProcessor)
 	triggerProcessor.SetPublisherAdmissionRepository(control.NewPublisherAdmissionRepository(db))
+	triggerProcessor.SetTenantTrustMemory(triggers.DBTenantTrustMemory{DB: db})
 	control.SetTerminalPushTargetActivationHandler(triggerProcessor.HandleTerminalPushTargetActivation)
 	control.SetPushTargetActivationResultHandler(triggerProcessor.HandlePushTargetActivationResult)
 	control.SetPushTargetDeactivationHandler(triggerProcessor.HandlePushTargetDeactivation)

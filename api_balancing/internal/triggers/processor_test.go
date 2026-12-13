@@ -1544,6 +1544,7 @@ func TestHandleUserNewDoesNotStartPlaybackViewer(t *testing.T) {
 	internalName := "stream-user-new"
 	clientIP := "192.0.2.10"
 	admitViewerPlacementForTest(t, processor)
+	rememberVerifiedForTest(processor, tenantID)
 	processor.streamCache.Set(streamContextCacheKey("live+"+internalName), streamContext{
 		TenantID:          tenantID,
 		RequiresAuth:      false,

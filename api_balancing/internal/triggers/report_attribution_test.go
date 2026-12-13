@@ -166,6 +166,7 @@ func TestRevokedClusterStillReportsSessionsAdmittedBeforeRevocation(t *testing.T
 	const internalName = "revoked-live"
 	p, sends := attributionProcessor(t, internalName)
 	admitViewerPlacementForTest(t, p)
+	rememberVerifiedForTest(p, victimTenant)
 	p.streamCache.Set(streamContextCacheKey("live+"+internalName), streamContext{
 		TenantID: victimTenant, StreamID: "victim-stream-id", OfficialClusterID: victimCluster, RequiresAuthKnown: true,
 	}, time.Minute)
