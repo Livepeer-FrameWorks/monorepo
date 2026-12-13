@@ -670,12 +670,17 @@ type DeliveryHealth struct {
 
 func (s *Store) DeliveryHealth(ctx context.Context, now, since time.Time) (DeliveryHealth, error) {
 	var health DeliveryHealth
-	err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE status = 'pending'),
-        COALESCE(EXTRACT(EPOCH FROM $1::timestamptz - MIN(COALESCE(last_replayed_at, created_at)) FILTER (WHERE status = 'pending')), 0)::bigint,
-        COUNT(*) FILTER (WHERE status = 'failed'), COUNT(*) FILTER (WHERE status = 'succeeded')
-        FROM bosun.webhook_deliveries
-        WHERE kind = 'event' AND ((status = 'pending' AND attempts > 0) OR
-            (status IN ('failed', 'succeeded') AND finished_at BETWEEN $2 AND $1))`, now, since).
+	// Retries and finished deliveries are read separately, each from its own
+	// partial index (pending due range, finished event range); one OR over both
+	// can only be served by scanning every delivery.
+	err := s.DB.QueryRowContext(ctx, `SELECT retries.pending, retries.oldest_seconds, finished.failed, finished.succeeded
+        FROM (SELECT COUNT(*) AS pending,
+                     COALESCE(EXTRACT(EPOCH FROM $1::timestamptz - MIN(COALESCE(last_replayed_at, created_at))), 0)::bigint AS oldest_seconds
+              FROM bosun.webhook_deliveries
+              WHERE status = 'pending' AND kind = 'event' AND attempts > 0) AS retries,
+             (SELECT COUNT(*) FILTER (WHERE status = 'failed') AS failed, COUNT(*) FILTER (WHERE status = 'succeeded') AS succeeded
+              FROM bosun.webhook_deliveries
+              WHERE kind = 'event' AND status IN ('failed', 'succeeded') AND finished_at BETWEEN $2 AND $1) AS finished`, now, since).
 		Scan(&health.PendingRetries, &health.OldestRetrySeconds, &health.Failed, &health.Succeeded)
 	health.OldestRetrySeconds = max(0, health.OldestRetrySeconds)
 	return health, err

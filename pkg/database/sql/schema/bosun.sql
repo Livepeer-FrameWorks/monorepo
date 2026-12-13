@@ -157,6 +157,11 @@ CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_test_created_range
     ON bosun.webhook_deliveries (created_at ASC)
     WHERE kind = 'test';
 
+-- Serves the operator webhook health count of deliveries finished in a window.
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_finished_event_range
+    ON bosun.webhook_deliveries (finished_at ASC) INCLUDE (status)
+    WHERE kind = 'event' AND status IN ('failed', 'succeeded');
+
 -- One HTTP attempt of a delivery. status_code is 0 when no response arrived;
 -- error_class names the failure; response_excerpt holds at most 1 KiB of the
 -- response body.
