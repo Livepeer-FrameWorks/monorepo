@@ -783,6 +783,29 @@ func (q *Queries) RecordPolledSettlementConflict(ctx context.Context, arg Record
 	return id, err
 }
 
+const renewProviderWebhookLease = `-- name: RenewProviderWebhookLease :execrows
+UPDATE purser.provider_webhook_inbox
+SET claimed_at = NOW(), updated_at = NOW()
+WHERE id = $1
+  AND status = 'processing'
+  AND lease_token::text = $2::text
+`
+
+type RenewProviderWebhookLeaseParams struct {
+	ID         uuid.UUID `db:"id" json:"id"`
+	LeaseToken string    `db:"lease_token" json:"lease_token"`
+}
+
+// Extends the lease of an item the token still owns while its worker
+// reconciles it.
+func (q *Queries) RenewProviderWebhookLease(ctx context.Context, arg RenewProviderWebhookLeaseParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewProviderWebhookLease, arg.ID, arg.LeaseToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const requestCheckoutRecovery = `-- name: RequestCheckoutRecovery :exec
 INSERT INTO purser.provider_webhook_inbox (
     provider, event_key, headers, raw_payload, next_attempt_at

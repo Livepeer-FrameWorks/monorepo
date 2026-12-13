@@ -21,6 +21,15 @@ SET status = 'processing', claimed_at = NOW(), wake_requested = FALSE,
     lease_token = sqlc.arg(lease_token)::text::uuid, updated_at = NOW()
 WHERE id = sqlc.arg(id);
 
+-- name: RenewProviderWebhookLease :execrows
+-- Extends the lease of an item the token still owns while its worker
+-- reconciles it.
+UPDATE purser.provider_webhook_inbox
+SET claimed_at = NOW(), updated_at = NOW()
+WHERE id = sqlc.arg(id)
+  AND status = 'processing'
+  AND lease_token::text = sqlc.arg(lease_token)::text;
+
 -- name: CompleteProviderWebhook :execresult
 UPDATE purser.provider_webhook_inbox
 SET status = CASE WHEN wake_requested THEN 'pending' ELSE 'processed' END,

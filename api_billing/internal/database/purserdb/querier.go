@@ -1126,6 +1126,12 @@ type Querier interface {
 	// with the same idempotency key. Only invoices marked for collection are swept.
 	ReleaseStuckProviderPaymentAttempts(ctx context.Context, stuckBefore time.Time) (int64, error)
 	ReleaseSupersededMediaAuthorityRefresh(ctx context.Context, arg ReleaseSupersededMediaAuthorityRefreshParams) (int64, error)
+	// Extends the lease of an unsent row the token still owns while its worker
+	// sends the batch.
+	RenewInvoiceEmailLease(ctx context.Context, arg RenewInvoiceEmailLeaseParams) (int64, error)
+	// Extends the lease of an item the token still owns while its worker
+	// reconciles it.
+	RenewProviderWebhookLease(ctx context.Context, arg RenewProviderWebhookLeaseParams) (int64, error)
 	// Coverage is measured in the currency the invoice was presented in: the
 	// original amounts of confirmed payments in that currency, net of reversals.
 	ReopenUnderpaidBillingInvoice(ctx context.Context, arg ReopenUnderpaidBillingInvoiceParams) (int64, error)

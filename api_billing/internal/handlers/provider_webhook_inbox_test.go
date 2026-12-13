@@ -9,6 +9,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
 	"github.com/lib/pq"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -60,6 +61,43 @@ func TestProviderWebhookInboxCompletionRequiresLease(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	if err := (&providerWebhookInboxStore{db: db}).MarkCompletedToken(context.Background(), inboxID, "lease-1"); err == nil {
 		t.Fatal("expected stale lease error")
+	}
+}
+
+// The provider webhook worker renews the lease of the item it reconciles, so
+// a replica that vanished mid-item releases it within about a minute while a
+// live replica keeps an item whose provider calls take longer than a lease.
+func TestProviderWebhookInboxLeaseIsRenewedAndReleasesASilentWorkerWithinAMinute(t *testing.T) {
+	if lease := providerWebhookWorkerConfig().Lease; lease > time.Minute {
+		t.Fatalf("provider webhook inbox lease = %s, want at most a minute", lease)
+	}
+	if _, ok := any(&providerWebhookInboxStore{}).(outbox.LeaseRenewer); !ok {
+		t.Fatal("the provider webhook inbox store does not renew leases; a short lease would hand a live worker's item to another replica")
+	}
+}
+
+// The renewal is fenced on the lease token and on the item still being
+// processed, and reports an item it did not touch as lost.
+func TestProviderWebhookInboxRenewLeaseIsTokenFenced(t *testing.T) {
+	const inboxID = "00000000-0000-0000-0000-000000000001"
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	renew := `UPDATE purser\.provider_webhook_inbox\s+SET claimed_at = NOW\(\)[\s\S]+status = 'processing'[\s\S]+lease_token::text = \$2`
+	mock.ExpectExec(renew).WithArgs(inboxID, "lease-1").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(renew).WithArgs(inboxID, "lease-1").WillReturnResult(sqlmock.NewResult(0, 0))
+	store := &providerWebhookInboxStore{db: db}
+	if held, err := store.RenewLease(context.Background(), inboxID, "lease-1", time.Minute); err != nil || !held {
+		t.Fatalf("renew held=%v err=%v, want held", held, err)
+	}
+	if held, err := store.RenewLease(context.Background(), inboxID, "lease-1", time.Minute); err != nil || held {
+		t.Fatalf("renew of an untouched item held=%v err=%v, want not held", held, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -120,7 +158,7 @@ func TestProviderInboxClaimsOneBoundedDispatchPerLease(t *testing.T) {
 	m.ExpectBegin()
 
 	const inboxID = "00000000-0000-0000-0000-000000000001"
-	m.ExpectQuery("ClaimProviderWebhooks").WithArgs(int64(120000), 1).WillReturnRows(sqlmock.NewRows([]string{"id", "provider", "headers", "raw_payload", "attempts", "created_at", "event_key"}).AddRow(inboxID, "checkout_recovery", []byte(`{}`), []byte(`{"checkout_reservation_id":"intent","tenant_id":"tenant"}`), 0, time.Now(), "checkout-expiry:intent"))
+	m.ExpectQuery("ClaimProviderWebhooks").WithArgs(int64(60000), 1).WillReturnRows(sqlmock.NewRows([]string{"id", "provider", "headers", "raw_payload", "attempts", "created_at", "event_key"}).AddRow(inboxID, "checkout_recovery", []byte(`{}`), []byte(`{"checkout_reservation_id":"intent","tenant_id":"tenant"}`), 0, time.Now(), "checkout-expiry:intent"))
 	m.ExpectExec("MarkProviderWebhookProcessing").WithArgs(sqlmock.AnyArg(), inboxID).WillReturnResult(sqlmock.NewResult(0, 1))
 	m.ExpectCommit()
 	m.ExpectBegin()
@@ -133,7 +171,7 @@ func TestProviderInboxClaimsOneBoundedDispatchPerLease(t *testing.T) {
 	m.ExpectCommit()
 	m.ExpectExec("CompleteProviderWebhook").WithArgs(inboxID, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 	m.ExpectBegin()
-	m.ExpectQuery("ClaimProviderWebhooks").WithArgs(int64(120000), 1).WillReturnRows(sqlmock.NewRows([]string{"id", "provider", "headers", "raw_payload", "attempts", "created_at", "event_key"}))
+	m.ExpectQuery("ClaimProviderWebhooks").WithArgs(int64(60000), 1).WillReturnRows(sqlmock.NewRows([]string{"id", "provider", "headers", "raw_payload", "attempts", "created_at", "event_key"}))
 	m.ExpectCommit()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

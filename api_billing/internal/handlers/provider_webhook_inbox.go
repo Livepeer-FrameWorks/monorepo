@@ -105,6 +105,23 @@ func (s *providerWebhookInboxStore) ClaimBatch(ctx context.Context, batchSize in
 	return claims, nil
 }
 
+// RenewLease restarts the lease of an item the token still owns while it is
+// processed. The claim query measures the lease from claimed_at, so the
+// duration is not stored.
+func (s *providerWebhookInboxStore) RenewLease(ctx context.Context, id, leaseToken string, _ time.Duration) (bool, error) {
+	inboxID, err := uuid.Parse(id)
+	if err != nil {
+		return false, fmt.Errorf("renew provider webhook lease: invalid id %q: %w", id, err)
+	}
+	affected, err := purserdb.New(s.db).RenewProviderWebhookLease(ctx, purserdb.RenewProviderWebhookLeaseParams{
+		ID: inboxID, LeaseToken: leaseToken,
+	})
+	if err != nil {
+		return false, fmt.Errorf("renew provider webhook lease: %w", err)
+	}
+	return affected == 1, nil
+}
+
 func (s *providerWebhookInboxStore) MarkCompleted(ctx context.Context, id string) error {
 	return s.complete(ctx, id, "")
 }
@@ -488,9 +505,11 @@ func (*providerWebhookInboxStore) DefersFailedClaims() bool { return true }
 
 func providerWebhookWorkerConfig() outbox.Config {
 	return outbox.Config{
-		// Dispatch is sequential: claim one bounded call so settlement fits the lease.
+		// Dispatch is sequential, so one item is claimed at a time. The store
+		// renews its lease while it is reconciled, so the lease only bounds how
+		// long a replica that vanished keeps it.
 		BaseBackoff: time.Minute, MaxBackoff: 6 * time.Hour, BatchSize: 1,
-		PollPeriod: 5 * time.Second, Lease: 2 * time.Minute,
+		PollPeriod: 5 * time.Second, Lease: time.Minute,
 		SettleTimeout: 30 * time.Second,
 	}
 }

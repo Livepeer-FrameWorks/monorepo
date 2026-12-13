@@ -127,6 +127,23 @@ func (s *invoiceEmailOutboxStore) ClaimBatch(ctx context.Context, batchSize int,
 	return claims, nil
 }
 
+// RenewLease restarts the lease of an unsent row the token still owns. The
+// claim query measures the lease from claimed_at, so the duration is not
+// stored.
+func (s *invoiceEmailOutboxStore) RenewLease(ctx context.Context, claimID, leaseToken string, _ time.Duration) (bool, error) {
+	tenantID, id, err := parseInvoiceEmailClaimID(claimID)
+	if err != nil {
+		return false, err
+	}
+	affected, err := purserdb.New(s.db).RenewInvoiceEmailLease(ctx, purserdb.RenewInvoiceEmailLeaseParams{
+		ID: id, TenantID: tenantID, LeaseToken: leaseToken,
+	})
+	if err != nil {
+		return false, fmt.Errorf("renew invoice email lease: %w", err)
+	}
+	return affected == 1, nil
+}
+
 func (s *invoiceEmailOutboxStore) MarkCompleted(ctx context.Context, claimID string) error {
 	tenantID, id, err := parseInvoiceEmailClaimID(claimID)
 	if err != nil {
@@ -331,14 +348,14 @@ func (d *invoiceEmailDispatcher) dispatchOverdueReminder(ctx context.Context, pa
 
 // Every Purser replica drains the invoice email outbox. A claimed batch is sent
 // one email at a time, and each send can take up to a minute (SMTP dial plus
-// session deadline, pkg/email) before its settlement: the lease must outlast
-// the whole batch, or another replica re-claims rows still being sent and the
-// customer gets the email twice.
+// session deadline, pkg/email) before its settlement. The store renews the
+// leases of the batch while it is sent, so another replica re-claims a row
+// only from a replica that stopped renewing, within a lease of its last
+// renewal; the worker stops sending once it cannot prove its lease.
 const (
 	invoiceEmailOutboxBatchSize     = 10
-	invoiceEmailOutboxSendBound     = time.Minute
 	invoiceEmailOutboxSettleTimeout = 30 * time.Second
-	invoiceEmailOutboxLease         = 20 * time.Minute
+	invoiceEmailOutboxLease         = time.Minute
 )
 
 func invoiceEmailOutboxConfig() outbox.Config {

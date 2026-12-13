@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
+
 	"github.com/DATA-DOG/go-sqlmock"
 )
 
@@ -14,13 +16,43 @@ const (
 	invoiceEmailTenantID  = "95000000-0000-4000-8000-000000000001"
 )
 
-// Another replica may re-claim a row once its lease ends, so the lease must
-// cover sending and settling every email of a full batch.
-func TestInvoiceEmailOutboxLeaseOutlastsAFullBatch(t *testing.T) {
+// Another replica may re-claim a row once its lease ends. The store renews
+// the leases of a batch while its emails are sent, so a live replica keeps a
+// batch that takes many leases, and a replica that vanished mid-batch releases
+// its unsent rows within about a minute.
+func TestInvoiceEmailOutboxLeaseIsRenewedAndReleasesASilentWorkerWithinAMinute(t *testing.T) {
 	cfg := invoiceEmailOutboxConfig()
-	worstBatch := time.Duration(cfg.BatchSize) * (invoiceEmailOutboxSendBound + cfg.SettleTimeout)
-	if cfg.Lease <= worstBatch {
-		t.Fatalf("lease %s does not outlast a full batch of %d sends (%s)", cfg.Lease, cfg.BatchSize, worstBatch)
+	if cfg.Lease > time.Minute {
+		t.Fatalf("invoice email outbox lease = %s, want at most a minute", cfg.Lease)
+	}
+	if _, ok := any(&invoiceEmailOutboxStore{}).(outbox.LeaseRenewer); !ok {
+		t.Fatal("the invoice email outbox store does not renew leases; a lease shorter than a batch would send emails twice")
+	}
+}
+
+// The renewal is fenced on the claim's tenant and lease token and on the row
+// being unsent, and reports a row it did not touch as lost.
+func TestInvoiceEmailOutboxRenewLeaseIsTokenFenced(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+	store := &invoiceEmailOutboxStore{db: db}
+	claimID := invoiceEmailClaimID(invoiceEmailTenantID, invoiceEmailOutboxID)
+	const token = "96000000-0000-4000-8000-000000000001"
+
+	renew := `UPDATE purser\.invoice_email_outbox\s+SET claimed_at = NOW\(\).*lease_token = .*sent_at IS NULL`
+	mock.ExpectExec(renew).WithArgs(invoiceEmailOutboxID, invoiceEmailTenantID, token).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(renew).WithArgs(invoiceEmailOutboxID, invoiceEmailTenantID, token).WillReturnResult(sqlmock.NewResult(0, 0))
+	if held, err := store.RenewLease(context.Background(), claimID, token, time.Minute); err != nil || !held {
+		t.Fatalf("renew held=%v err=%v, want held", held, err)
+	}
+	if held, err := store.RenewLease(context.Background(), claimID, token, time.Minute); err != nil || held {
+		t.Fatalf("renew of an untouched row held=%v err=%v, want not held", held, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 

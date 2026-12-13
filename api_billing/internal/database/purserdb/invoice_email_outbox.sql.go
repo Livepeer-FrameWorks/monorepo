@@ -413,3 +413,28 @@ func (q *Queries) ListInvoiceEmailLineItems(ctx context.Context, arg ListInvoice
 	}
 	return items, nil
 }
+
+const renewInvoiceEmailLease = `-- name: RenewInvoiceEmailLease :execrows
+UPDATE purser.invoice_email_outbox
+SET claimed_at = NOW(), updated_at = NOW()
+WHERE id = $1::text::uuid
+  AND tenant_id = $2::text::uuid
+  AND lease_token = $3::text::uuid
+  AND sent_at IS NULL
+`
+
+type RenewInvoiceEmailLeaseParams struct {
+	ID         string `db:"id" json:"id"`
+	TenantID   string `db:"tenant_id" json:"tenant_id"`
+	LeaseToken string `db:"lease_token" json:"lease_token"`
+}
+
+// Extends the lease of an unsent row the token still owns while its worker
+// sends the batch.
+func (q *Queries) RenewInvoiceEmailLease(ctx context.Context, arg RenewInvoiceEmailLeaseParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, renewInvoiceEmailLease, arg.ID, arg.TenantID, arg.LeaseToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
