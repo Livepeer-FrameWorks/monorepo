@@ -14,7 +14,7 @@
 
 need jq curl ffmpeg python3 openssl || finish
 [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
-run="verify116-$(date +%s)-$RANDOM"
+run="verify120-$(date +%s)-$RANDOM"
 export STACK_STATE_DIR="$STACK_STATE_DIR/$run"
 mkdir -p "$STACK_STATE_DIR"
 # shellcheck source=scripts/stack/verification.sh
@@ -98,7 +98,7 @@ check 'an anonymous resolve is refused as not public' json_has "$anonymous" \
 verification_refusal='.errors[0].extensions.code == "ACCOUNT_VERIFICATION_REQUIRED" and (.errors[0].extensions.verify_url | endswith("/account/verify")) and (.errors[0].message | startswith("Verify your account"))'
 create_target() {
   gql 'mutation($id:ID!,$input:CreatePushTargetInput!){createPushTarget(streamId:$id,input:$input){id}}' \
-    "$(jq -cn --arg id "$SID" --arg uri "rtmp://edge:1935/live/stack-verify-$run" '{id:$id,input:{name:"stack116",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')"
+    "$(jq -cn --arg id "$SID" --arg uri "rtmp://edge:1935/live/stack-verify-$run" '{id:$id,input:{name:"stack120",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')"
 }
 refused=$(create_target)
 check 'a restream target is refused with ACCOUNT_VERIFICATION_REQUIRED and the verify URL' json_has "$refused" "$verification_refusal"
@@ -109,7 +109,7 @@ pull_id=$(echo "$pull" | jq -r '.data.createStream.id // empty')
 [ -z "$pull_id" ] || delete_stream "$pull_id"
 
 log 'an operator verifies the tenant'
-state=$(operator_verify_tenant "$tenant" 'stack 116 verifies the tenant') || { fail 'operator verify'; finish; }
+state=$(operator_verify_tenant "$tenant" 'stack 120 verifies the tenant') || { fail 'operator verify'; finish; }
 check 'the operator verification is recorded' json_has "$state" '.verified == true and .method == "operator"'
 check 'the tenant reads itself verified' [ "$(account_verified)" = true ]
 eventually 90 'a public viewer plays real media once verified' media_at "$FOGHORN_A_URL" "$PB"
@@ -118,10 +118,10 @@ check 'a restream target is saved once verified' [ -n "$target" ]
 [ -z "$target" ] || gql 'mutation($id:ID!){deletePushTarget(id:$id){__typename}}' "$(jq -cn --arg id "$target" '{id:$id}')" >/dev/null
 
 log 'an operator unverifies and holds the tenant'
-state=$(operator_unverify_tenant "$tenant" 'stack 116 holds the tenant') || { fail 'operator unverify'; finish; }
+state=$(operator_unverify_tenant "$tenant" 'stack 120 holds the tenant') || { fail 'operator unverify'; finish; }
 check 'the hold is recorded' json_has "$state" '.verified == false and .operator_hold == true'
 eventually 90 'a public viewer is refused again after the hold' not_public
 history=$(operator_tenant_verification "$tenant") || fail 'read the verification audit'
 check 'the audit names both operator changes with their reasons' json_has "$history" \
-  '([.history[] | select(.actor_kind == "operator") | .reason] | index("stack 116 verifies the tenant") != null and index("stack 116 holds the tenant") != null)'
+  '([.history[] | select(.actor_kind == "operator") | .reason] | index("stack 120 verifies the tenant") != null and index("stack 120 holds the tenant") != null)'
 finish
