@@ -411,6 +411,13 @@ SELECT t.id::text AS id,
            WHERE account.tenant_id = t.tenant_id AND account.suspended_at IS NOT NULL
        )::boolean AS tenant_suspended,
        COALESCE(u.is_active, false)::boolean AS user_active,
+       EXISTS (
+           SELECT 1 FROM commodore.wallet_identities w
+           JOIN commodore.platform_blocklist b
+             ON b.entry_type = 'wallet_address' AND b.value = w.wallet_address
+            AND (b.expires_at IS NULL OR b.expires_at > NOW())
+           WHERE w.user_id = t.user_id AND w.tenant_id = t.tenant_id
+       )::boolean AS wallet_blocked,
        (t.last_used_at IS NULL OR t.last_used_at < NOW() - INTERVAL '1 minute')::boolean AS touch_due
 FROM commodore.api_tokens t
 JOIN commodore.users u ON u.id = t.user_id AND u.tenant_id = t.tenant_id
@@ -429,13 +436,14 @@ type ValidateAPITokenContextRow struct {
 	PlatformOperator bool     `db:"platform_operator" json:"platform_operator"`
 	TenantSuspended  bool     `db:"tenant_suspended" json:"tenant_suspended"`
 	UserActive       bool     `db:"user_active" json:"user_active"`
+	WalletBlocked    bool     `db:"wallet_blocked" json:"wallet_blocked"`
 	TouchDue         bool     `db:"touch_due" json:"touch_due"`
 }
 
 // Resolves a token and its owner in one read. The owner must belong to the
-// token's tenant. user_active and tenant_suspended are returned rather than
-// filtered so a deactivated owner's or suspended tenant's token is refused as
-// a deactivated account. touch_due says whether last_used_at is old enough for
+// token's tenant. user_active, tenant_suspended and wallet_blocked are returned
+// rather than filtered so a deactivated owner's, suspended tenant's or blocked
+// wallet holder's token is refused as a deactivated account. touch_due says whether last_used_at is old enough for
 // TouchAPITokenLastUsed to write it.
 func (q *Queries) ValidateAPITokenContext(ctx context.Context, tokenHash string) (ValidateAPITokenContextRow, error) {
 	row := q.db.QueryRowContext(ctx, validateAPITokenContext, tokenHash)
@@ -450,6 +458,7 @@ func (q *Queries) ValidateAPITokenContext(ctx context.Context, tokenHash string)
 		&i.PlatformOperator,
 		&i.TenantSuspended,
 		&i.UserActive,
+		&i.WalletBlocked,
 		&i.TouchDue,
 	)
 	return i, err

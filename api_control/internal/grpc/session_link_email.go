@@ -33,6 +33,9 @@ func (s *CommodoreServer) LinkEmail(ctx context.Context, req *commodorepb.LinkEm
 	if email == "" || len(password) < 8 || len(password) > 72 {
 		return nil, status.Error(codes.InvalidArgument, "email and password of 8 to 72 bytes required")
 	}
+	if blockedErr := s.refuseBlockedSignupEmail(ctx, email); blockedErr != nil {
+		return nil, blockedErr
+	}
 	passwordHash, err := auth.HashPassword(password)
 	if err != nil {
 		return nil, status.Error(codes.Internal, "could not hash password")

@@ -10,6 +10,7 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
@@ -168,6 +169,28 @@ func (s *CommodoreServer) AdminListAccountHistory(ctx context.Context, req *comm
 	return out, nil
 }
 
+// blockClosedTenantWalletsTx blocks every wallet address bound to a tenant
+// that is being closed. Existing entries are kept as they are.
+func blockClosedTenantWalletsTx(ctx context.Context, q *commodoredb.Queries, tenantID, reason, actor string) error {
+	wallets, err := q.ListTenantWalletAddresses(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	for _, wallet := range wallets {
+		value, normErr := blocklist.Normalize(blocklist.WalletAddress, wallet)
+		if normErr != nil {
+			return normErr
+		}
+		if _, _, err = addBlocklistEntryTx(ctx, q, blocklistAdd{
+			entryType: blocklist.WalletAddress, value: value, reason: "account closed: " + reason,
+			actor: actor, sourceTenant: sql.NullString{String: tenantID, Valid: true},
+		}, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // AdminDeactivateTenant closes an existing tenant locally and queues its inactive
 // state for Quartermaster. It requires an operator JWT and the exact tenant name.
 func (s *CommodoreServer) AdminDeactivateTenant(ctx context.Context, req *commodorepb.AdminDeactivateTenantRequest) (*emptypb.Empty, error) {
@@ -223,8 +246,11 @@ func (s *CommodoreServer) AdminDeactivateTenant(ctx context.Context, req *commod
 		if err = q.CloseTenantAccount(ctx, commodoredb.CloseTenantAccountParams{TenantID: tenantID, Reason: req.GetReason(), ClosedBy: middleware.GetUserID(ctx)}); err != nil {
 			return err
 		}
-		// A closed account never signs in again, so its wallet addresses are released for a new sign-up or a
-		// declared bootstrap account instead of staying bound to it.
+		// A closed account's wallet addresses are unbound from it and blocked, so the same wallet cannot sign
+		// up again. An operator releases a wallet by removing its blocklist entry.
+		if err = blockClosedTenantWalletsTx(ctx, q, tenantID, req.GetReason(), middleware.GetUserID(ctx)); err != nil {
+			return err
+		}
 		if err = q.DeleteTenantWalletIdentities(ctx, tenantID); err != nil {
 			return err
 		}

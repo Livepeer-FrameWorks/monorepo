@@ -1742,6 +1742,71 @@ func (c *GRPCClient) AdminUnsuspendTenant(ctx context.Context, req *commodorepb.
 	return c.user.AdminUnsuspendTenant(ctx, req)
 }
 
+// AdminAddBlocklistEntry adds or replaces a platform blocklist entry. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminAddBlocklistEntry(ctx context.Context, req *commodorepb.AdminAddBlocklistEntryRequest) (*commodorepb.AdminAddBlocklistEntryResponse, error) {
+	return c.user.AdminAddBlocklistEntry(ctx, req)
+}
+
+// AdminListBlocklistEntries lists platform blocklist entries. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListBlocklistEntries(ctx context.Context, req *commodorepb.AdminListBlocklistEntriesRequest) (*commodorepb.AdminListBlocklistEntriesResponse, error) {
+	return c.user.AdminListBlocklistEntries(ctx, req)
+}
+
+// AdminRemoveBlocklistEntry removes a platform blocklist entry. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminRemoveBlocklistEntry(ctx context.Context, req *commodorepb.AdminRemoveBlocklistEntryRequest) (*commodorepb.AdminRemoveBlocklistEntryResponse, error) {
+	return c.user.AdminRemoveBlocklistEntry(ctx, req)
+}
+
+// AdminBlockTenantIdentifiers blocks a tenant's wallets, mailboxes and the
+// given publisher addresses. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminBlockTenantIdentifiers(ctx context.Context, req *commodorepb.AdminBlockTenantIdentifiersRequest) (*commodorepb.AdminBlockTenantIdentifiersResponse, error) {
+	return c.user.AdminBlockTenantIdentifiers(ctx, req)
+}
+
+// AdminStopStream blocks a stream and stops its push ingest. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminStopStream(ctx context.Context, req *commodorepb.AdminStreamModerationRequest) (*commodorepb.AdminStreamModerationResponse, error) {
+	return c.user.AdminStopStream(ctx, req)
+}
+
+// AdminBlockStream refuses a stream's ingest and playback. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminBlockStream(ctx context.Context, req *commodorepb.AdminStreamModerationRequest) (*commodorepb.AdminStreamModerationResponse, error) {
+	return c.user.AdminBlockStream(ctx, req)
+}
+
+// AdminUnblockStream ends an operator stream block. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminUnblockStream(ctx context.Context, req *commodorepb.AdminStreamModerationRequest) (*commodorepb.AdminStreamModerationResponse, error) {
+	return c.user.AdminUnblockStream(ctx, req)
+}
+
+// AdminInspectStream reads a stream's owner, state and operator-signed
+// thumbnail links. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminInspectStream(ctx context.Context, req *commodorepb.AdminInspectStreamRequest) (*commodorepb.AdminInspectStreamResponse, error) {
+	return c.user.AdminInspectStream(ctx, req)
+}
+
+// ListEnforcedBlocklist returns the unexpired platform blocklist entries of
+// the given types, with service credentials.
+func (c *GRPCClient) ListEnforcedBlocklist(ctx context.Context, entryTypes []string) (*commodorepb.ListEnforcedBlocklistResponse, error) {
+	return c.internal.ListEnforcedBlocklist(withServiceAuth(ctx), &commodorepb.ListEnforcedBlocklistRequest{EntryTypes: entryTypes})
+}
+
+// IsBlocked reports whether value is on the platform blocklist as entryType,
+// such as a Stripe card fingerprint as "card_fingerprint", and returns the
+// matching entry ID. Uses service credentials.
+func (c *GRPCClient) IsBlocked(ctx context.Context, entryType, value string) (bool, string, error) {
+	resp, err := c.internal.CheckBlocklist(withServiceAuth(ctx), &commodorepb.CheckBlocklistRequest{EntryType: entryType, Value: value})
+	if err != nil {
+		return false, "", err
+	}
+	return resp.GetBlocked(), resp.GetEntryId(), nil
+}
+
+// ListWithheldAssetKeys returns the thumbnail asset keys Chandler serves only
+// to operators, with service credentials.
+func (c *GRPCClient) ListWithheldAssetKeys(ctx context.Context) (*commodorepb.ListWithheldAssetKeysResponse, error) {
+	return c.internal.ListWithheldAssetKeys(withServiceAuth(ctx), &commodorepb.ListWithheldAssetKeysRequest{})
+}
+
 // AdminListTenantUsers lists a tenant's users and wallet addresses. Requires a platform-operator JWT.
 func (c *GRPCClient) AdminListTenantUsers(ctx context.Context, req *commodorepb.AdminListTenantUsersRequest) (*commodorepb.AdminListTenantUsersResponse, error) {
 	return c.user.AdminListTenantUsers(ctx, req)

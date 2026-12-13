@@ -20,7 +20,7 @@ const hotPathTenant = "10000000-0000-4000-8000-0000000000f1"
 
 var apiTokenContextColumns = []string{
 	"id", "user_id", "tenant_id", "permissions", "email", "role", "platform_operator",
-	"tenant_suspended", "user_active", "touch_due",
+	"tenant_suspended", "user_active", "wallet_blocked", "touch_due",
 }
 
 // A token whose last_used_at is fresh validates with one statement: the token,
@@ -34,7 +34,7 @@ func TestValidateAPITokenIsOneStatementWhenTheTouchIsNotDue(t *testing.T) {
 	defer db.Close()
 	mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("polled-token")).WillReturnRows(
 		sqlmock.NewRows(apiTokenContextColumns).
-			AddRow("token-id", "user-id", hotPathTenant, "{streams:read}", "user@example.com", "admin", true, false, true, false))
+			AddRow("token-id", "user-id", hotPathTenant, "{streams:read}", "user@example.com", "admin", true, false, true, false, false))
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	resp, err := server.ValidateAPIToken(context.Background(), &commodorepb.ValidateAPITokenRequest{Token: "polled-token"})
@@ -60,7 +60,7 @@ func TestValidateAPITokenTouchesWhenDue(t *testing.T) {
 	defer db.Close()
 	mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("idle-token")).WillReturnRows(
 		sqlmock.NewRows(apiTokenContextColumns).
-			AddRow("token-id", "user-id", hotPathTenant, "{streams:read}", "user@example.com", "admin", false, false, true, true))
+			AddRow("token-id", "user-id", hotPathTenant, "{streams:read}", "user@example.com", "admin", false, false, true, false, true))
 	mock.ExpectExec("UPDATE commodore.api_tokens").WithArgs("token-id", hotPathTenant).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
@@ -131,7 +131,7 @@ func TestValidateAPITokenPrimesTheDelegatedSuspensionRead(t *testing.T) {
 	defer db.Close()
 	mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("primed-token")).WillReturnRows(
 		sqlmock.NewRows(apiTokenContextColumns).
-			AddRow("token-id", "user-id", hotPathTenant, "{streams:read}", "user@example.com", "admin", false, false, true, false))
+			AddRow("token-id", "user-id", hotPathTenant, "{streams:read}", "user@example.com", "admin", false, false, true, false, false))
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	if _, err := server.ValidateAPIToken(context.Background(), &commodorepb.ValidateAPITokenRequest{Token: "primed-token"}); err != nil {
@@ -155,7 +155,7 @@ func TestValidateAPITokenRefusesASuspendedTenant(t *testing.T) {
 	defer db.Close()
 	mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("suspended-token")).WillReturnRows(
 		sqlmock.NewRows(apiTokenContextColumns).
-			AddRow("token-id", "user-id", hotPathTenant, "{streams:read}", "user@example.com", "admin", false, true, true, false))
+			AddRow("token-id", "user-id", hotPathTenant, "{streams:read}", "user@example.com", "admin", false, true, true, false, false))
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	resp, err := server.ValidateAPIToken(context.Background(), &commodorepb.ValidateAPITokenRequest{Token: "suspended-token"})

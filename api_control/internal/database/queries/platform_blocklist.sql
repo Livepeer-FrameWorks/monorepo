@@ -1,0 +1,103 @@
+-- name: InsertBlocklistEntry :one
+-- An email entry is stored as the mailbox it delivers to, so a +tag or
+-- Gmail-dot variant matches the same entry. Returns no row when the
+-- (entry_type, value) entry already exists.
+INSERT INTO commodore.platform_blocklist (entry_type, value, reason, created_by, expires_at, source_tenant_id)
+VALUES (
+    sqlc.arg(entry_type)::text,
+    CASE WHEN sqlc.arg(entry_type)::text = 'email'
+         THEN commodore.canonical_email(sqlc.arg(value)::text)
+         ELSE sqlc.arg(value)::text END,
+    sqlc.arg(reason)::text,
+    sqlc.arg(created_by)::text,
+    sqlc.narg(expires_at)::timestamptz,
+    sqlc.narg(source_tenant_id)::uuid
+)
+ON CONFLICT (entry_type, value) DO NOTHING
+RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id;
+
+-- name: UpdateBlocklistEntry :one
+-- Re-adding an existing entry replaces its reason and expiry and keeps its
+-- source tenant unless a new one is named.
+UPDATE commodore.platform_blocklist
+SET reason = sqlc.arg(reason)::text,
+    created_by = sqlc.arg(created_by)::text,
+    expires_at = sqlc.narg(expires_at)::timestamptz,
+    source_tenant_id = COALESCE(sqlc.narg(source_tenant_id)::uuid, source_tenant_id)
+WHERE entry_type = sqlc.arg(entry_type)::text
+  AND value = CASE WHEN sqlc.arg(entry_type)::text = 'email'
+                   THEN commodore.canonical_email(sqlc.arg(value)::text)
+                   ELSE sqlc.arg(value)::text END
+RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id;
+
+-- name: DeleteBlocklistEntry :one
+DELETE FROM commodore.platform_blocklist
+WHERE id = sqlc.arg(id)::uuid
+RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id;
+
+-- name: RecordBlocklistAudit :exec
+INSERT INTO commodore.platform_blocklist_audit (entry_id, entry_type, value, action, actor, reason, expires_at, source_tenant_id)
+VALUES (sqlc.arg(entry_id)::uuid, sqlc.arg(entry_type)::text, sqlc.arg(value)::text, sqlc.arg(action)::text,
+        sqlc.arg(actor)::text, sqlc.arg(reason)::text, sqlc.narg(expires_at)::timestamptz, sqlc.narg(source_tenant_id)::uuid);
+
+-- name: ListBlocklistEntries :many
+-- Newest first. entry_type '' lists every type; expired entries are listed
+-- only when include_expired is set.
+SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
+FROM commodore.platform_blocklist
+WHERE (sqlc.arg(entry_type)::text = '' OR entry_type = sqlc.arg(entry_type)::text)
+  AND (sqlc.arg(include_expired)::boolean OR expires_at IS NULL OR expires_at > NOW())
+  AND (sqlc.narg(before_at)::timestamptz IS NULL
+       OR (created_at, id) < (sqlc.narg(before_at)::timestamptz, sqlc.arg(before_id)::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(row_limit)::integer;
+
+-- name: ListActiveBlocklistValues :many
+-- Unexpired entries of the given types, for matching that the database cannot
+-- express by equality: networks and host suffixes.
+SELECT id::text, entry_type, value
+FROM commodore.platform_blocklist
+WHERE entry_type = ANY(sqlc.arg(entry_types)::text[])
+  AND (expires_at IS NULL OR expires_at > NOW())
+ORDER BY entry_type, value;
+
+-- name: FindActiveBlocklistEntry :one
+-- The unexpired entry of this exact type and canonical value. An email value
+-- is compared as the mailbox it delivers to.
+SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
+FROM commodore.platform_blocklist
+WHERE entry_type = sqlc.arg(entry_type)::text
+  AND value = CASE WHEN sqlc.arg(entry_type)::text = 'email'
+                   THEN commodore.canonical_email(sqlc.arg(value)::text)
+                   ELSE sqlc.arg(value)::text END
+  AND (expires_at IS NULL OR expires_at > NOW());
+
+-- name: FindBlockedEmailEntry :one
+-- The unexpired email entry for the address's mailbox, or an email_domain
+-- entry for its domain or a parent domain.
+SELECT id::text, entry_type, value, reason
+FROM commodore.platform_blocklist
+WHERE (expires_at IS NULL OR expires_at > NOW())
+  AND ((entry_type = 'email' AND value = commodore.canonical_email(sqlc.arg(address)::text))
+    OR (entry_type = 'email_domain'
+        AND value = ANY(sqlc.arg(domains)::text[])))
+ORDER BY entry_type
+LIMIT 1;
+
+-- name: ListTenantBlockableIdentifiers :many
+-- A tenant's wallet addresses and mailboxes, for blocking with its suspension.
+SELECT 'wallet_address'::text AS entry_type, w.wallet_address::text AS value
+FROM commodore.wallet_identities w
+WHERE w.tenant_id = sqlc.arg(tenant_id)::uuid
+UNION
+SELECT 'email'::text AS entry_type, commodore.canonical_email(u.email::text)::text AS value
+FROM commodore.users u
+WHERE u.tenant_id = sqlc.arg(tenant_id)::uuid
+  AND u.email IS NOT NULL
+  AND commodore.canonical_email(u.email::text) IS NOT NULL;
+
+-- name: ListTenantWalletAddresses :many
+SELECT wallet_address::text
+FROM commodore.wallet_identities
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid
+ORDER BY wallet_address;

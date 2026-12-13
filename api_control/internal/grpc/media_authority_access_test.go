@@ -230,8 +230,8 @@ func TestCompileAuthorityChecksAccessBeforeTenantLookupSucceeds(t *testing.T) {
 					}}
 					mock.ExpectQuery("GetLiveStreamMediaAuthoritySource").WithArgs(objectID).WillReturnRows(sqlmock.NewRows([]string{
 						"stream_id", "tenant_id", "user_id", "internal_name", "playback_id", "stream_key", "ingest_mode", "requires_auth", "is_recording_enabled", "dvr_chapter_mode", "dvr_chapter_interval_seconds",
-						"playback_policy", "playback_webhook_secret_enc", "active_ingest_cluster_id", "last_ingest_cluster_id", "deleted_at", "age_seconds", "ingest_lease_age_seconds", "may_publish",
-					}).AddRow(objectID, tenantID, "user", "internal", "playback", "stream-key", "push", true, false, nil, nil, tt.policy, "", "", "", nil, 0, 0, true))
+						"playback_policy", "playback_webhook_secret_enc", "active_ingest_cluster_id", "last_ingest_cluster_id", "deleted_at", "age_seconds", "ingest_lease_age_seconds", "may_publish", "operator_blocked",
+					}).AddRow(objectID, tenantID, "user", "internal", "playback", "stream-key", "push", true, false, nil, nil, tt.policy, "", "", "", nil, 0, 0, true, false))
 				}
 				encoded, err := proto.Marshal(object)
 				if err != nil {

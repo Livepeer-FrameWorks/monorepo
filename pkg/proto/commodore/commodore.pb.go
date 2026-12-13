@@ -108,6 +108,8 @@ const (
 	StreamKeyRejectionReason_STREAM_KEY_REJECTION_DUPLICATE_INGEST       StreamKeyRejectionReason = 10
 	// The operator grant deadline passed; this is independent of prepaid balance.
 	StreamKeyRejectionReason_STREAM_KEY_REJECTION_GRANT_EXPIRED StreamKeyRejectionReason = 11
+	// An operator blocked the stream.
+	StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED StreamKeyRejectionReason = 12
 )
 
 // Enum value maps for StreamKeyRejectionReason.
@@ -125,6 +127,7 @@ var (
 		9:  "STREAM_KEY_REJECTION_CLUSTER_UNHEALTHY",
 		10: "STREAM_KEY_REJECTION_DUPLICATE_INGEST",
 		11: "STREAM_KEY_REJECTION_GRANT_EXPIRED",
+		12: "STREAM_KEY_REJECTION_STREAM_BLOCKED",
 	}
 	StreamKeyRejectionReason_value = map[string]int32{
 		"STREAM_KEY_REJECTION_UNSPECIFIED":            0,
@@ -139,6 +142,7 @@ var (
 		"STREAM_KEY_REJECTION_CLUSTER_UNHEALTHY":      9,
 		"STREAM_KEY_REJECTION_DUPLICATE_INGEST":       10,
 		"STREAM_KEY_REJECTION_GRANT_EXPIRED":          11,
+		"STREAM_KEY_REJECTION_STREAM_BLOCKED":         12,
 	}
 )
 
@@ -674,6 +678,444 @@ func (x *GetStreamAbuseContextsResponse) GetStreams() []*StreamAbuseContext {
 	return nil
 }
 
+// BlocklistEntry is one platform blocklist entry. value is in the canonical
+// form of its type: a masked CIDR, a lowercase host, a canonical mailbox, an
+// EIP-55 wallet address or a Stripe card fingerprint.
+type BlocklistEntry struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Id             string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	EntryType      string                 `protobuf:"bytes,2,opt,name=entry_type,json=entryType,proto3" json:"entry_type,omitempty"` // publisher_cidr, signup_cidr, email_domain, email, wallet_address, card_fingerprint, target_host, referrer_host
+	Value          string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
+	Reason         string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	CreatedBy      string                 `protobuf:"bytes,5,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"` // Platform operator user UUID, or "commodore" for an entry a closure added.
+	CreatedAt      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	ExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`                  // Unset never expires.
+	SourceTenantId string                 `protobuf:"bytes,8,opt,name=source_tenant_id,json=sourceTenantId,proto3" json:"source_tenant_id,omitempty"` // Tenant the entry was taken from; empty when none.
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *BlocklistEntry) Reset() {
+	*x = BlocklistEntry{}
+	mi := &file_commodore_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BlocklistEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BlocklistEntry) ProtoMessage() {}
+
+func (x *BlocklistEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BlocklistEntry.ProtoReflect.Descriptor instead.
+func (*BlocklistEntry) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *BlocklistEntry) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *BlocklistEntry) GetEntryType() string {
+	if x != nil {
+		return x.EntryType
+	}
+	return ""
+}
+
+func (x *BlocklistEntry) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *BlocklistEntry) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *BlocklistEntry) GetCreatedBy() string {
+	if x != nil {
+		return x.CreatedBy
+	}
+	return ""
+}
+
+func (x *BlocklistEntry) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *BlocklistEntry) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *BlocklistEntry) GetSourceTenantId() string {
+	if x != nil {
+		return x.SourceTenantId
+	}
+	return ""
+}
+
+type ListEnforcedBlocklistRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	EntryTypes    []string               `protobuf:"bytes,1,rep,name=entry_types,json=entryTypes,proto3" json:"entry_types,omitempty"` // At least one type.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListEnforcedBlocklistRequest) Reset() {
+	*x = ListEnforcedBlocklistRequest{}
+	mi := &file_commodore_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListEnforcedBlocklistRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListEnforcedBlocklistRequest) ProtoMessage() {}
+
+func (x *ListEnforcedBlocklistRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListEnforcedBlocklistRequest.ProtoReflect.Descriptor instead.
+func (*ListEnforcedBlocklistRequest) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ListEnforcedBlocklistRequest) GetEntryTypes() []string {
+	if x != nil {
+		return x.EntryTypes
+	}
+	return nil
+}
+
+type EnforcedBlocklistEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	EntryType     string                 `protobuf:"bytes,2,opt,name=entry_type,json=entryType,proto3" json:"entry_type,omitempty"`
+	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EnforcedBlocklistEntry) Reset() {
+	*x = EnforcedBlocklistEntry{}
+	mi := &file_commodore_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EnforcedBlocklistEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EnforcedBlocklistEntry) ProtoMessage() {}
+
+func (x *EnforcedBlocklistEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EnforcedBlocklistEntry.ProtoReflect.Descriptor instead.
+func (*EnforcedBlocklistEntry) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *EnforcedBlocklistEntry) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *EnforcedBlocklistEntry) GetEntryType() string {
+	if x != nil {
+		return x.EntryType
+	}
+	return ""
+}
+
+func (x *EnforcedBlocklistEntry) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+type ListEnforcedBlocklistResponse struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	Entries       []*EnforcedBlocklistEntry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListEnforcedBlocklistResponse) Reset() {
+	*x = ListEnforcedBlocklistResponse{}
+	mi := &file_commodore_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListEnforcedBlocklistResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListEnforcedBlocklistResponse) ProtoMessage() {}
+
+func (x *ListEnforcedBlocklistResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListEnforcedBlocklistResponse.ProtoReflect.Descriptor instead.
+func (*ListEnforcedBlocklistResponse) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListEnforcedBlocklistResponse) GetEntries() []*EnforcedBlocklistEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+type CheckBlocklistRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	EntryType string                 `protobuf:"bytes,1,opt,name=entry_type,json=entryType,proto3" json:"entry_type,omitempty"`
+	// A publisher_cidr or signup_cidr check takes one address; a target_host,
+	// email_domain or referrer_host check takes one host; the other types take
+	// the value itself.
+	Value         string `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckBlocklistRequest) Reset() {
+	*x = CheckBlocklistRequest{}
+	mi := &file_commodore_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckBlocklistRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckBlocklistRequest) ProtoMessage() {}
+
+func (x *CheckBlocklistRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckBlocklistRequest.ProtoReflect.Descriptor instead.
+func (*CheckBlocklistRequest) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *CheckBlocklistRequest) GetEntryType() string {
+	if x != nil {
+		return x.EntryType
+	}
+	return ""
+}
+
+func (x *CheckBlocklistRequest) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+type CheckBlocklistResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Blocked       bool                   `protobuf:"varint,1,opt,name=blocked,proto3" json:"blocked,omitempty"`
+	EntryId       string                 `protobuf:"bytes,2,opt,name=entry_id,json=entryId,proto3" json:"entry_id,omitempty"` // The matching entry; empty when not blocked.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CheckBlocklistResponse) Reset() {
+	*x = CheckBlocklistResponse{}
+	mi := &file_commodore_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckBlocklistResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckBlocklistResponse) ProtoMessage() {}
+
+func (x *CheckBlocklistResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckBlocklistResponse.ProtoReflect.Descriptor instead.
+func (*CheckBlocklistResponse) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *CheckBlocklistResponse) GetBlocked() bool {
+	if x != nil {
+		return x.Blocked
+	}
+	return false
+}
+
+func (x *CheckBlocklistResponse) GetEntryId() string {
+	if x != nil {
+		return x.EntryId
+	}
+	return ""
+}
+
+type ListWithheldAssetKeysRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWithheldAssetKeysRequest) Reset() {
+	*x = ListWithheldAssetKeysRequest{}
+	mi := &file_commodore_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWithheldAssetKeysRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWithheldAssetKeysRequest) ProtoMessage() {}
+
+func (x *ListWithheldAssetKeysRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWithheldAssetKeysRequest.ProtoReflect.Descriptor instead.
+func (*ListWithheldAssetKeysRequest) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{10}
+}
+
+type ListWithheldAssetKeysResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AssetKeys     []string               `protobuf:"bytes,1,rep,name=asset_keys,json=assetKeys,proto3" json:"asset_keys,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWithheldAssetKeysResponse) Reset() {
+	*x = ListWithheldAssetKeysResponse{}
+	mi := &file_commodore_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWithheldAssetKeysResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWithheldAssetKeysResponse) ProtoMessage() {}
+
+func (x *ListWithheldAssetKeysResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWithheldAssetKeysResponse.ProtoReflect.Descriptor instead.
+func (*ListWithheldAssetKeysResponse) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ListWithheldAssetKeysResponse) GetAssetKeys() []string {
+	if x != nil {
+		return x.AssetKeys
+	}
+	return nil
+}
+
 type ReportMediaCellPlacementCapabilityRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ControlCellId string                 `protobuf:"bytes,1,opt,name=control_cell_id,json=controlCellId,proto3" json:"control_cell_id,omitempty"`
@@ -683,7 +1125,7 @@ type ReportMediaCellPlacementCapabilityRequest struct {
 
 func (x *ReportMediaCellPlacementCapabilityRequest) Reset() {
 	*x = ReportMediaCellPlacementCapabilityRequest{}
-	mi := &file_commodore_proto_msgTypes[4]
+	mi := &file_commodore_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -695,7 +1137,7 @@ func (x *ReportMediaCellPlacementCapabilityRequest) String() string {
 func (*ReportMediaCellPlacementCapabilityRequest) ProtoMessage() {}
 
 func (x *ReportMediaCellPlacementCapabilityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[4]
+	mi := &file_commodore_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -708,7 +1150,7 @@ func (x *ReportMediaCellPlacementCapabilityRequest) ProtoReflect() protoreflect.
 
 // Deprecated: Use ReportMediaCellPlacementCapabilityRequest.ProtoReflect.Descriptor instead.
 func (*ReportMediaCellPlacementCapabilityRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{4}
+	return file_commodore_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ReportMediaCellPlacementCapabilityRequest) GetControlCellId() string {
@@ -730,7 +1172,7 @@ type RequestMediaAuthorityRefreshRequest struct {
 
 func (x *RequestMediaAuthorityRefreshRequest) Reset() {
 	*x = RequestMediaAuthorityRefreshRequest{}
-	mi := &file_commodore_proto_msgTypes[5]
+	mi := &file_commodore_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -742,7 +1184,7 @@ func (x *RequestMediaAuthorityRefreshRequest) String() string {
 func (*RequestMediaAuthorityRefreshRequest) ProtoMessage() {}
 
 func (x *RequestMediaAuthorityRefreshRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[5]
+	mi := &file_commodore_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -755,7 +1197,7 @@ func (x *RequestMediaAuthorityRefreshRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use RequestMediaAuthorityRefreshRequest.ProtoReflect.Descriptor instead.
 func (*RequestMediaAuthorityRefreshRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{5}
+	return file_commodore_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RequestMediaAuthorityRefreshRequest) GetSourceService() string {
@@ -795,7 +1237,7 @@ type RequestMediaAuthorityRefreshResponse struct {
 
 func (x *RequestMediaAuthorityRefreshResponse) Reset() {
 	*x = RequestMediaAuthorityRefreshResponse{}
-	mi := &file_commodore_proto_msgTypes[6]
+	mi := &file_commodore_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -807,7 +1249,7 @@ func (x *RequestMediaAuthorityRefreshResponse) String() string {
 func (*RequestMediaAuthorityRefreshResponse) ProtoMessage() {}
 
 func (x *RequestMediaAuthorityRefreshResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[6]
+	mi := &file_commodore_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -820,7 +1262,7 @@ func (x *RequestMediaAuthorityRefreshResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use RequestMediaAuthorityRefreshResponse.ProtoReflect.Descriptor instead.
 func (*RequestMediaAuthorityRefreshResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{6}
+	return file_commodore_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RequestMediaAuthorityRefreshResponse) GetAccepted() bool {
@@ -858,7 +1300,7 @@ type RequestMediaAuthorityReplayRequest struct {
 
 func (x *RequestMediaAuthorityReplayRequest) Reset() {
 	*x = RequestMediaAuthorityReplayRequest{}
-	mi := &file_commodore_proto_msgTypes[7]
+	mi := &file_commodore_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -870,7 +1312,7 @@ func (x *RequestMediaAuthorityReplayRequest) String() string {
 func (*RequestMediaAuthorityReplayRequest) ProtoMessage() {}
 
 func (x *RequestMediaAuthorityReplayRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[7]
+	mi := &file_commodore_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -883,7 +1325,7 @@ func (x *RequestMediaAuthorityReplayRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use RequestMediaAuthorityReplayRequest.ProtoReflect.Descriptor instead.
 func (*RequestMediaAuthorityReplayRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{7}
+	return file_commodore_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RequestMediaAuthorityReplayRequest) GetControlCellId() string {
@@ -967,7 +1409,7 @@ type HeldMediaAuthority struct {
 
 func (x *HeldMediaAuthority) Reset() {
 	*x = HeldMediaAuthority{}
-	mi := &file_commodore_proto_msgTypes[8]
+	mi := &file_commodore_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -979,7 +1421,7 @@ func (x *HeldMediaAuthority) String() string {
 func (*HeldMediaAuthority) ProtoMessage() {}
 
 func (x *HeldMediaAuthority) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[8]
+	mi := &file_commodore_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -992,7 +1434,7 @@ func (x *HeldMediaAuthority) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeldMediaAuthority.ProtoReflect.Descriptor instead.
 func (*HeldMediaAuthority) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{8}
+	return file_commodore_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *HeldMediaAuthority) GetAuthorityKind() string {
@@ -1040,7 +1482,7 @@ type RequestMediaAuthorityReplayResponse struct {
 
 func (x *RequestMediaAuthorityReplayResponse) Reset() {
 	*x = RequestMediaAuthorityReplayResponse{}
-	mi := &file_commodore_proto_msgTypes[9]
+	mi := &file_commodore_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1052,7 +1494,7 @@ func (x *RequestMediaAuthorityReplayResponse) String() string {
 func (*RequestMediaAuthorityReplayResponse) ProtoMessage() {}
 
 func (x *RequestMediaAuthorityReplayResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[9]
+	mi := &file_commodore_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1065,7 +1507,7 @@ func (x *RequestMediaAuthorityReplayResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use RequestMediaAuthorityReplayResponse.ProtoReflect.Descriptor instead.
 func (*RequestMediaAuthorityReplayResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{9}
+	return file_commodore_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RequestMediaAuthorityReplayResponse) GetRequeuedCount() int64 {
@@ -1137,7 +1579,7 @@ type FetchMediaAuthorityRequest struct {
 
 func (x *FetchMediaAuthorityRequest) Reset() {
 	*x = FetchMediaAuthorityRequest{}
-	mi := &file_commodore_proto_msgTypes[10]
+	mi := &file_commodore_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1149,7 +1591,7 @@ func (x *FetchMediaAuthorityRequest) String() string {
 func (*FetchMediaAuthorityRequest) ProtoMessage() {}
 
 func (x *FetchMediaAuthorityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[10]
+	mi := &file_commodore_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1162,7 +1604,7 @@ func (x *FetchMediaAuthorityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchMediaAuthorityRequest.ProtoReflect.Descriptor instead.
 func (*FetchMediaAuthorityRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{10}
+	return file_commodore_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *FetchMediaAuthorityRequest) GetControlCellId() string {
@@ -1257,7 +1699,7 @@ type FetchMediaAuthorityResponse struct {
 
 func (x *FetchMediaAuthorityResponse) Reset() {
 	*x = FetchMediaAuthorityResponse{}
-	mi := &file_commodore_proto_msgTypes[11]
+	mi := &file_commodore_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1269,7 +1711,7 @@ func (x *FetchMediaAuthorityResponse) String() string {
 func (*FetchMediaAuthorityResponse) ProtoMessage() {}
 
 func (x *FetchMediaAuthorityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[11]
+	mi := &file_commodore_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1282,7 +1724,7 @@ func (x *FetchMediaAuthorityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchMediaAuthorityResponse.ProtoReflect.Descriptor instead.
 func (*FetchMediaAuthorityResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{11}
+	return file_commodore_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *FetchMediaAuthorityResponse) GetSignedAuthorities() [][]byte {
@@ -1303,7 +1745,7 @@ type MediaAuthorityUse struct {
 
 func (x *MediaAuthorityUse) Reset() {
 	*x = MediaAuthorityUse{}
-	mi := &file_commodore_proto_msgTypes[12]
+	mi := &file_commodore_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1315,7 +1757,7 @@ func (x *MediaAuthorityUse) String() string {
 func (*MediaAuthorityUse) ProtoMessage() {}
 
 func (x *MediaAuthorityUse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[12]
+	mi := &file_commodore_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1328,7 +1770,7 @@ func (x *MediaAuthorityUse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaAuthorityUse.ProtoReflect.Descriptor instead.
 func (*MediaAuthorityUse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{12}
+	return file_commodore_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *MediaAuthorityUse) GetAuthorityKind() string {
@@ -1362,7 +1804,7 @@ type ReportMediaAuthorityUseRequest struct {
 
 func (x *ReportMediaAuthorityUseRequest) Reset() {
 	*x = ReportMediaAuthorityUseRequest{}
-	mi := &file_commodore_proto_msgTypes[13]
+	mi := &file_commodore_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1374,7 +1816,7 @@ func (x *ReportMediaAuthorityUseRequest) String() string {
 func (*ReportMediaAuthorityUseRequest) ProtoMessage() {}
 
 func (x *ReportMediaAuthorityUseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[13]
+	mi := &file_commodore_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1387,7 +1829,7 @@ func (x *ReportMediaAuthorityUseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportMediaAuthorityUseRequest.ProtoReflect.Descriptor instead.
 func (*ReportMediaAuthorityUseRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{13}
+	return file_commodore_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ReportMediaAuthorityUseRequest) GetControlCellId() string {
@@ -1423,7 +1865,7 @@ type PublisherLeaseRequest struct {
 
 func (x *PublisherLeaseRequest) Reset() {
 	*x = PublisherLeaseRequest{}
-	mi := &file_commodore_proto_msgTypes[14]
+	mi := &file_commodore_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1435,7 +1877,7 @@ func (x *PublisherLeaseRequest) String() string {
 func (*PublisherLeaseRequest) ProtoMessage() {}
 
 func (x *PublisherLeaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[14]
+	mi := &file_commodore_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1448,7 +1890,7 @@ func (x *PublisherLeaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublisherLeaseRequest.ProtoReflect.Descriptor instead.
 func (*PublisherLeaseRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{14}
+	return file_commodore_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PublisherLeaseRequest) GetTenantId() string {
@@ -1539,7 +1981,7 @@ type AbandonPublisherLeaseRequest struct {
 
 func (x *AbandonPublisherLeaseRequest) Reset() {
 	*x = AbandonPublisherLeaseRequest{}
-	mi := &file_commodore_proto_msgTypes[15]
+	mi := &file_commodore_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1551,7 +1993,7 @@ func (x *AbandonPublisherLeaseRequest) String() string {
 func (*AbandonPublisherLeaseRequest) ProtoMessage() {}
 
 func (x *AbandonPublisherLeaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[15]
+	mi := &file_commodore_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1564,7 +2006,7 @@ func (x *AbandonPublisherLeaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AbandonPublisherLeaseRequest.ProtoReflect.Descriptor instead.
 func (*AbandonPublisherLeaseRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{15}
+	return file_commodore_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *AbandonPublisherLeaseRequest) GetControlCellId() string {
@@ -1608,7 +2050,7 @@ type PublisherLeaseResponse struct {
 
 func (x *PublisherLeaseResponse) Reset() {
 	*x = PublisherLeaseResponse{}
-	mi := &file_commodore_proto_msgTypes[16]
+	mi := &file_commodore_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1620,7 +2062,7 @@ func (x *PublisherLeaseResponse) String() string {
 func (*PublisherLeaseResponse) ProtoMessage() {}
 
 func (x *PublisherLeaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[16]
+	mi := &file_commodore_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1633,7 +2075,7 @@ func (x *PublisherLeaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublisherLeaseResponse.ProtoReflect.Descriptor instead.
 func (*PublisherLeaseResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{16}
+	return file_commodore_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *PublisherLeaseResponse) GetOutcome() PublisherLeaseOutcome {
@@ -1702,7 +2144,7 @@ type ValidateStreamKeyRequest struct {
 
 func (x *ValidateStreamKeyRequest) Reset() {
 	*x = ValidateStreamKeyRequest{}
-	mi := &file_commodore_proto_msgTypes[17]
+	mi := &file_commodore_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1714,7 +2156,7 @@ func (x *ValidateStreamKeyRequest) String() string {
 func (*ValidateStreamKeyRequest) ProtoMessage() {}
 
 func (x *ValidateStreamKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[17]
+	mi := &file_commodore_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1727,7 +2169,7 @@ func (x *ValidateStreamKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateStreamKeyRequest.ProtoReflect.Descriptor instead.
 func (*ValidateStreamKeyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{17}
+	return file_commodore_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ValidateStreamKeyRequest) GetStreamKey() string {
@@ -1859,7 +2301,7 @@ type ValidateStreamKeyResponse struct {
 
 func (x *ValidateStreamKeyResponse) Reset() {
 	*x = ValidateStreamKeyResponse{}
-	mi := &file_commodore_proto_msgTypes[18]
+	mi := &file_commodore_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1871,7 +2313,7 @@ func (x *ValidateStreamKeyResponse) String() string {
 func (*ValidateStreamKeyResponse) ProtoMessage() {}
 
 func (x *ValidateStreamKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[18]
+	mi := &file_commodore_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1884,7 +2326,7 @@ func (x *ValidateStreamKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateStreamKeyResponse.ProtoReflect.Descriptor instead.
 func (*ValidateStreamKeyResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{18}
+	return file_commodore_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ValidateStreamKeyResponse) GetValid() bool {
@@ -2106,7 +2548,7 @@ type ResolveStreamContextRequest struct {
 
 func (x *ResolveStreamContextRequest) Reset() {
 	*x = ResolveStreamContextRequest{}
-	mi := &file_commodore_proto_msgTypes[19]
+	mi := &file_commodore_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2118,7 +2560,7 @@ func (x *ResolveStreamContextRequest) String() string {
 func (*ResolveStreamContextRequest) ProtoMessage() {}
 
 func (x *ResolveStreamContextRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[19]
+	mi := &file_commodore_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2131,7 +2573,7 @@ func (x *ResolveStreamContextRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveStreamContextRequest.ProtoReflect.Descriptor instead.
 func (*ResolveStreamContextRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{19}
+	return file_commodore_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ResolveStreamContextRequest) GetIdentifier() isResolveStreamContextRequest_Identifier {
@@ -2276,7 +2718,7 @@ type ResolveStreamContextResponse struct {
 
 func (x *ResolveStreamContextResponse) Reset() {
 	*x = ResolveStreamContextResponse{}
-	mi := &file_commodore_proto_msgTypes[20]
+	mi := &file_commodore_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2288,7 +2730,7 @@ func (x *ResolveStreamContextResponse) String() string {
 func (*ResolveStreamContextResponse) ProtoMessage() {}
 
 func (x *ResolveStreamContextResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[20]
+	mi := &file_commodore_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2301,7 +2743,7 @@ func (x *ResolveStreamContextResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveStreamContextResponse.ProtoReflect.Descriptor instead.
 func (*ResolveStreamContextResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{20}
+	return file_commodore_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ResolveStreamContextResponse) GetAdmitted() bool {
@@ -2495,7 +2937,7 @@ type ListManagedStreamsRequest struct {
 
 func (x *ListManagedStreamsRequest) Reset() {
 	*x = ListManagedStreamsRequest{}
-	mi := &file_commodore_proto_msgTypes[21]
+	mi := &file_commodore_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2507,7 +2949,7 @@ func (x *ListManagedStreamsRequest) String() string {
 func (*ListManagedStreamsRequest) ProtoMessage() {}
 
 func (x *ListManagedStreamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[21]
+	mi := &file_commodore_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2520,7 +2962,7 @@ func (x *ListManagedStreamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListManagedStreamsRequest.ProtoReflect.Descriptor instead.
 func (*ListManagedStreamsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{21}
+	return file_commodore_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ListManagedStreamsRequest) GetClusterId() string {
@@ -2548,7 +2990,7 @@ type ManagedStreamRow struct {
 
 func (x *ManagedStreamRow) Reset() {
 	*x = ManagedStreamRow{}
-	mi := &file_commodore_proto_msgTypes[22]
+	mi := &file_commodore_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2560,7 +3002,7 @@ func (x *ManagedStreamRow) String() string {
 func (*ManagedStreamRow) ProtoMessage() {}
 
 func (x *ManagedStreamRow) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[22]
+	mi := &file_commodore_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2573,7 +3015,7 @@ func (x *ManagedStreamRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedStreamRow.ProtoReflect.Descriptor instead.
 func (*ManagedStreamRow) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{22}
+	return file_commodore_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ManagedStreamRow) GetStreamId() string {
@@ -2655,7 +3097,7 @@ type ListManagedStreamsResponse struct {
 
 func (x *ListManagedStreamsResponse) Reset() {
 	*x = ListManagedStreamsResponse{}
-	mi := &file_commodore_proto_msgTypes[23]
+	mi := &file_commodore_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2667,7 +3109,7 @@ func (x *ListManagedStreamsResponse) String() string {
 func (*ListManagedStreamsResponse) ProtoMessage() {}
 
 func (x *ListManagedStreamsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[23]
+	mi := &file_commodore_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2680,7 +3122,7 @@ func (x *ListManagedStreamsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListManagedStreamsResponse.ProtoReflect.Descriptor instead.
 func (*ListManagedStreamsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{23}
+	return file_commodore_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListManagedStreamsResponse) GetStreams() []*ManagedStreamRow {
@@ -2699,7 +3141,7 @@ type ListStreamMonitoringRequest struct {
 
 func (x *ListStreamMonitoringRequest) Reset() {
 	*x = ListStreamMonitoringRequest{}
-	mi := &file_commodore_proto_msgTypes[24]
+	mi := &file_commodore_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2711,7 +3153,7 @@ func (x *ListStreamMonitoringRequest) String() string {
 func (*ListStreamMonitoringRequest) ProtoMessage() {}
 
 func (x *ListStreamMonitoringRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[24]
+	mi := &file_commodore_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2724,7 +3166,7 @@ func (x *ListStreamMonitoringRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamMonitoringRequest.ProtoReflect.Descriptor instead.
 func (*ListStreamMonitoringRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{24}
+	return file_commodore_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListStreamMonitoringRequest) GetTenantId() string {
@@ -2745,7 +3187,7 @@ type StreamMonitoringRow struct {
 
 func (x *StreamMonitoringRow) Reset() {
 	*x = StreamMonitoringRow{}
-	mi := &file_commodore_proto_msgTypes[25]
+	mi := &file_commodore_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2757,7 +3199,7 @@ func (x *StreamMonitoringRow) String() string {
 func (*StreamMonitoringRow) ProtoMessage() {}
 
 func (x *StreamMonitoringRow) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[25]
+	mi := &file_commodore_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2770,7 +3212,7 @@ func (x *StreamMonitoringRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamMonitoringRow.ProtoReflect.Descriptor instead.
 func (*StreamMonitoringRow) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{25}
+	return file_commodore_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *StreamMonitoringRow) GetStreamId() string {
@@ -2803,7 +3245,7 @@ type ListStreamMonitoringResponse struct {
 
 func (x *ListStreamMonitoringResponse) Reset() {
 	*x = ListStreamMonitoringResponse{}
-	mi := &file_commodore_proto_msgTypes[26]
+	mi := &file_commodore_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2815,7 +3257,7 @@ func (x *ListStreamMonitoringResponse) String() string {
 func (*ListStreamMonitoringResponse) ProtoMessage() {}
 
 func (x *ListStreamMonitoringResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[26]
+	mi := &file_commodore_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2828,7 +3270,7 @@ func (x *ListStreamMonitoringResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamMonitoringResponse.ProtoReflect.Descriptor instead.
 func (*ListStreamMonitoringResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{26}
+	return file_commodore_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ListStreamMonitoringResponse) GetStreams() []*StreamMonitoringRow {
@@ -2849,7 +3291,7 @@ type RecordStreamActiveClusterRequest struct {
 
 func (x *RecordStreamActiveClusterRequest) Reset() {
 	*x = RecordStreamActiveClusterRequest{}
-	mi := &file_commodore_proto_msgTypes[27]
+	mi := &file_commodore_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2861,7 +3303,7 @@ func (x *RecordStreamActiveClusterRequest) String() string {
 func (*RecordStreamActiveClusterRequest) ProtoMessage() {}
 
 func (x *RecordStreamActiveClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[27]
+	mi := &file_commodore_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2874,7 +3316,7 @@ func (x *RecordStreamActiveClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordStreamActiveClusterRequest.ProtoReflect.Descriptor instead.
 func (*RecordStreamActiveClusterRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{27}
+	return file_commodore_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RecordStreamActiveClusterRequest) GetStreamId() string {
@@ -2909,7 +3351,7 @@ type RecordStreamActiveClusterResponse struct {
 
 func (x *RecordStreamActiveClusterResponse) Reset() {
 	*x = RecordStreamActiveClusterResponse{}
-	mi := &file_commodore_proto_msgTypes[28]
+	mi := &file_commodore_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2921,7 +3363,7 @@ func (x *RecordStreamActiveClusterResponse) String() string {
 func (*RecordStreamActiveClusterResponse) ProtoMessage() {}
 
 func (x *RecordStreamActiveClusterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[28]
+	mi := &file_commodore_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2934,7 +3376,7 @@ func (x *RecordStreamActiveClusterResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use RecordStreamActiveClusterResponse.ProtoReflect.Descriptor instead.
 func (*RecordStreamActiveClusterResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{28}
+	return file_commodore_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RecordStreamActiveClusterResponse) GetUpdated() bool {
@@ -2955,7 +3397,7 @@ type RegisterStreamThumbnailServingCellRequest struct {
 
 func (x *RegisterStreamThumbnailServingCellRequest) Reset() {
 	*x = RegisterStreamThumbnailServingCellRequest{}
-	mi := &file_commodore_proto_msgTypes[29]
+	mi := &file_commodore_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2967,7 +3409,7 @@ func (x *RegisterStreamThumbnailServingCellRequest) String() string {
 func (*RegisterStreamThumbnailServingCellRequest) ProtoMessage() {}
 
 func (x *RegisterStreamThumbnailServingCellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[29]
+	mi := &file_commodore_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2980,7 +3422,7 @@ func (x *RegisterStreamThumbnailServingCellRequest) ProtoReflect() protoreflect.
 
 // Deprecated: Use RegisterStreamThumbnailServingCellRequest.ProtoReflect.Descriptor instead.
 func (*RegisterStreamThumbnailServingCellRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{29}
+	return file_commodore_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RegisterStreamThumbnailServingCellRequest) GetStreamId() string {
@@ -3015,7 +3457,7 @@ type RegisterStreamThumbnailServingCellResponse struct {
 
 func (x *RegisterStreamThumbnailServingCellResponse) Reset() {
 	*x = RegisterStreamThumbnailServingCellResponse{}
-	mi := &file_commodore_proto_msgTypes[30]
+	mi := &file_commodore_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3027,7 +3469,7 @@ func (x *RegisterStreamThumbnailServingCellResponse) String() string {
 func (*RegisterStreamThumbnailServingCellResponse) ProtoMessage() {}
 
 func (x *RegisterStreamThumbnailServingCellResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[30]
+	mi := &file_commodore_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3040,7 +3482,7 @@ func (x *RegisterStreamThumbnailServingCellResponse) ProtoReflect() protoreflect
 
 // Deprecated: Use RegisterStreamThumbnailServingCellResponse.ProtoReflect.Descriptor instead.
 func (*RegisterStreamThumbnailServingCellResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{30}
+	return file_commodore_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *RegisterStreamThumbnailServingCellResponse) GetRegistered() bool {
@@ -3063,7 +3505,7 @@ type ClearStreamActiveClusterRequest struct {
 
 func (x *ClearStreamActiveClusterRequest) Reset() {
 	*x = ClearStreamActiveClusterRequest{}
-	mi := &file_commodore_proto_msgTypes[31]
+	mi := &file_commodore_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3075,7 +3517,7 @@ func (x *ClearStreamActiveClusterRequest) String() string {
 func (*ClearStreamActiveClusterRequest) ProtoMessage() {}
 
 func (x *ClearStreamActiveClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[31]
+	mi := &file_commodore_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3088,7 +3530,7 @@ func (x *ClearStreamActiveClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearStreamActiveClusterRequest.ProtoReflect.Descriptor instead.
 func (*ClearStreamActiveClusterRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{31}
+	return file_commodore_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ClearStreamActiveClusterRequest) GetStreamId() string {
@@ -3121,7 +3563,7 @@ type ClearStreamActiveClusterResponse struct {
 
 func (x *ClearStreamActiveClusterResponse) Reset() {
 	*x = ClearStreamActiveClusterResponse{}
-	mi := &file_commodore_proto_msgTypes[32]
+	mi := &file_commodore_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3133,7 +3575,7 @@ func (x *ClearStreamActiveClusterResponse) String() string {
 func (*ClearStreamActiveClusterResponse) ProtoMessage() {}
 
 func (x *ClearStreamActiveClusterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[32]
+	mi := &file_commodore_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3146,7 +3588,7 @@ func (x *ClearStreamActiveClusterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClearStreamActiveClusterResponse.ProtoReflect.Descriptor instead.
 func (*ClearStreamActiveClusterResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{32}
+	return file_commodore_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ClearStreamActiveClusterResponse) GetCleared() bool {
@@ -3184,7 +3626,7 @@ type ActiveIngestStream struct {
 
 func (x *ActiveIngestStream) Reset() {
 	*x = ActiveIngestStream{}
-	mi := &file_commodore_proto_msgTypes[33]
+	mi := &file_commodore_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3196,7 +3638,7 @@ func (x *ActiveIngestStream) String() string {
 func (*ActiveIngestStream) ProtoMessage() {}
 
 func (x *ActiveIngestStream) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[33]
+	mi := &file_commodore_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3209,7 +3651,7 @@ func (x *ActiveIngestStream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActiveIngestStream.ProtoReflect.Descriptor instead.
 func (*ActiveIngestStream) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{33}
+	return file_commodore_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ActiveIngestStream) GetTenantId() string {
@@ -3289,7 +3731,7 @@ type SyncActiveIngestPlacementRequest struct {
 
 func (x *SyncActiveIngestPlacementRequest) Reset() {
 	*x = SyncActiveIngestPlacementRequest{}
-	mi := &file_commodore_proto_msgTypes[34]
+	mi := &file_commodore_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3301,7 +3743,7 @@ func (x *SyncActiveIngestPlacementRequest) String() string {
 func (*SyncActiveIngestPlacementRequest) ProtoMessage() {}
 
 func (x *SyncActiveIngestPlacementRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[34]
+	mi := &file_commodore_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3314,7 +3756,7 @@ func (x *SyncActiveIngestPlacementRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncActiveIngestPlacementRequest.ProtoReflect.Descriptor instead.
 func (*SyncActiveIngestPlacementRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{34}
+	return file_commodore_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SyncActiveIngestPlacementRequest) GetClusterId() string {
@@ -3354,7 +3796,7 @@ type SyncActiveIngestPlacementResponse struct {
 
 func (x *SyncActiveIngestPlacementResponse) Reset() {
 	*x = SyncActiveIngestPlacementResponse{}
-	mi := &file_commodore_proto_msgTypes[35]
+	mi := &file_commodore_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3366,7 +3808,7 @@ func (x *SyncActiveIngestPlacementResponse) String() string {
 func (*SyncActiveIngestPlacementResponse) ProtoMessage() {}
 
 func (x *SyncActiveIngestPlacementResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[35]
+	mi := &file_commodore_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3379,7 +3821,7 @@ func (x *SyncActiveIngestPlacementResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use SyncActiveIngestPlacementResponse.ProtoReflect.Descriptor instead.
 func (*SyncActiveIngestPlacementResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{35}
+	return file_commodore_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SyncActiveIngestPlacementResponse) GetRenewed() int32 {
@@ -3426,7 +3868,7 @@ type ResolvePlaybackIDRequest struct {
 
 func (x *ResolvePlaybackIDRequest) Reset() {
 	*x = ResolvePlaybackIDRequest{}
-	mi := &file_commodore_proto_msgTypes[36]
+	mi := &file_commodore_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3438,7 +3880,7 @@ func (x *ResolvePlaybackIDRequest) String() string {
 func (*ResolvePlaybackIDRequest) ProtoMessage() {}
 
 func (x *ResolvePlaybackIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[36]
+	mi := &file_commodore_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3451,7 +3893,7 @@ func (x *ResolvePlaybackIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvePlaybackIDRequest.ProtoReflect.Descriptor instead.
 func (*ResolvePlaybackIDRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{36}
+	return file_commodore_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ResolvePlaybackIDRequest) GetPlaybackId() string {
@@ -3493,7 +3935,7 @@ type ResolvePlaybackIDResponse struct {
 
 func (x *ResolvePlaybackIDResponse) Reset() {
 	*x = ResolvePlaybackIDResponse{}
-	mi := &file_commodore_proto_msgTypes[37]
+	mi := &file_commodore_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3505,7 +3947,7 @@ func (x *ResolvePlaybackIDResponse) String() string {
 func (*ResolvePlaybackIDResponse) ProtoMessage() {}
 
 func (x *ResolvePlaybackIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[37]
+	mi := &file_commodore_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3518,7 +3960,7 @@ func (x *ResolvePlaybackIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvePlaybackIDResponse.ProtoReflect.Descriptor instead.
 func (*ResolvePlaybackIDResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{37}
+	return file_commodore_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ResolvePlaybackIDResponse) GetInternalName() string {
@@ -3628,7 +4070,7 @@ type ResolvePullSourceByInternalNameRequest struct {
 
 func (x *ResolvePullSourceByInternalNameRequest) Reset() {
 	*x = ResolvePullSourceByInternalNameRequest{}
-	mi := &file_commodore_proto_msgTypes[38]
+	mi := &file_commodore_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3640,7 +4082,7 @@ func (x *ResolvePullSourceByInternalNameRequest) String() string {
 func (*ResolvePullSourceByInternalNameRequest) ProtoMessage() {}
 
 func (x *ResolvePullSourceByInternalNameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[38]
+	mi := &file_commodore_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3653,7 +4095,7 @@ func (x *ResolvePullSourceByInternalNameRequest) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use ResolvePullSourceByInternalNameRequest.ProtoReflect.Descriptor instead.
 func (*ResolvePullSourceByInternalNameRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{38}
+	return file_commodore_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ResolvePullSourceByInternalNameRequest) GetInternalName() string {
@@ -3682,7 +4124,7 @@ type ResolvePullSourceByInternalNameResponse struct {
 
 func (x *ResolvePullSourceByInternalNameResponse) Reset() {
 	*x = ResolvePullSourceByInternalNameResponse{}
-	mi := &file_commodore_proto_msgTypes[39]
+	mi := &file_commodore_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3694,7 +4136,7 @@ func (x *ResolvePullSourceByInternalNameResponse) String() string {
 func (*ResolvePullSourceByInternalNameResponse) ProtoMessage() {}
 
 func (x *ResolvePullSourceByInternalNameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[39]
+	mi := &file_commodore_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3707,7 +4149,7 @@ func (x *ResolvePullSourceByInternalNameResponse) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use ResolvePullSourceByInternalNameResponse.ProtoReflect.Descriptor instead.
 func (*ResolvePullSourceByInternalNameResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{39}
+	return file_commodore_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *ResolvePullSourceByInternalNameResponse) GetFound() bool {
@@ -3764,7 +4206,7 @@ type ResolvePlaybackPolicyRequest struct {
 
 func (x *ResolvePlaybackPolicyRequest) Reset() {
 	*x = ResolvePlaybackPolicyRequest{}
-	mi := &file_commodore_proto_msgTypes[40]
+	mi := &file_commodore_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3776,7 +4218,7 @@ func (x *ResolvePlaybackPolicyRequest) String() string {
 func (*ResolvePlaybackPolicyRequest) ProtoMessage() {}
 
 func (x *ResolvePlaybackPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[40]
+	mi := &file_commodore_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3789,7 +4231,7 @@ func (x *ResolvePlaybackPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvePlaybackPolicyRequest.ProtoReflect.Descriptor instead.
 func (*ResolvePlaybackPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{40}
+	return file_commodore_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ResolvePlaybackPolicyRequest) GetPlaybackId() string {
@@ -3823,7 +4265,7 @@ type RecordSigningKeyUseRequest struct {
 
 func (x *RecordSigningKeyUseRequest) Reset() {
 	*x = RecordSigningKeyUseRequest{}
-	mi := &file_commodore_proto_msgTypes[41]
+	mi := &file_commodore_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3835,7 +4277,7 @@ func (x *RecordSigningKeyUseRequest) String() string {
 func (*RecordSigningKeyUseRequest) ProtoMessage() {}
 
 func (x *RecordSigningKeyUseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[41]
+	mi := &file_commodore_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3848,7 +4290,7 @@ func (x *RecordSigningKeyUseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordSigningKeyUseRequest.ProtoReflect.Descriptor instead.
 func (*RecordSigningKeyUseRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{41}
+	return file_commodore_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *RecordSigningKeyUseRequest) GetTenantId() string {
@@ -3876,7 +4318,7 @@ type PlaybackSigningKey struct {
 
 func (x *PlaybackSigningKey) Reset() {
 	*x = PlaybackSigningKey{}
-	mi := &file_commodore_proto_msgTypes[42]
+	mi := &file_commodore_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3888,7 +4330,7 @@ func (x *PlaybackSigningKey) String() string {
 func (*PlaybackSigningKey) ProtoMessage() {}
 
 func (x *PlaybackSigningKey) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[42]
+	mi := &file_commodore_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3901,7 +4343,7 @@ func (x *PlaybackSigningKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackSigningKey.ProtoReflect.Descriptor instead.
 func (*PlaybackSigningKey) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{42}
+	return file_commodore_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *PlaybackSigningKey) GetKid() string {
@@ -3939,7 +4381,7 @@ type PlaybackJwtPolicy struct {
 
 func (x *PlaybackJwtPolicy) Reset() {
 	*x = PlaybackJwtPolicy{}
-	mi := &file_commodore_proto_msgTypes[43]
+	mi := &file_commodore_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3951,7 +4393,7 @@ func (x *PlaybackJwtPolicy) String() string {
 func (*PlaybackJwtPolicy) ProtoMessage() {}
 
 func (x *PlaybackJwtPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[43]
+	mi := &file_commodore_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3964,7 +4406,7 @@ func (x *PlaybackJwtPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackJwtPolicy.ProtoReflect.Descriptor instead.
 func (*PlaybackJwtPolicy) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{43}
+	return file_commodore_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *PlaybackJwtPolicy) GetAllowedKids() []string {
@@ -4009,7 +4451,7 @@ type PlaybackWebhookPolicy struct {
 
 func (x *PlaybackWebhookPolicy) Reset() {
 	*x = PlaybackWebhookPolicy{}
-	mi := &file_commodore_proto_msgTypes[44]
+	mi := &file_commodore_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4021,7 +4463,7 @@ func (x *PlaybackWebhookPolicy) String() string {
 func (*PlaybackWebhookPolicy) ProtoMessage() {}
 
 func (x *PlaybackWebhookPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[44]
+	mi := &file_commodore_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4034,7 +4476,7 @@ func (x *PlaybackWebhookPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackWebhookPolicy.ProtoReflect.Descriptor instead.
 func (*PlaybackWebhookPolicy) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{44}
+	return file_commodore_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *PlaybackWebhookPolicy) GetUrl() string {
@@ -4086,7 +4528,7 @@ type ResolvePlaybackPolicyResponse struct {
 
 func (x *ResolvePlaybackPolicyResponse) Reset() {
 	*x = ResolvePlaybackPolicyResponse{}
-	mi := &file_commodore_proto_msgTypes[45]
+	mi := &file_commodore_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4098,7 +4540,7 @@ func (x *ResolvePlaybackPolicyResponse) String() string {
 func (*ResolvePlaybackPolicyResponse) ProtoMessage() {}
 
 func (x *ResolvePlaybackPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[45]
+	mi := &file_commodore_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4111,7 +4553,7 @@ func (x *ResolvePlaybackPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvePlaybackPolicyResponse.ProtoReflect.Descriptor instead.
 func (*ResolvePlaybackPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{45}
+	return file_commodore_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ResolvePlaybackPolicyResponse) GetType() string {
@@ -4158,7 +4600,7 @@ type ResolveInternalNameRequest struct {
 
 func (x *ResolveInternalNameRequest) Reset() {
 	*x = ResolveInternalNameRequest{}
-	mi := &file_commodore_proto_msgTypes[46]
+	mi := &file_commodore_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4170,7 +4612,7 @@ func (x *ResolveInternalNameRequest) String() string {
 func (*ResolveInternalNameRequest) ProtoMessage() {}
 
 func (x *ResolveInternalNameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[46]
+	mi := &file_commodore_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4183,7 +4625,7 @@ func (x *ResolveInternalNameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveInternalNameRequest.ProtoReflect.Descriptor instead.
 func (*ResolveInternalNameRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{46}
+	return file_commodore_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ResolveInternalNameRequest) GetInternalName() string {
@@ -4216,7 +4658,7 @@ type ResolveInternalNameResponse struct {
 
 func (x *ResolveInternalNameResponse) Reset() {
 	*x = ResolveInternalNameResponse{}
-	mi := &file_commodore_proto_msgTypes[47]
+	mi := &file_commodore_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4228,7 +4670,7 @@ func (x *ResolveInternalNameResponse) String() string {
 func (*ResolveInternalNameResponse) ProtoMessage() {}
 
 func (x *ResolveInternalNameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[47]
+	mi := &file_commodore_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4241,7 +4683,7 @@ func (x *ResolveInternalNameResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveInternalNameResponse.ProtoReflect.Descriptor instead.
 func (*ResolveInternalNameResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{47}
+	return file_commodore_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ResolveInternalNameResponse) GetInternalName() string {
@@ -4330,7 +4772,7 @@ type ValidateAPITokenRequest struct {
 
 func (x *ValidateAPITokenRequest) Reset() {
 	*x = ValidateAPITokenRequest{}
-	mi := &file_commodore_proto_msgTypes[48]
+	mi := &file_commodore_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4342,7 +4784,7 @@ func (x *ValidateAPITokenRequest) String() string {
 func (*ValidateAPITokenRequest) ProtoMessage() {}
 
 func (x *ValidateAPITokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[48]
+	mi := &file_commodore_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4355,7 +4797,7 @@ func (x *ValidateAPITokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateAPITokenRequest.ProtoReflect.Descriptor instead.
 func (*ValidateAPITokenRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{48}
+	return file_commodore_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *ValidateAPITokenRequest) GetToken() string {
@@ -4385,7 +4827,7 @@ type ValidateAPITokenResponse struct {
 
 func (x *ValidateAPITokenResponse) Reset() {
 	*x = ValidateAPITokenResponse{}
-	mi := &file_commodore_proto_msgTypes[49]
+	mi := &file_commodore_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4397,7 +4839,7 @@ func (x *ValidateAPITokenResponse) String() string {
 func (*ValidateAPITokenResponse) ProtoMessage() {}
 
 func (x *ValidateAPITokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[49]
+	mi := &file_commodore_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4410,7 +4852,7 @@ func (x *ValidateAPITokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateAPITokenResponse.ProtoReflect.Descriptor instead.
 func (*ValidateAPITokenResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{49}
+	return file_commodore_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ValidateAPITokenResponse) GetValid() bool {
@@ -4486,7 +4928,7 @@ type ValidateSessionRequest struct {
 
 func (x *ValidateSessionRequest) Reset() {
 	*x = ValidateSessionRequest{}
-	mi := &file_commodore_proto_msgTypes[50]
+	mi := &file_commodore_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4498,7 +4940,7 @@ func (x *ValidateSessionRequest) String() string {
 func (*ValidateSessionRequest) ProtoMessage() {}
 
 func (x *ValidateSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[50]
+	mi := &file_commodore_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4511,7 +4953,7 @@ func (x *ValidateSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateSessionRequest.ProtoReflect.Descriptor instead.
 func (*ValidateSessionRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{50}
+	return file_commodore_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ValidateSessionRequest) GetToken() string {
@@ -4540,7 +4982,7 @@ type ValidateSessionResponse struct {
 
 func (x *ValidateSessionResponse) Reset() {
 	*x = ValidateSessionResponse{}
-	mi := &file_commodore_proto_msgTypes[51]
+	mi := &file_commodore_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4552,7 +4994,7 @@ func (x *ValidateSessionResponse) String() string {
 func (*ValidateSessionResponse) ProtoMessage() {}
 
 func (x *ValidateSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[51]
+	mi := &file_commodore_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4565,7 +5007,7 @@ func (x *ValidateSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateSessionResponse.ProtoReflect.Descriptor instead.
 func (*ValidateSessionResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{51}
+	return file_commodore_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ValidateSessionResponse) GetValid() bool {
@@ -4600,7 +5042,7 @@ type ListRecentSessionRevocationsRequest struct {
 
 func (x *ListRecentSessionRevocationsRequest) Reset() {
 	*x = ListRecentSessionRevocationsRequest{}
-	mi := &file_commodore_proto_msgTypes[52]
+	mi := &file_commodore_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4612,7 +5054,7 @@ func (x *ListRecentSessionRevocationsRequest) String() string {
 func (*ListRecentSessionRevocationsRequest) ProtoMessage() {}
 
 func (x *ListRecentSessionRevocationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[52]
+	mi := &file_commodore_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4625,7 +5067,7 @@ func (x *ListRecentSessionRevocationsRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ListRecentSessionRevocationsRequest.ProtoReflect.Descriptor instead.
 func (*ListRecentSessionRevocationsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{52}
+	return file_commodore_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListRecentSessionRevocationsRequest) GetSince() *timestamppb.Timestamp {
@@ -4659,7 +5101,7 @@ type SessionRevocation struct {
 
 func (x *SessionRevocation) Reset() {
 	*x = SessionRevocation{}
-	mi := &file_commodore_proto_msgTypes[53]
+	mi := &file_commodore_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4671,7 +5113,7 @@ func (x *SessionRevocation) String() string {
 func (*SessionRevocation) ProtoMessage() {}
 
 func (x *SessionRevocation) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[53]
+	mi := &file_commodore_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4684,7 +5126,7 @@ func (x *SessionRevocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionRevocation.ProtoReflect.Descriptor instead.
 func (*SessionRevocation) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{53}
+	return file_commodore_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *SessionRevocation) GetTenantId() string {
@@ -4733,7 +5175,7 @@ type ListRecentSessionRevocationsResponse struct {
 
 func (x *ListRecentSessionRevocationsResponse) Reset() {
 	*x = ListRecentSessionRevocationsResponse{}
-	mi := &file_commodore_proto_msgTypes[54]
+	mi := &file_commodore_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4745,7 +5187,7 @@ func (x *ListRecentSessionRevocationsResponse) String() string {
 func (*ListRecentSessionRevocationsResponse) ProtoMessage() {}
 
 func (x *ListRecentSessionRevocationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[54]
+	mi := &file_commodore_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4758,7 +5200,7 @@ func (x *ListRecentSessionRevocationsResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use ListRecentSessionRevocationsResponse.ProtoReflect.Descriptor instead.
 func (*ListRecentSessionRevocationsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{54}
+	return file_commodore_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ListRecentSessionRevocationsResponse) GetRevocations() []*SessionRevocation {
@@ -4790,7 +5232,7 @@ type MintMistAdminSessionRequest struct {
 
 func (x *MintMistAdminSessionRequest) Reset() {
 	*x = MintMistAdminSessionRequest{}
-	mi := &file_commodore_proto_msgTypes[55]
+	mi := &file_commodore_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4802,7 +5244,7 @@ func (x *MintMistAdminSessionRequest) String() string {
 func (*MintMistAdminSessionRequest) ProtoMessage() {}
 
 func (x *MintMistAdminSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[55]
+	mi := &file_commodore_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4815,7 +5257,7 @@ func (x *MintMistAdminSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MintMistAdminSessionRequest.ProtoReflect.Descriptor instead.
 func (*MintMistAdminSessionRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{55}
+	return file_commodore_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *MintMistAdminSessionRequest) GetNodeId() string {
@@ -4840,7 +5282,7 @@ type MintMistAdminSessionResponse struct {
 
 func (x *MintMistAdminSessionResponse) Reset() {
 	*x = MintMistAdminSessionResponse{}
-	mi := &file_commodore_proto_msgTypes[56]
+	mi := &file_commodore_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4852,7 +5294,7 @@ func (x *MintMistAdminSessionResponse) String() string {
 func (*MintMistAdminSessionResponse) ProtoMessage() {}
 
 func (x *MintMistAdminSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[56]
+	mi := &file_commodore_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4865,7 +5307,7 @@ func (x *MintMistAdminSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MintMistAdminSessionResponse.ProtoReflect.Descriptor instead.
 func (*MintMistAdminSessionResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{56}
+	return file_commodore_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *MintMistAdminSessionResponse) GetToken() string {
@@ -4901,7 +5343,7 @@ type ValidateMistAdminSessionRequest struct {
 
 func (x *ValidateMistAdminSessionRequest) Reset() {
 	*x = ValidateMistAdminSessionRequest{}
-	mi := &file_commodore_proto_msgTypes[57]
+	mi := &file_commodore_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4913,7 +5355,7 @@ func (x *ValidateMistAdminSessionRequest) String() string {
 func (*ValidateMistAdminSessionRequest) ProtoMessage() {}
 
 func (x *ValidateMistAdminSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[57]
+	mi := &file_commodore_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4926,7 +5368,7 @@ func (x *ValidateMistAdminSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateMistAdminSessionRequest.ProtoReflect.Descriptor instead.
 func (*ValidateMistAdminSessionRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{57}
+	return file_commodore_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ValidateMistAdminSessionRequest) GetToken() string {
@@ -4958,7 +5400,7 @@ type ValidateMistAdminSessionResponse struct {
 
 func (x *ValidateMistAdminSessionResponse) Reset() {
 	*x = ValidateMistAdminSessionResponse{}
-	mi := &file_commodore_proto_msgTypes[58]
+	mi := &file_commodore_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4970,7 +5412,7 @@ func (x *ValidateMistAdminSessionResponse) String() string {
 func (*ValidateMistAdminSessionResponse) ProtoMessage() {}
 
 func (x *ValidateMistAdminSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[58]
+	mi := &file_commodore_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4983,7 +5425,7 @@ func (x *ValidateMistAdminSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateMistAdminSessionResponse.ProtoReflect.Descriptor instead.
 func (*ValidateMistAdminSessionResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{58}
+	return file_commodore_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ValidateMistAdminSessionResponse) GetValid() bool {
@@ -5052,7 +5494,7 @@ type RegisterDVRRequest struct {
 
 func (x *RegisterDVRRequest) Reset() {
 	*x = RegisterDVRRequest{}
-	mi := &file_commodore_proto_msgTypes[59]
+	mi := &file_commodore_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5064,7 +5506,7 @@ func (x *RegisterDVRRequest) String() string {
 func (*RegisterDVRRequest) ProtoMessage() {}
 
 func (x *RegisterDVRRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[59]
+	mi := &file_commodore_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5077,7 +5519,7 @@ func (x *RegisterDVRRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterDVRRequest.ProtoReflect.Descriptor instead.
 func (*RegisterDVRRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{59}
+	return file_commodore_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *RegisterDVRRequest) GetTenantId() string {
@@ -5146,7 +5588,7 @@ type RegisterDVRResponse struct {
 
 func (x *RegisterDVRResponse) Reset() {
 	*x = RegisterDVRResponse{}
-	mi := &file_commodore_proto_msgTypes[60]
+	mi := &file_commodore_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5158,7 +5600,7 @@ func (x *RegisterDVRResponse) String() string {
 func (*RegisterDVRResponse) ProtoMessage() {}
 
 func (x *RegisterDVRResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[60]
+	mi := &file_commodore_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5171,7 +5613,7 @@ func (x *RegisterDVRResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterDVRResponse.ProtoReflect.Descriptor instead.
 func (*RegisterDVRResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{60}
+	return file_commodore_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *RegisterDVRResponse) GetDvrHash() string {
@@ -5231,7 +5673,7 @@ type UpdateDVRRetentionRequest struct {
 
 func (x *UpdateDVRRetentionRequest) Reset() {
 	*x = UpdateDVRRetentionRequest{}
-	mi := &file_commodore_proto_msgTypes[61]
+	mi := &file_commodore_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5243,7 +5685,7 @@ func (x *UpdateDVRRetentionRequest) String() string {
 func (*UpdateDVRRetentionRequest) ProtoMessage() {}
 
 func (x *UpdateDVRRetentionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[61]
+	mi := &file_commodore_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5256,7 +5698,7 @@ func (x *UpdateDVRRetentionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateDVRRetentionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateDVRRetentionRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{61}
+	return file_commodore_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *UpdateDVRRetentionRequest) GetTenantId() string {
@@ -5289,7 +5731,7 @@ type UpdateDVRRetentionResponse struct {
 
 func (x *UpdateDVRRetentionResponse) Reset() {
 	*x = UpdateDVRRetentionResponse{}
-	mi := &file_commodore_proto_msgTypes[62]
+	mi := &file_commodore_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5301,7 +5743,7 @@ func (x *UpdateDVRRetentionResponse) String() string {
 func (*UpdateDVRRetentionResponse) ProtoMessage() {}
 
 func (x *UpdateDVRRetentionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[62]
+	mi := &file_commodore_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5314,7 +5756,7 @@ func (x *UpdateDVRRetentionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateDVRRetentionResponse.ProtoReflect.Descriptor instead.
 func (*UpdateDVRRetentionResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{62}
+	return file_commodore_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *UpdateDVRRetentionResponse) GetUpdated() bool {
@@ -5345,7 +5787,7 @@ type MediaTrack struct {
 
 func (x *MediaTrack) Reset() {
 	*x = MediaTrack{}
-	mi := &file_commodore_proto_msgTypes[63]
+	mi := &file_commodore_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5357,7 +5799,7 @@ func (x *MediaTrack) String() string {
 func (*MediaTrack) ProtoMessage() {}
 
 func (x *MediaTrack) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[63]
+	mi := &file_commodore_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5370,7 +5812,7 @@ func (x *MediaTrack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaTrack.ProtoReflect.Descriptor instead.
 func (*MediaTrack) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{63}
+	return file_commodore_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *MediaTrack) GetType() string {
@@ -5514,7 +5956,7 @@ type UpdateArtifactCatalogSnapshotRequest struct {
 
 func (x *UpdateArtifactCatalogSnapshotRequest) Reset() {
 	*x = UpdateArtifactCatalogSnapshotRequest{}
-	mi := &file_commodore_proto_msgTypes[64]
+	mi := &file_commodore_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5526,7 +5968,7 @@ func (x *UpdateArtifactCatalogSnapshotRequest) String() string {
 func (*UpdateArtifactCatalogSnapshotRequest) ProtoMessage() {}
 
 func (x *UpdateArtifactCatalogSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[64]
+	mi := &file_commodore_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5539,7 +5981,7 @@ func (x *UpdateArtifactCatalogSnapshotRequest) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use UpdateArtifactCatalogSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*UpdateArtifactCatalogSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{64}
+	return file_commodore_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *UpdateArtifactCatalogSnapshotRequest) GetTenantId() string {
@@ -5738,7 +6180,7 @@ type UpdateArtifactCatalogSnapshotResponse struct {
 
 func (x *UpdateArtifactCatalogSnapshotResponse) Reset() {
 	*x = UpdateArtifactCatalogSnapshotResponse{}
-	mi := &file_commodore_proto_msgTypes[65]
+	mi := &file_commodore_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5750,7 +6192,7 @@ func (x *UpdateArtifactCatalogSnapshotResponse) String() string {
 func (*UpdateArtifactCatalogSnapshotResponse) ProtoMessage() {}
 
 func (x *UpdateArtifactCatalogSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[65]
+	mi := &file_commodore_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5763,7 +6205,7 @@ func (x *UpdateArtifactCatalogSnapshotResponse) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use UpdateArtifactCatalogSnapshotResponse.ProtoReflect.Descriptor instead.
 func (*UpdateArtifactCatalogSnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{65}
+	return file_commodore_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *UpdateArtifactCatalogSnapshotResponse) GetFound() bool {
@@ -5819,7 +6261,7 @@ type ResolveClipHashRequest struct {
 
 func (x *ResolveClipHashRequest) Reset() {
 	*x = ResolveClipHashRequest{}
-	mi := &file_commodore_proto_msgTypes[66]
+	mi := &file_commodore_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5831,7 +6273,7 @@ func (x *ResolveClipHashRequest) String() string {
 func (*ResolveClipHashRequest) ProtoMessage() {}
 
 func (x *ResolveClipHashRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[66]
+	mi := &file_commodore_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5844,7 +6286,7 @@ func (x *ResolveClipHashRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveClipHashRequest.ProtoReflect.Descriptor instead.
 func (*ResolveClipHashRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{66}
+	return file_commodore_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *ResolveClipHashRequest) GetClipHash() string {
@@ -5875,7 +6317,7 @@ type ResolveClipHashResponse struct {
 
 func (x *ResolveClipHashResponse) Reset() {
 	*x = ResolveClipHashResponse{}
-	mi := &file_commodore_proto_msgTypes[67]
+	mi := &file_commodore_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5887,7 +6329,7 @@ func (x *ResolveClipHashResponse) String() string {
 func (*ResolveClipHashResponse) ProtoMessage() {}
 
 func (x *ResolveClipHashResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[67]
+	mi := &file_commodore_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5900,7 +6342,7 @@ func (x *ResolveClipHashResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveClipHashResponse.ProtoReflect.Descriptor instead.
 func (*ResolveClipHashResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{67}
+	return file_commodore_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ResolveClipHashResponse) GetFound() bool {
@@ -6005,7 +6447,7 @@ type ResolveDVRHashRequest struct {
 
 func (x *ResolveDVRHashRequest) Reset() {
 	*x = ResolveDVRHashRequest{}
-	mi := &file_commodore_proto_msgTypes[68]
+	mi := &file_commodore_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6017,7 +6459,7 @@ func (x *ResolveDVRHashRequest) String() string {
 func (*ResolveDVRHashRequest) ProtoMessage() {}
 
 func (x *ResolveDVRHashRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[68]
+	mi := &file_commodore_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6030,7 +6472,7 @@ func (x *ResolveDVRHashRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveDVRHashRequest.ProtoReflect.Descriptor instead.
 func (*ResolveDVRHashRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{68}
+	return file_commodore_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *ResolveDVRHashRequest) GetDvrHash() string {
@@ -6056,7 +6498,7 @@ type ResolveDVRHashResponse struct {
 
 func (x *ResolveDVRHashResponse) Reset() {
 	*x = ResolveDVRHashResponse{}
-	mi := &file_commodore_proto_msgTypes[69]
+	mi := &file_commodore_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6068,7 +6510,7 @@ func (x *ResolveDVRHashResponse) String() string {
 func (*ResolveDVRHashResponse) ProtoMessage() {}
 
 func (x *ResolveDVRHashResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[69]
+	mi := &file_commodore_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6081,7 +6523,7 @@ func (x *ResolveDVRHashResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveDVRHashResponse.ProtoReflect.Descriptor instead.
 func (*ResolveDVRHashResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{69}
+	return file_commodore_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ResolveDVRHashResponse) GetFound() bool {
@@ -6152,7 +6594,7 @@ type ResolveIdentifierRequest struct {
 
 func (x *ResolveIdentifierRequest) Reset() {
 	*x = ResolveIdentifierRequest{}
-	mi := &file_commodore_proto_msgTypes[70]
+	mi := &file_commodore_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6164,7 +6606,7 @@ func (x *ResolveIdentifierRequest) String() string {
 func (*ResolveIdentifierRequest) ProtoMessage() {}
 
 func (x *ResolveIdentifierRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[70]
+	mi := &file_commodore_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6177,7 +6619,7 @@ func (x *ResolveIdentifierRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveIdentifierRequest.ProtoReflect.Descriptor instead.
 func (*ResolveIdentifierRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{70}
+	return file_commodore_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ResolveIdentifierRequest) GetIdentifier() string {
@@ -6209,7 +6651,7 @@ type ResolveIdentifierResponse struct {
 
 func (x *ResolveIdentifierResponse) Reset() {
 	*x = ResolveIdentifierResponse{}
-	mi := &file_commodore_proto_msgTypes[71]
+	mi := &file_commodore_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6221,7 +6663,7 @@ func (x *ResolveIdentifierResponse) String() string {
 func (*ResolveIdentifierResponse) ProtoMessage() {}
 
 func (x *ResolveIdentifierResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[71]
+	mi := &file_commodore_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6234,7 +6676,7 @@ func (x *ResolveIdentifierResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveIdentifierResponse.ProtoReflect.Descriptor instead.
 func (*ResolveIdentifierResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{71}
+	return file_commodore_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *ResolveIdentifierResponse) GetFound() bool {
@@ -6325,7 +6767,7 @@ type ResolveVodHashRequest struct {
 
 func (x *ResolveVodHashRequest) Reset() {
 	*x = ResolveVodHashRequest{}
-	mi := &file_commodore_proto_msgTypes[72]
+	mi := &file_commodore_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6337,7 +6779,7 @@ func (x *ResolveVodHashRequest) String() string {
 func (*ResolveVodHashRequest) ProtoMessage() {}
 
 func (x *ResolveVodHashRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[72]
+	mi := &file_commodore_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6350,7 +6792,7 @@ func (x *ResolveVodHashRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveVodHashRequest.ProtoReflect.Descriptor instead.
 func (*ResolveVodHashRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{72}
+	return file_commodore_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ResolveVodHashRequest) GetVodHash() string {
@@ -6380,7 +6822,7 @@ type ResolveVodHashResponse struct {
 
 func (x *ResolveVodHashResponse) Reset() {
 	*x = ResolveVodHashResponse{}
-	mi := &file_commodore_proto_msgTypes[73]
+	mi := &file_commodore_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6392,7 +6834,7 @@ func (x *ResolveVodHashResponse) String() string {
 func (*ResolveVodHashResponse) ProtoMessage() {}
 
 func (x *ResolveVodHashResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[73]
+	mi := &file_commodore_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6405,7 +6847,7 @@ func (x *ResolveVodHashResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveVodHashResponse.ProtoReflect.Descriptor instead.
 func (*ResolveVodHashResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{73}
+	return file_commodore_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ResolveVodHashResponse) GetFound() bool {
@@ -6502,7 +6944,7 @@ type ResolveVodIDRequest struct {
 
 func (x *ResolveVodIDRequest) Reset() {
 	*x = ResolveVodIDRequest{}
-	mi := &file_commodore_proto_msgTypes[74]
+	mi := &file_commodore_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6514,7 +6956,7 @@ func (x *ResolveVodIDRequest) String() string {
 func (*ResolveVodIDRequest) ProtoMessage() {}
 
 func (x *ResolveVodIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[74]
+	mi := &file_commodore_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6527,7 +6969,7 @@ func (x *ResolveVodIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveVodIDRequest.ProtoReflect.Descriptor instead.
 func (*ResolveVodIDRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{74}
+	return file_commodore_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ResolveVodIDRequest) GetVodId() string {
@@ -6551,7 +6993,7 @@ type ResolveVodIDResponse struct {
 
 func (x *ResolveVodIDResponse) Reset() {
 	*x = ResolveVodIDResponse{}
-	mi := &file_commodore_proto_msgTypes[75]
+	mi := &file_commodore_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6563,7 +7005,7 @@ func (x *ResolveVodIDResponse) String() string {
 func (*ResolveVodIDResponse) ProtoMessage() {}
 
 func (x *ResolveVodIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[75]
+	mi := &file_commodore_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6576,7 +7018,7 @@ func (x *ResolveVodIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveVodIDResponse.ProtoReflect.Descriptor instead.
 func (*ResolveVodIDResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{75}
+	return file_commodore_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *ResolveVodIDResponse) GetFound() bool {
@@ -6644,7 +7086,7 @@ type MintChapterPlaybackIDRequest struct {
 
 func (x *MintChapterPlaybackIDRequest) Reset() {
 	*x = MintChapterPlaybackIDRequest{}
-	mi := &file_commodore_proto_msgTypes[76]
+	mi := &file_commodore_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6656,7 +7098,7 @@ func (x *MintChapterPlaybackIDRequest) String() string {
 func (*MintChapterPlaybackIDRequest) ProtoMessage() {}
 
 func (x *MintChapterPlaybackIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[76]
+	mi := &file_commodore_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6669,7 +7111,7 @@ func (x *MintChapterPlaybackIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MintChapterPlaybackIDRequest.ProtoReflect.Descriptor instead.
 func (*MintChapterPlaybackIDRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{76}
+	return file_commodore_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *MintChapterPlaybackIDRequest) GetChapterId() string {
@@ -6758,7 +7200,7 @@ type MintChapterPlaybackIDResponse struct {
 
 func (x *MintChapterPlaybackIDResponse) Reset() {
 	*x = MintChapterPlaybackIDResponse{}
-	mi := &file_commodore_proto_msgTypes[77]
+	mi := &file_commodore_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6770,7 +7212,7 @@ func (x *MintChapterPlaybackIDResponse) String() string {
 func (*MintChapterPlaybackIDResponse) ProtoMessage() {}
 
 func (x *MintChapterPlaybackIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[77]
+	mi := &file_commodore_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6783,7 +7225,7 @@ func (x *MintChapterPlaybackIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MintChapterPlaybackIDResponse.ProtoReflect.Descriptor instead.
 func (*MintChapterPlaybackIDResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{77}
+	return file_commodore_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *MintChapterPlaybackIDResponse) GetPlaybackId() string {
@@ -6805,7 +7247,7 @@ type ResolveChapterPlaybackIDRequest struct {
 
 func (x *ResolveChapterPlaybackIDRequest) Reset() {
 	*x = ResolveChapterPlaybackIDRequest{}
-	mi := &file_commodore_proto_msgTypes[78]
+	mi := &file_commodore_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6817,7 +7259,7 @@ func (x *ResolveChapterPlaybackIDRequest) String() string {
 func (*ResolveChapterPlaybackIDRequest) ProtoMessage() {}
 
 func (x *ResolveChapterPlaybackIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[78]
+	mi := &file_commodore_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6830,7 +7272,7 @@ func (x *ResolveChapterPlaybackIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveChapterPlaybackIDRequest.ProtoReflect.Descriptor instead.
 func (*ResolveChapterPlaybackIDRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{78}
+	return file_commodore_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *ResolveChapterPlaybackIDRequest) GetPlaybackId() string {
@@ -6852,7 +7294,7 @@ type ResolveChapterPlaybackIDResponse struct {
 
 func (x *ResolveChapterPlaybackIDResponse) Reset() {
 	*x = ResolveChapterPlaybackIDResponse{}
-	mi := &file_commodore_proto_msgTypes[79]
+	mi := &file_commodore_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6864,7 +7306,7 @@ func (x *ResolveChapterPlaybackIDResponse) String() string {
 func (*ResolveChapterPlaybackIDResponse) ProtoMessage() {}
 
 func (x *ResolveChapterPlaybackIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[79]
+	mi := &file_commodore_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6877,7 +7319,7 @@ func (x *ResolveChapterPlaybackIDResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveChapterPlaybackIDResponse.ProtoReflect.Descriptor instead.
 func (*ResolveChapterPlaybackIDResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{79}
+	return file_commodore_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *ResolveChapterPlaybackIDResponse) GetFound() bool {
@@ -6925,7 +7367,7 @@ type GetTenantProcessesJSONRequest struct {
 
 func (x *GetTenantProcessesJSONRequest) Reset() {
 	*x = GetTenantProcessesJSONRequest{}
-	mi := &file_commodore_proto_msgTypes[80]
+	mi := &file_commodore_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6937,7 +7379,7 @@ func (x *GetTenantProcessesJSONRequest) String() string {
 func (*GetTenantProcessesJSONRequest) ProtoMessage() {}
 
 func (x *GetTenantProcessesJSONRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[80]
+	mi := &file_commodore_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6950,7 +7392,7 @@ func (x *GetTenantProcessesJSONRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantProcessesJSONRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantProcessesJSONRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{80}
+	return file_commodore_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *GetTenantProcessesJSONRequest) GetTenantId() string {
@@ -6997,7 +7439,7 @@ type GetTenantProcessesJSONResponse struct {
 
 func (x *GetTenantProcessesJSONResponse) Reset() {
 	*x = GetTenantProcessesJSONResponse{}
-	mi := &file_commodore_proto_msgTypes[81]
+	mi := &file_commodore_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7009,7 +7451,7 @@ func (x *GetTenantProcessesJSONResponse) String() string {
 func (*GetTenantProcessesJSONResponse) ProtoMessage() {}
 
 func (x *GetTenantProcessesJSONResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[81]
+	mi := &file_commodore_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7022,7 +7464,7 @@ func (x *GetTenantProcessesJSONResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantProcessesJSONResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantProcessesJSONResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{81}
+	return file_commodore_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *GetTenantProcessesJSONResponse) GetProcessesJson() string {
@@ -7051,7 +7493,7 @@ type ListStorageArtifactsRequest struct {
 
 func (x *ListStorageArtifactsRequest) Reset() {
 	*x = ListStorageArtifactsRequest{}
-	mi := &file_commodore_proto_msgTypes[82]
+	mi := &file_commodore_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7063,7 +7505,7 @@ func (x *ListStorageArtifactsRequest) String() string {
 func (*ListStorageArtifactsRequest) ProtoMessage() {}
 
 func (x *ListStorageArtifactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[82]
+	mi := &file_commodore_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7076,7 +7518,7 @@ func (x *ListStorageArtifactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStorageArtifactsRequest.ProtoReflect.Descriptor instead.
 func (*ListStorageArtifactsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{82}
+	return file_commodore_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *ListStorageArtifactsRequest) GetTenantId() string {
@@ -7196,7 +7638,7 @@ type StorageArtifactInfo struct {
 
 func (x *StorageArtifactInfo) Reset() {
 	*x = StorageArtifactInfo{}
-	mi := &file_commodore_proto_msgTypes[83]
+	mi := &file_commodore_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7208,7 +7650,7 @@ func (x *StorageArtifactInfo) String() string {
 func (*StorageArtifactInfo) ProtoMessage() {}
 
 func (x *StorageArtifactInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[83]
+	mi := &file_commodore_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7221,7 +7663,7 @@ func (x *StorageArtifactInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StorageArtifactInfo.ProtoReflect.Descriptor instead.
 func (*StorageArtifactInfo) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{83}
+	return file_commodore_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *StorageArtifactInfo) GetKind() string {
@@ -7456,7 +7898,7 @@ type ListStorageArtifactsResponse struct {
 
 func (x *ListStorageArtifactsResponse) Reset() {
 	*x = ListStorageArtifactsResponse{}
-	mi := &file_commodore_proto_msgTypes[84]
+	mi := &file_commodore_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7468,7 +7910,7 @@ func (x *ListStorageArtifactsResponse) String() string {
 func (*ListStorageArtifactsResponse) ProtoMessage() {}
 
 func (x *ListStorageArtifactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[84]
+	mi := &file_commodore_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7481,7 +7923,7 @@ func (x *ListStorageArtifactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStorageArtifactsResponse.ProtoReflect.Descriptor instead.
 func (*ListStorageArtifactsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{84}
+	return file_commodore_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *ListStorageArtifactsResponse) GetArtifacts() []*StorageArtifactInfo {
@@ -7522,7 +7964,7 @@ type GetPublicArtifactTotalsRequest struct {
 
 func (x *GetPublicArtifactTotalsRequest) Reset() {
 	*x = GetPublicArtifactTotalsRequest{}
-	mi := &file_commodore_proto_msgTypes[85]
+	mi := &file_commodore_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7534,7 +7976,7 @@ func (x *GetPublicArtifactTotalsRequest) String() string {
 func (*GetPublicArtifactTotalsRequest) ProtoMessage() {}
 
 func (x *GetPublicArtifactTotalsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[85]
+	mi := &file_commodore_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7547,7 +7989,7 @@ func (x *GetPublicArtifactTotalsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPublicArtifactTotalsRequest.ProtoReflect.Descriptor instead.
 func (*GetPublicArtifactTotalsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{85}
+	return file_commodore_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *GetPublicArtifactTotalsRequest) GetClusterIds() []string {
@@ -7567,7 +8009,7 @@ type PublicArtifactTotals struct {
 
 func (x *PublicArtifactTotals) Reset() {
 	*x = PublicArtifactTotals{}
-	mi := &file_commodore_proto_msgTypes[86]
+	mi := &file_commodore_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7579,7 +8021,7 @@ func (x *PublicArtifactTotals) String() string {
 func (*PublicArtifactTotals) ProtoMessage() {}
 
 func (x *PublicArtifactTotals) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[86]
+	mi := &file_commodore_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7592,7 +8034,7 @@ func (x *PublicArtifactTotals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublicArtifactTotals.ProtoReflect.Descriptor instead.
 func (*PublicArtifactTotals) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{86}
+	return file_commodore_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *PublicArtifactTotals) GetCount() uint64 {
@@ -7621,7 +8063,7 @@ type PublicClusterArtifactTotals struct {
 
 func (x *PublicClusterArtifactTotals) Reset() {
 	*x = PublicClusterArtifactTotals{}
-	mi := &file_commodore_proto_msgTypes[87]
+	mi := &file_commodore_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7633,7 +8075,7 @@ func (x *PublicClusterArtifactTotals) String() string {
 func (*PublicClusterArtifactTotals) ProtoMessage() {}
 
 func (x *PublicClusterArtifactTotals) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[87]
+	mi := &file_commodore_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7646,7 +8088,7 @@ func (x *PublicClusterArtifactTotals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PublicClusterArtifactTotals.ProtoReflect.Descriptor instead.
 func (*PublicClusterArtifactTotals) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{87}
+	return file_commodore_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *PublicClusterArtifactTotals) GetClusterId() string {
@@ -7687,7 +8129,7 @@ type GetPublicArtifactTotalsResponse struct {
 
 func (x *GetPublicArtifactTotalsResponse) Reset() {
 	*x = GetPublicArtifactTotalsResponse{}
-	mi := &file_commodore_proto_msgTypes[88]
+	mi := &file_commodore_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7699,7 +8141,7 @@ func (x *GetPublicArtifactTotalsResponse) String() string {
 func (*GetPublicArtifactTotalsResponse) ProtoMessage() {}
 
 func (x *GetPublicArtifactTotalsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[88]
+	mi := &file_commodore_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7712,7 +8154,7 @@ func (x *GetPublicArtifactTotalsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPublicArtifactTotalsResponse.ProtoReflect.Descriptor instead.
 func (*GetPublicArtifactTotalsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{88}
+	return file_commodore_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *GetPublicArtifactTotalsResponse) GetClusters() []*PublicClusterArtifactTotals {
@@ -7732,7 +8174,7 @@ type ResolveArtifactPlaybackIDRequest struct {
 
 func (x *ResolveArtifactPlaybackIDRequest) Reset() {
 	*x = ResolveArtifactPlaybackIDRequest{}
-	mi := &file_commodore_proto_msgTypes[89]
+	mi := &file_commodore_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7744,7 +8186,7 @@ func (x *ResolveArtifactPlaybackIDRequest) String() string {
 func (*ResolveArtifactPlaybackIDRequest) ProtoMessage() {}
 
 func (x *ResolveArtifactPlaybackIDRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[89]
+	mi := &file_commodore_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7757,7 +8199,7 @@ func (x *ResolveArtifactPlaybackIDRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveArtifactPlaybackIDRequest.ProtoReflect.Descriptor instead.
 func (*ResolveArtifactPlaybackIDRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{89}
+	return file_commodore_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *ResolveArtifactPlaybackIDRequest) GetPlaybackId() string {
@@ -7791,7 +8233,7 @@ type ResolveArtifactPlaybackIDResponse struct {
 
 func (x *ResolveArtifactPlaybackIDResponse) Reset() {
 	*x = ResolveArtifactPlaybackIDResponse{}
-	mi := &file_commodore_proto_msgTypes[90]
+	mi := &file_commodore_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7803,7 +8245,7 @@ func (x *ResolveArtifactPlaybackIDResponse) String() string {
 func (*ResolveArtifactPlaybackIDResponse) ProtoMessage() {}
 
 func (x *ResolveArtifactPlaybackIDResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[90]
+	mi := &file_commodore_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7816,7 +8258,7 @@ func (x *ResolveArtifactPlaybackIDResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ResolveArtifactPlaybackIDResponse.ProtoReflect.Descriptor instead.
 func (*ResolveArtifactPlaybackIDResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{90}
+	return file_commodore_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *ResolveArtifactPlaybackIDResponse) GetFound() bool {
@@ -7913,7 +8355,7 @@ type ResolveArtifactInternalNameRequest struct {
 
 func (x *ResolveArtifactInternalNameRequest) Reset() {
 	*x = ResolveArtifactInternalNameRequest{}
-	mi := &file_commodore_proto_msgTypes[91]
+	mi := &file_commodore_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7925,7 +8367,7 @@ func (x *ResolveArtifactInternalNameRequest) String() string {
 func (*ResolveArtifactInternalNameRequest) ProtoMessage() {}
 
 func (x *ResolveArtifactInternalNameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[91]
+	mi := &file_commodore_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7938,7 +8380,7 @@ func (x *ResolveArtifactInternalNameRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ResolveArtifactInternalNameRequest.ProtoReflect.Descriptor instead.
 func (*ResolveArtifactInternalNameRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{91}
+	return file_commodore_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *ResolveArtifactInternalNameRequest) GetInternalName() string {
@@ -7970,7 +8412,7 @@ type ResolveArtifactInternalNameResponse struct {
 
 func (x *ResolveArtifactInternalNameResponse) Reset() {
 	*x = ResolveArtifactInternalNameResponse{}
-	mi := &file_commodore_proto_msgTypes[92]
+	mi := &file_commodore_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7982,7 +8424,7 @@ func (x *ResolveArtifactInternalNameResponse) String() string {
 func (*ResolveArtifactInternalNameResponse) ProtoMessage() {}
 
 func (x *ResolveArtifactInternalNameResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[92]
+	mi := &file_commodore_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7995,7 +8437,7 @@ func (x *ResolveArtifactInternalNameResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ResolveArtifactInternalNameResponse.ProtoReflect.Descriptor instead.
 func (*ResolveArtifactInternalNameResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{92}
+	return file_commodore_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *ResolveArtifactInternalNameResponse) GetFound() bool {
@@ -8095,7 +8537,7 @@ type GetOrCreateWalletUserRequest struct {
 
 func (x *GetOrCreateWalletUserRequest) Reset() {
 	*x = GetOrCreateWalletUserRequest{}
-	mi := &file_commodore_proto_msgTypes[93]
+	mi := &file_commodore_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8107,7 +8549,7 @@ func (x *GetOrCreateWalletUserRequest) String() string {
 func (*GetOrCreateWalletUserRequest) ProtoMessage() {}
 
 func (x *GetOrCreateWalletUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[93]
+	mi := &file_commodore_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8120,7 +8562,7 @@ func (x *GetOrCreateWalletUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOrCreateWalletUserRequest.ProtoReflect.Descriptor instead.
 func (*GetOrCreateWalletUserRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{93}
+	return file_commodore_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *GetOrCreateWalletUserRequest) GetChainType() string {
@@ -8158,7 +8600,7 @@ type GetOrCreateWalletUserResponse struct {
 
 func (x *GetOrCreateWalletUserResponse) Reset() {
 	*x = GetOrCreateWalletUserResponse{}
-	mi := &file_commodore_proto_msgTypes[94]
+	mi := &file_commodore_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8170,7 +8612,7 @@ func (x *GetOrCreateWalletUserResponse) String() string {
 func (*GetOrCreateWalletUserResponse) ProtoMessage() {}
 
 func (x *GetOrCreateWalletUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[94]
+	mi := &file_commodore_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8183,7 +8625,7 @@ func (x *GetOrCreateWalletUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetOrCreateWalletUserResponse.ProtoReflect.Descriptor instead.
 func (*GetOrCreateWalletUserResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{94}
+	return file_commodore_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *GetOrCreateWalletUserResponse) GetTenantId() string {
@@ -8231,7 +8673,7 @@ type WalletAuthResponse struct {
 
 func (x *WalletAuthResponse) Reset() {
 	*x = WalletAuthResponse{}
-	mi := &file_commodore_proto_msgTypes[95]
+	mi := &file_commodore_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8243,7 +8685,7 @@ func (x *WalletAuthResponse) String() string {
 func (*WalletAuthResponse) ProtoMessage() {}
 
 func (x *WalletAuthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[95]
+	mi := &file_commodore_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8256,7 +8698,7 @@ func (x *WalletAuthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WalletAuthResponse.ProtoReflect.Descriptor instead.
 func (*WalletAuthResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{95}
+	return file_commodore_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *WalletAuthResponse) GetUser() *User {
@@ -8283,7 +8725,7 @@ type GetTenantUserCountRequest struct {
 
 func (x *GetTenantUserCountRequest) Reset() {
 	*x = GetTenantUserCountRequest{}
-	mi := &file_commodore_proto_msgTypes[96]
+	mi := &file_commodore_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8295,7 +8737,7 @@ func (x *GetTenantUserCountRequest) String() string {
 func (*GetTenantUserCountRequest) ProtoMessage() {}
 
 func (x *GetTenantUserCountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[96]
+	mi := &file_commodore_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8308,7 +8750,7 @@ func (x *GetTenantUserCountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantUserCountRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantUserCountRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{96}
+	return file_commodore_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *GetTenantUserCountRequest) GetTenantId() string {
@@ -8329,7 +8771,7 @@ type GetTenantUserCountResponse struct {
 
 func (x *GetTenantUserCountResponse) Reset() {
 	*x = GetTenantUserCountResponse{}
-	mi := &file_commodore_proto_msgTypes[97]
+	mi := &file_commodore_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8341,7 +8783,7 @@ func (x *GetTenantUserCountResponse) String() string {
 func (*GetTenantUserCountResponse) ProtoMessage() {}
 
 func (x *GetTenantUserCountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[97]
+	mi := &file_commodore_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8354,7 +8796,7 @@ func (x *GetTenantUserCountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantUserCountResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantUserCountResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{97}
+	return file_commodore_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *GetTenantUserCountResponse) GetActiveCount() int32 {
@@ -8383,7 +8825,7 @@ type GetTenantFreeEligibilityRequest struct {
 
 func (x *GetTenantFreeEligibilityRequest) Reset() {
 	*x = GetTenantFreeEligibilityRequest{}
-	mi := &file_commodore_proto_msgTypes[98]
+	mi := &file_commodore_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8395,7 +8837,7 @@ func (x *GetTenantFreeEligibilityRequest) String() string {
 func (*GetTenantFreeEligibilityRequest) ProtoMessage() {}
 
 func (x *GetTenantFreeEligibilityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[98]
+	mi := &file_commodore_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8408,7 +8850,7 @@ func (x *GetTenantFreeEligibilityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantFreeEligibilityRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantFreeEligibilityRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{98}
+	return file_commodore_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *GetTenantFreeEligibilityRequest) GetTenantId() string {
@@ -8443,7 +8885,7 @@ type GetTenantFreeEligibilityResponse struct {
 
 func (x *GetTenantFreeEligibilityResponse) Reset() {
 	*x = GetTenantFreeEligibilityResponse{}
-	mi := &file_commodore_proto_msgTypes[99]
+	mi := &file_commodore_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8455,7 +8897,7 @@ func (x *GetTenantFreeEligibilityResponse) String() string {
 func (*GetTenantFreeEligibilityResponse) ProtoMessage() {}
 
 func (x *GetTenantFreeEligibilityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[99]
+	mi := &file_commodore_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8468,7 +8910,7 @@ func (x *GetTenantFreeEligibilityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantFreeEligibilityResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantFreeEligibilityResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{99}
+	return file_commodore_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *GetTenantFreeEligibilityResponse) GetEligible() bool {
@@ -8501,7 +8943,7 @@ type GetTenantPrimaryUserRequest struct {
 
 func (x *GetTenantPrimaryUserRequest) Reset() {
 	*x = GetTenantPrimaryUserRequest{}
-	mi := &file_commodore_proto_msgTypes[100]
+	mi := &file_commodore_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8513,7 +8955,7 @@ func (x *GetTenantPrimaryUserRequest) String() string {
 func (*GetTenantPrimaryUserRequest) ProtoMessage() {}
 
 func (x *GetTenantPrimaryUserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[100]
+	mi := &file_commodore_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8526,7 +8968,7 @@ func (x *GetTenantPrimaryUserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantPrimaryUserRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantPrimaryUserRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{100}
+	return file_commodore_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *GetTenantPrimaryUserRequest) GetTenantId() string {
@@ -8550,7 +8992,7 @@ type GetTenantPrimaryUserResponse struct {
 
 func (x *GetTenantPrimaryUserResponse) Reset() {
 	*x = GetTenantPrimaryUserResponse{}
-	mi := &file_commodore_proto_msgTypes[101]
+	mi := &file_commodore_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8562,7 +9004,7 @@ func (x *GetTenantPrimaryUserResponse) String() string {
 func (*GetTenantPrimaryUserResponse) ProtoMessage() {}
 
 func (x *GetTenantPrimaryUserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[101]
+	mi := &file_commodore_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8575,7 +9017,7 @@ func (x *GetTenantPrimaryUserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantPrimaryUserResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantPrimaryUserResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{101}
+	return file_commodore_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *GetTenantPrimaryUserResponse) GetUserId() string {
@@ -8620,7 +9062,7 @@ type CreateUserInTenantRequest struct {
 
 func (x *CreateUserInTenantRequest) Reset() {
 	*x = CreateUserInTenantRequest{}
-	mi := &file_commodore_proto_msgTypes[102]
+	mi := &file_commodore_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8632,7 +9074,7 @@ func (x *CreateUserInTenantRequest) String() string {
 func (*CreateUserInTenantRequest) ProtoMessage() {}
 
 func (x *CreateUserInTenantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[102]
+	mi := &file_commodore_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8645,7 +9087,7 @@ func (x *CreateUserInTenantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateUserInTenantRequest.ProtoReflect.Descriptor instead.
 func (*CreateUserInTenantRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{102}
+	return file_commodore_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *CreateUserInTenantRequest) GetTenantId() string {
@@ -8699,7 +9141,7 @@ type CreateUserInTenantResponse struct {
 
 func (x *CreateUserInTenantResponse) Reset() {
 	*x = CreateUserInTenantResponse{}
-	mi := &file_commodore_proto_msgTypes[103]
+	mi := &file_commodore_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8711,7 +9153,7 @@ func (x *CreateUserInTenantResponse) String() string {
 func (*CreateUserInTenantResponse) ProtoMessage() {}
 
 func (x *CreateUserInTenantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[103]
+	mi := &file_commodore_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8724,12 +9166,866 @@ func (x *CreateUserInTenantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateUserInTenantResponse.ProtoReflect.Descriptor instead.
 func (*CreateUserInTenantResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{103}
+	return file_commodore_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *CreateUserInTenantResponse) GetUser() *User {
 	if x != nil {
 		return x.User
+	}
+	return nil
+}
+
+type AdminAddBlocklistEntryRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	EntryType      string                 `protobuf:"bytes,1,opt,name=entry_type,json=entryType,proto3" json:"entry_type,omitempty"`
+	Value          string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	Reason         string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`                                         // Required.
+	ExpiresAt      *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`                  // Unset never expires; must be in the future.
+	SourceTenantId string                 `protobuf:"bytes,5,opt,name=source_tenant_id,json=sourceTenantId,proto3" json:"source_tenant_id,omitempty"` // Optional tenant UUID the value was taken from.
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AdminAddBlocklistEntryRequest) Reset() {
+	*x = AdminAddBlocklistEntryRequest{}
+	mi := &file_commodore_proto_msgTypes[112]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminAddBlocklistEntryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminAddBlocklistEntryRequest) ProtoMessage() {}
+
+func (x *AdminAddBlocklistEntryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[112]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminAddBlocklistEntryRequest.ProtoReflect.Descriptor instead.
+func (*AdminAddBlocklistEntryRequest) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{112}
+}
+
+func (x *AdminAddBlocklistEntryRequest) GetEntryType() string {
+	if x != nil {
+		return x.EntryType
+	}
+	return ""
+}
+
+func (x *AdminAddBlocklistEntryRequest) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *AdminAddBlocklistEntryRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *AdminAddBlocklistEntryRequest) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *AdminAddBlocklistEntryRequest) GetSourceTenantId() string {
+	if x != nil {
+		return x.SourceTenantId
+	}
+	return ""
+}
+
+type AdminAddBlocklistEntryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entry         *BlocklistEntry        `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	Created       bool                   `protobuf:"varint,2,opt,name=created,proto3" json:"created,omitempty"` // False when the entry existed; its reason and expiry were replaced.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminAddBlocklistEntryResponse) Reset() {
+	*x = AdminAddBlocklistEntryResponse{}
+	mi := &file_commodore_proto_msgTypes[113]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminAddBlocklistEntryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminAddBlocklistEntryResponse) ProtoMessage() {}
+
+func (x *AdminAddBlocklistEntryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[113]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminAddBlocklistEntryResponse.ProtoReflect.Descriptor instead.
+func (*AdminAddBlocklistEntryResponse) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{113}
+}
+
+func (x *AdminAddBlocklistEntryResponse) GetEntry() *BlocklistEntry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+func (x *AdminAddBlocklistEntryResponse) GetCreated() bool {
+	if x != nil {
+		return x.Created
+	}
+	return false
+}
+
+type AdminListBlocklistEntriesRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	EntryType      string                 `protobuf:"bytes,1,opt,name=entry_type,json=entryType,proto3" json:"entry_type,omitempty"` // Empty lists every type.
+	IncludeExpired bool                   `protobuf:"varint,2,opt,name=include_expired,json=includeExpired,proto3" json:"include_expired,omitempty"`
+	Limit          int32                  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`  // 1..500; zero selects 100.
+	Before         string                 `protobuf:"bytes,4,opt,name=before,proto3" json:"before,omitempty"` // next_cursor of the preceding page.
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AdminListBlocklistEntriesRequest) Reset() {
+	*x = AdminListBlocklistEntriesRequest{}
+	mi := &file_commodore_proto_msgTypes[114]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminListBlocklistEntriesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminListBlocklistEntriesRequest) ProtoMessage() {}
+
+func (x *AdminListBlocklistEntriesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[114]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminListBlocklistEntriesRequest.ProtoReflect.Descriptor instead.
+func (*AdminListBlocklistEntriesRequest) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{114}
+}
+
+func (x *AdminListBlocklistEntriesRequest) GetEntryType() string {
+	if x != nil {
+		return x.EntryType
+	}
+	return ""
+}
+
+func (x *AdminListBlocklistEntriesRequest) GetIncludeExpired() bool {
+	if x != nil {
+		return x.IncludeExpired
+	}
+	return false
+}
+
+func (x *AdminListBlocklistEntriesRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *AdminListBlocklistEntriesRequest) GetBefore() string {
+	if x != nil {
+		return x.Before
+	}
+	return ""
+}
+
+type AdminListBlocklistEntriesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*BlocklistEntry      `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"` // Newest first.
+	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	HasMore       bool                   `protobuf:"varint,3,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminListBlocklistEntriesResponse) Reset() {
+	*x = AdminListBlocklistEntriesResponse{}
+	mi := &file_commodore_proto_msgTypes[115]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminListBlocklistEntriesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminListBlocklistEntriesResponse) ProtoMessage() {}
+
+func (x *AdminListBlocklistEntriesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[115]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminListBlocklistEntriesResponse.ProtoReflect.Descriptor instead.
+func (*AdminListBlocklistEntriesResponse) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{115}
+}
+
+func (x *AdminListBlocklistEntriesResponse) GetEntries() []*BlocklistEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *AdminListBlocklistEntriesResponse) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
+}
+
+func (x *AdminListBlocklistEntriesResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
+}
+
+type AdminRemoveBlocklistEntryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"` // Required.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminRemoveBlocklistEntryRequest) Reset() {
+	*x = AdminRemoveBlocklistEntryRequest{}
+	mi := &file_commodore_proto_msgTypes[116]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminRemoveBlocklistEntryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminRemoveBlocklistEntryRequest) ProtoMessage() {}
+
+func (x *AdminRemoveBlocklistEntryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[116]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminRemoveBlocklistEntryRequest.ProtoReflect.Descriptor instead.
+func (*AdminRemoveBlocklistEntryRequest) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{116}
+}
+
+func (x *AdminRemoveBlocklistEntryRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *AdminRemoveBlocklistEntryRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type AdminRemoveBlocklistEntryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entry         *BlocklistEntry        `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"` // The removed entry.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminRemoveBlocklistEntryResponse) Reset() {
+	*x = AdminRemoveBlocklistEntryResponse{}
+	mi := &file_commodore_proto_msgTypes[117]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminRemoveBlocklistEntryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminRemoveBlocklistEntryResponse) ProtoMessage() {}
+
+func (x *AdminRemoveBlocklistEntryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[117]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminRemoveBlocklistEntryResponse.ProtoReflect.Descriptor instead.
+func (*AdminRemoveBlocklistEntryResponse) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{117}
+}
+
+func (x *AdminRemoveBlocklistEntryResponse) GetEntry() *BlocklistEntry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+type AdminBlockTenantIdentifiersRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	TenantId string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Reason   string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"` // Required.
+	// Addresses the tenant published from, as Periscope recorded them. Each is
+	// blocked as a single-address publisher_cidr entry.
+	PublisherAddresses []string `protobuf:"bytes,3,rep,name=publisher_addresses,json=publisherAddresses,proto3" json:"publisher_addresses,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *AdminBlockTenantIdentifiersRequest) Reset() {
+	*x = AdminBlockTenantIdentifiersRequest{}
+	mi := &file_commodore_proto_msgTypes[118]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminBlockTenantIdentifiersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminBlockTenantIdentifiersRequest) ProtoMessage() {}
+
+func (x *AdminBlockTenantIdentifiersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[118]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminBlockTenantIdentifiersRequest.ProtoReflect.Descriptor instead.
+func (*AdminBlockTenantIdentifiersRequest) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{118}
+}
+
+func (x *AdminBlockTenantIdentifiersRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *AdminBlockTenantIdentifiersRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *AdminBlockTenantIdentifiersRequest) GetPublisherAddresses() []string {
+	if x != nil {
+		return x.PublisherAddresses
+	}
+	return nil
+}
+
+type AdminBlockTenantIdentifiersResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Added         []*BlocklistEntry      `protobuf:"bytes,1,rep,name=added,proto3" json:"added,omitempty"`       // Entries this call created.
+	Existing      []*BlocklistEntry      `protobuf:"bytes,2,rep,name=existing,proto3" json:"existing,omitempty"` // Entries that were already present; unchanged.
+	Skipped       []string               `protobuf:"bytes,3,rep,name=skipped,proto3" json:"skipped,omitempty"`   // Values that are not valid for their type, with the reason.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminBlockTenantIdentifiersResponse) Reset() {
+	*x = AdminBlockTenantIdentifiersResponse{}
+	mi := &file_commodore_proto_msgTypes[119]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminBlockTenantIdentifiersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminBlockTenantIdentifiersResponse) ProtoMessage() {}
+
+func (x *AdminBlockTenantIdentifiersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[119]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminBlockTenantIdentifiersResponse.ProtoReflect.Descriptor instead.
+func (*AdminBlockTenantIdentifiersResponse) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{119}
+}
+
+func (x *AdminBlockTenantIdentifiersResponse) GetAdded() []*BlocklistEntry {
+	if x != nil {
+		return x.Added
+	}
+	return nil
+}
+
+func (x *AdminBlockTenantIdentifiersResponse) GetExisting() []*BlocklistEntry {
+	if x != nil {
+		return x.Existing
+	}
+	return nil
+}
+
+func (x *AdminBlockTenantIdentifiersResponse) GetSkipped() []string {
+	if x != nil {
+		return x.Skipped
+	}
+	return nil
+}
+
+type AdminStreamModerationRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Stream        string                 `protobuf:"bytes,1,opt,name=stream,proto3" json:"stream,omitempty"` // Stream UUID or playback ID.
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"` // Required.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminStreamModerationRequest) Reset() {
+	*x = AdminStreamModerationRequest{}
+	mi := &file_commodore_proto_msgTypes[120]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminStreamModerationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminStreamModerationRequest) ProtoMessage() {}
+
+func (x *AdminStreamModerationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[120]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminStreamModerationRequest.ProtoReflect.Descriptor instead.
+func (*AdminStreamModerationRequest) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{120}
+}
+
+func (x *AdminStreamModerationRequest) GetStream() string {
+	if x != nil {
+		return x.Stream
+	}
+	return ""
+}
+
+func (x *AdminStreamModerationRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type AdminStreamModerationResponse struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	StreamId   string                 `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	TenantId   string                 `protobuf:"bytes,2,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	PlaybackId string                 `protobuf:"bytes,3,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
+	Blocked    bool                   `protobuf:"varint,4,opt,name=blocked,proto3" json:"blocked,omitempty"` // State after the call.
+	Changed    bool                   `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"` // False when the stream was already in the requested state.
+	// True when a stop was queued for the active push publisher. False when the
+	// stream had no claimed publisher or is not a push stream.
+	IngestStopRequested bool `protobuf:"varint,6,opt,name=ingest_stop_requested,json=ingestStopRequested,proto3" json:"ingest_stop_requested,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *AdminStreamModerationResponse) Reset() {
+	*x = AdminStreamModerationResponse{}
+	mi := &file_commodore_proto_msgTypes[121]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminStreamModerationResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminStreamModerationResponse) ProtoMessage() {}
+
+func (x *AdminStreamModerationResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[121]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminStreamModerationResponse.ProtoReflect.Descriptor instead.
+func (*AdminStreamModerationResponse) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{121}
+}
+
+func (x *AdminStreamModerationResponse) GetStreamId() string {
+	if x != nil {
+		return x.StreamId
+	}
+	return ""
+}
+
+func (x *AdminStreamModerationResponse) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *AdminStreamModerationResponse) GetPlaybackId() string {
+	if x != nil {
+		return x.PlaybackId
+	}
+	return ""
+}
+
+func (x *AdminStreamModerationResponse) GetBlocked() bool {
+	if x != nil {
+		return x.Blocked
+	}
+	return false
+}
+
+func (x *AdminStreamModerationResponse) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
+func (x *AdminStreamModerationResponse) GetIngestStopRequested() bool {
+	if x != nil {
+		return x.IngestStopRequested
+	}
+	return false
+}
+
+type AdminInspectStreamRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Stream        string                 `protobuf:"bytes,1,opt,name=stream,proto3" json:"stream,omitempty"` // Stream UUID or playback ID.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminInspectStreamRequest) Reset() {
+	*x = AdminInspectStreamRequest{}
+	mi := &file_commodore_proto_msgTypes[122]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminInspectStreamRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminInspectStreamRequest) ProtoMessage() {}
+
+func (x *AdminInspectStreamRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[122]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminInspectStreamRequest.ProtoReflect.Descriptor instead.
+func (*AdminInspectStreamRequest) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{122}
+}
+
+func (x *AdminInspectStreamRequest) GetStream() string {
+	if x != nil {
+		return x.Stream
+	}
+	return ""
+}
+
+type AdminInspectStreamResponse struct {
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	StreamId              string                 `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
+	TenantId              string                 `protobuf:"bytes,2,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	UserId                string                 `protobuf:"bytes,3,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Title                 string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	InternalName          string                 `protobuf:"bytes,5,opt,name=internal_name,json=internalName,proto3" json:"internal_name,omitempty"`
+	PlaybackId            string                 `protobuf:"bytes,6,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
+	IngestMode            string                 `protobuf:"bytes,7,opt,name=ingest_mode,json=ingestMode,proto3" json:"ingest_mode,omitempty"`
+	ActiveIngestClusterId string                 `protobuf:"bytes,8,opt,name=active_ingest_cluster_id,json=activeIngestClusterId,proto3" json:"active_ingest_cluster_id,omitempty"` // Empty when no publisher holds the claim.
+	ActiveIngestUpdatedAt *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=active_ingest_updated_at,json=activeIngestUpdatedAt,proto3" json:"active_ingest_updated_at,omitempty"`
+	LastIngestClusterId   string                 `protobuf:"bytes,10,opt,name=last_ingest_cluster_id,json=lastIngestClusterId,proto3" json:"last_ingest_cluster_id,omitempty"`
+	CreatedAt             *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	TenantSuspended       bool                   `protobuf:"varint,12,opt,name=tenant_suspended,json=tenantSuspended,proto3" json:"tenant_suspended,omitempty"`
+	Blocked               bool                   `protobuf:"varint,13,opt,name=blocked,proto3" json:"blocked,omitempty"`
+	BlockReason           string                 `protobuf:"bytes,14,opt,name=block_reason,json=blockReason,proto3" json:"block_reason,omitempty"`
+	BlockedBy             string                 `protobuf:"bytes,15,opt,name=blocked_by,json=blockedBy,proto3" json:"blocked_by,omitempty"`
+	BlockedAt             *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=blocked_at,json=blockedAt,proto3" json:"blocked_at,omitempty"`
+	// Chandler links signed for operator reads, so withheld thumbnails stay
+	// viewable. Empty when the stream has no thumbnail cell.
+	PosterUrl             string                 `protobuf:"bytes,17,opt,name=poster_url,json=posterUrl,proto3" json:"poster_url,omitempty"`
+	SpriteJpgUrl          string                 `protobuf:"bytes,18,opt,name=sprite_jpg_url,json=spriteJpgUrl,proto3" json:"sprite_jpg_url,omitempty"`
+	SpriteVttUrl          string                 `protobuf:"bytes,19,opt,name=sprite_vtt_url,json=spriteVttUrl,proto3" json:"sprite_vtt_url,omitempty"`
+	ThumbnailUrlsExpireAt *timestamppb.Timestamp `protobuf:"bytes,20,opt,name=thumbnail_urls_expire_at,json=thumbnailUrlsExpireAt,proto3" json:"thumbnail_urls_expire_at,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *AdminInspectStreamResponse) Reset() {
+	*x = AdminInspectStreamResponse{}
+	mi := &file_commodore_proto_msgTypes[123]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminInspectStreamResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminInspectStreamResponse) ProtoMessage() {}
+
+func (x *AdminInspectStreamResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[123]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminInspectStreamResponse.ProtoReflect.Descriptor instead.
+func (*AdminInspectStreamResponse) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{123}
+}
+
+func (x *AdminInspectStreamResponse) GetStreamId() string {
+	if x != nil {
+		return x.StreamId
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetInternalName() string {
+	if x != nil {
+		return x.InternalName
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetPlaybackId() string {
+	if x != nil {
+		return x.PlaybackId
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetIngestMode() string {
+	if x != nil {
+		return x.IngestMode
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetActiveIngestClusterId() string {
+	if x != nil {
+		return x.ActiveIngestClusterId
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetActiveIngestUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ActiveIngestUpdatedAt
+	}
+	return nil
+}
+
+func (x *AdminInspectStreamResponse) GetLastIngestClusterId() string {
+	if x != nil {
+		return x.LastIngestClusterId
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *AdminInspectStreamResponse) GetTenantSuspended() bool {
+	if x != nil {
+		return x.TenantSuspended
+	}
+	return false
+}
+
+func (x *AdminInspectStreamResponse) GetBlocked() bool {
+	if x != nil {
+		return x.Blocked
+	}
+	return false
+}
+
+func (x *AdminInspectStreamResponse) GetBlockReason() string {
+	if x != nil {
+		return x.BlockReason
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetBlockedBy() string {
+	if x != nil {
+		return x.BlockedBy
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetBlockedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.BlockedAt
+	}
+	return nil
+}
+
+func (x *AdminInspectStreamResponse) GetPosterUrl() string {
+	if x != nil {
+		return x.PosterUrl
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetSpriteJpgUrl() string {
+	if x != nil {
+		return x.SpriteJpgUrl
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetSpriteVttUrl() string {
+	if x != nil {
+		return x.SpriteVttUrl
+	}
+	return ""
+}
+
+func (x *AdminInspectStreamResponse) GetThumbnailUrlsExpireAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ThumbnailUrlsExpireAt
 	}
 	return nil
 }
@@ -8743,7 +10039,7 @@ type AdminLookupUserByEmailRequest struct {
 
 func (x *AdminLookupUserByEmailRequest) Reset() {
 	*x = AdminLookupUserByEmailRequest{}
-	mi := &file_commodore_proto_msgTypes[104]
+	mi := &file_commodore_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8755,7 +10051,7 @@ func (x *AdminLookupUserByEmailRequest) String() string {
 func (*AdminLookupUserByEmailRequest) ProtoMessage() {}
 
 func (x *AdminLookupUserByEmailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[104]
+	mi := &file_commodore_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8768,7 +10064,7 @@ func (x *AdminLookupUserByEmailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminLookupUserByEmailRequest.ProtoReflect.Descriptor instead.
 func (*AdminLookupUserByEmailRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{104}
+	return file_commodore_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *AdminLookupUserByEmailRequest) GetEmail() string {
@@ -8792,7 +10088,7 @@ type AdminLookupUserByEmailResponse struct {
 
 func (x *AdminLookupUserByEmailResponse) Reset() {
 	*x = AdminLookupUserByEmailResponse{}
-	mi := &file_commodore_proto_msgTypes[105]
+	mi := &file_commodore_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8804,7 +10100,7 @@ func (x *AdminLookupUserByEmailResponse) String() string {
 func (*AdminLookupUserByEmailResponse) ProtoMessage() {}
 
 func (x *AdminLookupUserByEmailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[105]
+	mi := &file_commodore_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8817,7 +10113,7 @@ func (x *AdminLookupUserByEmailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminLookupUserByEmailResponse.ProtoReflect.Descriptor instead.
 func (*AdminLookupUserByEmailResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{105}
+	return file_commodore_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *AdminLookupUserByEmailResponse) GetUserId() string {
@@ -8877,7 +10173,7 @@ type LoginRequest struct {
 
 func (x *LoginRequest) Reset() {
 	*x = LoginRequest{}
-	mi := &file_commodore_proto_msgTypes[106]
+	mi := &file_commodore_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8889,7 +10185,7 @@ func (x *LoginRequest) String() string {
 func (*LoginRequest) ProtoMessage() {}
 
 func (x *LoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[106]
+	mi := &file_commodore_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8902,7 +10198,7 @@ func (x *LoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginRequest.ProtoReflect.Descriptor instead.
 func (*LoginRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{106}
+	return file_commodore_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *LoginRequest) GetEmail() string {
@@ -8960,7 +10256,7 @@ type BehaviorData struct {
 
 func (x *BehaviorData) Reset() {
 	*x = BehaviorData{}
-	mi := &file_commodore_proto_msgTypes[107]
+	mi := &file_commodore_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8972,7 +10268,7 @@ func (x *BehaviorData) String() string {
 func (*BehaviorData) ProtoMessage() {}
 
 func (x *BehaviorData) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[107]
+	mi := &file_commodore_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8985,7 +10281,7 @@ func (x *BehaviorData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BehaviorData.ProtoReflect.Descriptor instead.
 func (*BehaviorData) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{107}
+	return file_commodore_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *BehaviorData) GetFormShownAt() int64 {
@@ -9037,7 +10333,7 @@ type RegisterRequest struct {
 
 func (x *RegisterRequest) Reset() {
 	*x = RegisterRequest{}
-	mi := &file_commodore_proto_msgTypes[108]
+	mi := &file_commodore_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9049,7 +10345,7 @@ func (x *RegisterRequest) String() string {
 func (*RegisterRequest) ProtoMessage() {}
 
 func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[108]
+	mi := &file_commodore_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9062,7 +10358,7 @@ func (x *RegisterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterRequest.ProtoReflect.Descriptor instead.
 func (*RegisterRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{108}
+	return file_commodore_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *RegisterRequest) GetEmail() string {
@@ -9149,7 +10445,7 @@ type AuthResponse struct {
 
 func (x *AuthResponse) Reset() {
 	*x = AuthResponse{}
-	mi := &file_commodore_proto_msgTypes[109]
+	mi := &file_commodore_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9161,7 +10457,7 @@ func (x *AuthResponse) String() string {
 func (*AuthResponse) ProtoMessage() {}
 
 func (x *AuthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[109]
+	mi := &file_commodore_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9174,7 +10470,7 @@ func (x *AuthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthResponse.ProtoReflect.Descriptor instead.
 func (*AuthResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{109}
+	return file_commodore_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *AuthResponse) GetToken() string {
@@ -9223,7 +10519,7 @@ type RegisterResponse struct {
 
 func (x *RegisterResponse) Reset() {
 	*x = RegisterResponse{}
-	mi := &file_commodore_proto_msgTypes[110]
+	mi := &file_commodore_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9235,7 +10531,7 @@ func (x *RegisterResponse) String() string {
 func (*RegisterResponse) ProtoMessage() {}
 
 func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[110]
+	mi := &file_commodore_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9248,7 +10544,7 @@ func (x *RegisterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterResponse.ProtoReflect.Descriptor instead.
 func (*RegisterResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{110}
+	return file_commodore_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *RegisterResponse) GetSuccess() bool {
@@ -9273,7 +10569,7 @@ type GetMeRequest struct {
 
 func (x *GetMeRequest) Reset() {
 	*x = GetMeRequest{}
-	mi := &file_commodore_proto_msgTypes[111]
+	mi := &file_commodore_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9285,7 +10581,7 @@ func (x *GetMeRequest) String() string {
 func (*GetMeRequest) ProtoMessage() {}
 
 func (x *GetMeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[111]
+	mi := &file_commodore_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9298,7 +10594,7 @@ func (x *GetMeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMeRequest.ProtoReflect.Descriptor instead.
 func (*GetMeRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{111}
+	return file_commodore_proto_rawDescGZIP(), []int{131}
 }
 
 type LogoutRequest struct {
@@ -9311,7 +10607,7 @@ type LogoutRequest struct {
 
 func (x *LogoutRequest) Reset() {
 	*x = LogoutRequest{}
-	mi := &file_commodore_proto_msgTypes[112]
+	mi := &file_commodore_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9323,7 +10619,7 @@ func (x *LogoutRequest) String() string {
 func (*LogoutRequest) ProtoMessage() {}
 
 func (x *LogoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[112]
+	mi := &file_commodore_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9336,7 +10632,7 @@ func (x *LogoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogoutRequest.ProtoReflect.Descriptor instead.
 func (*LogoutRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{112}
+	return file_commodore_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *LogoutRequest) GetToken() string {
@@ -9356,7 +10652,7 @@ type LogoutResponse struct {
 
 func (x *LogoutResponse) Reset() {
 	*x = LogoutResponse{}
-	mi := &file_commodore_proto_msgTypes[113]
+	mi := &file_commodore_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9368,7 +10664,7 @@ func (x *LogoutResponse) String() string {
 func (*LogoutResponse) ProtoMessage() {}
 
 func (x *LogoutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[113]
+	mi := &file_commodore_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9381,7 +10677,7 @@ func (x *LogoutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogoutResponse.ProtoReflect.Descriptor instead.
 func (*LogoutResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{113}
+	return file_commodore_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *LogoutResponse) GetSuccess() bool {
@@ -9407,7 +10703,7 @@ type RefreshTokenRequest struct {
 
 func (x *RefreshTokenRequest) Reset() {
 	*x = RefreshTokenRequest{}
-	mi := &file_commodore_proto_msgTypes[114]
+	mi := &file_commodore_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9419,7 +10715,7 @@ func (x *RefreshTokenRequest) String() string {
 func (*RefreshTokenRequest) ProtoMessage() {}
 
 func (x *RefreshTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[114]
+	mi := &file_commodore_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9432,7 +10728,7 @@ func (x *RefreshTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshTokenRequest.ProtoReflect.Descriptor instead.
 func (*RefreshTokenRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{114}
+	return file_commodore_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *RefreshTokenRequest) GetRefreshToken() string {
@@ -9461,7 +10757,7 @@ type AuthSession struct {
 
 func (x *AuthSession) Reset() {
 	*x = AuthSession{}
-	mi := &file_commodore_proto_msgTypes[115]
+	mi := &file_commodore_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9473,7 +10769,7 @@ func (x *AuthSession) String() string {
 func (*AuthSession) ProtoMessage() {}
 
 func (x *AuthSession) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[115]
+	mi := &file_commodore_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9486,7 +10782,7 @@ func (x *AuthSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthSession.ProtoReflect.Descriptor instead.
 func (*AuthSession) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{115}
+	return file_commodore_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *AuthSession) GetId() string {
@@ -9576,7 +10872,7 @@ type ListSessionsRequest struct {
 
 func (x *ListSessionsRequest) Reset() {
 	*x = ListSessionsRequest{}
-	mi := &file_commodore_proto_msgTypes[116]
+	mi := &file_commodore_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9588,7 +10884,7 @@ func (x *ListSessionsRequest) String() string {
 func (*ListSessionsRequest) ProtoMessage() {}
 
 func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[116]
+	mi := &file_commodore_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9601,7 +10897,7 @@ func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{116}
+	return file_commodore_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *ListSessionsRequest) GetPagination() *common.CursorPaginationRequest {
@@ -9621,7 +10917,7 @@ type ListSessionsResponse struct {
 
 func (x *ListSessionsResponse) Reset() {
 	*x = ListSessionsResponse{}
-	mi := &file_commodore_proto_msgTypes[117]
+	mi := &file_commodore_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9633,7 +10929,7 @@ func (x *ListSessionsResponse) String() string {
 func (*ListSessionsResponse) ProtoMessage() {}
 
 func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[117]
+	mi := &file_commodore_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9646,7 +10942,7 @@ func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{117}
+	return file_commodore_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *ListSessionsResponse) GetSessions() []*AuthSession {
@@ -9672,7 +10968,7 @@ type RevokeSessionRequest struct {
 
 func (x *RevokeSessionRequest) Reset() {
 	*x = RevokeSessionRequest{}
-	mi := &file_commodore_proto_msgTypes[118]
+	mi := &file_commodore_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9684,7 +10980,7 @@ func (x *RevokeSessionRequest) String() string {
 func (*RevokeSessionRequest) ProtoMessage() {}
 
 func (x *RevokeSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[118]
+	mi := &file_commodore_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9697,7 +10993,7 @@ func (x *RevokeSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeSessionRequest.ProtoReflect.Descriptor instead.
 func (*RevokeSessionRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{118}
+	return file_commodore_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *RevokeSessionRequest) GetSessionId() string {
@@ -9717,7 +11013,7 @@ type RevokeSessionResponse struct {
 
 func (x *RevokeSessionResponse) Reset() {
 	*x = RevokeSessionResponse{}
-	mi := &file_commodore_proto_msgTypes[119]
+	mi := &file_commodore_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9729,7 +11025,7 @@ func (x *RevokeSessionResponse) String() string {
 func (*RevokeSessionResponse) ProtoMessage() {}
 
 func (x *RevokeSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[119]
+	mi := &file_commodore_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9742,7 +11038,7 @@ func (x *RevokeSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeSessionResponse.ProtoReflect.Descriptor instead.
 func (*RevokeSessionResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{119}
+	return file_commodore_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *RevokeSessionResponse) GetSuccess() bool {
@@ -9768,7 +11064,7 @@ type RevokeOtherSessionsResponse struct {
 
 func (x *RevokeOtherSessionsResponse) Reset() {
 	*x = RevokeOtherSessionsResponse{}
-	mi := &file_commodore_proto_msgTypes[120]
+	mi := &file_commodore_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9780,7 +11076,7 @@ func (x *RevokeOtherSessionsResponse) String() string {
 func (*RevokeOtherSessionsResponse) ProtoMessage() {}
 
 func (x *RevokeOtherSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[120]
+	mi := &file_commodore_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9793,7 +11089,7 @@ func (x *RevokeOtherSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeOtherSessionsResponse.ProtoReflect.Descriptor instead.
 func (*RevokeOtherSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{120}
+	return file_commodore_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *RevokeOtherSessionsResponse) GetRevokedCount() int32 {
@@ -9813,7 +11109,7 @@ type RenameSessionRequest struct {
 
 func (x *RenameSessionRequest) Reset() {
 	*x = RenameSessionRequest{}
-	mi := &file_commodore_proto_msgTypes[121]
+	mi := &file_commodore_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9825,7 +11121,7 @@ func (x *RenameSessionRequest) String() string {
 func (*RenameSessionRequest) ProtoMessage() {}
 
 func (x *RenameSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[121]
+	mi := &file_commodore_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9838,7 +11134,7 @@ func (x *RenameSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameSessionRequest.ProtoReflect.Descriptor instead.
 func (*RenameSessionRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{121}
+	return file_commodore_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *RenameSessionRequest) GetSessionId() string {
@@ -9865,7 +11161,7 @@ type ChangePasswordRequest struct {
 
 func (x *ChangePasswordRequest) Reset() {
 	*x = ChangePasswordRequest{}
-	mi := &file_commodore_proto_msgTypes[122]
+	mi := &file_commodore_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9877,7 +11173,7 @@ func (x *ChangePasswordRequest) String() string {
 func (*ChangePasswordRequest) ProtoMessage() {}
 
 func (x *ChangePasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[122]
+	mi := &file_commodore_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9890,7 +11186,7 @@ func (x *ChangePasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangePasswordRequest.ProtoReflect.Descriptor instead.
 func (*ChangePasswordRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{122}
+	return file_commodore_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *ChangePasswordRequest) GetCurrentPassword() string {
@@ -9917,7 +11213,7 @@ type ChangePasswordResponse struct {
 
 func (x *ChangePasswordResponse) Reset() {
 	*x = ChangePasswordResponse{}
-	mi := &file_commodore_proto_msgTypes[123]
+	mi := &file_commodore_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9929,7 +11225,7 @@ func (x *ChangePasswordResponse) String() string {
 func (*ChangePasswordResponse) ProtoMessage() {}
 
 func (x *ChangePasswordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[123]
+	mi := &file_commodore_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9942,7 +11238,7 @@ func (x *ChangePasswordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangePasswordResponse.ProtoReflect.Descriptor instead.
 func (*ChangePasswordResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{123}
+	return file_commodore_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *ChangePasswordResponse) GetSuccess() bool {
@@ -9968,7 +11264,7 @@ type VerifyEmailRequest struct {
 
 func (x *VerifyEmailRequest) Reset() {
 	*x = VerifyEmailRequest{}
-	mi := &file_commodore_proto_msgTypes[124]
+	mi := &file_commodore_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9980,7 +11276,7 @@ func (x *VerifyEmailRequest) String() string {
 func (*VerifyEmailRequest) ProtoMessage() {}
 
 func (x *VerifyEmailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[124]
+	mi := &file_commodore_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9993,7 +11289,7 @@ func (x *VerifyEmailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyEmailRequest.ProtoReflect.Descriptor instead.
 func (*VerifyEmailRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{124}
+	return file_commodore_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *VerifyEmailRequest) GetToken() string {
@@ -10016,7 +11312,7 @@ type VerifyEmailResponse struct {
 
 func (x *VerifyEmailResponse) Reset() {
 	*x = VerifyEmailResponse{}
-	mi := &file_commodore_proto_msgTypes[125]
+	mi := &file_commodore_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10028,7 +11324,7 @@ func (x *VerifyEmailResponse) String() string {
 func (*VerifyEmailResponse) ProtoMessage() {}
 
 func (x *VerifyEmailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[125]
+	mi := &file_commodore_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10041,7 +11337,7 @@ func (x *VerifyEmailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyEmailResponse.ProtoReflect.Descriptor instead.
 func (*VerifyEmailResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{125}
+	return file_commodore_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *VerifyEmailResponse) GetSuccess() bool {
@@ -10075,7 +11371,7 @@ type ResendVerificationRequest struct {
 
 func (x *ResendVerificationRequest) Reset() {
 	*x = ResendVerificationRequest{}
-	mi := &file_commodore_proto_msgTypes[126]
+	mi := &file_commodore_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10087,7 +11383,7 @@ func (x *ResendVerificationRequest) String() string {
 func (*ResendVerificationRequest) ProtoMessage() {}
 
 func (x *ResendVerificationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[126]
+	mi := &file_commodore_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10100,7 +11396,7 @@ func (x *ResendVerificationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResendVerificationRequest.ProtoReflect.Descriptor instead.
 func (*ResendVerificationRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{126}
+	return file_commodore_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *ResendVerificationRequest) GetEmail() string {
@@ -10127,7 +11423,7 @@ type ResendVerificationResponse struct {
 
 func (x *ResendVerificationResponse) Reset() {
 	*x = ResendVerificationResponse{}
-	mi := &file_commodore_proto_msgTypes[127]
+	mi := &file_commodore_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10139,7 +11435,7 @@ func (x *ResendVerificationResponse) String() string {
 func (*ResendVerificationResponse) ProtoMessage() {}
 
 func (x *ResendVerificationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[127]
+	mi := &file_commodore_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10152,7 +11448,7 @@ func (x *ResendVerificationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResendVerificationResponse.ProtoReflect.Descriptor instead.
 func (*ResendVerificationResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{127}
+	return file_commodore_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *ResendVerificationResponse) GetSuccess() bool {
@@ -10179,7 +11475,7 @@ type ForgotPasswordRequest struct {
 
 func (x *ForgotPasswordRequest) Reset() {
 	*x = ForgotPasswordRequest{}
-	mi := &file_commodore_proto_msgTypes[128]
+	mi := &file_commodore_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10191,7 +11487,7 @@ func (x *ForgotPasswordRequest) String() string {
 func (*ForgotPasswordRequest) ProtoMessage() {}
 
 func (x *ForgotPasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[128]
+	mi := &file_commodore_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10204,7 +11500,7 @@ func (x *ForgotPasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForgotPasswordRequest.ProtoReflect.Descriptor instead.
 func (*ForgotPasswordRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{128}
+	return file_commodore_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *ForgotPasswordRequest) GetEmail() string {
@@ -10231,7 +11527,7 @@ type ForgotPasswordResponse struct {
 
 func (x *ForgotPasswordResponse) Reset() {
 	*x = ForgotPasswordResponse{}
-	mi := &file_commodore_proto_msgTypes[129]
+	mi := &file_commodore_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10243,7 +11539,7 @@ func (x *ForgotPasswordResponse) String() string {
 func (*ForgotPasswordResponse) ProtoMessage() {}
 
 func (x *ForgotPasswordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[129]
+	mi := &file_commodore_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10256,7 +11552,7 @@ func (x *ForgotPasswordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForgotPasswordResponse.ProtoReflect.Descriptor instead.
 func (*ForgotPasswordResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{129}
+	return file_commodore_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *ForgotPasswordResponse) GetSuccess() bool {
@@ -10283,7 +11579,7 @@ type ResetPasswordRequest struct {
 
 func (x *ResetPasswordRequest) Reset() {
 	*x = ResetPasswordRequest{}
-	mi := &file_commodore_proto_msgTypes[130]
+	mi := &file_commodore_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10295,7 +11591,7 @@ func (x *ResetPasswordRequest) String() string {
 func (*ResetPasswordRequest) ProtoMessage() {}
 
 func (x *ResetPasswordRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[130]
+	mi := &file_commodore_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10308,7 +11604,7 @@ func (x *ResetPasswordRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetPasswordRequest.ProtoReflect.Descriptor instead.
 func (*ResetPasswordRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{130}
+	return file_commodore_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *ResetPasswordRequest) GetToken() string {
@@ -10335,7 +11631,7 @@ type ResetPasswordResponse struct {
 
 func (x *ResetPasswordResponse) Reset() {
 	*x = ResetPasswordResponse{}
-	mi := &file_commodore_proto_msgTypes[131]
+	mi := &file_commodore_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10347,7 +11643,7 @@ func (x *ResetPasswordResponse) String() string {
 func (*ResetPasswordResponse) ProtoMessage() {}
 
 func (x *ResetPasswordResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[131]
+	mi := &file_commodore_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10360,7 +11656,7 @@ func (x *ResetPasswordResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetPasswordResponse.ProtoReflect.Descriptor instead.
 func (*ResetPasswordResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{131}
+	return file_commodore_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *ResetPasswordResponse) GetSuccess() bool {
@@ -10388,7 +11684,7 @@ type UpdateMeRequest struct {
 
 func (x *UpdateMeRequest) Reset() {
 	*x = UpdateMeRequest{}
-	mi := &file_commodore_proto_msgTypes[132]
+	mi := &file_commodore_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10400,7 +11696,7 @@ func (x *UpdateMeRequest) String() string {
 func (*UpdateMeRequest) ProtoMessage() {}
 
 func (x *UpdateMeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[132]
+	mi := &file_commodore_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10413,7 +11709,7 @@ func (x *UpdateMeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMeRequest.ProtoReflect.Descriptor instead.
 func (*UpdateMeRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{132}
+	return file_commodore_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *UpdateMeRequest) GetFirstName() string {
@@ -10446,7 +11742,7 @@ type UpdateNewsletterRequest struct {
 
 func (x *UpdateNewsletterRequest) Reset() {
 	*x = UpdateNewsletterRequest{}
-	mi := &file_commodore_proto_msgTypes[133]
+	mi := &file_commodore_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10458,7 +11754,7 @@ func (x *UpdateNewsletterRequest) String() string {
 func (*UpdateNewsletterRequest) ProtoMessage() {}
 
 func (x *UpdateNewsletterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[133]
+	mi := &file_commodore_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10471,7 +11767,7 @@ func (x *UpdateNewsletterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNewsletterRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNewsletterRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{133}
+	return file_commodore_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *UpdateNewsletterRequest) GetSubscribed() bool {
@@ -10491,7 +11787,7 @@ type UpdateNewsletterResponse struct {
 
 func (x *UpdateNewsletterResponse) Reset() {
 	*x = UpdateNewsletterResponse{}
-	mi := &file_commodore_proto_msgTypes[134]
+	mi := &file_commodore_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10503,7 +11799,7 @@ func (x *UpdateNewsletterResponse) String() string {
 func (*UpdateNewsletterResponse) ProtoMessage() {}
 
 func (x *UpdateNewsletterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[134]
+	mi := &file_commodore_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10516,7 +11812,7 @@ func (x *UpdateNewsletterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNewsletterResponse.ProtoReflect.Descriptor instead.
 func (*UpdateNewsletterResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{134}
+	return file_commodore_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *UpdateNewsletterResponse) GetSuccess() bool {
@@ -10541,7 +11837,7 @@ type GetNewsletterStatusRequest struct {
 
 func (x *GetNewsletterStatusRequest) Reset() {
 	*x = GetNewsletterStatusRequest{}
-	mi := &file_commodore_proto_msgTypes[135]
+	mi := &file_commodore_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10553,7 +11849,7 @@ func (x *GetNewsletterStatusRequest) String() string {
 func (*GetNewsletterStatusRequest) ProtoMessage() {}
 
 func (x *GetNewsletterStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[135]
+	mi := &file_commodore_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10566,7 +11862,7 @@ func (x *GetNewsletterStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNewsletterStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetNewsletterStatusRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{135}
+	return file_commodore_proto_rawDescGZIP(), []int{155}
 }
 
 type GetNewsletterStatusResponse struct {
@@ -10578,7 +11874,7 @@ type GetNewsletterStatusResponse struct {
 
 func (x *GetNewsletterStatusResponse) Reset() {
 	*x = GetNewsletterStatusResponse{}
-	mi := &file_commodore_proto_msgTypes[136]
+	mi := &file_commodore_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10590,7 +11886,7 @@ func (x *GetNewsletterStatusResponse) String() string {
 func (*GetNewsletterStatusResponse) ProtoMessage() {}
 
 func (x *GetNewsletterStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[136]
+	mi := &file_commodore_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10603,7 +11899,7 @@ func (x *GetNewsletterStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNewsletterStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetNewsletterStatusResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{136}
+	return file_commodore_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *GetNewsletterStatusResponse) GetSubscribed() bool {
@@ -10625,7 +11921,7 @@ type IssueWalletChallengeRequest struct {
 
 func (x *IssueWalletChallengeRequest) Reset() {
 	*x = IssueWalletChallengeRequest{}
-	mi := &file_commodore_proto_msgTypes[137]
+	mi := &file_commodore_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10637,7 +11933,7 @@ func (x *IssueWalletChallengeRequest) String() string {
 func (*IssueWalletChallengeRequest) ProtoMessage() {}
 
 func (x *IssueWalletChallengeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[137]
+	mi := &file_commodore_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10650,7 +11946,7 @@ func (x *IssueWalletChallengeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueWalletChallengeRequest.ProtoReflect.Descriptor instead.
 func (*IssueWalletChallengeRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{137}
+	return file_commodore_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *IssueWalletChallengeRequest) GetWalletAddress() string {
@@ -10677,7 +11973,7 @@ type IssueWalletChallengeResponse struct {
 
 func (x *IssueWalletChallengeResponse) Reset() {
 	*x = IssueWalletChallengeResponse{}
-	mi := &file_commodore_proto_msgTypes[138]
+	mi := &file_commodore_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10689,7 +11985,7 @@ func (x *IssueWalletChallengeResponse) String() string {
 func (*IssueWalletChallengeResponse) ProtoMessage() {}
 
 func (x *IssueWalletChallengeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[138]
+	mi := &file_commodore_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10702,7 +11998,7 @@ func (x *IssueWalletChallengeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueWalletChallengeResponse.ProtoReflect.Descriptor instead.
 func (*IssueWalletChallengeResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{138}
+	return file_commodore_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *IssueWalletChallengeResponse) GetMessage() string {
@@ -10731,7 +12027,7 @@ type WalletLoginRequest struct {
 
 func (x *WalletLoginRequest) Reset() {
 	*x = WalletLoginRequest{}
-	mi := &file_commodore_proto_msgTypes[139]
+	mi := &file_commodore_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10743,7 +12039,7 @@ func (x *WalletLoginRequest) String() string {
 func (*WalletLoginRequest) ProtoMessage() {}
 
 func (x *WalletLoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[139]
+	mi := &file_commodore_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10756,7 +12052,7 @@ func (x *WalletLoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WalletLoginRequest.ProtoReflect.Descriptor instead.
 func (*WalletLoginRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{139}
+	return file_commodore_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *WalletLoginRequest) GetWalletAddress() string {
@@ -10799,7 +12095,7 @@ type LinkWalletRequest struct {
 
 func (x *LinkWalletRequest) Reset() {
 	*x = LinkWalletRequest{}
-	mi := &file_commodore_proto_msgTypes[140]
+	mi := &file_commodore_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10811,7 +12107,7 @@ func (x *LinkWalletRequest) String() string {
 func (*LinkWalletRequest) ProtoMessage() {}
 
 func (x *LinkWalletRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[140]
+	mi := &file_commodore_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10824,7 +12120,7 @@ func (x *LinkWalletRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkWalletRequest.ProtoReflect.Descriptor instead.
 func (*LinkWalletRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{140}
+	return file_commodore_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *LinkWalletRequest) GetWalletAddress() string {
@@ -10858,7 +12154,7 @@ type UnlinkWalletRequest struct {
 
 func (x *UnlinkWalletRequest) Reset() {
 	*x = UnlinkWalletRequest{}
-	mi := &file_commodore_proto_msgTypes[141]
+	mi := &file_commodore_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10870,7 +12166,7 @@ func (x *UnlinkWalletRequest) String() string {
 func (*UnlinkWalletRequest) ProtoMessage() {}
 
 func (x *UnlinkWalletRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[141]
+	mi := &file_commodore_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10883,7 +12179,7 @@ func (x *UnlinkWalletRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlinkWalletRequest.ProtoReflect.Descriptor instead.
 func (*UnlinkWalletRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{141}
+	return file_commodore_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *UnlinkWalletRequest) GetWalletId() string {
@@ -10903,7 +12199,7 @@ type UnlinkWalletResponse struct {
 
 func (x *UnlinkWalletResponse) Reset() {
 	*x = UnlinkWalletResponse{}
-	mi := &file_commodore_proto_msgTypes[142]
+	mi := &file_commodore_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10915,7 +12211,7 @@ func (x *UnlinkWalletResponse) String() string {
 func (*UnlinkWalletResponse) ProtoMessage() {}
 
 func (x *UnlinkWalletResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[142]
+	mi := &file_commodore_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10928,7 +12224,7 @@ func (x *UnlinkWalletResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnlinkWalletResponse.ProtoReflect.Descriptor instead.
 func (*UnlinkWalletResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{142}
+	return file_commodore_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *UnlinkWalletResponse) GetSuccess() bool {
@@ -10954,7 +12250,7 @@ type ListWalletsRequest struct {
 
 func (x *ListWalletsRequest) Reset() {
 	*x = ListWalletsRequest{}
-	mi := &file_commodore_proto_msgTypes[143]
+	mi := &file_commodore_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10966,7 +12262,7 @@ func (x *ListWalletsRequest) String() string {
 func (*ListWalletsRequest) ProtoMessage() {}
 
 func (x *ListWalletsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[143]
+	mi := &file_commodore_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10979,7 +12275,7 @@ func (x *ListWalletsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWalletsRequest.ProtoReflect.Descriptor instead.
 func (*ListWalletsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{143}
+	return file_commodore_proto_rawDescGZIP(), []int{163}
 }
 
 type ListWalletsResponse struct {
@@ -10991,7 +12287,7 @@ type ListWalletsResponse struct {
 
 func (x *ListWalletsResponse) Reset() {
 	*x = ListWalletsResponse{}
-	mi := &file_commodore_proto_msgTypes[144]
+	mi := &file_commodore_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11003,7 +12299,7 @@ func (x *ListWalletsResponse) String() string {
 func (*ListWalletsResponse) ProtoMessage() {}
 
 func (x *ListWalletsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[144]
+	mi := &file_commodore_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11016,7 +12312,7 @@ func (x *ListWalletsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWalletsResponse.ProtoReflect.Descriptor instead.
 func (*ListWalletsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{144}
+	return file_commodore_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *ListWalletsResponse) GetWallets() []*WalletIdentity {
@@ -11039,7 +12335,7 @@ type WalletIdentity struct {
 
 func (x *WalletIdentity) Reset() {
 	*x = WalletIdentity{}
-	mi := &file_commodore_proto_msgTypes[145]
+	mi := &file_commodore_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11051,7 +12347,7 @@ func (x *WalletIdentity) String() string {
 func (*WalletIdentity) ProtoMessage() {}
 
 func (x *WalletIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[145]
+	mi := &file_commodore_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11064,7 +12360,7 @@ func (x *WalletIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WalletIdentity.ProtoReflect.Descriptor instead.
 func (*WalletIdentity) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{145}
+	return file_commodore_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *WalletIdentity) GetId() string {
@@ -11106,7 +12402,7 @@ type LinkEmailRequest struct {
 
 func (x *LinkEmailRequest) Reset() {
 	*x = LinkEmailRequest{}
-	mi := &file_commodore_proto_msgTypes[146]
+	mi := &file_commodore_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11118,7 +12414,7 @@ func (x *LinkEmailRequest) String() string {
 func (*LinkEmailRequest) ProtoMessage() {}
 
 func (x *LinkEmailRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[146]
+	mi := &file_commodore_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11131,7 +12427,7 @@ func (x *LinkEmailRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkEmailRequest.ProtoReflect.Descriptor instead.
 func (*LinkEmailRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{146}
+	return file_commodore_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *LinkEmailRequest) GetEmail() string {
@@ -11159,7 +12455,7 @@ type LinkEmailResponse struct {
 
 func (x *LinkEmailResponse) Reset() {
 	*x = LinkEmailResponse{}
-	mi := &file_commodore_proto_msgTypes[147]
+	mi := &file_commodore_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11171,7 +12467,7 @@ func (x *LinkEmailResponse) String() string {
 func (*LinkEmailResponse) ProtoMessage() {}
 
 func (x *LinkEmailResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[147]
+	mi := &file_commodore_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11184,7 +12480,7 @@ func (x *LinkEmailResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkEmailResponse.ProtoReflect.Descriptor instead.
 func (*LinkEmailResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{147}
+	return file_commodore_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *LinkEmailResponse) GetSuccess() bool {
@@ -11232,7 +12528,7 @@ type User struct {
 
 func (x *User) Reset() {
 	*x = User{}
-	mi := &file_commodore_proto_msgTypes[148]
+	mi := &file_commodore_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11244,7 +12540,7 @@ func (x *User) String() string {
 func (*User) ProtoMessage() {}
 
 func (x *User) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[148]
+	mi := &file_commodore_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11257,7 +12553,7 @@ func (x *User) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use User.ProtoReflect.Descriptor instead.
 func (*User) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{148}
+	return file_commodore_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *User) GetId() string {
@@ -11379,7 +12675,7 @@ type CreateStreamRequest struct {
 
 func (x *CreateStreamRequest) Reset() {
 	*x = CreateStreamRequest{}
-	mi := &file_commodore_proto_msgTypes[149]
+	mi := &file_commodore_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11391,7 +12687,7 @@ func (x *CreateStreamRequest) String() string {
 func (*CreateStreamRequest) ProtoMessage() {}
 
 func (x *CreateStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[149]
+	mi := &file_commodore_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11404,7 +12700,7 @@ func (x *CreateStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateStreamRequest.ProtoReflect.Descriptor instead.
 func (*CreateStreamRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{149}
+	return file_commodore_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *CreateStreamRequest) GetTitle() string {
@@ -11481,7 +12777,7 @@ type SourceLocationCluster struct {
 
 func (x *SourceLocationCluster) Reset() {
 	*x = SourceLocationCluster{}
-	mi := &file_commodore_proto_msgTypes[150]
+	mi := &file_commodore_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11493,7 +12789,7 @@ func (x *SourceLocationCluster) String() string {
 func (*SourceLocationCluster) ProtoMessage() {}
 
 func (x *SourceLocationCluster) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[150]
+	mi := &file_commodore_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11506,7 +12802,7 @@ func (x *SourceLocationCluster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceLocationCluster.ProtoReflect.Descriptor instead.
 func (*SourceLocationCluster) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{150}
+	return file_commodore_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *SourceLocationCluster) GetClusterId() string {
@@ -11538,7 +12834,7 @@ type StreamSourceLocation struct {
 
 func (x *StreamSourceLocation) Reset() {
 	*x = StreamSourceLocation{}
-	mi := &file_commodore_proto_msgTypes[151]
+	mi := &file_commodore_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11550,7 +12846,7 @@ func (x *StreamSourceLocation) String() string {
 func (*StreamSourceLocation) ProtoMessage() {}
 
 func (x *StreamSourceLocation) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[151]
+	mi := &file_commodore_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11563,7 +12859,7 @@ func (x *StreamSourceLocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamSourceLocation.ProtoReflect.Descriptor instead.
 func (*StreamSourceLocation) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{151}
+	return file_commodore_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *StreamSourceLocation) GetMode() SourceLocationMode {
@@ -11640,7 +12936,7 @@ type CreateStreamResponse struct {
 
 func (x *CreateStreamResponse) Reset() {
 	*x = CreateStreamResponse{}
-	mi := &file_commodore_proto_msgTypes[152]
+	mi := &file_commodore_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11652,7 +12948,7 @@ func (x *CreateStreamResponse) String() string {
 func (*CreateStreamResponse) ProtoMessage() {}
 
 func (x *CreateStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[152]
+	mi := &file_commodore_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11665,7 +12961,7 @@ func (x *CreateStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateStreamResponse.ProtoReflect.Descriptor instead.
 func (*CreateStreamResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{152}
+	return file_commodore_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *CreateStreamResponse) GetId() string {
@@ -11859,7 +13155,7 @@ type GetStreamRequest struct {
 
 func (x *GetStreamRequest) Reset() {
 	*x = GetStreamRequest{}
-	mi := &file_commodore_proto_msgTypes[153]
+	mi := &file_commodore_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11871,7 +13167,7 @@ func (x *GetStreamRequest) String() string {
 func (*GetStreamRequest) ProtoMessage() {}
 
 func (x *GetStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[153]
+	mi := &file_commodore_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11884,7 +13180,7 @@ func (x *GetStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{153}
+	return file_commodore_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *GetStreamRequest) GetStreamId() string {
@@ -11903,7 +13199,7 @@ type GetStreamsBatchRequest struct {
 
 func (x *GetStreamsBatchRequest) Reset() {
 	*x = GetStreamsBatchRequest{}
-	mi := &file_commodore_proto_msgTypes[154]
+	mi := &file_commodore_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11915,7 +13211,7 @@ func (x *GetStreamsBatchRequest) String() string {
 func (*GetStreamsBatchRequest) ProtoMessage() {}
 
 func (x *GetStreamsBatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[154]
+	mi := &file_commodore_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11928,7 +13224,7 @@ func (x *GetStreamsBatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamsBatchRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamsBatchRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{154}
+	return file_commodore_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *GetStreamsBatchRequest) GetStreamIds() []string {
@@ -11947,7 +13243,7 @@ type GetStreamsBatchResponse struct {
 
 func (x *GetStreamsBatchResponse) Reset() {
 	*x = GetStreamsBatchResponse{}
-	mi := &file_commodore_proto_msgTypes[155]
+	mi := &file_commodore_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11959,7 +13255,7 @@ func (x *GetStreamsBatchResponse) String() string {
 func (*GetStreamsBatchResponse) ProtoMessage() {}
 
 func (x *GetStreamsBatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[155]
+	mi := &file_commodore_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11972,7 +13268,7 @@ func (x *GetStreamsBatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamsBatchResponse.ProtoReflect.Descriptor instead.
 func (*GetStreamsBatchResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{155}
+	return file_commodore_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *GetStreamsBatchResponse) GetStreams() []*Stream {
@@ -12044,7 +13340,7 @@ type Stream struct {
 
 func (x *Stream) Reset() {
 	*x = Stream{}
-	mi := &file_commodore_proto_msgTypes[156]
+	mi := &file_commodore_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12056,7 +13352,7 @@ func (x *Stream) String() string {
 func (*Stream) ProtoMessage() {}
 
 func (x *Stream) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[156]
+	mi := &file_commodore_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12069,7 +13365,7 @@ func (x *Stream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Stream.ProtoReflect.Descriptor instead.
 func (*Stream) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{156}
+	return file_commodore_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *Stream) GetTitle() string {
@@ -12315,7 +13611,7 @@ type PullSourceAllowedClustersInput struct {
 
 func (x *PullSourceAllowedClustersInput) Reset() {
 	*x = PullSourceAllowedClustersInput{}
-	mi := &file_commodore_proto_msgTypes[157]
+	mi := &file_commodore_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12327,7 +13623,7 @@ func (x *PullSourceAllowedClustersInput) String() string {
 func (*PullSourceAllowedClustersInput) ProtoMessage() {}
 
 func (x *PullSourceAllowedClustersInput) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[157]
+	mi := &file_commodore_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12340,7 +13636,7 @@ func (x *PullSourceAllowedClustersInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullSourceAllowedClustersInput.ProtoReflect.Descriptor instead.
 func (*PullSourceAllowedClustersInput) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{157}
+	return file_commodore_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *PullSourceAllowedClustersInput) GetClusterIds() []string {
@@ -12365,7 +13661,7 @@ type PullSourceInput struct {
 
 func (x *PullSourceInput) Reset() {
 	*x = PullSourceInput{}
-	mi := &file_commodore_proto_msgTypes[158]
+	mi := &file_commodore_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12377,7 +13673,7 @@ func (x *PullSourceInput) String() string {
 func (*PullSourceInput) ProtoMessage() {}
 
 func (x *PullSourceInput) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[158]
+	mi := &file_commodore_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12390,7 +13686,7 @@ func (x *PullSourceInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullSourceInput.ProtoReflect.Descriptor instead.
 func (*PullSourceInput) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{158}
+	return file_commodore_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *PullSourceInput) GetSourceUri() string {
@@ -12428,7 +13724,7 @@ type PullSourceView struct {
 
 func (x *PullSourceView) Reset() {
 	*x = PullSourceView{}
-	mi := &file_commodore_proto_msgTypes[159]
+	mi := &file_commodore_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12440,7 +13736,7 @@ func (x *PullSourceView) String() string {
 func (*PullSourceView) ProtoMessage() {}
 
 func (x *PullSourceView) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[159]
+	mi := &file_commodore_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12453,7 +13749,7 @@ func (x *PullSourceView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullSourceView.ProtoReflect.Descriptor instead.
 func (*PullSourceView) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{159}
+	return file_commodore_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *PullSourceView) GetSourceUriRedacted() string {
@@ -12499,7 +13795,7 @@ type ManagedSourceView struct {
 
 func (x *ManagedSourceView) Reset() {
 	*x = ManagedSourceView{}
-	mi := &file_commodore_proto_msgTypes[160]
+	mi := &file_commodore_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12511,7 +13807,7 @@ func (x *ManagedSourceView) String() string {
 func (*ManagedSourceView) ProtoMessage() {}
 
 func (x *ManagedSourceView) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[160]
+	mi := &file_commodore_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12524,7 +13820,7 @@ func (x *ManagedSourceView) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ManagedSourceView.ProtoReflect.Descriptor instead.
 func (*ManagedSourceView) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{160}
+	return file_commodore_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *ManagedSourceView) GetSourceKind() string {
@@ -12565,7 +13861,7 @@ type ListStreamsRequest struct {
 
 func (x *ListStreamsRequest) Reset() {
 	*x = ListStreamsRequest{}
-	mi := &file_commodore_proto_msgTypes[161]
+	mi := &file_commodore_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12577,7 +13873,7 @@ func (x *ListStreamsRequest) String() string {
 func (*ListStreamsRequest) ProtoMessage() {}
 
 func (x *ListStreamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[161]
+	mi := &file_commodore_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12590,7 +13886,7 @@ func (x *ListStreamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamsRequest.ProtoReflect.Descriptor instead.
 func (*ListStreamsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{161}
+	return file_commodore_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *ListStreamsRequest) GetPagination() *common.CursorPaginationRequest {
@@ -12618,7 +13914,7 @@ type ListStreamsResponse struct {
 
 func (x *ListStreamsResponse) Reset() {
 	*x = ListStreamsResponse{}
-	mi := &file_commodore_proto_msgTypes[162]
+	mi := &file_commodore_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12630,7 +13926,7 @@ func (x *ListStreamsResponse) String() string {
 func (*ListStreamsResponse) ProtoMessage() {}
 
 func (x *ListStreamsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[162]
+	mi := &file_commodore_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12643,7 +13939,7 @@ func (x *ListStreamsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamsResponse.ProtoReflect.Descriptor instead.
 func (*ListStreamsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{162}
+	return file_commodore_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *ListStreamsResponse) GetStreams() []*Stream {
@@ -12689,7 +13985,7 @@ type UpdateStreamRequest struct {
 
 func (x *UpdateStreamRequest) Reset() {
 	*x = UpdateStreamRequest{}
-	mi := &file_commodore_proto_msgTypes[163]
+	mi := &file_commodore_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12701,7 +13997,7 @@ func (x *UpdateStreamRequest) String() string {
 func (*UpdateStreamRequest) ProtoMessage() {}
 
 func (x *UpdateStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[163]
+	mi := &file_commodore_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12714,7 +14010,7 @@ func (x *UpdateStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateStreamRequest.ProtoReflect.Descriptor instead.
 func (*UpdateStreamRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{163}
+	return file_commodore_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *UpdateStreamRequest) GetStreamId() string {
@@ -12810,7 +14106,7 @@ type DeleteStreamRequest struct {
 
 func (x *DeleteStreamRequest) Reset() {
 	*x = DeleteStreamRequest{}
-	mi := &file_commodore_proto_msgTypes[164]
+	mi := &file_commodore_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12822,7 +14118,7 @@ func (x *DeleteStreamRequest) String() string {
 func (*DeleteStreamRequest) ProtoMessage() {}
 
 func (x *DeleteStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[164]
+	mi := &file_commodore_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12835,7 +14131,7 @@ func (x *DeleteStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteStreamRequest.ProtoReflect.Descriptor instead.
 func (*DeleteStreamRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{164}
+	return file_commodore_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *DeleteStreamRequest) GetStreamId() string {
@@ -12862,7 +14158,7 @@ type DeleteStreamResponse struct {
 
 func (x *DeleteStreamResponse) Reset() {
 	*x = DeleteStreamResponse{}
-	mi := &file_commodore_proto_msgTypes[165]
+	mi := &file_commodore_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12874,7 +14170,7 @@ func (x *DeleteStreamResponse) String() string {
 func (*DeleteStreamResponse) ProtoMessage() {}
 
 func (x *DeleteStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[165]
+	mi := &file_commodore_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12887,7 +14183,7 @@ func (x *DeleteStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteStreamResponse.ProtoReflect.Descriptor instead.
 func (*DeleteStreamResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{165}
+	return file_commodore_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *DeleteStreamResponse) GetMessage() string {
@@ -12936,7 +14232,7 @@ type CreateStreamKeyRequest struct {
 
 func (x *CreateStreamKeyRequest) Reset() {
 	*x = CreateStreamKeyRequest{}
-	mi := &file_commodore_proto_msgTypes[166]
+	mi := &file_commodore_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12948,7 +14244,7 @@ func (x *CreateStreamKeyRequest) String() string {
 func (*CreateStreamKeyRequest) ProtoMessage() {}
 
 func (x *CreateStreamKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[166]
+	mi := &file_commodore_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12961,7 +14257,7 @@ func (x *CreateStreamKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateStreamKeyRequest.ProtoReflect.Descriptor instead.
 func (*CreateStreamKeyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{166}
+	return file_commodore_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *CreateStreamKeyRequest) GetStreamId() string {
@@ -12997,7 +14293,7 @@ type StreamKey struct {
 
 func (x *StreamKey) Reset() {
 	*x = StreamKey{}
-	mi := &file_commodore_proto_msgTypes[167]
+	mi := &file_commodore_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13009,7 +14305,7 @@ func (x *StreamKey) String() string {
 func (*StreamKey) ProtoMessage() {}
 
 func (x *StreamKey) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[167]
+	mi := &file_commodore_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13022,7 +14318,7 @@ func (x *StreamKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamKey.ProtoReflect.Descriptor instead.
 func (*StreamKey) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{167}
+	return file_commodore_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *StreamKey) GetId() string {
@@ -13106,7 +14402,7 @@ type StreamKeyResponse struct {
 
 func (x *StreamKeyResponse) Reset() {
 	*x = StreamKeyResponse{}
-	mi := &file_commodore_proto_msgTypes[168]
+	mi := &file_commodore_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13118,7 +14414,7 @@ func (x *StreamKeyResponse) String() string {
 func (*StreamKeyResponse) ProtoMessage() {}
 
 func (x *StreamKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[168]
+	mi := &file_commodore_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13131,7 +14427,7 @@ func (x *StreamKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamKeyResponse.ProtoReflect.Descriptor instead.
 func (*StreamKeyResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{168}
+	return file_commodore_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *StreamKeyResponse) GetStreamKey() *StreamKey {
@@ -13158,7 +14454,7 @@ type ListStreamKeysRequest struct {
 
 func (x *ListStreamKeysRequest) Reset() {
 	*x = ListStreamKeysRequest{}
-	mi := &file_commodore_proto_msgTypes[169]
+	mi := &file_commodore_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13170,7 +14466,7 @@ func (x *ListStreamKeysRequest) String() string {
 func (*ListStreamKeysRequest) ProtoMessage() {}
 
 func (x *ListStreamKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[169]
+	mi := &file_commodore_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13183,7 +14479,7 @@ func (x *ListStreamKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListStreamKeysRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{169}
+	return file_commodore_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *ListStreamKeysRequest) GetStreamId() string {
@@ -13211,7 +14507,7 @@ type ListStreamKeysResponse struct {
 
 func (x *ListStreamKeysResponse) Reset() {
 	*x = ListStreamKeysResponse{}
-	mi := &file_commodore_proto_msgTypes[170]
+	mi := &file_commodore_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13223,7 +14519,7 @@ func (x *ListStreamKeysResponse) String() string {
 func (*ListStreamKeysResponse) ProtoMessage() {}
 
 func (x *ListStreamKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[170]
+	mi := &file_commodore_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13236,7 +14532,7 @@ func (x *ListStreamKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListStreamKeysResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{170}
+	return file_commodore_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *ListStreamKeysResponse) GetStreamKeys() []*StreamKey {
@@ -13263,7 +14559,7 @@ type DeactivateStreamKeyRequest struct {
 
 func (x *DeactivateStreamKeyRequest) Reset() {
 	*x = DeactivateStreamKeyRequest{}
-	mi := &file_commodore_proto_msgTypes[171]
+	mi := &file_commodore_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13275,7 +14571,7 @@ func (x *DeactivateStreamKeyRequest) String() string {
 func (*DeactivateStreamKeyRequest) ProtoMessage() {}
 
 func (x *DeactivateStreamKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[171]
+	mi := &file_commodore_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13288,7 +14584,7 @@ func (x *DeactivateStreamKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeactivateStreamKeyRequest.ProtoReflect.Descriptor instead.
 func (*DeactivateStreamKeyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{171}
+	return file_commodore_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *DeactivateStreamKeyRequest) GetStreamId() string {
@@ -13326,7 +14622,7 @@ type PushTarget struct {
 
 func (x *PushTarget) Reset() {
 	*x = PushTarget{}
-	mi := &file_commodore_proto_msgTypes[172]
+	mi := &file_commodore_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13338,7 +14634,7 @@ func (x *PushTarget) String() string {
 func (*PushTarget) ProtoMessage() {}
 
 func (x *PushTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[172]
+	mi := &file_commodore_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13351,7 +14647,7 @@ func (x *PushTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushTarget.ProtoReflect.Descriptor instead.
 func (*PushTarget) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{172}
+	return file_commodore_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *PushTarget) GetId() string {
@@ -13458,7 +14754,7 @@ type CreatePushTargetRequest struct {
 
 func (x *CreatePushTargetRequest) Reset() {
 	*x = CreatePushTargetRequest{}
-	mi := &file_commodore_proto_msgTypes[173]
+	mi := &file_commodore_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13470,7 +14766,7 @@ func (x *CreatePushTargetRequest) String() string {
 func (*CreatePushTargetRequest) ProtoMessage() {}
 
 func (x *CreatePushTargetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[173]
+	mi := &file_commodore_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13483,7 +14779,7 @@ func (x *CreatePushTargetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePushTargetRequest.ProtoReflect.Descriptor instead.
 func (*CreatePushTargetRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{173}
+	return file_commodore_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *CreatePushTargetRequest) GetStreamId() string {
@@ -13530,7 +14826,7 @@ type ListPushTargetsRequest struct {
 
 func (x *ListPushTargetsRequest) Reset() {
 	*x = ListPushTargetsRequest{}
-	mi := &file_commodore_proto_msgTypes[174]
+	mi := &file_commodore_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13542,7 +14838,7 @@ func (x *ListPushTargetsRequest) String() string {
 func (*ListPushTargetsRequest) ProtoMessage() {}
 
 func (x *ListPushTargetsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[174]
+	mi := &file_commodore_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13555,7 +14851,7 @@ func (x *ListPushTargetsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPushTargetsRequest.ProtoReflect.Descriptor instead.
 func (*ListPushTargetsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{174}
+	return file_commodore_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *ListPushTargetsRequest) GetStreamId() string {
@@ -13574,7 +14870,7 @@ type ListPushTargetsResponse struct {
 
 func (x *ListPushTargetsResponse) Reset() {
 	*x = ListPushTargetsResponse{}
-	mi := &file_commodore_proto_msgTypes[175]
+	mi := &file_commodore_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13586,7 +14882,7 @@ func (x *ListPushTargetsResponse) String() string {
 func (*ListPushTargetsResponse) ProtoMessage() {}
 
 func (x *ListPushTargetsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[175]
+	mi := &file_commodore_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13599,7 +14895,7 @@ func (x *ListPushTargetsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPushTargetsResponse.ProtoReflect.Descriptor instead.
 func (*ListPushTargetsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{175}
+	return file_commodore_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *ListPushTargetsResponse) GetPushTargets() []*PushTarget {
@@ -13622,7 +14918,7 @@ type UpdatePushTargetRequest struct {
 
 func (x *UpdatePushTargetRequest) Reset() {
 	*x = UpdatePushTargetRequest{}
-	mi := &file_commodore_proto_msgTypes[176]
+	mi := &file_commodore_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13634,7 +14930,7 @@ func (x *UpdatePushTargetRequest) String() string {
 func (*UpdatePushTargetRequest) ProtoMessage() {}
 
 func (x *UpdatePushTargetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[176]
+	mi := &file_commodore_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13647,7 +14943,7 @@ func (x *UpdatePushTargetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePushTargetRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePushTargetRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{176}
+	return file_commodore_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *UpdatePushTargetRequest) GetId() string {
@@ -13694,7 +14990,7 @@ type DeletePushTargetRequest struct {
 
 func (x *DeletePushTargetRequest) Reset() {
 	*x = DeletePushTargetRequest{}
-	mi := &file_commodore_proto_msgTypes[177]
+	mi := &file_commodore_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13706,7 +15002,7 @@ func (x *DeletePushTargetRequest) String() string {
 func (*DeletePushTargetRequest) ProtoMessage() {}
 
 func (x *DeletePushTargetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[177]
+	mi := &file_commodore_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13719,7 +15015,7 @@ func (x *DeletePushTargetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePushTargetRequest.ProtoReflect.Descriptor instead.
 func (*DeletePushTargetRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{177}
+	return file_commodore_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *DeletePushTargetRequest) GetId() string {
@@ -13740,7 +15036,7 @@ type DeletePushTargetResponse struct {
 
 func (x *DeletePushTargetResponse) Reset() {
 	*x = DeletePushTargetResponse{}
-	mi := &file_commodore_proto_msgTypes[178]
+	mi := &file_commodore_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13752,7 +15048,7 @@ func (x *DeletePushTargetResponse) String() string {
 func (*DeletePushTargetResponse) ProtoMessage() {}
 
 func (x *DeletePushTargetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[178]
+	mi := &file_commodore_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13765,7 +15061,7 @@ func (x *DeletePushTargetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeletePushTargetResponse.ProtoReflect.Descriptor instead.
 func (*DeletePushTargetResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{178}
+	return file_commodore_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *DeletePushTargetResponse) GetMessage() string {
@@ -13800,7 +15096,7 @@ type GetStreamPushTargetsRequest struct {
 
 func (x *GetStreamPushTargetsRequest) Reset() {
 	*x = GetStreamPushTargetsRequest{}
-	mi := &file_commodore_proto_msgTypes[179]
+	mi := &file_commodore_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13812,7 +15108,7 @@ func (x *GetStreamPushTargetsRequest) String() string {
 func (*GetStreamPushTargetsRequest) ProtoMessage() {}
 
 func (x *GetStreamPushTargetsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[179]
+	mi := &file_commodore_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13825,7 +15121,7 @@ func (x *GetStreamPushTargetsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamPushTargetsRequest.ProtoReflect.Descriptor instead.
 func (*GetStreamPushTargetsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{179}
+	return file_commodore_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *GetStreamPushTargetsRequest) GetStreamId() string {
@@ -13852,7 +15148,7 @@ type GetStreamPushTargetsResponse struct {
 
 func (x *GetStreamPushTargetsResponse) Reset() {
 	*x = GetStreamPushTargetsResponse{}
-	mi := &file_commodore_proto_msgTypes[180]
+	mi := &file_commodore_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13864,7 +15160,7 @@ func (x *GetStreamPushTargetsResponse) String() string {
 func (*GetStreamPushTargetsResponse) ProtoMessage() {}
 
 func (x *GetStreamPushTargetsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[180]
+	mi := &file_commodore_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13877,7 +15173,7 @@ func (x *GetStreamPushTargetsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStreamPushTargetsResponse.ProtoReflect.Descriptor instead.
 func (*GetStreamPushTargetsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{180}
+	return file_commodore_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *GetStreamPushTargetsResponse) GetPushTargets() []*PushTargetInternal {
@@ -13908,7 +15204,7 @@ type PushTargetInternal struct {
 
 func (x *PushTargetInternal) Reset() {
 	*x = PushTargetInternal{}
-	mi := &file_commodore_proto_msgTypes[181]
+	mi := &file_commodore_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13920,7 +15216,7 @@ func (x *PushTargetInternal) String() string {
 func (*PushTargetInternal) ProtoMessage() {}
 
 func (x *PushTargetInternal) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[181]
+	mi := &file_commodore_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13933,7 +15229,7 @@ func (x *PushTargetInternal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushTargetInternal.ProtoReflect.Descriptor instead.
 func (*PushTargetInternal) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{181}
+	return file_commodore_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *PushTargetInternal) GetId() string {
@@ -13985,7 +15281,7 @@ type UpdatePushTargetStatusRequest struct {
 
 func (x *UpdatePushTargetStatusRequest) Reset() {
 	*x = UpdatePushTargetStatusRequest{}
-	mi := &file_commodore_proto_msgTypes[182]
+	mi := &file_commodore_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13997,7 +15293,7 @@ func (x *UpdatePushTargetStatusRequest) String() string {
 func (*UpdatePushTargetStatusRequest) ProtoMessage() {}
 
 func (x *UpdatePushTargetStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[182]
+	mi := &file_commodore_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14010,7 +15306,7 @@ func (x *UpdatePushTargetStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePushTargetStatusRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePushTargetStatusRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{182}
+	return file_commodore_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *UpdatePushTargetStatusRequest) GetId() string {
@@ -14060,7 +15356,7 @@ type AdminListAPITokensRequest struct {
 
 func (x *AdminListAPITokensRequest) Reset() {
 	*x = AdminListAPITokensRequest{}
-	mi := &file_commodore_proto_msgTypes[183]
+	mi := &file_commodore_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14072,7 +15368,7 @@ func (x *AdminListAPITokensRequest) String() string {
 func (*AdminListAPITokensRequest) ProtoMessage() {}
 
 func (x *AdminListAPITokensRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[183]
+	mi := &file_commodore_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14085,7 +15381,7 @@ func (x *AdminListAPITokensRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListAPITokensRequest.ProtoReflect.Descriptor instead.
 func (*AdminListAPITokensRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{183}
+	return file_commodore_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *AdminListAPITokensRequest) GetTenantId() string {
@@ -14127,7 +15423,7 @@ type AdminAPITokenInfo struct {
 
 func (x *AdminAPITokenInfo) Reset() {
 	*x = AdminAPITokenInfo{}
-	mi := &file_commodore_proto_msgTypes[184]
+	mi := &file_commodore_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14139,7 +15435,7 @@ func (x *AdminAPITokenInfo) String() string {
 func (*AdminAPITokenInfo) ProtoMessage() {}
 
 func (x *AdminAPITokenInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[184]
+	mi := &file_commodore_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14152,7 +15448,7 @@ func (x *AdminAPITokenInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminAPITokenInfo.ProtoReflect.Descriptor instead.
 func (*AdminAPITokenInfo) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{184}
+	return file_commodore_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *AdminAPITokenInfo) GetId() string {
@@ -14228,7 +15524,7 @@ type AdminListAPITokensResponse struct {
 
 func (x *AdminListAPITokensResponse) Reset() {
 	*x = AdminListAPITokensResponse{}
-	mi := &file_commodore_proto_msgTypes[185]
+	mi := &file_commodore_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14240,7 +15536,7 @@ func (x *AdminListAPITokensResponse) String() string {
 func (*AdminListAPITokensResponse) ProtoMessage() {}
 
 func (x *AdminListAPITokensResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[185]
+	mi := &file_commodore_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14253,7 +15549,7 @@ func (x *AdminListAPITokensResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListAPITokensResponse.ProtoReflect.Descriptor instead.
 func (*AdminListAPITokensResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{185}
+	return file_commodore_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *AdminListAPITokensResponse) GetTokens() []*AdminAPITokenInfo {
@@ -14282,7 +15578,7 @@ type CreateAPITokenRequest struct {
 
 func (x *CreateAPITokenRequest) Reset() {
 	*x = CreateAPITokenRequest{}
-	mi := &file_commodore_proto_msgTypes[186]
+	mi := &file_commodore_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14294,7 +15590,7 @@ func (x *CreateAPITokenRequest) String() string {
 func (*CreateAPITokenRequest) ProtoMessage() {}
 
 func (x *CreateAPITokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[186]
+	mi := &file_commodore_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14307,7 +15603,7 @@ func (x *CreateAPITokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAPITokenRequest.ProtoReflect.Descriptor instead.
 func (*CreateAPITokenRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{186}
+	return file_commodore_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *CreateAPITokenRequest) GetTokenName() string {
@@ -14347,7 +15643,7 @@ type CreateAPITokenResponse struct {
 
 func (x *CreateAPITokenResponse) Reset() {
 	*x = CreateAPITokenResponse{}
-	mi := &file_commodore_proto_msgTypes[187]
+	mi := &file_commodore_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14359,7 +15655,7 @@ func (x *CreateAPITokenResponse) String() string {
 func (*CreateAPITokenResponse) ProtoMessage() {}
 
 func (x *CreateAPITokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[187]
+	mi := &file_commodore_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14372,7 +15668,7 @@ func (x *CreateAPITokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateAPITokenResponse.ProtoReflect.Descriptor instead.
 func (*CreateAPITokenResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{187}
+	return file_commodore_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *CreateAPITokenResponse) GetId() string {
@@ -14433,7 +15729,7 @@ type ListAPITokensRequest struct {
 
 func (x *ListAPITokensRequest) Reset() {
 	*x = ListAPITokensRequest{}
-	mi := &file_commodore_proto_msgTypes[188]
+	mi := &file_commodore_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14445,7 +15741,7 @@ func (x *ListAPITokensRequest) String() string {
 func (*ListAPITokensRequest) ProtoMessage() {}
 
 func (x *ListAPITokensRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[188]
+	mi := &file_commodore_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14458,7 +15754,7 @@ func (x *ListAPITokensRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAPITokensRequest.ProtoReflect.Descriptor instead.
 func (*ListAPITokensRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{188}
+	return file_commodore_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *ListAPITokensRequest) GetPagination() *common.CursorPaginationRequest {
@@ -14486,7 +15782,7 @@ type APITokenInfo struct {
 
 func (x *APITokenInfo) Reset() {
 	*x = APITokenInfo{}
-	mi := &file_commodore_proto_msgTypes[189]
+	mi := &file_commodore_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14498,7 +15794,7 @@ func (x *APITokenInfo) String() string {
 func (*APITokenInfo) ProtoMessage() {}
 
 func (x *APITokenInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[189]
+	mi := &file_commodore_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14511,7 +15807,7 @@ func (x *APITokenInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APITokenInfo.ProtoReflect.Descriptor instead.
 func (*APITokenInfo) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{189}
+	return file_commodore_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *APITokenInfo) GetId() string {
@@ -14581,7 +15877,7 @@ type ListAPITokensResponse struct {
 
 func (x *ListAPITokensResponse) Reset() {
 	*x = ListAPITokensResponse{}
-	mi := &file_commodore_proto_msgTypes[190]
+	mi := &file_commodore_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14593,7 +15889,7 @@ func (x *ListAPITokensResponse) String() string {
 func (*ListAPITokensResponse) ProtoMessage() {}
 
 func (x *ListAPITokensResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[190]
+	mi := &file_commodore_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14606,7 +15902,7 @@ func (x *ListAPITokensResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAPITokensResponse.ProtoReflect.Descriptor instead.
 func (*ListAPITokensResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{190}
+	return file_commodore_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *ListAPITokensResponse) GetTokens() []*APITokenInfo {
@@ -14632,7 +15928,7 @@ type RevokeAPITokenRequest struct {
 
 func (x *RevokeAPITokenRequest) Reset() {
 	*x = RevokeAPITokenRequest{}
-	mi := &file_commodore_proto_msgTypes[191]
+	mi := &file_commodore_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14644,7 +15940,7 @@ func (x *RevokeAPITokenRequest) String() string {
 func (*RevokeAPITokenRequest) ProtoMessage() {}
 
 func (x *RevokeAPITokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[191]
+	mi := &file_commodore_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14657,7 +15953,7 @@ func (x *RevokeAPITokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAPITokenRequest.ProtoReflect.Descriptor instead.
 func (*RevokeAPITokenRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{191}
+	return file_commodore_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *RevokeAPITokenRequest) GetTokenId() string {
@@ -14680,7 +15976,7 @@ type RevokeAPITokenResponse struct {
 
 func (x *RevokeAPITokenResponse) Reset() {
 	*x = RevokeAPITokenResponse{}
-	mi := &file_commodore_proto_msgTypes[192]
+	mi := &file_commodore_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14692,7 +15988,7 @@ func (x *RevokeAPITokenResponse) String() string {
 func (*RevokeAPITokenResponse) ProtoMessage() {}
 
 func (x *RevokeAPITokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[192]
+	mi := &file_commodore_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14705,7 +16001,7 @@ func (x *RevokeAPITokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeAPITokenResponse.ProtoReflect.Descriptor instead.
 func (*RevokeAPITokenResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{192}
+	return file_commodore_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *RevokeAPITokenResponse) GetMessage() string {
@@ -14746,7 +16042,7 @@ type RefreshStreamKeyRequest struct {
 
 func (x *RefreshStreamKeyRequest) Reset() {
 	*x = RefreshStreamKeyRequest{}
-	mi := &file_commodore_proto_msgTypes[193]
+	mi := &file_commodore_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14758,7 +16054,7 @@ func (x *RefreshStreamKeyRequest) String() string {
 func (*RefreshStreamKeyRequest) ProtoMessage() {}
 
 func (x *RefreshStreamKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[193]
+	mi := &file_commodore_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14771,7 +16067,7 @@ func (x *RefreshStreamKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshStreamKeyRequest.ProtoReflect.Descriptor instead.
 func (*RefreshStreamKeyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{193}
+	return file_commodore_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *RefreshStreamKeyRequest) GetEndActiveSession() bool {
@@ -14802,7 +16098,7 @@ type RefreshStreamKeyResponse struct {
 
 func (x *RefreshStreamKeyResponse) Reset() {
 	*x = RefreshStreamKeyResponse{}
-	mi := &file_commodore_proto_msgTypes[194]
+	mi := &file_commodore_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14814,7 +16110,7 @@ func (x *RefreshStreamKeyResponse) String() string {
 func (*RefreshStreamKeyResponse) ProtoMessage() {}
 
 func (x *RefreshStreamKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[194]
+	mi := &file_commodore_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14827,7 +16123,7 @@ func (x *RefreshStreamKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshStreamKeyResponse.ProtoReflect.Descriptor instead.
 func (*RefreshStreamKeyResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{194}
+	return file_commodore_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *RefreshStreamKeyResponse) GetMessage() string {
@@ -14882,7 +16178,7 @@ type SigningKey struct {
 
 func (x *SigningKey) Reset() {
 	*x = SigningKey{}
-	mi := &file_commodore_proto_msgTypes[195]
+	mi := &file_commodore_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14894,7 +16190,7 @@ func (x *SigningKey) String() string {
 func (*SigningKey) ProtoMessage() {}
 
 func (x *SigningKey) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[195]
+	mi := &file_commodore_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14907,7 +16203,7 @@ func (x *SigningKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SigningKey.ProtoReflect.Descriptor instead.
 func (*SigningKey) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{195}
+	return file_commodore_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *SigningKey) GetId() string {
@@ -14982,7 +16278,7 @@ type CreateSigningKeyRequest struct {
 
 func (x *CreateSigningKeyRequest) Reset() {
 	*x = CreateSigningKeyRequest{}
-	mi := &file_commodore_proto_msgTypes[196]
+	mi := &file_commodore_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14994,7 +16290,7 @@ func (x *CreateSigningKeyRequest) String() string {
 func (*CreateSigningKeyRequest) ProtoMessage() {}
 
 func (x *CreateSigningKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[196]
+	mi := &file_commodore_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15007,7 +16303,7 @@ func (x *CreateSigningKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSigningKeyRequest.ProtoReflect.Descriptor instead.
 func (*CreateSigningKeyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{196}
+	return file_commodore_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *CreateSigningKeyRequest) GetName() string {
@@ -15027,7 +16323,7 @@ type CreateSigningKeyResponse struct {
 
 func (x *CreateSigningKeyResponse) Reset() {
 	*x = CreateSigningKeyResponse{}
-	mi := &file_commodore_proto_msgTypes[197]
+	mi := &file_commodore_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15039,7 +16335,7 @@ func (x *CreateSigningKeyResponse) String() string {
 func (*CreateSigningKeyResponse) ProtoMessage() {}
 
 func (x *CreateSigningKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[197]
+	mi := &file_commodore_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15052,7 +16348,7 @@ func (x *CreateSigningKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateSigningKeyResponse.ProtoReflect.Descriptor instead.
 func (*CreateSigningKeyResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{197}
+	return file_commodore_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *CreateSigningKeyResponse) GetSigningKey() *SigningKey {
@@ -15078,7 +16374,7 @@ type GetSigningKeyRequest struct {
 
 func (x *GetSigningKeyRequest) Reset() {
 	*x = GetSigningKeyRequest{}
-	mi := &file_commodore_proto_msgTypes[198]
+	mi := &file_commodore_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15090,7 +16386,7 @@ func (x *GetSigningKeyRequest) String() string {
 func (*GetSigningKeyRequest) ProtoMessage() {}
 
 func (x *GetSigningKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[198]
+	mi := &file_commodore_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15103,7 +16399,7 @@ func (x *GetSigningKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSigningKeyRequest.ProtoReflect.Descriptor instead.
 func (*GetSigningKeyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{198}
+	return file_commodore_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *GetSigningKeyRequest) GetId() string {
@@ -15124,7 +16420,7 @@ type ListSigningKeysRequest struct {
 
 func (x *ListSigningKeysRequest) Reset() {
 	*x = ListSigningKeysRequest{}
-	mi := &file_commodore_proto_msgTypes[199]
+	mi := &file_commodore_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15136,7 +16432,7 @@ func (x *ListSigningKeysRequest) String() string {
 func (*ListSigningKeysRequest) ProtoMessage() {}
 
 func (x *ListSigningKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[199]
+	mi := &file_commodore_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15149,7 +16445,7 @@ func (x *ListSigningKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSigningKeysRequest.ProtoReflect.Descriptor instead.
 func (*ListSigningKeysRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{199}
+	return file_commodore_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *ListSigningKeysRequest) GetStatusFilter() string {
@@ -15183,7 +16479,7 @@ type ListSigningKeysResponse struct {
 
 func (x *ListSigningKeysResponse) Reset() {
 	*x = ListSigningKeysResponse{}
-	mi := &file_commodore_proto_msgTypes[200]
+	mi := &file_commodore_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15195,7 +16491,7 @@ func (x *ListSigningKeysResponse) String() string {
 func (*ListSigningKeysResponse) ProtoMessage() {}
 
 func (x *ListSigningKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[200]
+	mi := &file_commodore_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15208,7 +16504,7 @@ func (x *ListSigningKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSigningKeysResponse.ProtoReflect.Descriptor instead.
 func (*ListSigningKeysResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{200}
+	return file_commodore_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *ListSigningKeysResponse) GetSigningKeys() []*SigningKey {
@@ -15234,7 +16530,7 @@ type RevokeSigningKeyRequest struct {
 
 func (x *RevokeSigningKeyRequest) Reset() {
 	*x = RevokeSigningKeyRequest{}
-	mi := &file_commodore_proto_msgTypes[201]
+	mi := &file_commodore_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15246,7 +16542,7 @@ func (x *RevokeSigningKeyRequest) String() string {
 func (*RevokeSigningKeyRequest) ProtoMessage() {}
 
 func (x *RevokeSigningKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[201]
+	mi := &file_commodore_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15259,7 +16555,7 @@ func (x *RevokeSigningKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeSigningKeyRequest.ProtoReflect.Descriptor instead.
 func (*RevokeSigningKeyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{201}
+	return file_commodore_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *RevokeSigningKeyRequest) GetId() string {
@@ -15294,7 +16590,7 @@ type SetPlaybackPolicyRequest struct {
 
 func (x *SetPlaybackPolicyRequest) Reset() {
 	*x = SetPlaybackPolicyRequest{}
-	mi := &file_commodore_proto_msgTypes[202]
+	mi := &file_commodore_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15306,7 +16602,7 @@ func (x *SetPlaybackPolicyRequest) String() string {
 func (*SetPlaybackPolicyRequest) ProtoMessage() {}
 
 func (x *SetPlaybackPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[202]
+	mi := &file_commodore_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15319,7 +16615,7 @@ func (x *SetPlaybackPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPlaybackPolicyRequest.ProtoReflect.Descriptor instead.
 func (*SetPlaybackPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{202}
+	return file_commodore_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *SetPlaybackPolicyRequest) GetStreamId() string {
@@ -15399,7 +16695,7 @@ type SetPlaybackPolicyResponse struct {
 
 func (x *SetPlaybackPolicyResponse) Reset() {
 	*x = SetPlaybackPolicyResponse{}
-	mi := &file_commodore_proto_msgTypes[203]
+	mi := &file_commodore_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15411,7 +16707,7 @@ func (x *SetPlaybackPolicyResponse) String() string {
 func (*SetPlaybackPolicyResponse) ProtoMessage() {}
 
 func (x *SetPlaybackPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[203]
+	mi := &file_commodore_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15424,7 +16720,7 @@ func (x *SetPlaybackPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetPlaybackPolicyResponse.ProtoReflect.Descriptor instead.
 func (*SetPlaybackPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{203}
+	return file_commodore_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *SetPlaybackPolicyResponse) GetStreamId() string {
@@ -15476,7 +16772,7 @@ type RecordPullSourceEventRequest struct {
 
 func (x *RecordPullSourceEventRequest) Reset() {
 	*x = RecordPullSourceEventRequest{}
-	mi := &file_commodore_proto_msgTypes[204]
+	mi := &file_commodore_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15488,7 +16784,7 @@ func (x *RecordPullSourceEventRequest) String() string {
 func (*RecordPullSourceEventRequest) ProtoMessage() {}
 
 func (x *RecordPullSourceEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[204]
+	mi := &file_commodore_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15501,7 +16797,7 @@ func (x *RecordPullSourceEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordPullSourceEventRequest.ProtoReflect.Descriptor instead.
 func (*RecordPullSourceEventRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{204}
+	return file_commodore_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *RecordPullSourceEventRequest) GetTenantId() string {
@@ -15550,7 +16846,7 @@ type ListPullSourceEventsRequest struct {
 
 func (x *ListPullSourceEventsRequest) Reset() {
 	*x = ListPullSourceEventsRequest{}
-	mi := &file_commodore_proto_msgTypes[205]
+	mi := &file_commodore_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15562,7 +16858,7 @@ func (x *ListPullSourceEventsRequest) String() string {
 func (*ListPullSourceEventsRequest) ProtoMessage() {}
 
 func (x *ListPullSourceEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[205]
+	mi := &file_commodore_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15575,7 +16871,7 @@ func (x *ListPullSourceEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPullSourceEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListPullSourceEventsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{205}
+	return file_commodore_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *ListPullSourceEventsRequest) GetStreamId() string {
@@ -15613,7 +16909,7 @@ type PullSourceEvent struct {
 
 func (x *PullSourceEvent) Reset() {
 	*x = PullSourceEvent{}
-	mi := &file_commodore_proto_msgTypes[206]
+	mi := &file_commodore_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15625,7 +16921,7 @@ func (x *PullSourceEvent) String() string {
 func (*PullSourceEvent) ProtoMessage() {}
 
 func (x *PullSourceEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[206]
+	mi := &file_commodore_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15638,7 +16934,7 @@ func (x *PullSourceEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PullSourceEvent.ProtoReflect.Descriptor instead.
 func (*PullSourceEvent) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{206}
+	return file_commodore_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *PullSourceEvent) GetId() string {
@@ -15692,7 +16988,7 @@ type ListPullSourceEventsResponse struct {
 
 func (x *ListPullSourceEventsResponse) Reset() {
 	*x = ListPullSourceEventsResponse{}
-	mi := &file_commodore_proto_msgTypes[207]
+	mi := &file_commodore_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15704,7 +17000,7 @@ func (x *ListPullSourceEventsResponse) String() string {
 func (*ListPullSourceEventsResponse) ProtoMessage() {}
 
 func (x *ListPullSourceEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[207]
+	mi := &file_commodore_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15717,7 +17013,7 @@ func (x *ListPullSourceEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPullSourceEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListPullSourceEventsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{207}
+	return file_commodore_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *ListPullSourceEventsResponse) GetEvents() []*PullSourceEvent {
@@ -15739,7 +17035,7 @@ type MediaRetentionBounds struct {
 
 func (x *MediaRetentionBounds) Reset() {
 	*x = MediaRetentionBounds{}
-	mi := &file_commodore_proto_msgTypes[208]
+	mi := &file_commodore_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15751,7 +17047,7 @@ func (x *MediaRetentionBounds) String() string {
 func (*MediaRetentionBounds) ProtoMessage() {}
 
 func (x *MediaRetentionBounds) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[208]
+	mi := &file_commodore_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15764,7 +17060,7 @@ func (x *MediaRetentionBounds) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaRetentionBounds.ProtoReflect.Descriptor instead.
 func (*MediaRetentionBounds) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{208}
+	return file_commodore_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *MediaRetentionBounds) GetMaxRecordingRetentionDays() int32 {
@@ -15783,7 +17079,7 @@ type GetMediaRetentionPolicyRequest struct {
 
 func (x *GetMediaRetentionPolicyRequest) Reset() {
 	*x = GetMediaRetentionPolicyRequest{}
-	mi := &file_commodore_proto_msgTypes[209]
+	mi := &file_commodore_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15795,7 +17091,7 @@ func (x *GetMediaRetentionPolicyRequest) String() string {
 func (*GetMediaRetentionPolicyRequest) ProtoMessage() {}
 
 func (x *GetMediaRetentionPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[209]
+	mi := &file_commodore_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15808,7 +17104,7 @@ func (x *GetMediaRetentionPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMediaRetentionPolicyRequest.ProtoReflect.Descriptor instead.
 func (*GetMediaRetentionPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{209}
+	return file_commodore_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *GetMediaRetentionPolicyRequest) GetTenantId() string {
@@ -15843,7 +17139,7 @@ type GetMediaRetentionPolicyResponse struct {
 
 func (x *GetMediaRetentionPolicyResponse) Reset() {
 	*x = GetMediaRetentionPolicyResponse{}
-	mi := &file_commodore_proto_msgTypes[210]
+	mi := &file_commodore_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15855,7 +17151,7 @@ func (x *GetMediaRetentionPolicyResponse) String() string {
 func (*GetMediaRetentionPolicyResponse) ProtoMessage() {}
 
 func (x *GetMediaRetentionPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[210]
+	mi := &file_commodore_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15868,7 +17164,7 @@ func (x *GetMediaRetentionPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMediaRetentionPolicyResponse.ProtoReflect.Descriptor instead.
 func (*GetMediaRetentionPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{210}
+	return file_commodore_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *GetMediaRetentionPolicyResponse) GetDefaultVodRetentionDays() int32 {
@@ -15968,7 +17264,7 @@ type SetMediaRetentionPolicyRequest struct {
 
 func (x *SetMediaRetentionPolicyRequest) Reset() {
 	*x = SetMediaRetentionPolicyRequest{}
-	mi := &file_commodore_proto_msgTypes[211]
+	mi := &file_commodore_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15980,7 +17276,7 @@ func (x *SetMediaRetentionPolicyRequest) String() string {
 func (*SetMediaRetentionPolicyRequest) ProtoMessage() {}
 
 func (x *SetMediaRetentionPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[211]
+	mi := &file_commodore_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15993,7 +17289,7 @@ func (x *SetMediaRetentionPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMediaRetentionPolicyRequest.ProtoReflect.Descriptor instead.
 func (*SetMediaRetentionPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{211}
+	return file_commodore_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *SetMediaRetentionPolicyRequest) GetTenantId() string {
@@ -16040,7 +17336,7 @@ type SetMediaRetentionPolicyResponse struct {
 
 func (x *SetMediaRetentionPolicyResponse) Reset() {
 	*x = SetMediaRetentionPolicyResponse{}
-	mi := &file_commodore_proto_msgTypes[212]
+	mi := &file_commodore_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16052,7 +17348,7 @@ func (x *SetMediaRetentionPolicyResponse) String() string {
 func (*SetMediaRetentionPolicyResponse) ProtoMessage() {}
 
 func (x *SetMediaRetentionPolicyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[212]
+	mi := &file_commodore_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16065,7 +17361,7 @@ func (x *SetMediaRetentionPolicyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetMediaRetentionPolicyResponse.ProtoReflect.Descriptor instead.
 func (*SetMediaRetentionPolicyResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{212}
+	return file_commodore_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *SetMediaRetentionPolicyResponse) GetPolicy() *GetMediaRetentionPolicyResponse {
@@ -16092,7 +17388,7 @@ type UpdateAssetRetentionRequest struct {
 
 func (x *UpdateAssetRetentionRequest) Reset() {
 	*x = UpdateAssetRetentionRequest{}
-	mi := &file_commodore_proto_msgTypes[213]
+	mi := &file_commodore_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16104,7 +17400,7 @@ func (x *UpdateAssetRetentionRequest) String() string {
 func (*UpdateAssetRetentionRequest) ProtoMessage() {}
 
 func (x *UpdateAssetRetentionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[213]
+	mi := &file_commodore_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16117,7 +17413,7 @@ func (x *UpdateAssetRetentionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAssetRetentionRequest.ProtoReflect.Descriptor instead.
 func (*UpdateAssetRetentionRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{213}
+	return file_commodore_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *UpdateAssetRetentionRequest) GetTenantId() string {
@@ -16166,7 +17462,7 @@ type ResetAssetRetentionRequest struct {
 
 func (x *ResetAssetRetentionRequest) Reset() {
 	*x = ResetAssetRetentionRequest{}
-	mi := &file_commodore_proto_msgTypes[214]
+	mi := &file_commodore_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16178,7 +17474,7 @@ func (x *ResetAssetRetentionRequest) String() string {
 func (*ResetAssetRetentionRequest) ProtoMessage() {}
 
 func (x *ResetAssetRetentionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[214]
+	mi := &file_commodore_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16191,7 +17487,7 @@ func (x *ResetAssetRetentionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetAssetRetentionRequest.ProtoReflect.Descriptor instead.
 func (*ResetAssetRetentionRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{214}
+	return file_commodore_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *ResetAssetRetentionRequest) GetTenantId() string {
@@ -16228,7 +17524,7 @@ type UpdateAssetRetentionResponse struct {
 
 func (x *UpdateAssetRetentionResponse) Reset() {
 	*x = UpdateAssetRetentionResponse{}
-	mi := &file_commodore_proto_msgTypes[215]
+	mi := &file_commodore_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16240,7 +17536,7 @@ func (x *UpdateAssetRetentionResponse) String() string {
 func (*UpdateAssetRetentionResponse) ProtoMessage() {}
 
 func (x *UpdateAssetRetentionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[215]
+	mi := &file_commodore_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16253,7 +17549,7 @@ func (x *UpdateAssetRetentionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAssetRetentionResponse.ProtoReflect.Descriptor instead.
 func (*UpdateAssetRetentionResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{215}
+	return file_commodore_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *UpdateAssetRetentionResponse) GetTargetId() string {
@@ -16302,7 +17598,7 @@ type SetStreamRetentionOverridesRequest struct {
 
 func (x *SetStreamRetentionOverridesRequest) Reset() {
 	*x = SetStreamRetentionOverridesRequest{}
-	mi := &file_commodore_proto_msgTypes[216]
+	mi := &file_commodore_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16314,7 +17610,7 @@ func (x *SetStreamRetentionOverridesRequest) String() string {
 func (*SetStreamRetentionOverridesRequest) ProtoMessage() {}
 
 func (x *SetStreamRetentionOverridesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[216]
+	mi := &file_commodore_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16327,7 +17623,7 @@ func (x *SetStreamRetentionOverridesRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use SetStreamRetentionOverridesRequest.ProtoReflect.Descriptor instead.
 func (*SetStreamRetentionOverridesRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{216}
+	return file_commodore_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *SetStreamRetentionOverridesRequest) GetTenantId() string {
@@ -16390,7 +17686,7 @@ type SetStreamRetentionOverridesResponse struct {
 
 func (x *SetStreamRetentionOverridesResponse) Reset() {
 	*x = SetStreamRetentionOverridesResponse{}
-	mi := &file_commodore_proto_msgTypes[217]
+	mi := &file_commodore_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16402,7 +17698,7 @@ func (x *SetStreamRetentionOverridesResponse) String() string {
 func (*SetStreamRetentionOverridesResponse) ProtoMessage() {}
 
 func (x *SetStreamRetentionOverridesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[217]
+	mi := &file_commodore_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16415,7 +17711,7 @@ func (x *SetStreamRetentionOverridesResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use SetStreamRetentionOverridesResponse.ProtoReflect.Descriptor instead.
 func (*SetStreamRetentionOverridesResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{217}
+	return file_commodore_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *SetStreamRetentionOverridesResponse) GetStreamId() string {
@@ -16458,7 +17754,7 @@ type CompleteAuthorizationRequest struct {
 
 func (x *CompleteAuthorizationRequest) Reset() {
 	*x = CompleteAuthorizationRequest{}
-	mi := &file_commodore_proto_msgTypes[218]
+	mi := &file_commodore_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16470,7 +17766,7 @@ func (x *CompleteAuthorizationRequest) String() string {
 func (*CompleteAuthorizationRequest) ProtoMessage() {}
 
 func (x *CompleteAuthorizationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[218]
+	mi := &file_commodore_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16483,7 +17779,7 @@ func (x *CompleteAuthorizationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteAuthorizationRequest.ProtoReflect.Descriptor instead.
 func (*CompleteAuthorizationRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{218}
+	return file_commodore_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *CompleteAuthorizationRequest) GetUserId() string {
@@ -16552,7 +17848,7 @@ type CompleteAuthorizationResponse struct {
 
 func (x *CompleteAuthorizationResponse) Reset() {
 	*x = CompleteAuthorizationResponse{}
-	mi := &file_commodore_proto_msgTypes[219]
+	mi := &file_commodore_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16564,7 +17860,7 @@ func (x *CompleteAuthorizationResponse) String() string {
 func (*CompleteAuthorizationResponse) ProtoMessage() {}
 
 func (x *CompleteAuthorizationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[219]
+	mi := &file_commodore_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16577,7 +17873,7 @@ func (x *CompleteAuthorizationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteAuthorizationResponse.ProtoReflect.Descriptor instead.
 func (*CompleteAuthorizationResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{219}
+	return file_commodore_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *CompleteAuthorizationResponse) GetCode() string {
@@ -16610,7 +17906,7 @@ type ExchangeAuthorizationCodeRequest struct {
 
 func (x *ExchangeAuthorizationCodeRequest) Reset() {
 	*x = ExchangeAuthorizationCodeRequest{}
-	mi := &file_commodore_proto_msgTypes[220]
+	mi := &file_commodore_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16622,7 +17918,7 @@ func (x *ExchangeAuthorizationCodeRequest) String() string {
 func (*ExchangeAuthorizationCodeRequest) ProtoMessage() {}
 
 func (x *ExchangeAuthorizationCodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[220]
+	mi := &file_commodore_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16635,7 +17931,7 @@ func (x *ExchangeAuthorizationCodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExchangeAuthorizationCodeRequest.ProtoReflect.Descriptor instead.
 func (*ExchangeAuthorizationCodeRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{220}
+	return file_commodore_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *ExchangeAuthorizationCodeRequest) GetCode() string {
@@ -16679,7 +17975,7 @@ type StartDeviceAuthorizationRequest struct {
 
 func (x *StartDeviceAuthorizationRequest) Reset() {
 	*x = StartDeviceAuthorizationRequest{}
-	mi := &file_commodore_proto_msgTypes[221]
+	mi := &file_commodore_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16691,7 +17987,7 @@ func (x *StartDeviceAuthorizationRequest) String() string {
 func (*StartDeviceAuthorizationRequest) ProtoMessage() {}
 
 func (x *StartDeviceAuthorizationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[221]
+	mi := &file_commodore_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16704,7 +18000,7 @@ func (x *StartDeviceAuthorizationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartDeviceAuthorizationRequest.ProtoReflect.Descriptor instead.
 func (*StartDeviceAuthorizationRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{221}
+	return file_commodore_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *StartDeviceAuthorizationRequest) GetClientId() string {
@@ -16735,7 +18031,7 @@ type StartDeviceAuthorizationResponse struct {
 
 func (x *StartDeviceAuthorizationResponse) Reset() {
 	*x = StartDeviceAuthorizationResponse{}
-	mi := &file_commodore_proto_msgTypes[222]
+	mi := &file_commodore_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16747,7 +18043,7 @@ func (x *StartDeviceAuthorizationResponse) String() string {
 func (*StartDeviceAuthorizationResponse) ProtoMessage() {}
 
 func (x *StartDeviceAuthorizationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[222]
+	mi := &file_commodore_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16760,7 +18056,7 @@ func (x *StartDeviceAuthorizationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartDeviceAuthorizationResponse.ProtoReflect.Descriptor instead.
 func (*StartDeviceAuthorizationResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{222}
+	return file_commodore_proto_rawDescGZIP(), []int{242}
 }
 
 func (x *StartDeviceAuthorizationResponse) GetDeviceCode() string {
@@ -16819,7 +18115,7 @@ type PollDeviceAuthorizationRequest struct {
 
 func (x *PollDeviceAuthorizationRequest) Reset() {
 	*x = PollDeviceAuthorizationRequest{}
-	mi := &file_commodore_proto_msgTypes[223]
+	mi := &file_commodore_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16831,7 +18127,7 @@ func (x *PollDeviceAuthorizationRequest) String() string {
 func (*PollDeviceAuthorizationRequest) ProtoMessage() {}
 
 func (x *PollDeviceAuthorizationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[223]
+	mi := &file_commodore_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16844,7 +18140,7 @@ func (x *PollDeviceAuthorizationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollDeviceAuthorizationRequest.ProtoReflect.Descriptor instead.
 func (*PollDeviceAuthorizationRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{223}
+	return file_commodore_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *PollDeviceAuthorizationRequest) GetDeviceCode() string {
@@ -16873,7 +18169,7 @@ type LookupDeviceAuthorizationRequest struct {
 
 func (x *LookupDeviceAuthorizationRequest) Reset() {
 	*x = LookupDeviceAuthorizationRequest{}
-	mi := &file_commodore_proto_msgTypes[224]
+	mi := &file_commodore_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16885,7 +18181,7 @@ func (x *LookupDeviceAuthorizationRequest) String() string {
 func (*LookupDeviceAuthorizationRequest) ProtoMessage() {}
 
 func (x *LookupDeviceAuthorizationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[224]
+	mi := &file_commodore_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16898,7 +18194,7 @@ func (x *LookupDeviceAuthorizationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LookupDeviceAuthorizationRequest.ProtoReflect.Descriptor instead.
 func (*LookupDeviceAuthorizationRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{224}
+	return file_commodore_proto_rawDescGZIP(), []int{244}
 }
 
 func (x *LookupDeviceAuthorizationRequest) GetUserCode() string {
@@ -16925,7 +18221,7 @@ type LookupDeviceAuthorizationResponse struct {
 
 func (x *LookupDeviceAuthorizationResponse) Reset() {
 	*x = LookupDeviceAuthorizationResponse{}
-	mi := &file_commodore_proto_msgTypes[225]
+	mi := &file_commodore_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16937,7 +18233,7 @@ func (x *LookupDeviceAuthorizationResponse) String() string {
 func (*LookupDeviceAuthorizationResponse) ProtoMessage() {}
 
 func (x *LookupDeviceAuthorizationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[225]
+	mi := &file_commodore_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16950,7 +18246,7 @@ func (x *LookupDeviceAuthorizationResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use LookupDeviceAuthorizationResponse.ProtoReflect.Descriptor instead.
 func (*LookupDeviceAuthorizationResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{225}
+	return file_commodore_proto_rawDescGZIP(), []int{245}
 }
 
 func (x *LookupDeviceAuthorizationResponse) GetClientId() string {
@@ -17029,7 +18325,7 @@ type ApproveDeviceAuthorizationRequest struct {
 
 func (x *ApproveDeviceAuthorizationRequest) Reset() {
 	*x = ApproveDeviceAuthorizationRequest{}
-	mi := &file_commodore_proto_msgTypes[226]
+	mi := &file_commodore_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17041,7 +18337,7 @@ func (x *ApproveDeviceAuthorizationRequest) String() string {
 func (*ApproveDeviceAuthorizationRequest) ProtoMessage() {}
 
 func (x *ApproveDeviceAuthorizationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[226]
+	mi := &file_commodore_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17054,7 +18350,7 @@ func (x *ApproveDeviceAuthorizationRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ApproveDeviceAuthorizationRequest.ProtoReflect.Descriptor instead.
 func (*ApproveDeviceAuthorizationRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{226}
+	return file_commodore_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *ApproveDeviceAuthorizationRequest) GetUserId() string {
@@ -17088,7 +18384,7 @@ type ApproveDeviceAuthorizationResponse struct {
 
 func (x *ApproveDeviceAuthorizationResponse) Reset() {
 	*x = ApproveDeviceAuthorizationResponse{}
-	mi := &file_commodore_proto_msgTypes[227]
+	mi := &file_commodore_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17100,7 +18396,7 @@ func (x *ApproveDeviceAuthorizationResponse) String() string {
 func (*ApproveDeviceAuthorizationResponse) ProtoMessage() {}
 
 func (x *ApproveDeviceAuthorizationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[227]
+	mi := &file_commodore_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17113,7 +18409,7 @@ func (x *ApproveDeviceAuthorizationResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ApproveDeviceAuthorizationResponse.ProtoReflect.Descriptor instead.
 func (*ApproveDeviceAuthorizationResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{227}
+	return file_commodore_proto_rawDescGZIP(), []int{247}
 }
 
 func (x *ApproveDeviceAuthorizationResponse) GetSuccess() bool {
@@ -17144,7 +18440,7 @@ type AdminSetUserActiveRequest struct {
 
 func (x *AdminSetUserActiveRequest) Reset() {
 	*x = AdminSetUserActiveRequest{}
-	mi := &file_commodore_proto_msgTypes[228]
+	mi := &file_commodore_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17156,7 +18452,7 @@ func (x *AdminSetUserActiveRequest) String() string {
 func (*AdminSetUserActiveRequest) ProtoMessage() {}
 
 func (x *AdminSetUserActiveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[228]
+	mi := &file_commodore_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17169,7 +18465,7 @@ func (x *AdminSetUserActiveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminSetUserActiveRequest.ProtoReflect.Descriptor instead.
 func (*AdminSetUserActiveRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{228}
+	return file_commodore_proto_rawDescGZIP(), []int{248}
 }
 
 func (x *AdminSetUserActiveRequest) GetTenantId() string {
@@ -17222,7 +18518,7 @@ type AdminSetUserActiveResponse struct {
 
 func (x *AdminSetUserActiveResponse) Reset() {
 	*x = AdminSetUserActiveResponse{}
-	mi := &file_commodore_proto_msgTypes[229]
+	mi := &file_commodore_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17234,7 +18530,7 @@ func (x *AdminSetUserActiveResponse) String() string {
 func (*AdminSetUserActiveResponse) ProtoMessage() {}
 
 func (x *AdminSetUserActiveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[229]
+	mi := &file_commodore_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17247,7 +18543,7 @@ func (x *AdminSetUserActiveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminSetUserActiveResponse.ProtoReflect.Descriptor instead.
 func (*AdminSetUserActiveResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{229}
+	return file_commodore_proto_rawDescGZIP(), []int{249}
 }
 
 func (x *AdminSetUserActiveResponse) GetUserId() string {
@@ -17304,7 +18600,7 @@ type AdminDeactivateTenantRequest struct {
 
 func (x *AdminDeactivateTenantRequest) Reset() {
 	*x = AdminDeactivateTenantRequest{}
-	mi := &file_commodore_proto_msgTypes[230]
+	mi := &file_commodore_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17316,7 +18612,7 @@ func (x *AdminDeactivateTenantRequest) String() string {
 func (*AdminDeactivateTenantRequest) ProtoMessage() {}
 
 func (x *AdminDeactivateTenantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[230]
+	mi := &file_commodore_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17329,7 +18625,7 @@ func (x *AdminDeactivateTenantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminDeactivateTenantRequest.ProtoReflect.Descriptor instead.
 func (*AdminDeactivateTenantRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{230}
+	return file_commodore_proto_rawDescGZIP(), []int{250}
 }
 
 func (x *AdminDeactivateTenantRequest) GetTenantId() string {
@@ -17365,7 +18661,7 @@ type AdminListAccountHistoryRequest struct {
 
 func (x *AdminListAccountHistoryRequest) Reset() {
 	*x = AdminListAccountHistoryRequest{}
-	mi := &file_commodore_proto_msgTypes[231]
+	mi := &file_commodore_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17377,7 +18673,7 @@ func (x *AdminListAccountHistoryRequest) String() string {
 func (*AdminListAccountHistoryRequest) ProtoMessage() {}
 
 func (x *AdminListAccountHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[231]
+	mi := &file_commodore_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17390,7 +18686,7 @@ func (x *AdminListAccountHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListAccountHistoryRequest.ProtoReflect.Descriptor instead.
 func (*AdminListAccountHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{231}
+	return file_commodore_proto_rawDescGZIP(), []int{251}
 }
 
 func (x *AdminListAccountHistoryRequest) GetTenantId() string {
@@ -17430,7 +18726,7 @@ type OperatorAccountAuditEntry struct {
 
 func (x *OperatorAccountAuditEntry) Reset() {
 	*x = OperatorAccountAuditEntry{}
-	mi := &file_commodore_proto_msgTypes[232]
+	mi := &file_commodore_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17442,7 +18738,7 @@ func (x *OperatorAccountAuditEntry) String() string {
 func (*OperatorAccountAuditEntry) ProtoMessage() {}
 
 func (x *OperatorAccountAuditEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[232]
+	mi := &file_commodore_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17455,7 +18751,7 @@ func (x *OperatorAccountAuditEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperatorAccountAuditEntry.ProtoReflect.Descriptor instead.
 func (*OperatorAccountAuditEntry) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{232}
+	return file_commodore_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *OperatorAccountAuditEntry) GetId() string {
@@ -17514,7 +18810,7 @@ type AdminListAccountHistoryResponse struct {
 
 func (x *AdminListAccountHistoryResponse) Reset() {
 	*x = AdminListAccountHistoryResponse{}
-	mi := &file_commodore_proto_msgTypes[233]
+	mi := &file_commodore_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17526,7 +18822,7 @@ func (x *AdminListAccountHistoryResponse) String() string {
 func (*AdminListAccountHistoryResponse) ProtoMessage() {}
 
 func (x *AdminListAccountHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[233]
+	mi := &file_commodore_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17539,7 +18835,7 @@ func (x *AdminListAccountHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListAccountHistoryResponse.ProtoReflect.Descriptor instead.
 func (*AdminListAccountHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{233}
+	return file_commodore_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *AdminListAccountHistoryResponse) GetEntries() []*OperatorAccountAuditEntry {
@@ -17579,7 +18875,7 @@ type AdminGetTenantAccountStateRequest struct {
 
 func (x *AdminGetTenantAccountStateRequest) Reset() {
 	*x = AdminGetTenantAccountStateRequest{}
-	mi := &file_commodore_proto_msgTypes[234]
+	mi := &file_commodore_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17591,7 +18887,7 @@ func (x *AdminGetTenantAccountStateRequest) String() string {
 func (*AdminGetTenantAccountStateRequest) ProtoMessage() {}
 
 func (x *AdminGetTenantAccountStateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[234]
+	mi := &file_commodore_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17604,7 +18900,7 @@ func (x *AdminGetTenantAccountStateRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use AdminGetTenantAccountStateRequest.ProtoReflect.Descriptor instead.
 func (*AdminGetTenantAccountStateRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{234}
+	return file_commodore_proto_rawDescGZIP(), []int{254}
 }
 
 func (x *AdminGetTenantAccountStateRequest) GetTenantId() string {
@@ -17641,7 +18937,7 @@ type TenantAccountState struct {
 
 func (x *TenantAccountState) Reset() {
 	*x = TenantAccountState{}
-	mi := &file_commodore_proto_msgTypes[235]
+	mi := &file_commodore_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17653,7 +18949,7 @@ func (x *TenantAccountState) String() string {
 func (*TenantAccountState) ProtoMessage() {}
 
 func (x *TenantAccountState) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[235]
+	mi := &file_commodore_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17666,7 +18962,7 @@ func (x *TenantAccountState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantAccountState.ProtoReflect.Descriptor instead.
 func (*TenantAccountState) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{235}
+	return file_commodore_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *TenantAccountState) GetTenantId() string {
@@ -17770,7 +19066,7 @@ type AdminSuspendTenantRequest struct {
 
 func (x *AdminSuspendTenantRequest) Reset() {
 	*x = AdminSuspendTenantRequest{}
-	mi := &file_commodore_proto_msgTypes[236]
+	mi := &file_commodore_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17782,7 +19078,7 @@ func (x *AdminSuspendTenantRequest) String() string {
 func (*AdminSuspendTenantRequest) ProtoMessage() {}
 
 func (x *AdminSuspendTenantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[236]
+	mi := &file_commodore_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17795,7 +19091,7 @@ func (x *AdminSuspendTenantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminSuspendTenantRequest.ProtoReflect.Descriptor instead.
 func (*AdminSuspendTenantRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{236}
+	return file_commodore_proto_rawDescGZIP(), []int{256}
 }
 
 func (x *AdminSuspendTenantRequest) GetTenantId() string {
@@ -17822,7 +19118,7 @@ type AdminUnsuspendTenantRequest struct {
 
 func (x *AdminUnsuspendTenantRequest) Reset() {
 	*x = AdminUnsuspendTenantRequest{}
-	mi := &file_commodore_proto_msgTypes[237]
+	mi := &file_commodore_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17834,7 +19130,7 @@ func (x *AdminUnsuspendTenantRequest) String() string {
 func (*AdminUnsuspendTenantRequest) ProtoMessage() {}
 
 func (x *AdminUnsuspendTenantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[237]
+	mi := &file_commodore_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17847,7 +19143,7 @@ func (x *AdminUnsuspendTenantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminUnsuspendTenantRequest.ProtoReflect.Descriptor instead.
 func (*AdminUnsuspendTenantRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{237}
+	return file_commodore_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *AdminUnsuspendTenantRequest) GetTenantId() string {
@@ -17878,7 +19174,7 @@ type AdminTenantSuspensionResponse struct {
 
 func (x *AdminTenantSuspensionResponse) Reset() {
 	*x = AdminTenantSuspensionResponse{}
-	mi := &file_commodore_proto_msgTypes[238]
+	mi := &file_commodore_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17890,7 +19186,7 @@ func (x *AdminTenantSuspensionResponse) String() string {
 func (*AdminTenantSuspensionResponse) ProtoMessage() {}
 
 func (x *AdminTenantSuspensionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[238]
+	mi := &file_commodore_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17903,7 +19199,7 @@ func (x *AdminTenantSuspensionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminTenantSuspensionResponse.ProtoReflect.Descriptor instead.
 func (*AdminTenantSuspensionResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{238}
+	return file_commodore_proto_rawDescGZIP(), []int{258}
 }
 
 func (x *AdminTenantSuspensionResponse) GetTenantId() string {
@@ -17952,7 +19248,7 @@ type AdminListTenantUsersRequest struct {
 
 func (x *AdminListTenantUsersRequest) Reset() {
 	*x = AdminListTenantUsersRequest{}
-	mi := &file_commodore_proto_msgTypes[239]
+	mi := &file_commodore_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17964,7 +19260,7 @@ func (x *AdminListTenantUsersRequest) String() string {
 func (*AdminListTenantUsersRequest) ProtoMessage() {}
 
 func (x *AdminListTenantUsersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[239]
+	mi := &file_commodore_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17977,7 +19273,7 @@ func (x *AdminListTenantUsersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListTenantUsersRequest.ProtoReflect.Descriptor instead.
 func (*AdminListTenantUsersRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{239}
+	return file_commodore_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *AdminListTenantUsersRequest) GetTenantId() string {
@@ -18014,7 +19310,7 @@ type TenantUserWallet struct {
 
 func (x *TenantUserWallet) Reset() {
 	*x = TenantUserWallet{}
-	mi := &file_commodore_proto_msgTypes[240]
+	mi := &file_commodore_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18026,7 +19322,7 @@ func (x *TenantUserWallet) String() string {
 func (*TenantUserWallet) ProtoMessage() {}
 
 func (x *TenantUserWallet) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[240]
+	mi := &file_commodore_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18039,7 +19335,7 @@ func (x *TenantUserWallet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantUserWallet.ProtoReflect.Descriptor instead.
 func (*TenantUserWallet) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{240}
+	return file_commodore_proto_rawDescGZIP(), []int{260}
 }
 
 func (x *TenantUserWallet) GetChainType() string {
@@ -18089,7 +19385,7 @@ type TenantUserEntry struct {
 
 func (x *TenantUserEntry) Reset() {
 	*x = TenantUserEntry{}
-	mi := &file_commodore_proto_msgTypes[241]
+	mi := &file_commodore_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18101,7 +19397,7 @@ func (x *TenantUserEntry) String() string {
 func (*TenantUserEntry) ProtoMessage() {}
 
 func (x *TenantUserEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[241]
+	mi := &file_commodore_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18114,7 +19410,7 @@ func (x *TenantUserEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantUserEntry.ProtoReflect.Descriptor instead.
 func (*TenantUserEntry) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{241}
+	return file_commodore_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *TenantUserEntry) GetUserId() string {
@@ -18199,7 +19495,7 @@ type AdminListTenantUsersResponse struct {
 
 func (x *AdminListTenantUsersResponse) Reset() {
 	*x = AdminListTenantUsersResponse{}
-	mi := &file_commodore_proto_msgTypes[242]
+	mi := &file_commodore_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18211,7 +19507,7 @@ func (x *AdminListTenantUsersResponse) String() string {
 func (*AdminListTenantUsersResponse) ProtoMessage() {}
 
 func (x *AdminListTenantUsersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[242]
+	mi := &file_commodore_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18224,7 +19520,7 @@ func (x *AdminListTenantUsersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListTenantUsersResponse.ProtoReflect.Descriptor instead.
 func (*AdminListTenantUsersResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{242}
+	return file_commodore_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *AdminListTenantUsersResponse) GetTenantId() string {
@@ -18268,7 +19564,7 @@ type PendingIngestStop struct {
 
 func (x *PendingIngestStop) Reset() {
 	*x = PendingIngestStop{}
-	mi := &file_commodore_proto_msgTypes[243]
+	mi := &file_commodore_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18280,7 +19576,7 @@ func (x *PendingIngestStop) String() string {
 func (*PendingIngestStop) ProtoMessage() {}
 
 func (x *PendingIngestStop) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[243]
+	mi := &file_commodore_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18293,7 +19589,7 @@ func (x *PendingIngestStop) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PendingIngestStop.ProtoReflect.Descriptor instead.
 func (*PendingIngestStop) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{243}
+	return file_commodore_proto_rawDescGZIP(), []int{263}
 }
 
 func (x *PendingIngestStop) GetTargetKind() string {
@@ -18370,7 +19666,7 @@ type AdminRetireIngestCellRequest struct {
 
 func (x *AdminRetireIngestCellRequest) Reset() {
 	*x = AdminRetireIngestCellRequest{}
-	mi := &file_commodore_proto_msgTypes[244]
+	mi := &file_commodore_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18382,7 +19678,7 @@ func (x *AdminRetireIngestCellRequest) String() string {
 func (*AdminRetireIngestCellRequest) ProtoMessage() {}
 
 func (x *AdminRetireIngestCellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[244]
+	mi := &file_commodore_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18395,7 +19691,7 @@ func (x *AdminRetireIngestCellRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRetireIngestCellRequest.ProtoReflect.Descriptor instead.
 func (*AdminRetireIngestCellRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{244}
+	return file_commodore_proto_rawDescGZIP(), []int{264}
 }
 
 func (x *AdminRetireIngestCellRequest) GetClusterId() string {
@@ -18429,7 +19725,7 @@ type AdminRetireIngestCellResponse struct {
 
 func (x *AdminRetireIngestCellResponse) Reset() {
 	*x = AdminRetireIngestCellResponse{}
-	mi := &file_commodore_proto_msgTypes[245]
+	mi := &file_commodore_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18441,7 +19737,7 @@ func (x *AdminRetireIngestCellResponse) String() string {
 func (*AdminRetireIngestCellResponse) ProtoMessage() {}
 
 func (x *AdminRetireIngestCellResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[245]
+	mi := &file_commodore_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18454,7 +19750,7 @@ func (x *AdminRetireIngestCellResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRetireIngestCellResponse.ProtoReflect.Descriptor instead.
 func (*AdminRetireIngestCellResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{245}
+	return file_commodore_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *AdminRetireIngestCellResponse) GetClusterId() string {
@@ -18510,7 +19806,7 @@ type AdminUnretireIngestCellRequest struct {
 
 func (x *AdminUnretireIngestCellRequest) Reset() {
 	*x = AdminUnretireIngestCellRequest{}
-	mi := &file_commodore_proto_msgTypes[246]
+	mi := &file_commodore_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18522,7 +19818,7 @@ func (x *AdminUnretireIngestCellRequest) String() string {
 func (*AdminUnretireIngestCellRequest) ProtoMessage() {}
 
 func (x *AdminUnretireIngestCellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[246]
+	mi := &file_commodore_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18535,7 +19831,7 @@ func (x *AdminUnretireIngestCellRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminUnretireIngestCellRequest.ProtoReflect.Descriptor instead.
 func (*AdminUnretireIngestCellRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{246}
+	return file_commodore_proto_rawDescGZIP(), []int{266}
 }
 
 func (x *AdminUnretireIngestCellRequest) GetClusterId() string {
@@ -18566,7 +19862,7 @@ type AdminUnretireIngestCellResponse struct {
 
 func (x *AdminUnretireIngestCellResponse) Reset() {
 	*x = AdminUnretireIngestCellResponse{}
-	mi := &file_commodore_proto_msgTypes[247]
+	mi := &file_commodore_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18578,7 +19874,7 @@ func (x *AdminUnretireIngestCellResponse) String() string {
 func (*AdminUnretireIngestCellResponse) ProtoMessage() {}
 
 func (x *AdminUnretireIngestCellResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[247]
+	mi := &file_commodore_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18591,7 +19887,7 @@ func (x *AdminUnretireIngestCellResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminUnretireIngestCellResponse.ProtoReflect.Descriptor instead.
 func (*AdminUnretireIngestCellResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{247}
+	return file_commodore_proto_rawDescGZIP(), []int{267}
 }
 
 func (x *AdminUnretireIngestCellResponse) GetClusterId() string {
@@ -18639,7 +19935,7 @@ type AdminListTenantMediaCatalogRequest struct {
 
 func (x *AdminListTenantMediaCatalogRequest) Reset() {
 	*x = AdminListTenantMediaCatalogRequest{}
-	mi := &file_commodore_proto_msgTypes[248]
+	mi := &file_commodore_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18651,7 +19947,7 @@ func (x *AdminListTenantMediaCatalogRequest) String() string {
 func (*AdminListTenantMediaCatalogRequest) ProtoMessage() {}
 
 func (x *AdminListTenantMediaCatalogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[248]
+	mi := &file_commodore_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18664,7 +19960,7 @@ func (x *AdminListTenantMediaCatalogRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use AdminListTenantMediaCatalogRequest.ProtoReflect.Descriptor instead.
 func (*AdminListTenantMediaCatalogRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{248}
+	return file_commodore_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *AdminListTenantMediaCatalogRequest) GetTenantId() string {
@@ -18694,7 +19990,7 @@ type TenantMediaCatalogEntry struct {
 
 func (x *TenantMediaCatalogEntry) Reset() {
 	*x = TenantMediaCatalogEntry{}
-	mi := &file_commodore_proto_msgTypes[249]
+	mi := &file_commodore_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18706,7 +20002,7 @@ func (x *TenantMediaCatalogEntry) String() string {
 func (*TenantMediaCatalogEntry) ProtoMessage() {}
 
 func (x *TenantMediaCatalogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[249]
+	mi := &file_commodore_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18719,7 +20015,7 @@ func (x *TenantMediaCatalogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantMediaCatalogEntry.ProtoReflect.Descriptor instead.
 func (*TenantMediaCatalogEntry) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{249}
+	return file_commodore_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *TenantMediaCatalogEntry) GetArtifactHash() string {
@@ -18767,7 +20063,7 @@ type AdminListTenantMediaCatalogResponse struct {
 
 func (x *AdminListTenantMediaCatalogResponse) Reset() {
 	*x = AdminListTenantMediaCatalogResponse{}
-	mi := &file_commodore_proto_msgTypes[250]
+	mi := &file_commodore_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18779,7 +20075,7 @@ func (x *AdminListTenantMediaCatalogResponse) String() string {
 func (*AdminListTenantMediaCatalogResponse) ProtoMessage() {}
 
 func (x *AdminListTenantMediaCatalogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[250]
+	mi := &file_commodore_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18792,7 +20088,7 @@ func (x *AdminListTenantMediaCatalogResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use AdminListTenantMediaCatalogResponse.ProtoReflect.Descriptor instead.
 func (*AdminListTenantMediaCatalogResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{250}
+	return file_commodore_proto_rawDescGZIP(), []int{270}
 }
 
 func (x *AdminListTenantMediaCatalogResponse) GetEntries() []*TenantMediaCatalogEntry {
@@ -18818,7 +20114,7 @@ type AdminResolveAssetRequest struct {
 
 func (x *AdminResolveAssetRequest) Reset() {
 	*x = AdminResolveAssetRequest{}
-	mi := &file_commodore_proto_msgTypes[251]
+	mi := &file_commodore_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18830,7 +20126,7 @@ func (x *AdminResolveAssetRequest) String() string {
 func (*AdminResolveAssetRequest) ProtoMessage() {}
 
 func (x *AdminResolveAssetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[251]
+	mi := &file_commodore_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18843,7 +20139,7 @@ func (x *AdminResolveAssetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminResolveAssetRequest.ProtoReflect.Descriptor instead.
 func (*AdminResolveAssetRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{251}
+	return file_commodore_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *AdminResolveAssetRequest) GetIdentifier() string {
@@ -18868,7 +20164,7 @@ type AdminResolveAssetResponse struct {
 
 func (x *AdminResolveAssetResponse) Reset() {
 	*x = AdminResolveAssetResponse{}
-	mi := &file_commodore_proto_msgTypes[252]
+	mi := &file_commodore_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18880,7 +20176,7 @@ func (x *AdminResolveAssetResponse) String() string {
 func (*AdminResolveAssetResponse) ProtoMessage() {}
 
 func (x *AdminResolveAssetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[252]
+	mi := &file_commodore_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18893,7 +20189,7 @@ func (x *AdminResolveAssetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminResolveAssetResponse.ProtoReflect.Descriptor instead.
 func (*AdminResolveAssetResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{252}
+	return file_commodore_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *AdminResolveAssetResponse) GetTenantId() string {
@@ -18956,7 +20252,7 @@ type AdminRecordDiagnosticReadRequest struct {
 
 func (x *AdminRecordDiagnosticReadRequest) Reset() {
 	*x = AdminRecordDiagnosticReadRequest{}
-	mi := &file_commodore_proto_msgTypes[253]
+	mi := &file_commodore_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18968,7 +20264,7 @@ func (x *AdminRecordDiagnosticReadRequest) String() string {
 func (*AdminRecordDiagnosticReadRequest) ProtoMessage() {}
 
 func (x *AdminRecordDiagnosticReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[253]
+	mi := &file_commodore_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18981,7 +20277,7 @@ func (x *AdminRecordDiagnosticReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRecordDiagnosticReadRequest.ProtoReflect.Descriptor instead.
 func (*AdminRecordDiagnosticReadRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{253}
+	return file_commodore_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *AdminRecordDiagnosticReadRequest) GetKind() string {
@@ -19017,7 +20313,7 @@ type AdminListTenantStreamsRequest struct {
 
 func (x *AdminListTenantStreamsRequest) Reset() {
 	*x = AdminListTenantStreamsRequest{}
-	mi := &file_commodore_proto_msgTypes[254]
+	mi := &file_commodore_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19029,7 +20325,7 @@ func (x *AdminListTenantStreamsRequest) String() string {
 func (*AdminListTenantStreamsRequest) ProtoMessage() {}
 
 func (x *AdminListTenantStreamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[254]
+	mi := &file_commodore_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19042,7 +20338,7 @@ func (x *AdminListTenantStreamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListTenantStreamsRequest.ProtoReflect.Descriptor instead.
 func (*AdminListTenantStreamsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{254}
+	return file_commodore_proto_rawDescGZIP(), []int{274}
 }
 
 func (x *AdminListTenantStreamsRequest) GetTenantId() string {
@@ -19089,7 +20385,7 @@ type TenantStreamEntry struct {
 
 func (x *TenantStreamEntry) Reset() {
 	*x = TenantStreamEntry{}
-	mi := &file_commodore_proto_msgTypes[255]
+	mi := &file_commodore_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19101,7 +20397,7 @@ func (x *TenantStreamEntry) String() string {
 func (*TenantStreamEntry) ProtoMessage() {}
 
 func (x *TenantStreamEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[255]
+	mi := &file_commodore_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19114,7 +20410,7 @@ func (x *TenantStreamEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantStreamEntry.ProtoReflect.Descriptor instead.
 func (*TenantStreamEntry) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{255}
+	return file_commodore_proto_rawDescGZIP(), []int{275}
 }
 
 func (x *TenantStreamEntry) GetStreamId() string {
@@ -19219,7 +20515,7 @@ type AdminListTenantStreamsResponse struct {
 
 func (x *AdminListTenantStreamsResponse) Reset() {
 	*x = AdminListTenantStreamsResponse{}
-	mi := &file_commodore_proto_msgTypes[256]
+	mi := &file_commodore_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19231,7 +20527,7 @@ func (x *AdminListTenantStreamsResponse) String() string {
 func (*AdminListTenantStreamsResponse) ProtoMessage() {}
 
 func (x *AdminListTenantStreamsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[256]
+	mi := &file_commodore_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19244,7 +20540,7 @@ func (x *AdminListTenantStreamsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListTenantStreamsResponse.ProtoReflect.Descriptor instead.
 func (*AdminListTenantStreamsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{256}
+	return file_commodore_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *AdminListTenantStreamsResponse) GetTenantId() string {
@@ -19279,7 +20575,7 @@ type AdminGetTenantInventoryRequest struct {
 
 func (x *AdminGetTenantInventoryRequest) Reset() {
 	*x = AdminGetTenantInventoryRequest{}
-	mi := &file_commodore_proto_msgTypes[257]
+	mi := &file_commodore_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19291,7 +20587,7 @@ func (x *AdminGetTenantInventoryRequest) String() string {
 func (*AdminGetTenantInventoryRequest) ProtoMessage() {}
 
 func (x *AdminGetTenantInventoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[257]
+	mi := &file_commodore_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19304,7 +20600,7 @@ func (x *AdminGetTenantInventoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminGetTenantInventoryRequest.ProtoReflect.Descriptor instead.
 func (*AdminGetTenantInventoryRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{257}
+	return file_commodore_proto_rawDescGZIP(), []int{277}
 }
 
 func (x *AdminGetTenantInventoryRequest) GetTenantId() string {
@@ -19343,7 +20639,7 @@ type TenantEndpoint struct {
 
 func (x *TenantEndpoint) Reset() {
 	*x = TenantEndpoint{}
-	mi := &file_commodore_proto_msgTypes[258]
+	mi := &file_commodore_proto_msgTypes[278]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19355,7 +20651,7 @@ func (x *TenantEndpoint) String() string {
 func (*TenantEndpoint) ProtoMessage() {}
 
 func (x *TenantEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[258]
+	mi := &file_commodore_proto_msgTypes[278]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19368,7 +20664,7 @@ func (x *TenantEndpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantEndpoint.ProtoReflect.Descriptor instead.
 func (*TenantEndpoint) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{258}
+	return file_commodore_proto_rawDescGZIP(), []int{278}
 }
 
 func (x *TenantEndpoint) GetKind() string {
@@ -19461,7 +20757,7 @@ type TenantArtifactTotals struct {
 
 func (x *TenantArtifactTotals) Reset() {
 	*x = TenantArtifactTotals{}
-	mi := &file_commodore_proto_msgTypes[259]
+	mi := &file_commodore_proto_msgTypes[279]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19473,7 +20769,7 @@ func (x *TenantArtifactTotals) String() string {
 func (*TenantArtifactTotals) ProtoMessage() {}
 
 func (x *TenantArtifactTotals) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[259]
+	mi := &file_commodore_proto_msgTypes[279]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19486,7 +20782,7 @@ func (x *TenantArtifactTotals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantArtifactTotals.ProtoReflect.Descriptor instead.
 func (*TenantArtifactTotals) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{259}
+	return file_commodore_proto_rawDescGZIP(), []int{279}
 }
 
 func (x *TenantArtifactTotals) GetKind() string {
@@ -19529,7 +20825,7 @@ type AdminGetTenantInventoryResponse struct {
 
 func (x *AdminGetTenantInventoryResponse) Reset() {
 	*x = AdminGetTenantInventoryResponse{}
-	mi := &file_commodore_proto_msgTypes[260]
+	mi := &file_commodore_proto_msgTypes[280]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19541,7 +20837,7 @@ func (x *AdminGetTenantInventoryResponse) String() string {
 func (*AdminGetTenantInventoryResponse) ProtoMessage() {}
 
 func (x *AdminGetTenantInventoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[260]
+	mi := &file_commodore_proto_msgTypes[280]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19554,7 +20850,7 @@ func (x *AdminGetTenantInventoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminGetTenantInventoryResponse.ProtoReflect.Descriptor instead.
 func (*AdminGetTenantInventoryResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{260}
+	return file_commodore_proto_rawDescGZIP(), []int{280}
 }
 
 func (x *AdminGetTenantInventoryResponse) GetTenantId() string {
@@ -19594,7 +20890,7 @@ type DiagnoseStreamRequest struct {
 
 func (x *DiagnoseStreamRequest) Reset() {
 	*x = DiagnoseStreamRequest{}
-	mi := &file_commodore_proto_msgTypes[261]
+	mi := &file_commodore_proto_msgTypes[281]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19606,7 +20902,7 @@ func (x *DiagnoseStreamRequest) String() string {
 func (*DiagnoseStreamRequest) ProtoMessage() {}
 
 func (x *DiagnoseStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[261]
+	mi := &file_commodore_proto_msgTypes[281]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19619,7 +20915,7 @@ func (x *DiagnoseStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseStreamRequest.ProtoReflect.Descriptor instead.
 func (*DiagnoseStreamRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{261}
+	return file_commodore_proto_rawDescGZIP(), []int{281}
 }
 
 func (x *DiagnoseStreamRequest) GetIdentifier() string {
@@ -19651,7 +20947,7 @@ type DiagnoseStreamResponse struct {
 
 func (x *DiagnoseStreamResponse) Reset() {
 	*x = DiagnoseStreamResponse{}
-	mi := &file_commodore_proto_msgTypes[262]
+	mi := &file_commodore_proto_msgTypes[282]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19663,7 +20959,7 @@ func (x *DiagnoseStreamResponse) String() string {
 func (*DiagnoseStreamResponse) ProtoMessage() {}
 
 func (x *DiagnoseStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[262]
+	mi := &file_commodore_proto_msgTypes[282]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19676,7 +20972,7 @@ func (x *DiagnoseStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseStreamResponse.ProtoReflect.Descriptor instead.
 func (*DiagnoseStreamResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{262}
+	return file_commodore_proto_rawDescGZIP(), []int{282}
 }
 
 func (x *DiagnoseStreamResponse) GetTenantId() string {
@@ -19792,7 +21088,7 @@ type StreamAuthorityDiagnosis struct {
 
 func (x *StreamAuthorityDiagnosis) Reset() {
 	*x = StreamAuthorityDiagnosis{}
-	mi := &file_commodore_proto_msgTypes[263]
+	mi := &file_commodore_proto_msgTypes[283]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19804,7 +21100,7 @@ func (x *StreamAuthorityDiagnosis) String() string {
 func (*StreamAuthorityDiagnosis) ProtoMessage() {}
 
 func (x *StreamAuthorityDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[263]
+	mi := &file_commodore_proto_msgTypes[283]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19817,7 +21113,7 @@ func (x *StreamAuthorityDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamAuthorityDiagnosis.ProtoReflect.Descriptor instead.
 func (*StreamAuthorityDiagnosis) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{263}
+	return file_commodore_proto_rawDescGZIP(), []int{283}
 }
 
 func (x *StreamAuthorityDiagnosis) GetKind() string {
@@ -19882,7 +21178,7 @@ type StreamPushDiagnosis struct {
 
 func (x *StreamPushDiagnosis) Reset() {
 	*x = StreamPushDiagnosis{}
-	mi := &file_commodore_proto_msgTypes[264]
+	mi := &file_commodore_proto_msgTypes[284]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19894,7 +21190,7 @@ func (x *StreamPushDiagnosis) String() string {
 func (*StreamPushDiagnosis) ProtoMessage() {}
 
 func (x *StreamPushDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[264]
+	mi := &file_commodore_proto_msgTypes[284]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19907,7 +21203,7 @@ func (x *StreamPushDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamPushDiagnosis.ProtoReflect.Descriptor instead.
 func (*StreamPushDiagnosis) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{264}
+	return file_commodore_proto_rawDescGZIP(), []int{284}
 }
 
 func (x *StreamPushDiagnosis) GetId() string {
@@ -19954,7 +21250,7 @@ type GetTranscodeLadderPolicyRequest struct {
 
 func (x *GetTranscodeLadderPolicyRequest) Reset() {
 	*x = GetTranscodeLadderPolicyRequest{}
-	mi := &file_commodore_proto_msgTypes[265]
+	mi := &file_commodore_proto_msgTypes[285]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19966,7 +21262,7 @@ func (x *GetTranscodeLadderPolicyRequest) String() string {
 func (*GetTranscodeLadderPolicyRequest) ProtoMessage() {}
 
 func (x *GetTranscodeLadderPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[265]
+	mi := &file_commodore_proto_msgTypes[285]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19979,7 +21275,7 @@ func (x *GetTranscodeLadderPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTranscodeLadderPolicyRequest.ProtoReflect.Descriptor instead.
 func (*GetTranscodeLadderPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{265}
+	return file_commodore_proto_rawDescGZIP(), []int{285}
 }
 
 func (x *GetTranscodeLadderPolicyRequest) GetTenantId() string {
@@ -19999,7 +21295,7 @@ type SetTenantTranscodeLadderRequest struct {
 
 func (x *SetTenantTranscodeLadderRequest) Reset() {
 	*x = SetTenantTranscodeLadderRequest{}
-	mi := &file_commodore_proto_msgTypes[266]
+	mi := &file_commodore_proto_msgTypes[286]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20011,7 +21307,7 @@ func (x *SetTenantTranscodeLadderRequest) String() string {
 func (*SetTenantTranscodeLadderRequest) ProtoMessage() {}
 
 func (x *SetTenantTranscodeLadderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[266]
+	mi := &file_commodore_proto_msgTypes[286]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20024,7 +21320,7 @@ func (x *SetTenantTranscodeLadderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTenantTranscodeLadderRequest.ProtoReflect.Descriptor instead.
 func (*SetTenantTranscodeLadderRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{266}
+	return file_commodore_proto_rawDescGZIP(), []int{286}
 }
 
 func (x *SetTenantTranscodeLadderRequest) GetTenantId() string {
@@ -20053,7 +21349,7 @@ type TranscodeLadderOption struct {
 
 func (x *TranscodeLadderOption) Reset() {
 	*x = TranscodeLadderOption{}
-	mi := &file_commodore_proto_msgTypes[267]
+	mi := &file_commodore_proto_msgTypes[287]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20065,7 +21361,7 @@ func (x *TranscodeLadderOption) String() string {
 func (*TranscodeLadderOption) ProtoMessage() {}
 
 func (x *TranscodeLadderOption) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[267]
+	mi := &file_commodore_proto_msgTypes[287]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20078,7 +21374,7 @@ func (x *TranscodeLadderOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscodeLadderOption.ProtoReflect.Descriptor instead.
 func (*TranscodeLadderOption) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{267}
+	return file_commodore_proto_rawDescGZIP(), []int{287}
 }
 
 func (x *TranscodeLadderOption) GetName() string {
@@ -20121,7 +21417,7 @@ type TranscodeLadderPolicy struct {
 
 func (x *TranscodeLadderPolicy) Reset() {
 	*x = TranscodeLadderPolicy{}
-	mi := &file_commodore_proto_msgTypes[268]
+	mi := &file_commodore_proto_msgTypes[288]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20133,7 +21429,7 @@ func (x *TranscodeLadderPolicy) String() string {
 func (*TranscodeLadderPolicy) ProtoMessage() {}
 
 func (x *TranscodeLadderPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[268]
+	mi := &file_commodore_proto_msgTypes[288]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20146,7 +21442,7 @@ func (x *TranscodeLadderPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscodeLadderPolicy.ProtoReflect.Descriptor instead.
 func (*TranscodeLadderPolicy) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{268}
+	return file_commodore_proto_rawDescGZIP(), []int{288}
 }
 
 func (x *TranscodeLadderPolicy) GetLadders() []*TranscodeLadderOption {
@@ -20187,7 +21483,7 @@ type SetVodOriginalPolicyRequest struct {
 
 func (x *SetVodOriginalPolicyRequest) Reset() {
 	*x = SetVodOriginalPolicyRequest{}
-	mi := &file_commodore_proto_msgTypes[269]
+	mi := &file_commodore_proto_msgTypes[289]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20199,7 +21495,7 @@ func (x *SetVodOriginalPolicyRequest) String() string {
 func (*SetVodOriginalPolicyRequest) ProtoMessage() {}
 
 func (x *SetVodOriginalPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[269]
+	mi := &file_commodore_proto_msgTypes[289]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20212,7 +21508,7 @@ func (x *SetVodOriginalPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetVodOriginalPolicyRequest.ProtoReflect.Descriptor instead.
 func (*SetVodOriginalPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{269}
+	return file_commodore_proto_rawDescGZIP(), []int{289}
 }
 
 func (x *SetVodOriginalPolicyRequest) GetTenantId() string {
@@ -20240,7 +21536,7 @@ type ListStreamArtifactsRequest struct {
 
 func (x *ListStreamArtifactsRequest) Reset() {
 	*x = ListStreamArtifactsRequest{}
-	mi := &file_commodore_proto_msgTypes[270]
+	mi := &file_commodore_proto_msgTypes[290]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20252,7 +21548,7 @@ func (x *ListStreamArtifactsRequest) String() string {
 func (*ListStreamArtifactsRequest) ProtoMessage() {}
 
 func (x *ListStreamArtifactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[270]
+	mi := &file_commodore_proto_msgTypes[290]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20265,7 +21561,7 @@ func (x *ListStreamArtifactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamArtifactsRequest.ProtoReflect.Descriptor instead.
 func (*ListStreamArtifactsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{270}
+	return file_commodore_proto_rawDescGZIP(), []int{290}
 }
 
 func (x *ListStreamArtifactsRequest) GetStreamId() string {
@@ -20299,7 +21595,7 @@ type ListStreamArtifactsResponse struct {
 
 func (x *ListStreamArtifactsResponse) Reset() {
 	*x = ListStreamArtifactsResponse{}
-	mi := &file_commodore_proto_msgTypes[271]
+	mi := &file_commodore_proto_msgTypes[291]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20311,7 +21607,7 @@ func (x *ListStreamArtifactsResponse) String() string {
 func (*ListStreamArtifactsResponse) ProtoMessage() {}
 
 func (x *ListStreamArtifactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[271]
+	mi := &file_commodore_proto_msgTypes[291]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20324,7 +21620,7 @@ func (x *ListStreamArtifactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamArtifactsResponse.ProtoReflect.Descriptor instead.
 func (*ListStreamArtifactsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{271}
+	return file_commodore_proto_rawDescGZIP(), []int{291}
 }
 
 func (x *ListStreamArtifactsResponse) GetArtifacts() []*StorageArtifactInfo {
@@ -20350,7 +21646,7 @@ type GetDVRRecordingRequest struct {
 
 func (x *GetDVRRecordingRequest) Reset() {
 	*x = GetDVRRecordingRequest{}
-	mi := &file_commodore_proto_msgTypes[272]
+	mi := &file_commodore_proto_msgTypes[292]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20362,7 +21658,7 @@ func (x *GetDVRRecordingRequest) String() string {
 func (*GetDVRRecordingRequest) ProtoMessage() {}
 
 func (x *GetDVRRecordingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[272]
+	mi := &file_commodore_proto_msgTypes[292]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20375,7 +21671,7 @@ func (x *GetDVRRecordingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDVRRecordingRequest.ProtoReflect.Descriptor instead.
 func (*GetDVRRecordingRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{272}
+	return file_commodore_proto_rawDescGZIP(), []int{292}
 }
 
 func (x *GetDVRRecordingRequest) GetId() string {
@@ -20394,7 +21690,7 @@ type DisconnectIngestRequest struct {
 
 func (x *DisconnectIngestRequest) Reset() {
 	*x = DisconnectIngestRequest{}
-	mi := &file_commodore_proto_msgTypes[273]
+	mi := &file_commodore_proto_msgTypes[293]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20406,7 +21702,7 @@ func (x *DisconnectIngestRequest) String() string {
 func (*DisconnectIngestRequest) ProtoMessage() {}
 
 func (x *DisconnectIngestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[273]
+	mi := &file_commodore_proto_msgTypes[293]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20419,7 +21715,7 @@ func (x *DisconnectIngestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisconnectIngestRequest.ProtoReflect.Descriptor instead.
 func (*DisconnectIngestRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{273}
+	return file_commodore_proto_rawDescGZIP(), []int{293}
 }
 
 func (x *DisconnectIngestRequest) GetStreamId() string {
@@ -20439,7 +21735,7 @@ type DisconnectIngestResponse struct {
 
 func (x *DisconnectIngestResponse) Reset() {
 	*x = DisconnectIngestResponse{}
-	mi := &file_commodore_proto_msgTypes[274]
+	mi := &file_commodore_proto_msgTypes[294]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20451,7 +21747,7 @@ func (x *DisconnectIngestResponse) String() string {
 func (*DisconnectIngestResponse) ProtoMessage() {}
 
 func (x *DisconnectIngestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[274]
+	mi := &file_commodore_proto_msgTypes[294]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20464,7 +21760,7 @@ func (x *DisconnectIngestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisconnectIngestResponse.ProtoReflect.Descriptor instead.
 func (*DisconnectIngestResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{274}
+	return file_commodore_proto_rawDescGZIP(), []int{294}
 }
 
 func (x *DisconnectIngestResponse) GetStreamId() string {
@@ -20499,7 +21795,41 @@ const file_commodore_proto_rawDesc = "" +
 	"playbackId\x127\n" +
 	"\tendpoints\x18\x05 \x03(\v2\x19.commodore.TenantEndpointR\tendpoints\"Y\n" +
 	"\x1eGetStreamAbuseContextsResponse\x127\n" +
-	"\astreams\x18\x01 \x03(\v2\x1d.commodore.StreamAbuseContextR\astreams\"e\n" +
+	"\astreams\x18\x01 \x03(\v2\x1d.commodore.StreamAbuseContextR\astreams\"\xac\x02\n" +
+	"\x0eBlocklistEntry\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\n" +
+	"entry_type\x18\x02 \x01(\tR\tentryType\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\tR\x05value\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x1d\n" +
+	"\n" +
+	"created_by\x18\x05 \x01(\tR\tcreatedBy\x129\n" +
+	"\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"expires_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12(\n" +
+	"\x10source_tenant_id\x18\b \x01(\tR\x0esourceTenantId\"?\n" +
+	"\x1cListEnforcedBlocklistRequest\x12\x1f\n" +
+	"\ventry_types\x18\x01 \x03(\tR\n" +
+	"entryTypes\"]\n" +
+	"\x16EnforcedBlocklistEntry\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
+	"\n" +
+	"entry_type\x18\x02 \x01(\tR\tentryType\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\tR\x05value\"\\\n" +
+	"\x1dListEnforcedBlocklistResponse\x12;\n" +
+	"\aentries\x18\x01 \x03(\v2!.commodore.EnforcedBlocklistEntryR\aentries\"L\n" +
+	"\x15CheckBlocklistRequest\x12\x1d\n" +
+	"\n" +
+	"entry_type\x18\x01 \x01(\tR\tentryType\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"M\n" +
+	"\x16CheckBlocklistResponse\x12\x18\n" +
+	"\ablocked\x18\x01 \x01(\bR\ablocked\x12\x19\n" +
+	"\bentry_id\x18\x02 \x01(\tR\aentryId\"\x1e\n" +
+	"\x1cListWithheldAssetKeysRequest\">\n" +
+	"\x1dListWithheldAssetKeysResponse\x12\x1d\n" +
+	"\n" +
+	"asset_keys\x18\x01 \x03(\tR\tassetKeys\"e\n" +
 	")ReportMediaCellPlacementCapabilityRequest\x12&\n" +
 	"\x0fcontrol_cell_id\x18\x01 \x01(\tR\rcontrolCellIdJ\x04\b\x02\x10\x03R\n" +
 	"capability\"\xa9\x01\n" +
@@ -21294,7 +22624,83 @@ const file_commodore_proto_rawDesc = "" +
 	"\tlast_name\x18\x05 \x01(\tR\blastName\x12\x12\n" +
 	"\x04role\x18\x06 \x01(\tR\x04role\"A\n" +
 	"\x1aCreateUserInTenantResponse\x12#\n" +
-	"\x04user\x18\x01 \x01(\v2\x0f.commodore.UserR\x04user\"5\n" +
+	"\x04user\x18\x01 \x01(\v2\x0f.commodore.UserR\x04user\"\xd1\x01\n" +
+	"\x1dAdminAddBlocklistEntryRequest\x12\x1d\n" +
+	"\n" +
+	"entry_type\x18\x01 \x01(\tR\tentryType\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x129\n" +
+	"\n" +
+	"expires_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12(\n" +
+	"\x10source_tenant_id\x18\x05 \x01(\tR\x0esourceTenantId\"k\n" +
+	"\x1eAdminAddBlocklistEntryResponse\x12/\n" +
+	"\x05entry\x18\x01 \x01(\v2\x19.commodore.BlocklistEntryR\x05entry\x12\x18\n" +
+	"\acreated\x18\x02 \x01(\bR\acreated\"\x98\x01\n" +
+	" AdminListBlocklistEntriesRequest\x12\x1d\n" +
+	"\n" +
+	"entry_type\x18\x01 \x01(\tR\tentryType\x12'\n" +
+	"\x0finclude_expired\x18\x02 \x01(\bR\x0eincludeExpired\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\x12\x16\n" +
+	"\x06before\x18\x04 \x01(\tR\x06before\"\x94\x01\n" +
+	"!AdminListBlocklistEntriesResponse\x123\n" +
+	"\aentries\x18\x01 \x03(\v2\x19.commodore.BlocklistEntryR\aentries\x12\x1f\n" +
+	"\vnext_cursor\x18\x02 \x01(\tR\n" +
+	"nextCursor\x12\x19\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"J\n" +
+	" AdminRemoveBlocklistEntryRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"T\n" +
+	"!AdminRemoveBlocklistEntryResponse\x12/\n" +
+	"\x05entry\x18\x01 \x01(\v2\x19.commodore.BlocklistEntryR\x05entry\"\x8a\x01\n" +
+	"\"AdminBlockTenantIdentifiersRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12/\n" +
+	"\x13publisher_addresses\x18\x03 \x03(\tR\x12publisherAddresses\"\xa7\x01\n" +
+	"#AdminBlockTenantIdentifiersResponse\x12/\n" +
+	"\x05added\x18\x01 \x03(\v2\x19.commodore.BlocklistEntryR\x05added\x125\n" +
+	"\bexisting\x18\x02 \x03(\v2\x19.commodore.BlocklistEntryR\bexisting\x12\x18\n" +
+	"\askipped\x18\x03 \x03(\tR\askipped\"N\n" +
+	"\x1cAdminStreamModerationRequest\x12\x16\n" +
+	"\x06stream\x18\x01 \x01(\tR\x06stream\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xe2\x01\n" +
+	"\x1dAdminStreamModerationResponse\x12\x1b\n" +
+	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x1b\n" +
+	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x1f\n" +
+	"\vplayback_id\x18\x03 \x01(\tR\n" +
+	"playbackId\x12\x18\n" +
+	"\ablocked\x18\x04 \x01(\bR\ablocked\x12\x18\n" +
+	"\achanged\x18\x05 \x01(\bR\achanged\x122\n" +
+	"\x15ingest_stop_requested\x18\x06 \x01(\bR\x13ingestStopRequested\"3\n" +
+	"\x19AdminInspectStreamRequest\x12\x16\n" +
+	"\x06stream\x18\x01 \x01(\tR\x06stream\"\xec\x06\n" +
+	"\x1aAdminInspectStreamResponse\x12\x1b\n" +
+	"\tstream_id\x18\x01 \x01(\tR\bstreamId\x12\x1b\n" +
+	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x17\n" +
+	"\auser_id\x18\x03 \x01(\tR\x06userId\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12#\n" +
+	"\rinternal_name\x18\x05 \x01(\tR\finternalName\x12\x1f\n" +
+	"\vplayback_id\x18\x06 \x01(\tR\n" +
+	"playbackId\x12\x1f\n" +
+	"\vingest_mode\x18\a \x01(\tR\n" +
+	"ingestMode\x127\n" +
+	"\x18active_ingest_cluster_id\x18\b \x01(\tR\x15activeIngestClusterId\x12S\n" +
+	"\x18active_ingest_updated_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\x15activeIngestUpdatedAt\x123\n" +
+	"\x16last_ingest_cluster_id\x18\n" +
+	" \x01(\tR\x13lastIngestClusterId\x129\n" +
+	"\n" +
+	"created_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12)\n" +
+	"\x10tenant_suspended\x18\f \x01(\bR\x0ftenantSuspended\x12\x18\n" +
+	"\ablocked\x18\r \x01(\bR\ablocked\x12!\n" +
+	"\fblock_reason\x18\x0e \x01(\tR\vblockReason\x12\x1d\n" +
+	"\n" +
+	"blocked_by\x18\x0f \x01(\tR\tblockedBy\x129\n" +
+	"\n" +
+	"blocked_at\x18\x10 \x01(\v2\x1a.google.protobuf.TimestampR\tblockedAt\x12\x1d\n" +
+	"\n" +
+	"poster_url\x18\x11 \x01(\tR\tposterUrl\x12$\n" +
+	"\x0esprite_jpg_url\x18\x12 \x01(\tR\fspriteJpgUrl\x12$\n" +
+	"\x0esprite_vtt_url\x18\x13 \x01(\tR\fspriteVttUrl\x12S\n" +
+	"\x18thumbnail_urls_expire_at\x18\x14 \x01(\v2\x1a.google.protobuf.TimestampR\x15thumbnailUrlsExpireAt\"5\n" +
 	"\x1dAdminLookupUserByEmailRequest\x12\x14\n" +
 	"\x05email\x18\x01 \x01(\tR\x05email\"\xb9\x01\n" +
 	"\x1eAdminLookupUserByEmailResponse\x12\x17\n" +
@@ -22400,7 +23806,7 @@ const file_commodore_proto_rawDesc = "" +
 	"&PUBLISHER_LEASE_OUTCOME_SAME_EXECUTION\x10\x02\x12)\n" +
 	"%PUBLISHER_LEASE_OUTCOME_HELD_BY_OTHER\x10\x03\x12+\n" +
 	"'PUBLISHER_LEASE_OUTCOME_AUTHORITY_STALE\x10\x04\x12\"\n" +
-	"\x1ePUBLISHER_LEASE_OUTCOME_DENIED\x10\x05*\x9c\x04\n" +
+	"\x1ePUBLISHER_LEASE_OUTCOME_DENIED\x10\x05*\xc5\x04\n" +
 	"\x18StreamKeyRejectionReason\x12$\n" +
 	" STREAM_KEY_REJECTION_UNSPECIFIED\x10\x00\x12$\n" +
 	" STREAM_KEY_REJECTION_INVALID_KEY\x10\x01\x12&\n" +
@@ -22414,7 +23820,8 @@ const file_commodore_proto_rawDesc = "" +
 	"&STREAM_KEY_REJECTION_CLUSTER_UNHEALTHY\x10\t\x12)\n" +
 	"%STREAM_KEY_REJECTION_DUPLICATE_INGEST\x10\n" +
 	"\x12&\n" +
-	"\"STREAM_KEY_REJECTION_GRANT_EXPIRED\x10\v*f\n" +
+	"\"STREAM_KEY_REJECTION_GRANT_EXPIRED\x10\v\x12'\n" +
+	"#STREAM_KEY_REJECTION_STREAM_BLOCKED\x10\f*f\n" +
 	"\x10MonitoringToggle\x12\x1d\n" +
 	"\x19MONITORING_TOGGLE_INHERIT\x10\x00\x12\x18\n" +
 	"\x14MONITORING_TOGGLE_ON\x10\x01\x12\x19\n" +
@@ -22446,7 +23853,7 @@ const file_commodore_proto_rawDesc = "" +
 	"\"MEDIA_RETENTION_TARGET_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aMEDIA_RETENTION_TARGET_DVR\x10\x01\x12\x1f\n" +
 	"\x1bMEDIA_RETENTION_TARGET_CLIP\x10\x02\x12\x1e\n" +
-	"\x1aMEDIA_RETENTION_TARGET_VOD\x10\x032\x86;\n" +
+	"\x1aMEDIA_RETENTION_TARGET_VOD\x10\x032\xb5=\n" +
 	"\x0fInternalService\x12^\n" +
 	"\x11ValidateStreamKey\x12#.commodore.ValidateStreamKeyRequest\x1a$.commodore.ValidateStreamKeyResponse\x12[\n" +
 	"\x0eCheckStreamKey\x12#.commodore.ValidateStreamKeyRequest\x1a$.commodore.ValidateStreamKeyResponse\x12\\\n" +
@@ -22519,7 +23926,10 @@ const file_commodore_proto_rawDesc = "" +
 	"\x13FetchMediaAuthority\x12%.commodore.FetchMediaAuthorityRequest\x1a&.commodore.FetchMediaAuthorityResponse\x12\\\n" +
 	"\x17ReportMediaAuthorityUse\x12).commodore.ReportMediaAuthorityUseRequest\x1a\x16.google.protobuf.Empty\x12r\n" +
 	"\"ReportMediaCellPlacementCapability\x124.commodore.ReportMediaCellPlacementCapabilityRequest\x1a\x16.google.protobuf.Empty\x12m\n" +
-	"\x16GetStreamAbuseContexts\x12(.commodore.GetStreamAbuseContextsRequest\x1a).commodore.GetStreamAbuseContextsResponse2\x91\x1e\n" +
+	"\x16GetStreamAbuseContexts\x12(.commodore.GetStreamAbuseContextsRequest\x1a).commodore.GetStreamAbuseContextsResponse\x12j\n" +
+	"\x15ListEnforcedBlocklist\x12'.commodore.ListEnforcedBlocklistRequest\x1a(.commodore.ListEnforcedBlocklistResponse\x12U\n" +
+	"\x0eCheckBlocklist\x12 .commodore.CheckBlocklistRequest\x1a!.commodore.CheckBlocklistResponse\x12j\n" +
+	"\x15ListWithheldAssetKeys\x12'.commodore.ListWithheldAssetKeysRequest\x1a(.commodore.ListWithheldAssetKeysResponse2\x87%\n" +
 	"\vUserService\x12`\n" +
 	"\x19AdminRecordDiagnosticRead\x12+.commodore.AdminRecordDiagnosticReadRequest\x1a\x16.google.protobuf.Empty\x12^\n" +
 	"\x11AdminResolveAsset\x12#.commodore.AdminResolveAssetRequest\x1a$.commodore.AdminResolveAssetResponse\x12|\n" +
@@ -22563,7 +23973,15 @@ const file_commodore_proto_rawDesc = "" +
 	"\x17AdminUnretireIngestCell\x12).commodore.AdminUnretireIngestCellRequest\x1a*.commodore.AdminUnretireIngestCellResponse\x12d\n" +
 	"\x12AdminSuspendTenant\x12$.commodore.AdminSuspendTenantRequest\x1a(.commodore.AdminTenantSuspensionResponse\x12h\n" +
 	"\x14AdminUnsuspendTenant\x12&.commodore.AdminUnsuspendTenantRequest\x1a(.commodore.AdminTenantSuspensionResponse\x12g\n" +
-	"\x14AdminListTenantUsers\x12&.commodore.AdminListTenantUsersRequest\x1a'.commodore.AdminListTenantUsersResponse2\x92\n" +
+	"\x14AdminListTenantUsers\x12&.commodore.AdminListTenantUsersRequest\x1a'.commodore.AdminListTenantUsersResponse\x12m\n" +
+	"\x16AdminAddBlocklistEntry\x12(.commodore.AdminAddBlocklistEntryRequest\x1a).commodore.AdminAddBlocklistEntryResponse\x12v\n" +
+	"\x19AdminListBlocklistEntries\x12+.commodore.AdminListBlocklistEntriesRequest\x1a,.commodore.AdminListBlocklistEntriesResponse\x12v\n" +
+	"\x19AdminRemoveBlocklistEntry\x12+.commodore.AdminRemoveBlocklistEntryRequest\x1a,.commodore.AdminRemoveBlocklistEntryResponse\x12|\n" +
+	"\x1bAdminBlockTenantIdentifiers\x12-.commodore.AdminBlockTenantIdentifiersRequest\x1a..commodore.AdminBlockTenantIdentifiersResponse\x12d\n" +
+	"\x0fAdminStopStream\x12'.commodore.AdminStreamModerationRequest\x1a(.commodore.AdminStreamModerationResponse\x12e\n" +
+	"\x10AdminBlockStream\x12'.commodore.AdminStreamModerationRequest\x1a(.commodore.AdminStreamModerationResponse\x12g\n" +
+	"\x12AdminUnblockStream\x12'.commodore.AdminStreamModerationRequest\x1a(.commodore.AdminStreamModerationResponse\x12a\n" +
+	"\x12AdminInspectStream\x12$.commodore.AdminInspectStreamRequest\x1a%.commodore.AdminInspectStreamResponse2\x92\n" +
 	"\n" +
 	"\rStreamService\x12d\n" +
 	"\x13ListStreamArtifacts\x12%.commodore.ListStreamArtifactsRequest\x1a&.commodore.ListStreamArtifactsResponse\x12v\n" +
@@ -22645,7 +24063,7 @@ func file_commodore_proto_rawDescGZIP() []byte {
 }
 
 var file_commodore_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_commodore_proto_msgTypes = make([]protoimpl.MessageInfo, 277)
+var file_commodore_proto_msgTypes = make([]protoimpl.MessageInfo, 297)
 var file_commodore_proto_goTypes = []any{
 	(PublisherLeaseOutcome)(0),                             // 0: commodore.PublisherLeaseOutcome
 	(StreamKeyRejectionReason)(0),                          // 1: commodore.StreamKeyRejectionReason
@@ -22658,888 +24076,943 @@ var file_commodore_proto_goTypes = []any{
 	(*GetStreamAbuseContextsRequest)(nil),                  // 8: commodore.GetStreamAbuseContextsRequest
 	(*StreamAbuseContext)(nil),                             // 9: commodore.StreamAbuseContext
 	(*GetStreamAbuseContextsResponse)(nil),                 // 10: commodore.GetStreamAbuseContextsResponse
-	(*ReportMediaCellPlacementCapabilityRequest)(nil),      // 11: commodore.ReportMediaCellPlacementCapabilityRequest
-	(*RequestMediaAuthorityRefreshRequest)(nil),            // 12: commodore.RequestMediaAuthorityRefreshRequest
-	(*RequestMediaAuthorityRefreshResponse)(nil),           // 13: commodore.RequestMediaAuthorityRefreshResponse
-	(*RequestMediaAuthorityReplayRequest)(nil),             // 14: commodore.RequestMediaAuthorityReplayRequest
-	(*HeldMediaAuthority)(nil),                             // 15: commodore.HeldMediaAuthority
-	(*RequestMediaAuthorityReplayResponse)(nil),            // 16: commodore.RequestMediaAuthorityReplayResponse
-	(*FetchMediaAuthorityRequest)(nil),                     // 17: commodore.FetchMediaAuthorityRequest
-	(*FetchMediaAuthorityResponse)(nil),                    // 18: commodore.FetchMediaAuthorityResponse
-	(*MediaAuthorityUse)(nil),                              // 19: commodore.MediaAuthorityUse
-	(*ReportMediaAuthorityUseRequest)(nil),                 // 20: commodore.ReportMediaAuthorityUseRequest
-	(*PublisherLeaseRequest)(nil),                          // 21: commodore.PublisherLeaseRequest
-	(*AbandonPublisherLeaseRequest)(nil),                   // 22: commodore.AbandonPublisherLeaseRequest
-	(*PublisherLeaseResponse)(nil),                         // 23: commodore.PublisherLeaseResponse
-	(*ValidateStreamKeyRequest)(nil),                       // 24: commodore.ValidateStreamKeyRequest
-	(*ValidateStreamKeyResponse)(nil),                      // 25: commodore.ValidateStreamKeyResponse
-	(*ResolveStreamContextRequest)(nil),                    // 26: commodore.ResolveStreamContextRequest
-	(*ResolveStreamContextResponse)(nil),                   // 27: commodore.ResolveStreamContextResponse
-	(*ListManagedStreamsRequest)(nil),                      // 28: commodore.ListManagedStreamsRequest
-	(*ManagedStreamRow)(nil),                               // 29: commodore.ManagedStreamRow
-	(*ListManagedStreamsResponse)(nil),                     // 30: commodore.ListManagedStreamsResponse
-	(*ListStreamMonitoringRequest)(nil),                    // 31: commodore.ListStreamMonitoringRequest
-	(*StreamMonitoringRow)(nil),                            // 32: commodore.StreamMonitoringRow
-	(*ListStreamMonitoringResponse)(nil),                   // 33: commodore.ListStreamMonitoringResponse
-	(*RecordStreamActiveClusterRequest)(nil),               // 34: commodore.RecordStreamActiveClusterRequest
-	(*RecordStreamActiveClusterResponse)(nil),              // 35: commodore.RecordStreamActiveClusterResponse
-	(*RegisterStreamThumbnailServingCellRequest)(nil),      // 36: commodore.RegisterStreamThumbnailServingCellRequest
-	(*RegisterStreamThumbnailServingCellResponse)(nil),     // 37: commodore.RegisterStreamThumbnailServingCellResponse
-	(*ClearStreamActiveClusterRequest)(nil),                // 38: commodore.ClearStreamActiveClusterRequest
-	(*ClearStreamActiveClusterResponse)(nil),               // 39: commodore.ClearStreamActiveClusterResponse
-	(*ActiveIngestStream)(nil),                             // 40: commodore.ActiveIngestStream
-	(*SyncActiveIngestPlacementRequest)(nil),               // 41: commodore.SyncActiveIngestPlacementRequest
-	(*SyncActiveIngestPlacementResponse)(nil),              // 42: commodore.SyncActiveIngestPlacementResponse
-	(*ResolvePlaybackIDRequest)(nil),                       // 43: commodore.ResolvePlaybackIDRequest
-	(*ResolvePlaybackIDResponse)(nil),                      // 44: commodore.ResolvePlaybackIDResponse
-	(*ResolvePullSourceByInternalNameRequest)(nil),         // 45: commodore.ResolvePullSourceByInternalNameRequest
-	(*ResolvePullSourceByInternalNameResponse)(nil),        // 46: commodore.ResolvePullSourceByInternalNameResponse
-	(*ResolvePlaybackPolicyRequest)(nil),                   // 47: commodore.ResolvePlaybackPolicyRequest
-	(*RecordSigningKeyUseRequest)(nil),                     // 48: commodore.RecordSigningKeyUseRequest
-	(*PlaybackSigningKey)(nil),                             // 49: commodore.PlaybackSigningKey
-	(*PlaybackJwtPolicy)(nil),                              // 50: commodore.PlaybackJwtPolicy
-	(*PlaybackWebhookPolicy)(nil),                          // 51: commodore.PlaybackWebhookPolicy
-	(*ResolvePlaybackPolicyResponse)(nil),                  // 52: commodore.ResolvePlaybackPolicyResponse
-	(*ResolveInternalNameRequest)(nil),                     // 53: commodore.ResolveInternalNameRequest
-	(*ResolveInternalNameResponse)(nil),                    // 54: commodore.ResolveInternalNameResponse
-	(*ValidateAPITokenRequest)(nil),                        // 55: commodore.ValidateAPITokenRequest
-	(*ValidateAPITokenResponse)(nil),                       // 56: commodore.ValidateAPITokenResponse
-	(*ValidateSessionRequest)(nil),                         // 57: commodore.ValidateSessionRequest
-	(*ValidateSessionResponse)(nil),                        // 58: commodore.ValidateSessionResponse
-	(*ListRecentSessionRevocationsRequest)(nil),            // 59: commodore.ListRecentSessionRevocationsRequest
-	(*SessionRevocation)(nil),                              // 60: commodore.SessionRevocation
-	(*ListRecentSessionRevocationsResponse)(nil),           // 61: commodore.ListRecentSessionRevocationsResponse
-	(*MintMistAdminSessionRequest)(nil),                    // 62: commodore.MintMistAdminSessionRequest
-	(*MintMistAdminSessionResponse)(nil),                   // 63: commodore.MintMistAdminSessionResponse
-	(*ValidateMistAdminSessionRequest)(nil),                // 64: commodore.ValidateMistAdminSessionRequest
-	(*ValidateMistAdminSessionResponse)(nil),               // 65: commodore.ValidateMistAdminSessionResponse
-	(*RegisterDVRRequest)(nil),                             // 66: commodore.RegisterDVRRequest
-	(*RegisterDVRResponse)(nil),                            // 67: commodore.RegisterDVRResponse
-	(*UpdateDVRRetentionRequest)(nil),                      // 68: commodore.UpdateDVRRetentionRequest
-	(*UpdateDVRRetentionResponse)(nil),                     // 69: commodore.UpdateDVRRetentionResponse
-	(*MediaTrack)(nil),                                     // 70: commodore.MediaTrack
-	(*UpdateArtifactCatalogSnapshotRequest)(nil),           // 71: commodore.UpdateArtifactCatalogSnapshotRequest
-	(*UpdateArtifactCatalogSnapshotResponse)(nil),          // 72: commodore.UpdateArtifactCatalogSnapshotResponse
-	(*ResolveClipHashRequest)(nil),                         // 73: commodore.ResolveClipHashRequest
-	(*ResolveClipHashResponse)(nil),                        // 74: commodore.ResolveClipHashResponse
-	(*ResolveDVRHashRequest)(nil),                          // 75: commodore.ResolveDVRHashRequest
-	(*ResolveDVRHashResponse)(nil),                         // 76: commodore.ResolveDVRHashResponse
-	(*ResolveIdentifierRequest)(nil),                       // 77: commodore.ResolveIdentifierRequest
-	(*ResolveIdentifierResponse)(nil),                      // 78: commodore.ResolveIdentifierResponse
-	(*ResolveVodHashRequest)(nil),                          // 79: commodore.ResolveVodHashRequest
-	(*ResolveVodHashResponse)(nil),                         // 80: commodore.ResolveVodHashResponse
-	(*ResolveVodIDRequest)(nil),                            // 81: commodore.ResolveVodIDRequest
-	(*ResolveVodIDResponse)(nil),                           // 82: commodore.ResolveVodIDResponse
-	(*MintChapterPlaybackIDRequest)(nil),                   // 83: commodore.MintChapterPlaybackIDRequest
-	(*MintChapterPlaybackIDResponse)(nil),                  // 84: commodore.MintChapterPlaybackIDResponse
-	(*ResolveChapterPlaybackIDRequest)(nil),                // 85: commodore.ResolveChapterPlaybackIDRequest
-	(*ResolveChapterPlaybackIDResponse)(nil),               // 86: commodore.ResolveChapterPlaybackIDResponse
-	(*GetTenantProcessesJSONRequest)(nil),                  // 87: commodore.GetTenantProcessesJSONRequest
-	(*GetTenantProcessesJSONResponse)(nil),                 // 88: commodore.GetTenantProcessesJSONResponse
-	(*ListStorageArtifactsRequest)(nil),                    // 89: commodore.ListStorageArtifactsRequest
-	(*StorageArtifactInfo)(nil),                            // 90: commodore.StorageArtifactInfo
-	(*ListStorageArtifactsResponse)(nil),                   // 91: commodore.ListStorageArtifactsResponse
-	(*GetPublicArtifactTotalsRequest)(nil),                 // 92: commodore.GetPublicArtifactTotalsRequest
-	(*PublicArtifactTotals)(nil),                           // 93: commodore.PublicArtifactTotals
-	(*PublicClusterArtifactTotals)(nil),                    // 94: commodore.PublicClusterArtifactTotals
-	(*GetPublicArtifactTotalsResponse)(nil),                // 95: commodore.GetPublicArtifactTotalsResponse
-	(*ResolveArtifactPlaybackIDRequest)(nil),               // 96: commodore.ResolveArtifactPlaybackIDRequest
-	(*ResolveArtifactPlaybackIDResponse)(nil),              // 97: commodore.ResolveArtifactPlaybackIDResponse
-	(*ResolveArtifactInternalNameRequest)(nil),             // 98: commodore.ResolveArtifactInternalNameRequest
-	(*ResolveArtifactInternalNameResponse)(nil),            // 99: commodore.ResolveArtifactInternalNameResponse
-	(*GetOrCreateWalletUserRequest)(nil),                   // 100: commodore.GetOrCreateWalletUserRequest
-	(*GetOrCreateWalletUserResponse)(nil),                  // 101: commodore.GetOrCreateWalletUserResponse
-	(*WalletAuthResponse)(nil),                             // 102: commodore.WalletAuthResponse
-	(*GetTenantUserCountRequest)(nil),                      // 103: commodore.GetTenantUserCountRequest
-	(*GetTenantUserCountResponse)(nil),                     // 104: commodore.GetTenantUserCountResponse
-	(*GetTenantFreeEligibilityRequest)(nil),                // 105: commodore.GetTenantFreeEligibilityRequest
-	(*GetTenantFreeEligibilityResponse)(nil),               // 106: commodore.GetTenantFreeEligibilityResponse
-	(*GetTenantPrimaryUserRequest)(nil),                    // 107: commodore.GetTenantPrimaryUserRequest
-	(*GetTenantPrimaryUserResponse)(nil),                   // 108: commodore.GetTenantPrimaryUserResponse
-	(*CreateUserInTenantRequest)(nil),                      // 109: commodore.CreateUserInTenantRequest
-	(*CreateUserInTenantResponse)(nil),                     // 110: commodore.CreateUserInTenantResponse
-	(*AdminLookupUserByEmailRequest)(nil),                  // 111: commodore.AdminLookupUserByEmailRequest
-	(*AdminLookupUserByEmailResponse)(nil),                 // 112: commodore.AdminLookupUserByEmailResponse
-	(*LoginRequest)(nil),                                   // 113: commodore.LoginRequest
-	(*BehaviorData)(nil),                                   // 114: commodore.BehaviorData
-	(*RegisterRequest)(nil),                                // 115: commodore.RegisterRequest
-	(*AuthResponse)(nil),                                   // 116: commodore.AuthResponse
-	(*RegisterResponse)(nil),                               // 117: commodore.RegisterResponse
-	(*GetMeRequest)(nil),                                   // 118: commodore.GetMeRequest
-	(*LogoutRequest)(nil),                                  // 119: commodore.LogoutRequest
-	(*LogoutResponse)(nil),                                 // 120: commodore.LogoutResponse
-	(*RefreshTokenRequest)(nil),                            // 121: commodore.RefreshTokenRequest
-	(*AuthSession)(nil),                                    // 122: commodore.AuthSession
-	(*ListSessionsRequest)(nil),                            // 123: commodore.ListSessionsRequest
-	(*ListSessionsResponse)(nil),                           // 124: commodore.ListSessionsResponse
-	(*RevokeSessionRequest)(nil),                           // 125: commodore.RevokeSessionRequest
-	(*RevokeSessionResponse)(nil),                          // 126: commodore.RevokeSessionResponse
-	(*RevokeOtherSessionsResponse)(nil),                    // 127: commodore.RevokeOtherSessionsResponse
-	(*RenameSessionRequest)(nil),                           // 128: commodore.RenameSessionRequest
-	(*ChangePasswordRequest)(nil),                          // 129: commodore.ChangePasswordRequest
-	(*ChangePasswordResponse)(nil),                         // 130: commodore.ChangePasswordResponse
-	(*VerifyEmailRequest)(nil),                             // 131: commodore.VerifyEmailRequest
-	(*VerifyEmailResponse)(nil),                            // 132: commodore.VerifyEmailResponse
-	(*ResendVerificationRequest)(nil),                      // 133: commodore.ResendVerificationRequest
-	(*ResendVerificationResponse)(nil),                     // 134: commodore.ResendVerificationResponse
-	(*ForgotPasswordRequest)(nil),                          // 135: commodore.ForgotPasswordRequest
-	(*ForgotPasswordResponse)(nil),                         // 136: commodore.ForgotPasswordResponse
-	(*ResetPasswordRequest)(nil),                           // 137: commodore.ResetPasswordRequest
-	(*ResetPasswordResponse)(nil),                          // 138: commodore.ResetPasswordResponse
-	(*UpdateMeRequest)(nil),                                // 139: commodore.UpdateMeRequest
-	(*UpdateNewsletterRequest)(nil),                        // 140: commodore.UpdateNewsletterRequest
-	(*UpdateNewsletterResponse)(nil),                       // 141: commodore.UpdateNewsletterResponse
-	(*GetNewsletterStatusRequest)(nil),                     // 142: commodore.GetNewsletterStatusRequest
-	(*GetNewsletterStatusResponse)(nil),                    // 143: commodore.GetNewsletterStatusResponse
-	(*IssueWalletChallengeRequest)(nil),                    // 144: commodore.IssueWalletChallengeRequest
-	(*IssueWalletChallengeResponse)(nil),                   // 145: commodore.IssueWalletChallengeResponse
-	(*WalletLoginRequest)(nil),                             // 146: commodore.WalletLoginRequest
-	(*LinkWalletRequest)(nil),                              // 147: commodore.LinkWalletRequest
-	(*UnlinkWalletRequest)(nil),                            // 148: commodore.UnlinkWalletRequest
-	(*UnlinkWalletResponse)(nil),                           // 149: commodore.UnlinkWalletResponse
-	(*ListWalletsRequest)(nil),                             // 150: commodore.ListWalletsRequest
-	(*ListWalletsResponse)(nil),                            // 151: commodore.ListWalletsResponse
-	(*WalletIdentity)(nil),                                 // 152: commodore.WalletIdentity
-	(*LinkEmailRequest)(nil),                               // 153: commodore.LinkEmailRequest
-	(*LinkEmailResponse)(nil),                              // 154: commodore.LinkEmailResponse
-	(*User)(nil),                                           // 155: commodore.User
-	(*CreateStreamRequest)(nil),                            // 156: commodore.CreateStreamRequest
-	(*SourceLocationCluster)(nil),                          // 157: commodore.SourceLocationCluster
-	(*StreamSourceLocation)(nil),                           // 158: commodore.StreamSourceLocation
-	(*CreateStreamResponse)(nil),                           // 159: commodore.CreateStreamResponse
-	(*GetStreamRequest)(nil),                               // 160: commodore.GetStreamRequest
-	(*GetStreamsBatchRequest)(nil),                         // 161: commodore.GetStreamsBatchRequest
-	(*GetStreamsBatchResponse)(nil),                        // 162: commodore.GetStreamsBatchResponse
-	(*Stream)(nil),                                         // 163: commodore.Stream
-	(*PullSourceAllowedClustersInput)(nil),                 // 164: commodore.PullSourceAllowedClustersInput
-	(*PullSourceInput)(nil),                                // 165: commodore.PullSourceInput
-	(*PullSourceView)(nil),                                 // 166: commodore.PullSourceView
-	(*ManagedSourceView)(nil),                              // 167: commodore.ManagedSourceView
-	(*ListStreamsRequest)(nil),                             // 168: commodore.ListStreamsRequest
-	(*ListStreamsResponse)(nil),                            // 169: commodore.ListStreamsResponse
-	(*UpdateStreamRequest)(nil),                            // 170: commodore.UpdateStreamRequest
-	(*DeleteStreamRequest)(nil),                            // 171: commodore.DeleteStreamRequest
-	(*DeleteStreamResponse)(nil),                           // 172: commodore.DeleteStreamResponse
-	(*CreateStreamKeyRequest)(nil),                         // 173: commodore.CreateStreamKeyRequest
-	(*StreamKey)(nil),                                      // 174: commodore.StreamKey
-	(*StreamKeyResponse)(nil),                              // 175: commodore.StreamKeyResponse
-	(*ListStreamKeysRequest)(nil),                          // 176: commodore.ListStreamKeysRequest
-	(*ListStreamKeysResponse)(nil),                         // 177: commodore.ListStreamKeysResponse
-	(*DeactivateStreamKeyRequest)(nil),                     // 178: commodore.DeactivateStreamKeyRequest
-	(*PushTarget)(nil),                                     // 179: commodore.PushTarget
-	(*CreatePushTargetRequest)(nil),                        // 180: commodore.CreatePushTargetRequest
-	(*ListPushTargetsRequest)(nil),                         // 181: commodore.ListPushTargetsRequest
-	(*ListPushTargetsResponse)(nil),                        // 182: commodore.ListPushTargetsResponse
-	(*UpdatePushTargetRequest)(nil),                        // 183: commodore.UpdatePushTargetRequest
-	(*DeletePushTargetRequest)(nil),                        // 184: commodore.DeletePushTargetRequest
-	(*DeletePushTargetResponse)(nil),                       // 185: commodore.DeletePushTargetResponse
-	(*GetStreamPushTargetsRequest)(nil),                    // 186: commodore.GetStreamPushTargetsRequest
-	(*GetStreamPushTargetsResponse)(nil),                   // 187: commodore.GetStreamPushTargetsResponse
-	(*PushTargetInternal)(nil),                             // 188: commodore.PushTargetInternal
-	(*UpdatePushTargetStatusRequest)(nil),                  // 189: commodore.UpdatePushTargetStatusRequest
-	(*AdminListAPITokensRequest)(nil),                      // 190: commodore.AdminListAPITokensRequest
-	(*AdminAPITokenInfo)(nil),                              // 191: commodore.AdminAPITokenInfo
-	(*AdminListAPITokensResponse)(nil),                     // 192: commodore.AdminListAPITokensResponse
-	(*CreateAPITokenRequest)(nil),                          // 193: commodore.CreateAPITokenRequest
-	(*CreateAPITokenResponse)(nil),                         // 194: commodore.CreateAPITokenResponse
-	(*ListAPITokensRequest)(nil),                           // 195: commodore.ListAPITokensRequest
-	(*APITokenInfo)(nil),                                   // 196: commodore.APITokenInfo
-	(*ListAPITokensResponse)(nil),                          // 197: commodore.ListAPITokensResponse
-	(*RevokeAPITokenRequest)(nil),                          // 198: commodore.RevokeAPITokenRequest
-	(*RevokeAPITokenResponse)(nil),                         // 199: commodore.RevokeAPITokenResponse
-	(*RefreshStreamKeyRequest)(nil),                        // 200: commodore.RefreshStreamKeyRequest
-	(*RefreshStreamKeyResponse)(nil),                       // 201: commodore.RefreshStreamKeyResponse
-	(*SigningKey)(nil),                                     // 202: commodore.SigningKey
-	(*CreateSigningKeyRequest)(nil),                        // 203: commodore.CreateSigningKeyRequest
-	(*CreateSigningKeyResponse)(nil),                       // 204: commodore.CreateSigningKeyResponse
-	(*GetSigningKeyRequest)(nil),                           // 205: commodore.GetSigningKeyRequest
-	(*ListSigningKeysRequest)(nil),                         // 206: commodore.ListSigningKeysRequest
-	(*ListSigningKeysResponse)(nil),                        // 207: commodore.ListSigningKeysResponse
-	(*RevokeSigningKeyRequest)(nil),                        // 208: commodore.RevokeSigningKeyRequest
-	(*SetPlaybackPolicyRequest)(nil),                       // 209: commodore.SetPlaybackPolicyRequest
-	(*SetPlaybackPolicyResponse)(nil),                      // 210: commodore.SetPlaybackPolicyResponse
-	(*RecordPullSourceEventRequest)(nil),                   // 211: commodore.RecordPullSourceEventRequest
-	(*ListPullSourceEventsRequest)(nil),                    // 212: commodore.ListPullSourceEventsRequest
-	(*PullSourceEvent)(nil),                                // 213: commodore.PullSourceEvent
-	(*ListPullSourceEventsResponse)(nil),                   // 214: commodore.ListPullSourceEventsResponse
-	(*MediaRetentionBounds)(nil),                           // 215: commodore.MediaRetentionBounds
-	(*GetMediaRetentionPolicyRequest)(nil),                 // 216: commodore.GetMediaRetentionPolicyRequest
-	(*GetMediaRetentionPolicyResponse)(nil),                // 217: commodore.GetMediaRetentionPolicyResponse
-	(*SetMediaRetentionPolicyRequest)(nil),                 // 218: commodore.SetMediaRetentionPolicyRequest
-	(*SetMediaRetentionPolicyResponse)(nil),                // 219: commodore.SetMediaRetentionPolicyResponse
-	(*UpdateAssetRetentionRequest)(nil),                    // 220: commodore.UpdateAssetRetentionRequest
-	(*ResetAssetRetentionRequest)(nil),                     // 221: commodore.ResetAssetRetentionRequest
-	(*UpdateAssetRetentionResponse)(nil),                   // 222: commodore.UpdateAssetRetentionResponse
-	(*SetStreamRetentionOverridesRequest)(nil),             // 223: commodore.SetStreamRetentionOverridesRequest
-	(*SetStreamRetentionOverridesResponse)(nil),            // 224: commodore.SetStreamRetentionOverridesResponse
-	(*CompleteAuthorizationRequest)(nil),                   // 225: commodore.CompleteAuthorizationRequest
-	(*CompleteAuthorizationResponse)(nil),                  // 226: commodore.CompleteAuthorizationResponse
-	(*ExchangeAuthorizationCodeRequest)(nil),               // 227: commodore.ExchangeAuthorizationCodeRequest
-	(*StartDeviceAuthorizationRequest)(nil),                // 228: commodore.StartDeviceAuthorizationRequest
-	(*StartDeviceAuthorizationResponse)(nil),               // 229: commodore.StartDeviceAuthorizationResponse
-	(*PollDeviceAuthorizationRequest)(nil),                 // 230: commodore.PollDeviceAuthorizationRequest
-	(*LookupDeviceAuthorizationRequest)(nil),               // 231: commodore.LookupDeviceAuthorizationRequest
-	(*LookupDeviceAuthorizationResponse)(nil),              // 232: commodore.LookupDeviceAuthorizationResponse
-	(*ApproveDeviceAuthorizationRequest)(nil),              // 233: commodore.ApproveDeviceAuthorizationRequest
-	(*ApproveDeviceAuthorizationResponse)(nil),             // 234: commodore.ApproveDeviceAuthorizationResponse
-	(*AdminSetUserActiveRequest)(nil),                      // 235: commodore.AdminSetUserActiveRequest
-	(*AdminSetUserActiveResponse)(nil),                     // 236: commodore.AdminSetUserActiveResponse
-	(*AdminDeactivateTenantRequest)(nil),                   // 237: commodore.AdminDeactivateTenantRequest
-	(*AdminListAccountHistoryRequest)(nil),                 // 238: commodore.AdminListAccountHistoryRequest
-	(*OperatorAccountAuditEntry)(nil),                      // 239: commodore.OperatorAccountAuditEntry
-	(*AdminListAccountHistoryResponse)(nil),                // 240: commodore.AdminListAccountHistoryResponse
-	(*AdminGetTenantAccountStateRequest)(nil),              // 241: commodore.AdminGetTenantAccountStateRequest
-	(*TenantAccountState)(nil),                             // 242: commodore.TenantAccountState
-	(*AdminSuspendTenantRequest)(nil),                      // 243: commodore.AdminSuspendTenantRequest
-	(*AdminUnsuspendTenantRequest)(nil),                    // 244: commodore.AdminUnsuspendTenantRequest
-	(*AdminTenantSuspensionResponse)(nil),                  // 245: commodore.AdminTenantSuspensionResponse
-	(*AdminListTenantUsersRequest)(nil),                    // 246: commodore.AdminListTenantUsersRequest
-	(*TenantUserWallet)(nil),                               // 247: commodore.TenantUserWallet
-	(*TenantUserEntry)(nil),                                // 248: commodore.TenantUserEntry
-	(*AdminListTenantUsersResponse)(nil),                   // 249: commodore.AdminListTenantUsersResponse
-	(*PendingIngestStop)(nil),                              // 250: commodore.PendingIngestStop
-	(*AdminRetireIngestCellRequest)(nil),                   // 251: commodore.AdminRetireIngestCellRequest
-	(*AdminRetireIngestCellResponse)(nil),                  // 252: commodore.AdminRetireIngestCellResponse
-	(*AdminUnretireIngestCellRequest)(nil),                 // 253: commodore.AdminUnretireIngestCellRequest
-	(*AdminUnretireIngestCellResponse)(nil),                // 254: commodore.AdminUnretireIngestCellResponse
-	(*AdminListTenantMediaCatalogRequest)(nil),             // 255: commodore.AdminListTenantMediaCatalogRequest
-	(*TenantMediaCatalogEntry)(nil),                        // 256: commodore.TenantMediaCatalogEntry
-	(*AdminListTenantMediaCatalogResponse)(nil),            // 257: commodore.AdminListTenantMediaCatalogResponse
-	(*AdminResolveAssetRequest)(nil),                       // 258: commodore.AdminResolveAssetRequest
-	(*AdminResolveAssetResponse)(nil),                      // 259: commodore.AdminResolveAssetResponse
-	(*AdminRecordDiagnosticReadRequest)(nil),               // 260: commodore.AdminRecordDiagnosticReadRequest
-	(*AdminListTenantStreamsRequest)(nil),                  // 261: commodore.AdminListTenantStreamsRequest
-	(*TenantStreamEntry)(nil),                              // 262: commodore.TenantStreamEntry
-	(*AdminListTenantStreamsResponse)(nil),                 // 263: commodore.AdminListTenantStreamsResponse
-	(*AdminGetTenantInventoryRequest)(nil),                 // 264: commodore.AdminGetTenantInventoryRequest
-	(*TenantEndpoint)(nil),                                 // 265: commodore.TenantEndpoint
-	(*TenantArtifactTotals)(nil),                           // 266: commodore.TenantArtifactTotals
-	(*AdminGetTenantInventoryResponse)(nil),                // 267: commodore.AdminGetTenantInventoryResponse
-	(*DiagnoseStreamRequest)(nil),                          // 268: commodore.DiagnoseStreamRequest
-	(*DiagnoseStreamResponse)(nil),                         // 269: commodore.DiagnoseStreamResponse
-	(*StreamAuthorityDiagnosis)(nil),                       // 270: commodore.StreamAuthorityDiagnosis
-	(*StreamPushDiagnosis)(nil),                            // 271: commodore.StreamPushDiagnosis
-	(*GetTranscodeLadderPolicyRequest)(nil),                // 272: commodore.GetTranscodeLadderPolicyRequest
-	(*SetTenantTranscodeLadderRequest)(nil),                // 273: commodore.SetTenantTranscodeLadderRequest
-	(*TranscodeLadderOption)(nil),                          // 274: commodore.TranscodeLadderOption
-	(*TranscodeLadderPolicy)(nil),                          // 275: commodore.TranscodeLadderPolicy
-	(*SetVodOriginalPolicyRequest)(nil),                    // 276: commodore.SetVodOriginalPolicyRequest
-	(*ListStreamArtifactsRequest)(nil),                     // 277: commodore.ListStreamArtifactsRequest
-	(*ListStreamArtifactsResponse)(nil),                    // 278: commodore.ListStreamArtifactsResponse
-	(*GetDVRRecordingRequest)(nil),                         // 279: commodore.GetDVRRecordingRequest
-	(*DisconnectIngestRequest)(nil),                        // 280: commodore.DisconnectIngestRequest
-	(*DisconnectIngestResponse)(nil),                       // 281: commodore.DisconnectIngestResponse
-	nil,                                                    // 282: commodore.PlaybackJwtPolicy.RequiredClaimsJsonEntry
-	nil,                                                    // 283: commodore.ListStorageArtifactsResponse.KindCountsEntry
-	(*timestamppb.Timestamp)(nil),                          // 284: google.protobuf.Timestamp
-	(*cluster_peer.TenantClusterPeer)(nil),                 // 285: cluster_peer.TenantClusterPeer
-	(*shared.DVRPolicy)(nil),                               // 286: shared.DVRPolicy
-	(*metering_contract.MeterAllowance)(nil),               // 287: metering.MeterAllowance
-	(*tenant_limits.TenantResourceLimits)(nil),             // 288: tenant_limits.TenantResourceLimits
-	(*shared.ThumbnailAssets)(nil),                         // 289: shared.ThumbnailAssets
-	(*common.SignupAttribution)(nil),                       // 290: common.SignupAttribution
-	(*common.CursorPaginationRequest)(nil),                 // 291: common.CursorPaginationRequest
-	(*common.CursorPaginationResponse)(nil),                // 292: common.CursorPaginationResponse
-	(*media_placement.Warning)(nil),                        // 293: media_placement.Warning
-	(*shared.StartDVRRequest)(nil),                         // 294: shared.StartDVRRequest
-	(*foghorn_control.RetrieveDVRChapterRequest)(nil),      // 295: foghorn_control.RetrieveDVRChapterRequest
-	(*foghorn_control.ListDVRChaptersRequest)(nil),         // 296: foghorn_control.ListDVRChaptersRequest
-	(*foghorn_control.TerminateTenantStreamsRequest)(nil),  // 297: foghorn_control.TerminateTenantStreamsRequest
-	(*foghorn_control.InvalidateTenantCacheRequest)(nil),   // 298: foghorn_control.InvalidateTenantCacheRequest
-	(*media_placement.GetPolicyRequest)(nil),               // 299: media_placement.GetPolicyRequest
-	(*media_placement.GetOptionsRequest)(nil),              // 300: media_placement.GetOptionsRequest
-	(*media_placement.PreviewRequest)(nil),                 // 301: media_placement.PreviewRequest
-	(*media_placement.ReviewChangeRequest)(nil),            // 302: media_placement.ReviewChangeRequest
-	(*media_placement.ApplyChangeRequest)(nil),             // 303: media_placement.ApplyChangeRequest
-	(*media_placement.GetChangeRequest)(nil),               // 304: media_placement.GetChangeRequest
-	(*foghorn_control.TestPlaybackAccessRequest)(nil),      // 305: foghorn_control.TestPlaybackAccessRequest
-	(*emptypb.Empty)(nil),                                  // 306: google.protobuf.Empty
-	(*foghorn_control.GetStreamIngestStatesRequest)(nil),   // 307: foghorn_control.GetStreamIngestStatesRequest
-	(*shared.CreateClipRequest)(nil),                       // 308: shared.CreateClipRequest
-	(*shared.GetClipRequest)(nil),                          // 309: shared.GetClipRequest
-	(*shared.DeleteClipRequest)(nil),                       // 310: shared.DeleteClipRequest
-	(*shared.StopDVRRequest)(nil),                          // 311: shared.StopDVRRequest
-	(*shared.DeleteDVRRequest)(nil),                        // 312: shared.DeleteDVRRequest
-	(*shared.ViewerEndpointRequest)(nil),                   // 313: shared.ViewerEndpointRequest
-	(*shared.IngestEndpointRequest)(nil),                   // 314: shared.IngestEndpointRequest
-	(*shared.CreateVodUploadRequest)(nil),                  // 315: shared.CreateVodUploadRequest
-	(*shared.ImportVodAssetRequest)(nil),                   // 316: shared.ImportVodAssetRequest
-	(*shared.CompleteVodUploadRequest)(nil),                // 317: shared.CompleteVodUploadRequest
-	(*shared.AbortVodUploadRequest)(nil),                   // 318: shared.AbortVodUploadRequest
-	(*shared.GetVodUploadStatusRequest)(nil),               // 319: shared.GetVodUploadStatusRequest
-	(*shared.DeleteVodAssetRequest)(nil),                   // 320: shared.DeleteVodAssetRequest
-	(*shared.CreateVodOriginalDownloadRequest)(nil),        // 321: shared.CreateVodOriginalDownloadRequest
-	(*shared.DeleteVodOriginalRequest)(nil),                // 322: shared.DeleteVodOriginalRequest
-	(*quartermaster_values.SetNodeCapacityRequest)(nil),    // 323: quartermaster.SetNodeCapacityRequest
-	(*quartermaster_values.GetNodeCapacityRequest)(nil),    // 324: quartermaster.GetNodeCapacityRequest
-	(*foghorn_control.SetNodeModeRequest)(nil),             // 325: foghorn_control.SetNodeModeRequest
-	(*foghorn_control.GetNodeHealthRequest)(nil),           // 326: foghorn_control.GetNodeHealthRequest
-	(*shared.StartDVRResponse)(nil),                        // 327: shared.StartDVRResponse
-	(*foghorn_control.RetrieveDVRChapterResponse)(nil),     // 328: foghorn_control.RetrieveDVRChapterResponse
-	(*foghorn_control.ListDVRChaptersResponse)(nil),        // 329: foghorn_control.ListDVRChaptersResponse
-	(*foghorn_control.TerminateTenantStreamsResponse)(nil), // 330: foghorn_control.TerminateTenantStreamsResponse
-	(*foghorn_control.InvalidateTenantCacheResponse)(nil),  // 331: foghorn_control.InvalidateTenantCacheResponse
-	(*media_placement.PolicyState)(nil),                    // 332: media_placement.PolicyState
-	(*media_placement.Options)(nil),                        // 333: media_placement.Options
-	(*media_placement.Preview)(nil),                        // 334: media_placement.Preview
-	(*media_placement.Review)(nil),                         // 335: media_placement.Review
-	(*media_placement.Change)(nil),                         // 336: media_placement.Change
-	(*foghorn_control.TestPlaybackAccessResponse)(nil),     // 337: foghorn_control.TestPlaybackAccessResponse
-	(*foghorn_control.GetStreamIngestStatesResponse)(nil),  // 338: foghorn_control.GetStreamIngestStatesResponse
-	(*shared.CreateClipResponse)(nil),                      // 339: shared.CreateClipResponse
-	(*shared.ClipInfo)(nil),                                // 340: shared.ClipInfo
-	(*shared.DeleteClipResponse)(nil),                      // 341: shared.DeleteClipResponse
-	(*shared.DVRInfo)(nil),                                 // 342: shared.DVRInfo
-	(*shared.StopDVRResponse)(nil),                         // 343: shared.StopDVRResponse
-	(*shared.DeleteDVRResponse)(nil),                       // 344: shared.DeleteDVRResponse
-	(*shared.ViewerEndpointResponse)(nil),                  // 345: shared.ViewerEndpointResponse
-	(*shared.IngestEndpointResponse)(nil),                  // 346: shared.IngestEndpointResponse
-	(*shared.CreateVodUploadResponse)(nil),                 // 347: shared.CreateVodUploadResponse
-	(*shared.ImportVodAssetResponse)(nil),                  // 348: shared.ImportVodAssetResponse
-	(*shared.CompleteVodUploadResponse)(nil),               // 349: shared.CompleteVodUploadResponse
-	(*shared.AbortVodUploadResponse)(nil),                  // 350: shared.AbortVodUploadResponse
-	(*shared.GetVodUploadStatusResponse)(nil),              // 351: shared.GetVodUploadStatusResponse
-	(*shared.DeleteVodAssetResponse)(nil),                  // 352: shared.DeleteVodAssetResponse
-	(*shared.CreateVodOriginalDownloadResponse)(nil),       // 353: shared.CreateVodOriginalDownloadResponse
-	(*shared.DeleteVodOriginalResponse)(nil),               // 354: shared.DeleteVodOriginalResponse
-	(*quartermaster_values.NodeCapacity)(nil),              // 355: quartermaster.NodeCapacity
-	(*foghorn_control.SetNodeModeResponse)(nil),            // 356: foghorn_control.SetNodeModeResponse
-	(*foghorn_control.GetNodeHealthResponse)(nil),          // 357: foghorn_control.GetNodeHealthResponse
+	(*BlocklistEntry)(nil),                                 // 11: commodore.BlocklistEntry
+	(*ListEnforcedBlocklistRequest)(nil),                   // 12: commodore.ListEnforcedBlocklistRequest
+	(*EnforcedBlocklistEntry)(nil),                         // 13: commodore.EnforcedBlocklistEntry
+	(*ListEnforcedBlocklistResponse)(nil),                  // 14: commodore.ListEnforcedBlocklistResponse
+	(*CheckBlocklistRequest)(nil),                          // 15: commodore.CheckBlocklistRequest
+	(*CheckBlocklistResponse)(nil),                         // 16: commodore.CheckBlocklistResponse
+	(*ListWithheldAssetKeysRequest)(nil),                   // 17: commodore.ListWithheldAssetKeysRequest
+	(*ListWithheldAssetKeysResponse)(nil),                  // 18: commodore.ListWithheldAssetKeysResponse
+	(*ReportMediaCellPlacementCapabilityRequest)(nil),      // 19: commodore.ReportMediaCellPlacementCapabilityRequest
+	(*RequestMediaAuthorityRefreshRequest)(nil),            // 20: commodore.RequestMediaAuthorityRefreshRequest
+	(*RequestMediaAuthorityRefreshResponse)(nil),           // 21: commodore.RequestMediaAuthorityRefreshResponse
+	(*RequestMediaAuthorityReplayRequest)(nil),             // 22: commodore.RequestMediaAuthorityReplayRequest
+	(*HeldMediaAuthority)(nil),                             // 23: commodore.HeldMediaAuthority
+	(*RequestMediaAuthorityReplayResponse)(nil),            // 24: commodore.RequestMediaAuthorityReplayResponse
+	(*FetchMediaAuthorityRequest)(nil),                     // 25: commodore.FetchMediaAuthorityRequest
+	(*FetchMediaAuthorityResponse)(nil),                    // 26: commodore.FetchMediaAuthorityResponse
+	(*MediaAuthorityUse)(nil),                              // 27: commodore.MediaAuthorityUse
+	(*ReportMediaAuthorityUseRequest)(nil),                 // 28: commodore.ReportMediaAuthorityUseRequest
+	(*PublisherLeaseRequest)(nil),                          // 29: commodore.PublisherLeaseRequest
+	(*AbandonPublisherLeaseRequest)(nil),                   // 30: commodore.AbandonPublisherLeaseRequest
+	(*PublisherLeaseResponse)(nil),                         // 31: commodore.PublisherLeaseResponse
+	(*ValidateStreamKeyRequest)(nil),                       // 32: commodore.ValidateStreamKeyRequest
+	(*ValidateStreamKeyResponse)(nil),                      // 33: commodore.ValidateStreamKeyResponse
+	(*ResolveStreamContextRequest)(nil),                    // 34: commodore.ResolveStreamContextRequest
+	(*ResolveStreamContextResponse)(nil),                   // 35: commodore.ResolveStreamContextResponse
+	(*ListManagedStreamsRequest)(nil),                      // 36: commodore.ListManagedStreamsRequest
+	(*ManagedStreamRow)(nil),                               // 37: commodore.ManagedStreamRow
+	(*ListManagedStreamsResponse)(nil),                     // 38: commodore.ListManagedStreamsResponse
+	(*ListStreamMonitoringRequest)(nil),                    // 39: commodore.ListStreamMonitoringRequest
+	(*StreamMonitoringRow)(nil),                            // 40: commodore.StreamMonitoringRow
+	(*ListStreamMonitoringResponse)(nil),                   // 41: commodore.ListStreamMonitoringResponse
+	(*RecordStreamActiveClusterRequest)(nil),               // 42: commodore.RecordStreamActiveClusterRequest
+	(*RecordStreamActiveClusterResponse)(nil),              // 43: commodore.RecordStreamActiveClusterResponse
+	(*RegisterStreamThumbnailServingCellRequest)(nil),      // 44: commodore.RegisterStreamThumbnailServingCellRequest
+	(*RegisterStreamThumbnailServingCellResponse)(nil),     // 45: commodore.RegisterStreamThumbnailServingCellResponse
+	(*ClearStreamActiveClusterRequest)(nil),                // 46: commodore.ClearStreamActiveClusterRequest
+	(*ClearStreamActiveClusterResponse)(nil),               // 47: commodore.ClearStreamActiveClusterResponse
+	(*ActiveIngestStream)(nil),                             // 48: commodore.ActiveIngestStream
+	(*SyncActiveIngestPlacementRequest)(nil),               // 49: commodore.SyncActiveIngestPlacementRequest
+	(*SyncActiveIngestPlacementResponse)(nil),              // 50: commodore.SyncActiveIngestPlacementResponse
+	(*ResolvePlaybackIDRequest)(nil),                       // 51: commodore.ResolvePlaybackIDRequest
+	(*ResolvePlaybackIDResponse)(nil),                      // 52: commodore.ResolvePlaybackIDResponse
+	(*ResolvePullSourceByInternalNameRequest)(nil),         // 53: commodore.ResolvePullSourceByInternalNameRequest
+	(*ResolvePullSourceByInternalNameResponse)(nil),        // 54: commodore.ResolvePullSourceByInternalNameResponse
+	(*ResolvePlaybackPolicyRequest)(nil),                   // 55: commodore.ResolvePlaybackPolicyRequest
+	(*RecordSigningKeyUseRequest)(nil),                     // 56: commodore.RecordSigningKeyUseRequest
+	(*PlaybackSigningKey)(nil),                             // 57: commodore.PlaybackSigningKey
+	(*PlaybackJwtPolicy)(nil),                              // 58: commodore.PlaybackJwtPolicy
+	(*PlaybackWebhookPolicy)(nil),                          // 59: commodore.PlaybackWebhookPolicy
+	(*ResolvePlaybackPolicyResponse)(nil),                  // 60: commodore.ResolvePlaybackPolicyResponse
+	(*ResolveInternalNameRequest)(nil),                     // 61: commodore.ResolveInternalNameRequest
+	(*ResolveInternalNameResponse)(nil),                    // 62: commodore.ResolveInternalNameResponse
+	(*ValidateAPITokenRequest)(nil),                        // 63: commodore.ValidateAPITokenRequest
+	(*ValidateAPITokenResponse)(nil),                       // 64: commodore.ValidateAPITokenResponse
+	(*ValidateSessionRequest)(nil),                         // 65: commodore.ValidateSessionRequest
+	(*ValidateSessionResponse)(nil),                        // 66: commodore.ValidateSessionResponse
+	(*ListRecentSessionRevocationsRequest)(nil),            // 67: commodore.ListRecentSessionRevocationsRequest
+	(*SessionRevocation)(nil),                              // 68: commodore.SessionRevocation
+	(*ListRecentSessionRevocationsResponse)(nil),           // 69: commodore.ListRecentSessionRevocationsResponse
+	(*MintMistAdminSessionRequest)(nil),                    // 70: commodore.MintMistAdminSessionRequest
+	(*MintMistAdminSessionResponse)(nil),                   // 71: commodore.MintMistAdminSessionResponse
+	(*ValidateMistAdminSessionRequest)(nil),                // 72: commodore.ValidateMistAdminSessionRequest
+	(*ValidateMistAdminSessionResponse)(nil),               // 73: commodore.ValidateMistAdminSessionResponse
+	(*RegisterDVRRequest)(nil),                             // 74: commodore.RegisterDVRRequest
+	(*RegisterDVRResponse)(nil),                            // 75: commodore.RegisterDVRResponse
+	(*UpdateDVRRetentionRequest)(nil),                      // 76: commodore.UpdateDVRRetentionRequest
+	(*UpdateDVRRetentionResponse)(nil),                     // 77: commodore.UpdateDVRRetentionResponse
+	(*MediaTrack)(nil),                                     // 78: commodore.MediaTrack
+	(*UpdateArtifactCatalogSnapshotRequest)(nil),           // 79: commodore.UpdateArtifactCatalogSnapshotRequest
+	(*UpdateArtifactCatalogSnapshotResponse)(nil),          // 80: commodore.UpdateArtifactCatalogSnapshotResponse
+	(*ResolveClipHashRequest)(nil),                         // 81: commodore.ResolveClipHashRequest
+	(*ResolveClipHashResponse)(nil),                        // 82: commodore.ResolveClipHashResponse
+	(*ResolveDVRHashRequest)(nil),                          // 83: commodore.ResolveDVRHashRequest
+	(*ResolveDVRHashResponse)(nil),                         // 84: commodore.ResolveDVRHashResponse
+	(*ResolveIdentifierRequest)(nil),                       // 85: commodore.ResolveIdentifierRequest
+	(*ResolveIdentifierResponse)(nil),                      // 86: commodore.ResolveIdentifierResponse
+	(*ResolveVodHashRequest)(nil),                          // 87: commodore.ResolveVodHashRequest
+	(*ResolveVodHashResponse)(nil),                         // 88: commodore.ResolveVodHashResponse
+	(*ResolveVodIDRequest)(nil),                            // 89: commodore.ResolveVodIDRequest
+	(*ResolveVodIDResponse)(nil),                           // 90: commodore.ResolveVodIDResponse
+	(*MintChapterPlaybackIDRequest)(nil),                   // 91: commodore.MintChapterPlaybackIDRequest
+	(*MintChapterPlaybackIDResponse)(nil),                  // 92: commodore.MintChapterPlaybackIDResponse
+	(*ResolveChapterPlaybackIDRequest)(nil),                // 93: commodore.ResolveChapterPlaybackIDRequest
+	(*ResolveChapterPlaybackIDResponse)(nil),               // 94: commodore.ResolveChapterPlaybackIDResponse
+	(*GetTenantProcessesJSONRequest)(nil),                  // 95: commodore.GetTenantProcessesJSONRequest
+	(*GetTenantProcessesJSONResponse)(nil),                 // 96: commodore.GetTenantProcessesJSONResponse
+	(*ListStorageArtifactsRequest)(nil),                    // 97: commodore.ListStorageArtifactsRequest
+	(*StorageArtifactInfo)(nil),                            // 98: commodore.StorageArtifactInfo
+	(*ListStorageArtifactsResponse)(nil),                   // 99: commodore.ListStorageArtifactsResponse
+	(*GetPublicArtifactTotalsRequest)(nil),                 // 100: commodore.GetPublicArtifactTotalsRequest
+	(*PublicArtifactTotals)(nil),                           // 101: commodore.PublicArtifactTotals
+	(*PublicClusterArtifactTotals)(nil),                    // 102: commodore.PublicClusterArtifactTotals
+	(*GetPublicArtifactTotalsResponse)(nil),                // 103: commodore.GetPublicArtifactTotalsResponse
+	(*ResolveArtifactPlaybackIDRequest)(nil),               // 104: commodore.ResolveArtifactPlaybackIDRequest
+	(*ResolveArtifactPlaybackIDResponse)(nil),              // 105: commodore.ResolveArtifactPlaybackIDResponse
+	(*ResolveArtifactInternalNameRequest)(nil),             // 106: commodore.ResolveArtifactInternalNameRequest
+	(*ResolveArtifactInternalNameResponse)(nil),            // 107: commodore.ResolveArtifactInternalNameResponse
+	(*GetOrCreateWalletUserRequest)(nil),                   // 108: commodore.GetOrCreateWalletUserRequest
+	(*GetOrCreateWalletUserResponse)(nil),                  // 109: commodore.GetOrCreateWalletUserResponse
+	(*WalletAuthResponse)(nil),                             // 110: commodore.WalletAuthResponse
+	(*GetTenantUserCountRequest)(nil),                      // 111: commodore.GetTenantUserCountRequest
+	(*GetTenantUserCountResponse)(nil),                     // 112: commodore.GetTenantUserCountResponse
+	(*GetTenantFreeEligibilityRequest)(nil),                // 113: commodore.GetTenantFreeEligibilityRequest
+	(*GetTenantFreeEligibilityResponse)(nil),               // 114: commodore.GetTenantFreeEligibilityResponse
+	(*GetTenantPrimaryUserRequest)(nil),                    // 115: commodore.GetTenantPrimaryUserRequest
+	(*GetTenantPrimaryUserResponse)(nil),                   // 116: commodore.GetTenantPrimaryUserResponse
+	(*CreateUserInTenantRequest)(nil),                      // 117: commodore.CreateUserInTenantRequest
+	(*CreateUserInTenantResponse)(nil),                     // 118: commodore.CreateUserInTenantResponse
+	(*AdminAddBlocklistEntryRequest)(nil),                  // 119: commodore.AdminAddBlocklistEntryRequest
+	(*AdminAddBlocklistEntryResponse)(nil),                 // 120: commodore.AdminAddBlocklistEntryResponse
+	(*AdminListBlocklistEntriesRequest)(nil),               // 121: commodore.AdminListBlocklistEntriesRequest
+	(*AdminListBlocklistEntriesResponse)(nil),              // 122: commodore.AdminListBlocklistEntriesResponse
+	(*AdminRemoveBlocklistEntryRequest)(nil),               // 123: commodore.AdminRemoveBlocklistEntryRequest
+	(*AdminRemoveBlocklistEntryResponse)(nil),              // 124: commodore.AdminRemoveBlocklistEntryResponse
+	(*AdminBlockTenantIdentifiersRequest)(nil),             // 125: commodore.AdminBlockTenantIdentifiersRequest
+	(*AdminBlockTenantIdentifiersResponse)(nil),            // 126: commodore.AdminBlockTenantIdentifiersResponse
+	(*AdminStreamModerationRequest)(nil),                   // 127: commodore.AdminStreamModerationRequest
+	(*AdminStreamModerationResponse)(nil),                  // 128: commodore.AdminStreamModerationResponse
+	(*AdminInspectStreamRequest)(nil),                      // 129: commodore.AdminInspectStreamRequest
+	(*AdminInspectStreamResponse)(nil),                     // 130: commodore.AdminInspectStreamResponse
+	(*AdminLookupUserByEmailRequest)(nil),                  // 131: commodore.AdminLookupUserByEmailRequest
+	(*AdminLookupUserByEmailResponse)(nil),                 // 132: commodore.AdminLookupUserByEmailResponse
+	(*LoginRequest)(nil),                                   // 133: commodore.LoginRequest
+	(*BehaviorData)(nil),                                   // 134: commodore.BehaviorData
+	(*RegisterRequest)(nil),                                // 135: commodore.RegisterRequest
+	(*AuthResponse)(nil),                                   // 136: commodore.AuthResponse
+	(*RegisterResponse)(nil),                               // 137: commodore.RegisterResponse
+	(*GetMeRequest)(nil),                                   // 138: commodore.GetMeRequest
+	(*LogoutRequest)(nil),                                  // 139: commodore.LogoutRequest
+	(*LogoutResponse)(nil),                                 // 140: commodore.LogoutResponse
+	(*RefreshTokenRequest)(nil),                            // 141: commodore.RefreshTokenRequest
+	(*AuthSession)(nil),                                    // 142: commodore.AuthSession
+	(*ListSessionsRequest)(nil),                            // 143: commodore.ListSessionsRequest
+	(*ListSessionsResponse)(nil),                           // 144: commodore.ListSessionsResponse
+	(*RevokeSessionRequest)(nil),                           // 145: commodore.RevokeSessionRequest
+	(*RevokeSessionResponse)(nil),                          // 146: commodore.RevokeSessionResponse
+	(*RevokeOtherSessionsResponse)(nil),                    // 147: commodore.RevokeOtherSessionsResponse
+	(*RenameSessionRequest)(nil),                           // 148: commodore.RenameSessionRequest
+	(*ChangePasswordRequest)(nil),                          // 149: commodore.ChangePasswordRequest
+	(*ChangePasswordResponse)(nil),                         // 150: commodore.ChangePasswordResponse
+	(*VerifyEmailRequest)(nil),                             // 151: commodore.VerifyEmailRequest
+	(*VerifyEmailResponse)(nil),                            // 152: commodore.VerifyEmailResponse
+	(*ResendVerificationRequest)(nil),                      // 153: commodore.ResendVerificationRequest
+	(*ResendVerificationResponse)(nil),                     // 154: commodore.ResendVerificationResponse
+	(*ForgotPasswordRequest)(nil),                          // 155: commodore.ForgotPasswordRequest
+	(*ForgotPasswordResponse)(nil),                         // 156: commodore.ForgotPasswordResponse
+	(*ResetPasswordRequest)(nil),                           // 157: commodore.ResetPasswordRequest
+	(*ResetPasswordResponse)(nil),                          // 158: commodore.ResetPasswordResponse
+	(*UpdateMeRequest)(nil),                                // 159: commodore.UpdateMeRequest
+	(*UpdateNewsletterRequest)(nil),                        // 160: commodore.UpdateNewsletterRequest
+	(*UpdateNewsletterResponse)(nil),                       // 161: commodore.UpdateNewsletterResponse
+	(*GetNewsletterStatusRequest)(nil),                     // 162: commodore.GetNewsletterStatusRequest
+	(*GetNewsletterStatusResponse)(nil),                    // 163: commodore.GetNewsletterStatusResponse
+	(*IssueWalletChallengeRequest)(nil),                    // 164: commodore.IssueWalletChallengeRequest
+	(*IssueWalletChallengeResponse)(nil),                   // 165: commodore.IssueWalletChallengeResponse
+	(*WalletLoginRequest)(nil),                             // 166: commodore.WalletLoginRequest
+	(*LinkWalletRequest)(nil),                              // 167: commodore.LinkWalletRequest
+	(*UnlinkWalletRequest)(nil),                            // 168: commodore.UnlinkWalletRequest
+	(*UnlinkWalletResponse)(nil),                           // 169: commodore.UnlinkWalletResponse
+	(*ListWalletsRequest)(nil),                             // 170: commodore.ListWalletsRequest
+	(*ListWalletsResponse)(nil),                            // 171: commodore.ListWalletsResponse
+	(*WalletIdentity)(nil),                                 // 172: commodore.WalletIdentity
+	(*LinkEmailRequest)(nil),                               // 173: commodore.LinkEmailRequest
+	(*LinkEmailResponse)(nil),                              // 174: commodore.LinkEmailResponse
+	(*User)(nil),                                           // 175: commodore.User
+	(*CreateStreamRequest)(nil),                            // 176: commodore.CreateStreamRequest
+	(*SourceLocationCluster)(nil),                          // 177: commodore.SourceLocationCluster
+	(*StreamSourceLocation)(nil),                           // 178: commodore.StreamSourceLocation
+	(*CreateStreamResponse)(nil),                           // 179: commodore.CreateStreamResponse
+	(*GetStreamRequest)(nil),                               // 180: commodore.GetStreamRequest
+	(*GetStreamsBatchRequest)(nil),                         // 181: commodore.GetStreamsBatchRequest
+	(*GetStreamsBatchResponse)(nil),                        // 182: commodore.GetStreamsBatchResponse
+	(*Stream)(nil),                                         // 183: commodore.Stream
+	(*PullSourceAllowedClustersInput)(nil),                 // 184: commodore.PullSourceAllowedClustersInput
+	(*PullSourceInput)(nil),                                // 185: commodore.PullSourceInput
+	(*PullSourceView)(nil),                                 // 186: commodore.PullSourceView
+	(*ManagedSourceView)(nil),                              // 187: commodore.ManagedSourceView
+	(*ListStreamsRequest)(nil),                             // 188: commodore.ListStreamsRequest
+	(*ListStreamsResponse)(nil),                            // 189: commodore.ListStreamsResponse
+	(*UpdateStreamRequest)(nil),                            // 190: commodore.UpdateStreamRequest
+	(*DeleteStreamRequest)(nil),                            // 191: commodore.DeleteStreamRequest
+	(*DeleteStreamResponse)(nil),                           // 192: commodore.DeleteStreamResponse
+	(*CreateStreamKeyRequest)(nil),                         // 193: commodore.CreateStreamKeyRequest
+	(*StreamKey)(nil),                                      // 194: commodore.StreamKey
+	(*StreamKeyResponse)(nil),                              // 195: commodore.StreamKeyResponse
+	(*ListStreamKeysRequest)(nil),                          // 196: commodore.ListStreamKeysRequest
+	(*ListStreamKeysResponse)(nil),                         // 197: commodore.ListStreamKeysResponse
+	(*DeactivateStreamKeyRequest)(nil),                     // 198: commodore.DeactivateStreamKeyRequest
+	(*PushTarget)(nil),                                     // 199: commodore.PushTarget
+	(*CreatePushTargetRequest)(nil),                        // 200: commodore.CreatePushTargetRequest
+	(*ListPushTargetsRequest)(nil),                         // 201: commodore.ListPushTargetsRequest
+	(*ListPushTargetsResponse)(nil),                        // 202: commodore.ListPushTargetsResponse
+	(*UpdatePushTargetRequest)(nil),                        // 203: commodore.UpdatePushTargetRequest
+	(*DeletePushTargetRequest)(nil),                        // 204: commodore.DeletePushTargetRequest
+	(*DeletePushTargetResponse)(nil),                       // 205: commodore.DeletePushTargetResponse
+	(*GetStreamPushTargetsRequest)(nil),                    // 206: commodore.GetStreamPushTargetsRequest
+	(*GetStreamPushTargetsResponse)(nil),                   // 207: commodore.GetStreamPushTargetsResponse
+	(*PushTargetInternal)(nil),                             // 208: commodore.PushTargetInternal
+	(*UpdatePushTargetStatusRequest)(nil),                  // 209: commodore.UpdatePushTargetStatusRequest
+	(*AdminListAPITokensRequest)(nil),                      // 210: commodore.AdminListAPITokensRequest
+	(*AdminAPITokenInfo)(nil),                              // 211: commodore.AdminAPITokenInfo
+	(*AdminListAPITokensResponse)(nil),                     // 212: commodore.AdminListAPITokensResponse
+	(*CreateAPITokenRequest)(nil),                          // 213: commodore.CreateAPITokenRequest
+	(*CreateAPITokenResponse)(nil),                         // 214: commodore.CreateAPITokenResponse
+	(*ListAPITokensRequest)(nil),                           // 215: commodore.ListAPITokensRequest
+	(*APITokenInfo)(nil),                                   // 216: commodore.APITokenInfo
+	(*ListAPITokensResponse)(nil),                          // 217: commodore.ListAPITokensResponse
+	(*RevokeAPITokenRequest)(nil),                          // 218: commodore.RevokeAPITokenRequest
+	(*RevokeAPITokenResponse)(nil),                         // 219: commodore.RevokeAPITokenResponse
+	(*RefreshStreamKeyRequest)(nil),                        // 220: commodore.RefreshStreamKeyRequest
+	(*RefreshStreamKeyResponse)(nil),                       // 221: commodore.RefreshStreamKeyResponse
+	(*SigningKey)(nil),                                     // 222: commodore.SigningKey
+	(*CreateSigningKeyRequest)(nil),                        // 223: commodore.CreateSigningKeyRequest
+	(*CreateSigningKeyResponse)(nil),                       // 224: commodore.CreateSigningKeyResponse
+	(*GetSigningKeyRequest)(nil),                           // 225: commodore.GetSigningKeyRequest
+	(*ListSigningKeysRequest)(nil),                         // 226: commodore.ListSigningKeysRequest
+	(*ListSigningKeysResponse)(nil),                        // 227: commodore.ListSigningKeysResponse
+	(*RevokeSigningKeyRequest)(nil),                        // 228: commodore.RevokeSigningKeyRequest
+	(*SetPlaybackPolicyRequest)(nil),                       // 229: commodore.SetPlaybackPolicyRequest
+	(*SetPlaybackPolicyResponse)(nil),                      // 230: commodore.SetPlaybackPolicyResponse
+	(*RecordPullSourceEventRequest)(nil),                   // 231: commodore.RecordPullSourceEventRequest
+	(*ListPullSourceEventsRequest)(nil),                    // 232: commodore.ListPullSourceEventsRequest
+	(*PullSourceEvent)(nil),                                // 233: commodore.PullSourceEvent
+	(*ListPullSourceEventsResponse)(nil),                   // 234: commodore.ListPullSourceEventsResponse
+	(*MediaRetentionBounds)(nil),                           // 235: commodore.MediaRetentionBounds
+	(*GetMediaRetentionPolicyRequest)(nil),                 // 236: commodore.GetMediaRetentionPolicyRequest
+	(*GetMediaRetentionPolicyResponse)(nil),                // 237: commodore.GetMediaRetentionPolicyResponse
+	(*SetMediaRetentionPolicyRequest)(nil),                 // 238: commodore.SetMediaRetentionPolicyRequest
+	(*SetMediaRetentionPolicyResponse)(nil),                // 239: commodore.SetMediaRetentionPolicyResponse
+	(*UpdateAssetRetentionRequest)(nil),                    // 240: commodore.UpdateAssetRetentionRequest
+	(*ResetAssetRetentionRequest)(nil),                     // 241: commodore.ResetAssetRetentionRequest
+	(*UpdateAssetRetentionResponse)(nil),                   // 242: commodore.UpdateAssetRetentionResponse
+	(*SetStreamRetentionOverridesRequest)(nil),             // 243: commodore.SetStreamRetentionOverridesRequest
+	(*SetStreamRetentionOverridesResponse)(nil),            // 244: commodore.SetStreamRetentionOverridesResponse
+	(*CompleteAuthorizationRequest)(nil),                   // 245: commodore.CompleteAuthorizationRequest
+	(*CompleteAuthorizationResponse)(nil),                  // 246: commodore.CompleteAuthorizationResponse
+	(*ExchangeAuthorizationCodeRequest)(nil),               // 247: commodore.ExchangeAuthorizationCodeRequest
+	(*StartDeviceAuthorizationRequest)(nil),                // 248: commodore.StartDeviceAuthorizationRequest
+	(*StartDeviceAuthorizationResponse)(nil),               // 249: commodore.StartDeviceAuthorizationResponse
+	(*PollDeviceAuthorizationRequest)(nil),                 // 250: commodore.PollDeviceAuthorizationRequest
+	(*LookupDeviceAuthorizationRequest)(nil),               // 251: commodore.LookupDeviceAuthorizationRequest
+	(*LookupDeviceAuthorizationResponse)(nil),              // 252: commodore.LookupDeviceAuthorizationResponse
+	(*ApproveDeviceAuthorizationRequest)(nil),              // 253: commodore.ApproveDeviceAuthorizationRequest
+	(*ApproveDeviceAuthorizationResponse)(nil),             // 254: commodore.ApproveDeviceAuthorizationResponse
+	(*AdminSetUserActiveRequest)(nil),                      // 255: commodore.AdminSetUserActiveRequest
+	(*AdminSetUserActiveResponse)(nil),                     // 256: commodore.AdminSetUserActiveResponse
+	(*AdminDeactivateTenantRequest)(nil),                   // 257: commodore.AdminDeactivateTenantRequest
+	(*AdminListAccountHistoryRequest)(nil),                 // 258: commodore.AdminListAccountHistoryRequest
+	(*OperatorAccountAuditEntry)(nil),                      // 259: commodore.OperatorAccountAuditEntry
+	(*AdminListAccountHistoryResponse)(nil),                // 260: commodore.AdminListAccountHistoryResponse
+	(*AdminGetTenantAccountStateRequest)(nil),              // 261: commodore.AdminGetTenantAccountStateRequest
+	(*TenantAccountState)(nil),                             // 262: commodore.TenantAccountState
+	(*AdminSuspendTenantRequest)(nil),                      // 263: commodore.AdminSuspendTenantRequest
+	(*AdminUnsuspendTenantRequest)(nil),                    // 264: commodore.AdminUnsuspendTenantRequest
+	(*AdminTenantSuspensionResponse)(nil),                  // 265: commodore.AdminTenantSuspensionResponse
+	(*AdminListTenantUsersRequest)(nil),                    // 266: commodore.AdminListTenantUsersRequest
+	(*TenantUserWallet)(nil),                               // 267: commodore.TenantUserWallet
+	(*TenantUserEntry)(nil),                                // 268: commodore.TenantUserEntry
+	(*AdminListTenantUsersResponse)(nil),                   // 269: commodore.AdminListTenantUsersResponse
+	(*PendingIngestStop)(nil),                              // 270: commodore.PendingIngestStop
+	(*AdminRetireIngestCellRequest)(nil),                   // 271: commodore.AdminRetireIngestCellRequest
+	(*AdminRetireIngestCellResponse)(nil),                  // 272: commodore.AdminRetireIngestCellResponse
+	(*AdminUnretireIngestCellRequest)(nil),                 // 273: commodore.AdminUnretireIngestCellRequest
+	(*AdminUnretireIngestCellResponse)(nil),                // 274: commodore.AdminUnretireIngestCellResponse
+	(*AdminListTenantMediaCatalogRequest)(nil),             // 275: commodore.AdminListTenantMediaCatalogRequest
+	(*TenantMediaCatalogEntry)(nil),                        // 276: commodore.TenantMediaCatalogEntry
+	(*AdminListTenantMediaCatalogResponse)(nil),            // 277: commodore.AdminListTenantMediaCatalogResponse
+	(*AdminResolveAssetRequest)(nil),                       // 278: commodore.AdminResolveAssetRequest
+	(*AdminResolveAssetResponse)(nil),                      // 279: commodore.AdminResolveAssetResponse
+	(*AdminRecordDiagnosticReadRequest)(nil),               // 280: commodore.AdminRecordDiagnosticReadRequest
+	(*AdminListTenantStreamsRequest)(nil),                  // 281: commodore.AdminListTenantStreamsRequest
+	(*TenantStreamEntry)(nil),                              // 282: commodore.TenantStreamEntry
+	(*AdminListTenantStreamsResponse)(nil),                 // 283: commodore.AdminListTenantStreamsResponse
+	(*AdminGetTenantInventoryRequest)(nil),                 // 284: commodore.AdminGetTenantInventoryRequest
+	(*TenantEndpoint)(nil),                                 // 285: commodore.TenantEndpoint
+	(*TenantArtifactTotals)(nil),                           // 286: commodore.TenantArtifactTotals
+	(*AdminGetTenantInventoryResponse)(nil),                // 287: commodore.AdminGetTenantInventoryResponse
+	(*DiagnoseStreamRequest)(nil),                          // 288: commodore.DiagnoseStreamRequest
+	(*DiagnoseStreamResponse)(nil),                         // 289: commodore.DiagnoseStreamResponse
+	(*StreamAuthorityDiagnosis)(nil),                       // 290: commodore.StreamAuthorityDiagnosis
+	(*StreamPushDiagnosis)(nil),                            // 291: commodore.StreamPushDiagnosis
+	(*GetTranscodeLadderPolicyRequest)(nil),                // 292: commodore.GetTranscodeLadderPolicyRequest
+	(*SetTenantTranscodeLadderRequest)(nil),                // 293: commodore.SetTenantTranscodeLadderRequest
+	(*TranscodeLadderOption)(nil),                          // 294: commodore.TranscodeLadderOption
+	(*TranscodeLadderPolicy)(nil),                          // 295: commodore.TranscodeLadderPolicy
+	(*SetVodOriginalPolicyRequest)(nil),                    // 296: commodore.SetVodOriginalPolicyRequest
+	(*ListStreamArtifactsRequest)(nil),                     // 297: commodore.ListStreamArtifactsRequest
+	(*ListStreamArtifactsResponse)(nil),                    // 298: commodore.ListStreamArtifactsResponse
+	(*GetDVRRecordingRequest)(nil),                         // 299: commodore.GetDVRRecordingRequest
+	(*DisconnectIngestRequest)(nil),                        // 300: commodore.DisconnectIngestRequest
+	(*DisconnectIngestResponse)(nil),                       // 301: commodore.DisconnectIngestResponse
+	nil,                                                    // 302: commodore.PlaybackJwtPolicy.RequiredClaimsJsonEntry
+	nil,                                                    // 303: commodore.ListStorageArtifactsResponse.KindCountsEntry
+	(*timestamppb.Timestamp)(nil),                          // 304: google.protobuf.Timestamp
+	(*cluster_peer.TenantClusterPeer)(nil),                 // 305: cluster_peer.TenantClusterPeer
+	(*shared.DVRPolicy)(nil),                               // 306: shared.DVRPolicy
+	(*metering_contract.MeterAllowance)(nil),               // 307: metering.MeterAllowance
+	(*tenant_limits.TenantResourceLimits)(nil),             // 308: tenant_limits.TenantResourceLimits
+	(*shared.ThumbnailAssets)(nil),                         // 309: shared.ThumbnailAssets
+	(*common.SignupAttribution)(nil),                       // 310: common.SignupAttribution
+	(*common.CursorPaginationRequest)(nil),                 // 311: common.CursorPaginationRequest
+	(*common.CursorPaginationResponse)(nil),                // 312: common.CursorPaginationResponse
+	(*media_placement.Warning)(nil),                        // 313: media_placement.Warning
+	(*shared.StartDVRRequest)(nil),                         // 314: shared.StartDVRRequest
+	(*foghorn_control.RetrieveDVRChapterRequest)(nil),      // 315: foghorn_control.RetrieveDVRChapterRequest
+	(*foghorn_control.ListDVRChaptersRequest)(nil),         // 316: foghorn_control.ListDVRChaptersRequest
+	(*foghorn_control.TerminateTenantStreamsRequest)(nil),  // 317: foghorn_control.TerminateTenantStreamsRequest
+	(*foghorn_control.InvalidateTenantCacheRequest)(nil),   // 318: foghorn_control.InvalidateTenantCacheRequest
+	(*media_placement.GetPolicyRequest)(nil),               // 319: media_placement.GetPolicyRequest
+	(*media_placement.GetOptionsRequest)(nil),              // 320: media_placement.GetOptionsRequest
+	(*media_placement.PreviewRequest)(nil),                 // 321: media_placement.PreviewRequest
+	(*media_placement.ReviewChangeRequest)(nil),            // 322: media_placement.ReviewChangeRequest
+	(*media_placement.ApplyChangeRequest)(nil),             // 323: media_placement.ApplyChangeRequest
+	(*media_placement.GetChangeRequest)(nil),               // 324: media_placement.GetChangeRequest
+	(*foghorn_control.TestPlaybackAccessRequest)(nil),      // 325: foghorn_control.TestPlaybackAccessRequest
+	(*emptypb.Empty)(nil),                                  // 326: google.protobuf.Empty
+	(*foghorn_control.GetStreamIngestStatesRequest)(nil),   // 327: foghorn_control.GetStreamIngestStatesRequest
+	(*shared.CreateClipRequest)(nil),                       // 328: shared.CreateClipRequest
+	(*shared.GetClipRequest)(nil),                          // 329: shared.GetClipRequest
+	(*shared.DeleteClipRequest)(nil),                       // 330: shared.DeleteClipRequest
+	(*shared.StopDVRRequest)(nil),                          // 331: shared.StopDVRRequest
+	(*shared.DeleteDVRRequest)(nil),                        // 332: shared.DeleteDVRRequest
+	(*shared.ViewerEndpointRequest)(nil),                   // 333: shared.ViewerEndpointRequest
+	(*shared.IngestEndpointRequest)(nil),                   // 334: shared.IngestEndpointRequest
+	(*shared.CreateVodUploadRequest)(nil),                  // 335: shared.CreateVodUploadRequest
+	(*shared.ImportVodAssetRequest)(nil),                   // 336: shared.ImportVodAssetRequest
+	(*shared.CompleteVodUploadRequest)(nil),                // 337: shared.CompleteVodUploadRequest
+	(*shared.AbortVodUploadRequest)(nil),                   // 338: shared.AbortVodUploadRequest
+	(*shared.GetVodUploadStatusRequest)(nil),               // 339: shared.GetVodUploadStatusRequest
+	(*shared.DeleteVodAssetRequest)(nil),                   // 340: shared.DeleteVodAssetRequest
+	(*shared.CreateVodOriginalDownloadRequest)(nil),        // 341: shared.CreateVodOriginalDownloadRequest
+	(*shared.DeleteVodOriginalRequest)(nil),                // 342: shared.DeleteVodOriginalRequest
+	(*quartermaster_values.SetNodeCapacityRequest)(nil),    // 343: quartermaster.SetNodeCapacityRequest
+	(*quartermaster_values.GetNodeCapacityRequest)(nil),    // 344: quartermaster.GetNodeCapacityRequest
+	(*foghorn_control.SetNodeModeRequest)(nil),             // 345: foghorn_control.SetNodeModeRequest
+	(*foghorn_control.GetNodeHealthRequest)(nil),           // 346: foghorn_control.GetNodeHealthRequest
+	(*shared.StartDVRResponse)(nil),                        // 347: shared.StartDVRResponse
+	(*foghorn_control.RetrieveDVRChapterResponse)(nil),     // 348: foghorn_control.RetrieveDVRChapterResponse
+	(*foghorn_control.ListDVRChaptersResponse)(nil),        // 349: foghorn_control.ListDVRChaptersResponse
+	(*foghorn_control.TerminateTenantStreamsResponse)(nil), // 350: foghorn_control.TerminateTenantStreamsResponse
+	(*foghorn_control.InvalidateTenantCacheResponse)(nil),  // 351: foghorn_control.InvalidateTenantCacheResponse
+	(*media_placement.PolicyState)(nil),                    // 352: media_placement.PolicyState
+	(*media_placement.Options)(nil),                        // 353: media_placement.Options
+	(*media_placement.Preview)(nil),                        // 354: media_placement.Preview
+	(*media_placement.Review)(nil),                         // 355: media_placement.Review
+	(*media_placement.Change)(nil),                         // 356: media_placement.Change
+	(*foghorn_control.TestPlaybackAccessResponse)(nil),     // 357: foghorn_control.TestPlaybackAccessResponse
+	(*foghorn_control.GetStreamIngestStatesResponse)(nil),  // 358: foghorn_control.GetStreamIngestStatesResponse
+	(*shared.CreateClipResponse)(nil),                      // 359: shared.CreateClipResponse
+	(*shared.ClipInfo)(nil),                                // 360: shared.ClipInfo
+	(*shared.DeleteClipResponse)(nil),                      // 361: shared.DeleteClipResponse
+	(*shared.DVRInfo)(nil),                                 // 362: shared.DVRInfo
+	(*shared.StopDVRResponse)(nil),                         // 363: shared.StopDVRResponse
+	(*shared.DeleteDVRResponse)(nil),                       // 364: shared.DeleteDVRResponse
+	(*shared.ViewerEndpointResponse)(nil),                  // 365: shared.ViewerEndpointResponse
+	(*shared.IngestEndpointResponse)(nil),                  // 366: shared.IngestEndpointResponse
+	(*shared.CreateVodUploadResponse)(nil),                 // 367: shared.CreateVodUploadResponse
+	(*shared.ImportVodAssetResponse)(nil),                  // 368: shared.ImportVodAssetResponse
+	(*shared.CompleteVodUploadResponse)(nil),               // 369: shared.CompleteVodUploadResponse
+	(*shared.AbortVodUploadResponse)(nil),                  // 370: shared.AbortVodUploadResponse
+	(*shared.GetVodUploadStatusResponse)(nil),              // 371: shared.GetVodUploadStatusResponse
+	(*shared.DeleteVodAssetResponse)(nil),                  // 372: shared.DeleteVodAssetResponse
+	(*shared.CreateVodOriginalDownloadResponse)(nil),       // 373: shared.CreateVodOriginalDownloadResponse
+	(*shared.DeleteVodOriginalResponse)(nil),               // 374: shared.DeleteVodOriginalResponse
+	(*quartermaster_values.NodeCapacity)(nil),              // 375: quartermaster.NodeCapacity
+	(*foghorn_control.SetNodeModeResponse)(nil),            // 376: foghorn_control.SetNodeModeResponse
+	(*foghorn_control.GetNodeHealthResponse)(nil),          // 377: foghorn_control.GetNodeHealthResponse
 }
 var file_commodore_proto_depIdxs = []int32{
 	7,   // 0: commodore.GetStreamAbuseContextsRequest.streams:type_name -> commodore.StreamAbuseContextRef
-	265, // 1: commodore.StreamAbuseContext.endpoints:type_name -> commodore.TenantEndpoint
+	285, // 1: commodore.StreamAbuseContext.endpoints:type_name -> commodore.TenantEndpoint
 	9,   // 2: commodore.GetStreamAbuseContextsResponse.streams:type_name -> commodore.StreamAbuseContext
-	284, // 3: commodore.RequestMediaAuthorityReplayRequest.as_of:type_name -> google.protobuf.Timestamp
-	15,  // 4: commodore.RequestMediaAuthorityReplayRequest.held:type_name -> commodore.HeldMediaAuthority
-	284, // 5: commodore.RequestMediaAuthorityReplayRequest.acknowledged_before:type_name -> google.protobuf.Timestamp
-	15,  // 6: commodore.RequestMediaAuthorityReplayResponse.confirmed:type_name -> commodore.HeldMediaAuthority
-	284, // 7: commodore.RequestMediaAuthorityReplayResponse.observed_at:type_name -> google.protobuf.Timestamp
-	19,  // 8: commodore.ReportMediaAuthorityUseRequest.uses:type_name -> commodore.MediaAuthorityUse
-	0,   // 9: commodore.PublisherLeaseResponse.outcome:type_name -> commodore.PublisherLeaseOutcome
-	284, // 10: commodore.PublisherLeaseResponse.expires_at:type_name -> google.protobuf.Timestamp
-	1,   // 11: commodore.ValidateStreamKeyResponse.rejection_reason:type_name -> commodore.StreamKeyRejectionReason
-	285, // 12: commodore.ValidateStreamKeyResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	188, // 13: commodore.ValidateStreamKeyResponse.push_targets:type_name -> commodore.PushTargetInternal
-	286, // 14: commodore.ValidateStreamKeyResponse.dvr_policy:type_name -> shared.DVRPolicy
-	287, // 15: commodore.ValidateStreamKeyResponse.allowances:type_name -> metering.MeterAllowance
-	288, // 16: commodore.ValidateStreamKeyResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
-	285, // 17: commodore.ValidateStreamKeyResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	1,   // 18: commodore.ResolveStreamContextResponse.rejection_reason:type_name -> commodore.StreamKeyRejectionReason
-	285, // 19: commodore.ResolveStreamContextResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	286, // 20: commodore.ResolveStreamContextResponse.dvr_policy:type_name -> shared.DVRPolicy
-	287, // 21: commodore.ResolveStreamContextResponse.allowances:type_name -> metering.MeterAllowance
-	288, // 22: commodore.ResolveStreamContextResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
-	285, // 23: commodore.ResolveStreamContextResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	29,  // 24: commodore.ListManagedStreamsResponse.streams:type_name -> commodore.ManagedStreamRow
-	2,   // 25: commodore.StreamMonitoringRow.monitoring_toggle:type_name -> commodore.MonitoringToggle
-	32,  // 26: commodore.ListStreamMonitoringResponse.streams:type_name -> commodore.StreamMonitoringRow
-	40,  // 27: commodore.SyncActiveIngestPlacementRequest.renew:type_name -> commodore.ActiveIngestStream
-	40,  // 28: commodore.SyncActiveIngestPlacementRequest.release:type_name -> commodore.ActiveIngestStream
-	40,  // 29: commodore.SyncActiveIngestPlacementResponse.renew_refused:type_name -> commodore.ActiveIngestStream
-	40,  // 30: commodore.SyncActiveIngestPlacementResponse.release_refused:type_name -> commodore.ActiveIngestStream
-	285, // 31: commodore.ResolvePlaybackIDResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	285, // 32: commodore.ResolvePlaybackIDResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	282, // 33: commodore.PlaybackJwtPolicy.required_claims_json:type_name -> commodore.PlaybackJwtPolicy.RequiredClaimsJsonEntry
-	49,  // 34: commodore.PlaybackJwtPolicy.active_keys:type_name -> commodore.PlaybackSigningKey
-	50,  // 35: commodore.ResolvePlaybackPolicyResponse.jwt_policy:type_name -> commodore.PlaybackJwtPolicy
-	51,  // 36: commodore.ResolvePlaybackPolicyResponse.webhook_policy:type_name -> commodore.PlaybackWebhookPolicy
-	285, // 37: commodore.ResolveInternalNameResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	284, // 38: commodore.ListRecentSessionRevocationsRequest.since:type_name -> google.protobuf.Timestamp
-	284, // 39: commodore.SessionRevocation.revoked_at:type_name -> google.protobuf.Timestamp
-	60,  // 40: commodore.ListRecentSessionRevocationsResponse.revocations:type_name -> commodore.SessionRevocation
-	284, // 41: commodore.RegisterDVRRequest.retention_until:type_name -> google.protobuf.Timestamp
-	284, // 42: commodore.UpdateDVRRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
-	3,   // 43: commodore.UpdateArtifactCatalogSnapshotRequest.asset_type:type_name -> commodore.ArtifactAssetType
-	70,  // 44: commodore.UpdateArtifactCatalogSnapshotRequest.tracks:type_name -> commodore.MediaTrack
-	284, // 45: commodore.UpdateArtifactCatalogSnapshotRequest.started_at:type_name -> google.protobuf.Timestamp
-	284, // 46: commodore.UpdateArtifactCatalogSnapshotRequest.ended_at:type_name -> google.protobuf.Timestamp
-	284, // 47: commodore.UpdateArtifactCatalogSnapshotResponse.started_at:type_name -> google.protobuf.Timestamp
-	284, // 48: commodore.UpdateArtifactCatalogSnapshotResponse.ended_at:type_name -> google.protobuf.Timestamp
-	285, // 49: commodore.ResolveIdentifierResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	285, // 50: commodore.ResolveVodHashResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	284, // 51: commodore.StorageArtifactInfo.created_at:type_name -> google.protobuf.Timestamp
-	284, // 52: commodore.StorageArtifactInfo.updated_at:type_name -> google.protobuf.Timestamp
-	284, // 53: commodore.StorageArtifactInfo.expires_at:type_name -> google.protobuf.Timestamp
-	289, // 54: commodore.StorageArtifactInfo.thumbnail_assets:type_name -> shared.ThumbnailAssets
-	70,  // 55: commodore.StorageArtifactInfo.tracks:type_name -> commodore.MediaTrack
-	90,  // 56: commodore.ListStorageArtifactsResponse.artifacts:type_name -> commodore.StorageArtifactInfo
-	283, // 57: commodore.ListStorageArtifactsResponse.kind_counts:type_name -> commodore.ListStorageArtifactsResponse.KindCountsEntry
-	93,  // 58: commodore.PublicClusterArtifactTotals.vod:type_name -> commodore.PublicArtifactTotals
-	93,  // 59: commodore.PublicClusterArtifactTotals.clip:type_name -> commodore.PublicArtifactTotals
-	93,  // 60: commodore.PublicClusterArtifactTotals.dvr:type_name -> commodore.PublicArtifactTotals
-	94,  // 61: commodore.GetPublicArtifactTotalsResponse.clusters:type_name -> commodore.PublicClusterArtifactTotals
-	285, // 62: commodore.ResolveArtifactPlaybackIDResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	285, // 63: commodore.ResolveArtifactPlaybackIDResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	285, // 64: commodore.ResolveArtifactInternalNameResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	285, // 65: commodore.ResolveArtifactInternalNameResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	290, // 66: commodore.GetOrCreateWalletUserRequest.attribution:type_name -> common.SignupAttribution
-	155, // 67: commodore.WalletAuthResponse.user:type_name -> commodore.User
-	155, // 68: commodore.CreateUserInTenantResponse.user:type_name -> commodore.User
-	114, // 69: commodore.LoginRequest.behavior:type_name -> commodore.BehaviorData
-	114, // 70: commodore.RegisterRequest.behavior:type_name -> commodore.BehaviorData
-	290, // 71: commodore.RegisterRequest.attribution:type_name -> common.SignupAttribution
-	155, // 72: commodore.AuthResponse.user:type_name -> commodore.User
-	284, // 73: commodore.AuthResponse.expires_at:type_name -> google.protobuf.Timestamp
-	284, // 74: commodore.AuthSession.created_at:type_name -> google.protobuf.Timestamp
-	284, // 75: commodore.AuthSession.last_seen_at:type_name -> google.protobuf.Timestamp
-	284, // 76: commodore.AuthSession.expires_at:type_name -> google.protobuf.Timestamp
-	291, // 77: commodore.ListSessionsRequest.pagination:type_name -> common.CursorPaginationRequest
-	122, // 78: commodore.ListSessionsResponse.sessions:type_name -> commodore.AuthSession
-	292, // 79: commodore.ListSessionsResponse.pagination:type_name -> common.CursorPaginationResponse
-	284, // 80: commodore.IssueWalletChallengeResponse.expires_at:type_name -> google.protobuf.Timestamp
-	290, // 81: commodore.WalletLoginRequest.attribution:type_name -> common.SignupAttribution
-	152, // 82: commodore.ListWalletsResponse.wallets:type_name -> commodore.WalletIdentity
-	284, // 83: commodore.WalletIdentity.created_at:type_name -> google.protobuf.Timestamp
-	284, // 84: commodore.WalletIdentity.last_auth_at:type_name -> google.protobuf.Timestamp
-	284, // 85: commodore.User.last_login_at:type_name -> google.protobuf.Timestamp
-	284, // 86: commodore.User.created_at:type_name -> google.protobuf.Timestamp
-	284, // 87: commodore.User.updated_at:type_name -> google.protobuf.Timestamp
-	152, // 88: commodore.User.wallets:type_name -> commodore.WalletIdentity
-	165, // 89: commodore.CreateStreamRequest.pull_source:type_name -> commodore.PullSourceInput
-	158, // 90: commodore.CreateStreamRequest.source_location:type_name -> commodore.StreamSourceLocation
-	4,   // 91: commodore.StreamSourceLocation.mode:type_name -> commodore.SourceLocationMode
-	157, // 92: commodore.StreamSourceLocation.clusters:type_name -> commodore.SourceLocationCluster
-	166, // 93: commodore.CreateStreamResponse.pull_source:type_name -> commodore.PullSourceView
-	158, // 94: commodore.CreateStreamResponse.source_location:type_name -> commodore.StreamSourceLocation
-	293, // 95: commodore.CreateStreamResponse.source_location_warnings:type_name -> media_placement.Warning
-	163, // 96: commodore.GetStreamsBatchResponse.streams:type_name -> commodore.Stream
-	284, // 97: commodore.Stream.started_at:type_name -> google.protobuf.Timestamp
-	284, // 98: commodore.Stream.ended_at:type_name -> google.protobuf.Timestamp
-	284, // 99: commodore.Stream.created_at:type_name -> google.protobuf.Timestamp
-	284, // 100: commodore.Stream.updated_at:type_name -> google.protobuf.Timestamp
-	166, // 101: commodore.Stream.pull_source:type_name -> commodore.PullSourceView
-	289, // 102: commodore.Stream.thumbnail_assets:type_name -> shared.ThumbnailAssets
-	2,   // 103: commodore.Stream.monitoring:type_name -> commodore.MonitoringToggle
-	167, // 104: commodore.Stream.managed_source:type_name -> commodore.ManagedSourceView
-	158, // 105: commodore.Stream.source_location:type_name -> commodore.StreamSourceLocation
-	293, // 106: commodore.Stream.source_location_warnings:type_name -> media_placement.Warning
-	164, // 107: commodore.PullSourceInput.allowed_clusters:type_name -> commodore.PullSourceAllowedClustersInput
-	291, // 108: commodore.ListStreamsRequest.pagination:type_name -> common.CursorPaginationRequest
-	163, // 109: commodore.ListStreamsResponse.streams:type_name -> commodore.Stream
-	292, // 110: commodore.ListStreamsResponse.pagination:type_name -> common.CursorPaginationResponse
-	165, // 111: commodore.UpdateStreamRequest.pull_source:type_name -> commodore.PullSourceInput
-	2,   // 112: commodore.UpdateStreamRequest.monitoring:type_name -> commodore.MonitoringToggle
-	158, // 113: commodore.UpdateStreamRequest.source_location:type_name -> commodore.StreamSourceLocation
-	284, // 114: commodore.DeleteStreamResponse.deleted_at:type_name -> google.protobuf.Timestamp
-	284, // 115: commodore.StreamKey.last_used_at:type_name -> google.protobuf.Timestamp
-	284, // 116: commodore.StreamKey.created_at:type_name -> google.protobuf.Timestamp
-	284, // 117: commodore.StreamKey.updated_at:type_name -> google.protobuf.Timestamp
-	174, // 118: commodore.StreamKeyResponse.stream_key:type_name -> commodore.StreamKey
-	291, // 119: commodore.ListStreamKeysRequest.pagination:type_name -> common.CursorPaginationRequest
-	174, // 120: commodore.ListStreamKeysResponse.stream_keys:type_name -> commodore.StreamKey
-	292, // 121: commodore.ListStreamKeysResponse.pagination:type_name -> common.CursorPaginationResponse
-	284, // 122: commodore.PushTarget.last_pushed_at:type_name -> google.protobuf.Timestamp
-	284, // 123: commodore.PushTarget.created_at:type_name -> google.protobuf.Timestamp
-	284, // 124: commodore.PushTarget.updated_at:type_name -> google.protobuf.Timestamp
-	179, // 125: commodore.ListPushTargetsResponse.push_targets:type_name -> commodore.PushTarget
-	284, // 126: commodore.DeletePushTargetResponse.deleted_at:type_name -> google.protobuf.Timestamp
-	188, // 127: commodore.GetStreamPushTargetsResponse.push_targets:type_name -> commodore.PushTargetInternal
-	5,   // 128: commodore.UpdatePushTargetStatusRequest.reason:type_name -> commodore.PushTargetStatusReason
-	291, // 129: commodore.AdminListAPITokensRequest.pagination:type_name -> common.CursorPaginationRequest
-	284, // 130: commodore.AdminAPITokenInfo.last_used_at:type_name -> google.protobuf.Timestamp
-	284, // 131: commodore.AdminAPITokenInfo.expires_at:type_name -> google.protobuf.Timestamp
-	284, // 132: commodore.AdminAPITokenInfo.created_at:type_name -> google.protobuf.Timestamp
-	191, // 133: commodore.AdminListAPITokensResponse.tokens:type_name -> commodore.AdminAPITokenInfo
-	292, // 134: commodore.AdminListAPITokensResponse.pagination:type_name -> common.CursorPaginationResponse
-	284, // 135: commodore.CreateAPITokenRequest.expires_at:type_name -> google.protobuf.Timestamp
-	284, // 136: commodore.CreateAPITokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	284, // 137: commodore.CreateAPITokenResponse.created_at:type_name -> google.protobuf.Timestamp
-	291, // 138: commodore.ListAPITokensRequest.pagination:type_name -> common.CursorPaginationRequest
-	284, // 139: commodore.APITokenInfo.last_used_at:type_name -> google.protobuf.Timestamp
-	284, // 140: commodore.APITokenInfo.expires_at:type_name -> google.protobuf.Timestamp
-	284, // 141: commodore.APITokenInfo.created_at:type_name -> google.protobuf.Timestamp
-	196, // 142: commodore.ListAPITokensResponse.tokens:type_name -> commodore.APITokenInfo
-	292, // 143: commodore.ListAPITokensResponse.pagination:type_name -> common.CursorPaginationResponse
-	284, // 144: commodore.RevokeAPITokenResponse.revoked_at:type_name -> google.protobuf.Timestamp
-	202, // 145: commodore.CreateSigningKeyResponse.signing_key:type_name -> commodore.SigningKey
-	202, // 146: commodore.ListSigningKeysResponse.signing_keys:type_name -> commodore.SigningKey
-	50,  // 147: commodore.SetPlaybackPolicyRequest.jwt:type_name -> commodore.PlaybackJwtPolicy
-	51,  // 148: commodore.SetPlaybackPolicyRequest.webhook:type_name -> commodore.PlaybackWebhookPolicy
-	284, // 149: commodore.PullSourceEvent.created_at:type_name -> google.protobuf.Timestamp
-	213, // 150: commodore.ListPullSourceEventsResponse.events:type_name -> commodore.PullSourceEvent
-	215, // 151: commodore.GetMediaRetentionPolicyResponse.bounds:type_name -> commodore.MediaRetentionBounds
-	284, // 152: commodore.GetMediaRetentionPolicyResponse.updated_at:type_name -> google.protobuf.Timestamp
-	6,   // 153: commodore.SetMediaRetentionPolicyRequest.target_type:type_name -> commodore.MediaRetentionTarget
-	217, // 154: commodore.SetMediaRetentionPolicyResponse.policy:type_name -> commodore.GetMediaRetentionPolicyResponse
-	6,   // 155: commodore.UpdateAssetRetentionRequest.target_type:type_name -> commodore.MediaRetentionTarget
-	284, // 156: commodore.UpdateAssetRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
-	6,   // 157: commodore.ResetAssetRetentionRequest.target_type:type_name -> commodore.MediaRetentionTarget
-	284, // 158: commodore.UpdateAssetRetentionResponse.retention_until:type_name -> google.protobuf.Timestamp
-	284, // 159: commodore.CompleteAuthorizationResponse.expires_at:type_name -> google.protobuf.Timestamp
-	284, // 160: commodore.LookupDeviceAuthorizationResponse.expires_at:type_name -> google.protobuf.Timestamp
-	284, // 161: commodore.LookupDeviceAuthorizationResponse.requested_at:type_name -> google.protobuf.Timestamp
-	284, // 162: commodore.OperatorAccountAuditEntry.created_at:type_name -> google.protobuf.Timestamp
-	239, // 163: commodore.AdminListAccountHistoryResponse.entries:type_name -> commodore.OperatorAccountAuditEntry
-	242, // 164: commodore.AdminListAccountHistoryResponse.account_state:type_name -> commodore.TenantAccountState
-	284, // 165: commodore.TenantAccountState.closed_at:type_name -> google.protobuf.Timestamp
-	284, // 166: commodore.TenantAccountState.quartermaster_closed_at:type_name -> google.protobuf.Timestamp
-	284, // 167: commodore.TenantAccountState.closure_attempted_at:type_name -> google.protobuf.Timestamp
-	284, // 168: commodore.TenantAccountState.closure_retry_after:type_name -> google.protobuf.Timestamp
-	250, // 169: commodore.TenantAccountState.pending_ingest_stops:type_name -> commodore.PendingIngestStop
-	284, // 170: commodore.TenantAccountState.suspended_at:type_name -> google.protobuf.Timestamp
-	284, // 171: commodore.AdminTenantSuspensionResponse.suspended_at:type_name -> google.protobuf.Timestamp
-	284, // 172: commodore.TenantUserWallet.created_at:type_name -> google.protobuf.Timestamp
-	284, // 173: commodore.TenantUserWallet.last_auth_at:type_name -> google.protobuf.Timestamp
-	247, // 174: commodore.TenantUserEntry.wallets:type_name -> commodore.TenantUserWallet
-	284, // 175: commodore.TenantUserEntry.created_at:type_name -> google.protobuf.Timestamp
-	284, // 176: commodore.TenantUserEntry.last_login_at:type_name -> google.protobuf.Timestamp
-	248, // 177: commodore.AdminListTenantUsersResponse.users:type_name -> commodore.TenantUserEntry
-	284, // 178: commodore.PendingIngestStop.pending_since:type_name -> google.protobuf.Timestamp
-	284, // 179: commodore.PendingIngestStop.next_attempt_at:type_name -> google.protobuf.Timestamp
-	284, // 180: commodore.AdminRetireIngestCellResponse.retired_at:type_name -> google.protobuf.Timestamp
-	284, // 181: commodore.AdminUnretireIngestCellResponse.retired_at:type_name -> google.protobuf.Timestamp
-	256, // 182: commodore.AdminListTenantMediaCatalogResponse.entries:type_name -> commodore.TenantMediaCatalogEntry
-	284, // 183: commodore.TenantStreamEntry.created_at:type_name -> google.protobuf.Timestamp
-	262, // 184: commodore.AdminListTenantStreamsResponse.streams:type_name -> commodore.TenantStreamEntry
-	284, // 185: commodore.AdminGetTenantInventoryRequest.since:type_name -> google.protobuf.Timestamp
-	284, // 186: commodore.TenantEndpoint.created_at:type_name -> google.protobuf.Timestamp
-	284, // 187: commodore.TenantEndpoint.last_used_at:type_name -> google.protobuf.Timestamp
-	265, // 188: commodore.AdminGetTenantInventoryResponse.endpoints:type_name -> commodore.TenantEndpoint
-	266, // 189: commodore.AdminGetTenantInventoryResponse.artifacts:type_name -> commodore.TenantArtifactTotals
-	270, // 190: commodore.DiagnoseStreamResponse.authorities:type_name -> commodore.StreamAuthorityDiagnosis
-	271, // 191: commodore.DiagnoseStreamResponse.push_targets:type_name -> commodore.StreamPushDiagnosis
-	274, // 192: commodore.TranscodeLadderPolicy.ladders:type_name -> commodore.TranscodeLadderOption
-	291, // 193: commodore.ListStreamArtifactsRequest.pagination:type_name -> common.CursorPaginationRequest
-	90,  // 194: commodore.ListStreamArtifactsResponse.artifacts:type_name -> commodore.StorageArtifactInfo
-	292, // 195: commodore.ListStreamArtifactsResponse.pagination:type_name -> common.CursorPaginationResponse
-	24,  // 196: commodore.InternalService.ValidateStreamKey:input_type -> commodore.ValidateStreamKeyRequest
-	24,  // 197: commodore.InternalService.CheckStreamKey:input_type -> commodore.ValidateStreamKeyRequest
-	21,  // 198: commodore.InternalService.AcquirePublisherLease:input_type -> commodore.PublisherLeaseRequest
-	21,  // 199: commodore.InternalService.GetPublisherLease:input_type -> commodore.PublisherLeaseRequest
-	41,  // 200: commodore.InternalService.RenewPublisherLeases:input_type -> commodore.SyncActiveIngestPlacementRequest
-	22,  // 201: commodore.InternalService.AbandonPublisherLease:input_type -> commodore.AbandonPublisherLeaseRequest
-	26,  // 202: commodore.InternalService.ResolveStreamContext:input_type -> commodore.ResolveStreamContextRequest
-	28,  // 203: commodore.InternalService.ListManagedStreams:input_type -> commodore.ListManagedStreamsRequest
-	31,  // 204: commodore.InternalService.ListStreamMonitoring:input_type -> commodore.ListStreamMonitoringRequest
-	34,  // 205: commodore.InternalService.RecordStreamActiveCluster:input_type -> commodore.RecordStreamActiveClusterRequest
-	36,  // 206: commodore.InternalService.RegisterStreamThumbnailServingCell:input_type -> commodore.RegisterStreamThumbnailServingCellRequest
-	38,  // 207: commodore.InternalService.ClearStreamActiveCluster:input_type -> commodore.ClearStreamActiveClusterRequest
-	41,  // 208: commodore.InternalService.SyncActiveIngestPlacement:input_type -> commodore.SyncActiveIngestPlacementRequest
-	43,  // 209: commodore.InternalService.ResolvePlaybackID:input_type -> commodore.ResolvePlaybackIDRequest
-	45,  // 210: commodore.InternalService.ResolvePullSourceByInternalName:input_type -> commodore.ResolvePullSourceByInternalNameRequest
-	47,  // 211: commodore.InternalService.ResolvePlaybackPolicy:input_type -> commodore.ResolvePlaybackPolicyRequest
-	48,  // 212: commodore.InternalService.RecordSigningKeyUse:input_type -> commodore.RecordSigningKeyUseRequest
-	53,  // 213: commodore.InternalService.ResolveInternalName:input_type -> commodore.ResolveInternalNameRequest
-	55,  // 214: commodore.InternalService.ValidateAPIToken:input_type -> commodore.ValidateAPITokenRequest
-	57,  // 215: commodore.InternalService.ValidateSession:input_type -> commodore.ValidateSessionRequest
-	146, // 216: commodore.InternalService.VerifyWalletAuth:input_type -> commodore.WalletLoginRequest
-	59,  // 217: commodore.InternalService.ListRecentSessionRevocations:input_type -> commodore.ListRecentSessionRevocationsRequest
-	62,  // 218: commodore.InternalService.MintMistAdminSession:input_type -> commodore.MintMistAdminSessionRequest
-	64,  // 219: commodore.InternalService.ValidateMistAdminSession:input_type -> commodore.ValidateMistAdminSessionRequest
-	294, // 220: commodore.InternalService.StartDVR:input_type -> shared.StartDVRRequest
-	295, // 221: commodore.InternalService.RetrieveDVRChapter:input_type -> foghorn_control.RetrieveDVRChapterRequest
-	296, // 222: commodore.InternalService.ListDVRChapters:input_type -> foghorn_control.ListDVRChaptersRequest
-	66,  // 223: commodore.InternalService.RegisterDVR:input_type -> commodore.RegisterDVRRequest
-	68,  // 224: commodore.InternalService.UpdateDVRRetention:input_type -> commodore.UpdateDVRRetentionRequest
-	71,  // 225: commodore.InternalService.UpdateArtifactCatalogSnapshot:input_type -> commodore.UpdateArtifactCatalogSnapshotRequest
-	73,  // 226: commodore.InternalService.ResolveClipHash:input_type -> commodore.ResolveClipHashRequest
-	75,  // 227: commodore.InternalService.ResolveDVRHash:input_type -> commodore.ResolveDVRHashRequest
-	96,  // 228: commodore.InternalService.ResolveArtifactPlaybackID:input_type -> commodore.ResolveArtifactPlaybackIDRequest
-	98,  // 229: commodore.InternalService.ResolveArtifactInternalName:input_type -> commodore.ResolveArtifactInternalNameRequest
-	77,  // 230: commodore.InternalService.ResolveIdentifier:input_type -> commodore.ResolveIdentifierRequest
-	79,  // 231: commodore.InternalService.ResolveVodHash:input_type -> commodore.ResolveVodHashRequest
-	81,  // 232: commodore.InternalService.ResolveVodID:input_type -> commodore.ResolveVodIDRequest
-	83,  // 233: commodore.InternalService.MintChapterPlaybackID:input_type -> commodore.MintChapterPlaybackIDRequest
-	85,  // 234: commodore.InternalService.ResolveChapterPlaybackID:input_type -> commodore.ResolveChapterPlaybackIDRequest
-	87,  // 235: commodore.InternalService.GetTenantProcessesJSON:input_type -> commodore.GetTenantProcessesJSONRequest
-	89,  // 236: commodore.InternalService.ListStorageArtifacts:input_type -> commodore.ListStorageArtifactsRequest
-	92,  // 237: commodore.InternalService.GetPublicArtifactTotals:input_type -> commodore.GetPublicArtifactTotalsRequest
-	100, // 238: commodore.InternalService.GetOrCreateWalletUser:input_type -> commodore.GetOrCreateWalletUserRequest
-	297, // 239: commodore.InternalService.TerminateTenantStreams:input_type -> foghorn_control.TerminateTenantStreamsRequest
-	298, // 240: commodore.InternalService.InvalidateTenantCache:input_type -> foghorn_control.InvalidateTenantCacheRequest
-	103, // 241: commodore.InternalService.GetTenantUserCount:input_type -> commodore.GetTenantUserCountRequest
-	107, // 242: commodore.InternalService.GetTenantPrimaryUser:input_type -> commodore.GetTenantPrimaryUserRequest
-	105, // 243: commodore.InternalService.GetTenantFreeEligibility:input_type -> commodore.GetTenantFreeEligibilityRequest
-	109, // 244: commodore.InternalService.CreateUserInTenant:input_type -> commodore.CreateUserInTenantRequest
-	216, // 245: commodore.InternalService.GetMediaRetentionPolicy:input_type -> commodore.GetMediaRetentionPolicyRequest
-	276, // 246: commodore.InternalService.SetVodOriginalPolicy:input_type -> commodore.SetVodOriginalPolicyRequest
-	272, // 247: commodore.InternalService.GetTranscodeLadderPolicy:input_type -> commodore.GetTranscodeLadderPolicyRequest
-	273, // 248: commodore.InternalService.SetTenantTranscodeLadder:input_type -> commodore.SetTenantTranscodeLadderRequest
-	218, // 249: commodore.InternalService.SetMediaRetentionPolicy:input_type -> commodore.SetMediaRetentionPolicyRequest
-	220, // 250: commodore.InternalService.UpdateAssetRetention:input_type -> commodore.UpdateAssetRetentionRequest
-	221, // 251: commodore.InternalService.ResetAssetRetention:input_type -> commodore.ResetAssetRetentionRequest
-	223, // 252: commodore.InternalService.SetStreamRetentionOverrides:input_type -> commodore.SetStreamRetentionOverridesRequest
-	299, // 253: commodore.InternalService.GetMediaPlacementPolicy:input_type -> media_placement.GetPolicyRequest
-	300, // 254: commodore.InternalService.GetMediaPlacementOptions:input_type -> media_placement.GetOptionsRequest
-	301, // 255: commodore.InternalService.PreviewMediaPlacement:input_type -> media_placement.PreviewRequest
-	302, // 256: commodore.InternalService.ReviewMediaPlacementChange:input_type -> media_placement.ReviewChangeRequest
-	303, // 257: commodore.InternalService.ApplyMediaPlacementChange:input_type -> media_placement.ApplyChangeRequest
-	304, // 258: commodore.InternalService.GetMediaPlacementChange:input_type -> media_placement.GetChangeRequest
-	305, // 259: commodore.InternalService.TestPlaybackAccess:input_type -> foghorn_control.TestPlaybackAccessRequest
-	211, // 260: commodore.InternalService.RecordPullSourceEvent:input_type -> commodore.RecordPullSourceEventRequest
-	212, // 261: commodore.InternalService.ListPullSourceEvents:input_type -> commodore.ListPullSourceEventsRequest
-	12,  // 262: commodore.InternalService.RequestMediaAuthorityRefresh:input_type -> commodore.RequestMediaAuthorityRefreshRequest
-	14,  // 263: commodore.InternalService.RequestMediaAuthorityReplay:input_type -> commodore.RequestMediaAuthorityReplayRequest
-	17,  // 264: commodore.InternalService.FetchMediaAuthority:input_type -> commodore.FetchMediaAuthorityRequest
-	20,  // 265: commodore.InternalService.ReportMediaAuthorityUse:input_type -> commodore.ReportMediaAuthorityUseRequest
-	11,  // 266: commodore.InternalService.ReportMediaCellPlacementCapability:input_type -> commodore.ReportMediaCellPlacementCapabilityRequest
-	8,   // 267: commodore.InternalService.GetStreamAbuseContexts:input_type -> commodore.GetStreamAbuseContextsRequest
-	260, // 268: commodore.UserService.AdminRecordDiagnosticRead:input_type -> commodore.AdminRecordDiagnosticReadRequest
-	258, // 269: commodore.UserService.AdminResolveAsset:input_type -> commodore.AdminResolveAssetRequest
-	255, // 270: commodore.UserService.AdminListTenantMediaCatalog:input_type -> commodore.AdminListTenantMediaCatalogRequest
-	113, // 271: commodore.UserService.Login:input_type -> commodore.LoginRequest
-	115, // 272: commodore.UserService.Register:input_type -> commodore.RegisterRequest
-	119, // 273: commodore.UserService.Logout:input_type -> commodore.LogoutRequest
-	121, // 274: commodore.UserService.RefreshToken:input_type -> commodore.RefreshTokenRequest
-	123, // 275: commodore.UserService.ListSessions:input_type -> commodore.ListSessionsRequest
-	125, // 276: commodore.UserService.RevokeSession:input_type -> commodore.RevokeSessionRequest
-	306, // 277: commodore.UserService.RevokeOtherSessions:input_type -> google.protobuf.Empty
-	128, // 278: commodore.UserService.RenameSession:input_type -> commodore.RenameSessionRequest
-	129, // 279: commodore.UserService.ChangePassword:input_type -> commodore.ChangePasswordRequest
-	131, // 280: commodore.UserService.VerifyEmail:input_type -> commodore.VerifyEmailRequest
-	133, // 281: commodore.UserService.ResendVerification:input_type -> commodore.ResendVerificationRequest
-	135, // 282: commodore.UserService.ForgotPassword:input_type -> commodore.ForgotPasswordRequest
-	137, // 283: commodore.UserService.ResetPassword:input_type -> commodore.ResetPasswordRequest
-	118, // 284: commodore.UserService.GetMe:input_type -> commodore.GetMeRequest
-	139, // 285: commodore.UserService.UpdateMe:input_type -> commodore.UpdateMeRequest
-	140, // 286: commodore.UserService.UpdateNewsletter:input_type -> commodore.UpdateNewsletterRequest
-	142, // 287: commodore.UserService.GetNewsletterStatus:input_type -> commodore.GetNewsletterStatusRequest
-	144, // 288: commodore.UserService.IssueWalletChallenge:input_type -> commodore.IssueWalletChallengeRequest
-	146, // 289: commodore.UserService.WalletLogin:input_type -> commodore.WalletLoginRequest
-	147, // 290: commodore.UserService.LinkWallet:input_type -> commodore.LinkWalletRequest
-	148, // 291: commodore.UserService.UnlinkWallet:input_type -> commodore.UnlinkWalletRequest
-	150, // 292: commodore.UserService.ListWallets:input_type -> commodore.ListWalletsRequest
-	153, // 293: commodore.UserService.LinkEmail:input_type -> commodore.LinkEmailRequest
-	225, // 294: commodore.UserService.CompleteAuthorization:input_type -> commodore.CompleteAuthorizationRequest
-	227, // 295: commodore.UserService.ExchangeAuthorizationCode:input_type -> commodore.ExchangeAuthorizationCodeRequest
-	228, // 296: commodore.UserService.StartDeviceAuthorization:input_type -> commodore.StartDeviceAuthorizationRequest
-	230, // 297: commodore.UserService.PollDeviceAuthorization:input_type -> commodore.PollDeviceAuthorizationRequest
-	231, // 298: commodore.UserService.LookupDeviceAuthorization:input_type -> commodore.LookupDeviceAuthorizationRequest
-	233, // 299: commodore.UserService.ApproveDeviceAuthorization:input_type -> commodore.ApproveDeviceAuthorizationRequest
-	111, // 300: commodore.UserService.AdminLookupUserByEmail:input_type -> commodore.AdminLookupUserByEmailRequest
-	235, // 301: commodore.UserService.AdminSetUserActive:input_type -> commodore.AdminSetUserActiveRequest
-	238, // 302: commodore.UserService.AdminListAccountHistory:input_type -> commodore.AdminListAccountHistoryRequest
-	237, // 303: commodore.UserService.AdminDeactivateTenant:input_type -> commodore.AdminDeactivateTenantRequest
-	241, // 304: commodore.UserService.AdminGetTenantAccountState:input_type -> commodore.AdminGetTenantAccountStateRequest
-	251, // 305: commodore.UserService.AdminRetireIngestCell:input_type -> commodore.AdminRetireIngestCellRequest
-	253, // 306: commodore.UserService.AdminUnretireIngestCell:input_type -> commodore.AdminUnretireIngestCellRequest
-	243, // 307: commodore.UserService.AdminSuspendTenant:input_type -> commodore.AdminSuspendTenantRequest
-	244, // 308: commodore.UserService.AdminUnsuspendTenant:input_type -> commodore.AdminUnsuspendTenantRequest
-	246, // 309: commodore.UserService.AdminListTenantUsers:input_type -> commodore.AdminListTenantUsersRequest
-	277, // 310: commodore.StreamService.ListStreamArtifacts:input_type -> commodore.ListStreamArtifactsRequest
-	307, // 311: commodore.StreamService.GetStreamIngestStates:input_type -> foghorn_control.GetStreamIngestStatesRequest
-	268, // 312: commodore.StreamService.DiagnoseStream:input_type -> commodore.DiagnoseStreamRequest
-	261, // 313: commodore.StreamService.AdminListTenantStreams:input_type -> commodore.AdminListTenantStreamsRequest
-	264, // 314: commodore.StreamService.AdminGetTenantInventory:input_type -> commodore.AdminGetTenantInventoryRequest
-	156, // 315: commodore.StreamService.CreateStream:input_type -> commodore.CreateStreamRequest
-	160, // 316: commodore.StreamService.GetStream:input_type -> commodore.GetStreamRequest
-	161, // 317: commodore.StreamService.GetStreamsBatch:input_type -> commodore.GetStreamsBatchRequest
-	168, // 318: commodore.StreamService.ListStreams:input_type -> commodore.ListStreamsRequest
-	170, // 319: commodore.StreamService.UpdateStream:input_type -> commodore.UpdateStreamRequest
-	171, // 320: commodore.StreamService.DeleteStream:input_type -> commodore.DeleteStreamRequest
-	200, // 321: commodore.StreamService.RefreshStreamKey:input_type -> commodore.RefreshStreamKeyRequest
-	200, // 322: commodore.StreamService.RefreshStreamKeyAndEndIngest:input_type -> commodore.RefreshStreamKeyRequest
-	280, // 323: commodore.StreamService.DisconnectIngest:input_type -> commodore.DisconnectIngestRequest
-	173, // 324: commodore.StreamKeyService.CreateStreamKey:input_type -> commodore.CreateStreamKeyRequest
-	176, // 325: commodore.StreamKeyService.ListStreamKeys:input_type -> commodore.ListStreamKeysRequest
-	178, // 326: commodore.StreamKeyService.DeactivateStreamKey:input_type -> commodore.DeactivateStreamKeyRequest
-	180, // 327: commodore.PushTargetService.CreatePushTarget:input_type -> commodore.CreatePushTargetRequest
-	181, // 328: commodore.PushTargetService.ListPushTargets:input_type -> commodore.ListPushTargetsRequest
-	183, // 329: commodore.PushTargetService.UpdatePushTarget:input_type -> commodore.UpdatePushTargetRequest
-	184, // 330: commodore.PushTargetService.DeletePushTarget:input_type -> commodore.DeletePushTargetRequest
-	186, // 331: commodore.PushTargetService.GetStreamPushTargets:input_type -> commodore.GetStreamPushTargetsRequest
-	189, // 332: commodore.PushTargetService.UpdatePushTargetStatus:input_type -> commodore.UpdatePushTargetStatusRequest
-	193, // 333: commodore.DeveloperService.CreateAPIToken:input_type -> commodore.CreateAPITokenRequest
-	195, // 334: commodore.DeveloperService.ListAPITokens:input_type -> commodore.ListAPITokensRequest
-	198, // 335: commodore.DeveloperService.RevokeAPIToken:input_type -> commodore.RevokeAPITokenRequest
-	190, // 336: commodore.DeveloperService.AdminListAPITokens:input_type -> commodore.AdminListAPITokensRequest
-	308, // 337: commodore.ClipService.CreateClip:input_type -> shared.CreateClipRequest
-	309, // 338: commodore.ClipService.GetClip:input_type -> shared.GetClipRequest
-	310, // 339: commodore.ClipService.DeleteClip:input_type -> shared.DeleteClipRequest
-	279, // 340: commodore.DVRService.GetDVRRecording:input_type -> commodore.GetDVRRecordingRequest
-	311, // 341: commodore.DVRService.StopDVR:input_type -> shared.StopDVRRequest
-	312, // 342: commodore.DVRService.DeleteDVR:input_type -> shared.DeleteDVRRequest
-	313, // 343: commodore.ViewerService.ResolveViewerEndpoint:input_type -> shared.ViewerEndpointRequest
-	314, // 344: commodore.ViewerService.ResolveIngestEndpoint:input_type -> shared.IngestEndpointRequest
-	315, // 345: commodore.VodService.CreateVodUpload:input_type -> shared.CreateVodUploadRequest
-	316, // 346: commodore.VodService.ImportVodAsset:input_type -> shared.ImportVodAssetRequest
-	317, // 347: commodore.VodService.CompleteVodUpload:input_type -> shared.CompleteVodUploadRequest
-	318, // 348: commodore.VodService.AbortVodUpload:input_type -> shared.AbortVodUploadRequest
-	319, // 349: commodore.VodService.GetVodUploadStatus:input_type -> shared.GetVodUploadStatusRequest
-	320, // 350: commodore.VodService.DeleteVodAsset:input_type -> shared.DeleteVodAssetRequest
-	321, // 351: commodore.VodService.CreateVodOriginalDownload:input_type -> shared.CreateVodOriginalDownloadRequest
-	322, // 352: commodore.VodService.DeleteVodOriginal:input_type -> shared.DeleteVodOriginalRequest
-	323, // 353: commodore.NodeManagementService.SetNodeCapacity:input_type -> quartermaster.SetNodeCapacityRequest
-	324, // 354: commodore.NodeManagementService.GetNodeCapacity:input_type -> quartermaster.GetNodeCapacityRequest
-	325, // 355: commodore.NodeManagementService.SetNodeOperationalMode:input_type -> foghorn_control.SetNodeModeRequest
-	326, // 356: commodore.NodeManagementService.GetNodeHealth:input_type -> foghorn_control.GetNodeHealthRequest
-	203, // 357: commodore.PlaybackAccessControlService.CreateSigningKey:input_type -> commodore.CreateSigningKeyRequest
-	205, // 358: commodore.PlaybackAccessControlService.GetSigningKey:input_type -> commodore.GetSigningKeyRequest
-	206, // 359: commodore.PlaybackAccessControlService.ListSigningKeys:input_type -> commodore.ListSigningKeysRequest
-	208, // 360: commodore.PlaybackAccessControlService.RevokeSigningKey:input_type -> commodore.RevokeSigningKeyRequest
-	209, // 361: commodore.PlaybackAccessControlService.SetPlaybackPolicy:input_type -> commodore.SetPlaybackPolicyRequest
-	25,  // 362: commodore.InternalService.ValidateStreamKey:output_type -> commodore.ValidateStreamKeyResponse
-	25,  // 363: commodore.InternalService.CheckStreamKey:output_type -> commodore.ValidateStreamKeyResponse
-	23,  // 364: commodore.InternalService.AcquirePublisherLease:output_type -> commodore.PublisherLeaseResponse
-	23,  // 365: commodore.InternalService.GetPublisherLease:output_type -> commodore.PublisherLeaseResponse
-	42,  // 366: commodore.InternalService.RenewPublisherLeases:output_type -> commodore.SyncActiveIngestPlacementResponse
-	306, // 367: commodore.InternalService.AbandonPublisherLease:output_type -> google.protobuf.Empty
-	27,  // 368: commodore.InternalService.ResolveStreamContext:output_type -> commodore.ResolveStreamContextResponse
-	30,  // 369: commodore.InternalService.ListManagedStreams:output_type -> commodore.ListManagedStreamsResponse
-	33,  // 370: commodore.InternalService.ListStreamMonitoring:output_type -> commodore.ListStreamMonitoringResponse
-	35,  // 371: commodore.InternalService.RecordStreamActiveCluster:output_type -> commodore.RecordStreamActiveClusterResponse
-	37,  // 372: commodore.InternalService.RegisterStreamThumbnailServingCell:output_type -> commodore.RegisterStreamThumbnailServingCellResponse
-	39,  // 373: commodore.InternalService.ClearStreamActiveCluster:output_type -> commodore.ClearStreamActiveClusterResponse
-	42,  // 374: commodore.InternalService.SyncActiveIngestPlacement:output_type -> commodore.SyncActiveIngestPlacementResponse
-	44,  // 375: commodore.InternalService.ResolvePlaybackID:output_type -> commodore.ResolvePlaybackIDResponse
-	46,  // 376: commodore.InternalService.ResolvePullSourceByInternalName:output_type -> commodore.ResolvePullSourceByInternalNameResponse
-	52,  // 377: commodore.InternalService.ResolvePlaybackPolicy:output_type -> commodore.ResolvePlaybackPolicyResponse
-	306, // 378: commodore.InternalService.RecordSigningKeyUse:output_type -> google.protobuf.Empty
-	54,  // 379: commodore.InternalService.ResolveInternalName:output_type -> commodore.ResolveInternalNameResponse
-	56,  // 380: commodore.InternalService.ValidateAPIToken:output_type -> commodore.ValidateAPITokenResponse
-	58,  // 381: commodore.InternalService.ValidateSession:output_type -> commodore.ValidateSessionResponse
-	102, // 382: commodore.InternalService.VerifyWalletAuth:output_type -> commodore.WalletAuthResponse
-	61,  // 383: commodore.InternalService.ListRecentSessionRevocations:output_type -> commodore.ListRecentSessionRevocationsResponse
-	63,  // 384: commodore.InternalService.MintMistAdminSession:output_type -> commodore.MintMistAdminSessionResponse
-	65,  // 385: commodore.InternalService.ValidateMistAdminSession:output_type -> commodore.ValidateMistAdminSessionResponse
-	327, // 386: commodore.InternalService.StartDVR:output_type -> shared.StartDVRResponse
-	328, // 387: commodore.InternalService.RetrieveDVRChapter:output_type -> foghorn_control.RetrieveDVRChapterResponse
-	329, // 388: commodore.InternalService.ListDVRChapters:output_type -> foghorn_control.ListDVRChaptersResponse
-	67,  // 389: commodore.InternalService.RegisterDVR:output_type -> commodore.RegisterDVRResponse
-	69,  // 390: commodore.InternalService.UpdateDVRRetention:output_type -> commodore.UpdateDVRRetentionResponse
-	72,  // 391: commodore.InternalService.UpdateArtifactCatalogSnapshot:output_type -> commodore.UpdateArtifactCatalogSnapshotResponse
-	74,  // 392: commodore.InternalService.ResolveClipHash:output_type -> commodore.ResolveClipHashResponse
-	76,  // 393: commodore.InternalService.ResolveDVRHash:output_type -> commodore.ResolveDVRHashResponse
-	97,  // 394: commodore.InternalService.ResolveArtifactPlaybackID:output_type -> commodore.ResolveArtifactPlaybackIDResponse
-	99,  // 395: commodore.InternalService.ResolveArtifactInternalName:output_type -> commodore.ResolveArtifactInternalNameResponse
-	78,  // 396: commodore.InternalService.ResolveIdentifier:output_type -> commodore.ResolveIdentifierResponse
-	80,  // 397: commodore.InternalService.ResolveVodHash:output_type -> commodore.ResolveVodHashResponse
-	82,  // 398: commodore.InternalService.ResolveVodID:output_type -> commodore.ResolveVodIDResponse
-	84,  // 399: commodore.InternalService.MintChapterPlaybackID:output_type -> commodore.MintChapterPlaybackIDResponse
-	86,  // 400: commodore.InternalService.ResolveChapterPlaybackID:output_type -> commodore.ResolveChapterPlaybackIDResponse
-	88,  // 401: commodore.InternalService.GetTenantProcessesJSON:output_type -> commodore.GetTenantProcessesJSONResponse
-	91,  // 402: commodore.InternalService.ListStorageArtifacts:output_type -> commodore.ListStorageArtifactsResponse
-	95,  // 403: commodore.InternalService.GetPublicArtifactTotals:output_type -> commodore.GetPublicArtifactTotalsResponse
-	101, // 404: commodore.InternalService.GetOrCreateWalletUser:output_type -> commodore.GetOrCreateWalletUserResponse
-	330, // 405: commodore.InternalService.TerminateTenantStreams:output_type -> foghorn_control.TerminateTenantStreamsResponse
-	331, // 406: commodore.InternalService.InvalidateTenantCache:output_type -> foghorn_control.InvalidateTenantCacheResponse
-	104, // 407: commodore.InternalService.GetTenantUserCount:output_type -> commodore.GetTenantUserCountResponse
-	108, // 408: commodore.InternalService.GetTenantPrimaryUser:output_type -> commodore.GetTenantPrimaryUserResponse
-	106, // 409: commodore.InternalService.GetTenantFreeEligibility:output_type -> commodore.GetTenantFreeEligibilityResponse
-	110, // 410: commodore.InternalService.CreateUserInTenant:output_type -> commodore.CreateUserInTenantResponse
-	217, // 411: commodore.InternalService.GetMediaRetentionPolicy:output_type -> commodore.GetMediaRetentionPolicyResponse
-	217, // 412: commodore.InternalService.SetVodOriginalPolicy:output_type -> commodore.GetMediaRetentionPolicyResponse
-	275, // 413: commodore.InternalService.GetTranscodeLadderPolicy:output_type -> commodore.TranscodeLadderPolicy
-	275, // 414: commodore.InternalService.SetTenantTranscodeLadder:output_type -> commodore.TranscodeLadderPolicy
-	219, // 415: commodore.InternalService.SetMediaRetentionPolicy:output_type -> commodore.SetMediaRetentionPolicyResponse
-	222, // 416: commodore.InternalService.UpdateAssetRetention:output_type -> commodore.UpdateAssetRetentionResponse
-	222, // 417: commodore.InternalService.ResetAssetRetention:output_type -> commodore.UpdateAssetRetentionResponse
-	224, // 418: commodore.InternalService.SetStreamRetentionOverrides:output_type -> commodore.SetStreamRetentionOverridesResponse
-	332, // 419: commodore.InternalService.GetMediaPlacementPolicy:output_type -> media_placement.PolicyState
-	333, // 420: commodore.InternalService.GetMediaPlacementOptions:output_type -> media_placement.Options
-	334, // 421: commodore.InternalService.PreviewMediaPlacement:output_type -> media_placement.Preview
-	335, // 422: commodore.InternalService.ReviewMediaPlacementChange:output_type -> media_placement.Review
-	336, // 423: commodore.InternalService.ApplyMediaPlacementChange:output_type -> media_placement.Change
-	336, // 424: commodore.InternalService.GetMediaPlacementChange:output_type -> media_placement.Change
-	337, // 425: commodore.InternalService.TestPlaybackAccess:output_type -> foghorn_control.TestPlaybackAccessResponse
-	306, // 426: commodore.InternalService.RecordPullSourceEvent:output_type -> google.protobuf.Empty
-	214, // 427: commodore.InternalService.ListPullSourceEvents:output_type -> commodore.ListPullSourceEventsResponse
-	13,  // 428: commodore.InternalService.RequestMediaAuthorityRefresh:output_type -> commodore.RequestMediaAuthorityRefreshResponse
-	16,  // 429: commodore.InternalService.RequestMediaAuthorityReplay:output_type -> commodore.RequestMediaAuthorityReplayResponse
-	18,  // 430: commodore.InternalService.FetchMediaAuthority:output_type -> commodore.FetchMediaAuthorityResponse
-	306, // 431: commodore.InternalService.ReportMediaAuthorityUse:output_type -> google.protobuf.Empty
-	306, // 432: commodore.InternalService.ReportMediaCellPlacementCapability:output_type -> google.protobuf.Empty
-	10,  // 433: commodore.InternalService.GetStreamAbuseContexts:output_type -> commodore.GetStreamAbuseContextsResponse
-	306, // 434: commodore.UserService.AdminRecordDiagnosticRead:output_type -> google.protobuf.Empty
-	259, // 435: commodore.UserService.AdminResolveAsset:output_type -> commodore.AdminResolveAssetResponse
-	257, // 436: commodore.UserService.AdminListTenantMediaCatalog:output_type -> commodore.AdminListTenantMediaCatalogResponse
-	116, // 437: commodore.UserService.Login:output_type -> commodore.AuthResponse
-	117, // 438: commodore.UserService.Register:output_type -> commodore.RegisterResponse
-	120, // 439: commodore.UserService.Logout:output_type -> commodore.LogoutResponse
-	116, // 440: commodore.UserService.RefreshToken:output_type -> commodore.AuthResponse
-	124, // 441: commodore.UserService.ListSessions:output_type -> commodore.ListSessionsResponse
-	126, // 442: commodore.UserService.RevokeSession:output_type -> commodore.RevokeSessionResponse
-	127, // 443: commodore.UserService.RevokeOtherSessions:output_type -> commodore.RevokeOtherSessionsResponse
-	122, // 444: commodore.UserService.RenameSession:output_type -> commodore.AuthSession
-	130, // 445: commodore.UserService.ChangePassword:output_type -> commodore.ChangePasswordResponse
-	132, // 446: commodore.UserService.VerifyEmail:output_type -> commodore.VerifyEmailResponse
-	134, // 447: commodore.UserService.ResendVerification:output_type -> commodore.ResendVerificationResponse
-	136, // 448: commodore.UserService.ForgotPassword:output_type -> commodore.ForgotPasswordResponse
-	138, // 449: commodore.UserService.ResetPassword:output_type -> commodore.ResetPasswordResponse
-	155, // 450: commodore.UserService.GetMe:output_type -> commodore.User
-	155, // 451: commodore.UserService.UpdateMe:output_type -> commodore.User
-	141, // 452: commodore.UserService.UpdateNewsletter:output_type -> commodore.UpdateNewsletterResponse
-	143, // 453: commodore.UserService.GetNewsletterStatus:output_type -> commodore.GetNewsletterStatusResponse
-	145, // 454: commodore.UserService.IssueWalletChallenge:output_type -> commodore.IssueWalletChallengeResponse
-	116, // 455: commodore.UserService.WalletLogin:output_type -> commodore.AuthResponse
-	152, // 456: commodore.UserService.LinkWallet:output_type -> commodore.WalletIdentity
-	149, // 457: commodore.UserService.UnlinkWallet:output_type -> commodore.UnlinkWalletResponse
-	151, // 458: commodore.UserService.ListWallets:output_type -> commodore.ListWalletsResponse
-	154, // 459: commodore.UserService.LinkEmail:output_type -> commodore.LinkEmailResponse
-	226, // 460: commodore.UserService.CompleteAuthorization:output_type -> commodore.CompleteAuthorizationResponse
-	116, // 461: commodore.UserService.ExchangeAuthorizationCode:output_type -> commodore.AuthResponse
-	229, // 462: commodore.UserService.StartDeviceAuthorization:output_type -> commodore.StartDeviceAuthorizationResponse
-	116, // 463: commodore.UserService.PollDeviceAuthorization:output_type -> commodore.AuthResponse
-	232, // 464: commodore.UserService.LookupDeviceAuthorization:output_type -> commodore.LookupDeviceAuthorizationResponse
-	234, // 465: commodore.UserService.ApproveDeviceAuthorization:output_type -> commodore.ApproveDeviceAuthorizationResponse
-	112, // 466: commodore.UserService.AdminLookupUserByEmail:output_type -> commodore.AdminLookupUserByEmailResponse
-	236, // 467: commodore.UserService.AdminSetUserActive:output_type -> commodore.AdminSetUserActiveResponse
-	240, // 468: commodore.UserService.AdminListAccountHistory:output_type -> commodore.AdminListAccountHistoryResponse
-	306, // 469: commodore.UserService.AdminDeactivateTenant:output_type -> google.protobuf.Empty
-	242, // 470: commodore.UserService.AdminGetTenantAccountState:output_type -> commodore.TenantAccountState
-	252, // 471: commodore.UserService.AdminRetireIngestCell:output_type -> commodore.AdminRetireIngestCellResponse
-	254, // 472: commodore.UserService.AdminUnretireIngestCell:output_type -> commodore.AdminUnretireIngestCellResponse
-	245, // 473: commodore.UserService.AdminSuspendTenant:output_type -> commodore.AdminTenantSuspensionResponse
-	245, // 474: commodore.UserService.AdminUnsuspendTenant:output_type -> commodore.AdminTenantSuspensionResponse
-	249, // 475: commodore.UserService.AdminListTenantUsers:output_type -> commodore.AdminListTenantUsersResponse
-	278, // 476: commodore.StreamService.ListStreamArtifacts:output_type -> commodore.ListStreamArtifactsResponse
-	338, // 477: commodore.StreamService.GetStreamIngestStates:output_type -> foghorn_control.GetStreamIngestStatesResponse
-	269, // 478: commodore.StreamService.DiagnoseStream:output_type -> commodore.DiagnoseStreamResponse
-	263, // 479: commodore.StreamService.AdminListTenantStreams:output_type -> commodore.AdminListTenantStreamsResponse
-	267, // 480: commodore.StreamService.AdminGetTenantInventory:output_type -> commodore.AdminGetTenantInventoryResponse
-	159, // 481: commodore.StreamService.CreateStream:output_type -> commodore.CreateStreamResponse
-	163, // 482: commodore.StreamService.GetStream:output_type -> commodore.Stream
-	162, // 483: commodore.StreamService.GetStreamsBatch:output_type -> commodore.GetStreamsBatchResponse
-	169, // 484: commodore.StreamService.ListStreams:output_type -> commodore.ListStreamsResponse
-	163, // 485: commodore.StreamService.UpdateStream:output_type -> commodore.Stream
-	172, // 486: commodore.StreamService.DeleteStream:output_type -> commodore.DeleteStreamResponse
-	201, // 487: commodore.StreamService.RefreshStreamKey:output_type -> commodore.RefreshStreamKeyResponse
-	201, // 488: commodore.StreamService.RefreshStreamKeyAndEndIngest:output_type -> commodore.RefreshStreamKeyResponse
-	281, // 489: commodore.StreamService.DisconnectIngest:output_type -> commodore.DisconnectIngestResponse
-	175, // 490: commodore.StreamKeyService.CreateStreamKey:output_type -> commodore.StreamKeyResponse
-	177, // 491: commodore.StreamKeyService.ListStreamKeys:output_type -> commodore.ListStreamKeysResponse
-	306, // 492: commodore.StreamKeyService.DeactivateStreamKey:output_type -> google.protobuf.Empty
-	179, // 493: commodore.PushTargetService.CreatePushTarget:output_type -> commodore.PushTarget
-	182, // 494: commodore.PushTargetService.ListPushTargets:output_type -> commodore.ListPushTargetsResponse
-	179, // 495: commodore.PushTargetService.UpdatePushTarget:output_type -> commodore.PushTarget
-	185, // 496: commodore.PushTargetService.DeletePushTarget:output_type -> commodore.DeletePushTargetResponse
-	187, // 497: commodore.PushTargetService.GetStreamPushTargets:output_type -> commodore.GetStreamPushTargetsResponse
-	179, // 498: commodore.PushTargetService.UpdatePushTargetStatus:output_type -> commodore.PushTarget
-	194, // 499: commodore.DeveloperService.CreateAPIToken:output_type -> commodore.CreateAPITokenResponse
-	197, // 500: commodore.DeveloperService.ListAPITokens:output_type -> commodore.ListAPITokensResponse
-	199, // 501: commodore.DeveloperService.RevokeAPIToken:output_type -> commodore.RevokeAPITokenResponse
-	192, // 502: commodore.DeveloperService.AdminListAPITokens:output_type -> commodore.AdminListAPITokensResponse
-	339, // 503: commodore.ClipService.CreateClip:output_type -> shared.CreateClipResponse
-	340, // 504: commodore.ClipService.GetClip:output_type -> shared.ClipInfo
-	341, // 505: commodore.ClipService.DeleteClip:output_type -> shared.DeleteClipResponse
-	342, // 506: commodore.DVRService.GetDVRRecording:output_type -> shared.DVRInfo
-	343, // 507: commodore.DVRService.StopDVR:output_type -> shared.StopDVRResponse
-	344, // 508: commodore.DVRService.DeleteDVR:output_type -> shared.DeleteDVRResponse
-	345, // 509: commodore.ViewerService.ResolveViewerEndpoint:output_type -> shared.ViewerEndpointResponse
-	346, // 510: commodore.ViewerService.ResolveIngestEndpoint:output_type -> shared.IngestEndpointResponse
-	347, // 511: commodore.VodService.CreateVodUpload:output_type -> shared.CreateVodUploadResponse
-	348, // 512: commodore.VodService.ImportVodAsset:output_type -> shared.ImportVodAssetResponse
-	349, // 513: commodore.VodService.CompleteVodUpload:output_type -> shared.CompleteVodUploadResponse
-	350, // 514: commodore.VodService.AbortVodUpload:output_type -> shared.AbortVodUploadResponse
-	351, // 515: commodore.VodService.GetVodUploadStatus:output_type -> shared.GetVodUploadStatusResponse
-	352, // 516: commodore.VodService.DeleteVodAsset:output_type -> shared.DeleteVodAssetResponse
-	353, // 517: commodore.VodService.CreateVodOriginalDownload:output_type -> shared.CreateVodOriginalDownloadResponse
-	354, // 518: commodore.VodService.DeleteVodOriginal:output_type -> shared.DeleteVodOriginalResponse
-	355, // 519: commodore.NodeManagementService.SetNodeCapacity:output_type -> quartermaster.NodeCapacity
-	355, // 520: commodore.NodeManagementService.GetNodeCapacity:output_type -> quartermaster.NodeCapacity
-	356, // 521: commodore.NodeManagementService.SetNodeOperationalMode:output_type -> foghorn_control.SetNodeModeResponse
-	357, // 522: commodore.NodeManagementService.GetNodeHealth:output_type -> foghorn_control.GetNodeHealthResponse
-	204, // 523: commodore.PlaybackAccessControlService.CreateSigningKey:output_type -> commodore.CreateSigningKeyResponse
-	202, // 524: commodore.PlaybackAccessControlService.GetSigningKey:output_type -> commodore.SigningKey
-	207, // 525: commodore.PlaybackAccessControlService.ListSigningKeys:output_type -> commodore.ListSigningKeysResponse
-	202, // 526: commodore.PlaybackAccessControlService.RevokeSigningKey:output_type -> commodore.SigningKey
-	210, // 527: commodore.PlaybackAccessControlService.SetPlaybackPolicy:output_type -> commodore.SetPlaybackPolicyResponse
-	362, // [362:528] is the sub-list for method output_type
-	196, // [196:362] is the sub-list for method input_type
-	196, // [196:196] is the sub-list for extension type_name
-	196, // [196:196] is the sub-list for extension extendee
-	0,   // [0:196] is the sub-list for field type_name
+	304, // 3: commodore.BlocklistEntry.created_at:type_name -> google.protobuf.Timestamp
+	304, // 4: commodore.BlocklistEntry.expires_at:type_name -> google.protobuf.Timestamp
+	13,  // 5: commodore.ListEnforcedBlocklistResponse.entries:type_name -> commodore.EnforcedBlocklistEntry
+	304, // 6: commodore.RequestMediaAuthorityReplayRequest.as_of:type_name -> google.protobuf.Timestamp
+	23,  // 7: commodore.RequestMediaAuthorityReplayRequest.held:type_name -> commodore.HeldMediaAuthority
+	304, // 8: commodore.RequestMediaAuthorityReplayRequest.acknowledged_before:type_name -> google.protobuf.Timestamp
+	23,  // 9: commodore.RequestMediaAuthorityReplayResponse.confirmed:type_name -> commodore.HeldMediaAuthority
+	304, // 10: commodore.RequestMediaAuthorityReplayResponse.observed_at:type_name -> google.protobuf.Timestamp
+	27,  // 11: commodore.ReportMediaAuthorityUseRequest.uses:type_name -> commodore.MediaAuthorityUse
+	0,   // 12: commodore.PublisherLeaseResponse.outcome:type_name -> commodore.PublisherLeaseOutcome
+	304, // 13: commodore.PublisherLeaseResponse.expires_at:type_name -> google.protobuf.Timestamp
+	1,   // 14: commodore.ValidateStreamKeyResponse.rejection_reason:type_name -> commodore.StreamKeyRejectionReason
+	305, // 15: commodore.ValidateStreamKeyResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	208, // 16: commodore.ValidateStreamKeyResponse.push_targets:type_name -> commodore.PushTargetInternal
+	306, // 17: commodore.ValidateStreamKeyResponse.dvr_policy:type_name -> shared.DVRPolicy
+	307, // 18: commodore.ValidateStreamKeyResponse.allowances:type_name -> metering.MeterAllowance
+	308, // 19: commodore.ValidateStreamKeyResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
+	305, // 20: commodore.ValidateStreamKeyResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	1,   // 21: commodore.ResolveStreamContextResponse.rejection_reason:type_name -> commodore.StreamKeyRejectionReason
+	305, // 22: commodore.ResolveStreamContextResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	306, // 23: commodore.ResolveStreamContextResponse.dvr_policy:type_name -> shared.DVRPolicy
+	307, // 24: commodore.ResolveStreamContextResponse.allowances:type_name -> metering.MeterAllowance
+	308, // 25: commodore.ResolveStreamContextResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
+	305, // 26: commodore.ResolveStreamContextResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	37,  // 27: commodore.ListManagedStreamsResponse.streams:type_name -> commodore.ManagedStreamRow
+	2,   // 28: commodore.StreamMonitoringRow.monitoring_toggle:type_name -> commodore.MonitoringToggle
+	40,  // 29: commodore.ListStreamMonitoringResponse.streams:type_name -> commodore.StreamMonitoringRow
+	48,  // 30: commodore.SyncActiveIngestPlacementRequest.renew:type_name -> commodore.ActiveIngestStream
+	48,  // 31: commodore.SyncActiveIngestPlacementRequest.release:type_name -> commodore.ActiveIngestStream
+	48,  // 32: commodore.SyncActiveIngestPlacementResponse.renew_refused:type_name -> commodore.ActiveIngestStream
+	48,  // 33: commodore.SyncActiveIngestPlacementResponse.release_refused:type_name -> commodore.ActiveIngestStream
+	305, // 34: commodore.ResolvePlaybackIDResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	305, // 35: commodore.ResolvePlaybackIDResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	302, // 36: commodore.PlaybackJwtPolicy.required_claims_json:type_name -> commodore.PlaybackJwtPolicy.RequiredClaimsJsonEntry
+	57,  // 37: commodore.PlaybackJwtPolicy.active_keys:type_name -> commodore.PlaybackSigningKey
+	58,  // 38: commodore.ResolvePlaybackPolicyResponse.jwt_policy:type_name -> commodore.PlaybackJwtPolicy
+	59,  // 39: commodore.ResolvePlaybackPolicyResponse.webhook_policy:type_name -> commodore.PlaybackWebhookPolicy
+	305, // 40: commodore.ResolveInternalNameResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	304, // 41: commodore.ListRecentSessionRevocationsRequest.since:type_name -> google.protobuf.Timestamp
+	304, // 42: commodore.SessionRevocation.revoked_at:type_name -> google.protobuf.Timestamp
+	68,  // 43: commodore.ListRecentSessionRevocationsResponse.revocations:type_name -> commodore.SessionRevocation
+	304, // 44: commodore.RegisterDVRRequest.retention_until:type_name -> google.protobuf.Timestamp
+	304, // 45: commodore.UpdateDVRRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
+	3,   // 46: commodore.UpdateArtifactCatalogSnapshotRequest.asset_type:type_name -> commodore.ArtifactAssetType
+	78,  // 47: commodore.UpdateArtifactCatalogSnapshotRequest.tracks:type_name -> commodore.MediaTrack
+	304, // 48: commodore.UpdateArtifactCatalogSnapshotRequest.started_at:type_name -> google.protobuf.Timestamp
+	304, // 49: commodore.UpdateArtifactCatalogSnapshotRequest.ended_at:type_name -> google.protobuf.Timestamp
+	304, // 50: commodore.UpdateArtifactCatalogSnapshotResponse.started_at:type_name -> google.protobuf.Timestamp
+	304, // 51: commodore.UpdateArtifactCatalogSnapshotResponse.ended_at:type_name -> google.protobuf.Timestamp
+	305, // 52: commodore.ResolveIdentifierResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	305, // 53: commodore.ResolveVodHashResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	304, // 54: commodore.StorageArtifactInfo.created_at:type_name -> google.protobuf.Timestamp
+	304, // 55: commodore.StorageArtifactInfo.updated_at:type_name -> google.protobuf.Timestamp
+	304, // 56: commodore.StorageArtifactInfo.expires_at:type_name -> google.protobuf.Timestamp
+	309, // 57: commodore.StorageArtifactInfo.thumbnail_assets:type_name -> shared.ThumbnailAssets
+	78,  // 58: commodore.StorageArtifactInfo.tracks:type_name -> commodore.MediaTrack
+	98,  // 59: commodore.ListStorageArtifactsResponse.artifacts:type_name -> commodore.StorageArtifactInfo
+	303, // 60: commodore.ListStorageArtifactsResponse.kind_counts:type_name -> commodore.ListStorageArtifactsResponse.KindCountsEntry
+	101, // 61: commodore.PublicClusterArtifactTotals.vod:type_name -> commodore.PublicArtifactTotals
+	101, // 62: commodore.PublicClusterArtifactTotals.clip:type_name -> commodore.PublicArtifactTotals
+	101, // 63: commodore.PublicClusterArtifactTotals.dvr:type_name -> commodore.PublicArtifactTotals
+	102, // 64: commodore.GetPublicArtifactTotalsResponse.clusters:type_name -> commodore.PublicClusterArtifactTotals
+	305, // 65: commodore.ResolveArtifactPlaybackIDResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	305, // 66: commodore.ResolveArtifactPlaybackIDResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	305, // 67: commodore.ResolveArtifactInternalNameResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	305, // 68: commodore.ResolveArtifactInternalNameResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	310, // 69: commodore.GetOrCreateWalletUserRequest.attribution:type_name -> common.SignupAttribution
+	175, // 70: commodore.WalletAuthResponse.user:type_name -> commodore.User
+	175, // 71: commodore.CreateUserInTenantResponse.user:type_name -> commodore.User
+	304, // 72: commodore.AdminAddBlocklistEntryRequest.expires_at:type_name -> google.protobuf.Timestamp
+	11,  // 73: commodore.AdminAddBlocklistEntryResponse.entry:type_name -> commodore.BlocklistEntry
+	11,  // 74: commodore.AdminListBlocklistEntriesResponse.entries:type_name -> commodore.BlocklistEntry
+	11,  // 75: commodore.AdminRemoveBlocklistEntryResponse.entry:type_name -> commodore.BlocklistEntry
+	11,  // 76: commodore.AdminBlockTenantIdentifiersResponse.added:type_name -> commodore.BlocklistEntry
+	11,  // 77: commodore.AdminBlockTenantIdentifiersResponse.existing:type_name -> commodore.BlocklistEntry
+	304, // 78: commodore.AdminInspectStreamResponse.active_ingest_updated_at:type_name -> google.protobuf.Timestamp
+	304, // 79: commodore.AdminInspectStreamResponse.created_at:type_name -> google.protobuf.Timestamp
+	304, // 80: commodore.AdminInspectStreamResponse.blocked_at:type_name -> google.protobuf.Timestamp
+	304, // 81: commodore.AdminInspectStreamResponse.thumbnail_urls_expire_at:type_name -> google.protobuf.Timestamp
+	134, // 82: commodore.LoginRequest.behavior:type_name -> commodore.BehaviorData
+	134, // 83: commodore.RegisterRequest.behavior:type_name -> commodore.BehaviorData
+	310, // 84: commodore.RegisterRequest.attribution:type_name -> common.SignupAttribution
+	175, // 85: commodore.AuthResponse.user:type_name -> commodore.User
+	304, // 86: commodore.AuthResponse.expires_at:type_name -> google.protobuf.Timestamp
+	304, // 87: commodore.AuthSession.created_at:type_name -> google.protobuf.Timestamp
+	304, // 88: commodore.AuthSession.last_seen_at:type_name -> google.protobuf.Timestamp
+	304, // 89: commodore.AuthSession.expires_at:type_name -> google.protobuf.Timestamp
+	311, // 90: commodore.ListSessionsRequest.pagination:type_name -> common.CursorPaginationRequest
+	142, // 91: commodore.ListSessionsResponse.sessions:type_name -> commodore.AuthSession
+	312, // 92: commodore.ListSessionsResponse.pagination:type_name -> common.CursorPaginationResponse
+	304, // 93: commodore.IssueWalletChallengeResponse.expires_at:type_name -> google.protobuf.Timestamp
+	310, // 94: commodore.WalletLoginRequest.attribution:type_name -> common.SignupAttribution
+	172, // 95: commodore.ListWalletsResponse.wallets:type_name -> commodore.WalletIdentity
+	304, // 96: commodore.WalletIdentity.created_at:type_name -> google.protobuf.Timestamp
+	304, // 97: commodore.WalletIdentity.last_auth_at:type_name -> google.protobuf.Timestamp
+	304, // 98: commodore.User.last_login_at:type_name -> google.protobuf.Timestamp
+	304, // 99: commodore.User.created_at:type_name -> google.protobuf.Timestamp
+	304, // 100: commodore.User.updated_at:type_name -> google.protobuf.Timestamp
+	172, // 101: commodore.User.wallets:type_name -> commodore.WalletIdentity
+	185, // 102: commodore.CreateStreamRequest.pull_source:type_name -> commodore.PullSourceInput
+	178, // 103: commodore.CreateStreamRequest.source_location:type_name -> commodore.StreamSourceLocation
+	4,   // 104: commodore.StreamSourceLocation.mode:type_name -> commodore.SourceLocationMode
+	177, // 105: commodore.StreamSourceLocation.clusters:type_name -> commodore.SourceLocationCluster
+	186, // 106: commodore.CreateStreamResponse.pull_source:type_name -> commodore.PullSourceView
+	178, // 107: commodore.CreateStreamResponse.source_location:type_name -> commodore.StreamSourceLocation
+	313, // 108: commodore.CreateStreamResponse.source_location_warnings:type_name -> media_placement.Warning
+	183, // 109: commodore.GetStreamsBatchResponse.streams:type_name -> commodore.Stream
+	304, // 110: commodore.Stream.started_at:type_name -> google.protobuf.Timestamp
+	304, // 111: commodore.Stream.ended_at:type_name -> google.protobuf.Timestamp
+	304, // 112: commodore.Stream.created_at:type_name -> google.protobuf.Timestamp
+	304, // 113: commodore.Stream.updated_at:type_name -> google.protobuf.Timestamp
+	186, // 114: commodore.Stream.pull_source:type_name -> commodore.PullSourceView
+	309, // 115: commodore.Stream.thumbnail_assets:type_name -> shared.ThumbnailAssets
+	2,   // 116: commodore.Stream.monitoring:type_name -> commodore.MonitoringToggle
+	187, // 117: commodore.Stream.managed_source:type_name -> commodore.ManagedSourceView
+	178, // 118: commodore.Stream.source_location:type_name -> commodore.StreamSourceLocation
+	313, // 119: commodore.Stream.source_location_warnings:type_name -> media_placement.Warning
+	184, // 120: commodore.PullSourceInput.allowed_clusters:type_name -> commodore.PullSourceAllowedClustersInput
+	311, // 121: commodore.ListStreamsRequest.pagination:type_name -> common.CursorPaginationRequest
+	183, // 122: commodore.ListStreamsResponse.streams:type_name -> commodore.Stream
+	312, // 123: commodore.ListStreamsResponse.pagination:type_name -> common.CursorPaginationResponse
+	185, // 124: commodore.UpdateStreamRequest.pull_source:type_name -> commodore.PullSourceInput
+	2,   // 125: commodore.UpdateStreamRequest.monitoring:type_name -> commodore.MonitoringToggle
+	178, // 126: commodore.UpdateStreamRequest.source_location:type_name -> commodore.StreamSourceLocation
+	304, // 127: commodore.DeleteStreamResponse.deleted_at:type_name -> google.protobuf.Timestamp
+	304, // 128: commodore.StreamKey.last_used_at:type_name -> google.protobuf.Timestamp
+	304, // 129: commodore.StreamKey.created_at:type_name -> google.protobuf.Timestamp
+	304, // 130: commodore.StreamKey.updated_at:type_name -> google.protobuf.Timestamp
+	194, // 131: commodore.StreamKeyResponse.stream_key:type_name -> commodore.StreamKey
+	311, // 132: commodore.ListStreamKeysRequest.pagination:type_name -> common.CursorPaginationRequest
+	194, // 133: commodore.ListStreamKeysResponse.stream_keys:type_name -> commodore.StreamKey
+	312, // 134: commodore.ListStreamKeysResponse.pagination:type_name -> common.CursorPaginationResponse
+	304, // 135: commodore.PushTarget.last_pushed_at:type_name -> google.protobuf.Timestamp
+	304, // 136: commodore.PushTarget.created_at:type_name -> google.protobuf.Timestamp
+	304, // 137: commodore.PushTarget.updated_at:type_name -> google.protobuf.Timestamp
+	199, // 138: commodore.ListPushTargetsResponse.push_targets:type_name -> commodore.PushTarget
+	304, // 139: commodore.DeletePushTargetResponse.deleted_at:type_name -> google.protobuf.Timestamp
+	208, // 140: commodore.GetStreamPushTargetsResponse.push_targets:type_name -> commodore.PushTargetInternal
+	5,   // 141: commodore.UpdatePushTargetStatusRequest.reason:type_name -> commodore.PushTargetStatusReason
+	311, // 142: commodore.AdminListAPITokensRequest.pagination:type_name -> common.CursorPaginationRequest
+	304, // 143: commodore.AdminAPITokenInfo.last_used_at:type_name -> google.protobuf.Timestamp
+	304, // 144: commodore.AdminAPITokenInfo.expires_at:type_name -> google.protobuf.Timestamp
+	304, // 145: commodore.AdminAPITokenInfo.created_at:type_name -> google.protobuf.Timestamp
+	211, // 146: commodore.AdminListAPITokensResponse.tokens:type_name -> commodore.AdminAPITokenInfo
+	312, // 147: commodore.AdminListAPITokensResponse.pagination:type_name -> common.CursorPaginationResponse
+	304, // 148: commodore.CreateAPITokenRequest.expires_at:type_name -> google.protobuf.Timestamp
+	304, // 149: commodore.CreateAPITokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	304, // 150: commodore.CreateAPITokenResponse.created_at:type_name -> google.protobuf.Timestamp
+	311, // 151: commodore.ListAPITokensRequest.pagination:type_name -> common.CursorPaginationRequest
+	304, // 152: commodore.APITokenInfo.last_used_at:type_name -> google.protobuf.Timestamp
+	304, // 153: commodore.APITokenInfo.expires_at:type_name -> google.protobuf.Timestamp
+	304, // 154: commodore.APITokenInfo.created_at:type_name -> google.protobuf.Timestamp
+	216, // 155: commodore.ListAPITokensResponse.tokens:type_name -> commodore.APITokenInfo
+	312, // 156: commodore.ListAPITokensResponse.pagination:type_name -> common.CursorPaginationResponse
+	304, // 157: commodore.RevokeAPITokenResponse.revoked_at:type_name -> google.protobuf.Timestamp
+	222, // 158: commodore.CreateSigningKeyResponse.signing_key:type_name -> commodore.SigningKey
+	222, // 159: commodore.ListSigningKeysResponse.signing_keys:type_name -> commodore.SigningKey
+	58,  // 160: commodore.SetPlaybackPolicyRequest.jwt:type_name -> commodore.PlaybackJwtPolicy
+	59,  // 161: commodore.SetPlaybackPolicyRequest.webhook:type_name -> commodore.PlaybackWebhookPolicy
+	304, // 162: commodore.PullSourceEvent.created_at:type_name -> google.protobuf.Timestamp
+	233, // 163: commodore.ListPullSourceEventsResponse.events:type_name -> commodore.PullSourceEvent
+	235, // 164: commodore.GetMediaRetentionPolicyResponse.bounds:type_name -> commodore.MediaRetentionBounds
+	304, // 165: commodore.GetMediaRetentionPolicyResponse.updated_at:type_name -> google.protobuf.Timestamp
+	6,   // 166: commodore.SetMediaRetentionPolicyRequest.target_type:type_name -> commodore.MediaRetentionTarget
+	237, // 167: commodore.SetMediaRetentionPolicyResponse.policy:type_name -> commodore.GetMediaRetentionPolicyResponse
+	6,   // 168: commodore.UpdateAssetRetentionRequest.target_type:type_name -> commodore.MediaRetentionTarget
+	304, // 169: commodore.UpdateAssetRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
+	6,   // 170: commodore.ResetAssetRetentionRequest.target_type:type_name -> commodore.MediaRetentionTarget
+	304, // 171: commodore.UpdateAssetRetentionResponse.retention_until:type_name -> google.protobuf.Timestamp
+	304, // 172: commodore.CompleteAuthorizationResponse.expires_at:type_name -> google.protobuf.Timestamp
+	304, // 173: commodore.LookupDeviceAuthorizationResponse.expires_at:type_name -> google.protobuf.Timestamp
+	304, // 174: commodore.LookupDeviceAuthorizationResponse.requested_at:type_name -> google.protobuf.Timestamp
+	304, // 175: commodore.OperatorAccountAuditEntry.created_at:type_name -> google.protobuf.Timestamp
+	259, // 176: commodore.AdminListAccountHistoryResponse.entries:type_name -> commodore.OperatorAccountAuditEntry
+	262, // 177: commodore.AdminListAccountHistoryResponse.account_state:type_name -> commodore.TenantAccountState
+	304, // 178: commodore.TenantAccountState.closed_at:type_name -> google.protobuf.Timestamp
+	304, // 179: commodore.TenantAccountState.quartermaster_closed_at:type_name -> google.protobuf.Timestamp
+	304, // 180: commodore.TenantAccountState.closure_attempted_at:type_name -> google.protobuf.Timestamp
+	304, // 181: commodore.TenantAccountState.closure_retry_after:type_name -> google.protobuf.Timestamp
+	270, // 182: commodore.TenantAccountState.pending_ingest_stops:type_name -> commodore.PendingIngestStop
+	304, // 183: commodore.TenantAccountState.suspended_at:type_name -> google.protobuf.Timestamp
+	304, // 184: commodore.AdminTenantSuspensionResponse.suspended_at:type_name -> google.protobuf.Timestamp
+	304, // 185: commodore.TenantUserWallet.created_at:type_name -> google.protobuf.Timestamp
+	304, // 186: commodore.TenantUserWallet.last_auth_at:type_name -> google.protobuf.Timestamp
+	267, // 187: commodore.TenantUserEntry.wallets:type_name -> commodore.TenantUserWallet
+	304, // 188: commodore.TenantUserEntry.created_at:type_name -> google.protobuf.Timestamp
+	304, // 189: commodore.TenantUserEntry.last_login_at:type_name -> google.protobuf.Timestamp
+	268, // 190: commodore.AdminListTenantUsersResponse.users:type_name -> commodore.TenantUserEntry
+	304, // 191: commodore.PendingIngestStop.pending_since:type_name -> google.protobuf.Timestamp
+	304, // 192: commodore.PendingIngestStop.next_attempt_at:type_name -> google.protobuf.Timestamp
+	304, // 193: commodore.AdminRetireIngestCellResponse.retired_at:type_name -> google.protobuf.Timestamp
+	304, // 194: commodore.AdminUnretireIngestCellResponse.retired_at:type_name -> google.protobuf.Timestamp
+	276, // 195: commodore.AdminListTenantMediaCatalogResponse.entries:type_name -> commodore.TenantMediaCatalogEntry
+	304, // 196: commodore.TenantStreamEntry.created_at:type_name -> google.protobuf.Timestamp
+	282, // 197: commodore.AdminListTenantStreamsResponse.streams:type_name -> commodore.TenantStreamEntry
+	304, // 198: commodore.AdminGetTenantInventoryRequest.since:type_name -> google.protobuf.Timestamp
+	304, // 199: commodore.TenantEndpoint.created_at:type_name -> google.protobuf.Timestamp
+	304, // 200: commodore.TenantEndpoint.last_used_at:type_name -> google.protobuf.Timestamp
+	285, // 201: commodore.AdminGetTenantInventoryResponse.endpoints:type_name -> commodore.TenantEndpoint
+	286, // 202: commodore.AdminGetTenantInventoryResponse.artifacts:type_name -> commodore.TenantArtifactTotals
+	290, // 203: commodore.DiagnoseStreamResponse.authorities:type_name -> commodore.StreamAuthorityDiagnosis
+	291, // 204: commodore.DiagnoseStreamResponse.push_targets:type_name -> commodore.StreamPushDiagnosis
+	294, // 205: commodore.TranscodeLadderPolicy.ladders:type_name -> commodore.TranscodeLadderOption
+	311, // 206: commodore.ListStreamArtifactsRequest.pagination:type_name -> common.CursorPaginationRequest
+	98,  // 207: commodore.ListStreamArtifactsResponse.artifacts:type_name -> commodore.StorageArtifactInfo
+	312, // 208: commodore.ListStreamArtifactsResponse.pagination:type_name -> common.CursorPaginationResponse
+	32,  // 209: commodore.InternalService.ValidateStreamKey:input_type -> commodore.ValidateStreamKeyRequest
+	32,  // 210: commodore.InternalService.CheckStreamKey:input_type -> commodore.ValidateStreamKeyRequest
+	29,  // 211: commodore.InternalService.AcquirePublisherLease:input_type -> commodore.PublisherLeaseRequest
+	29,  // 212: commodore.InternalService.GetPublisherLease:input_type -> commodore.PublisherLeaseRequest
+	49,  // 213: commodore.InternalService.RenewPublisherLeases:input_type -> commodore.SyncActiveIngestPlacementRequest
+	30,  // 214: commodore.InternalService.AbandonPublisherLease:input_type -> commodore.AbandonPublisherLeaseRequest
+	34,  // 215: commodore.InternalService.ResolveStreamContext:input_type -> commodore.ResolveStreamContextRequest
+	36,  // 216: commodore.InternalService.ListManagedStreams:input_type -> commodore.ListManagedStreamsRequest
+	39,  // 217: commodore.InternalService.ListStreamMonitoring:input_type -> commodore.ListStreamMonitoringRequest
+	42,  // 218: commodore.InternalService.RecordStreamActiveCluster:input_type -> commodore.RecordStreamActiveClusterRequest
+	44,  // 219: commodore.InternalService.RegisterStreamThumbnailServingCell:input_type -> commodore.RegisterStreamThumbnailServingCellRequest
+	46,  // 220: commodore.InternalService.ClearStreamActiveCluster:input_type -> commodore.ClearStreamActiveClusterRequest
+	49,  // 221: commodore.InternalService.SyncActiveIngestPlacement:input_type -> commodore.SyncActiveIngestPlacementRequest
+	51,  // 222: commodore.InternalService.ResolvePlaybackID:input_type -> commodore.ResolvePlaybackIDRequest
+	53,  // 223: commodore.InternalService.ResolvePullSourceByInternalName:input_type -> commodore.ResolvePullSourceByInternalNameRequest
+	55,  // 224: commodore.InternalService.ResolvePlaybackPolicy:input_type -> commodore.ResolvePlaybackPolicyRequest
+	56,  // 225: commodore.InternalService.RecordSigningKeyUse:input_type -> commodore.RecordSigningKeyUseRequest
+	61,  // 226: commodore.InternalService.ResolveInternalName:input_type -> commodore.ResolveInternalNameRequest
+	63,  // 227: commodore.InternalService.ValidateAPIToken:input_type -> commodore.ValidateAPITokenRequest
+	65,  // 228: commodore.InternalService.ValidateSession:input_type -> commodore.ValidateSessionRequest
+	166, // 229: commodore.InternalService.VerifyWalletAuth:input_type -> commodore.WalletLoginRequest
+	67,  // 230: commodore.InternalService.ListRecentSessionRevocations:input_type -> commodore.ListRecentSessionRevocationsRequest
+	70,  // 231: commodore.InternalService.MintMistAdminSession:input_type -> commodore.MintMistAdminSessionRequest
+	72,  // 232: commodore.InternalService.ValidateMistAdminSession:input_type -> commodore.ValidateMistAdminSessionRequest
+	314, // 233: commodore.InternalService.StartDVR:input_type -> shared.StartDVRRequest
+	315, // 234: commodore.InternalService.RetrieveDVRChapter:input_type -> foghorn_control.RetrieveDVRChapterRequest
+	316, // 235: commodore.InternalService.ListDVRChapters:input_type -> foghorn_control.ListDVRChaptersRequest
+	74,  // 236: commodore.InternalService.RegisterDVR:input_type -> commodore.RegisterDVRRequest
+	76,  // 237: commodore.InternalService.UpdateDVRRetention:input_type -> commodore.UpdateDVRRetentionRequest
+	79,  // 238: commodore.InternalService.UpdateArtifactCatalogSnapshot:input_type -> commodore.UpdateArtifactCatalogSnapshotRequest
+	81,  // 239: commodore.InternalService.ResolveClipHash:input_type -> commodore.ResolveClipHashRequest
+	83,  // 240: commodore.InternalService.ResolveDVRHash:input_type -> commodore.ResolveDVRHashRequest
+	104, // 241: commodore.InternalService.ResolveArtifactPlaybackID:input_type -> commodore.ResolveArtifactPlaybackIDRequest
+	106, // 242: commodore.InternalService.ResolveArtifactInternalName:input_type -> commodore.ResolveArtifactInternalNameRequest
+	85,  // 243: commodore.InternalService.ResolveIdentifier:input_type -> commodore.ResolveIdentifierRequest
+	87,  // 244: commodore.InternalService.ResolveVodHash:input_type -> commodore.ResolveVodHashRequest
+	89,  // 245: commodore.InternalService.ResolveVodID:input_type -> commodore.ResolveVodIDRequest
+	91,  // 246: commodore.InternalService.MintChapterPlaybackID:input_type -> commodore.MintChapterPlaybackIDRequest
+	93,  // 247: commodore.InternalService.ResolveChapterPlaybackID:input_type -> commodore.ResolveChapterPlaybackIDRequest
+	95,  // 248: commodore.InternalService.GetTenantProcessesJSON:input_type -> commodore.GetTenantProcessesJSONRequest
+	97,  // 249: commodore.InternalService.ListStorageArtifacts:input_type -> commodore.ListStorageArtifactsRequest
+	100, // 250: commodore.InternalService.GetPublicArtifactTotals:input_type -> commodore.GetPublicArtifactTotalsRequest
+	108, // 251: commodore.InternalService.GetOrCreateWalletUser:input_type -> commodore.GetOrCreateWalletUserRequest
+	317, // 252: commodore.InternalService.TerminateTenantStreams:input_type -> foghorn_control.TerminateTenantStreamsRequest
+	318, // 253: commodore.InternalService.InvalidateTenantCache:input_type -> foghorn_control.InvalidateTenantCacheRequest
+	111, // 254: commodore.InternalService.GetTenantUserCount:input_type -> commodore.GetTenantUserCountRequest
+	115, // 255: commodore.InternalService.GetTenantPrimaryUser:input_type -> commodore.GetTenantPrimaryUserRequest
+	113, // 256: commodore.InternalService.GetTenantFreeEligibility:input_type -> commodore.GetTenantFreeEligibilityRequest
+	117, // 257: commodore.InternalService.CreateUserInTenant:input_type -> commodore.CreateUserInTenantRequest
+	236, // 258: commodore.InternalService.GetMediaRetentionPolicy:input_type -> commodore.GetMediaRetentionPolicyRequest
+	296, // 259: commodore.InternalService.SetVodOriginalPolicy:input_type -> commodore.SetVodOriginalPolicyRequest
+	292, // 260: commodore.InternalService.GetTranscodeLadderPolicy:input_type -> commodore.GetTranscodeLadderPolicyRequest
+	293, // 261: commodore.InternalService.SetTenantTranscodeLadder:input_type -> commodore.SetTenantTranscodeLadderRequest
+	238, // 262: commodore.InternalService.SetMediaRetentionPolicy:input_type -> commodore.SetMediaRetentionPolicyRequest
+	240, // 263: commodore.InternalService.UpdateAssetRetention:input_type -> commodore.UpdateAssetRetentionRequest
+	241, // 264: commodore.InternalService.ResetAssetRetention:input_type -> commodore.ResetAssetRetentionRequest
+	243, // 265: commodore.InternalService.SetStreamRetentionOverrides:input_type -> commodore.SetStreamRetentionOverridesRequest
+	319, // 266: commodore.InternalService.GetMediaPlacementPolicy:input_type -> media_placement.GetPolicyRequest
+	320, // 267: commodore.InternalService.GetMediaPlacementOptions:input_type -> media_placement.GetOptionsRequest
+	321, // 268: commodore.InternalService.PreviewMediaPlacement:input_type -> media_placement.PreviewRequest
+	322, // 269: commodore.InternalService.ReviewMediaPlacementChange:input_type -> media_placement.ReviewChangeRequest
+	323, // 270: commodore.InternalService.ApplyMediaPlacementChange:input_type -> media_placement.ApplyChangeRequest
+	324, // 271: commodore.InternalService.GetMediaPlacementChange:input_type -> media_placement.GetChangeRequest
+	325, // 272: commodore.InternalService.TestPlaybackAccess:input_type -> foghorn_control.TestPlaybackAccessRequest
+	231, // 273: commodore.InternalService.RecordPullSourceEvent:input_type -> commodore.RecordPullSourceEventRequest
+	232, // 274: commodore.InternalService.ListPullSourceEvents:input_type -> commodore.ListPullSourceEventsRequest
+	20,  // 275: commodore.InternalService.RequestMediaAuthorityRefresh:input_type -> commodore.RequestMediaAuthorityRefreshRequest
+	22,  // 276: commodore.InternalService.RequestMediaAuthorityReplay:input_type -> commodore.RequestMediaAuthorityReplayRequest
+	25,  // 277: commodore.InternalService.FetchMediaAuthority:input_type -> commodore.FetchMediaAuthorityRequest
+	28,  // 278: commodore.InternalService.ReportMediaAuthorityUse:input_type -> commodore.ReportMediaAuthorityUseRequest
+	19,  // 279: commodore.InternalService.ReportMediaCellPlacementCapability:input_type -> commodore.ReportMediaCellPlacementCapabilityRequest
+	8,   // 280: commodore.InternalService.GetStreamAbuseContexts:input_type -> commodore.GetStreamAbuseContextsRequest
+	12,  // 281: commodore.InternalService.ListEnforcedBlocklist:input_type -> commodore.ListEnforcedBlocklistRequest
+	15,  // 282: commodore.InternalService.CheckBlocklist:input_type -> commodore.CheckBlocklistRequest
+	17,  // 283: commodore.InternalService.ListWithheldAssetKeys:input_type -> commodore.ListWithheldAssetKeysRequest
+	280, // 284: commodore.UserService.AdminRecordDiagnosticRead:input_type -> commodore.AdminRecordDiagnosticReadRequest
+	278, // 285: commodore.UserService.AdminResolveAsset:input_type -> commodore.AdminResolveAssetRequest
+	275, // 286: commodore.UserService.AdminListTenantMediaCatalog:input_type -> commodore.AdminListTenantMediaCatalogRequest
+	133, // 287: commodore.UserService.Login:input_type -> commodore.LoginRequest
+	135, // 288: commodore.UserService.Register:input_type -> commodore.RegisterRequest
+	139, // 289: commodore.UserService.Logout:input_type -> commodore.LogoutRequest
+	141, // 290: commodore.UserService.RefreshToken:input_type -> commodore.RefreshTokenRequest
+	143, // 291: commodore.UserService.ListSessions:input_type -> commodore.ListSessionsRequest
+	145, // 292: commodore.UserService.RevokeSession:input_type -> commodore.RevokeSessionRequest
+	326, // 293: commodore.UserService.RevokeOtherSessions:input_type -> google.protobuf.Empty
+	148, // 294: commodore.UserService.RenameSession:input_type -> commodore.RenameSessionRequest
+	149, // 295: commodore.UserService.ChangePassword:input_type -> commodore.ChangePasswordRequest
+	151, // 296: commodore.UserService.VerifyEmail:input_type -> commodore.VerifyEmailRequest
+	153, // 297: commodore.UserService.ResendVerification:input_type -> commodore.ResendVerificationRequest
+	155, // 298: commodore.UserService.ForgotPassword:input_type -> commodore.ForgotPasswordRequest
+	157, // 299: commodore.UserService.ResetPassword:input_type -> commodore.ResetPasswordRequest
+	138, // 300: commodore.UserService.GetMe:input_type -> commodore.GetMeRequest
+	159, // 301: commodore.UserService.UpdateMe:input_type -> commodore.UpdateMeRequest
+	160, // 302: commodore.UserService.UpdateNewsletter:input_type -> commodore.UpdateNewsletterRequest
+	162, // 303: commodore.UserService.GetNewsletterStatus:input_type -> commodore.GetNewsletterStatusRequest
+	164, // 304: commodore.UserService.IssueWalletChallenge:input_type -> commodore.IssueWalletChallengeRequest
+	166, // 305: commodore.UserService.WalletLogin:input_type -> commodore.WalletLoginRequest
+	167, // 306: commodore.UserService.LinkWallet:input_type -> commodore.LinkWalletRequest
+	168, // 307: commodore.UserService.UnlinkWallet:input_type -> commodore.UnlinkWalletRequest
+	170, // 308: commodore.UserService.ListWallets:input_type -> commodore.ListWalletsRequest
+	173, // 309: commodore.UserService.LinkEmail:input_type -> commodore.LinkEmailRequest
+	245, // 310: commodore.UserService.CompleteAuthorization:input_type -> commodore.CompleteAuthorizationRequest
+	247, // 311: commodore.UserService.ExchangeAuthorizationCode:input_type -> commodore.ExchangeAuthorizationCodeRequest
+	248, // 312: commodore.UserService.StartDeviceAuthorization:input_type -> commodore.StartDeviceAuthorizationRequest
+	250, // 313: commodore.UserService.PollDeviceAuthorization:input_type -> commodore.PollDeviceAuthorizationRequest
+	251, // 314: commodore.UserService.LookupDeviceAuthorization:input_type -> commodore.LookupDeviceAuthorizationRequest
+	253, // 315: commodore.UserService.ApproveDeviceAuthorization:input_type -> commodore.ApproveDeviceAuthorizationRequest
+	131, // 316: commodore.UserService.AdminLookupUserByEmail:input_type -> commodore.AdminLookupUserByEmailRequest
+	255, // 317: commodore.UserService.AdminSetUserActive:input_type -> commodore.AdminSetUserActiveRequest
+	258, // 318: commodore.UserService.AdminListAccountHistory:input_type -> commodore.AdminListAccountHistoryRequest
+	257, // 319: commodore.UserService.AdminDeactivateTenant:input_type -> commodore.AdminDeactivateTenantRequest
+	261, // 320: commodore.UserService.AdminGetTenantAccountState:input_type -> commodore.AdminGetTenantAccountStateRequest
+	271, // 321: commodore.UserService.AdminRetireIngestCell:input_type -> commodore.AdminRetireIngestCellRequest
+	273, // 322: commodore.UserService.AdminUnretireIngestCell:input_type -> commodore.AdminUnretireIngestCellRequest
+	263, // 323: commodore.UserService.AdminSuspendTenant:input_type -> commodore.AdminSuspendTenantRequest
+	264, // 324: commodore.UserService.AdminUnsuspendTenant:input_type -> commodore.AdminUnsuspendTenantRequest
+	266, // 325: commodore.UserService.AdminListTenantUsers:input_type -> commodore.AdminListTenantUsersRequest
+	119, // 326: commodore.UserService.AdminAddBlocklistEntry:input_type -> commodore.AdminAddBlocklistEntryRequest
+	121, // 327: commodore.UserService.AdminListBlocklistEntries:input_type -> commodore.AdminListBlocklistEntriesRequest
+	123, // 328: commodore.UserService.AdminRemoveBlocklistEntry:input_type -> commodore.AdminRemoveBlocklistEntryRequest
+	125, // 329: commodore.UserService.AdminBlockTenantIdentifiers:input_type -> commodore.AdminBlockTenantIdentifiersRequest
+	127, // 330: commodore.UserService.AdminStopStream:input_type -> commodore.AdminStreamModerationRequest
+	127, // 331: commodore.UserService.AdminBlockStream:input_type -> commodore.AdminStreamModerationRequest
+	127, // 332: commodore.UserService.AdminUnblockStream:input_type -> commodore.AdminStreamModerationRequest
+	129, // 333: commodore.UserService.AdminInspectStream:input_type -> commodore.AdminInspectStreamRequest
+	297, // 334: commodore.StreamService.ListStreamArtifacts:input_type -> commodore.ListStreamArtifactsRequest
+	327, // 335: commodore.StreamService.GetStreamIngestStates:input_type -> foghorn_control.GetStreamIngestStatesRequest
+	288, // 336: commodore.StreamService.DiagnoseStream:input_type -> commodore.DiagnoseStreamRequest
+	281, // 337: commodore.StreamService.AdminListTenantStreams:input_type -> commodore.AdminListTenantStreamsRequest
+	284, // 338: commodore.StreamService.AdminGetTenantInventory:input_type -> commodore.AdminGetTenantInventoryRequest
+	176, // 339: commodore.StreamService.CreateStream:input_type -> commodore.CreateStreamRequest
+	180, // 340: commodore.StreamService.GetStream:input_type -> commodore.GetStreamRequest
+	181, // 341: commodore.StreamService.GetStreamsBatch:input_type -> commodore.GetStreamsBatchRequest
+	188, // 342: commodore.StreamService.ListStreams:input_type -> commodore.ListStreamsRequest
+	190, // 343: commodore.StreamService.UpdateStream:input_type -> commodore.UpdateStreamRequest
+	191, // 344: commodore.StreamService.DeleteStream:input_type -> commodore.DeleteStreamRequest
+	220, // 345: commodore.StreamService.RefreshStreamKey:input_type -> commodore.RefreshStreamKeyRequest
+	220, // 346: commodore.StreamService.RefreshStreamKeyAndEndIngest:input_type -> commodore.RefreshStreamKeyRequest
+	300, // 347: commodore.StreamService.DisconnectIngest:input_type -> commodore.DisconnectIngestRequest
+	193, // 348: commodore.StreamKeyService.CreateStreamKey:input_type -> commodore.CreateStreamKeyRequest
+	196, // 349: commodore.StreamKeyService.ListStreamKeys:input_type -> commodore.ListStreamKeysRequest
+	198, // 350: commodore.StreamKeyService.DeactivateStreamKey:input_type -> commodore.DeactivateStreamKeyRequest
+	200, // 351: commodore.PushTargetService.CreatePushTarget:input_type -> commodore.CreatePushTargetRequest
+	201, // 352: commodore.PushTargetService.ListPushTargets:input_type -> commodore.ListPushTargetsRequest
+	203, // 353: commodore.PushTargetService.UpdatePushTarget:input_type -> commodore.UpdatePushTargetRequest
+	204, // 354: commodore.PushTargetService.DeletePushTarget:input_type -> commodore.DeletePushTargetRequest
+	206, // 355: commodore.PushTargetService.GetStreamPushTargets:input_type -> commodore.GetStreamPushTargetsRequest
+	209, // 356: commodore.PushTargetService.UpdatePushTargetStatus:input_type -> commodore.UpdatePushTargetStatusRequest
+	213, // 357: commodore.DeveloperService.CreateAPIToken:input_type -> commodore.CreateAPITokenRequest
+	215, // 358: commodore.DeveloperService.ListAPITokens:input_type -> commodore.ListAPITokensRequest
+	218, // 359: commodore.DeveloperService.RevokeAPIToken:input_type -> commodore.RevokeAPITokenRequest
+	210, // 360: commodore.DeveloperService.AdminListAPITokens:input_type -> commodore.AdminListAPITokensRequest
+	328, // 361: commodore.ClipService.CreateClip:input_type -> shared.CreateClipRequest
+	329, // 362: commodore.ClipService.GetClip:input_type -> shared.GetClipRequest
+	330, // 363: commodore.ClipService.DeleteClip:input_type -> shared.DeleteClipRequest
+	299, // 364: commodore.DVRService.GetDVRRecording:input_type -> commodore.GetDVRRecordingRequest
+	331, // 365: commodore.DVRService.StopDVR:input_type -> shared.StopDVRRequest
+	332, // 366: commodore.DVRService.DeleteDVR:input_type -> shared.DeleteDVRRequest
+	333, // 367: commodore.ViewerService.ResolveViewerEndpoint:input_type -> shared.ViewerEndpointRequest
+	334, // 368: commodore.ViewerService.ResolveIngestEndpoint:input_type -> shared.IngestEndpointRequest
+	335, // 369: commodore.VodService.CreateVodUpload:input_type -> shared.CreateVodUploadRequest
+	336, // 370: commodore.VodService.ImportVodAsset:input_type -> shared.ImportVodAssetRequest
+	337, // 371: commodore.VodService.CompleteVodUpload:input_type -> shared.CompleteVodUploadRequest
+	338, // 372: commodore.VodService.AbortVodUpload:input_type -> shared.AbortVodUploadRequest
+	339, // 373: commodore.VodService.GetVodUploadStatus:input_type -> shared.GetVodUploadStatusRequest
+	340, // 374: commodore.VodService.DeleteVodAsset:input_type -> shared.DeleteVodAssetRequest
+	341, // 375: commodore.VodService.CreateVodOriginalDownload:input_type -> shared.CreateVodOriginalDownloadRequest
+	342, // 376: commodore.VodService.DeleteVodOriginal:input_type -> shared.DeleteVodOriginalRequest
+	343, // 377: commodore.NodeManagementService.SetNodeCapacity:input_type -> quartermaster.SetNodeCapacityRequest
+	344, // 378: commodore.NodeManagementService.GetNodeCapacity:input_type -> quartermaster.GetNodeCapacityRequest
+	345, // 379: commodore.NodeManagementService.SetNodeOperationalMode:input_type -> foghorn_control.SetNodeModeRequest
+	346, // 380: commodore.NodeManagementService.GetNodeHealth:input_type -> foghorn_control.GetNodeHealthRequest
+	223, // 381: commodore.PlaybackAccessControlService.CreateSigningKey:input_type -> commodore.CreateSigningKeyRequest
+	225, // 382: commodore.PlaybackAccessControlService.GetSigningKey:input_type -> commodore.GetSigningKeyRequest
+	226, // 383: commodore.PlaybackAccessControlService.ListSigningKeys:input_type -> commodore.ListSigningKeysRequest
+	228, // 384: commodore.PlaybackAccessControlService.RevokeSigningKey:input_type -> commodore.RevokeSigningKeyRequest
+	229, // 385: commodore.PlaybackAccessControlService.SetPlaybackPolicy:input_type -> commodore.SetPlaybackPolicyRequest
+	33,  // 386: commodore.InternalService.ValidateStreamKey:output_type -> commodore.ValidateStreamKeyResponse
+	33,  // 387: commodore.InternalService.CheckStreamKey:output_type -> commodore.ValidateStreamKeyResponse
+	31,  // 388: commodore.InternalService.AcquirePublisherLease:output_type -> commodore.PublisherLeaseResponse
+	31,  // 389: commodore.InternalService.GetPublisherLease:output_type -> commodore.PublisherLeaseResponse
+	50,  // 390: commodore.InternalService.RenewPublisherLeases:output_type -> commodore.SyncActiveIngestPlacementResponse
+	326, // 391: commodore.InternalService.AbandonPublisherLease:output_type -> google.protobuf.Empty
+	35,  // 392: commodore.InternalService.ResolveStreamContext:output_type -> commodore.ResolveStreamContextResponse
+	38,  // 393: commodore.InternalService.ListManagedStreams:output_type -> commodore.ListManagedStreamsResponse
+	41,  // 394: commodore.InternalService.ListStreamMonitoring:output_type -> commodore.ListStreamMonitoringResponse
+	43,  // 395: commodore.InternalService.RecordStreamActiveCluster:output_type -> commodore.RecordStreamActiveClusterResponse
+	45,  // 396: commodore.InternalService.RegisterStreamThumbnailServingCell:output_type -> commodore.RegisterStreamThumbnailServingCellResponse
+	47,  // 397: commodore.InternalService.ClearStreamActiveCluster:output_type -> commodore.ClearStreamActiveClusterResponse
+	50,  // 398: commodore.InternalService.SyncActiveIngestPlacement:output_type -> commodore.SyncActiveIngestPlacementResponse
+	52,  // 399: commodore.InternalService.ResolvePlaybackID:output_type -> commodore.ResolvePlaybackIDResponse
+	54,  // 400: commodore.InternalService.ResolvePullSourceByInternalName:output_type -> commodore.ResolvePullSourceByInternalNameResponse
+	60,  // 401: commodore.InternalService.ResolvePlaybackPolicy:output_type -> commodore.ResolvePlaybackPolicyResponse
+	326, // 402: commodore.InternalService.RecordSigningKeyUse:output_type -> google.protobuf.Empty
+	62,  // 403: commodore.InternalService.ResolveInternalName:output_type -> commodore.ResolveInternalNameResponse
+	64,  // 404: commodore.InternalService.ValidateAPIToken:output_type -> commodore.ValidateAPITokenResponse
+	66,  // 405: commodore.InternalService.ValidateSession:output_type -> commodore.ValidateSessionResponse
+	110, // 406: commodore.InternalService.VerifyWalletAuth:output_type -> commodore.WalletAuthResponse
+	69,  // 407: commodore.InternalService.ListRecentSessionRevocations:output_type -> commodore.ListRecentSessionRevocationsResponse
+	71,  // 408: commodore.InternalService.MintMistAdminSession:output_type -> commodore.MintMistAdminSessionResponse
+	73,  // 409: commodore.InternalService.ValidateMistAdminSession:output_type -> commodore.ValidateMistAdminSessionResponse
+	347, // 410: commodore.InternalService.StartDVR:output_type -> shared.StartDVRResponse
+	348, // 411: commodore.InternalService.RetrieveDVRChapter:output_type -> foghorn_control.RetrieveDVRChapterResponse
+	349, // 412: commodore.InternalService.ListDVRChapters:output_type -> foghorn_control.ListDVRChaptersResponse
+	75,  // 413: commodore.InternalService.RegisterDVR:output_type -> commodore.RegisterDVRResponse
+	77,  // 414: commodore.InternalService.UpdateDVRRetention:output_type -> commodore.UpdateDVRRetentionResponse
+	80,  // 415: commodore.InternalService.UpdateArtifactCatalogSnapshot:output_type -> commodore.UpdateArtifactCatalogSnapshotResponse
+	82,  // 416: commodore.InternalService.ResolveClipHash:output_type -> commodore.ResolveClipHashResponse
+	84,  // 417: commodore.InternalService.ResolveDVRHash:output_type -> commodore.ResolveDVRHashResponse
+	105, // 418: commodore.InternalService.ResolveArtifactPlaybackID:output_type -> commodore.ResolveArtifactPlaybackIDResponse
+	107, // 419: commodore.InternalService.ResolveArtifactInternalName:output_type -> commodore.ResolveArtifactInternalNameResponse
+	86,  // 420: commodore.InternalService.ResolveIdentifier:output_type -> commodore.ResolveIdentifierResponse
+	88,  // 421: commodore.InternalService.ResolveVodHash:output_type -> commodore.ResolveVodHashResponse
+	90,  // 422: commodore.InternalService.ResolveVodID:output_type -> commodore.ResolveVodIDResponse
+	92,  // 423: commodore.InternalService.MintChapterPlaybackID:output_type -> commodore.MintChapterPlaybackIDResponse
+	94,  // 424: commodore.InternalService.ResolveChapterPlaybackID:output_type -> commodore.ResolveChapterPlaybackIDResponse
+	96,  // 425: commodore.InternalService.GetTenantProcessesJSON:output_type -> commodore.GetTenantProcessesJSONResponse
+	99,  // 426: commodore.InternalService.ListStorageArtifacts:output_type -> commodore.ListStorageArtifactsResponse
+	103, // 427: commodore.InternalService.GetPublicArtifactTotals:output_type -> commodore.GetPublicArtifactTotalsResponse
+	109, // 428: commodore.InternalService.GetOrCreateWalletUser:output_type -> commodore.GetOrCreateWalletUserResponse
+	350, // 429: commodore.InternalService.TerminateTenantStreams:output_type -> foghorn_control.TerminateTenantStreamsResponse
+	351, // 430: commodore.InternalService.InvalidateTenantCache:output_type -> foghorn_control.InvalidateTenantCacheResponse
+	112, // 431: commodore.InternalService.GetTenantUserCount:output_type -> commodore.GetTenantUserCountResponse
+	116, // 432: commodore.InternalService.GetTenantPrimaryUser:output_type -> commodore.GetTenantPrimaryUserResponse
+	114, // 433: commodore.InternalService.GetTenantFreeEligibility:output_type -> commodore.GetTenantFreeEligibilityResponse
+	118, // 434: commodore.InternalService.CreateUserInTenant:output_type -> commodore.CreateUserInTenantResponse
+	237, // 435: commodore.InternalService.GetMediaRetentionPolicy:output_type -> commodore.GetMediaRetentionPolicyResponse
+	237, // 436: commodore.InternalService.SetVodOriginalPolicy:output_type -> commodore.GetMediaRetentionPolicyResponse
+	295, // 437: commodore.InternalService.GetTranscodeLadderPolicy:output_type -> commodore.TranscodeLadderPolicy
+	295, // 438: commodore.InternalService.SetTenantTranscodeLadder:output_type -> commodore.TranscodeLadderPolicy
+	239, // 439: commodore.InternalService.SetMediaRetentionPolicy:output_type -> commodore.SetMediaRetentionPolicyResponse
+	242, // 440: commodore.InternalService.UpdateAssetRetention:output_type -> commodore.UpdateAssetRetentionResponse
+	242, // 441: commodore.InternalService.ResetAssetRetention:output_type -> commodore.UpdateAssetRetentionResponse
+	244, // 442: commodore.InternalService.SetStreamRetentionOverrides:output_type -> commodore.SetStreamRetentionOverridesResponse
+	352, // 443: commodore.InternalService.GetMediaPlacementPolicy:output_type -> media_placement.PolicyState
+	353, // 444: commodore.InternalService.GetMediaPlacementOptions:output_type -> media_placement.Options
+	354, // 445: commodore.InternalService.PreviewMediaPlacement:output_type -> media_placement.Preview
+	355, // 446: commodore.InternalService.ReviewMediaPlacementChange:output_type -> media_placement.Review
+	356, // 447: commodore.InternalService.ApplyMediaPlacementChange:output_type -> media_placement.Change
+	356, // 448: commodore.InternalService.GetMediaPlacementChange:output_type -> media_placement.Change
+	357, // 449: commodore.InternalService.TestPlaybackAccess:output_type -> foghorn_control.TestPlaybackAccessResponse
+	326, // 450: commodore.InternalService.RecordPullSourceEvent:output_type -> google.protobuf.Empty
+	234, // 451: commodore.InternalService.ListPullSourceEvents:output_type -> commodore.ListPullSourceEventsResponse
+	21,  // 452: commodore.InternalService.RequestMediaAuthorityRefresh:output_type -> commodore.RequestMediaAuthorityRefreshResponse
+	24,  // 453: commodore.InternalService.RequestMediaAuthorityReplay:output_type -> commodore.RequestMediaAuthorityReplayResponse
+	26,  // 454: commodore.InternalService.FetchMediaAuthority:output_type -> commodore.FetchMediaAuthorityResponse
+	326, // 455: commodore.InternalService.ReportMediaAuthorityUse:output_type -> google.protobuf.Empty
+	326, // 456: commodore.InternalService.ReportMediaCellPlacementCapability:output_type -> google.protobuf.Empty
+	10,  // 457: commodore.InternalService.GetStreamAbuseContexts:output_type -> commodore.GetStreamAbuseContextsResponse
+	14,  // 458: commodore.InternalService.ListEnforcedBlocklist:output_type -> commodore.ListEnforcedBlocklistResponse
+	16,  // 459: commodore.InternalService.CheckBlocklist:output_type -> commodore.CheckBlocklistResponse
+	18,  // 460: commodore.InternalService.ListWithheldAssetKeys:output_type -> commodore.ListWithheldAssetKeysResponse
+	326, // 461: commodore.UserService.AdminRecordDiagnosticRead:output_type -> google.protobuf.Empty
+	279, // 462: commodore.UserService.AdminResolveAsset:output_type -> commodore.AdminResolveAssetResponse
+	277, // 463: commodore.UserService.AdminListTenantMediaCatalog:output_type -> commodore.AdminListTenantMediaCatalogResponse
+	136, // 464: commodore.UserService.Login:output_type -> commodore.AuthResponse
+	137, // 465: commodore.UserService.Register:output_type -> commodore.RegisterResponse
+	140, // 466: commodore.UserService.Logout:output_type -> commodore.LogoutResponse
+	136, // 467: commodore.UserService.RefreshToken:output_type -> commodore.AuthResponse
+	144, // 468: commodore.UserService.ListSessions:output_type -> commodore.ListSessionsResponse
+	146, // 469: commodore.UserService.RevokeSession:output_type -> commodore.RevokeSessionResponse
+	147, // 470: commodore.UserService.RevokeOtherSessions:output_type -> commodore.RevokeOtherSessionsResponse
+	142, // 471: commodore.UserService.RenameSession:output_type -> commodore.AuthSession
+	150, // 472: commodore.UserService.ChangePassword:output_type -> commodore.ChangePasswordResponse
+	152, // 473: commodore.UserService.VerifyEmail:output_type -> commodore.VerifyEmailResponse
+	154, // 474: commodore.UserService.ResendVerification:output_type -> commodore.ResendVerificationResponse
+	156, // 475: commodore.UserService.ForgotPassword:output_type -> commodore.ForgotPasswordResponse
+	158, // 476: commodore.UserService.ResetPassword:output_type -> commodore.ResetPasswordResponse
+	175, // 477: commodore.UserService.GetMe:output_type -> commodore.User
+	175, // 478: commodore.UserService.UpdateMe:output_type -> commodore.User
+	161, // 479: commodore.UserService.UpdateNewsletter:output_type -> commodore.UpdateNewsletterResponse
+	163, // 480: commodore.UserService.GetNewsletterStatus:output_type -> commodore.GetNewsletterStatusResponse
+	165, // 481: commodore.UserService.IssueWalletChallenge:output_type -> commodore.IssueWalletChallengeResponse
+	136, // 482: commodore.UserService.WalletLogin:output_type -> commodore.AuthResponse
+	172, // 483: commodore.UserService.LinkWallet:output_type -> commodore.WalletIdentity
+	169, // 484: commodore.UserService.UnlinkWallet:output_type -> commodore.UnlinkWalletResponse
+	171, // 485: commodore.UserService.ListWallets:output_type -> commodore.ListWalletsResponse
+	174, // 486: commodore.UserService.LinkEmail:output_type -> commodore.LinkEmailResponse
+	246, // 487: commodore.UserService.CompleteAuthorization:output_type -> commodore.CompleteAuthorizationResponse
+	136, // 488: commodore.UserService.ExchangeAuthorizationCode:output_type -> commodore.AuthResponse
+	249, // 489: commodore.UserService.StartDeviceAuthorization:output_type -> commodore.StartDeviceAuthorizationResponse
+	136, // 490: commodore.UserService.PollDeviceAuthorization:output_type -> commodore.AuthResponse
+	252, // 491: commodore.UserService.LookupDeviceAuthorization:output_type -> commodore.LookupDeviceAuthorizationResponse
+	254, // 492: commodore.UserService.ApproveDeviceAuthorization:output_type -> commodore.ApproveDeviceAuthorizationResponse
+	132, // 493: commodore.UserService.AdminLookupUserByEmail:output_type -> commodore.AdminLookupUserByEmailResponse
+	256, // 494: commodore.UserService.AdminSetUserActive:output_type -> commodore.AdminSetUserActiveResponse
+	260, // 495: commodore.UserService.AdminListAccountHistory:output_type -> commodore.AdminListAccountHistoryResponse
+	326, // 496: commodore.UserService.AdminDeactivateTenant:output_type -> google.protobuf.Empty
+	262, // 497: commodore.UserService.AdminGetTenantAccountState:output_type -> commodore.TenantAccountState
+	272, // 498: commodore.UserService.AdminRetireIngestCell:output_type -> commodore.AdminRetireIngestCellResponse
+	274, // 499: commodore.UserService.AdminUnretireIngestCell:output_type -> commodore.AdminUnretireIngestCellResponse
+	265, // 500: commodore.UserService.AdminSuspendTenant:output_type -> commodore.AdminTenantSuspensionResponse
+	265, // 501: commodore.UserService.AdminUnsuspendTenant:output_type -> commodore.AdminTenantSuspensionResponse
+	269, // 502: commodore.UserService.AdminListTenantUsers:output_type -> commodore.AdminListTenantUsersResponse
+	120, // 503: commodore.UserService.AdminAddBlocklistEntry:output_type -> commodore.AdminAddBlocklistEntryResponse
+	122, // 504: commodore.UserService.AdminListBlocklistEntries:output_type -> commodore.AdminListBlocklistEntriesResponse
+	124, // 505: commodore.UserService.AdminRemoveBlocklistEntry:output_type -> commodore.AdminRemoveBlocklistEntryResponse
+	126, // 506: commodore.UserService.AdminBlockTenantIdentifiers:output_type -> commodore.AdminBlockTenantIdentifiersResponse
+	128, // 507: commodore.UserService.AdminStopStream:output_type -> commodore.AdminStreamModerationResponse
+	128, // 508: commodore.UserService.AdminBlockStream:output_type -> commodore.AdminStreamModerationResponse
+	128, // 509: commodore.UserService.AdminUnblockStream:output_type -> commodore.AdminStreamModerationResponse
+	130, // 510: commodore.UserService.AdminInspectStream:output_type -> commodore.AdminInspectStreamResponse
+	298, // 511: commodore.StreamService.ListStreamArtifacts:output_type -> commodore.ListStreamArtifactsResponse
+	358, // 512: commodore.StreamService.GetStreamIngestStates:output_type -> foghorn_control.GetStreamIngestStatesResponse
+	289, // 513: commodore.StreamService.DiagnoseStream:output_type -> commodore.DiagnoseStreamResponse
+	283, // 514: commodore.StreamService.AdminListTenantStreams:output_type -> commodore.AdminListTenantStreamsResponse
+	287, // 515: commodore.StreamService.AdminGetTenantInventory:output_type -> commodore.AdminGetTenantInventoryResponse
+	179, // 516: commodore.StreamService.CreateStream:output_type -> commodore.CreateStreamResponse
+	183, // 517: commodore.StreamService.GetStream:output_type -> commodore.Stream
+	182, // 518: commodore.StreamService.GetStreamsBatch:output_type -> commodore.GetStreamsBatchResponse
+	189, // 519: commodore.StreamService.ListStreams:output_type -> commodore.ListStreamsResponse
+	183, // 520: commodore.StreamService.UpdateStream:output_type -> commodore.Stream
+	192, // 521: commodore.StreamService.DeleteStream:output_type -> commodore.DeleteStreamResponse
+	221, // 522: commodore.StreamService.RefreshStreamKey:output_type -> commodore.RefreshStreamKeyResponse
+	221, // 523: commodore.StreamService.RefreshStreamKeyAndEndIngest:output_type -> commodore.RefreshStreamKeyResponse
+	301, // 524: commodore.StreamService.DisconnectIngest:output_type -> commodore.DisconnectIngestResponse
+	195, // 525: commodore.StreamKeyService.CreateStreamKey:output_type -> commodore.StreamKeyResponse
+	197, // 526: commodore.StreamKeyService.ListStreamKeys:output_type -> commodore.ListStreamKeysResponse
+	326, // 527: commodore.StreamKeyService.DeactivateStreamKey:output_type -> google.protobuf.Empty
+	199, // 528: commodore.PushTargetService.CreatePushTarget:output_type -> commodore.PushTarget
+	202, // 529: commodore.PushTargetService.ListPushTargets:output_type -> commodore.ListPushTargetsResponse
+	199, // 530: commodore.PushTargetService.UpdatePushTarget:output_type -> commodore.PushTarget
+	205, // 531: commodore.PushTargetService.DeletePushTarget:output_type -> commodore.DeletePushTargetResponse
+	207, // 532: commodore.PushTargetService.GetStreamPushTargets:output_type -> commodore.GetStreamPushTargetsResponse
+	199, // 533: commodore.PushTargetService.UpdatePushTargetStatus:output_type -> commodore.PushTarget
+	214, // 534: commodore.DeveloperService.CreateAPIToken:output_type -> commodore.CreateAPITokenResponse
+	217, // 535: commodore.DeveloperService.ListAPITokens:output_type -> commodore.ListAPITokensResponse
+	219, // 536: commodore.DeveloperService.RevokeAPIToken:output_type -> commodore.RevokeAPITokenResponse
+	212, // 537: commodore.DeveloperService.AdminListAPITokens:output_type -> commodore.AdminListAPITokensResponse
+	359, // 538: commodore.ClipService.CreateClip:output_type -> shared.CreateClipResponse
+	360, // 539: commodore.ClipService.GetClip:output_type -> shared.ClipInfo
+	361, // 540: commodore.ClipService.DeleteClip:output_type -> shared.DeleteClipResponse
+	362, // 541: commodore.DVRService.GetDVRRecording:output_type -> shared.DVRInfo
+	363, // 542: commodore.DVRService.StopDVR:output_type -> shared.StopDVRResponse
+	364, // 543: commodore.DVRService.DeleteDVR:output_type -> shared.DeleteDVRResponse
+	365, // 544: commodore.ViewerService.ResolveViewerEndpoint:output_type -> shared.ViewerEndpointResponse
+	366, // 545: commodore.ViewerService.ResolveIngestEndpoint:output_type -> shared.IngestEndpointResponse
+	367, // 546: commodore.VodService.CreateVodUpload:output_type -> shared.CreateVodUploadResponse
+	368, // 547: commodore.VodService.ImportVodAsset:output_type -> shared.ImportVodAssetResponse
+	369, // 548: commodore.VodService.CompleteVodUpload:output_type -> shared.CompleteVodUploadResponse
+	370, // 549: commodore.VodService.AbortVodUpload:output_type -> shared.AbortVodUploadResponse
+	371, // 550: commodore.VodService.GetVodUploadStatus:output_type -> shared.GetVodUploadStatusResponse
+	372, // 551: commodore.VodService.DeleteVodAsset:output_type -> shared.DeleteVodAssetResponse
+	373, // 552: commodore.VodService.CreateVodOriginalDownload:output_type -> shared.CreateVodOriginalDownloadResponse
+	374, // 553: commodore.VodService.DeleteVodOriginal:output_type -> shared.DeleteVodOriginalResponse
+	375, // 554: commodore.NodeManagementService.SetNodeCapacity:output_type -> quartermaster.NodeCapacity
+	375, // 555: commodore.NodeManagementService.GetNodeCapacity:output_type -> quartermaster.NodeCapacity
+	376, // 556: commodore.NodeManagementService.SetNodeOperationalMode:output_type -> foghorn_control.SetNodeModeResponse
+	377, // 557: commodore.NodeManagementService.GetNodeHealth:output_type -> foghorn_control.GetNodeHealthResponse
+	224, // 558: commodore.PlaybackAccessControlService.CreateSigningKey:output_type -> commodore.CreateSigningKeyResponse
+	222, // 559: commodore.PlaybackAccessControlService.GetSigningKey:output_type -> commodore.SigningKey
+	227, // 560: commodore.PlaybackAccessControlService.ListSigningKeys:output_type -> commodore.ListSigningKeysResponse
+	222, // 561: commodore.PlaybackAccessControlService.RevokeSigningKey:output_type -> commodore.SigningKey
+	230, // 562: commodore.PlaybackAccessControlService.SetPlaybackPolicy:output_type -> commodore.SetPlaybackPolicyResponse
+	386, // [386:563] is the sub-list for method output_type
+	209, // [209:386] is the sub-list for method input_type
+	209, // [209:209] is the sub-list for extension type_name
+	209, // [209:209] is the sub-list for extension extendee
+	0,   // [0:209] is the sub-list for field type_name
 }
 
 func init() { file_commodore_proto_init() }
@@ -23547,59 +25020,59 @@ func file_commodore_proto_init() {
 	if File_commodore_proto != nil {
 		return
 	}
-	file_commodore_proto_msgTypes[10].OneofWrappers = []any{
+	file_commodore_proto_msgTypes[18].OneofWrappers = []any{
 		(*FetchMediaAuthorityRequest_AuthorityId)(nil),
 		(*FetchMediaAuthorityRequest_PlaybackId)(nil),
 		(*FetchMediaAuthorityRequest_InternalName)(nil),
 		(*FetchMediaAuthorityRequest_TenantId)(nil),
 	}
-	file_commodore_proto_msgTypes[18].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[19].OneofWrappers = []any{
+	file_commodore_proto_msgTypes[26].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[27].OneofWrappers = []any{
 		(*ResolveStreamContextRequest_StreamId)(nil),
 		(*ResolveStreamContextRequest_PlaybackId)(nil),
 		(*ResolveStreamContextRequest_InternalName)(nil),
 		(*ResolveStreamContextRequest_StreamKey)(nil),
 	}
-	file_commodore_proto_msgTypes[20].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[37].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[47].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[59].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[61].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[63].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[64].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[65].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[76].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[82].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[83].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[132].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[145].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[148].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[28].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[45].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[55].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[67].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[69].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[71].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[72].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[73].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[84].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[90].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[91].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[152].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[156].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[158].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[163].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[167].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[165].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[168].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[172].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[176].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[180].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[182].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[184].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[186].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[178].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[183].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[187].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[189].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[210].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[213].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[215].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[216].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[217].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[269].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[192].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[196].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[200].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[202].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[204].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[206].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[207].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[209].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[230].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[233].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[235].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[236].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[237].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[289].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_commodore_proto_rawDesc), len(file_commodore_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   277,
+			NumMessages:   297,
 			NumExtensions: 0,
 			NumServices:   12,
 		},

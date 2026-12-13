@@ -255,6 +255,11 @@ func main() {
 			"Application-field decryption failures by bounded purpose and ciphertext format",
 			[]string{"purpose", "format"},
 		),
+		BlocklistRefusals: metricsCollector.NewCounter(
+			"blocklist_refusals_total",
+			"Requests refused by a platform blocklist entry, by entry type and enforcement point",
+			[]string{"entry_type", "point"},
+		),
 	}
 	for _, lane := range []string{"event", "bulk", "ingest_revocation", "object_deadline", "tenant_deadline"} {
 		for _, outcome := range []string{"completed", "noop", "superseded", "transient", "parked", "dormant"} {

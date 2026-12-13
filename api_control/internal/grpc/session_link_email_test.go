@@ -48,6 +48,7 @@ func TestLinkEmailCommitsCredentialsRevocationAndDeliveryTogether(t *testing.T) 
 			defer done()
 			kicked := false
 			s.accountEmailKickFn = func() { kicked = true }
+			expectEmailNotBlocked(mock)
 			mock.ExpectBegin()
 			expectSessionUserLock(mock)
 			mock.ExpectQuery(`FROM commodore.auth_sessions\s+WHERE tenant_id = \$1 AND user_id = \$2 AND id = \$3 FOR UPDATE`).

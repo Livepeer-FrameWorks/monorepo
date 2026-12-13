@@ -579,7 +579,8 @@ func (s *CommodoreServer) ResolvePlaybackPolicy(ctx context.Context, req *commod
 	} else {
 		policyJSON, secretEnc, tenantID, err = s.lookupPolicyByInternalName(ctx, internalName)
 	}
-	if err != nil {
+	blocked := errors.Is(err, errStreamOperatorBlocked)
+	if err != nil && !blocked {
 		return nil, err
 	}
 	if !serviceCall {
@@ -590,6 +591,9 @@ func (s *CommodoreServer) ResolvePlaybackPolicy(ctx context.Context, req *commod
 		if callerTenantID != tenantID {
 			return nil, status.Error(codes.NotFound, "playback policy not found")
 		}
+	}
+	if blocked {
+		return nil, status.Error(codes.PermissionDenied, "this stream is blocked by the platform operator")
 	}
 
 	resp := &commodorepb.ResolvePlaybackPolicyResponse{TenantId: tenantID}
@@ -973,6 +977,11 @@ func listSigningKeysFromCatalog(
 	return out, nil
 }
 
+// errStreamOperatorBlocked marks a policy lookup that found an operator-blocked
+// stream. The lookup still returns the owning tenant so the caller can hide the
+// stream from other tenants before refusing.
+var errStreamOperatorBlocked = errors.New("stream is blocked by the platform operator")
+
 func (s *CommodoreServer) lookupPolicyByPlaybackID(ctx context.Context, playbackID string) ([]byte, sql.NullString, string, error) {
 	queries := commodoredb.New(s.db)
 	type lookup func() (string, sql.NullString, string, error)
@@ -982,6 +991,9 @@ func (s *CommodoreServer) lookupPolicyByPlaybackID(ctx context.Context, playback
 	}{
 		{"streams", func() (string, sql.NullString, string, error) {
 			row, err := queries.LookupStreamPolicyByPlaybackID(ctx, playbackID)
+			if err == nil && row.OperatorBlocked {
+				err = errStreamOperatorBlocked
+			}
 			return row.PlaybackPolicy, row.PlaybackWebhookSecretEnc, row.TenantID, err
 		}},
 		{"vod_assets", func() (string, sql.NullString, string, error) {
@@ -1001,6 +1013,9 @@ func (s *CommodoreServer) lookupPolicyByPlaybackID(ctx context.Context, playback
 		policy, secret, tenantID, err := candidate.query()
 		if err == nil {
 			return []byte(policy), secret, tenantID, nil
+		}
+		if errors.Is(err, errStreamOperatorBlocked) {
+			return nil, sql.NullString{}, tenantID, err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			s.logger.WithError(err).WithField("playback_id", playbackID).Error("policy lookup (" + candidate.label + ") failed")
@@ -1023,6 +1038,9 @@ func (s *CommodoreServer) lookupPolicyByInternalName(ctx context.Context, intern
 	}{
 		{"streams", func() (string, sql.NullString, string, error) {
 			row, err := queries.LookupStreamPolicyByInternalName(ctx, internalName)
+			if err == nil && row.OperatorBlocked {
+				err = errStreamOperatorBlocked
+			}
 			return row.PlaybackPolicy, row.PlaybackWebhookSecretEnc, row.TenantID, err
 		}},
 		{"vod_assets", func() (string, sql.NullString, string, error) {
@@ -1042,6 +1060,9 @@ func (s *CommodoreServer) lookupPolicyByInternalName(ctx context.Context, intern
 		policy, secret, tenantID, err := candidate.query()
 		if err == nil {
 			return []byte(policy), secret, tenantID, nil
+		}
+		if errors.Is(err, errStreamOperatorBlocked) {
+			return nil, sql.NullString{}, tenantID, err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			s.logger.WithError(err).WithField("internal_name", internalName).Error("policy lookup by internal_name (" + candidate.label + ") failed")

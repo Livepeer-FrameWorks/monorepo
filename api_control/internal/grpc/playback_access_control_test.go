@@ -560,8 +560,8 @@ func TestResolvePlaybackPolicyPublicReadOmitsWebhookSecret(t *testing.T) {
 	policyJSON := []byte(`{"type":"webhook","webhook":{"url":"https://customer.example/access","timeout_ms":5000}}`)
 	mock.ExpectQuery("FROM commodore.streams WHERE lower\\(playback_id::text\\) = lower\\(\\$1::text\\)").
 		WithArgs("playback-1").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_policy", "playback_webhook_secret_enc", "tenant_id"}).
-			AddRow(policyJSON, "ciphertext", "tenant-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_policy", "playback_webhook_secret_enc", "tenant_id", "operator_blocked"}).
+			AddRow(policyJSON, "ciphertext", "tenant-1", false))
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	resp, err := server.ResolvePlaybackPolicy(ctxAs("user-1", "tenant-1", "member"), &commodorepb.ResolvePlaybackPolicyRequest{PlaybackId: "playback-1"})
@@ -585,8 +585,8 @@ func TestResolvePlaybackPolicyHidesCrossTenantPolicy(t *testing.T) {
 
 	mock.ExpectQuery("FROM commodore.streams WHERE lower\\(playback_id::text\\) = lower\\(\\$1::text\\)").
 		WithArgs("playback-1").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_policy", "playback_webhook_secret_enc", "tenant_id"}).
-			AddRow([]byte(`{"type":"public"}`), nil, "tenant-owner"))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_policy", "playback_webhook_secret_enc", "tenant_id", "operator_blocked"}).
+			AddRow([]byte(`{"type":"public"}`), nil, "tenant-owner", false))
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	_, err = server.ResolvePlaybackPolicy(ctxAs("attacker", "tenant-other", "member"), &commodorepb.ResolvePlaybackPolicyRequest{PlaybackId: "playback-1"})

@@ -1448,7 +1448,8 @@ SELECT id::text AS stream_id, tenant_id::text AS tenant_id, user_id::text AS use
        -- Ages are taken on the database clock, in the column's own time zone.
        COALESCE(EXTRACT(EPOCH FROM (NOW()::timestamp - created_at)), 1e12)::bigint AS age_seconds,
        COALESCE(EXTRACT(EPOCH FROM (NOW()::timestamp - active_ingest_cluster_updated_at)), 1e12)::bigint AS ingest_lease_age_seconds,
-       EXISTS(SELECT 1 FROM commodore.users owner WHERE owner.id=streams.user_id AND owner.tenant_id=streams.tenant_id AND owner.is_active)::boolean AS may_publish
+       EXISTS(SELECT 1 FROM commodore.users owner WHERE owner.id=streams.user_id AND owner.tenant_id=streams.tenant_id AND owner.is_active)::boolean AS may_publish,
+       EXISTS(SELECT 1 FROM commodore.stream_operator_blocks block WHERE block.stream_id=streams.id)::boolean AS operator_blocked
 FROM commodore.streams
 WHERE id = sqlc.arg(stream_id)::uuid;
 

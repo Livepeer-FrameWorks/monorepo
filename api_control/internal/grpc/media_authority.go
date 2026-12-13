@@ -342,6 +342,8 @@ func tenantAuthorityNotFound(resp *quartermasterpb.GetTenantResponse) bool {
 // accountSuspendedRevision is the source revision of an authority refused by a suspension.
 const accountSuspendedRevision = "account_suspended"
 
+const operatorBlockedRevision = "operator_blocked"
+
 // compileInactiveTenantAuthority publishes a closure or suspension recorded
 // here without reading Quartermaster or Purser, which know neither yet.
 func (s *CommodoreServer) compileInactiveTenantAuthority(ctx context.Context, tenantID, revision string) error {
@@ -430,6 +432,10 @@ func (s *CommodoreServer) compileLiveStreamAuthority(ctx context.Context, stream
 	}
 	if refused, refuseErr := s.refuseSuspendedMediaObject(ctx, source.TenantID, authorityID, mediaauthoritypb.MediaObjectKind_MEDIA_OBJECT_KIND_LIVE_STREAM); refused || refuseErr != nil {
 		return refuseErr
+	}
+	// An operator-blocked stream neither publishes nor plays on any media cell.
+	if source.OperatorBlocked {
+		return s.compileDeniedMediaObjectAuthority(ctx, authorityID, mediaauthoritypb.MediaObjectKind_MEDIA_OBJECT_KIND_LIVE_STREAM, mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_INACTIVE, operatorBlockedRevision)
 	}
 	var policy *mediaauthoritypb.PlaybackPolicy
 	ctx = withPlaybackAccessSource(ctx, source.RequiresAuth, source.PlaybackPolicy, source.PlaybackWebhookSecretEnc)

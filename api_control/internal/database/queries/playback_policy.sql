@@ -187,7 +187,8 @@ RETURNING c.clip_hash, c.id::text AS id;
 
 -- name: LookupStreamPolicyByPlaybackID :one
 SELECT COALESCE(playback_policy::text, ''::text)::text AS playback_policy, playback_webhook_secret_enc,
-       tenant_id::text AS tenant_id
+       tenant_id::text AS tenant_id,
+       EXISTS (SELECT 1 FROM commodore.stream_operator_blocks b WHERE b.stream_id = streams.id)::boolean AS operator_blocked
 FROM commodore.streams
 WHERE lower(playback_id::text) = lower(sqlc.arg(playback_id)::text)
   AND deleted_at IS NULL;
@@ -215,7 +216,8 @@ WHERE lower(d.playback_id::text) = lower(sqlc.arg(playback_id)::text)
 
 -- name: LookupStreamPolicyByInternalName :one
 SELECT COALESCE(playback_policy::text, ''::text)::text AS playback_policy, playback_webhook_secret_enc,
-       tenant_id::text AS tenant_id
+       tenant_id::text AS tenant_id,
+       EXISTS (SELECT 1 FROM commodore.stream_operator_blocks b WHERE b.stream_id = streams.id)::boolean AS operator_blocked
 FROM commodore.streams
 WHERE internal_name = sqlc.arg(internal_name)
   AND deleted_at IS NULL;

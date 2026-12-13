@@ -171,14 +171,20 @@ func TestOperatorAccountLifecycle_RealPG(t *testing.T) {
 	if _, err = server.AdminDeactivateTenant(op, &commodorepb.AdminDeactivateTenantRequest{TenantId: tenantID, TenantName: "Trial Tenant", Reason: "permanent closure"}); status.Code(err) != codes.Unavailable {
 		t.Fatalf("closure error=%v, want Unavailable", err)
 	}
-	// A closed account signs in with nothing, so its wallets are released: the address can sign up again or be
-	// linked to a declared bootstrap account.
+	// A closed account's wallets are unbound from it and stay blocked, so the address cannot sign up again.
 	var closedWallets int
 	if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commodore.wallet_identities WHERE wallet_address=$1`, closedWallet).Scan(&closedWallets); err != nil {
 		t.Fatal(err)
 	}
 	if closedWallets != 0 {
 		t.Fatalf("closed tenant kept %d wallet identit(ies) for %s", closedWallets, closedWallet)
+	}
+	var blockedWallets int
+	if err = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM commodore.platform_blocklist WHERE entry_type='wallet_address' AND lower(value)=lower($1) AND source_tenant_id=$2`, closedWallet, tenantID).Scan(&blockedWallets); err != nil {
+		t.Fatal(err)
+	}
+	if blockedWallets != 1 {
+		t.Fatalf("closed tenant's wallet %s has %d blocklist entries, want 1", closedWallet, blockedWallets)
 	}
 	for _, request := range []*commodorepb.ResolveStreamContextRequest{{Identifier: &commodorepb.ResolveStreamContextRequest_PlaybackId{PlaybackId: "trial-playback"}}, {Identifier: &commodorepb.ResolveStreamContextRequest_InternalName{InternalName: "trial-test"}}} {
 		result, resolveErr := server.ResolveStreamContext(context.WithValue(ctx, ctxkeys.KeyAuthType, "service"), request)

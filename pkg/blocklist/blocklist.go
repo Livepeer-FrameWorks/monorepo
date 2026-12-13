@@ -162,6 +162,24 @@ func EmailDomainMatches(domain, address string) bool {
 	return HostMatches(domain, address[at+1:])
 }
 
+// DomainSuffixes returns host and each parent domain, most specific first:
+// "a.b.example.com" gives a.b.example.com, b.example.com, example.com, com.
+func DomainSuffixes(host string) []string {
+	host = strings.Trim(strings.ToLower(strings.TrimSpace(host)), ".")
+	if host == "" {
+		return nil
+	}
+	out := []string{host}
+	for {
+		dot := strings.IndexByte(host, '.')
+		if dot < 0 {
+			return out
+		}
+		host = host[dot+1:]
+		out = append(out, host)
+	}
+}
+
 // URIHost returns the host of a push target or pull source URI, or "" when
 // the URI names none (a file path or an exec source).
 func URIHost(raw string) string {

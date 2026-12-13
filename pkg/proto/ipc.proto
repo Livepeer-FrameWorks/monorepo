@@ -1422,6 +1422,9 @@ enum IngestErrorCode {
   // The tenant's placement policy does not permit this publisher on this node.
   // A transient placement observation failure is INGEST_ERROR_INTERNAL instead.
   INGEST_ERROR_PLACEMENT_DENIED = 9;
+  // The publisher address is on the platform blocklist, or an operator
+  // blocked the stream. Terminal.
+  INGEST_ERROR_BLOCKED = 10;
 }
 
 message StorageSnapshot {

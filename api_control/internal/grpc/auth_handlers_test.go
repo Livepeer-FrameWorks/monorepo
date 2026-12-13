@@ -113,6 +113,7 @@ func TestRegister(t *testing.T) {
 	t.Run("existing_user_soft_fails", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
+		expectEmailNotBlocked(mock)
 		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("a@b.com").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
@@ -149,6 +150,7 @@ func TestRegister(t *testing.T) {
 	t.Run("alias_of_existing_user_soft_fails", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
+		expectEmailNotBlocked(mock)
 		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("first.last+promo@gmail.com").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
@@ -169,6 +171,7 @@ func TestRegister(t *testing.T) {
 	t.Run("concurrent_duplicate_converges_under_pgx", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
+		expectEmailNotBlocked(mock)
 		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("new@example.com").
 			WillReturnError(sql.ErrNoRows)
@@ -198,6 +201,7 @@ func TestRegister(t *testing.T) {
 	t.Run("happy_path_creates_owner", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
+		expectEmailNotBlocked(mock)
 		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("new@example.com").
 			WillReturnError(sql.ErrNoRows)
@@ -479,6 +483,7 @@ func TestGetOrCreateWalletUser(t *testing.T) {
 	t.Run("existing_wallet_resolves", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
+		expectWalletNotBlocked(mock)
 		mock.ExpectQuery("FROM commodore.wallet_identities").
 			WithArgs(string(auth.ChainEthereum), sqlmock.AnyArg()).
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "user_id"}).AddRow("tn-1", "us-1"))
@@ -512,6 +517,7 @@ func TestGetOrCreateWalletUser(t *testing.T) {
 	t.Run("new_wallet_requires_quartermaster", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
+		expectWalletNotBlocked(mock)
 		mock.ExpectQuery("FROM commodore.wallet_identities").
 			WithArgs(string(auth.ChainEthereum), sqlmock.AnyArg()).
 			WillReturnError(sql.ErrNoRows)

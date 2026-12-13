@@ -153,6 +153,9 @@ type ServerMetrics struct {
 	TenantAccountClosureReadFailures      *prometheus.CounterVec
 	TenantAccountClosureFailures          *prometheus.GaugeVec
 	TenantAccountClosureRepeatedFailures  *prometheus.GaugeVec
+	// BlocklistRefusals counts requests refused by a platform blocklist
+	// entry, by entry type and enforcement point.
+	BlocklistRefusals *prometheus.CounterVec
 }
 
 type streamAdmissionBilling interface {
@@ -276,6 +279,9 @@ type CommodoreServer struct {
 	// project thumbnailAssets onto Stream/Clip/DVR/VOD rows without per-row
 	// network calls.
 	clusterURLs *clusterurls.Resolver
+	// assetViewToken keys the operator view grant on Chandler links, which
+	// Chandler verifies with the same shared service token.
+	assetViewToken string
 	// childArtifactDeleteFn is a test seam for the cascade delete of a single stream-owned child artifact
 	// (clip/dvr). Production leaves it nil and deleteStreamChildMedia routes through the origin-cluster Foghorn;
 	// wired tests inject a deterministic fake to exercise the fail→retry→ack coordination without a live Foghorn.
@@ -1000,6 +1006,7 @@ func NewCommodoreServer(cfg CommodoreServerConfig) *CommodoreServer {
 		tokenHasher:              cfg.TokenHasher,
 		domainEventsCommitted:    cfg.DomainEventsCommitted,
 		clusterURLs:              cfg.ClusterURLs,
+		assetViewToken:           cfg.ServiceToken,
 		defaultMailingListID:     cfg.DefaultMailingListID,
 		metrics:                  cfg.Metrics,
 		turnstileValidator:       tv,
@@ -2204,6 +2211,13 @@ func (s *CommodoreServer) validateStreamKey(ctx context.Context, req *commodorep
 			RejectionReason: commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_USER_INACTIVE,
 		}, nil
 	}
+	if admission.OperatorBlocked {
+		return &commodorepb.ValidateStreamKeyResponse{
+			Valid:           false,
+			Error:           "This stream is blocked by the platform operator",
+			RejectionReason: commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED,
+		}, nil
+	}
 	if normalizeIngestMode(admission.IngestMode) != "push" {
 		return &commodorepb.ValidateStreamKeyResponse{
 			Valid:           false,
@@ -2577,6 +2591,12 @@ func (s *CommodoreServer) ResolveStreamContext(ctx context.Context, req *commodo
 		resp.Admitted = false
 		resp.AdmissionReason = "Tenant account is suspended"
 		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_USER_INACTIVE
+		return resp, nil
+	}
+	if resolved.OperatorBlocked {
+		resp.Admitted = false
+		resp.AdmissionReason = "This stream is blocked by the platform operator"
+		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED
 		return resp, nil
 	}
 	if identifierIsPublishIntent && !resolved.IsActive.Bool {
@@ -3457,7 +3477,7 @@ func (s *CommodoreServer) ValidateAPIToken(ctx context.Context, req *commodorepb
 			s.logger.WithError(updateErr).Debug("Failed to update API token last_used_at")
 		}
 	}
-	if !row.UserActive || row.TenantSuspended {
+	if !row.UserActive || row.TenantSuspended || row.WalletBlocked {
 		return &commodorepb.ValidateAPITokenResponse{Valid: false, AccountDeactivated: true}, nil
 	}
 
@@ -4801,6 +4821,10 @@ func (s *CommodoreServer) getOrCreateWalletUser(ctx context.Context, req *commod
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid wallet address: %v", err)
 	}
+	// A blocked wallet neither signs in to its account nor creates one.
+	if blockedErr := s.refuseBlockedWallet(ctx, normalizedAddress); blockedErr != nil {
+		return nil, blockedErr
+	}
 	queries := commodoredb.New(s.db)
 
 	// Try to find existing wallet identity (query only commodore.* tables)
@@ -4857,6 +4881,9 @@ func (s *CommodoreServer) getOrCreateWalletUser(ctx context.Context, req *commod
 	}
 
 	// Wallet not found - create new tenant, user, and wallet identity
+	if blockedErr := s.refuseBlockedSignupAddress(ctx, requestClientIP(ctx)); blockedErr != nil {
+		return nil, blockedErr
+	}
 
 	// 1. Create tenant via Quartermaster gRPC (not direct DB INSERT)
 	if s.quartermasterClient == nil {
@@ -5166,6 +5193,16 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 			Success: false,
 			Message: "disposable email addresses are not accepted",
 		}, nil
+	}
+	blockedErr := s.refuseBlockedSignupEmail(ctx, email)
+	if blockedErr == nil {
+		blockedErr = s.refuseBlockedSignupAddress(ctx, requestClientIP(ctx))
+	}
+	if errors.Is(blockedErr, errBlockedSignup) {
+		return &commodorepb.RegisterResponse{Success: false, Message: "registration is not available"}, nil
+	}
+	if blockedErr != nil {
+		return nil, blockedErr
 	}
 
 	// An address that delivers to an existing user's mailbox (a +tag, Gmail
@@ -6499,6 +6536,9 @@ func (s *CommodoreServer) verifyWalletProof(ctx context.Context, req *commodorep
 		Attribution:   attr,
 	})
 	if err != nil {
+		if code := status.Code(err); code == codes.PermissionDenied || code == codes.Unavailable {
+			return commodoreUserRecord{}, "", false, err
+		}
 		return commodoreUserRecord{}, "", false, status.Errorf(codes.Internal, "failed to resolve wallet user: %v", err)
 	}
 
@@ -6606,6 +6646,9 @@ func (s *CommodoreServer) LinkWallet(ctx context.Context, req *commodorepb.LinkW
 	}
 	if challengeErr := s.consumeWalletChallenge(ctx, normalizedAddr, message); challengeErr != nil {
 		return nil, challengeErr
+	}
+	if blockedErr := s.refuseBlockedWallet(ctx, normalizedAddr); blockedErr != nil {
+		return nil, blockedErr
 	}
 
 	// Check if wallet is already linked to another user
@@ -6833,6 +6876,9 @@ func (s *CommodoreServer) CreateStream(ctx context.Context, req *commodorepb.Cre
 			return nil, status.Error(codes.InvalidArgument, "pull_source.source_uri required for pull streams")
 		}
 		if pullClass, err = classifyPullSourceURI(req.GetPullSource().GetSourceUri()); err != nil {
+			return nil, err
+		}
+		if err = s.refuseBlockedTargetURI(ctx, blocklistPointPullSource, req.GetPullSource().GetSourceUri()); err != nil {
 			return nil, err
 		}
 		legacyPins = req.GetPullSource().GetAllowedClusters()
@@ -7316,6 +7362,12 @@ func (s *CommodoreServer) UpdateStream(ctx context.Context, req *commodorepb.Upd
 		if pullSource != nil && pullSource.Enabled != nil && pullSource.GetEnabled() != currentEnabled {
 			newEnabled = pullSource.GetEnabled()
 			enabledChanged = true
+		}
+
+		if sourceURIChanged || (enabledChanged && newEnabled) {
+			if blockedErr := s.refuseBlockedTargetURI(ctx, blocklistPointPullSource, newURI); blockedErr != nil {
+				return nil, blockedErr
+			}
 		}
 
 		// Placement is revalidated when the URI or the location changes. A pure
@@ -8098,6 +8150,9 @@ func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb
 	if uriErr := validatePushTargetURIWithPolicy(targetURI, s.destinationPolicy); uriErr != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid target_uri: %v", uriErr)
 	}
+	if blockedErr := s.refuseBlockedTargetURI(ctx, blocklistPointPushTarget, targetURI); blockedErr != nil {
+		return nil, blockedErr
+	}
 	platform, validationErr := normalizePushTargetPlatform(req.GetPlatform())
 	if validationErr != nil {
 		return nil, status.Error(codes.InvalidArgument, validationErr.Error())
@@ -8249,6 +8304,9 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 		targetURI := strings.TrimSpace(req.GetTargetUri())
 		if validationErr := validatePushTargetURIWithPolicy(targetURI, s.destinationPolicy); validationErr != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "invalid target_uri: %v", validationErr)
+		}
+		if blockedErr := s.refuseBlockedTargetURI(ctx, blocklistPointPushTarget, targetURI); blockedErr != nil {
+			return nil, blockedErr
 		}
 		siblings, siblingErr := commodoredb.New(s.db).ListPushTargetSiblingsForOwner(ctx, commodoredb.ListPushTargetSiblingsForOwnerParams{
 			ID: id, TenantID: tenantID, UserID: userID, TenantManager: tenantManager,
@@ -10236,6 +10294,9 @@ func commodoreServiceOnlyMethods() []string {
 		commodorepb.InternalService_ReportMediaAuthorityUse_FullMethodName,
 		commodorepb.InternalService_ReportMediaCellPlacementCapability_FullMethodName,
 		commodorepb.InternalService_GetStreamAbuseContexts_FullMethodName,
+		commodorepb.InternalService_ListEnforcedBlocklist_FullMethodName,
+		commodorepb.InternalService_CheckBlocklist_FullMethodName,
+		commodorepb.InternalService_ListWithheldAssetKeys_FullMethodName,
 		commodorepb.PushTargetService_GetStreamPushTargets_FullMethodName,
 		commodorepb.PushTargetService_UpdatePushTargetStatus_FullMethodName,
 	}

@@ -107,7 +107,8 @@ SELECT s.id, s.user_id, s.tenant_id, s.internal_name,
            WHERE account.tenant_id = s.tenant_id AND account.suspended_at IS NOT NULL
        ))::boolean AS is_active, s.is_recording_enabled, s.playback_id, s.ingest_mode,
        s.dvr_chapter_mode, s.dvr_chapter_interval_seconds,
-       COALESCE(s.last_ingest_cluster_id, '')::text AS last_ingest_cluster_id
+       COALESCE(s.last_ingest_cluster_id, '')::text AS last_ingest_cluster_id,
+       EXISTS (SELECT 1 FROM commodore.stream_operator_blocks b WHERE b.stream_id = s.id)::boolean AS operator_blocked
 FROM commodore.streams s
 JOIN commodore.users u ON s.user_id = u.id
 WHERE s.stream_key = $1 AND s.deleted_at IS NULL
@@ -125,6 +126,7 @@ type GetStreamAdmissionByKeyRow struct {
 	DvrChapterMode            sql.NullString `db:"dvr_chapter_mode" json:"dvr_chapter_mode"`
 	DvrChapterIntervalSeconds sql.NullInt32  `db:"dvr_chapter_interval_seconds" json:"dvr_chapter_interval_seconds"`
 	LastIngestClusterID       string         `db:"last_ingest_cluster_id" json:"last_ingest_cluster_id"`
+	OperatorBlocked           bool           `db:"operator_blocked" json:"operator_blocked"`
 }
 
 // is_active is false for every user of a suspended tenant.
@@ -143,6 +145,7 @@ func (q *Queries) GetStreamAdmissionByKey(ctx context.Context, streamKey string)
 		&i.DvrChapterMode,
 		&i.DvrChapterIntervalSeconds,
 		&i.LastIngestClusterID,
+		&i.OperatorBlocked,
 	)
 	return i, err
 }
@@ -160,7 +163,8 @@ SELECT s.id, s.user_id, s.tenant_id, s.internal_name,
        EXISTS (
            SELECT 1 FROM commodore.tenant_account_states suspension
            WHERE suspension.tenant_id = s.tenant_id AND suspension.suspended_at IS NOT NULL
-       )::boolean AS tenant_suspended
+       )::boolean AS tenant_suspended,
+       EXISTS (SELECT 1 FROM commodore.stream_operator_blocks b WHERE b.stream_id = s.id)::boolean AS operator_blocked
 FROM commodore.streams s
 JOIN commodore.users u ON s.user_id = u.id
 WHERE CASE $2::text
@@ -196,6 +200,7 @@ type ResolveStreamContextByIdentifierRow struct {
 	DvrChapterIntervalSeconds sql.NullInt32  `db:"dvr_chapter_interval_seconds" json:"dvr_chapter_interval_seconds"`
 	LastIngestClusterID       string         `db:"last_ingest_cluster_id" json:"last_ingest_cluster_id"`
 	TenantSuspended           bool           `db:"tenant_suspended" json:"tenant_suspended"`
+	OperatorBlocked           bool           `db:"operator_blocked" json:"operator_blocked"`
 }
 
 func (q *Queries) ResolveStreamContextByIdentifier(ctx context.Context, arg ResolveStreamContextByIdentifierParams) (ResolveStreamContextByIdentifierRow, error) {
@@ -217,6 +222,7 @@ func (q *Queries) ResolveStreamContextByIdentifier(ctx context.Context, arg Reso
 		&i.DvrChapterIntervalSeconds,
 		&i.LastIngestClusterID,
 		&i.TenantSuspended,
+		&i.OperatorBlocked,
 	)
 	return i, err
 }

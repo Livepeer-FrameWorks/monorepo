@@ -27,6 +27,9 @@ colocated_tables:
   - commodore.tenant_account_states
   # Operator retirement records for permanently removed cells; a handful of rows.
   - commodore.retired_ingest_cells
+  # Operator blocklist entries and per-stream operator blocks; operator-sized row counts.
+  - commodore.platform_blocklist
+  - commodore.stream_operator_blocks
   - public._schema_baseline
 distributed_tables:
   # Every original-download request updates its tenant's shared admission bucket.
@@ -34,6 +37,8 @@ distributed_tables:
   - commodore.publisher_lease_abandonments
   # Append-only history grows with lifecycle actions and supports tenant-time keyset reads.
   - commodore.operator_account_audit
+  # Append-only blocklist history read by time keyset.
+  - commodore.platform_blocklist_audit
   # Every API-token request touches last_used_at, so writes follow request traffic.
   - commodore.api_tokens
   - commodore.delegated_jwt_replays

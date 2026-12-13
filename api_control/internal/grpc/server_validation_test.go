@@ -151,8 +151,8 @@ func TestValidateStreamKey(t *testing.T) {
 			name: "inactive_user",
 			req:  &commodorepb.ValidateStreamKeyRequest{StreamKey: "inactive-key"},
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "", "push", nil, nil, "")
+				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "", "push", nil, nil, "", false)
 				mock.ExpectQuery("FROM commodore.streams").WithArgs("inactive-key").WillReturnRows(rows)
 			},
 			assert: func(t *testing.T, resp *commodorepb.ValidateStreamKeyResponse, err error) {
@@ -171,8 +171,8 @@ func TestValidateStreamKey(t *testing.T) {
 			name: "pull_stream_rejects_push_ingest",
 			req:  &commodorepb.ValidateStreamKeyRequest{StreamKey: "pull-key"},
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-					AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "pull", nil, nil, "")
+				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+					AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "pull", nil, nil, "", false)
 				mock.ExpectQuery("FROM commodore.streams").WithArgs("pull-key").WillReturnRows(rows)
 			},
 			assert: func(t *testing.T, resp *commodorepb.ValidateStreamKeyResponse, err error) {
@@ -194,8 +194,8 @@ func TestValidateStreamKey(t *testing.T) {
 			name: "managed_stream_rejects_push_ingest",
 			req:  &commodorepb.ValidateStreamKeyRequest{StreamKey: "managed-key"},
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-					AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "mist_native", nil, nil, "")
+				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+					AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "mist_native", nil, nil, "", false)
 				mock.ExpectQuery("FROM commodore.streams").WithArgs("managed-key").WillReturnRows(rows)
 			},
 			assert: func(t *testing.T, resp *commodorepb.ValidateStreamKeyResponse, err error) {
@@ -214,8 +214,8 @@ func TestValidateStreamKey(t *testing.T) {
 			name: "active_user",
 			req:  &commodorepb.ValidateStreamKeyRequest{StreamKey: "good-key", ClusterId: "cluster-us", ClaimToken: "conn-1"},
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-					AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "")
+				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+					AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false)
 				mock.ExpectQuery("FROM commodore.streams").WithArgs("good-key").WillReturnRows(rows)
 				expectNoEnabledPushTargets(mock, "stream-id", "tenant-id")
 				mock.ExpectQuery("UPDATE commodore.streams").WithArgs("cluster-us", "conn-1", nil, nil, int64(activeIngestLease.Seconds()), "good-key").
@@ -240,8 +240,8 @@ func TestValidateStreamKey(t *testing.T) {
 			name: "active_user_cluster_update_contended",
 			req:  &commodorepb.ValidateStreamKeyRequest{StreamKey: "contended-key", ClusterId: "cluster-eu", ClaimToken: "conn-2"},
 			setupMock: func(mock sqlmock.Sqlmock) {
-				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-					AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "")
+				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+					AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false)
 				mock.ExpectQuery("FROM commodore.streams").WithArgs("contended-key").WillReturnRows(rows)
 				expectNoEnabledPushTargets(mock, "stream-id", "tenant-id")
 				mock.ExpectQuery("UPDATE commodore.streams").WithArgs("cluster-eu", "conn-2", nil, nil, int64(activeIngestLease.Seconds()), "contended-key").
@@ -302,11 +302,11 @@ func TestValidateStreamKeyIdentityOnlySkipsFullAdmissionDependencies(t *testing.
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "")
+	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false)
 	mock.ExpectQuery("FROM commodore.streams").WithArgs("identity-key").WillReturnRows(rows)
-	validationRows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "")
+	validationRows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false)
 	mock.ExpectQuery("FROM commodore.streams").WithArgs("identity-key").WillReturnRows(validationRows)
 	billing := &countingStreamAdmissionBilling{}
 	server := &CommodoreServer{
@@ -344,8 +344,8 @@ func TestCheckStreamKeyMasksCrossTenantIdentity(t *testing.T) {
 	}
 	defer db.Close()
 	mock.ExpectQuery("FROM commodore.streams").WithArgs("foreign-key").WillReturnRows(
-		sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-			AddRow("foreign-stream", "foreign-user", "tenant-b", "foreign", true, false, "pk_foreign", "push", nil, nil, ""),
+		sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+			AddRow("foreign-stream", "foreign-user", "tenant-b", "foreign", true, false, "pk_foreign", "push", nil, nil, "", false),
 	)
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt")
@@ -366,8 +366,8 @@ func TestCheckStreamKeyMasksCrossTenantIdentityForAPITokenServiceHop(t *testing.
 	}
 	defer db.Close()
 	mock.ExpectQuery("FROM commodore.streams").WithArgs("foreign-api-key").WillReturnRows(
-		sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-			AddRow("foreign-stream", "foreign-user", "tenant-b", "foreign", false, false, "pk_foreign", "push", nil, nil, ""),
+		sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+			AddRow("foreign-stream", "foreign-user", "tenant-b", "foreign", false, false, "pk_foreign", "push", nil, nil, "", false),
 	)
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
@@ -383,7 +383,7 @@ func TestCheckStreamKeyMasksCrossTenantIdentityForAPITokenServiceHop(t *testing.
 
 func TestResolveStreamContext(t *testing.T) {
 	ctx := context.Background()
-	cols := []string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "requires_auth", "active_ingest_cluster_id", "lease_fresh", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "tenant_suspended"}
+	cols := []string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "requires_auth", "active_ingest_cluster_id", "lease_fresh", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "tenant_suspended", "operator_blocked"}
 	tests := []struct {
 		name      string
 		req       *commodorepb.ResolveStreamContextRequest
@@ -421,7 +421,7 @@ func TestResolveStreamContext(t *testing.T) {
 			req:  &commodorepb.ResolveStreamContextRequest{Identifier: &commodorepb.ResolveStreamContextRequest_StreamKey{StreamKey: "pk_inactive"}},
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "pk_inactive", "mist_native", false, nil, false, nil, nil, "", false)
+					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "pk_inactive", "mist_native", false, nil, false, nil, nil, "", false, false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).WithArgs(int64(activeIngestLease.Seconds()), "stream_key", "pk_inactive").WillReturnRows(rows)
 			},
 			assert: func(t *testing.T, resp *commodorepb.ResolveStreamContextResponse) {
@@ -447,7 +447,7 @@ func TestResolveStreamContext(t *testing.T) {
 			wantErr: true,
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "internal-name-1", true, false, "pk_demo", "mist_native", false, nil, false, nil, nil, "", false)
+					AddRow("stream-id", "user-id", "tenant-id", "internal-name-1", true, false, "pk_demo", "mist_native", false, nil, false, nil, nil, "", false, false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).WithArgs(int64(activeIngestLease.Seconds()), "internal_name", "internal-name-1").WillReturnRows(rows)
 			},
 		},
@@ -464,7 +464,7 @@ func TestResolveStreamContext(t *testing.T) {
 			wantErr: true,
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "internal-name-2", true, false, "pk_demo", "mist_native", true, nil, false, nil, nil, "", false)
+					AddRow("stream-id", "user-id", "tenant-id", "internal-name-2", true, false, "pk_demo", "mist_native", true, nil, false, nil, nil, "", false, false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).WithArgs(int64(activeIngestLease.Seconds()), "internal_name", "internal-name-2").WillReturnRows(rows)
 			},
 		},
@@ -481,7 +481,7 @@ func TestResolveStreamContext(t *testing.T) {
 			req:  &commodorepb.ResolveStreamContextRequest{Identifier: &commodorepb.ResolveStreamContextRequest_StreamKey{StreamKey: "sk_live_1"}},
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "pk_demo", "push", false, nil, false, nil, nil, "", false)
+					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "pk_demo", "push", false, nil, false, nil, nil, "", false, false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).
 					WithArgs(int64(activeIngestLease.Seconds()), "stream_key", "sk_live_1").WillReturnRows(rows)
 			},
@@ -496,7 +496,7 @@ func TestResolveStreamContext(t *testing.T) {
 			req:  &commodorepb.ResolveStreamContextRequest{Identifier: &commodorepb.ResolveStreamContextRequest_StreamKey{StreamKey: "managed-key"}},
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(cols).
-					AddRow("stream-id", "user-id", "tenant-id", "managed", true, true, "pk_managed", "mist_native", false, nil, false, nil, nil, "", false)
+					AddRow("stream-id", "user-id", "tenant-id", "managed", true, true, "pk_managed", "mist_native", false, nil, false, nil, nil, "", false, false)
 				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).
 					WithArgs(int64(activeIngestLease.Seconds()), "stream_key", "managed-key").WillReturnRows(rows)
 			},
@@ -690,7 +690,7 @@ func TestValidateAPIToken(t *testing.T) {
 			req:  &commodorepb.ValidateAPITokenRequest{Token: "good-token"},
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(apiTokenContextColumns).
-					AddRow("token-id", "user-id", "tenant-id", "{read,write}", "user@example.com", "admin", false, false, true, true)
+					AddRow("token-id", "user-id", "tenant-id", "{read,write}", "user@example.com", "admin", false, false, true, false, true)
 				mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("good-token")).WillReturnRows(rows)
 				mock.ExpectExec("UPDATE commodore.api_tokens").WithArgs("token-id", "tenant-id").WillReturnResult(sqlmock.NewResult(1, 1))
 			},
@@ -733,7 +733,7 @@ func TestValidateAPIToken(t *testing.T) {
 			req:  &commodorepb.ValidateAPITokenRequest{Token: "deactivated-token"},
 			setupMock: func(mock sqlmock.Sqlmock) {
 				rows := sqlmock.NewRows(apiTokenContextColumns).
-					AddRow("token-id", "user-id", "tenant-id", "{read}", "user@example.com", "admin", false, false, false, false)
+					AddRow("token-id", "user-id", "tenant-id", "{read}", "user@example.com", "admin", false, false, false, false, false)
 				mock.ExpectQuery("FROM commodore.api_tokens").WithArgs(hashToken("deactivated-token")).WillReturnRows(rows)
 			},
 			assert: func(t *testing.T, resp *commodorepb.ValidateAPITokenResponse, err error) {
@@ -824,8 +824,8 @@ func TestValidateStreamKey_OriginClusterUsesIngestClusterWhenProvided(t *testing
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", "fixed_interval", int32(7200), "")
+	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", "fixed_interval", int32(7200), "", false)
 	mock.ExpectQuery("FROM commodore.streams").WithArgs("good-key").WillReturnRows(rows)
 	expectNoEnabledPushTargets(mock, "stream-id", "tenant-id")
 	mock.ExpectQuery("SET active_ingest_cluster_id").WithArgs("cluster-ingest", "conn-ingest", nil, nil, int64(activeIngestLease.Seconds()), "good-key").
@@ -884,8 +884,8 @@ func TestValidateStreamKey_WithoutClusterDoesNotClaimPlacement(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "")
+	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false)
 	mock.ExpectQuery("FROM commodore.streams").WithArgs("good-key").WillReturnRows(rows)
 	// Registered so it can be asserted UNFULFILLED below: sqlmock's
 	// ExpectationsWereMet reports expectations that did not happen, but says
@@ -935,8 +935,8 @@ func TestValidateStreamKey_RejectsControlPlaneClusterForLiveIngest(t *testing.T)
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "")
+	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false)
 	mock.ExpectQuery("FROM commodore.streams").WithArgs("good-key").WillReturnRows(rows)
 	server := &CommodoreServer{
 		db:     db,
@@ -1055,8 +1055,8 @@ func TestValidateStreamKey_RouteFailureIsTransientAndWritesNoPlacement(t *testin
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "")
+	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false)
 	mock.ExpectQuery("FROM commodore.streams").WithArgs("good-key").WillReturnRows(rows)
 	// Registered so an unexpected placement write is caught rather than ignored:
 	// ExpectationsWereMet only reports UNFULFILLED expectations, so the check
@@ -1090,8 +1090,8 @@ func TestValidateStreamKey_PushTargetLoadFailureIsTransientAndWritesNoPlacement(
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).
-		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "")
+	rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
+		AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false)
 	mock.ExpectQuery("FROM commodore.streams").WithArgs("good-key").WillReturnRows(rows)
 	mock.ExpectQuery("FROM commodore.push_targets").WithArgs("stream-id", "tenant-id").WillReturnError(context.DeadlineExceeded)
 	server := &CommodoreServer{
@@ -1117,7 +1117,7 @@ func TestValidateStreamKeyGrantExpiryUsesPaymentRequiredReason(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			mock.ExpectQuery("FROM commodore.streams").WithArgs("key").WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id"}).AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, ""))
+			mock.ExpectQuery("FROM commodore.streams").WithArgs("key").WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_test123", "push", nil, nil, "", false))
 			if !expired {
 				expectNoEnabledPushTargets(mock, "stream-id", "tenant-id")
 				mock.ExpectQuery("UPDATE commodore.streams").WithArgs("cluster-us", "claim", nil, nil, int64(activeIngestLease.Seconds()), "key").WillReturnRows(claimReserved())

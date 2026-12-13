@@ -27,6 +27,7 @@ func TestVerifyWalletAuthCreatesNoSessionOrRefreshCredential(t *testing.T) {
 		}
 		mock.ExpectQuery(`UPDATE commodore.wallet_auth_challenges`).
 			WithArgs(address, sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("challenge"))
+		expectWalletNotBlocked(mock)
 		mock.ExpectQuery(`FROM commodore.wallet_identities`).WithArgs("ethereum", address).
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "user_id"}).AddRow(testTenantID, sessionTestUserID))
 		mock.ExpectExec(`UPDATE commodore.wallet_identities`).WithArgs("ethereum", address).WillReturnResult(sqlmock.NewResult(0, 1))

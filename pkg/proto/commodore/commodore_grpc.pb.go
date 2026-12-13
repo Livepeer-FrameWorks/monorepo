@@ -96,6 +96,9 @@ const (
 	InternalService_ReportMediaAuthorityUse_FullMethodName            = "/commodore.InternalService/ReportMediaAuthorityUse"
 	InternalService_ReportMediaCellPlacementCapability_FullMethodName = "/commodore.InternalService/ReportMediaCellPlacementCapability"
 	InternalService_GetStreamAbuseContexts_FullMethodName             = "/commodore.InternalService/GetStreamAbuseContexts"
+	InternalService_ListEnforcedBlocklist_FullMethodName              = "/commodore.InternalService/ListEnforcedBlocklist"
+	InternalService_CheckBlocklist_FullMethodName                     = "/commodore.InternalService/CheckBlocklist"
+	InternalService_ListWithheldAssetKeys_FullMethodName              = "/commodore.InternalService/ListWithheldAssetKeys"
 )
 
 // InternalServiceClient is the client API for InternalService service.
@@ -378,6 +381,16 @@ type InternalServiceClient interface {
 	// source and push-target hosts of streams it sees drawing viewers. Each
 	// reference names its tenant; a stream of another tenant is not returned.
 	GetStreamAbuseContexts(ctx context.Context, in *GetStreamAbuseContextsRequest, opts ...grpc.CallOption) (*GetStreamAbuseContextsResponse, error)
+	// Service-only. The unexpired platform blocklist entries of the given types,
+	// for an enforcement point that caches the list, such as Foghorn's ingest
+	// admission and push and pull dispatch.
+	ListEnforcedBlocklist(ctx context.Context, in *ListEnforcedBlocklistRequest, opts ...grpc.CallOption) (*ListEnforcedBlocklistResponse, error)
+	// Service-only. Whether one value is on the platform blocklist, matched the
+	// way Commodore matches it at its own enforcement points.
+	CheckBlocklist(ctx context.Context, in *CheckBlocklistRequest, opts ...grpc.CallOption) (*CheckBlocklistResponse, error)
+	// Service-only. Thumbnail asset keys Chandler serves only to operators:
+	// operator-blocked streams and every asset of a suspended tenant.
+	ListWithheldAssetKeys(ctx context.Context, in *ListWithheldAssetKeysRequest, opts ...grpc.CallOption) (*ListWithheldAssetKeysResponse, error)
 }
 
 type internalServiceClient struct {
@@ -1108,6 +1121,36 @@ func (c *internalServiceClient) GetStreamAbuseContexts(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *internalServiceClient) ListEnforcedBlocklist(ctx context.Context, in *ListEnforcedBlocklistRequest, opts ...grpc.CallOption) (*ListEnforcedBlocklistResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListEnforcedBlocklistResponse)
+	err := c.cc.Invoke(ctx, InternalService_ListEnforcedBlocklist_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalServiceClient) CheckBlocklist(ctx context.Context, in *CheckBlocklistRequest, opts ...grpc.CallOption) (*CheckBlocklistResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckBlocklistResponse)
+	err := c.cc.Invoke(ctx, InternalService_CheckBlocklist_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalServiceClient) ListWithheldAssetKeys(ctx context.Context, in *ListWithheldAssetKeysRequest, opts ...grpc.CallOption) (*ListWithheldAssetKeysResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListWithheldAssetKeysResponse)
+	err := c.cc.Invoke(ctx, InternalService_ListWithheldAssetKeys_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // InternalServiceServer is the server API for InternalService service.
 // All implementations must embed UnimplementedInternalServiceServer
 // for forward compatibility.
@@ -1388,6 +1431,16 @@ type InternalServiceServer interface {
 	// source and push-target hosts of streams it sees drawing viewers. Each
 	// reference names its tenant; a stream of another tenant is not returned.
 	GetStreamAbuseContexts(context.Context, *GetStreamAbuseContextsRequest) (*GetStreamAbuseContextsResponse, error)
+	// Service-only. The unexpired platform blocklist entries of the given types,
+	// for an enforcement point that caches the list, such as Foghorn's ingest
+	// admission and push and pull dispatch.
+	ListEnforcedBlocklist(context.Context, *ListEnforcedBlocklistRequest) (*ListEnforcedBlocklistResponse, error)
+	// Service-only. Whether one value is on the platform blocklist, matched the
+	// way Commodore matches it at its own enforcement points.
+	CheckBlocklist(context.Context, *CheckBlocklistRequest) (*CheckBlocklistResponse, error)
+	// Service-only. Thumbnail asset keys Chandler serves only to operators:
+	// operator-blocked streams and every asset of a suspended tenant.
+	ListWithheldAssetKeys(context.Context, *ListWithheldAssetKeysRequest) (*ListWithheldAssetKeysResponse, error)
 	mustEmbedUnimplementedInternalServiceServer()
 }
 
@@ -1613,6 +1666,15 @@ func (UnimplementedInternalServiceServer) ReportMediaCellPlacementCapability(con
 }
 func (UnimplementedInternalServiceServer) GetStreamAbuseContexts(context.Context, *GetStreamAbuseContextsRequest) (*GetStreamAbuseContextsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetStreamAbuseContexts not implemented")
+}
+func (UnimplementedInternalServiceServer) ListEnforcedBlocklist(context.Context, *ListEnforcedBlocklistRequest) (*ListEnforcedBlocklistResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListEnforcedBlocklist not implemented")
+}
+func (UnimplementedInternalServiceServer) CheckBlocklist(context.Context, *CheckBlocklistRequest) (*CheckBlocklistResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckBlocklist not implemented")
+}
+func (UnimplementedInternalServiceServer) ListWithheldAssetKeys(context.Context, *ListWithheldAssetKeysRequest) (*ListWithheldAssetKeysResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListWithheldAssetKeys not implemented")
 }
 func (UnimplementedInternalServiceServer) mustEmbedUnimplementedInternalServiceServer() {}
 func (UnimplementedInternalServiceServer) testEmbeddedByValue()                         {}
@@ -2931,6 +2993,60 @@ func _InternalService_GetStreamAbuseContexts_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalService_ListEnforcedBlocklist_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListEnforcedBlocklistRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).ListEnforcedBlocklist(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_ListEnforcedBlocklist_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).ListEnforcedBlocklist(ctx, req.(*ListEnforcedBlocklistRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalService_CheckBlocklist_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckBlocklistRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).CheckBlocklist(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_CheckBlocklist_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).CheckBlocklist(ctx, req.(*CheckBlocklistRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalService_ListWithheldAssetKeys_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListWithheldAssetKeysRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).ListWithheldAssetKeys(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_ListWithheldAssetKeys_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).ListWithheldAssetKeys(ctx, req.(*ListWithheldAssetKeysRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // InternalService_ServiceDesc is the grpc.ServiceDesc for InternalService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -3226,6 +3342,18 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "GetStreamAbuseContexts",
 			Handler:    _InternalService_GetStreamAbuseContexts_Handler,
 		},
+		{
+			MethodName: "ListEnforcedBlocklist",
+			Handler:    _InternalService_ListEnforcedBlocklist_Handler,
+		},
+		{
+			MethodName: "CheckBlocklist",
+			Handler:    _InternalService_CheckBlocklist_Handler,
+		},
+		{
+			MethodName: "ListWithheldAssetKeys",
+			Handler:    _InternalService_ListWithheldAssetKeys_Handler,
+		},
 	},
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "commodore.proto",
@@ -3274,6 +3402,14 @@ const (
 	UserService_AdminSuspendTenant_FullMethodName          = "/commodore.UserService/AdminSuspendTenant"
 	UserService_AdminUnsuspendTenant_FullMethodName        = "/commodore.UserService/AdminUnsuspendTenant"
 	UserService_AdminListTenantUsers_FullMethodName        = "/commodore.UserService/AdminListTenantUsers"
+	UserService_AdminAddBlocklistEntry_FullMethodName      = "/commodore.UserService/AdminAddBlocklistEntry"
+	UserService_AdminListBlocklistEntries_FullMethodName   = "/commodore.UserService/AdminListBlocklistEntries"
+	UserService_AdminRemoveBlocklistEntry_FullMethodName   = "/commodore.UserService/AdminRemoveBlocklistEntry"
+	UserService_AdminBlockTenantIdentifiers_FullMethodName = "/commodore.UserService/AdminBlockTenantIdentifiers"
+	UserService_AdminStopStream_FullMethodName             = "/commodore.UserService/AdminStopStream"
+	UserService_AdminBlockStream_FullMethodName            = "/commodore.UserService/AdminBlockStream"
+	UserService_AdminUnblockStream_FullMethodName          = "/commodore.UserService/AdminUnblockStream"
+	UserService_AdminInspectStream_FullMethodName          = "/commodore.UserService/AdminInspectStream"
 )
 
 // UserServiceClient is the client API for UserService service.
@@ -3351,6 +3487,22 @@ type UserServiceClient interface {
 	AdminUnsuspendTenant(ctx context.Context, in *AdminUnsuspendTenantRequest, opts ...grpc.CallOption) (*AdminTenantSuspensionResponse, error)
 	// Lists a tenant's users with their wallet addresses. Requires a platform-operator JWT.
 	AdminListTenantUsers(ctx context.Context, in *AdminListTenantUsersRequest, opts ...grpc.CallOption) (*AdminListTenantUsersResponse, error)
+	// Platform blocklist. Every change is audited. Each requires a platform-operator JWT.
+	AdminAddBlocklistEntry(ctx context.Context, in *AdminAddBlocklistEntryRequest, opts ...grpc.CallOption) (*AdminAddBlocklistEntryResponse, error)
+	AdminListBlocklistEntries(ctx context.Context, in *AdminListBlocklistEntriesRequest, opts ...grpc.CallOption) (*AdminListBlocklistEntriesResponse, error)
+	AdminRemoveBlocklistEntry(ctx context.Context, in *AdminRemoveBlocklistEntryRequest, opts ...grpc.CallOption) (*AdminRemoveBlocklistEntryResponse, error)
+	// Blocks a tenant's wallet addresses and mailboxes, and the publisher
+	// addresses the caller names. Requires a platform-operator JWT.
+	AdminBlockTenantIdentifiers(ctx context.Context, in *AdminBlockTenantIdentifiersRequest, opts ...grpc.CallOption) (*AdminBlockTenantIdentifiersResponse, error)
+	// Operator stream moderation, audited in the tenant's private account
+	// history. Each requires a platform-operator JWT.
+	// Blocks the stream and stops its push ingest.
+	AdminStopStream(ctx context.Context, in *AdminStreamModerationRequest, opts ...grpc.CallOption) (*AdminStreamModerationResponse, error)
+	// Refuses the stream's ingest and playback on every cell until unblocked.
+	AdminBlockStream(ctx context.Context, in *AdminStreamModerationRequest, opts ...grpc.CallOption) (*AdminStreamModerationResponse, error)
+	AdminUnblockStream(ctx context.Context, in *AdminStreamModerationRequest, opts ...grpc.CallOption) (*AdminStreamModerationResponse, error)
+	// The stream's owner, state and operator-signed thumbnail links.
+	AdminInspectStream(ctx context.Context, in *AdminInspectStreamRequest, opts ...grpc.CallOption) (*AdminInspectStreamResponse, error)
 }
 
 type userServiceClient struct {
@@ -3781,6 +3933,86 @@ func (c *userServiceClient) AdminListTenantUsers(ctx context.Context, in *AdminL
 	return out, nil
 }
 
+func (c *userServiceClient) AdminAddBlocklistEntry(ctx context.Context, in *AdminAddBlocklistEntryRequest, opts ...grpc.CallOption) (*AdminAddBlocklistEntryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminAddBlocklistEntryResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminAddBlocklistEntry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminListBlocklistEntries(ctx context.Context, in *AdminListBlocklistEntriesRequest, opts ...grpc.CallOption) (*AdminListBlocklistEntriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListBlocklistEntriesResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminListBlocklistEntries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminRemoveBlocklistEntry(ctx context.Context, in *AdminRemoveBlocklistEntryRequest, opts ...grpc.CallOption) (*AdminRemoveBlocklistEntryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminRemoveBlocklistEntryResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminRemoveBlocklistEntry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminBlockTenantIdentifiers(ctx context.Context, in *AdminBlockTenantIdentifiersRequest, opts ...grpc.CallOption) (*AdminBlockTenantIdentifiersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminBlockTenantIdentifiersResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminBlockTenantIdentifiers_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminStopStream(ctx context.Context, in *AdminStreamModerationRequest, opts ...grpc.CallOption) (*AdminStreamModerationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminStreamModerationResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminStopStream_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminBlockStream(ctx context.Context, in *AdminStreamModerationRequest, opts ...grpc.CallOption) (*AdminStreamModerationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminStreamModerationResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminBlockStream_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminUnblockStream(ctx context.Context, in *AdminStreamModerationRequest, opts ...grpc.CallOption) (*AdminStreamModerationResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminStreamModerationResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminUnblockStream_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminInspectStream(ctx context.Context, in *AdminInspectStreamRequest, opts ...grpc.CallOption) (*AdminInspectStreamResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminInspectStreamResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminInspectStream_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // UserServiceServer is the server API for UserService service.
 // All implementations must embed UnimplementedUserServiceServer
 // for forward compatibility.
@@ -3856,6 +4088,22 @@ type UserServiceServer interface {
 	AdminUnsuspendTenant(context.Context, *AdminUnsuspendTenantRequest) (*AdminTenantSuspensionResponse, error)
 	// Lists a tenant's users with their wallet addresses. Requires a platform-operator JWT.
 	AdminListTenantUsers(context.Context, *AdminListTenantUsersRequest) (*AdminListTenantUsersResponse, error)
+	// Platform blocklist. Every change is audited. Each requires a platform-operator JWT.
+	AdminAddBlocklistEntry(context.Context, *AdminAddBlocklistEntryRequest) (*AdminAddBlocklistEntryResponse, error)
+	AdminListBlocklistEntries(context.Context, *AdminListBlocklistEntriesRequest) (*AdminListBlocklistEntriesResponse, error)
+	AdminRemoveBlocklistEntry(context.Context, *AdminRemoveBlocklistEntryRequest) (*AdminRemoveBlocklistEntryResponse, error)
+	// Blocks a tenant's wallet addresses and mailboxes, and the publisher
+	// addresses the caller names. Requires a platform-operator JWT.
+	AdminBlockTenantIdentifiers(context.Context, *AdminBlockTenantIdentifiersRequest) (*AdminBlockTenantIdentifiersResponse, error)
+	// Operator stream moderation, audited in the tenant's private account
+	// history. Each requires a platform-operator JWT.
+	// Blocks the stream and stops its push ingest.
+	AdminStopStream(context.Context, *AdminStreamModerationRequest) (*AdminStreamModerationResponse, error)
+	// Refuses the stream's ingest and playback on every cell until unblocked.
+	AdminBlockStream(context.Context, *AdminStreamModerationRequest) (*AdminStreamModerationResponse, error)
+	AdminUnblockStream(context.Context, *AdminStreamModerationRequest) (*AdminStreamModerationResponse, error)
+	// The stream's owner, state and operator-signed thumbnail links.
+	AdminInspectStream(context.Context, *AdminInspectStreamRequest) (*AdminInspectStreamResponse, error)
 	mustEmbedUnimplementedUserServiceServer()
 }
 
@@ -3991,6 +4239,30 @@ func (UnimplementedUserServiceServer) AdminUnsuspendTenant(context.Context, *Adm
 }
 func (UnimplementedUserServiceServer) AdminListTenantUsers(context.Context, *AdminListTenantUsersRequest) (*AdminListTenantUsersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminListTenantUsers not implemented")
+}
+func (UnimplementedUserServiceServer) AdminAddBlocklistEntry(context.Context, *AdminAddBlocklistEntryRequest) (*AdminAddBlocklistEntryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminAddBlocklistEntry not implemented")
+}
+func (UnimplementedUserServiceServer) AdminListBlocklistEntries(context.Context, *AdminListBlocklistEntriesRequest) (*AdminListBlocklistEntriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListBlocklistEntries not implemented")
+}
+func (UnimplementedUserServiceServer) AdminRemoveBlocklistEntry(context.Context, *AdminRemoveBlocklistEntryRequest) (*AdminRemoveBlocklistEntryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminRemoveBlocklistEntry not implemented")
+}
+func (UnimplementedUserServiceServer) AdminBlockTenantIdentifiers(context.Context, *AdminBlockTenantIdentifiersRequest) (*AdminBlockTenantIdentifiersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminBlockTenantIdentifiers not implemented")
+}
+func (UnimplementedUserServiceServer) AdminStopStream(context.Context, *AdminStreamModerationRequest) (*AdminStreamModerationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminStopStream not implemented")
+}
+func (UnimplementedUserServiceServer) AdminBlockStream(context.Context, *AdminStreamModerationRequest) (*AdminStreamModerationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminBlockStream not implemented")
+}
+func (UnimplementedUserServiceServer) AdminUnblockStream(context.Context, *AdminStreamModerationRequest) (*AdminStreamModerationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminUnblockStream not implemented")
+}
+func (UnimplementedUserServiceServer) AdminInspectStream(context.Context, *AdminInspectStreamRequest) (*AdminInspectStreamResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminInspectStream not implemented")
 }
 func (UnimplementedUserServiceServer) mustEmbedUnimplementedUserServiceServer() {}
 func (UnimplementedUserServiceServer) testEmbeddedByValue()                     {}
@@ -4769,6 +5041,150 @@ func _UserService_AdminListTenantUsers_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_AdminAddBlocklistEntry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminAddBlocklistEntryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminAddBlocklistEntry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminAddBlocklistEntry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminAddBlocklistEntry(ctx, req.(*AdminAddBlocklistEntryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminListBlocklistEntries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListBlocklistEntriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminListBlocklistEntries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminListBlocklistEntries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminListBlocklistEntries(ctx, req.(*AdminListBlocklistEntriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminRemoveBlocklistEntry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminRemoveBlocklistEntryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminRemoveBlocklistEntry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminRemoveBlocklistEntry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminRemoveBlocklistEntry(ctx, req.(*AdminRemoveBlocklistEntryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminBlockTenantIdentifiers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminBlockTenantIdentifiersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminBlockTenantIdentifiers(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminBlockTenantIdentifiers_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminBlockTenantIdentifiers(ctx, req.(*AdminBlockTenantIdentifiersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminStopStream_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminStreamModerationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminStopStream(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminStopStream_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminStopStream(ctx, req.(*AdminStreamModerationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminBlockStream_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminStreamModerationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminBlockStream(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminBlockStream_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminBlockStream(ctx, req.(*AdminStreamModerationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminUnblockStream_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminStreamModerationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminUnblockStream(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminUnblockStream_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminUnblockStream(ctx, req.(*AdminStreamModerationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminInspectStream_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminInspectStreamRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminInspectStream(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminInspectStream_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminInspectStream(ctx, req.(*AdminInspectStreamRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // UserService_ServiceDesc is the grpc.ServiceDesc for UserService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -4943,6 +5359,38 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminListTenantUsers",
 			Handler:    _UserService_AdminListTenantUsers_Handler,
+		},
+		{
+			MethodName: "AdminAddBlocklistEntry",
+			Handler:    _UserService_AdminAddBlocklistEntry_Handler,
+		},
+		{
+			MethodName: "AdminListBlocklistEntries",
+			Handler:    _UserService_AdminListBlocklistEntries_Handler,
+		},
+		{
+			MethodName: "AdminRemoveBlocklistEntry",
+			Handler:    _UserService_AdminRemoveBlocklistEntry_Handler,
+		},
+		{
+			MethodName: "AdminBlockTenantIdentifiers",
+			Handler:    _UserService_AdminBlockTenantIdentifiers_Handler,
+		},
+		{
+			MethodName: "AdminStopStream",
+			Handler:    _UserService_AdminStopStream_Handler,
+		},
+		{
+			MethodName: "AdminBlockStream",
+			Handler:    _UserService_AdminBlockStream_Handler,
+		},
+		{
+			MethodName: "AdminUnblockStream",
+			Handler:    _UserService_AdminUnblockStream_Handler,
+		},
+		{
+			MethodName: "AdminInspectStream",
+			Handler:    _UserService_AdminInspectStream_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

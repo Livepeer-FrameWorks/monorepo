@@ -429,21 +429,25 @@ const (
 	// The tenant's placement policy does not permit this publisher on this node.
 	// A transient placement observation failure is INGEST_ERROR_INTERNAL instead.
 	IngestErrorCode_INGEST_ERROR_PLACEMENT_DENIED IngestErrorCode = 9
+	// The publisher address is on the platform blocklist, or an operator
+	// blocked the stream. Terminal.
+	IngestErrorCode_INGEST_ERROR_BLOCKED IngestErrorCode = 10
 )
 
 // Enum value maps for IngestErrorCode.
 var (
 	IngestErrorCode_name = map[int32]string{
-		0: "INGEST_ERROR_NONE",
-		1: "INGEST_ERROR_INVALID_STREAM_KEY",
-		2: "INGEST_ERROR_ACCOUNT_SUSPENDED",
-		3: "INGEST_ERROR_PAYMENT_REQUIRED",
-		4: "INGEST_ERROR_INTERNAL",
-		5: "INGEST_ERROR_TIMEOUT",
-		6: "INGEST_ERROR_DUPLICATE_INGEST",
-		7: "INGEST_ERROR_FREE_TIER_EXHAUSTED",
-		8: "INGEST_ERROR_TENANT_STREAM_CAP",
-		9: "INGEST_ERROR_PLACEMENT_DENIED",
+		0:  "INGEST_ERROR_NONE",
+		1:  "INGEST_ERROR_INVALID_STREAM_KEY",
+		2:  "INGEST_ERROR_ACCOUNT_SUSPENDED",
+		3:  "INGEST_ERROR_PAYMENT_REQUIRED",
+		4:  "INGEST_ERROR_INTERNAL",
+		5:  "INGEST_ERROR_TIMEOUT",
+		6:  "INGEST_ERROR_DUPLICATE_INGEST",
+		7:  "INGEST_ERROR_FREE_TIER_EXHAUSTED",
+		8:  "INGEST_ERROR_TENANT_STREAM_CAP",
+		9:  "INGEST_ERROR_PLACEMENT_DENIED",
+		10: "INGEST_ERROR_BLOCKED",
 	}
 	IngestErrorCode_value = map[string]int32{
 		"INGEST_ERROR_NONE":                0,
@@ -456,6 +460,7 @@ var (
 		"INGEST_ERROR_FREE_TIER_EXHAUSTED": 7,
 		"INGEST_ERROR_TENANT_STREAM_CAP":   8,
 		"INGEST_ERROR_PLACEMENT_DENIED":    9,
+		"INGEST_ERROR_BLOCKED":             10,
 	}
 )
 
@@ -28597,7 +28602,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x17TRIGGER_ACK_ERROR_PARSE\x10\x04\x12\x1c\n" +
 	"\x18TRIGGER_ACK_ERROR_SCHEMA\x10\x05\x12$\n" +
 	" TRIGGER_ACK_ERROR_TENANT_MISSING\x10\x06\x12'\n" +
-	"#TRIGGER_ACK_ERROR_DATABASE_REJECTED\x10\a*\xd9\x02\n" +
+	"#TRIGGER_ACK_ERROR_DATABASE_REJECTED\x10\a*\xf3\x02\n" +
 	"\x0fIngestErrorCode\x12\x15\n" +
 	"\x11INGEST_ERROR_NONE\x10\x00\x12#\n" +
 	"\x1fINGEST_ERROR_INVALID_STREAM_KEY\x10\x01\x12\"\n" +
@@ -28608,7 +28613,9 @@ const file_ipc_proto_rawDesc = "" +
 	"\x1dINGEST_ERROR_DUPLICATE_INGEST\x10\x06\x12$\n" +
 	" INGEST_ERROR_FREE_TIER_EXHAUSTED\x10\a\x12\"\n" +
 	"\x1eINGEST_ERROR_TENANT_STREAM_CAP\x10\b\x12!\n" +
-	"\x1dINGEST_ERROR_PLACEMENT_DENIED\x10\t*i\n" +
+	"\x1dINGEST_ERROR_PLACEMENT_DENIED\x10\t\x12\x18\n" +
+	"\x14INGEST_ERROR_BLOCKED\x10\n" +
+	"*i\n" +
 	"\x0eDVRSourceState\x12 \n" +
 	"\x1cDVR_SOURCE_STATE_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15DVR_SOURCE_STATE_LIVE\x10\x01\x12\x1a\n" +

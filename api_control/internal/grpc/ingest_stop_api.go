@@ -24,6 +24,16 @@ type ingestStopPayload struct {
 }
 
 func enqueueIngestStop(ctx context.Context, queries *commodoredb.Queries, tenant string, target commodoredb.LockIngestStopTargetRow, refreshAuthority bool) (bool, error) {
+	reason := "requested"
+	if refreshAuthority {
+		reason = "key_rotated"
+	}
+	return enqueueIngestStopAs(ctx, queries, tenant, target, refreshAuthority, reason)
+}
+
+// enqueueIngestStopAs queues the stop under reason, which must be one the
+// owning Foghorn accepts: "requested" or "key_rotated".
+func enqueueIngestStopAs(ctx context.Context, queries *commodoredb.Queries, tenant string, target commodoredb.LockIngestStopTargetRow, refreshAuthority bool, reason string) (bool, error) {
 	if target.IngestMode != "push" {
 		return false, ingestStopModeError(target.IngestMode)
 	}
@@ -36,10 +46,6 @@ func enqueueIngestStop(ctx context.Context, queries *commodoredb.Queries, tenant
 	payload, err := json.Marshal(ingestStopPayload{StreamID: target.ID, InternalName: target.InternalName, ClaimID: target.ActiveIngestClaimID.String, ControlCellID: target.ControlCellID, RefreshAuthority: refreshAuthority})
 	if err != nil {
 		return false, err
-	}
-	reason := "requested"
-	if refreshAuthority {
-		reason = "key_rotated"
 	}
 	requestID := uuid.NewString()
 	if err := queries.EnqueueIngestStopObligation(ctx, commodoredb.EnqueueIngestStopObligationParams{TargetKey: "ingest_stop:" + requestID, TenantID: tenant, Reason: reason, SourceEventID: requestID, Payload: payload}); err != nil {

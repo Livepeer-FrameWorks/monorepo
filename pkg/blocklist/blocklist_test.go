@@ -76,6 +76,22 @@ func TestHostMatchesSuffixOnLabelBoundary(t *testing.T) {
 	}
 }
 
+func TestDomainSuffixes(t *testing.T) {
+	got := DomainSuffixes("A.b.Example.com.")
+	want := []string{"a.b.example.com", "b.example.com", "example.com", "com"}
+	if len(got) != len(want) {
+		t.Fatalf("DomainSuffixes = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("DomainSuffixes = %v, want %v", got, want)
+		}
+	}
+	if DomainSuffixes(" ") != nil {
+		t.Fatal("DomainSuffixes of an empty host must be nil")
+	}
+}
+
 func TestURIHost(t *testing.T) {
 	cases := map[string]string{
 		"rtmp://Live.XtreamCast.co/app/key":    "live.xtreamcast.co",

@@ -382,6 +382,16 @@ service InternalService {
   // source and push-target hosts of streams it sees drawing viewers. Each
   // reference names its tenant; a stream of another tenant is not returned.
   rpc GetStreamAbuseContexts(GetStreamAbuseContextsRequest) returns (GetStreamAbuseContextsResponse);
+  // Service-only. The unexpired platform blocklist entries of the given types,
+  // for an enforcement point that caches the list, such as Foghorn's ingest
+  // admission and push and pull dispatch.
+  rpc ListEnforcedBlocklist(ListEnforcedBlocklistRequest) returns (ListEnforcedBlocklistResponse);
+  // Service-only. Whether one value is on the platform blocklist, matched the
+  // way Commodore matches it at its own enforcement points.
+  rpc CheckBlocklist(CheckBlocklistRequest) returns (CheckBlocklistResponse);
+  // Service-only. Thumbnail asset keys Chandler serves only to operators:
+  // operator-blocked streams and every asset of a suspended tenant.
+  rpc ListWithheldAssetKeys(ListWithheldAssetKeysRequest) returns (ListWithheldAssetKeysResponse);
 }
 
 message StreamAbuseContextRef {
@@ -404,6 +414,53 @@ message StreamAbuseContext {
 
 message GetStreamAbuseContextsResponse {
   repeated StreamAbuseContext streams = 1;
+}
+
+// BlocklistEntry is one platform blocklist entry. value is in the canonical
+// form of its type: a masked CIDR, a lowercase host, a canonical mailbox, an
+// EIP-55 wallet address or a Stripe card fingerprint.
+message BlocklistEntry {
+  string id = 1;
+  string entry_type = 2; // publisher_cidr, signup_cidr, email_domain, email, wallet_address, card_fingerprint, target_host, referrer_host
+  string value = 3;
+  string reason = 4;
+  string created_by = 5; // Platform operator user UUID, or "commodore" for an entry a closure added.
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp expires_at = 7; // Unset never expires.
+  string source_tenant_id = 8; // Tenant the entry was taken from; empty when none.
+}
+
+message ListEnforcedBlocklistRequest {
+  repeated string entry_types = 1; // At least one type.
+}
+
+message EnforcedBlocklistEntry {
+  string id = 1;
+  string entry_type = 2;
+  string value = 3;
+}
+
+message ListEnforcedBlocklistResponse {
+  repeated EnforcedBlocklistEntry entries = 1;
+}
+
+message CheckBlocklistRequest {
+  string entry_type = 1;
+  // A publisher_cidr or signup_cidr check takes one address; a target_host,
+  // email_domain or referrer_host check takes one host; the other types take
+  // the value itself.
+  string value = 2;
+}
+
+message CheckBlocklistResponse {
+  bool blocked = 1;
+  string entry_id = 2; // The matching entry; empty when not blocked.
+}
+
+message ListWithheldAssetKeysRequest {}
+
+message ListWithheldAssetKeysResponse {
+  repeated string asset_keys = 1;
 }
 
 message ReportMediaCellPlacementCapabilityRequest {
@@ -589,6 +646,8 @@ enum StreamKeyRejectionReason {
   STREAM_KEY_REJECTION_DUPLICATE_INGEST = 10;
   // The operator grant deadline passed; this is independent of prepaid balance.
   STREAM_KEY_REJECTION_GRANT_EXPIRED = 11;
+  // An operator blocked the stream.
+  STREAM_KEY_REJECTION_STREAM_BLOCKED = 12;
 }
 
 // Matches pkg/api/commodore/types.go:ValidateStreamKeyResponse exactly
@@ -1778,6 +1837,118 @@ service UserService {
   rpc AdminUnsuspendTenant(AdminUnsuspendTenantRequest) returns (AdminTenantSuspensionResponse);
   // Lists a tenant's users with their wallet addresses. Requires a platform-operator JWT.
   rpc AdminListTenantUsers(AdminListTenantUsersRequest) returns (AdminListTenantUsersResponse);
+
+  // Platform blocklist. Every change is audited. Each requires a platform-operator JWT.
+  rpc AdminAddBlocklistEntry(AdminAddBlocklistEntryRequest) returns (AdminAddBlocklistEntryResponse);
+  rpc AdminListBlocklistEntries(AdminListBlocklistEntriesRequest) returns (AdminListBlocklistEntriesResponse);
+  rpc AdminRemoveBlocklistEntry(AdminRemoveBlocklistEntryRequest) returns (AdminRemoveBlocklistEntryResponse);
+  // Blocks a tenant's wallet addresses and mailboxes, and the publisher
+  // addresses the caller names. Requires a platform-operator JWT.
+  rpc AdminBlockTenantIdentifiers(AdminBlockTenantIdentifiersRequest) returns (AdminBlockTenantIdentifiersResponse);
+
+  // Operator stream moderation, audited in the tenant's private account
+  // history. Each requires a platform-operator JWT.
+  // Blocks the stream and stops its push ingest.
+  rpc AdminStopStream(AdminStreamModerationRequest) returns (AdminStreamModerationResponse);
+  // Refuses the stream's ingest and playback on every cell until unblocked.
+  rpc AdminBlockStream(AdminStreamModerationRequest) returns (AdminStreamModerationResponse);
+  rpc AdminUnblockStream(AdminStreamModerationRequest) returns (AdminStreamModerationResponse);
+  // The stream's owner, state and operator-signed thumbnail links.
+  rpc AdminInspectStream(AdminInspectStreamRequest) returns (AdminInspectStreamResponse);
+}
+
+message AdminAddBlocklistEntryRequest {
+  string entry_type = 1;
+  string value = 2;
+  string reason = 3; // Required.
+  google.protobuf.Timestamp expires_at = 4; // Unset never expires; must be in the future.
+  string source_tenant_id = 5; // Optional tenant UUID the value was taken from.
+}
+
+message AdminAddBlocklistEntryResponse {
+  BlocklistEntry entry = 1;
+  bool created = 2; // False when the entry existed; its reason and expiry were replaced.
+}
+
+message AdminListBlocklistEntriesRequest {
+  string entry_type = 1; // Empty lists every type.
+  bool include_expired = 2;
+  int32 limit = 3; // 1..500; zero selects 100.
+  string before = 4; // next_cursor of the preceding page.
+}
+
+message AdminListBlocklistEntriesResponse {
+  repeated BlocklistEntry entries = 1; // Newest first.
+  string next_cursor = 2;
+  bool has_more = 3;
+}
+
+message AdminRemoveBlocklistEntryRequest {
+  string id = 1;
+  string reason = 2; // Required.
+}
+
+message AdminRemoveBlocklistEntryResponse {
+  BlocklistEntry entry = 1; // The removed entry.
+}
+
+message AdminBlockTenantIdentifiersRequest {
+  string tenant_id = 1;
+  string reason = 2; // Required.
+  // Addresses the tenant published from, as Periscope recorded them. Each is
+  // blocked as a single-address publisher_cidr entry.
+  repeated string publisher_addresses = 3;
+}
+
+message AdminBlockTenantIdentifiersResponse {
+  repeated BlocklistEntry added = 1; // Entries this call created.
+  repeated BlocklistEntry existing = 2; // Entries that were already present; unchanged.
+  repeated string skipped = 3; // Values that are not valid for their type, with the reason.
+}
+
+message AdminStreamModerationRequest {
+  string stream = 1; // Stream UUID or playback ID.
+  string reason = 2; // Required.
+}
+
+message AdminStreamModerationResponse {
+  string stream_id = 1;
+  string tenant_id = 2;
+  string playback_id = 3;
+  bool blocked = 4; // State after the call.
+  bool changed = 5; // False when the stream was already in the requested state.
+  // True when a stop was queued for the active push publisher. False when the
+  // stream had no claimed publisher or is not a push stream.
+  bool ingest_stop_requested = 6;
+}
+
+message AdminInspectStreamRequest {
+  string stream = 1; // Stream UUID or playback ID.
+}
+
+message AdminInspectStreamResponse {
+  string stream_id = 1;
+  string tenant_id = 2;
+  string user_id = 3;
+  string title = 4;
+  string internal_name = 5;
+  string playback_id = 6;
+  string ingest_mode = 7;
+  string active_ingest_cluster_id = 8; // Empty when no publisher holds the claim.
+  google.protobuf.Timestamp active_ingest_updated_at = 9;
+  string last_ingest_cluster_id = 10;
+  google.protobuf.Timestamp created_at = 11;
+  bool tenant_suspended = 12;
+  bool blocked = 13;
+  string block_reason = 14;
+  string blocked_by = 15;
+  google.protobuf.Timestamp blocked_at = 16;
+  // Chandler links signed for operator reads, so withheld thumbnails stay
+  // viewable. Empty when the stream has no thumbnail cell.
+  string poster_url = 17;
+  string sprite_jpg_url = 18;
+  string sprite_vtt_url = 19;
+  google.protobuf.Timestamp thumbnail_urls_expire_at = 20;
 }
 
 message AdminLookupUserByEmailRequest {

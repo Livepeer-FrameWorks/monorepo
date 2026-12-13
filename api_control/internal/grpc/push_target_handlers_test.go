@@ -149,6 +149,7 @@ func TestCreatePushTarget(t *testing.T) {
 	t.Run("not_found_when_not_owner", func(t *testing.T) {
 		s, mock, _, done := newPushTargetTestServer(t)
 		defer done()
+		expectNoBlockedValues(mock, "target_host")
 		mock.ExpectQuery("SELECT EXISTS").
 			WithArgs("s1", testTenantID, "u1", true).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
@@ -163,6 +164,7 @@ func TestCreatePushTarget(t *testing.T) {
 	t.Run("happy_path_encrypts_and_masks_response", func(t *testing.T) {
 		s, mock, _, done := newPushTargetTestServer(t)
 		defer done()
+		expectNoBlockedValues(mock, "target_host")
 		mock.ExpectQuery("SELECT EXISTS").
 			WithArgs("s1", testTenantID, "u1", true).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
@@ -206,6 +208,7 @@ func TestCreatePushTarget(t *testing.T) {
 			t.Fatal(err)
 		}
 		now := time.Now()
+		expectNoBlockedValues(mock, "target_host")
 		mock.ExpectQuery("SELECT EXISTS").WithArgs("s1", testTenantID, "u1", true).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 		mock.ExpectQuery("FROM commodore.push_targets").WithArgs("s1", testTenantID, "u1", true).

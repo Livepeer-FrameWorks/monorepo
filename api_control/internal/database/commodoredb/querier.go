@@ -126,6 +126,7 @@ type Querier interface {
 	CreateBootstrapPullStream(ctx context.Context, arg CreateBootstrapPullStreamParams) (string, error)
 	CreateBootstrapUser(ctx context.Context, arg CreateBootstrapUserParams) error
 	CreateSigningKey(ctx context.Context, arg CreateSigningKeyParams) (CreateSigningKeyRow, error)
+	DeleteBlocklistEntry(ctx context.Context, id string) (DeleteBlocklistEntryRow, error)
 	DeleteBootstrapStream(ctx context.Context, streamID string) error
 	DeleteBootstrapStreamProcessingConfig(ctx context.Context, streamID string) error
 	DeleteCatalogOnlyClip(ctx context.Context, arg DeleteCatalogOnlyClipParams) error
@@ -147,6 +148,7 @@ type Querier interface {
 	DeleteRetainedUnassignedToken(ctx context.Context, arg DeleteRetainedUnassignedTokenParams) (int64, error)
 	DeleteRetainedWalletChallenge(ctx context.Context, id string) (int64, error)
 	DeleteRetiredMediaAuthorityTargets(ctx context.Context, arg DeleteRetiredMediaAuthorityTargetsParams) (int64, error)
+	DeleteStreamOperatorBlock(ctx context.Context, arg DeleteStreamOperatorBlockParams) (int64, error)
 	DeleteTenantWalletIdentities(ctx context.Context, tenantID string) error
 	DeleteTerminalAccountEmail(ctx context.Context, arg DeleteTerminalAccountEmailParams) (int64, error)
 	DeleteUserWallet(ctx context.Context, arg DeleteUserWalletParams) (string, error)
@@ -156,6 +158,7 @@ type Querier interface {
 	EnqueueAccountEmail(ctx context.Context, arg EnqueueAccountEmailParams) error
 	EnqueueIngestStopObligation(ctx context.Context, arg EnqueueIngestStopObligationParams) error
 	EnqueueInvalidation(ctx context.Context, arg EnqueueInvalidationParams) (string, error)
+	EnqueueLiveStreamAuthorityRefresh(ctx context.Context, arg EnqueueLiveStreamAuthorityRefreshParams) error
 	// For a cell that does not hold what it acknowledged: every authority whose
 	// current version has run out while the cell may still hold a valid older one.
 	// Replay cannot resend an expired version, so these are compiled again, which
@@ -197,6 +200,12 @@ type Querier interface {
 	FailServiceEventOutbox(ctx context.Context, arg FailServiceEventOutboxParams) error
 	FailStreamCleanup(ctx context.Context, arg FailStreamCleanupParams) error
 	FenceParentStreamLive(ctx context.Context, arg FenceParentStreamLiveParams) (bool, error)
+	// The unexpired entry of this exact type and canonical value. An email value
+	// is compared as the mailbox it delivers to.
+	FindActiveBlocklistEntry(ctx context.Context, arg FindActiveBlocklistEntryParams) (FindActiveBlocklistEntryRow, error)
+	// The unexpired email entry for the address's mailbox, or an email_domain
+	// entry for its domain or a parent domain.
+	FindBlockedEmailEntry(ctx context.Context, arg FindBlockedEmailEntryParams) (FindBlockedEmailEntryRow, error)
 	FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (string, error)
 	FindUserByResetToken(ctx context.Context, resetToken sql.NullString) (string, error)
 	FindUserIDByCanonicalEmail(ctx context.Context, email string) (string, error)
@@ -263,6 +272,9 @@ type Querier interface {
 	GetMediaPlacementRevision(ctx context.Context, arg GetMediaPlacementRevisionParams) (CommodoreMediaPlacementChange, error)
 	GetNativeMediaAuthoritySecret(ctx context.Context, streamID string) (GetNativeMediaAuthoritySecretRow, error)
 	GetNewsletterUser(ctx context.Context, arg GetNewsletterUserParams) (GetNewsletterUserRow, error)
+	// Operator read of any tenant's stream; platform-operator callers only.
+	GetOperatorStreamByID(ctx context.Context, streamID string) (GetOperatorStreamByIDRow, error)
+	GetOperatorStreamIDByPlaybackID(ctx context.Context, playbackID string) (string, error)
 	GetOwnedPullSourceState(ctx context.Context, arg GetOwnedPullSourceStateParams) (GetOwnedPullSourceStateRow, error)
 	GetPlacementPreviewStream(ctx context.Context, arg GetPlacementPreviewStreamParams) (GetPlacementPreviewStreamRow, error)
 	// Platform-wide artifact totals per holding cluster for the public network
@@ -357,6 +369,10 @@ type Querier interface {
 	InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) error
 	InsertAuthSession(ctx context.Context, arg InsertAuthSessionParams) (CommodoreAuthSession, error)
 	InsertAuthorizationCode(ctx context.Context, arg InsertAuthorizationCodeParams) error
+	// An email entry is stored as the mailbox it delivers to, so a +tag or
+	// Gmail-dot variant matches the same entry. Returns no row when the
+	// (entry_type, value) entry already exists.
+	InsertBlocklistEntry(ctx context.Context, arg InsertBlocklistEntryParams) (InsertBlocklistEntryRow, error)
 	InsertConvergedClip(ctx context.Context, arg InsertConvergedClipParams) error
 	InsertCreatedPullSource(ctx context.Context, arg InsertCreatedPullSourceParams) error
 	InsertDVRRegistration(ctx context.Context, arg InsertDVRRegistrationParams) error
@@ -373,6 +389,8 @@ type Querier interface {
 	InsertRotatedRefreshToken(ctx context.Context, arg InsertRotatedRefreshTokenParams) (string, error)
 	InsertSessionRefreshToken(ctx context.Context, arg InsertSessionRefreshTokenParams) (string, error)
 	InsertSigningKeyAudit(ctx context.Context, arg InsertSigningKeyAuditParams) error
+	// Zero rows when the stream is already blocked; the first block's reason stays.
+	InsertStreamOperatorBlock(ctx context.Context, arg InsertStreamOperatorBlockParams) (int64, error)
 	InsertVODUploadRegistration(ctx context.Context, arg InsertVODUploadRegistrationParams) error
 	InsertVerifiedTenantUser(ctx context.Context, arg InsertVerifiedTenantUserParams) error
 	InsertWalletChallenge(ctx context.Context, arg InsertWalletChallengeParams) error
@@ -395,6 +413,9 @@ type Querier interface {
 	ListAccountIngestCells(ctx context.Context, arg ListAccountIngestCellsParams) ([]string, error)
 	// Publishing a successor does not change what a cell acknowledged holding.
 	ListAcknowledgedMediaAuthoritiesForCell(ctx context.Context, arg ListAcknowledgedMediaAuthoritiesForCellParams) ([]ListAcknowledgedMediaAuthoritiesForCellRow, error)
+	// Unexpired entries of the given types, for matching that the database cannot
+	// express by equality: networks and host suffixes.
+	ListActiveBlocklistValues(ctx context.Context, entryTypes []string) ([]ListActiveBlocklistValuesRow, error)
 	ListActiveMediaAuthorityCells(ctx context.Context, arg ListActiveMediaAuthorityCellsParams) ([]string, error)
 	ListActivePlaybackSigningKeys(ctx context.Context, tenantID string) ([]ListActivePlaybackSigningKeysRow, error)
 	ListArtifactMediaAuthoritySources(ctx context.Context) ([]ListArtifactMediaAuthoritySourcesRow, error)
@@ -421,6 +442,9 @@ type Querier interface {
 	// The ordering matches idx_media_placement_changes_pending, so paging is an
 	// index scan rather than a sort of every pending row once a second.
 	ListAuthoritiesAwaitingActivation(ctx context.Context, arg ListAuthoritiesAwaitingActivationParams) ([]ListAuthoritiesAwaitingActivationRow, error)
+	// Newest first. entry_type '' lists every type; expired entries are listed
+	// only when include_expired is set.
+	ListBlocklistEntries(ctx context.Context, arg ListBlocklistEntriesParams) ([]ListBlocklistEntriesRow, error)
 	ListBootstrapMistNativeStreams(ctx context.Context, tenantID string) ([]ListBootstrapMistNativeStreamsRow, error)
 	ListChapterParentRecordings(ctx context.Context, arg ListChapterParentRecordingsParams) ([]ListChapterParentRecordingsRow, error)
 	// A consumed code is terminal even if its original expiry has not passed.
@@ -536,6 +560,8 @@ type Querier interface {
 	ListTenantAccountUserPage(ctx context.Context, arg ListTenantAccountUserPageParams) ([]ListTenantAccountUserPageRow, error)
 	ListTenantAccountUsers(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantArtifactMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantArtifactMediaAuthoritySourcesRow, error)
+	// A tenant's wallet addresses and mailboxes, for blocking with its suspension.
+	ListTenantBlockableIdentifiers(ctx context.Context, tenantID string) ([]ListTenantBlockableIdentifiersRow, error)
 	ListTenantLiveStreamMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantLiveStreamMediaAuthoritySourcesRow, error)
 	// The tenant's objects that some cell may still hold a valid copy of: any
 	// version of the object is valid, and the current one is not a tombstone. The
@@ -566,6 +592,7 @@ type Querier interface {
 	ListTenantPushTargetsForInventory(ctx context.Context, arg ListTenantPushTargetsForInventoryParams) ([]ListTenantPushTargetsForInventoryRow, error)
 	// Operator support read of one tenant's streams; selects no credential columns.
 	ListTenantStreamSupportPage(ctx context.Context, arg ListTenantStreamSupportPageParams) ([]ListTenantStreamSupportPageRow, error)
+	ListTenantWalletAddresses(ctx context.Context, tenantID string) ([]string, error)
 	// Platform-wide discovery only; settlement metadata is retained for 30 days.
 	ListTerminalAccountEmailKeys(ctx context.Context, limit int32) ([]ListTerminalAccountEmailKeysRow, error)
 	ListUnassignedRefreshRetentionKeys(ctx context.Context, arg ListUnassignedRefreshRetentionKeysParams) ([]ListUnassignedRefreshRetentionKeysRow, error)
@@ -578,6 +605,10 @@ type Querier interface {
 	// Tenants whose authority is still being renewed. Reconciliation covers these;
 	// a tenant nobody uses is compiled when it is next used.
 	ListWarmTenantIDs(ctx context.Context) ([]string, error)
+	// Thumbnail asset keys Chandler must not serve publicly: every stream an
+	// operator blocked, and the streams, clips, DVR recordings and VOD assets of
+	// every suspended tenant.
+	ListWithheldAssetKeys(ctx context.Context) ([]string, error)
 	LockArtifactCatalogKey(ctx context.Context, hashtext string) error
 	LockArtifactCreationIdentity(ctx context.Context, lockKey string) error
 	LockAuthSession(ctx context.Context, arg LockAuthSessionParams) (CommodoreAuthSession, error)
@@ -609,6 +640,8 @@ type Querier interface {
 	LockMediaAuthorityTargetHorizons(ctx context.Context, arg LockMediaAuthorityTargetHorizonsParams) ([]LockMediaAuthorityTargetHorizonsRow, error)
 	LockMediaPlacementPolicy(ctx context.Context, arg LockMediaPlacementPolicyParams) (CommodoreMediaPlacementPolicy, error)
 	LockMediaPlacementStream(ctx context.Context, arg LockMediaPlacementStreamParams) (string, error)
+	// LockIngestStopTarget without the owner predicate, for an operator stop.
+	LockOperatorIngestStopTarget(ctx context.Context, arg LockOperatorIngestStopTargetParams) (LockOperatorIngestStopTargetRow, error)
 	LockPolicyBundleStream(ctx context.Context, arg LockPolicyBundleStreamParams) error
 	LockPublisherLeaseAuthority(ctx context.Context, arg LockPublisherLeaseAuthorityParams) (LockPublisherLeaseAuthorityRow, error)
 	LockPublisherLeaseExecution(ctx context.Context, executionLockKey string) error
@@ -677,6 +710,7 @@ type Querier interface {
 	// Compare each identity with its acknowledged floor. An unrelated delivery
 	// cannot hide a regression; an apply ahead of its acknowledgement is normal.
 	ReconcileMediaAuthorityPage(ctx context.Context, arg ReconcileMediaAuthorityPageParams) ([]ReconcileMediaAuthorityPageRow, error)
+	RecordBlocklistAudit(ctx context.Context, arg RecordBlocklistAuditParams) error
 	RecordManagedStreamActiveCluster(ctx context.Context, arg RecordManagedStreamActiveClusterParams) (int64, error)
 	// A cell that refuses the current version on a precondition (it holds a newer
 	// version, a conflicting digest, or a terminal tombstone) will refuse every
@@ -830,6 +864,9 @@ type Querier interface {
 	TouchUserLastLogin(ctx context.Context, arg TouchUserLastLoginParams) error
 	TouchWalletIdentityAuth(ctx context.Context, arg TouchWalletIdentityAuthParams) error
 	UnsuspendTenantAccount(ctx context.Context, tenantID string) error
+	// Re-adding an existing entry replaces its reason and expiry and keeps its
+	// source tenant unless a new one is named.
+	UpdateBlocklistEntry(ctx context.Context, arg UpdateBlocklistEntryParams) (UpdateBlocklistEntryRow, error)
 	UpdateBootstrapMistNativeStream(ctx context.Context, arg UpdateBootstrapMistNativeStreamParams) error
 	UpdateBootstrapPullStream(ctx context.Context, arg UpdateBootstrapPullStreamParams) error
 	UpdateBootstrapUserProfile(ctx context.Context, arg UpdateBootstrapUserProfileParams) error
@@ -863,9 +900,9 @@ type Querier interface {
 	UpsertVodOriginalPolicy(ctx context.Context, arg UpsertVodOriginalPolicyParams) error
 	UserOwnsWallet(ctx context.Context, arg UserOwnsWalletParams) (bool, error)
 	// Resolves a token and its owner in one read. The owner must belong to the
-	// token's tenant. user_active and tenant_suspended are returned rather than
-	// filtered so a deactivated owner's or suspended tenant's token is refused as
-	// a deactivated account. touch_due says whether last_used_at is old enough for
+	// token's tenant. user_active, tenant_suspended and wallet_blocked are returned
+	// rather than filtered so a deactivated owner's, suspended tenant's or blocked
+	// wallet holder's token is refused as a deactivated account. touch_due says whether last_used_at is old enough for
 	// TouchAPITokenLastUsed to write it.
 	ValidateAPITokenContext(ctx context.Context, tokenHash string) (ValidateAPITokenContextRow, error)
 	// The used token hash stays on the verified row so a repeated click on the

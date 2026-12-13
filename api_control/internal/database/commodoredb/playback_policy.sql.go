@@ -414,7 +414,8 @@ func (q *Queries) LookupDVRPolicyByPlaybackID(ctx context.Context, playbackID st
 
 const lookupStreamPolicyByInternalName = `-- name: LookupStreamPolicyByInternalName :one
 SELECT COALESCE(playback_policy::text, ''::text)::text AS playback_policy, playback_webhook_secret_enc,
-       tenant_id::text AS tenant_id
+       tenant_id::text AS tenant_id,
+       EXISTS (SELECT 1 FROM commodore.stream_operator_blocks b WHERE b.stream_id = streams.id)::boolean AS operator_blocked
 FROM commodore.streams
 WHERE internal_name = $1
   AND deleted_at IS NULL
@@ -424,18 +425,25 @@ type LookupStreamPolicyByInternalNameRow struct {
 	PlaybackPolicy           string         `db:"playback_policy" json:"playback_policy"`
 	PlaybackWebhookSecretEnc sql.NullString `db:"playback_webhook_secret_enc" json:"playback_webhook_secret_enc"`
 	TenantID                 string         `db:"tenant_id" json:"tenant_id"`
+	OperatorBlocked          bool           `db:"operator_blocked" json:"operator_blocked"`
 }
 
 func (q *Queries) LookupStreamPolicyByInternalName(ctx context.Context, internalName string) (LookupStreamPolicyByInternalNameRow, error) {
 	row := q.db.QueryRowContext(ctx, lookupStreamPolicyByInternalName, internalName)
 	var i LookupStreamPolicyByInternalNameRow
-	err := row.Scan(&i.PlaybackPolicy, &i.PlaybackWebhookSecretEnc, &i.TenantID)
+	err := row.Scan(
+		&i.PlaybackPolicy,
+		&i.PlaybackWebhookSecretEnc,
+		&i.TenantID,
+		&i.OperatorBlocked,
+	)
 	return i, err
 }
 
 const lookupStreamPolicyByPlaybackID = `-- name: LookupStreamPolicyByPlaybackID :one
 SELECT COALESCE(playback_policy::text, ''::text)::text AS playback_policy, playback_webhook_secret_enc,
-       tenant_id::text AS tenant_id
+       tenant_id::text AS tenant_id,
+       EXISTS (SELECT 1 FROM commodore.stream_operator_blocks b WHERE b.stream_id = streams.id)::boolean AS operator_blocked
 FROM commodore.streams
 WHERE lower(playback_id::text) = lower($1::text)
   AND deleted_at IS NULL
@@ -445,12 +453,18 @@ type LookupStreamPolicyByPlaybackIDRow struct {
 	PlaybackPolicy           string         `db:"playback_policy" json:"playback_policy"`
 	PlaybackWebhookSecretEnc sql.NullString `db:"playback_webhook_secret_enc" json:"playback_webhook_secret_enc"`
 	TenantID                 string         `db:"tenant_id" json:"tenant_id"`
+	OperatorBlocked          bool           `db:"operator_blocked" json:"operator_blocked"`
 }
 
 func (q *Queries) LookupStreamPolicyByPlaybackID(ctx context.Context, playbackID string) (LookupStreamPolicyByPlaybackIDRow, error) {
 	row := q.db.QueryRowContext(ctx, lookupStreamPolicyByPlaybackID, playbackID)
 	var i LookupStreamPolicyByPlaybackIDRow
-	err := row.Scan(&i.PlaybackPolicy, &i.PlaybackWebhookSecretEnc, &i.TenantID)
+	err := row.Scan(
+		&i.PlaybackPolicy,
+		&i.PlaybackWebhookSecretEnc,
+		&i.TenantID,
+		&i.OperatorBlocked,
+	)
 	return i, err
 }
 

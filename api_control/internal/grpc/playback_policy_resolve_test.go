@@ -47,8 +47,8 @@ func TestResolvePlaybackPolicyPublicWhenNoPolicy(t *testing.T) {
 
 	mock.ExpectQuery("FROM commodore.streams").
 		WithArgs("p1").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_policy", "playback_webhook_secret_enc", "tenant_id"}).
-			AddRow("", nil, "tenant-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_policy", "playback_webhook_secret_enc", "tenant_id", "operator_blocked"}).
+			AddRow("", nil, "tenant-1", false))
 
 	s := &CommodoreServer{db: db, logger: logrus.New()}
 	resp, err := s.ResolvePlaybackPolicy(ctxAs("user-1", "tenant-1", "member"), &commodorepb.ResolvePlaybackPolicyRequest{PlaybackId: "p1"})
@@ -74,8 +74,8 @@ func TestResolvePlaybackPolicyDecodeError(t *testing.T) {
 
 	mock.ExpectQuery("FROM commodore.streams").
 		WithArgs("p1").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_policy", "playback_webhook_secret_enc", "tenant_id"}).
-			AddRow([]byte("{not-json"), nil, "tenant-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_policy", "playback_webhook_secret_enc", "tenant_id", "operator_blocked"}).
+			AddRow([]byte("{not-json"), nil, "tenant-1", false))
 
 	s := &CommodoreServer{db: db, logger: logrus.New()}
 	_, err = s.ResolvePlaybackPolicy(ctxAs("user-1", "tenant-1", "member"), &commodorepb.ResolvePlaybackPolicyRequest{PlaybackId: "p1"})
