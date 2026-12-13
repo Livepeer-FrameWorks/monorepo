@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -28,17 +29,39 @@ type SkipperClientConfig struct {
 	Logger       logging.Logger
 }
 
+// skipperDialer opens the spoke connections. The session's requests and its
+// event stream stay open while Skipper works, so the connection is probed
+// while idle: a Skipper host that vanishes without closing the socket fails
+// them within about 30 s.
+var skipperDialer = &net.Dialer{
+	Timeout:         5 * time.Second,
+	KeepAliveConfig: net.KeepAliveConfig{Enable: true, Idle: 10 * time.Second, Interval: 5 * time.Second, Count: 4},
+}
+
+// skipperCallTimeout bounds one proxied tool call. Skipper's HTTP write
+// deadline is 5 minutes, so no answer can arrive after it.
+var skipperCallTimeout = 5 * time.Minute
+
 // NewSkipperClient establishes an MCP session to Skipper's spoke endpoint.
 func NewSkipperClient(ctx context.Context, cfg SkipperClientConfig) (*SkipperClient, error) {
 	if cfg.SpokeURL == "" {
 		return nil, fmt.Errorf("mcp: SkipperClient requires SpokeURL")
 	}
 
+	base := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           skipperDialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
 	transport := &sdkmcp.StreamableClientTransport{
 		Endpoint: cfg.SpokeURL,
 		HTTPClient: &http.Client{
 			Transport: &serviceTokenTransport{
-				base:  http.DefaultTransport,
+				base:  base,
 				token: cfg.ServiceToken,
 			},
 		},
@@ -70,6 +93,8 @@ func (sc *SkipperClient) CallTool(ctx context.Context, name string, arguments js
 		}
 	}
 
+	ctx, cancel := context.WithTimeout(ctx, skipperCallTimeout)
+	defer cancel()
 	result, err := sc.session.CallTool(ctx, &sdkmcp.CallToolParams{
 		Name:      name,
 		Arguments: args,

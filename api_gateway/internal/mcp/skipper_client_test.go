@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -348,5 +349,71 @@ func TestSkipperClient_CallTool_ToolErrorIncludesText(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "mcp: skipper tool search_knowledge error: skipper downstream rejected") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// A Skipper spoke that accepts a tool call and never answers, such as one
+// whose host vanished behind a null route after the request was sent, must
+// not hold the Gateway's MCP call: the call fails once it outlives the
+// longest answer Skipper itself can still write.
+func TestSkipperClient_CallToolIsBoundedWhenSpokeNeverAnswers(t *testing.T) {
+	release := make(chan struct{})
+	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "silent-spoke", Version: "1.0.0"}, nil)
+	srv.AddTool(
+		&sdkmcp.Tool{Name: "ask_consultant", InputSchema: json.RawMessage(`{"type":"object"}`)},
+		func(ctx context.Context, _ *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+			return nil, ctx.Err()
+		},
+	)
+	ts := httptest.NewServer(sdkmcp.NewStreamableHTTPHandler(
+		func(_ *http.Request) *sdkmcp.Server { return srv },
+		&sdkmcp.StreamableHTTPOptions{Stateless: true},
+	))
+	t.Cleanup(ts.Close)
+
+	previous := skipperCallTimeout
+	skipperCallTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { skipperCallTimeout = previous })
+
+	sc, err := NewSkipperClient(context.Background(), SkipperClientConfig{SpokeURL: ts.URL})
+	if err != nil {
+		t.Fatalf("NewSkipperClient: %v", err)
+	}
+	// Unblocks the handler before the session and server close, which wait
+	// for it.
+	t.Cleanup(func() {
+		close(release)
+		_ = sc.Close()
+	})
+
+	done := make(chan error, 1)
+	go func() {
+		_, callErr := sc.CallTool(context.Background(), "ask_consultant", json.RawMessage(`{}`))
+		done <- callErr
+	}()
+	select {
+	case callErr := <-done:
+		if callErr == nil {
+			t.Fatal("a call the spoke never answered succeeded")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("CallTool still waits on a spoke that never answers; the Gateway call has no bound")
+	}
+}
+
+// The spoke connection probes an idle socket, so a request already sent to a
+// Skipper host that vanished fails within about 30 s instead of waiting out
+// TCP's retransmission and keepalive defaults.
+func TestSkipperTransportProbesIdleConnections(t *testing.T) {
+	ka := skipperDialer.KeepAliveConfig
+	if !ka.Enable || ka.Idle+time.Duration(ka.Count)*ka.Interval > 30*time.Second {
+		t.Fatalf("Skipper spoke keepalive = %+v, want a dead peer found within 30s", ka)
+	}
+	if skipperDialer.Timeout <= 0 || skipperDialer.Timeout > 5*time.Second {
+		t.Fatalf("Skipper spoke connect bound = %s, want at most 5s", skipperDialer.Timeout)
 	}
 }
