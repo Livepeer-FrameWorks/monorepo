@@ -1581,6 +1581,28 @@
       }
     },
     {
+      "name": "GetAccountVerification",
+      "document": "query GetAccountVerification {\n  accountVerification {\n    ... AccountVerificationDefaultFields\n  }\n}\nfragment AccountVerificationDefaultFields on AccountVerification {\n  verified\n  method\n  verifiedAt\n  cardBrand\n  cardLast4\n  onHold\n  lastRefusal\n  lastRefusalMessage\n  lastRefusalAt\n}\n",
+      "identity": "sha256:878a37e9dd714687b49821444602cee896bdbfecc0d1b9742c07971e2bc1ff01",
+      "kind": "query",
+      "variables": {},
+      "response": {
+        "data": {
+          "accountVerification": {
+            "cardBrand": "text",
+            "cardLast4": "text",
+            "lastRefusal": "text",
+            "lastRefusalAt": "2026-09-19T14:03:27Z",
+            "lastRefusalMessage": "text",
+            "method": "text",
+            "onHold": true,
+            "verified": true,
+            "verifiedAt": "2026-09-19T14:03:27Z"
+          }
+        }
+      }
+    },
+    {
       "name": "GetAnalyticsInfraServiceInstancesHealth",
       "document": "query GetAnalyticsInfraServiceInstancesHealth ($serviceId: String) {\n  analytics {\n    infra {\n      serviceInstancesHealth(serviceId: $serviceId) {\n        ... ServiceInstanceHealthDefaultFields\n      }\n    }\n  }\n}\nfragment ServiceInstanceHealthDefaultFields on ServiceInstanceHealth {\n  instanceId\n  serviceId\n  clusterId\n  protocol\n  host\n  port\n  healthEndpoint\n  status\n  lastHealthCheck\n}\n",
       "identity": "sha256:68611f4d8912babd658c3401cce87801d1ec566d9c322fe0965540806436d111",
@@ -12835,6 +12857,21 @@
           "skipperChat": {
             "__typename": "SkipperToken",
             "content": "text"
+          }
+        }
+      }
+    },
+    {
+      "name": "StartCardVerification",
+      "document": "mutation StartCardVerification ($successUrl: String, $cancelUrl: String) {\n  startCardVerification(successUrl: $successUrl, cancelUrl: $cancelUrl) {\n    ... CardVerificationCheckoutDefaultFields\n  }\n}\nfragment CardVerificationCheckoutDefaultFields on CardVerificationCheckout {\n  checkoutUrl\n  sessionId\n}\n",
+      "identity": "sha256:1d0908a8c4520560bf74e0e7a11706957d4f520b95b3d62140815f1fc276059a",
+      "kind": "mutation",
+      "variables": {},
+      "response": {
+        "data": {
+          "startCardVerification": {
+            "checkoutUrl": "text",
+            "sessionId": "text"
           }
         }
       }

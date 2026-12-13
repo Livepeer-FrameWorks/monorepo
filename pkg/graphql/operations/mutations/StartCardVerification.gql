@@ -1,0 +1,6 @@
+mutation StartCardVerification($successUrl: String, $cancelUrl: String) {
+  startCardVerification(successUrl: $successUrl, cancelUrl: $cancelUrl) {
+    checkoutUrl
+    sessionId
+  }
+}

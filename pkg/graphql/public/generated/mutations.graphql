@@ -665,6 +665,15 @@ mutation SetVodOriginalPolicy(
   }
 }
 
+mutation StartCardVerification(
+  $successUrl: String
+  $cancelUrl: String
+) {
+  startCardVerification(successUrl: $successUrl, cancelUrl: $cancelUrl) {
+    ...CardVerificationCheckoutDefaultFields
+  }
+}
+
 mutation SubmitX402Payment(
   $payment: String!
   $resource: String

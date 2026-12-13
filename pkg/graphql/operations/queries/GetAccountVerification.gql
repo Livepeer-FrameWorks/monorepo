@@ -1,0 +1,13 @@
+query GetAccountVerification {
+  accountVerification {
+    verified
+    method
+    verifiedAt
+    cardBrand
+    cardLast4
+    onHold
+    lastRefusal
+    lastRefusalMessage
+    lastRefusalAt
+  }
+}

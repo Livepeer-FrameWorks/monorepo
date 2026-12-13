@@ -7,11 +7,27 @@ sidebar:
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
-The tenant, wallet and email identities, and self-service sign-in security.
+The tenant, wallet and email identities, account verification, and self-service sign-in security.
 
 Types used by more than one domain are on [Shared types](/builders/api-schema/shared/).
 
 ## Queries
+
+### Query.accountVerification
+
+The signed-in tenant&#39;s trust level. Until it is verified, its streams play only as the owner&#39;s preview, and restreaming and pull sources are off.
+
+```graphql
+accountVerification: AccountVerification!
+```
+
+**Returns:** `AccountVerification!` ([AccountVerification](/builders/api-schema/account/#accountverification))
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| GetAccountVerification | `GetAccountVerificationDocument` | `GetAccountVerification` | `get_account_verification` |
 
 ### Query.authSessionsConnection
 
@@ -209,6 +225,30 @@ revokeOtherAuthSessions: RevokeOtherAuthSessionsResult!
 | --- | --- | --- | --- |
 | RevokeOtherAuthSessions | `RevokeOtherAuthSessionsDocument` | `RevokeOtherAuthSessions` | `revoke_other_auth_sessions` |
 
+### Mutation.startCardVerification
+
+Start verifying the account by saving a card in Stripe Checkout. Nothing is charged. successUrl and cancelUrl are root-relative paths or absolute URLs on the web application; they default to the verification page.
+
+```graphql
+startCardVerification(
+  successUrl: String
+  cancelUrl: String
+): CardVerificationCheckout!
+```
+
+**Returns:** `CardVerificationCheckout!` ([CardVerificationCheckout](/builders/api-schema/account/#cardverificationcheckout))
+
+**Arguments**
+
+- `successUrl`: `String`
+- `cancelUrl`: `String`
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| StartCardVerification | `StartCardVerificationDocument` | `StartCardVerification` | `start_card_verification` |
+
 ### Mutation.unlinkWallet
 
 Unlink a wallet from the current user&#39;s account. Cannot unlink the last wallet if user has no email.
@@ -277,6 +317,22 @@ walletLogin(
 
 ## Types
 
+### AccountVerification
+
+**object**
+
+A tenant&#39;s trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator.
+
+- **verified**: `Boolean!`
+- **method**: `String!` — How the account was verified: card, payment, paid_tier or operator. Empty while unverified.
+- **verifiedAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **cardBrand**: `String!`
+- **cardLast4**: `String!`
+- **onHold**: `Boolean!` — True when a platform operator holds the account unverified; a card or payment does not verify it.
+- **lastRefusal**: `String!` — Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused.
+- **lastRefusalMessage**: `String!` — The customer-facing text for lastRefusal. Empty when none was refused.
+- **lastRefusalAt**: `Time` ([Time](/builders/api-schema/shared-types-t-v/#time))
+
 ### AuthClientKind
 
 **enum**
@@ -334,6 +390,15 @@ One of the signed-in user&#39;s own interactive sessions.
 
 - **cursor**: `String!`
 - **node**: `AuthSession!` ([AuthSession](/builders/api-schema/account/#authsession))
+
+### CardVerificationCheckout
+
+**object**
+
+A Stripe Checkout session that saves a card without charging it.
+
+- **checkoutUrl**: `String!`
+- **sessionId**: `String!`
 
 ### ChangePasswordPayload
 

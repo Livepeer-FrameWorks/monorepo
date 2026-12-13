@@ -112,6 +112,36 @@ type AccountSuspended {
 }
 
 """
+A tenant's trust level. An unverified account ingests, and its owner previews
+its streams; public playback, restreaming, pull sources and the full free tier
+start once it is verified by a saved card (no charge), any payment or top-up,
+or a platform operator.
+"""
+type AccountVerification {
+  verified: Boolean!
+  """
+  How the account was verified: card, payment, paid_tier or operator. Empty while unverified.
+  """
+  method: String!
+  verifiedAt: Time
+  cardBrand: String!
+  cardLast4: String!
+  """
+  True when a platform operator holds the account unverified; a card or payment does not verify it.
+  """
+  onHold: Boolean!
+  """
+  Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused.
+  """
+  lastRefusal: String!
+  """
+  The customer-facing text for lastRefusal. Empty when none was refused.
+  """
+  lastRefusalMessage: String!
+  lastRefusalAt: Time
+}
+
+"""
 Unified analytics surface for all platform metrics.
 Organized into logical domains: usage, health, lifecycle, and infrastructure.
 """
@@ -1132,6 +1162,14 @@ type CardTopupResult {
   EUR amount the top-up credits, locked at the ECB rate when the checkout was created.
   """
   conversion: CurrencyConversion
+}
+
+"""
+A Stripe Checkout session that saves a card without charging it.
+"""
+type CardVerificationCheckout {
+  checkoutUrl: String!
+  sessionId: String!
 }
 
 """
@@ -5323,6 +5361,12 @@ type Mutation {
   ): ChangeBillingTierResult!
   setAutomaticTopup(input: SetAutomaticTopupInput!): AutomaticTopupSettings!
   """
+  Start verifying the account by saving a card in Stripe Checkout. Nothing is
+  charged. successUrl and cancelUrl are root-relative paths or absolute URLs on
+  the web application; they default to the verification page.
+  """
+  startCardVerification(successUrl: String, cancelUrl: String): CardVerificationCheckout!
+  """
   Update the current tenant's profile.
   """
   updateTenant(
@@ -7354,6 +7398,10 @@ Most connection fields are non-null, but some may be nullable when upstream data
 """
 type Query {
   automaticTopup: AutomaticTopupSettings!
+  """
+  The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off.
+  """
+  accountVerification: AccountVerification!
   """
   The signed-in user’s own interactive sessions, newest first. Supports first=1..100.
   """

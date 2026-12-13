@@ -225,6 +225,18 @@ type ComplexityRoot struct {
 		Reason func(childComplexity int) int
 	}
 
+	AccountVerification struct {
+		CardBrand          func(childComplexity int) int
+		CardLast4          func(childComplexity int) int
+		LastRefusal        func(childComplexity int) int
+		LastRefusalAt      func(childComplexity int) int
+		LastRefusalMessage func(childComplexity int) int
+		Method             func(childComplexity int) int
+		OnHold             func(childComplexity int) int
+		Verified           func(childComplexity int) int
+		VerifiedAt         func(childComplexity int) int
+	}
+
 	Analytics struct {
 		Health    func(childComplexity int) int
 		Infra     func(childComplexity int) int
@@ -653,6 +665,11 @@ type ComplexityRoot struct {
 		Currency    func(childComplexity int) int
 		ExpiresAt   func(childComplexity int) int
 		TopupID     func(childComplexity int) int
+	}
+
+	CardVerificationCheckout struct {
+		CheckoutURL func(childComplexity int) int
+		SessionID   func(childComplexity int) int
 	}
 
 	ChangeBillingTierPayload struct {
@@ -2348,6 +2365,7 @@ type ComplexityRoot struct {
 		SetStreamRetentionOverrides         func(childComplexity int, input model.SetStreamRetentionOverridesInput) int
 		SetTranscodeLadderPolicy            func(childComplexity int, input model.SetTranscodeLadderPolicyInput) int
 		SetVodOriginalPolicy                func(childComplexity int, keepVodOriginals *bool) int
+		StartCardVerification               func(childComplexity int, successURL *string, cancelURL *string) int
 		StartDvr                            func(childComplexity int, streamID string) int
 		StopDvr                             func(childComplexity int, dvrHash string) int
 		SubmitX402Payment                   func(childComplexity int, payment string, resource *string) int
@@ -3206,6 +3224,7 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
+		AccountVerification             func(childComplexity int) int
 		Analytics                       func(childComplexity int) int
 		AuthSessionsConnection          func(childComplexity int, first *int, after *string) int
 		AutomaticTopup                  func(childComplexity int) int
@@ -5479,6 +5498,7 @@ type MutationResolver interface {
 	PreviewFreeCancellation(ctx context.Context, tierID string) (*model.FreeCancellationReview, error)
 	ConfirmFreeCancellation(ctx context.Context, tierID string, quotedAt time.Time, fingerprint string, requestID *string, expectedPlanVersion *int) (model.ChangeBillingTierResult, error)
 	SetAutomaticTopup(ctx context.Context, input model.SetAutomaticTopupInput) (*purserpb.AutomaticTopupSettings, error)
+	StartCardVerification(ctx context.Context, successURL *string, cancelURL *string) (*model.CardVerificationCheckout, error)
 	PlatformDisableAutomaticTopup(ctx context.Context, tenantID string, reason string) (*purserpb.AutomaticTopupSettings, error)
 	PlatformRefundInvoice(ctx context.Context, tenantID string, invoiceID string, requestID string, reason string, confirmed bool, fingerprint string) (*model.PlatformInvoiceRefund, error)
 	PlatformAdjustBalance(ctx context.Context, tenantID string, amountCents int, reason string, referenceID string, separateFromRefundID *string) (*model.BalanceTransaction, error)
@@ -5769,6 +5789,7 @@ type QualityTierSummaryResolver interface {
 }
 type QueryResolver interface {
 	AutomaticTopup(ctx context.Context) (*purserpb.AutomaticTopupSettings, error)
+	AccountVerification(ctx context.Context) (*model.AccountVerification, error)
 	PlatformAutomaticTopup(ctx context.Context, tenantID string) (*purserpb.AutomaticTopupSettings, error)
 	AuthSessionsConnection(ctx context.Context, first *int, after *string) (*model.AuthSessionConnection, error)
 	SecurityActivityConnection(ctx context.Context, first *int, after *string) (*model.SecurityActivityConnection, error)
@@ -6518,6 +6539,61 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.AccountSuspended.Reason(childComplexity), true
+
+	case "AccountVerification.cardBrand":
+		if e.ComplexityRoot.AccountVerification.CardBrand == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccountVerification.CardBrand(childComplexity), true
+	case "AccountVerification.cardLast4":
+		if e.ComplexityRoot.AccountVerification.CardLast4 == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccountVerification.CardLast4(childComplexity), true
+	case "AccountVerification.lastRefusal":
+		if e.ComplexityRoot.AccountVerification.LastRefusal == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccountVerification.LastRefusal(childComplexity), true
+	case "AccountVerification.lastRefusalAt":
+		if e.ComplexityRoot.AccountVerification.LastRefusalAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccountVerification.LastRefusalAt(childComplexity), true
+	case "AccountVerification.lastRefusalMessage":
+		if e.ComplexityRoot.AccountVerification.LastRefusalMessage == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccountVerification.LastRefusalMessage(childComplexity), true
+	case "AccountVerification.method":
+		if e.ComplexityRoot.AccountVerification.Method == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccountVerification.Method(childComplexity), true
+	case "AccountVerification.onHold":
+		if e.ComplexityRoot.AccountVerification.OnHold == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccountVerification.OnHold(childComplexity), true
+	case "AccountVerification.verified":
+		if e.ComplexityRoot.AccountVerification.Verified == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccountVerification.Verified(childComplexity), true
+	case "AccountVerification.verifiedAt":
+		if e.ComplexityRoot.AccountVerification.VerifiedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.AccountVerification.VerifiedAt(childComplexity), true
 
 	case "Analytics.health":
 		if e.ComplexityRoot.Analytics.Health == nil {
@@ -8523,6 +8599,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.CardTopupResult.TopupID(childComplexity), true
+
+	case "CardVerificationCheckout.checkoutUrl":
+		if e.ComplexityRoot.CardVerificationCheckout.CheckoutURL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CardVerificationCheckout.CheckoutURL(childComplexity), true
+	case "CardVerificationCheckout.sessionId":
+		if e.ComplexityRoot.CardVerificationCheckout.SessionID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.CardVerificationCheckout.SessionID(childComplexity), true
 
 	case "ChangeBillingTierPayload.appliedTier":
 		if e.ComplexityRoot.ChangeBillingTierPayload.AppliedTier == nil {
@@ -16333,6 +16422,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SetVodOriginalPolicy(childComplexity, args["keepVodOriginals"].(*bool)), true
+	case "Mutation.startCardVerification":
+		if e.ComplexityRoot.Mutation.StartCardVerification == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_startCardVerification_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.StartCardVerification(childComplexity, args["successUrl"].(*string), args["cancelUrl"].(*string)), true
 	case "Mutation.startDVR":
 		if e.ComplexityRoot.Mutation.StartDvr == nil {
 			break
@@ -20202,6 +20302,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.QualityTierSummary.TierSdMinutes(childComplexity), true
 
+	case "Query.accountVerification":
+		if e.ComplexityRoot.Query.AccountVerification == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Query.AccountVerification(childComplexity), true
 	case "Query.analytics":
 		if e.ComplexityRoot.Query.Analytics == nil {
 			break
@@ -28696,6 +28802,8 @@ Most connection fields are non-null, but some may be nullable when upstream data
 """
 type Query {
   automaticTopup: AutomaticTopupSettings!
+  "The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off."
+  accountVerification: AccountVerification!
   platformAutomaticTopup(tenantId: ID!): AutomaticTopupSettings!
     @internal(reason: "Requires the platform_operator grant.")
   "The signed-in user’s own interactive sessions, newest first. Supports first=1..100."
@@ -30417,6 +30525,12 @@ type Mutation {
     expectedPlanVersion: Int
   ): ChangeBillingTierResult!
   setAutomaticTopup(input: SetAutomaticTopupInput!): AutomaticTopupSettings!
+  """
+  Start verifying the account by saving a card in Stripe Checkout. Nothing is
+  charged. successUrl and cancelUrl are root-relative paths or absolute URLs on
+  the web application; they default to the verification page.
+  """
+  startCardVerification(successUrl: String, cancelUrl: String): CardVerificationCheckout!
   platformDisableAutomaticTopup(tenantId: ID!, reason: String!): AutomaticTopupSettings!
     @internal(reason: "Requires the platform_operator grant.")
   platformRefundInvoice(
@@ -39643,6 +39757,32 @@ input SetAutomaticTopupInput {
   "The revision of the settings the customer reviewed; empty when none were saved. Enabling is refused when the saved settings have changed since; disabling always applies."
   expectedRevision: String! = ""
 }
+"""
+A tenant's trust level. An unverified account ingests, and its owner previews
+its streams; public playback, restreaming, pull sources and the full free tier
+start once it is verified by a saved card (no charge), any payment or top-up,
+or a platform operator.
+"""
+type AccountVerification {
+  verified: Boolean!
+  "How the account was verified: card, payment, paid_tier or operator. Empty while unverified."
+  method: String!
+  verifiedAt: Time
+  cardBrand: String!
+  cardLast4: String!
+  "True when a platform operator holds the account unverified; a card or payment does not verify it."
+  onHold: Boolean!
+  "Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused."
+  lastRefusal: String!
+  "The customer-facing text for lastRefusal. Empty when none was refused."
+  lastRefusalMessage: String!
+  lastRefusalAt: Time
+}
+"A Stripe Checkout session that saves a card without charging it."
+type CardVerificationCheckout {
+  checkoutUrl: String!
+  sessionId: String!
+}
 type AutomaticTopupSettings {
   enabled: Boolean!
   thresholdEurCents: Int!
@@ -41874,6 +42014,22 @@ func (ec *executionContext) field_Mutation_setVodOriginalPolicy_args(ctx context
 		return nil, err
 	}
 	args["keepVodOriginals"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_startCardVerification_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "successUrl", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["successUrl"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "cancelUrl", ec.unmarshalOString2ᚖstring)
+	if err != nil {
+		return nil, err
+	}
+	args["cancelUrl"] = arg1
 	return args, nil
 }
 
@@ -45087,6 +45243,267 @@ func (ec *executionContext) fieldContext_AccountSuspended_reason(_ context.Conte
 		IsResolver: false,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return nil, errors.New("field of type EventSuspensionReason does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AccountVerification_verified(ctx context.Context, field graphql.CollectedField, obj *model.AccountVerification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AccountVerification_verified,
+		func(ctx context.Context) (any, error) {
+			return obj.Verified, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_AccountVerification_verified(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AccountVerification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AccountVerification_method(ctx context.Context, field graphql.CollectedField, obj *model.AccountVerification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AccountVerification_method,
+		func(ctx context.Context) (any, error) {
+			return obj.Method, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_AccountVerification_method(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AccountVerification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AccountVerification_verifiedAt(ctx context.Context, field graphql.CollectedField, obj *model.AccountVerification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AccountVerification_verifiedAt,
+		func(ctx context.Context) (any, error) {
+			return obj.VerifiedAt, nil
+		},
+		nil,
+		ec.marshalOTime2ᚖtimeᚐTime,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_AccountVerification_verifiedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AccountVerification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AccountVerification_cardBrand(ctx context.Context, field graphql.CollectedField, obj *model.AccountVerification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AccountVerification_cardBrand,
+		func(ctx context.Context) (any, error) {
+			return obj.CardBrand, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_AccountVerification_cardBrand(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AccountVerification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AccountVerification_cardLast4(ctx context.Context, field graphql.CollectedField, obj *model.AccountVerification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AccountVerification_cardLast4,
+		func(ctx context.Context) (any, error) {
+			return obj.CardLast4, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_AccountVerification_cardLast4(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AccountVerification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AccountVerification_onHold(ctx context.Context, field graphql.CollectedField, obj *model.AccountVerification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AccountVerification_onHold,
+		func(ctx context.Context) (any, error) {
+			return obj.OnHold, nil
+		},
+		nil,
+		ec.marshalNBoolean2bool,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_AccountVerification_onHold(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AccountVerification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AccountVerification_lastRefusal(ctx context.Context, field graphql.CollectedField, obj *model.AccountVerification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AccountVerification_lastRefusal,
+		func(ctx context.Context) (any, error) {
+			return obj.LastRefusal, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_AccountVerification_lastRefusal(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AccountVerification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AccountVerification_lastRefusalMessage(ctx context.Context, field graphql.CollectedField, obj *model.AccountVerification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AccountVerification_lastRefusalMessage,
+		func(ctx context.Context) (any, error) {
+			return obj.LastRefusalMessage, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_AccountVerification_lastRefusalMessage(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AccountVerification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _AccountVerification_lastRefusalAt(ctx context.Context, field graphql.CollectedField, obj *model.AccountVerification) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_AccountVerification_lastRefusalAt,
+		func(ctx context.Context) (any, error) {
+			return obj.LastRefusalAt, nil
+		},
+		nil,
+		ec.marshalOTime2ᚖtimeᚐTime,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_AccountVerification_lastRefusalAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "AccountVerification",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
 		},
 	}
 	return fc, nil
@@ -55714,6 +56131,64 @@ func (ec *executionContext) fieldContext_CardTopupResult_conversion(_ context.Co
 				return ec.fieldContext_CurrencyConversion_referenceDate(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type CurrencyConversion", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CardVerificationCheckout_checkoutUrl(ctx context.Context, field graphql.CollectedField, obj *model.CardVerificationCheckout) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_CardVerificationCheckout_checkoutUrl,
+		func(ctx context.Context) (any, error) {
+			return obj.CheckoutURL, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_CardVerificationCheckout_checkoutUrl(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CardVerificationCheckout",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _CardVerificationCheckout_sessionId(ctx context.Context, field graphql.CollectedField, obj *model.CardVerificationCheckout) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_CardVerificationCheckout_sessionId,
+		func(ctx context.Context) (any, error) {
+			return obj.SessionID, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_CardVerificationCheckout_sessionId(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "CardVerificationCheckout",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
 		},
 	}
 	return fc, nil
@@ -92723,6 +93198,53 @@ func (ec *executionContext) fieldContext_Mutation_setAutomaticTopup(ctx context.
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_startCardVerification(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Mutation_startCardVerification,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().StartCardVerification(ctx, fc.Args["successUrl"].(*string), fc.Args["cancelUrl"].(*string))
+		},
+		nil,
+		ec.marshalNCardVerificationCheckout2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐCardVerificationCheckout,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Mutation_startCardVerification(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "checkoutUrl":
+				return ec.fieldContext_CardVerificationCheckout_checkoutUrl(ctx, field)
+			case "sessionId":
+				return ec.fieldContext_CardVerificationCheckout_sessionId(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type CardVerificationCheckout", field.Name)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_startCardVerification_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_platformDisableAutomaticTopup(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -114827,6 +115349,55 @@ func (ec *executionContext) fieldContext_Query_automaticTopup(_ context.Context,
 				return ec.fieldContext_AutomaticTopupSettings_revision(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type AutomaticTopupSettings", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Query_accountVerification(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Query_accountVerification,
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Query().AccountVerification(ctx)
+		},
+		nil,
+		ec.marshalNAccountVerification2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐAccountVerification,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Query_accountVerification(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "verified":
+				return ec.fieldContext_AccountVerification_verified(ctx, field)
+			case "method":
+				return ec.fieldContext_AccountVerification_method(ctx, field)
+			case "verifiedAt":
+				return ec.fieldContext_AccountVerification_verifiedAt(ctx, field)
+			case "cardBrand":
+				return ec.fieldContext_AccountVerification_cardBrand(ctx, field)
+			case "cardLast4":
+				return ec.fieldContext_AccountVerification_cardLast4(ctx, field)
+			case "onHold":
+				return ec.fieldContext_AccountVerification_onHold(ctx, field)
+			case "lastRefusal":
+				return ec.fieldContext_AccountVerification_lastRefusal(ctx, field)
+			case "lastRefusalMessage":
+				return ec.fieldContext_AccountVerification_lastRefusalMessage(ctx, field)
+			case "lastRefusalAt":
+				return ec.fieldContext_AccountVerification_lastRefusalAt(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type AccountVerification", field.Name)
 		},
 	}
 	return fc, nil
@@ -169122,6 +169693,79 @@ func (ec *executionContext) _AccountSuspended(ctx context.Context, sel ast.Selec
 	return out
 }
 
+var accountVerificationImplementors = []string{"AccountVerification"}
+
+func (ec *executionContext) _AccountVerification(ctx context.Context, sel ast.SelectionSet, obj *model.AccountVerification) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, accountVerificationImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("AccountVerification")
+		case "verified":
+			out.Values[i] = ec._AccountVerification_verified(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "method":
+			out.Values[i] = ec._AccountVerification_method(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "verifiedAt":
+			out.Values[i] = ec._AccountVerification_verifiedAt(ctx, field, obj)
+		case "cardBrand":
+			out.Values[i] = ec._AccountVerification_cardBrand(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "cardLast4":
+			out.Values[i] = ec._AccountVerification_cardLast4(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "onHold":
+			out.Values[i] = ec._AccountVerification_onHold(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastRefusal":
+			out.Values[i] = ec._AccountVerification_lastRefusal(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastRefusalMessage":
+			out.Values[i] = ec._AccountVerification_lastRefusalMessage(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "lastRefusalAt":
+			out.Values[i] = ec._AccountVerification_lastRefusalAt(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var analyticsImplementors = []string{"Analytics"}
 
 func (ec *executionContext) _Analytics(ctx context.Context, sel ast.SelectionSet, obj *markers.Analytics) graphql.Marshaler {
@@ -174721,6 +175365,50 @@ func (ec *executionContext) _CardTopupResult(ctx context.Context, sel ast.Select
 			}
 		case "conversion":
 			out.Values[i] = ec._CardTopupResult_conversion(ctx, field, obj)
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var cardVerificationCheckoutImplementors = []string{"CardVerificationCheckout"}
+
+func (ec *executionContext) _CardVerificationCheckout(ctx context.Context, sel ast.SelectionSet, obj *model.CardVerificationCheckout) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, cardVerificationCheckoutImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("CardVerificationCheckout")
+		case "checkoutUrl":
+			out.Values[i] = ec._CardVerificationCheckout_checkoutUrl(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sessionId":
+			out.Values[i] = ec._CardVerificationCheckout_sessionId(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -190403,6 +191091,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "startCardVerification":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_startCardVerification(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "platformDisableAutomaticTopup":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_platformDisableAutomaticTopup(ctx, field)
@@ -200640,6 +201335,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 					}
 				}()
 				res = ec._Query_automaticTopup(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "accountVerification":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_accountVerification(ctx, field)
 				if res == graphql.Null {
 					atomic.AddUint32(&fs.Invalids, 1)
 				}
@@ -222062,6 +222779,20 @@ func (ec *executionContext) marshalNAbortVodUploadResult2frameworksᚋapi_gatewa
 	return ec._AbortVodUploadResult(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalNAccountVerification2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐAccountVerification(ctx context.Context, sel ast.SelectionSet, v model.AccountVerification) graphql.Marshaler {
+	return ec._AccountVerification(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNAccountVerification2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐAccountVerification(ctx context.Context, sel ast.SelectionSet, v *model.AccountVerification) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._AccountVerification(ctx, sel, v)
+}
+
 func (ec *executionContext) marshalNAnalytics2frameworksᚋapi_gatewayᚋgraphᚋmarkersᚐAnalytics(ctx context.Context, sel ast.SelectionSet, v markers.Analytics) graphql.Marshaler {
 	return ec._Analytics(ctx, sel, &v)
 }
@@ -222861,6 +223592,20 @@ func (ec *executionContext) marshalNCardTopupResult2ᚖframeworksᚋapi_gateway�
 		return graphql.Null
 	}
 	return ec._CardTopupResult(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNCardVerificationCheckout2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐCardVerificationCheckout(ctx context.Context, sel ast.SelectionSet, v model.CardVerificationCheckout) graphql.Marshaler {
+	return ec._CardVerificationCheckout(ctx, sel, &v)
+}
+
+func (ec *executionContext) marshalNCardVerificationCheckout2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐCardVerificationCheckout(ctx context.Context, sel ast.SelectionSet, v *model.CardVerificationCheckout) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._CardVerificationCheckout(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNChangeBillingTierResult2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐChangeBillingTierResult(ctx context.Context, sel ast.SelectionSet, v model.ChangeBillingTierResult) graphql.Marshaler {

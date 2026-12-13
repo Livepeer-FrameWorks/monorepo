@@ -53,6 +53,18 @@ export const scalarFields = {
         "reason",
         "__typename"
     ],
+    "AccountVerification": [
+        "verified",
+        "method",
+        "verifiedAt",
+        "cardBrand",
+        "cardLast4",
+        "onHold",
+        "lastRefusal",
+        "lastRefusalMessage",
+        "lastRefusalAt",
+        "__typename"
+    ],
     "Analytics": [
         "__typename"
     ],
@@ -416,6 +428,11 @@ export const scalarFields = {
         "expiresAt",
         "amountCents",
         "currency",
+        "__typename"
+    ],
+    "CardVerificationCheckout": [
+        "checkoutUrl",
+        "sessionId",
         "__typename"
     ],
     "ChangeBillingTierPayload": [

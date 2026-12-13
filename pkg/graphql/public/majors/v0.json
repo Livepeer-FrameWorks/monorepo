@@ -5819,6 +5819,13 @@
           "document": "mutation EnableWebhookEndpoint ($id: ID!) {\n  enableWebhookEndpoint(id: $id) {\n    __typename\n    ... WebhookEndpointDefaultFields\n    ... NotFoundErrorDefaultFields\n    ... AuthErrorDefaultFields\n  }\n}\nfragment AuthErrorDefaultFields on AuthError {\n  message\n  code\n}\nfragment NotFoundErrorDefaultFields on NotFoundError {\n  message\n  code\n  resourceType\n  resourceId\n}\nfragment WebhookEndpointDefaultFields on WebhookEndpoint {\n  id\n  url\n  description\n  eventTypes\n  apiVersion\n  status\n  disabledReason\n  disabledAt\n  consecutiveFailures\n  failingSince\n  lastSuccessAt\n  lastFailureAt\n  previousSecretExpiresAt\n  createdAt\n  updatedAt\n}\n"
         },
         {
+          "name": "GetAccountVerification",
+          "kind": "query",
+          "since": "v0.3.19",
+          "hash": "sha256:f1d5812938ab30e3cd2d8d48e19a59a703947bf0b5f9794c37b46f34ca9194c5",
+          "document": "query GetAccountVerification {\n  accountVerification {\n    ... AccountVerificationDefaultFields\n  }\n}\nfragment AccountVerificationDefaultFields on AccountVerification {\n  verified\n  method\n  verifiedAt\n  cardBrand\n  cardLast4\n  onHold\n  lastRefusal\n  lastRefusalMessage\n  lastRefusalAt\n}\n"
+        },
+        {
           "name": "GetAnalyticsInfraServiceInstancesHealth",
           "kind": "query",
           "since": "v0.3.16",
@@ -7161,6 +7168,13 @@
           "since": "v0.3.16",
           "hash": "sha256:4edac0e21078032f8a0796b3c35691f9dff84f0c38740a6eaa3def2137b1a610",
           "document": "subscription SkipperChat ($input: SkipperChatInput!) {\n  skipperChat(input: $input) {\n    __typename\n    ... SkipperTokenDefaultFields\n    ... SkipperToolStartEventDefaultFields\n    ... SkipperToolEndEventDefaultFields\n    ... SkipperMetaDefaultFields\n    ... SkipperDoneDefaultFields\n  }\n}\nfragment SkipperDoneDefaultFields on SkipperDone {\n  conversationId\n  tokensInput\n  tokensOutput\n}\nfragment SkipperMetaDefaultFields on SkipperMeta {\n  confidence\n  citations {\n    label\n    url\n  }\n  externalLinks {\n    label\n    url\n  }\n  details {\n    title\n    payload\n  }\n  blocks {\n    content\n    confidence\n    sources {\n      label\n      url\n    }\n  }\n}\nfragment SkipperTokenDefaultFields on SkipperToken {\n  content\n}\nfragment SkipperToolEndEventDefaultFields on SkipperToolEndEvent {\n  tool\n  error\n}\nfragment SkipperToolStartEventDefaultFields on SkipperToolStartEvent {\n  tool\n}\n"
+        },
+        {
+          "name": "StartCardVerification",
+          "kind": "mutation",
+          "since": "v0.3.19",
+          "hash": "sha256:d0dbb7f8a39281283209ac6d2b0233b98709ce17b2e81b40619ca1ccf124d085",
+          "document": "mutation StartCardVerification ($successUrl: String, $cancelUrl: String) {\n  startCardVerification(successUrl: $successUrl, cancelUrl: $cancelUrl) {\n    ... CardVerificationCheckoutDefaultFields\n  }\n}\nfragment CardVerificationCheckoutDefaultFields on CardVerificationCheckout {\n  checkoutUrl\n  sessionId\n}\n"
         },
         {
           "name": "StartDVR",

@@ -1455,6 +1455,21 @@
       }
     },
     {
+      "name": "GetAccountVerification",
+      "kind": "query",
+      "target": "query.accountVerification",
+      "since": "v0.3.19",
+      "hash": "sha256:f1d5812938ab30e3cd2d8d48e19a59a703947bf0b5f9794c37b46f34ca9194c5",
+      "identity": "sha256:878a37e9dd714687b49821444602cee896bdbfecc0d1b9742c07971e2bc1ff01",
+      "document": "query GetAccountVerification {\n  accountVerification {\n    ... AccountVerificationDefaultFields\n  }\n}\nfragment AccountVerificationDefaultFields on AccountVerification {\n  verified\n  method\n  verifiedAt\n  cardBrand\n  cardLast4\n  onHold\n  lastRefusal\n  lastRefusalMessage\n  lastRefusalAt\n}\n",
+      "variables": [],
+      "result": {
+        "field": "accountVerification",
+        "responseKey": "accountVerification",
+        "type": "AccountVerification!"
+      }
+    },
+    {
       "name": "GetAnalyticsInfraServiceInstancesHealth",
       "kind": "query",
       "target": "query.analytics.infra.serviceInstancesHealth",
@@ -8369,6 +8384,40 @@
         "field": "skipperChat",
         "responseKey": "skipperChat",
         "type": "SkipperChatEvent!"
+      }
+    },
+    {
+      "name": "StartCardVerification",
+      "kind": "mutation",
+      "target": "mutation.startCardVerification",
+      "since": "v0.3.19",
+      "hash": "sha256:d0dbb7f8a39281283209ac6d2b0233b98709ce17b2e81b40619ca1ccf124d085",
+      "identity": "sha256:1d0908a8c4520560bf74e0e7a11706957d4f520b95b3d62140815f1fc276059a",
+      "document": "mutation StartCardVerification ($successUrl: String, $cancelUrl: String) {\n  startCardVerification(successUrl: $successUrl, cancelUrl: $cancelUrl) {\n    ... CardVerificationCheckoutDefaultFields\n  }\n}\nfragment CardVerificationCheckoutDefaultFields on CardVerificationCheckout {\n  checkoutUrl\n  sessionId\n}\n",
+      "variables": [
+        {
+          "name": "successUrl",
+          "type": {
+            "name": "String"
+          },
+          "typeString": "String",
+          "required": false,
+          "hasDefault": false
+        },
+        {
+          "name": "cancelUrl",
+          "type": {
+            "name": "String"
+          },
+          "typeString": "String",
+          "required": false,
+          "hasDefault": false
+        }
+      ],
+      "result": {
+        "field": "startCardVerification",
+        "responseKey": "startCardVerification",
+        "type": "CardVerificationCheckout!"
       }
     },
     {

@@ -344,6 +344,7 @@ from .enums import (
     WebhookEndpointStatus,
 )
 from .fragments import (
+    AccountVerificationDefault,
     APIUsageRecordDefault,
     ArtifactEventDefault,
     ArtifactEventDefaultStream,
@@ -426,6 +427,7 @@ from .fragments import (
     CapabilitiesDefaultTenantRecordingRetention,
     CardTopupResultDefault,
     CardTopupResultDefaultConversion,
+    CardVerificationCheckoutDefault,
     ChangeBillingTierPayloadDefault,
     ChangeBillingTierPayloadDefaultAppliedTier,
     ChangeBillingTierPayloadDefaultAppliedTierEntitlements,
@@ -1094,6 +1096,10 @@ from .fragments import (
     WebhookTestResultDefaultDelivery,
     WebhookTestResultDefaultDeliveryAttemptHistory,
     X402PaymentResultDefault,
+)
+from .get_account_verification import (
+    GetAccountVerification,
+    GetAccountVerificationAccountVerification,
 )
 from .get_analytics_infra_service_instances_health import (
     GetAnalyticsInfraServiceInstancesHealth,
@@ -2285,6 +2291,10 @@ from .skipper_chat import (
     SkipperChatSkipperChatSkipperToolEndEvent,
     SkipperChatSkipperChatSkipperToolStartEvent,
 )
+from .start_card_verification import (
+    StartCardVerification,
+    StartCardVerificationStartCardVerification,
+)
 from .start_dvr import (
     StartDVR,
     StartDVRStartDvrAuthError,
@@ -2441,6 +2451,7 @@ __all__ = [
     "AcceptClusterInviteAcceptClusterInviteClusterSubscription",
     "AcceptClusterInviteAcceptClusterInviteNotFoundError",
     "AcceptClusterInviteAcceptClusterInviteValidationError",
+    "AccountVerificationDefault",
     "AcknowledgeIncident",
     "AcknowledgeIncidentAcknowledgeIncidentAuthError",
     "AcknowledgeIncidentAcknowledgeIncidentIncident",
@@ -2569,6 +2580,7 @@ __all__ = [
     "CardPaymentProvider",
     "CardTopupResultDefault",
     "CardTopupResultDefaultConversion",
+    "CardVerificationCheckoutDefault",
     "ChangeBillingTier",
     "ChangeBillingTierChangeBillingTierAuthError",
     "ChangeBillingTierChangeBillingTierChangeBillingTierPayload",
@@ -2867,6 +2879,8 @@ __all__ = [
     "GeographicDistributionDefaultTopCities",
     "GeographicDistributionDefaultTopCountries",
     "GeographicDistributionDefaultViewersByCountry",
+    "GetAccountVerification",
+    "GetAccountVerificationAccountVerification",
     "GetAnalyticsInfraServiceInstancesHealth",
     "GetAnalyticsInfraServiceInstancesHealthAnalytics",
     "GetAnalyticsInfraServiceInstancesHealthAnalyticsInfra",
@@ -4029,6 +4043,8 @@ __all__ = [
     "SourceLocationClusterInput",
     "SourceLocationInput",
     "SourceLocationMode",
+    "StartCardVerification",
+    "StartCardVerificationStartCardVerification",
     "StartDVR",
     "StartDVRStartDvrAuthError",
     "StartDVRStartDvrDVRRequest",

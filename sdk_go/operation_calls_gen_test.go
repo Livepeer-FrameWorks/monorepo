@@ -146,6 +146,9 @@ var operationCalls = map[string]operationCall{
 	"EnableWebhookEndpoint": {EnableWebhookEndpoint_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return EnableWebhookEndpoint(ctx, c, arg[string](v, "id"))
 	}},
+	"GetAccountVerification": {GetAccountVerification_Operation, func(ctx context.Context, c *Client, _ vars) (any, error) {
+		return GetAccountVerification(ctx, c)
+	}},
 	"GetAnalyticsInfraServiceInstancesHealth": {GetAnalyticsInfraServiceInstancesHealth_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return GetAnalyticsInfraServiceInstancesHealth(ctx, c, arg[*string](v, "serviceId"))
 	}},
@@ -685,6 +688,9 @@ var operationCalls = map[string]operationCall{
 	}},
 	"SetVodOriginalPolicy": {SetVodOriginalPolicy_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return SetVodOriginalPolicy(ctx, c, arg[*bool](v, "keepVodOriginals"))
+	}},
+	"StartCardVerification": {StartCardVerification_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
+		return StartCardVerification(ctx, c, arg[*string](v, "successUrl"), arg[*string](v, "cancelUrl"))
 	}},
 	"StartDVR": {StartDVR_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return StartDVR(ctx, c, arg[string](v, "streamId"))

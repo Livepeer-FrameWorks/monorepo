@@ -61,6 +61,7 @@ from .enums import (
     StreamSummarySortField,
     WebhookDeliveryStatus,
 )
+from .get_account_verification import GetAccountVerification
 from .get_analytics_infra_service_instances_health import (
     GetAnalyticsInfraServiceInstancesHealth,
 )
@@ -311,6 +312,7 @@ from .set_stream_retention_overrides import SetStreamRetentionOverrides
 from .set_transcode_ladder_policy import SetTranscodeLadderPolicy
 from .set_vod_original_policy import SetVodOriginalPolicy
 from .skipper_chat import SkipperChat
+from .start_card_verification import StartCardVerification
 from .start_dvr import StartDVR
 from .stop_dvr import StopDVR
 from .submit_x_402_payment import SubmitX402Payment
@@ -3641,6 +3643,40 @@ class AsyncGraphQLClient(AsyncBaseClient):
         data = self.get_data(response)
         return SetVodOriginalPolicy.model_validate(data)
 
+    async def start_card_verification(
+        self,
+        success_url: Union[Optional[str], UnsetType] = UNSET,
+        cancel_url: Union[Optional[str], UnsetType] = UNSET,
+        **kwargs: Any,
+    ) -> StartCardVerification:
+        """Start verifying the account by saving a card in Stripe Checkout. Nothing is
+        charged. successUrl and cancelUrl are root-relative paths or absolute URLs on
+        the web application; they default to the verification page."""
+        query = gql("""
+            mutation StartCardVerification($successUrl: String, $cancelUrl: String) {
+              startCardVerification(successUrl: $successUrl, cancelUrl: $cancelUrl) {
+                ...CardVerificationCheckoutDefaultFields
+              }
+            }
+
+            fragment CardVerificationCheckoutDefaultFields on CardVerificationCheckout {
+              checkoutUrl
+              sessionId
+            }
+            """)
+        variables: dict[str, object] = {
+            "successUrl": success_url,
+            "cancelUrl": cancel_url,
+        }
+        response = await self.execute(
+            query=query,
+            operation_name="StartCardVerification",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return StartCardVerification.model_validate(data)
+
     async def submit_x_402_payment(
         self,
         payment: str,
@@ -4221,6 +4257,37 @@ class AsyncGraphQLClient(AsyncBaseClient):
         )
         data = self.get_data(response)
         return WalletLogin.model_validate(data)
+
+    async def get_account_verification(self, **kwargs: Any) -> GetAccountVerification:
+        """The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off."""
+        query = gql("""
+            query GetAccountVerification {
+              accountVerification {
+                ...AccountVerificationDefaultFields
+              }
+            }
+
+            fragment AccountVerificationDefaultFields on AccountVerification {
+              verified
+              method
+              verifiedAt
+              cardBrand
+              cardLast4
+              onHold
+              lastRefusal
+              lastRefusalMessage
+              lastRefusalAt
+            }
+            """)
+        variables: dict[str, object] = {}
+        response = await self.execute(
+            query=query,
+            operation_name="GetAccountVerification",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return GetAccountVerification.model_validate(data)
 
     async def get_analytics_infra_service_instances_health(
         self, service_id: Union[Optional[str], UnsetType] = UNSET, **kwargs: Any

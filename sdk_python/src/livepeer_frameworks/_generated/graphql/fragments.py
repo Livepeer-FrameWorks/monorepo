@@ -78,6 +78,38 @@ class APIUsageRecordDefault(BaseModel):
     unique_tokens: int = Field(alias="uniqueTokens")
 
 
+class AccountVerificationDefault(BaseModel):
+    """A tenant's trust level. An unverified account ingests, and its owner previews
+    its streams; public playback, restreaming, pull sources and the full free tier
+    start once it is verified by a saved card (no charge), any payment or top-up,
+    or a platform operator."""
+
+    verified: bool
+    method: str = Field(
+        description="How the account was verified: card, payment, paid_tier or operator. Empty while unverified."
+    )
+    "How the account was verified: card, payment, paid_tier or operator. Empty while unverified."
+    verified_at: Optional[datetime] = Field(alias="verifiedAt")
+    card_brand: str = Field(alias="cardBrand")
+    card_last_4: str = Field(alias="cardLast4")
+    on_hold: bool = Field(
+        alias="onHold",
+        description="True when a platform operator holds the account unverified; a card or payment does not verify it.",
+    )
+    "True when a platform operator holds the account unverified; a card or payment does not verify it."
+    last_refusal: str = Field(
+        alias="lastRefusal",
+        description="Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused.",
+    )
+    "Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused."
+    last_refusal_message: str = Field(
+        alias="lastRefusalMessage",
+        description="The customer-facing text for lastRefusal. Empty when none was refused.",
+    )
+    "The customer-facing text for lastRefusal. Empty when none was refused."
+    last_refusal_at: Optional[datetime] = Field(alias="lastRefusalAt")
+
+
 class ArtifactEventDefault(BaseModel):
     id: str
     timestamp: datetime
@@ -2496,6 +2528,13 @@ class CardTopupResultDefaultConversion(BaseModel):
         description="ECB reference date of the rate (YYYY-MM-DD).",
     )
     "ECB reference date of the rate (YYYY-MM-DD)."
+
+
+class CardVerificationCheckoutDefault(BaseModel):
+    """A Stripe Checkout session that saves a card without charging it."""
+
+    checkout_url: str = Field(alias="checkoutUrl")
+    session_id: str = Field(alias="sessionId")
 
 
 class ChangeBillingTierPayloadDefault(BaseModel):
@@ -20728,6 +20767,7 @@ class X402PaymentResultDefault(BaseModel):
 
 
 APIUsageRecordDefault.model_rebuild()
+AccountVerificationDefault.model_rebuild()
 ArtifactEventDefault.model_rebuild()
 ArtifactEventInNodeDefault.model_rebuild()
 ArtifactStateDefault.model_rebuild()
@@ -20747,6 +20787,7 @@ BufferEventDefault.model_rebuild()
 BufferEventInNodeDefault.model_rebuild()
 CapabilitiesDefault.model_rebuild()
 CardTopupResultDefault.model_rebuild()
+CardVerificationCheckoutDefault.model_rebuild()
 ChangeBillingTierPayloadDefault.model_rebuild()
 ChangePasswordPayloadDefault.model_rebuild()
 ClientMetrics5mDefault.model_rebuild()

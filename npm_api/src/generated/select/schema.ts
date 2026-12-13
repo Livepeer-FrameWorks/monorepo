@@ -90,6 +90,30 @@ export interface AccountSuspended {
 
 
 /**
+ * A tenant's trust level. An unverified account ingests, and its owner previews
+ * its streams; public playback, restreaming, pull sources and the full free tier
+ * start once it is verified by a saved card (no charge), any payment or top-up,
+ * or a platform operator.
+ */
+export interface AccountVerification {
+    verified: Scalars['Boolean']
+    /** How the account was verified: card, payment, paid_tier or operator. Empty while unverified. */
+    method: Scalars['String']
+    verifiedAt: (Scalars['Time'] | null)
+    cardBrand: Scalars['String']
+    cardLast4: Scalars['String']
+    /** True when a platform operator holds the account unverified; a card or payment does not verify it. */
+    onHold: Scalars['Boolean']
+    /** Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused. */
+    lastRefusal: Scalars['String']
+    /** The customer-facing text for lastRefusal. Empty when none was refused. */
+    lastRefusalMessage: Scalars['String']
+    lastRefusalAt: (Scalars['Time'] | null)
+    __typename: 'AccountVerification'
+}
+
+
+/**
  * Unified analytics surface for all platform metrics.
  * Organized into logical domains: usage, health, lifecycle, and infrastructure.
  */
@@ -847,6 +871,14 @@ export interface CardTopupResult {
     /** EUR amount the top-up credits, locked at the ECB rate when the checkout was created. */
     conversion: (CurrencyConversion | null)
     __typename: 'CardTopupResult'
+}
+
+
+/** A Stripe Checkout session that saves a card without charging it. */
+export interface CardVerificationCheckout {
+    checkoutUrl: Scalars['String']
+    sessionId: Scalars['String']
+    __typename: 'CardVerificationCheckout'
 }
 
 
@@ -3502,6 +3534,12 @@ export interface Mutation {
     previewFreeCancellation: FreeCancellationReview
     confirmFreeCancellation: ChangeBillingTierResult
     setAutomaticTopup: AutomaticTopupSettings
+    /**
+     * Start verifying the account by saving a card in Stripe Checkout. Nothing is
+     * charged. successUrl and cancelUrl are root-relative paths or absolute URLs on
+     * the web application; they default to the verification page.
+     */
+    startCardVerification: CardVerificationCheckout
     /** Update the current tenant's profile. */
     updateTenant: UpdateTenantResult
     /** Subscribe to a cluster for streaming access. */
@@ -4990,6 +5028,8 @@ export interface QualityTierSummary {
  */
 export interface Query {
     automaticTopup: AutomaticTopupSettings
+    /** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
+    accountVerification: AccountVerification
     /** The signed-in user’s own interactive sessions, newest first. Supports first=1..100. */
     authSessionsConnection: AuthSessionConnection
     /** Your own security activity from the past 90 days. */
@@ -7963,6 +8003,31 @@ export interface AccountSuspendedGenqlSelection{
 
 
 /**
+ * A tenant's trust level. An unverified account ingests, and its owner previews
+ * its streams; public playback, restreaming, pull sources and the full free tier
+ * start once it is verified by a saved card (no charge), any payment or top-up,
+ * or a platform operator.
+ */
+export interface AccountVerificationGenqlSelection{
+    verified?: boolean | number
+    /** How the account was verified: card, payment, paid_tier or operator. Empty while unverified. */
+    method?: boolean | number
+    verifiedAt?: boolean | number
+    cardBrand?: boolean | number
+    cardLast4?: boolean | number
+    /** True when a platform operator holds the account unverified; a card or payment does not verify it. */
+    onHold?: boolean | number
+    /** Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused. */
+    lastRefusal?: boolean | number
+    /** The customer-facing text for lastRefusal. Empty when none was refused. */
+    lastRefusalMessage?: boolean | number
+    lastRefusalAt?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/**
  * Unified analytics surface for all platform metrics.
  * Organized into logical domains: usage, health, lifecycle, and infrastructure.
  */
@@ -8778,6 +8843,15 @@ export interface CardTopupResultGenqlSelection{
     currency?: boolean | number
     /** EUR amount the top-up credits, locked at the ECB rate when the checkout was created. */
     conversion?: CurrencyConversionGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** A Stripe Checkout session that saves a card without charging it. */
+export interface CardVerificationCheckoutGenqlSelection{
+    checkoutUrl?: boolean | number
+    sessionId?: boolean | number
     __typename?: boolean | number
     __scalar?: boolean | number
 }
@@ -12049,6 +12123,12 @@ export interface MutationGenqlSelection{
      */
     expectedPlanVersion?: (Scalars['Int'] | null)} })
     setAutomaticTopup?: (AutomaticTopupSettingsGenqlSelection & { __args: {input: SetAutomaticTopupInput} })
+    /**
+     * Start verifying the account by saving a card in Stripe Checkout. Nothing is
+     * charged. successUrl and cancelUrl are root-relative paths or absolute URLs on
+     * the web application; they default to the verification page.
+     */
+    startCardVerification?: (CardVerificationCheckoutGenqlSelection & { __args?: {successUrl?: (Scalars['String'] | null), cancelUrl?: (Scalars['String'] | null)} })
     /** Update the current tenant's profile. */
     updateTenant?: (UpdateTenantResultGenqlSelection & { __args: {
     /** Updated tenant configuration. */
@@ -13822,6 +13902,8 @@ export interface QualityTierSummaryGenqlSelection{
  */
 export interface QueryGenqlSelection{
     automaticTopup?: AutomaticTopupSettingsGenqlSelection
+    /** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
+    accountVerification?: AccountVerificationGenqlSelection
     /** The signed-in user’s own interactive sessions, newest first. Supports first=1..100. */
     authSessionsConnection?: (AuthSessionConnectionGenqlSelection & { __args?: {first?: (Scalars['Int'] | null), after?: (Scalars['String'] | null)} })
     /** Your own security activity from the past 90 days. */
@@ -17578,6 +17660,14 @@ export interface X402PaymentResultGenqlSelection{
 
 
 
+    const AccountVerification_possibleTypes: string[] = ['AccountVerification']
+    export const isAccountVerification = (obj?: { __typename?: any } | null): obj is AccountVerification => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isAccountVerification"')
+      return AccountVerification_possibleTypes.includes(obj.__typename)
+    }
+
+
+
     const Analytics_possibleTypes: string[] = ['Analytics']
     export const isAnalytics = (obj?: { __typename?: any } | null): obj is Analytics => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isAnalytics"')
@@ -17926,6 +18016,14 @@ export interface X402PaymentResultGenqlSelection{
     export const isCardTopupResult = (obj?: { __typename?: any } | null): obj is CardTopupResult => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isCardTopupResult"')
       return CardTopupResult_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const CardVerificationCheckout_possibleTypes: string[] = ['CardVerificationCheckout']
+    export const isCardVerificationCheckout = (obj?: { __typename?: any } | null): obj is CardVerificationCheckout => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isCardVerificationCheckout"')
+      return CardVerificationCheckout_possibleTypes.includes(obj.__typename)
     }
 
 

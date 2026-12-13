@@ -16,6 +16,18 @@ fragment APIUsageRecordDefaultFields on APIUsageRecord {
   uniqueTokens
 }
 
+fragment AccountVerificationDefaultFields on AccountVerification {
+  verified
+  method
+  verifiedAt
+  cardBrand
+  cardLast4
+  onHold
+  lastRefusal
+  lastRefusalMessage
+  lastRefusalAt
+}
+
 fragment ArtifactEventDefaultFields on ArtifactEvent {
   id
   timestamp
@@ -787,6 +799,11 @@ fragment CardTopupResultDefaultFields on CardTopupResult {
     source
     referenceDate
   }
+}
+
+fragment CardVerificationCheckoutDefaultFields on CardVerificationCheckout {
+  checkoutUrl
+  sessionId
 }
 
 fragment ChangeBillingTierPayloadDefaultFields on ChangeBillingTierPayload {

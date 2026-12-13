@@ -2339,6 +2339,11 @@ func (r *mutationResolver) SetAutomaticTopup(ctx context.Context, input model.Se
 	return r.DoSetAutomaticTopup(ctx, input)
 }
 
+// StartCardVerification is the resolver for the startCardVerification field.
+func (r *mutationResolver) StartCardVerification(ctx context.Context, successURL *string, cancelURL *string) (*model.CardVerificationCheckout, error) {
+	return r.DoStartCardVerification(ctx, successURL, cancelURL)
+}
+
 // PlatformDisableAutomaticTopup is the resolver for the platformDisableAutomaticTopup field.
 func (r *mutationResolver) PlatformDisableAutomaticTopup(ctx context.Context, tenantID string, reason string) (*purserpb.AutomaticTopupSettings, error) {
 	return r.DoPlatformDisableAutomaticTopup(ctx, tenantID, reason)
@@ -3610,6 +3615,11 @@ func (r *qualityTierSummaryResolver) CodecAv1Minutes(ctx context.Context, obj *p
 // AutomaticTopup is the resolver for the automaticTopup field.
 func (r *queryResolver) AutomaticTopup(ctx context.Context) (*purserpb.AutomaticTopupSettings, error) {
 	return r.DoAutomaticTopup(ctx)
+}
+
+// AccountVerification is the resolver for the accountVerification field.
+func (r *queryResolver) AccountVerification(ctx context.Context) (*model.AccountVerification, error) {
+	return r.DoAccountVerification(ctx)
 }
 
 // PlatformAutomaticTopup is the resolver for the platformAutomaticTopup field.

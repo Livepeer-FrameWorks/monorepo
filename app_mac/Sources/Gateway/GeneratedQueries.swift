@@ -1291,6 +1291,22 @@ enum GQL {
   }
   """
 
+  static let GetAccountVerification = """
+  query GetAccountVerification {
+    accountVerification {
+      verified
+      method
+      verifiedAt
+      cardBrand
+      cardLast4
+      onHold
+      lastRefusal
+      lastRefusalMessage
+      lastRefusalAt
+    }
+  }
+  """
+
   static let GetArtifactEventsConnection = """
   # Fetch artifact lifecycle events (clip/dvr/vod)
   query GetArtifactEventsConnection(
@@ -7681,6 +7697,15 @@ enum GQL {
         message
         code
       }
+    }
+  }
+  """
+
+  static let StartCardVerification = """
+  mutation StartCardVerification($successUrl: String, $cancelUrl: String) {
+    startCardVerification(successUrl: $successUrl, cancelUrl: $cancelUrl) {
+      checkoutUrl
+      sessionId
     }
   }
   """

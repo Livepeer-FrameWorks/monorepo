@@ -1726,6 +1726,13 @@ revokedAt: string | null };
 
 export type APIUsageRecordDefaultFieldsFragment = { id: string, timestamp: string, authType: string, operationType: string, operationName: string, requestCount: number, errorCount: number, totalDurationMs: number, totalComplexity: number, uniqueUsers: number, uniqueTokens: number };
 
+/** A tenant's trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator. */
+export type AccountVerificationDefaultFieldsFragment = { verified: boolean, /** How the account was verified: card, payment, paid_tier or operator. Empty while unverified. */
+method: string, verifiedAt: string | null, cardBrand: string, cardLast4: string, /** True when a platform operator holds the account unverified; a card or payment does not verify it. */
+onHold: boolean, /** Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused. */
+lastRefusal: string, /** The customer-facing text for lastRefusal. Empty when none was refused. */
+lastRefusalMessage: string, lastRefusalAt: string | null };
+
 export type ArtifactEventDefaultFieldsFragment = { id: string, timestamp: string, streamId: string, playbackId: string | null, stage: string, contentType: string | null, startUnix: number | null, stopUnix: number | null, ingestNodeId: string | null, percent: number | null, message: string | null, filePath: string | null, s3Url: string | null, sizeBytes: number | null, expiresAt: number | null, stream: { /** Global unique identifier for Relay compatibility. */
 id: string, /** Public stream UUID used for analytics and service APIs (not the Relay ID). */
 streamId: string, /** Human-readable display name for the stream. */
@@ -2098,6 +2105,9 @@ eurAmountCents: number, /** Units of `originalCurrency` one euro buys, as a deci
 unitsPerEur: string, /** Rate source: identity (EUR), ecb (ECB reference rate), or legacy_quote (USD rate quoted before ECB rates were stored). */
 source: string, /** ECB reference date of the rate (YYYY-MM-DD). */
 referenceDate: string } | null };
+
+/** A Stripe Checkout session that saves a card without charging it. */
+export type CardVerificationCheckoutDefaultFieldsFragment = { checkoutUrl: string, sessionId: string };
 
 /** Result of a postpaid tier change. appliedTier identifies a committed upgrade. pendingTier identifies an upgrade awaiting reconciliation or a scheduled downgrade. */
 export type ChangeBillingTierPayloadDefaultFieldsFragment = { /** Whether the request was accepted. */
@@ -5977,6 +5987,16 @@ maxRecordingRetentionDays: number } }
     | { __typename: 'ValidationError', message: string, code: string | null, field: string | null, constraint: string | null }
    };
 
+export type StartCardVerificationMutationVariables = Exact<{
+  successUrl?: string | null | undefined;
+  cancelUrl?: string | null | undefined;
+}>;
+
+
+/** Start verifying the account by saving a card in Stripe Checkout. Nothing is charged. successUrl and cancelUrl are root-relative paths or absolute URLs on the web application; they default to the verification page. */
+export type StartCardVerificationMutation = { /** Start verifying the account by saving a card in Stripe Checkout. Nothing is charged. successUrl and cancelUrl are root-relative paths or absolute URLs on the web application; they default to the verification page. */
+startCardVerification: { checkoutUrl: string, sessionId: string } };
+
 export type SubmitX402PaymentMutationVariables = Exact<{
   payment: string;
   resource?: string | null | undefined;
@@ -6213,6 +6233,17 @@ user: { id: string, /** User's email address. Null for wallet-only accounts. */
 email: string | null, name: string | null, role: string, createdAt: string, /** Linked wallet addresses for this user. */
 wallets: Array<{ id: string, address: string, createdAt: string, lastAuthAt: string | null }> } }
    };
+
+export type GetAccountVerificationQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+/** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
+export type GetAccountVerificationQuery = { /** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
+accountVerification: { verified: boolean, /** How the account was verified: card, payment, paid_tier or operator. Empty while unverified. */
+method: string, verifiedAt: string | null, cardBrand: string, cardLast4: string, /** True when a platform operator holds the account unverified; a card or payment does not verify it. */
+onHold: boolean, /** Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused. */
+lastRefusal: string, /** The customer-facing text for lastRefusal. Empty when none was refused. */
+lastRefusalMessage: string, lastRefusalAt: string | null } };
 
 export type GetAnalyticsInfraServiceInstancesHealthQueryVariables = Exact<{
   serviceId?: string | null | undefined;
@@ -11163,6 +11194,20 @@ export const APIUsageRecordDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDoc
   uniqueTokens
 }
     `, {"fragmentName":"APIUsageRecordDefaultFields"}) as unknown as TypedDocumentString<APIUsageRecordDefaultFieldsFragment, unknown>;
+/** A tenant's trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator. */
+export const AccountVerificationDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
+    fragment AccountVerificationDefaultFields on AccountVerification {
+  verified
+  method
+  verifiedAt
+  cardBrand
+  cardLast4
+  onHold
+  lastRefusal
+  lastRefusalMessage
+  lastRefusalAt
+}
+    `, {"fragmentName":"AccountVerificationDefaultFields"}) as unknown as TypedDocumentString<AccountVerificationDefaultFieldsFragment, unknown>;
 export const ArtifactEventDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
     fragment ArtifactEventDefaultFields on ArtifactEvent {
   id
@@ -11960,6 +12005,13 @@ export const CardTopupResultDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDo
   }
 }
     `, {"fragmentName":"CardTopupResultDefaultFields"}) as unknown as TypedDocumentString<CardTopupResultDefaultFieldsFragment, unknown>;
+/** A Stripe Checkout session that saves a card without charging it. */
+export const CardVerificationCheckoutDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
+    fragment CardVerificationCheckoutDefaultFields on CardVerificationCheckout {
+  checkoutUrl
+  sessionId
+}
+    `, {"fragmentName":"CardVerificationCheckoutDefaultFields"}) as unknown as TypedDocumentString<CardVerificationCheckoutDefaultFieldsFragment, unknown>;
 /** Result of a postpaid tier change. appliedTier identifies a committed upgrade. pendingTier identifies an upgrade awaiting reconciliation or a scheduled downgrade. */
 export const ChangeBillingTierPayloadDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
     fragment ChangeBillingTierPayloadDefaultFields on ChangeBillingTierPayload {
@@ -20751,6 +20803,17 @@ fragment AuthErrorDefaultFields on AuthError {
   message
   code
 }`) as unknown as TypedDocumentString<SetVodOriginalPolicyMutation, SetVodOriginalPolicyMutationVariables>;
+/** Start verifying the account by saving a card in Stripe Checkout. Nothing is charged. successUrl and cancelUrl are root-relative paths or absolute URLs on the web application; they default to the verification page. */
+export const StartCardVerificationDocument = /*#__PURE__*/ new TypedDocumentString(`
+    mutation StartCardVerification($successUrl: String, $cancelUrl: String) {
+  startCardVerification(successUrl: $successUrl, cancelUrl: $cancelUrl) {
+    ...CardVerificationCheckoutDefaultFields
+  }
+}
+    fragment CardVerificationCheckoutDefaultFields on CardVerificationCheckout {
+  checkoutUrl
+  sessionId
+}`) as unknown as TypedDocumentString<StartCardVerificationMutation, StartCardVerificationMutationVariables>;
 /** Submit an x402 payment payload to settle a 402 response or top up balance. Authenticated members may settle viewer resources; direct top-ups and non-viewer resources require billing management authority on the target tenant. */
 export const SubmitX402PaymentDocument = /*#__PURE__*/ new TypedDocumentString(`
     mutation SubmitX402Payment($payment: String!, $resource: String) {
@@ -21135,6 +21198,24 @@ fragment ValidationErrorDefaultFields on ValidationError {
   field
   constraint
 }`) as unknown as TypedDocumentString<WalletLoginMutation, WalletLoginMutationVariables>;
+/** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
+export const GetAccountVerificationDocument = /*#__PURE__*/ new TypedDocumentString(`
+    query GetAccountVerification {
+  accountVerification {
+    ...AccountVerificationDefaultFields
+  }
+}
+    fragment AccountVerificationDefaultFields on AccountVerification {
+  verified
+  method
+  verifiedAt
+  cardBrand
+  cardLast4
+  onHold
+  lastRefusal
+  lastRefusalMessage
+  lastRefusalAt
+}`) as unknown as TypedDocumentString<GetAccountVerificationQuery, GetAccountVerificationQueryVariables>;
 export const GetAnalyticsInfraServiceInstancesHealthDocument = /*#__PURE__*/ new TypedDocumentString(`
     query GetAnalyticsInfraServiceInstancesHealth($serviceId: String) {
   analytics {

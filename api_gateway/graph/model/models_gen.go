@@ -348,6 +348,26 @@ type APIUsageEdge struct {
 	Node   *periscopepb.APIUsageRecord `json:"node"`
 }
 
+// A tenant's trust level. An unverified account ingests, and its owner previews
+// its streams; public playback, restreaming, pull sources and the full free tier
+// start once it is verified by a saved card (no charge), any payment or top-up,
+// or a platform operator.
+type AccountVerification struct {
+	Verified bool `json:"verified"`
+	// How the account was verified: card, payment, paid_tier or operator. Empty while unverified.
+	Method     string     `json:"method"`
+	VerifiedAt *time.Time `json:"verifiedAt,omitempty"`
+	CardBrand  string     `json:"cardBrand"`
+	CardLast4  string     `json:"cardLast4"`
+	// True when a platform operator holds the account unverified; a card or payment does not verify it.
+	OnHold bool `json:"onHold"`
+	// Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused.
+	LastRefusal string `json:"lastRefusal"`
+	// The customer-facing text for lastRefusal. Empty when none was refused.
+	LastRefusalMessage string     `json:"lastRefusalMessage"`
+	LastRefusalAt      *time.Time `json:"lastRefusalAt,omitempty"`
+}
+
 type ApplyMediaCapacityConsentInput struct {
 	ClusterID              string   `json:"clusterId"`
 	ExpectedRevision       string   `json:"expectedRevision"`
@@ -768,6 +788,12 @@ type CardTopupResult struct {
 	Currency string `json:"currency"`
 	// EUR amount the top-up credits, locked at the ECB rate when the checkout was created.
 	Conversion *purserpb.FxConversion `json:"conversion,omitempty"`
+}
+
+// A Stripe Checkout session that saves a card without charging it.
+type CardVerificationCheckout struct {
+	CheckoutURL string `json:"checkoutUrl"`
+	SessionID   string `json:"sessionId"`
 }
 
 // Result of a postpaid tier change. appliedTier identifies a committed upgrade.

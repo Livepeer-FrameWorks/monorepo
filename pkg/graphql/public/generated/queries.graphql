@@ -2,6 +2,12 @@
 # Default operations: one per public root field and per argument-taking field below Query or on a Node type;
 # hand-written operations in queries/, mutations/, and subscriptions/ replace them.
 
+query GetAccountVerification {
+  accountVerification {
+    ...AccountVerificationDefaultFields
+  }
+}
+
 query GetAnalyticsInfraServiceInstancesHealth(
   $serviceId: String
 ) {

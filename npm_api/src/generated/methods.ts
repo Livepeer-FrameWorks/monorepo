@@ -53,6 +53,7 @@ export function getSdk(client: FrameWorksClient, options: { subscriptions?: Subs
   disconnectIngest: (...args: OperationArguments<documents.DisconnectIngestMutationVariables>) => client.request(documents.DisconnectIngestDocument, ...args),
   enablePrepaidUsage: (...args: OperationArguments<documents.EnablePrepaidUsageMutationVariables>) => client.request(documents.EnablePrepaidUsageDocument, ...args),
   enableWebhookEndpoint: (...args: OperationArguments<documents.EnableWebhookEndpointMutationVariables>) => client.request(documents.EnableWebhookEndpointDocument, ...args),
+  getAccountVerification: (...args: OperationArguments<documents.GetAccountVerificationQueryVariables>) => client.request(documents.GetAccountVerificationDocument, ...args),
   getAnalyticsInfraServiceInstancesHealth: (...args: OperationArguments<documents.GetAnalyticsInfraServiceInstancesHealthQueryVariables>) => client.request(documents.GetAnalyticsInfraServiceInstancesHealthDocument, ...args),
   getApiUsageConnection: (...args: OperationArguments<documents.GetApiUsageConnectionQueryVariables>) => client.request(documents.GetApiUsageConnectionDocument, ...args),
   getArtifactEventsConnection: (...args: OperationArguments<documents.GetArtifactEventsConnectionQueryVariables>) => client.request(documents.GetArtifactEventsConnectionDocument, ...args),
@@ -281,6 +282,7 @@ export function getSdk(client: FrameWorksClient, options: { subscriptions?: Subs
    if (!options.subscriptions) throw new TypeError("getSdk: provide a subscription client");
    return options.subscriptions.subscribe(documents.SkipperChatDocument, args[0]);
   },
+  startCardVerification: (...args: OperationArguments<documents.StartCardVerificationMutationVariables>) => client.request(documents.StartCardVerificationDocument, ...args),
   startDVR: (...args: OperationArguments<documents.StartDVRMutationVariables>) => client.request(documents.StartDVRDocument, ...args),
   stopDVR: (...args: OperationArguments<documents.StopDVRMutationVariables>) => client.request(documents.StopDVRDocument, ...args),
   submitX402Payment: (...args: OperationArguments<documents.SubmitX402PaymentMutationVariables>) => client.request(documents.SubmitX402PaymentDocument, ...args),

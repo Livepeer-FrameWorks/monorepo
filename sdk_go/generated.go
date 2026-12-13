@@ -1073,6 +1073,58 @@ func (v *AcceptClusterInviteResponse) __premarshalJSON() (*__premarshalAcceptClu
 	return &retval, nil
 }
 
+// AccountVerificationDefaultFields includes the GraphQL fields of AccountVerification requested by the fragment AccountVerificationDefaultFields.
+// The GraphQL type's documentation follows.
+//
+// A tenant's trust level. An unverified account ingests, and its owner previews
+// its streams; public playback, restreaming, pull sources and the full free tier
+// start once it is verified by a saved card (no charge), any payment or top-up,
+// or a platform operator.
+type AccountVerificationDefaultFields struct {
+	Verified bool `json:"verified"`
+	// How the account was verified: card, payment, paid_tier or operator. Empty while unverified.
+	Method     string     `json:"method"`
+	VerifiedAt *time.Time `json:"verifiedAt"`
+	CardBrand  string     `json:"cardBrand"`
+	CardLast4  string     `json:"cardLast4"`
+	// True when a platform operator holds the account unverified; a card or payment does not verify it.
+	OnHold bool `json:"onHold"`
+	// Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused.
+	LastRefusal string `json:"lastRefusal"`
+	// The customer-facing text for lastRefusal. Empty when none was refused.
+	LastRefusalMessage string     `json:"lastRefusalMessage"`
+	LastRefusalAt      *time.Time `json:"lastRefusalAt"`
+}
+
+// GetVerified returns AccountVerificationDefaultFields.Verified, and is useful for accessing the field via an interface.
+func (v *AccountVerificationDefaultFields) GetVerified() bool { return v.Verified }
+
+// GetMethod returns AccountVerificationDefaultFields.Method, and is useful for accessing the field via an interface.
+func (v *AccountVerificationDefaultFields) GetMethod() string { return v.Method }
+
+// GetVerifiedAt returns AccountVerificationDefaultFields.VerifiedAt, and is useful for accessing the field via an interface.
+func (v *AccountVerificationDefaultFields) GetVerifiedAt() *time.Time { return v.VerifiedAt }
+
+// GetCardBrand returns AccountVerificationDefaultFields.CardBrand, and is useful for accessing the field via an interface.
+func (v *AccountVerificationDefaultFields) GetCardBrand() string { return v.CardBrand }
+
+// GetCardLast4 returns AccountVerificationDefaultFields.CardLast4, and is useful for accessing the field via an interface.
+func (v *AccountVerificationDefaultFields) GetCardLast4() string { return v.CardLast4 }
+
+// GetOnHold returns AccountVerificationDefaultFields.OnHold, and is useful for accessing the field via an interface.
+func (v *AccountVerificationDefaultFields) GetOnHold() bool { return v.OnHold }
+
+// GetLastRefusal returns AccountVerificationDefaultFields.LastRefusal, and is useful for accessing the field via an interface.
+func (v *AccountVerificationDefaultFields) GetLastRefusal() string { return v.LastRefusal }
+
+// GetLastRefusalMessage returns AccountVerificationDefaultFields.LastRefusalMessage, and is useful for accessing the field via an interface.
+func (v *AccountVerificationDefaultFields) GetLastRefusalMessage() string {
+	return v.LastRefusalMessage
+}
+
+// GetLastRefusalAt returns AccountVerificationDefaultFields.LastRefusalAt, and is useful for accessing the field via an interface.
+func (v *AccountVerificationDefaultFields) GetLastRefusalAt() *time.Time { return v.LastRefusalAt }
+
 // AcknowledgeIncidentAcknowledgeIncident includes the requested fields of the GraphQL type Incident.
 type AcknowledgeIncidentAcknowledgeIncident struct {
 	Typename              *string `json:"__typename"`
@@ -9930,6 +9982,21 @@ func (v *CardTopupResultDefaultFieldsConversionCurrencyConversion) GetSource() s
 func (v *CardTopupResultDefaultFieldsConversionCurrencyConversion) GetReferenceDate() string {
 	return v.ReferenceDate
 }
+
+// CardVerificationCheckoutDefaultFields includes the GraphQL fields of CardVerificationCheckout requested by the fragment CardVerificationCheckoutDefaultFields.
+// The GraphQL type's documentation follows.
+//
+// A Stripe Checkout session that saves a card without charging it.
+type CardVerificationCheckoutDefaultFields struct {
+	CheckoutUrl string `json:"checkoutUrl"`
+	SessionId   string `json:"sessionId"`
+}
+
+// GetCheckoutUrl returns CardVerificationCheckoutDefaultFields.CheckoutUrl, and is useful for accessing the field via an interface.
+func (v *CardVerificationCheckoutDefaultFields) GetCheckoutUrl() string { return v.CheckoutUrl }
+
+// GetSessionId returns CardVerificationCheckoutDefaultFields.SessionId, and is useful for accessing the field via an interface.
+func (v *CardVerificationCheckoutDefaultFields) GetSessionId() string { return v.SessionId }
 
 // ChangeBillingTierChangeBillingTierAuthError includes the requested fields of the GraphQL type AuthError.
 type ChangeBillingTierChangeBillingTierAuthError struct {
@@ -31982,6 +32049,141 @@ func (v *GeographicDistributionDefaultFieldsViewersByCountryCountryTimeSeries) G
 // GetViewerCount returns GeographicDistributionDefaultFieldsViewersByCountryCountryTimeSeries.ViewerCount, and is useful for accessing the field via an interface.
 func (v *GeographicDistributionDefaultFieldsViewersByCountryCountryTimeSeries) GetViewerCount() int {
 	return v.ViewerCount
+}
+
+// GetAccountVerificationAccountVerification includes the requested fields of the GraphQL type AccountVerification.
+// The GraphQL type's documentation follows.
+//
+// A tenant's trust level. An unverified account ingests, and its owner previews
+// its streams; public playback, restreaming, pull sources and the full free tier
+// start once it is verified by a saved card (no charge), any payment or top-up,
+// or a platform operator.
+type GetAccountVerificationAccountVerification struct {
+	AccountVerificationDefaultFields `json:"-"`
+}
+
+// GetVerified returns GetAccountVerificationAccountVerification.Verified, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationAccountVerification) GetVerified() bool {
+	return v.AccountVerificationDefaultFields.Verified
+}
+
+// GetMethod returns GetAccountVerificationAccountVerification.Method, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationAccountVerification) GetMethod() string {
+	return v.AccountVerificationDefaultFields.Method
+}
+
+// GetVerifiedAt returns GetAccountVerificationAccountVerification.VerifiedAt, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationAccountVerification) GetVerifiedAt() *time.Time {
+	return v.AccountVerificationDefaultFields.VerifiedAt
+}
+
+// GetCardBrand returns GetAccountVerificationAccountVerification.CardBrand, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationAccountVerification) GetCardBrand() string {
+	return v.AccountVerificationDefaultFields.CardBrand
+}
+
+// GetCardLast4 returns GetAccountVerificationAccountVerification.CardLast4, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationAccountVerification) GetCardLast4() string {
+	return v.AccountVerificationDefaultFields.CardLast4
+}
+
+// GetOnHold returns GetAccountVerificationAccountVerification.OnHold, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationAccountVerification) GetOnHold() bool {
+	return v.AccountVerificationDefaultFields.OnHold
+}
+
+// GetLastRefusal returns GetAccountVerificationAccountVerification.LastRefusal, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationAccountVerification) GetLastRefusal() string {
+	return v.AccountVerificationDefaultFields.LastRefusal
+}
+
+// GetLastRefusalMessage returns GetAccountVerificationAccountVerification.LastRefusalMessage, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationAccountVerification) GetLastRefusalMessage() string {
+	return v.AccountVerificationDefaultFields.LastRefusalMessage
+}
+
+// GetLastRefusalAt returns GetAccountVerificationAccountVerification.LastRefusalAt, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationAccountVerification) GetLastRefusalAt() *time.Time {
+	return v.AccountVerificationDefaultFields.LastRefusalAt
+}
+
+func (v *GetAccountVerificationAccountVerification) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*GetAccountVerificationAccountVerification
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.GetAccountVerificationAccountVerification = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.AccountVerificationDefaultFields)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalGetAccountVerificationAccountVerification struct {
+	Verified bool `json:"verified"`
+
+	Method string `json:"method"`
+
+	VerifiedAt *time.Time `json:"verifiedAt"`
+
+	CardBrand string `json:"cardBrand"`
+
+	CardLast4 string `json:"cardLast4"`
+
+	OnHold bool `json:"onHold"`
+
+	LastRefusal string `json:"lastRefusal"`
+
+	LastRefusalMessage string `json:"lastRefusalMessage"`
+
+	LastRefusalAt *time.Time `json:"lastRefusalAt"`
+}
+
+func (v *GetAccountVerificationAccountVerification) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *GetAccountVerificationAccountVerification) __premarshalJSON() (*__premarshalGetAccountVerificationAccountVerification, error) {
+	var retval __premarshalGetAccountVerificationAccountVerification
+
+	retval.Verified = v.AccountVerificationDefaultFields.Verified
+	retval.Method = v.AccountVerificationDefaultFields.Method
+	retval.VerifiedAt = v.AccountVerificationDefaultFields.VerifiedAt
+	retval.CardBrand = v.AccountVerificationDefaultFields.CardBrand
+	retval.CardLast4 = v.AccountVerificationDefaultFields.CardLast4
+	retval.OnHold = v.AccountVerificationDefaultFields.OnHold
+	retval.LastRefusal = v.AccountVerificationDefaultFields.LastRefusal
+	retval.LastRefusalMessage = v.AccountVerificationDefaultFields.LastRefusalMessage
+	retval.LastRefusalAt = v.AccountVerificationDefaultFields.LastRefusalAt
+	return &retval, nil
+}
+
+// GetAccountVerificationResponse is returned by GetAccountVerification on success.
+type GetAccountVerificationResponse struct {
+	// The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off.
+	AccountVerification GetAccountVerificationAccountVerification `json:"accountVerification"`
+}
+
+// GetAccountVerification returns GetAccountVerificationResponse.AccountVerification, and is useful for accessing the field via an interface.
+func (v *GetAccountVerificationResponse) GetAccountVerification() GetAccountVerificationAccountVerification {
+	return v.AccountVerification
 }
 
 // GetAnalyticsInfraServiceInstancesHealthAnalytics includes the requested fields of the GraphQL type Analytics.
@@ -106791,6 +106993,84 @@ var AllSourceLocationMode = []SourceLocationMode{
 	SourceLocationModeCustom,
 }
 
+// StartCardVerificationResponse is returned by StartCardVerification on success.
+type StartCardVerificationResponse struct {
+	// Start verifying the account by saving a card in Stripe Checkout. Nothing is
+	// charged. successUrl and cancelUrl are root-relative paths or absolute URLs on
+	// the web application; they default to the verification page.
+	StartCardVerification StartCardVerificationStartCardVerificationCardVerificationCheckout `json:"startCardVerification"`
+}
+
+// GetStartCardVerification returns StartCardVerificationResponse.StartCardVerification, and is useful for accessing the field via an interface.
+func (v *StartCardVerificationResponse) GetStartCardVerification() StartCardVerificationStartCardVerificationCardVerificationCheckout {
+	return v.StartCardVerification
+}
+
+// StartCardVerificationStartCardVerificationCardVerificationCheckout includes the requested fields of the GraphQL type CardVerificationCheckout.
+// The GraphQL type's documentation follows.
+//
+// A Stripe Checkout session that saves a card without charging it.
+type StartCardVerificationStartCardVerificationCardVerificationCheckout struct {
+	CardVerificationCheckoutDefaultFields `json:"-"`
+}
+
+// GetCheckoutUrl returns StartCardVerificationStartCardVerificationCardVerificationCheckout.CheckoutUrl, and is useful for accessing the field via an interface.
+func (v *StartCardVerificationStartCardVerificationCardVerificationCheckout) GetCheckoutUrl() string {
+	return v.CardVerificationCheckoutDefaultFields.CheckoutUrl
+}
+
+// GetSessionId returns StartCardVerificationStartCardVerificationCardVerificationCheckout.SessionId, and is useful for accessing the field via an interface.
+func (v *StartCardVerificationStartCardVerificationCardVerificationCheckout) GetSessionId() string {
+	return v.CardVerificationCheckoutDefaultFields.SessionId
+}
+
+func (v *StartCardVerificationStartCardVerificationCardVerificationCheckout) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*StartCardVerificationStartCardVerificationCardVerificationCheckout
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.StartCardVerificationStartCardVerificationCardVerificationCheckout = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.CardVerificationCheckoutDefaultFields)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalStartCardVerificationStartCardVerificationCardVerificationCheckout struct {
+	CheckoutUrl string `json:"checkoutUrl"`
+
+	SessionId string `json:"sessionId"`
+}
+
+func (v *StartCardVerificationStartCardVerificationCardVerificationCheckout) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *StartCardVerificationStartCardVerificationCardVerificationCheckout) __premarshalJSON() (*__premarshalStartCardVerificationStartCardVerificationCardVerificationCheckout, error) {
+	var retval __premarshalStartCardVerificationStartCardVerificationCardVerificationCheckout
+
+	retval.CheckoutUrl = v.CardVerificationCheckoutDefaultFields.CheckoutUrl
+	retval.SessionId = v.CardVerificationCheckoutDefaultFields.SessionId
+	return &retval, nil
+}
+
 // StartDVRResponse is returned by StartDVR on success.
 type StartDVRResponse struct {
 	// Start DVR recording for a live stream.
@@ -137891,6 +138171,18 @@ type __SkipperChatInput struct {
 // GetInput returns __SkipperChatInput.Input, and is useful for accessing the field via an interface.
 func (v *__SkipperChatInput) GetInput() SkipperChatInput { return v.Input }
 
+// __StartCardVerificationInput is used internally by genqlient
+type __StartCardVerificationInput struct {
+	SuccessUrl *string `json:"successUrl"`
+	CancelUrl  *string `json:"cancelUrl"`
+}
+
+// GetSuccessUrl returns __StartCardVerificationInput.SuccessUrl, and is useful for accessing the field via an interface.
+func (v *__StartCardVerificationInput) GetSuccessUrl() *string { return v.SuccessUrl }
+
+// GetCancelUrl returns __StartCardVerificationInput.CancelUrl, and is useful for accessing the field via an interface.
+func (v *__StartCardVerificationInput) GetCancelUrl() *string { return v.CancelUrl }
+
 // __StartDVRInput is used internally by genqlient
 type __StartDVRInput struct {
 	StreamId string `json:"streamId"`
@@ -141295,6 +141587,50 @@ func EnableWebhookEndpoint(
 	}
 
 	data_ = &EnableWebhookEndpointResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
+// The query executed by GetAccountVerification.
+const GetAccountVerification_Operation = `
+query GetAccountVerification {
+	accountVerification {
+		... AccountVerificationDefaultFields
+	}
+}
+fragment AccountVerificationDefaultFields on AccountVerification {
+	verified
+	method
+	verifiedAt
+	cardBrand
+	cardLast4
+	onHold
+	lastRefusal
+	lastRefusalMessage
+	lastRefusalAt
+}
+`
+
+// GetAccountVerification executes the corresponding GraphQL operation.
+//
+// The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off.
+func GetAccountVerification(
+	ctx_ context.Context,
+	client_ graphql.Client,
+) (data_ *GetAccountVerificationResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "GetAccountVerification",
+		Query:  GetAccountVerification_Operation,
+	}
+
+	data_ = &GetAccountVerificationResponse{}
 	resp_ := &graphql.Response{Data: data_}
 
 	err_ = client_.MakeRequest(
@@ -159811,6 +160147,51 @@ func SubscribeSkipperChat(ctx context.Context, sc *SubscriptionClient, input Ski
 	return Subscribe[SkipperChatResponse](ctx, sc, "SkipperChat", SkipperChat_Operation, &__SkipperChatInput{
 		Input: input,
 	})
+}
+
+// The mutation executed by StartCardVerification.
+const StartCardVerification_Operation = `
+mutation StartCardVerification ($successUrl: String, $cancelUrl: String) {
+	startCardVerification(successUrl: $successUrl, cancelUrl: $cancelUrl) {
+		... CardVerificationCheckoutDefaultFields
+	}
+}
+fragment CardVerificationCheckoutDefaultFields on CardVerificationCheckout {
+	checkoutUrl
+	sessionId
+}
+`
+
+// StartCardVerification executes the corresponding GraphQL operation.
+//
+// Start verifying the account by saving a card in Stripe Checkout. Nothing is
+// charged. successUrl and cancelUrl are root-relative paths or absolute URLs on
+// the web application; they default to the verification page.
+func StartCardVerification(
+	ctx_ context.Context,
+	client_ graphql.Client,
+	successUrl *string,
+	cancelUrl *string,
+) (data_ *StartCardVerificationResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "StartCardVerification",
+		Query:  StartCardVerification_Operation,
+		Variables: &__StartCardVerificationInput{
+			SuccessUrl: successUrl,
+			CancelUrl:  cancelUrl,
+		},
+	}
+
+	data_ = &StartCardVerificationResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
 }
 
 // The mutation executed by StartDVR.
