@@ -3125,14 +3125,14 @@ func deleteDVRRecording(dm *DVRManager, logger logging.Logger, req *ipcpb.DVRDel
 	confirmed, awaitingAbsence := dm.confirmDVRPushStopped(dvrHash)
 	if !confirmed {
 		if awaitingAbsence {
-			dm.redriveDeferredDelete(dvrHash, func() { deleteDVRRecording(dm, logger, req, send) })
+			dm.rerunWhenAbsenceCanCount(absenceRerunDelete, dvrHash, func() { deleteDVRRecording(dm, logger, req, send) })
 			logger.WithField("dvr_hash", dvrHash).Info("DVR delete deferred until the recording's push absence converges")
 			return
 		}
 		logger.WithField("dvr_hash", dvrHash).Warn("DVR delete deferred: recording stop not confirmed; will retry")
 		return
 	}
-	dm.settleDeferredDelete(dvrHash)
+	dm.settleAbsenceRerun(absenceRerunDelete, dvrHash)
 
 	// Use the registered delete handler
 	if deleteDVRFn == nil {

@@ -212,13 +212,13 @@ type DVRManager struct {
 	uploadsMu       sync.Mutex
 	uploadsInFlight map[string]struct{}
 
-	// deferredDeletes holds the DVR deletes deferred while their push absence
-	// converges, each with the token of its one scheduled re-observation.
-	// Guarded by mutex.
-	deferredDeletes     map[string]uint64
-	deferredDeleteToken uint64
+	// absenceReruns holds the DVR deletes and recovered stops deferred while
+	// their push absence converges, each with the token of its one scheduled
+	// re-observation. Guarded by mutex.
+	absenceReruns     map[absenceRerunKey]uint64
+	absenceRerunToken uint64
 
-	// afterFn schedules a deferred delete's next observation (nil = time.AfterFunc).
+	// afterFn schedules a deferred action's next observation (nil = time.AfterFunc).
 	afterFn func(time.Duration, func())
 
 	// monitorStop ends every monitorJob goroutine once closed; monitors counts
@@ -388,23 +388,37 @@ func (dm *DVRManager) nextAbsenceObservationLocked(dvrHash string, now time.Time
 	return 0
 }
 
-// redriveDeferredDelete re-runs a delete deferred while its push absence
-// converges at the moment its next observation can count, so the delete
+// absenceRerunKey names one deferred action on one recording, so a deferred
+// delete and a deferred stop of the same hash each keep their own re-run.
+type absenceRerunKey struct {
+	action  string
+	dvrHash string
+}
+
+const (
+	absenceRerunDelete = "delete"
+	absenceRerunStop   = "stop"
+)
+
+// rerunWhenAbsenceCanCount re-runs an action deferred while its push absence
+// converges at the moment its next observation can count, so the action
 // completes as soon as the evidence converges instead of waiting for Foghorn to
-// send it again. One re-run is pending per hash; a delete command arriving
-// meanwhile observes on its own and leaves the scheduled one in place.
-func (dm *DVRManager) redriveDeferredDelete(dvrHash string, redrive func()) {
+// send the command again: Foghorn backs off its re-sends of an unacknowledged
+// stop up to an hour. One re-run is pending per action and hash; a command
+// arriving meanwhile observes on its own and leaves the scheduled one in place.
+func (dm *DVRManager) rerunWhenAbsenceCanCount(action, dvrHash string, rerun func()) {
+	key := absenceRerunKey{action: action, dvrHash: dvrHash}
 	dm.mutex.Lock()
-	if _, pending := dm.deferredDeletes[dvrHash]; pending {
+	if _, pending := dm.absenceReruns[key]; pending {
 		dm.mutex.Unlock()
 		return
 	}
-	if dm.deferredDeletes == nil {
-		dm.deferredDeletes = make(map[string]uint64)
+	if dm.absenceReruns == nil {
+		dm.absenceReruns = make(map[absenceRerunKey]uint64)
 	}
-	dm.deferredDeleteToken++
-	token := dm.deferredDeleteToken
-	dm.deferredDeletes[dvrHash] = token
+	dm.absenceRerunToken++
+	token := dm.absenceRerunToken
+	dm.absenceReruns[key] = token
 	delay := dm.nextAbsenceObservationLocked(dvrHash, dm.now())
 	after := dm.afterFn
 	dm.mutex.Unlock()
@@ -413,23 +427,23 @@ func (dm *DVRManager) redriveDeferredDelete(dvrHash string, redrive func()) {
 	}
 	after(delay, func() {
 		dm.mutex.Lock()
-		current := dm.deferredDeletes[dvrHash] == token
+		current := dm.absenceReruns[key] == token
 		if current {
-			delete(dm.deferredDeletes, dvrHash)
+			delete(dm.absenceReruns, key)
 		}
 		dm.mutex.Unlock()
 		if current {
-			redrive()
+			rerun()
 		}
 	})
 }
 
-// settleDeferredDelete drops a pending re-run once a delete of dvrHash has
-// confirmed its push stopped, so the re-run does not start a new observation
-// round for files that are already gone.
-func (dm *DVRManager) settleDeferredDelete(dvrHash string) {
+// settleAbsenceRerun drops a pending re-run once the action on dvrHash has
+// completed, so the re-run does not start a new observation round for a
+// recording that is already deleted or reported stopped.
+func (dm *DVRManager) settleAbsenceRerun(action, dvrHash string) {
 	dm.mutex.Lock()
-	delete(dm.deferredDeletes, dvrHash)
+	delete(dm.absenceReruns, absenceRerunKey{action: action, dvrHash: dvrHash})
 	dm.mutex.Unlock()
 }
 
@@ -1864,6 +1878,7 @@ func (dm *DVRManager) stopRecording(dvrHash string, sendFunc func(*ipcpb.Control
 	// without holding the manager lock across the control-stream write. A lost
 	// DVRStopped is backstopped by Foghorn's stop_pending obligation, which re-sends
 	// DVRStop (then handled via stopRecoveredRecording) until the ack lands.
+	dm.settleAbsenceRerun(absenceRerunStop, dvrHash)
 	dm.sendCompletion(job, "completed", "")
 
 	job.Logger.Info("DVR recording job stopped")
@@ -1940,10 +1955,18 @@ func (dm *DVRManager) stopRecoveredRecording(dvrHash string, sendFunc func(*ipcp
 			// Push ABSENT from a successful list is NOT proof of absence — an accepted push can
 			// be momentarily unlisted. Accumulate bounded evidence (repeated absence over a real
 			// grace + no segment/byte progress) and complete ONLY once it converges. Until then
-			// defer: emit no terminal report, so Foghorn's durable stop_pending obligation
-			// re-sends DVRStop and re-drives this — each re-send is one observation.
+			// defer: emit no terminal report, and re-run this stop when the next observation can
+			// count. Foghorn's durable stop_pending obligation keeps re-sending DVRStop as the
+			// backstop for a re-run lost to a Helmsman restart.
 			fp, readOK := dvrFingerprint(outputDir)
 			if !dm.observeAbsenceConverged(dvrHash, fp, readOK) {
+				if readOK {
+					dm.rerunWhenAbsenceCanCount(absenceRerunStop, dvrHash, func() {
+						if err := dm.StopRecordingWithSender(dvrHash, sendFunc); err != nil {
+							dm.logger.WithError(err).WithField("dvr_hash", dvrHash).Warn("Recovered DVR stop: re-observation failed; the stop obligation re-drives it")
+						}
+					})
+				}
 				dm.logger.WithField("dvr_hash", dvrHash).Info("Recovered DVR stop: push absent from list but absence not yet converged; deferring completion")
 				return nil
 			}
@@ -1959,6 +1982,7 @@ func (dm *DVRManager) stopRecoveredRecording(dvrHash string, sendFunc func(*ipcp
 		// Foghorn may have rebound since; naming it would fence the report as a previous writer's.
 		job.SourceRuntimeName, job.handoff = "", nil
 	}
+	dm.settleAbsenceRerun(absenceRerunStop, dvrHash)
 	dm.sendCompletion(job, "completed", "")
 	return nil
 }

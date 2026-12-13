@@ -449,6 +449,62 @@ func TestStopRecoveredRecording_StopsLivePushBeforeCompletion(t *testing.T) {
 	}
 }
 
+// A recovered stop deferred because the recording's push is absent but its
+// absence has not converged completes on Helmsman as soon as the evidence
+// converges: each deferral schedules the next observation at the moment it can
+// count. Foghorn's re-sends of an unacknowledged stop back off up to an hour,
+// so waiting for them to supply the observations held the obligation for
+// minutes to hours after the node returned.
+func TestStopRecoveredRecording_CompletesWhenAbsenceConverges(t *testing.T) {
+	clearConn()
+	storagePath := t.TempDir()
+	appconfigtest.Setenv(t, "HELMSMAN_STORAGE_LOCAL_PATH", storagePath)
+	dvrHash := "hash-recovered-absent"
+	seedOnDiskDVR(t, storagePath, "stream-1", dvrHash)
+
+	now := time.Unix(3_000_000, 0)
+	start := now
+	type scheduled struct {
+		delay time.Duration
+		fn    func()
+	}
+	var queue []scheduled
+	dm := &DVRManager{
+		logger: logging.NewLogger(), jobs: make(map[string]*DVRJob), storagePath: storagePath,
+		mistClient: &fakeMistClient{}, // empty PushList: the recording's push is absent
+		nowFn:      func() time.Time { return now },
+		afterFn:    func(d time.Duration, f func()) { queue = append(queue, scheduled{d, f}) },
+	}
+	var sent []*ipcpb.ControlMessage
+	if err := dm.StopRecordingWithSender(dvrHash, func(m *ipcpb.ControlMessage) { sent = append(sent, m) }); err != nil {
+		t.Fatalf("StopRecordingWithSender: %v", err)
+	}
+	if len(sent) != 0 {
+		t.Fatalf("first absent observation must defer, got %d messages", len(sent))
+	}
+	for steps := 0; len(sent) == 0; steps++ {
+		if len(queue) != 1 {
+			t.Fatalf("after %s the deferred stop has %d scheduled re-observations, want 1 (it would wait for Foghorn to re-send it)", now.Sub(start), len(queue))
+		}
+		if steps > dvrAbsenceThreshold+2 {
+			t.Fatalf("deferred stop did not converge after %d re-observations", steps)
+		}
+		next := queue[0]
+		queue = queue[1:]
+		now = now.Add(next.delay)
+		next.fn()
+	}
+	if elapsed := now.Sub(start); elapsed != dvrAbsenceGrace {
+		t.Fatalf("deferred stop completed after %s, want exactly the %s absence grace", elapsed, dvrAbsenceGrace)
+	}
+	if len(queue) != 0 {
+		t.Fatalf("a completed stop left %d re-observations scheduled", len(queue))
+	}
+	if len(sent) != 1 || sent[0].GetDvrStopped().GetStatus() != "completed" || sent[0].GetDvrStopped().GetDvrHash() != dvrHash {
+		t.Fatalf("want one DVRStopped{completed} for %s, got %v", dvrHash, sent)
+	}
+}
+
 // If the recovery stop cannot list pushes, it must NOT report completion (a live
 // writer may remain); the durable stop obligation re-drives it.
 func TestStopRecoveredRecording_ListFailureEmitsNoCompletion(t *testing.T) {
