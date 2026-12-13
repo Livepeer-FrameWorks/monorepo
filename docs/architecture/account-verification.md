@@ -13,8 +13,10 @@ pirated or abusive streams to an audience, without charging honest users.
 | Payment  | Database triggers in Purser verify the tenant on a settled top-up, a confirmed invoice payment, or a paid tier (`purser.verify_tenant_from_payment`).                                                                                                                                                                                               |
 | Operator | `frameworks admin tenants verify <tenant-id> --reason` and `unverify` call Purser `AdminSetTenantVerification`. Unverifying sets `operator_hold`: no card or payment verifies the tenant again until an operator does.                                                                                                                              |
 
-`DuplicateCardChecker` refuses a card whose fingerprint already verifies another tenant, and the
-customer sees "This card already verifies another free account. Upgrade this account or contact
+`VerifyByCard` takes a transaction advisory lock on the card fingerprint before any check, so two
+tenants verifying the same card at the same moment are serialized: the second reads the first's
+committed claim. `DuplicateCardChecker` refuses a card whose fingerprint already verifies another
+tenant, and the customer sees "This card already verifies another free account. Upgrade this account or contact
 support." The message never names the other account. Fingerprints stay recorded after suspension,
 closure and an operator unverify. `BlocklistChecker` asks Commodore's platform blocklist
 (`IsBlocked`, type `card_fingerprint`) about every card; a blocked card is refused with the same
@@ -23,7 +25,12 @@ records `blocked_card`. Without a blocklist answer the attempt fails and the web
 Further checks implement `FingerprintChecker` and are passed to `verification.New`.
 
 Every change and refused attempt is appended to `purser.tenant_verification_events` with its actor
-and reason, and enqueues a media authority refresh so the media plane picks up the new level.
+and reason, and enqueues a media authority refresh so the media plane picks up the new level. The
+trust level is part of the tenant authority's dependents digest, so Commodore also recompiles every
+media object of the tenant. A live stream's sealed secret carries its push targets and pull source
+only while the tenant is verified, so verifying changes the secret and publishes a new object
+version; the cell's apply of it re-arms the live publisher's restreams, and the next viewer resolves
+the pull source, without a republish.
 
 At the v0.3.19 upgrade, the data migration `purser_tenant_verification_classification_v0_3_19`
 verifies every tenant with a settled payment or a paid tier and leaves every other free tenant
@@ -35,15 +42,26 @@ Purser owns the trust level. It reaches the media plane through the existing adm
 Purser admission and billing status carry `account_unverified`, Quartermaster `ValidateTenant`
 passes it on, Commodore's stream key validation, stream context and the signed media authority
 (`TenantAuthority.account_unverified`) carry it, and Foghorn reads it from local authority or the
-connected billing cache. Every wire carries the negative-sense field, so a producer that predates it
-reads as verified.
+connected billing cache.
+
+Foghorn keeps the trust level in three places. A ready local tenant authority is stored in Foghorn's
+database and answers until its validity ends. The connected billing cache holds Purser's answer in
+memory for 10 minutes, served stale for 5 more while a refresh fails. `foghorn.tenant_trust_levels`
+keeps the last level any billing read returned for each tenant and survives restarts. When billing
+cannot be read, viewer admission holds the tenant to that remembered level, and a tenant whose level
+was never observed to owner preview only. A verified tenant that was seen once therefore keeps public
+playback through a Purser outage and a Foghorn restart, as far as the other billing checks admit it.
+The abuse evaluator reports a tenant whose billing cannot be read as unknown, never as unverified.
+When Commodore cannot read Purser for a running stream's restream targets or pull source, the trust
+level of the tenant's current signed media authority decides, and a tenant without one is treated
+as unverified.
 
 | Surface          | Unverified tenant                                                                                                                                                                                                                                                                                                                 |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ingest           | Admitted.                                                                                                                                                                                                                                                                                                                         |
 | Playback         | Only with an owner preview token. Foghorn refuses others with `STREAM_NOT_PUBLIC`, reason `tenant_unverified`, on gRPC and HTTP resolve, `PLAY_REWRITE` and `USER_NEW`. The playback grant blocks new edge-local sessions, and Purser caps the tenant's concurrent viewers at 3 so a leaked preview URL cannot serve an audience. |
-| Restream targets | Commodore refuses creating or enabling them with `ACCOUNT_VERIFICATION_REQUIRED`. Stream key validation, authority reconciliation and local ingest leave the target set empty.                                                                                                                                                    |
-| Pull sources     | Commodore refuses creating or enabling them; stream context admission and Foghorn's source decision refuse resolving them.                                                                                                                                                                                                        |
+| Restream targets | Commodore refuses creating or enabling them with `ACCOUNT_VERIFICATION_REQUIRED`. The signed live-stream secret carries no push target. Stream key validation, authority reconciliation and local ingest leave the target set empty.                                                                                              |
+| Pull sources     | Commodore refuses creating or enabling them, and the signed live-stream secret carries the source as disabled without its address. Stream context admission and Foghorn's source decision refuse resolving them.                                                                                                                  |
 | Abuse rules      | Foghorn's abuse evaluator reads the trust level through the trigger processor; an unverified tenant with an audience matches `young_account_audience`.                                                                                                                                                                            |
 
 ### Owner preview tokens
@@ -68,14 +86,22 @@ of an unverified tenant is refused.
 - Email: the sign-up email explains preview and verification; Purser sends one reminder a day after
   sign-up to an unverified tenant that has ingested (`reminder_sent_at`).
 
+## Rollout
+
+Every wire carries the negative-sense field `account_unverified`, so a producer that predates
+v0.3.19 leaves it unset and its tenants read as verified: Purser admission and billing status,
+Quartermaster `ValidateTenant`, and Commodore's stream key validation, stream context and media
+authority. A Foghorn that predates v0.3.19 does not read the field and holds no tenant to owner
+preview. Media authorities signed before Commodore runs v0.3.19 carry no trust level until they are
+recompiled; the classification data migration enqueues a refresh for every unverified tenant.
+
+This fail-open window opens when the first v0.3.19 service starts and ends when Purser,
+Quartermaster, Commodore and every Foghorn run v0.3.19 and the classification's refreshes are
+delivered. From the moment Commodore runs v0.3.19, the live-stream secrets it signs for an unverified
+tenant carry no push target or pull source, so a Foghorn that predates v0.3.19 cannot restream or
+pull for that tenant; it can still admit its public playback until it is upgraded.
+
 ## Limits
 
-- Two tenants verifying with the same card at the same moment can both pass the duplicate check; the
-  audit records both fingerprints for review.
-- With Purser unreachable, connected Foghorn uses its cached billing status. With no cached status
-  and no local authority it cannot tell the trust level and admits playback, as its other billing
-  checks do; the abuse evaluator reports such a tenant as unknown, never as unverified.
-- A tenant that becomes verified gets its restream targets back on its next publish or authority
-  reconciliation, not mid-session.
-- Media object authority secrets still list push targets; Foghorn filters them for unverified
-  tenants.
+- A cell without a seal key for live-stream secrets keeps a live publisher's restream set when the
+  tenant becomes verified; the restreams start on its next publish.
