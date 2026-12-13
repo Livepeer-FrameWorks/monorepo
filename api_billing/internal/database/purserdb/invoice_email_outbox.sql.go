@@ -20,15 +20,17 @@ FROM purser.invoice_email_outbox
 WHERE sent_at IS NULL
   AND next_attempt_at <= NOW()
   AND (claimed_at IS NULL
-       OR claimed_at < NOW() - ($1::bigint * interval '1 millisecond'))
+       OR (leased_until > claimed_at AND leased_until <= NOW())
+       OR (COALESCE(leased_until <= claimed_at, TRUE)
+           AND claimed_at < NOW() - ($1::bigint * interval '1 millisecond')))
 ORDER BY next_attempt_at, created_at
 LIMIT $2::integer
 FOR UPDATE SKIP LOCKED
 `
 
 type ClaimInvoiceEmailCandidatesParams struct {
-	LeaseMilliseconds int64 `db:"lease_milliseconds" json:"lease_milliseconds"`
-	BatchSize         int32 `db:"batch_size" json:"batch_size"`
+	PreRenewalLeaseMilliseconds int64 `db:"pre_renewal_lease_milliseconds" json:"pre_renewal_lease_milliseconds"`
+	BatchSize                   int32 `db:"batch_size" json:"batch_size"`
 }
 
 type ClaimInvoiceEmailCandidatesRow struct {
@@ -42,7 +44,7 @@ type ClaimInvoiceEmailCandidatesRow struct {
 }
 
 func (q *Queries) ClaimInvoiceEmailCandidates(ctx context.Context, arg ClaimInvoiceEmailCandidatesParams) ([]ClaimInvoiceEmailCandidatesRow, error) {
-	rows, err := q.db.QueryContext(ctx, claimInvoiceEmailCandidates, arg.LeaseMilliseconds, arg.BatchSize)
+	rows, err := q.db.QueryContext(ctx, claimInvoiceEmailCandidates, arg.PreRenewalLeaseMilliseconds, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}
@@ -329,18 +331,25 @@ func (q *Queries) GetOverdueInvoiceReminder(ctx context.Context, arg GetOverdueI
 
 const leaseInvoiceEmail = `-- name: LeaseInvoiceEmail :execrows
 UPDATE purser.invoice_email_outbox
-SET claimed_at = NOW(), lease_token = $1, updated_at = NOW()
-WHERE id = $2 AND tenant_id = $3
+SET claimed_at = NOW(), leased_until = NOW() + ($1::bigint * interval '1 millisecond'),
+    lease_token = $2, updated_at = NOW()
+WHERE id = $3 AND tenant_id = $4
 `
 
 type LeaseInvoiceEmailParams struct {
-	LeaseToken uuid.NullUUID `db:"lease_token" json:"lease_token"`
-	ID         uuid.UUID     `db:"id" json:"id"`
-	TenantID   uuid.UUID     `db:"tenant_id" json:"tenant_id"`
+	LeaseMilliseconds int64         `db:"lease_milliseconds" json:"lease_milliseconds"`
+	LeaseToken        uuid.NullUUID `db:"lease_token" json:"lease_token"`
+	ID                uuid.UUID     `db:"id" json:"id"`
+	TenantID          uuid.UUID     `db:"tenant_id" json:"tenant_id"`
 }
 
 func (q *Queries) LeaseInvoiceEmail(ctx context.Context, arg LeaseInvoiceEmailParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, leaseInvoiceEmail, arg.LeaseToken, arg.ID, arg.TenantID)
+	result, err := q.db.ExecContext(ctx, leaseInvoiceEmail,
+		arg.LeaseMilliseconds,
+		arg.LeaseToken,
+		arg.ID,
+		arg.TenantID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -416,23 +425,29 @@ func (q *Queries) ListInvoiceEmailLineItems(ctx context.Context, arg ListInvoice
 
 const renewInvoiceEmailLease = `-- name: RenewInvoiceEmailLease :execrows
 UPDATE purser.invoice_email_outbox
-SET claimed_at = NOW(), updated_at = NOW()
-WHERE id = $1::text::uuid
-  AND tenant_id = $2::text::uuid
-  AND lease_token = $3::text::uuid
+SET claimed_at = NOW(), leased_until = NOW() + ($1::bigint * interval '1 millisecond'), updated_at = NOW()
+WHERE id = $2::text::uuid
+  AND tenant_id = $3::text::uuid
+  AND lease_token = $4::text::uuid
   AND sent_at IS NULL
 `
 
 type RenewInvoiceEmailLeaseParams struct {
-	ID         string `db:"id" json:"id"`
-	TenantID   string `db:"tenant_id" json:"tenant_id"`
-	LeaseToken string `db:"lease_token" json:"lease_token"`
+	LeaseMilliseconds int64  `db:"lease_milliseconds" json:"lease_milliseconds"`
+	ID                string `db:"id" json:"id"`
+	TenantID          string `db:"tenant_id" json:"tenant_id"`
+	LeaseToken        string `db:"lease_token" json:"lease_token"`
 }
 
 // Extends the lease of an unsent row the token still owns while its worker
 // sends the batch.
 func (q *Queries) RenewInvoiceEmailLease(ctx context.Context, arg RenewInvoiceEmailLeaseParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renewInvoiceEmailLease, arg.ID, arg.TenantID, arg.LeaseToken)
+	result, err := q.db.ExecContext(ctx, renewInvoiceEmailLease,
+		arg.LeaseMilliseconds,
+		arg.ID,
+		arg.TenantID,
+		arg.LeaseToken,
+	)
 	if err != nil {
 		return 0, err
 	}

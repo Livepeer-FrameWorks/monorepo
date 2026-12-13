@@ -77,15 +77,17 @@ FROM purser.provider_webhook_inbox
 WHERE next_attempt_at <= NOW()
   AND (status IN ('pending', 'failed')
        OR (status = 'processing'
-           AND claimed_at < NOW() - ($1::bigint * interval '1 millisecond')))
+           AND ((leased_until > claimed_at AND leased_until <= NOW())
+                OR (COALESCE(leased_until <= claimed_at, TRUE)
+                    AND claimed_at < NOW() - ($1::bigint * interval '1 millisecond')))))
 ORDER BY next_attempt_at, created_at
 LIMIT $2::integer
 FOR UPDATE SKIP LOCKED
 `
 
 type ClaimProviderWebhooksParams struct {
-	LeaseMilliseconds int64 `db:"lease_milliseconds" json:"lease_milliseconds"`
-	BatchSize         int32 `db:"batch_size" json:"batch_size"`
+	PreRenewalLeaseMilliseconds int64 `db:"pre_renewal_lease_milliseconds" json:"pre_renewal_lease_milliseconds"`
+	BatchSize                   int32 `db:"batch_size" json:"batch_size"`
 }
 
 type ClaimProviderWebhooksRow struct {
@@ -99,7 +101,7 @@ type ClaimProviderWebhooksRow struct {
 }
 
 func (q *Queries) ClaimProviderWebhooks(ctx context.Context, arg ClaimProviderWebhooksParams) ([]ClaimProviderWebhooksRow, error) {
-	rows, err := q.db.QueryContext(ctx, claimProviderWebhooks, arg.LeaseMilliseconds, arg.BatchSize)
+	rows, err := q.db.QueryContext(ctx, claimProviderWebhooks, arg.PreRenewalLeaseMilliseconds, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}
@@ -377,18 +379,18 @@ func (q *Queries) InsertProviderWebhookRetryAudit(ctx context.Context, arg Inser
 
 const listCheckoutRecovery = `-- name: ListCheckoutRecovery :many
 WITH selected AS (
-    (SELECT inbox.id, inbox.provider, inbox.tenant_id, inbox.provider_payment_id, inbox.event_key, inbox.headers, inbox.raw_payload, inbox.status, inbox.attempts, inbox.wait_attempts, inbox.unresolved_since, inbox.next_attempt_at, inbox.claimed_at, inbox.lease_token, inbox.wake_requested, inbox.last_error, inbox.last_error_code, inbox.processed_at, inbox.created_at, inbox.updated_at FROM purser.provider_webhook_inbox inbox
+    (SELECT inbox.id, inbox.provider, inbox.tenant_id, inbox.provider_payment_id, inbox.event_key, inbox.headers, inbox.raw_payload, inbox.status, inbox.attempts, inbox.wait_attempts, inbox.unresolved_since, inbox.next_attempt_at, inbox.claimed_at, inbox.lease_token, inbox.wake_requested, inbox.last_error, inbox.last_error_code, inbox.processed_at, inbox.created_at, inbox.updated_at, inbox.leased_until FROM purser.provider_webhook_inbox inbox
      WHERE inbox.status <> 'processed' AND $3::text = ''
      ORDER BY inbox.created_at, inbox.id
      LIMIT ($2::bigint + $1::bigint))
     UNION ALL
-    (SELECT inbox.id, inbox.provider, inbox.tenant_id, inbox.provider_payment_id, inbox.event_key, inbox.headers, inbox.raw_payload, inbox.status, inbox.attempts, inbox.wait_attempts, inbox.unresolved_since, inbox.next_attempt_at, inbox.claimed_at, inbox.lease_token, inbox.wake_requested, inbox.last_error, inbox.last_error_code, inbox.processed_at, inbox.created_at, inbox.updated_at FROM purser.provider_webhook_inbox inbox
+    (SELECT inbox.id, inbox.provider, inbox.tenant_id, inbox.provider_payment_id, inbox.event_key, inbox.headers, inbox.raw_payload, inbox.status, inbox.attempts, inbox.wait_attempts, inbox.unresolved_since, inbox.next_attempt_at, inbox.claimed_at, inbox.lease_token, inbox.wake_requested, inbox.last_error, inbox.last_error_code, inbox.processed_at, inbox.created_at, inbox.updated_at, inbox.leased_until FROM purser.provider_webhook_inbox inbox
      WHERE inbox.status <> 'processed' AND $3::text <> ''
        AND COALESCE(inbox.tenant_id::text, inbox.headers->>'tenant_id') = $3::text
      ORDER BY inbox.created_at, inbox.id
      LIMIT ($2::bigint + $1::bigint))
 ), page AS MATERIALIZED (
-    SELECT selected.id, selected.provider, selected.tenant_id, selected.provider_payment_id, selected.event_key, selected.headers, selected.raw_payload, selected.status, selected.attempts, selected.wait_attempts, selected.unresolved_since, selected.next_attempt_at, selected.claimed_at, selected.lease_token, selected.wake_requested, selected.last_error, selected.last_error_code, selected.processed_at, selected.created_at, selected.updated_at,
+    SELECT selected.id, selected.provider, selected.tenant_id, selected.provider_payment_id, selected.event_key, selected.headers, selected.raw_payload, selected.status, selected.attempts, selected.wait_attempts, selected.unresolved_since, selected.next_attempt_at, selected.claimed_at, selected.lease_token, selected.wake_requested, selected.last_error, selected.last_error_code, selected.processed_at, selected.created_at, selected.updated_at, selected.leased_until,
            CASE WHEN selected.provider IN ('checkout_recovery', 'checkout_delivery_review', 'tier_upgrade')
                 THEN convert_from(selected.raw_payload, 'UTF8')::jsonb END AS internal_payload
     FROM selected
@@ -651,17 +653,19 @@ func (q *Queries) ListCheckoutRecoveryAudit(ctx context.Context, arg ListCheckou
 const markProviderWebhookProcessing = `-- name: MarkProviderWebhookProcessing :exec
 UPDATE purser.provider_webhook_inbox
 SET status = 'processing', claimed_at = NOW(), wake_requested = FALSE,
-    lease_token = $1::text::uuid, updated_at = NOW()
-WHERE id = $2
+    leased_until = NOW() + ($1::bigint * interval '1 millisecond'),
+    lease_token = $2::text::uuid, updated_at = NOW()
+WHERE id = $3
 `
 
 type MarkProviderWebhookProcessingParams struct {
-	LeaseToken string    `db:"lease_token" json:"lease_token"`
-	ID         uuid.UUID `db:"id" json:"id"`
+	LeaseMilliseconds int64     `db:"lease_milliseconds" json:"lease_milliseconds"`
+	LeaseToken        string    `db:"lease_token" json:"lease_token"`
+	ID                uuid.UUID `db:"id" json:"id"`
 }
 
 func (q *Queries) MarkProviderWebhookProcessing(ctx context.Context, arg MarkProviderWebhookProcessingParams) error {
-	_, err := q.db.ExecContext(ctx, markProviderWebhookProcessing, arg.LeaseToken, arg.ID)
+	_, err := q.db.ExecContext(ctx, markProviderWebhookProcessing, arg.LeaseMilliseconds, arg.LeaseToken, arg.ID)
 	return err
 }
 
@@ -785,21 +789,22 @@ func (q *Queries) RecordPolledSettlementConflict(ctx context.Context, arg Record
 
 const renewProviderWebhookLease = `-- name: RenewProviderWebhookLease :execrows
 UPDATE purser.provider_webhook_inbox
-SET claimed_at = NOW(), updated_at = NOW()
-WHERE id = $1
+SET claimed_at = NOW(), leased_until = NOW() + ($1::bigint * interval '1 millisecond'), updated_at = NOW()
+WHERE id = $2
   AND status = 'processing'
-  AND lease_token::text = $2::text
+  AND lease_token::text = $3::text
 `
 
 type RenewProviderWebhookLeaseParams struct {
-	ID         uuid.UUID `db:"id" json:"id"`
-	LeaseToken string    `db:"lease_token" json:"lease_token"`
+	LeaseMilliseconds int64     `db:"lease_milliseconds" json:"lease_milliseconds"`
+	ID                uuid.UUID `db:"id" json:"id"`
+	LeaseToken        string    `db:"lease_token" json:"lease_token"`
 }
 
 // Extends the lease of an item the token still owns while its worker
 // reconciles it.
 func (q *Queries) RenewProviderWebhookLease(ctx context.Context, arg RenewProviderWebhookLeaseParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, renewProviderWebhookLease, arg.ID, arg.LeaseToken)
+	result, err := q.db.ExecContext(ctx, renewProviderWebhookLease, arg.LeaseMilliseconds, arg.ID, arg.LeaseToken)
 	if err != nil {
 		return 0, err
 	}

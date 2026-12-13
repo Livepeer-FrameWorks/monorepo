@@ -43,8 +43,8 @@ func TestInvoiceEmailOutboxRenewLeaseIsTokenFenced(t *testing.T) {
 	const token = "96000000-0000-4000-8000-000000000001"
 
 	renew := `UPDATE purser\.invoice_email_outbox\s+SET claimed_at = NOW\(\).*lease_token = .*sent_at IS NULL`
-	mock.ExpectExec(renew).WithArgs(invoiceEmailOutboxID, invoiceEmailTenantID, token).WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(renew).WithArgs(invoiceEmailOutboxID, invoiceEmailTenantID, token).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(renew).WithArgs(time.Minute.Milliseconds(), invoiceEmailOutboxID, invoiceEmailTenantID, token).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(renew).WithArgs(time.Minute.Milliseconds(), invoiceEmailOutboxID, invoiceEmailTenantID, token).WillReturnResult(sqlmock.NewResult(0, 0))
 	if held, err := store.RenewLease(context.Background(), claimID, token, time.Minute); err != nil || !held {
 		t.Fatalf("renew held=%v err=%v, want held", held, err)
 	}
@@ -157,12 +157,12 @@ func TestInvoiceEmailOutboxClaimLeasesRowsForHorizontalWorkers(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM purser\.invoice_email_outbox[\s\S]+FOR UPDATE SKIP LOCKED`).
-		WithArgs(int64(120000), 10).
+		WithArgs(invoiceEmailPreRenewalLease.Milliseconds(), 10).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "invoice_id", "tenant_id", "recipient", "notification_type", "reminder_stage", "attempts",
 		}).AddRow(invoiceEmailOutboxID, invoiceEmailInvoiceID, invoiceEmailTenantID, "billing@example.com", "overdue_reminder", 7, 2))
-	mock.ExpectExec(`UPDATE purser\.invoice_email_outbox[\s\S]+WHERE id = \$2 AND tenant_id = \$3`).
-		WithArgs(sqlmock.AnyArg(), invoiceEmailOutboxID, invoiceEmailTenantID).
+	mock.ExpectExec(`UPDATE purser\.invoice_email_outbox[\s\S]+leased_until = NOW\(\) \+ \(\$1[\s\S]+WHERE id = \$3 AND tenant_id = \$4`).
+		WithArgs((2 * time.Minute).Milliseconds(), sqlmock.AnyArg(), invoiceEmailOutboxID, invoiceEmailTenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

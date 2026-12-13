@@ -78,6 +78,13 @@ func parseInvoiceEmailClaimID(claimID string) (tenantID, id string, err error) {
 	return parts[0], parts[1], nil
 }
 
+// invoiceEmailPreRenewalLease is the lease a Purser replica that does not
+// renew its claims holds an invoice email for, measured from claimed_at. Its
+// claims carry no lease end after claimed_at, and the claim query keeps them
+// for this long so a rolling upgrade does not send an email such a replica may
+// still be sending.
+const invoiceEmailPreRenewalLease = 20 * time.Minute
+
 func (s *invoiceEmailOutboxStore) ClaimBatch(ctx context.Context, batchSize int, lease time.Duration) (claims []outbox.Claim[invoiceEmailPayload], err error) {
 	if s.db == nil {
 		return nil, errors.New("claim invoice emails: nil database")
@@ -85,8 +92,8 @@ func (s *invoiceEmailOutboxStore) ClaimBatch(ctx context.Context, batchSize int,
 	txErr := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		queries := purserdb.New(tx)
 		candidates, err := queries.ClaimInvoiceEmailCandidates(ctx, purserdb.ClaimInvoiceEmailCandidatesParams{
-			LeaseMilliseconds: lease.Milliseconds(),
-			BatchSize:         int32(batchSize),
+			PreRenewalLeaseMilliseconds: invoiceEmailPreRenewalLease.Milliseconds(),
+			BatchSize:                   int32(batchSize),
 		})
 		if err != nil {
 			return fmt.Errorf("select invoice email outbox: %w", err)
@@ -96,9 +103,10 @@ func (s *invoiceEmailOutboxStore) ClaimBatch(ctx context.Context, batchSize int,
 		for _, candidate := range candidates {
 			leaseToken := uuid.New()
 			affected, leaseErr := queries.LeaseInvoiceEmail(ctx, purserdb.LeaseInvoiceEmailParams{
-				LeaseToken: uuid.NullUUID{UUID: leaseToken, Valid: true},
-				ID:         candidate.ID,
-				TenantID:   candidate.TenantID,
+				LeaseMilliseconds: lease.Milliseconds(),
+				LeaseToken:        uuid.NullUUID{UUID: leaseToken, Valid: true},
+				ID:                candidate.ID,
+				TenantID:          candidate.TenantID,
 			})
 			if leaseErr != nil {
 				return fmt.Errorf("lease invoice email outbox: %w", leaseErr)
@@ -127,16 +135,15 @@ func (s *invoiceEmailOutboxStore) ClaimBatch(ctx context.Context, batchSize int,
 	return claims, nil
 }
 
-// RenewLease restarts the lease of an unsent row the token still owns. The
-// claim query measures the lease from claimed_at, so the duration is not
-// stored.
-func (s *invoiceEmailOutboxStore) RenewLease(ctx context.Context, claimID, leaseToken string, _ time.Duration) (bool, error) {
+// RenewLease moves the lease end of an unsent row the token still owns to
+// lease from now.
+func (s *invoiceEmailOutboxStore) RenewLease(ctx context.Context, claimID, leaseToken string, lease time.Duration) (bool, error) {
 	tenantID, id, err := parseInvoiceEmailClaimID(claimID)
 	if err != nil {
 		return false, err
 	}
 	affected, err := purserdb.New(s.db).RenewInvoiceEmailLease(ctx, purserdb.RenewInvoiceEmailLeaseParams{
-		ID: id, TenantID: tenantID, LeaseToken: leaseToken,
+		LeaseMilliseconds: lease.Milliseconds(), ID: id, TenantID: tenantID, LeaseToken: leaseToken,
 	})
 	if err != nil {
 		return false, fmt.Errorf("renew invoice email lease: %w", err)

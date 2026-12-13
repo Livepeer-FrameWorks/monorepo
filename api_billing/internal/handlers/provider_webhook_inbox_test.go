@@ -25,11 +25,11 @@ func TestProviderWebhookInboxClaimUsesTokenFence(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`FROM purser\.provider_webhook_inbox[\s\S]+FOR UPDATE SKIP LOCKED`).
-		WithArgs(int64(120000), 10).
+		WithArgs(providerWebhookPreRenewalLease.Milliseconds(), 10).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "provider", "headers", "raw_payload", "attempts", "created_at", "event_key"}).
 			AddRow(inboxID, "stripe", []byte(`{"Stripe-Signature":"sig"}`), []byte(`{"id":"evt_1"}`), 2, time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC), "evt_1"))
-	mock.ExpectExec(`UPDATE purser\.provider_webhook_inbox[\s\S]+status = 'processing'`).
-		WithArgs(sqlmock.AnyArg(), inboxID).
+	mock.ExpectExec(`UPDATE purser\.provider_webhook_inbox[\s\S]+status = 'processing'[\s\S]+leased_until = NOW\(\) \+ \(\$1`).
+		WithArgs((2 * time.Minute).Milliseconds(), sqlmock.AnyArg(), inboxID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -86,9 +86,9 @@ func TestProviderWebhookInboxRenewLeaseIsTokenFenced(t *testing.T) {
 	}
 	defer db.Close()
 
-	renew := `UPDATE purser\.provider_webhook_inbox\s+SET claimed_at = NOW\(\)[\s\S]+status = 'processing'[\s\S]+lease_token::text = \$2`
-	mock.ExpectExec(renew).WithArgs(inboxID, "lease-1").WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(renew).WithArgs(inboxID, "lease-1").WillReturnResult(sqlmock.NewResult(0, 0))
+	renew := `UPDATE purser\.provider_webhook_inbox\s+SET claimed_at = NOW\(\)[\s\S]+status = 'processing'[\s\S]+lease_token::text = \$3`
+	mock.ExpectExec(renew).WithArgs(time.Minute.Milliseconds(), inboxID, "lease-1").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(renew).WithArgs(time.Minute.Milliseconds(), inboxID, "lease-1").WillReturnResult(sqlmock.NewResult(0, 0))
 	store := &providerWebhookInboxStore{db: db}
 	if held, err := store.RenewLease(context.Background(), inboxID, "lease-1", time.Minute); err != nil || !held {
 		t.Fatalf("renew held=%v err=%v, want held", held, err)
@@ -158,8 +158,8 @@ func TestProviderInboxClaimsOneBoundedDispatchPerLease(t *testing.T) {
 	m.ExpectBegin()
 
 	const inboxID = "00000000-0000-0000-0000-000000000001"
-	m.ExpectQuery("ClaimProviderWebhooks").WithArgs(int64(60000), 1).WillReturnRows(sqlmock.NewRows([]string{"id", "provider", "headers", "raw_payload", "attempts", "created_at", "event_key"}).AddRow(inboxID, "checkout_recovery", []byte(`{}`), []byte(`{"checkout_reservation_id":"intent","tenant_id":"tenant"}`), 0, time.Now(), "checkout-expiry:intent"))
-	m.ExpectExec("MarkProviderWebhookProcessing").WithArgs(sqlmock.AnyArg(), inboxID).WillReturnResult(sqlmock.NewResult(0, 1))
+	m.ExpectQuery("ClaimProviderWebhooks").WithArgs(providerWebhookPreRenewalLease.Milliseconds(), 1).WillReturnRows(sqlmock.NewRows([]string{"id", "provider", "headers", "raw_payload", "attempts", "created_at", "event_key"}).AddRow(inboxID, "checkout_recovery", []byte(`{}`), []byte(`{"checkout_reservation_id":"intent","tenant_id":"tenant"}`), 0, time.Now(), "checkout-expiry:intent"))
+	m.ExpectExec("MarkProviderWebhookProcessing").WithArgs(time.Minute.Milliseconds(), sqlmock.AnyArg(), inboxID).WillReturnResult(sqlmock.NewResult(0, 1))
 	m.ExpectCommit()
 	m.ExpectBegin()
 	expectProviderSubscriptionLock(m, "tenant")
@@ -171,7 +171,7 @@ func TestProviderInboxClaimsOneBoundedDispatchPerLease(t *testing.T) {
 	m.ExpectCommit()
 	m.ExpectExec("CompleteProviderWebhook").WithArgs(inboxID, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 	m.ExpectBegin()
-	m.ExpectQuery("ClaimProviderWebhooks").WithArgs(int64(60000), 1).WillReturnRows(sqlmock.NewRows([]string{"id", "provider", "headers", "raw_payload", "attempts", "created_at", "event_key"}))
+	m.ExpectQuery("ClaimProviderWebhooks").WithArgs(providerWebhookPreRenewalLease.Milliseconds(), 1).WillReturnRows(sqlmock.NewRows([]string{"id", "provider", "headers", "raw_payload", "attempts", "created_at", "event_key"}))
 	m.ExpectCommit()
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

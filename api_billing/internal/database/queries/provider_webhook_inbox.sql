@@ -10,7 +10,9 @@ FROM purser.provider_webhook_inbox
 WHERE next_attempt_at <= NOW()
   AND (status IN ('pending', 'failed')
        OR (status = 'processing'
-           AND claimed_at < NOW() - (sqlc.arg(lease_milliseconds)::bigint * interval '1 millisecond')))
+           AND ((leased_until > claimed_at AND leased_until <= NOW())
+                OR (COALESCE(leased_until <= claimed_at, TRUE)
+                    AND claimed_at < NOW() - (sqlc.arg(pre_renewal_lease_milliseconds)::bigint * interval '1 millisecond')))))
 ORDER BY next_attempt_at, created_at
 LIMIT sqlc.arg(batch_size)::integer
 FOR UPDATE SKIP LOCKED;
@@ -18,6 +20,7 @@ FOR UPDATE SKIP LOCKED;
 -- name: MarkProviderWebhookProcessing :exec
 UPDATE purser.provider_webhook_inbox
 SET status = 'processing', claimed_at = NOW(), wake_requested = FALSE,
+    leased_until = NOW() + (sqlc.arg(lease_milliseconds)::bigint * interval '1 millisecond'),
     lease_token = sqlc.arg(lease_token)::text::uuid, updated_at = NOW()
 WHERE id = sqlc.arg(id);
 
@@ -25,7 +28,7 @@ WHERE id = sqlc.arg(id);
 -- Extends the lease of an item the token still owns while its worker
 -- reconciles it.
 UPDATE purser.provider_webhook_inbox
-SET claimed_at = NOW(), updated_at = NOW()
+SET claimed_at = NOW(), leased_until = NOW() + (sqlc.arg(lease_milliseconds)::bigint * interval '1 millisecond'), updated_at = NOW()
 WHERE id = sqlc.arg(id)
   AND status = 'processing'
   AND lease_token::text = sqlc.arg(lease_token)::text;

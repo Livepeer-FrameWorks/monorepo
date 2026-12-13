@@ -65,6 +65,13 @@ func providerWebhookHeaders(headers map[string]string) map[string]string {
 
 func webhookInboxClaimID(id string) string { return id }
 
+// providerWebhookPreRenewalLease is the lease a Purser replica that does not
+// renew its claims holds a provider webhook for, measured from claimed_at. Its
+// claims carry no lease end after claimed_at, and the claim query keeps them
+// for this long so a rolling upgrade does not reconcile a webhook such a
+// replica may still be reconciling.
+const providerWebhookPreRenewalLease = 2 * time.Minute
+
 func (s *providerWebhookInboxStore) ClaimBatch(ctx context.Context, batchSize int, lease time.Duration) (claims []outbox.Claim[providerWebhookPayload], err error) {
 	if s.db == nil {
 		return nil, errors.New("claim provider webhooks: nil database")
@@ -72,8 +79,8 @@ func (s *providerWebhookInboxStore) ClaimBatch(ctx context.Context, batchSize in
 	txErr := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		queries := purserdb.New(tx)
 		candidates, err := queries.ClaimProviderWebhooks(ctx, purserdb.ClaimProviderWebhooksParams{
-			LeaseMilliseconds: lease.Milliseconds(),
-			BatchSize:         int32(batchSize),
+			PreRenewalLeaseMilliseconds: providerWebhookPreRenewalLease.Milliseconds(),
+			BatchSize:                   int32(batchSize),
 		})
 		if err != nil {
 			return fmt.Errorf("select provider webhook inbox: %w", err)
@@ -83,8 +90,9 @@ func (s *providerWebhookInboxStore) ClaimBatch(ctx context.Context, batchSize in
 		for _, item := range candidates {
 			leaseToken := uuid.NewString()
 			if err := queries.MarkProviderWebhookProcessing(ctx, purserdb.MarkProviderWebhookProcessingParams{
-				LeaseToken: leaseToken,
-				ID:         item.ID,
+				LeaseMilliseconds: lease.Milliseconds(),
+				LeaseToken:        leaseToken,
+				ID:                item.ID,
 			}); err != nil {
 				return err
 			}
@@ -105,16 +113,15 @@ func (s *providerWebhookInboxStore) ClaimBatch(ctx context.Context, batchSize in
 	return claims, nil
 }
 
-// RenewLease restarts the lease of an item the token still owns while it is
-// processed. The claim query measures the lease from claimed_at, so the
-// duration is not stored.
-func (s *providerWebhookInboxStore) RenewLease(ctx context.Context, id, leaseToken string, _ time.Duration) (bool, error) {
+// RenewLease moves the lease end of an item the token still owns to lease
+// from now while it is processed.
+func (s *providerWebhookInboxStore) RenewLease(ctx context.Context, id, leaseToken string, lease time.Duration) (bool, error) {
 	inboxID, err := uuid.Parse(id)
 	if err != nil {
 		return false, fmt.Errorf("renew provider webhook lease: invalid id %q: %w", id, err)
 	}
 	affected, err := purserdb.New(s.db).RenewProviderWebhookLease(ctx, purserdb.RenewProviderWebhookLeaseParams{
-		ID: inboxID, LeaseToken: leaseToken,
+		LeaseMilliseconds: lease.Milliseconds(), ID: inboxID, LeaseToken: leaseToken,
 	})
 	if err != nil {
 		return false, fmt.Errorf("renew provider webhook lease: %w", err)
