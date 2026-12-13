@@ -3,6 +3,9 @@ package grpcutil
 import (
 	"bytes"
 	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"net"
 	"os"
@@ -158,10 +161,51 @@ func checkServerSource(t *testing.T, root string, allowed map[string]bool, path 
 	if calls(src, "grpc.KeepaliveParams(") || calls(src, "grpc.KeepaliveEnforcementPolicy(") {
 		t.Errorf("%s sets its own server keepalive option; grpcutil.NewServer owns it", rel)
 	}
-	if calls(src, "grpc.NewClient(") && !clientKeepaliveExempt[rel] && !usesClientKeepalive(src) {
-		t.Errorf("%s dials gRPC without a shared client keepalive; a peer that vanishes without closing its sockets keeps every RPC on that connection hanging until TCP gives up", rel)
+	if calls(src, "grpc.NewClient(") && !clientKeepaliveExempt[rel] {
+		lines, scanErr := dialsWithoutClientKeepalive(rel, src)
+		if scanErr != nil {
+			t.Errorf("%s: %v", rel, scanErr)
+		}
+		for _, line := range lines {
+			t.Errorf("%s:%d dials gRPC without a shared client keepalive; a peer that vanishes without closing its sockets keeps every RPC on that connection hanging until TCP gives up", rel, line)
+		}
 	}
 	return nil
+}
+
+// dialsWithoutClientKeepalive returns the lines of src's grpc.NewClient calls
+// whose enclosing top-level function applies no shared client keepalive. Dial
+// options are built next to the dial, often into a slice the call spreads, so
+// the function body is the unit the keepalive must appear in.
+func dialsWithoutClientKeepalive(name string, src []byte) ([]int, error) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, name, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, err
+	}
+	var lines []int
+	for _, decl := range file.Decls {
+		start, end := fset.Position(decl.Pos()).Offset, fset.Position(decl.End()).Offset
+		body := src[start:end]
+		if usesClientKeepalive(body) {
+			continue
+		}
+		ast.Inspect(decl, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "NewClient" {
+				return true
+			}
+			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "grpc" {
+				lines = append(lines, fset.Position(call.Pos()).Line)
+			}
+			return true
+		})
+	}
+	return lines, nil
 }
 
 // clientKeepaliveExempt lists dials this scan cannot see a keepalive on. The
@@ -185,6 +229,43 @@ func usesClientKeepalive(src []byte) bool {
 		}
 	}
 	return false
+}
+
+// One file can dial twice, and a keepalive on one dial does not cover the
+// other: the scan judges each grpc.NewClient call by the function that makes
+// it.
+func TestKeepaliveScanJudgesEachDial(t *testing.T) {
+	t.Parallel()
+	src := []byte(`package p
+
+import (
+	"google.golang.org/grpc"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+)
+
+func withKeepalive(target string) (*grpc.ClientConn, error) {
+	return grpc.NewClient(target, grpcutil.ReplicaClientKeepalive())
+}
+
+func withoutKeepalive(target string) (*grpc.ClientConn, error) {
+	opts := []grpc.DialOption{grpc.WithAuthority("x")}
+	return grpc.NewClient(target, opts...)
+}
+
+func viaClosure(target string) (*grpc.ClientConn, error) {
+	opts := []grpc.DialOption{grpcutil.ReplicaClientKeepalive()}
+	dial := func() (*grpc.ClientConn, error) { return grpc.NewClient(target, opts...) }
+	return dial()
+}
+`)
+	lines, err := dialsWithoutClientKeepalive("p.go", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0] != 15 {
+		t.Fatalf("dials without keepalive at lines %v, want only line 15", lines)
+	}
 }
 
 // The client keepalive also sets TCP_USER_TIMEOUT to its Timeout, which is
