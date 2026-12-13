@@ -334,3 +334,31 @@ func TestPlaybackGrantForStreamOnBillingDenial(t *testing.T) {
 		})
 	}
 }
+
+// An unverified account's grant blocks new sessions, so an edge deciding on
+// its own while Foghorn is unreachable admits no public viewer; a verified
+// account's grant does not.
+func TestPlaybackGrantForStreamBlocksNewSessionsWhileUnverified(t *testing.T) {
+	for _, unverified := range []bool{false, true} {
+		validUntil := time.Now().Add(time.Hour).Truncate(time.Second)
+		p, mock, closeDB, tenantBytes, objectBytes := localAuthorityFixture(t)
+		tenant := &mediaauthoritypb.TenantAuthority{}
+		if err := proto.Unmarshal(tenantBytes, tenant); err != nil {
+			t.Fatal(err)
+		}
+		tenant.AccountUnverified = unverified
+		marked, err := proto.MarshalOptions{Deterministic: true}.Marshal(tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expectLocalPair(mock, objectBytes, marked, validUntil, validUntil, true)
+		grant, err := p.PlaybackGrantForStream(context.Background(), "", "live+stream-internal")
+		closeDB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if grant.GetRevoked() || grant.GetNewSessionsBlocked() != unverified {
+			t.Fatalf("unverified=%v grant revoked=%v blocked=%v", unverified, grant.GetRevoked(), grant.GetNewSessionsBlocked())
+		}
+	}
+}

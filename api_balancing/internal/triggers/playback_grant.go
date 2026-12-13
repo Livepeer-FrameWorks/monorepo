@@ -165,7 +165,13 @@ func (p *Processor) PlaybackGrantForStream(ctx context.Context, nodeID string, i
 	if !p.nodeMayHoldPlaybackGrant(ctx, nodeID, local.info.TenantID, local.tenant.Authority) {
 		return nil, errPlaybackGrantNodeNotEntitled
 	}
-	return bindPlaybackGrantRuntime(ctx, nodeID, local, playbackGrantFromLocal(local, ""))
+	grant := playbackGrantFromLocal(local, "")
+	// An unverified account's sessions are owner previews, which only
+	// Foghorn can verify; the edge admits no new session on its own.
+	if local.tenant.Authority.GetAccountUnverified() {
+		grant.NewSessionsBlocked = true
+	}
+	return bindPlaybackGrantRuntime(ctx, nodeID, local, grant)
 }
 
 // errPlaybackGrantNodeNotEntitled refuses a grant to an edge whose cluster may

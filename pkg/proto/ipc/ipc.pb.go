@@ -6344,8 +6344,10 @@ type PlaybackGrant struct {
 	// sessions with Foghorn.
 	Revoked       bool   `protobuf:"varint,8,opt,name=revoked,proto3" json:"revoked,omitempty"`
 	RevokedReason string `protobuf:"bytes,9,opt,name=revoked_reason,json=revokedReason,proto3" json:"revoked_reason,omitempty"`
-	// The tenant's prepaid balance is spent. Running sessions keep playing on
-	// this grant; Helmsman refuses every new session it would decide locally.
+	// The tenant's prepaid balance is spent, or its account is unverified so
+	// its sessions are owner previews only Foghorn verifies. Running sessions
+	// keep playing on this grant; Helmsman refuses every new session it would
+	// decide locally.
 	NewSessionsBlocked bool `protobuf:"varint,10,opt,name=new_sessions_blocked,json=newSessionsBlocked,proto3" json:"new_sessions_blocked,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
