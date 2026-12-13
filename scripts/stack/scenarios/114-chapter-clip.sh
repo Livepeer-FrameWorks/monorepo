@@ -12,7 +12,9 @@
 # recording's, so Mist placed every unix-time cut of it outside the chapter
 # and answered the clip's source probe 404 ("Playback start past end of
 # non-live source"). A cut of a VoD also claimed the whole file's length, so
-# its download ended short.
+# its download ended short. Chapters finalized that way are still served, so
+# the clip must be cut by media position from the chapter's recorded media
+# start, never by the MKV's own wall clock.
 . "$(dirname "$0")/../lib.sh"
 
 CHAPTER=120
@@ -102,6 +104,18 @@ chapter_source() {
     select((.reason | startswith(\"SOURCE_KIND_CHAPTER\")) and .partial == false)" "${FOGHORN_SERVICES[@]}" | grep -q .
 }
 eventually 60 "Foghorn sources the whole clip from the chapter" chapter_source
+# The job carries the chapter's recorded media start, from which Helmsman
+# places the cut in the chapter's own timeline.
+media_start_dispatched() {
+  local row
+  row=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(j.source_params->>'source_chapter_media_start_ms','') = c.actual_media_start_ms::text
+    FROM foghorn.processing_jobs j JOIN foghorn.dvr_chapters c ON c.chapter_id='$CHAPTER_ID'
+    WHERE j.artifact_hash='$CHASH' AND j.tenant_id='$STACK_TENANT_ID' AND c.actual_media_start_ms IS NOT NULL
+    ORDER BY j.created_at DESC LIMIT 1")
+  echo "    job carries the chapter media start: ${row:-no job}"
+  [ "$row" = "t" ]
+}
+eventually 60 "the clip job carries the chapter's recorded media start" media_start_dispatched
 
 clip_done() {
   local node
@@ -111,7 +125,10 @@ clip_done() {
   return 1
 }
 eventually 300 "the chapter clip reaches ready" clip_done
-no_past_end() { log_absent "$SINCE_LOG" "Playback start past end of non-live source" edge; }
+no_past_end() {
+  log_absent "$SINCE_LOG" "Playback start past end of non-live source" edge &&
+    log_absent "$SINCE_LOG" "Entire range is in the past" edge
+}
 check "Mist placed the clip's cut inside the chapter" no_past_end
 
 log "replay"
