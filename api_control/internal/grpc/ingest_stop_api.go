@@ -21,6 +21,24 @@ type ingestStopPayload struct {
 	ClaimID          string `json:"claim_id"`
 	ControlCellID    string `json:"control_cell_id"`
 	RefreshAuthority bool   `json:"refresh_authority"`
+	// Pull names an operator-blocked pull input. It has no publisher claim,
+	// so the stop goes by name to every cell that holds the stream.
+	Pull bool `json:"pull,omitempty"`
+}
+
+// enqueuePullInputStop queues the stop of a blocked pull stream's input. The
+// stop publishes the stream's denied authority first, so the input cannot be
+// started again on a cell's previous authority.
+func enqueuePullInputStop(ctx context.Context, queries *commodoredb.Queries, stream commodoredb.GetOperatorStreamByIDRow) (bool, error) {
+	payload, err := json.Marshal(ingestStopPayload{StreamID: stream.ID, InternalName: stream.InternalName, RefreshAuthority: true, Pull: true})
+	if err != nil {
+		return false, err
+	}
+	requestID := uuid.NewString()
+	if err := queries.EnqueueIngestStopObligation(ctx, commodoredb.EnqueueIngestStopObligationParams{TargetKey: "ingest_stop:" + requestID, TenantID: stream.TenantID, Reason: "requested", SourceEventID: requestID, Payload: payload}); err != nil {
+		return false, txStatus(status.Error(codes.Internal, "failed to record ingest stop"), err)
+	}
+	return true, nil
 }
 
 func enqueueIngestStop(ctx context.Context, queries *commodoredb.Queries, tenant string, target commodoredb.LockIngestStopTargetRow, refreshAuthority bool) (bool, error) {
@@ -128,6 +146,9 @@ func (s *CommodoreServer) applyIngestStopObligation(ctx context.Context, row com
 	if _, err = uuid.Parse(payload.StreamID); err != nil {
 		return parkAuthorityCompile("invalid_ingest_stop_stream", err)
 	}
+	if payload.Pull {
+		return s.applyPullInputStop(ctx, row, payload)
+	}
 	if payload.InternalName == "" || payload.ControlCellID == "" || strings.TrimSpace(payload.ClaimID) == "" || len(payload.ClaimID) > 64 {
 		return parkAuthorityCompile("incomplete_ingest_stop_payload", errors.New("ingest stop has no exact publisher binding"))
 	}
@@ -155,6 +176,37 @@ func (s *CommodoreServer) applyIngestStopObligation(ctx context.Context, row com
 		return s.settleRetiredIngestCells(ctx, row.TenantID, []string{payload.ControlCellID}, []error{stopErr}, []bool{ingestCellUnreachable(stopErr)})
 	}
 	return nil
+}
+
+// applyPullInputStop ends a blocked pull stream's input on every cell that
+// holds the stream, after its denied authority is published. A block lifted
+// before the stop ran leaves the input running.
+func (s *CommodoreServer) applyPullInputStop(ctx context.Context, row commodoredb.ClaimMediaAuthorityObligationsRow, payload ingestStopPayload) error {
+	if payload.InternalName == "" {
+		return parkAuthorityCompile("incomplete_ingest_stop_payload", errors.New("pull input stop has no stream name"))
+	}
+	stream, err := commodoredb.New(s.db).GetOperatorStreamByID(ctx, payload.StreamID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if stream.TenantID != row.TenantID || !stream.BlockedAt.Valid {
+		return nil
+	}
+	if payload.RefreshAuthority {
+		if !s.mediaAuthorityEnabled() {
+			return errors.New("media authority compiler is not configured")
+		}
+		target := commodoredb.LiveStreamMediaAuthorityTarget(payload.StreamID)
+		if err = s.withMediaAuthorityCompileFence(ctx, target.Key, func(compileCtx context.Context) error {
+			return s.compileLiveStreamAuthority(compileCtx, payload.StreamID)
+		}); err != nil {
+			return err
+		}
+	}
+	return s.stopStreamOnCells(ctx, row.TenantID, payload.StreamID, []string{payload.InternalName}, operatorBlockedRevision, nil)
 }
 
 func (s *CommodoreServer) RefreshStreamKeyAndEndIngest(ctx context.Context, request *pb.RefreshStreamKeyRequest) (*pb.RefreshStreamKeyResponse, error) {

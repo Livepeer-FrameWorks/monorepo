@@ -35,6 +35,24 @@ func (s *CommodoreServer) stopRevokedStreamIngest(ctx context.Context, tenantID,
 // only when it cannot be reached: a retired cell that answers with an error
 // still keeps the stop pending.
 func (s *CommodoreServer) stopAccountIngest(ctx context.Context, tenantID, streamID string, names []string) error {
+	var stillRevoked func(context.Context) (bool, error)
+	if streamID != "" {
+		stillRevoked = func(callCtx context.Context) (bool, error) {
+			_, readErr := commodoredb.New(s.db).GetRevokedStreamIngest(callCtx, commodoredb.GetRevokedStreamIngestParams{TenantID: tenantID, StreamID: streamID})
+			if errors.Is(readErr, sql.ErrNoRows) {
+				return false, nil
+			}
+			return readErr == nil, readErr
+		}
+	}
+	return s.stopStreamOnCells(ctx, tenantID, streamID, names, sharedauthority.ReasonAccountInactive, stillRevoked)
+}
+
+// stopStreamOnCells stops the named streams, or every stream of the tenant
+// when names is empty, on each cell that ever held the stream or the tenant.
+// still, when set, is asked again on each cell, so a stop that is no longer
+// wanted reaches no further cell.
+func (s *CommodoreServer) stopStreamOnCells(ctx context.Context, tenantID, streamID string, names []string, reason string, still func(context.Context) (bool, error)) error {
 	cells, err := commodoredb.New(s.db).ListAccountIngestCells(ctx, commodoredb.ListAccountIngestCellsParams{TenantID: tenantID, StreamID: streamID})
 	if err != nil {
 		return err
@@ -55,21 +73,21 @@ func (s *CommodoreServer) stopAccountIngest(ctx context.Context, tenantID, strea
 				return
 			}
 
-			if streamID != "" {
-				_, readErr := commodoredb.New(s.db).GetRevokedStreamIngest(callCtx, commodoredb.GetRevokedStreamIngestParams{TenantID: tenantID, StreamID: streamID})
-				if errors.Is(readErr, sql.ErrNoRows) {
-					return
-				}
+			if still != nil {
+				wanted, readErr := still(callCtx)
 				if readErr != nil {
 					failures[i] = readErr
+					return
+				}
+				if !wanted {
 					return
 				}
 			}
 			var stopErr error
 			if len(names) == 0 {
-				_, _, stopErr = client.TerminateTenantStreams(callCtx, tenantID, sharedauthority.ReasonAccountInactive)
+				_, _, stopErr = client.TerminateTenantStreams(callCtx, tenantID, reason)
 			} else {
-				_, _, stopErr = client.TerminateNamedTenantStreams(callCtx, tenantID, sharedauthority.ReasonAccountInactive, names)
+				_, _, stopErr = client.TerminateNamedTenantStreams(callCtx, tenantID, reason, names)
 			}
 			if stopErr != nil {
 				failures[i] = ingestStopCellError("stop ingest on", cell, stopErr)

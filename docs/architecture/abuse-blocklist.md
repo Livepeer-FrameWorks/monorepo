@@ -102,9 +102,17 @@ enforced at three points:
 `AdminBlockStream` then queues an ingest stop with `refresh_authority`, so the
 cells hold the denied authority before the publisher is disconnected and its
 reconnect is refused. `AdminStopStream` queues the stop without blocking, so
-the publisher may reconnect. Both act only on push streams with a claimed
-ingest. For a pull stream the block denies its authority on every cell, but
-no stop is queued for an input that is already running.
+the publisher may reconnect. For a push stream both act only on a claimed
+ingest. Blocking a pull stream queues the same durable ingest stop with
+`pull` set: once the denied authority is published, Commodore stops the
+stream by internal name on every cell that ever held it, Foghorn sends
+`stop_sessions` to the node that pulls it, and Helmsman ends the `pull+`
+input and its viewers. Mist starts a pull input only for a viewer, and the
+next viewer is refused by the denied authority, so the input stays down. A
+stop that runs after the block was lifted does nothing. `AdminStopStream`
+leaves a pull input running, because the next viewer would start it again.
+A tenant suspension reaches pull inputs through its tenant-wide stop, which
+covers every live stream of the tenant on every cell.
 Every action writes the tenant's private operator history.
 
 ## Withheld thumbnails

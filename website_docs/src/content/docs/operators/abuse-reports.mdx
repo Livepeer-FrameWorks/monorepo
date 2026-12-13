@@ -39,8 +39,9 @@ refusal. A reconnect with the same stream key is refused. `streams unblock` lift
 `streams stop` only disconnects the current publisher and leaves the stream usable. Use it when
 the stream itself is fine, for example after a one-off takedown notice the tenant has resolved.
 
-A pull stream has no publisher to disconnect. Blocking denies it on every cell; to be sure the
-input has ended, check the edge, or disable the pull source.
+Blocking a pull stream ends its running input on the edge and disconnects its viewers once the
+cells received the refusal; the next viewer is refused, so the input does not start again.
+`streams stop` does not end a pull input, because the next viewer would start it again.
 
 ## 3. Suspend the account and block its identities
 

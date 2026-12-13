@@ -401,9 +401,9 @@ func runStreamModeration(ctx context.Context, w io.Writer, client streamModerati
 	}
 	switch {
 	case response.GetIngestStopRequested():
-		ux.Success(w, "Disconnect queued for the active publisher")
+		ux.Success(w, "Disconnect queued for the active publisher or pull input")
 	case action != "unblock":
-		fmt.Fprintln(w, "No claimed push publisher to disconnect.")
+		fmt.Fprintln(w, "No claimed push publisher or pull input to disconnect.")
 	}
 	return nil
 }

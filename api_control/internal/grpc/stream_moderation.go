@@ -47,8 +47,13 @@ func resolveOperatorStream(ctx context.Context, q *commodoredb.Queries, ref stri
 
 // operatorStopIngestTx queues a stop for the stream's claimed push publisher.
 // refreshAuthority publishes the stream's authority before the stop, so a
-// blocked publisher cannot reconnect on the cell's previous authority.
+// blocked publisher cannot reconnect on the cell's previous authority. A
+// block also stops a pull input; a plain stop does not, because Mist starts
+// the input again for the next viewer.
 func operatorStopIngestTx(ctx context.Context, q *commodoredb.Queries, stream commodoredb.GetOperatorStreamByIDRow, refreshAuthority bool) (bool, error) {
+	if stream.IngestMode == "pull" && refreshAuthority {
+		return enqueuePullInputStop(ctx, q, stream)
+	}
 	if stream.IngestMode != "push" {
 		return false, nil
 	}
