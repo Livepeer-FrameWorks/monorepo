@@ -73,9 +73,11 @@ func clickHouseProbeContext(cfg ClickHouseConfig) (context.Context, context.Canc
 // connect, before it tries the next replica, and leaves keepalive at Go's
 // defaults, so a query waiting on a replica that vanished without closing the
 // socket waits out the driver's five minute read timeout. A connect attempt
-// gets 5 s per address, and an idle socket is probed like a database session
-// (clientKeepAlive), failing such a query within about 30 s.
-var clickHouseDialer = &net.Dialer{Timeout: 5 * time.Second, KeepAliveConfig: clientKeepAlive}
+// gets 5 s per address, an idle socket is probed like a database session
+// (clientKeepAlive), and a query already sent fails once the server leaves it
+// unacknowledged for clientUserTimeout (controlClientSocket), so either case
+// fails within about 30 s.
+var clickHouseDialer = &net.Dialer{Timeout: 5 * time.Second, KeepAliveConfig: clientKeepAlive, Control: controlClientSocket}
 
 func dialClickHouse(ctx context.Context, addr string) (net.Conn, error) {
 	return clickHouseDialer.DialContext(ctx, "tcp", addr)

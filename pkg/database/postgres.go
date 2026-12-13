@@ -255,9 +255,16 @@ func connConfig(rawURL string) (*pgx.ConnConfig, error) {
 	for key, value := range serverSocketParams {
 		pgxConfig.RuntimeParams[key] = value
 	}
-	dialer := &net.Dialer{Timeout: pgxConfig.ConnectTimeout, KeepAliveConfig: clientKeepAlive}
-	pgxConfig.DialFunc = dialer.DialContext
+	pgxConfig.DialFunc = postgresDialer(pgxConfig.ConnectTimeout).DialContext
 	return pgxConfig, nil
+}
+
+// postgresDialer opens every database connection, bounding each connect
+// attempt by the DSN's connect_timeout. An idle session is probed by
+// clientKeepAlive and a statement the server never acknowledges fails after
+// clientUserTimeout (controlClientSocket).
+func postgresDialer(connectTimeout time.Duration) *net.Dialer {
+	return &net.Dialer{Timeout: connectTimeout, KeepAliveConfig: clientKeepAlive, Control: controlClientSocket}
 }
 
 // serverSocketParams are startup parameters that set the server backend's own
