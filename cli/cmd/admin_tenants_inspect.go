@@ -257,7 +257,8 @@ API usage by operation and API token metadata, viewer and egress totals,
 clip/DVR/VOD totals, and the private operator history.
 
 --check adds findings from a fixed rule table: URLs on private, loopback,
-link-local or tunnel hosts, non-network source schemes, unusual protocols,
+link-local or tunnel hosts, IPTV panel or restream relay hosts, non-network
+source schemes, unusual protocols,
 streams or API tokens created right after signup, and ingest from many
 addresses. Rules only add findings; they never remove collected data.
 

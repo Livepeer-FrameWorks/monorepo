@@ -2854,7 +2854,9 @@ The report contains:
 
 `--check` adds findings from a fixed rule table: hosts on private, loopback,
 link-local, CGNAT or internal names (`private-host`), public tunnel services
-such as trycloudflare.com and ngrok (`tunnel-host`), Mist-native and exec or
+such as trycloudflare.com and ngrok (`tunnel-host`), hosts matching the IPTV
+panel and restream relay patterns Foghorn's live abuse alerts use, such as
+`xtream` or `iptv` (`restream-host`; webhooks excluded), Mist-native and exec or
 file sources (`non-network-scheme`), schemes or ingest protocols outside the
 usual set for their kind (`unusual-protocol`), three or more streams or two or
 more API tokens within an hour of signup (`burst-after-signup`), and five or
@@ -2996,7 +2998,7 @@ ingest address (`signup-shared-address`) or five sharing an ingest country
 (`signup-shared-country`), a first ingest within 10 minutes of signup
 (`quick-ingest`), publisher addresses shared by tenants (`shared-publisher`),
 the `admin tenants inspect` endpoint rules per tenant (`private-host`,
-`tunnel-host`, `non-network-scheme`, `unusual-protocol`), new tenants with 10
+`tunnel-host`, `restream-host`, `non-network-scheme`, `unusual-protocol`), new tenants with 10
 or more ingest hours, an hour of transcoding or 50 GB of egress
 (`heavy-new-tenant`), half or more of 100 or more API requests failing
 (`api-error-ratio`), 50 or more NotFound or Forbidden errors that are also a

@@ -282,8 +282,8 @@ operator over a window:
     reason, naming the tenant only when the stream key was valid
 
 --check adds findings from a fixed rule table (signup bursts and shared
-addresses, ingest right after signup, shared publishers, private, tunnel and
-exec endpoints, heavy new tenants, API error ratios, NotFound/Forbidden runs
+addresses, ingest right after signup, shared publishers, private, tunnel,
+IPTV/restream and exec endpoints, heavy new tenants, API error ratios, NotFound/Forbidden runs
 that look like ID enumeration, DVR and ingest failures, sign-in failure,
 API rejection and refused-publish bursts, node enrollments and shared
 hardware fingerprints). Rules only add findings; they never remove collected

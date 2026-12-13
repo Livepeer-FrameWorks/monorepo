@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/abuse"
 )
 
 // inspectFinding is one rule match against collected data. Findings only
@@ -72,6 +74,7 @@ var inspectExpectedIngestProtocols = []string{"rtmp", "srt", "whip", "mkv"}
 var inspectRules = []inspectRule{
 	{ID: "private-host", Eval: ruleInspectPrivateHost},
 	{ID: "tunnel-host", Eval: ruleInspectTunnelHost},
+	{ID: "restream-host", Eval: ruleInspectRestreamHost},
 	{ID: "non-network-scheme", Eval: ruleInspectNonNetworkScheme},
 	{ID: "unusual-protocol", Eval: ruleInspectUnusualProtocol},
 	{ID: "burst-after-signup", Eval: ruleInspectBurstAfterSignup},
@@ -147,6 +150,7 @@ func inspectEndpointFindings(endpoints []inspectEndpoint) []inspectFinding {
 	var out []inspectFinding
 	out = append(out, endpointPrivateHostFindings(endpoints)...)
 	out = append(out, endpointTunnelHostFindings(endpoints)...)
+	out = append(out, endpointRestreamHostFindings(endpoints)...)
 	out = append(out, endpointNonNetworkSchemeFindings(endpoints)...)
 	out = append(out, endpointUnusualSchemeFindings(endpoints)...)
 	return out
@@ -179,6 +183,25 @@ func endpointTunnelHostFindings(endpoints []inspectEndpoint) []inspectFinding {
 				out = append(out, inspectFinding{Rule: "tunnel-host", Subject: inspectEndpointSubject(e), Detail: fmt.Sprintf("%s://%s is on tunnel service %s", e.Scheme, e.Host, suffix)})
 				break
 			}
+		}
+	}
+	return out
+}
+
+func ruleInspectRestreamHost(r *tenantInspectReport) []inspectFinding {
+	return endpointRestreamHostFindings(r.Endpoints)
+}
+
+// endpointRestreamHostFindings flags hosts matching the IPTV panel and
+// restream relay patterns Foghorn's live abuse evaluator also alerts on.
+func endpointRestreamHostFindings(endpoints []inspectEndpoint) []inspectFinding {
+	var out []inspectFinding
+	for _, e := range endpoints {
+		if e.Kind == "webhook" {
+			continue
+		}
+		if pattern := abuse.MatchRestreamHost(e.Host); pattern != "" {
+			out = append(out, inspectFinding{Rule: "restream-host", Subject: inspectEndpointSubject(e), Detail: fmt.Sprintf("%s://%s matches IPTV/restream pattern %q", e.Scheme, e.Host, pattern)})
 		}
 	}
 	return out

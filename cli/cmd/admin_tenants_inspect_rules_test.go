@@ -70,6 +70,18 @@ func TestInspectRuleTunnelHost(t *testing.T) {
 	}
 }
 
+func TestInspectRuleRestreamHost(t *testing.T) {
+	findings := ruleInspectRestreamHost(endpointReport(
+		inspectEndpoint{Kind: "pull_source", ID: "a", Scheme: "http", Host: "line.xtreamcast.example:8080"},
+		inspectEndpoint{Kind: "push_target", ID: "b", Scheme: "rtmp", Host: "best-IPTV.example"},
+		inspectEndpoint{Kind: "webhook", ID: "c", Scheme: "https", Host: "iptv-hooks.example"},
+		inspectEndpoint{Kind: "push_target", ID: "d", Scheme: "rtmp", Host: "live.twitch.tv"},
+	))
+	if got := fmt.Sprint(ruleSubjects(findings)); got != "[pull_source a push_target b]" {
+		t.Fatalf("subjects = %s", got)
+	}
+}
+
 func TestInspectRuleNonNetworkScheme(t *testing.T) {
 	findings := ruleInspectNonNetworkScheme(endpointReport(
 		inspectEndpoint{Kind: "mist_source", ID: "a", Scheme: "", Platform: "file"},
@@ -144,7 +156,7 @@ func TestInspectRuleManyIngestSources(t *testing.T) {
 // Every rule in the table has a test above and a distinct ID; evaluation
 // returns an empty list, never nil, for a clean report.
 func TestInspectRuleTableIsComplete(t *testing.T) {
-	want := []string{"private-host", "tunnel-host", "non-network-scheme", "unusual-protocol", "burst-after-signup", "many-ingest-sources"}
+	want := []string{"private-host", "tunnel-host", "restream-host", "non-network-scheme", "unusual-protocol", "burst-after-signup", "many-ingest-sources"}
 	if len(inspectRules) != len(want) {
 		t.Fatalf("rule table has %d rules, want %d", len(inspectRules), len(want))
 	}
