@@ -164,6 +164,7 @@ TURNSTILE_FORMS_SITE_KEY=site-forms
 		"VITE_TURNSTILE_AUTH_SITE_KEY":   "site-auth",
 		"VITE_TURNSTILE_FORMS_SITE_KEY":  "site-forms",
 		"VITE_CONTACT_EMAIL":             "info@frameworks.network",
+		"VITE_ABUSE_EMAIL":               "abuse@frameworks.network",
 		"VITE_MCP_URL":                   "https://bridge.frameworks.network/mcp",
 		"VITE_WEBHOOKS_URL":              "https://bridge.frameworks.network/webhooks",
 	}
@@ -230,6 +231,10 @@ TURNSTILE_AUTH_SITE_KEY=prod-key
 	}
 	if got := env["VITE_CONTACT_EMAIL"]; got != "info@prod.example.com" {
 		t.Errorf("VITE_CONTACT_EMAIL = %q, want overlay value", got)
+	}
+	// No ABUSE_EMAIL in base or overlay: the platform abuse mailbox is the default.
+	if got := env["VITE_ABUSE_EMAIL"]; got != "abuse@frameworks.network" {
+		t.Errorf("VITE_ABUSE_EMAIL = %q, want default abuse address", got)
 	}
 	if got := env["VITE_TURNSTILE_AUTH_SITE_KEY"]; got != "prod-key" {
 		t.Errorf("VITE_TURNSTILE_AUTH_SITE_KEY = %q, want overlay value", got)

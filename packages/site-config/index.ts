@@ -9,6 +9,7 @@ export const DOCS_SITE_URL = "https://logbook.frameworks.network";
 export const API_SITE_URL = "https://bridge.frameworks.network";
 export const FORMS_SITE_URL = "https://steward.frameworks.network";
 export const CONTACT_EMAIL = "info@frameworks.network";
+export const ABUSE_EMAIL = "abuse@frameworks.network";
 
 export const GITHUB_URL = "https://github.com/livepeer-frameworks/monorepo";
 export const LIVEPEER_URL = "https://livepeer.org";

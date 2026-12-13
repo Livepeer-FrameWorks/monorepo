@@ -497,6 +497,7 @@ func computeViteVariables(env map[string]string) error {
 	env["VITE_STREAMING_EDGE_URL"] = streamingEdgeURL
 
 	env["VITE_CONTACT_EMAIL"] = valueOrDefault(env, "FROM_EMAIL", "info@frameworks.network")
+	env["VITE_ABUSE_EMAIL"] = valueOrDefault(env, "ABUSE_EMAIL", "abuse@frameworks.network")
 
 	if authKey := env["TURNSTILE_AUTH_SITE_KEY"]; authKey != "" {
 		env["VITE_TURNSTILE_AUTH_SITE_KEY"] = authKey

@@ -1,6 +1,7 @@
 import {
   BRAND_NAME,
   CONTACT_EMAIL,
+  ABUSE_EMAIL,
   APP_SITE_URL,
   DOCS_SITE_URL,
   API_SITE_URL,
@@ -38,6 +39,7 @@ const config = {
   docsUrl: publicConfig("VITE_DOCS_SITE_URL", DOCS_SITE_URL),
   contactApiUrl: publicConfig("VITE_CONTACT_API_URL", FORMS_SITE_URL),
   contactEmail: publicConfig("VITE_CONTACT_EMAIL", CONTACT_EMAIL),
+  abuseEmail: publicConfig("VITE_ABUSE_EMAIL", ABUSE_EMAIL),
   turnstileSiteKey: import.meta.env.VITE_TURNSTILE_FORMS_SITE_KEY ?? "",
   gatewayUrl: apiUrl,
   mcpUrl: publicConfig("VITE_MCP_URL", `${API_SITE_URL}/mcp`),

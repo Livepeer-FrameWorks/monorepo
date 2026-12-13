@@ -21,6 +21,7 @@ Key browser variables live in `env.example`:
 - `VITE_CONTACT_API_URL` points contact and newsletter forms at Steward (`api_forms`).
 - `VITE_TURNSTILE_FORMS_SITE_KEY` enables Cloudflare Turnstile for public forms.
 - `VITE_APP_URL` points calls to action at the web application.
+- `VITE_ABUSE_EMAIL` is the address published for abuse and copyright notices on `/abuse`, the AUP and `/.well-known/security.txt`. configgen derives it from `ABUSE_EMAIL`.
 
 ## Build
 
