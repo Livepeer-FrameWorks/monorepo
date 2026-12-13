@@ -614,9 +614,13 @@
     - name: Assert the host baseline run kept MistServer, Helmsman and Caddy running
       ansible.builtin.assert:
         that:
-          - edge_media_pids_after.stdout_lines | map('int') | min > 0
+          - edge_media_main_pids | length == 3
+          - edge_media_main_pids | map('int') | min > 0
           - edge_media_pids_after.stdout_lines == edge_media_pids_before.stdout_lines
         fail_msg: "MainPIDs {{ edge_media_pids_before.stdout_lines }} -> {{ edge_media_pids_after.stdout_lines }}"
+      vars:
+        # systemctl show separates the values of several units with a blank line.
+        edge_media_main_pids: "{{ edge_media_pids_after.stdout_lines | reject('equalto', '') | list }}"
 
     - name: Assert the run restored the host baseline
       ansible.builtin.include_tasks: tasks/assert-host-baseline.yml
