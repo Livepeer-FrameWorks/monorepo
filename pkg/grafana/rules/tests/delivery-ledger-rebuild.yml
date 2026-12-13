@@ -1,0 +1,59 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  # Every replica exports the age of the cursor it last read, computed at scrape
+  # time. A lease holder stuck in a chunk ages with the stall like the others,
+  # so the youngest age crosses the gate.
+  - interval: 1m
+    input_series:
+      - series: periscope_ingest_ledger_rebuild_cursor_lag_seconds{ledger="delivery_usage_5m",region="eu-west",instance="regional-eu-1"}
+        values: "672+60x40"
+      - series: periscope_ingest_ledger_rebuild_cursor_lag_seconds{ledger="delivery_usage_5m",region="eu-west",instance="regional-eu-2"}
+        values: "700+60x40"
+      - series: periscope_ingest_ledger_rebuild_leader{ledger="delivery_usage_5m",region="eu-west",instance="regional-eu-1"}
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        groupname: frameworks.rules
+        alertname: PeriscopeDeliveryLedgerRebuildLagging
+        exp_alerts: []
+      - eval_time: 25m
+        groupname: frameworks.rules
+        alertname: PeriscopeDeliveryLedgerRebuildLagging
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              ledger: delivery_usage_5m
+              region: eu-west
+            exp_annotations:
+              summary: "The delivery ledger rebuild is behind"
+              description: "The shared delivery ledger cursor in ClickHouse is over 15 minutes old as read by every reachable Periscope ingest replica, so the rebuild is not advancing. Check the lease holder's ledger rebuild chunk failures and its ClickHouse connectivity."
+  # A replica that stopped reading still reports a growing age; one replica that
+  # read a recent cursor shows the shared cursor advances.
+  - interval: 1m
+    input_series:
+      - series: periscope_ingest_ledger_rebuild_cursor_lag_seconds{ledger="delivery_usage_5m",region="eu-west",instance="regional-eu-2"}
+        values: "4273+60x40"
+      - series: periscope_ingest_ledger_rebuild_cursor_lag_seconds{ledger="delivery_usage_5m",region="eu-west",instance="regional-eu-3"}
+        values: "300x40"
+    alert_rule_test:
+      - eval_time: 30m
+        groupname: frameworks.rules
+        alertname: PeriscopeDeliveryLedgerRebuildLagging
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: periscope_ingest_ledger_rebuild_leader{ledger="delivery_usage_5m",region="eu-west",instance="regional-eu-2"}
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        groupname: frameworks.rules
+        alertname: PeriscopeDeliveryLedgerRebuildMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              ledger: delivery_usage_5m
+            exp_annotations:
+              summary: "The delivery ledger rebuild is not reporting"
+              description: "No scraped Periscope ingest replica has read the delivery ledger cursor since it started; check crash loops, scrape reachability and Postgres/ClickHouse connectivity."

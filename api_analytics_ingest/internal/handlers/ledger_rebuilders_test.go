@@ -9,6 +9,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 type scriptedLedgerLease struct {
@@ -17,7 +18,9 @@ type scriptedLedgerLease struct {
 	releases int
 	cancel   context.CancelFunc
 	// stall delays each acquisition, as a lease call stuck on storage does.
-	stall time.Duration
+	stall      time.Duration
+	acquiredAt []time.Time
+	releasedAt []time.Time
 }
 
 func (l *scriptedLedgerLease) TryAcquire(context.Context, string) (func(context.Context) error, bool, error) {
@@ -31,8 +34,10 @@ func (l *scriptedLedgerLease) TryAcquire(context.Context, string) (func(context.
 		}
 		return nil, false, nil
 	}
+	l.acquiredAt = append(l.acquiredAt, time.Now())
 	return func(context.Context) error {
 		l.releases++
+		l.releasedAt = append(l.releasedAt, time.Now())
 		return nil
 	}, true, nil
 }
@@ -949,5 +954,77 @@ func TestStreamRuntimeRebuilderSkipsArtifactRuntimeWithoutStart(t *testing.T) {
 				t.Fatalf("unexpected stream_runtime_5m rows for artifact runtime: %#v", batch.rows)
 			}
 		})
+	}
+}
+
+// The cursor is shared in ClickHouse; a replica that does not hold the rebuild
+// lease still reads it each pass and exports its true age.
+func TestNonLeaderReportsSharedLedgerCursorAge(t *testing.T) {
+	now := time.Date(2026, 12, 13, 20, 45, 0, 0, time.UTC)
+	conn := newFakeClickhouseConn()
+	conn.addQueryRow("periscope.ledger_rebuild_cursors_v2", now.Add(-4273*time.Second).UnixMilli())
+	lag := NewLedgerCursorLag("lag", "")
+	lag.now = func() time.Time { return now }
+	h := NewAnalyticsHandler(conn, logging.NewLogger(), &PeriscopeMetrics{LedgerCursorLag: lag})
+	ctx, cancel := context.WithCancel(context.Background())
+	NewLedgerScheduler(h, &scriptedLedgerLease{results: []bool{false}, cancel: cancel}).
+		runLoop(ctx, "delivery_usage_5m", func(context.Context, time.Time, time.Time) error { return nil })
+	if got := testutil.ToFloat64(lag); got != 4273 {
+		t.Fatalf("non-leader cursor lag=%.0fs, want the shared cursor's 4273s age", got)
+	}
+	now = now.Add(5 * time.Minute)
+	if got := testutil.ToFloat64(lag); got != 4573 {
+		t.Fatalf("non-leader cursor lag five minutes after its read=%.0fs, want 4573s", got)
+	}
+}
+
+// A leader stuck in a rebuild chunk stops reading the cursor. Its exported age
+// must keep growing with the stall, or the youngest age across replicas would
+// hide a cursor that no longer advances.
+func TestLedgerCursorLagKeepsAgingWhileLeaderChunkHangs(t *testing.T) {
+	now := time.Date(2026, 12, 13, 19, 45, 0, 0, time.UTC)
+	conn := newFakeClickhouseConn()
+	conn.addQueryRow("periscope.ledger_rebuild_cursors_v2", now.Add(-672*time.Second).UnixMilli())
+	lag := NewLedgerCursorLag("lag", "")
+	lag.now = func() time.Time { return now }
+	h := NewAnalyticsHandler(conn, logging.NewLogger(), &PeriscopeMetrics{LedgerCursorLag: lag})
+	ctx, cancel := context.WithCancel(context.Background())
+	var during float64
+	NewLedgerScheduler(h, &scriptedLedgerLease{results: []bool{true}}).
+		runLoop(ctx, "delivery_usage_5m", func(context.Context, time.Time, time.Time) error {
+			now = now.Add(time.Hour)
+			during = testutil.ToFloat64(lag)
+			cancel()
+			return context.Canceled
+		})
+	if during != 672+3600 {
+		t.Fatalf("leader cursor lag one hour into a hung chunk=%.0fs, want %ds", during, 672+3600)
+	}
+}
+
+// A replica whose pass failed after overrunning the rebuild interval must not
+// take the lease again before its peers' next attempts: a pending tick would
+// otherwise re-run it at once, and a replica that keeps failing would hold the
+// lease indefinitely.
+func TestFailedLedgerPassYieldsLeaseForAFullInterval(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	lease := &scriptedLedgerLease{results: []bool{true, true}}
+	scheduler := NewLedgerScheduler(NewAnalyticsHandler(newFakeClickhouseConn(), logging.NewLogger(), nil), lease)
+	scheduler.interval = 40 * time.Millisecond
+	runs := 0
+	scheduler.runLoop(ctx, "delivery_usage_5m", func(context.Context, time.Time, time.Time) error {
+		runs++
+		if runs == 1 {
+			time.Sleep(3 * scheduler.interval)
+			return fmt.Errorf("clickhouse unreachable")
+		}
+		cancel()
+		return nil
+	})
+	if len(lease.acquiredAt) != 2 || len(lease.releasedAt) < 1 {
+		t.Fatalf("acquisitions=%d releases=%d, want a second attempt after the failed pass", len(lease.acquiredAt), len(lease.releasedAt))
+	}
+	if gap := lease.acquiredAt[1].Sub(lease.releasedAt[0]); gap < scheduler.interval*3/4 {
+		t.Fatalf("lease re-acquired %s after the failed pass released it, want about one %s interval", gap, scheduler.interval)
 	}
 }

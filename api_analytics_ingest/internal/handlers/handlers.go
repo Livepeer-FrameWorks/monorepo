@@ -54,7 +54,7 @@ type PeriscopeMetrics struct {
 	// periscope.projection_divergences. Labels: table, meter, field.
 	ProjectionDivergences *prometheus.CounterVec
 	LedgerLeader          *prometheus.GaugeVec
-	LedgerCursorLag       *prometheus.GaugeVec
+	LedgerCursorLag       *LedgerCursorLag
 	// DomainEvents counts domain.events records by type and outcome
 	// (processed, unknown_type, invalid, error). An unknown_type record comes
 	// from a producer registry newer than this binary and is skipped, so a

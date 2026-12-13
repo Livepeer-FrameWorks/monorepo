@@ -76,7 +76,6 @@ func main() {
 		DLQMessages:             metricsCollector.NewCounter("dlq_messages_total", "Messages sent to the DLQ", []string{"topic", "error_type"}),
 		ProjectionDivergences:   metricsCollector.NewCounter("projection_divergence_total", "Projection rows whose rated field value diverged from a prior projection beyond per-meter epsilon", []string{"table", "meter", "field"}),
 		LedgerLeader:            metricsCollector.NewGauge("ledger_rebuild_leader", "Result of this Periscope ingest replica's latest ledger-rebuilder lease election", []string{"ledger"}),
-		LedgerCursorLag:         metricsCollector.NewGauge("ledger_rebuild_cursor_lag_seconds", "Wall-clock age of each ledger rebuild cursor", []string{"ledger"}),
 		DomainEvents:            metricsCollector.NewCounter("domain_events_total", "domain.events records by type and outcome (processed, unknown_type, invalid, error)", []string{"event_type", "status"}),
 		WriteBatchRecords: metricsCollector.NewHistogram("write_batch_records", "Kafka records per poll batch whose ClickHouse rows were inserted together", nil,
 			[]float64{1, 2, 5, 10, 25, 50, 100, 250, 500}),
@@ -87,6 +86,9 @@ func main() {
 		IngestDelay: metricsCollector.NewHistogram("ingest_delay_seconds", "Seconds from a record's Kafka timestamp to the ClickHouse insert of its poll batch", nil,
 			[]float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600}),
 	}
+
+	metrics.LedgerCursorLag = handlers.NewLedgerCursorLag("periscope_ingest_ledger_rebuild_cursor_lag_seconds", "Wall-clock age, at scrape time, of the ledger rebuild cursor this replica last read")
+	metricsCollector.RegisterCustomMetric("ledger_rebuild_cursor_lag_seconds", metrics.LedgerCursorLag)
 
 	// Create Kafka metrics
 	metrics.KafkaMessages, metrics.KafkaDuration, metrics.KafkaLag = metricsCollector.CreateKafkaMetrics()

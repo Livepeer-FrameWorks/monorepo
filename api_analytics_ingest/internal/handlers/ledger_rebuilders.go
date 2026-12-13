@@ -113,6 +113,7 @@ type LedgerScheduler struct {
 	logger       logging.Logger
 	lease        LedgerLease
 	chunkTimeout time.Duration
+	interval     time.Duration
 }
 
 func NewLedgerScheduler(h *AnalyticsHandler, optionalLease ...LedgerLease) *LedgerScheduler {
@@ -120,7 +121,7 @@ func NewLedgerScheduler(h *AnalyticsHandler, optionalLease ...LedgerLease) *Ledg
 	if len(optionalLease) > 0 && optionalLease[0] != nil {
 		lease = optionalLease[0]
 	}
-	return &LedgerScheduler{h: h, logger: h.logger, lease: lease, chunkTimeout: LedgerChunkTimeout}
+	return &LedgerScheduler{h: h, logger: h.logger, lease: lease, chunkTimeout: LedgerChunkTimeout, interval: LedgerRebuildInterval}
 }
 
 // Start launches the six rebuild goroutines. They run until ctx is
@@ -488,10 +489,11 @@ func (h *AnalyticsHandler) deliveryUsageTombstonesForProjectionWindow(ctx contex
 }
 
 func (s *LedgerScheduler) runLoop(ctx context.Context, name string, run func(context.Context, time.Time, time.Time) error) {
-	ticker := time.NewTicker(LedgerRebuildInterval)
+	ticker := time.NewTicker(s.interval)
 	defer ticker.Stop()
 
-	doPass := func(maxPasses int) {
+	// doPass reports whether a chunk this replica led failed.
+	doPass := func(maxPasses int) bool {
 		now := time.Now().UTC()
 		windowEnd := now.Add(-LedgerSettlementLag).Truncate(5 * time.Minute)
 		maxChunks := maxPasses * LedgerCatchupChunksPerPass
@@ -503,7 +505,7 @@ func (s *LedgerScheduler) runLoop(ctx context.Context, name string, run func(con
 			if leaderErr != nil {
 				s.setLedgerLeader(name, false)
 				s.logger.WithError(leaderErr).WithField("ledger", name).Warn("Ledger rebuild lease acquisition failed")
-				return
+				return false
 			}
 			if !leader {
 				s.setLedgerLeader(name, false)
@@ -513,7 +515,7 @@ func (s *LedgerScheduler) runLoop(ctx context.Context, name string, run func(con
 					s.logger.WithError(err).WithField("ledger", name).Warn("Ledger cursor observation failed on non-leader")
 				}
 				s.logger.WithField("ledger", name).Debug("Ledger rebuild chunk assigned to another Periscope replica")
-				return
+				return false
 			}
 			s.setLedgerLeader(name, true)
 			chunkCtx, chunkCancel := context.WithTimeout(withLedgerLeaseAttempt(ctx, attemptedAt), s.chunkTimeout)
@@ -524,7 +526,7 @@ func (s *LedgerScheduler) runLoop(ctx context.Context, name string, run func(con
 			cancel()
 			if releaseErr != nil {
 				s.logger.WithError(releaseErr).WithField("ledger", name).Warn("Ledger rebuild lease release failed")
-				return
+				return true
 			}
 			s.setLedgerLeader(name, false)
 			if passErr != nil {
@@ -532,27 +534,37 @@ func (s *LedgerScheduler) runLoop(ctx context.Context, name string, run func(con
 					"ledger":     name,
 					"window_end": windowEnd,
 				}).Warn("Ledger rebuild chunk failed")
-				return
+				return true
 			}
 			if caughtUp {
-				return
+				return false
 			}
 			select {
 			case <-ctx.Done():
-				return
+				return false
 			default:
 			}
 		}
+		return false
+	}
+	// A failed pass may have outlasted the interval and left a tick pending,
+	// which would re-run this replica and re-take the lease before any peer's
+	// next attempt. Restarting the ticker gives the peers a full interval to
+	// take the lease, so a replica that keeps failing cannot hold it.
+	runPass := func(maxPasses int) {
+		if doPass(maxPasses) {
+			ticker.Reset(s.interval)
+		}
 	}
 
-	doPass(LedgerCatchupPassesOnBoot)
+	runPass(LedgerCatchupPassesOnBoot)
 	for {
 		select {
 		case <-ctx.Done():
 			s.logger.WithField("ledger", name).Info("Ledger rebuilder stopping")
 			return
 		case <-ticker.C:
-			doPass(1)
+			runPass(1)
 		}
 	}
 }
@@ -658,11 +670,7 @@ func (h *AnalyticsHandler) observeLedgerCursorLag(ledgerName string, cursor time
 	if h.metrics == nil || h.metrics.LedgerCursorLag == nil {
 		return
 	}
-	lag := time.Since(cursor).Seconds()
-	if lag < 0 {
-		lag = 0
-	}
-	h.metrics.LedgerCursorLag.WithLabelValues(ledgerName).Set(lag)
+	h.metrics.LedgerCursorLag.Observe(ledgerName, cursor)
 }
 
 func (h *AnalyticsHandler) recordLedgerRebuildCursor(ctx context.Context, ledgerName string, processedThrough time.Time) error {

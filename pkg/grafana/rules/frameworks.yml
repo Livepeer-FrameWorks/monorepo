@@ -494,7 +494,7 @@ groups:
           severity: critical
         annotations:
           summary: "The delivery ledger rebuild is behind"
-          description: "The elected Periscope worker has not advanced the delivery ledger cursor to within the 15-minute rollout gate."
+          description: "The shared delivery ledger cursor in ClickHouse is over 15 minutes old as read by every reachable Periscope ingest replica, so the rebuild is not advancing. Check the lease holder's ledger rebuild chunk failures and its ClickHouse connectivity."
 
       - alert: PeriscopeDeliveryLedgerRebuildMissing
         expr: absent(periscope_ingest_ledger_rebuild_cursor_lag_seconds{ledger="delivery_usage_5m"})
@@ -503,7 +503,7 @@ groups:
           severity: critical
         annotations:
           summary: "The delivery ledger rebuild is not reporting"
-          description: "No Periscope ingest replica is exporting the delivery-ledger cursor age; check crash loops and Postgres/ClickHouse connectivity."
+          description: "No scraped Periscope ingest replica has read the delivery ledger cursor since it started; check crash loops, scrape reachability and Postgres/ClickHouse connectivity."
 
       - alert: PeriscopeMalformedBillingFactSkipped
         expr: increase(periscope_metering_billing_malformed_facts_skipped_total[10m]) > 0
