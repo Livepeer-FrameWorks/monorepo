@@ -21,6 +21,7 @@ type Interface interface {
 	GetTenantVerification(context.Context, *purserpb.GetTenantVerificationRequest) (*purserpb.TenantVerification, error)
 	StartCardVerification(context.Context, *purserpb.StartCardVerificationRequest) (*purserpb.StartCardVerificationResponse, error)
 	AdminSetTenantVerification(context.Context, *purserpb.AdminSetTenantVerificationRequest) (*purserpb.TenantVerification, error)
+	AdminListTenantCardFingerprints(context.Context, *purserpb.AdminListTenantCardFingerprintsRequest) (*purserpb.AdminListTenantCardFingerprintsResponse, error)
 	PreviewFreeCancellation(context.Context, *purserpb.ChangeBillingTierRequest) (*purserpb.FreeCancellationQuote, error)
 	ConfirmFreeCancellation(context.Context, *purserpb.ConfirmFreeCancellationRequest) (*purserpb.ChangeBillingTierResponse, error)
 	EnablePrepaidUsage(context.Context, string) (*purserpb.EnablePrepaidUsageResponse, error)

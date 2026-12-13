@@ -9562,8 +9562,11 @@ type AdminBlockTenantIdentifiersRequest struct {
 	// Addresses the tenant published from, as Periscope recorded them. Each is
 	// blocked as a single-address publisher_cidr entry.
 	PublisherAddresses []string `protobuf:"bytes,3,rep,name=publisher_addresses,json=publisherAddresses,proto3" json:"publisher_addresses,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Stripe card fingerprints that verified the tenant, as Purser recorded
+	// them. Each is blocked as a card_fingerprint entry.
+	CardFingerprints []string `protobuf:"bytes,4,rep,name=card_fingerprints,json=cardFingerprints,proto3" json:"card_fingerprints,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *AdminBlockTenantIdentifiersRequest) Reset() {
@@ -9613,6 +9616,13 @@ func (x *AdminBlockTenantIdentifiersRequest) GetReason() string {
 func (x *AdminBlockTenantIdentifiersRequest) GetPublisherAddresses() []string {
 	if x != nil {
 		return x.PublisherAddresses
+	}
+	return nil
+}
+
+func (x *AdminBlockTenantIdentifiersRequest) GetCardFingerprints() []string {
+	if x != nil {
+		return x.CardFingerprints
 	}
 	return nil
 }
@@ -22679,11 +22689,12 @@ const file_commodore_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"T\n" +
 	"!AdminRemoveBlocklistEntryResponse\x12/\n" +
-	"\x05entry\x18\x01 \x01(\v2\x19.commodore.BlocklistEntryR\x05entry\"\x8a\x01\n" +
+	"\x05entry\x18\x01 \x01(\v2\x19.commodore.BlocklistEntryR\x05entry\"\xb7\x01\n" +
 	"\"AdminBlockTenantIdentifiersRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12/\n" +
-	"\x13publisher_addresses\x18\x03 \x03(\tR\x12publisherAddresses\"\xa7\x01\n" +
+	"\x13publisher_addresses\x18\x03 \x03(\tR\x12publisherAddresses\x12+\n" +
+	"\x11card_fingerprints\x18\x04 \x03(\tR\x10cardFingerprints\"\xa7\x01\n" +
 	"#AdminBlockTenantIdentifiersResponse\x12/\n" +
 	"\x05added\x18\x01 \x03(\v2\x19.commodore.BlocklistEntryR\x05added\x125\n" +
 	"\bexisting\x18\x02 \x03(\v2\x19.commodore.BlocklistEntryR\bexisting\x12\x18\n" +

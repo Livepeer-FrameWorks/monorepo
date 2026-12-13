@@ -109,6 +109,7 @@ var privilegedBillingMutationMethods = map[string]struct{}{
 	"/purser.PrepaidService/AdminResendOperatorGrantNotice":               {},
 	"/purser.PrepaidService/AdminRecordInvoicePayment":                    {},
 	"/purser.PrepaidService/AdminSetTenantVerification":                   {},
+	"/purser.PrepaidService/AdminListTenantCardFingerprints":              {},
 	// Read only, but it reads every tenant's invoices.
 	"/purser.PrepaidService/AdminListPrepaidDoubleCharges": {},
 	// Read only, but it reads every cluster's pricing and Stripe prices.

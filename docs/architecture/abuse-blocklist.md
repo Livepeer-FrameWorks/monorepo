@@ -26,7 +26,7 @@ Commodore ── platform_blocklist (+ append-only platform_blocklist_audit)
    ├─ ListWithheldAssetKeys (service-only) ──► Chandler withheld set, every 15 s
    │      withheld key → 404 unless the request carries an operator grant
    │
-   └─ IsBlocked (service-only) ◄── Purser card checks (client only)
+   └─ IsBlocked (service-only) ◄── Purser card verification (fails closed)
 ```
 
 ## Abuse detection hooks
@@ -49,7 +49,7 @@ referrer under the same reason with the stream's tenant. Both reasons contain
 | `email`            | canonical mailbox (`+tag` cut, Gmail dots) | Commodore `Register`, `LinkEmail`                                            |
 | `email_domain`     | domain; subdomains match                   | Commodore `Register`, `LinkEmail`                                            |
 | `wallet_address`   | EIP-55 address                             | Commodore wallet sign-in, wallet sign-up, `LinkWallet`, `ValidateAPIToken`   |
-| `card_fingerprint` | opaque fingerprint                         | Nothing in-tree; Purser can call `IsBlocked`                                 |
+| `card_fingerprint` | opaque fingerprint                         | Purser card verification refuses the card; the tenant sees a generic refusal |
 | `target_host`      | host; subdomains match, IP literals exact  | Commodore push target and pull source writes; Foghorn dispatch               |
 | `referrer_host`    | host; subdomains match                     | Foghorn playback admission (USER_NEW and the PLAY_REWRITE policy path)       |
 
@@ -146,9 +146,12 @@ serves a withheld asset with a valid grant as `private, no-store`.
 
 - `referrer_host` stops embeds on a blocked site in browsers, which send the
   page's Referer or Origin. A client that strips both headers is not refused.
-- `card_fingerprint` needs Purser to call `IsBlocked` in its card flow, and
-  `tenants suspend --block` cannot collect fingerprints because Purser exposes
-  none.
+- Card verification asks `IsBlocked` for every saved card. When Commodore
+  cannot answer, the attempt fails and Stripe's webhook retries it; the card
+  never verifies the tenant unchecked. `tenants suspend --block` reads the
+  tenant's verified card fingerprints from Purser
+  (`AdminListTenantCardFingerprints`, operators and services only) and blocks
+  them.
 - Posters are served `public, max-age=30`, and nothing in the platform purges
   a CDN: `POST /internal/assets/cache/invalidate` clears only Chandler's own
   memory cache, which the withheld check runs before anyway. A CDN in front of

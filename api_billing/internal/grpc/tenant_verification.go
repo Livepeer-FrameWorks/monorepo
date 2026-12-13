@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"frameworks/api_billing/internal/appconfig"
+	"frameworks/api_billing/internal/database/purserdb"
 	"frameworks/api_billing/internal/stripe"
 	"frameworks/api_billing/internal/verification"
 
@@ -32,7 +33,10 @@ type verificationCheckoutClient interface {
 const verificationPagePath = "/account/verify"
 
 func (s *PurserServer) verificationService() *verification.Service {
-	return verification.New(s.db)
+	if s.billing != nil {
+		return s.billing.Verification()
+	}
+	return verification.New(s.db, nil)
 }
 
 // GetTenantVerification returns the tenant's trust level.
@@ -218,4 +222,22 @@ func tenantVerificationProto(state verification.State) *purserpb.TenantVerificat
 		})
 	}
 	return out
+}
+
+// AdminListTenantCardFingerprints returns the card fingerprints that verify or
+// ever verified the tenant, for an operator blocking its identifiers.
+func (s *PurserServer) AdminListTenantCardFingerprints(ctx context.Context, req *purserpb.AdminListTenantCardFingerprintsRequest) (*purserpb.AdminListTenantCardFingerprintsResponse, error) {
+	if err := requireAssignmentOperator(ctx); err != nil {
+		return nil, err
+	}
+	tenantID := req.GetTenantId()
+	if _, err := uuid.Parse(tenantID); err != nil {
+		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
+	}
+	fingerprints, err := purserdb.New(s.db).ListTenantVerifiedCardFingerprints(ctx, tenantID)
+	if err != nil {
+		s.logger.WithError(err).WithField("tenant_id", tenantID).Error("Reading tenant card fingerprints failed")
+		return nil, status.Error(codes.Internal, "card fingerprints could not be read")
+	}
+	return &purserpb.AdminListTenantCardFingerprintsResponse{CardFingerprints: fingerprints}, nil
 }

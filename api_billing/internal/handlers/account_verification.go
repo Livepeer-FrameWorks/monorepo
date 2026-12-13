@@ -60,7 +60,18 @@ func (s *Service) stripeSetupCardReader() setupCardReader {
 
 func (s *Service) verificationService() *verification.Service {
 	if s.verification == nil {
-		s.verification = verification.New(s.db)
+		s.verification = verification.New(s.db, nil)
 	}
 	return s.verification
+}
+
+// SetCardBlocklist sets the platform blocklist card verification asks. Until
+// it is set, every card verification fails and is retried.
+func (s *Service) SetCardBlocklist(cards verification.Blocklist) {
+	s.verification = verification.New(s.db, cards)
+}
+
+// Verification returns the tenant trust-level service.
+func (s *Service) Verification() *verification.Service {
+	return s.verificationService()
 }

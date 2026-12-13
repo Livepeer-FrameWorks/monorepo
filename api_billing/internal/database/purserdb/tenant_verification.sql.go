@@ -196,6 +196,43 @@ func (q *Queries) ListTenantVerificationEvents(ctx context.Context, arg ListTena
 	return items, nil
 }
 
+const listTenantVerifiedCardFingerprints = `-- name: ListTenantVerifiedCardFingerprints :many
+SELECT fingerprint::text AS fingerprint FROM (
+    SELECT tv.card_fingerprint AS fingerprint
+    FROM purser.tenant_verifications tv
+    WHERE tv.tenant_id = $1::text::uuid AND tv.card_fingerprint IS NOT NULL
+    UNION
+    SELECT e.card_fingerprint AS fingerprint
+    FROM purser.tenant_verification_events e
+    WHERE e.tenant_id = $1::text::uuid AND e.outcome = 'verified' AND e.card_fingerprint IS NOT NULL
+) fingerprints
+ORDER BY fingerprint
+`
+
+// The card fingerprints that verify or ever verified the tenant.
+func (q *Queries) ListTenantVerifiedCardFingerprints(ctx context.Context, tenantID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantVerifiedCardFingerprints, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var fingerprint string
+		if err := rows.Scan(&fingerprint); err != nil {
+			return nil, err
+		}
+		items = append(items, fingerprint)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVerificationRemindersDue = `-- name: ListVerificationRemindersDue :many
 SELECT ts.tenant_id::text AS tenant_id
 FROM purser.tenant_subscriptions ts

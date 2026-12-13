@@ -281,7 +281,7 @@ func (s *CommodoreServer) AdminBlockTenantIdentifiers(ctx context.Context, req *
 		if txErr != nil {
 			return txErr
 		}
-		adds := make([]blocklistAdd, 0, len(identifiers)+len(req.GetPublisherAddresses()))
+		adds := make([]blocklistAdd, 0, len(identifiers)+len(req.GetPublisherAddresses())+len(req.GetCardFingerprints()))
 		for _, identifier := range identifiers {
 			entryType := blocklist.Type(identifier.EntryType)
 			value, normErr := blocklist.Normalize(entryType, identifier.Value)
@@ -301,6 +301,21 @@ func (s *CommodoreServer) AdminBlockTenantIdentifiers(ctx context.Context, req *
 			if !seen[value] {
 				seen[value] = true
 				adds = append(adds, blocklistAdd{entryType: blocklist.PublisherCIDR, value: value})
+			}
+		}
+		for _, fingerprint := range req.GetCardFingerprints() {
+			fingerprint = strings.TrimSpace(fingerprint)
+			if fingerprint == "" {
+				continue
+			}
+			value, normErr := blocklist.Normalize(blocklist.CardFingerprint, fingerprint)
+			if normErr != nil {
+				response.Skipped = append(response.Skipped, fmt.Sprintf("card_fingerprint: %v", normErr))
+				continue
+			}
+			if !seen["card:"+value] {
+				seen["card:"+value] = true
+				adds = append(adds, blocklistAdd{entryType: blocklist.CardFingerprint, value: value})
 			}
 		}
 		for _, add := range adds {

@@ -98,3 +98,16 @@ WHERE purser.tenant_verifications.tenant_id = sqlc.arg(tenant_id)::uuid
   AND purser.tenant_verifications.status = 'unverified'
   AND purser.tenant_verifications.reminder_sent_at IS NULL
   AND NOT purser.tenant_verifications.operator_hold;
+
+-- name: ListTenantVerifiedCardFingerprints :many
+-- The card fingerprints that verify or ever verified the tenant.
+SELECT fingerprint::text AS fingerprint FROM (
+    SELECT tv.card_fingerprint AS fingerprint
+    FROM purser.tenant_verifications tv
+    WHERE tv.tenant_id = sqlc.arg(tenant_id)::text::uuid AND tv.card_fingerprint IS NOT NULL
+    UNION
+    SELECT e.card_fingerprint AS fingerprint
+    FROM purser.tenant_verification_events e
+    WHERE e.tenant_id = sqlc.arg(tenant_id)::text::uuid AND e.outcome = 'verified' AND e.card_fingerprint IS NOT NULL
+) fingerprints
+ORDER BY fingerprint;

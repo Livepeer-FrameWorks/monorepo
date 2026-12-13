@@ -3,12 +3,14 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
+	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 )
 
 type fakeTenantBlocker struct {
@@ -22,6 +24,17 @@ func (f *fakeTenantBlocker) AdminBlockTenantIdentifiers(_ context.Context, reque
 		added = append(added, &commodorepb.BlocklistEntry{Id: "p" + string(rune('0'+i)), EntryType: "publisher_cidr", Value: address + "/32", CreatedBy: "op", Reason: request.GetReason()})
 	}
 	return &commodorepb.AdminBlockTenantIdentifiersResponse{Added: added, Skipped: []string{`publisher_cidr "bogus": invalid`}}, nil
+}
+
+type fakeCardFingerprints struct {
+	request *purserpb.AdminListTenantCardFingerprintsRequest
+	values  []string
+	err     error
+}
+
+func (f *fakeCardFingerprints) AdminListTenantCardFingerprints(_ context.Context, request *purserpb.AdminListTenantCardFingerprintsRequest) (*purserpb.AdminListTenantCardFingerprintsResponse, error) {
+	f.request = request
+	return &purserpb.AdminListTenantCardFingerprintsResponse{CardFingerprints: f.values}, f.err
 }
 
 type fakeIngestSessions struct {
@@ -47,9 +60,13 @@ func TestTenantBlockIdentifiersSendsPublisherAddressesAndPrintsEntries(t *testin
 		{SourceAddress: "203.0.113.9"}, {SourceAddress: "198.51.100.4"}, {SourceAddress: "203.0.113.9"}, {SourceAddress: ""},
 	}}
 	blocker := &fakeTenantBlocker{}
+	cards := &fakeCardFingerprints{values: []string{"fp_card1", "fp_card2"}}
 	var out bytes.Buffer
-	if err := runTenantBlockIdentifiers(context.Background(), &out, blocker, sessions, "jwt", "tenant-1", "piracy", now, false); err != nil {
+	if err := runTenantBlockIdentifiers(context.Background(), &out, blocker, sessions, cards, "jwt", "tenant-1", "piracy", now, false); err != nil {
 		t.Fatal(err)
+	}
+	if cards.request.GetTenantId() != "tenant-1" || strings.Join(blocker.request.GetCardFingerprints(), ",") != "fp_card1,fp_card2" {
+		t.Fatalf("card fingerprints = %v (asked %v)", blocker.request.GetCardFingerprints(), cards.request)
 	}
 	if got := sessions.request.GetSince().AsTime(); !got.Equal(now.Add(-30 * 24 * time.Hour)) {
 		t.Fatalf("since = %s, want 30 days back", got)
@@ -64,6 +81,17 @@ func TestTenantBlockIdentifiersSendsPublisherAddressesAndPrintsEntries(t *testin
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("output lacks %q:\n%s", want, out.String())
 		}
+	}
+}
+
+// suspend --block blocks nothing when Purser cannot list the tenant's card
+// fingerprints, so no card that verified the tenant is silently left open.
+func TestTenantBlockIdentifiersFailsWithoutCardFingerprints(t *testing.T) {
+	blocker := &fakeTenantBlocker{}
+	cards := &fakeCardFingerprints{err: errors.New("purser unavailable")}
+	err := runTenantBlockIdentifiers(context.Background(), &bytes.Buffer{}, blocker, &fakeIngestSessions{}, cards, "jwt", "tenant-1", "piracy", time.Now(), false)
+	if err == nil || blocker.request != nil {
+		t.Fatalf("err = %v, request = %v; want a failure before blocking", err, blocker.request)
 	}
 }
 

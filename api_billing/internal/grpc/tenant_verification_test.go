@@ -1,7 +1,15 @@
 package grpc
 
 import (
+	"context"
 	"testing"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	tenantlimitspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/tenant_limits"
 )
@@ -50,5 +58,36 @@ func TestVerificationReturnURLs(t *testing.T) {
 	success, _, err = verificationReturnURLs("https://app.example.com", "/streams?verified=1", "")
 	if err != nil || success != "https://app.example.com/streams?verified=1" {
 		t.Fatalf("root-relative return URL = %q %v", success, err)
+	}
+}
+
+// An operator reads every card fingerprint that verified a tenant, so a
+// --block suspension can blocklist them; a tenant never gets them.
+func TestAdminListTenantCardFingerprints(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	server := &PurserServer{db: db, logger: logging.NewLogger()}
+	const tenantID = "7b6f2d2e-3c1a-4f55-9f0e-8a1d2b3c4d5e"
+
+	tenantCtx := context.WithValue(context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyTenantID, tenantID)
+	if _, denied := server.AdminListTenantCardFingerprints(tenantCtx, &purserpb.AdminListTenantCardFingerprintsRequest{TenantId: tenantID}); status.Code(denied) != codes.PermissionDenied {
+		t.Fatalf("tenant call = %v, want PermissionDenied", denied)
+	}
+
+	mock.ExpectQuery(`ListTenantVerifiedCardFingerprints`).WithArgs(tenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"fingerprint"}).AddRow("fp_current").AddRow("fp_earlier"))
+	operator := context.WithValue(context.WithValue(context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyUserID, "operator"), ctxkeys.KeyPlatformOperator, true)
+	response, err := server.AdminListTenantCardFingerprints(operator, &purserpb.AdminListTenantCardFingerprintsRequest{TenantId: tenantID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := response.GetCardFingerprints(); len(got) != 2 || got[0] != "fp_current" || got[1] != "fp_earlier" {
+		t.Fatalf("fingerprints = %v", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -16,8 +16,11 @@ pirated or abusive streams to an audience, without charging honest users.
 `DuplicateCardChecker` refuses a card whose fingerprint already verifies another tenant, and the
 customer sees "This card already verifies another free account. Upgrade this account or contact
 support." The message never names the other account. Fingerprints stay recorded after suspension,
-closure and an operator unverify. Further checks (a blocklist, a risk score) implement
-`FingerprintChecker` and are passed to `verification.New`.
+closure and an operator unverify. `BlocklistChecker` asks Commodore's platform blocklist
+(`IsBlocked`, type `card_fingerprint`) about every card; a blocked card is refused with the same
+`card_unavailable` refusal the customer sees for any unusable card, and only the operator audit
+records `blocked_card`. Without a blocklist answer the attempt fails and the webhook is retried.
+Further checks implement `FingerprintChecker` and are passed to `verification.New`.
 
 Every change and refused attempt is appended to `purser.tenant_verification_events` with its actor
 and reason, and enqueues a media authority refresh so the media plane picks up the new level.

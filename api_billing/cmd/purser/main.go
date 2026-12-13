@@ -334,6 +334,7 @@ func main() {
 	// Initialize the webhook/checkout handler service (replaces the prior
 	// package-global handlers.Init).
 	billingSvc := handlers.NewService(db, logger, handlerMetrics, qmGRPCClient, mollieClient, stripeClient, decklogClient)
+	billingSvc.SetCardBlocklist(commodoreClient)
 
 	// Shared tier reconciler — used by PurserServer.ChangeBillingTier and
 	// by JobManager's downgrade applier so both apply the same grant/suspend

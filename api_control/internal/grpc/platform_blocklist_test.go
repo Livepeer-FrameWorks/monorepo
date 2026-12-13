@@ -177,6 +177,7 @@ func TestDestinationHostsRefusedWhenBlocked(t *testing.T) {
 	t.Run("pull_source_create", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
+		s.streamAdmissionBilling = trustBilling{}
 		expectBlockedValue(mock, "target_host", "pirate-cdn.example")
 		_, err := s.CreateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.CreateStreamRequest{
 			Title: "pull", IngestMode: "pull", PullSource: &commodorepb.PullSourceInput{SourceUri: "https://pirate-cdn.example/live/match.m3u8"},
@@ -295,6 +296,37 @@ func TestAdminBlockTenantIdentifiersBlocksWalletsMailboxesAndPublishers(t *testi
 	}
 	if len(resp.GetAdded()) != 3 || len(resp.GetExisting()) != 1 || len(resp.GetSkipped()) != 1 {
 		t.Fatalf("added=%d existing=%d skipped=%v", len(resp.GetAdded()), len(resp.GetExisting()), resp.GetSkipped())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// suspend --block also blocks every card fingerprint that verified the tenant,
+// each once.
+func TestAdminBlockTenantIdentifiersBlocksCardFingerprints(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	defer done()
+	ctx := context.WithValue(ctxAsOperator("op-user", testTenantID, "owner"), ctxkeys.KeyAuthType, "jwt")
+	const tenant = "11111111-2222-3333-4444-555555555555"
+	mock.ExpectBegin()
+	mock.ExpectQuery("ListTenantBlockableIdentifiers").WithArgs(tenant).
+		WillReturnRows(sqlmock.NewRows([]string{"entry_type", "value"}))
+	mock.ExpectQuery("InsertBlocklistEntry").WithArgs("card_fingerprint", "fp_card1", "piracy", "op-user", nil, tenant).
+		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "card_fingerprint", "fp_card1", "piracy", "op-user", time.Now(), nil, tenant))
+	mock.ExpectExec("RecordBlocklistAudit").WithArgs(blockedEntryID, "card_fingerprint", "fp_card1", "added", "op-user", "piracy", nil, tenant).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, "op-user", tenant, "tenant_identifiers_blocked", "piracy (1 added)").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	resp, err := s.AdminBlockTenantIdentifiers(ctx, &commodorepb.AdminBlockTenantIdentifiersRequest{
+		TenantId: tenant, Reason: "piracy", CardFingerprints: []string{"fp_card1", " fp_card1 ", ""},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.GetAdded()) != 1 || resp.GetAdded()[0].GetEntryType() != "card_fingerprint" {
+		t.Fatalf("added = %v skipped = %v", resp.GetAdded(), resp.GetSkipped())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

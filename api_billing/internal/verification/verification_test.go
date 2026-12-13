@@ -3,6 +3,7 @@ package verification
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
 	"frameworks/api_billing/internal/database/purserdb"
@@ -23,7 +24,7 @@ func newService(t *testing.T) (*Service, sqlmock.Sqlmock) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return New(db), mock
+	return New(db, cardBlocklist{}), mock
 }
 
 // A card saved through Stripe card verification verifies an unverified
@@ -98,7 +99,7 @@ func TestVerifyByCardAppliesExtraCheckers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	svc := New(db, blocklist{"fp_bad": "blocked_card"})
+	svc := New(db, cardBlocklist{}, blocklist{"fp_bad": "risky_card"})
 	mock.ExpectBegin()
 	mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WillReturnRows(lockRow("unverified", false))
 	mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
@@ -106,7 +107,7 @@ func TestVerifyByCardAppliesExtraCheckers(t *testing.T) {
 	mock.ExpectExec(`INSERT INTO purser.tenant_verification_events`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	outcome, err := svc.VerifyByCard(context.Background(), tenant, Card{Fingerprint: "fp_bad"})
-	if err != nil || outcome.Refusal != "blocked_card" {
+	if err != nil || outcome.Refusal != "risky_card" {
 		t.Fatalf("outcome = %+v, %v; want the blocklist refusal", outcome, err)
 	}
 }
@@ -151,5 +152,72 @@ func TestGetWithoutRowIsUnverified(t *testing.T) {
 	state, err := svc.Get(context.Background(), tenant, false)
 	if err != nil || state.Verified {
 		t.Fatalf("state = %+v, %v; want unverified", state, err)
+	}
+}
+
+// cardBlocklist answers Commodore's platform blocklist for card fingerprints.
+type cardBlocklist struct {
+	blocked map[string]bool
+	err     error
+	asked   []string
+}
+
+func (b cardBlocklist) IsBlocked(_ context.Context, entryType, value string) (bool, string, error) {
+	if entryType != "card_fingerprint" {
+		return false, "", errors.New("unexpected blocklist type " + entryType)
+	}
+	return b.blocked[value], "entry-1", b.err
+}
+
+// A blocklisted card does not verify the tenant. The tenant sees the generic
+// card_unavailable refusal; only the operator audit names the blocklist.
+func TestVerifyByCardRefusesBlocklistedCardWithGenericRefusal(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	svc := New(db, cardBlocklist{blocked: map[string]bool{"fp_blocked": true}})
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WithArgs(tenant).WillReturnRows(lockRow("unverified", false))
+	mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
+	mock.ExpectExec(`SET last_refusal`).WithArgs(sql.NullString{String: RefusalCardUnavailable, Valid: true}, tenant).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO purser.tenant_verification_events`).WithArgs(tenant, "refused", MethodCard, ActorTenant, "", RefusalBlockedCard, "fp_blocked").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	outcome, err := svc.VerifyByCard(context.Background(), tenant, Card{Fingerprint: "fp_blocked"})
+	if err != nil || outcome.Verified || outcome.Refusal != RefusalBlockedCard {
+		t.Fatalf("outcome = %+v, %v; want a blocklist refusal", outcome, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// When the blocklist cannot be asked, or no blocklist is configured, the card
+// does not verify the tenant: the attempt fails and is retried.
+func TestVerifyByCardFailsClosedWithoutBlocklistAnswer(t *testing.T) {
+	for name, list := range map[string]Blocklist{
+		"commodore unavailable": cardBlocklist{err: errors.New("commodore unavailable")},
+		"no blocklist":          nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			mock.ExpectBegin()
+			mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WillReturnRows(lockRow("unverified", false))
+			mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
+			mock.ExpectRollback()
+			outcome, err := New(db, list).VerifyByCard(context.Background(), tenant, Card{Fingerprint: "fp_1"})
+			if err == nil || outcome.Verified {
+				t.Fatalf("outcome = %+v, %v; want a failed attempt", outcome, err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

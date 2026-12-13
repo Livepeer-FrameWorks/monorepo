@@ -81,13 +81,19 @@ entry it added. Unsuspending does not remove them; use
 			}
 			defer psCleanup()
 			defer func() { _ = ps.Close() }()
-			if err = runTenantBlockIdentifiers(cmd.Context(), cmd.OutOrStdout(), client, ps, cfg.Auth.JWT, tenantID, reason, time.Now(), output == "json"); err != nil {
+			purser, _, purserCleanup, err := purserGRPCClientFromContext(cmd.Context())
+			if err != nil {
+				return fmt.Errorf("tenant suspended, but its identifiers were not blocked: %w", err)
+			}
+			defer purserCleanup()
+			defer func() { _ = purser.Close() }()
+			if err = runTenantBlockIdentifiers(cmd.Context(), cmd.OutOrStdout(), client, ps, purser, cfg.Auth.JWT, tenantID, reason, time.Now(), output == "json"); err != nil {
 				return fmt.Errorf("tenant suspended, but its identifiers were not blocked: %w", err)
 			}
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&block, "block", false, "also block the tenant's wallets, mailboxes and publisher addresses of the last 30 days")
+	cmd.Flags().BoolVar(&block, "block", false, "also block the tenant's wallets, mailboxes, verified cards and publisher addresses of the last 30 days")
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "skip typing the tenant name to confirm")
 	cmd.Flags().StringVar(&reason, "reason", "", "reason recorded in the private operator audit (required)")
 	return cmd

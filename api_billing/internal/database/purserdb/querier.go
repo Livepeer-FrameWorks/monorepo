@@ -913,6 +913,8 @@ type Querier interface {
 	ListTenantUsageTotals(ctx context.Context, arg ListTenantUsageTotalsParams) ([]ListTenantUsageTotalsRow, error)
 	ListTenantVIESRevalidations(ctx context.Context, tenantID string) ([]ListTenantVIESRevalidationsRow, error)
 	ListTenantVerificationEvents(ctx context.Context, arg ListTenantVerificationEventsParams) ([]ListTenantVerificationEventsRow, error)
+	// The card fingerprints that verify or ever verified the tenant.
+	ListTenantVerifiedCardFingerprints(ctx context.Context, tenantID string) ([]string, error)
 	ListTierEntitlements(ctx context.Context, tierID string) ([]ListTierEntitlementsRow, error)
 	ListTierPricingRules(ctx context.Context, tierID string) ([]ListTierPricingRulesRow, error)
 	ListUnfinishedTierUpgrades(ctx context.Context, tenantID string) ([]string, error)

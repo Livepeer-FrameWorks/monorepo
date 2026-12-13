@@ -111,6 +111,6 @@ func NewService(database *sql.DB, log logging.Logger, purserMetrics *PurserMetri
 		mollieClient:  mollieSvc,
 		stripeClient:  stripeSvc,
 		decklogClient: decklogSvc,
-		verification:  verification.New(database),
+		verification:  verification.New(database, nil),
 	}
 }

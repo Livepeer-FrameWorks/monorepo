@@ -1906,6 +1906,9 @@ message AdminBlockTenantIdentifiersRequest {
   // Addresses the tenant published from, as Periscope recorded them. Each is
   // blocked as a single-address publisher_cidr entry.
   repeated string publisher_addresses = 3;
+  // Stripe card fingerprints that verified the tenant, as Purser recorded
+  // them. Each is blocked as a card_fingerprint entry.
+  repeated string card_fingerprints = 4;
 }
 
 message AdminBlockTenantIdentifiersResponse {

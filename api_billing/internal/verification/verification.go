@@ -18,6 +18,7 @@ import (
 
 	"frameworks/api_billing/internal/database/purserdb"
 
+	platformblocklist "github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	fwdb "github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 )
 
@@ -26,7 +27,19 @@ const (
 	RefusalDuplicateCard   = "duplicate_card"
 	RefusalOperatorHold    = "operator_hold"
 	RefusalCardUnavailable = "card_unavailable"
+	// RefusalBlockedCard is a card on the platform blocklist. It is recorded
+	// only in the operator audit; the tenant sees RefusalCardUnavailable.
+	RefusalBlockedCard = "blocked_card"
 )
+
+// PublicRefusal is the refusal a tenant is shown. A blocklisted card reads as
+// a card that could not be used, so the tenant never learns it is blocked.
+func PublicRefusal(refusal string) string {
+	if refusal == RefusalBlockedCard {
+		return RefusalCardUnavailable
+	}
+	return refusal
+}
 
 // Verification methods.
 const (
@@ -85,6 +98,34 @@ func (DuplicateCardChecker) CardRefusal(ctx context.Context, q purserdb.DBTX, te
 	return "", nil
 }
 
+// Blocklist answers whether a value is on the platform blocklist. Commodore's
+// client implements it.
+type Blocklist interface {
+	IsBlocked(ctx context.Context, entryType, value string) (bool, string, error)
+}
+
+// BlocklistChecker refuses a card whose fingerprint is on the platform
+// blocklist. Without a blocklist, or when it cannot be asked, it fails: the
+// card does not verify the tenant and the attempt is retried.
+type BlocklistChecker struct {
+	Blocklist Blocklist
+}
+
+// CardRefusal implements FingerprintChecker.
+func (c BlocklistChecker) CardRefusal(ctx context.Context, _ purserdb.DBTX, _, fingerprint string) (string, error) {
+	if c.Blocklist == nil {
+		return "", errors.New("card blocklist is not configured")
+	}
+	blocked, _, err := c.Blocklist.IsBlocked(ctx, string(platformblocklist.CardFingerprint), fingerprint)
+	if err != nil {
+		return "", fmt.Errorf("check card blocklist: %w", err)
+	}
+	if blocked {
+		return RefusalBlockedCard, nil
+	}
+	return "", nil
+}
+
 // Card is the card a completed Stripe card verification saved.
 type Card struct {
 	Fingerprint   string
@@ -134,10 +175,10 @@ type Service struct {
 	Checker FingerprintChecker
 }
 
-// New returns a Service applying the duplicate-card rule. Further checkers,
-// such as an operator card blocklist, run after it.
-func New(db *sql.DB, extra ...FingerprintChecker) *Service {
-	checkers := Checkers{DuplicateCardChecker{}}
+// New returns a Service applying the duplicate-card rule and the platform
+// card blocklist. Further checkers run after them.
+func New(db *sql.DB, cards Blocklist, extra ...FingerprintChecker) *Service {
+	checkers := Checkers{DuplicateCardChecker{}, BlocklistChecker{Blocklist: cards}}
 	checkers = append(checkers, extra...)
 	return &Service{DB: db, Checker: checkers}
 }
@@ -213,7 +254,7 @@ func (s *Service) VerifyByCard(ctx context.Context, tenantID string, card Card) 
 		if refusal != "" {
 			outcome.Refusal = refusal
 			if recordErr := queries.RecordTenantVerificationRefusal(ctx, purserdb.RecordTenantVerificationRefusalParams{
-				Refusal: sql.NullString{String: refusal, Valid: true}, TenantID: tenantID,
+				Refusal: sql.NullString{String: PublicRefusal(refusal), Valid: true}, TenantID: tenantID,
 			}); recordErr != nil {
 				return fmt.Errorf("record card verification refusal: %w", recordErr)
 			}

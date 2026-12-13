@@ -15,6 +15,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
+	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -256,6 +257,10 @@ type tenantBlockClient interface {
 	AdminBlockTenantIdentifiers(context.Context, *commodorepb.AdminBlockTenantIdentifiersRequest) (*commodorepb.AdminBlockTenantIdentifiersResponse, error)
 }
 
+type cardFingerprintSource interface {
+	AdminListTenantCardFingerprints(context.Context, *purserpb.AdminListTenantCardFingerprintsRequest) (*purserpb.AdminListTenantCardFingerprintsResponse, error)
+}
+
 type ingestSessionSource interface {
 	ListTenantIngestSessions(context.Context, *periscopepb.ListTenantIngestSessionsRequest) (*periscopepb.ListTenantIngestSessionsResponse, error)
 }
@@ -285,17 +290,23 @@ func tenantPublisherAddresses(ctx context.Context, sessions ingestSessionSource,
 	return addresses, response.GetStartsTruncated(), nil
 }
 
-// runTenantBlockIdentifiers blocks a tenant's wallets, mailboxes and recent
-// publisher addresses and prints every entry.
-func runTenantBlockIdentifiers(ctx context.Context, w io.Writer, client tenantBlockClient, sessions ingestSessionSource, jwt, tenantID, reason string, now time.Time, jsonOutput bool) error {
+// runTenantBlockIdentifiers blocks a tenant's wallets, mailboxes, recent
+// publisher addresses and the cards that verified it, and prints every entry.
+func runTenantBlockIdentifiers(ctx context.Context, w io.Writer, client tenantBlockClient, sessions ingestSessionSource, cards cardFingerprintSource, jwt, tenantID, reason string, now time.Time, jsonOutput bool) error {
 	addresses, truncated, err := tenantPublisherAddresses(ctx, sessions, jwt, tenantID, now.Add(-publisherAddressWindow))
 	if err != nil {
 		return fmt.Errorf("read the tenant's publisher addresses from Periscope: %w", err)
 	}
+	cardCtx, cardCancel := adminRPCContext(ctx, jwt)
+	fingerprints, err := cards.AdminListTenantCardFingerprints(cardCtx, &purserpb.AdminListTenantCardFingerprintsRequest{TenantId: tenantID})
+	cardCancel()
+	if err != nil {
+		return fmt.Errorf("read the tenant's verified cards from Purser: %w", err)
+	}
 	callCtx, cancel := adminRPCContext(ctx, jwt)
 	defer cancel()
 	response, err := client.AdminBlockTenantIdentifiers(callCtx, &commodorepb.AdminBlockTenantIdentifiersRequest{
-		TenantId: tenantID, Reason: reason, PublisherAddresses: addresses,
+		TenantId: tenantID, Reason: reason, PublisherAddresses: addresses, CardFingerprints: fingerprints.GetCardFingerprints(),
 	})
 	if err != nil {
 		return fmt.Errorf("block the tenant's identifiers: %w", err)

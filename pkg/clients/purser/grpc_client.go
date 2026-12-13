@@ -955,6 +955,12 @@ func (c *GRPCClient) AdminSetTenantVerification(ctx context.Context, req *purser
 	return c.prepaid.AdminSetTenantVerification(ctx, req)
 }
 
+// AdminListTenantCardFingerprints returns the card fingerprints that verified
+// a tenant, for operators blocking its identifiers.
+func (c *GRPCClient) AdminListTenantCardFingerprints(ctx context.Context, req *purserpb.AdminListTenantCardFingerprintsRequest) (*purserpb.AdminListTenantCardFingerprintsResponse, error) {
+	return c.prepaid.AdminListTenantCardFingerprints(ctx, req)
+}
+
 func (c *GRPCClient) PreviewFreeCancellation(ctx context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.FreeCancellationQuote, error) {
 	return c.prepaid.PreviewFreeCancellation(ctx, req)
 }

@@ -59,11 +59,11 @@ clips, recordings, recording chapters and VOD assets. Read
 
 - the tenant's wallet addresses;
 - its users' mailboxes, so the same address with a `+tag` or extra Gmail dots is refused too;
-- every publisher address Periscope recorded for the tenant in the last 30 days.
+- every publisher address Periscope recorded for the tenant in the last 30 days;
+- every card that verified the tenant, so the same card cannot verify another free account.
 
-It prints every entry it added. Card fingerprints are not collected: block a card with
-`frameworks admin blocklist add --type card_fingerprint` once you have its fingerprint from the
-payment provider.
+It prints every entry it added. A blocked card is refused at card verification, and the customer
+sees the same message as for any card that could not be used.
 
 Unsuspending does not remove these entries. Closing a tenant with `tenants deactivate` blocks
 its wallets automatically, so a closed account's wallet cannot sign up again.
