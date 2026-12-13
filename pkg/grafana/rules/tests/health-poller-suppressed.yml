@@ -1,0 +1,33 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  # regional-eu-1 holds the health poller and is half-partitioned at minute 5:
+  # its next round holds the unhealthy verdicts back and it stands down. The
+  # counter stays flat afterwards because a peer polls instead.
+  - interval: 1m
+    input_series:
+      - series: quartermaster_health_poller_suppressed_rounds_total{frameworks_service="quartermaster",instance="regional-eu-1:18002"}
+        values: "0x5 1x40"
+      - series: quartermaster_health_poller_suppressed_rounds_total{frameworks_service="quartermaster",instance="regional-us-1:18002"}
+        values: "0x45"
+    alert_rule_test:
+      - eval_time: 4m
+        groupname: frameworks.rules
+        alertname: QuartermasterHealthPollerSuppressedRound
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: frameworks.rules
+        alertname: QuartermasterHealthPollerSuppressedRound
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              frameworks_service: quartermaster
+              instance: regional-eu-1:18002
+            exp_annotations:
+              summary: "The Quartermaster health poller on regional-eu-1:18002 looked cut off and held unhealthy verdicts"
+              description: "A health poll round on regional-eu-1:18002 got a healthy answer from at most one host while instances on two or more other hosts failed, so it kept those instances healthy in DNS instead of marking them unhealthy, and the replica stood down from the poller election. Check that replica's network path to its peers; a half partition leaves it reaching only its database. If every replica keeps suppressing, the instances may really be down: ElectedJobNoProgress then fires for quartermaster-health-poller."
+      - eval_time: 30m
+        groupname: frameworks.rules
+        alertname: QuartermasterHealthPollerSuppressedRound
+        exp_alerts: []

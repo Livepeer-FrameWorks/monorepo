@@ -613,6 +613,14 @@ groups:
           summary: "DNS desired/applied state drift required repair"
           description: "Quartermaster's backstop found missing or stale {{ $labels.resource }} state and enqueued {{ $labels.action }}."
 
+      - alert: QuartermasterHealthPollerSuppressedRound
+        expr: increase(quartermaster_health_poller_suppressed_rounds_total[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "The Quartermaster health poller on {{ $labels.instance }} looked cut off and held unhealthy verdicts"
+          description: "A health poll round on {{ $labels.instance }} got a healthy answer from at most one host while instances on two or more other hosts failed, so it kept those instances healthy in DNS instead of marking them unhealthy, and the replica stood down from the poller election. Check that replica's network path to its peers; a half partition leaves it reaching only its database. If every replica keeps suppressing, the instances may really be down: ElectedJobNoProgress then fires for quartermaster-health-poller."
+
       - alert: QuartermasterNavigatorOutboxFailing
         expr: increase(quartermaster_navigator_outbox_failures_total[10m]) > 0
         labels:
