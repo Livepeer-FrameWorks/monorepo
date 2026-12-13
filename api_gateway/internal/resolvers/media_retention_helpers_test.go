@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"frameworks/api_gateway/graph/model"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -136,6 +137,19 @@ func TestStatusMappers(t *testing.T) {
 		}
 		if mapFailedPrecondition(status.Error(codes.NotFound, "x")) != nil {
 			t.Fatal("wrong code should map to nil")
+		}
+	})
+
+	// A pull stream refused until the account is verified stays a GraphQL
+	// error, so clients get ACCOUNT_VERIFICATION_REQUIRED and its verify URL
+	// rather than a ValidationError without either.
+	t.Run("account verification is not a validation error", func(t *testing.T) {
+		refusal := grpcutil.AccountVerificationRequiredError("https://app.example.com/account/verify")
+		if v := mapFailedPrecondition(refusal); v != nil {
+			t.Fatalf("mapFailedPrecondition = %+v, want nil", v)
+		}
+		if v := streamPlacementValidationError(refusal); v != nil {
+			t.Fatalf("streamPlacementValidationError = %+v, want nil", v)
 		}
 	})
 }

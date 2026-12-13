@@ -10,6 +10,7 @@ import (
 	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"google.golang.org/grpc/codes"
@@ -453,6 +454,11 @@ func mapFailedPrecondition(err error) *model.ValidationError {
 	}
 	st, ok := status.FromError(err)
 	if !ok || st.Code() != codes.FailedPrecondition {
+		return nil
+	}
+	// An action held until the account is verified stays a GraphQL error, so
+	// the client gets ACCOUNT_VERIFICATION_REQUIRED and the verify URL.
+	if _, held := grpcutil.AccountVerificationRequired(err); held {
 		return nil
 	}
 	msg := st.Message()
