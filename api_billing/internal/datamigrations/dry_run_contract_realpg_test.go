@@ -57,5 +57,6 @@ VALUES ($1, 'stripe', 'dry-run-payment', 'dry-run-transaction', 100, 'EUR', 100,
 		EURLedgerConversionID:                datamigratetest.ExpectChanged,
 		PaymentTenantBackfillID:              datamigratetest.ExpectChanged,
 		ProviderSettlementIdentityBackfillID: datamigratetest.ExpectChanged,
+		TenantVerificationClassificationID:   datamigratetest.ExpectChanged,
 	})
 }

@@ -1,0 +1,99 @@
+//go:build schema_verify
+
+package datamigrations
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/datamigrate"
+	"github.com/google/uuid"
+)
+
+// Existing tenants are classified by their history: a paid tier or a
+// successful payment verifies a tenant, and an existing free tenant without
+// one stays unverified, with its media authority queued for recompilation.
+func TestTenantVerificationClassificationVerifiesOnlyPayingTenants_RealPG(t *testing.T) {
+	db := startPreContractPurserRealPG(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	f := ledgerFixture{t: t, db: db}
+	freeTier := uuid.NewString()
+	f.exec(`INSERT INTO purser.billing_tiers (id, tier_name, display_name, currency) VALUES ($1, 'free', 'Free', 'EUR')`, freeTier)
+	const (
+		freeTenant     = "13000000-0000-4000-8000-0000000000b1"
+		toppedUpTenant = "13000000-0000-4000-8000-0000000000b2"
+		paidTenant     = "13000000-0000-4000-8000-0000000000b3"
+		invoicedTenant = "13000000-0000-4000-8000-0000000000b4"
+	)
+	for _, tenant := range []string{freeTenant, toppedUpTenant, invoicedTenant} {
+		f.exec(`INSERT INTO purser.tenant_subscriptions (tenant_id, tier_id, status, billing_model) VALUES ($1, $2, 'active', 'postpaid')`, tenant, freeTier)
+	}
+	f.tenant(paidTenant)
+	f.creditedTopup(toppedUpTenant, "EUR", 500, time.Now())
+	invoice := uuid.NewString()
+	f.exec(`INSERT INTO purser.billing_invoices (id, tenant_id, status, currency, amount, due_date) VALUES ($1, $2, 'paid', 'EUR', 10, NOW())`, invoice, invoicedTenant)
+	f.exec(`INSERT INTO purser.billing_payments (invoice_id, tenant_id, method, amount, currency, status) VALUES ($1, $2, 'card', 10, 'EUR', 'confirmed')`, invoice, invoicedTenant)
+	// History written before the expand triggers existed: no verification rows.
+	f.exec(`DELETE FROM purser.tenant_verifications`)
+	f.exec(`DELETE FROM purser.media_authority_refresh_outbox`)
+
+	migration := TenantVerificationClassification()
+	var checkpoint []byte
+	for {
+		progress, err := migration.Run(ctx, db, datamigrate.RunOptions{BatchSize: 2, Checkpoint: checkpoint})
+		if err != nil {
+			t.Fatalf("run classification: %v", err)
+		}
+		checkpoint = progress.Checkpoint
+		if progress.Done {
+			break
+		}
+	}
+	if err := migration.Verify(ctx, db); err != nil {
+		t.Fatalf("verify classification: %v", err)
+	}
+	for tenant, want := range map[string]string{freeTenant: "", toppedUpTenant: "payment", paidTenant: "paid_tier", invoicedTenant: "payment"} {
+		var method string
+		err := db.QueryRowContext(ctx, `SELECT COALESCE((SELECT method FROM purser.tenant_verifications WHERE tenant_id = $1 AND status = 'verified'), '')`, tenant).Scan(&method)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if method != want {
+			t.Fatalf("tenant %s verified by %q, want %q", tenant, method, want)
+		}
+	}
+	if n := f.count(`SELECT COUNT(*) FROM purser.media_authority_refresh_outbox WHERE tenant_id = $1 AND reason = 'tenant_verification_changed'`, freeTenant); n != 1 {
+		t.Fatalf("unverified free tenant has %d queued authority refreshes, want 1", n)
+	}
+}
+
+// The expand triggers verify a tenant in the transaction that records its
+// first payment, whichever code path wrote it.
+func TestPaymentsVerifyTenantInTheirOwnTransaction_RealPG(t *testing.T) {
+	db := startPreContractPurserRealPG(t)
+	f := ledgerFixture{t: t, db: db}
+	freeTier := uuid.NewString()
+	f.exec(`INSERT INTO purser.billing_tiers (id, tier_name, display_name, currency) VALUES ($1, 'free', 'Free', 'EUR')`, freeTier)
+	tenant := uuid.NewString()
+	f.exec(`INSERT INTO purser.tenant_subscriptions (tenant_id, tier_id, status, billing_model) VALUES ($1, $2, 'active', 'prepaid')`, tenant, freeTier)
+	if n := f.count(`SELECT COUNT(*) FROM purser.tenant_verifications WHERE tenant_id = $1`, tenant); n != 0 {
+		t.Fatalf("a free sign-up has %d verification rows, want none", n)
+	}
+	f.creditedTopup(tenant, "EUR", 100, time.Now())
+	if n := f.count(`SELECT COUNT(*) FROM purser.tenant_verifications WHERE tenant_id = $1 AND status = 'verified' AND method = 'payment'`, tenant); n != 1 {
+		t.Fatal("a wallet top-up did not verify the tenant")
+	}
+	if n := f.count(`SELECT COUNT(*) FROM purser.media_authority_refresh_outbox WHERE tenant_id = $1 AND reason = 'tenant_verification_changed'`, tenant); n != 1 {
+		t.Fatal("verification did not queue a media authority refresh")
+	}
+
+	held := uuid.NewString()
+	f.exec(`INSERT INTO purser.tenant_subscriptions (tenant_id, tier_id, status, billing_model) VALUES ($1, $2, 'active', 'prepaid')`, held, freeTier)
+	f.exec(`INSERT INTO purser.tenant_verifications (tenant_id, status, method, operator_hold) VALUES ($1, 'unverified', 'operator', TRUE)`, held)
+	f.creditedTopup(held, "EUR", 100, time.Now())
+	if n := f.count(`SELECT COUNT(*) FROM purser.tenant_verifications WHERE tenant_id = $1 AND status = 'verified'`, held); n != 0 {
+		t.Fatal("a payment verified a tenant an operator unverified")
+	}
+}

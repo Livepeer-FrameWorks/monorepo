@@ -322,3 +322,15 @@ func TestSettlementIdentityBackfillGatesReleasePostdeploy(t *testing.T) {
 		t.Fatal("historical settlement valuation does not gate postdeploy validation")
 	}
 }
+
+func TestTenantVerificationClassificationGatesReleasePostdeploy(t *testing.T) {
+	release := Lookup("v0.3.19")
+	if release == nil {
+		t.Fatal("pending release is missing")
+	}
+	if !slices.ContainsFunc(release.RequiredDataMigrations, func(m DataMigrationRequirement) bool {
+		return m.ID == "purser_tenant_verification_classification_v0_3_19" && m.Service == "purser" && m.IntroducedIn == "v0.3.19" && m.RequiredBeforePhase == "postdeploy"
+	}) {
+		t.Fatal("existing tenants are not classified before postdeploy")
+	}
+}

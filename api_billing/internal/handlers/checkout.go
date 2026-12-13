@@ -401,6 +401,12 @@ func (s *Service) DispatchStripeCheckoutCompleted(ctx context.Context, sessionDa
 		return fmt.Errorf("failed to parse checkout session: %w", err)
 	}
 
+	// Card verification saves a card and charges nothing, so it has no
+	// checkout reservation or receipt to bind.
+	if CheckoutPurpose(sess.Metadata.Purpose) == PurposeAccountVerification {
+		return s.handleStripeVerificationCheckoutCompleted(ctx, sess.ID, sess.Metadata.TenantID, sess.SetupIntent, s.stripeSetupCardReader())
+	}
+
 	if sess.Metadata.ReservationID == "" && sess.Metadata.TenantID != "" && (CheckoutPurpose(sess.Metadata.Purpose) == PurposeSubscription || CheckoutPurpose(sess.Metadata.Purpose) == PurposeSubscriptionSetup) {
 		id, err := purserdb.New(s.db).FindProviderCheckoutReservation(ctx, purserdb.FindProviderCheckoutReservationParams{TenantID: sess.Metadata.TenantID, Provider: "stripe", SessionID: sess.ID, SubscriptionID: sess.Subscription})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {

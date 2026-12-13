@@ -48,6 +48,8 @@ var apiTokenBillingScopes = map[string]string{
 	"/purser.PrepaidService/GetPendingTopup":                              "billing:read",
 	"/purser.PrepaidService/ListPendingTopups":                            "billing:read",
 	"/purser.PrepaidService/GetCryptoTopup":                               "billing:read",
+	"/purser.PrepaidService/GetTenantVerification":                        "billing:read",
+	"/purser.PrepaidService/StartCardVerification":                        "billing:write",
 	"/purser.MollieService/ListMandates":                                  "billing:read",
 	"/purser.SubscriptionService/CreateSubscription":                      "billing:write",
 	"/purser.SubscriptionService/UpdateSubscriptionWithEntitlementReview": "billing:write",
@@ -106,6 +108,7 @@ var privilegedBillingMutationMethods = map[string]struct{}{
 	"/purser.PrepaidService/AdminResendFreeFallbackNotice":                {},
 	"/purser.PrepaidService/AdminResendOperatorGrantNotice":               {},
 	"/purser.PrepaidService/AdminRecordInvoicePayment":                    {},
+	"/purser.PrepaidService/AdminSetTenantVerification":                   {},
 	// Read only, but it reads every tenant's invoices.
 	"/purser.PrepaidService/AdminListPrepaidDoubleCharges": {},
 	// Read only, but it reads every cluster's pricing and Stripe prices.

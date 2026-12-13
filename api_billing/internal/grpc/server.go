@@ -590,6 +590,7 @@ type tenantAdmissionData struct {
 	GraceEndsAt          sql.NullTime
 	GraceCreditCents     int64
 	MediaRecoveryUntil   sql.NullTime
+	AccountVerified      bool
 }
 
 func defaultTenantAdmissionStatus() *purserpb.GetTenantAdmissionStatusResponse {
@@ -598,6 +599,7 @@ func defaultTenantAdmissionStatus() *purserpb.GetTenantAdmissionStatusResponse {
 		IsBalanceNegative:     true,
 		BalanceCents:          0,
 		AvailableBalanceCents: 0,
+		AccountUnverified:     true,
 	}
 }
 
@@ -629,6 +631,7 @@ func mapTenantAdmissionStatus(row tenantAdmissionData) *purserpb.GetTenantAdmiss
 		CollectionProvider:    collectionProvider,
 		TierName:              row.TierName,
 		TierLevel:             row.TierLevel,
+		AccountUnverified:     !row.AccountVerified,
 	}
 }
 
@@ -677,6 +680,7 @@ func (s *PurserServer) GetTenantAdmissionStatus(ctx context.Context, req *purser
 		BillingModel: row.BillingModel, SubscriptionStatus: row.SubscriptionStatus, GrantExpiresAt: row.GrantExpiresAt,
 		BalanceCents: row.BalanceCents, ReservedBalanceCents: row.ReservedBalanceCents,
 		GraceEndsAt: row.GraceEndsAt, GraceCreditCents: row.GraceCreditCents, MediaRecoveryUntil: row.FreeRecoveryUntil,
+		AccountVerified: row.AccountVerified,
 		Collection: postpaidCollectionFacts{
 			PaymentMethod: row.PaymentMethod, StripeSubscriptionID: row.StripeSubscriptionID,
 			MollieSubscriptionID: row.MollieSubscriptionID, StripeCustomerID: row.StripeCustomerID,
@@ -742,6 +746,7 @@ func (s *PurserServer) GetTenantBillingStatus(ctx context.Context, req *purserpb
 		return &purserpb.GetTenantBillingStatusResponse{
 			BillingModel: admission.BillingModel, IsBalanceNegative: admission.IsBalanceNegative,
 			BalanceCents: admission.BalanceCents, AvailableBalanceCents: admission.AvailableBalanceCents,
+			AccountUnverified: admission.AccountUnverified,
 		}, nil
 	}
 
@@ -757,6 +762,7 @@ func (s *PurserServer) GetTenantBillingStatus(ctx context.Context, req *purserpb
 		BillingModel: billingStatus.BillingModel, SubscriptionStatus: billingStatus.SubscriptionStatus, GrantExpiresAt: billingStatus.GrantExpiresAt,
 		BalanceCents: billingStatus.BalanceCents, ReservedBalanceCents: billingStatus.ReservedBalanceCents,
 		GraceEndsAt: billingStatus.GraceEndsAt, GraceCreditCents: billingStatus.GraceCreditCents, MediaRecoveryUntil: billingStatus.FreeRecoveryUntil,
+		AccountVerified: billingStatus.AccountVerified,
 		Collection: postpaidCollectionFacts{
 			PaymentMethod: billingStatus.PaymentMethod, StripeSubscriptionID: billingStatus.StripeSubscriptionID,
 			MollieSubscriptionID: billingStatus.MollieSubscriptionID, StripeCustomerID: billingStatus.StripeCustomerID,
@@ -804,13 +810,14 @@ func (s *PurserServer) GetTenantBillingStatus(ctx context.Context, req *purserpb
 		DvrPolicy:              dvrPolicy,
 		Allowances:             allowances,
 		StorageLimitBytes:      parseStorageLimitBytes(storageLimitRaw),
-		TenantResourceLimits:   parseTenantResourceLimits(resourceLimitsRaw),
+		TenantResourceLimits:   trustedTenantResourceLimits(parseTenantResourceLimits(resourceLimitsRaw), admission.AccountUnverified),
 		StoragePricing:         storagePricing,
 		CollectionReady:        admission.CollectionReady,
 		CollectionProvider:     admission.CollectionProvider,
 		TierName:               admission.TierName,
 		PaymentGrace:           admission.PaymentGrace,
 		GrantExpired:           billingStatus.GrantExpiresAt.Valid && !billingStatus.GrantExpiresAt.Time.After(time.Now()),
+		AccountUnverified:      admission.AccountUnverified,
 	}, nil
 }
 
@@ -887,6 +894,27 @@ func parseTenantResourceLimits(raw sql.NullString) *tenantlimitspb.TenantResourc
 		return nil
 	}
 	return limits
+}
+
+// unverifiedPreviewViewers caps an unverified tenant's concurrent viewers.
+// Its only viewers are the owner's own previews, so the cap bounds what a
+// shared owner-preview URL can reach.
+const unverifiedPreviewViewers = 3
+
+// trustedTenantResourceLimits applies the unverified viewer cap. A verified
+// tenant keeps its plan's limits unchanged.
+func trustedTenantResourceLimits(limits *tenantlimitspb.TenantResourceLimits, unverified bool) *tenantlimitspb.TenantResourceLimits {
+	if !unverified {
+		return limits
+	}
+	capped := &tenantlimitspb.TenantResourceLimits{MaxViewers: unverifiedPreviewViewers}
+	if limits != nil {
+		capped.MaxStreams = limits.GetMaxStreams()
+		if viewers := limits.GetMaxViewers(); viewers > 0 && viewers < unverifiedPreviewViewers {
+			capped.MaxViewers = viewers
+		}
+	}
+	return capped
 }
 
 func parsePositiveInt32(raw json.RawMessage) int32 {

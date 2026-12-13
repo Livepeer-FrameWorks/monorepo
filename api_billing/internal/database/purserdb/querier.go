@@ -96,6 +96,11 @@ type Querier interface {
 	CancelLocalMollieSubscription(ctx context.Context, arg CancelLocalMollieSubscriptionParams) error
 	CancelPurserInvoicedClusterSubscription(ctx context.Context, arg CancelPurserInvoicedClusterSubscriptionParams) (int64, error)
 	CancelTenantTierDowngrade(ctx context.Context, tenantID string) (int64, error)
+	// One free account per card. The lookup spans tenants by design: it asks
+	// whether any other tenant holds this card's fingerprint. A holder that is now
+	// an active paid tenant does not block; a free, suspended or closed holder
+	// does, so a closed account's card cannot verify a new one.
+	CardFingerprintVerifiesAnotherFreeTenant(ctx context.Context, arg CardFingerprintVerifiesAnotherFreeTenantParams) (bool, error)
 	CheckoutAlreadySettled(ctx context.Context, arg CheckoutAlreadySettledParams) (bool, error)
 	CheckoutReceiptBound(ctx context.Context, arg CheckoutReceiptBoundParams) (bool, error)
 	ClaimBillingEventOutboxCandidates(ctx context.Context, arg ClaimBillingEventOutboxCandidatesParams) ([]ClaimBillingEventOutboxCandidatesRow, error)
@@ -257,6 +262,7 @@ type Querier interface {
 	EnqueueStripeMeterEvents(ctx context.Context, arg EnqueueStripeMeterEventsParams) error
 	EnqueueSuspendedTenantStop(ctx context.Context, tenantID string) error
 	EnqueueTenantBillingClosure(ctx context.Context, tenantID string) error
+	EnqueueTenantVerificationRefresh(ctx context.Context, tenantID string) error
 	EnqueueTierUpgrade(ctx context.Context, arg EnqueueTierUpgradeParams) error
 	// Service-wide discovery gives every unconfirmed downgrade durable work. A move
 	// to Free has nothing to do until its provider-stop lead begins, which is what
@@ -614,6 +620,7 @@ type Querier interface {
 	GetTenantStripeCustomerID(ctx context.Context, tenantID string) (sql.NullString, error)
 	GetTenantStripeSubscriptionID(ctx context.Context, tenantID string) (sql.NullString, error)
 	GetTenantSubscriptionTierID(ctx context.Context, tenantID string) (string, error)
+	GetTenantVerification(ctx context.Context, tenantID string) (GetTenantVerificationRow, error)
 	GetTierByNameForOperatorAssignment(ctx context.Context, tierName string) (GetTierByNameForOperatorAssignmentRow, error)
 	// A downgrade past its effective time that has not applied, with the invoice
 	// closing the period it waits on. A finalized invoice sorts first because the
@@ -730,6 +737,7 @@ type Querier interface {
 	InsertSimplifiedCryptoTopupInvoice(ctx context.Context, arg InsertSimplifiedCryptoTopupInvoiceParams) error
 	InsertStripeSubscriptionOperatorCredit(ctx context.Context, arg InsertStripeSubscriptionOperatorCreditParams) error
 	InsertTenantSubscription(ctx context.Context, arg InsertTenantSubscriptionParams) error
+	InsertTenantVerificationEvent(ctx context.Context, arg InsertTenantVerificationEventParams) error
 	InsertTierUpgrade(ctx context.Context, arg InsertTierUpgradeParams) (string, error)
 	InsertUnusedBaseFeeCreditNote(ctx context.Context, arg InsertUnusedBaseFeeCreditNoteParams) error
 	InsertUsageAdjustmentOperatorCredit(ctx context.Context, arg InsertUsageAdjustmentOperatorCreditParams) error
@@ -901,6 +909,7 @@ type Querier interface {
 	ListTenantStripeTaxSubscriptions(ctx context.Context, tenantID string) ([]ListTenantStripeTaxSubscriptionsRow, error)
 	ListTenantUsageTotals(ctx context.Context, arg ListTenantUsageTotalsParams) ([]ListTenantUsageTotalsRow, error)
 	ListTenantVIESRevalidations(ctx context.Context, tenantID string) ([]ListTenantVIESRevalidationsRow, error)
+	ListTenantVerificationEvents(ctx context.Context, arg ListTenantVerificationEventsParams) ([]ListTenantVerificationEventsRow, error)
 	ListTierEntitlements(ctx context.Context, tierID string) ([]ListTierEntitlementsRow, error)
 	ListTierPricingRules(ctx context.Context, tierID string) ([]ListTierPricingRulesRow, error)
 	ListUnfinishedTierUpgrades(ctx context.Context, tenantID string) ([]string, error)
@@ -967,6 +976,9 @@ type Querier interface {
 	// The subscription lock precedes separate grant and account-closure reads.
 	LockTenantSubscriptionForProviderChange(ctx context.Context, tenantID string) (LockTenantSubscriptionForProviderChangeRow, error)
 	LockTenantSubscriptionForTierChange(ctx context.Context, tenantID string) (LockTenantSubscriptionForTierChangeRow, error)
+	// Serializes the verification decisions of one tenant. The row is created
+	// unverified when the tenant has none yet.
+	LockTenantVerification(ctx context.Context, tenantID string) (LockTenantVerificationRow, error)
 	LockTenantX402Address(ctx context.Context, tenantID string) (LockTenantX402AddressRow, error)
 	LockX402SettlementForConfirmation(ctx context.Context, nonceID string) (LockX402SettlementForConfirmationRow, error)
 	LockX402SettlementRollup(ctx context.Context, nonceID string) (LockX402SettlementRollupRow, error)
@@ -1016,6 +1028,7 @@ type Querier interface {
 	// grace period. Free has nothing to collect, so it never enters one.
 	MarkSubscriptionPaymentFailed(ctx context.Context, tenantID string) (int64, error)
 	MarkSweptCryptoWallet(ctx context.Context, walletID string) error
+	MarkTenantCardVerified(ctx context.Context, arg MarkTenantCardVerifiedParams) (int64, error)
 	MarkUSDCryptoSweepItemBroadcast(ctx context.Context, arg MarkUSDCryptoSweepItemBroadcastParams) error
 	// Marks the usage corrections the billing document of the phase
 	// [period_start, period_end) rated, by the rule CollectPhaseUsage applies.
@@ -1109,6 +1122,7 @@ type Querier interface {
 	RecordStripeMeterEventFailure(ctx context.Context, arg RecordStripeMeterEventFailureParams) error
 	RecordTenantBillingClosure(ctx context.Context, arg RecordTenantBillingClosureParams) error
 	RecordTenantPlanChoice(ctx context.Context, arg RecordTenantPlanChoiceParams) (int64, error)
+	RecordTenantVerificationRefusal(ctx context.Context, arg RecordTenantVerificationRefusalParams) error
 	RecordVIESRevalidationResult(ctx context.Context, arg RecordVIESRevalidationResultParams) error
 	RecordX402EmbeddedBroadcastOutcome(ctx context.Context, arg RecordX402EmbeddedBroadcastOutcomeParams) error
 	// The settlement keeps the amount fixed by its quote; confirming it after the
@@ -1228,6 +1242,9 @@ type Querier interface {
 	SetProviderPaymentIntentFailure(ctx context.Context, arg SetProviderPaymentIntentFailureParams) error
 	SetProviderPaymentIntentStatus(ctx context.Context, arg SetProviderPaymentIntentStatusParams) error
 	SetTenantPresentmentCurrency(ctx context.Context, arg SetTenantPresentmentCurrencyParams) (int64, error)
+	// An operator unverify sets operator_hold, so neither a payment nor a card
+	// verifies the tenant again until an operator verifies it.
+	SetTenantVerificationByOperator(ctx context.Context, arg SetTenantVerificationByOperatorParams) (int64, error)
 	SetTierUpgradeProgress(ctx context.Context, arg SetTierUpgradeProgressParams) error
 	SetX402SettlementPrecomputedHash(ctx context.Context, arg SetX402SettlementPrecomputedHashParams) (int64, error)
 	SettleProviderSettlement(ctx context.Context, arg SettleProviderSettlementParams) (int64, error)

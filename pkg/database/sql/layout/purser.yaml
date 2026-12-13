@@ -17,6 +17,7 @@ colocated_tables:
   - purser.tier_pricing_rules
   - purser.tenant_subscriptions
   - purser.tenant_billing_closures
+  - purser.tenant_verifications
   - purser.subscription_pricing_overrides
   - purser.subscription_entitlement_overrides
   - purser.subscription_operator_grants
@@ -38,6 +39,7 @@ colocated_tables:
 distributed_tables:
   - purser.automatic_topup_attempts
   - purser.automatic_topup_resolutions
+  - purser.tenant_verification_events
   - purser.operator_invoice_refunds
   - purser.media_recovery_expiries
   # Retained purchase receipts grow with paid tier upgrades.

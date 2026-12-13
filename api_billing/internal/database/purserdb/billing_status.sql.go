@@ -184,7 +184,11 @@ SELECT
     (SELECT grant_deadline.expires_at FROM purser.subscription_operator_grants grant_deadline
      WHERE grant_deadline.subscription_id = ts.id
        AND (grant_deadline.assigned_tier_id IS NOT NULL OR grant_deadline.expires_at > NOW())) AS grant_expires_at,
-    pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until
+    pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until,
+    EXISTS (
+        SELECT 1 FROM purser.tenant_verifications tv
+        WHERE tv.tenant_id = ts.tenant_id AND tv.status = 'verified'
+    )::boolean AS account_verified
 FROM purser.tenant_subscriptions ts
 JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
 LEFT JOIN purser.subscription_operator_grants og
@@ -228,6 +232,7 @@ type GetTenantAdmissionStatusRow struct {
 	GraceEndsAt           sql.NullTime   `db:"grace_ends_at" json:"grace_ends_at"`
 	GraceCreditCents      int64          `db:"grace_credit_cents" json:"grace_credit_cents"`
 	FreeRecoveryUntil     sql.NullTime   `db:"free_recovery_until" json:"free_recovery_until"`
+	AccountVerified       bool           `db:"account_verified" json:"account_verified"`
 }
 
 // grant_expires_at bounds admission only for a grant that recorded its assigned
@@ -256,6 +261,7 @@ func (q *Queries) GetTenantAdmissionStatus(ctx context.Context, arg GetTenantAdm
 		&i.GraceEndsAt,
 		&i.GraceCreditCents,
 		&i.FreeRecoveryUntil,
+		&i.AccountVerified,
 	)
 	return i, err
 }
@@ -353,7 +359,11 @@ SELECT
     (SELECT grant_deadline.expires_at FROM purser.subscription_operator_grants grant_deadline
      WHERE grant_deadline.subscription_id = ts.id
        AND (grant_deadline.assigned_tier_id IS NOT NULL OR grant_deadline.expires_at > NOW())) AS grant_expires_at,
-    pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until
+    pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until,
+    EXISTS (
+        SELECT 1 FROM purser.tenant_verifications tv
+        WHERE tv.tenant_id = ts.tenant_id AND tv.status = 'verified'
+    )::boolean AS account_verified
 FROM purser.tenant_subscriptions ts
 JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
 LEFT JOIN purser.subscription_operator_grants og
@@ -459,6 +469,7 @@ type GetTenantBillingStatusRow struct {
 	GraceEndsAt           sql.NullTime   `db:"grace_ends_at" json:"grace_ends_at"`
 	GraceCreditCents      int64          `db:"grace_credit_cents" json:"grace_credit_cents"`
 	FreeRecoveryUntil     sql.NullTime   `db:"free_recovery_until" json:"free_recovery_until"`
+	AccountVerified       bool           `db:"account_verified" json:"account_verified"`
 }
 
 // grant_expires_at follows GetTenantAdmissionStatus.
@@ -495,6 +506,7 @@ func (q *Queries) GetTenantBillingStatus(ctx context.Context, arg GetTenantBilli
 		&i.GraceEndsAt,
 		&i.GraceCreditCents,
 		&i.FreeRecoveryUntil,
+		&i.AccountVerified,
 	)
 	return i, err
 }

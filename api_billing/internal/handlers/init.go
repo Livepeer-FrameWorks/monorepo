@@ -9,6 +9,7 @@ import (
 
 	"frameworks/api_billing/internal/mollie"
 	billingstripe "frameworks/api_billing/internal/stripe"
+	"frameworks/api_billing/internal/verification"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -73,6 +74,8 @@ type Service struct {
 	// recoverHeldDowngrade is the JobManager's one-tenant period close and
 	// downgrade applier, set by NewJobManager.
 	recoverHeldDowngrade func(context.Context, string) error
+	// verification records card verifications from completed Checkout sessions.
+	verification *verification.Service
 }
 
 // SetTenantEntitlementConverger wires the post-commit repair used by webhook
@@ -108,5 +111,6 @@ func NewService(database *sql.DB, log logging.Logger, purserMetrics *PurserMetri
 		mollieClient:  mollieSvc,
 		stripeClient:  stripeSvc,
 		decklogClient: decklogSvc,
+		verification:  verification.New(database),
 	}
 }

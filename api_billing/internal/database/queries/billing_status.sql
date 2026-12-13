@@ -24,7 +24,11 @@ SELECT
     (SELECT grant_deadline.expires_at FROM purser.subscription_operator_grants grant_deadline
      WHERE grant_deadline.subscription_id = ts.id
        AND (grant_deadline.assigned_tier_id IS NOT NULL OR grant_deadline.expires_at > NOW())) AS grant_expires_at,
-    pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until
+    pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until,
+    EXISTS (
+        SELECT 1 FROM purser.tenant_verifications tv
+        WHERE tv.tenant_id = ts.tenant_id AND tv.status = 'verified'
+    )::boolean AS account_verified
 FROM purser.tenant_subscriptions ts
 JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
 LEFT JOIN purser.subscription_operator_grants og
@@ -72,7 +76,11 @@ SELECT
     (SELECT grant_deadline.expires_at FROM purser.subscription_operator_grants grant_deadline
      WHERE grant_deadline.subscription_id = ts.id
        AND (grant_deadline.assigned_tier_id IS NOT NULL OR grant_deadline.expires_at > NOW())) AS grant_expires_at,
-    pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until
+    pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until,
+    EXISTS (
+        SELECT 1 FROM purser.tenant_verifications tv
+        WHERE tv.tenant_id = ts.tenant_id AND tv.status = 'verified'
+    )::boolean AS account_verified
 FROM purser.tenant_subscriptions ts
 JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
 LEFT JOIN purser.subscription_operator_grants og
