@@ -2314,6 +2314,7 @@ func (s *CommodoreServer) validateStreamKey(ctx context.Context, req *commodorep
 	var dvrPolicy *sharedpb.DVRPolicy
 	var allowances []*meteringpb.MeterAllowance
 	var tenantResourceLimits *tenantlimitspb.TenantResourceLimits
+	var accountUnverified bool
 
 	if s.streamAdmissionBilling != nil {
 		billingStatus, err := s.streamAdmissionBilling.GetTenantBillingStatus(ctx, admission.TenantID)
@@ -2332,10 +2333,12 @@ func (s *CommodoreServer) validateStreamKey(ctx context.Context, req *commodorep
 			dvrPolicy = billingStatus.DvrPolicy
 			allowances = billingStatus.Allowances
 			tenantResourceLimits = billingStatus.GetTenantResourceLimits()
+			accountUnverified = billingStatus.GetAccountUnverified()
 		}
 	}
 
 	resp.BillingModel = billingModel
+	resp.AccountUnverified = accountUnverified
 	resp.IsSuspended = isSuspended
 	resp.IsBalanceNegative = isBalanceNegative
 	resp.DvrPolicy = dvrPolicy
@@ -2353,11 +2356,16 @@ func (s *CommodoreServer) validateStreamKey(ctx context.Context, req *commodorep
 		resp.TenantResourceLimits = mergeTenantResourceLimitsForCluster(resp.TenantResourceLimits, route, requestedClusterID)
 	}
 
-	// Load enabled push targets for multistreaming
+	// Load enabled push targets for multistreaming. An unverified account
+	// restreams nothing: its complete target set is empty until it verifies.
 	pushTargetsComplete := true
-	pushRows, pushErr := queries.ListEnabledPushTargets(ctx, commodoredb.ListEnabledPushTargetsParams{
-		StreamID: admission.ID, TenantID: admission.TenantID,
-	})
+	var pushRows []commodoredb.ListEnabledPushTargetsRow
+	var pushErr error
+	if !accountUnverified {
+		pushRows, pushErr = queries.ListEnabledPushTargets(ctx, commodoredb.ListEnabledPushTargetsParams{
+			StreamID: admission.ID, TenantID: admission.TenantID,
+		})
+	}
 	if pushErr != nil {
 		s.logger.WithError(pushErr).WithField("stream_id", admission.ID).Warn("Failed to load push targets")
 		return nil, status.Error(codes.Unavailable, "push-target configuration unavailable")
@@ -2734,6 +2742,7 @@ func (s *CommodoreServer) ResolveStreamContext(ctx context.Context, req *commodo
 	resp.DvrPolicy = billingStatus.DvrPolicy
 	resp.Allowances = billingStatus.Allowances
 	resp.TenantResourceLimits = billingStatus.GetTenantResourceLimits()
+	resp.AccountUnverified = billingStatus.GetAccountUnverified()
 
 	// A live claim pins placement; see the field's contract. Populated
 	// regardless of identifier, since every caller routes on the same fact.
@@ -2810,6 +2819,12 @@ func (s *CommodoreServer) ResolveStreamContext(ctx context.Context, req *commodo
 		resp.Admitted = false
 		resp.AdmissionReason = "Tenant balance is negative"
 		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_BALANCE_NEGATIVE
+	case resp.AccountUnverified && normalizeIngestMode(resolved.IngestMode) == "pull":
+		// A pull source fetches media the platform then serves publicly; an
+		// unverified account ingests by push only.
+		resp.Admitted = false
+		resp.AdmissionReason = grpcutil.AccountVerificationRequiredMessage
+		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED
 	default:
 		resp.Admitted = true
 	}
@@ -3338,8 +3353,9 @@ func (s *CommodoreServer) ResolvePullSourceByInternalName(ctx context.Context, r
 		// Stream exists but isn't a pull stream — refuse to leak any URI.
 		return &commodorepb.ResolvePullSourceByInternalNameResponse{Found: false}, nil
 	}
-	if source.TenantSuspended {
+	if source.TenantSuspended || s.tenantAccountUnverified(ctx, source.TenantID) {
 		// Disabled without its URI: the caller has nothing it could still dial.
+		// An unverified account's pull source waits for verification.
 		return &commodorepb.ResolvePullSourceByInternalNameResponse{
 			Found: true, TenantId: source.TenantID, StreamId: source.ID,
 		}, nil
@@ -6883,6 +6899,9 @@ func (s *CommodoreServer) CreateStream(ctx context.Context, req *commodorepb.Cre
 		if req.GetPullSource() == nil || strings.TrimSpace(req.GetPullSource().GetSourceUri()) == "" {
 			return nil, status.Error(codes.InvalidArgument, "pull_source.source_uri required for pull streams")
 		}
+		if verifyErr := s.requireVerifiedAccount(ctx, tenantID); verifyErr != nil {
+			return nil, verifyErr
+		}
 		if pullClass, err = classifyPullSourceURI(req.GetPullSource().GetSourceUri()); err != nil {
 			return nil, err
 		}
@@ -7332,6 +7351,11 @@ func (s *CommodoreServer) UpdateStream(ctx context.Context, req *commodorepb.Upd
 	locationInput := req.GetSourceLocation()
 	if pullSource != nil && currentState.IngestMode != "pull" {
 		return nil, status.Error(codes.InvalidArgument, "pull_source can only be updated on pull streams")
+	}
+	if pullSource != nil && (pullSource.Enabled == nil || pullSource.GetEnabled()) {
+		if verifyErr := s.requireVerifiedAccount(ctx, tenantID); verifyErr != nil {
+			return nil, verifyErr
+		}
 	}
 	if locationInput != nil && currentState.IngestMode == "mist_native" {
 		return nil, status.Error(codes.InvalidArgument, "a managed stream's source location is declared by bootstrap")
@@ -8150,6 +8174,9 @@ func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb
 	if streamID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id required")
 	}
+	if verifyErr := s.requireVerifiedAccount(ctx, tenantID); verifyErr != nil {
+		return nil, verifyErr
+	}
 	name, validationErr := normalizePushTargetName(req.GetName())
 	if validationErr != nil {
 		return nil, status.Error(codes.InvalidArgument, validationErr.Error())
@@ -8296,6 +8323,12 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 	id := req.GetId()
 	if id == "" {
 		return nil, status.Error(codes.InvalidArgument, "id required")
+	}
+	// Disabling or renaming a target stays open; enabling one restreams.
+	if req.IsEnabled != nil && req.GetIsEnabled() {
+		if verifyErr := s.requireVerifiedAccount(ctx, tenantID); verifyErr != nil {
+			return nil, verifyErr
+		}
 	}
 
 	tenantManager := canManageTenantStreams(ctx, tenantID, "streams:write")
@@ -8445,6 +8478,9 @@ func (s *CommodoreServer) GetStreamPushTargets(ctx context.Context, req *commodo
 	tenantID := req.GetTenantId()
 	if streamID == "" || tenantID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id and tenant_id required")
+	}
+	if s.tenantAccountUnverified(ctx, tenantID) {
+		return &commodorepb.GetStreamPushTargetsResponse{PushTargetsComplete: proto.Bool(true)}, nil
 	}
 
 	rows, err := commodoredb.New(s.db).ListEnabledPushTargets(ctx, commodoredb.ListEnabledPushTargetsParams{
@@ -9993,6 +10029,7 @@ func (s *CommodoreServer) ResolveViewerEndpoint(ctx context.Context, req *shared
 	resp, trailers, err := foghornClient.ResolveViewer(outCtx, &sharedpb.ViewerEndpointRequest{
 		ContentId: contentID, ViewerIp: req.ViewerIp, ViewerToken: req.ViewerToken, Protocol: req.GetProtocol(),
 		ViewerOrigin: req.ViewerOrigin, ViewerReferer: req.ViewerReferer,
+		OwnerPreviewToken: s.ownerPreviewToken(ctx),
 	})
 	if err != nil {
 		logFoghornCallFailure(s.logger.WithField("operation", "resolve_viewer"), err, "Failed to resolve viewer endpoint from Foghorn")

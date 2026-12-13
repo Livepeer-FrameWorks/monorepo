@@ -319,6 +319,31 @@ func TestBuildTenantAuthorityAllowsActiveTenantWithoutServingGrant(t *testing.T)
 	}
 }
 
+// An unverified tenant's authority says so, so every Foghorn refuses its
+// public playback while keeping ingest admitted; a verified tenant's
+// authority omits the field.
+func TestBuildTenantAuthorityCarriesAccountUnverified(t *testing.T) {
+	issuedAt := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	for _, unverified := range []bool{true, false} {
+		payload, _, _, _, err := buildTenantAuthority(
+			&quartermasterpb.Tenant{Id: "tenant-free", IsActive: true},
+			&quartermasterpb.GetTenantEntitlementResponse{},
+			&purserpb.GetTenantBillingStatusResponse{BillingModel: "postpaid", AccountUnverified: unverified},
+			&purserpb.GetTenantAdmissionStatusResponse{TierLevel: 0, AccountUnverified: unverified},
+			issuedAt,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if payload.GetAccountUnverified() != unverified {
+			t.Fatalf("account_unverified = %v, want %v", payload.GetAccountUnverified(), unverified)
+		}
+		if payload.GetBillingDecision() != mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_ALLOW {
+			t.Fatalf("unverified tenant lost ingest admission: %s", payload.GetBillingDecision())
+		}
+	}
+}
+
 func TestPersistMediaObjectAuthorityAllowsHistoryWithoutServingTarget(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

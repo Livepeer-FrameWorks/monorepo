@@ -1250,6 +1250,11 @@ func buildTenantAuthority(tenant *quartermasterpb.Tenant, entitlement *quarterma
 	// its grants name: they hold the sessions and sources that keep running.
 	spent := sharedauthority.PrepaidBalanceSpent(payload)
 	payload.AllowPlatformSharedPlayback = positive
+	// An unverified tenant ingests and its owner previews, but public
+	// playback, restreaming and pull sources wait for verification. The
+	// field is set only when true, so authority for verified tenants keeps
+	// the wire shape older Foghorns accept.
+	payload.AccountUnverified = admission.GetAccountUnverified() || billing.GetAccountUnverified()
 	if billing.GetTenantResourceLimits() != nil {
 		payload.ResourceLimits = proto.CloneOf(billing.GetTenantResourceLimits())
 	}

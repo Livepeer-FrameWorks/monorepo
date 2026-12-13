@@ -30,6 +30,7 @@ func newPushTargetTestServer(t *testing.T) (*CommodoreServer, sqlmock.Sqlmock, *
 		t.Fatalf("derive encryptor: %v", err)
 	}
 	s.fieldEncryptor = enc
+	s.streamAdmissionBilling = trustBilling{}
 	return s, mock, enc, done
 }
 
