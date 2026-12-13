@@ -7,6 +7,7 @@ package platformfeatures
 // subitems included.
 var shipped = []string{
 	"account-security",
+	"account-verification",
 	"agents-mcp",
 	"billing",
 	"clips",

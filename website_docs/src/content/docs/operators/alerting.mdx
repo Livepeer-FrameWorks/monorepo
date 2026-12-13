@@ -178,7 +178,8 @@ command to inspect the stream. All commands need a platform-operator session.
 
 The rules behind the stream alerts:
 
-- `young_account_audience`: the account is younger than 14 days and the stream has more than 25 viewers.
+- `young_account_audience`: the account is younger than 14 days or unverified, and the stream has
+  more than 25 viewers.
 - `restream_host`: a pull source or push target host looks like an IPTV panel or relay (`xtream`,
   `iptv`, `stalker`, `ministra`, `smarters`, `xui.one`, `m3u`) or is blocklisted.
 - `title_keywords`: the title or stream name names a pay-TV channel, sports league or betting term.
@@ -198,8 +199,9 @@ resolved"; `frameworks admin signals` lists those refusals by publisher network.
 
 The review data behind these alerts: each admitted publisher's address on its ingest session,
 each viewer session's referrer page (host and path, no query string) and User-Agent, and each
-stream's peak concurrent viewers per five minutes. Account verification is not checked yet; until
-it is, only account age decides whether an account counts as young.
+stream's peak concurrent viewers per five minutes. An account counts as young while it is younger
+than 14 days or [unverified](/operators/trial-accounts/#verify-a-tenant); an account whose
+verification cannot be read counts by its age alone.
 
 ## Billing and account lifecycle
 

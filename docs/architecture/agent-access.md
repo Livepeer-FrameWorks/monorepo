@@ -210,6 +210,10 @@ When a new wallet authenticates:
 | Email (verified)        | Free postpaid         | Metered, zero-priced Free       |
 | Wallet + verified email | User choice           | Prepaid, Free, or paid postpaid |
 
+Separately from the billing model, a tenant is unverified until it saves a card (no charge), pays, or
+an operator verifies it; an unverified tenant's streams play only as its owner's preview. A wallet
+account's first top-up verifies it. See [account-verification.md](account-verification.md).
+
 ### Key Files
 
 - `pkg/database/sql/schema` - `wallet_identities` table

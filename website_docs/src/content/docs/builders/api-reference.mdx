@@ -456,6 +456,43 @@ return. Do not retry them automatically:
 After `PAYMENT_ENDED`, check any possible earlier payment with the payment provider or support before
 paying again. The invoice can still look unpaid after a payment.
 
+### Account verification
+
+A new free account is unverified. It can create streams and go live, and its owner can watch them
+as a preview in the dashboard. Public playback, restreaming, pull sources and the full free tier
+start once the account is verified: by saving a card (no charge) on the account's verification page,
+by any top-up or payment, or by support. One card verifies one free account.
+
+Operations an unverified account cannot use yet, such as adding a restream target or creating a
+pull stream, refuse with `extensions.code` `ACCOUNT_VERIFICATION_REQUIRED`:
+
+```json
+{
+  "errors": [
+    {
+      "message": "Verify your account (add a card with no charge, or top up) to enable public playback.",
+      "extensions": {
+        "code": "ACCOUNT_VERIFICATION_REQUIRED",
+        "verify_url": "https://app.frameworks.network/account/verify"
+      }
+    }
+  ]
+}
+```
+
+Send the account owner to `extensions.verify_url`. Retrying does not help until the account is
+verified. The MCP tools refuse with the same code, message and URL. The `accountVerification`
+query reports whether the account is verified, how, and why the last card was refused; the
+`startCardVerification` mutation returns a Stripe checkout URL that saves a card without charging
+it. A card that already verifies another free account is refused with "This card already verifies
+another free account. Upgrade this account or contact support."
+
+Viewers of an unverified account's streams are refused with `extensions.code` `STREAM_NOT_PUBLIC`
+and `extensions.reason` `tenant_unverified` from `resolveViewerEndpoint`, and the FrameWorks player
+shows "This stream isn't public yet". The `/play` endpoint answers HTTP `403` with the same code and
+reason, and direct HLS, DASH and WebRTC requests to an edge are refused the same way. The owner's
+dashboard preview keeps playing.
+
 `resolveViewerEndpoint` reports the state of a live stream that cannot be played yet:
 
 | `extensions.code` | Meaning                                                                                                                                                           |

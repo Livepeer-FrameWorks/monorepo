@@ -179,6 +179,24 @@ Retry a minute later.
   create a new tenant. `--block` adds the tenant's wallets, mailboxes and recent publisher
   addresses to the platform blocklist; see [Handling abuse reports](/operators/abuse-reports/).
 
+### Verify a tenant
+
+A new free tenant is unverified until it saves a card (no charge) or pays. Its streams play only
+as the owner's preview, restream targets and pull sources are held, and viewers see "This stream
+isn't public yet". Tenants with a payment or a paid tier are verified. An operator can verify a
+tenant by hand, for example a customer who cannot use a card, or unverify one that abuses the free
+tier without suspending its access:
+
+```bash
+frameworks admin tenants verification <UUID>
+frameworks admin tenants verify <UUID> --reason "Verified by support"
+frameworks admin tenants unverify <UUID> --reason "Relaying a pay-TV channel"
+```
+
+Unverifying holds the tenant: no card or payment verifies it again until an operator runs
+`verify`. A card that already verifies another free tenant is refused, and the customer is not
+told which tenant it verifies. Every change and refused card is in the tenant's audit.
+
 ### Close a tenant
 
 Closure is permanent:

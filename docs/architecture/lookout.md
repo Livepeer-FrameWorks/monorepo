@@ -97,9 +97,10 @@ tenant the request names and is cached for 5 minutes. The rules:
 `young_account_audience` with `restream_host` or `title_keywords`, and any `viewer_spike`, are
 `critical`. `young_account_audience` or `restream_host` alone are `warning`. `title_keywords` alone
 matches and is not exported. A tenant whose age cannot be read is not treated as young; the failure
-counts in `foghorn_abuse_evaluation_errors_total{source}`. Verification answers unknown for every
-tenant until tenant verification lands; the evaluator's `VerificationDirectory` is the seam, and the
-blocklist plugs into its `Blocked` function.
+counts in `foghorn_abuse_evaluation_errors_total{source}`. The evaluator's `VerificationDirectory`
+is Foghorn's trigger processor, which answers from the same trust level that holds public playback
+([account-verification.md](account-verification.md)); a tenant whose billing status cannot be read
+is unknown, never unverified. The blocklist plugs into the evaluator's `Blocked` function.
 
 **Metrics and alerts.** Flagged streams export
 `foghorn_abuse_stream_viewers{tenant_id, stream_id, playback_id, rules, severity, evidence}` with the

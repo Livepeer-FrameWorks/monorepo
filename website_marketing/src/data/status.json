@@ -72,6 +72,19 @@
       "roadmap": null,
       "showcase": null
     },
+    "account-verification": {
+      "id": "account-verification",
+      "title": "Free account verification",
+      "status": "shipped",
+      "availability": "Available",
+      "maturity": null,
+      "horizon": "now",
+      "tier": "Shipping today",
+      "tag": "Shipping",
+      "note": null,
+      "roadmap": null,
+      "showcase": null
+    },
     "adjacent-infra-services": {
       "id": "adjacent-infra-services",
       "title": "Adjacent infrastructure services",

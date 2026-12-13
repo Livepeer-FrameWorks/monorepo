@@ -84,6 +84,7 @@ const freeTier = {
   limitations: [
     `${freeCatalog.limits.maxConcurrentStreams} streams, ${freeCatalog.limits.maxConcurrentViewers} viewers, and ${freeCatalog.limits.storageGiB} GB storage are hard limits at any load`,
     "Delivered minutes above the allowance are served only while cluster capacity allows, and at peak load paying tenants take priority",
+    "Public playback and restreaming start once you verify the account: add a card (no charge) or top up any amount. One free account per card",
   ],
   badge: "No Surprise Bills",
   ctaLabel: "Start Free",
@@ -295,6 +296,11 @@ export const PRICING_FAQS = [
     question: "What if we outgrow the published tiers?",
     answer:
       "Enterprise engagements add private deployments, custom SLAs, security reviews, and co-managed operations. We scope the stack with you so you retain control while leaning on our crews.",
+  },
+  {
+    question: "Why do I verify a free account?",
+    answer:
+      "A new free account can go live right away, and you can watch your streams as a preview in the dashboard. Public playback, restreaming and the full free tier start once you add a card (no charge) or top up any amount. We only charge if you upgrade or choose pay-as-you-go, and each card verifies one free account. This keeps free streaming available by stopping abuse.",
   },
   {
     question: "What happens when a prepaid balance runs out?",

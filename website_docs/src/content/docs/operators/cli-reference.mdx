@@ -2915,6 +2915,35 @@ minute later. See [Suspend a tenant](/operators/trial-accounts/#suspend-a-tenant
 frameworks admin tenants unsuspend <UUID> --reason "Review finished"
 ```
 
+#### frameworks admin tenants verify
+
+Verify a tenant by hand: public playback, restreaming, pull sources and the full free tier
+start for its streams. Requires a platform-operator session and an audit reason. It also lifts a
+hold set by `unverify`. See [Verify a tenant](/operators/trial-accounts/#verify-a-tenant).
+
+```bash
+frameworks admin tenants verify <UUID> --reason "Known customer, verified by support"
+```
+
+#### frameworks admin tenants unverify
+
+Unverify a tenant and hold it: its streams play only as the owner's preview, and no card or
+payment verifies it again until an operator runs `verify`. Requires an audit reason.
+
+```bash
+frameworks admin tenants unverify <UUID> --reason "Relaying a pay-TV channel"
+```
+
+#### frameworks admin tenants verification
+
+Show a tenant's trust level, how it was verified, the verifying card's brand and last four, the last
+refused card, and the audit of every change.
+
+```bash
+frameworks admin tenants verification <UUID>
+frameworks admin tenants verification <UUID> --output json
+```
+
 #### frameworks admin tenants users
 
 List a tenant's users with their role, access state and full wallet addresses, ordered

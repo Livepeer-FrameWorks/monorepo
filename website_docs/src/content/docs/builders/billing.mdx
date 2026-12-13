@@ -64,6 +64,26 @@ Access to the shared Free service with the included allowances below. API reques
 - Analytics dashboard
 - API access
 
+### Verify your account
+
+A new Free account starts unverified. You can create streams, go live and watch them as a preview
+in the dashboard, so you can test your setup before anyone else sees it. Until you verify:
+
+- Viewers of your streams see "This stream isn't public yet", and direct HLS, DASH and WebRTC
+  requests are refused. At most 3 preview sessions can watch a stream at once.
+- Restream (multistream) targets and pull sources are held; the API refuses them with
+  `ACCOUNT_VERIFICATION_REQUIRED`.
+
+Verify on **Account â†’ Verification** in one of two ways:
+
+- **Add a card (no charge).** A Stripe checkout saves the card without charging it. One card
+  verifies one free account; a card that already verifies another free account is refused.
+- **Top up balance.** Any settled top-up or payment verifies the account.
+
+We only charge if you upgrade or choose pay-as-you-go. Accounts with a payment or a paid plan are
+verified. Verification keeps free streaming available by stopping abuse. See
+[Error Handling](/builders/api-reference/#account-verification) for the API's refusal codes.
+
 A settled top-up automatically enables Pay As You Go with the existing PAYG prices, unless you
 explicitly chose to keep Free. Previously funded Free accounts follow the same rule at rollout.
 Your Free allowance is not carried into PAYG. Adding credit to a monthly plan keeps that plan.
@@ -86,6 +106,8 @@ Free closes on the normal monthly accounting cadence and produces an itemized â‚
 - **Fair-use caps.** Free tenants are capped at 3 concurrent live streams and 200 concurrent viewers.
 - **Storage cap.** At the 10 GB durable limit, new recordings, VOD uploads, and clip exports are rejected. Existing artifacts remain available until their effective retention deadline; the Free tier caps retention at 30 days.
 - Load is computed per media cluster as `max(avg(CPU%), uplink utilization %)` across healthy edge nodes.
+
+Public playback, restreaming and pull sources need a [verified account](#verify-your-account).
 
 **Not included:**
 
