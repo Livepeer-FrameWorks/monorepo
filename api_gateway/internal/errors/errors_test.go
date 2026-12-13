@@ -600,3 +600,12 @@ func TestErrorPresenterPresentsAccountVerificationRequired(t *testing.T) {
 		t.Fatalf("PublicGRPCError = %q %v %v", message, extensions, ok)
 	}
 }
+
+// A public viewer of an unverified account's stream is told it is not public
+// yet, with the media-plane reason, and never the owner's verification text.
+func TestErrorPresenterPresentsStreamNotPublic(t *testing.T) {
+	got := ErrorPresenter(logging.NewLogger())(context.Background(), fmt.Errorf("resolve: %w", grpcutil.StreamNotPublicError()))
+	if got.Message != "This stream isn't public yet" || got.Extensions["code"] != "STREAM_NOT_PUBLIC" || got.Extensions["reason"] != "tenant_unverified" {
+		t.Fatalf("not-public refusal = %q %v", got.Message, got.Extensions)
+	}
+}

@@ -34,3 +34,11 @@ func TestAccountVerificationURL(t *testing.T) {
 		t.Fatalf("got %q for an unknown web application URL", got)
 	}
 }
+
+func TestStreamNotPublicIsAPlaybackState(t *testing.T) {
+	err := StreamNotPublicError()
+	reason, _, ok := PlaybackStreamState(SanitizeError(err))
+	if !ok || reason != StreamNotPublicReason || status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("PlaybackStreamState = %q %v (code %s)", reason, ok, status.Code(err))
+	}
+}

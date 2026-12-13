@@ -238,6 +238,8 @@ func PublicGRPCError(err error) (string, map[string]any, bool) {
 			return "stream is starting", extensions, true
 		case reason == grpcutil.StreamOfflineReason && st.Code() == codes.FailedPrecondition:
 			return "stream is offline", map[string]any{"code": reason}, true
+		case reason == grpcutil.StreamNotPublicReason && st.Code() == codes.FailedPrecondition:
+			return grpcutil.StreamNotPublicMessage, map[string]any{"code": reason, "reason": grpcutil.TenantUnverifiedPlaybackReason}, true
 		}
 	}
 	if verifyURL, verificationRequired := grpcutil.AccountVerificationRequired(err); verificationRequired {

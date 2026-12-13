@@ -649,6 +649,8 @@ enum StreamKeyRejectionReason {
   STREAM_KEY_REJECTION_GRANT_EXPIRED = 11;
   // An operator blocked the stream.
   STREAM_KEY_REJECTION_STREAM_BLOCKED = 12;
+  // The account is unverified; pull sources and restreaming wait for verification.
+  STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED = 13;
 }
 
 // Matches pkg/api/commodore/types.go:ValidateStreamKeyResponse exactly

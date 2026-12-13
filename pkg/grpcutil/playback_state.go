@@ -20,7 +20,27 @@ const (
 	StreamStartingReason = "STREAM_STARTING"
 	// StreamOfflineReason: no current publisher exists for the stream.
 	StreamOfflineReason = "STREAM_OFFLINE"
+	// StreamNotPublicReason: the stream belongs to an unverified account, so
+	// only its owner's preview plays it. The ErrorInfo metadata carries the
+	// media-plane reason tenant_unverified.
+	StreamNotPublicReason = "STREAM_NOT_PUBLIC"
+	// StreamNotPublicMessage is the text a public viewer sees.
+	StreamNotPublicMessage = "This stream isn't public yet"
 )
+
+// StreamNotPublicError refuses public playback of an unverified account's
+// stream. It is FailedPrecondition: the stream plays once the owner verifies.
+func StreamNotPublicError() error {
+	st := status.New(codes.FailedPrecondition, StreamNotPublicMessage)
+	withDetails, err := st.WithDetails(&errdetails.ErrorInfo{
+		Domain: PlaybackErrorDomain, Reason: StreamNotPublicReason,
+		Metadata: map[string]string{"reason": TenantUnverifiedPlaybackReason},
+	})
+	if err != nil {
+		return st.Err()
+	}
+	return withDetails.Err()
+}
 
 // StreamStartingError is Unavailable with ErrorInfo STREAM_STARTING and
 // RetryInfo, so callers retry at the advised delay rather than their own backoff.
@@ -57,7 +77,7 @@ func PlaybackStreamState(err error) (reason string, retryAfter time.Duration, ok
 	for _, detail := range st.Details() {
 		switch typed := detail.(type) {
 		case *errdetails.ErrorInfo:
-			if typed.GetDomain() == PlaybackErrorDomain && (typed.GetReason() == StreamStartingReason || typed.GetReason() == StreamOfflineReason) {
+			if typed.GetDomain() == PlaybackErrorDomain && (typed.GetReason() == StreamStartingReason || typed.GetReason() == StreamOfflineReason || typed.GetReason() == StreamNotPublicReason) {
 				reason = typed.GetReason()
 			}
 		case *errdetails.RetryInfo:

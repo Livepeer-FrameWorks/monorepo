@@ -110,6 +110,8 @@ const (
 	StreamKeyRejectionReason_STREAM_KEY_REJECTION_GRANT_EXPIRED StreamKeyRejectionReason = 11
 	// An operator blocked the stream.
 	StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED StreamKeyRejectionReason = 12
+	// The account is unverified; pull sources and restreaming wait for verification.
+	StreamKeyRejectionReason_STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED StreamKeyRejectionReason = 13
 )
 
 // Enum value maps for StreamKeyRejectionReason.
@@ -128,6 +130,7 @@ var (
 		10: "STREAM_KEY_REJECTION_DUPLICATE_INGEST",
 		11: "STREAM_KEY_REJECTION_GRANT_EXPIRED",
 		12: "STREAM_KEY_REJECTION_STREAM_BLOCKED",
+		13: "STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED",
 	}
 	StreamKeyRejectionReason_value = map[string]int32{
 		"STREAM_KEY_REJECTION_UNSPECIFIED":            0,
@@ -143,6 +146,7 @@ var (
 		"STREAM_KEY_REJECTION_DUPLICATE_INGEST":       10,
 		"STREAM_KEY_REJECTION_GRANT_EXPIRED":          11,
 		"STREAM_KEY_REJECTION_STREAM_BLOCKED":         12,
+		"STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED":     13,
 	}
 )
 
@@ -23830,7 +23834,7 @@ const file_commodore_proto_rawDesc = "" +
 	"&PUBLISHER_LEASE_OUTCOME_SAME_EXECUTION\x10\x02\x12)\n" +
 	"%PUBLISHER_LEASE_OUTCOME_HELD_BY_OTHER\x10\x03\x12+\n" +
 	"'PUBLISHER_LEASE_OUTCOME_AUTHORITY_STALE\x10\x04\x12\"\n" +
-	"\x1ePUBLISHER_LEASE_OUTCOME_DENIED\x10\x05*\xc5\x04\n" +
+	"\x1ePUBLISHER_LEASE_OUTCOME_DENIED\x10\x05*\xf2\x04\n" +
 	"\x18StreamKeyRejectionReason\x12$\n" +
 	" STREAM_KEY_REJECTION_UNSPECIFIED\x10\x00\x12$\n" +
 	" STREAM_KEY_REJECTION_INVALID_KEY\x10\x01\x12&\n" +
@@ -23845,7 +23849,8 @@ const file_commodore_proto_rawDesc = "" +
 	"%STREAM_KEY_REJECTION_DUPLICATE_INGEST\x10\n" +
 	"\x12&\n" +
 	"\"STREAM_KEY_REJECTION_GRANT_EXPIRED\x10\v\x12'\n" +
-	"#STREAM_KEY_REJECTION_STREAM_BLOCKED\x10\f*f\n" +
+	"#STREAM_KEY_REJECTION_STREAM_BLOCKED\x10\f\x12+\n" +
+	"'STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED\x10\r*f\n" +
 	"\x10MonitoringToggle\x12\x1d\n" +
 	"\x19MONITORING_TOGGLE_INHERIT\x10\x00\x12\x18\n" +
 	"\x14MONITORING_TOGGLE_ON\x10\x01\x12\x19\n" +
