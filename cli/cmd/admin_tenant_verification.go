@@ -25,45 +25,48 @@ start once it is verified: by a saved card (no charge), by any payment or
 top-up, or by an operator.`
 
 func newAdminTenantsVerifyCmd() *cobra.Command {
-	return newAdminTenantVerificationSetCmd(true)
+	cmd := &cobra.Command{
+		Use:   "verify <tenant-id>",
+		Short: "Verify a tenant: public playback, restreaming and the full free tier",
+		Long:  tenantVerificationLong,
+		Args:  cobra.ExactArgs(1),
+	}
+	return withTenantVerificationSet(cmd, true)
 }
 
+// newAdminTenantsUnverifyCmd unverifies a tenant and holds it: a later card
+// or payment does not verify it until an operator verifies it again.
 func newAdminTenantsUnverifyCmd() *cobra.Command {
-	return newAdminTenantVerificationSetCmd(false)
-}
-
-// newAdminTenantVerificationSetCmd verifies or unverifies a tenant by hand.
-// Unverifying also holds the tenant: a later card or payment does not verify
-// it until an operator verifies it again.
-func newAdminTenantVerificationSetCmd(verified bool) *cobra.Command {
-	var reason string
-	use, short, long := "verify <tenant-id>", "Verify a tenant: public playback, restreaming and the full free tier", tenantVerificationLong
-	if !verified {
-		use, short = "unverify <tenant-id>", "Unverify a tenant and hold it unverified"
-		long += `
+	cmd := &cobra.Command{
+		Use:   "unverify <tenant-id>",
+		Short: "Unverify a tenant and hold it unverified",
+		Long: tenantVerificationLong + `
 
 Unverifying holds the tenant: a card or payment does not verify it again until
-an operator runs 'frameworks admin tenants verify'.`
+an operator runs 'frameworks admin tenants verify'.`,
+		Args: cobra.ExactArgs(1),
 	}
-	cmd := &cobra.Command{
-		Use: use, Short: short, Long: long, Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateUUID(args[0]); err != nil {
-				return err
-			}
-			if strings.TrimSpace(reason) == "" {
-				return fmt.Errorf("--reason is required")
-			}
-			client, cfg, cleanup, err := purserGRPCClientFromContext(cmd.Context())
-			if err != nil {
-				return err
-			}
-			defer cleanup()
-			defer client.Close()
-			callCtx, cancel := adminRPCContext(cmd.Context(), cfg.Auth.JWT)
-			defer cancel()
-			return runSetTenantVerification(callCtx, cmd.OutOrStdout(), client, uuid.MustParse(args[0]).String(), verified, reason, output == "json")
-		},
+	return withTenantVerificationSet(cmd, false)
+}
+
+func withTenantVerificationSet(cmd *cobra.Command, verified bool) *cobra.Command {
+	var reason string
+	cmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if err := validateUUID(args[0]); err != nil {
+			return err
+		}
+		if strings.TrimSpace(reason) == "" {
+			return fmt.Errorf("--reason is required")
+		}
+		client, cfg, cleanup, err := purserGRPCClientFromContext(cmd.Context())
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+		defer client.Close()
+		callCtx, cancel := adminRPCContext(cmd.Context(), cfg.Auth.JWT)
+		defer cancel()
+		return runSetTenantVerification(callCtx, cmd.OutOrStdout(), client, uuid.MustParse(args[0]).String(), verified, reason, output == "json")
 	}
 	cmd.Flags().StringVar(&reason, "reason", "", "reason recorded in the tenant's verification audit (required)")
 	return cmd
