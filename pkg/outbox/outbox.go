@@ -177,12 +177,12 @@ func (w *Worker[P]) processBatch(ctx context.Context) (claimed, completed int) {
 		return 0, 0
 	}
 	keeper := keepLeases(w.Store, w.Config.Lease, claims, claimedAt)
-	defer keeper.stop()
+	defer keeper.Stop()
 	for _, c := range claims {
 		// Settlement below runs under ctx, not the dispatch context: a send
 		// that finished is settled even as its lease runs out, and the lease
 		// token refuses the settlement if another worker took the row.
-		dctx, dcancel, held := keeper.dispatchContext(ctx, c.ID)
+		dctx, dcancel, held := keeper.Context(ctx, c.ID)
 		if !held {
 			if w.Logger != nil {
 				w.Logger.WithField("outbox_id", c.ID).Warn("outbox lease no longer held; leaving the row to the next claim")
@@ -194,7 +194,7 @@ func (w *Worker[P]) processBatch(ctx context.Context) (claimed, completed int) {
 		if w.settle(ctx, c, failed, dispatchErr) {
 			completed++
 		}
-		keeper.settled(c.ID)
+		keeper.Settled(c.ID)
 	}
 	return len(claims), completed
 }

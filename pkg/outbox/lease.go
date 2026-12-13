@@ -21,17 +21,34 @@ type LeaseRenewer interface {
 	RenewLease(ctx context.Context, id, leaseToken string, lease time.Duration) (held bool, err error)
 }
 
+// LeaseRenewerFunc adapts a function to LeaseRenewer, for a job that claims
+// rows outside a Store.
+type LeaseRenewerFunc func(ctx context.Context, id, leaseToken string, lease time.Duration) (held bool, err error)
+
+// RenewLease calls f.
+func (f LeaseRenewerFunc) RenewLease(ctx context.Context, id, leaseToken string, lease time.Duration) (bool, error) {
+	return f(ctx, id, leaseToken, lease)
+}
+
 // errLeaseNotHeld cancels a dispatch whose claim the worker can no longer
 // prove it holds.
 var errLeaseNotHeld = errors.New("outbox lease no longer held")
 
-// leaseKeeper renews the leases of one claimed batch until every claim is
+// LeaseClaim is one claim a LeaseKeeper renews: the id its renewer knows it by
+// and the token that fences it.
+type LeaseClaim struct {
+	ID    string
+	Token string
+}
+
+// LeaseKeeper renews the leases of one claimed batch until every claim is
 // settled. Each claim's lease is known to hold until one lease after the start
 // of the last renewal that confirmed it (the store sets the new lease from its
 // own clock, which is no earlier). Past that, or once the store reports the
-// claim lost, the claim's dispatch is cancelled and the worker starts it no
-// more.
-type leaseKeeper struct {
+// claim lost, the claim's work context is cancelled and its worker starts it
+// no more. A nil keeper holds every claim, so callers need not tell a store
+// that renews from one that does not.
+type LeaseKeeper struct {
 	renewer LeaseRenewer
 	lease   time.Duration
 
@@ -60,12 +77,26 @@ func leaseCheckInterval(lease time.Duration) time.Duration {
 
 // keepLeases starts renewing claims claimed at claimedAt, or returns nil when
 // the store does not renew leases.
-func keepLeases[P any](store Store[P], lease time.Duration, claims []Claim[P], claimedAt time.Time) *leaseKeeper {
+func keepLeases[P any](store Store[P], lease time.Duration, claims []Claim[P], claimedAt time.Time) *LeaseKeeper {
 	renewer, ok := store.(LeaseRenewer)
-	if !ok || lease <= 0 || len(claims) == 0 {
+	if !ok {
 		return nil
 	}
-	k := &leaseKeeper{
+	kept := make([]LeaseClaim, 0, len(claims))
+	for _, c := range claims {
+		kept = append(kept, LeaseClaim{ID: c.ID, Token: c.LeaseToken})
+	}
+	return KeepLeases(renewer, lease, kept, claimedAt)
+}
+
+// KeepLeases starts renewing claims, each leased for lease by a claim that
+// started at claimedAt. Claims without a token are left to their caller. It
+// returns nil when there is no renewer, no lease or nothing to renew.
+func KeepLeases(renewer LeaseRenewer, lease time.Duration, claims []LeaseClaim, claimedAt time.Time) *LeaseKeeper {
+	if renewer == nil || lease <= 0 || len(claims) == 0 {
+		return nil
+	}
+	k := &LeaseKeeper{
 		renewer: renewer,
 		lease:   lease,
 		claims:  make(map[string]*keptLease, len(claims)),
@@ -73,16 +104,16 @@ func keepLeases[P any](store Store[P], lease time.Duration, claims []Claim[P], c
 		done:    make(chan struct{}),
 	}
 	for _, c := range claims {
-		if c.LeaseToken == "" {
+		if c.Token == "" {
 			continue
 		}
-		k.claims[c.ID] = &keptLease{token: c.LeaseToken, validUntil: claimedAt.Add(lease)}
+		k.claims[c.ID] = &keptLease{token: c.Token, validUntil: claimedAt.Add(lease)}
 	}
 	go k.run()
 	return k
 }
 
-func (k *leaseKeeper) run() {
+func (k *LeaseKeeper) run() {
 	defer close(k.done)
 	renew := time.NewTicker(leaseRenewInterval(k.lease))
 	defer renew.Stop()
@@ -102,7 +133,7 @@ func (k *leaseKeeper) run() {
 
 // renewAll renews every unsettled claim once, bounding the round by the
 // renewal interval so a silent database cannot stall the next round.
-func (k *leaseKeeper) renewAll() {
+func (k *LeaseKeeper) renewAll() {
 	k.mu.Lock()
 	pending := make(map[string]string, len(k.claims))
 	for id, c := range k.claims {
@@ -136,7 +167,7 @@ func (k *leaseKeeper) renewAll() {
 
 // cancelExpired cancels the dispatch of every claim lost or past its known
 // validity.
-func (k *leaseKeeper) cancelExpired(now time.Time) {
+func (k *LeaseKeeper) cancelExpired(now time.Time) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	for _, c := range k.claims {
@@ -146,10 +177,10 @@ func (k *leaseKeeper) cancelExpired(now time.Time) {
 	}
 }
 
-// dispatchContext returns the context to dispatch claim id under. It reports
-// false when the claim is no longer known to be held, so the worker must not
-// start it.
-func (k *leaseKeeper) dispatchContext(parent context.Context, id string) (context.Context, context.CancelFunc, bool) {
+// Context returns the context to work on claim id under, which ends once the
+// claim is no longer known to be held. It reports false when that is already
+// so, and the caller must not start the claim's work.
+func (k *LeaseKeeper) Context(parent context.Context, id string) (context.Context, context.CancelFunc, bool) {
 	if k == nil {
 		return parent, func() {}, true
 	}
@@ -167,8 +198,8 @@ func (k *leaseKeeper) dispatchContext(parent context.Context, id string) (contex
 	return ctx, func() { cancel(context.Canceled) }, true
 }
 
-// settled stops renewing claim id.
-func (k *leaseKeeper) settled(id string) {
+// Settled stops renewing claim id.
+func (k *LeaseKeeper) Settled(id string) {
 	if k == nil {
 		return
 	}
@@ -177,8 +208,8 @@ func (k *leaseKeeper) settled(id string) {
 	delete(k.claims, id)
 }
 
-// stop ends renewal and waits for a renewal round in progress.
-func (k *leaseKeeper) stop() {
+// Stop ends renewal and waits for a renewal round in progress.
+func (k *LeaseKeeper) Stop() {
 	if k == nil {
 		return
 	}

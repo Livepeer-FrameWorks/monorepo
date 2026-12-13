@@ -182,3 +182,70 @@ func TestWorkerStopsWorkWhenItCannotRenewForALease(t *testing.T) {
 		t.Fatalf("started %v, cancelled %v; want one claim started and cancelled", started, cancelled)
 	}
 }
+
+// A job that claims rows outside an outbox Worker keeps them with the exported
+// keeper: it renews every unsettled claim while the work outlasts several
+// leases, stops renewing a settled one, and ends the work context of a claim
+// the store reports lost.
+func TestLeaseKeeperRenewsHeldClaimsAndEndsLostOnes(t *testing.T) {
+	var mu sync.Mutex
+	renewals := map[string]int{}
+	renewer := LeaseRenewerFunc(func(_ context.Context, id, token string, _ time.Duration) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		renewals[id]++
+		return token != "stolen", nil
+	})
+	lease := 60 * time.Millisecond
+	keeper := KeepLeases(renewer, lease, []LeaseClaim{{ID: "a", Token: "t-a"}, {ID: "b", Token: "stolen"}, {ID: "c", Token: "t-c"}}, time.Now())
+	defer keeper.Stop()
+
+	ctxA, cancelA, held := keeper.Context(context.Background(), "a")
+	if !held {
+		t.Fatal("a fresh claim is not held")
+	}
+	defer cancelA()
+	ctxB, cancelB, held := keeper.Context(context.Background(), "b")
+	if !held {
+		t.Fatal("a fresh claim is not held")
+	}
+	defer cancelB()
+	keeper.Settled("c")
+
+	select {
+	case <-ctxB.Done():
+		if !errors.Is(context.Cause(ctxB), errLeaseNotHeld) {
+			t.Fatalf("lost claim ended with %v, want errLeaseNotHeld", context.Cause(ctxB))
+		}
+	case <-time.After(5 * lease):
+		t.Fatal("the work context of a lost claim was not ended")
+	}
+	time.Sleep(4 * lease)
+	if ctxA.Err() != nil {
+		t.Fatalf("a renewed claim's work ended after several leases: %v", context.Cause(ctxA))
+	}
+	if _, _, held := keeper.Context(context.Background(), "b"); held {
+		t.Fatal("a lost claim may be started again")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if renewals["a"] < 3 {
+		t.Fatalf("a was renewed %d times over five leases, want at least 3", renewals["a"])
+	}
+	if renewals["c"] != 0 {
+		t.Fatalf("settled claim c was renewed %d times", renewals["c"])
+	}
+}
+
+// A nil keeper, as KeepLeases returns without a renewer, leaves every claim
+// to its caller.
+func TestNilLeaseKeeperHoldsEveryClaim(t *testing.T) {
+	keeper := KeepLeases(nil, time.Minute, []LeaseClaim{{ID: "a", Token: "t"}}, time.Now())
+	ctx, cancel, held := keeper.Context(context.Background(), "a")
+	defer cancel()
+	if !held || ctx.Err() != nil {
+		t.Fatal("a nil keeper refused a claim")
+	}
+	keeper.Settled("a")
+	keeper.Stop()
+}
