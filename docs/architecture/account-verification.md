@@ -30,11 +30,18 @@ trust level is part of the tenant authority's dependents digest, so Commodore al
 media object of the tenant. A live stream's sealed secret carries its push targets and pull source
 only while the tenant is verified, so verifying changes the secret and publishes a new object
 version; the cell's apply of it re-arms the live publisher's restreams, and the next viewer resolves
-the pull source, without a republish.
+the pull source, without a republish. Delivering that refresh also asks Commodore to invalidate the
+tenant's cached decisions, which Commodore fans out to every Foghorn, so a newly verified tenant is
+not refused from a cached unverified answer. The refresh is retried until both the authority refresh
+and the invalidation succeed.
 
-At the v0.3.19 upgrade, the data migration `purser_tenant_verification_classification_v0_3_19`
-verifies every tenant with a settled payment or a paid tier and leaves every other free tenant
-unverified.
+A tenant's row in `purser.tenant_verifications` decides its trust level, an operator unverify
+included. A tenant without a row reads the level its payment evidence gives it:
+`purser.tenant_verification_evidence` answers `paid_tier` for a subscription on a tier other than
+Free that is not cancelled, `payment` for a settled top-up or a confirmed invoice payment, and
+nothing otherwise. Purser's admission and billing status, `GetTenantVerification`, the reminder
+sweep, and the row lock that card and operator changes take all use it. The lock writes a missing
+row with that level, so a refused card cannot turn a paying tenant unverified.
 
 ## Where it is enforced
 
@@ -100,6 +107,16 @@ Quartermaster, Commodore and every Foghorn run v0.3.19 and the classification's 
 delivered. From the moment Commodore runs v0.3.19, the live-stream secrets it signs for an unverified
 tenant carry no push target or pull source, so a Foghorn that predates v0.3.19 cannot restream or
 pull for that tenant; it can still admit its public playback until it is upgraded.
+
+The classification runs in the postdeploy phase, after the new Purser serves. Until it has written a
+tenant's row, Purser answers that tenant from `purser.tenant_verification_evidence`, the predicate
+the classification verifies by, so a paying tenant reads verified from the moment Purser v0.3.19
+starts, and keeps its public playback, restreams and pull sources whether or not the classification
+has run, finished, or failed. Foghorn's trust memory and Commodore's signed authorities never see an
+unverified answer for it. Only a free tenant without payment evidence reads unverified before its
+row exists, which is the level the classification gives it. The classification still writes every
+row and enqueues the authority refresh of every unverified tenant; its `verify` step rejects a
+tenant with evidence whose row is neither verified nor held by an operator.
 
 ## Limits
 
