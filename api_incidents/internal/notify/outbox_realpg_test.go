@@ -236,8 +236,14 @@ func runDeliveryOutboxTokenFencing(t *testing.T, db *sql.DB) {
 
 	first := claimOne(t, store, time.Minute, 1)[0]
 	claimOne(t, store, time.Minute, 0)
-	time.Sleep(50 * time.Millisecond)
-	second := claimOne(t, store, time.Millisecond, 1)[0]
+	// The claim stores its own lease end, so only that end passing frees the
+	// row; a later claimer's shorter lease does not.
+	if _, err := db.Exec(`UPDATE lookout.notification_outbox
+		SET claimed_at = NOW() - interval '2 minutes', leased_until = NOW() - interval '1 minute'
+		WHERE incident_id = $1`, incidentID); err != nil {
+		t.Fatal(err)
+	}
+	second := claimOne(t, store, time.Minute, 1)[0]
 	if second.LeaseToken == first.LeaseToken || second.ID != first.ID {
 		t.Fatalf("re-claim after lease expiry = %+v, first = %+v", second, first)
 	}
