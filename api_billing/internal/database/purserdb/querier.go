@@ -928,17 +928,16 @@ type Querier interface {
 	ListUnresolvedMollieNativeCheckouts(ctx context.Context, tenantID string) ([]string, error)
 	ListUsageAggregates(ctx context.Context, arg ListUsageAggregatesParams) ([]ListUsageAggregatesRow, error)
 	ListUsageRecords(ctx context.Context, arg ListUsageRecordsParams) ([]ListUsageRecordsRow, error)
-	// Tenants that signed up between one and fourteen days ago, are still
-	// unverified, have ingested (any usage record), and were not reminded yet.
-	// The sweep spans tenants by design; each claim below is per tenant.
-	// Candidates walk idx_tenant_subscriptions_reminder_window in sign-up order
-	// and stop at the batch, so a sweep reads one batch rather than the window.
-	// A candidate without a row is then dropped when it has payment evidence; one
-	// whose own subscription is on a paid tier has it by definition, so only the
-	// others call purser.tenant_verification_evidence. A paying tenant has a
-	// verified row once a payment trigger or the classification data migration
-	// wrote it, so this drops candidates only before the classification finishes.
-	ListVerificationRemindersDue(ctx context.Context) ([]string, error)
+	// One page of the sign-up window (one to fourteen days ago, not cancelled)
+	// after the cursor, in sign-up order, each row marked due when the tenant is
+	// still unverified, has ingested (any usage record) and was not reminded yet.
+	// The sweep spans tenants by design; each claim below is per tenant. The page
+	// walks idx_tenant_subscriptions_reminder_window and reads at most the page,
+	// whether or not its tenants are due, so the caller pages through the window.
+	// A tenant without a row is due only without payment evidence; one whose own
+	// subscription is on a paid tier has it by definition, so only the others call
+	// purser.tenant_verification_evidence, after every cheaper check passed.
+	ListVerificationReminderPage(ctx context.Context, arg ListVerificationReminderPageParams) ([]ListVerificationReminderPageRow, error)
 	ListX402QuoteMetrics(ctx context.Context) ([]ListX402QuoteMetricsRow, error)
 	// granted_base_price and waive_usage come from an operator grant in force.
 	LoadActiveEffectiveTier(ctx context.Context, tenantID string) (LoadActiveEffectiveTierRow, error)

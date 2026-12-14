@@ -40,7 +40,7 @@ func TestVerificationRowWritersHonourPaymentEvidence(t *testing.T) {
 	for name, query := range map[string]string{
 		"LockTenantVerification":       lockTenantVerification,
 		"ClaimVerificationReminder":    claimVerificationReminder,
-		"ListVerificationRemindersDue": listVerificationRemindersDue,
+		"ListVerificationReminderPage": listVerificationReminderPage,
 	} {
 		if !strings.Contains(query, "purser.tenant_verification_evidence(") {
 			t.Errorf("%s ignores purser.tenant_verification_evidence", name)

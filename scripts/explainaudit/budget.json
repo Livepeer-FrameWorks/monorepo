@@ -2086,16 +2086,16 @@
     "read_requests": 2,
     "rows_scanned": 40000
   },
-  "purser:ListVerificationRemindersDue@declared": {
+  "purser:ListVerificationReminderPage@declared": {
     "flags": ["MANY_READ_RPCS"],
     "read_requests": 120,
-    "reason": "Reminder sweep: the candidate CTE walks idx_tenant_subscriptions_reminder_window in sign-up order and stops at LIMIT 50; each candidate costs its verification-row and usage point lookups, and purser.tenant_verification_evidence runs only for the at most 50 candidates without a row and off a paid tier. Read requests follow the batch, not the subscription count.",
+    "reason": "Reminder sweep page: walks idx_tenant_subscriptions_reminder_window after the cursor and stops at LIMIT 50 sign-ups whether or not they are due; each costs its verification-row, tier and usage point lookups, and purser.tenant_verification_evidence runs only for sign-ups without a row, off a paid tier and with usage. Reads follow the page, not the window.",
     "rows_scanned": 600
   },
-  "purser:ListVerificationRemindersDue@distributed": {
+  "purser:ListVerificationReminderPage@distributed": {
     "flags": ["MANY_READ_RPCS"],
     "read_requests": 120,
-    "reason": "Reminder sweep: the candidate CTE walks idx_tenant_subscriptions_reminder_window in sign-up order and stops at LIMIT 50; each candidate costs its verification-row and usage point lookups, and purser.tenant_verification_evidence runs only for the at most 50 candidates without a row and off a paid tier. Read requests follow the batch, not the subscription count.",
+    "reason": "Reminder sweep page: walks idx_tenant_subscriptions_reminder_window after the cursor and stops at LIMIT 50 sign-ups whether or not they are due; each costs its verification-row, tier and usage point lookups, and purser.tenant_verification_evidence runs only for sign-ups without a row, off a paid tier and with usage. Reads follow the page, not the window.",
     "rows_scanned": 600
   },
   "purser:ListX402QuoteMetrics@declared": {
@@ -2177,6 +2177,12 @@
   "purser:UpdateBootstrapBillingTier@declared": {
     "flags": ["READ_AMPLIFICATION", "SLOW"],
     "read_requests": 5,
+    "rows_scanned": 3004
+  },
+  "purser:UpdateBootstrapBillingTier@distributed": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 3,
+    "reason": "Updates one tier by name; trg_billing_tier_media_authority then queues a media authority refresh for every subscription on that tier, which a tier change affects. It runs only when the tier catalog is bootstrapped, so the scan follows the subscriptions on one tier once per bootstrap.",
     "rows_scanned": 3004
   },
   "purser:UpsertBootstrapTierEntitlement@declared": {

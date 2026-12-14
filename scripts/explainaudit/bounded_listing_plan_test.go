@@ -17,7 +17,7 @@ func TestRecordedBoundedListingsReadThroughTheirIndexes(t *testing.T) {
 	}
 	listings := []struct{ database, name, relation, index string }{
 		{"commodore", "ListActiveBlocklistValues", "platform_blocklist", "uq_platform_blocklist_entry"},
-		{"purser", "ListVerificationRemindersDue", "tenant_subscriptions", "idx_tenant_subscriptions_reminder_window"},
+		{"purser", "ListVerificationReminderPage", "tenant_subscriptions", "idx_tenant_subscriptions_reminder_window"},
 	}
 	for _, layout := range []string{"declared", "distributed"} {
 		for _, want := range listings {

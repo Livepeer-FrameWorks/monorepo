@@ -45,35 +45,57 @@ func (jm *JobManager) sendDueVerificationReminders(ctx context.Context, send fun
 		return
 	}
 	q := purserdb.New(jm.db)
-	due, err := q.ListVerificationRemindersDue(ctx)
-	if err != nil {
-		jm.logger.WithError(err).Warn("Verification reminder discovery unavailable")
-		return
-	}
-	for _, tenantID := range due {
-		if ctx.Err() != nil {
+	cursor := purserdb.ListVerificationReminderPageParams{AfterCreatedAt: time.Unix(0, 0).UTC()}
+	for ctx.Err() == nil {
+		page, err := q.ListVerificationReminderPage(ctx, cursor)
+		if err != nil {
+			jm.logger.WithError(err).Warn("Verification reminder discovery unavailable")
 			return
 		}
-		identityCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
-		owner, ownerErr := jm.commodoreClient.GetTenantPrimaryUser(identityCtx, tenantID)
-		cancel()
-		if ownerErr != nil || owner.GetEmail() == "" {
-			// Wallet-only owners have no email to remind; the dashboard
-			// banner still shows them how to verify.
-			continue
+		for _, row := range page {
+			if row.Due {
+				jm.sendVerificationReminder(ctx, q, row.TenantID, send)
+			}
 		}
-		tenantUUID, parseErr := uuid.Parse(tenantID)
-		if parseErr != nil {
-			continue
+		if len(page) < verificationReminderPageSize {
+			return
 		}
-		claimed, claimErr := q.ClaimVerificationReminder(ctx, tenantUUID)
-		if claimErr != nil || claimed == 0 {
-			continue
+		last := page[len(page)-1]
+		next, parseErr := uuid.Parse(last.TenantID)
+		if parseErr != nil || !last.CreatedAt.Valid {
+			return
 		}
-		if sendErr := send(owner.GetEmail(), owner.GetName()); sendErr != nil {
-			jm.logger.WithError(sendErr).WithField("tenant_id", tenantID).Warn("Verification reminder was not delivered")
-			continue
-		}
-		jm.logger.WithFields(logging.Fields{"tenant_id": tenantID}).Info("Sent verification reminder")
+		cursor = purserdb.ListVerificationReminderPageParams{AfterCreatedAt: last.CreatedAt.Time, AfterTenantID: next}
 	}
+}
+
+// verificationReminderPageSize is the LIMIT of ListVerificationReminderPage;
+// a shorter page is the end of the sign-up window.
+const verificationReminderPageSize = 50
+
+func (jm *JobManager) sendVerificationReminder(ctx context.Context, q *purserdb.Queries, tenantID string, send func(email, name string) error) {
+	if ctx.Err() != nil {
+		return
+	}
+	identityCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	owner, ownerErr := jm.commodoreClient.GetTenantPrimaryUser(identityCtx, tenantID)
+	cancel()
+	if ownerErr != nil || owner.GetEmail() == "" {
+		// Wallet-only owners have no email to remind; the dashboard
+		// banner still shows them how to verify.
+		return
+	}
+	tenantUUID, parseErr := uuid.Parse(tenantID)
+	if parseErr != nil {
+		return
+	}
+	claimed, claimErr := q.ClaimVerificationReminder(ctx, tenantUUID)
+	if claimErr != nil || claimed == 0 {
+		return
+	}
+	if sendErr := send(owner.GetEmail(), owner.GetName()); sendErr != nil {
+		jm.logger.WithError(sendErr).WithField("tenant_id", tenantID).Warn("Verification reminder was not delivered")
+		return
+	}
+	jm.logger.WithFields(logging.Fields{"tenant_id": tenantID}).Info("Sent verification reminder")
 }

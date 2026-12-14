@@ -248,52 +248,65 @@ func (q *Queries) ListTenantVerifiedCardFingerprints(ctx context.Context, tenant
 	return items, nil
 }
 
-const listVerificationRemindersDue = `-- name: ListVerificationRemindersDue :many
-WITH candidates AS (
-    SELECT ts.tenant_id, ts.created_at, tv.tenant_id IS NULL AS without_row,
-           COALESCE(bt.tier_name <> 'free', FALSE) AS on_paid_tier
+const listVerificationReminderPage = `-- name: ListVerificationReminderPage :many
+WITH page AS (
+    SELECT ts.tenant_id, ts.created_at, ts.tier_id
     FROM purser.tenant_subscriptions ts
-    LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = ts.tenant_id
-    LEFT JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
     WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
       AND ts.created_at > NOW() - INTERVAL '14 days'
       AND ts.status <> 'cancelled'
-      AND (tv.tenant_id IS NULL
-           OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
-      AND EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = ts.tenant_id)
+      AND (ts.created_at, ts.tenant_id) > ($1::timestamptz, $2::uuid)
     ORDER BY ts.created_at ASC, ts.tenant_id ASC
     LIMIT 50
 )
-SELECT c.tenant_id::text AS tenant_id
-FROM candidates c
-WHERE NOT c.without_row
-   OR (NOT c.on_paid_tier AND purser.tenant_verification_evidence(c.tenant_id) = '')
-ORDER BY c.created_at ASC, c.tenant_id ASC
+SELECT p.tenant_id::text AS tenant_id, p.created_at,
+       (CASE
+           WHEN tv.tenant_id IS NOT NULL
+                AND NOT (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold) THEN FALSE
+           WHEN NOT EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = p.tenant_id) THEN FALSE
+           WHEN tv.tenant_id IS NOT NULL THEN TRUE
+           WHEN COALESCE(bt.tier_name <> 'free', FALSE) THEN FALSE
+           ELSE purser.tenant_verification_evidence(p.tenant_id) = ''
+       END)::boolean AS due
+FROM page p
+LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = p.tenant_id
+LEFT JOIN purser.billing_tiers bt ON bt.id = p.tier_id
+ORDER BY p.created_at ASC, p.tenant_id ASC
 `
 
-// Tenants that signed up between one and fourteen days ago, are still
-// unverified, have ingested (any usage record), and were not reminded yet.
-// The sweep spans tenants by design; each claim below is per tenant.
-// Candidates walk idx_tenant_subscriptions_reminder_window in sign-up order
-// and stop at the batch, so a sweep reads one batch rather than the window.
-// A candidate without a row is then dropped when it has payment evidence; one
-// whose own subscription is on a paid tier has it by definition, so only the
-// others call purser.tenant_verification_evidence. A paying tenant has a
-// verified row once a payment trigger or the classification data migration
-// wrote it, so this drops candidates only before the classification finishes.
-func (q *Queries) ListVerificationRemindersDue(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listVerificationRemindersDue)
+type ListVerificationReminderPageParams struct {
+	AfterCreatedAt time.Time `db:"after_created_at" json:"after_created_at"`
+	AfterTenantID  uuid.UUID `db:"after_tenant_id" json:"after_tenant_id"`
+}
+
+type ListVerificationReminderPageRow struct {
+	TenantID  string       `db:"tenant_id" json:"tenant_id"`
+	CreatedAt sql.NullTime `db:"created_at" json:"created_at"`
+	Due       bool         `db:"due" json:"due"`
+}
+
+// One page of the sign-up window (one to fourteen days ago, not cancelled)
+// after the cursor, in sign-up order, each row marked due when the tenant is
+// still unverified, has ingested (any usage record) and was not reminded yet.
+// The sweep spans tenants by design; each claim below is per tenant. The page
+// walks idx_tenant_subscriptions_reminder_window and reads at most the page,
+// whether or not its tenants are due, so the caller pages through the window.
+// A tenant without a row is due only without payment evidence; one whose own
+// subscription is on a paid tier has it by definition, so only the others call
+// purser.tenant_verification_evidence, after every cheaper check passed.
+func (q *Queries) ListVerificationReminderPage(ctx context.Context, arg ListVerificationReminderPageParams) ([]ListVerificationReminderPageRow, error) {
+	rows, err := q.db.QueryContext(ctx, listVerificationReminderPage, arg.AfterCreatedAt, arg.AfterTenantID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListVerificationReminderPageRow{}
 	for rows.Next() {
-		var tenant_id string
-		if err := rows.Scan(&tenant_id); err != nil {
+		var i ListVerificationReminderPageRow
+		if err := rows.Scan(&i.TenantID, &i.CreatedAt, &i.Due); err != nil {
 			return nil, err
 		}
-		items = append(items, tenant_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

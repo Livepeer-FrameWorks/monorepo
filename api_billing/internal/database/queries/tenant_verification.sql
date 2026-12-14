@@ -92,37 +92,39 @@ VALUES (sqlc.arg(tenant_id)::text::uuid, sqlc.arg(outcome), NULLIF(sqlc.arg(meth
 -- name: EnqueueTenantVerificationRefresh :exec
 SELECT purser.enqueue_media_authority_refresh(sqlc.arg(tenant_id)::text::uuid, 'tenant_verification_changed');
 
--- name: ListVerificationRemindersDue :many
--- Tenants that signed up between one and fourteen days ago, are still
--- unverified, have ingested (any usage record), and were not reminded yet.
--- The sweep spans tenants by design; each claim below is per tenant.
--- Candidates walk idx_tenant_subscriptions_reminder_window in sign-up order
--- and stop at the batch, so a sweep reads one batch rather than the window.
--- A candidate without a row is then dropped when it has payment evidence; one
--- whose own subscription is on a paid tier has it by definition, so only the
--- others call purser.tenant_verification_evidence. A paying tenant has a
--- verified row once a payment trigger or the classification data migration
--- wrote it, so this drops candidates only before the classification finishes.
-WITH candidates AS (
-    SELECT ts.tenant_id, ts.created_at, tv.tenant_id IS NULL AS without_row,
-           COALESCE(bt.tier_name <> 'free', FALSE) AS on_paid_tier
+-- name: ListVerificationReminderPage :many
+-- One page of the sign-up window (one to fourteen days ago, not cancelled)
+-- after the cursor, in sign-up order, each row marked due when the tenant is
+-- still unverified, has ingested (any usage record) and was not reminded yet.
+-- The sweep spans tenants by design; each claim below is per tenant. The page
+-- walks idx_tenant_subscriptions_reminder_window and reads at most the page,
+-- whether or not its tenants are due, so the caller pages through the window.
+-- A tenant without a row is due only without payment evidence; one whose own
+-- subscription is on a paid tier has it by definition, so only the others call
+-- purser.tenant_verification_evidence, after every cheaper check passed.
+WITH page AS (
+    SELECT ts.tenant_id, ts.created_at, ts.tier_id
     FROM purser.tenant_subscriptions ts
-    LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = ts.tenant_id
-    LEFT JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
     WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
       AND ts.created_at > NOW() - INTERVAL '14 days'
       AND ts.status <> 'cancelled'
-      AND (tv.tenant_id IS NULL
-           OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
-      AND EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = ts.tenant_id)
+      AND (ts.created_at, ts.tenant_id) > (sqlc.arg(after_created_at)::timestamptz, sqlc.arg(after_tenant_id)::uuid)
     ORDER BY ts.created_at ASC, ts.tenant_id ASC
     LIMIT 50
 )
-SELECT c.tenant_id::text AS tenant_id
-FROM candidates c
-WHERE NOT c.without_row
-   OR (NOT c.on_paid_tier AND purser.tenant_verification_evidence(c.tenant_id) = '')
-ORDER BY c.created_at ASC, c.tenant_id ASC;
+SELECT p.tenant_id::text AS tenant_id, p.created_at,
+       (CASE
+           WHEN tv.tenant_id IS NOT NULL
+                AND NOT (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold) THEN FALSE
+           WHEN NOT EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = p.tenant_id) THEN FALSE
+           WHEN tv.tenant_id IS NOT NULL THEN TRUE
+           WHEN COALESCE(bt.tier_name <> 'free', FALSE) THEN FALSE
+           ELSE purser.tenant_verification_evidence(p.tenant_id) = ''
+       END)::boolean AS due
+FROM page p
+LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = p.tenant_id
+LEFT JOIN purser.billing_tiers bt ON bt.id = p.tier_id
+ORDER BY p.created_at ASC, p.tenant_id ASC;
 
 -- name: ClaimVerificationReminder :execrows
 -- Claims the tenant's one reminder before it is sent, so a crash never sends
