@@ -510,6 +510,7 @@ type Querier interface {
 	// outside the artifact's media span, or it was recorded after the dispatch.
 	HasDVRChapterLackingStoredSegment(ctx context.Context, arg HasDVRChapterLackingStoredSegmentParams) (bool, error)
 	HasMediaAuthorityConfirmationRequired(ctx context.Context, asOf time.Time) (bool, error)
+	// The node offering the segment again holds its file.
 	HealLostDVRSegments(ctx context.Context, arg HealLostDVRSegmentsParams) error
 	IngestAdmissionAbandoned(ctx context.Context, arg IngestAdmissionAbandonedParams) (bool, error)
 	// Node-scoped execution identity is resolved before tenant discovery. A report
@@ -539,7 +540,8 @@ type Querier interface {
 	// Saves the state of a node that has none yet. An empty attempt ID with a
 	// NULL attempt_includes_mist saves no attempt.
 	InsertNodeUpdateProgressIfMissing(ctx context.Context, arg InsertNodeUpdateProgressIfMissingParams) (int64, error)
-	// One 'pending' row per array position; the arrays have equal length.
+	// One 'pending' row per array position; the arrays have equal length. node_id
+	// is the recording node that reported them.
 	InsertPendingDVRSegments(ctx context.Context, arg InsertPendingDVRSegmentsParams) error
 	InsertPlayablePullBuffer(ctx context.Context, arg InsertPlayablePullBufferParams) (string, error)
 	InsertProcessingJob(ctx context.Context, arg InsertProcessingJobParams) error
@@ -600,6 +602,9 @@ type Querier interface {
 	// The caller compares each one with the version of its own index.
 	ListArtifactsNeedingDtshSync(ctx context.Context, arg ListArtifactsNeedingDtshSyncParams) ([]ListArtifactsNeedingDtshSyncRow, error)
 	ListAssetThumbnailObjectKeys(ctx context.Context, arg ListAssetThumbnailObjectKeysParams) ([]ListAssetThumbnailObjectKeysRow, error)
+	// The nodes holding the recording's segments that have not reached storage and
+	// could still: '' stands for rows recorded before segments carried their node.
+	ListAwaitedDVRSegmentHolders(ctx context.Context, artifactHash string) ([]string, error)
 	ListCapacityPendingPushTargetEffectsForRearm(ctx context.Context) ([]ListCapacityPendingPushTargetEffectsForRearmRow, error)
 	ListClaimedIngestStopTargets(ctx context.Context, arg ListClaimedIngestStopTargetsParams) ([]ListClaimedIngestStopTargetsRow, error)
 	ListColdStorageUsage(ctx context.Context) ([]ListColdStorageUsageRow, error)
@@ -615,6 +620,8 @@ type Querier interface {
 	ListDVRChaptersNeedingReclaim(ctx context.Context, arg ListDVRChaptersNeedingReclaimParams) ([]ListDVRChaptersNeedingReclaimRow, error)
 	ListDVRCoverageSegments(ctx context.Context, arg ListDVRCoverageSegmentsParams) ([]ListDVRCoverageSegmentsRow, error)
 	ListDVRDispatchNodes(ctx context.Context, artifactHash string) ([]ListDVRDispatchNodesRow, error)
+	// Every node that has held the recording's files.
+	ListDVRRecordingNodeIDs(ctx context.Context, artifactHash string) ([]string, error)
 	ListDVRSegmentsForRange(ctx context.Context, arg ListDVRSegmentsForRangeParams) ([]FoghornDvrSegment, error)
 	ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVRSegmentsOwnedByChapterParams) ([]FoghornDvrSegment, error)
 	ListDVRStopClaimsByGeneration(ctx context.Context, arg ListDVRStopClaimsByGenerationParams) ([]ListDVRStopClaimsByGenerationRow, error)
@@ -835,6 +842,10 @@ type Querier interface {
 	// and could still have: pending, failed_upload, or presumed lost because its
 	// upload had not finished. The caller holds proof that none of them can arrive.
 	MarkAwaitedDVRSegmentsLost(ctx context.Context, arg MarkAwaitedDVRSegmentsLostParams) (int64, error)
+	// MarkAwaitedDVRSegmentsLost for the segments one node holds; an empty node_id
+	// names the rows recorded before segments carried their node. The caller holds
+	// proof that this node can no longer deliver them.
+	MarkAwaitedDVRSegmentsLostOnNode(ctx context.Context, arg MarkAwaitedDVRSegmentsLostOnNodeParams) (int64, error)
 	// First playable buffer of the active session, from the session's own node only.
 	// The playable_at IS NULL guard makes a repeated or replayed buffer trigger match
 	// nothing; the start fence keeps a delayed trigger of an earlier session on the

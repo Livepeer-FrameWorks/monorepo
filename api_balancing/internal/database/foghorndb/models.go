@@ -54,6 +54,7 @@ type FoghornDvrSegment struct {
 	UploadedAt     sql.NullTime   `db:"uploaded_at" json:"uploaded_at"`
 	DeletedLocalAt sql.NullTime   `db:"deleted_local_at" json:"deleted_local_at"`
 	DroppedAt      sql.NullTime   `db:"dropped_at" json:"dropped_at"`
+	NodeID         sql.NullString `db:"node_id" json:"node_id"`
 }
 
 type FoghornMediaObjectAuthorityProjection struct {

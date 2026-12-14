@@ -15,7 +15,7 @@ var settleSegCols = []string{
 	"artifact_hash", "segment_name", "sequence",
 	"media_start_ms", "media_end_ms", "duration_ms",
 	"size_bytes", "s3_key", "status", "drop_reason",
-	"created_at", "uploaded_at", "deleted_local_at", "dropped_at",
+	"created_at", "uploaded_at", "deleted_local_at", "dropped_at", "node_id",
 }
 
 var settleParentCols = []string{
@@ -46,7 +46,7 @@ func settleLedger(startedAt int64, withBoundarySegment bool) *sqlmock.Rows {
 	}
 	for i := range starts {
 		rows.AddRow("dvrhash", "seg", int64(i), startedAt+starts[i], startedAt+ends[i], ends[i]-starts[i],
-			nil, "k", "uploaded", nil, now, nil, nil, nil)
+			nil, "k", "uploaded", nil, now, nil, nil, nil, nil)
 	}
 	return rows
 }

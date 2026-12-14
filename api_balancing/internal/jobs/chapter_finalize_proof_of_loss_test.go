@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -16,7 +17,7 @@ var proofOfLossSegmentCols = []string{
 	"artifact_hash", "segment_name", "sequence",
 	"media_start_ms", "media_end_ms", "duration_ms",
 	"size_bytes", "s3_key", "status", "drop_reason",
-	"created_at", "uploaded_at", "deleted_local_at", "dropped_at",
+	"created_at", "uploaded_at", "deleted_local_at", "dropped_at", "node_id",
 }
 
 // newProofOfLossDispatch returns a queue whose parent DVR is a stopped
@@ -77,8 +78,10 @@ func TestDispatchChapter_OfflineMemberNodeKeepsSegmentAwaitedPastFourHours(t *te
 	now := time.Now()
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).WithArgs("dvrhash", c.StartMs, c.EndMs).
 		WillReturnRows(sqlmock.NewRows(proofOfLossSegmentCols).
-			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil).
-			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "pending", nil, now, nil, nil, nil))
+			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil, nil).
+			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "pending", nil, now, nil, nil, nil, "node-1"))
+	controlMock.ExpectQuery(`SELECT DISTINCT COALESCE\(node_id, ''\)`).WithArgs("dvrhash").
+		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))
 
 	if err := q.dispatchChapter(context.Background(), c); err != nil {
 		t.Fatalf("dispatchChapter: %v", err)
@@ -96,15 +99,17 @@ func TestDispatchChapter_RemovedNodeSettlesAwaitedSegmentsAsLost(t *testing.T) {
 	now := time.Now()
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).WithArgs("dvrhash", c.StartMs, c.EndMs).
 		WillReturnRows(sqlmock.NewRows(proofOfLossSegmentCols).
-			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil).
-			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", control.DVRSegmentDropUploadUnfinished, now, nil, nil, now))
+			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil, nil).
+			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", control.DVRSegmentDropUploadUnfinished, now, nil, nil, now, "node-1"))
+	controlMock.ExpectQuery(`SELECT DISTINCT COALESCE\(node_id, ''\)`).WithArgs("dvrhash").
+		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))
 	controlMock.ExpectExec(`UPDATE foghorn\.dvr_segments\s+SET status = 'lost_local', drop_reason = \$1::text`).
-		WithArgs(control.DVRSegmentDropNodeRemoved, "dvrhash").
+		WithArgs(control.DVRSegmentDropNodeRemoved, "dvrhash", "node-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).WithArgs("dvrhash", c.StartMs, c.EndMs).
 		WillReturnRows(sqlmock.NewRows(proofOfLossSegmentCols).
-			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil).
-			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", control.DVRSegmentDropNodeRemoved, now, nil, nil, now))
+			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil, nil).
+			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", control.DVRSegmentDropNodeRemoved, now, nil, nil, now, nil))
 
 	if err := q.dispatchChapter(context.Background(), c); err != nil {
 		t.Fatalf("dispatchChapter: %v", err)
@@ -125,8 +130,10 @@ func TestDispatchChapter_MemberNodeSettlesNothing(t *testing.T) {
 	now := time.Now()
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).WithArgs("dvrhash", c.StartMs, c.EndMs).
 		WillReturnRows(sqlmock.NewRows(proofOfLossSegmentCols).
-			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil).
-			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", control.DVRSegmentDropUploadUnfinished, now, nil, nil, now))
+			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil, nil).
+			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", control.DVRSegmentDropUploadUnfinished, now, nil, nil, now, "node-1"))
+	controlMock.ExpectQuery(`SELECT DISTINCT COALESCE\(node_id, ''\)`).WithArgs("dvrhash").
+		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))
 
 	if err := q.dispatchChapter(context.Background(), c); err != nil {
 		t.Fatalf("dispatchChapter: %v", err)
@@ -147,15 +154,15 @@ func TestDispatchChapter_RetentionEndSettlesAwaitedSegmentsAsLost(t *testing.T) 
 	now := time.Now()
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).WithArgs("dvrhash", c.StartMs, c.EndMs).
 		WillReturnRows(sqlmock.NewRows(proofOfLossSegmentCols).
-			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil).
-			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "pending", nil, now, nil, nil, nil))
+			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil, nil).
+			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "pending", nil, now, nil, nil, nil, "node-1"))
 	controlMock.ExpectExec(`UPDATE foghorn\.dvr_segments\s+SET status = 'lost_local', drop_reason = \$1::text`).
 		WithArgs(control.DVRSegmentDropRetentionExpired, "dvrhash").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).WithArgs("dvrhash", c.StartMs, c.EndMs).
 		WillReturnRows(sqlmock.NewRows(proofOfLossSegmentCols).
-			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil).
-			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", control.DVRSegmentDropRetentionExpired, now, nil, nil, now))
+			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil, nil).
+			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", control.DVRSegmentDropRetentionExpired, now, nil, nil, now, nil))
 
 	if err := q.dispatchChapter(context.Background(), c); err != nil {
 		t.Fatalf("dispatchChapter: %v", err)
@@ -176,8 +183,8 @@ func TestDispatchChapter_NodeReportedLossIsNotAwaited(t *testing.T) {
 	now := time.Now()
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).WithArgs("dvrhash", c.StartMs, c.EndMs).
 		WillReturnRows(sqlmock.NewRows(proofOfLossSegmentCols).
-			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil).
-			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", "missing_pre_upload", now, nil, nil, now))
+			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.StartMs+2000, int64(2000), nil, "k0", "uploaded", nil, now, now, nil, nil, nil).
+			AddRow("dvrhash", "s1", int64(1), c.StartMs+2000, c.EndMs, int64(2000), nil, "k1", "lost_local", "missing_pre_upload", now, nil, nil, now, nil))
 
 	if err := q.dispatchChapter(context.Background(), c); err != nil {
 		t.Fatalf("dispatchChapter: %v", err)
@@ -198,7 +205,9 @@ func TestDispatchChapter_NothingStoredYetWaits(t *testing.T) {
 	now := time.Now()
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).WithArgs("dvrhash", c.StartMs, c.EndMs).
 		WillReturnRows(sqlmock.NewRows(proofOfLossSegmentCols).
-			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.EndMs, int64(4000), nil, "k0", "pending", nil, now, nil, nil, nil))
+			AddRow("dvrhash", "s0", int64(0), c.StartMs, c.EndMs, int64(4000), nil, "k0", "pending", nil, now, nil, nil, nil, "node-1"))
+	controlMock.ExpectQuery(`SELECT DISTINCT COALESCE\(node_id, ''\)`).WithArgs("dvrhash").
+		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))
 
 	if err := q.dispatchChapter(context.Background(), c); err != nil {
 		t.Fatalf("dispatchChapter: %v", err)
@@ -228,5 +237,80 @@ func TestIsAwaitedDVRSegment(t *testing.T) {
 		if got := control.IsAwaitedDVRSegment(tc.status, tc.reason); got != tc.want {
 			t.Errorf("IsAwaitedDVRSegment(%q, %q) = %v, want %v", tc.status, tc.reason, got, tc.want)
 		}
+	}
+}
+
+func withNodeMemberships(t *testing.T, memberships map[string]control.NodeMembership) {
+	t.Helper()
+	prev := recordingNodeMembership
+	t.Cleanup(func() { recordingNodeMembership = prev })
+	recordingNodeMembership = func(_ context.Context, nodeID string) control.NodeMembership {
+		return memberships[nodeID]
+	}
+}
+
+// A recording that moved nodes keeps awaited segments on the node that
+// recorded them. Each is judged by its own holder: the removed earlier node's
+// segments become a permanent gap while the current member's stay awaited.
+func TestSettleAwaitedSegments_JudgesEachSegmentByItsHolder(t *testing.T) {
+	controlMock := withControlDB(t)
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	withNodeMemberships(t, map[string]control.NodeMembership{
+		"earlier": control.NodeMembershipRemoved,
+		"current": control.NodeMembershipMember,
+	})
+	controlMock.ExpectQuery(`SELECT DISTINCT COALESCE\(node_id, ''\)`).WithArgs("dvrhash").
+		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("earlier").AddRow("current"))
+	controlMock.ExpectExec(`UPDATE foghorn\.dvr_segments\s+SET status = 'lost_local'`).
+		WithArgs(control.DVRSegmentDropNodeRemoved, "dvrhash", "earlier").
+		WillReturnResult(sqlmock.NewResult(0, 2))
+
+	settled, err := settleAwaitedSegments(context.Background(), logging.NewLogger(), "dvrhash", sql.NullTime{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !settled {
+		t.Fatal("the removed earlier node's segments must be recorded lost")
+	}
+	if err := controlMock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A row recorded before segments carried their node may sit on any node that
+// held the recording, so it is settled only once all of them are removed.
+func TestSettleAwaitedSegments_LegacyRowNeedsEveryRecordingNodeRemoved(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		memberships map[string]control.NodeMembership
+		settles     bool
+	}{
+		{"one node still a member", map[string]control.NodeMembership{"a": control.NodeMembershipRemoved, "b": control.NodeMembershipMember}, false},
+		{"every node removed", map[string]control.NodeMembership{"a": control.NodeMembershipRemoved, "b": control.NodeMembershipRemoved}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			controlMock := withControlDB(t)
+			t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+			withNodeMemberships(t, tc.memberships)
+			controlMock.ExpectQuery(`SELECT DISTINCT COALESCE\(node_id, ''\)`).WithArgs("dvrhash").
+				WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow(""))
+			controlMock.ExpectQuery(`SELECT DISTINCT node_id FROM foghorn\.artifact_nodes`).WithArgs("dvrhash").
+				WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("a").AddRow("b"))
+			if tc.settles {
+				controlMock.ExpectExec(`UPDATE foghorn\.dvr_segments\s+SET status = 'lost_local'`).
+					WithArgs(control.DVRSegmentDropNodeRemoved, "dvrhash", "").
+					WillReturnResult(sqlmock.NewResult(0, 1))
+			}
+			settled, err := settleAwaitedSegments(context.Background(), logging.NewLogger(), "dvrhash", sql.NullTime{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if settled != tc.settles {
+				t.Fatalf("settled = %v, want %v", settled, tc.settles)
+			}
+			if err := controlMock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

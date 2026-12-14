@@ -76,37 +76,41 @@ func (q *Queries) GetNextDVRSegmentSequence(ctx context.Context, artifactHash st
 }
 
 const healLostDVRSegments = `-- name: HealLostDVRSegments :exec
-UPDATE foghorn.dvr_segments SET status = 'pending', drop_reason = NULL, dropped_at = NULL
-WHERE artifact_hash = $1 AND segment_name = ANY($2::text[]) AND status = 'lost_local'
+UPDATE foghorn.dvr_segments SET status = 'pending', drop_reason = NULL, dropped_at = NULL,
+    node_id = COALESCE(NULLIF($1::text, ''), node_id)
+WHERE artifact_hash = $2 AND segment_name = ANY($3::text[]) AND status = 'lost_local'
 `
 
 type HealLostDVRSegmentsParams struct {
+	NodeID       string   `db:"node_id" json:"node_id"`
 	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
 	SegmentNames []string `db:"segment_names" json:"segment_names"`
 }
 
+// The node offering the segment again holds its file.
 func (q *Queries) HealLostDVRSegments(ctx context.Context, arg HealLostDVRSegmentsParams) error {
-	_, err := q.db.ExecContext(ctx, healLostDVRSegments, arg.ArtifactHash, pq.Array(arg.SegmentNames))
+	_, err := q.db.ExecContext(ctx, healLostDVRSegments, arg.NodeID, arg.ArtifactHash, pq.Array(arg.SegmentNames))
 	return err
 }
 
 const insertPendingDVRSegments = `-- name: InsertPendingDVRSegments :exec
 INSERT INTO foghorn.dvr_segments (
     artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-    s3_key, status, created_at
+    s3_key, status, created_at, node_id
 )
 SELECT $1::text, u.segment_name, u.sequence, u.media_start_ms, u.media_end_ms, u.duration_ms,
-       u.s3_key, 'pending', NOW()
-FROM (SELECT unnest($2::text[]) AS segment_name,
-             unnest($3::bigint[]) AS sequence,
-             unnest($4::bigint[]) AS media_start_ms,
-             unnest($5::bigint[]) AS media_end_ms,
-             unnest($6::bigint[]) AS duration_ms,
-             unnest($7::text[]) AS s3_key) AS u
+       u.s3_key, 'pending', NOW(), NULLIF($2::text, '')
+FROM (SELECT unnest($3::text[]) AS segment_name,
+             unnest($4::bigint[]) AS sequence,
+             unnest($5::bigint[]) AS media_start_ms,
+             unnest($6::bigint[]) AS media_end_ms,
+             unnest($7::bigint[]) AS duration_ms,
+             unnest($8::text[]) AS s3_key) AS u
 `
 
 type InsertPendingDVRSegmentsParams struct {
 	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	NodeID       string   `db:"node_id" json:"node_id"`
 	SegmentNames []string `db:"segment_names" json:"segment_names"`
 	Sequences    []int64  `db:"sequences" json:"sequences"`
 	MediaStartMs []int64  `db:"media_start_ms" json:"media_start_ms"`
@@ -115,10 +119,12 @@ type InsertPendingDVRSegmentsParams struct {
 	S3Keys       []string `db:"s3_keys" json:"s3_keys"`
 }
 
-// One 'pending' row per array position; the arrays have equal length.
+// One 'pending' row per array position; the arrays have equal length. node_id
+// is the recording node that reported them.
 func (q *Queries) InsertPendingDVRSegments(ctx context.Context, arg InsertPendingDVRSegmentsParams) error {
 	_, err := q.db.ExecContext(ctx, insertPendingDVRSegments,
 		arg.ArtifactHash,
+		arg.NodeID,
 		pq.Array(arg.SegmentNames),
 		pq.Array(arg.Sequences),
 		pq.Array(arg.MediaStartMs),
@@ -131,7 +137,7 @@ func (q *Queries) InsertPendingDVRSegments(ctx context.Context, arg InsertPendin
 
 const listAllDVRSegmentsForArtifact = `-- name: ListAllDVRSegmentsForArtifact :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1
 ORDER BY media_start_ms ASC, sequence ASC
@@ -161,6 +167,7 @@ func (q *Queries) ListAllDVRSegmentsForArtifact(ctx context.Context, artifactHas
 			&i.UploadedAt,
 			&i.DeletedLocalAt,
 			&i.DroppedAt,
+			&i.NodeID,
 		); err != nil {
 			return nil, err
 		}
@@ -175,9 +182,69 @@ func (q *Queries) ListAllDVRSegmentsForArtifact(ctx context.Context, artifactHas
 	return items, nil
 }
 
+const listAwaitedDVRSegmentHolders = `-- name: ListAwaitedDVRSegmentHolders :many
+SELECT DISTINCT COALESCE(node_id, '')::text AS node_id
+FROM foghorn.dvr_segments
+WHERE artifact_hash = $1
+  AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
+`
+
+// The nodes holding the recording's segments that have not reached storage and
+// could still: ” stands for rows recorded before segments carried their node.
+func (q *Queries) ListAwaitedDVRSegmentHolders(ctx context.Context, artifactHash string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAwaitedDVRSegmentHolders, artifactHash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDVRRecordingNodeIDs = `-- name: ListDVRRecordingNodeIDs :many
+SELECT DISTINCT node_id FROM foghorn.artifact_nodes WHERE artifact_hash = $1
+`
+
+// Every node that has held the recording's files.
+func (q *Queries) ListDVRRecordingNodeIDs(ctx context.Context, artifactHash string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listDVRRecordingNodeIDs, artifactHash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDVRSegmentsForRange = `-- name: ListDVRSegmentsForRange :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1 AND media_start_ms < $3 AND media_end_ms > $2
 ORDER BY media_start_ms ASC, sequence ASC
@@ -213,6 +280,7 @@ func (q *Queries) ListDVRSegmentsForRange(ctx context.Context, arg ListDVRSegmen
 			&i.UploadedAt,
 			&i.DeletedLocalAt,
 			&i.DroppedAt,
+			&i.NodeID,
 		); err != nil {
 			return nil, err
 		}
@@ -229,7 +297,7 @@ func (q *Queries) ListDVRSegmentsForRange(ctx context.Context, arg ListDVRSegmen
 
 const listDVRSegmentsOwnedByChapter = `-- name: ListDVRSegmentsOwnedByChapter :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1 AND media_start_ms >= $2 AND media_start_ms < $3
 ORDER BY media_start_ms ASC, sequence ASC
@@ -265,6 +333,7 @@ func (q *Queries) ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVR
 			&i.UploadedAt,
 			&i.DeletedLocalAt,
 			&i.DroppedAt,
+			&i.NodeID,
 		); err != nil {
 			return nil, err
 		}
@@ -386,7 +455,7 @@ func (q *Queries) ListExistingDVRSegments(ctx context.Context, arg ListExistingD
 
 const listPendingDVRSegments = `-- name: ListPendingDVRSegments :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1 AND status IN ('pending', 'failed_upload')
   AND created_at <= $2
@@ -423,6 +492,7 @@ func (q *Queries) ListPendingDVRSegments(ctx context.Context, arg ListPendingDVR
 			&i.UploadedAt,
 			&i.DeletedLocalAt,
 			&i.DroppedAt,
+			&i.NodeID,
 		); err != nil {
 			return nil, err
 		}
@@ -457,7 +527,7 @@ func (q *Queries) LockDVRSegmentParent(ctx context.Context, arg LockDVRSegmentPa
 
 const lookupDVRSegmentsByName = `-- name: LookupDVRSegmentsByName :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE foghorn.dvr_segments.artifact_hash = $1
   AND segment_name = ANY($2::text[])
@@ -498,6 +568,7 @@ func (q *Queries) LookupDVRSegmentsByName(ctx context.Context, arg LookupDVRSegm
 			&i.UploadedAt,
 			&i.DeletedLocalAt,
 			&i.DroppedAt,
+			&i.NodeID,
 		); err != nil {
 			return nil, err
 		}
@@ -529,6 +600,31 @@ type MarkAwaitedDVRSegmentsLostParams struct {
 // upload had not finished. The caller holds proof that none of them can arrive.
 func (q *Queries) MarkAwaitedDVRSegmentsLost(ctx context.Context, arg MarkAwaitedDVRSegmentsLostParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markAwaitedDVRSegmentsLost, arg.DropReason, arg.ArtifactHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const markAwaitedDVRSegmentsLostOnNode = `-- name: MarkAwaitedDVRSegmentsLostOnNode :execrows
+UPDATE foghorn.dvr_segments
+SET status = 'lost_local', drop_reason = $1::text, dropped_at = NOW()
+WHERE artifact_hash = $2
+  AND node_id IS NOT DISTINCT FROM NULLIF($3::text, '')
+  AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
+`
+
+type MarkAwaitedDVRSegmentsLostOnNodeParams struct {
+	DropReason   string `db:"drop_reason" json:"drop_reason"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	NodeID       string `db:"node_id" json:"node_id"`
+}
+
+// MarkAwaitedDVRSegmentsLost for the segments one node holds; an empty node_id
+// names the rows recorded before segments carried their node. The caller holds
+// proof that this node can no longer deliver them.
+func (q *Queries) MarkAwaitedDVRSegmentsLostOnNode(ctx context.Context, arg MarkAwaitedDVRSegmentsLostOnNodeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markAwaitedDVRSegmentsLostOnNode, arg.DropReason, arg.ArtifactHash, arg.NodeID)
 	if err != nil {
 		return 0, err
 	}
@@ -708,10 +804,11 @@ func (q *Queries) MarkRemainingDVRSegmentsLost(ctx context.Context, arg MarkRema
 const upsertLostDVRSegment = `-- name: UpsertLostDVRSegment :execrows
 INSERT INTO foghorn.dvr_segments (
     artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-    size_bytes, s3_key, status, drop_reason, created_at, dropped_at
+    size_bytes, s3_key, status, drop_reason, created_at, dropped_at, node_id
 ) VALUES ($1, $2, $3,
           $4, $5, $6,
-          $7, '', 'lost_local', $8, NOW(), NOW())
+          $7, '', 'lost_local', $8, NOW(), NOW(),
+          NULLIF($9::text, ''))
 ON CONFLICT (artifact_hash, segment_name) DO UPDATE SET
     status = 'lost_local', drop_reason = EXCLUDED.drop_reason, dropped_at = NOW()
 WHERE foghorn.dvr_segments.status NOT IN ('uploaded', 'deleted_local', 'lost_local', 'reclaimed')
@@ -727,6 +824,7 @@ type UpsertLostDVRSegmentParams struct {
 	DurationMs   int64          `db:"duration_ms" json:"duration_ms"`
 	SizeBytes    sql.NullInt64  `db:"size_bytes" json:"size_bytes"`
 	DropReason   sql.NullString `db:"drop_reason" json:"drop_reason"`
+	NodeID       string         `db:"node_id" json:"node_id"`
 }
 
 func (q *Queries) UpsertLostDVRSegment(ctx context.Context, arg UpsertLostDVRSegmentParams) (int64, error) {
@@ -739,6 +837,7 @@ func (q *Queries) UpsertLostDVRSegment(ctx context.Context, arg UpsertLostDVRSeg
 		arg.DurationMs,
 		arg.SizeBytes,
 		arg.DropReason,
+		arg.NodeID,
 	)
 	if err != nil {
 		return 0, err

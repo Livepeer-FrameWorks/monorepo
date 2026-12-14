@@ -687,6 +687,10 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_segments (
     uploaded_at      TIMESTAMPTZ,
     deleted_local_at TIMESTAMPTZ,
     dropped_at       TIMESTAMPTZ,
+    node_id          TEXT,
+        -- The node whose disk holds the segment: the node that recorded it,
+        -- or the one that last offered it again. NULL on rows recorded
+        -- before the column existed.
     PRIMARY KEY (artifact_hash, segment_name),
     CONSTRAINT chk_foghorn_dvr_segments_status CHECK (status IN (
         'pending', 'uploaded', 'failed_upload',

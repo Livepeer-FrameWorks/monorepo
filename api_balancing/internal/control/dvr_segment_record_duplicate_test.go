@@ -43,7 +43,7 @@ func TestRecordDVRSegmentDuplicateSkipsNodeRefresh(t *testing.T) {
 				WithArgs("dvr-dup").
 				WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(7))
 			mock.ExpectExec("INSERT INTO foghorn.dvr_segments").
-				WithArgs("dvr-dup", pq.Array([]string{"seg-7.ts"}), pq.Array([]int64{int64(7)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-dup/segments/seg-7.ts"})).
+				WithArgs("dvr-dup", "node-9", pq.Array([]string{"seg-7.ts"}), pq.Array([]int64{int64(7)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-dup/segments/seg-7.ts"})).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 		} else {
 			existing.WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
@@ -94,7 +94,7 @@ func TestRecordDVRSegmentHealRefreshesNode(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
 			AddRow(int64(2), "lost_local", int64(1000), int64(2000), int64(1000), "seg-2.ts"))
 	mock.ExpectExec("UPDATE foghorn.dvr_segments").
-		WithArgs("dvr-heal", pq.Array([]string{"seg-2.ts"})).
+		WithArgs("node-9", "dvr-heal", pq.Array([]string{"seg-2.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").

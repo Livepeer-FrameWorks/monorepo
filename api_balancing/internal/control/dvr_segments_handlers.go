@@ -200,7 +200,7 @@ func applyDVRRecordBatch(ctx context.Context, batch *dvrRecordBatch, logger logg
 			RecoveryInsert: r.req.GetRecoveryInsert(),
 		}
 	}
-	results, err := InsertDVRSegments(ctx, tenantID, dvrHash, records)
+	results, err := InsertDVRSegments(ctx, tenantID, dvrHash, nodeID, records)
 	if err != nil {
 		logger.WithError(err).WithFields(logging.Fields{
 			"dvr_hash": dvrHash,

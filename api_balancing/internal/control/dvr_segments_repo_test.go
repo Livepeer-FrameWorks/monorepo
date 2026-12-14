@@ -30,7 +30,7 @@ func TestInsertDVRSegment_HealsLostLocalWithMatchingTiming(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
 			AddRow(existingSeq, "lost_local", mediaStartMs, mediaEndMs, durationMs, segmentName))
 	mock.ExpectExec(`UPDATE foghorn\.dvr_segments\s+SET status = 'pending'`).
-		WithArgs(dvrHash, pq.Array([]string{segmentName})).
+		WithArgs("", dvrHash, pq.Array([]string{segmentName})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -250,7 +250,7 @@ func TestInsertDVRSegment_RecoveryInsertAllowedAfterParentCompleted(t *testing.T
 		WithArgs(dvrHash).
 		WillReturnRows(sqlmock.NewRows([]string{"next"}).AddRow(int64(0)))
 	mock.ExpectExec(`INSERT INTO foghorn\.dvr_segments`).
-		WithArgs(dvrHash, pq.Array([]string{segmentName}), pq.Array([]int64{int64(0)}), pq.Array([]int64{int64(0)}), pq.Array([]int64{int64(6_000)}), pq.Array([]int64{int64(6_000)}), pq.Array([]string{"s3/key"})).
+		WithArgs(dvrHash, "", pq.Array([]string{segmentName}), pq.Array([]int64{int64(0)}), pq.Array([]int64{int64(0)}), pq.Array([]int64{int64(6_000)}), pq.Array([]int64{int64(6_000)}), pq.Array([]string{"s3/key"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 

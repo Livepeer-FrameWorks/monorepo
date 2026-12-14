@@ -178,7 +178,7 @@ func applyLostDVRSegment(ctx context.Context, conn *sql.DB, tenantID string, key
 		"node_id":      key.nodeID,
 	})
 	changed, err := recordLostDVRSegment(
-		ctx, conn, tenantID, key.dvrHash, req.GetSegmentName(), key.reason,
+		ctx, conn, tenantID, key.dvrHash, req.GetSegmentName(), key.reason, key.nodeID,
 		req.GetMediaStartMs(), req.GetMediaEndMs(), req.GetDurationMs(), int64(req.GetSizeBytes()),
 	)
 	if err != nil {

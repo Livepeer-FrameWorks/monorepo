@@ -32,19 +32,19 @@ func TestInsertDVRSegments_OneTransactionPerBatch(t *testing.T) {
 			AddRow(int64(4), "uploaded", int64(24_000), int64(30_000), int64(6_000), "up.ts").
 			AddRow(int64(5), "pending", int64(30_000), int64(36_000), int64(6_000), "bad.ts"))
 	mock.ExpectExec(`UPDATE foghorn\.dvr_segments\s+SET status = 'pending'`).
-		WithArgs(dvrHash, pq.Array([]string{"lost.ts"})).
+		WithArgs("node-1", dvrHash, pq.Array([]string{"lost.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`SELECT \(COALESCE\(MAX\(sequence\), -1\) \+ 1\)::bigint FROM foghorn\.dvr_segments`).
 		WithArgs(dvrHash).
 		WillReturnRows(sqlmock.NewRows([]string{"next"}).AddRow(int64(10)))
 	mock.ExpectExec(`INSERT INTO foghorn\.dvr_segments`).
-		WithArgs(dvrHash, pq.Array([]string{"new-1.ts", "new-2.ts"}), pq.Array([]int64{10, 11}),
+		WithArgs(dvrHash, "node-1", pq.Array([]string{"new-1.ts", "new-2.ts"}), pq.Array([]int64{10, 11}),
 			pq.Array([]int64{60_000, 66_000}), pq.Array([]int64{66_000, 72_000}), pq.Array([]int64{6_000, 6_000}),
 			pq.Array([]string{"k/new-1.ts", "k/new-2.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 2))
 	mock.ExpectCommit()
 
-	results, err := InsertDVRSegments(context.Background(), "tenant-1", dvrHash, []DVRSegmentRecord{
+	results, err := InsertDVRSegments(context.Background(), "tenant-1", dvrHash, "node-1", []DVRSegmentRecord{
 		{SegmentName: "new-1.ts", S3Key: "k/new-1.ts", MediaStartMs: 60_000, MediaEndMs: 66_000, DurationMs: 6_000},
 		{SegmentName: "lost.ts", S3Key: "k/lost.ts", MediaStartMs: 18_000, MediaEndMs: 24_000, DurationMs: 6_000},
 		{SegmentName: "new-2.ts", S3Key: "k/new-2.ts", MediaStartMs: 66_000, MediaEndMs: 72_000, DurationMs: 6_000},

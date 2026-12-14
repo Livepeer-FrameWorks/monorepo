@@ -11,7 +11,9 @@ FROM foghorn.dvr_segments
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(segment_names)::text[]);
 
 -- name: HealLostDVRSegments :exec
-UPDATE foghorn.dvr_segments SET status = 'pending', drop_reason = NULL, dropped_at = NULL
+-- The node offering the segment again holds its file.
+UPDATE foghorn.dvr_segments SET status = 'pending', drop_reason = NULL, dropped_at = NULL,
+    node_id = COALESCE(NULLIF(sqlc.arg(node_id)::text, ''), node_id)
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(segment_names)::text[]) AND status = 'lost_local';
 
 -- name: AnchorDVRStartAtFirstMedia :exec
@@ -29,13 +31,14 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
 SELECT (COALESCE(MAX(sequence), -1) + 1)::bigint FROM foghorn.dvr_segments WHERE artifact_hash = $1;
 
 -- name: InsertPendingDVRSegments :exec
--- One 'pending' row per array position; the arrays have equal length.
+-- One 'pending' row per array position; the arrays have equal length. node_id
+-- is the recording node that reported them.
 INSERT INTO foghorn.dvr_segments (
     artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-    s3_key, status, created_at
+    s3_key, status, created_at, node_id
 )
 SELECT sqlc.arg(artifact_hash)::text, u.segment_name, u.sequence, u.media_start_ms, u.media_end_ms, u.duration_ms,
-       u.s3_key, 'pending', NOW()
+       u.s3_key, 'pending', NOW(), NULLIF(sqlc.arg(node_id)::text, '')
 FROM (SELECT unnest(sqlc.arg(segment_names)::text[]) AS segment_name,
              unnest(sqlc.arg(sequences)::bigint[]) AS sequence,
              unnest(sqlc.arg(media_start_ms)::bigint[]) AS media_start_ms,
@@ -131,10 +134,11 @@ WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
 -- name: UpsertLostDVRSegment :execrows
 INSERT INTO foghorn.dvr_segments (
     artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-    size_bytes, s3_key, status, drop_reason, created_at, dropped_at
+    size_bytes, s3_key, status, drop_reason, created_at, dropped_at, node_id
 ) VALUES (sqlc.arg(artifact_hash), sqlc.arg(segment_name), sqlc.arg(sequence),
           sqlc.arg(media_start_ms), sqlc.arg(media_end_ms), sqlc.arg(duration_ms),
-          sqlc.narg(size_bytes), '', 'lost_local', sqlc.arg(drop_reason), NOW(), NOW())
+          sqlc.narg(size_bytes), '', 'lost_local', sqlc.arg(drop_reason), NOW(), NOW(),
+          NULLIF(sqlc.arg(node_id)::text, ''))
 ON CONFLICT (artifact_hash, segment_name) DO UPDATE SET
     status = 'lost_local', drop_reason = EXCLUDED.drop_reason, dropped_at = NOW()
 WHERE foghorn.dvr_segments.status NOT IN ('uploaded', 'deleted_local', 'lost_local', 'reclaimed')
@@ -159,7 +163,7 @@ LIMIT $3;
 
 -- name: ListPendingDVRSegments :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND status IN ('pending', 'failed_upload')
   AND created_at <= sqlc.arg(cutoff)
@@ -167,28 +171,28 @@ ORDER BY sequence ASC LIMIT sqlc.arg(row_limit);
 
 -- name: ListDVRSegmentsOwnedByChapter :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1 AND media_start_ms >= $2 AND media_start_ms < $3
 ORDER BY media_start_ms ASC, sequence ASC;
 
 -- name: ListAllDVRSegmentsForArtifact :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1
 ORDER BY media_start_ms ASC, sequence ASC;
 
 -- name: ListDVRSegmentsForRange :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1 AND media_start_ms < $3 AND media_end_ms > $2
 ORDER BY media_start_ms ASC, sequence ASC;
 
 -- name: LookupDVRSegmentsByName :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at
+       size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
 FROM foghorn.dvr_segments
 WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
   AND segment_name = ANY(sqlc.arg(segment_names)::text[])
@@ -206,6 +210,28 @@ UPDATE foghorn.dvr_segments
 SET status = 'lost_local', drop_reason = sqlc.arg(drop_reason)::text, dropped_at = NOW()
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'));
+
+-- name: ListAwaitedDVRSegmentHolders :many
+-- The nodes holding the recording's segments that have not reached storage and
+-- could still: '' stands for rows recorded before segments carried their node.
+SELECT DISTINCT COALESCE(node_id, '')::text AS node_id
+FROM foghorn.dvr_segments
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'));
+
+-- name: MarkAwaitedDVRSegmentsLostOnNode :execrows
+-- MarkAwaitedDVRSegmentsLost for the segments one node holds; an empty node_id
+-- names the rows recorded before segments carried their node. The caller holds
+-- proof that this node can no longer deliver them.
+UPDATE foghorn.dvr_segments
+SET status = 'lost_local', drop_reason = sqlc.arg(drop_reason)::text, dropped_at = NOW()
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND node_id IS NOT DISTINCT FROM NULLIF(sqlc.arg(node_id)::text, '')
+  AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'));
+
+-- name: ListDVRRecordingNodeIDs :many
+-- Every node that has held the recording's files.
+SELECT DISTINCT node_id FROM foghorn.artifact_nodes WHERE artifact_hash = sqlc.arg(artifact_hash);
 
 -- name: MarkRemainingDVRSegmentsLost :execrows
 UPDATE foghorn.dvr_segments

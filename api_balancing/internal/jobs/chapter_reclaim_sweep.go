@@ -366,7 +366,7 @@ func (s *ChapterReclaimSweep) chapterSourceSettled(ctx context.Context, c contro
 		return false, fmt.Errorf("read chapter parent: %w", err)
 	}
 	if lackingAwaited || heldAwaited {
-		settled, settleErr := settleAwaitedSegments(ctx, s.logger, c.ArtifactHash, parent.RecordingNode, parent.RetentionUntil)
+		settled, settleErr := settleAwaitedSegments(ctx, s.logger, c.ArtifactHash, parent.RetentionUntil)
 		if settleErr != nil || settled {
 			// The next pass reads the settled ledger.
 			return false, settleErr

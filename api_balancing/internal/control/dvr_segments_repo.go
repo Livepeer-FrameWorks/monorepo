@@ -41,6 +41,9 @@ type DVRSegmentRow struct {
 	UploadedAt     sql.NullTime
 	DeletedLocalAt sql.NullTime
 	DroppedAt      sql.NullTime
+	// NodeID is the node whose disk holds the segment; "" on rows recorded
+	// before segments carried their node.
+	NodeID string
 }
 
 // ErrDVRSegmentTerminal is returned when the parent DVR artifact rejects
@@ -118,7 +121,7 @@ func InsertDVRSegment(
 	mediaStartMs, mediaEndMs, durationMs int64,
 	allowRecoveryInsert bool,
 ) (seq int64, uploaded, repeat bool, err error) {
-	results, err := InsertDVRSegments(ctx, tenantID, artifactHash, []DVRSegmentRecord{{
+	results, err := InsertDVRSegments(ctx, tenantID, artifactHash, "", []DVRSegmentRecord{{
 		SegmentName: segmentName, S3Key: s3Key,
 		MediaStartMs: mediaStartMs, MediaEndMs: mediaEndMs, DurationMs: durationMs,
 		RecoveryInsert: allowRecoveryInsert,
@@ -140,7 +143,8 @@ func InsertDVRSegment(
 // order. A record of an existing segment reuses its sequence, and a lost_local
 // row with matching timing returns to 'pending'. The results follow the
 // records' order; a segment named twice gets the same row, the second time as
-// a repeat.
+// a repeat. nodeID, the reporting recording node, becomes the holder of every
+// inserted or healed row.
 //
 // A record is refused with ErrDVRSegmentTerminal when the parent artifact is
 // in a terminal state, so the caller can emit DVRSegmentDropped
@@ -153,7 +157,7 @@ func InsertDVRSegment(
 // Sequences continue from max(sequence)+1, read under the parent lock, so
 // concurrent batches of the same artifact stay monotonic. The unique index
 // idx_foghorn_dvr_segments_sequence enforces the invariant.
-func InsertDVRSegments(ctx context.Context, tenantID, artifactHash string, records []DVRSegmentRecord) ([]DVRSegmentRecordResult, error) {
+func InsertDVRSegments(ctx context.Context, tenantID, artifactHash, nodeID string, records []DVRSegmentRecord) ([]DVRSegmentRecordResult, error) {
 	if db == nil {
 		return nil, sql.ErrConnDone
 	}
@@ -231,7 +235,7 @@ func InsertDVRSegments(ctx context.Context, tenantID, artifactHash string, recor
 		}
 
 		if len(heal) > 0 {
-			if healErr := qtx.HealLostDVRSegments(ctx, foghorndb.HealLostDVRSegmentsParams{ArtifactHash: artifactHash, SegmentNames: heal}); healErr != nil {
+			if healErr := qtx.HealLostDVRSegments(ctx, foghorndb.HealLostDVRSegmentsParams{ArtifactHash: artifactHash, SegmentNames: heal, NodeID: nodeID}); healErr != nil {
 				return fmt.Errorf("heal lost_local: %w", healErr)
 			}
 		}
@@ -240,7 +244,7 @@ func InsertDVRSegments(ctx context.Context, tenantID, artifactHash string, recor
 			if seqErr != nil {
 				return fmt.Errorf("assign sequence: %w", seqErr)
 			}
-			params := foghorndb.InsertPendingDVRSegmentsParams{ArtifactHash: artifactHash}
+			params := foghorndb.InsertPendingDVRSegmentsParams{ArtifactHash: artifactHash, NodeID: nodeID}
 			anchorMs := int64(-1)
 			for n, i := range inserts {
 				rec := records[i]
@@ -437,7 +441,7 @@ func markDVRSegmentsDropped(
 func recordLostDVRSegment(
 	ctx context.Context,
 	conn *sql.DB,
-	tenantID, artifactHash, segmentName, reason string,
+	tenantID, artifactHash, segmentName, reason, nodeID string,
 	mediaStartMs, mediaEndMs, durationMs int64,
 	sizeBytes int64,
 ) (bool, error) {
@@ -481,7 +485,7 @@ func recordLostDVRSegment(
 		written, insertErr := qtx.UpsertLostDVRSegment(ctx, foghorndb.UpsertLostDVRSegmentParams{
 			ArtifactHash: artifactHash, SegmentName: segmentName, Sequence: nextSeq,
 			MediaStartMs: mediaStartMs, MediaEndMs: mediaEndMs, DurationMs: durationMs,
-			SizeBytes: sizeArg, DropReason: sql.NullString{String: reason, Valid: true},
+			SizeBytes: sizeArg, DropReason: sql.NullString{String: reason, Valid: true}, NodeID: nodeID,
 		})
 		if insertErr != nil {
 			return fmt.Errorf("insert lost_local row: %w", insertErr)
@@ -688,6 +692,7 @@ func mapDVRSegmentRows(rows []foghorndb.FoghornDvrSegment) []DVRSegmentRow {
 			MediaStartMs: row.MediaStartMs, MediaEndMs: row.MediaEndMs, DurationMs: row.DurationMs,
 			SizeBytes: row.SizeBytes, S3Key: row.S3Key, Status: row.Status, DropReason: row.DropReason,
 			CreatedAt: row.CreatedAt, UploadedAt: row.UploadedAt, DeletedLocalAt: row.DeletedLocalAt, DroppedAt: row.DroppedAt,
+			NodeID: row.NodeID.String,
 		})
 	}
 	return out

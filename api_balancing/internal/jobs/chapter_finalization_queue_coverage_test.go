@@ -130,7 +130,7 @@ func TestDispatchChapter_NoSegmentsFailsSourceMissing(t *testing.T) {
 		"artifact_hash", "segment_name", "sequence",
 		"media_start_ms", "media_end_ms", "duration_ms",
 		"size_bytes", "s3_key", "status", "drop_reason",
-		"created_at", "uploaded_at", "deleted_local_at", "dropped_at",
+		"created_at", "uploaded_at", "deleted_local_at", "dropped_at", "node_id",
 	}
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).
 		WithArgs("dvrhash", int64(0), int64(10000)).
@@ -194,7 +194,7 @@ func TestDispatchChapter_ChapterPastRecordedMediaIsDropped(t *testing.T) {
 		"artifact_hash", "segment_name", "sequence",
 		"media_start_ms", "media_end_ms", "duration_ms",
 		"size_bytes", "s3_key", "status", "drop_reason",
-		"created_at", "uploaded_at", "deleted_local_at", "dropped_at",
+		"created_at", "uploaded_at", "deleted_local_at", "dropped_at", "node_id",
 	}
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments`).
 		WithArgs("dvrhash", int64(60000), int64(75000)).
@@ -246,7 +246,7 @@ func TestDispatchChapter_MissingSegmentsFailsSourceMissing(t *testing.T) {
 		"artifact_hash", "segment_name", "sequence",
 		"media_start_ms", "media_end_ms", "duration_ms",
 		"size_bytes", "s3_key", "status", "drop_reason",
-		"created_at", "uploaded_at", "deleted_local_at", "dropped_at",
+		"created_at", "uploaded_at", "deleted_local_at", "dropped_at", "node_id",
 	}
 	now := time.Now()
 	// A single 'reclaimed' segment: buildSegmentRefs counts it as missing and
@@ -255,7 +255,7 @@ func TestDispatchChapter_MissingSegmentsFailsSourceMissing(t *testing.T) {
 		WithArgs("dvrhash", int64(0), int64(10000)).
 		WillReturnRows(sqlmock.NewRows(segCols).
 			AddRow("dvrhash", "s0", int64(0), int64(0), int64(2000), int64(2000),
-				nil, "", "reclaimed", nil, now, nil, nil, nil))
+				nil, "", "reclaimed", nil, now, nil, nil, nil, nil))
 
 	controlMock.ExpectBegin()
 	controlMock.ExpectQuery(`UPDATE foghorn\.dvr_chapters.*RETURNING playback_artifact_hash`).

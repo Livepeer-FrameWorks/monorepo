@@ -254,11 +254,17 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 	// let dispatch repeatedly hit a node that can't process the job, so the
 	// origin counts only while alive and processing-capable.
 	originUsable := parent.recordingNode != "" && nodeAliveAndProcessingCapable(parent.recordingNode)
+	// localNode is the node whose local files the job can read: the recording
+	// origin when the job goes there.
+	localNode := ""
+	if originUsable {
+		localNode = parent.recordingNode
+	}
 	// A segment no node can provide yet is awaited, not lost, until there is
 	// proof it can no longer arrive. Settle that proof first so a segment
 	// that is gone for good does not stay awaited.
-	if hasAwaitedSegment(segments, originUsable) {
-		settled, settleErr := settleAwaitedSegments(ctx, q.logger, c.ArtifactHash, parent.recordingNode, parent.retentionUntil)
+	if hasAwaitedSegment(segments, localNode) {
+		settled, settleErr := settleAwaitedSegments(ctx, q.logger, c.ArtifactHash, parent.retentionUntil)
 		if settleErr != nil {
 			return settleErr
 		}
@@ -290,7 +296,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 			control.ChapterStateFailedSourceMissing,
 			"chapter range has no segments", c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}
-	refs, omitted, missing, refErr := q.buildSegmentRefs(segments, originUsable)
+	refs, omitted, missing, refErr := q.buildSegmentRefs(segments, localNode)
 	if refErr != nil {
 		return fmt.Errorf("build segment refs: %w", refErr)
 	}
@@ -300,7 +306,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 			fmt.Sprintf("%d source segments missing from both local and recovery freeze", missing), c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}
 	if len(refs) == 0 {
-		if hasAwaitedSegment(segments, originUsable) {
+		if hasAwaitedSegment(segments, localNode) {
 			// Nothing of the chapter is playable yet and its segments can
 			// still arrive; the arrival or proof of their loss decides.
 			q.logger.WithFields(logging.Fields{
@@ -528,11 +534,11 @@ func (q *ChapterFinalizationQueue) readParentDVR(ctx context.Context, dvrHash st
 // buildSegmentRefs turns the chapter's segments into the refs the finalize job
 // reads, and returns the ledger sequences of the segments it leaves out and
 // the count of reclaimed segments, which no source holds anymore.
-// A segment in storage is read from it; one only on the recording node is read
-// there when the job runs on that node (fromOrigin) and is left out otherwise;
+// A segment in storage is read from it; one only on a node's disk is read
+// there when the job runs on that node (localNode) and is left out otherwise;
 // a lost one is left out. Helmsman writes a left-out segment inside the chapter
 // as a recording gap.
-func (q *ChapterFinalizationQueue) buildSegmentRefs(rows []control.DVRSegmentRow, fromOrigin bool) ([]*ipcpb.DVRChapterSegmentRef, []int64, int, error) {
+func (q *ChapterFinalizationQueue) buildSegmentRefs(rows []control.DVRSegmentRow, localNode string) ([]*ipcpb.DVRChapterSegmentRef, []int64, int, error) {
 	refs := make([]*ipcpb.DVRChapterSegmentRef, 0, len(rows))
 	var omitted []int64
 	missing := 0
@@ -569,7 +575,7 @@ func (q *ChapterFinalizationQueue) buildSegmentRefs(rows []control.DVRSegmentRow
 			}
 			ref.PresignedRecoveryUrl = url
 		case "pending", "failed_upload":
-			if !fromOrigin {
+			if !segmentOnNode(r, localNode) {
 				omitted = append(omitted, r.Sequence)
 				continue
 			}
@@ -588,19 +594,28 @@ func (q *ChapterFinalizationQueue) buildSegmentRefs(rows []control.DVRSegmentRow
 }
 
 // hasAwaitedSegment reports whether one of the chapter's segments has not
-// reached storage and may still arrive. A pending segment the job can read on
-// the recording origin (fromOrigin) is a source, not awaited.
-func hasAwaitedSegment(rows []control.DVRSegmentRow, fromOrigin bool) bool {
+// reached storage and may still arrive. A pending segment on the node the job
+// runs on (localNode) is a source, not awaited.
+func hasAwaitedSegment(rows []control.DVRSegmentRow, localNode string) bool {
 	for _, r := range rows {
 		if !control.IsAwaitedDVRSegment(r.Status, r.DropReason.String) {
 			continue
 		}
-		if fromOrigin && (r.Status == "pending" || r.Status == "failed_upload") {
+		if (r.Status == "pending" || r.Status == "failed_upload") && segmentOnNode(r, localNode) {
 			continue
 		}
 		return true
 	}
 	return false
+}
+
+// segmentOnNode reports whether the job running on localNode can read the
+// segment from its disk. Helmsman fails a chapter for good when a local ref
+// names a file it lacks, so a row recorded before segments carried their node,
+// which may sit on any node that held the recording, is not read locally: it
+// is left out and finalized in again once it reaches storage.
+func segmentOnNode(r control.DVRSegmentRow, localNode string) bool {
+	return localNode != "" && r.NodeID == localNode
 }
 
 // refsMaxSequence is the highest ledger sequence among the dispatched

@@ -157,6 +157,8 @@ func TestChapterReclaim_KeepsSourceWhileALeftOutSegmentCanArrive(t *testing.T) {
 			reclaimSegment{"in-0.ts", "uploaded", "", 0},
 			reclaimSegment{"omitted-1.ts", "lost_local", control.DVRSegmentDropUploadUnfinished, 1}))
 	mock.ExpectQuery(`FROM foghorn\.artifacts a`).WithArgs("dvr-1").WillReturnRows(reclaimParentRow("node-1"))
+	mock.ExpectQuery(`SELECT DISTINCT COALESCE\(node_id, ''\)`).WithArgs("dvr-1").
+		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))
 
 	if err := s.reclaimChapter(context.Background(), c); err != nil {
 		t.Fatal(err)

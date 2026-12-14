@@ -16,7 +16,7 @@ func segmentRowCols() []string {
 		"artifact_hash", "segment_name", "sequence",
 		"media_start_ms", "media_end_ms", "duration_ms",
 		"size_bytes", "s3_key", "status", "drop_reason",
-		"created_at", "uploaded_at", "deleted_local_at", "dropped_at",
+		"created_at", "uploaded_at", "deleted_local_at", "dropped_at", "node_id",
 	}
 }
 
@@ -25,7 +25,7 @@ func sampleSegmentRow() *sqlmock.Rows {
 		"art-1", "seg-1", int64(1),
 		int64(0), int64(6000), int64(6000),
 		int64(2048), "s3://bucket/seg-1", "uploaded", nil,
-		time.Unix(1700000000, 0), nil, nil, nil,
+		time.Unix(1700000000, 0), nil, nil, nil, nil,
 	)
 }
 
@@ -220,7 +220,7 @@ func TestSegmentRepo_NilDBGuards(t *testing.T) {
 	if _, _, err := DVRSegmentProgress(ctx, "t", "a"); !errors.Is(err, sql.ErrConnDone) {
 		t.Errorf("DVRSegmentProgress nil db = %v", err)
 	}
-	if _, err := recordLostDVRSegment(ctx, nil, "t", "a", "s", "r", 0, 0, 0, 0); !errors.Is(err, sql.ErrConnDone) {
+	if _, err := recordLostDVRSegment(ctx, nil, "t", "a", "s", "r", "n", 0, 0, 0, 0); !errors.Is(err, sql.ErrConnDone) {
 		t.Errorf("recordLostDVRSegment nil db = %v", err)
 	}
 	if _, err := ListPendingDVRSegments(ctx, "a", time.Hour, 10); !errors.Is(err, sql.ErrConnDone) {

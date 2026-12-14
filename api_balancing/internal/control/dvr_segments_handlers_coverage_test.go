@@ -223,7 +223,7 @@ func TestProcessRecordDVRSegment_HappyPathInsertsAndReplies(t *testing.T) {
 		WithArgs("dvr-hot").
 		WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(3))
 	mock.ExpectExec("INSERT INTO foghorn.dvr_segments").
-		WithArgs("dvr-hot", pq.Array([]string{"seg-3.ts"}), pq.Array([]int64{int64(3)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-hot/segments/seg-3.ts"})).
+		WithArgs("dvr-hot", "node-9", pq.Array([]string{"seg-3.ts"}), pq.Array([]int64{int64(3)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-hot/segments/seg-3.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	// artifact_nodes refresh for the new row (node_id non-empty)
@@ -291,7 +291,7 @@ func TestProcessRecordDVRSegment_RidesOutMultiSecondWriteStall(t *testing.T) {
 		WithArgs("dvr-stall").
 		WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(67))
 	mock.ExpectExec("INSERT INTO foghorn.dvr_segments").
-		WithArgs("dvr-stall", pq.Array([]string{"51_67.ts"}), pq.Array([]int64{int64(67)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-stall/segments/51_67.ts"})).
+		WithArgs("dvr-stall", "node-9", pq.Array([]string{"51_67.ts"}), pq.Array([]int64{int64(67)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-stall/segments/51_67.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").
@@ -347,7 +347,7 @@ func TestProcessRecordDVRSegment_StalledNodeRefreshDoesNotStarveLedgerInsert(t *
 		WithArgs("dvr-touch").
 		WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(1))
 	mock.ExpectExec("INSERT INTO foghorn.dvr_segments").
-		WithArgs("dvr-touch", pq.Array([]string{"seg-1.ts"}), pq.Array([]int64{int64(1)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-touch/segments/seg-1.ts"})).
+		WithArgs("dvr-touch", "node-9", pq.Array([]string{"seg-1.ts"}), pq.Array([]int64{int64(1)}), pq.Array([]int64{int64(1000)}), pq.Array([]int64{int64(2000)}), pq.Array([]int64{int64(1000)}), pq.Array([]string{"tenant-1/live+demo/dvr/dvr-touch/segments/seg-1.ts"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectExec("INSERT INTO foghorn.artifact_nodes").

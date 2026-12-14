@@ -77,7 +77,7 @@ func TestBuildSegmentRefs_StatusRouting(t *testing.T) {
 
 	q := &ChapterFinalizationQueue{}
 	rows := []control.DVRSegmentRow{
-		{SegmentName: "s0", Sequence: 0, Status: "pending", DurationMs: 2000, MediaStartMs: 0, MediaEndMs: 2000, SizeBytes: sql.NullInt64{Int64: 100, Valid: true}},
+		{SegmentName: "s0", Sequence: 0, Status: "pending", NodeID: "origin", DurationMs: 2000, MediaStartMs: 0, MediaEndMs: 2000, SizeBytes: sql.NullInt64{Int64: 100, Valid: true}},
 		{SegmentName: "s1", Sequence: 1, Status: "uploaded", S3Key: "k1"},
 		{SegmentName: "s2", Sequence: 2, Status: "deleted_local", S3Key: "k2"},
 		{SegmentName: "s3", Sequence: 3, Status: "lost_local", S3Key: "k3"},
@@ -85,7 +85,7 @@ func TestBuildSegmentRefs_StatusRouting(t *testing.T) {
 		{SegmentName: "s5", Sequence: 5, Status: "reclaimed"}, // missing
 	}
 
-	refs, omitted, missing, err := q.buildSegmentRefs(rows, true)
+	refs, omitted, missing, err := q.buildSegmentRefs(rows, "origin")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestBuildSegmentRefs_OmitsLocalOnlySegmentsAwayFromOrigin(t *testing.T) {
 		{SegmentName: "s2", Sequence: 2, Status: "failed_upload"},
 		{SegmentName: "s3", Sequence: 3, Status: "uploaded", S3Key: "k3"},
 	}
-	refs, omitted, missing, err := q.buildSegmentRefs(rows, false)
+	refs, omitted, missing, err := q.buildSegmentRefs(rows, "")
 	if err != nil || missing != 0 {
 		t.Fatalf("err=%v missing=%d", err, missing)
 	}
@@ -147,14 +147,44 @@ func TestBuildSegmentRefs_OmitsLocalOnlySegmentsAwayFromOrigin(t *testing.T) {
 	}
 }
 
+// A recording that moved nodes can hold pending segments on an earlier node.
+// The job on the current origin cannot read them, so they are left out rather
+// than sent as local refs the node would fail the chapter over. A row from
+// before segments carried their node is left out the same way.
+func TestBuildSegmentRefs_OmitsPendingSegmentsOfAnotherNode(t *testing.T) {
+	prevPresign := presignArtifactGET
+	t.Cleanup(func() { presignArtifactGET = prevPresign })
+	presignArtifactGET = func(_ context.Context, key string) (string, error) { return "https://s3.example/" + key, nil }
+
+	q := &ChapterFinalizationQueue{}
+	rows := []control.DVRSegmentRow{
+		{SegmentName: "s0", Sequence: 0, Status: "pending", NodeID: "earlier"},
+		{SegmentName: "s1", Sequence: 1, Status: "pending", NodeID: "origin"},
+		{SegmentName: "s2", Sequence: 2, Status: "failed_upload"},
+	}
+	refs, omitted, _, err := q.buildSegmentRefs(rows, "origin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 1 || refs[0].GetSegmentName() != "s1" {
+		t.Fatalf("refs = %+v, want only s1, the segment on the origin", refs)
+	}
+	if len(omitted) != 2 || omitted[0] != 0 || omitted[1] != 2 {
+		t.Fatalf("omitted = %v, want [0 2]", omitted)
+	}
+	if !hasAwaitedSegment(rows, "origin") {
+		t.Fatal("the earlier node's pending segment is awaited")
+	}
+}
+
 func TestBuildSegmentRefs_SizeBytesGuard(t *testing.T) {
 	q := &ChapterFinalizationQueue{}
 	rows := []control.DVRSegmentRow{
-		{SegmentName: "valid", Status: "pending", SizeBytes: sql.NullInt64{Int64: 512, Valid: true}},
-		{SegmentName: "null", Status: "pending", SizeBytes: sql.NullInt64{Valid: false}},
-		{SegmentName: "zero", Status: "pending", SizeBytes: sql.NullInt64{Int64: 0, Valid: true}},
+		{SegmentName: "valid", Status: "pending", NodeID: "origin", SizeBytes: sql.NullInt64{Int64: 512, Valid: true}},
+		{SegmentName: "null", Status: "pending", NodeID: "origin", SizeBytes: sql.NullInt64{Valid: false}},
+		{SegmentName: "zero", Status: "pending", NodeID: "origin", SizeBytes: sql.NullInt64{Int64: 0, Valid: true}},
 	}
-	refs, _, _, err := q.buildSegmentRefs(rows, true)
+	refs, _, _, err := q.buildSegmentRefs(rows, "origin")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -181,7 +211,7 @@ func TestBuildSegmentRefs_PresignErrorIsRetryable(t *testing.T) {
 	rows := []control.DVRSegmentRow{
 		{SegmentName: "s1", Status: "uploaded", S3Key: "k1"},
 	}
-	refs, _, _, err := q.buildSegmentRefs(rows, true)
+	refs, _, _, err := q.buildSegmentRefs(rows, "origin")
 	if err == nil {
 		t.Fatal("a presign failure must surface as an error, not a silent local-miss")
 	}
@@ -205,11 +235,11 @@ func TestBuildSegmentRefs_LostSegmentsAreGaps(t *testing.T) {
 	rows := []control.DVRSegmentRow{
 		{SegmentName: "s0", Sequence: 0, Status: "uploaded", S3Key: "k0", DurationMs: 2000, MediaStartMs: 0, MediaEndMs: 2000},
 		{SegmentName: "s1", Sequence: 1, Status: "lost_local", S3Key: "k1", DurationMs: 2000, MediaStartMs: 2000, MediaEndMs: 4000},
-		{SegmentName: "s2", Sequence: 2, Status: "pending", DurationMs: 2000, MediaStartMs: 4000, MediaEndMs: 6000},
+		{SegmentName: "s2", Sequence: 2, Status: "pending", NodeID: "origin", DurationMs: 2000, MediaStartMs: 4000, MediaEndMs: 6000},
 		{SegmentName: "s3", Sequence: 3, Status: "lost_local", S3Key: "k3", DurationMs: 2000, MediaStartMs: 6000, MediaEndMs: 8000},
 	}
 
-	refs, omitted, missing, err := q.buildSegmentRefs(rows, true)
+	refs, omitted, missing, err := q.buildSegmentRefs(rows, "origin")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

@@ -14,9 +14,9 @@ import (
 
 // A DVR segment that has not reached storage stays awaited for as long as it
 // can still arrive. No amount of waiting proves its bytes are gone, so only
-// these settle it as lost: the recording node reports the file missing or
-// evicted (DVRSegmentDropped with was_uploaded=false), the node is removed from
-// its cluster, or the recording's retention ends.
+// these settle it as lost: the node holding it reports the file missing or
+// evicted (DVRSegmentDropped with was_uploaded=false), that node is removed
+// from its cluster, or the recording's retention ends.
 
 // Drop reasons Foghorn records for a segment it settles as lost.
 const (
@@ -93,6 +93,50 @@ func MarkAwaitedDVRSegmentsLost(ctx context.Context, artifactHash, reason string
 	})
 	if err != nil {
 		return 0, fmt.Errorf("mark awaited segments lost: %w", err)
+	}
+	return n, nil
+}
+
+// ListAwaitedDVRSegmentHolders returns the nodes holding the recording's
+// awaited segments; "" stands for rows recorded before segments carried their
+// node.
+func ListAwaitedDVRSegmentHolders(ctx context.Context, artifactHash string) ([]string, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	nodes, err := foghorndb.New(db).ListAwaitedDVRSegmentHolders(ctx, artifactHash)
+	if err != nil {
+		return nil, fmt.Errorf("list awaited segment holders: %w", err)
+	}
+	return nodes, nil
+}
+
+// ListDVRRecordingNodeIDs returns every node that has held the recording's
+// files.
+func ListDVRRecordingNodeIDs(ctx context.Context, artifactHash string) ([]string, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	nodes, err := foghorndb.New(db).ListDVRRecordingNodeIDs(ctx, artifactHash)
+	if err != nil {
+		return nil, fmt.Errorf("list recording nodes: %w", err)
+	}
+	return nodes, nil
+}
+
+// MarkAwaitedDVRSegmentsLostOnNode records as lost with reason the awaited
+// segments nodeID holds; an empty nodeID names the rows recorded before
+// segments carried their node. The caller holds proof that none of them can
+// arrive.
+func MarkAwaitedDVRSegmentsLostOnNode(ctx context.Context, artifactHash, nodeID, reason string) (int64, error) {
+	if db == nil {
+		return 0, sql.ErrConnDone
+	}
+	n, err := foghorndb.New(db).MarkAwaitedDVRSegmentsLostOnNode(ctx, foghorndb.MarkAwaitedDVRSegmentsLostOnNodeParams{
+		ArtifactHash: artifactHash, NodeID: nodeID, DropReason: reason,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("mark awaited segments lost on node: %w", err)
 	}
 	return n, nil
 }
