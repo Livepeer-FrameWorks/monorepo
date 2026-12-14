@@ -42,7 +42,7 @@ func servingFederationConfig(t *testing.T) FederationServerConfig {
 		Placement:                &PlacementDestination{},
 		ClipCreator:              noopClipCreator{},
 		ArtifactHandler:          &artifactCommandSpy{},
-		AdvertisedBacking:        func(context.Context, string, string) (S3Backing, bool) { return S3Backing{}, false },
+		AdvertisedBacking:        func(context.Context, string, string) (S3Backing, BackingState) { return S3Backing{}, BackingNone },
 		IsServedCluster:          func(string) bool { return false },
 		AllowFederationMutations: true,
 	}

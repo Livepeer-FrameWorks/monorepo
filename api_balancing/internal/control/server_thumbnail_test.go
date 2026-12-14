@@ -276,14 +276,14 @@ func TestResolveThumbnailStorageCluster_UsesOrigin(t *testing.T) {
 			LocalClusterServed:   func(id string) bool { return id == "platform-eu" },
 			LocalS3Backing:       euBacking,
 			LocalS3ClientPresent: true,
-			AdvertisedBacking: func(id string) (storage.S3Backing, bool) {
+			AdvertisedBacking: func(id string) (storage.S3Backing, storage.BackingState) {
 				switch id {
 				case "platform-eu":
-					return euBacking, true
+					return euBacking, storage.BackingDedicated
 				case "platform-us":
-					return storage.S3Backing{Bucket: "frameworks-us", Endpoint: "https://us.example", Region: "us-east-1"}, true
+					return storage.S3Backing{Bucket: "frameworks-us", Endpoint: "https://us.example", Region: "us-east-1"}, storage.BackingDedicated
 				}
-				return storage.S3Backing{}, false
+				return storage.S3Backing{}, storage.BackingNone
 			},
 		}
 	})

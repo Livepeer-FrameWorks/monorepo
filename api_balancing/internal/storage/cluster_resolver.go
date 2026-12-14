@@ -44,6 +44,20 @@ func (b S3Backing) Equal(other S3Backing) bool {
 	return a.Bucket == o.Bucket && a.Endpoint == o.Endpoint && a.Region == o.Region && a.Prefix == o.Prefix
 }
 
+// BackingState says what is known about a cluster's S3 backing.
+type BackingState int
+
+const (
+	// BackingUnknown means the cluster's backing cannot be determined. No pool
+	// mints locally for it.
+	BackingUnknown BackingState = iota
+	// BackingNone means the cluster has no dedicated bucket: a pool serving it
+	// stores its bytes in the pool's own configured S3.
+	BackingNone
+	// BackingDedicated means the returned S3Backing is the cluster's keyspace.
+	BackingDedicated
+)
+
 // StorageMintMode is the resolver's verdict on how to mint presigned URLs for
 // the chosen storage cluster.
 type StorageMintMode int
@@ -93,8 +107,8 @@ type ClusterResolver struct {
 	LocalS3ClientPresent bool
 
 	// AdvertisedBacking returns the cluster's S3 backing per Quartermaster
-	// metadata. ok=false when the cluster does not advertise any S3 backing.
-	AdvertisedBacking func(clusterID string) (S3Backing, bool)
+	// metadata and what is known about it.
+	AdvertisedBacking func(clusterID string) (S3Backing, BackingState)
 
 	// Logger is optional; used for resolution-decision logs.
 	Logger logging.Logger
@@ -109,21 +123,34 @@ type ClusterResolver struct {
 //
 //  1. The origin advertises an S3 backing: StorageMintLocal when this pool serves the origin and its configured S3
 //     client addresses the same keyspace, otherwise StorageMintViaFederation (the origin's Foghorn signs).
-//  2. The origin advertises no backing: StorageMintLocal when this cell serves the origin (it is this Foghorn's
+//  2. The origin's backing is unknown: StorageMintViaFederation when another pool serves the origin, since only that
+//     pool can know its keyspace; StorageUnavailable when this pool serves it, since it cannot tell whether its own S3
+//     is the origin's storage.
+//  3. The origin advertises no backing: StorageMintLocal when this cell serves the origin (it is this Foghorn's
 //     configured cluster or one of the clusters its pool serves) and an S3 client is configured; the cell's
 //     storage is then the origin's storage.
-//  3. Otherwise (empty origin, or an origin without usable storage) StorageUnavailable with a logged reason.
+//  4. Otherwise (empty origin, or an origin without usable storage) StorageUnavailable with a logged reason.
 func (r *ClusterResolver) ResolveOriginDurable(originClusterID string) (clusterID string, mode StorageMintMode) {
 	origin := strings.TrimSpace(originClusterID)
 	if origin == "" {
 		return "", r.unavailable(logging.Fields{"origin": originClusterID, "reason": "origin cluster unknown"})
 	}
 	if r.AdvertisedBacking != nil {
-		if backing, ok := r.AdvertisedBacking(origin); ok && strings.TrimSpace(backing.Bucket) != "" {
+		backing, state := r.AdvertisedBacking(origin)
+		switch {
+		case state == BackingDedicated && strings.TrimSpace(backing.Bucket) != "":
 			if r.canMintLocally(origin, backing) {
 				return origin, StorageMintLocal
 			}
 			return origin, StorageMintViaFederation
+		case state == BackingUnknown && !r.servesCluster(origin):
+			return origin, StorageMintViaFederation
+		case state == BackingUnknown:
+			return "", r.unavailable(logging.Fields{
+				"origin":        origin,
+				"local_cluster": strings.TrimSpace(r.LocalClusterID),
+				"reason":        "served origin cluster's storage backing is unknown",
+			})
 		}
 	}
 	if r.LocalS3ClientPresent && r.servesCluster(origin) {

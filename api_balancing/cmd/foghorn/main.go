@@ -1199,51 +1199,15 @@ func main() {
 	var fedClient *federation.FederationClient
 	var relayServer *foghorngrpc.RelayServer
 
-	// advertisedBackingForTenant resolves the S3 backing tuple Quartermaster
-	// has on record for (tenantID, clusterID) via cluster_peers metadata.
-	// Used by the federation server's ownership checks and by the storage
-	// resolver factory to decide local-mint vs federated-mint.
-	tenantRoutingCache := cache.New(cache.Options{
-		TTL:                  60 * time.Second,
-		StaleWhileRevalidate: 0,
-		NegativeTTL:          5 * time.Second,
-		MaxEntries:           10000,
-	}, cache.MetricsHooks{})
-	resolveTenantRouting := func(ctx context.Context, tenantID string) *quartermasterpb.ClusterRoutingResponse {
-		if qmClient == nil || tenantID == "" {
-			return nil
-		}
-		v, ok, cacheErr := tenantRoutingCache.Get(ctx, "tenant:"+tenantID, func(loadCtx context.Context, _ string) (any, bool, error) {
-			rctx, cancel := context.WithTimeout(loadCtx, 1*time.Second)
-			defer cancel()
-			resp, qErr := qmClient.GetClusterRouting(rctx, &quartermasterpb.GetClusterRoutingRequest{TenantId: tenantID})
-			if qErr != nil {
-				return nil, false, qErr
-			}
-			return resp, true, nil
-		})
-		if cacheErr != nil || !ok {
-			return nil
-		}
-		routing, ok := v.(*quartermasterpb.ClusterRoutingResponse)
-		if !ok {
-			return nil
-		}
-		return routing
+	// clusterBacking answers each storage cluster's S3 backing for the
+	// federation server's ownership checks and the storage resolver factories
+	// that decide local-mint vs federated-mint.
+	placementMembership := startPlacementMembership(db, controlCellID, metricsCollector, logger)
+	var backingRouting clusterRoutingReader
+	if qmClient != nil {
+		backingRouting = qmClient
 	}
-	advertisedBackingForTenant := func(ctx context.Context, tenantID, clusterID string) (federation.S3Backing, bool) {
-		routing := resolveTenantRouting(ctx, tenantID)
-		if routing == nil {
-			return federation.S3Backing{}, false
-		}
-		for _, peer := range routing.GetClusterPeers() {
-			if peer.GetClusterId() != clusterID {
-				continue
-			}
-			return backingFromPeer(peer)
-		}
-		return federation.S3Backing{}, false
-	}
+	clusterBacking := newClusterBackingResolver(placementMembership, backingRouting)
 
 	// Unified stream registry: identity (push, pull, mist-native, federated
 	// peers) + artifact bookkeeping + replication state, with a periodic
@@ -1686,7 +1650,6 @@ func main() {
 	foghornServer := foghorngrpc.NewFoghornGRPCServer(db, logger, lb, geoipReader, geoipCache, decklogClient, s3ForGRPC, purserClient)
 	foghornServer.SetSigningKeyUseRecorder(signingKeyUseRecorder)
 	foghornServer.SetClusterID(foghornCfg.ClusterID)
-	placementMembership := startPlacementMembership(db, controlCellID, metricsCollector, logger)
 	placementPreviewInventory := &balancer.PlacementCapacityObserver{
 		CellID: controlCellID, Owner: control.PlacementCapacityOwner, Membership: placementMembership,
 		Snapshot: func() *state.BalancerSnapshot {
@@ -1910,15 +1873,9 @@ func main() {
 			LocalClusterServed:   control.IsServedCluster,
 			LocalS3Backing:       localS3Backing,
 			LocalS3ClientPresent: s3ForGRPC != nil,
-			AdvertisedBacking: func(clusterID string) (storage.S3Backing, bool) {
-				b, ok := advertisedBackingForTenant(ctx, tenantID, clusterID)
-				if !ok {
-					return storage.S3Backing{}, false
-				}
-				return storage.S3Backing{Bucket: b.Bucket, Endpoint: b.Endpoint, Region: b.Region, Prefix: b.Prefix}, true
-			},
-			Logger:  logger,
-			Metrics: serviceResolutionRejected,
+			AdvertisedBacking:    clusterBacking.StorageBacking(ctx, tenantID),
+			Logger:               logger,
+			Metrics:              serviceResolutionRejected,
 		}
 	})
 	foghornServer.SetRedisStateStore(redisStore)
@@ -1975,7 +1932,7 @@ func main() {
 				Region:   localS3Backing.Region,
 				Prefix:   localS3Backing.Prefix,
 			},
-			AdvertisedBacking:  advertisedBackingForTenant,
+			AdvertisedBacking:  clusterBacking.Backing,
 			IsServedCluster:    control.IsServedCluster,
 			StorageMintCounter: metrics.StorageMint,
 			PeerIdentity: federation.PeerIdentityConfig{
@@ -2095,15 +2052,9 @@ func main() {
 			LocalClusterServed:   control.IsServedCluster,
 			LocalS3Backing:       localS3Backing,
 			LocalS3ClientPresent: s3ForGRPC != nil,
-			AdvertisedBacking: func(clusterID string) (storage.S3Backing, bool) {
-				b, ok := advertisedBackingForTenant(ctx, tenantID, clusterID)
-				if !ok {
-					return storage.S3Backing{}, false
-				}
-				return storage.S3Backing{Bucket: b.Bucket, Endpoint: b.Endpoint, Region: b.Region, Prefix: b.Prefix}, true
-			},
-			Logger:  logger,
-			Metrics: serviceResolutionRejected,
+			AdvertisedBacking:    clusterBacking.StorageBacking(ctx, tenantID),
+			Logger:               logger,
+			Metrics:              serviceResolutionRejected,
 		}
 	})
 	if fedClient != nil && peerManager != nil {

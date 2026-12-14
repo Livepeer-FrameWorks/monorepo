@@ -92,6 +92,12 @@ type placementMembershipView struct {
 	observedAt time.Time
 	active     map[string]bool
 	nodes      map[string][]*quartermasterpb.MediaPlacementInventoryNode
+	// backing holds each listed cluster's S3 descriptor. backingPublished is
+	// false when any listed cluster lacks one, which only a Quartermaster that
+	// predates publishing backings sends, or when no cluster is listed, since
+	// such a membership cannot show which Quartermaster sent it.
+	backing          map[string]*quartermasterpb.ClusterStorageBacking
+	backingPublished bool
 }
 
 func NewPlacementMembership(cfg PlacementMembershipConfig) *PlacementMembership {
@@ -205,6 +211,25 @@ func (m *PlacementMembership) Inventory(tenantID string, clusterIDs []string, re
 		}
 	}
 	return out, nil
+}
+
+// StorageBacking answers a cluster's S3 storage descriptor from the held
+// membership. listed is false when the membership does not list the cluster,
+// active or not. ErrPlacementMembershipUnavailable means the snapshot cannot
+// answer: none was received or stored, Quartermaster predates membership, or
+// the membership carries no backings. The descriptor is a per-cluster fact,
+// so the answer is the same for every tenant.
+func (m *PlacementMembership) StorageBacking(clusterID string) (backing *quartermasterpb.ClusterStorageBacking, listed bool, err error) {
+	if m == nil {
+		return nil, false, ErrPlacementMembershipUnavailable
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.legacy || m.view == nil || !m.view.backingPublished {
+		return nil, false, ErrPlacementMembershipUnavailable
+	}
+	backing, listed = m.view.backing[clusterID]
+	return backing, listed, nil
 }
 
 // AgeSeconds is how long ago Quartermaster last confirmed the held
@@ -344,6 +369,7 @@ func (m *PlacementMembership) compile(membership *quartermasterpb.PlacementMembe
 	view := &placementMembershipView{
 		revision: membership.GetRevision(), observedAt: membership.GetObservedAt().AsTime(),
 		active: make(map[string]bool, len(membership.GetClusters())), nodes: make(map[string][]*quartermasterpb.MediaPlacementInventoryNode),
+		backing: make(map[string]*quartermasterpb.ClusterStorageBacking, len(membership.GetClusters())),
 	}
 	for _, cluster := range membership.GetClusters() {
 		id := cluster.GetClusterId()
@@ -354,6 +380,14 @@ func (m *PlacementMembership) compile(membership *quartermasterpb.PlacementMembe
 			return nil, fmt.Errorf("placement membership lists cluster %q twice", id)
 		}
 		view.active[id] = cluster.GetIsActive()
+		view.backing[id] = cluster.GetStorageBacking()
+	}
+	view.backingPublished = len(view.backing) > 0
+	for _, backing := range view.backing {
+		if backing == nil {
+			view.backingPublished = false
+			break
+		}
 	}
 	seenNodes := make(map[string]bool, len(membership.GetNodes()))
 	for _, node := range membership.GetNodes() {

@@ -17,6 +17,7 @@ func TestPrepareArtifact_ServedPrivateOriginStorage(t *testing.T) {
 			served     bool
 			advertised S3Backing
 			advertises bool
+			unknown    bool
 			noClient   bool
 			wantReady  bool
 		}{
@@ -28,6 +29,7 @@ func TestPrepareArtifact_ServedPrivateOriginStorage(t *testing.T) {
 			{name: "different endpoint remains remote", served: true, advertised: S3Backing{Bucket: local.Bucket, Endpoint: "https://other.example", Region: local.Region, Prefix: local.Prefix}, advertises: true},
 			{name: "different prefix remains remote", served: true, advertised: S3Backing{Bucket: local.Bucket, Endpoint: local.Endpoint, Region: local.Region, Prefix: "other/"}, advertises: true},
 			{name: "served origin without an S3 client is unavailable", served: true, noClient: true},
+			{name: "served origin with an unknown backing never uses cell storage", served: true, unknown: true},
 		} {
 			t.Run(artifact.requested+"/"+tc.name, func(t *testing.T) {
 				db, mock, err := sqlmock.New()
@@ -46,11 +48,18 @@ func TestPrepareArtifact_ServedPrivateOriginStorage(t *testing.T) {
 					DB:                       db,
 					LocalS3Backing:           local,
 					IsServedCluster:          func(id string) bool { return tc.served && id == "private-edge" },
-					AdvertisedBacking: func(_ context.Context, tenant, cluster string) (S3Backing, bool) {
+					AdvertisedBacking: func(_ context.Context, tenant, cluster string) (S3Backing, BackingState) {
 						if tenant != "tenant-a" || cluster != "private-edge" {
 							t.Fatalf("backing lookup escaped tenant/cluster: %q/%q", tenant, cluster)
 						}
-						return tc.advertised, tc.advertises
+						switch {
+						case tc.unknown:
+							return S3Backing{}, BackingUnknown
+						case tc.advertises:
+							return tc.advertised, BackingDedicated
+						default:
+							return S3Backing{}, BackingNone
+						}
 					},
 				}
 				if !tc.noClient {

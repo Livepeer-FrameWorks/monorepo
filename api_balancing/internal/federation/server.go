@@ -115,10 +115,25 @@ func (s *FederationServer) recordStorageMint(result string) {
 }
 
 // AdvertisedBackingFunc returns the S3 backing tuple Quartermaster has on
-// record for the (tenant, cluster) pair, sourced from the tenant's
-// cluster_peers metadata. ok=false when the tenant doesn't have access to
-// the cluster or the cluster doesn't advertise S3 backing.
-type AdvertisedBackingFunc func(ctx context.Context, tenantID, clusterID string) (S3Backing, bool)
+// record for a cluster and what is known about it. Production answers from
+// the cell's placement membership, and reads the tenant's cluster_peers only
+// while no membership carrying backings was ever received.
+type AdvertisedBackingFunc func(ctx context.Context, tenantID, clusterID string) (S3Backing, BackingState)
+
+// BackingState says what is known about a cluster's S3 backing. Mirrors
+// storage.BackingState.
+type BackingState int
+
+const (
+	// BackingUnknown means the cluster's backing cannot be determined; this
+	// pool never mints for it.
+	BackingUnknown BackingState = iota
+	// BackingNone means the cluster has no dedicated bucket, so a pool serving
+	// it uses its own configured S3.
+	BackingNone
+	// BackingDedicated means the returned S3Backing is the cluster's keyspace.
+	BackingDedicated
+)
 
 // S3Backing is the federation server's view of an S3 backing tuple.
 // Equality on the full tuple is required for "this Foghorn pool can mint
@@ -318,7 +333,8 @@ func (s *FederationServer) federationMutationsDisabled() bool {
 // URLs against the named storage cluster's S3 for the given tenant.
 // A served cluster without dedicated backing uses the pool's configured S3,
 // as ResolveOriginDurable does for freeze writes. An advertised backing must
-// match the local client's full tuple. Unconfigured authority fails closed.
+// match the local client's full tuple. An unknown backing and unconfigured
+// authority fail closed.
 //
 // Unified ownership rule used by both PrepareArtifact (redirect emit when
 // remote owns) and MintStorageURLs (callee validation that we actually own
@@ -336,11 +352,15 @@ func (s *FederationServer) canLocallyMintFor(ctx context.Context, tenantID, targ
 	if s.advertisedBacking == nil || s.s3Client == nil {
 		return false
 	}
-	advertised, ok := s.advertisedBacking(ctx, tenant, target)
-	if !ok || strings.TrimSpace(advertised.Bucket) == "" {
+	advertised, state := s.advertisedBacking(ctx, tenant, target)
+	switch {
+	case state == BackingUnknown:
+		return false
+	case state == BackingNone || strings.TrimSpace(advertised.Bucket) == "":
 		return true
+	default:
+		return s.localS3Backing.Equal(advertised)
 	}
-	return s.localS3Backing.Equal(advertised)
 }
 
 // RegisterServices registers the FoghornFederation service on the gRPC server.

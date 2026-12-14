@@ -93,6 +93,7 @@ type resolverFixture struct {
 	localS3Backing  S3Backing
 	localS3Present  bool
 	advertised      map[string]S3Backing
+	unknown         map[string]bool
 	rejectedCounter *prometheus.CounterVec
 }
 
@@ -108,9 +109,14 @@ func (f *resolverFixture) build() *ClusterResolver {
 		LocalClusterServed:   func(id string) bool { return f.servedClusters[id] },
 		LocalS3Backing:       f.localS3Backing,
 		LocalS3ClientPresent: f.localS3Present,
-		AdvertisedBacking: func(id string) (S3Backing, bool) {
-			b, ok := f.advertised[id]
-			return b, ok
+		AdvertisedBacking: func(id string) (S3Backing, BackingState) {
+			if f.unknown[id] {
+				return S3Backing{}, BackingUnknown
+			}
+			if b, ok := f.advertised[id]; ok {
+				return b, BackingDedicated
+			}
+			return S3Backing{}, BackingNone
 		},
 		Metrics: f.rejectedCounter,
 	}
@@ -246,6 +252,39 @@ func TestResolveOriginDurable_UnadvertisedForeignOrigin_UnavailableNoLocalFallba
 	}
 	if got := counterValue(t, counter.WithLabelValues("service_unavailable", "storage")); got != 1 {
 		t.Fatalf("service_unavailable counter = %v, want 1", got)
+	}
+}
+
+func TestResolveOriginDurable_UnknownBackingOfServedOrigin_UnavailableNoLocalFallback(t *testing.T) {
+	counter := newRejectedCounter(t)
+	f := &resolverFixture{
+		localCluster:    "platform-eu",
+		servedClusters:  map[string]bool{"platform-eu": true, "private-edge": true},
+		localS3Backing:  S3Backing{Bucket: "frameworks", Region: "eu-central-1"},
+		localS3Present:  true,
+		unknown:         map[string]bool{"private-edge": true},
+		rejectedCounter: counter,
+	}
+	cluster, mode := f.build().ResolveOriginDurable("private-edge")
+	if cluster != "" || mode != StorageUnavailable {
+		t.Fatalf("got (%q, %s); want unavailable: an unknown backing must not fall back to this pool's S3", cluster, mode)
+	}
+	if got := counterValue(t, counter.WithLabelValues("service_unavailable", "storage")); got != 1 {
+		t.Fatalf("rejected counter = %v, want 1", got)
+	}
+}
+
+func TestResolveOriginDurable_UnknownBackingOfForeignOrigin_Delegates(t *testing.T) {
+	f := &resolverFixture{
+		localCluster:   "platform-us",
+		servedClusters: map[string]bool{"platform-us": true},
+		localS3Backing: S3Backing{Bucket: "frameworks-us", Region: "us-east-1"},
+		localS3Present: true,
+		unknown:        map[string]bool{"platform-eu": true},
+	}
+	cluster, mode := f.build().ResolveOriginDurable("platform-eu")
+	if cluster != "platform-eu" || mode != StorageMintViaFederation {
+		t.Fatalf("got (%q, %s); want (platform-eu, federation)", cluster, mode)
 	}
 }
 

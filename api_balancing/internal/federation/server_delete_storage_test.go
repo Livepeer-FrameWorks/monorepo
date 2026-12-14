@@ -53,11 +53,11 @@ func newDeleteServer(t *testing.T, fake *fakeDeleteS3Client) (*FederationServer,
 			Region:   "us-east-1",
 		},
 		IsServedCluster: func(id string) bool { return id == "platform-eu" },
-		AdvertisedBacking: func(_ context.Context, _, clusterID string) (S3Backing, bool) {
+		AdvertisedBacking: func(_ context.Context, _, clusterID string) (S3Backing, BackingState) {
 			if clusterID == "platform-eu" {
-				return S3Backing{Bucket: "frameworks", Endpoint: "https://s3.example.com", Region: "us-east-1"}, true
+				return S3Backing{Bucket: "frameworks", Endpoint: "https://s3.example.com", Region: "us-east-1"}, BackingDedicated
 			}
-			return S3Backing{}, false
+			return S3Backing{}, BackingNone
 		},
 	}
 	return NewFederationServer(cfg), mock
@@ -355,11 +355,11 @@ func TestDeleteStorageObjects_TenantMismatchAgainstLocalRow(t *testing.T) {
 			Bucket: "frameworks", Endpoint: "https://s3.example.com", Region: "us-east-1",
 		},
 		IsServedCluster: func(id string) bool { return id == "platform-eu" },
-		AdvertisedBacking: func(_ context.Context, _, clusterID string) (S3Backing, bool) {
+		AdvertisedBacking: func(_ context.Context, _, clusterID string) (S3Backing, BackingState) {
 			if clusterID == "platform-eu" {
-				return S3Backing{Bucket: "frameworks", Endpoint: "https://s3.example.com", Region: "us-east-1"}, true
+				return S3Backing{Bucket: "frameworks", Endpoint: "https://s3.example.com", Region: "us-east-1"}, BackingDedicated
 			}
-			return S3Backing{}, false
+			return S3Backing{}, BackingNone
 		},
 		AllowFederationMutations: true, // exercise the enabled path's tenant cross-check
 	}

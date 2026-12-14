@@ -227,7 +227,26 @@ local S3 client's backing tuple (bucket + endpoint + region + prefix,
 full-tuple equality — bucket name alone collides across MinIO/R2/Bunny, and
 two clusters can share one bucket/endpoint/region but write under different
 prefixes, so prefix is load-bearing) must match the cluster's **advertised
-backing** from Quartermaster's `cluster_peers` metadata for that tenant. The same rule is used symmetrically:
+backing**. A served cluster that advertises no dedicated bucket uses the
+pool's own S3. A bucket without an adopted prefix is an incomplete descriptor
+and counts as no dedicated bucket.
+
+The advertised backing is a per-cluster fact. Quartermaster publishes each
+cluster's adopted S3 descriptor in the cell's placement membership
+(`PlacementMembershipCluster.storage_backing`, part of the membership
+revision and fingerprint), and Foghorn reads it from the snapshot it holds
+and stores, so the gate makes no Quartermaster call beneath a viewer request,
+including a peer's `PrepareArtifact` for cross-cluster stored playback. A
+cluster the snapshot does not list has an unknown backing: the gate refuses
+it, and the storage resolver answers unavailable when this pool serves it and
+federation when another pool does. Only while Foghorn has never received or
+loaded a snapshot carrying backings (no snapshot yet, a Quartermaster without
+membership, or one that predates `storage_backing`) does it read the
+tenant's `GetClusterRouting` `cluster_peers` instead, cached for 60 s (5 s
+after a failure); a failed read or a cluster outside the tenant's peers then
+counts as no dedicated bucket.
+
+The same rule is used symmetrically:
 
 - `PrepareArtifact` emits `RedirectClusterId` when the artifact's
   authoritative cluster (`COALESCE(storage_cluster_id, origin_cluster_id)`)

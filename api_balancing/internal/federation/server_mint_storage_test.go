@@ -80,11 +80,11 @@ func mintTestServer(t *testing.T, fake *fakeMintS3Client, db *sqlmock.Sqlmock) *
 			Region:   "us-east-1",
 		},
 		IsServedCluster: func(id string) bool { return id == "platform-eu" },
-		AdvertisedBacking: func(_ context.Context, _, clusterID string) (S3Backing, bool) {
+		AdvertisedBacking: func(_ context.Context, _, clusterID string) (S3Backing, BackingState) {
 			if clusterID == "platform-eu" {
-				return S3Backing{Bucket: "frameworks", Endpoint: "https://s3.example.com", Region: "us-east-1"}, true
+				return S3Backing{Bucket: "frameworks", Endpoint: "https://s3.example.com", Region: "us-east-1"}, BackingDedicated
 			}
-			return S3Backing{}, false
+			return S3Backing{}, BackingNone
 		},
 	}
 	return NewFederationServer(cfg)
@@ -514,11 +514,11 @@ func TestPrepareArtifact_RedirectsWhenStorageOwnedElsewhere(t *testing.T) {
 		AllowFederationMutations: true,
 		LocalS3Backing:           S3Backing{Bucket: "frameworks", Region: "us-east-1"},
 		IsServedCluster:          func(id string) bool { return id == "platform-eu" },
-		AdvertisedBacking: func(_ context.Context, _, clusterID string) (S3Backing, bool) {
+		AdvertisedBacking: func(_ context.Context, _, clusterID string) (S3Backing, BackingState) {
 			if clusterID == "platform-eu" {
-				return S3Backing{Bucket: "frameworks", Region: "us-east-1"}, true
+				return S3Backing{Bucket: "frameworks", Region: "us-east-1"}, BackingDedicated
 			}
-			return S3Backing{}, false
+			return S3Backing{}, BackingNone
 		},
 	}
 	srv := NewFederationServer(cfg)

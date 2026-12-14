@@ -137,8 +137,8 @@ func wiredServerConfig(db *sql.DB) federation.FederationServerConfig {
 		Placement:       &federation.PlacementDestination{},
 		ClipCreator:     localArtifacts{},
 		ArtifactHandler: localArtifacts{},
-		AdvertisedBacking: func(context.Context, string, string) (federation.S3Backing, bool) {
-			return federation.S3Backing{}, false
+		AdvertisedBacking: func(context.Context, string, string) (federation.S3Backing, federation.BackingState) {
+			return federation.S3Backing{}, federation.BackingNone
 		},
 		IsServedCluster: control.IsServedCluster,
 	}
