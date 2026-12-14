@@ -128,7 +128,7 @@ func TestRecordingReadyRequiresChapters_RealPG(t *testing.T) {
 			WHERE chapter_id = $1`, chapterID, playbackHash, playbackID); err != nil {
 			t.Fatalf("mark chapter finalizing: %v", err)
 		}
-		if _, err := finalizeChapterArtifactTx(t.Context(), chapterID, playbackHash, "", "owner", 1,
+		if _, _, err := finalizeChapterArtifactTx(t.Context(), chapterID, playbackHash, "", "owner", 1,
 			1000, 10, false, 0, 60000, 60000, false, "", nil, logging.NewLogger(), logging.Fields{}); err != nil {
 			t.Fatalf("finalize chapter %d: %v", i, err)
 		}

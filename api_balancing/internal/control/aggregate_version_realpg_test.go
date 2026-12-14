@@ -173,7 +173,7 @@ func TestArtifactAggregateVersions_RealPG(t *testing.T) {
 		VALUES ($1, $2, 'fixed_interval', 0, 60000, 'finalizing', $3, 1, 'node-a')`, chapterID, parent, chapter); err != nil {
 		t.Fatalf("insert chapter: %v", err)
 	}
-	if _, err := finalizeChapterArtifactTx(ctx, chapterID, chapter, "", "node-a", 1, 1024, 3, false, 0, 60000, 60000,
+	if _, _, err := finalizeChapterArtifactTx(ctx, chapterID, chapter, "", "node-a", 1, 1024, 3, false, 0, 60000, 60000,
 		false, "", nil, logging.NewLogger(), logging.Fields{}); err != nil {
 		t.Fatalf("finalize chapter: %v", err)
 	}

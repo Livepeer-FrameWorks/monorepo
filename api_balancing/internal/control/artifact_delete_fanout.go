@@ -69,6 +69,32 @@ func SendArtifactDeleteToClusterNodes(artifactType, hash string, skip []string) 
 		}
 		targets = append(targets, nodeID)
 	}
+	return sendArtifactDeletes(artifactType, hash, targets, func(nodeID string) { fanOutDelivery.record(hash, nodeID) })
+}
+
+// SendReplacedChapterToClusterNodes sends the VOD delete for a chapter whose
+// playback artifact was built again to every heartbeating node except keep,
+// the node that holds the new version. A node's copy or relay cache of the
+// chapter may hold the previous version's bytes, and a relay cache that came
+// from a peer carries no version identity, so it would keep serving them.
+// After the delete such a node fetches the chapter again and gets the new
+// version. A node that missed the delete keeps its previous copy. The
+// per-hash delivery ledger is left alone: it serves the artifact's deletion,
+// which may still follow. Returns the per-node send failures.
+func SendReplacedChapterToClusterNodes(hash, keep string) map[string]error {
+	if hash == "" {
+		return nil
+	}
+	var targets []string
+	for _, nodeID := range fanOutNodeIDs() {
+		if nodeID != "" && nodeID != keep {
+			targets = append(targets, nodeID)
+		}
+	}
+	return sendArtifactDeletes("chapter", hash, targets, nil)
+}
+
+func sendArtifactDeletes(artifactType, hash string, targets []string, delivered func(nodeID string)) map[string]error {
 	if len(targets) == 0 {
 		return nil
 	}
@@ -85,7 +111,9 @@ func SendArtifactDeleteToClusterNodes(artifactType, hash string, skip []string) 
 			failures[nodeID] = err
 			continue
 		}
-		fanOutDelivery.record(hash, nodeID)
+		if delivered != nil {
+			delivered(nodeID)
+		}
 	}
 	return failures
 }

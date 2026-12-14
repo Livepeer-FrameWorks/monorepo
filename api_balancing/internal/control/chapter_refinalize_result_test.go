@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
 	"frameworks/api_balancing/internal/state"
@@ -64,10 +65,69 @@ func TestHandleChapterFinalizeResult_RefinalizeEmitsNoSecondChapterReady(t *test
 	const chapterID = "chap-refin-1"
 	const tenant = "5eed517e-ba5e-da7a-517e-ba5eda7a0001"
 	expectRefinalizeResultTx(mock, chapterID, tenant)
+	stubChapterFanOut(t)
 
 	handleChapterFinalizeResult(context.Background(), chapterID, "completed", chapterFinalizeAttempt, refinalizeResult(chapterID), "node-1", logging.NewLogger())
 
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet sqlmock expectations: %v", err)
+	}
+}
+
+// stubChapterFanOut makes node-1 and node-2 heartbeating and returns the VOD
+// deletes sent to them.
+func stubChapterFanOut(t *testing.T) *[]string {
+	t.Helper()
+	oldIDs, oldSend := fanOutNodeIDs, fanOutSendVod
+	t.Cleanup(func() { fanOutNodeIDs, fanOutSendVod = oldIDs, oldSend })
+	fanOutNodeIDs = func() []string { return []string{"node-1", "node-2"} }
+	sent := &[]string{}
+	fanOutSendVod = func(nodeID string, req *ipcpb.VodDeleteRequest) error {
+		*sent = append(*sent, nodeID+"/"+req.GetVodHash())
+		return nil
+	}
+	return sent
+}
+
+// A chapter finalized again replaces bytes that other nodes may hold as a
+// copy or a peer relay cache, which carries no version identity. Every node
+// but the one holding the new version is told to drop its copy, so its next
+// fetch gets the new version.
+func TestHandleChapterFinalizeResult_RefinalizeDropsThePreviousVersionOnOtherNodes(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	const chapterID = "chap-refin-2"
+	const tenant = "5eed517e-ba5e-da7a-517e-ba5eda7a0001"
+	expectRefinalizeResultTx(mock, chapterID, tenant)
+	sent := stubChapterFanOut(t)
+
+	handleChapterFinalizeResult(context.Background(), chapterID, "completed", chapterFinalizeAttempt, refinalizeResult(chapterID), "node-1", logging.NewLogger())
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet sqlmock expectations: %v", err)
+	}
+	if len(*sent) != 1 || (*sent)[0] != "node-2/"+chapterHash32 {
+		t.Fatalf("VOD deletes = %v, want only node-2 told to drop %s", *sent, chapterHash32)
+	}
+	if fanOutDelivery.delivered(chapterHash32, "node-2") {
+		t.Fatal("the replacement fan-out recorded a deletion delivery, which would suppress the chapter's real delete")
+	}
+}
+
+// The node that holds the new version keeps it, and a node the delete could
+// not reach is returned for the caller to log.
+func TestSendReplacedChapterToClusterNodes_SkipsTheNewVersionsNode(t *testing.T) {
+	sent := stubChapterFanOut(t)
+	fanOutSendVod = func(nodeID string, req *ipcpb.VodDeleteRequest) error {
+		if nodeID == "node-2" {
+			return errors.New("stream down")
+		}
+		*sent = append(*sent, nodeID)
+		return nil
+	}
+	failures := SendReplacedChapterToClusterNodes(chapterHash32, "node-1")
+	if len(*sent) != 0 || len(failures) != 1 || failures["node-2"] == nil {
+		t.Fatalf("sent=%v failures=%v, want node-1 skipped and node-2's failure returned", *sent, failures)
 	}
 }

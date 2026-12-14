@@ -210,7 +210,7 @@ func handleChapterFinalizeResult(
 	// still 'finalizing', or vice versa). A duplicate/late completion (chapter no longer
 	// 'finalizing') is an ignored no-op; any transient failure rolls the whole tx back and
 	// bounces the chapter finalizing→closed so the queue re-dispatches promptly.
-	resolvedHash, txErr := finalizeChapterArtifactTx(ctx, chapterID, playbackHash, outputPath, nodeID, expectedAttempt,
+	resolvedHash, refinalized, txErr := finalizeChapterArtifactTx(ctx, chapterID, playbackHash, outputPath, nodeID, expectedAttempt,
 		sizeBytes, segCount, hasGaps, mediaStartMs, mediaEndMs, chapterDurationMs, tracksPresent, tracksJSON,
 		result.GetOutputs(), logger, fields)
 	if txErr != nil {
@@ -251,6 +251,12 @@ func handleChapterFinalizeResult(
 		})
 		NotifyArtifactMapUpdated(nodeID)
 	}
+	if refinalized {
+		for failedNode, sendErr := range SendReplacedChapterToClusterNodes(resolvedHash, nodeID) {
+			logger.WithError(sendErr).WithFields(fields).WithField("target_node_id", failedNode).
+				Warn("Chapter finalize: could not tell a node to drop the chapter's previous version")
+		}
+	}
 
 	// DTSH generation runs on the Helmsman side immediately after
 	// PUSH_END (api_sidecar/internal/handlers/processing_chapter.go).
@@ -270,7 +276,7 @@ var errChapterNotInFinalizing = errors.New("chapter not in finalizing state")
 var errChapterFinalizeNodeMismatch = errors.New("chapter finalize reporting node mismatch")
 
 // finalizeChapterArtifactTx performs the atomic chapter-finalization transaction and returns
-// the resolved playback artifact hash. It locks the chapter and its allocated artifact
+// the resolved playback artifact hash, and whether it replaced a version that was already ready. It locks the chapter and its allocated artifact
 // FOR UPDATE, requires the chapter to be in 'finalizing' (else errChapterNotInFinalizing),
 // persists artifact readiness + vod_metadata + origin placement, transitions the chapter via
 // MarkChapterFinalizedTx (requiring exactly one row), enqueues the completion lifecycle, and
@@ -288,10 +294,12 @@ func finalizeChapterArtifactTx(
 	outputs map[string]string,
 	logger logging.Logger,
 	fields logging.Fields,
-) (string, error) {
+) (string, bool, error) {
 	var resolvedHash string
+	var replaced bool
 	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
 		resolvedHash = ""
+		replaced = false
 
 		// Lock the chapter row and its allocated playback artifact together, and confirm BOTH the
 		// chapter is still 'finalizing' AND the artifact is still 'finalizing' (its allocated state)
@@ -326,6 +334,7 @@ func finalizeChapterArtifactTx(
 		// 'ready' is a chapter finalized again for segments that reached storage later; its
 		// previous version served playback during this attempt and is replaced now.
 		refinalized := artifactStatus == "ready"
+		replaced = refinalized
 		if artifactStatus != "finalizing" && !refinalized {
 			// The allocated artifact is no longer awaiting finalization (deleted by a parent cascade,
 			// or failed). Do NOT resurrect it — ignored no-op.
@@ -451,9 +460,9 @@ func finalizeChapterArtifactTx(
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	return resolvedHash, nil
+	return resolvedHash, replaced, nil
 }
 
 func chapterArtifactLifecycleIdentity(ctx context.Context, chapterID string) (artifactHash, tenantID string, err error) {
