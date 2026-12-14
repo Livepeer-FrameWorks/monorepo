@@ -136,6 +136,28 @@ half_partition_judges_one_reading() (
 )
 expect 'scenario 116 accepts only a reading that shows the cut replica unobservable but progressing' half_partition_judges_one_reading
 
+# Scenario 116 cuts whichever replica the other exports as a ledger's holder,
+# not a fixed one: the replica that rebuilds a ledger stays its holder, and it
+# may be either.
+half_partition_cuts_the_exported_holder() (
+  local REPLICAS=(periscope-ingest periscope-ingest-2) CUT= SURVIVOR= LEDGER_JOB=
+  local -A ID=([periscope-ingest]=aaa111 [periscope-ingest-2]=bbb222)
+  eval "$(sed -n '/^ledgers_held_by() {$/,/^}$/p;/^pick_cut() {$/,/^}$/p' "$here/scenarios/116-half-partitioned-leader.sh")"
+  metrics_of() {
+    printf 'frameworks_elected_job_holder_info{elected_job="ledger:api_usage_5m",holder="%s"} 1\n' "$HOLDER"
+    printf 'frameworks_elected_job_replica_info{holder="%s"} 1\n' "${ID[$1]}"
+  }
+  HOLDER=bbb222
+  pick_cut || return 1
+  [ "$CUT $SURVIVOR $LEDGER_JOB" = 'periscope-ingest-2 periscope-ingest ledger:api_usage_5m' ] || return 1
+  HOLDER=aaa111
+  pick_cut || return 1
+  [ "$CUT $SURVIVOR" = 'periscope-ingest periscope-ingest-2' ] || return 1
+  HOLDER=other
+  ! pick_cut
+)
+expect 'scenario 116 cuts the replica the other exports as a ledger holder' half_partition_cuts_the_exported_holder
+
 # Scenario 120 reads the poller's suppressed-round counter from Prometheus
 # text, ignoring its HELP and TYPE lines and other counters with the same
 # prefix, and the healthy DNS member count from a ListHealthyNodesForDNS

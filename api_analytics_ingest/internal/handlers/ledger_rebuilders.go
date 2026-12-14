@@ -537,12 +537,27 @@ func (s *LedgerScheduler) runLoop(ctx context.Context, name string, run func(con
 				return false
 			}
 			s.setLedgerLeader(name, true)
-			s.jobs.Held(ctx, "ledger:"+name)
+			// Only a chunk with work to do updates the elected-job record. The
+			// replica whose pass follows the one that advanced the ledger in
+			// the same interval finds it caught up; recording that pass would
+			// name the idle replica as the holder seconds after the working
+			// one checkpointed, at the same point of every interval.
+			job := "ledger:" + name
+			began := false
+			begin := func() {
+				began = true
+				s.jobs.Held(ctx, job)
+			}
 			chunkCtx, chunkCancel := context.WithTimeout(withLedgerLeaseAttempt(ctx, attemptedAt), s.chunkTimeout)
-			caughtUp, passErr := s.runLedgerChunk(chunkCtx, name, windowEnd, run)
+			caughtUp, passErr := s.runLedgerChunk(chunkCtx, name, windowEnd, run, begin)
 			chunkCancel()
-			if passErr == nil {
-				s.jobs.Progressed(ctx, "ledger:"+name)
+			switch {
+			case passErr != nil && !began:
+				// A holder that cannot read the cursor stays named, so the
+				// stalled ledger's record points at it.
+				s.jobs.Held(ctx, job)
+			case passErr == nil && began:
+				s.jobs.Progressed(ctx, job)
 			}
 			releaseCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			releaseErr := release(releaseCtx)
@@ -624,7 +639,11 @@ func (s *LedgerScheduler) runLedgerPass(ctx context.Context, name string, window
 	return nil
 }
 
-func (s *LedgerScheduler) runLedgerChunk(ctx context.Context, name string, windowEnd time.Time, run func(context.Context, time.Time, time.Time) error) (bool, error) {
+// runLedgerChunk rebuilds the next chunk of the ledger up to windowEnd and
+// reports whether the ledger is then caught up. begin runs once the cursor
+// shows a chunk to rebuild, before the rebuild starts; a ledger already caught
+// up returns without calling it.
+func (s *LedgerScheduler) runLedgerChunk(ctx context.Context, name string, windowEnd time.Time, run func(context.Context, time.Time, time.Time) error, begin func()) (bool, error) {
 	windowStart, err := s.h.getLedgerRebuildCursor(ctx, name, windowEnd.Add(-initialLedgerLookback(name)))
 	if err != nil {
 		return false, fmt.Errorf("read cursor: %w", err)
@@ -636,6 +655,7 @@ func (s *LedgerScheduler) runLedgerChunk(ctx context.Context, name string, windo
 	if chunkEnd.After(windowEnd) {
 		chunkEnd = windowEnd
 	}
+	begin()
 	if err := run(ctx, windowStart, chunkEnd); err != nil {
 		return false, fmt.Errorf("rebuild [%s, %s): %w", windowStart, chunkEnd, err)
 	}

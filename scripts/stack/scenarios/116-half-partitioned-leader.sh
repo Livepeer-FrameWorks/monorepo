@@ -17,11 +17,13 @@
 #     ElectedJobNoProgress;
 #   - with the partition lifted the replica can be scraped again and
 #     identifies as the holder it records.
-# Both replicas take each ledger's chunk lock in turn, so each ledger's record
-# names whichever replica checkpointed last. The scenario cuts the replica the
-# survivor exports as a ledger's holder and watches that ledger's record for
-# the cut replica's next chunk; it recurs at the same point of every 5-minute
-# pass, so the survivor's next chunk overwriting the record cannot hide it.
+# Both replicas take each ledger's chunk lock in turn, once per 5-minute pass,
+# and a ledger's record names the replica that last rebuilt a chunk of it: a
+# pass that finds the ledger caught up leaves the record alone. The replica
+# whose pass first follows each new 5-minute window rebuilds it, so it stays
+# the ledger's recorded holder pass after pass. The scenario cuts whichever
+# replica the other exports as a ledger's holder and watches that ledger's
+# record for the cut replica's next chunk, one pass later.
 # Catches: an elected job observable only through its leader's own scrape, so
 # a half-partitioned leader is indistinguishable from a stalled job.
 . "$(dirname "$0")/../lib.sh"
@@ -31,12 +33,12 @@ need jq curl psql docker || finish
 
 SESSION_BOUND=${STACK_PARTITION_SESSION_SECONDS:-60}
 EXPORT_BOUND=${STACK_PARTITION_EXPORT_SECONDS:-360}
-# Each replica runs a pass of every ledger every 5 minutes, so it is a
-# ledger's recorded holder, and checkpoints its next chunk, within two passes.
+# Each replica runs a pass of every ledger every 5 minutes, so one of them is a
+# ledger's recorded holder, and the holder checkpoints its next chunk, within
+# two passes.
 LEDGER_BOUND=${STACK_PARTITION_LEDGER_SECONDS:-720}
 RECOVER_BOUND=${STACK_PARTITION_RECOVER_SECONDS:-180}
-CUT=periscope-ingest SURVIVOR=periscope-ingest-2
-REPLICAS=("$CUT" "$SURVIVOR")
+REPLICAS=(periscope-ingest periscope-ingest-2)
 
 for svc in "${REPLICAS[@]}"; do
   stack_service_exists "$svc" || { blocked "$svc is not running; the stack lacks a second Periscope ingest replica"; finish; }
@@ -85,9 +87,27 @@ scraped_ids() {
   for svc in "${REPLICAS[@]}"; do metrics_of "$svc" | replica_ids; done
 }
 
-CUT_ID=$(replica_id "$CUT")
-CUT_IP=$(stack_ipv4 "$CUT")
-[ -n "$CUT_ID" ] && [ -n "$CUT_IP" ] || { blocked "no identity or address for $CUT"; finish; }
+# pick_cut: sets CUT to a replica that the other replica, SURVIVOR, exports as
+# the holder of the ledger LEDGER_JOB.
+pick_cut() {
+  local holder other job
+  for holder in "${REPLICAS[@]}"; do
+    for other in "${REPLICAS[@]}"; do
+      [ "$other" != "$holder" ] || continue
+      job=$(metrics_of "$other" | ledgers_held_by "${ID[$holder]}" | head -1)
+      [ -n "$job" ] || continue
+      CUT=$holder SURVIVOR=$other LEDGER_JOB=$job
+      return 0
+    done
+  done
+  return 1
+}
+
+declare -A ID
+for svc in "${REPLICAS[@]}"; do
+  ID[$svc]=$(replica_id "$svc")
+  [ -n "${ID[$svc]}" ] || { blocked "no identity for $svc"; finish; }
+done
 STORES=()
 for svc in postgres kafka clickhouse; do
   ip=$(stack_ipv4 "$svc")
@@ -96,20 +116,18 @@ for svc in postgres kafka clickhouse; do
 done
 
 both_identify() {
-  local ids
+  local ids svc
   ids=$(scraped_ids)
-  grep -qxF "$CUT_ID" <<<"$ids" && grep -qxF "$(replica_id "$SURVIVOR")" <<<"$ids"
+  for svc in "${REPLICAS[@]}"; do grep -qxF "${ID[$svc]}" <<<"$ids" || return 1; done
 }
 eventually "$EXPORT_BOUND" "before the cut, both replicas can be scraped and export their identities" both_identify
 
-# Cut the replica right after the survivor exported it as a ledger's holder.
-LEDGER_JOB=
-cut_holds_a_ledger() {
-  LEDGER_JOB=$(metrics_of "$SURVIVOR" | ledgers_held_by "$CUT_ID" | head -1)
-  [ -n "$LEDGER_JOB" ]
-}
-eventually "$LEDGER_BOUND" "before the cut, $SURVIVOR exports $CUT ($CUT_ID) as the holder of a ledger" cut_holds_a_ledger || finish
-log "$CUT holds $LEDGER_JOB"
+CUT= SURVIVOR= LEDGER_JOB=
+eventually "$LEDGER_BOUND" "before the cut, one Periscope ingest replica exports the other as the holder of a ledger" pick_cut || finish
+CUT_ID=${ID[$CUT]}
+CUT_IP=$(stack_ipv4 "$CUT")
+[ -n "$CUT_IP" ] || { blocked "no stack address for $CUT"; finish; }
+log "$SURVIVOR exports $CUT ($CUT_ID) as the holder of $LEDGER_JOB"
 
 netfault_start "$CUT" || finish
 PARTITIONED=1

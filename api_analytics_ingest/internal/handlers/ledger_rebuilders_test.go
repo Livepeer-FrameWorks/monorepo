@@ -1074,3 +1074,31 @@ func TestLedgerRunLoopRecordsTheHolderAndItsProgress(t *testing.T) {
 		t.Fatalf("progress records = %v, want one for the checkpointed chunk", recorded.progressed)
 	}
 }
+
+// Replicas take a ledger's lease in turn, and a replica whose pass follows the
+// one that advanced the ledger in the same interval finds nothing to rebuild.
+// That pass must leave the record alone: overwriting it would name the idle
+// replica as the ledger's holder seconds after the working one checkpointed,
+// at the same point of every interval, so the replica doing the work, cut off
+// from monitoring or not, would never be exported as the holder.
+func TestCaughtUpLedgerPassLeavesTheElectedJobRecord(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	lease := &scriptedLedgerLease{results: []bool{true}, cancel: cancel}
+	conn := newFakeClickhouseConn()
+	conn.addQueryRow("periscope.ledger_rebuild_cursors_v2", time.Now().UnixMilli())
+	recorded := &recordedJobs{}
+	scheduler := NewLedgerScheduler(NewAnalyticsHandler(conn, logging.NewLogger(), nil), lease)
+	scheduler.interval = 10 * time.Millisecond
+	scheduler.ReportElectedJobs(electedjob.NewReporter(recorded, "replica-b", nil))
+	runs := 0
+	scheduler.runLoop(ctx, "storage_gb_seconds_5m", func(context.Context, time.Time, time.Time) error {
+		runs++
+		return nil
+	})
+	if lease.calls < 1 || runs != 0 {
+		t.Fatalf("lease attempts=%d rebuild runs=%d, want a leased pass that finds the ledger caught up", lease.calls, runs)
+	}
+	if len(recorded.held) != 0 || len(recorded.progressed) != 0 {
+		t.Fatalf("caught-up pass recorded held=%v progressed=%v, want no record", recorded.held, recorded.progressed)
+	}
+}
