@@ -931,6 +931,13 @@ type Querier interface {
 	// Tenants that signed up between one and fourteen days ago, are still
 	// unverified, have ingested (any usage record), and were not reminded yet.
 	// The sweep spans tenants by design; each claim below is per tenant.
+	// Candidates walk idx_tenant_subscriptions_reminder_window in sign-up order
+	// and stop at the batch, so a sweep reads one batch rather than the window.
+	// A candidate without a row is then dropped when it has payment evidence; one
+	// whose own subscription is on a paid tier has it by definition, so only the
+	// others call purser.tenant_verification_evidence. A paying tenant has a
+	// verified row once a payment trigger or the classification data migration
+	// wrote it, so this drops candidates only before the classification finishes.
 	ListVerificationRemindersDue(ctx context.Context) ([]string, error)
 	ListX402QuoteMetrics(ctx context.Context) ([]ListX402QuoteMetricsRow, error)
 	// granted_base_price and waive_usage come from an operator grant in force.

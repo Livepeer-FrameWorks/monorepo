@@ -2086,6 +2086,18 @@
     "read_requests": 2,
     "rows_scanned": 40000
   },
+  "purser:ListVerificationRemindersDue@declared": {
+    "flags": ["MANY_READ_RPCS"],
+    "read_requests": 120,
+    "reason": "Reminder sweep: the candidate CTE walks idx_tenant_subscriptions_reminder_window in sign-up order and stops at LIMIT 50; each candidate costs its verification-row and usage point lookups, and purser.tenant_verification_evidence runs only for the at most 50 candidates without a row and off a paid tier. Read requests follow the batch, not the subscription count.",
+    "rows_scanned": 600
+  },
+  "purser:ListVerificationRemindersDue@distributed": {
+    "flags": ["MANY_READ_RPCS"],
+    "read_requests": 120,
+    "reason": "Reminder sweep: the candidate CTE walks idx_tenant_subscriptions_reminder_window in sign-up order and stops at LIMIT 50; each candidate costs its verification-row and usage point lookups, and purser.tenant_verification_evidence runs only for the at most 50 candidates without a row and off a paid tier. Read requests follow the batch, not the subscription count.",
+    "rows_scanned": 600
+  },
   "purser:ListX402QuoteMetrics@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 12,
@@ -2222,6 +2234,18 @@
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE", "SLOW", "SORT_LARGE"],
     "read_requests": 44,
     "rows_scanned": 106828
+  },
+  "purser:hw:tenantVerificationEvidence@declared": {
+    "flags": ["MANY_READ_RPCS"],
+    "read_requests": 250,
+    "reason": "One-shot v0.3.19 classification data migration (and its verify pass): each batch is the next LIMIT tenants after the keyset cursor (the audit binds 100, the runner at most 500), and each tenant's purser.tenant_verification_evidence is a fixed set of indexed point lookups, so read requests follow the batch size. The migration finishes once and never runs again.",
+    "rows_scanned": 2000
+  },
+  "purser:hw:tenantVerificationEvidence@distributed": {
+    "flags": ["MANY_READ_RPCS", "SORT_FEEDS_LIMIT"],
+    "read_requests": 250,
+    "reason": "One-shot v0.3.19 classification data migration (and its verify pass): each batch is the next LIMIT tenants after the keyset cursor (the audit binds 100, the runner at most 500), and each tenant's purser.tenant_verification_evidence is a fixed set of indexed point lookups, so read requests follow the batch size. A distributed database hashes idx_purser_tenant_subscriptions_tenant, so each batch reads and sorts the subscriptions past the cursor to find its tenants: one pass over the subscriptions per batch, for a migration that runs once.",
+    "rows_scanned": 2000
   },
   "purser:shared:PruneCompleted@declared": {
     "flags": ["SEQ_SCAN_LARGE"],

@@ -96,17 +96,33 @@ SELECT purser.enqueue_media_authority_refresh(sqlc.arg(tenant_id)::text::uuid, '
 -- Tenants that signed up between one and fourteen days ago, are still
 -- unverified, have ingested (any usage record), and were not reminded yet.
 -- The sweep spans tenants by design; each claim below is per tenant.
-SELECT ts.tenant_id::text AS tenant_id
-FROM purser.tenant_subscriptions ts
-LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = ts.tenant_id
-WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
-  AND ts.created_at > NOW() - INTERVAL '14 days'
-  AND ts.status <> 'cancelled'
-  AND ((tv.tenant_id IS NULL AND purser.tenant_verification_evidence(ts.tenant_id) = '')
-       OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
-  AND EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = ts.tenant_id)
-ORDER BY ts.created_at ASC, ts.tenant_id ASC
-LIMIT 50;
+-- Candidates walk idx_tenant_subscriptions_reminder_window in sign-up order
+-- and stop at the batch, so a sweep reads one batch rather than the window.
+-- A candidate without a row is then dropped when it has payment evidence; one
+-- whose own subscription is on a paid tier has it by definition, so only the
+-- others call purser.tenant_verification_evidence. A paying tenant has a
+-- verified row once a payment trigger or the classification data migration
+-- wrote it, so this drops candidates only before the classification finishes.
+WITH candidates AS (
+    SELECT ts.tenant_id, ts.created_at, tv.tenant_id IS NULL AS without_row,
+           COALESCE(bt.tier_name <> 'free', FALSE) AS on_paid_tier
+    FROM purser.tenant_subscriptions ts
+    LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = ts.tenant_id
+    LEFT JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
+    WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
+      AND ts.created_at > NOW() - INTERVAL '14 days'
+      AND ts.status <> 'cancelled'
+      AND (tv.tenant_id IS NULL
+           OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
+      AND EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = ts.tenant_id)
+    ORDER BY ts.created_at ASC, ts.tenant_id ASC
+    LIMIT 50
+)
+SELECT c.tenant_id::text AS tenant_id
+FROM candidates c
+WHERE NOT c.without_row
+   OR (NOT c.on_paid_tier AND purser.tenant_verification_evidence(c.tenant_id) = '')
+ORDER BY c.created_at ASC, c.tenant_id ASC;
 
 -- name: ClaimVerificationReminder :execrows
 -- Claims the tenant's one reminder before it is sent, so a crash never sends
