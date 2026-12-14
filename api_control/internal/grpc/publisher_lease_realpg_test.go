@@ -288,6 +288,23 @@ func testPublisherLease(t *testing.T, conn *sql.DB) {
 		}
 	})
 
+	t.Run("operator block refuses a lease on the pre-block published pair", func(t *testing.T) {
+		if _, err := conn.ExecContext(ctx, `INSERT INTO commodore.stream_operator_blocks(stream_id,tenant_id,reason,blocked_by) VALUES($1::uuid,$2::uuid,'piracy','operator')`, claimStreamID, claimTenantID); err != nil {
+			t.Fatal(err)
+		}
+		blocked := proto.CloneOf(req)
+		blocked.ExecutionToken = "blocked-publisher"
+		if got := acquire(blocked, pb.PublisherLeaseOutcome_PUBLISHER_LEASE_OUTCOME_DENIED); got.GetRejectionReason() != pb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED {
+			t.Fatalf("blocked lease rejection reason = %v", got.GetRejectionReason())
+		}
+		if cluster, token := readClaim(t, conn); cluster != "" || token != "" {
+			t.Fatalf("blocked stream took a lease: %s/%s", cluster, token)
+		}
+		if _, err := conn.ExecContext(ctx, `DELETE FROM commodore.stream_operator_blocks WHERE stream_id=$1::uuid`, claimStreamID); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("abandon releases only its exact execution and prevents late renew", func(t *testing.T) {
 		owner := proto.CloneOf(req)
 		owner.ExecutionToken = "lost-acquire-reply"

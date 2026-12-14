@@ -214,6 +214,39 @@ func TestValidateStreamKeyRefusesOperatorBlockedStream(t *testing.T) {
 	}
 }
 
+// A block committed before its stream's media authority republishes still
+// refuses the lease: the cell presents the pre-block pair, which matches the
+// published one until the authority refresh runs.
+func TestAcquirePublisherLeaseRefusesOperatorBlockedStream(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	defer done()
+	mock.ExpectBegin()
+	mock.ExpectExec("pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("publisher_lease_abandonments").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery("IsTenantSuspended").WithArgs(moderatedTenantID).WillReturnRows(sqlmock.NewRows([]string{"suspended"}).AddRow(false))
+	mock.ExpectQuery("LockLiveStreamRecordingConfiguration").WithArgs(moderatedTenantID, moderatedStreamID).WillReturnRows(sqlmock.NewRows([]string{
+		"is_recording_enabled", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "active_ingest_cluster_id", "active_ingest_claim_id",
+		"active_ingest_node_id", "active_ingest_control_cell_id", "active_ingest_cluster_updated_at",
+	}).AddRow(false, nil, nil, nil, nil, nil, nil, nil))
+	mock.ExpectQuery("stream_operator_blocks").WithArgs(moderatedTenantID, moderatedStreamID).WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(true))
+	mock.ExpectCommit()
+	digest := make([]byte, 32)
+	resp, err := s.AcquirePublisherLease(serviceCtx(), &commodorepb.PublisherLeaseRequest{
+		TenantId: moderatedTenantID, StreamId: moderatedStreamID, InternalName: "pirate", ClusterId: "cluster-eu", ControlCellId: "cell-eu",
+		NodeId: "node-eu", ExecutionToken: "exec-1", TenantAuthorityVersion: 2, ObjectAuthorityVersion: 2, TenantPayloadSha256: digest, ObjectPayloadSha256: digest,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.GetOutcome() != commodorepb.PublisherLeaseOutcome_PUBLISHER_LEASE_OUTCOME_DENIED ||
+		resp.GetRejectionReason() != commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED {
+		t.Fatalf("lease for a blocked stream = %+v, want DENIED", resp)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A blocked stream's playback policy is refused to its owner and to the
 // service path, and stays hidden from other tenants.
 func TestResolvePlaybackPolicyRefusesOperatorBlockedStream(t *testing.T) {

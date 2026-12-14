@@ -92,7 +92,10 @@ func (c *publishedClaimClient) ValidateStreamKeyForClaim(ctx context.Context, _ 
 	default:
 		response.Valid = false
 		response.Error = "publisher lease denied"
-		response.RejectionReason = pb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_UNSPECIFIED
+		if lease.GetReason() != "" {
+			response.Error = lease.GetReason()
+		}
+		response.RejectionReason = lease.GetRejectionReason()
 	}
 	return response, nil
 }

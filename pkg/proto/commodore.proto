@@ -609,6 +609,9 @@ message PublisherLeaseResponse {
   // Monotonic per-stream ownership term from the global lease row. Replaying
   // or renewing the same execution retains it; a successor advances it.
   int64 lease_epoch = 6;
+  // Why a DENIED lease was refused, when Commodore decided it from a refusal
+  // the caller's authority pair may not carry yet.
+  StreamKeyRejectionReason rejection_reason = 7;
 }
 
 message ValidateStreamKeyRequest {

@@ -31,6 +31,25 @@ func TestPublishedLeasePreservesRecordingPolicyPendingWithoutExchange(t *testing
 	}
 }
 
+// A lease Commodore denies for an operator block refuses the publish as
+// blocked, even though the cell's own pair still admits it.
+func TestPublishedLeaseDenialCarriesCommodoreRejectionReason(t *testing.T) {
+	client := &publishedClaimClient{
+		PublisherLeaseClient: authorityExchangeClient{acquire: func(context.Context, *pb.PublisherLeaseRequest) (*pb.PublisherLeaseResponse, error) {
+			return &pb.PublisherLeaseResponse{Outcome: pb.PublisherLeaseOutcome_PUBLISHER_LEASE_OUTCOME_DENIED, Reason: "stream is blocked by the platform operator",
+				RejectionReason: pb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED}, nil
+		}},
+		request:  &pb.PublisherLeaseRequest{},
+		identity: &pb.ValidateStreamKeyResponse{Valid: true},
+	}
+	response, err := client.ValidateStreamKeyForClaim(context.Background(), "", "cluster", "execution")
+	if err != nil || response.GetValid() || response.GetClaimAcquired() ||
+		response.GetRejectionReason() != pb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED ||
+		response.GetError() != "stream is blocked by the platform operator" {
+		t.Fatalf("blocked lease denial = %v err=%v, want STREAM_BLOCKED refusal", response, err)
+	}
+}
+
 type authorityExchangeClient struct {
 	PublisherLeaseClient
 	acquire func(context.Context, *pb.PublisherLeaseRequest) (*pb.PublisherLeaseResponse, error)

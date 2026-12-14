@@ -92,6 +92,19 @@ func (s *CommodoreServer) AcquirePublisherLease(ctx context.Context, req *pb.Pub
 		if err != nil {
 			return err
 		}
+		// An operator block republishes the stream's authority asynchronously,
+		// so the published pair can still be the pre-block one. The stream row
+		// lock above orders this read after a concurrent block's commit.
+		blocked, err := q.IsStreamOperatorBlocked(ctx, commodoredb.IsStreamOperatorBlockedParams{TenantID: req.GetTenantId(), StreamID: req.GetStreamId()})
+		if err != nil {
+			return err
+		}
+		if blocked {
+			response.Outcome = pb.PublisherLeaseOutcome_PUBLISHER_LEASE_OUTCOME_DENIED
+			response.Reason = "stream is blocked by the platform operator"
+			response.RejectionReason = pb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED
+			return nil
+		}
 		pair, err := q.LockPublisherLeaseAuthority(ctx, commodoredb.LockPublisherLeaseAuthorityParams{TenantID: req.GetTenantId(), AuthorityID: authority.LiveStreamAuthorityID(req.GetStreamId()), CellID: req.GetControlCellId()})
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil

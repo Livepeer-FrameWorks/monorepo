@@ -93,6 +93,9 @@ enforced at three points:
 1. Commodore's admission lookups (`validateStreamKey`,
    `ResolveStreamContext`) return `STREAM_KEY_REJECTION_STREAM_BLOCKED`,
    which Foghorn maps to the terminal `INGEST_ERROR_BLOCKED`.
+   `AcquirePublisherLease` reads the block under the stream row lock and
+   denies the lease with the same rejection reason, so a cell whose local
+   authority still predates the block refuses the next publish at once.
 2. `compileLiveStreamAuthority` compiles a denied authority with revision
    `operator_blocked`, and Commodore enqueues an authority refresh, so every
    media cell refuses publish and play without calling Commodore.

@@ -140,6 +140,23 @@ func (q *Queries) InsertStreamOperatorBlock(ctx context.Context, arg InsertStrea
 	return result.RowsAffected()
 }
 
+const isStreamOperatorBlocked = `-- name: IsStreamOperatorBlocked :one
+SELECT EXISTS(SELECT 1 FROM commodore.stream_operator_blocks
+WHERE tenant_id = $1::uuid AND stream_id = $2::uuid)::boolean
+`
+
+type IsStreamOperatorBlockedParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	StreamID string `db:"stream_id" json:"stream_id"`
+}
+
+func (q *Queries) IsStreamOperatorBlocked(ctx context.Context, arg IsStreamOperatorBlockedParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isStreamOperatorBlocked, arg.TenantID, arg.StreamID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listWithheldAssetKeys = `-- name: ListWithheldAssetKeys :many
 SELECT b.stream_id::text AS asset_key
 FROM commodore.stream_operator_blocks b

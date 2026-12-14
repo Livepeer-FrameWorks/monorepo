@@ -397,6 +397,7 @@ type Querier interface {
 	InsertWalletIdentity(ctx context.Context, arg InsertWalletIdentityParams) error
 	InsertWalletUser(ctx context.Context, arg InsertWalletUserParams) error
 	IsDVRChapterPlaybackTarget(ctx context.Context, arg IsDVRChapterPlaybackTargetParams) (bool, error)
+	IsStreamOperatorBlocked(ctx context.Context, arg IsStreamOperatorBlockedParams) (bool, error)
 	IsTenantAccountClosed(ctx context.Context, tenantID string) (bool, error)
 	IsTenantSuspended(ctx context.Context, tenantID string) (bool, error)
 	IsVerificationTokenOfVerifiedUser(ctx context.Context, verificationToken string) (bool, error)

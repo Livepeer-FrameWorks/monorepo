@@ -87,3 +87,7 @@ SELECT ch.artifact_hash::text
 FROM commodore.tenant_account_states t
 JOIN commodore.dvr_chapter_playback ch ON ch.tenant_id = t.tenant_id
 WHERE t.suspended_at IS NOT NULL;
+
+-- name: IsStreamOperatorBlocked :one
+SELECT EXISTS(SELECT 1 FROM commodore.stream_operator_blocks
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND stream_id = sqlc.arg(stream_id)::uuid)::boolean;
