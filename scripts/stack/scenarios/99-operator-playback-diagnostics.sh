@@ -210,9 +210,15 @@ eventually 90 "an expired viewer token is denied as jwt-expired" denied_expired 
 kill "$PUB" 2>/dev/null
 PUB=''
 REFUSE_TS=$(utc_now)
+# Until Foghorn withdraws the stopped publisher's source, the stream is
+# starting, and a viewer the JWT policy refuses is denied as policy_denied
+# (handlePlayRewrite). The probe repeats until the source is gone and the
+# refusal names the offline stream.
+OFFLINE_REFUSAL='select(.msg == "MistServer trigger refused" and .trigger_type == "PLAY_REWRITE" and
+  ((.error // "") | tostring | test("live source is offline"))) | .time'
 refused_offline() {
   curl -s -m 10 -o /dev/null "$EDGE_A_URL/hls/$PB/index.m3u8"
-  [ -n "$(log_json "$REFUSE_TS" 'select(.msg == "MistServer trigger refused" and .trigger_type == "PLAY_REWRITE") | .time' "${FOGHORN_A_SERVICES[@]}")" ]
+  [ -n "$(log_json "$REFUSE_TS" "$OFFLINE_REFUSAL" "${FOGHORN_A_SERVICES[@]}")" ]
 }
 eventually 120 "a new viewer of the stopped stream is refused" refused_offline || finish
 
