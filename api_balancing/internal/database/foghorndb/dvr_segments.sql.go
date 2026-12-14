@@ -263,6 +263,55 @@ func (q *Queries) ListDVRRecordingNodeIDs(ctx context.Context, artifactHash stri
 	return items, nil
 }
 
+const listDVRSegmentHolders = `-- name: ListDVRSegmentHolders :many
+SELECT segment_name, COALESCE(node_id, '')::text AS node_id
+FROM foghorn.dvr_segments
+WHERE foghorn.dvr_segments.artifact_hash = $1
+  AND segment_name = ANY($2::text[])
+  AND EXISTS (
+      SELECT 1 FROM foghorn.artifacts a
+      WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
+        AND a.artifact_type = 'dvr' AND a.tenant_id = $3
+  )
+`
+
+type ListDVRSegmentHoldersParams struct {
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames []string `db:"segment_names" json:"segment_names"`
+	TenantID     string   `db:"tenant_id" json:"tenant_id"`
+}
+
+type ListDVRSegmentHoldersRow struct {
+	SegmentName string `db:"segment_name" json:"segment_name"`
+	NodeID      string `db:"node_id" json:"node_id"`
+}
+
+// The node holding each named segment of the recording; ” stands for a row
+// recorded before segments carried their node. Names without a ledger row are
+// absent.
+func (q *Queries) ListDVRSegmentHolders(ctx context.Context, arg ListDVRSegmentHoldersParams) ([]ListDVRSegmentHoldersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDVRSegmentHolders, arg.ArtifactHash, pq.Array(arg.SegmentNames), arg.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDVRSegmentHoldersRow{}
+	for rows.Next() {
+		var i ListDVRSegmentHoldersRow
+		if err := rows.Scan(&i.SegmentName, &i.NodeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDVRSegmentsForRange = `-- name: ListDVRSegmentsForRange :many
 SELECT artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
        size_bytes, s3_key, status, drop_reason, created_at, uploaded_at, deleted_local_at, dropped_at, node_id
@@ -710,20 +759,22 @@ WHERE foghorn.dvr_segments.artifact_hash = $4
   AND (status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
     OR (NOT $3::boolean AND status = 'lost_local' AND drop_reason = 'upload_unfinished'))
   AND ($3::boolean OR status <> 'uploaded')
+  AND (node_id IS NULL OR node_id = $6::text)
   AND EXISTS (
       SELECT 1 FROM foghorn.artifacts a
       WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
-        AND a.artifact_type = 'dvr' AND a.tenant_id = $6
+        AND a.artifact_type = 'dvr' AND a.tenant_id = $7
   )
 `
 
 type MarkDVRSegmentsDroppedParams struct {
-	TargetStatus string   `db:"target_status" json:"target_status"`
-	DropReason   string   `db:"drop_reason" json:"drop_reason"`
-	WasUploaded  bool     `db:"was_uploaded" json:"was_uploaded"`
-	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
-	SegmentNames []string `db:"segment_names" json:"segment_names"`
-	TenantID     string   `db:"tenant_id" json:"tenant_id"`
+	TargetStatus  string   `db:"target_status" json:"target_status"`
+	DropReason    string   `db:"drop_reason" json:"drop_reason"`
+	WasUploaded   bool     `db:"was_uploaded" json:"was_uploaded"`
+	ArtifactHash  string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames  []string `db:"segment_names" json:"segment_names"`
+	ReportingNode string   `db:"reporting_node" json:"reporting_node"`
+	TenantID      string   `db:"tenant_id" json:"tenant_id"`
 }
 
 func (q *Queries) MarkDVRSegmentsDropped(ctx context.Context, arg MarkDVRSegmentsDroppedParams) (int64, error) {
@@ -733,6 +784,7 @@ func (q *Queries) MarkDVRSegmentsDropped(ctx context.Context, arg MarkDVRSegment
 		arg.WasUploaded,
 		arg.ArtifactHash,
 		pq.Array(arg.SegmentNames),
+		arg.ReportingNode,
 		arg.TenantID,
 	)
 	if err != nil {
@@ -832,8 +884,9 @@ INSERT INTO foghorn.dvr_segments (
           NULLIF($9::text, ''))
 ON CONFLICT (artifact_hash, segment_name) DO UPDATE SET
     status = 'lost_local', drop_reason = EXCLUDED.drop_reason, dropped_at = NOW()
-WHERE foghorn.dvr_segments.status NOT IN ('uploaded', 'deleted_local', 'lost_local', 'reclaimed')
-   OR (foghorn.dvr_segments.status = 'lost_local' AND foghorn.dvr_segments.drop_reason = 'upload_unfinished')
+WHERE (foghorn.dvr_segments.status NOT IN ('uploaded', 'deleted_local', 'lost_local', 'reclaimed')
+       OR (foghorn.dvr_segments.status = 'lost_local' AND foghorn.dvr_segments.drop_reason = 'upload_unfinished'))
+  AND (foghorn.dvr_segments.node_id IS NULL OR foghorn.dvr_segments.node_id = EXCLUDED.node_id)
 `
 
 type UpsertLostDVRSegmentParams struct {

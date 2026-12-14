@@ -66,9 +66,9 @@ func TestDVRSegmentProgress(t *testing.T) {
 func TestMarkDVRSegmentsDropped_ExistingUploadedRows(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = \$1::text,\s+drop_reason = \$2::text.*WHERE foghorn.dvr_segments.artifact_hash = \$4\s+AND segment_name = ANY\(\$5::text\[\]\)\s+AND \(status NOT IN \('deleted_local', 'lost_local', 'reclaimed'\)`).
-		WithArgs("deleted_local", "evicted", true, "art-1", pq.Array([]string{"seg-1", "seg-2"}), "tenant-1").
+		WithArgs("deleted_local", "evicted", true, "art-1", pq.Array([]string{"seg-1", "seg-2"}), "node-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 2))
-	if changed, err := markDVRSegmentsDropped(context.Background(), db, "tenant-1", "art-1", []string{"seg-1", "seg-2"}, "evicted", true); err != nil || changed != 2 {
+	if changed, err := markDVRSegmentsDropped(context.Background(), db, "tenant-1", "art-1", []string{"seg-1", "seg-2"}, "evicted", "node-1", true); err != nil || changed != 2 {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -82,9 +82,9 @@ func TestMarkDVRSegmentsDropped_ExistingUploadedRows(t *testing.T) {
 func TestMarkDVRSegmentsDropped_ProvesPresumedLoss(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	mock.ExpectExec(`AND \(status NOT IN \('deleted_local', 'lost_local', 'reclaimed'\)\s+OR \(NOT \$3::boolean AND status = 'lost_local' AND drop_reason = 'upload_unfinished'\)\)`).
-		WithArgs("lost_local", "missing_pre_upload", false, "art-1", pq.Array([]string{"seg-1"}), "tenant-1").
+		WithArgs("lost_local", "missing_pre_upload", false, "art-1", pq.Array([]string{"seg-1"}), "node-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	if changed, err := markDVRSegmentsDropped(context.Background(), db, "tenant-1", "art-1", []string{"seg-1"}, "missing_pre_upload", false); err != nil || changed != 1 {
+	if changed, err := markDVRSegmentsDropped(context.Background(), db, "tenant-1", "art-1", []string{"seg-1"}, "missing_pre_upload", "node-1", false); err != nil || changed != 1 {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

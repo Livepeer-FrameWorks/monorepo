@@ -88,9 +88,9 @@ func TestDVRSegmentDropFloodLeavesPublishersHeadroom_RealYugabyte(t *testing.T) 
 	}
 	start := time.Now().Add(-2 * time.Hour).UnixMilli()
 	if _, err := admin.ExecContext(ctx, `INSERT INTO foghorn.dvr_segments
-		(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status)
-		SELECT $1, 'seg-' || i || '.ts', i, $2::bigint + i * 6000, $2::bigint + (i + 1) * 6000, 6000, 'dvr/' || i, 'uploaded'
-		FROM generate_series(1, $3::int) AS i`, hash, start, segmentCount); err != nil {
+		(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, node_id)
+		SELECT $1, 'seg-' || i || '.ts', i, $2::bigint + i * 6000, $2::bigint + (i + 1) * 6000, 6000, 'dvr/' || i, 'uploaded', $4::text
+		FROM generate_series(1, $3::int) AS i`, hash, start, segmentCount, nodeID); err != nil {
 		t.Fatal(err)
 	}
 

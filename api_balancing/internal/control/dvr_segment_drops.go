@@ -5,11 +5,15 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
+	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/sirupsen/logrus"
 )
 
 // A chapter reclaim makes Helmsman report hundreds of dropped segments at
@@ -123,20 +127,31 @@ func (w *dvrSegmentDropWriter) next() (dvrSegmentDropKey, []dvrSegmentDropReport
 
 // applyDVRSegmentDrops applies one batch. Its error applies to every report
 // in the batch: the single UPDATE either committed for all of them or none.
+//
+// A report says the reporting node's copy of a segment is gone, and it feeds
+// proof of loss, so only the node holding the segment may make it: the row's
+// node_id, or for a row recorded before segments carried their node, any node
+// that held the recording. Reports for segments of other nodes are refused and
+// logged; refusing them is final, so Helmsman does not send them again. The
+// reporting node is the control stream's authenticated identity, never a
+// field of the report.
 func applyDVRSegmentDrops(key dvrSegmentDropKey, batch []dvrSegmentDropReport) error {
 	ctx, cancel := context.WithTimeout(context.Background(), dvrSegmentDropWriteTime)
 	defer cancel()
 	first := batch[0]
 	conn := backgroundDB()
-	// Same tenant-scoped owner gate as the uploaded path: the mutation keys on (artifact_hash,
-	// segment_name), so a non-owner reporting a drop for another node's recording is rejected with no
-	// mutation, and a hash with no local DVR row is refused. Fail closed on the owner-lookup query error.
-	tenantID, ok, err := dvrSegmentReportOwner(ctx, conn, key.dvrHash, first.req.GetSegmentName(), key.nodeID, "dropped", first.logger)
-	if !ok {
-		return err
-	}
-	if !key.uploaded {
-		return applyLostDVRSegment(ctx, conn, tenantID, key, first)
+	log := first.logger.WithFields(logging.Fields{
+		"dvr_hash": key.dvrHash,
+		"reason":   key.reason,
+		"node_id":  key.nodeID,
+	})
+	tenantID, found, err := dvrOwnerTenantOn(ctx, conn, key.dvrHash)
+	if err != nil || !found {
+		log.WithError(err).Warn("Ignoring DVR segment dropped: no tenant-owned DVR row for hash (or lookup failed)")
+		if err != nil {
+			return fmt.Errorf("resolve dvr owner tenant: %w", err)
+		}
+		return nil
 	}
 
 	names := make([]string, 0, len(batch))
@@ -148,24 +163,119 @@ func applyDVRSegmentDrops(key dvrSegmentDropKey, batch []dvrSegmentDropReport) e
 			names = append(names, name)
 		}
 	}
-	changed, err := markDVRSegmentsDropped(ctx, conn, tenantID, key.dvrHash, names, key.reason, true)
+	accepted, unrecorded, err := dvrSegmentsHeldBy(ctx, conn, tenantID, key.dvrHash, key.nodeID, names, log)
 	if err != nil {
-		first.logger.WithError(err).WithFields(logging.Fields{
-			"dvr_hash": key.dvrHash,
-			"segments": len(names),
-			"reason":   key.reason,
-			"node_id":  key.nodeID,
-		}).Error("Failed to mark DVR segments dropped")
+		return err
+	}
+
+	if !key.uploaded {
+		switch {
+		case len(accepted) == 1:
+		case len(unrecorded) == 1:
+			// A segment the ledger has no row for has no holder yet: the
+			// recording's dispatched node reports it, as it does for the
+			// segments it records.
+			authorized, authErr := dvrReportNodeAuthorizedOn(ctx, conn, key.dvrHash, tenantID, key.nodeID, dvrAuthStrict)
+			if authErr != nil || !authorized {
+				log.WithError(authErr).WithField("segment_name", first.req.GetSegmentName()).
+					Warn("Ignoring DVR segment dropped: unrecorded segment reported by a node that is not the dispatched recording owner (or lookup failed)")
+				if authErr != nil {
+					return fmt.Errorf("verify dvr segment reporting node: %w", authErr)
+				}
+				return nil
+			}
+		default:
+			return nil
+		}
+		return applyLostDVRSegment(ctx, conn, tenantID, key, first)
+	}
+	if len(accepted) == 0 {
+		return nil
+	}
+
+	changed, err := markDVRSegmentsDropped(ctx, conn, tenantID, key.dvrHash, accepted, key.reason, key.nodeID, true)
+	if err != nil {
+		log.WithError(err).WithField("segments", len(accepted)).Error("Failed to mark DVR segments dropped")
 		return fmt.Errorf("mark dvr segments dropped: %w", err)
 	}
-	first.logger.WithFields(logging.Fields{
-		"dvr_hash": key.dvrHash,
-		"segments": len(names),
+	log.WithFields(logging.Fields{
+		"segments": len(accepted),
 		"changed":  changed,
-		"reason":   key.reason,
-		"node_id":  key.nodeID,
 	}).Debug("Recorded local DVR segment deletions")
 	return nil
+}
+
+// dvrRecordingNode reports whether nodeID held the recording: it has an
+// artifact_nodes row for it, or it is the recording's dispatched node.
+func dvrRecordingNode(ctx context.Context, conn *sql.DB, tenantID, dvrHash, nodeID string) (bool, error) {
+	if nodeID == "" {
+		return false, nil
+	}
+	nodes, err := foghorndb.New(conn).ListDVRRecordingNodeIDs(ctx, dvrHash)
+	if err != nil {
+		return false, fmt.Errorf("list dvr recording nodes: %w", err)
+	}
+	if slices.Contains(nodes, nodeID) {
+		return true, nil
+	}
+	dispatched, err := dvrReportNodeAuthorizedOn(ctx, conn, dvrHash, tenantID, nodeID, dvrAuthStrict)
+	if err != nil {
+		return false, fmt.Errorf("verify dvr segment reporting node: %w", err)
+	}
+	return dispatched, nil
+}
+
+// dvrSegmentsHeldBy splits names into the segments nodeID holds and those the
+// ledger has no row for, and logs the rest: segments another node holds.
+func dvrSegmentsHeldBy(ctx context.Context, conn *sql.DB, tenantID, dvrHash, nodeID string, names []string, log *logrus.Entry) (accepted, unrecorded []string, err error) {
+	holders := make(map[string]string, len(names))
+	for chunk := range slices.Chunk(names, dvrSegmentLookupChunk) {
+		rows, lookupErr := foghorndb.New(conn).ListDVRSegmentHolders(ctx, foghorndb.ListDVRSegmentHoldersParams{
+			ArtifactHash: dvrHash, SegmentNames: chunk, TenantID: tenantID,
+		})
+		if lookupErr != nil {
+			return nil, nil, fmt.Errorf("lookup dvr segment holders: %w", lookupErr)
+		}
+		for _, row := range rows {
+			holders[row.SegmentName] = row.NodeID
+		}
+	}
+	recordingNode, recordingNodesRead := false, false
+	var refused []string
+	refusedHolders := map[string]struct{}{}
+	for _, name := range names {
+		holder, recorded := holders[name]
+		switch {
+		case !recorded:
+			unrecorded = append(unrecorded, name)
+			continue
+		case holder == nodeID:
+			accepted = append(accepted, name)
+			continue
+		case holder == "":
+			if !recordingNodesRead {
+				var listErr error
+				if recordingNode, listErr = dvrRecordingNode(ctx, conn, tenantID, dvrHash, nodeID); listErr != nil {
+					return nil, nil, listErr
+				}
+				recordingNodesRead = true
+			}
+			if recordingNode {
+				accepted = append(accepted, name)
+				continue
+			}
+		}
+		refused = append(refused, name)
+		refusedHolders[holder] = struct{}{}
+	}
+	if len(refused) > 0 {
+		log.WithFields(logging.Fields{
+			"refused":         len(refused),
+			"first_refused":   refused[0],
+			"segment_holders": slices.Sorted(maps.Keys(refusedHolders)),
+		}).Warn("Refusing DVR segment dropped: the reporting node does not hold these segments")
+	}
+	return accepted, unrecorded, nil
 }
 
 func applyLostDVRSegment(ctx context.Context, conn *sql.DB, tenantID string, key dvrSegmentDropKey, report dvrSegmentDropReport) error {

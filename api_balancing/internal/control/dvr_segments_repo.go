@@ -395,13 +395,15 @@ func DVRSegmentProgress(ctx context.Context, tenantID, artifactHash string) (seg
 // (upload_unfinished): the node's report turns it into a proven one. An
 // uploaded segment is never lost: S3 holds it. The query's EXISTS predicate scopes the mutation
 // to the tenant-owned parent DVR. A retryable database error replays the
-// statement, since one failure refuses every report in the batch.
+// statement, since one failure refuses every report in the batch. A row whose
+// holder is another node than reportingNode does not change: only the node
+// holding a segment can report it gone.
 func markDVRSegmentsDropped(
 	ctx context.Context,
 	conn *sql.DB,
 	tenantID, artifactHash string,
 	segmentNames []string,
-	reason string,
+	reason, reportingNode string,
 	wasUploaded bool,
 ) (int64, error) {
 	if conn == nil {
@@ -416,7 +418,7 @@ func markDVRSegmentsDropped(
 		var markErr error
 		affected, markErr = foghorndb.New(conn).MarkDVRSegmentsDropped(ctx, foghorndb.MarkDVRSegmentsDroppedParams{
 			TargetStatus: target, DropReason: reason, WasUploaded: wasUploaded,
-			ArtifactHash: artifactHash, SegmentNames: segmentNames, TenantID: tenantID,
+			ArtifactHash: artifactHash, SegmentNames: segmentNames, ReportingNode: reportingNode, TenantID: tenantID,
 		})
 		return markErr
 	})
@@ -445,7 +447,7 @@ func recordLostDVRSegment(
 	mediaStartMs, mediaEndMs, durationMs int64,
 	sizeBytes int64,
 ) (bool, error) {
-	affected, err := markDVRSegmentsDropped(ctx, conn, tenantID, artifactHash, []string{segmentName}, reason, false)
+	affected, err := markDVRSegmentsDropped(ctx, conn, tenantID, artifactHash, []string{segmentName}, reason, nodeID, false)
 	if err != nil {
 		return false, err
 	}

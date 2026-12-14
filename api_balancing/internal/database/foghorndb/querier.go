@@ -631,6 +631,10 @@ type Querier interface {
 	ListDVRDispatchNodes(ctx context.Context, artifactHash string) ([]ListDVRDispatchNodesRow, error)
 	// Every node that has held the recording's files.
 	ListDVRRecordingNodeIDs(ctx context.Context, artifactHash string) ([]string, error)
+	// The node holding each named segment of the recording; '' stands for a row
+	// recorded before segments carried their node. Names without a ledger row are
+	// absent.
+	ListDVRSegmentHolders(ctx context.Context, arg ListDVRSegmentHoldersParams) ([]ListDVRSegmentHoldersRow, error)
 	ListDVRSegmentsForRange(ctx context.Context, arg ListDVRSegmentsForRangeParams) ([]FoghornDvrSegment, error)
 	ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVRSegmentsOwnedByChapterParams) ([]FoghornDvrSegment, error)
 	ListDVRStopClaimsByGeneration(ctx context.Context, arg ListDVRStopClaimsByGenerationParams) ([]ListDVRStopClaimsByGenerationRow, error)

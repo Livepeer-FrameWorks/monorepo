@@ -652,15 +652,13 @@ func TestProcessMarkDVRSegmentUploaded_NonOwnerNoop(t *testing.T) {
 func TestProcessDVRSegmentDropped_UploadedDeletesLocal(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 
-	// dvrOwnerTenant resolves the owning tenant, then the tenant-scoped owner check.
+	// dvrOwnerTenant resolves the owning tenant, then the segment's holder is checked.
 	mock.ExpectQuery(dvrOwnerTenantRe).
 		WithArgs("dvr-d").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-	mock.ExpectQuery(dvrNodeAuthSelectRe).
-		WithArgs("dvr-d", "tenant-1").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
+	expectSegmentHolders(mock, "dvr-d", []string{"seg-2.ts"}, "node-1")
 	mock.ExpectExec("UPDATE foghorn.dvr_segments").
-		WithArgs("deleted_local", "storage_pressure", true, "dvr-d", pq.Array([]string{"seg-2.ts"}), "tenant-1").
+		WithArgs("deleted_local", "storage_pressure", true, "dvr-d", pq.Array([]string{"seg-2.ts"}), "node-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	processDVRSegmentDropped(&ipcpb.DVRSegmentDropped{
@@ -680,15 +678,13 @@ func TestProcessDVRSegmentDropped_UploadedDeletesLocal(t *testing.T) {
 func TestProcessDVRSegmentDropped_LostLocalUpdatesExisting(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 
-	// dvrOwnerTenant resolves the owning tenant, then the tenant-scoped owner check.
+	// dvrOwnerTenant resolves the owning tenant, then the segment's holder is checked.
 	mock.ExpectQuery(dvrOwnerTenantRe).
 		WithArgs("dvr-d2").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-	mock.ExpectQuery(dvrNodeAuthSelectRe).
-		WithArgs("dvr-d2", "tenant-1").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
+	expectSegmentHolders(mock, "dvr-d2", []string{"seg-5.ts"}, "node-1")
 	mock.ExpectExec("UPDATE foghorn.dvr_segments").
-		WithArgs("lost_local", "evicted_before_upload", false, "dvr-d2", pq.Array([]string{"seg-5.ts"}), "tenant-1").
+		WithArgs("lost_local", "evicted_before_upload", false, "dvr-d2", pq.Array([]string{"seg-5.ts"}), "node-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	processDVRSegmentDropped(&ipcpb.DVRSegmentDropped{
@@ -1054,25 +1050,19 @@ func TestFillCrossClusterArtifact_DepsUnwiredSilent(t *testing.T) {
 	}
 }
 
-// After FinalizeDVR retains the immutable recording owner (dvr_start_dispatch -> {node_id}) on the
-// terminal row, the post-stop reclaim's DVRSegmentDropped ack from the SAME owner is strictly authorized
-// and the ledger row is transitioned (deleted_local -> S3-delete -> reclaimed downstream). A drop from a
-// DIFFERENT node against the same terminal row is rejected with no ledger mutation. This is the wedge the
-// owner-retention split prevents: if finalize had NULL'd the whole descriptor, the real owner's ack would
-// be rejected and the segment would never reclaim.
+// The post-stop reclaim's DVRSegmentDropped ack from the node holding the segment transitions the
+// ledger row on a terminal recording (deleted_local -> S3-delete -> reclaimed downstream). A drop from a
+// DIFFERENT node against the same row is rejected with no ledger mutation.
 func TestProcessDVRSegmentDropped_TerminalRetainedOwner(t *testing.T) {
-	t.Run("same owner authorized, ledger mutated", func(t *testing.T) {
+	t.Run("holder authorized, ledger mutated", func(t *testing.T) {
 		mock, _, _ := setupArtifactTestDeps(t)
 
-		// Terminal ('completed') row that retains its owner after finalize.
 		mock.ExpectQuery(dvrOwnerTenantRe).
 			WithArgs("dvr-reclaim").
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-		mock.ExpectQuery(dvrNodeAuthSelectRe).
-			WithArgs("dvr-reclaim", "tenant-1").
-			WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("completed", "owner-node"))
+		expectSegmentHolders(mock, "dvr-reclaim", []string{"seg-9.ts"}, "owner-node")
 		mock.ExpectExec("UPDATE foghorn.dvr_segments").
-			WithArgs("deleted_local", "post_stop_reclaim", true, "dvr-reclaim", pq.Array([]string{"seg-9.ts"}), "tenant-1").
+			WithArgs("deleted_local", "post_stop_reclaim", true, "dvr-reclaim", pq.Array([]string{"seg-9.ts"}), "owner-node", "tenant-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 
 		processDVRSegmentDropped(&ipcpb.DVRSegmentDropped{
@@ -1093,10 +1083,8 @@ func TestProcessDVRSegmentDropped_TerminalRetainedOwner(t *testing.T) {
 		mock.ExpectQuery(dvrOwnerTenantRe).
 			WithArgs("dvr-reclaim").
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-		mock.ExpectQuery(dvrNodeAuthSelectRe).
-			WithArgs("dvr-reclaim", "tenant-1").
-			WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("completed", "owner-node"))
-		// No UPDATE foghorn.dvr_segments expected — a non-owner drop is rejected before the mutation.
+		expectSegmentHolders(mock, "dvr-reclaim", []string{"seg-9.ts"}, "owner-node")
+		// No UPDATE foghorn.dvr_segments expected — a non-holder drop is rejected before the mutation.
 
 		processDVRSegmentDropped(&ipcpb.DVRSegmentDropped{
 			DvrHash:     "dvr-reclaim",
@@ -1120,7 +1108,7 @@ func TestProcessDVRSegmentDropped_TenantLookupErrorFailsClosed(t *testing.T) {
 	mock.ExpectQuery(dvrOwnerTenantRe).
 		WithArgs("dvr-err").
 		WillReturnError(errors.New("db down"))
-	// No owner-auth read, no UPDATE foghorn.dvr_segments — the handler fails closed on the lookup error.
+	// No holder read, no UPDATE foghorn.dvr_segments — the handler fails closed on the lookup error.
 
 	processDVRSegmentDropped(&ipcpb.DVRSegmentDropped{
 		DvrHash:     "dvr-err",

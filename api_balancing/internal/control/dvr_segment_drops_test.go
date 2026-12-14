@@ -142,9 +142,8 @@ func TestDVRSegmentDropBatchRetriesATransientDatabaseError(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	mock.ExpectQuery(dvrOwnerTenantRe).WithArgs("dvr").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-	mock.ExpectQuery(dvrNodeAuthSelectRe).WithArgs("dvr", "tenant-1").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("completed", "edge"))
-	args := []driver.Value{"deleted_local", "chapter_reclaim", true, "dvr", pq.Array([]string{"a.ts", "b.ts"}), "tenant-1"}
+	expectSegmentHolders(mock, "dvr", []string{"a.ts", "b.ts"}, "edge", "edge")
+	args := []driver.Value{"deleted_local", "chapter_reclaim", true, "dvr", pq.Array([]string{"a.ts", "b.ts"}), "edge", "tenant-1"}
 	mock.ExpectExec("UPDATE foghorn.dvr_segments").WithArgs(args...).
 		WillReturnError(&pq.Error{Code: "40001", Message: "could not serialize access due to concurrent update"})
 	mock.ExpectExec("UPDATE foghorn.dvr_segments").WithArgs(args...).WillReturnResult(sqlmock.NewResult(0, 2))
