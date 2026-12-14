@@ -48,6 +48,33 @@ func TestReleaseMetadataV0311AcceptsItsOwnCandidateCLI(t *testing.T) {
 	}
 }
 
+func TestReleaseMetadataV0319RequiresCLIWithVerificationMigration(t *testing.T) {
+	previous := fwv.Version
+	t.Cleanup(func() { fwv.Version = previous })
+
+	cmd := newReleaseMetadataCmd()
+	var buf bytes.Buffer
+	cmd.SetOut(&buf)
+	cmd.SetArgs([]string{"v0.3.19-rc2"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var manifest gitops.Manifest
+	if err := yaml.Unmarshal(buf.Bytes(), &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.PlatformVersion = "v0.3.19-rc2"
+
+	fwv.Version = "v0.3.19-rc1"
+	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err == nil {
+		t.Fatal("RC1 CLI passed the floor for a release with the Purser verification migration")
+	}
+	fwv.Version = "v0.3.19-rc2"
+	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err != nil {
+		t.Fatalf("RC2 rejected its own CLI: %v", err)
+	}
+}
+
 func TestReleaseMetadata_EmitsV0_3Boundary(t *testing.T) {
 	cmd := newReleaseMetadataCmd()
 	var buf bytes.Buffer
