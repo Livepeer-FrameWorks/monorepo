@@ -848,10 +848,16 @@ func viewerBillingRefusal(billing BillingStatus) error {
 const localTenantReadTimeout = time.Second
 
 // GetBillingStatus looks up billing status for a stream/artifact owner.
-// First checks the stream cache (populated during ingest), then falls back to Quartermaster.
-// Parameters:
-//   - internalName: stream's internal name (e.g., "abc123-def456") - used for cache lookup
-//   - tenantID: tenant ID - used for Quartermaster fallback if not in cache
+//
+// A cell that holds signed media authority answers from the tenant's ready
+// local authority. When the local read itself fails (a timeout or database
+// error), it answers from the decision already cached or the stream context
+// recorded at ingest admission, else as unavailable, and never asks
+// Quartermaster: a burst that slows the local database must not turn into
+// control-plane calls. A tenant whose local authority is missing or not ready,
+// and every tenant on a cell without signed media authority, takes the
+// connected path: the stream cache, then the decision cache filled from
+// Quartermaster.
 //
 // A status whose billing state cannot be read carries the tenant's remembered
 // trust level, or unverified when none was ever observed, so viewer admission
@@ -873,6 +879,7 @@ func (p *Processor) billingStatus(ctx context.Context, internalName, tenantID st
 	if tenantID == "" {
 		return &BillingStatus{State: BillingStatusUnavailable}
 	}
+	localReadFailed := false
 	if p.mediaAuthorityStore != nil {
 		readCtx, stopRead := context.WithTimeout(ctx, localTenantReadTimeout)
 		local, err := p.mediaAuthorityStore.Tenant(readCtx, tenantID)
@@ -881,6 +888,7 @@ func (p *Processor) billingStatus(ctx context.Context, internalName, tenantID st
 			return localBillingStatus(local)
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			localReadFailed = true
 			p.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Local tenant authority read failed")
 		}
 	}
@@ -915,6 +923,9 @@ func (p *Processor) billingStatus(ctx context.Context, internalName, tenantID st
 				}
 			}
 		}
+	}
+	if localReadFailed {
+		return p.knownBillingStatus(tenantID, admissionStatus)
 	}
 	if p.billingCache == nil {
 		if admissionStatus != nil {
@@ -965,6 +976,27 @@ func (p *Processor) billingStatus(ctx context.Context, internalName, tenantID st
 		copy.State = BillingStatusStaleValid
 	}
 	return &copy
+}
+
+// knownBillingStatus answers from what this process already holds for the
+// tenant, without loading: the cached decision (stale-but-servable entries
+// answer as stale-valid), else the stream's admission context, else unavailable.
+func (p *Processor) knownBillingStatus(tenantID string, admissionStatus *BillingStatus) *BillingStatus {
+	if p.billingCache != nil {
+		value, cached, stale := p.billingCache.PeekWithFreshness(tenantID)
+		if status, ok := value.(*BillingStatus); cached && ok && status != nil {
+			known := *status
+			known.FromCache = true
+			if stale && known.State != BillingStatusDenied {
+				known.State = BillingStatusStaleValid
+			}
+			return &known
+		}
+	}
+	if admissionStatus != nil {
+		return admissionStatus
+	}
+	return &BillingStatus{TenantID: tenantID, State: BillingStatusUnavailable}
 }
 
 func (p *Processor) loadBillingStatus(ctx context.Context, tenantID string) (*BillingStatus, error) {
