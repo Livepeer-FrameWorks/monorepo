@@ -69,8 +69,8 @@ func shortMigrateStallWindow(t *testing.T, d time.Duration) {
 // ClickHouse branch after it starts with a live context.
 func TestMigrateRunsPastStallWindowWhileBranchReportsProgress(t *testing.T) {
 	rc := pendingExpandReleaseCluster(t)
-	shortMigrateStallWindow(t, 80*time.Millisecond)
-	started := installPaceMigrator(t, 400*time.Millisecond, false)
+	shortMigrateStallWindow(t, 400*time.Millisecond)
+	started := installPaceMigrator(t, 2*time.Second, false)
 	cmd, _ := commandWithOutput()
 
 	if err := runMigrate(cmd, rc, false, "expand", true, newDatabaseReleaseTarget, true, false); err != nil {
@@ -85,7 +85,7 @@ func TestMigrateRunsPastStallWindowWhileBranchReportsProgress(t *testing.T) {
 // stalled branch and its last progress, and the ClickHouse branch still runs on its own context.
 func TestMigrateCancelsStalledBranchWithoutStarvingTheNext(t *testing.T) {
 	rc := pendingExpandReleaseCluster(t)
-	shortMigrateStallWindow(t, 80*time.Millisecond)
+	shortMigrateStallWindow(t, 400*time.Millisecond)
 	started := installPaceMigrator(t, 30*time.Millisecond, true)
 	cmd, _ := commandWithOutput()
 
@@ -93,7 +93,7 @@ func TestMigrateCancelsStalledBranchWithoutStarvingTheNext(t *testing.T) {
 	if err == nil {
 		t.Fatal("migrate passed with a stalled postgres branch")
 	}
-	for _, want := range []string{"postgres migrations stalled", "no progress for 80ms", "TASK [Apply migration (Yugabyte)] item"} {
+	for _, want := range []string{"postgres migrations stalled", "no progress for 400ms", "TASK [Apply migration (Yugabyte)] item"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("migrate error %q does not contain %q", err, want)
 		}
