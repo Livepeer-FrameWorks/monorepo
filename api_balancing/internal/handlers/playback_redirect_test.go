@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"frameworks/api_balancing/internal/control"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
 
@@ -162,6 +163,77 @@ func TestFindProtocolURL(t *testing.T) {
 		}
 		if got := findProtocolURL(webrtcBoth, "whep"); got != "https://edge/webrtc/s" {
 			t.Fatalf("findProtocolURL(whep) = %q, want WHEP", got)
+		}
+	}
+}
+
+// matroskaPlaybackOutputs is the Helmsman catalog of an edge whose Mist EBML
+// connector declares the url_match list Mist sends; native adds "/$.mkv".
+func matroskaPlaybackOutputs(t *testing.T, base string, native bool) map[string]any {
+	t.Helper()
+	reported := map[string]any{
+		"HTTP": base + "/$.html", "EBML": base + "/$.webm",
+		"HLS": base + "/hls/$/index.m3u8", "MP4": base + "/$.mp4",
+	}
+	matches := []any{"/$.webm"}
+	if native {
+		matches = append(matches, "/$.mkv")
+	}
+	inventory := map[string]any{
+		"config_backup": map[string]any{"config": map[string]any{
+			"protocols": []any{map[string]any{"connector": "HTTP"}, map[string]any{"connector": "EBML"}},
+		}},
+		"capabilities": map[string]any{"connectors": map[string]any{
+			"HTTP": map[string]any{},
+			"EBML": map[string]any{"deps": "HTTP", "url_rel": "/$.webm", "url_match": matches},
+		}},
+	}
+	catalog, err := mist.PlaybackOutputCatalog(reported, inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return catalog
+}
+
+// An explicit MKV request resolves only to the catalog's native Matroska
+// output. Placement admits it through the EBML alias, whose listener URL is
+// WebM, so the prepared primary URL must not answer for MKV.
+func TestMatroskaRedirectUsesDistinctAdvertisedOutput(t *testing.T) {
+	const base = "https://edge.example/view"
+	for _, primary := range []struct{ protocol, url string }{
+		{"hls", base + "/hls/chapter/index.m3u8"},
+		{"mkv", base + "/chapter.webm"},
+	} {
+		endpoint := &sharedpb.ViewerEndpoint{
+			Protocol: primary.protocol,
+			Url:      primary.url,
+			Outputs:  control.BuildAdvertisedPlaybackOutputs(base, matroskaPlaybackOutputs(t, base, true), "chapter", false),
+		}
+		if output := endpoint.Outputs["MKV"]; output == nil || output.GetProtocol() != "MKV" || output.GetUrl() != base+"/chapter.mkv" {
+			t.Errorf("primary %s: native MKV output missing or mislabeled: %v", primary.protocol, output)
+		}
+		for _, protocol := range []string{"mkv", "matroska"} {
+			if got := resolvedViewerProtocolURL(endpoint, protocol); got != base+"/chapter.mkv" {
+				t.Errorf("primary %s: %s request redirected to %q", primary.protocol, protocol, got)
+			}
+		}
+		for protocol, want := range map[string]string{
+			"webm": base + "/chapter.webm", "mp4": base + "/chapter.mp4",
+			"hls": base + "/hls/chapter/index.m3u8", "html": base + "/chapter.html",
+		} {
+			if got := resolvedViewerProtocolURL(endpoint, protocol); got != want {
+				t.Errorf("primary %s: %s redirect = %q, want %q", primary.protocol, protocol, got, want)
+			}
+		}
+		if output := endpoint.Outputs["MKV"]; output != nil {
+			output.Url = base + "/chapter.html"
+			if got := resolvedViewerProtocolURL(endpoint, "mkv"); got != "" {
+				t.Errorf("primary %s: MKV request accepted a mislabeled player page: %q", primary.protocol, got)
+			}
+		}
+		endpoint.Outputs = control.BuildAdvertisedPlaybackOutputs(base, matroskaPlaybackOutputs(t, base, false), "chapter", false)
+		if got := resolvedViewerProtocolURL(endpoint, "mkv"); got != "" {
+			t.Errorf("primary %s: MKV request without a native output substituted %q", primary.protocol, got)
 		}
 	}
 }

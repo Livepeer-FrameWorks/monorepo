@@ -149,6 +149,7 @@
       "EBML": {
         "deps": "HTTP",
         "url_rel": "/$.webm",
+        "url_match": ["/$.mkv", "/$.webm"],
         "methods": [
           {
             "hrn": "MKV progressive",

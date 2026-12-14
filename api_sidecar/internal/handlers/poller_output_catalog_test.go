@@ -57,6 +57,9 @@ func TestNodePollPublishesConfiguredMP4Methods(t *testing.T) {
 	if outputs["MP4 WebSocket"] != "wss://edge.example/view/$.mp4" {
 		t.Fatalf("node poll lost enabled WebSocket MP4: %v", outputs["MP4 WebSocket"])
 	}
+	if outputs["frameworks:native-matroska"] != "https://edge.example/view/$.mkv" {
+		t.Fatalf("node poll lost the EBML connector's native Matroska path: %v", outputs["frameworks:native-matroska"])
+	}
 	unavailable.Store(true)
 	pm.emitNodeLifecycleRuntime(runtime)
 	update = <-pm.updateChannel
@@ -64,7 +67,7 @@ func TestNodePollPublishesConfiguredMP4Methods(t *testing.T) {
 		t.Fatal("method-inventory failure discarded healthy metrics:", update.Error)
 	}
 	outputs, _ = update.JSONData["outputs"].(map[string]any)
-	if outputs["MP4 progressive"] != nil || outputs["MP4 WebSocket"] != nil {
+	if outputs["MP4 progressive"] != nil || outputs["MP4 WebSocket"] != nil || outputs["frameworks:native-matroska"] != nil {
 		t.Fatal("failed inventory retained stale method capabilities")
 	}
 	if outputs["HLS"] == nil {

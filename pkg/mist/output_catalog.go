@@ -73,6 +73,9 @@ func PlaybackOutputCatalog(reported, inventory map[string]any) (map[string]any, 
 	}
 	catalog := make(map[string]any, len(reported))
 	for name, value := range reported {
+		if strings.EqualFold(name, nativeMatroskaOutput) {
+			continue
+		}
 		if owner, known := owners[strings.ToLower(name)]; known && !enabled[owner] {
 			continue
 		}
@@ -97,7 +100,7 @@ func PlaybackOutputCatalog(reported, inventory map[string]any) (map[string]any, 
 	}
 
 	for name, raw := range connectors {
-		if !enabled[strings.ToLower(name)] || hasReportedListener(catalog, name) {
+		if !enabled[strings.ToLower(name)] {
 			continue
 		}
 		connector, valid := raw.(map[string]any)
@@ -106,6 +109,16 @@ func PlaybackOutputCatalog(reported, inventory map[string]any) (map[string]any, 
 		}
 		dependency, dependent := connector["deps"].(string)
 		if !dependent || (!strings.EqualFold(dependency, "HTTP") && !strings.EqualFold(dependency, "HTTPS")) {
+			continue
+		}
+		// Mist's EBML listener URL is its WebM url_rel; a request path matching
+		// its "/$.mkv" url_match is served with the Matroska doctype instead.
+		if strings.EqualFold(name, "EBML") && declaresURLMatch(connector, "/$.mkv") {
+			if endpoint := playbackMethodURL(httpBase, "/$.mkv", "http"); endpoint != "" {
+				catalog[nativeMatroskaOutput] = endpoint
+			}
+		}
+		if hasReportedListener(catalog, name) {
 			continue
 		}
 		methods, declared := connector["methods"].([]any)
@@ -120,7 +133,7 @@ func PlaybackOutputCatalog(reported, inventory map[string]any) (map[string]any, 
 			label, named := method["hrn"].(string)
 			relative, located := method["url_rel"].(string)
 			handler, handled := method["handler"].(string)
-			if !named || !located || !handled {
+			if !named || !located || !handled || strings.EqualFold(label, nativeMatroskaOutput) {
 				continue
 			}
 			endpoint := playbackMethodURL(httpBase, relative, handler)
@@ -134,6 +147,19 @@ func PlaybackOutputCatalog(reported, inventory map[string]any) (map[string]any, 
 		}
 	}
 	return catalog, nil
+}
+
+func declaresURLMatch(connector map[string]any, pattern string) bool {
+	matches, listed := connector["url_match"].([]any)
+	if !listed {
+		return false
+	}
+	for _, match := range matches {
+		if match == pattern {
+			return true
+		}
+	}
+	return false
 }
 
 func playbackMethodURL(base *url.URL, relative, handler string) string {

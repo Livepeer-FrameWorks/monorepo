@@ -13,6 +13,11 @@ import (
 // not choose or constrain the protocol used by the eventual viewer.
 const AutoPlaybackProtocol = "auto"
 
+// nativeMatroskaOutput is the catalog key PlaybackOutputCatalog projects from
+// an enabled EBML connector that declares the "/$.mkv" url_match. Mist's EBML
+// listener URL alone denotes WebM, so it is no evidence of a Matroska path.
+const nativeMatroskaOutput = "frameworks:native-matroska"
+
 // PlaybackProtocol normalizes a requested playback format, not a trusted Mist
 // connector observation. Listener support must still be checked separately.
 func PlaybackProtocol(requested string) string {
@@ -38,9 +43,6 @@ func PlaybackProtocol(requested string) string {
 // player output catalog, it does not infer HLS, WHEP or progressive support from
 // a public HTTP hostname alone. Identity is escaped as one path/query component.
 func ResolvePlaybackURL(outputs map[string]any, publicBase, protocol, streamName string) string {
-	if streamName == "" || strings.TrimSpace(streamName) != streamName || strings.IndexFunc(streamName, unicode.IsControl) >= 0 || streamName == "." || streamName == ".." {
-		return ""
-	}
 	if protocol == AutoPlaybackProtocol {
 		for _, candidate := range []string{"hls", "whep", "webrtc", "dash", "cmaf", "mp4", "wsmp4", "webm"} {
 			if endpoint := ResolvePlaybackURL(outputs, publicBase, candidate, streamName); endpoint != "" {
@@ -49,7 +51,24 @@ func ResolvePlaybackURL(outputs map[string]any, publicBase, protocol, streamName
 		}
 		return ""
 	}
-	template := playbackTemplate(outputs, protocol)
+	return resolvePlaybackTemplateURL(playbackTemplate(outputs, protocol), publicBase, protocol, streamName)
+}
+
+// ResolveNativeMatroskaPlaybackURL resolves the catalog's native Matroska
+// path. Placement and admission keep resolving "mkv" through the EBML listener,
+// because Mist reports WebM and Matroska viewers alike as the EBML connector.
+func ResolveNativeMatroskaPlaybackURL(outputs map[string]any, publicBase, streamName string) string {
+	template := ingestTemplate(outputs, nativeMatroskaOutput)
+	if !strings.HasSuffix(template, "/$.mkv") {
+		return ""
+	}
+	return resolvePlaybackTemplateURL(template, publicBase, "mkv", streamName)
+}
+
+func resolvePlaybackTemplateURL(template, publicBase, protocol, streamName string) string {
+	if streamName == "" || strings.TrimSpace(streamName) != streamName || strings.IndexFunc(streamName, unicode.IsControl) >= 0 || streamName == "." || streamName == ".." {
+		return ""
+	}
 	if protocol == "srt" {
 		return resolveIngestTemplate(template, publicBase, streamName, "srt")
 	}

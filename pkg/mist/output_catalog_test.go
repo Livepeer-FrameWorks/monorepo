@@ -52,6 +52,68 @@ func TestPlaybackOutputCatalogProductionMethods(t *testing.T) {
 	}
 }
 
+// Only an enabled EBML connector declaring Mist's "/$.mkv" url_match behind an
+// enabled HTTP listener yields the native Matroska entry; a reported key or a
+// method label of that name is never taken as evidence. The "mkv" placement
+// alias keeps resolving to the EBML listener either way.
+func TestPlaybackOutputCatalogRequiresDeclaredNativeMatroska(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		matches  []any
+		want     string
+		disabled string
+		spoofed  bool
+	}{
+		{name: "Mist EBML url_match", matches: []any{"/$.mkv", "/$.webm"}, want: "https://edge.example/view/chapter.mkv"},
+		{name: "no url_match"},
+		{name: "similar but non-native route", matches: []any{"/$.webm", "/$.mkv?other=1"}},
+		{name: "method label claims native route", matches: []any{"/$.webm"}, spoofed: true},
+		{name: "disabled EBML connector", matches: []any{"/$.mkv"}, disabled: "EBML"},
+		{name: "disabled HTTP listener", matches: []any{"/$.mkv"}, disabled: "HTTP"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reported, inventory := productionOutputFixture(t)
+			reported[nativeMatroskaOutput] = "https://stale.example/$.mkv"
+			connectors := inventory["capabilities"].(map[string]any)["connectors"].(map[string]any)
+			connector := connectors["EBML"].(map[string]any)
+			connector["url_match"] = tc.matches
+			if tc.spoofed {
+				delete(reported, "WAV")
+				methods := connectors["WAV"].(map[string]any)["methods"].([]any)
+				methods[0].(map[string]any)["hrn"] = nativeMatroskaOutput
+				methods[0].(map[string]any)["url_rel"] = "/$.mkv"
+			}
+			base := "https://edge.example/view"
+			wantWebM := base + "/chapter.webm"
+			if tc.disabled != "" {
+				config := inventory["config_backup"].(map[string]any)["config"].(map[string]any)
+				for _, raw := range config["protocols"].([]any) {
+					protocol := raw.(map[string]any)
+					if protocol["connector"] == tc.disabled {
+						protocol["disabled"] = true
+					}
+				}
+				if tc.disabled == "EBML" {
+					wantWebM = ""
+				}
+			}
+			catalog, err := PlaybackOutputCatalog(reported, inventory)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ResolveNativeMatroskaPlaybackURL(catalog, base, "chapter"); got != tc.want {
+				t.Errorf("MKV resolved to %q, want %q", got, tc.want)
+			}
+			if got := ResolvePlaybackURL(catalog, base, "webm", "chapter"); got != wantWebM {
+				t.Errorf("WebM resolved to %q, want %q", got, wantWebM)
+			}
+			if got := ResolvePlaybackURL(catalog, base, "mkv", "chapter"); got != wantWebM {
+				t.Errorf("EBML placement resolved to %q, want %q", got, wantWebM)
+			}
+		})
+	}
+}
+
 func TestResolvePlaybackSeparatesMP4Transports(t *testing.T) {
 	outputs := map[string]any{"MP4 progressive": "https://media/view/$.mp4", "MP4 WebSocket": "wss://media/view/$.mp4"}
 	for protocol, want := range map[string]string{"mp4": "https://media/view/live+stream.mp4", "wsmp4": "wss://media/view/live+stream.mp4"} {
