@@ -1173,6 +1173,35 @@ operator_cli_refreshes_expired_session() (
 )
 expect 'scenario 54 refreshes an expired operator session for its CLI calls' operator_cli_refreshes_expired_session
 
+# The verified flag is a GraphQL Boolean, so false must print as false rather
+# than vanish; an error response prints nothing.
+account_verified_prints_both_flags() (
+  eval "$(sed -n '/^account_verified() {$/,/^}$/p' "$here/verification.sh")"
+  gql() { printf '%s' '{"data":{"accountVerification":{"verified":false}}}'; }
+  [ "$(account_verified)" = false ] || { echo "    unverified read as '$(account_verified)'"; return 1; }
+  gql() { printf '%s' '{"data":{"accountVerification":{"verified":true}}}'; }
+  [ "$(account_verified)" = true ] || return 1
+  gql() { printf '%s' '{"errors":[{"message":"tenant verification unavailable"}],"data":null}'; }
+  [ -z "$(account_verified)" ]
+)
+expect 'account_verified prints an unverified tenant as false' account_verified_prints_both_flags
+
+# A fresh signup is unverified and Commodore refuses its pull sources and
+# restream targets, so a stack script that registers an account and creates
+# either has an operator verify it first or asserts the refusal.
+fresh_signup_pulls_are_verified_first() (
+  local script missing=0
+  for script in "$here"/*.sh "$here"/scenarios/*.sh; do
+    grep -q 'register_account "' "$script" || continue
+    grep -qE 'ingestMode:\$?"?PULL|ingestMode:"PULL"|create_cap_stream PULL|createPushTarget' "$script" || continue
+    grep -qE 'operator_verify_tenant|ACCOUNT_VERIFICATION_REQUIRED' "$script" && continue
+    echo "    ${script#"$here"/} creates a pull or restream for a fresh signup without verifying it"
+    missing=1
+  done
+  [ "$missing" = 0 ]
+)
+expect 'stack scripts verify a fresh signup before its pulls and restreams' fresh_signup_pulls_are_verified_first
+
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"
   exit 1

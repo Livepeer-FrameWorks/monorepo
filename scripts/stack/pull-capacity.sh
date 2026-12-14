@@ -37,6 +37,13 @@ print(json.loads(base64.urlsafe_b64decode(payload+'='*(-len(payload)%4)))['tenan
 PY
 )
 export STACK_API_TOKEN STACK_TENANT_ID
+# A fresh signup is refused pull sources and public playback until verified
+# (scenario 122), so an operator verifies this account before its streams.
+# shellcheck source=scripts/stack/verification.sh
+. "$STACK_LIB_DIR/verification.sh"
+operator_verify_tenant "$STACK_TENANT_ID" 'stack pull capacity uses a public pull' >/dev/null ||
+  { fail 'operator verified the Free cap account'; finish; }
+pass 'operator verified the Free cap account'
 # On a platform cluster only its owner may use private sources. Scenario 58, which
 # runs this script, restores the owner when it ends.
 own_source_cluster() {

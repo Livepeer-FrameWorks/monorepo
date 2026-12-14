@@ -30,5 +30,6 @@ operator_unverify_tenant() { verification_operator_cli admin tenants unverify "$
 operator_tenant_verification() { verification_operator_cli admin tenants verification "$1" --output json; }
 
 account_verified() {
-  gql '{accountVerification{verified}}' '{}' "${1:-$STACK_API_TOKEN}" | jq -r '.data.accountVerification.verified // empty'
+  # jq's // treats false as missing, so the flag is selected by type instead.
+  gql '{accountVerification{verified}}' '{}' "${1:-$STACK_API_TOKEN}" | jq -r '.data.accountVerification.verified | select(type == "boolean")'
 }
