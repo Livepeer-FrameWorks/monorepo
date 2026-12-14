@@ -367,11 +367,12 @@ DVR has a _live_ phase and a _finalization_ phase; only the second enters the pr
    chapters, allocates the deterministic playback `artifact_hash`, inserts the **chapter VOD**
    row (`artifact_type='vod'`, `origin_type='dvr_chapter'`, `library_visible=false`,
    `status='finalizing'`), and dispatches a **`dvr_chapter_finalize`** job. While the
-   recording still runs it waits, bounded, for the ledger to cover the chapter. It does not
-   wait for segments the recording node has not uploaded: those not in storage are left out
+   recording still runs it waits until the ledger covers the chapter or holds media recorded
+   past it, which proves the writer has left the chapter. It does not wait for segments a
+   node has not uploaded: those not in storage are left out
    as gaps (`has_gaps`, `source_omitted_sequences`), and when one reaches storage the chapter
    is finalized again into a new version of the same playback artifact. A segment counts as
-   lost only on proof: the node reports it missing, the node leaves its cluster, or the
+   lost only on proof: the node reports it missing, the node holding it leaves its cluster, or the
    recording's retention ends (`docs/architecture/dvr-continuous-archive.md`, Proof of loss
    and re-finalization). The chapter's source segments are reclaimed only once its artifact
    holds them.

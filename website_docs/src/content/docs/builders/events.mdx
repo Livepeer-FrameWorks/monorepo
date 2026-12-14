@@ -166,7 +166,9 @@ Subject: `artifacts/<artifact id>`.
 
 `recording.chapter_ready` is public: each saved chapter carries its parent recording and chapter
 identity. Use `dvrRecording(id) { chapters }` to recover the full ordered chapter list after a missed
-event. Live buffer replay and saved chapters are separate playback sources.
+event. Live buffer replay and saved chapters are separate playback sources. A chapter saved with
+media missing is saved again when that media arrives later. It emits no second
+`recording.chapter_ready`: its playback ID keeps working and serves the new version.
 
 | Type                       | Fires when                                                   | Payload                                               |
 | -------------------------- | ------------------------------------------------------------ | ----------------------------------------------------- |
