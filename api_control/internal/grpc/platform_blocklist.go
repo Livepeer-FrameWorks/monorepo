@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -355,18 +356,50 @@ func (s *CommodoreServer) ListEnforcedBlocklist(ctx context.Context, req *commod
 		if err != nil {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
-		types = append(types, string(parsed))
+		if !slices.Contains(types, string(parsed)) {
+			types = append(types, string(parsed))
+		}
 	}
-	rows, err := commodoredb.New(s.db).ListActiveBlocklistValues(ctx, types)
-	if err != nil {
-		return nil, failRequest(ctx, s.logger.WithField("operation", "list_enforced_blocklist"), err,
-			"Failed to list enforced blocklist", status.Error(codes.Unavailable, "blocklist unavailable"))
-	}
-	out := &commodorepb.ListEnforcedBlocklistResponse{Entries: make([]*commodorepb.EnforcedBlocklistEntry, 0, len(rows))}
-	for _, row := range rows {
-		out.Entries = append(out.Entries, &commodorepb.EnforcedBlocklistEntry{Id: row.ID, EntryType: row.EntryType, Value: row.Value})
+	slices.Sort(types)
+	q := commodoredb.New(s.db)
+	out := &commodorepb.ListEnforcedBlocklistResponse{}
+	for _, entryType := range types {
+		err := eachActiveBlocklistValue(ctx, q, entryType, func(row commodoredb.ListActiveBlocklistValuesRow) bool {
+			out.Entries = append(out.Entries, &commodorepb.EnforcedBlocklistEntry{Id: row.ID, EntryType: row.EntryType, Value: row.Value})
+			return true
+		})
+		if err != nil {
+			return nil, failRequest(ctx, s.logger.WithField("operation", "list_enforced_blocklist"), err,
+				"Failed to list enforced blocklist", status.Error(codes.Unavailable, "blocklist unavailable"))
+		}
 	}
 	return out, nil
+}
+
+// blocklistValuePageSize bounds each read of one type's unexpired entries.
+const blocklistValuePageSize = 500
+
+// eachActiveBlocklistValue calls visit with every unexpired entry of entryType
+// in value order, reading them a page at a time, until visit returns false.
+func eachActiveBlocklistValue(ctx context.Context, q *commodoredb.Queries, entryType string, visit func(commodoredb.ListActiveBlocklistValuesRow) bool) error {
+	after := ""
+	for {
+		rows, err := q.ListActiveBlocklistValues(ctx, commodoredb.ListActiveBlocklistValuesParams{
+			EntryType: entryType, AfterValue: after, RowLimit: blocklistValuePageSize,
+		})
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if !visit(row) {
+				return nil
+			}
+		}
+		if len(rows) < blocklistValuePageSize {
+			return nil
+		}
+		after = rows[len(rows)-1].Value
+	}
 }
 
 // CheckBlocklist answers whether one value is blocked. Service credentials only.
@@ -420,20 +453,19 @@ func blockedAddress(ctx context.Context, q *commodoredb.Queries, entryType block
 	if strings.TrimSpace(address) == "" {
 		return "", nil
 	}
-	rows, err := q.ListActiveBlocklistValues(ctx, []string{string(entryType)})
-	if err != nil {
-		return "", err
-	}
-	for _, row := range rows {
+	var match string
+	err := eachActiveBlocklistValue(ctx, q, string(entryType), func(row commodoredb.ListActiveBlocklistValuesRow) bool {
 		prefix, parseErr := netip.ParsePrefix(row.Value)
 		if parseErr != nil {
-			continue
+			return true
 		}
 		if _, ok := blocklist.AddressInPrefixes([]netip.Prefix{prefix}, address); ok {
-			return row.ID, nil
+			match = row.ID
+			return false
 		}
-	}
-	return "", nil
+		return true
+	})
+	return match, err
 }
 
 // blockedHost returns the unexpired host entry that host equals or is a
@@ -442,16 +474,15 @@ func blockedHost(ctx context.Context, q *commodoredb.Queries, entryType blocklis
 	if strings.TrimSpace(host) == "" {
 		return "", nil
 	}
-	rows, err := q.ListActiveBlocklistValues(ctx, []string{string(entryType)})
-	if err != nil {
-		return "", err
-	}
-	for _, row := range rows {
+	var match string
+	err := eachActiveBlocklistValue(ctx, q, string(entryType), func(row commodoredb.ListActiveBlocklistValuesRow) bool {
 		if blocklist.HostMatches(row.Value, host) {
-			return row.ID, nil
+			match = row.ID
+			return false
 		}
-	}
-	return "", nil
+		return true
+	})
+	return match, err
 }
 
 // blockedEmail returns the unexpired entry for the address's mailbox or for

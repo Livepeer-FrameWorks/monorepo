@@ -192,10 +192,18 @@ func (q *Queries) InsertBlocklistEntry(ctx context.Context, arg InsertBlocklistE
 const listActiveBlocklistValues = `-- name: ListActiveBlocklistValues :many
 SELECT id::text, entry_type, value
 FROM commodore.platform_blocklist
-WHERE entry_type = ANY($1::text[])
+WHERE entry_type = $1::text
+  AND value > $2::text
   AND (expires_at IS NULL OR expires_at > NOW())
-ORDER BY entry_type, value
+ORDER BY value
+LIMIT $3::integer
 `
+
+type ListActiveBlocklistValuesParams struct {
+	EntryType  string `db:"entry_type" json:"entry_type"`
+	AfterValue string `db:"after_value" json:"after_value"`
+	RowLimit   int32  `db:"row_limit" json:"row_limit"`
+}
 
 type ListActiveBlocklistValuesRow struct {
 	ID        string `db:"id" json:"id"`
@@ -203,10 +211,12 @@ type ListActiveBlocklistValuesRow struct {
 	Value     string `db:"value" json:"value"`
 }
 
-// Unexpired entries of the given types, for matching that the database cannot
-// express by equality: networks and host suffixes.
-func (q *Queries) ListActiveBlocklistValues(ctx context.Context, entryTypes []string) ([]ListActiveBlocklistValuesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listActiveBlocklistValues, pq.Array(entryTypes))
+// One page of the unexpired entries of one type after after_value, in value
+// order, for matching that the database cannot express by equality: networks
+// and host suffixes. The page walks uq_platform_blocklist_entry, so a read
+// costs its page and not the size of the blocklist.
+func (q *Queries) ListActiveBlocklistValues(ctx context.Context, arg ListActiveBlocklistValuesParams) ([]ListActiveBlocklistValuesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveBlocklistValues, arg.EntryType, arg.AfterValue, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

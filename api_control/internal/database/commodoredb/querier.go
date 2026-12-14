@@ -414,9 +414,11 @@ type Querier interface {
 	ListAccountIngestCells(ctx context.Context, arg ListAccountIngestCellsParams) ([]string, error)
 	// Publishing a successor does not change what a cell acknowledged holding.
 	ListAcknowledgedMediaAuthoritiesForCell(ctx context.Context, arg ListAcknowledgedMediaAuthoritiesForCellParams) ([]ListAcknowledgedMediaAuthoritiesForCellRow, error)
-	// Unexpired entries of the given types, for matching that the database cannot
-	// express by equality: networks and host suffixes.
-	ListActiveBlocklistValues(ctx context.Context, entryTypes []string) ([]ListActiveBlocklistValuesRow, error)
+	// One page of the unexpired entries of one type after after_value, in value
+	// order, for matching that the database cannot express by equality: networks
+	// and host suffixes. The page walks uq_platform_blocklist_entry, so a read
+	// costs its page and not the size of the blocklist.
+	ListActiveBlocklistValues(ctx context.Context, arg ListActiveBlocklistValuesParams) ([]ListActiveBlocklistValuesRow, error)
 	ListActiveMediaAuthorityCells(ctx context.Context, arg ListActiveMediaAuthorityCellsParams) ([]string, error)
 	ListActivePlaybackSigningKeys(ctx context.Context, tenantID string) ([]ListActivePlaybackSigningKeysRow, error)
 	ListArtifactMediaAuthoritySources(ctx context.Context) ([]ListArtifactMediaAuthoritySourcesRow, error)

@@ -53,13 +53,17 @@ ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(row_limit)::integer;
 
 -- name: ListActiveBlocklistValues :many
--- Unexpired entries of the given types, for matching that the database cannot
--- express by equality: networks and host suffixes.
+-- One page of the unexpired entries of one type after after_value, in value
+-- order, for matching that the database cannot express by equality: networks
+-- and host suffixes. The page walks uq_platform_blocklist_entry, so a read
+-- costs its page and not the size of the blocklist.
 SELECT id::text, entry_type, value
 FROM commodore.platform_blocklist
-WHERE entry_type = ANY(sqlc.arg(entry_types)::text[])
+WHERE entry_type = sqlc.arg(entry_type)::text
+  AND value > sqlc.arg(after_value)::text
   AND (expires_at IS NULL OR expires_at > NOW())
-ORDER BY entry_type, value;
+ORDER BY value
+LIMIT sqlc.arg(row_limit)::integer;
 
 -- name: FindActiveBlocklistEntry :one
 -- The unexpired entry of this exact type and canonical value. An email value

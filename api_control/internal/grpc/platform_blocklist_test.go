@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -40,12 +41,12 @@ func expectWalletNotBlocked(mock sqlmock.Sqlmock) {
 }
 
 func expectNoBlockedValues(mock sqlmock.Sqlmock, entryType string) {
-	mock.ExpectQuery("ListActiveBlocklistValues").WithArgs(`{"` + entryType + `"}`).
+	mock.ExpectQuery("ListActiveBlocklistValues").WithArgs(entryType, "", blocklistValuePageSize).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "entry_type", "value"}))
 }
 
 func expectBlockedValue(mock sqlmock.Sqlmock, entryType, value string) {
-	mock.ExpectQuery("ListActiveBlocklistValues").WithArgs(`{"` + entryType + `"}`).
+	mock.ExpectQuery("ListActiveBlocklistValues").WithArgs(entryType, "", blocklistValuePageSize).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "entry_type", "value"}).AddRow(blockedEntryID, entryType, value))
 }
 
@@ -195,6 +196,41 @@ func TestDestinationHostsRefusedWhenBlocked(t *testing.T) {
 			t.Fatalf("unrelated host refused: %v", err)
 		}
 	})
+}
+
+// Each type's entries are read a bounded page at a time; a full page is
+// followed by the page after its last value, so no entry past the first page
+// is dropped.
+func TestListEnforcedBlocklistReadsEveryPage(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	defer done()
+	columns := []string{"id", "entry_type", "value"}
+	full := sqlmock.NewRows(columns)
+	for i := range blocklistValuePageSize {
+		full.AddRow(blockedEntryID, "publisher_cidr", fmt.Sprintf("10.%d.%d.0/24", i/256, i%256))
+	}
+	last := fmt.Sprintf("10.%d.%d.0/24", (blocklistValuePageSize-1)/256, (blocklistValuePageSize-1)%256)
+	mock.ExpectQuery("ListActiveBlocklistValues").WithArgs("publisher_cidr", "", blocklistValuePageSize).WillReturnRows(full)
+	mock.ExpectQuery("ListActiveBlocklistValues").WithArgs("publisher_cidr", last, blocklistValuePageSize).
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(blockedEntryID, "publisher_cidr", "198.51.100.0/24"))
+	mock.ExpectQuery("ListActiveBlocklistValues").WithArgs("target_host", "", blocklistValuePageSize).
+		WillReturnRows(sqlmock.NewRows(columns).AddRow(blockedEntryID, "target_host", "pirate-cdn.example"))
+	resp, err := s.ListEnforcedBlocklist(context.Background(), &commodorepb.ListEnforcedBlocklistRequest{
+		EntryTypes: []string{"target_host", "publisher_cidr", "target_host"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := resp.GetEntries()
+	if len(entries) != blocklistValuePageSize+2 {
+		t.Fatalf("entries = %d, want %d", len(entries), blocklistValuePageSize+2)
+	}
+	if entries[blocklistValuePageSize].GetValue() != "198.51.100.0/24" || entries[blocklistValuePageSize+1].GetValue() != "pirate-cdn.example" {
+		t.Fatalf("tail entries = %v, %v", entries[blocklistValuePageSize], entries[blocklistValuePageSize+1])
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAdminAddBlocklistEntryAuditsTheInsert(t *testing.T) {
