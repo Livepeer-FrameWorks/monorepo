@@ -214,7 +214,7 @@ releases:
     rollback_disabled:
       - clickhouse
   - version: v0.3.19
-    min_cli_version: v0.3.19-rc2
+    min_cli_version: v0.3.19-rc3
     required_data_migrations:
       - id: purser_tenant_verification_classification_v0_3_19
         service: purser

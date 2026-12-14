@@ -55,7 +55,7 @@ func TestReleaseMetadataV0319RequiresCLIWithVerificationMigration(t *testing.T) 
 	cmd := newReleaseMetadataCmd()
 	var buf bytes.Buffer
 	cmd.SetOut(&buf)
-	cmd.SetArgs([]string{"v0.3.19-rc2"})
+	cmd.SetArgs([]string{"v0.3.19-rc3"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -63,15 +63,15 @@ func TestReleaseMetadataV0319RequiresCLIWithVerificationMigration(t *testing.T) 
 	if err := yaml.Unmarshal(buf.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	manifest.PlatformVersion = "v0.3.19-rc2"
+	manifest.PlatformVersion = "v0.3.19-rc3"
 
-	fwv.Version = "v0.3.19-rc1"
-	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err == nil {
-		t.Fatal("RC1 CLI passed the floor for a release with the Purser verification migration")
-	}
 	fwv.Version = "v0.3.19-rc2"
+	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err == nil {
+		t.Fatal("RC2 CLI passed the floor for a release with the Foghorn DVR migrations added in RC3")
+	}
+	fwv.Version = "v0.3.19-rc3"
 	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err != nil {
-		t.Fatalf("RC2 rejected its own CLI: %v", err)
+		t.Fatalf("RC3 rejected its own CLI: %v", err)
 	}
 }
 
