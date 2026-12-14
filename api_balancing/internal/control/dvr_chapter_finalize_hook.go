@@ -407,6 +407,17 @@ func finalizeChapterArtifactTx(
 		if outputPath != "" {
 			vodData.FilePath = &outputPath
 		}
+		// A chapter finalized again replaces the media of a chapter that was
+		// already announced ready, and the public contract has no event for an
+		// updated chapter. Only the lifecycle state, which now carries the new
+		// version's size, is written; recording.chapter_ready and
+		// recording.ready are not sent again.
+		if refinalized {
+			if enqErr := artifactoutbox.EnqueueVodLifecycleTx(ctx, tx, vodData); enqErr != nil {
+				return enqErr
+			}
+			return nil
+		}
 		recording, ctxErr := qtx.GetChapterRecordingContext(ctx, chapterID)
 		if ctxErr != nil {
 			return fmt.Errorf("read chapter recording context: %w", ctxErr)
@@ -424,9 +435,8 @@ func finalizeChapterArtifactTx(
 		// recording.ready announces that the recording can be replayed, which
 		// is true once its first chapter is finalized. The parent lock taken
 		// above serializes chapter finalizes of one recording, so exactly one
-		// of them counts itself as the first. A chapter finalized again was
-		// replayable before, so it never announces it.
-		if recording.ReplayableChapters == 1 && !refinalized {
+		// of them counts itself as the first.
+		if recording.ReplayableChapters == 1 {
 			artifact := artifactoutbox.RecordingArtifact(recording.RecordingHash, recording.StreamID)
 			artifact.PlaybackId = recording.PlaybackID
 			ready := &publicv1.RecordingReady{

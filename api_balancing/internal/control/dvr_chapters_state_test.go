@@ -41,7 +41,7 @@ func TestMarkChapterFinalizing_AcceptsClosedOrStaleFinalizing(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE foghorn.dvr_chapters.*WHERE chapter_id = \$6\s+AND \(state = 'closed'\s+OR \(state = 'finalizing'.*finalize_started_at.*make_interval.*\)\).*RETURNING finalize_attempts`).
 		WithArgs("art-hash", "node-x", `[{"process":"Livepeer"}]`, int64(7), "{}", "chap-1", float64((30 * time.Minute).Seconds())).
-		WillReturnRows(sqlmock.NewRows([]string{"finalize_attempts"}).AddRow(int32(4)))
+		WillReturnRows(sqlmock.NewRows([]string{"finalize_attempts", "refinalize"}).AddRow(int32(4), false))
 	mock.ExpectExec(`INSERT INTO foghorn.artifact_event_outbox`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -54,6 +54,25 @@ func TestMarkChapterFinalizing_AcceptsClosedOrStaleFinalizing(t *testing.T) {
 	}
 	if attempt != 4 {
 		t.Fatalf("attempt = %d, want 4", attempt)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A chapter finalized again keeps serving its previous version, so the new
+// attempt emits no PROCESSING lifecycle: the chapter never stopped being
+// playable.
+func TestMarkChapterFinalizing_RefinalizeEmitsNoProcessingLifecycle(t *testing.T) {
+	mock := setupChapterTest(t)
+	mock.ExpectBegin()
+	mock.ExpectQuery(`UPDATE foghorn.dvr_chapters`).
+		WithArgs("art-hash", "node-x", "", int64(7), "{3}", "chap-1", float64((30 * time.Minute).Seconds())).
+		WillReturnRows(sqlmock.NewRows([]string{"finalize_attempts", "refinalize"}).AddRow(int32(2), true))
+	mock.ExpectCommit()
+	attempt, ok, err := MarkChapterFinalizing(context.Background(), "chap-1", "art-hash", "tenant-1", "node-x", "", 7, []int64{3}, 30*time.Minute)
+	if err != nil || !ok || attempt != 2 {
+		t.Fatalf("attempt=%d ok=%v err=%v, want attempt 2 claimed", attempt, ok, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

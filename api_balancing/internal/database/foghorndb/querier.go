@@ -95,7 +95,7 @@ type Querier interface {
 	CellStorageIdentityCommitted(ctx context.Context) (bool, error)
 	ClaimAdmissionEffects(ctx context.Context, arg ClaimAdmissionEffectsParams) ([]ClaimAdmissionEffectsRow, error)
 	ClaimArtifactEvents(ctx context.Context, arg ClaimArtifactEventsParams) ([]ClaimArtifactEventsRow, error)
-	ClaimDVRChapterFinalization(ctx context.Context, arg ClaimDVRChapterFinalizationParams) (int32, error)
+	ClaimDVRChapterFinalization(ctx context.Context, arg ClaimDVRChapterFinalizationParams) (ClaimDVRChapterFinalizationRow, error)
 	ClaimDVRFinalization(ctx context.Context, arg ClaimDVRFinalizationParams) (ClaimDVRFinalizationRow, error)
 	ClaimDVRStopByArtifact(ctx context.Context, arg ClaimDVRStopByArtifactParams) ([]ClaimDVRStopByArtifactRow, error)
 	ClaimDVRStopsForEndedSource(ctx context.Context, arg ClaimDVRStopsForEndedSourceParams) ([]ClaimDVRStopsForEndedSourceRow, error)

@@ -23,7 +23,11 @@ SET state = 'finalizing', playback_artifact_hash = $1,
 WHERE chapter_id = $6
   AND (state = 'closed' OR (state = 'finalizing'
     AND COALESCE(finalize_started_at, created_at) < NOW() - make_interval(secs => $7)))
-RETURNING finalize_attempts
+RETURNING finalize_attempts,
+    -- A chapter whose playback artifact is already 'ready' is being finalized
+    -- again: its previous version keeps serving meanwhile.
+    EXISTS (SELECT 1 FROM foghorn.artifacts v
+            WHERE v.artifact_hash = foghorn.dvr_chapters.playback_artifact_hash AND v.status = 'ready')::boolean AS refinalize
 `
 
 type ClaimDVRChapterFinalizationParams struct {
@@ -36,7 +40,12 @@ type ClaimDVRChapterFinalizationParams struct {
 	StaleSeconds           float64        `db:"stale_seconds" json:"stale_seconds"`
 }
 
-func (q *Queries) ClaimDVRChapterFinalization(ctx context.Context, arg ClaimDVRChapterFinalizationParams) (int32, error) {
+type ClaimDVRChapterFinalizationRow struct {
+	FinalizeAttempts int32 `db:"finalize_attempts" json:"finalize_attempts"`
+	Refinalize       bool  `db:"refinalize" json:"refinalize"`
+}
+
+func (q *Queries) ClaimDVRChapterFinalization(ctx context.Context, arg ClaimDVRChapterFinalizationParams) (ClaimDVRChapterFinalizationRow, error) {
 	row := q.db.QueryRowContext(ctx, claimDVRChapterFinalization,
 		arg.PlaybackArtifactHash,
 		arg.FinalizeNodeID,
@@ -46,9 +55,9 @@ func (q *Queries) ClaimDVRChapterFinalization(ctx context.Context, arg ClaimDVRC
 		arg.ChapterID,
 		arg.StaleSeconds,
 	)
-	var finalize_attempts int32
-	err := row.Scan(&finalize_attempts)
-	return finalize_attempts, err
+	var i ClaimDVRChapterFinalizationRow
+	err := row.Scan(&i.FinalizeAttempts, &i.Refinalize)
+	return i, err
 }
 
 const clearCurrentChaptersForInactiveDVRs = `-- name: ClearCurrentChaptersForInactiveDVRs :execrows

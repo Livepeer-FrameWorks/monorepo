@@ -282,6 +282,12 @@ func MarkChapterFinalizing(ctx context.Context, chapterID, playbackHash, tenantI
 		if claimErr != nil {
 			return fmt.Errorf("mark chapter finalizing: %w", claimErr)
 		}
+		// A chapter finalized again stays playable from its previous version, so it does not enter
+		// PROCESSING; its lifecycle stays completed.
+		if claimed.Refinalize {
+			attempt, ok = claimed.FinalizeAttempts, true
+			return nil
+		}
 		// Enqueue the PROCESSING lifecycle in the SAME transaction so the state transition and its
 		// analytics event commit atomically (never lost between a separate commit and a fire-and-forget
 		// enqueue).
@@ -297,7 +303,7 @@ func MarkChapterFinalizing(ctx context.Context, chapterID, playbackHash, tenantI
 		if enqErr := artifactoutbox.EnqueueVodLifecycleTx(ctx, tx, vodData); enqErr != nil {
 			return fmt.Errorf("enqueue chapter processing lifecycle: %w", enqErr)
 		}
-		attempt, ok = claimed, true
+		attempt, ok = claimed.FinalizeAttempts, true
 		return nil
 	})
 	if errors.Is(err, errTxRollbackNoop) {

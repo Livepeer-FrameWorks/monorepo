@@ -36,7 +36,11 @@ SET state = 'finalizing', playback_artifact_hash = sqlc.narg(playback_artifact_h
 WHERE chapter_id = sqlc.arg(chapter_id)
   AND (state = 'closed' OR (state = 'finalizing'
     AND COALESCE(finalize_started_at, created_at) < NOW() - make_interval(secs => sqlc.arg(stale_seconds))))
-RETURNING finalize_attempts;
+RETURNING finalize_attempts,
+    -- A chapter whose playback artifact is already 'ready' is being finalized
+    -- again: its previous version keeps serving meanwhile.
+    EXISTS (SELECT 1 FROM foghorn.artifacts v
+            WHERE v.artifact_hash = foghorn.dvr_chapters.playback_artifact_hash AND v.status = 'ready')::boolean AS refinalize;
 
 -- name: MarkDVRChapterFinalized :execrows
 -- has_gaps also records media the ledger holds for the chapter that the
