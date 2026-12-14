@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -34,17 +35,34 @@ func stackBillingConnectionTimeout(t *testing.T, timeout time.Duration) (context
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	t.Cleanup(cancel)
 	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+os.Getenv("SERVICE_TOKEN"))
-	conn, err := grpc.NewClient("purser:19003", grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := stackPurserConn(t)
 	db, err := sql.Open("postgres", os.Getenv("STACK_BILLING_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return ctx, conn, db, tenant
+}
+
+// stackPurserConn dials deployed Purser as the stack's other internal clients
+// do: its listener serves the purser internal-CA leaf, verified with the CA
+// the stack runner mounts at GRPC_TLS_CA_PATH.
+func stackPurserConn(t *testing.T) *grpc.ClientConn {
+	t.Helper()
+	ca := os.Getenv("GRPC_TLS_CA_PATH")
+	if ca == "" {
+		t.Fatal("GRPC_TLS_CA_PATH is required to verify deployed Purser's internal-CA leaf")
+	}
+	creds, err := grpcutil.ClientTLS(grpcutil.ClientTLSConfig{CACertFile: ca, ServerName: "purser.internal"}, logging.NewLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := grpc.NewClient("purser:19003", creds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
 }
 
 func stackProviderControl(t *testing.T, ctx context.Context, path string, input interface{}, out interface{}) {

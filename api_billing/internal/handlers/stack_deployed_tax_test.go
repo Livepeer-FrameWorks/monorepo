@@ -23,8 +23,6 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/signer/core/apitypes"
 	_ "github.com/lib/pq"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -38,12 +36,7 @@ func TestStackDeployedCryptoTax(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+os.Getenv("SERVICE_TOKEN"))
-	conn, err := grpc.NewClient("purser:19003", grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	client := purserpb.NewX402ServiceClient(conn)
+	client := purserpb.NewX402ServiceClient(stackPurserConn(t))
 	required, err := client.GetPaymentRequirements(ctx, &purserpb.GetPaymentRequirementsRequest{TenantId: tenant, Resource: "mcp://stack-financials", ClientIp: "203.0.113.1"})
 	if err != nil || len(required.GetAccepts()) == 0 {
 		t.Fatalf("deployed quote: %v %+v", err, required)

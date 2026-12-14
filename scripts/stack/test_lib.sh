@@ -184,6 +184,24 @@ grpcurl_verifies_the_internal_ca() (
 )
 expect 'stack grpcurl calls and CLI contexts verify the internal CA' grpcurl_verifies_the_internal_ca
 
+# The Go drivers the stack runs (stack_verify builds such as
+# stack-billing-runner, and the Go tools under scripts/stack) dial the same
+# TLS listeners, so plaintext credentials fail there with "error reading
+# server preface".
+go_stack_drivers_verify_the_internal_ca() (
+  local repo drivers plaintext
+  repo=$(cd "$here/../.." && pwd)
+  drivers=$({
+    grep -rlE --include='*.go' --exclude-dir=node_modules --exclude-dir=.git '^//go:build .*stack_verify' "$repo"
+    find "$here" -name node_modules -prune -o -name '*.go' -print
+  } | sort -u)
+  [ -n "$drivers" ] || { echo "    no stack Go drivers found"; return 1; }
+  # shellcheck disable=SC2086
+  plaintext=$(grep -lE 'credentials/insecure|insecure\.NewCredentials|grpc\.WithInsecure' $drivers)
+  [ -z "$plaintext" ] || { echo "    plaintext gRPC dials in stack Go drivers:"; printf '      %s\n' $plaintext; return 1; }
+)
+expect 'stack Go drivers dial gRPC with the internal CA' go_stack_drivers_verify_the_internal_ca
+
 # A quoted expansion glued to the next flag ("$CA"-max-time) reaches the tool
 # as one argument, so grpcurl sees no address and exits before the RPC.
 quoted_arguments_are_separated() (
