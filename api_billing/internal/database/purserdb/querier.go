@@ -120,7 +120,8 @@ type Querier interface {
 	ClaimProviderWebhooks(ctx context.Context, arg ClaimProviderWebhooksParams) ([]ClaimProviderWebhooksRow, error)
 	ClaimSubmittingX402Intent(ctx context.Context, id string) (int64, error)
 	// Claims the tenant's one reminder before it is sent, so a crash never sends
-	// it twice.
+	// it twice. A tenant without a row is claimed only without payment evidence,
+	// so the claim never writes an unverified row for a paying tenant.
 	ClaimVerificationReminder(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	ClaimWebhookEvent(ctx context.Context, arg ClaimWebhookEventParams) (ClaimWebhookEventRow, error)
 	ClaimX402Mutation(ctx context.Context, arg ClaimX402MutationParams) (int64, error)
@@ -624,6 +625,9 @@ type Querier interface {
 	GetTenantStripeSubscriptionID(ctx context.Context, tenantID string) (sql.NullString, error)
 	GetTenantSubscriptionTierID(ctx context.Context, tenantID string) (string, error)
 	GetTenantVerification(ctx context.Context, tenantID string) (GetTenantVerificationRow, error)
+	// The verification method a tenant without a row reads by, or an empty
+	// string for none.
+	GetTenantVerificationEvidence(ctx context.Context, tenantID string) (string, error)
 	GetTierByNameForOperatorAssignment(ctx context.Context, tierName string) (GetTierByNameForOperatorAssignmentRow, error)
 	// A downgrade past its effective time that has not applied, with the invoice
 	// closing the period it waits on. A finalized invoice sorts first because the
@@ -989,8 +993,10 @@ type Querier interface {
 	// The subscription lock precedes separate grant and account-closure reads.
 	LockTenantSubscriptionForProviderChange(ctx context.Context, tenantID string) (LockTenantSubscriptionForProviderChangeRow, error)
 	LockTenantSubscriptionForTierChange(ctx context.Context, tenantID string) (LockTenantSubscriptionForTierChangeRow, error)
-	// Serializes the verification decisions of one tenant. The row is created
-	// unverified when the tenant has none yet.
+	// Serializes the verification decisions of one tenant. A tenant without a row
+	// gets one carrying the trust level the billing reads already answer for it:
+	// verified by its payment evidence, or unverified without any. Creating the
+	// row changes no tenant's trust level, so it is not audited.
 	LockTenantVerification(ctx context.Context, tenantID string) (LockTenantVerificationRow, error)
 	LockTenantX402Address(ctx context.Context, tenantID string) (LockTenantX402AddressRow, error)
 	LockX402SettlementForConfirmation(ctx context.Context, nonceID string) (LockX402SettlementForConfirmationRow, error)

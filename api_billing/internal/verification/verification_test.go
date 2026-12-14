@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 
 	"frameworks/api_billing/internal/database/purserdb"
 
@@ -179,13 +180,53 @@ func TestSetByOperatorRequiresReason(t *testing.T) {
 	}
 }
 
-// A tenant without a verification row is unverified.
-func TestGetWithoutRowIsUnverified(t *testing.T) {
+// A tenant without a verification row and without payment evidence is
+// unverified.
+func TestGetWithoutRowOrEvidenceIsUnverified(t *testing.T) {
 	svc, mock := newService(t)
 	mock.ExpectQuery(`FROM purser.tenant_verifications`).WithArgs(tenant).WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`SELECT purser\.tenant_verification_evidence\(`).WithArgs(tenant).
+		WillReturnRows(sqlmock.NewRows([]string{"method"}).AddRow(""))
 	state, err := svc.Get(context.Background(), tenant, false)
 	if err != nil || state.Verified {
 		t.Fatalf("state = %+v, %v; want unverified", state, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A paying tenant whose verification row the classification has not written
+// yet reads verified by its payment evidence.
+func TestGetWithoutRowReadsPaymentEvidence(t *testing.T) {
+	for _, method := range []string{MethodPayment, MethodPaidTier} {
+		svc, mock := newService(t)
+		mock.ExpectQuery(`FROM purser.tenant_verifications`).WithArgs(tenant).WillReturnError(sql.ErrNoRows)
+		mock.ExpectQuery(`SELECT purser\.tenant_verification_evidence\(`).WithArgs(tenant).
+			WillReturnRows(sqlmock.NewRows([]string{"method"}).AddRow(method))
+		state, err := svc.Get(context.Background(), tenant, false)
+		if err != nil || !state.Verified || state.Method != method {
+			t.Fatalf("state = %+v, %v; want verified by %s", state, err, method)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// An explicit unverified row wins over payment evidence: an operator unverify
+// holds a paying tenant unverified, and the evidence is not consulted.
+func TestGetExplicitUnverifiedRowWinsOverEvidence(t *testing.T) {
+	svc, mock := newService(t)
+	mock.ExpectQuery(`FROM purser.tenant_verifications`).WithArgs(tenant).WillReturnRows(sqlmock.NewRows([]string{
+		"tenant_id", "status", "method", "verified_at", "card_brand", "card_last4", "operator_hold", "last_refusal", "last_refusal_at", "updated_at",
+	}).AddRow(tenant, "unverified", MethodOperator, nil, "", "", true, "", nil, time.Now()))
+	state, err := svc.Get(context.Background(), tenant, false)
+	if err != nil || state.Verified || !state.OperatorHold {
+		t.Fatalf("state = %+v, %v; want held unverified", state, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 

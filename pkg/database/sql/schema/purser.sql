@@ -4900,9 +4900,11 @@ ALTER TABLE purser.invoice_email_outbox
 ALTER TABLE purser.provider_webhook_inbox
     ADD COLUMN IF NOT EXISTS leased_until TIMESTAMPTZ;
 
--- Tenant trust level. A tenant without a row is unverified: it may ingest and
--- preview its own streams, and the media plane refuses public playback,
--- restreaming and pull sources for it. A tenant becomes verified by a card
+-- Tenant trust level. A tenant without a row reads the trust level its payment
+-- evidence gives it (purser.tenant_verification_evidence): verified with a paid
+-- tier or a successful payment, and otherwise unverified. An unverified tenant
+-- may ingest and preview its own streams, and the media plane refuses public
+-- playback, restreaming and pull sources for it. A tenant becomes verified by a card
 -- saved through Stripe card verification, by any successful payment (card,
 -- wallet or crypto deposit, x402 top-up, a confirmed invoice payment), by a
 -- paid tier, or by an operator. operator_hold is set when an operator
@@ -5024,3 +5026,28 @@ $$;
 CREATE OR REPLACE TRIGGER trg_paid_tier_verifies_tenant
     AFTER INSERT OR UPDATE OF tier_id, status ON purser.tenant_subscriptions
     FOR EACH ROW EXECUTE FUNCTION purser.verify_tenant_from_paid_tier();
+
+-- The payment evidence that verifies a tenant: 'paid_tier' for a subscription
+-- on a tier other than Free that is not cancelled, 'payment' for a settled
+-- top-up or a confirmed invoice payment, and '' for none. The classification
+-- data migration verifies existing tenants by it, and every trust-level read
+-- answers it for a tenant without a verification row, so a paying tenant reads
+-- verified before its row is written. A row, once written, always wins.
+CREATE OR REPLACE FUNCTION purser.tenant_verification_evidence(p_tenant_id UUID)
+RETURNS TEXT LANGUAGE sql STABLE AS $$
+    SELECT CASE
+        WHEN EXISTS (
+            SELECT 1 FROM purser.tenant_subscriptions ts
+            JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
+            WHERE ts.tenant_id = p_tenant_id AND ts.status <> 'cancelled' AND bt.tier_name <> 'free'
+        ) THEN 'paid_tier'
+        WHEN EXISTS (
+            SELECT 1 FROM purser.balance_transactions tx
+            WHERE tx.tenant_id = p_tenant_id AND tx.transaction_type = 'topup' AND tx.amount_cents > 0
+        ) OR EXISTS (
+            SELECT 1 FROM purser.billing_payments bp
+            WHERE bp.tenant_id = p_tenant_id AND bp.status = 'confirmed'
+        ) THEN 'payment'
+        ELSE ''
+    END
+$$;

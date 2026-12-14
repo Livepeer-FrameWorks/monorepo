@@ -185,9 +185,11 @@ SELECT
      WHERE grant_deadline.subscription_id = ts.id
        AND (grant_deadline.assigned_tier_id IS NOT NULL OR grant_deadline.expires_at > NOW())) AS grant_expires_at,
     pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until,
-    EXISTS (
-        SELECT 1 FROM purser.tenant_verifications tv
-        WHERE tv.tenant_id = ts.tenant_id AND tv.status = 'verified'
+    -- The verification row decides, an operator unverify included; a tenant
+    -- without one reads the payment evidence the classification verifies by.
+    COALESCE(
+        (SELECT tv.status = 'verified' FROM purser.tenant_verifications tv WHERE tv.tenant_id = ts.tenant_id),
+        purser.tenant_verification_evidence(ts.tenant_id) <> ''
     )::boolean AS account_verified
 FROM purser.tenant_subscriptions ts
 JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
@@ -360,9 +362,11 @@ SELECT
      WHERE grant_deadline.subscription_id = ts.id
        AND (grant_deadline.assigned_tier_id IS NOT NULL OR grant_deadline.expires_at > NOW())) AS grant_expires_at,
     pb.grace_ends_at, COALESCE(pb.grace_credit_cents,0)::bigint AS grace_credit_cents, pb.free_recovery_until,
-    EXISTS (
-        SELECT 1 FROM purser.tenant_verifications tv
-        WHERE tv.tenant_id = ts.tenant_id AND tv.status = 'verified'
+    -- The verification row decides, an operator unverify included; a tenant
+    -- without one reads the payment evidence the classification verifies by.
+    COALESCE(
+        (SELECT tv.status = 'verified' FROM purser.tenant_verifications tv WHERE tv.tenant_id = ts.tenant_id),
+        purser.tenant_verification_evidence(ts.tenant_id) <> ''
     )::boolean AS account_verified
 FROM purser.tenant_subscriptions ts
 JOIN purser.billing_tiers bt ON bt.id = ts.tier_id

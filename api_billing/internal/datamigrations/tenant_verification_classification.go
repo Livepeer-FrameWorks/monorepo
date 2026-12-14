@@ -34,24 +34,17 @@ type tenantVerificationCheckpoint struct {
 }
 
 // tenantVerificationEvidenceSQL lists a batch of tenants after a cursor with
-// the method their payment evidence verifies them by, or an empty string for none. The
-// inventory spans tenants because classification is per tenant; every write
-// below names one tenant.
+// the method their payment evidence verifies them by, or an empty string for
+// none. purser.tenant_verification_evidence is the predicate the billing reads
+// answer for a tenant without a row, so a tenant reads the same trust level
+// before and after this migration writes its row. The inventory spans tenants
+// because classification is per tenant; every write below names one tenant.
 const tenantVerificationEvidenceSQL = `WITH batch AS (
  SELECT DISTINCT tenant_id FROM purser.tenant_subscriptions
  WHERE ($1::text = '' OR tenant_id > $1::text::uuid)
  ORDER BY tenant_id LIMIT $2
 )
-SELECT b.tenant_id::text,
- CASE
-  WHEN EXISTS (SELECT 1 FROM purser.tenant_subscriptions ts JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
-               WHERE ts.tenant_id = b.tenant_id AND ts.status <> 'cancelled' AND bt.tier_name <> 'free') THEN 'paid_tier'
-  WHEN EXISTS (SELECT 1 FROM purser.balance_transactions tx
-               WHERE tx.tenant_id = b.tenant_id AND tx.transaction_type = 'topup' AND tx.amount_cents > 0)
-    OR EXISTS (SELECT 1 FROM purser.billing_payments bp
-               WHERE bp.tenant_id = b.tenant_id AND bp.status = 'confirmed') THEN 'payment'
-  ELSE ''
- END
+SELECT b.tenant_id::text, purser.tenant_verification_evidence(b.tenant_id)
 FROM batch b ORDER BY b.tenant_id`
 
 func runTenantVerificationClassification(ctx context.Context, db datamigrate.DB, opts datamigrate.RunOptions) (datamigrate.Progress, error) {

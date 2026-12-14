@@ -5,11 +5,25 @@ SELECT tenant_id::text AS tenant_id, status, COALESCE(method, '')::text AS metho
 FROM purser.tenant_verifications
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid;
 
+-- name: GetTenantVerificationEvidence :one
+-- The verification method a tenant without a row reads by, or an empty
+-- string for none.
+SELECT purser.tenant_verification_evidence(sqlc.arg(tenant_id)::text::uuid)::text AS method;
+
 -- name: LockTenantVerification :one
--- Serializes the verification decisions of one tenant. The row is created
--- unverified when the tenant has none yet.
-INSERT INTO purser.tenant_verifications (tenant_id)
-VALUES (sqlc.arg(tenant_id)::text::uuid)
+-- Serializes the verification decisions of one tenant. A tenant without a row
+-- gets one carrying the trust level the billing reads already answer for it:
+-- verified by its payment evidence, or unverified without any. Creating the
+-- row changes no tenant's trust level, so it is not audited.
+INSERT INTO purser.tenant_verifications (tenant_id, status, method, verified_at)
+SELECT evidence.tenant_id,
+       CASE WHEN evidence.method = '' THEN 'unverified' ELSE 'verified' END,
+       NULLIF(evidence.method, ''),
+       CASE WHEN evidence.method = '' THEN NULL ELSE NOW() END
+FROM (
+    SELECT sqlc.arg(tenant_id)::text::uuid AS tenant_id,
+           purser.tenant_verification_evidence(sqlc.arg(tenant_id)::text::uuid) AS method
+) evidence
 ON CONFLICT (tenant_id) DO UPDATE SET updated_at = purser.tenant_verifications.updated_at
 RETURNING status, operator_hold, COALESCE(card_fingerprint, '')::text AS card_fingerprint;
 
@@ -88,16 +102,19 @@ LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = ts.tenant_id
 WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
   AND ts.created_at > NOW() - INTERVAL '14 days'
   AND ts.status <> 'cancelled'
-  AND (tv.tenant_id IS NULL OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
+  AND ((tv.tenant_id IS NULL AND purser.tenant_verification_evidence(ts.tenant_id) = '')
+       OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
   AND EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = ts.tenant_id)
 ORDER BY ts.created_at ASC, ts.tenant_id ASC
 LIMIT 50;
 
 -- name: ClaimVerificationReminder :execrows
 -- Claims the tenant's one reminder before it is sent, so a crash never sends
--- it twice.
+-- it twice. A tenant without a row is claimed only without payment evidence,
+-- so the claim never writes an unverified row for a paying tenant.
 INSERT INTO purser.tenant_verifications (tenant_id, reminder_sent_at)
-VALUES (sqlc.arg(tenant_id)::uuid, NOW())
+SELECT sqlc.arg(tenant_id)::uuid, NOW()
+WHERE purser.tenant_verification_evidence(sqlc.arg(tenant_id)::uuid) = ''
 ON CONFLICT (tenant_id) DO UPDATE
 SET reminder_sent_at = NOW(), updated_at = NOW()
 WHERE purser.tenant_verifications.tenant_id = sqlc.arg(tenant_id)::uuid

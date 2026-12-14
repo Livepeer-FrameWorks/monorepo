@@ -45,7 +45,8 @@ func (q *Queries) CardFingerprintVerifiesAnotherFreeTenant(ctx context.Context, 
 
 const claimVerificationReminder = `-- name: ClaimVerificationReminder :execrows
 INSERT INTO purser.tenant_verifications (tenant_id, reminder_sent_at)
-VALUES ($1::uuid, NOW())
+SELECT $1::uuid, NOW()
+WHERE purser.tenant_verification_evidence($1::uuid) = ''
 ON CONFLICT (tenant_id) DO UPDATE
 SET reminder_sent_at = NOW(), updated_at = NOW()
 WHERE purser.tenant_verifications.tenant_id = $1::uuid
@@ -55,7 +56,8 @@ WHERE purser.tenant_verifications.tenant_id = $1::uuid
 `
 
 // Claims the tenant's one reminder before it is sent, so a crash never sends
-// it twice.
+// it twice. A tenant without a row is claimed only without payment evidence,
+// so the claim never writes an unverified row for a paying tenant.
 func (q *Queries) ClaimVerificationReminder(ctx context.Context, tenantID uuid.UUID) (int64, error) {
 	result, err := q.db.ExecContext(ctx, claimVerificationReminder, tenantID)
 	if err != nil {
@@ -110,6 +112,19 @@ func (q *Queries) GetTenantVerification(ctx context.Context, tenantID string) (G
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getTenantVerificationEvidence = `-- name: GetTenantVerificationEvidence :one
+SELECT purser.tenant_verification_evidence($1::text::uuid)::text AS method
+`
+
+// The verification method a tenant without a row reads by, or an empty
+// string for none.
+func (q *Queries) GetTenantVerificationEvidence(ctx context.Context, tenantID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getTenantVerificationEvidence, tenantID)
+	var method string
+	err := row.Scan(&method)
+	return method, err
 }
 
 const insertTenantVerificationEvent = `-- name: InsertTenantVerificationEvent :exec
@@ -240,7 +255,8 @@ LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = ts.tenant_id
 WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
   AND ts.created_at > NOW() - INTERVAL '14 days'
   AND ts.status <> 'cancelled'
-  AND (tv.tenant_id IS NULL OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
+  AND ((tv.tenant_id IS NULL AND purser.tenant_verification_evidence(ts.tenant_id) = '')
+       OR (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold))
   AND EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = ts.tenant_id)
 ORDER BY ts.created_at ASC, ts.tenant_id ASC
 LIMIT 50
@@ -285,8 +301,15 @@ func (q *Queries) LockCardFingerprintClaim(ctx context.Context, cardFingerprint 
 }
 
 const lockTenantVerification = `-- name: LockTenantVerification :one
-INSERT INTO purser.tenant_verifications (tenant_id)
-VALUES ($1::text::uuid)
+INSERT INTO purser.tenant_verifications (tenant_id, status, method, verified_at)
+SELECT evidence.tenant_id,
+       CASE WHEN evidence.method = '' THEN 'unverified' ELSE 'verified' END,
+       NULLIF(evidence.method, ''),
+       CASE WHEN evidence.method = '' THEN NULL ELSE NOW() END
+FROM (
+    SELECT $1::text::uuid AS tenant_id,
+           purser.tenant_verification_evidence($1::text::uuid) AS method
+) evidence
 ON CONFLICT (tenant_id) DO UPDATE SET updated_at = purser.tenant_verifications.updated_at
 RETURNING status, operator_hold, COALESCE(card_fingerprint, '')::text AS card_fingerprint
 `
@@ -297,8 +320,10 @@ type LockTenantVerificationRow struct {
 	CardFingerprint string `db:"card_fingerprint" json:"card_fingerprint"`
 }
 
-// Serializes the verification decisions of one tenant. The row is created
-// unverified when the tenant has none yet.
+// Serializes the verification decisions of one tenant. A tenant without a row
+// gets one carrying the trust level the billing reads already answer for it:
+// verified by its payment evidence, or unverified without any. Creating the
+// row changes no tenant's trust level, so it is not audited.
 func (q *Queries) LockTenantVerification(ctx context.Context, tenantID string) (LockTenantVerificationRow, error) {
 	row := q.db.QueryRowContext(ctx, lockTenantVerification, tenantID)
 	var i LockTenantVerificationRow

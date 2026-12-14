@@ -3,6 +3,7 @@ package datamigrations
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -38,6 +39,20 @@ func TestTenantVerificationClassificationVerifiesEvidenceAndRefreshesTheRest(t *
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The classification reads each tenant's evidence from the database function
+// the billing reads fall back to for a tenant without a row, and defines no
+// predicate of its own, so the two cannot disagree on who is verified.
+func TestTenantVerificationClassificationUsesSharedEvidenceFunction(t *testing.T) {
+	if !strings.Contains(tenantVerificationEvidenceSQL, "purser.tenant_verification_evidence(b.tenant_id)") {
+		t.Fatal("classification does not read purser.tenant_verification_evidence")
+	}
+	for _, inline := range []string{"billing_payments", "balance_transactions", "billing_tiers"} {
+		if strings.Contains(tenantVerificationEvidenceSQL, inline) {
+			t.Fatalf("classification inlines its own evidence predicate over %s", inline)
+		}
 	}
 }
 

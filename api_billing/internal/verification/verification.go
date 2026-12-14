@@ -183,13 +183,19 @@ func New(db *sql.DB, cards Blocklist, extra ...FingerprintChecker) *Service {
 	return &Service{DB: db, Checker: checkers}
 }
 
-// Get returns the tenant's trust level. A tenant without a row is unverified.
+// Get returns the tenant's trust level. A tenant without a row reads the
+// trust level its payment evidence gives it, as the billing reads do.
 func (s *Service) Get(ctx context.Context, tenantID string, includeHistory bool) (State, error) {
 	state := State{TenantID: tenantID}
 	queries := purserdb.New(s.DB)
 	row, err := queries.GetTenantVerification(ctx, tenantID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
+		method, evidenceErr := queries.GetTenantVerificationEvidence(ctx, tenantID)
+		if evidenceErr != nil {
+			return State{}, fmt.Errorf("read tenant payment evidence: %w", evidenceErr)
+		}
+		state.Verified, state.Method = method != "", method
 	case err != nil:
 		return State{}, fmt.Errorf("read tenant verification: %w", err)
 	default:
