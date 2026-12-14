@@ -3090,7 +3090,7 @@ func (dm *DVRManager) GetActiveJobs() map[string]string {
 // pass could not settle, or every segment when the control stream is down, is
 // left to syncStoppedRecording.
 func (dm *DVRManager) syncNewSegments(job *DVRJob) {
-	if !dm.syncPlaylistSegments(job, true) || job.hasUnsyncedSegments() {
+	if !dm.syncPlaylistSegments(job, true, true) || job.hasUnsyncedSegments() {
 		dm.startStoppedRecordingSync(job)
 	}
 }
@@ -3141,7 +3141,7 @@ func (dm *DVRManager) syncStoppedRecording(job *DVRJob, every time.Duration) {
 			return
 		case <-ticker.C:
 		}
-		if dm.syncPlaylistSegments(job, false) && !job.hasUnsyncedSegments() {
+		if dm.syncPlaylistSegments(job, false, true) && !job.hasUnsyncedSegments() {
 			job.Logger.WithField("dvr_hash", job.DVRHash).Info("Stopped DVR recording has no unsynced segment left")
 			return
 		}
@@ -3172,7 +3172,7 @@ func (job *DVRJob) hasUnsyncedSegments() bool {
 // a segment whose record or upload is still running and a segment inside the
 // retry delay a failed attempt set.
 func (dm *DVRManager) syncNewSegmentsOnTick(job *DVRJob) {
-	dm.syncPlaylistSegments(job, false)
+	dm.syncPlaylistSegments(job, false, false)
 }
 
 // Retry delays of the periodic pass after a failed record or upload, and how long a final pass waits for an attempt
@@ -3268,11 +3268,13 @@ const (
 	segmentSyncUploaded
 	segmentSyncNoClock
 	segmentSyncFailed
+	segmentSyncReportedMissing
 )
 
-// syncPlaylistSegments offers every playlist segment that is not synced to the ledger. It returns false when the
-// control stream is down and nothing was offered.
-func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final bool) bool {
+// syncPlaylistSegments offers every playlist segment that is not synced to the ledger. writerEnded is set once Mist
+// no longer writes the recording on this node. It returns false when the control stream is down and nothing was
+// offered.
+func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final, writerEnded bool) bool {
 	if !IsConnected() {
 		return false
 	}
@@ -3290,7 +3292,9 @@ func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final bool) bool {
 	segmentsDir := filepath.Join(job.OutputDir, "segments")
 	var newCount int
 	var skippedNoClock int
-	for _, seg := range dvrPlaylistClocks(parsed) {
+	var reportedMissing int
+	clocks := dvrPlaylistClocks(parsed)
+	for i, seg := range clocks {
 		claimed, running := dm.claimSegmentSync(job, seg.name, !final)
 		if !claimed && running != nil && final {
 			timer := time.NewTimer(segmentSyncFinalWait)
@@ -3304,14 +3308,26 @@ func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final bool) bool {
 		if !claimed {
 			continue
 		}
-		result := dm.reconcileSegment(job, seg, segmentsDir)
+		// Mist lists an entry once its file is complete and never deletes it (nounlink). Helmsman deletes only files
+		// whose segment is in storage; a report for one of those changes nothing in Foghorn's ledger. Any other
+		// listed entry without its file is lost. The newest entry is left alone while the writer still runs.
+		missingIsLoss := writerEnded || i < len(clocks)-1
+		result := dm.reconcileSegment(job, seg, segmentsDir, missingIsLoss)
 		dm.finishSegmentSync(job, seg.name, result == segmentSyncFailed)
 		switch result {
 		case segmentSyncUploaded:
 			newCount++
 		case segmentSyncNoClock:
 			skippedNoClock++
+		case segmentSyncReportedMissing:
+			reportedMissing++
 		}
+	}
+	if reportedMissing > 0 {
+		job.Logger.WithFields(logging.Fields{
+			"missing":  reportedMissing,
+			"dvr_hash": job.DVRHash,
+		}).Warn("Reported DVR segments missing from disk before they reached storage")
 	}
 
 	if newCount > 0 {
@@ -3329,17 +3345,28 @@ func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final bool) bool {
 	return true
 }
 
-// reconcileSegment offers one playlist segment to the ledger and uploads it when Foghorn hands out a URL. The
-// caller holds the segment's claim.
-func (dm *DVRManager) reconcileSegment(job *DVRJob, seg dvrSegmentClock, segmentsDir string) segmentSyncResult {
+// reconcileSegment offers one playlist segment to the ledger and uploads it when Foghorn hands out a URL. A
+// segment whose file is gone is reported missing when missingIsLoss holds: the report is Foghorn's proof that the
+// segment can no longer reach storage. The caller holds the segment's claim.
+func (dm *DVRManager) reconcileSegment(job *DVRJob, seg dvrSegmentClock, segmentsDir string, missingIsLoss bool) segmentSyncResult {
 	durationMs := seg.durationMs
 	mediaStartMs := seg.startMs
 	segPath := filepath.Join(segmentsDir, seg.name)
 	info, err := os.Stat(segPath)
 	if err != nil {
-		// Segment file is gone (evicted) or not yet present. Don't
-		// fabricate a ledger row.
-		return segmentSyncSkipped
+		if !os.IsNotExist(err) || !missingIsLoss {
+			return segmentSyncSkipped
+		}
+		if dropErr := SendDVRSegmentDropped(job.DVRHash, seg.name, "missing_pre_upload", "",
+			mediaStartMs, mediaStartMs+durationMs, durationMs, 0, false); dropErr != nil && !durableControlWasPersisted(dropErr) {
+			job.Logger.WithError(dropErr).WithField("segment", seg.name).Warn("Reconciliation: missing-segment report failed")
+			return segmentSyncFailed
+		}
+		job.syncMutex.Lock()
+		job.SyncedSegments[seg.name] = true
+		delete(job.UnmarkedSegments, seg.name)
+		job.syncMutex.Unlock()
+		return segmentSyncReportedMissing
 	}
 	if mediaStartMs <= 0 {
 		return segmentSyncNoClock
