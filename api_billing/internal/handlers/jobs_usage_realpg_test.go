@@ -42,7 +42,10 @@ func startPurserUsageRealPG(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("postgres", fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port))
+	// lock_timeout turns a lock wait the server cannot see as a deadlock, such as
+	// a test goroutine waiting on a transaction it holds itself, into a statement
+	// error naming the lock instead of a hang until the go test timeout.
+	db, err := sql.Open("postgres", fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable&lock_timeout=60s", port))
 	if err != nil {
 		t.Fatalf("sql.Open: %v", err)
 	}
