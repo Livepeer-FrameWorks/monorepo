@@ -43,27 +43,11 @@ const (
 	chapterFinalizationMaxAttempts      = 5
 	chapterFinalizationMinTimeout       = 30 * time.Minute
 	chapterFinalizationMaxTimeout       = 24 * time.Hour
-	// chapterFinalizeAbandonNodeGrace bounds the wait for a dead
-	// recording origin to come back with pending-local-only
-	// segments. Past this, the pending segments are presumed lost
-	// and the chapter terminal-fails as failed_source_missing —
-	// without this bound an origin loss would wedge the chapter
-	// forever (queue keeps returning nil because the queue can't
-	// dispatch without local-segment access from the origin).
-	chapterFinalizeAbandonNodeGrace = 4 * time.Hour
-	chapterRecoveryURLTTL           = 6 * time.Hour
+	chapterRecoveryURLTTL               = 6 * time.Hour
 	// chapterLedgerSettleMaxWait bounds how long past its end a chapter of a
 	// still-recording DVR waits for the ledger to cover its range. A hole that
 	// outlasts it is a real media gap, finalized with has_gaps.
 	chapterLedgerSettleMaxWait = 5 * time.Minute
-	// chapterUploadHealMaxWait bounds how long past its end a chapter waits
-	// for segments FinalizeDVR recorded lost because their upload had not
-	// finished, while their recording node is alive. That node keeps
-	// offering a stopped recording's unsynced segments every 10 s, and an
-	// offer heals the row, so a file still on its disk normally returns
-	// within minutes. It is the bound the queue already gives a gone
-	// origin's pending segments.
-	chapterUploadHealMaxWait = chapterFinalizeAbandonNodeGrace
 )
 
 type ChapterFinalizationQueueConfig struct {
@@ -264,24 +248,25 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 	if err != nil {
 		return fmt.Errorf("list source segments: %w", err)
 	}
-	// A segment FinalizeDVR recorded lost because its upload had not finished
-	// usually still sits on the recording node, which offers it again and so
-	// heals the row to 'pending', a local source for the remux. Dispatching
-	// first would trim it from the chapter's tail while its bytes still exist.
-	if hasUnuploadedLostSegment(segments) && nodeAlive(parent.recordingNode) {
-		if time.Since(time.UnixMilli(c.EndMs)) < chapterUploadHealMaxWait {
-			q.logger.WithFields(logging.Fields{
-				"chapter_id":     c.ChapterID,
-				"dvr_hash":       c.ArtifactHash,
-				"recording_node": parent.recordingNode,
-			}).Debug("Chapter finalize: awaiting segments the recording node has not uploaded yet")
-			return nil
+	// The recording origin is the preferred target: its local TS files avoid
+	// the S3 recovery fetch, and only it can read a segment not yet in
+	// storage. A stale artifact_nodes row pointing at a dead node must not
+	// let dispatch repeatedly hit a node that can't process the job, so the
+	// origin counts only while alive and processing-capable.
+	originUsable := parent.recordingNode != "" && nodeAliveAndProcessingCapable(parent.recordingNode)
+	// A segment no node can provide yet is awaited, not lost, until there is
+	// proof it can no longer arrive. Settle that proof first so a segment
+	// that is gone for good does not stay awaited.
+	if hasAwaitedSegment(segments, originUsable) {
+		settled, settleErr := settleAwaitedSegments(ctx, q.logger, c.ArtifactHash, parent.recordingNode, parent.retentionUntil)
+		if settleErr != nil {
+			return settleErr
 		}
-		q.logger.WithFields(logging.Fields{
-			"chapter_id": c.ChapterID,
-			"dvr_hash":   c.ArtifactHash,
-			"wait":       chapterUploadHealMaxWait.String(),
-		}).Warn("Chapter finalize: segments recorded lost before upload did not return within the wait; finalizing without them, the chapter records has_gaps and reclaim keeps them")
+		if settled {
+			if segments, err = control.ListDVRSegmentsOwnedByChapter(ctx, c.ArtifactHash, c.StartMs, c.EndMs); err != nil {
+				return fmt.Errorf("list source segments: %w", err)
+			}
+		}
 	}
 	if len(segments) == 0 {
 		// A stopped recording's chapter with no segment at or after its start
@@ -305,7 +290,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 			control.ChapterStateFailedSourceMissing,
 			"chapter range has no segments", c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}
-	refs, missing, trimmedTail, refErr := q.buildSegmentRefs(parent.tenantID, parent.streamInternalName, c.ArtifactHash, segments)
+	refs, omitted, missing, refErr := q.buildSegmentRefs(segments, originUsable)
 	if refErr != nil {
 		return fmt.Errorf("build segment refs: %w", refErr)
 	}
@@ -315,65 +300,40 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 			fmt.Sprintf("%d source segments missing from both local and recovery freeze", missing), c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}
 	if len(refs) == 0 {
+		if hasAwaitedSegment(segments, originUsable) {
+			// Nothing of the chapter is playable yet and its segments can
+			// still arrive; the arrival or proof of their loss decides.
+			q.logger.WithFields(logging.Fields{
+				"chapter_id":     c.ChapterID,
+				"dvr_hash":       c.ArtifactHash,
+				"recording_node": parent.recordingNode,
+			}).Debug("Chapter finalize: no segment of the chapter is in storage yet; awaiting them")
+			return nil
+		}
 		return q.markChapterFailed(ctx, c,
 			control.ChapterStateFailedSourceMissing,
 			"chapter range has no usable source segments", c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}
-	if trimmedTail > 0 {
+	if len(omitted) > 0 {
+		// Replay must not wait on segments that may take arbitrarily long to
+		// arrive. The chapter finalizes now with has_gaps; one of these that
+		// reaches storage later finalizes it again (RefinalizeChaptersForStoredSegments),
+		// and reclaim keeps them meanwhile.
 		q.logger.WithFields(logging.Fields{
 			"chapter_id":       c.ChapterID,
 			"dvr_hash":         c.ArtifactHash,
-			"trimmed_segments": trimmedTail,
-		}).Warn("Chapter finalize: trimming lost tail segments from terminal chapter")
+			"omitted_segments": len(omitted),
+		}).Info("Chapter finalize: finalizing without segments that are not in storage; the chapter records has_gaps")
 	}
 
-	// Pick the dispatch target. The recording origin is preferred —
-	// local TS files avoid the S3 recovery fetch — but the chapter
-	// must still finalize if the origin is gone OR offline. A stale
-	// artifact_nodes row pointing at a dead node would otherwise let
-	// dispatch repeatedly hit a node that can't process the job. We
-	// check node liveness + processing capability before treating
-	// parent.recordingNode as authoritative; fall through to the
-	// alternate-node path when the origin is unavailable.
 	targetNode := parent.recordingNode
-	if targetNode != "" && !nodeAliveAndProcessingCapable(targetNode) {
-		q.logger.WithFields(logging.Fields{
-			"chapter_id":     c.ChapterID,
-			"dvr_hash":       c.ArtifactHash,
-			"recording_node": targetNode,
-		}).Info("Chapter finalize: recording origin offline/non-processing; falling back to alternate node via S3 recovery")
-		targetNode = ""
-	}
-	if targetNode == "" {
-		if pendingLocalOnly(refs) {
-			// Some segments are pending-local-only on the (gone)
-			// recording node. Defer — Mist on another node can't read
-			// them without the S3 freeze, and we don't promote
-			// pending → lost_local from here. But the wait is bounded:
-			// once the chapter has been frozen-eligible (boundary
-			// past) for the abandoned-node grace period, the pending
-			// segments are presumed lost (the dead origin will never
-			// finish their uploads) and we terminal-fail the chapter
-			// so reclaim/playback callers don't wedge forever.
-			eligibleSinceMs := c.EndMs
-			if eligibleSinceMs <= 0 || c.CreatedAt.UnixMilli() > eligibleSinceMs {
-				eligibleSinceMs = c.CreatedAt.UnixMilli()
-			}
-			if time.Since(time.UnixMilli(eligibleSinceMs)) >= chapterFinalizeAbandonNodeGrace {
-				q.logger.WithFields(logging.Fields{
-					"chapter_id":    c.ChapterID,
-					"dvr_hash":      c.ArtifactHash,
-					"grace_minutes": int(chapterFinalizeAbandonNodeGrace.Minutes()),
-				}).Warn("Chapter finalize: origin gone past grace with pending-local segments; classifying chapter as failed_source_missing")
-				return q.markChapterFailed(ctx, c,
-					control.ChapterStateFailedSourceMissing,
-					"recording origin unavailable past grace with pending source segments", c.FinalizeNodeID.String, c.FinalizeAttempts)
-			}
+	if !originUsable {
+		if targetNode != "" {
 			q.logger.WithFields(logging.Fields{
-				"chapter_id": c.ChapterID,
-				"dvr_hash":   c.ArtifactHash,
-			}).Debug("Chapter finalize: recording origin gone and some segments are pending-local-only; awaiting next tick")
-			return nil
+				"chapter_id":     c.ChapterID,
+				"dvr_hash":       c.ArtifactHash,
+				"recording_node": targetNode,
+			}).Info("Chapter finalize: recording origin offline/non-processing; falling back to alternate node via S3 recovery")
 		}
 		// Thread the DVR's tenant so the alternate node is entitled for it: chapter finalization for tenant
 		// A's recording must not land on a cluster not entitled to A (nil tenant would drop the gate).
@@ -453,7 +413,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 
 	// MarkChapterFinalizing transitions the chapter AND enqueues the PROCESSING lifecycle in one
 	// transaction (durable, atomic) — no separate fire-and-forget emit here.
-	attempt, ok, err := control.MarkChapterFinalizing(ctx, c.ChapterID, playbackHash, parent.tenantID, targetNode, processesJSON, refsMaxSequence(refs), chapterFinalizationDeadline(c))
+	attempt, ok, err := control.MarkChapterFinalizing(ctx, c.ChapterID, playbackHash, parent.tenantID, targetNode, processesJSON, refsMaxSequence(refs), omitted, chapterFinalizationDeadline(c))
 	if err != nil {
 		return err
 	}
@@ -565,9 +525,16 @@ func (q *ChapterFinalizationQueue) readParentDVR(ctx context.Context, dvrHash st
 	return p, nil
 }
 
-func (q *ChapterFinalizationQueue) buildSegmentRefs(_ /*tenantID*/, _ /*streamInternalName*/, _ /*dvrHash*/ string, rows []control.DVRSegmentRow) ([]*ipcpb.DVRChapterSegmentRef, int, int, error) {
-	rows, trimmedTail := trimLostLocalTailSegments(rows)
+// buildSegmentRefs turns the chapter's segments into the refs the finalize job
+// reads, and returns the ledger sequences of the segments it leaves out and
+// the count of reclaimed segments, which no source holds anymore.
+// A segment in storage is read from it; one only on the recording node is read
+// there when the job runs on that node (fromOrigin) and is left out otherwise;
+// a lost one is left out. Helmsman writes a left-out segment inside the chapter
+// as a recording gap.
+func (q *ChapterFinalizationQueue) buildSegmentRefs(rows []control.DVRSegmentRow, fromOrigin bool) ([]*ipcpb.DVRChapterSegmentRef, []int64, int, error) {
 	refs := make([]*ipcpb.DVRChapterSegmentRef, 0, len(rows))
+	var omitted []int64
 	missing := 0
 	for _, r := range rows {
 		// LocalPath is intentionally empty: Helmsman owns the on-disk
@@ -598,41 +565,40 @@ func (q *ChapterFinalizationQueue) buildSegmentRefs(_ /*tenantID*/, _ /*streamIn
 			// to 'closed' for retry.
 			url, err := presignArtifactGET(context.Background(), r.S3Key)
 			if err != nil {
-				return nil, 0, 0, fmt.Errorf("presign recovery URL for segment %s: %w", r.SegmentName, err)
+				return nil, nil, 0, fmt.Errorf("presign recovery URL for segment %s: %w", r.SegmentName, err)
 			}
 			ref.PresignedRecoveryUrl = url
-		case "pending":
+		case "pending", "failed_upload":
+			if !fromOrigin {
+				omitted = append(omitted, r.Sequence)
+				continue
+			}
 			// Local-only; Helmsman resolves from its DVR job state.
 		case "lost_local":
-			// Object is gone locally; recovery depends entirely on S3.
-			// Presign failure for a lost_local row that *should* still
-			// be on S3 (was_uploaded=true) is transient — fail-retryable.
-			// A truly absent S3 object surfaces from the GET later.
-			if r.S3Key == "" {
-				missing++
-				break
-			}
-			url, err := presignArtifactGET(context.Background(), r.S3Key)
-			if err != nil {
-				return nil, 0, 0, fmt.Errorf("presign recovery URL for lost segment %s: %w", r.SegmentName, err)
-			}
-			ref.PresignedRecoveryUrl = url
+			// Never uploaded: no node and no object holds it, or only a
+			// node that has not offered it again yet.
+			omitted = append(omitted, r.Sequence)
+			continue
 		case "reclaimed":
 			missing++
 		}
 		refs = append(refs, ref)
 	}
-	return refs, missing, trimmedTail, nil
+	return refs, omitted, missing, nil
 }
 
-// hasUnuploadedLostSegment reports whether a row is one FinalizeDVR recorded
-// lost because its upload had not finished, as opposed to a file the node
-// reported gone.
-func hasUnuploadedLostSegment(rows []control.DVRSegmentRow) bool {
+// hasAwaitedSegment reports whether one of the chapter's segments has not
+// reached storage and may still arrive. A pending segment the job can read on
+// the recording origin (fromOrigin) is a source, not awaited.
+func hasAwaitedSegment(rows []control.DVRSegmentRow, fromOrigin bool) bool {
 	for _, r := range rows {
-		if r.Status == "lost_local" && r.DropReason.String == control.DVRSegmentDropUploadUnfinished {
-			return true
+		if !control.IsAwaitedDVRSegment(r.Status, r.DropReason.String) {
+			continue
 		}
+		if fromOrigin && (r.Status == "pending" || r.Status == "failed_upload") {
+			continue
+		}
+		return true
 	}
 	return false
 }
@@ -646,14 +612,6 @@ func refsMaxSequence(refs []*ipcpb.DVRChapterSegmentRef) int64 {
 		highest = max(highest, r.GetSequence())
 	}
 	return highest
-}
-
-func trimLostLocalTailSegments(rows []control.DVRSegmentRow) ([]control.DVRSegmentRow, int) {
-	end := len(rows)
-	for end > 0 && rows[end-1].Status == "lost_local" {
-		end--
-	}
-	return rows[:end], len(rows) - end
 }
 
 // mintChapterPlaybackID asks Commodore for the chapter's public
@@ -745,22 +703,6 @@ func nodeAliveAndProcessingCapable(nodeID string) bool {
 			return false
 		}
 		return true
-	}
-	return false
-}
-
-// pendingLocalOnly returns true when at least one segment ref has no
-// recovery URL and is not a Mist-side gap marker. When the recording
-// origin is gone, such a ref cannot be resolved on an alternate node;
-// the dispatch must defer until the origin comes back or the segment's
-// S3 freeze completes. uploaded/deleted_local rows always carry a
-// presigned recovery URL after buildSegmentRefs runs; pending rows
-// (still being uploaded) don't.
-func pendingLocalOnly(refs []*ipcpb.DVRChapterSegmentRef) bool {
-	for _, r := range refs {
-		if r.GetPresignedRecoveryUrl() == "" {
-			return true
-		}
 	}
 	return false
 }

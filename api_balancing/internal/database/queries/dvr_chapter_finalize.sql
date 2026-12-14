@@ -28,8 +28,15 @@ SET status = 'ready', format = 'mkv',
     tracks = CASE WHEN sqlc.arg(tracks_present)::boolean THEN sqlc.arg(tracks_json)::text::jsonb ELSE tracks END,
     duration_ms = CASE WHEN sqlc.arg(duration_ms)::bigint > 0 THEN sqlc.arg(duration_ms)::bigint ELSE duration_ms END,
     duration_seconds = CASE WHEN sqlc.arg(duration_ms)::bigint > 0 THEN (sqlc.arg(duration_ms)::bigint / 1000)::int ELSE duration_seconds END,
-    sync_status = 'pending', storage_location = 'local', updated_at = NOW()
-WHERE artifact_hash = sqlc.arg(artifact_hash) AND status = 'finalizing';
+    sync_status = 'pending', storage_location = 'local', updated_at = NOW(),
+    -- A chapter finalized again replaces its .mkv, so the stored .dtsh
+    -- indexes the previous version and is synced again from the new one.
+    dtsh_synced = CASE WHEN status = 'ready' THEN false ELSE dtsh_synced END,
+    dtsh_version = CASE WHEN status = 'ready' THEN NULL ELSE dtsh_version END,
+    dtsh_status = CASE WHEN status = 'ready' THEN NULL ELSE dtsh_status END,
+    dtsh_failure_count = CASE WHEN status = 'ready' THEN 0 ELSE dtsh_failure_count END,
+    active_dtsh_key = CASE WHEN status = 'ready' THEN NULL ELSE active_dtsh_key END
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND status IN ('finalizing', 'ready');
 
 -- name: SetChapterParentRecordingTracks :exec
 -- A recording has no media file of its own; its catalog tracks are those of
@@ -90,13 +97,15 @@ ON CONFLICT (artifact_hash) DO UPDATE SET
 -- name: GetChapterArtifactResolution :one
 SELECT origin_type, origin_id, tenant_id::text AS tenant_id,
        COALESCE(internal_name, '')::text AS internal_name,
-       (status NOT IN ('deleted', 'failed'))::boolean AS playable
+       (status NOT IN ('deleted', 'failed'))::boolean AS playable,
+       (status = 'ready')::boolean AS ready
 FROM foghorn.artifacts
 WHERE artifact_hash = $1;
 
 -- name: GetPlayableChapterArtifactResolution :one
 SELECT origin_type, origin_id, tenant_id::text AS tenant_id,
-       COALESCE(internal_name, '')::text AS internal_name
+       COALESCE(internal_name, '')::text AS internal_name,
+       (status = 'ready')::boolean AS ready
 FROM foghorn.artifacts
 WHERE artifact_hash = $1 AND status NOT IN ('deleted', 'failed');
 

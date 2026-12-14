@@ -323,9 +323,12 @@ func finalizeChapterArtifactTx(
 		if expectedAttempt <= 0 || locked.FinalizeAttempts != expectedAttempt {
 			return errChapterNotInFinalizing
 		}
-		if artifactStatus != "finalizing" {
+		// 'ready' is a chapter finalized again for segments that reached storage later; its
+		// previous version served playback during this attempt and is replaced now.
+		refinalized := artifactStatus == "ready"
+		if artifactStatus != "finalizing" && !refinalized {
 			// The allocated artifact is no longer awaiting finalization (deleted by a parent cascade,
-			// or already finalized/failed). Do NOT resurrect it — ignored no-op.
+			// or failed). Do NOT resurrect it — ignored no-op.
 			return errChapterNotInFinalizing
 		}
 		if parentStatus == "deleted" {
@@ -421,8 +424,9 @@ func finalizeChapterArtifactTx(
 		// recording.ready announces that the recording can be replayed, which
 		// is true once its first chapter is finalized. The parent lock taken
 		// above serializes chapter finalizes of one recording, so exactly one
-		// of them counts itself as the first.
-		if recording.ReplayableChapters == 1 {
+		// of them counts itself as the first. A chapter finalized again was
+		// replayable before, so it never announces it.
+		if recording.ReplayableChapters == 1 && !refinalized {
 			artifact := artifactoutbox.RecordingArtifact(recording.RecordingHash, recording.StreamID)
 			artifact.PlaybackId = recording.PlaybackID
 			ready := &publicv1.RecordingReady{
@@ -541,7 +545,7 @@ func resolveChapterArtifactContent(ctx context.Context, input string) *ContentRe
 	// surfaces a clean "content not found" up the resolver chain
 	// instead of routing viewers at an artifact whose .mkv is still
 	// in the remux job.
-	if !isPlayableChapterState(chapter.State) {
+	if !isPlayableChapter(chapter.State, row.Ready) {
 		return nil
 	}
 	// Parent DVR carries the playback policy; chapter inherits it.
@@ -604,7 +608,7 @@ func resolveChapterArtifactPlaybackResp(ctx context.Context, input string) (*com
 	if err != nil {
 		return nil, false
 	}
-	if !isPlayableChapterState(chapter.State) {
+	if !isPlayableChapter(chapter.State, row.Ready) {
 		return nil, false
 	}
 	parent, err := CommodoreClient.ResolveDVRHash(ctx, chapter.ArtifactHash)
@@ -694,17 +698,21 @@ func ResolveChapterArtifactByHash(ctx context.Context, artifactHash string) *Cha
 	}
 }
 
-// isPlayableChapterState gates resolver entries on a chapter's
-// readiness. playback_artifact_hash is allocated at finalize-dispatch
-// time so the row exists in 'finalizing', but the .mkv doesn't —
-// playback resolution must wait until the chapter reaches finalized
-// or beyond (frozen/reclaimed are stable; the artifact persists).
-func isPlayableChapterState(state string) bool {
+// isPlayableChapter gates resolver entries on a chapter's readiness.
+// playback_artifact_hash is allocated at finalize-dispatch time so the row
+// exists in 'finalizing', but the .mkv doesn't — playback resolution waits
+// until the chapter reaches finalized or beyond (frozen/reclaimed are stable;
+// the artifact persists). A chapter finalized again for segments that reached
+// storage later keeps its playback artifact 'ready' throughout, and that
+// previous version keeps serving until the new one replaces it.
+func isPlayableChapter(state string, artifactReady bool) bool {
 	switch state {
 	case ChapterStateFinalized, ChapterStateFrozen, ChapterStateReclaimed:
 		return true
-	default:
+	case ChapterStateOpen:
 		return false
+	default:
+		return artifactReady
 	}
 }
 

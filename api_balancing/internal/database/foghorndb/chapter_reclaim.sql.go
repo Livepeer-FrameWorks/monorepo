@@ -75,6 +75,7 @@ func (q *Queries) ListFinalizedChaptersMissingDTSH(ctx context.Context) ([]ListF
 const listReclaimableDVRSegments = `-- name: ListReclaimableDVRSegments :many
 SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
        s.media_start_ms, s.media_end_ms, s.created_at,
+       s.status, COALESCE(s.drop_reason, '')::text AS drop_reason,
        NOT EXISTS (
            SELECT 1 FROM foghorn.dvr_chapters AS c
            WHERE c.artifact_hash = s.artifact_hash
@@ -82,14 +83,17 @@ SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
              AND c.end_ms > s.media_start_ms
              AND c.state NOT IN ('frozen', 'reclaimed')
        )::boolean AS overlapping_chapters_done,
+       COALESCE(o.chapter_id, '')::text AS owner_chapter_id,
        COALESCE(o.state, '')::text AS owner_state,
        o.actual_media_start_ms AS owner_media_start_ms,
        o.actual_media_end_ms AS owner_media_end_ms,
        o.source_max_sequence AS owner_source_max_sequence,
+       COALESCE(o.source_omitted_sequences, '{}')::bigint[] AS owner_source_omitted_sequences,
        o.finalize_started_at AS owner_finalize_started_at
 FROM foghorn.dvr_segments AS s
 LEFT JOIN LATERAL (
-    SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence, c.finalize_started_at
+    SELECT c.chapter_id, c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence,
+           c.source_omitted_sequences, c.finalize_started_at
     FROM foghorn.dvr_chapters AS c
     WHERE c.artifact_hash = s.artifact_hash
       AND c.start_ms <= s.media_start_ms
@@ -112,18 +116,22 @@ type ListReclaimableDVRSegmentsParams struct {
 }
 
 type ListReclaimableDVRSegmentsRow struct {
-	SegmentName             string        `db:"segment_name" json:"segment_name"`
-	S3Key                   string        `db:"s3_key" json:"s3_key"`
-	Sequence                int64         `db:"sequence" json:"sequence"`
-	MediaStartMs            int64         `db:"media_start_ms" json:"media_start_ms"`
-	MediaEndMs              int64         `db:"media_end_ms" json:"media_end_ms"`
-	CreatedAt               time.Time     `db:"created_at" json:"created_at"`
-	OverlappingChaptersDone sql.NullBool  `db:"overlapping_chapters_done" json:"overlapping_chapters_done"`
-	OwnerState              string        `db:"owner_state" json:"owner_state"`
-	OwnerMediaStartMs       sql.NullInt64 `db:"owner_media_start_ms" json:"owner_media_start_ms"`
-	OwnerMediaEndMs         sql.NullInt64 `db:"owner_media_end_ms" json:"owner_media_end_ms"`
-	OwnerSourceMaxSequence  sql.NullInt64 `db:"owner_source_max_sequence" json:"owner_source_max_sequence"`
-	OwnerFinalizeStartedAt  sql.NullTime  `db:"owner_finalize_started_at" json:"owner_finalize_started_at"`
+	SegmentName                 string        `db:"segment_name" json:"segment_name"`
+	S3Key                       string        `db:"s3_key" json:"s3_key"`
+	Sequence                    int64         `db:"sequence" json:"sequence"`
+	MediaStartMs                int64         `db:"media_start_ms" json:"media_start_ms"`
+	MediaEndMs                  int64         `db:"media_end_ms" json:"media_end_ms"`
+	CreatedAt                   time.Time     `db:"created_at" json:"created_at"`
+	Status                      string        `db:"status" json:"status"`
+	DropReason                  string        `db:"drop_reason" json:"drop_reason"`
+	OverlappingChaptersDone     sql.NullBool  `db:"overlapping_chapters_done" json:"overlapping_chapters_done"`
+	OwnerChapterID              string        `db:"owner_chapter_id" json:"owner_chapter_id"`
+	OwnerState                  string        `db:"owner_state" json:"owner_state"`
+	OwnerMediaStartMs           sql.NullInt64 `db:"owner_media_start_ms" json:"owner_media_start_ms"`
+	OwnerMediaEndMs             sql.NullInt64 `db:"owner_media_end_ms" json:"owner_media_end_ms"`
+	OwnerSourceMaxSequence      sql.NullInt64 `db:"owner_source_max_sequence" json:"owner_source_max_sequence"`
+	OwnerSourceOmittedSequences []int64       `db:"owner_source_omitted_sequences" json:"owner_source_omitted_sequences"`
+	OwnerFinalizeStartedAt      sql.NullTime  `db:"owner_finalize_started_at" json:"owner_finalize_started_at"`
 }
 
 // The segments overlapping the range in the given statuses, each with whether
@@ -151,11 +159,15 @@ func (q *Queries) ListReclaimableDVRSegments(ctx context.Context, arg ListReclai
 			&i.MediaStartMs,
 			&i.MediaEndMs,
 			&i.CreatedAt,
+			&i.Status,
+			&i.DropReason,
 			&i.OverlappingChaptersDone,
+			&i.OwnerChapterID,
 			&i.OwnerState,
 			&i.OwnerMediaStartMs,
 			&i.OwnerMediaEndMs,
 			&i.OwnerSourceMaxSequence,
+			pq.Array(&i.OwnerSourceOmittedSequences),
 			&i.OwnerFinalizeStartedAt,
 		); err != nil {
 			return nil, err

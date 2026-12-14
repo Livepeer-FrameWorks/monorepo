@@ -1258,15 +1258,19 @@ func (q *Queries) LatestArtifactNodeWithSize(ctx context.Context, artifactHash s
 }
 
 const latestPlayableDVRChapterID = `-- name: LatestPlayableDVRChapterID :one
-SELECT playback_id
-FROM foghorn.dvr_chapters
-WHERE artifact_hash = $1
-  AND state IN ('finalized', 'frozen', 'reclaimed')
-  AND playback_id IS NOT NULL
+SELECT c.playback_id
+FROM foghorn.dvr_chapters c
+WHERE c.artifact_hash = $1
+  AND (c.state IN ('finalized', 'frozen', 'reclaimed') OR EXISTS (
+        SELECT 1 FROM foghorn.artifacts v
+        WHERE v.artifact_hash = c.playback_artifact_hash AND v.status = 'ready'))
+  AND c.playback_id IS NOT NULL
 ORDER BY end_ms DESC
 LIMIT 1
 `
 
+// A chapter being finalized again keeps serving its previous version, whose
+// playback artifact stays 'ready'.
 func (q *Queries) LatestPlayableDVRChapterID(ctx context.Context, artifactHash string) (sql.NullString, error) {
 	row := q.db.QueryRowContext(ctx, latestPlayableDVRChapterID, artifactHash)
 	var playback_id sql.NullString

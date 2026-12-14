@@ -153,7 +153,7 @@ func TestLatestPlayableChapterForDVR_ReturnsNewestPlayablePID(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	s := &FoghornGRPCServer{db: db, logger: logrus.New()}
 
-	mock.ExpectQuery(`SELECT playback_id`).
+	mock.ExpectQuery(`SELECT c.playback_id`).
 		WithArgs("dvr-h").
 		WillReturnRows(sqlmock.NewRows([]string{"playback_id"}).AddRow("chap-latest-pid"))
 
@@ -180,7 +180,7 @@ func TestLatestPlayableChapterForDVR_NoRows(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	s := &FoghornGRPCServer{db: db, logger: logrus.New()}
 
-	mock.ExpectQuery(`SELECT playback_id`).
+	mock.ExpectQuery(`SELECT c.playback_id`).
 		WithArgs("dvr-h").
 		WillReturnRows(sqlmock.NewRows([]string{"playback_id"}))
 

@@ -34,6 +34,9 @@ import (
 //	failed_upload       missing  DVRSegmentDropped(was_uploaded=false) -> lost_local
 //	lost_local          present + matching PDT  heal via RecordDVRSegment + upload
 //	lost_local          present + no PDT match  log unreconciliable
+//	lost_local          missing, loss unconfirmed  DVRSegmentDropped(was_uploaded=false):
+//	                             Foghorn presumed it lost only because its upload
+//	                             had not finished; the report proves the loss
 //	lost_local          missing  no-op
 //	reclaimed or other  any      no-op (a known row is never recreated or reported lost)
 //	(no row)            present + PDT           RecordDVRSegment + upload (rebuild ledger)
@@ -106,7 +109,7 @@ const (
 	reconcileNoop           reconcileAction = iota // ledger and reality already agree
 	reconcileDeleteOrphan                          // orphan_unreachable + present: delete + Dropped(was_uploaded=true)
 	reconcileUpload                                // pending|failed_upload + present: (re)upload existing
-	reconcileDropPreUpload                         // pending|failed_upload + missing: Dropped(was_uploaded=false)
+	reconcileDropPreUpload                         // pending|failed_upload|unconfirmed lost_local + missing: Dropped(was_uploaded=false)
 	reconcileHeal                                  // lost_local + present + matching PDT: heal + upload
 	reconcileSkipUnhealable                        // lost_local + present + (no PDT | mismatch): cannot heal
 	reconcileInsertUpload                          // no row + present + PDT: rebuild ledger + upload
@@ -122,7 +125,11 @@ const (
 //     row; otherwise it is left untouched.
 //   - a row is fabricated (insert/tombstone) ONLY when the playlist supplies
 //     trustworthy PDT timing.
-func decideReconcileAction(status string, present, hasPDT, pdtMatches bool) reconcileAction {
+//
+// lossUnconfirmed marks a lost_local row Foghorn recorded only because its
+// upload had not finished; Foghorn keeps awaiting it until this node reports
+// the file gone.
+func decideReconcileAction(status string, lossUnconfirmed, present, hasPDT, pdtMatches bool) reconcileAction {
 	switch status {
 	case "uploaded", "deleted_local":
 		return reconcileNoop
@@ -138,6 +145,9 @@ func decideReconcileAction(status string, present, hasPDT, pdtMatches bool) reco
 		return reconcileDropPreUpload
 	case "lost_local":
 		if !present {
+			if lossUnconfirmed {
+				return reconcileDropPreUpload
+			}
 			return reconcileNoop
 		}
 		if !hasPDT || !pdtMatches {
@@ -268,7 +278,7 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 			pe.mediaEndMs == lr.GetMediaEndMs() &&
 			pe.durationMs == lr.GetDurationMs()
 
-		switch decideReconcileAction(status, d.present, hasPDT, pdtMatches) {
+		switch decideReconcileAction(status, lr.GetLossUnconfirmed(), d.present, hasPDT, pdtMatches) {
 		case reconcileNoop:
 			// uploaded: S3 is authoritative. deleted_local: Helmsman already
 			// acknowledged the delete. orphan_unreachable + missing / lost_local
@@ -298,7 +308,7 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 			// and the upload proceeds.
 			reconcileUploadExisting(ctx, dvrHash, name, d.path, d.size, lr, logger)
 		case reconcileDropPreUpload:
-			// Pre-upload data loss → lost_local.
+			// Pre-upload data loss → lost_local, or a presumed loss proven.
 			if err := SendDVRSegmentDropped(dvrHash, name, "missing_pre_upload", "",
 				lr.GetMediaStartMs(), lr.GetMediaEndMs(), lr.GetDurationMs(), 0, false); err != nil {
 				logger.WithError(err).WithFields(logging.Fields{

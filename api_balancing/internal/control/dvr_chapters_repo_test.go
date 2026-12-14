@@ -23,7 +23,7 @@ func chapterRowCols() []string {
 		"segment_count", "has_gaps",
 		"actual_media_start_ms", "actual_media_end_ms",
 		"created_at", "finalize_attempts_at_reset",
-		"last_finalize_node_id", "last_finalize_ended_at", "source_max_sequence",
+		"last_finalize_node_id", "last_finalize_ended_at", "source_max_sequence", "source_omitted_sequences",
 	}
 }
 
@@ -36,12 +36,12 @@ func sampleChapterRow() *sqlmock.Rows {
 		nil, nil,
 		int64(5), false,
 		nil, nil,
-		time.Unix(1700000000, 0), int64(0), nil, nil, nil,
+		time.Unix(1700000000, 0), int64(0), nil, nil, nil, "{}",
 	)
 }
 
 // PlayableChapterStates is the canonical playable set; it must match the
-// isPlayableChapterState predicate (finalized/frozen/reclaimed).
+// isPlayableChapter predicate (finalized/frozen/reclaimed).
 func TestPlayableChapterStates(t *testing.T) {
 	got := PlayableChapterStates()
 	want := map[string]bool{ChapterStateFinalized: true, ChapterStateFrozen: true, ChapterStateReclaimed: true}
@@ -52,8 +52,8 @@ func TestPlayableChapterStates(t *testing.T) {
 		if !want[s] {
 			t.Errorf("unexpected playable state %q", s)
 		}
-		if !isPlayableChapterState(s) {
-			t.Errorf("PlayableChapterStates lists %q but isPlayableChapterState says no", s)
+		if !isPlayableChapter(s, false) {
+			t.Errorf("PlayableChapterStates lists %q but isPlayableChapter says no", s)
 		}
 	}
 }

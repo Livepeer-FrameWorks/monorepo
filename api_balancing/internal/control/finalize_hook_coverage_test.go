@@ -44,15 +44,20 @@ func TestChapterFinalizeIdentityFromJobID(t *testing.T) {
 // chapterArtifactContentCols matches resolveChapterArtifactContent's SELECT:
 // origin_type, origin_id, tenant_id, internal_name, requires_auth(bool).
 func chapterArtifactContentRow(originType, originID, tenantID string) *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"origin_type", "origin_id", "tenant_id", "internal_name", "requires_auth"}).
-		AddRow(originType, originID, tenantID, "", true)
+	return chapterArtifactContentRowReady(originType, originID, tenantID, false)
+}
+
+// chapterArtifactContentRowReady sets whether the playback artifact is 'ready'.
+func chapterArtifactContentRowReady(originType, originID, tenantID string, ready bool) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{"origin_type", "origin_id", "tenant_id", "internal_name", "playable", "ready"}).
+		AddRow(originType, originID, tenantID, "", true, ready)
 }
 
 // chapterArtifactPlaybackRow matches resolveChapterArtifactPlaybackResp's SELECT:
 // origin_type, origin_id, tenant_id, internal_name.
 func chapterArtifactPlaybackRow(originType, originID, tenantID string) *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"origin_type", "origin_id", "tenant_id", "internal_name"}).
-		AddRow(originType, originID, tenantID, "")
+	return sqlmock.NewRows([]string{"origin_type", "origin_id", "tenant_id", "internal_name", "ready"}).
+		AddRow(originType, originID, tenantID, "", false)
 }
 
 // playableChapterRow builds a foghorn.dvr_chapters GetChapter row in the given
@@ -66,7 +71,7 @@ func playableChapterRow(chapterID, parentDVRHash, chapterState string) *sqlmock.
 		nil, nil,
 		int64(5), false,
 		nil, nil,
-		time.Unix(1700000000, 0), int64(0), nil, nil, nil,
+		time.Unix(1700000000, 0), int64(0), nil, nil, nil, "{}",
 	)
 }
 

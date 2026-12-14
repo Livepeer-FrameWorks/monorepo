@@ -12012,6 +12012,10 @@ type DVRSegmentRef struct {
 	Status          string                 `protobuf:"bytes,7,opt,name=status,proto3" json:"status,omitempty"`                         // 'uploaded' | 'lost_local' | 'deleted_local' | 'orphan_unreachable'
 	Sequence        int64                  `protobuf:"varint,8,opt,name=sequence,proto3" json:"sequence,omitempty"`                    // foghorn.dvr_segments.sequence for HLS media sequence
 	SizeBytes       int64                  `protobuf:"varint,9,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"` // foghorn.dvr_segments.size_bytes; 0 = unknown
+	// A lost_local row Foghorn recorded only because the upload had not finished:
+	// the file may still be on the node. A node without the file reports it
+	// missing (DVRSegmentDropped, was_uploaded=false) so the loss becomes proven.
+	LossUnconfirmed bool `protobuf:"varint,10,opt,name=loss_unconfirmed,json=lossUnconfirmed,proto3" json:"loss_unconfirmed,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -12107,6 +12111,13 @@ func (x *DVRSegmentRef) GetSizeBytes() int64 {
 		return x.SizeBytes
 	}
 	return 0
+}
+
+func (x *DVRSegmentRef) GetLossUnconfirmed() bool {
+	if x != nil {
+		return x.LossUnconfirmed
+	}
+	return false
 }
 
 // CanDeleteRequest is sent by Helmsman to check if a local asset can be safely deleted.
@@ -26438,7 +26449,7 @@ const file_ipc_proto_rawDesc = "" +
 	"asset_hash\x18\x02 \x01(\tR\tassetHash\x12\x18\n" +
 	"\apercent\x18\x03 \x01(\rR\apercent\x12%\n" +
 	"\x0ebytes_uploaded\x18\x04 \x01(\x04R\rbytesUploaded\x12\x18\n" +
-	"\amessage\x18\x05 \x01(\tR\amessage\"\xb1\x02\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"\xdc\x02\n" +
 	"\rDVRSegmentRef\x12!\n" +
 	"\fsegment_name\x18\x01 \x01(\tR\vsegmentName\x12\x15\n" +
 	"\x06s3_key\x18\x02 \x01(\tR\x05s3Key\x12*\n" +
@@ -26451,7 +26462,9 @@ const file_ipc_proto_rawDesc = "" +
 	"\x06status\x18\a \x01(\tR\x06status\x12\x1a\n" +
 	"\bsequence\x18\b \x01(\x03R\bsequence\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\t \x01(\x03R\tsizeBytes\"J\n" +
+	"size_bytes\x18\t \x01(\x03R\tsizeBytes\x12)\n" +
+	"\x10loss_unconfirmed\x18\n" +
+	" \x01(\bR\x0flossUnconfirmed\"J\n" +
 	"\x10CanDeleteRequest\x12\x1d\n" +
 	"\n" +
 	"asset_hash\x18\x01 \x01(\tR\tassetHash\x12\x17\n" +

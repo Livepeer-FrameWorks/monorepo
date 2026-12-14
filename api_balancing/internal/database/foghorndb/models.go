@@ -36,6 +36,7 @@ type FoghornDvrChapter struct {
 	LastFinalizeNodeID      sql.NullString `db:"last_finalize_node_id" json:"last_finalize_node_id"`
 	LastFinalizeEndedAt     sql.NullTime   `db:"last_finalize_ended_at" json:"last_finalize_ended_at"`
 	SourceMaxSequence       sql.NullInt64  `db:"source_max_sequence" json:"source_max_sequence"`
+	SourceOmittedSequences  []int64        `db:"source_omitted_sequences" json:"source_omitted_sequences"`
 }
 
 type FoghornDvrSegment struct {

@@ -148,7 +148,7 @@ func TestOperatorResetRequeuesFailedChapter_RealPG(t *testing.T) {
 		t.Fatalf("reset chapter after dispatch = %s, want closed awaiting its origin, not failed again on the old attempt count", state)
 	}
 
-	attempt, ok, err := control.MarkChapterFinalizing(ctx, "reset-perm", playback, tenant, "origin-offline", "", 0, chapterFinalizationMinTimeout)
+	attempt, ok, err := control.MarkChapterFinalizing(ctx, "reset-perm", playback, tenant, "origin-offline", "", 0, nil, chapterFinalizationMinTimeout)
 	if err != nil || !ok || attempt != 6 {
 		t.Fatalf("claim after reset attempt=%d ok=%v err=%v, want attempt 6", attempt, ok, err)
 	}

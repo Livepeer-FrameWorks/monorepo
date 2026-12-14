@@ -61,12 +61,9 @@ A chapter is **playable** (`playableNow=true`) when its state is one of `finaliz
 
 ## Lost-segment handling
 
-Foghorn's sidecar reports `DVRSegmentDropped(was_uploaded=false)` for a segment that was force-evicted before the S3 freeze. Foghorn marks the row `status='lost_local'`. The chapter finalization queue then sees the lost row in its segment ledger and:
+A segment that is not in storage is either _awaited_ or _lost_. It is awaited (`pending`, `failed_upload`, or `lost_local` with `drop_reason='upload_unfinished'`) while it can still arrive, with no time limit. It is lost only on proof: the node reports it missing (`DVRSegmentDropped(was_uploaded=false)`), the recording node is retired or removed from its cluster (`node_removed`), or the recording's retention ends (`retention_expired`).
 
-1. Tries to recover the segment from its temporary S3 freeze object. Transient S3 errors retry on the next tick.
-2. If the segment is missing from both local _and_ S3 (the row is `lost_local` with no recovery URL), the chapter transitions to `failed_source_missing` and produces no VOD artifact. Manual operator triage decides whether to delete the chapter row or partial-salvage out of band.
-
-Chapters never produce partial MKVs with `#EXT-X-GAP` markers. The chapter contract is all-or-nothing.
+A chapter finalizes from the segments in storage (plus local ones when the job runs on the recording node). Every other segment is left out and recorded in `source_omitted_sequences`; Helmsman writes the hole as an HLS discontinuity and the chapter records `has_gaps`. When a left-out segment reaches storage, the chapter is finalized again into a new version of its playback artifact, which replaces the old one atomically. A chapter fails `failed_source_missing` only when nothing in its range is in storage or awaited, or when a segment it needs was already reclaimed. Reclaim never deletes a segment the chapter's artifact does not hold. See `docs/architecture/dvr-continuous-archive.md`, Proof of loss and re-finalization.
 
 ## Bounded operations invariant
 

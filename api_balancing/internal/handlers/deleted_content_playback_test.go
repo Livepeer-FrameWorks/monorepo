@@ -46,7 +46,7 @@ func TestResolveDVRViewerEndpoint_DeletedDVRIsNotFound(t *testing.T) {
 		AddRow("dvr", "parent-stream", "parent-name"))
 	mock.ExpectQuery("SELECT status").WithArgs("dvrhash1").
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("deleted"))
-	mock.ExpectQuery("SELECT playback_id\\s+FROM foghorn.dvr_chapters").WithArgs("dvrhash1").
+	mock.ExpectQuery("SELECT c.playback_id\\s+FROM foghorn.dvr_chapters c").WithArgs("dvrhash1").
 		WillReturnRows(sqlmock.NewRows([]string{"playback_id"}))
 
 	_, err := resolveDVRViewerEndpoint(t.Context(), &sharedpb.ViewerEndpointRequest{ContentId: "dvr-pid", Protocol: "hls"}, 0, 0, stoppedDVRResolution())

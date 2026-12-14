@@ -678,7 +678,11 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_segments (
     status           VARCHAR(20) NOT NULL DEFAULT 'pending',
         -- pending | uploaded | failed_upload | deleted_local | orphan_unreachable | lost_local | reclaimed
     drop_reason      VARCHAR(32),
-        -- disk_pressure | retention_expired | operator_cleanup | upload_failed | upload_unfinished | chapter_reclaim
+        -- disk_pressure | retention_expired | operator_cleanup | upload_failed | upload_unfinished
+        -- | node_removed | chapter_reclaim | other reasons a node reports
+        -- A lost_local row with upload_unfinished is a presumed loss: its
+        -- file may still be on the recording node. Every other lost_local
+        -- reason is proof of loss.
     created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     uploaded_at      TIMESTAMPTZ,
     deleted_local_at TIMESTAMPTZ,
@@ -746,9 +750,7 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_chapters (
         -- two attempts sent to the same recording-origin node.
     frozen_at              TIMESTAMPTZ,
         -- Set when state transitions to 'frozen' (artifact + .dtsh durably
-        -- on S3). Anchors the reclaim sweep's abandoned-node grace so a
-        -- recently-frozen chapter doesn't immediately skip Phase A just
-        -- because the chapter row itself is old.
+        -- on S3).
     finalize_started_at    TIMESTAMPTZ,
     finalize_node_id       VARCHAR(100),
         -- Node this finalize attempt was dispatched to. Persisted at
@@ -790,6 +792,12 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_chapters (
         -- it. With the actual media span it bounds the segments the finalized
         -- artifact holds, the only ones the reclaim sweep may delete. NULL for
         -- chapters finalized before the column existed.
+    source_omitted_sequences BIGINT[] NOT NULL DEFAULT '{}',
+        -- Ledger sequences of the segments in the chapter's range that the
+        -- current finalize attempt left out: not yet in storage, or lost. The
+        -- finalized artifact lacks them even inside its media span. Reclaim
+        -- keeps them; one that later reaches storage finalizes the chapter
+        -- again.
     CONSTRAINT chk_foghorn_dvr_chapters_mode CHECK (mode IN (
         'window_sized_chapters', 'fixed_interval'
     )),

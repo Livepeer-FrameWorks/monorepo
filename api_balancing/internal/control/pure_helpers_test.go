@@ -72,20 +72,29 @@ func TestPlaybackArtifactTypeToProto(t *testing.T) {
 	}
 }
 
-// isPlayableChapterState gates resolver entries: a chapter is playable only once
+// isPlayableChapter gates resolver entries: a chapter is playable only once
 // it reaches finalized/frozen/reclaimed — the playback artifact hash is allocated
 // earlier (at 'finalizing'), but the media file does not yet exist, so earlier
-// states must not resolve.
-func TestIsPlayableChapterState(t *testing.T) {
+// states must not resolve. A chapter finalized again keeps its 'ready' artifact,
+// which serves the previous version through every state but 'open'.
+func TestIsPlayableChapter(t *testing.T) {
 	for _, s := range []string{ChapterStateFinalized, ChapterStateFrozen, ChapterStateReclaimed} {
-		if !isPlayableChapterState(s) {
+		if !isPlayableChapter(s, false) {
 			t.Errorf("state %q should be playable", s)
 		}
 	}
 	for _, s := range []string{ChapterStateOpen, ChapterStateClosed, "finalizing", "", "bogus"} {
-		if isPlayableChapterState(s) {
-			t.Errorf("state %q should NOT be playable", s)
+		if isPlayableChapter(s, false) {
+			t.Errorf("state %q without a ready artifact should NOT be playable", s)
 		}
+	}
+	for _, s := range []string{ChapterStateClosed, ChapterStateFinalizing, ChapterStateFailedSourceMissing, ChapterStateFailedPermanent} {
+		if !isPlayableChapter(s, true) {
+			t.Errorf("state %q with a ready artifact from an earlier finalize should be playable", s)
+		}
+	}
+	if isPlayableChapter(ChapterStateOpen, true) {
+		t.Error("an open chapter is never playable")
 	}
 }
 

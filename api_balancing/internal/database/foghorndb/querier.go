@@ -505,6 +505,10 @@ type Querier interface {
 	GetVodUploadStatusRow(ctx context.Context, arg GetVodUploadStatusRowParams) (GetVodUploadStatusRowRow, error)
 	HasActiveIngestSession(ctx context.Context, arg HasActiveIngestSessionParams) (bool, error)
 	HasActiveStreamIngestSession(ctx context.Context, arg HasActiveStreamIngestSessionParams) (bool, error)
+	// Whether one of the named segments is in storage while the finalized artifact
+	// of the chapter that owns it lacks it: the dispatch left it out, it lies
+	// outside the artifact's media span, or it was recorded after the dispatch.
+	HasDVRChapterLackingStoredSegment(ctx context.Context, arg HasDVRChapterLackingStoredSegmentParams) (bool, error)
 	HasMediaAuthorityConfirmationRequired(ctx context.Context, asOf time.Time) (bool, error)
 	HealLostDVRSegments(ctx context.Context, arg HealLostDVRSegmentsParams) error
 	IngestAdmissionAbandoned(ctx context.Context, arg IngestAdmissionAbandonedParams) (bool, error)
@@ -557,6 +561,8 @@ type Querier interface {
 	LatestArtifactNodeWithSize(ctx context.Context, artifactHash string) (LatestArtifactNodeWithSizeRow, error)
 	LatestEndedNodeIngestSession(ctx context.Context, arg LatestEndedNodeIngestSessionParams) (LatestEndedNodeIngestSessionRow, error)
 	LatestLiveOriginNode(ctx context.Context, artifactHash string) (LatestLiveOriginNodeRow, error)
+	// A chapter being finalized again keeps serving its previous version, whose
+	// playback artifact stays 'ready'.
 	LatestPlayableDVRChapterID(ctx context.Context, artifactHash string) (sql.NullString, error)
 	LatestPullNodeEnd(ctx context.Context, arg LatestPullNodeEndParams) (int64, error)
 	LatestRecordingNode(ctx context.Context, artifactHash string) (string, error)
@@ -825,6 +831,10 @@ type Querier interface {
 	MarkArtifactS3OnlyWhenUnhosted(ctx context.Context, artifactHash string) error
 	MarkArtifactSynced(ctx context.Context, arg MarkArtifactSyncedParams) error
 	MarkArtifactThumbnailPresent(ctx context.Context, artifactHash string) error
+	// Records as lost every segment of the recording that has not reached storage
+	// and could still have: pending, failed_upload, or presumed lost because its
+	// upload had not finished. The caller holds proof that none of them can arrive.
+	MarkAwaitedDVRSegmentsLost(ctx context.Context, arg MarkAwaitedDVRSegmentsLostParams) (int64, error)
 	// First playable buffer of the active session, from the session's own node only.
 	// The playable_at IS NULL guard makes a repeated or replayed buffer trigger match
 	// nothing; the start fence keeps a delayed trigger of an earlier session on the
@@ -836,8 +846,9 @@ type Querier interface {
 	MarkCompletingVODProcessing(ctx context.Context, arg MarkCompletingVODProcessingParams) (int64, error)
 	MarkDVRChapterBackfillComplete(ctx context.Context, artifactHash string) error
 	// has_gaps also records media the ledger holds for the chapter that the
-	// artifact lacks: a lost tail the dispatch trimmed, or a segment recorded
-	// after the dispatch (above source_max_sequence).
+	// artifact lacks: a segment the dispatch left out (source_omitted_sequences),
+	// one outside the media span, or one recorded after the dispatch (above
+	// source_max_sequence).
 	MarkDVRChapterFinalized(ctx context.Context, arg MarkDVRChapterFinalizedParams) (int64, error)
 	MarkDVRChapterFrozen(ctx context.Context, chapterID string) error
 	MarkDVRChapterReclaimStarted(ctx context.Context, arg MarkDVRChapterReclaimStartedParams) (int64, error)
@@ -1077,6 +1088,15 @@ type Querier interface {
 	// only before the reclaim worker acquires its fence. The retry consumes a new
 	// dispatch identity and keeps the old storage pointers until the normal freeze.
 	RequeueDVRChapterFromStoredSource(ctx context.Context, arg RequeueDVRChapterFromStoredSourceParams) ([]RequeueDVRChapterFromStoredSourceRow, error)
+	// The caller holds the recording mutation lock. Returns to 'closed' the
+	// finalized or frozen chapters of one recording whose artifact lacks a segment
+	// now in storage, so the queue finalizes them again with it. Only chapters
+	// whose reclaim never started qualify, and only while every segment the
+	// artifact holds is in storage, so the new version loses none of the old one's
+	// media. The playback artifact stays 'ready': the previous version keeps
+	// serving until the new one replaces it. An empty chapter_id considers every
+	// chapter of the recording.
+	RequeueDVRChaptersForStoredSegments(ctx context.Context, arg RequeueDVRChaptersForStoredSegmentsParams) ([]RequeueDVRChaptersForStoredSegmentsRow, error)
 	// Returns failed chapters of one recording to 'closed' for the finalization
 	// queue, and their failed playback artifacts to 'finalizing', the state they
 	// are allocated in. Only chapters in one of the given states are moved; an

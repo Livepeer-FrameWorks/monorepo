@@ -87,11 +87,11 @@ var reclaimChapterColumns = []string{
 	"playback_artifact_hash", "playback_id", "finalize_attempts", "frozen_at", "finalize_started_at",
 	"finalize_node_id", "finalize_processes_json", "last_failure_reason", "reclaim_started_at", "segment_count",
 	"has_gaps", "actual_media_start_ms", "actual_media_end_ms", "created_at", "finalize_attempts_at_reset",
-	"last_finalize_node_id", "last_finalize_ended_at", "source_max_sequence",
+	"last_finalize_node_id", "last_finalize_ended_at", "source_max_sequence", "source_omitted_sequences",
 }
 
 // expectReclaimPassUpToS3Delete scripts one sweep pass over a frozen chapter
-// whose recording node is gone past grace, up to the listing of the segments
+// no node holds anymore, up to the listing of the segments
 // whose recovery objects must be deleted.
 func expectReclaimPassUpToS3Delete(mock sqlmock.Sqlmock, segments int) {
 	frozen := time.Now().Add(-5 * time.Hour)
@@ -101,7 +101,10 @@ func expectReclaimPassUpToS3Delete(mock sqlmock.Sqlmock, segments int) {
 			nil, nil, 0, frozen, nil,
 			nil, nil, nil, nil, 0,
 			false, nil, nil, frozen, 0,
-			nil, nil, nil))
+			nil, nil, nil, "{}"))
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).
+		WithArgs("dvr-1", int64(9_000_000), int64(0), statusSetArg{want: chapterReclaimUnsettledStatuses}).
+		WillReturnRows(reclaimCandidates())
 	mock.ExpectExec(`UPDATE foghorn.dvr_chapters SET reclaim_started_at = NOW\(\)`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("dvr-1").WillReturnError(sql.ErrNoRows)

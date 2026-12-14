@@ -119,7 +119,8 @@ SET status = sqlc.arg(target_status)::text, drop_reason = sqlc.arg(drop_reason):
     dropped_at = NOW()
 WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
   AND segment_name = ANY(sqlc.arg(segment_names)::text[])
-  AND status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
+  AND (status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
+    OR (NOT sqlc.arg(was_uploaded)::boolean AND status = 'lost_local' AND drop_reason = 'upload_unfinished'))
   AND (sqlc.arg(was_uploaded)::boolean OR status <> 'uploaded')
   AND EXISTS (
       SELECT 1 FROM foghorn.artifacts a
@@ -136,7 +137,8 @@ INSERT INTO foghorn.dvr_segments (
           sqlc.narg(size_bytes), '', 'lost_local', sqlc.arg(drop_reason), NOW(), NOW())
 ON CONFLICT (artifact_hash, segment_name) DO UPDATE SET
     status = 'lost_local', drop_reason = EXCLUDED.drop_reason, dropped_at = NOW()
-WHERE foghorn.dvr_segments.status NOT IN ('uploaded', 'deleted_local', 'lost_local', 'reclaimed');
+WHERE foghorn.dvr_segments.status NOT IN ('uploaded', 'deleted_local', 'lost_local', 'reclaimed')
+   OR (foghorn.dvr_segments.status = 'lost_local' AND foghorn.dvr_segments.drop_reason = 'upload_unfinished');
 
 -- name: ListEvictableDVRSegments :many
 SELECT s.segment_name FROM foghorn.dvr_segments s
@@ -195,6 +197,15 @@ WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
       WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
         AND a.artifact_type = 'dvr' AND a.tenant_id = sqlc.arg(tenant_id)
   );
+
+-- name: MarkAwaitedDVRSegmentsLost :execrows
+-- Records as lost every segment of the recording that has not reached storage
+-- and could still have: pending, failed_upload, or presumed lost because its
+-- upload had not finished. The caller holds proof that none of them can arrive.
+UPDATE foghorn.dvr_segments
+SET status = 'lost_local', drop_reason = sqlc.arg(drop_reason)::text, dropped_at = NOW()
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'));
 
 -- name: MarkRemainingDVRSegmentsLost :execrows
 UPDATE foghorn.dvr_segments

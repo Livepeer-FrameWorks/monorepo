@@ -12,7 +12,6 @@ import (
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
-	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 
 // chapterFinalizationDeadline is max(2*chapter_duration, 30m) capped at 24h.
@@ -68,29 +67,6 @@ func TestChapterPlaybackArtifactHash(t *testing.T) {
 	}
 }
 
-func TestPendingLocalOnly(t *testing.T) {
-	withURL := &ipcpb.DVRChapterSegmentRef{PresignedRecoveryUrl: "https://s3/x"}
-	noURL := &ipcpb.DVRChapterSegmentRef{}
-
-	tests := []struct {
-		name string
-		refs []*ipcpb.DVRChapterSegmentRef
-		want bool
-	}{
-		{"empty slice", nil, false},
-		{"all have recovery url", []*ipcpb.DVRChapterSegmentRef{withURL, withURL}, false},
-		{"one missing url", []*ipcpb.DVRChapterSegmentRef{withURL, noURL}, true},
-		{"only missing url", []*ipcpb.DVRChapterSegmentRef{noURL}, true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := pendingLocalOnly(tt.refs); got != tt.want {
-				t.Errorf("pendingLocalOnly = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestBuildSegmentRefs_StatusRouting(t *testing.T) {
 	// Fake the S3 signer so we can route by status without a live signer.
 	prevPresign := presignArtifactGET
@@ -105,22 +81,22 @@ func TestBuildSegmentRefs_StatusRouting(t *testing.T) {
 		{SegmentName: "s1", Sequence: 1, Status: "uploaded", S3Key: "k1"},
 		{SegmentName: "s2", Sequence: 2, Status: "deleted_local", S3Key: "k2"},
 		{SegmentName: "s3", Sequence: 3, Status: "lost_local", S3Key: "k3"},
-		{SegmentName: "s4", Sequence: 4, Status: "lost_local", S3Key: ""}, // missing
-		{SegmentName: "s5", Sequence: 5, Status: "reclaimed"},             // missing
+		{SegmentName: "s4", Sequence: 4, Status: "lost_local", S3Key: ""},
+		{SegmentName: "s5", Sequence: 5, Status: "reclaimed"}, // missing
 	}
 
-	refs, missing, trimmedTail, err := q.buildSegmentRefs("t", "stream", "hash", rows)
+	refs, omitted, missing, err := q.buildSegmentRefs(rows, true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if trimmedTail != 0 {
-		t.Errorf("trimmedTail = %d, want 0", trimmedTail)
+	if len(refs) != 4 {
+		t.Fatalf("got %d refs, want 4 (pending, uploaded, deleted_local, reclaimed)", len(refs))
 	}
-	if len(refs) != len(rows) {
-		t.Fatalf("got %d refs, want %d", len(refs), len(rows))
+	if missing != 1 {
+		t.Errorf("missing = %d, want 1 (reclaimed)", missing)
 	}
-	if missing != 2 {
-		t.Errorf("missing = %d, want 2 (lost_local w/o key + reclaimed)", missing)
+	if len(omitted) != 2 || omitted[0] != 3 || omitted[1] != 4 {
+		t.Errorf("omitted = %v, want the lost segments [3 4]", omitted)
 	}
 
 	// pending: local, no recovery url; field mapping + SizeBytes carried.
@@ -130,15 +106,44 @@ func TestBuildSegmentRefs_StatusRouting(t *testing.T) {
 	if refs[0].DurationMs != 2000 || refs[0].MediaEndMs != 2000 || refs[0].SizeBytes != 100 {
 		t.Errorf("pending field mapping wrong: %+v", refs[0])
 	}
-	// uploaded / deleted_local / lost_local-with-key all get a presigned url.
-	for _, i := range []int{1, 2, 3} {
+	// uploaded / deleted_local get a presigned url.
+	for _, i := range []int{1, 2} {
 		if refs[i].GetPresignedRecoveryUrl() == "" {
 			t.Errorf("ref %d (%s) should have a recovery url", i, rows[i].Status)
 		}
 	}
-	// lost_local without S3Key and reclaimed stay local-less.
-	if refs[4].GetPresignedRecoveryUrl() != "" || refs[5].GetPresignedRecoveryUrl() != "" {
-		t.Error("lost_local-no-key and reclaimed must not get a recovery url")
+	if refs[3].GetPresignedRecoveryUrl() != "" {
+		t.Error("a reclaimed segment must not get a recovery url")
+	}
+}
+
+// A segment only the recording node holds can be read only there. Dispatched
+// elsewhere, the chapter is finalized without it and remembers it as omitted,
+// so the artifact is known to lack it.
+func TestBuildSegmentRefs_OmitsLocalOnlySegmentsAwayFromOrigin(t *testing.T) {
+	prevPresign := presignArtifactGET
+	t.Cleanup(func() { presignArtifactGET = prevPresign })
+	presignArtifactGET = func(_ context.Context, key string) (string, error) { return "https://s3.example/" + key, nil }
+
+	q := &ChapterFinalizationQueue{}
+	rows := []control.DVRSegmentRow{
+		{SegmentName: "s0", Sequence: 0, Status: "uploaded", S3Key: "k0"},
+		{SegmentName: "s1", Sequence: 1, Status: "pending"},
+		{SegmentName: "s2", Sequence: 2, Status: "failed_upload"},
+		{SegmentName: "s3", Sequence: 3, Status: "uploaded", S3Key: "k3"},
+	}
+	refs, omitted, missing, err := q.buildSegmentRefs(rows, false)
+	if err != nil || missing != 0 {
+		t.Fatalf("err=%v missing=%d", err, missing)
+	}
+	if len(refs) != 2 || refs[0].GetSegmentName() != "s0" || refs[1].GetSegmentName() != "s3" {
+		t.Fatalf("refs = %+v, want only the stored s0 and s3", refs)
+	}
+	if len(omitted) != 2 || omitted[0] != 1 || omitted[1] != 2 {
+		t.Fatalf("omitted = %v, want [1 2]", omitted)
+	}
+	if got := refsMaxSequence(refs); got != 3 {
+		t.Fatalf("source max sequence = %d, want 3", got)
 	}
 }
 
@@ -149,7 +154,7 @@ func TestBuildSegmentRefs_SizeBytesGuard(t *testing.T) {
 		{SegmentName: "null", Status: "pending", SizeBytes: sql.NullInt64{Valid: false}},
 		{SegmentName: "zero", Status: "pending", SizeBytes: sql.NullInt64{Int64: 0, Valid: true}},
 	}
-	refs, _, _, err := q.buildSegmentRefs("t", "stream", "hash", rows)
+	refs, _, _, err := q.buildSegmentRefs(rows, true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -176,7 +181,7 @@ func TestBuildSegmentRefs_PresignErrorIsRetryable(t *testing.T) {
 	rows := []control.DVRSegmentRow{
 		{SegmentName: "s1", Status: "uploaded", S3Key: "k1"},
 	}
-	refs, _, _, err := q.buildSegmentRefs("t", "stream", "hash", rows)
+	refs, _, _, err := q.buildSegmentRefs(rows, true)
 	if err == nil {
 		t.Fatal("a presign failure must surface as an error, not a silent local-miss")
 	}
@@ -185,7 +190,9 @@ func TestBuildSegmentRefs_PresignErrorIsRetryable(t *testing.T) {
 	}
 }
 
-func TestBuildSegmentRefs_TrimsLostLocalTail(t *testing.T) {
+// A lost segment, at the tail or inside the chapter, is a gap in the chapter:
+// it is left out and requests no recovery URL, and the chapter does not fail.
+func TestBuildSegmentRefs_LostSegmentsAreGaps(t *testing.T) {
 	prevPresign := presignArtifactGET
 	t.Cleanup(func() { presignArtifactGET = prevPresign })
 	presigned := 0
@@ -197,58 +204,26 @@ func TestBuildSegmentRefs_TrimsLostLocalTail(t *testing.T) {
 	q := &ChapterFinalizationQueue{}
 	rows := []control.DVRSegmentRow{
 		{SegmentName: "s0", Sequence: 0, Status: "uploaded", S3Key: "k0", DurationMs: 2000, MediaStartMs: 0, MediaEndMs: 2000},
-		{SegmentName: "s1", Sequence: 1, Status: "pending", DurationMs: 2000, MediaStartMs: 2000, MediaEndMs: 4000},
-		{SegmentName: "s2", Sequence: 2, Status: "lost_local", S3Key: "k2", DurationMs: 2000, MediaStartMs: 4000, MediaEndMs: 6000},
-		{SegmentName: "s3", Sequence: 3, Status: "lost_local", DurationMs: 2000, MediaStartMs: 6000, MediaEndMs: 8000},
+		{SegmentName: "s1", Sequence: 1, Status: "lost_local", S3Key: "k1", DurationMs: 2000, MediaStartMs: 2000, MediaEndMs: 4000},
+		{SegmentName: "s2", Sequence: 2, Status: "pending", DurationMs: 2000, MediaStartMs: 4000, MediaEndMs: 6000},
+		{SegmentName: "s3", Sequence: 3, Status: "lost_local", S3Key: "k3", DurationMs: 2000, MediaStartMs: 6000, MediaEndMs: 8000},
 	}
 
-	refs, missing, trimmedTail, err := q.buildSegmentRefs("t", "stream", "hash", rows)
+	refs, omitted, missing, err := q.buildSegmentRefs(rows, true)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if missing != 0 {
 		t.Errorf("missing = %d, want 0", missing)
 	}
-	if trimmedTail != 2 {
-		t.Errorf("trimmedTail = %d, want 2", trimmedTail)
+	if len(refs) != 2 || refs[0].GetSegmentName() != "s0" || refs[1].GetSegmentName() != "s2" {
+		t.Fatalf("refs = %+v, want s0 and s2", refs)
 	}
-	if len(refs) != 2 {
-		t.Fatalf("got %d refs, want 2", len(refs))
-	}
-	if refs[0].GetSegmentName() != "s0" || refs[1].GetSegmentName() != "s1" {
-		t.Fatalf("unexpected refs after trim: %+v", refs)
+	if len(omitted) != 2 || omitted[0] != 1 || omitted[1] != 3 {
+		t.Fatalf("omitted = %v, want [1 3]", omitted)
 	}
 	if presigned != 1 {
-		t.Errorf("presigned = %d, want 1; trimmed lost tail must not request recovery URLs", presigned)
-	}
-}
-
-func TestBuildSegmentRefs_InternalLostLocalStillFails(t *testing.T) {
-	prevPresign := presignArtifactGET
-	t.Cleanup(func() { presignArtifactGET = prevPresign })
-	presignArtifactGET = func(_ context.Context, key string) (string, error) {
-		return "https://s3.example/" + key, nil
-	}
-
-	q := &ChapterFinalizationQueue{}
-	rows := []control.DVRSegmentRow{
-		{SegmentName: "s0", Sequence: 0, Status: "pending", DurationMs: 2000, MediaStartMs: 0, MediaEndMs: 2000},
-		{SegmentName: "s1", Sequence: 1, Status: "lost_local", DurationMs: 2000, MediaStartMs: 2000, MediaEndMs: 4000},
-		{SegmentName: "s2", Sequence: 2, Status: "uploaded", S3Key: "k2", DurationMs: 2000, MediaStartMs: 4000, MediaEndMs: 6000},
-	}
-
-	refs, missing, trimmedTail, err := q.buildSegmentRefs("t", "stream", "hash", rows)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if trimmedTail != 0 {
-		t.Errorf("trimmedTail = %d, want 0", trimmedTail)
-	}
-	if missing != 1 {
-		t.Errorf("missing = %d, want 1", missing)
-	}
-	if len(refs) != len(rows) {
-		t.Fatalf("got %d refs, want %d", len(refs), len(rows))
+		t.Errorf("presigned = %d, want 1; lost segments must not request recovery URLs", presigned)
 	}
 }
 

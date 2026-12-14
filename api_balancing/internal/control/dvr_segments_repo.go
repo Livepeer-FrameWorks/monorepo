@@ -386,8 +386,10 @@ func DVRSegmentProgress(ctx context.Context, tenantID, artifactHash string) (seg
 // Only live source states transition. Excluding the terminal states
 // (deleted_local, lost_local, reclaimed) keeps a delayed or duplicate
 // Helmsman report from regressing a fully reclaimed row back to
-// deleted_local, so repeated reports are no-ops. An uploaded segment is
-// never lost: S3 holds it. The query's EXISTS predicate scopes the mutation
+// deleted_local, so repeated reports are no-ops. The one lost_local row a
+// was_uploaded=false report still changes is a presumed loss
+// (upload_unfinished): the node's report turns it into a proven one. An
+// uploaded segment is never lost: S3 holds it. The query's EXISTS predicate scopes the mutation
 // to the tenant-owned parent DVR. A retryable database error replays the
 // statement, since one failure refuses every report in the batch.
 func markDVRSegmentsDropped(

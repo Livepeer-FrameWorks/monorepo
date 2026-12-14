@@ -1848,6 +1848,10 @@ message DVRSegmentRef {
   string status = 7;                  // 'uploaded' | 'lost_local' | 'deleted_local' | 'orphan_unreachable'
   int64  sequence = 8;                // foghorn.dvr_segments.sequence for HLS media sequence
   int64  size_bytes = 9;              // foghorn.dvr_segments.size_bytes; 0 = unknown
+  // A lost_local row Foghorn recorded only because the upload had not finished:
+  // the file may still be on the node. A node without the file reports it
+  // missing (DVRSegmentDropped, was_uploaded=false) so the loss becomes proven.
+  bool   loss_unconfirmed = 10;
 }
 
 // CanDeleteRequest is sent by Helmsman to check if a local asset can be safely deleted.

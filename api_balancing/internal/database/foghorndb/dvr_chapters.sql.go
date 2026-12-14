@@ -18,20 +18,22 @@ SET state = 'finalizing', playback_artifact_hash = $1,
     finalize_attempts = finalize_attempts + 1, finalize_started_at = NOW(),
     finalize_node_id = NULLIF($2::text, ''),
     finalize_processes_json = NULLIF($3::text, ''),
-    source_max_sequence = $4
-WHERE chapter_id = $5
+    source_max_sequence = $4,
+    source_omitted_sequences = $5::bigint[]
+WHERE chapter_id = $6
   AND (state = 'closed' OR (state = 'finalizing'
-    AND COALESCE(finalize_started_at, created_at) < NOW() - make_interval(secs => $6)))
+    AND COALESCE(finalize_started_at, created_at) < NOW() - make_interval(secs => $7)))
 RETURNING finalize_attempts
 `
 
 type ClaimDVRChapterFinalizationParams struct {
-	PlaybackArtifactHash  sql.NullString `db:"playback_artifact_hash" json:"playback_artifact_hash"`
-	FinalizeNodeID        string         `db:"finalize_node_id" json:"finalize_node_id"`
-	FinalizeProcessesJson string         `db:"finalize_processes_json" json:"finalize_processes_json"`
-	SourceMaxSequence     sql.NullInt64  `db:"source_max_sequence" json:"source_max_sequence"`
-	ChapterID             string         `db:"chapter_id" json:"chapter_id"`
-	StaleSeconds          float64        `db:"stale_seconds" json:"stale_seconds"`
+	PlaybackArtifactHash   sql.NullString `db:"playback_artifact_hash" json:"playback_artifact_hash"`
+	FinalizeNodeID         string         `db:"finalize_node_id" json:"finalize_node_id"`
+	FinalizeProcessesJson  string         `db:"finalize_processes_json" json:"finalize_processes_json"`
+	SourceMaxSequence      sql.NullInt64  `db:"source_max_sequence" json:"source_max_sequence"`
+	SourceOmittedSequences []int64        `db:"source_omitted_sequences" json:"source_omitted_sequences"`
+	ChapterID              string         `db:"chapter_id" json:"chapter_id"`
+	StaleSeconds           float64        `db:"stale_seconds" json:"stale_seconds"`
 }
 
 func (q *Queries) ClaimDVRChapterFinalization(ctx context.Context, arg ClaimDVRChapterFinalizationParams) (int32, error) {
@@ -40,6 +42,7 @@ func (q *Queries) ClaimDVRChapterFinalization(ctx context.Context, arg ClaimDVRC
 		arg.FinalizeNodeID,
 		arg.FinalizeProcessesJson,
 		arg.SourceMaxSequence,
+		pq.Array(arg.SourceOmittedSequences),
 		arg.ChapterID,
 		arg.StaleSeconds,
 	)
@@ -215,7 +218,7 @@ func (q *Queries) FailDVRChapterArtifact(ctx context.Context, arg FailDVRChapter
 }
 
 const getCurrentDVRChapter = `-- name: GetCurrentDVRChapter :one
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 WHERE c.artifact_hash = $1 AND c.is_current = true
 ORDER BY c.start_ms DESC, c.chapter_id DESC LIMIT 1
@@ -255,12 +258,13 @@ func (q *Queries) GetCurrentDVRChapter(ctx context.Context, artifactHash string)
 		&i.FoghornDvrChapter.LastFinalizeNodeID,
 		&i.FoghornDvrChapter.LastFinalizeEndedAt,
 		&i.FoghornDvrChapter.SourceMaxSequence,
+		pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 	)
 	return i, err
 }
 
 const getDVRChapter = `-- name: GetDVRChapter :one
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c WHERE c.chapter_id = $1
 `
 
@@ -298,12 +302,13 @@ func (q *Queries) GetDVRChapter(ctx context.Context, chapterID string) (GetDVRCh
 		&i.FoghornDvrChapter.LastFinalizeNodeID,
 		&i.FoghornDvrChapter.LastFinalizeEndedAt,
 		&i.FoghornDvrChapter.SourceMaxSequence,
+		pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 	)
 	return i, err
 }
 
 const getDVRChaptersByID = `-- name: GetDVRChaptersByID :many
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c WHERE c.chapter_id = ANY($1::text[])
 `
 
@@ -347,6 +352,7 @@ func (q *Queries) GetDVRChaptersByID(ctx context.Context, dollar_1 []string) ([]
 			&i.FoghornDvrChapter.LastFinalizeNodeID,
 			&i.FoghornDvrChapter.LastFinalizeEndedAt,
 			&i.FoghornDvrChapter.SourceMaxSequence,
+			pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 		); err != nil {
 			return nil, err
 		}
@@ -362,7 +368,7 @@ func (q *Queries) GetDVRChaptersByID(ctx context.Context, dollar_1 []string) ([]
 }
 
 const getDVRChaptersByStart = `-- name: GetDVRChaptersByStart :many
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 WHERE c.artifact_hash = $1
   AND c.mode = $2
@@ -425,6 +431,7 @@ func (q *Queries) GetDVRChaptersByStart(ctx context.Context, arg GetDVRChaptersB
 			&i.FoghornDvrChapter.LastFinalizeNodeID,
 			&i.FoghornDvrChapter.LastFinalizeEndedAt,
 			&i.FoghornDvrChapter.SourceMaxSequence,
+			pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 		); err != nil {
 			return nil, err
 		}
@@ -440,7 +447,7 @@ func (q *Queries) GetDVRChaptersByStart(ctx context.Context, arg GetDVRChaptersB
 }
 
 const getDVRChaptersStartingAt = `-- name: GetDVRChaptersStartingAt :many
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 WHERE c.artifact_hash = $1
   AND c.mode = $2
@@ -503,6 +510,7 @@ func (q *Queries) GetDVRChaptersStartingAt(ctx context.Context, arg GetDVRChapte
 			&i.FoghornDvrChapter.LastFinalizeNodeID,
 			&i.FoghornDvrChapter.LastFinalizeEndedAt,
 			&i.FoghornDvrChapter.SourceMaxSequence,
+			pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 		); err != nil {
 			return nil, err
 		}
@@ -530,7 +538,7 @@ func (q *Queries) GetDVRParentArtifactStatus(ctx context.Context, artifactHash s
 }
 
 const getLatestDVRChapterBefore = `-- name: GetLatestDVRChapterBefore :one
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 WHERE c.artifact_hash = $1 AND c.mode = $2 AND COALESCE(c.interval_seconds, 0) = $3 AND c.start_ms < $4
 ORDER BY c.start_ms DESC, c.chapter_id DESC LIMIT 1
@@ -582,12 +590,13 @@ func (q *Queries) GetLatestDVRChapterBefore(ctx context.Context, arg GetLatestDV
 		&i.FoghornDvrChapter.LastFinalizeNodeID,
 		&i.FoghornDvrChapter.LastFinalizeEndedAt,
 		&i.FoghornDvrChapter.SourceMaxSequence,
+		pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 	)
 	return i, err
 }
 
 const listDVRChaptersForArtifact = `-- name: ListDVRChaptersForArtifact :many
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 WHERE c.artifact_hash = $1 AND c.start_ms >= $2 AND ($3::bigint = 0 OR c.start_ms < $3::bigint)
   AND ($4::text = '' OR c.mode = $4::text)
@@ -656,6 +665,7 @@ func (q *Queries) ListDVRChaptersForArtifact(ctx context.Context, arg ListDVRCha
 			&i.FoghornDvrChapter.LastFinalizeNodeID,
 			&i.FoghornDvrChapter.LastFinalizeEndedAt,
 			&i.FoghornDvrChapter.SourceMaxSequence,
+			pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 		); err != nil {
 			return nil, err
 		}
@@ -671,7 +681,7 @@ func (q *Queries) ListDVRChaptersForArtifact(ctx context.Context, arg ListDVRCha
 }
 
 const listDVRChaptersNeedingFinalization = `-- name: ListDVRChaptersNeedingFinalization :many
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 WHERE (c.state = 'closed' OR (c.state = 'finalizing'
   AND COALESCE(c.finalize_started_at, c.created_at) < NOW() - LEAST(
@@ -729,6 +739,7 @@ func (q *Queries) ListDVRChaptersNeedingFinalization(ctx context.Context, arg Li
 			&i.FoghornDvrChapter.LastFinalizeNodeID,
 			&i.FoghornDvrChapter.LastFinalizeEndedAt,
 			&i.FoghornDvrChapter.SourceMaxSequence,
+			pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 		); err != nil {
 			return nil, err
 		}
@@ -744,7 +755,7 @@ func (q *Queries) ListDVRChaptersNeedingFinalization(ctx context.Context, arg Li
 }
 
 const listDVRChaptersNeedingReclaim = `-- name: ListDVRChaptersNeedingReclaim :many
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 WHERE c.state = 'frozen'
   AND (c.reclaim_started_at IS NULL OR c.reclaim_started_at < NOW() - make_interval(secs => $1))
@@ -799,6 +810,7 @@ func (q *Queries) ListDVRChaptersNeedingReclaim(ctx context.Context, arg ListDVR
 			&i.FoghornDvrChapter.LastFinalizeNodeID,
 			&i.FoghornDvrChapter.LastFinalizeEndedAt,
 			&i.FoghornDvrChapter.SourceMaxSequence,
+			pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 		); err != nil {
 			return nil, err
 		}
@@ -912,6 +924,7 @@ SET state = 'finalized', segment_count = $1,
           AND s.media_start_ms >= foghorn.dvr_chapters.start_ms
           AND s.media_start_ms < foghorn.dvr_chapters.end_ms
           AND NOT (s.sequence <= COALESCE(foghorn.dvr_chapters.source_max_sequence, s.sequence)
+                   AND s.sequence <> ALL(foghorn.dvr_chapters.source_omitted_sequences)
                    AND s.media_start_ms >= COALESCE($3::bigint, s.media_start_ms)
                    AND s.media_end_ms <= COALESCE($4::bigint, s.media_end_ms))),
     actual_media_start_ms = $3,
@@ -933,8 +946,9 @@ type MarkDVRChapterFinalizedParams struct {
 }
 
 // has_gaps also records media the ledger holds for the chapter that the
-// artifact lacks: a lost tail the dispatch trimmed, or a segment recorded
-// after the dispatch (above source_max_sequence).
+// artifact lacks: a segment the dispatch left out (source_omitted_sequences),
+// one outside the media span, or one recorded after the dispatch (above
+// source_max_sequence).
 func (q *Queries) MarkDVRChapterFinalized(ctx context.Context, arg MarkDVRChapterFinalizedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markDVRChapterFinalized,
 		arg.SegmentCount,

@@ -49,6 +49,26 @@ func TestResolveChapterArtifactContent(t *testing.T) {
 		}
 	})
 
+	t.Run("chapter finalizing again keeps serving its ready artifact", func(t *testing.T) {
+		mock := setupChapterTest(t)
+		startFakeCommodoreServer(t, &fakeCommodoreInternal{
+			chapterPlaybackID: chapterFound(chapterHash32),
+			dvrHash: func(context.Context, *commodorepb.ResolveDVRHashRequest) (*commodorepb.ResolveDVRHashResponse, error) {
+				return &commodorepb.ResolveDVRHashResponse{Found: true, TenantId: "pt", StreamId: "ps"}, nil
+			},
+		})
+		mock.ExpectQuery(`SELECT origin_type, origin_id, tenant_id::text AS tenant_id,`).
+			WithArgs(chapterHash32).
+			WillReturnRows(chapterArtifactContentRowReady("dvr_chapter", "chap-again", "t1", true))
+		mock.ExpectQuery(`FROM foghorn.dvr_chapters c\s+WHERE c.chapter_id = \$1`).
+			WithArgs("chap-again").
+			WillReturnRows(playableChapterRow("chap-again", "parent-dvr", ChapterStateFinalizing))
+
+		if got := resolveChapterArtifactContent(context.Background(), "pb-chap"); got == nil {
+			t.Fatal("a chapter finalizing again must keep serving its previous version")
+		}
+	})
+
 	t.Run("playable chapter resolves vod+ with parent auth", func(t *testing.T) {
 		mock := setupChapterTest(t)
 		startFakeCommodoreServer(t, &fakeCommodoreInternal{

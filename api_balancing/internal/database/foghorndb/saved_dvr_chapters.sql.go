@@ -7,6 +7,8 @@ package foghorndb
 
 import (
 	"context"
+
+	"github.com/lib/pq"
 )
 
 const countSavedDVRChapters = `-- name: CountSavedDVRChapters :one
@@ -40,7 +42,7 @@ func (q *Queries) CountSavedDVRChapters(ctx context.Context, arg CountSavedDVRCh
 }
 
 const listSavedDVRChaptersBackward = `-- name: ListSavedDVRChaptersBackward :many
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts parent ON parent.artifact_hash=c.artifact_hash
 WHERE parent.tenant_id=$1::uuid
@@ -113,6 +115,7 @@ func (q *Queries) ListSavedDVRChaptersBackward(ctx context.Context, arg ListSave
 			&i.FoghornDvrChapter.LastFinalizeNodeID,
 			&i.FoghornDvrChapter.LastFinalizeEndedAt,
 			&i.FoghornDvrChapter.SourceMaxSequence,
+			pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 		); err != nil {
 			return nil, err
 		}
@@ -128,7 +131,7 @@ func (q *Queries) ListSavedDVRChaptersBackward(ctx context.Context, arg ListSave
 }
 
 const listSavedDVRChaptersForward = `-- name: ListSavedDVRChaptersForward :many
-SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence
+SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts parent ON parent.artifact_hash=c.artifact_hash
 WHERE parent.tenant_id=$1::uuid
@@ -201,6 +204,7 @@ func (q *Queries) ListSavedDVRChaptersForward(ctx context.Context, arg ListSaved
 			&i.FoghornDvrChapter.LastFinalizeNodeID,
 			&i.FoghornDvrChapter.LastFinalizeEndedAt,
 			&i.FoghornDvrChapter.SourceMaxSequence,
+			pq.Array(&i.FoghornDvrChapter.SourceOmittedSequences),
 		); err != nil {
 			return nil, err
 		}

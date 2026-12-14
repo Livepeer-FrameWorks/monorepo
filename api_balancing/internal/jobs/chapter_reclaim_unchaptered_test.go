@@ -36,7 +36,7 @@ func unchapteredRows(segments ...[5]any) *sqlmock.Rows {
 	rows := sqlmock.NewRows(reclaimCandidateColumns)
 	for _, seg := range segments {
 		rows.AddRow(seg[0], seg[1], seg[2], seg[3], seg[4], time.Unix(0, 0),
-			true, "frozen", int64(0), int64(6000), int64(1), nil)
+			"uploaded", "", true, "ch-1", "frozen", int64(0), int64(6000), int64(1), "{}", nil)
 	}
 	return rows
 }
@@ -60,6 +60,11 @@ func TestChapterReclaimKeepsSegmentsOutsideTheChapterArtifact(t *testing.T) {
 	c := control.DVRChapterRow{ChapterID: "ch-1", ArtifactHash: "dvr-1", StartMs: 0, EndMs: 20000, State: "frozen",
 		FrozenAt: sql.NullTime{Time: time.Now(), Valid: true}}
 
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).
+		WithArgs("dvr-1", int64(20000), int64(0), statusSetArg{want: chapterReclaimUnsettledStatuses}).
+		WillReturnRows(unchapteredRows(
+			[5]any{"in-0.ts", "dvr/in-0.ts", int64(0), int64(0), int64(3000)},
+			[5]any{"in-1.ts", "dvr/in-1.ts", int64(1), int64(3000), int64(6000)}))
 	mock.ExpectExec(`UPDATE foghorn.dvr_chapters SET reclaim_started_at = NOW\(\)`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("dvr-1").
 		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))

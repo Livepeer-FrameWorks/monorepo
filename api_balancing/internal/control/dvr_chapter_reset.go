@@ -61,6 +61,53 @@ func ResetFailedDVRChapters(ctx context.Context, tenantID, dvrHash, chapterID st
 	return reset, nil
 }
 
+// RefinalizeChaptersForStoredSegments returns to the finalization queue the
+// finalized or frozen chapters of one recording whose artifact lacks a segment
+// that is now in storage, so their next version holds it. The playback
+// artifact stays 'ready' and keeps serving the previous version until the new
+// one is published. A non-empty segmentNames first checks, without the
+// recording's chapter mutation lock, that one of those segments is such a
+// segment; an empty chapterID considers every chapter of the recording. A
+// chapter requeues once per arrival: it leaves the finalized and frozen states
+// until its new version is finalized.
+func RefinalizeChaptersForStoredSegments(ctx context.Context, tenantID, dvrHash, chapterID string, segmentNames []string) ([]ResetChapter, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	if len(segmentNames) > 0 {
+		lacking, err := foghorndb.New(db).HasDVRChapterLackingStoredSegment(ctx, foghorndb.HasDVRChapterLackingStoredSegmentParams{
+			ArtifactHash: dvrHash, SegmentNames: segmentNames,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("check chapters lacking stored segments: %w", err)
+		}
+		if !lacking {
+			return nil, nil
+		}
+	}
+	var requeued []ResetChapter
+	err := WithDVRChapterMutationTx(ctx, dvrHash, func(tx *sql.Tx) error {
+		rows, queryErr := foghorndb.New(tx).RequeueDVRChaptersForStoredSegments(ctx, foghorndb.RequeueDVRChaptersForStoredSegmentsParams{
+			ArtifactHash: dvrHash, TenantID: tenantID, ChapterID: chapterID,
+		})
+		if queryErr != nil {
+			return fmt.Errorf("requeue chapters lacking stored segments: %w", queryErr)
+		}
+		requeued = make([]ResetChapter, 0, len(rows))
+		for _, row := range rows {
+			requeued = append(requeued, ResetChapter{ChapterID: row.ChapterID, FinalizeAttempts: row.FinalizeAttempts})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(requeued) > 0 {
+		NotifyChapterMutationCommitted()
+	}
+	return requeued, nil
+}
+
 func RequeueDVRChapterFromStoredSource(ctx context.Context, tenantID, dvrHash, chapterID string) ([]ResetChapter, error) {
 	if db == nil {
 		return nil, sql.ErrConnDone

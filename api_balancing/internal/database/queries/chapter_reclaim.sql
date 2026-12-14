@@ -19,6 +19,7 @@ LIMIT 50;
 -- segment only when that chapter's finalized artifact holds it.
 SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
        s.media_start_ms, s.media_end_ms, s.created_at,
+       s.status, COALESCE(s.drop_reason, '')::text AS drop_reason,
        NOT EXISTS (
            SELECT 1 FROM foghorn.dvr_chapters AS c
            WHERE c.artifact_hash = s.artifact_hash
@@ -26,14 +27,17 @@ SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
              AND c.end_ms > s.media_start_ms
              AND c.state NOT IN ('frozen', 'reclaimed')
        )::boolean AS overlapping_chapters_done,
+       COALESCE(o.chapter_id, '')::text AS owner_chapter_id,
        COALESCE(o.state, '')::text AS owner_state,
        o.actual_media_start_ms AS owner_media_start_ms,
        o.actual_media_end_ms AS owner_media_end_ms,
        o.source_max_sequence AS owner_source_max_sequence,
+       COALESCE(o.source_omitted_sequences, '{}')::bigint[] AS owner_source_omitted_sequences,
        o.finalize_started_at AS owner_finalize_started_at
 FROM foghorn.dvr_segments AS s
 LEFT JOIN LATERAL (
-    SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence, c.finalize_started_at
+    SELECT c.chapter_id, c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence,
+           c.source_omitted_sequences, c.finalize_started_at
     FROM foghorn.dvr_chapters AS c
     WHERE c.artifact_hash = s.artifact_hash
       AND c.start_ms <= s.media_start_ms

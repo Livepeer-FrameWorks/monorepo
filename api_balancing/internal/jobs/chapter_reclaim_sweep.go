@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -34,6 +35,11 @@ import (
 //
 // reclaim_started_at gates concurrent workers so a tick can't issue
 // duplicate Helmsman orders.
+//
+// A chapter whose artifact lacks a segment that may still arrive is not
+// reclaimed: finalizing it again with that segment needs every segment the
+// artifact holds. One whose lacking segment has reached storage is returned
+// to the finalization queue instead.
 
 const (
 	chapterReclaimDefaultTick  = 1 * time.Minute
@@ -55,13 +61,6 @@ const (
 	// chapterReclaimOrderMax caps the local deletes one chapter pass orders.
 	// Each ordered segment becomes a durable report on Helmsman.
 	chapterReclaimOrderMax = 500
-	// How long a chapter must have existed without a live recording
-	// node before the reclaim sweep gives up on getting a Helmsman ack
-	// for Phase A and marks segments orphan_unreachable so Phase B
-	// (S3 delete) can run. Bounded above by how long a brief node
-	// restart could plausibly take so we don't presume a node gone
-	// while it's just rebooting.
-	chapterReclaimAbandonNodeGrace = 4 * time.Hour
 )
 
 type ChapterReclaimSweepConfig struct {
@@ -231,6 +230,12 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 		return context.WithTimeout(ctx, chapterReclaimRequestTimeout)
 	}
 	stepCtx, cancel := step()
+	ready, err := s.chapterSourceSettled(stepCtx, c)
+	cancel()
+	if err != nil || !ready {
+		return err
+	}
+	stepCtx, cancel = step()
 	started, err := control.MarkChapterReclaimStarted(stepCtx, c.ChapterID, chapterReclaimFreshness)
 	cancel()
 	if err != nil {
@@ -241,7 +246,7 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 	}
 
 	stepCtx, cancel = step()
-	parentNode, err := s.readRecordingNode(stepCtx, c.ArtifactHash)
+	recordingNode, err := s.readRecordingNode(stepCtx, c.ArtifactHash)
 	cancel()
 	if err != nil {
 		return err
@@ -249,43 +254,34 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 
 	// Phase A: Helmsman-side local delete. With a live recording node
 	// we send the Helmsman a delete order and let DVRSegmentDropped
-	// transition the ledger row to deleted_local. Without one we mark
-	// the segment orphan_unreachable Foghorn-side (distinct authority
-	// from deleted_local) so Phase B can still clean up the S3 temp
-	// objects; startup reconcile reconciles the disk on node rejoin.
-	// Orphan-unreachable only kicks in once the chapter has been frozen
-	// long enough that a brief node restart would have come back.
-	if parentNode != "" {
+	// transition the ledger row to deleted_local. A recording node that
+	// is offline but still a member of its cluster gets the order when it
+	// returns. One removed from the cluster never returns: we mark the
+	// segments orphan_unreachable Foghorn-side (distinct authority from
+	// deleted_local) so Phase B can still clean up the S3 temp objects. The
+	// segments listed here are ones the chapter artifact holds, so neither
+	// path removes media no artifact has.
+	switch {
+	case recordingNode != "" && nodeAlive(recordingNode):
 		stepCtx, cancel = step()
 		pending, listErr := s.listSegmentsAwaitingLocalDelete(stepCtx, c.ArtifactHash, c.StartMs, c.EndMs)
 		cancel()
 		if listErr != nil {
 			return listErr
 		}
-		if !s.orderLocalDeletes(parentNode, c, pending) {
+		if !s.orderLocalDeletes(recordingNode, c, pending) {
 			return nil
 		}
-	} else {
-		// Recording node is gone. Wait until the chapter has been
-		// FROZEN long enough that the node is presumed lost (not just
-		// briefly restarting). frozen_at is the right anchor: a
-		// long-running chapter that froze 30 seconds ago shouldn't
-		// skip Phase A, and a short chapter that froze hours ago
-		// shouldn't keep waiting. Once past the grace period, mark
-		// the non-terminal overlapping segments deleted_local
-		// directly so Phase B can clean up their S3 recovery objects.
-		anchor := c.FrozenAt.Time
-		if !c.FrozenAt.Valid {
-			anchor = c.CreatedAt
-		}
-		if time.Since(anchor) < chapterReclaimAbandonNodeGrace {
-			s.logger.WithFields(logging.Fields{
-				"dvr_hash":      c.ArtifactHash,
-				"chapter_id":    c.ChapterID,
-				"grace_minutes": int(chapterReclaimAbandonNodeGrace.Minutes()),
-			}).Debug("Chapter reclaim: no recording node, still within grace; awaiting next tick")
-			return nil
-		}
+	case recordingNode != "" && recordingNodeMembership(ctx, recordingNode) != control.NodeMembershipRemoved:
+		s.logger.WithFields(logging.Fields{
+			"dvr_hash":       c.ArtifactHash,
+			"chapter_id":     c.ChapterID,
+			"recording_node": recordingNode,
+		}).Debug("Chapter reclaim: recording node offline but still a cluster member; awaiting it")
+		return nil
+	default:
+		// The recording node was removed from its cluster, or no node holds
+		// the recording's files anymore.
 		stepCtx, cancel = step()
 		pending, listErr := s.listSegmentsAwaitingLocalDelete(stepCtx, c.ArtifactHash, c.StartMs, c.EndMs)
 		cancel()
@@ -294,10 +290,11 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 		}
 		if len(pending) > 0 {
 			s.logger.WithFields(logging.Fields{
-				"dvr_hash":   c.ArtifactHash,
-				"chapter_id": c.ChapterID,
-				"orphaned":   len(pending),
-			}).Warn("Chapter reclaim: recording node gone past grace; marking segments orphan_unreachable")
+				"dvr_hash":       c.ArtifactHash,
+				"chapter_id":     c.ChapterID,
+				"recording_node": recordingNode,
+				"orphaned":       len(pending),
+			}).Warn("Chapter reclaim: recording node removed from its cluster; marking segments orphan_unreachable")
 		}
 		for _, seg := range pending {
 			if ctx.Err() != nil {
@@ -314,8 +311,8 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 
 	// Phase B: delete the S3 recovery objects for segments whose local
 	// file is no longer authoritative — deleted_local (Helmsman acked
-	// the delete via DVRSegmentDropped) or orphan_unreachable (Foghorn
-	// presumed the node gone past grace). Both states transition to
+	// the delete via DVRSegmentDropped) or orphan_unreachable (the node
+	// was removed from its cluster). Both states transition to
 	// 'reclaimed' once the S3 object is gone.
 	stepCtx, cancel = step()
 	acked, err := s.listSegmentsAwaitingS3Delete(stepCtx, c.ArtifactHash, c.StartMs, c.EndMs)
@@ -330,6 +327,75 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 	stepCtx, cancel = step()
 	defer cancel()
 	return s.markReclaimedIfRangeComplete(stepCtx, c)
+}
+
+// chapterSourceSettled reports whether the chapter's source segments may be
+// reclaimed. Not while a segment the chapter owns and its artifact lacks may
+// still arrive: finalizing the chapter again with it needs every segment the
+// artifact holds. Proof that such a segment can no longer arrive is settled
+// here first. Not while such a segment is in storage either: the chapter goes
+// back to the finalization queue so its next version holds it, unless its
+// reclaim already started on an earlier pass or a segment the artifact holds
+// is no longer available, in which case the lacking segment simply stays.
+func (s *ChapterReclaimSweep) chapterSourceSettled(ctx context.Context, c control.DVRChapterRow) (bool, error) {
+	rows, err := s.listReclaimCandidates(ctx, c.ArtifactHash, c.StartMs, c.EndMs, chapterReclaimUnsettledStatuses)
+	if err != nil {
+		return false, err
+	}
+	var lackingStored, lackingAwaited, heldAwaited bool
+	for _, row := range rows {
+		if row.OwnerChapterID != c.ChapterID {
+			continue
+		}
+		awaited := control.IsAwaitedDVRSegment(row.Status, row.DropReason)
+		held := segmentInChapterArtifact(row)
+		switch {
+		case held && awaited:
+			heldAwaited = true
+		case !held && awaited:
+			lackingAwaited = true
+		case !held && (row.Status == "uploaded" || row.Status == "deleted_local"):
+			lackingStored = true
+		}
+	}
+	if !lackingAwaited && !lackingStored {
+		return true, nil
+	}
+	parent, err := foghorndb.New(s.db).GetChapterParentDVR(ctx, c.ArtifactHash)
+	if err != nil {
+		return false, fmt.Errorf("read chapter parent: %w", err)
+	}
+	if lackingAwaited || heldAwaited {
+		settled, settleErr := settleAwaitedSegments(ctx, s.logger, c.ArtifactHash, parent.RecordingNode, parent.RetentionUntil)
+		if settleErr != nil || settled {
+			// The next pass reads the settled ledger.
+			return false, settleErr
+		}
+		if lackingAwaited {
+			s.logger.WithFields(logging.Fields{
+				"dvr_hash":       c.ArtifactHash,
+				"chapter_id":     c.ChapterID,
+				"recording_node": parent.RecordingNode,
+			}).Debug("Chapter reclaim: the chapter artifact lacks segments that can still arrive; keeping its source")
+			return false, nil
+		}
+		// A lacking segment is stored but a segment the artifact holds is
+		// only on the recording node; its upload lets the chapter finalize
+		// again without losing it.
+		return false, nil
+	}
+	requeued, err := control.RefinalizeChaptersForStoredSegments(ctx, parent.TenantID, c.ArtifactHash, c.ChapterID, nil)
+	if err != nil {
+		return false, err
+	}
+	if len(requeued) > 0 {
+		s.logger.WithFields(logging.Fields{
+			"dvr_hash":   c.ArtifactHash,
+			"chapter_id": c.ChapterID,
+		}).Info("Chapter reclaim: the chapter artifact lacks segments now in storage; finalizing it again")
+		return false, nil
+	}
+	return true, nil
 }
 
 // orderLocalDeletes sends nodeID the local delete orders for the first
@@ -436,7 +502,7 @@ func (s *ChapterReclaimSweep) listSegmentsAwaitingLocalDelete(ctx context.Contex
 // listSegmentsAwaitingS3Delete returns the segments overlapping
 // [startMs, endMs) whose local file is no longer authoritative and that
 // reclaimEligible admits: Helmsman acknowledged the delete (deleted_local),
-// Foghorn presumed the node gone past grace (orphan_unreachable), or the
+// the recording node was removed from its cluster (orphan_unreachable), or the
 // local file was lost before finalization (lost_local). Phase B deletes the
 // recovery-bridge S3 object for each and transitions the row to 'reclaimed'.
 // lost_local rows have no Phase A work because there is no local file left
@@ -481,10 +547,10 @@ func reclaimEligible(row foghorndb.ListReclaimableDVRSegmentsRow) bool {
 // segmentInChapterArtifact reports whether the finalized artifact of the
 // segment's owning chapter holds the segment. Reclaim deletes the local file
 // and the S3 recovery object together, so a segment the artifact lacks would
-// exist nowhere afterwards. The artifact lacks a segment that lies outside
-// its media span (a lost tail the dispatch trimmed, which the node may still
-// upload) or that was recorded after the finalize attempt read the ledger
-// (sequence above source_max_sequence). A chapter dispatched before
+// exist nowhere afterwards. The artifact lacks a segment the dispatch left out
+// (source_omitted_sequences: not in storage yet, or lost), one that lies
+// outside its media span, or one recorded after the finalize attempt read the
+// ledger (sequence above source_max_sequence). A chapter dispatched before
 // source_max_sequence existed falls back to the segment's creation time
 // against its last finalize heartbeat.
 func segmentInChapterArtifact(row foghorndb.ListReclaimableDVRSegmentsRow) bool {
@@ -497,6 +563,9 @@ func segmentInChapterArtifact(row foghorndb.ListReclaimableDVRSegmentsRow) bool 
 	if row.MediaStartMs < row.OwnerMediaStartMs.Int64 || row.MediaEndMs > row.OwnerMediaEndMs.Int64 {
 		return false
 	}
+	if slices.Contains(row.OwnerSourceOmittedSequences, row.Sequence) {
+		return false
+	}
 	if row.OwnerSourceMaxSequence.Valid {
 		return row.Sequence <= row.OwnerSourceMaxSequence.Int64
 	}
@@ -507,9 +576,9 @@ func (s *ChapterReclaimSweep) markSegmentsReclaimed(ctx context.Context, dvrHash
 	return foghorndb.New(s.db).MarkDVRSegmentsReclaimed(ctx, foghorndb.MarkDVRSegmentsReclaimedParams{ArtifactHash: dvrHash, SegmentNames: segmentNames})
 }
 
-// markSegmentOrphanUnreachable is the recording-node-abandoned escape
-// hatch: Foghorn marks segments orphan_unreachable when the node hosting
-// the local TS file is gone past the chapter reclaim grace. The state
+// markSegmentOrphanUnreachable is the recording-node-removed path: Foghorn
+// marks segments orphan_unreachable when the node hosting the local TS file
+// was removed from its cluster, or no node holds it. The state
 // is distinct from deleted_local — deleted_local means Helmsman
 // acknowledged the local delete via DVRSegmentDropped — so the two
 // authorities don't conflate. Phase B accepts both for S3 delete and
@@ -544,20 +613,12 @@ func (s *ChapterReclaimSweep) markReclaimedIfRangeComplete(ctx context.Context, 
 // chapterReclaimUnsettledStatuses are the ledger states other than 'reclaimed'.
 var chapterReclaimUnsettledStatuses = []string{"pending", "uploaded", "failed_upload", "deleted_local", "orphan_unreachable", "lost_local"}
 
-// readRecordingNode returns the node currently hosting the recording's
-// local TS segments. Returns "" when the latest non-orphaned row is for
-// a node that is no longer alive — the caller's abandon-grace branch
-// then takes over so a stale artifact_nodes row can never wedge reclaim.
+// readRecordingNode returns the node hosting the recording's local TS
+// segments, alive or not, or "" when no node holds them.
 func (s *ChapterReclaimSweep) readRecordingNode(ctx context.Context, dvrHash string) (string, error) {
 	nodeID, err := foghorndb.New(s.db).LatestRecordingNode(ctx, dvrHash)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", err
-	}
-	if nodeID == "" {
-		return "", nil
-	}
-	if !nodeAlive(nodeID) {
-		return "", nil
 	}
 	return nodeID, nil
 }

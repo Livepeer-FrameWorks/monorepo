@@ -512,6 +512,29 @@ func (q *Queries) LookupDVRSegmentsByName(ctx context.Context, arg LookupDVRSegm
 	return items, nil
 }
 
+const markAwaitedDVRSegmentsLost = `-- name: MarkAwaitedDVRSegmentsLost :execrows
+UPDATE foghorn.dvr_segments
+SET status = 'lost_local', drop_reason = $1::text, dropped_at = NOW()
+WHERE artifact_hash = $2
+  AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
+`
+
+type MarkAwaitedDVRSegmentsLostParams struct {
+	DropReason   string `db:"drop_reason" json:"drop_reason"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+// Records as lost every segment of the recording that has not reached storage
+// and could still have: pending, failed_upload, or presumed lost because its
+// upload had not finished. The caller holds proof that none of them can arrive.
+func (q *Queries) MarkAwaitedDVRSegmentsLost(ctx context.Context, arg MarkAwaitedDVRSegmentsLostParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, markAwaitedDVRSegmentsLost, arg.DropReason, arg.ArtifactHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const markDVRSegmentUploaded = `-- name: MarkDVRSegmentUploaded :exec
 WITH marked AS (
     UPDATE foghorn.dvr_segments
@@ -567,7 +590,8 @@ SET status = $1::text, drop_reason = $2::text,
     dropped_at = NOW()
 WHERE foghorn.dvr_segments.artifact_hash = $4
   AND segment_name = ANY($5::text[])
-  AND status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
+  AND (status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
+    OR (NOT $3::boolean AND status = 'lost_local' AND drop_reason = 'upload_unfinished'))
   AND ($3::boolean OR status <> 'uploaded')
   AND EXISTS (
       SELECT 1 FROM foghorn.artifacts a
@@ -691,6 +715,7 @@ INSERT INTO foghorn.dvr_segments (
 ON CONFLICT (artifact_hash, segment_name) DO UPDATE SET
     status = 'lost_local', drop_reason = EXCLUDED.drop_reason, dropped_at = NOW()
 WHERE foghorn.dvr_segments.status NOT IN ('uploaded', 'deleted_local', 'lost_local', 'reclaimed')
+   OR (foghorn.dvr_segments.status = 'lost_local' AND foghorn.dvr_segments.drop_reason = 'upload_unfinished')
 `
 
 type UpsertLostDVRSegmentParams struct {

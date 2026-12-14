@@ -42,6 +42,68 @@ SELECT r.chapter_id, r.finalize_attempts
 FROM requeued r
 ORDER BY r.chapter_id;
 
+-- name: HasDVRChapterLackingStoredSegment :one
+-- Whether one of the named segments is in storage while the finalized artifact
+-- of the chapter that owns it lacks it: the dispatch left it out, it lies
+-- outside the artifact's media span, or it was recorded after the dispatch.
+SELECT EXISTS (
+    SELECT 1
+    FROM foghorn.dvr_segments s
+    JOIN foghorn.dvr_chapters c
+      ON c.artifact_hash = s.artifact_hash AND c.start_ms <= s.media_start_ms AND c.end_ms > s.media_start_ms
+    WHERE s.artifact_hash = sqlc.arg(artifact_hash)
+      AND s.segment_name = ANY(sqlc.arg(segment_names)::text[])
+      AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
+      AND c.state IN ('finalized', 'frozen') AND c.reclaim_started_at IS NULL
+      AND (s.sequence = ANY(c.source_omitted_sequences)
+        OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
+        OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
+        OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms))
+)::boolean AS lacking;
+
+-- name: RequeueDVRChaptersForStoredSegments :many
+-- The caller holds the recording mutation lock. Returns to 'closed' the
+-- finalized or frozen chapters of one recording whose artifact lacks a segment
+-- now in storage, so the queue finalizes them again with it. Only chapters
+-- whose reclaim never started qualify, and only while every segment the
+-- artifact holds is in storage, so the new version loses none of the old one's
+-- media. The playback artifact stays 'ready': the previous version keeps
+-- serving until the new one replaces it. An empty chapter_id considers every
+-- chapter of the recording.
+WITH requeued AS (
+    UPDATE foghorn.dvr_chapters c
+    SET state = 'closed', last_failure_reason = NULL, finalize_node_id = NULL,
+        finalize_attempts_at_reset = c.finalize_attempts, frozen_at = NULL
+    FROM foghorn.artifacts p
+    WHERE c.artifact_hash = sqlc.arg(artifact_hash)
+      AND (sqlc.arg(chapter_id)::text = '' OR c.chapter_id = sqlc.arg(chapter_id)::text)
+      AND c.state IN ('finalized', 'frozen') AND c.reclaim_started_at IS NULL
+      AND p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
+      AND p.artifact_type = 'dvr' AND p.status <> 'deleted' AND NOT p.federated_pointer
+      AND EXISTS (
+            SELECT 1 FROM foghorn.artifacts v WHERE v.artifact_hash = c.playback_artifact_hash
+              AND v.tenant_id = p.tenant_id AND v.origin_type = 'dvr_chapter' AND NOT v.federated_pointer
+              AND v.status = 'ready')
+      AND EXISTS (
+            SELECT 1 FROM foghorn.dvr_segments s
+            WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+              AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
+              AND (s.sequence = ANY(c.source_omitted_sequences)
+                OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
+                OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
+                OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms)))
+      AND NOT EXISTS (
+            SELECT 1 FROM foghorn.dvr_segments s
+            WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+              AND (s.s3_key = '' OR s.status NOT IN ('uploaded', 'deleted_local'))
+              AND NOT (s.sequence = ANY(c.source_omitted_sequences)
+                OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
+                OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
+                OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms)))
+    RETURNING c.chapter_id, c.finalize_attempts
+)
+SELECT chapter_id, finalize_attempts FROM requeued ORDER BY chapter_id;
+
 -- name: RequeueDVRChapterFromStoredSource :many
 -- The caller holds the recording mutation lock. A frozen chapter is eligible
 -- only before the reclaim worker acquires its fence. The retry consumes a new

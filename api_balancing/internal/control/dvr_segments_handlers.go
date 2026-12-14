@@ -455,6 +455,9 @@ func applyDVRUploadedBatch(batch *dvrUploadedBatch, logger logging.Logger) error
 	if marked > 0 && parentStatus == "completed_partial" {
 		go repairPartialDVRAfterUpload(batch.dvrHash, tenantID, batch.nodeID, logger)
 	}
+	if marked > 0 {
+		go refinalizeChaptersAfterUpload(batch.dvrHash, tenantID, names, logger)
+	}
 	count, size, err := DVRSegmentProgress(ctx, tenantID, batch.dvrHash)
 	if err != nil {
 		logger.WithError(err).WithField("dvr_hash", batch.dvrHash).Warn("Failed to aggregate DVR segment progress")
@@ -479,6 +482,25 @@ func repairDVRAfterUpload(dvrHash, tenantID, nodeID string, logger logging.Logge
 	}
 	if !result.NoOp {
 		logger.WithFields(fields).Info("Repaired a failed DVR after its segments uploaded")
+	}
+}
+
+// refinalizeChaptersAfterUpload finalizes again the chapters whose artifact
+// lacks one of the segments just stored. It runs off the report path because a
+// requeue waits for the recording's chapter mutation lock. A chapter missed
+// here, for example one still finalizing when the segment arrived, is
+// requeued by the reclaim sweep before any of its segments is reclaimed.
+func refinalizeChaptersAfterUpload(dvrHash, tenantID string, segmentNames []string, logger logging.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), dvrUploadedBatchTimout)
+	defer cancel()
+	requeued, err := RefinalizeChaptersForStoredSegments(ctx, tenantID, dvrHash, "", segmentNames)
+	if err != nil {
+		logger.WithError(err).WithField("dvr_hash", dvrHash).Warn("Requeue of chapters lacking a stored segment did not finish")
+		return
+	}
+	for _, c := range requeued {
+		logger.WithFields(logging.Fields{"dvr_hash": dvrHash, "chapter_id": c.ChapterID}).
+			Info("Chapter lacks a segment that reached storage after it was finalized; finalizing it again")
 	}
 }
 
@@ -793,6 +815,8 @@ func processRestoreLocalSegmentIndexRequest(
 			DurationMs:   r.DurationMs,
 			Status:       r.Status,
 			Sequence:     r.Sequence,
+			LossUnconfirmed: r.Status == "lost_local" &&
+				r.DropReason.String == DVRSegmentDropUploadUnfinished,
 			// presigned_get_url intentionally empty — restart reconciliation
 			// is a metadata refresh, not a download request. The sidecar
 			// only needs to know what's tracked vs. orphan and what state

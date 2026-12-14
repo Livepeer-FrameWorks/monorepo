@@ -29,7 +29,7 @@ func TestReadRecordingNode(t *testing.T) {
 		}
 	})
 
-	t.Run("row for dead node returns empty", func(t *testing.T) {
+	t.Run("row for dead node returns that node", func(t *testing.T) {
 		sm := state.ResetDefaultManagerForTests()
 		defer sm.Shutdown()
 		// State manager has no live nodes -> "dead-node" is not alive.
@@ -39,8 +39,8 @@ func TestReadRecordingNode(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("dead-node"))
 		s := &ChapterReclaimSweep{db: mockDB, logger: logging.NewLogger()}
 		got, err := s.readRecordingNode(ctx, "dvr-hash")
-		if err != nil || got != "" {
-			t.Fatalf("dead node must return (\"\", nil), got (%q, %v)", got, err)
+		if err != nil || got != "dead-node" {
+			t.Fatalf("an offline recording node is still the one holding the files, got (%q, %v)", got, err)
 		}
 	})
 

@@ -226,11 +226,15 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND federated_pointer = false;
 
 -- name: LatestPlayableDVRChapterID :one
-SELECT playback_id
-FROM foghorn.dvr_chapters
-WHERE artifact_hash = sqlc.arg(artifact_hash)
-  AND state IN ('finalized', 'frozen', 'reclaimed')
-  AND playback_id IS NOT NULL
+-- A chapter being finalized again keeps serving its previous version, whose
+-- playback artifact stays 'ready'.
+SELECT c.playback_id
+FROM foghorn.dvr_chapters c
+WHERE c.artifact_hash = sqlc.arg(artifact_hash)
+  AND (c.state IN ('finalized', 'frozen', 'reclaimed') OR EXISTS (
+        SELECT 1 FROM foghorn.artifacts v
+        WHERE v.artifact_hash = c.playback_artifact_hash AND v.status = 'ready'))
+  AND c.playback_id IS NOT NULL
 ORDER BY end_ms DESC
 LIMIT 1;
 

@@ -18,8 +18,15 @@ SET status = 'ready', format = 'mkv',
     tracks = CASE WHEN $2::boolean THEN $3::text::jsonb ELSE tracks END,
     duration_ms = CASE WHEN $4::bigint > 0 THEN $4::bigint ELSE duration_ms END,
     duration_seconds = CASE WHEN $4::bigint > 0 THEN ($4::bigint / 1000)::int ELSE duration_seconds END,
-    sync_status = 'pending', storage_location = 'local', updated_at = NOW()
-WHERE artifact_hash = $5 AND status = 'finalizing'
+    sync_status = 'pending', storage_location = 'local', updated_at = NOW(),
+    -- A chapter finalized again replaces its .mkv, so the stored .dtsh
+    -- indexes the previous version and is synced again from the new one.
+    dtsh_synced = CASE WHEN status = 'ready' THEN false ELSE dtsh_synced END,
+    dtsh_version = CASE WHEN status = 'ready' THEN NULL ELSE dtsh_version END,
+    dtsh_status = CASE WHEN status = 'ready' THEN NULL ELSE dtsh_status END,
+    dtsh_failure_count = CASE WHEN status = 'ready' THEN 0 ELSE dtsh_failure_count END,
+    active_dtsh_key = CASE WHEN status = 'ready' THEN NULL ELSE active_dtsh_key END
+WHERE artifact_hash = $5 AND status IN ('finalizing', 'ready')
 `
 
 type FinalizeChapterPlaybackArtifactParams struct {
@@ -66,7 +73,8 @@ func (q *Queries) GetChapterArtifactLifecycleIdentity(ctx context.Context, chapt
 const getChapterArtifactResolution = `-- name: GetChapterArtifactResolution :one
 SELECT origin_type, origin_id, tenant_id::text AS tenant_id,
        COALESCE(internal_name, '')::text AS internal_name,
-       (status NOT IN ('deleted', 'failed'))::boolean AS playable
+       (status NOT IN ('deleted', 'failed'))::boolean AS playable,
+       (status = 'ready')::boolean AS ready
 FROM foghorn.artifacts
 WHERE artifact_hash = $1
 `
@@ -77,6 +85,7 @@ type GetChapterArtifactResolutionRow struct {
 	TenantID     string         `db:"tenant_id" json:"tenant_id"`
 	InternalName string         `db:"internal_name" json:"internal_name"`
 	Playable     bool           `db:"playable" json:"playable"`
+	Ready        bool           `db:"ready" json:"ready"`
 }
 
 func (q *Queries) GetChapterArtifactResolution(ctx context.Context, artifactHash string) (GetChapterArtifactResolutionRow, error) {
@@ -88,6 +97,7 @@ func (q *Queries) GetChapterArtifactResolution(ctx context.Context, artifactHash
 		&i.TenantID,
 		&i.InternalName,
 		&i.Playable,
+		&i.Ready,
 	)
 	return i, err
 }
@@ -159,7 +169,8 @@ func (q *Queries) GetChapterRecordingContext(ctx context.Context, chapterID stri
 
 const getPlayableChapterArtifactResolution = `-- name: GetPlayableChapterArtifactResolution :one
 SELECT origin_type, origin_id, tenant_id::text AS tenant_id,
-       COALESCE(internal_name, '')::text AS internal_name
+       COALESCE(internal_name, '')::text AS internal_name,
+       (status = 'ready')::boolean AS ready
 FROM foghorn.artifacts
 WHERE artifact_hash = $1 AND status NOT IN ('deleted', 'failed')
 `
@@ -169,6 +180,7 @@ type GetPlayableChapterArtifactResolutionRow struct {
 	OriginID     sql.NullString `db:"origin_id" json:"origin_id"`
 	TenantID     string         `db:"tenant_id" json:"tenant_id"`
 	InternalName string         `db:"internal_name" json:"internal_name"`
+	Ready        bool           `db:"ready" json:"ready"`
 }
 
 func (q *Queries) GetPlayableChapterArtifactResolution(ctx context.Context, artifactHash string) (GetPlayableChapterArtifactResolutionRow, error) {
@@ -179,6 +191,7 @@ func (q *Queries) GetPlayableChapterArtifactResolution(ctx context.Context, arti
 		&i.OriginID,
 		&i.TenantID,
 		&i.InternalName,
+		&i.Ready,
 	)
 	return i, err
 }

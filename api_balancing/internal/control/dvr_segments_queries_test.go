@@ -65,10 +65,26 @@ func TestDVRSegmentProgress(t *testing.T) {
 // deleted_local in one tenant-scoped statement.
 func TestMarkDVRSegmentsDropped_ExistingUploadedRows(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
-	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = \$1::text,\s+drop_reason = \$2::text.*WHERE foghorn.dvr_segments.artifact_hash = \$4\s+AND segment_name = ANY\(\$5::text\[\]\)\s+AND status NOT IN \('deleted_local', 'lost_local', 'reclaimed'\)\s+AND \(\$3::boolean OR status <> 'uploaded'\)\s+AND EXISTS`).
+	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = \$1::text,\s+drop_reason = \$2::text.*WHERE foghorn.dvr_segments.artifact_hash = \$4\s+AND segment_name = ANY\(\$5::text\[\]\)\s+AND \(status NOT IN \('deleted_local', 'lost_local', 'reclaimed'\)`).
 		WithArgs("deleted_local", "evicted", true, "art-1", pq.Array([]string{"seg-1", "seg-2"}), "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 2))
 	if changed, err := markDVRSegmentsDropped(context.Background(), db, "tenant-1", "art-1", []string{"seg-1", "seg-2"}, "evicted", true); err != nil || changed != 2 {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A node's report that a segment never uploaded is gone proves a loss that
+// FinalizeDVR only presumed (lost_local, upload_unfinished): the statement must
+// still change such a row, while leaving every other terminal row alone.
+func TestMarkDVRSegmentsDropped_ProvesPresumedLoss(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	mock.ExpectExec(`AND \(status NOT IN \('deleted_local', 'lost_local', 'reclaimed'\)\s+OR \(NOT \$3::boolean AND status = 'lost_local' AND drop_reason = 'upload_unfinished'\)\)`).
+		WithArgs("lost_local", "missing_pre_upload", false, "art-1", pq.Array([]string{"seg-1"}), "tenant-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	if changed, err := markDVRSegmentsDropped(context.Background(), db, "tenant-1", "art-1", []string{"seg-1"}, "missing_pre_upload", false); err != nil || changed != 1 {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

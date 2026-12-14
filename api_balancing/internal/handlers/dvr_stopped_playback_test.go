@@ -35,7 +35,7 @@ func TestResolveDVRViewerEndpoint_StoppedWithoutChapterIsPending(t *testing.T) {
 	t.Cleanup(func() { control.SetDB(prevControlDB) })
 
 	expectStoppedDVRDispatch(mock)
-	mock.ExpectQuery("SELECT playback_id\\s+FROM foghorn.dvr_chapters").WithArgs("dvrhash1").
+	mock.ExpectQuery("SELECT c.playback_id\\s+FROM foghorn.dvr_chapters c").WithArgs("dvrhash1").
 		WillReturnError(sql.ErrNoRows)
 
 	_, err := resolveDVRViewerEndpoint(t.Context(), &sharedpb.ViewerEndpointRequest{ContentId: "dvr-pid", Protocol: "hls"}, 0, 0, stoppedDVRResolution())
@@ -55,7 +55,7 @@ func TestResolveDVRViewerEndpoint_StoppedChapterLookupError(t *testing.T) {
 	t.Cleanup(func() { control.SetDB(prevControlDB) })
 
 	expectStoppedDVRDispatch(mock)
-	mock.ExpectQuery("SELECT playback_id\\s+FROM foghorn.dvr_chapters").WithArgs("dvrhash1").
+	mock.ExpectQuery("SELECT c.playback_id\\s+FROM foghorn.dvr_chapters c").WithArgs("dvrhash1").
 		WillReturnError(errors.New("db down"))
 
 	_, err := resolveDVRViewerEndpoint(t.Context(), &sharedpb.ViewerEndpointRequest{ContentId: "dvr-pid", Protocol: "hls"}, 0, 0, stoppedDVRResolution())
