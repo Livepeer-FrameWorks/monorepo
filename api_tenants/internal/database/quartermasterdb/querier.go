@@ -220,8 +220,8 @@ type Querier interface {
 	// returned whether or not the row was written.
 	PersistServiceHealthStatus(ctx context.Context, arg PersistServiceHealthStatusParams) (PersistServiceHealthStatusRow, error)
 	// Digests exactly the values GetPlacementMembership derives every cell's
-	// membership from: cluster identity, canonical control cell and active flag,
-	// and each edge node's cluster and admission. Heartbeats, health refreshes and
+	// membership from: cluster identity, canonical control cell, active flag and S3
+	// descriptor, and each edge node's cluster and admission. Heartbeats, health refreshes and
 	// status changes between two non-admitting states leave it unchanged, so they
 	// wake no membership subscriber.
 	PlacementMembershipFingerprint(ctx context.Context) (string, error)

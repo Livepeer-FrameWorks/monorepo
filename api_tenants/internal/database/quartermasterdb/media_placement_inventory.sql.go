@@ -76,7 +76,7 @@ func (q *Queries) GetMediaPlacementInventory(ctx context.Context, arg GetMediaPl
 
 const getPlacementMembership = `-- name: GetPlacementMembership :many
 WITH member_clusters AS MATERIALIZED (
-    SELECT cluster_id, is_active
+    SELECT cluster_id, is_active, s3_bucket, s3_endpoint, s3_region, s3_prefix
     FROM quartermaster.infrastructure_clusters
     WHERE COALESCE(NULLIF(control_cell_id, ''), NULLIF(cell_id, ''), cluster_id) = $1::text
 ), member_nodes AS MATERIALIZED (
@@ -87,6 +87,11 @@ WITH member_clusters AS MATERIALIZED (
 )
 SELECT ic.cluster_id,
        COALESCE(ic.is_active, false)::boolean AS is_active,
+       COALESCE(ic.s3_bucket, '')::text AS s3_bucket,
+       COALESCE(ic.s3_endpoint, '')::text AS s3_endpoint,
+       COALESCE(ic.s3_region, '')::text AS s3_region,
+       COALESCE(ic.s3_prefix, '')::text AS s3_prefix,
+       (ic.s3_prefix IS NOT NULL)::boolean AS s3_prefix_present,
        COALESCE(n.node_id, '')::text AS node_id,
        COALESCE(n.status = 'active', false)::boolean AS admission_enabled,
        CURRENT_TIMESTAMP::timestamptz AS observed_at
@@ -99,6 +104,11 @@ LIMIT 8193
 type GetPlacementMembershipRow struct {
 	ClusterID        string    `db:"cluster_id" json:"cluster_id"`
 	IsActive         bool      `db:"is_active" json:"is_active"`
+	S3Bucket         string    `db:"s3_bucket" json:"s3_bucket"`
+	S3Endpoint       string    `db:"s3_endpoint" json:"s3_endpoint"`
+	S3Region         string    `db:"s3_region" json:"s3_region"`
+	S3Prefix         string    `db:"s3_prefix" json:"s3_prefix"`
+	S3PrefixPresent  bool      `db:"s3_prefix_present" json:"s3_prefix_present"`
 	NodeID           string    `db:"node_id" json:"node_id"`
 	AdmissionEnabled bool      `db:"admission_enabled" json:"admission_enabled"`
 	ObservedAt       time.Time `db:"observed_at" json:"observed_at"`
@@ -118,6 +128,11 @@ func (q *Queries) GetPlacementMembership(ctx context.Context, controlCellID stri
 		if err := rows.Scan(
 			&i.ClusterID,
 			&i.IsActive,
+			&i.S3Bucket,
+			&i.S3Endpoint,
+			&i.S3Region,
+			&i.S3Prefix,
+			&i.S3PrefixPresent,
 			&i.NodeID,
 			&i.AdmissionEnabled,
 			&i.ObservedAt,
@@ -137,9 +152,10 @@ func (q *Queries) GetPlacementMembership(ctx context.Context, controlCellID stri
 
 const placementMembershipFingerprint = `-- name: PlacementMembershipFingerprint :one
 SELECT md5(format('%L|%L',
-    (SELECT string_agg(format('%L/%L/%L', ic.cluster_id,
+    (SELECT string_agg(format('%L/%L/%L/%L/%L/%L/%L', ic.cluster_id,
                               COALESCE(NULLIF(ic.control_cell_id, ''), NULLIF(ic.cell_id, ''), ic.cluster_id),
-                              COALESCE(ic.is_active, false)), ',' ORDER BY ic.cluster_id)
+                              COALESCE(ic.is_active, false),
+                              ic.s3_bucket, ic.s3_endpoint, ic.s3_region, ic.s3_prefix), ',' ORDER BY ic.cluster_id)
      FROM quartermaster.infrastructure_clusters ic),
     (SELECT string_agg(format('%L/%L/%L', n.node_id, n.cluster_id, n.status = 'active'), ',' ORDER BY n.node_id, n.cluster_id)
      FROM quartermaster.infrastructure_nodes n
@@ -148,8 +164,8 @@ SELECT md5(format('%L|%L',
 `
 
 // Digests exactly the values GetPlacementMembership derives every cell's
-// membership from: cluster identity, canonical control cell and active flag,
-// and each edge node's cluster and admission. Heartbeats, health refreshes and
+// membership from: cluster identity, canonical control cell, active flag and S3
+// descriptor, and each edge node's cluster and admission. Heartbeats, health refreshes and
 // status changes between two non-admitting states leave it unchanged, so they
 // wake no membership subscriber.
 func (q *Queries) PlacementMembershipFingerprint(ctx context.Context) (string, error) {

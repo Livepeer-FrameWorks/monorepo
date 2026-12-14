@@ -22,7 +22,7 @@ LIMIT 8193;
 -- Tenant-independent membership of one canonical control cell. Materialize the
 -- cell's edge-node set once so a small cluster set cannot cause repeated scans.
 WITH member_clusters AS MATERIALIZED (
-    SELECT cluster_id, is_active
+    SELECT cluster_id, is_active, s3_bucket, s3_endpoint, s3_region, s3_prefix
     FROM quartermaster.infrastructure_clusters
     WHERE COALESCE(NULLIF(control_cell_id, ''), NULLIF(cell_id, ''), cluster_id) = sqlc.arg(control_cell_id)::text
 ), member_nodes AS MATERIALIZED (
@@ -33,6 +33,11 @@ WITH member_clusters AS MATERIALIZED (
 )
 SELECT ic.cluster_id,
        COALESCE(ic.is_active, false)::boolean AS is_active,
+       COALESCE(ic.s3_bucket, '')::text AS s3_bucket,
+       COALESCE(ic.s3_endpoint, '')::text AS s3_endpoint,
+       COALESCE(ic.s3_region, '')::text AS s3_region,
+       COALESCE(ic.s3_prefix, '')::text AS s3_prefix,
+       (ic.s3_prefix IS NOT NULL)::boolean AS s3_prefix_present,
        COALESCE(n.node_id, '')::text AS node_id,
        COALESCE(n.status = 'active', false)::boolean AS admission_enabled,
        CURRENT_TIMESTAMP::timestamptz AS observed_at
@@ -43,14 +48,15 @@ LIMIT 8193;
 
 -- name: PlacementMembershipFingerprint :one
 -- Digests exactly the values GetPlacementMembership derives every cell's
--- membership from: cluster identity, canonical control cell and active flag,
--- and each edge node's cluster and admission. Heartbeats, health refreshes and
+-- membership from: cluster identity, canonical control cell, active flag and S3
+-- descriptor, and each edge node's cluster and admission. Heartbeats, health refreshes and
 -- status changes between two non-admitting states leave it unchanged, so they
 -- wake no membership subscriber.
 SELECT md5(format('%L|%L',
-    (SELECT string_agg(format('%L/%L/%L', ic.cluster_id,
+    (SELECT string_agg(format('%L/%L/%L/%L/%L/%L/%L', ic.cluster_id,
                               COALESCE(NULLIF(ic.control_cell_id, ''), NULLIF(ic.cell_id, ''), ic.cluster_id),
-                              COALESCE(ic.is_active, false)), ',' ORDER BY ic.cluster_id)
+                              COALESCE(ic.is_active, false),
+                              ic.s3_bucket, ic.s3_endpoint, ic.s3_region, ic.s3_prefix), ',' ORDER BY ic.cluster_id)
      FROM quartermaster.infrastructure_clusters ic),
     (SELECT string_agg(format('%L/%L/%L', n.node_id, n.cluster_id, n.status = 'active'), ',' ORDER BY n.node_id, n.cluster_id)
      FROM quartermaster.infrastructure_nodes n

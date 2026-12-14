@@ -1118,11 +1118,28 @@ message PlacementMembershipCluster {
   // An inactive cluster is listed so its removal from service is observable;
   // it never contributes placement membership.
   bool is_active = 2;
+  // The cluster's adopted S3 storage descriptor. Quartermaster always sets it,
+  // empty when the cluster has no dedicated bucket; it is absent only from a
+  // Quartermaster that predates publishing it.
+  ClusterStorageBacking storage_backing = 3;
+}
+
+// One cluster's S3 keyspace, with the same fields and adoption semantics as
+// the s3_* fields of cluster_peer.TenantClusterPeer.
+message ClusterStorageBacking {
+  string s3_bucket = 1;
+  string s3_endpoint = 2;
+  string s3_region = 3;
+  string s3_prefix = 4;
+  // Whether s3_prefix is adopted (not NULL). A bucket without an adopted
+  // prefix is an incomplete descriptor.
+  bool s3_prefix_present = 5;
 }
 
 message PlacementMembership {
   string control_cell_id = 1;
-  // Digest of clusters, active flags, edge nodes and their admission state.
+  // Digest of clusters, active flags, storage backings, edge nodes and their
+  // admission state.
   // Equal revisions carry equal membership; the value is not ordered.
   string revision = 2;
   // Sorted by cluster_id.

@@ -129,8 +129,13 @@ func (s *QuartermasterServer) readPlacementMembership(ctx context.Context, cellI
 		}
 		if !clusters[row.ClusterID] {
 			clusters[row.ClusterID] = true
-			out.Clusters = append(out.Clusters, &quartermasterpb.PlacementMembershipCluster{ClusterId: row.ClusterID, IsActive: row.IsActive})
-			write("cluster", row.ClusterID, strconv.FormatBool(row.IsActive))
+			backing := &quartermasterpb.ClusterStorageBacking{
+				S3Bucket: row.S3Bucket, S3Endpoint: row.S3Endpoint, S3Region: row.S3Region,
+				S3Prefix: row.S3Prefix, S3PrefixPresent: row.S3PrefixPresent,
+			}
+			out.Clusters = append(out.Clusters, &quartermasterpb.PlacementMembershipCluster{ClusterId: row.ClusterID, IsActive: row.IsActive, StorageBacking: backing})
+			write("cluster", row.ClusterID, strconv.FormatBool(row.IsActive),
+				row.S3Bucket, row.S3Endpoint, row.S3Region, row.S3Prefix, strconv.FormatBool(row.S3PrefixPresent))
 			if len(out.Clusters) > placementMembershipMaxClusters {
 				return nil, status.Error(codes.ResourceExhausted, "placement membership exceeds cluster bound")
 			}
