@@ -23,14 +23,18 @@ import (
 // through its real handler against a fake Mist controller, up to the point
 // where the recording push has started.
 type recordingGraceHarness struct {
-	streamName  string
-	outputPath  string
-	pushStarted atomic.Bool
-	nuked       atomic.Bool
-	nukeCount   atomic.Int32
-	pushCount   atomic.Int32
-	results     chan *ipcpb.ProcessingJobResult
-	pushTarget  atomic.Value
+	streamName string
+	// outputPath is the file the recording push writes; publishedPath is
+	// where the completed job serves it from. They differ for a chapter,
+	// which is pushed to a staging file and renamed into place.
+	outputPath    string
+	publishedPath string
+	pushStarted   atomic.Bool
+	nuked         atomic.Bool
+	nukeCount     atomic.Int32
+	pushCount     atomic.Int32
+	results       chan *ipcpb.ProcessingJobResult
+	pushTarget    atomic.Value
 }
 
 // harnessPushID is the id the fake Mist lists for the job's recording push.
@@ -75,7 +79,7 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			return
 		case strings.HasPrefix(r.URL.Path, "/json_vod+"):
 			// Booting the published VOD stream writes its DTSH sidecar.
-			_ = os.WriteFile(hx.outputPath+".dtsh", validDTSHBytes(), 0o644)
+			_ = os.WriteFile(hx.publishedPath+".dtsh", validDTSHBytes(), 0o644)
 			_, _ = w.Write([]byte("{}"))
 			return
 		case r.URL.Path == "/json_"+hx.streamName+".js":
@@ -188,6 +192,7 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 	switch kind {
 	case "vod":
 		hx.outputPath = filepath.Join(storage, "vod", artifactHash+".mkv")
+		hx.publishedPath = hx.outputPath
 		req := &ipcpb.ProcessingJobRequest{
 			JobId:        "vod-" + artifactHash,
 			JobType:      "process",
@@ -206,6 +211,7 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 		run(h.Handle, req)
 	case "clip":
 		hx.outputPath = filepath.Join(storage, "clips", "clipstream", artifactHash+".mkv")
+		hx.publishedPath = hx.outputPath
 		req := &ipcpb.ProcessingJobRequest{
 			JobId:             "clip-" + artifactHash,
 			JobType:           "clip",
@@ -218,7 +224,8 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 		run(h.handleClip, req)
 	case "chapter":
 		base := time.Now().Add(-time.Minute).UnixMilli()
-		hx.outputPath = filepath.Join(storage, "vod", artifactHash+".mkv")
+		hx.publishedPath = filepath.Join(storage, "vod", artifactHash+".mkv")
+		hx.outputPath = chapterStagingOutputPath(filepath.Join(storage, "processing"), artifactHash, "chapter-finalize-v2-1-chapter-"+artifactHash)
 		req := &ipcpb.ProcessingJobRequest{
 			JobId:           "chapter-finalize-v2-1-chapter-" + artifactHash,
 			JobType:         "dvr_chapter_finalize",
@@ -364,6 +371,12 @@ func TestLateRecordingEndWithinGraceProceedsNormally(t *testing.T) {
 			result := hx.awaitResult(t, 30*time.Second)
 			if result.GetStatus() != "completed" {
 				t.Fatalf("status = %q (%s), want completed", result.GetStatus(), result.GetError())
+			}
+			if result.GetOutputPath() != hx.publishedPath {
+				t.Fatalf("output path = %q, want %q", result.GetOutputPath(), hx.publishedPath)
+			}
+			if data, err := os.ReadFile(hx.publishedPath); err != nil || string(data) != "mkv bytes" {
+				t.Fatalf("published output: data=%q err=%v", data, err)
 			}
 			if hx.nuked.Load() {
 				t.Fatal("a completed recording tore down its processing stream as a failure")

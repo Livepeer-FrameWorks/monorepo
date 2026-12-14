@@ -13,8 +13,8 @@ import (
 
 // A clip is cut from what a chapter's served version holds. A chapter closed
 // again while its previous version serves is a source, as it is for playback;
-// a finalizing one is not, since its node writes the new version over the
-// file. The segments a version left out come back as the ranges it lacks.
+// a finalizing one is not, since its row describes the attempt in flight and
+// the served version is replaced when it completes. The segments a version left out come back as the ranges it lacks.
 func TestListDVRChapterOverlaps_ServedVersionsAndTheirHoles_RealPG(t *testing.T) {
 	conn := startFoghornGRPCRealPG(t)
 	ctx := context.Background()

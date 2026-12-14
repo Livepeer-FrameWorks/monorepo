@@ -620,7 +620,8 @@ type Querier interface {
 	// The playable chapters of the stream overlapping the clip range, largest
 	// overlap first: finalized, frozen or reclaimed, or closed again while the
 	// previous version of their playback artifact serves. A chapter that is
-	// finalizing is left out: its node writes the new version over the old file.
+	// finalizing is left out: its row describes the attempt in flight, not the
+	// served version, and that version is replaced when the attempt completes.
 	// Each row carries the media ranges inside the overlap that the served version
 	// lacks: segments the dispatch left out or recorded after it.
 	ListDVRChapterOverlaps(ctx context.Context, arg ListDVRChapterOverlapsParams) ([]ListDVRChapterOverlapsRow, error)

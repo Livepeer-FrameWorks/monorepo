@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -170,7 +171,14 @@ func (h *ProcessingJobHandler) handleChapterFinalize(req *ipcpb.ProcessingJobReq
 		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("mkdir vod dir: %v", err), nil, "", 0)
 		return
 	}
+	// The push writes the new version to stagedPath; only a validated output
+	// replaces outputPath (publishChapterOutput). A chapter finalized again
+	// keeps serving its previous version from outputPath until then, and a
+	// failed or interrupted attempt never leaves a partial file there.
 	outputPath := filepath.Join(vodDir, req.GetArtifactHash()+".mkv")
+	stagedPath := chapterStagingOutputPath(procDir, req.GetArtifactHash(), req.GetJobId())
+	removeStaleChapterStagingOutputs(log, procDir, req.GetArtifactHash())
+	defer cleanupProcessingStagePath(log, stagedPath)
 
 	if sm := GetStorageManager(); sm != nil {
 		// Estimate the canonical .mkv size from summed source segment
@@ -214,7 +222,7 @@ func (h *ProcessingJobHandler) handleChapterFinalize(req *ipcpb.ProcessingJobReq
 
 	streamOutputs, _, readinessErr := h.waitForProcessingStreamReady(ctx, log, mistClient, req, streamName, effectiveProcessesJSON, processExitCh, nil, nil, ignoredProcessExitBootCounts)
 	if readinessErr != nil {
-		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+		h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 		h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(readinessErr),
 			fmt.Sprintf("chapter finalize readiness failed: %v", readinessErr), processingReadinessFailureOutputs(readinessErr), "", 0)
 		return
@@ -242,7 +250,7 @@ func (h *ProcessingJobHandler) handleChapterFinalize(req *ipcpb.ProcessingJobReq
 	}
 
 	currentPushStartedAt := time.Now().Unix()
-	pushID, pushTargetURI, pushErr := h.startProcessingSelectorPush(log, mistClient, streamName, outputPath, chapterVideoSelector, originalProcessesJSON)
+	pushID, pushTargetURI, pushErr := h.startProcessingSelectorPush(log, mistClient, streamName, stagedPath, chapterVideoSelector, originalProcessesJSON)
 	if pushErr != nil {
 		log.WithError(pushErr).Error("Chapter finalize: push_start failed")
 		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("push_start failed: %v", pushErr), nil, "", 0)
@@ -278,7 +286,7 @@ loop:
 			awaitRecordingEnd.start(log, pushEnd)
 			continue loop
 		case <-awaitRecordingEnd.expired():
-			h.reportRecordingOutputVanished(log, mistClient, send, req.GetJobId(), streamName, outputPath, *awaitRecordingEnd.pushEnd)
+			h.reportRecordingOutputVanished(log, mistClient, send, req.GetJobId(), streamName, stagedPath, *awaitRecordingEnd.pushEnd)
 			return
 		case recEnd := <-recordingEndCh:
 			if recordingEndIsStale(recEnd) {
@@ -297,7 +305,7 @@ loop:
 				"exit_reason":       recEnd.ExitReason,
 			}).Info("Chapter finalize: RECORDING_END received")
 			if pushEnd, failed := awaitRecordingEnd.failedPush(); failed {
-				h.reportFailedPushWithRecording(log, mistClient, send, req.GetJobId(), streamName, outputPath, pushEnd, recEnd)
+				h.reportFailedPushWithRecording(log, mistClient, send, req.GetJobId(), streamName, stagedPath, pushEnd, recEnd)
 				return
 			}
 			break loop
@@ -308,7 +316,7 @@ loop:
 				continue
 			}
 			if failure := processingExitError(evt); processingOOMOutputs(failure) != nil {
-				h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+				h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 				h.sendResult(send, req.GetJobId(), processingResultRetryable, failure.Error(), processingOOMOutputs(failure), "", 0)
 				return
 			}
@@ -316,7 +324,7 @@ loop:
 			switch {
 			case evt.Status == "unrecoverable" && isCriticalProcess(evt):
 				log.WithFields(evtFields).Error("Chapter finalize: critical process unrecoverable")
-				h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+				h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 				h.sendResult(send, req.GetJobId(), "failed",
 					fmt.Sprintf("%s process failed: %s", evt.ProcessType, evt.Reason), nil, "", 0)
 				return
@@ -328,7 +336,7 @@ loop:
 				log.WithFields(evtFields).Info("Chapter finalize: process exited cleanly")
 			}
 		case <-progressTicker.C:
-			recorder, stalledFor := stallWatch.observe(time.Now(), sampleProcessingRecorderProgress(mistClient, streamName, pushTargetURI, pushID, outputPath))
+			recorder, stalledFor := stallWatch.observe(time.Now(), sampleProcessingRecorderProgress(mistClient, streamName, pushTargetURI, pushID, stagedPath))
 			currentMs := recorder.mediaMs
 			speedSampler.observe(time.Now().UnixMilli(), currentMs)
 			spanMs := int64(chapterSpanMs)
@@ -342,7 +350,7 @@ loop:
 			h.sendProgress(send, req.GetJobId(), progressPct, currentMs, spanMs)
 			if !awaitRecordingEnd.active() && stalledFor >= processingRecorderStallWindow {
 				log.WithFields(recorderProgressFields(recorder)).Warn("Chapter finalize: recording stalled")
-				h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+				h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 				h.sendResult(send, req.GetJobId(), "failed",
 					fmt.Sprintf("chapter finalize recording stalled at %dms", recorder.mediaMs), nil, "", 0)
 				return
@@ -352,7 +360,7 @@ loop:
 			// admission + push). Stalls are caught above; this
 			// fires when the whole budget is gone.
 			log.Warn("Chapter finalize: deadline exceeded")
-			h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+			h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 			h.sendResult(send, req.GetJobId(), "failed",
 				fmt.Sprintf("chapter finalize timeout (%s)", deadline), nil, "", 0)
 			return
@@ -361,7 +369,7 @@ loop:
 
 	// recordingEnd is set here: the loop only breaks from the recordingEndCh
 	// case; every other terminal path returns.
-	if err := validateProcessingRecordingEnd(*recordingEnd, outputPath); err != nil {
+	if err := validateProcessingRecordingEnd(*recordingEnd, stagedPath); err != nil {
 		log.WithError(err).WithFields(logging.Fields{
 			"bytes":             recordingEnd.BytesWritten,
 			"media_duration_ms": recordingEnd.MediaDurationMs,
@@ -369,17 +377,17 @@ loop:
 			"exit_reason":       recordingEnd.ExitReason,
 			"human_reason":      recordingEnd.HumanExitReason,
 		}).Error("Chapter finalize: recording validation failed")
-		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+		h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 		status := failedRecordingStatus(log, mistClient, streamName, *recordingEnd)
 		h.sendResult(send, req.GetJobId(), status,
 			fmt.Sprintf("recording validation failed: %v", err), nil, "", 0)
 		return
 	}
 
-	outputSizeBytes, err := waitForProcessingOutput(outputPath, 5*time.Second)
+	outputSizeBytes, err := waitForProcessingOutput(stagedPath, 5*time.Second)
 	if err != nil {
 		log.WithError(err).Error("Chapter finalize: output validation failed")
-		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+		h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 		h.sendResult(send, req.GetJobId(), "failed",
 			fmt.Sprintf("output validation failed: %v", err), nil, "", 0)
 		return
@@ -396,9 +404,15 @@ loop:
 			"media_duration_ms":  recordingEnd.MediaDurationMs,
 			"source_duration_ms": int64(chapterSpanMs),
 		}).Error("Chapter finalize: output materially shorter than source; refusing to publish")
-		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+		h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 		h.sendResult(send, req.GetJobId(), "failed",
 			fmt.Sprintf("output duration %dms short of source %dms", recordingEnd.MediaDurationMs, int64(chapterSpanMs)), nil, "", 0)
+		return
+	}
+	if err := publishChapterOutput(stagedPath, outputPath); err != nil {
+		log.WithError(err).Error("Chapter finalize: publishing the new version failed; the served version is unchanged")
+		h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
+		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("publish chapter output: %v", err), nil, "", 0)
 		return
 	}
 	// Merge stream-info outputs (duration_ms, resolution, video_codec,
@@ -757,4 +771,92 @@ func chapterFinalizeDeadline(req *ipcpb.ProcessingJobRequest) (time.Duration, bo
 		return 0, false
 	}
 	return time.Hour, true
+}
+
+// chapterStagingOutputPath is where one finalize attempt writes its .mkv: in
+// the processing dir, named per attempt, so neither the served file nor a
+// concurrent attempt's output is written to. The job id is reduced to
+// filename-safe characters.
+func chapterStagingOutputPath(procDir, artifactHash, jobID string) string {
+	safe := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		default:
+			return '_'
+		}
+	}, jobID)
+	return filepath.Join(procDir, artifactHash+".finalize-"+safe+".mkv")
+}
+
+// removeStaleChapterStagingOutputs removes the staged outputs an earlier
+// attempt for the artifact left behind when Helmsman stopped mid-write. The
+// caller holds the artifact's processing claim, so no attempt on this node is
+// writing one.
+func removeStaleChapterStagingOutputs(log *logrus.Entry, procDir, artifactHash string) {
+	entries, err := os.ReadDir(procDir)
+	if err != nil {
+		return
+	}
+	prefix := artifactHash + ".finalize-"
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), prefix) || !strings.HasSuffix(e.Name(), ".mkv") {
+			continue
+		}
+		cleanupProcessingStagePath(log, filepath.Join(procDir, e.Name()))
+	}
+}
+
+// publishChapterOutput makes a validated staged output the served file. The
+// rename replaces the served path in one step: a reader that opened the
+// previous version keeps its bytes, the next open gets the new one. When the
+// processing dir is on another filesystem the output is first copied next to
+// the served path under a name no scanner treats as media. The .dtsh and .gop
+// of the previous version describe its bytes, so they are removed; the DTSH
+// boot that follows writes the new header.
+func publishChapterOutput(stagedPath, servedPath string) error {
+	if err := os.Rename(stagedPath, servedPath); err != nil {
+		if !errors.Is(err, syscall.EXDEV) {
+			return err
+		}
+		if err := copyChapterOutputBeside(stagedPath, servedPath); err != nil {
+			return err
+		}
+		if err := os.Remove(stagedPath); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	for _, sidecar := range []string{servedPath + ".dtsh", servedPath + ".gop"} {
+		if err := os.Remove(sidecar); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove previous %s: %w", filepath.Base(sidecar), err)
+		}
+	}
+	return nil
+}
+
+func copyChapterOutputBeside(stagedPath, servedPath string) error {
+	tmp := filepath.Join(filepath.Dir(servedPath), "."+filepath.Base(servedPath)+".publishing")
+	src, err := os.Open(stagedPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = src.Close() }()
+	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(dst, src)
+	if copyErr == nil {
+		copyErr = dst.Sync()
+	}
+	if closeErr := dst.Close(); copyErr == nil {
+		copyErr = closeErr
+	}
+	if copyErr == nil {
+		copyErr = os.Rename(tmp, servedPath)
+	}
+	if copyErr != nil {
+		_ = os.Remove(tmp)
+	}
+	return copyErr
 }
