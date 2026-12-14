@@ -19,8 +19,8 @@ import (
 var ErrTenantEntitlementUnavailable = errors.New("tenant cluster entitlement unavailable")
 
 // TenantClusterEntitlement returns the tenant's official cluster and active
-// cluster grants through the same short-TTL Quartermaster cache that
-// ClusterAccessibleForTenant reads. A tenant that owns a resolved stream always
+// cluster grants from the same source ClusterAccessibleForTenant reads: ready
+// local signed authority, else the short-TTL Quartermaster cache. A tenant that owns a resolved stream always
 // has a routing envelope, so a failed read is an outage, reported as
 // ErrTenantEntitlementUnavailable.
 func TenantClusterEntitlement(ctx context.Context, tenantID string) (string, []*clusterpeerpb.TenantClusterPeer, error) {

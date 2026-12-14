@@ -2,22 +2,25 @@ package control
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"sync"
 	"time"
 
+	localauthority "frameworks/api_balancing/internal/mediaauthority"
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
+	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
 // clusterAccessCache memoizes the tenant entitlement envelope so serve-path authorization (the hot playback
-// path) does not hit Quartermaster on every check. Short TTL so revocations propagate quickly; a definitive
+// path) reads neither the local authority store nor Quartermaster on every check. Short TTL so revocations propagate quickly; a definitive
 // miss is cached only briefly (NegativeTTL) while still failing closed. A transient lookup failure is not
 // cached at all: it says nothing about the tenant, and caching it would deny every placement and DVR start
 // for the tenant until it expired. Quartermaster's client circuit breaker bounds the load during an outage.
@@ -35,8 +38,19 @@ func newClusterAccessCache(maxEntries int) *cache.Cache {
 		StaleWhileRevalidate: 0,
 		NegativeTTL:          5 * time.Second,
 		MaxEntries:           maxEntries,
+		ValueLifetime:        clusterAccessValueLifetime,
 		SkipNegative:         func(_ string, err error) bool { return transientEntitlementLookupError(err) },
 	}, cache.MetricsHooks{})
+}
+
+// clusterAccessValueLifetime caps an envelope from signed authority at the
+// instant it stops being true, so an expired grant is never served from cache.
+func clusterAccessValueLifetime(_ string, value interface{}) (time.Duration, time.Duration) {
+	routing, ok := value.(tenantStorageRouting)
+	if !ok || routing.validUntil.IsZero() {
+		return clusterAccessCacheTTL, 0
+	}
+	return max(min(clusterAccessCacheTTL, time.Until(routing.validUntil)), 0), 0
 }
 
 // transientEntitlementLookupError reports whether a failed lookup may succeed
@@ -93,14 +107,108 @@ func logEntitlementLookupFailure(tenantID, clusterID string, err error) {
 	}).Warn("Tenant cluster entitlement lookup failed; workload gate fails closed")
 }
 
-// A missing or failed entitlement lookup denies access. A definitive miss is
-// cached briefly; a transient failure is returned as the load error, which the
-// cache leaves unstored. clusterID names the cluster the triggering check asked
-// about, for the log.
+// localEntitlementOutcome says whether this cell's signed tenant authority
+// answered the entitlement question.
+type localEntitlementOutcome int
+
+const (
+	// localEntitlementAbsent: no authority store, a tenant this cell has never
+	// received, or authority not yet marked ready. The connected read answers.
+	localEntitlementAbsent localEntitlementOutcome = iota
+	// localEntitlementAnswered: ready signed authority decided, including a
+	// denial for a hard-expired or inactive tenant.
+	localEntitlementAnswered
+	// localEntitlementUnreadable: the local read failed. Only an answer this
+	// cell already holds may be used; Quartermaster is not asked.
+	localEntitlementUnreadable
+)
+
+// errLocalAuthorityUnreadable is the load error for a failed local read. It is
+// transient, so the cache does not store the denial it causes.
+var errLocalAuthorityUnreadable = errors.New("local tenant authority unreadable")
+
+// localTenantEntitlementFn reads the tenant's entitlement from the signed
+// tenant authority in this cell's database. Seam for tests.
+var localTenantEntitlementFn = readLocalTenantEntitlement
+
+func readLocalTenantEntitlement(ctx context.Context, tenantID string) (tenantStorageRouting, bool, localEntitlementOutcome) {
+	store := LocalMediaAuthorityStore()
+	if store == nil || tenantID == "" {
+		return tenantStorageRouting{}, false, localEntitlementAbsent
+	}
+	readCtx, cancel := context.WithTimeout(ctx, clusterAccessLookupBudget)
+	defer cancel()
+	snapshot, err := store.Tenant(readCtx, tenantID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return tenantStorageRouting{}, false, localEntitlementAbsent
+	case err != nil:
+		if entitlementLookupLogDue("local:"+tenantID, time.Now()) {
+			controlLogger().WithError(err).WithField("tenant_id", tenantID).
+				Warn("Local tenant authority read failed; cluster entitlement answers only from what this cell already holds")
+		}
+		return tenantStorageRouting{}, false, localEntitlementUnreadable
+	case !snapshot.Ready:
+		return tenantStorageRouting{}, false, localEntitlementAbsent
+	}
+	routing, ok := localTenantEntitlement(snapshot, time.Now())
+	return routing, ok, localEntitlementAnswered
+}
+
+// localTenantEntitlement derives the entitlement envelope from signed
+// authority: the tenant's unexpired cluster grants, with the official cluster
+// kept only while its own grant is among them. A hard-expired or inactive
+// tenant is entitled to nothing. The envelope is valid until the authority's
+// hard expiry or the earliest included grant expiry, whichever comes first.
+func localTenantEntitlement(snapshot localauthority.TenantSnapshot, now time.Time) (tenantStorageRouting, bool) {
+	authority := snapshot.Authority
+	if authority == nil || snapshot.Freshness == localauthority.FreshnessHardExpired ||
+		authority.GetLifecycle() != mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE {
+		return tenantStorageRouting{}, false
+	}
+	official := strings.TrimSpace(authority.GetOfficialClusterId())
+	routing := tenantStorageRouting{validUntil: snapshot.ValidUntil}
+	for _, grant := range authority.GetEffectiveClusterGrants() {
+		clusterID := strings.TrimSpace(grant.GetClusterId())
+		if clusterID == "" {
+			continue
+		}
+		if grant.GetExpiresAt() != nil {
+			expiresAt := grant.GetExpiresAt().AsTime()
+			if !now.Before(expiresAt) {
+				continue
+			}
+			if routing.validUntil.IsZero() || expiresAt.Before(routing.validUntil) {
+				routing.validUntil = expiresAt
+			}
+		}
+		if clusterID == official {
+			routing.officialCluster = official
+		}
+		routing.peers = append(routing.peers, &clusterpeerpb.TenantClusterPeer{ClusterId: clusterID})
+	}
+	return routing, true
+}
+
+// A missing or failed entitlement lookup denies access. Every answer comes
+// through the per-tenant cache, which collapses concurrent misses into one
+// load. The load reads ready signed tenant authority first and asks
+// Quartermaster only for a tenant whose authority is absent or not ready. A
+// failed local read denies without asking Quartermaster and is not cached, so
+// only an envelope the cache already held answers during it. A definitive miss
+// is cached briefly; a transient failure is returned as the load error, which
+// the cache leaves unstored. clusterID names the cluster the triggering check
+// asked about, for the log.
 func cachedClusterRoutingContext(ctx context.Context, tenantID, clusterID string) (tenantStorageRouting, bool) {
 	// A shared cache load can outlive the caller waiting for its result.
-	routingLookup := tenantStorageRoutingFn
+	localLookup, routingLookup := localTenantEntitlementFn, tenantStorageRoutingFn
 	v, ok, err := clusterAccessCache.Get(ctx, "access:"+tenantID, func(loadCtx context.Context, _ string) (interface{}, bool, error) {
+		switch routing, rok, outcome := localLookup(loadCtx, tenantID); outcome {
+		case localEntitlementAnswered:
+			return routing, rok, nil
+		case localEntitlementUnreadable:
+			return nil, false, errLocalAuthorityUnreadable
+		}
 		lookupCtx, cancel := context.WithTimeout(loadCtx, clusterAccessLookupBudget)
 		defer cancel()
 		routing, rok, lookupErr := routingLookup(lookupCtx, tenantID)
@@ -123,15 +231,17 @@ func cachedClusterRoutingContext(ctx context.Context, tenantID, clusterID string
 }
 
 // ClusterAccessibleForTenant reports whether a physical node's virtual cluster is entitled to run a tenant's
-// media workload, per Quartermaster cluster↔tenant entitlement. It reads RAW grants: unlike the cluster-peer
+// media workload, per cluster↔tenant entitlement. It reads RAW grants: unlike the cluster-peer
 // envelope Commodore returns on a resolve, it applies neither the tenant's plan classes nor cluster health, so
 // paths that have a freshly-resolved envelope (playback, ingest endpoint selection) authorize against that
 // instead. This is for the paths that have no such envelope — storage placement, freeze, job routing. It is the
 // GENERIC access predicate the authority model is built on: the security boundary is the authenticated node→cluster binding plus this
 // entitlement, NOT any NodeState.TenantID string. The cluster must be the tenant's official cluster or a member of its active, unexpired
-// cluster_cluster_access peer set (materialized by Quartermaster's GetClusterRouting → ClusterPeers, which
-// already filters to active clusters + unexpired grants). Fail CLOSED: an empty cluster/tenant, or a
-// Quartermaster that cannot be reached, yields false — an unproven cluster never runs a tenant's media.
+// cluster_cluster_access peer set. Ready signed tenant authority in this cell's database answers from its
+// unexpired grants; otherwise Quartermaster's GetClusterRouting → ClusterPeers (already filtered to active
+// clusters + unexpired grants) answers. Fail CLOSED: an empty cluster/tenant, an unreadable local authority
+// with no envelope already held, or a Quartermaster that cannot be reached, yields false — an unproven
+// cluster never runs a tenant's media.
 //
 // Operation policy (serve / store-durable / process) layers SEPARATELY on top of this predicate; the
 // predicate itself carries no operation scope. Node capability/capacity (CapProcessing, CanRunClass, slots)
@@ -152,10 +262,10 @@ func ClusterAccessibleForTenantContext(ctx context.Context, clusterID, tenantID 
 	if clusterID == "" || tenantID == "" {
 		return false
 	}
-	// Reuse the tenant entitlement envelope (the tenant's official cluster + active, unexpired peer set
-	// from GetClusterRouting) — the "storage" naming is incidental; the peer membership IS the generic
-	// cluster↔tenant entitlement with no per-operation scope. Read it through the short-TTL cache so repeated
-	// checks don't hit Quartermaster per request.
+	// Reuse the tenant entitlement envelope (the tenant's official cluster + active, unexpired peer set)
+	// — the "storage" naming is incidental; the peer membership IS the generic cluster↔tenant entitlement
+	// with no per-operation scope. Ready local authority answers it; the connected read goes through the
+	// short-TTL cache so repeated checks don't hit Quartermaster per request.
 	routing, ok := cachedClusterRoutingContext(ctx, tenantID, clusterID)
 	if !ok {
 		return false

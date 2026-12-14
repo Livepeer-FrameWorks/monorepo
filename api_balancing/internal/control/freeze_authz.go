@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"strings"
+	"time"
 
 	"frameworks/api_balancing/internal/storage"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
@@ -16,6 +17,10 @@ import (
 type tenantStorageRouting struct {
 	officialCluster string
 	peers           []*clusterpeerpb.TenantClusterPeer
+	// validUntil, when set, is the instant the envelope stops being true: the
+	// earlier of the signed tenant authority's hard expiry and its earliest
+	// grant expiry. The entitlement cache never serves the envelope past it.
+	validUntil time.Time
 }
 
 // resolveTenantStorageRouting fetches the tenant's official cluster + active peer set from Quartermaster.
