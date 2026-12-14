@@ -325,6 +325,26 @@ cat >"$work/leftovers-dvr.json" <<JSON
 JSON
 expect "a deleted recording's tree left on an edge fails" fails leftovers "$work/leftovers-dvr.json"
 
+# ---- reclaimed DVR segments ---------------------------------------------------------
+# Production 2026-12-05: a recording's one chapter finalized with the segments
+# uploaded by then (media 15:02:29-16:51:08); reclaim then deleted all 2,035
+# segments, including the 959 after 16:51 no artifact held.
+D=20261205160229a0d52785d53cb70f
+cat >"$work/reclaimed.json" <<JSON
+{"segments": [
+ {"dvr": "$D", "name": "1076.ts", "sequence": 1075, "startMs": 1764950462000, "endMs": 1764950468649,
+  "ownerState": "reclaimed", "mediaStartMs": 1764943349995, "mediaEndMs": 1764950468649, "sourceMaxSequence": 1075},
+ {"dvr": "$D", "name": "1077.ts", "sequence": 1076, "startMs": 1764950468649, "endMs": 1764950475000,
+  "ownerState": "reclaimed", "mediaStartMs": 1764943349995, "mediaEndMs": 1764950468649, "sourceMaxSequence": 1075}]}
+JSON
+expect "a reclaimed segment after its chapter's media fails" fails reclaimed "$work/reclaimed.json"
+expect "  ...naming that segment only" bash -c "grep -q 'segment 1077.ts' '$work/out' && ! grep -q 'segment 1076.ts' '$work/out'"
+jq '.segments[1] |= (.startMs = 1764946000000 | .endMs = 1764946006000)' "$work/reclaimed.json" >"$work/reclaimed-gap.json"
+expect "a reclaimed segment recorded after the dispatch fails" fails reclaimed "$work/reclaimed-gap.json"
+expect "  ...naming its sequence" said 'sequence 1076 > 1075'
+jq '.segments |= [.[0]]' "$work/reclaimed.json" >"$work/reclaimed-ok.json"
+expect "reclaimed segments inside their chapter artifact pass" passes reclaimed "$work/reclaimed-ok.json"
+
 # ---- trigger tenant conflicts ---------------------------------------------------------
 # Helmsman named its node tenant on transcode billing events, so Foghorn dropped
 # every non-seed tenant's Livepeer and AV segment usage (slot 7, 714 drops).

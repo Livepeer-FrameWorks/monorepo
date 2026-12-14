@@ -15,7 +15,8 @@ properties of every entity the run created, whichever scenario created it:
              no edge keeps a file of an artifact the run deleted (media,
              sidecars, relay caches under vod/, clips/, upload/, DVR trees)
   dvr        each recording's chapters cover the recorded range contiguously
-             and none failed
+             and none failed; every segment the reclaim sweep deleted lies in
+             the finalized artifact of the chapter that owns it
   doctor     the operator CLI's cluster doctor reports no unexplained FAIL; when
              a Kafka controller restarted inside the doctor's quorum window,
              every Kafka KRaft quorum check ran and passed
@@ -42,6 +43,7 @@ Subcommands:
   privileges <file> edge process privileges of the EDGE_PRIVILEGES_SH output in <file>
   edge-privileges <container>  the same, read from a running stack edge container
   leftovers <file> edge files of deleted artifacts in {"deleted":[...],"edges":{...}}
+  reclaimed <file> reclaimed segments outside their chapter artifact in {"segments":[...]}
   lifecycle <file> lifecycle alerts of {"first":[exposition...],"last":[exposition...]}
   lifecycle-rules <file>  LIFECYCLE_ALERTS against the alert rule file
 
@@ -535,6 +537,29 @@ def deleted_leftovers(deleted, edges):
                 problems.append(f"{edge} keeps {len(hits)} path(s): {' '.join(hits[:6])}")
         if problems:
             out[f"{d['kind']} {h}"] = problems
+    return out
+
+
+def reclaimed_outside_artifact(segments):
+    """Reclaimed segments, per "dvr <hash>" entity, that the finalized artifact
+    of their owning chapter does not hold: reclaim deleted their local file and
+    S3 recovery object, so their media exists nowhere. Each segment carries
+    dvr, name, sequence, startMs, endMs and its owner's state, mediaStartMs,
+    mediaEndMs and sourceMaxSequence (None when unset)."""
+    out = {}
+    for seg in segments:
+        why = None
+        if seg.get("ownerState") not in ("frozen", "reclaimed"):
+            why = f"its owning chapter is {seg.get('ownerState') or 'missing'}"
+        elif seg.get("mediaStartMs") is None or seg.get("mediaEndMs") is None:
+            why = "its owning chapter records no media span"
+        elif seg["startMs"] < seg["mediaStartMs"] or seg["endMs"] > seg["mediaEndMs"]:
+            why = f"it lies outside the chapter's media {fmt_ms(seg['mediaStartMs'])}..{fmt_ms(seg['mediaEndMs'])}"
+        elif seg.get("sourceMaxSequence") is not None and seg["sequence"] > seg["sourceMaxSequence"]:
+            why = f"it was recorded after the chapter's dispatch (sequence {seg['sequence']} > {seg['sourceMaxSequence']})"
+        if why:
+            out.setdefault(f"dvr {seg['dvr']}", []).append(
+                f"segment {seg['name']} [{fmt_ms(seg['startMs'])}..{fmt_ms(seg['endMs'])}) was reclaimed but {why}")
     return out
 
 
@@ -1164,6 +1189,7 @@ def run(args):
     report.note("artifacts", "checked " + (", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "no artifacts"))
     report.note("dvr", f"checked the chapters of {recordings} ended recording(s)")
     deleted_artifact_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 120))
+    dvr_reclaim_checks(report, src, foghorn_dbs, since)
     # Foghorn's recovery drain re-sends an owed stop once it is two minutes old.
     dvr_stop_obligation_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 300))
 
@@ -1269,6 +1295,38 @@ def deleted_artifact_checks(report, src, foghorn_dbs, since, deadline):
         entity = f"{d['kind']} {d['hash']}"
         report.check("artifacts", entity, left.get(entity, []), at=when[d["hash"]][1])
     report.note("artifacts", f"{len(deleted) - len(left)}/{len(deleted)} deleted artifacts left no file on {len(edges)} edge(s)")
+
+
+def dvr_reclaim_checks(report, src, foghorn_dbs, since):
+    """Every segment the chapter reclaim sweep deleted for a recording created
+    during the run lies in its owning chapter's finalized artifact."""
+    tenant = f" AND a.tenant_id::text = '{src.tenant}'" if re.fullmatch(r"[0-9a-f-]{36}", src.tenant or "") else ""
+    sql = f"""SELECT s.artifact_hash, s.segment_name, s.sequence, s.media_start_ms, s.media_end_ms,
+        COALESCE(o.state, ''), COALESCE(o.actual_media_start_ms::text, ''), COALESCE(o.actual_media_end_ms::text, ''),
+        COALESCE(o.source_max_sequence::text, ''), extract(epoch FROM a.created_at)::bigint
+        FROM foghorn.dvr_segments s JOIN foghorn.artifacts a ON a.artifact_hash = s.artifact_hash
+        LEFT JOIN LATERAL (SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence
+            FROM foghorn.dvr_chapters c WHERE c.artifact_hash = s.artifact_hash
+            AND c.start_ms <= s.media_start_ms AND c.end_ms > s.media_start_ms
+            ORDER BY c.start_ms DESC LIMIT 1) o ON true
+        WHERE s.status = 'reclaimed' AND a.artifact_type = 'dvr'
+        AND a.created_at >= to_timestamp({int(since)}){tenant}"""
+    segments, created = [], {}
+    for db in foghorn_dbs:
+        rows = src.pg(db, sql)
+        if rows is None:
+            report.block("dvr", f"{db}: reclaimed DVR segments unreadable")
+            return
+        for h, name, seq, start, end, state, mstart, mend, maxseq, at in rows:
+            opt = lambda v: int(v) if v != "" else None
+            segments.append({"dvr": h, "name": name, "sequence": int(seq), "startMs": int(start), "endMs": int(end),
+                             "ownerState": state, "mediaStartMs": opt(mstart), "mediaEndMs": opt(mend),
+                             "sourceMaxSequence": opt(maxseq)})
+            created[f"dvr {h}"] = int(at)
+    bad = reclaimed_outside_artifact(segments)
+    for entity, problems in sorted(bad.items()):
+        report.check("dvr", entity, problems, at=created.get(entity))
+    report.note("dvr", f"{len(segments)} reclaimed segment(s) checked against their chapter artifact")
 
 
 def dvr_stop_obligation_checks(report, src, foghorn_dbs, since, deadline, poll=10):
@@ -1458,6 +1516,8 @@ def main(argv):
     pv.add_argument("file")
     ep = sub.add_parser("edge-privileges")
     ep.add_argument("container")
+    rc = sub.add_parser("reclaimed")
+    rc.add_argument("file")
     lo = sub.add_parser("leftovers")
     lo.add_argument("file")
     lc = sub.add_parser("lifecycle")
@@ -1522,6 +1582,9 @@ def main(argv):
         problems = edge_privilege_problems_from(open(o.file).read())
     elif o.cmd == "edge-privileges":
         problems = edge_privilege_problems(o.container)
+    elif o.cmd == "reclaimed":
+        doc = json.load(open(o.file))
+        problems = [f"{k}: {p}" for k, ps in sorted(reclaimed_outside_artifact(doc["segments"]).items()) for p in ps]
     elif o.cmd == "leftovers":
         doc = json.load(open(o.file))
         problems = [f"{k}: {p}" for k, ps in sorted(deleted_leftovers(doc["deleted"], doc["edges"]).items()) for p in ps]
