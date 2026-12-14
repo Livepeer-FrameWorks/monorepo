@@ -1381,6 +1381,18 @@
     "read_requests": 102,
     "rows_scanned": 1232
   },
+  "lookout:ClaimOperatorActivityCandidates@declared": {
+    "flags": ["MANY_READ_RPCS"],
+    "read_requests": 102,
+    "reason": "Same claim as ClaimDeliveryCandidates on the same-shaped outbox: it walks idx_operator_activity_pending_range in order and FOR UPDATE SKIP LOCKED takes one row lock RPC per claimed row, so read requests follow the LIMIT (the audit binds 100; deliveryOutboxConfig.BatchSize is 10), not the outbox size.",
+    "rows_scanned": 1232
+  },
+  "lookout:ClaimOperatorActivityCandidates@distributed": {
+    "flags": ["MANY_READ_RPCS"],
+    "read_requests": 102,
+    "reason": "Same claim as ClaimDeliveryCandidates on the same-shaped outbox: it walks idx_operator_activity_pending_range in order and FOR UPDATE SKIP LOCKED takes one row lock RPC per claimed row, so read requests follow the LIMIT (the audit binds 100; deliveryOutboxConfig.BatchSize is 10), not the outbox size.",
+    "rows_scanned": 1232
+  },
   "lookout:CountIncidents@declared": {
     "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
     "read_requests": 10,
