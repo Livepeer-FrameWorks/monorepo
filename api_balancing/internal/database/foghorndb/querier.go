@@ -198,7 +198,6 @@ type Querier interface {
 	// Counts the rows the next BackfillTerminalSyncStatusBatch would select,
 	// without locking them, for a dry run's read-only transaction.
 	CountTerminalSyncStatusBatch(ctx context.Context, batchSize int32) (int64, error)
-	CountUnreclaimedDVRSegments(ctx context.Context, arg CountUnreclaimedDVRSegmentsParams) (int64, error)
 	CountUnverifiedThumbnailObjects(ctx context.Context, attemptID string) (int64, error)
 	CountWaitingProcessingJobs(ctx context.Context) ([]CountWaitingProcessingJobsRow, error)
 	DVRHasStoredSegments(ctx context.Context, artifactHash string) (bool, error)
@@ -724,6 +723,10 @@ type Querier interface {
 	// first. Any node may hold relay caches of them without having reported them,
 	// so their deletes go to every node, not only to artifact_nodes holders.
 	ListRecentlyDeletedRelayCacheableArtifacts(ctx context.Context, deletedAfter time.Time) ([]ListRecentlyDeletedRelayCacheableArtifactsRow, error)
+	// The segments overlapping the range in the given statuses, each with whether
+	// every chapter it overlaps is frozen or reclaimed and with the chapter that
+	// owns it: the one whose range holds its media start. The caller deletes a
+	// segment only when that chapter's finalized artifact holds it.
 	ListReclaimableDVRSegments(ctx context.Context, arg ListReclaimableDVRSegmentsParams) ([]ListReclaimableDVRSegmentsRow, error)
 	// Recover every expired federated-pointer saga on the short cadence. The
 	// current signed-authority state selects the same guarded fence that ordinary
@@ -832,6 +835,9 @@ type Querier interface {
 	MarkCompletingVODFailed(ctx context.Context, arg MarkCompletingVODFailedParams) (int64, error)
 	MarkCompletingVODProcessing(ctx context.Context, arg MarkCompletingVODProcessingParams) (int64, error)
 	MarkDVRChapterBackfillComplete(ctx context.Context, artifactHash string) error
+	// has_gaps also records media the ledger holds for the chapter that the
+	// artifact lacks: a lost tail the dispatch trimmed, or a segment recorded
+	// after the dispatch (above source_max_sequence).
 	MarkDVRChapterFinalized(ctx context.Context, arg MarkDVRChapterFinalizedParams) (int64, error)
 	MarkDVRChapterFrozen(ctx context.Context, chapterID string) error
 	MarkDVRChapterReclaimStarted(ctx context.Context, arg MarkDVRChapterReclaimStartedParams) (int64, error)

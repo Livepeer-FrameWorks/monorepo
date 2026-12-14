@@ -8,31 +8,10 @@ package foghorndb
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/lib/pq"
 )
-
-const countUnreclaimedDVRSegments = `-- name: CountUnreclaimedDVRSegments :one
-SELECT COUNT(*)
-FROM foghorn.dvr_segments
-WHERE artifact_hash = $1
-  AND media_start_ms < $2
-  AND media_end_ms > $3
-  AND status != 'reclaimed'
-`
-
-type CountUnreclaimedDVRSegmentsParams struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	RangeEndMs   int64  `db:"range_end_ms" json:"range_end_ms"`
-	RangeStartMs int64  `db:"range_start_ms" json:"range_start_ms"`
-}
-
-func (q *Queries) CountUnreclaimedDVRSegments(ctx context.Context, arg CountUnreclaimedDVRSegmentsParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countUnreclaimedDVRSegments, arg.ArtifactHash, arg.RangeEndMs, arg.RangeStartMs)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
 
 const latestRecordingNode = `-- name: LatestRecordingNode :one
 SELECT COALESCE(node_id, '')::text AS node_id
@@ -94,24 +73,35 @@ func (q *Queries) ListFinalizedChaptersMissingDTSH(ctx context.Context) ([]ListF
 }
 
 const listReclaimableDVRSegments = `-- name: ListReclaimableDVRSegments :many
-WITH overlapping AS (
-    SELECT s.segment_name, s.s3_key, s.status, s.media_start_ms, s.sequence,
-           BOOL_AND(c.state IN ('frozen', 'reclaimed')) AS all_done
-    FROM foghorn.dvr_segments AS s
-    JOIN foghorn.dvr_chapters AS c
-      ON c.artifact_hash = s.artifact_hash
-     AND c.start_ms < s.media_end_ms
-     AND c.end_ms > s.media_start_ms
-    WHERE s.artifact_hash = $1
-      AND s.media_start_ms < $2
-      AND s.media_end_ms > $3
-      AND s.status = ANY($4::text[])
-    GROUP BY s.segment_name, s.s3_key, s.status, s.media_start_ms, s.sequence
-)
-SELECT segment_name, COALESCE(s3_key, '')::text AS s3_key
-FROM overlapping
-WHERE all_done = true
-ORDER BY media_start_ms, sequence
+SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
+       s.media_start_ms, s.media_end_ms, s.created_at,
+       NOT EXISTS (
+           SELECT 1 FROM foghorn.dvr_chapters AS c
+           WHERE c.artifact_hash = s.artifact_hash
+             AND c.start_ms < s.media_end_ms
+             AND c.end_ms > s.media_start_ms
+             AND c.state NOT IN ('frozen', 'reclaimed')
+       )::boolean AS overlapping_chapters_done,
+       COALESCE(o.state, '')::text AS owner_state,
+       o.actual_media_start_ms AS owner_media_start_ms,
+       o.actual_media_end_ms AS owner_media_end_ms,
+       o.source_max_sequence AS owner_source_max_sequence,
+       o.finalize_started_at AS owner_finalize_started_at
+FROM foghorn.dvr_segments AS s
+LEFT JOIN LATERAL (
+    SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence, c.finalize_started_at
+    FROM foghorn.dvr_chapters AS c
+    WHERE c.artifact_hash = s.artifact_hash
+      AND c.start_ms <= s.media_start_ms
+      AND c.end_ms > s.media_start_ms
+    ORDER BY c.start_ms DESC
+    LIMIT 1
+) AS o ON true
+WHERE s.artifact_hash = $1
+  AND s.media_start_ms < $2
+  AND s.media_end_ms > $3
+  AND s.status = ANY($4::text[])
+ORDER BY s.media_start_ms, s.sequence
 `
 
 type ListReclaimableDVRSegmentsParams struct {
@@ -122,10 +112,24 @@ type ListReclaimableDVRSegmentsParams struct {
 }
 
 type ListReclaimableDVRSegmentsRow struct {
-	SegmentName string `db:"segment_name" json:"segment_name"`
-	S3Key       string `db:"s3_key" json:"s3_key"`
+	SegmentName             string        `db:"segment_name" json:"segment_name"`
+	S3Key                   string        `db:"s3_key" json:"s3_key"`
+	Sequence                int64         `db:"sequence" json:"sequence"`
+	MediaStartMs            int64         `db:"media_start_ms" json:"media_start_ms"`
+	MediaEndMs              int64         `db:"media_end_ms" json:"media_end_ms"`
+	CreatedAt               time.Time     `db:"created_at" json:"created_at"`
+	OverlappingChaptersDone sql.NullBool  `db:"overlapping_chapters_done" json:"overlapping_chapters_done"`
+	OwnerState              string        `db:"owner_state" json:"owner_state"`
+	OwnerMediaStartMs       sql.NullInt64 `db:"owner_media_start_ms" json:"owner_media_start_ms"`
+	OwnerMediaEndMs         sql.NullInt64 `db:"owner_media_end_ms" json:"owner_media_end_ms"`
+	OwnerSourceMaxSequence  sql.NullInt64 `db:"owner_source_max_sequence" json:"owner_source_max_sequence"`
+	OwnerFinalizeStartedAt  sql.NullTime  `db:"owner_finalize_started_at" json:"owner_finalize_started_at"`
 }
 
+// The segments overlapping the range in the given statuses, each with whether
+// every chapter it overlaps is frozen or reclaimed and with the chapter that
+// owns it: the one whose range holds its media start. The caller deletes a
+// segment only when that chapter's finalized artifact holds it.
 func (q *Queries) ListReclaimableDVRSegments(ctx context.Context, arg ListReclaimableDVRSegmentsParams) ([]ListReclaimableDVRSegmentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReclaimableDVRSegments,
 		arg.ArtifactHash,
@@ -140,7 +144,20 @@ func (q *Queries) ListReclaimableDVRSegments(ctx context.Context, arg ListReclai
 	items := []ListReclaimableDVRSegmentsRow{}
 	for rows.Next() {
 		var i ListReclaimableDVRSegmentsRow
-		if err := rows.Scan(&i.SegmentName, &i.S3Key); err != nil {
+		if err := rows.Scan(
+			&i.SegmentName,
+			&i.S3Key,
+			&i.Sequence,
+			&i.MediaStartMs,
+			&i.MediaEndMs,
+			&i.CreatedAt,
+			&i.OverlappingChaptersDone,
+			&i.OwnerState,
+			&i.OwnerMediaStartMs,
+			&i.OwnerMediaEndMs,
+			&i.OwnerSourceMaxSequence,
+			&i.OwnerFinalizeStartedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

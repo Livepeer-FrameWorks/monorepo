@@ -66,7 +66,7 @@ func playableChapterRow(chapterID, parentDVRHash, chapterState string) *sqlmock.
 		nil, nil,
 		int64(5), false,
 		nil, nil,
-		time.Unix(1700000000, 0), int64(0), nil, nil,
+		time.Unix(1700000000, 0), int64(0), nil, nil, nil,
 	)
 }
 

@@ -62,14 +62,14 @@ func TestReadRecordingNode(t *testing.T) {
 }
 
 // TestListSegmentsAwaitingLocalDelete pins the Phase-A status filter: only
-// source-side statuses (uploaded/pending/failed_upload) whose overlapping
-// chapters are all done are returned for Helmsman delete.
+// source-side statuses (uploaded/pending/failed_upload) are listed, and a
+// segment its chapter artifact holds is returned for Helmsman delete.
 func TestListSegmentsAwaitingLocalDelete(t *testing.T) {
 	mockDB, mock, _ := sqlmock.New()
 	defer mockDB.Close()
-	mock.ExpectQuery(`WITH overlapping`).
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).
 		WithArgs("dvr-hash", int64(2000), int64(1000), statusSetArg{want: []string{"uploaded", "pending", "failed_upload"}}).
-		WillReturnRows(sqlmock.NewRows([]string{"segment_name", "s3_key"}).AddRow("seg-1.ts", "s3/key"))
+		WillReturnRows(reclaimCandidates("seg-1.ts", "s3/key"))
 	s := &ChapterReclaimSweep{db: mockDB, logger: logging.NewLogger()}
 	got, err := s.listSegmentsAwaitingLocalDelete(context.Background(), "dvr-hash", 1000, 2000)
 	if err != nil || len(got) != 1 || got[0].name != "seg-1.ts" {

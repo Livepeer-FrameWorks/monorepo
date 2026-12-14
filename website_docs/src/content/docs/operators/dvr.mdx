@@ -40,11 +40,11 @@ Defined in `api_billing/internal/bootstrap/catalog/billing_tiers.yaml` as tier e
 
 Three Foghorn-side workers run the chapter lifecycle:
 
-| Worker                          | Cadence | Job                                                                                                                 |
-| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
-| `chapter_sweeper.go`            | 60s     | Rotates chapter boundaries on active DVRs: closes the open chapter, opens the next.                                 |
-| `chapter_finalization_queue.go` | 30s     | Picks up `state='closed'` chapters and dispatches a `dvr_chapter_finalize` processing job to the recording origin.  |
-| `chapter_reclaim_sweep.go`      | 60s     | Once a chapter reaches `state='frozen'`, deletes its source TS segments locally and the recovery-bridge S3 objects. |
+| Worker                          | Cadence | Job                                                                                                                |
+| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
+| `chapter_sweeper.go`            | 60s     | Rotates chapter boundaries on active DVRs: closes the open chapter, opens the next.                                |
+| `chapter_finalization_queue.go` | 30s     | Picks up `state='closed'` chapters and dispatches a `dvr_chapter_finalize` processing job to the recording origin. |
+| `chapter_reclaim_sweep.go`      | 60s     | Once a chapter reaches `state='frozen'`, deletes the source TS segments its artifact holds, locally and in S3.     |
 
 ### Chapter state machine
 
@@ -188,7 +188,7 @@ s3://bucket/vod/{tenant_id}/{chapter_artifact_hash}/{chapter_artifact_hash}.mkv
 s3://bucket/vod/{tenant_id}/{chapter_artifact_hash}/{chapter_artifact_hash}.mkv.dtsh
 ```
 
-The DVR segment prefix holds the **recovery-bridge** TS segments uploaded during recording. These are NOT playback objects: viewers never read them. Chapter finalization fetches them (or recovers from local disk) to build the canonical `.mkv`. Once a chapter reaches `state='frozen'` the reclaim sweep deletes both the local TS file and the corresponding S3 segment object.
+The DVR segment prefix holds the **recovery-bridge** TS segments uploaded during recording. These are NOT playback objects: viewers never read them. Chapter finalization fetches them (or recovers from local disk) to build the canonical `.mkv`. Once a chapter reaches `state='frozen'` the reclaim sweep deletes both the local TS file and the corresponding S3 segment object of every segment the chapter's artifact holds. A segment no artifact holds, such as one that was still waiting for upload when its chapter finalized, keeps both copies until the recording expires.
 
 Chapter playback artifacts live at the normal VOD prefix. They're regular VOD artifacts whose `origin_type='dvr_chapter'`, `origin_id=chapter_id`, and source `stream_id` are registered in Commodore. `library_visible=false` keeps them out of the tenant-wide VOD library, but stream-scoped VOD artifact queries can still return them for a stream's media overview.
 

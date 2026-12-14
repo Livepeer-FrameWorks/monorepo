@@ -783,6 +783,13 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_chapters (
         -- returned to 'closed') and when it ended. finalize_node_id is cleared
         -- at that point; these keep the node's late process reports about the
         -- chapter's processing+ stream attributable to the tenant for a day.
+    source_max_sequence    BIGINT,
+        -- Highest ledger sequence among the segments the current finalize
+        -- attempt sent. Segments insert under the parent recording's lock with
+        -- the next sequence, so a segment recorded after the dispatch is above
+        -- it. With the actual media span it bounds the segments the finalized
+        -- artifact holds, the only ones the reclaim sweep may delete. NULL for
+        -- chapters finalized before the column existed.
     CONSTRAINT chk_foghorn_dvr_chapters_mode CHECK (mode IN (
         'window_sized_chapters', 'fixed_interval'
     )),

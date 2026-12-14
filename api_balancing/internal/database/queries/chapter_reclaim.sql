@@ -13,24 +13,39 @@ WHERE c.state = 'finalized'
 LIMIT 50;
 
 -- name: ListReclaimableDVRSegments :many
-WITH overlapping AS (
-    SELECT s.segment_name, s.s3_key, s.status, s.media_start_ms, s.sequence,
-           BOOL_AND(c.state IN ('frozen', 'reclaimed')) AS all_done
-    FROM foghorn.dvr_segments AS s
-    JOIN foghorn.dvr_chapters AS c
-      ON c.artifact_hash = s.artifact_hash
-     AND c.start_ms < s.media_end_ms
-     AND c.end_ms > s.media_start_ms
-    WHERE s.artifact_hash = sqlc.arg(artifact_hash)
-      AND s.media_start_ms < sqlc.arg(range_end_ms)
-      AND s.media_end_ms > sqlc.arg(range_start_ms)
-      AND s.status = ANY(sqlc.arg(statuses)::text[])
-    GROUP BY s.segment_name, s.s3_key, s.status, s.media_start_ms, s.sequence
-)
-SELECT segment_name, COALESCE(s3_key, '')::text AS s3_key
-FROM overlapping
-WHERE all_done = true
-ORDER BY media_start_ms, sequence;
+-- The segments overlapping the range in the given statuses, each with whether
+-- every chapter it overlaps is frozen or reclaimed and with the chapter that
+-- owns it: the one whose range holds its media start. The caller deletes a
+-- segment only when that chapter's finalized artifact holds it.
+SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
+       s.media_start_ms, s.media_end_ms, s.created_at,
+       NOT EXISTS (
+           SELECT 1 FROM foghorn.dvr_chapters AS c
+           WHERE c.artifact_hash = s.artifact_hash
+             AND c.start_ms < s.media_end_ms
+             AND c.end_ms > s.media_start_ms
+             AND c.state NOT IN ('frozen', 'reclaimed')
+       )::boolean AS overlapping_chapters_done,
+       COALESCE(o.state, '')::text AS owner_state,
+       o.actual_media_start_ms AS owner_media_start_ms,
+       o.actual_media_end_ms AS owner_media_end_ms,
+       o.source_max_sequence AS owner_source_max_sequence,
+       o.finalize_started_at AS owner_finalize_started_at
+FROM foghorn.dvr_segments AS s
+LEFT JOIN LATERAL (
+    SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence, c.finalize_started_at
+    FROM foghorn.dvr_chapters AS c
+    WHERE c.artifact_hash = s.artifact_hash
+      AND c.start_ms <= s.media_start_ms
+      AND c.end_ms > s.media_start_ms
+    ORDER BY c.start_ms DESC
+    LIMIT 1
+) AS o ON true
+WHERE s.artifact_hash = sqlc.arg(artifact_hash)
+  AND s.media_start_ms < sqlc.arg(range_end_ms)
+  AND s.media_end_ms > sqlc.arg(range_start_ms)
+  AND s.status = ANY(sqlc.arg(statuses)::text[])
+ORDER BY s.media_start_ms, s.sequence;
 
 -- name: MarkDVRSegmentsReclaimed :exec
 UPDATE foghorn.dvr_segments
@@ -45,14 +60,6 @@ SET status = 'orphan_unreachable', deleted_local_at = NOW()
 WHERE artifact_hash = $1
   AND segment_name = $2
   AND status IN ('pending', 'uploaded', 'failed_upload');
-
--- name: CountUnreclaimedDVRSegments :one
-SELECT COUNT(*)
-FROM foghorn.dvr_segments
-WHERE artifact_hash = $1
-  AND media_start_ms < sqlc.arg(range_end_ms)
-  AND media_end_ms > sqlc.arg(range_start_ms)
-  AND status != 'reclaimed';
 
 -- name: LatestRecordingNode :one
 SELECT COALESCE(node_id, '')::text AS node_id

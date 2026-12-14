@@ -35,6 +35,7 @@ type FoghornDvrChapter struct {
 	FinalizeAttemptsAtReset int32          `db:"finalize_attempts_at_reset" json:"finalize_attempts_at_reset"`
 	LastFinalizeNodeID      sql.NullString `db:"last_finalize_node_id" json:"last_finalize_node_id"`
 	LastFinalizeEndedAt     sql.NullTime   `db:"last_finalize_ended_at" json:"last_finalize_ended_at"`
+	SourceMaxSequence       sql.NullInt64  `db:"source_max_sequence" json:"source_max_sequence"`
 }
 
 type FoghornDvrSegment struct {

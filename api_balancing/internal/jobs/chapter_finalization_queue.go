@@ -426,7 +426,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 
 	// MarkChapterFinalizing transitions the chapter AND enqueues the PROCESSING lifecycle in one
 	// transaction (durable, atomic) — no separate fire-and-forget emit here.
-	attempt, ok, err := control.MarkChapterFinalizing(ctx, c.ChapterID, playbackHash, parent.tenantID, targetNode, processesJSON, chapterFinalizationDeadline(c))
+	attempt, ok, err := control.MarkChapterFinalizing(ctx, c.ChapterID, playbackHash, parent.tenantID, targetNode, processesJSON, refsMaxSequence(refs), chapterFinalizationDeadline(c))
 	if err != nil {
 		return err
 	}
@@ -596,6 +596,17 @@ func (q *ChapterFinalizationQueue) buildSegmentRefs(_ /*tenantID*/, _ /*streamIn
 		refs = append(refs, ref)
 	}
 	return refs, missing, trimmedTail, nil
+}
+
+// refsMaxSequence is the highest ledger sequence among the dispatched
+// segments; the reclaim sweep reads it back as the chapter's
+// source_max_sequence.
+func refsMaxSequence(refs []*ipcpb.DVRChapterSegmentRef) int64 {
+	var highest int64
+	for _, r := range refs {
+		highest = max(highest, r.GetSequence())
+	}
+	return highest
 }
 
 func trimLostLocalTailSegments(rows []control.DVRSegmentRow) ([]control.DVRSegmentRow, int) {

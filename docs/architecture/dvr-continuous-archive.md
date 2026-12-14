@@ -87,7 +87,7 @@ s3://bucket/vod/{tenant_id}/{chapter_artifact_hash}.mkv                         
 s3://bucket/vod/{tenant_id}/{chapter_artifact_hash}.mkv.dtsh                                   -- chapter .dtsh
 ```
 
-DVR segment objects are recovery-only — they're never read for playback. Once every chapter overlapping a segment reaches `state='frozen'`, the reclaim sweep deletes the local TS file and the S3 segment object together.
+DVR segment objects are recovery-only — they're never read for playback. Once every chapter overlapping a segment reaches `state='frozen'` and the finalized artifact of the chapter that owns it holds it, the reclaim sweep deletes the local TS file and the S3 segment object together. A segment no chapter artifact holds keeps both copies (see [Reclaim sweep](#reclaim-sweep-foghorn)).
 
 ## Chapter pipeline
 
@@ -151,9 +151,9 @@ A chapter is **playable** at `finalized` or later — the canonical `.mkv` is th
 1. Read parent DVR (tenant, stream, origin cluster, recording node, whether it still records).
 2. While the recording still accepts segments, wait until the ledger covers the chapter: the rows overlapping `[start_ms, end_ms)` run without a hole from the later of `start_ms` and the first recorded media to `end_ms`. A space up to `dvrpolicy.SegmentGapToleranceMs` (1 s) between one segment's end and the next one's start is playlist timing drift, not a hole; Helmsman uses the same constant. The sweeper closes a chapter at its boundary, before the segment that runs across it has finished, and a segment owned by this chapter belongs to no other; dispatching early drops its media. A hole that lasts 5 minutes past `end_ms` is a real recording gap and the chapter finalizes with it (see the Helmsman handler). A stopped recording dispatches at once: its ledger is closed.
 3. Range-query `foghorn.dvr_segments`; abort with `failed_source_missing` if the range is empty.
-4. Build per-segment refs. Uploaded / deleted_local rows carry a presigned recovery URL minted by Foghorn; lost_local rows carry one too when an S3 object survives the local-loss. A presign error is fail-retryable — the chapter rolls back to `closed`.
+4. Build per-segment refs. Uploaded / deleted_local rows carry a presigned recovery URL minted by Foghorn; lost_local rows carry one too when an S3 object survives the local-loss. Trailing lost_local rows are trimmed from the chapter. A presign error is fail-retryable — the chapter rolls back to `closed`.
 5. Resolve the tenant's `dvr_finalize` `processes_json` via Commodore, then fill the Livepeer `hardcoded_broadcasters` list from the cluster's gateway instances (`ApplyLivepeerBroadcasters`) + cache for the STREAM_PROCESS trigger. A miss here is fail-retryable; the chapter stays `closed` rather than finalizing without the tenant's configured pipeline.
-6. `MarkChapterFinalizing` — transitions `closed → finalizing` with the chapter's playback artifact hash.
+6. `MarkChapterFinalizing` — transitions `closed → finalizing` with the chapter's playback artifact hash and `source_max_sequence`, the highest ledger sequence among the dispatched segments. Segments insert under the recording's row lock with the next sequence, so one recorded after this read is above it.
 7. Pick the dispatch target: recording origin if alive, otherwise an alternate processing-capable node selected via `routeProcessingJob` (works whenever every ref has a recovery URL — the alternate Mist reads from S3).
 8. Dispatch `ProcessingJobRequest{job_type='dvr_chapter_finalize'}` with the resolved processes_json. On send error, `RetryChapterFinalize` rolls back to `closed`.
 
@@ -211,7 +211,7 @@ source segments are gone fails again as `failed_source_missing`.
 `dvr_chapter_finalize_hook.go::handleChapterFinalizeResult`:
 
 1. Update `foghorn.artifacts.status='ready'`, format/size/sync_status, warm-cache registration on the producing node.
-2. `MarkChapterFinalized` — transitions `finalizing → finalized` with `segment_count` and `has_gaps`.
+2. `MarkChapterFinalized` — transitions `finalizing → finalized` with `segment_count`, the actual media span and `has_gaps`. `has_gaps` is Helmsman's recording gaps OR a segment the ledger holds for the chapter's range that the artifact lacks: one outside the media span (a trimmed lost tail) or above `source_max_sequence` (recorded after the dispatch).
 3. Upsert `foghorn.vod_metadata` from Helmsman's stream-info outputs (duration, resolution, codecs, fps) so the chapter behaves like any other VOD on the player side.
 
 When the freeze pipeline observes the chapter artifact's `sync_status='synced' AND dtsh_synced=true`, the chapter advances to `state='frozen'` and `frozen_at=NOW()` is set.
@@ -220,12 +220,16 @@ When the freeze pipeline observes the chapter artifact's `sync_status='synced' A
 
 Two phases; both gated by `MarkChapterReclaimStarted` (5-min freshness) so concurrent workers don't issue duplicate orders:
 
+A segment is eligible only when every chapter overlapping it is `frozen` or `reclaimed` and the finalized artifact of the chapter that owns it (the one whose range holds its media start) holds it: the segment lies inside that chapter's `actual_media_start_ms..actual_media_end_ms` and its sequence is at most the chapter's `source_max_sequence` (`segmentInChapterArtifact`). Both phases delete a copy of the segment, and Phase B deletes the last one, so a segment the artifact lacks — a tail trimmed while its upload was still pending, or one recorded after the dispatch — is never ordered deleted on the node and its S3 object stays. Such a segment remains in the ledger, on the node and in S3 until the recording itself expires; storage-pressure eviction may still drop its local copy once it is `uploaded`, as S3 then holds it. A chapter finalized before `source_max_sequence` existed falls back to the segment's `created_at` against the chapter's last finalize heartbeat (`finalize_started_at`).
+
+Helmsman deletes whatever segment names the order lists (`EvictUploadedSegments`, skipping segments in the live rolling manifest or pinned by an active read); it does not check that a segment was uploaded, because a `pending` segment the chapter artifact holds is safe to delete. Foghorn's eligibility rule is the only guard.
+
 - **Phase A — Helmsman-side local delete.** Foghorn sends `ReclaimDVRSegment(dvr_hash, segment_names)` to Helmsman, through the HA command relay when the replica that claimed the chapter does not hold the recording node's stream. Helmsman deletes the local TS file (working both with an active DVR job and post-stop via a deterministic `storage/dvr/*/<dvr_hash>/segments` scan) and emits `DVRSegmentDropped(was_uploaded=true)`, which moves the ledger row to `deleted_local`. One pass orders at most 500 segments of a chapter (`chapterReclaimOrderMax`), always the oldest ones still awaiting deletion, so a pass that runs before the reports land repeats the same segments instead of adding more. Foghorn applies these reports from a bounded queue on the background pool: two workers, one owner check and one `UPDATE` per recording, node and reason for up to 500 segments. A report's deadline starts when a worker takes it, so queueing never makes Helmsman resend it. Reports of segments lost before upload are applied one at a time, because each may insert its own ledger row.
 - **Phase B — Foghorn S3 delete.** For each segment now in `deleted_local` or `orphan_unreachable`, Foghorn deletes the temporary S3 segment object and transitions the row to `reclaimed`. A pass stops when its 30 s per chapter (`chapterReclaimPerArtifact`) is spent and leaves the remaining segments to the next one.
 
 When the recording origin is gone past the abandoned-node grace (`chapterReclaimAbandonNodeGrace`, anchored on `frozen_at`), Foghorn marks non-terminal segments `orphan_unreachable` — a separate authority from `deleted_local` (which only means Helmsman acknowledged the delete via `DVRSegmentDropped`). Phase B accepts both for S3 delete. On node rejoin, startup reconcile sees `orphan_unreachable + present file`, deletes the file, and emits `DVRSegmentDropped` so the row reconciles to `deleted_local` ahead of Phase B.
 
-When every segment overlapping the chapter is `reclaimed` (or `lost_local`), the chapter advances to `state='reclaimed'`.
+When every eligible segment overlapping the chapter is `reclaimed`, the chapter advances to `state='reclaimed'`; segments no artifact holds do not hold it back.
 
 ## Addressing — `playbackId`
 

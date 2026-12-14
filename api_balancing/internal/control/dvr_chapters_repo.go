@@ -245,7 +245,9 @@ func CloseCurrentChapterForArtifact(ctx context.Context, artifactHash string) er
 // a stale finalizing row (one whose dispatch deadline has lapsed without a
 // current-attempt progress heartbeat or result). Increments finalize_attempts
 // and stamps finalize_started_at so the next stale-finalizing scan re-targets
-// the row only if Helmsman stops reporting that attempt.
+// the row only if Helmsman stops reporting that attempt. sourceMaxSequence is
+// the highest ledger sequence among the segments this attempt sends; the
+// reclaim sweep deletes no segment above it.
 //
 // A successful claim returns the incremented attempt number. Returning ok=false
 // means the row is already terminal or someone else just claimed it.
@@ -253,7 +255,7 @@ func CloseCurrentChapterForArtifact(ctx context.Context, artifactHash string) er
 // The unique partial index on foghorn.artifacts(origin_id) WHERE
 // origin_type='dvr_chapter' enforces that retries reuse the same
 // playback artifact row.
-func MarkChapterFinalizing(ctx context.Context, chapterID, playbackHash, tenantID, finalizeNodeID, processesJSON string, staleTimeout time.Duration) (attempt int32, ok bool, err error) {
+func MarkChapterFinalizing(ctx context.Context, chapterID, playbackHash, tenantID, finalizeNodeID, processesJSON string, sourceMaxSequence int64, staleTimeout time.Duration) (attempt int32, ok bool, err error) {
 	if db == nil {
 		return 0, false, sql.ErrConnDone
 	}
@@ -266,6 +268,7 @@ func MarkChapterFinalizing(ctx context.Context, chapterID, playbackHash, tenantI
 			PlaybackArtifactHash: sql.NullString{String: playbackHash, Valid: playbackHash != ""},
 			StaleSeconds:         staleTimeout.Seconds(), FinalizeNodeID: finalizeNodeID,
 			FinalizeProcessesJson: processesJSON,
+			SourceMaxSequence:     sql.NullInt64{Int64: sourceMaxSequence, Valid: true},
 		})
 		if errors.Is(claimErr, sql.ErrNoRows) {
 			return errTxRollbackNoop // not claimable (already advanced / another worker)

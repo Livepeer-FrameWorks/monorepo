@@ -30,15 +30,27 @@ UPDATE foghorn.dvr_chapters
 SET state = 'finalizing', playback_artifact_hash = sqlc.narg(playback_artifact_hash),
     finalize_attempts = finalize_attempts + 1, finalize_started_at = NOW(),
     finalize_node_id = NULLIF(sqlc.arg(finalize_node_id)::text, ''),
-    finalize_processes_json = NULLIF(sqlc.arg(finalize_processes_json)::text, '')
+    finalize_processes_json = NULLIF(sqlc.arg(finalize_processes_json)::text, ''),
+    source_max_sequence = sqlc.narg(source_max_sequence)
 WHERE chapter_id = sqlc.arg(chapter_id)
   AND (state = 'closed' OR (state = 'finalizing'
     AND COALESCE(finalize_started_at, created_at) < NOW() - make_interval(secs => sqlc.arg(stale_seconds))))
 RETURNING finalize_attempts;
 
 -- name: MarkDVRChapterFinalized :execrows
+-- has_gaps also records media the ledger holds for the chapter that the
+-- artifact lacks: a lost tail the dispatch trimmed, or a segment recorded
+-- after the dispatch (above source_max_sequence).
 UPDATE foghorn.dvr_chapters
-SET state = 'finalized', segment_count = sqlc.arg(segment_count), has_gaps = sqlc.arg(has_gaps),
+SET state = 'finalized', segment_count = sqlc.arg(segment_count),
+    has_gaps = sqlc.arg(has_gaps)::boolean OR EXISTS (
+        SELECT 1 FROM foghorn.dvr_segments s
+        WHERE s.artifact_hash = foghorn.dvr_chapters.artifact_hash
+          AND s.media_start_ms >= foghorn.dvr_chapters.start_ms
+          AND s.media_start_ms < foghorn.dvr_chapters.end_ms
+          AND NOT (s.sequence <= COALESCE(foghorn.dvr_chapters.source_max_sequence, s.sequence)
+                   AND s.media_start_ms >= COALESCE(sqlc.narg(media_start_ms)::bigint, s.media_start_ms)
+                   AND s.media_end_ms <= COALESCE(sqlc.narg(media_end_ms)::bigint, s.media_end_ms))),
     actual_media_start_ms = sqlc.narg(media_start_ms),
     actual_media_end_ms = sqlc.narg(media_end_ms), finalize_node_id = NULL,
     last_finalize_node_id = COALESCE(finalize_node_id, last_finalize_node_id),

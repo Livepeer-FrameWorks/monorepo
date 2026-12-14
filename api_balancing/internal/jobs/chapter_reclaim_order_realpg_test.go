@@ -20,8 +20,9 @@ func TestChapterReclaimListsOldestMediaFirst_RealPG(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := conn.ExecContext(t.Context(), `INSERT INTO foghorn.dvr_chapters
-		(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state)
-		VALUES ('reclaim-order-chapter', $1, 'fixed_interval', 60, 0, 60000, 'frozen')`, hash); err != nil {
+		(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state,
+		 actual_media_start_ms, actual_media_end_ms, source_max_sequence)
+		VALUES ('reclaim-order-chapter', $1, 'fixed_interval', 60, 0, 60000, 'frozen', 0, 24000, 4)`, hash); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"8_80.ts", "9_90.ts", "10_100.ts", "11_110.ts"}

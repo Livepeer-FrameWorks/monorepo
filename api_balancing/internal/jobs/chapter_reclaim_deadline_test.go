@@ -87,7 +87,7 @@ var reclaimChapterColumns = []string{
 	"playback_artifact_hash", "playback_id", "finalize_attempts", "frozen_at", "finalize_started_at",
 	"finalize_node_id", "finalize_processes_json", "last_failure_reason", "reclaim_started_at", "segment_count",
 	"has_gaps", "actual_media_start_ms", "actual_media_end_ms", "created_at", "finalize_attempts_at_reset",
-	"last_finalize_node_id", "last_finalize_ended_at",
+	"last_finalize_node_id", "last_finalize_ended_at", "source_max_sequence",
 }
 
 // expectReclaimPassUpToS3Delete scripts one sweep pass over a frozen chapter
@@ -101,18 +101,19 @@ func expectReclaimPassUpToS3Delete(mock sqlmock.Sqlmock, segments int) {
 			nil, nil, 0, frozen, nil,
 			nil, nil, nil, nil, 0,
 			false, nil, nil, frozen, 0,
-			nil, nil))
+			nil, nil, nil))
 	mock.ExpectExec(`UPDATE foghorn.dvr_chapters SET reclaim_started_at = NOW\(\)`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("dvr-1").WillReturnError(sql.ErrNoRows)
-	mock.ExpectQuery(`WITH overlapping`).
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).
 		WithArgs("dvr-1", int64(9_000_000), int64(0), statusSetArg{want: []string{"uploaded", "pending", "failed_upload"}}).
-		WillReturnRows(sqlmock.NewRows([]string{"segment_name", "s3_key"}))
-	rows := sqlmock.NewRows([]string{"segment_name", "s3_key"})
+		WillReturnRows(reclaimCandidates())
+	var pairs []string
 	for i := range segments {
-		rows.AddRow(fmt.Sprintf("seg-%05d.ts", i), fmt.Sprintf("dvr/dvr-1/seg-%05d.ts", i))
+		pairs = append(pairs, fmt.Sprintf("seg-%05d.ts", i), fmt.Sprintf("dvr/dvr-1/seg-%05d.ts", i))
 	}
-	mock.ExpectQuery(`WITH overlapping`).
+	rows := reclaimCandidates(pairs...)
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).
 		WithArgs("dvr-1", int64(9_000_000), int64(0), statusSetArg{want: []string{"deleted_local", "orphan_unreachable", "lost_local"}}).
 		WillReturnRows(rows)
 }
@@ -131,8 +132,7 @@ func TestChapterReclaimFinishesAChapterWithManyRecoveryObjectsOnASlowStore(t *te
 	expectReclaimPassUpToS3Delete(mock, segments)
 	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'reclaimed'`).WillReturnResult(sqlmock.NewResult(0, 1000))
 	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'reclaimed'`).WillReturnResult(sqlmock.NewResult(0, 500))
-	mock.ExpectQuery(`SELECT COUNT\(\*\).*status != 'reclaimed'`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).WillReturnRows(reclaimCandidates())
 	mock.ExpectExec(`UPDATE foghorn.dvr_chapters SET state = 'reclaimed'`).WithArgs("ch-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`WHERE c.state = 'finalized'`).
@@ -161,8 +161,7 @@ func TestChapterReclaimKeepsUnconfirmedObjectsForTheNextPass(t *testing.T) {
 	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'reclaimed'`).
 		WithArgs("dvr-1", `{"seg-00000.ts","seg-00002.ts"}`).
 		WillReturnResult(sqlmock.NewResult(0, 2))
-	mock.ExpectQuery(`SELECT COUNT\(\*\).*status != 'reclaimed'`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).WillReturnRows(reclaimCandidates("seg-00001.ts", "dvr/dvr-1/seg-00001.ts"))
 	mock.ExpectQuery(`WHERE c.state = 'finalized'`).
 		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "node_id"}))
 
