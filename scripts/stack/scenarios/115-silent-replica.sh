@@ -36,8 +36,6 @@ PUBLISH_BOUND=${STACK_SILENT_PUBLISH_SECONDS:-150}
 ANALYTICS_BOUND=${STACK_SILENT_ANALYTICS_SECONDS:-180}
 HEALTH_BOUND=${STACK_SILENT_HEALTH_SECONDS:-150}
 RECOVER_BOUND=${STACK_SILENT_RECOVER_SECONDS:-180}
-CELL_A=${CELL_A_CLUSTER:-demo-media}
-CELL_B=${CELL_B_CLUSTER:-demo-media-us}
 
 for svc in quartermaster-2 commodore-2 bridge-2 foghorn-2 foghorn-b-2 periscope-ingest-2; do
   stack_service_exists "$svc" || { blocked "$svc is not running; the stack lacks a second replica to fail over to"; finish; }
@@ -55,8 +53,20 @@ advisory_holder() {
     echo "$first"
   fi
 }
-# peer_leader <redis service> <cell>: the instance holding the cell's PeerManager lease.
-peer_leader() { stack_exec "$1" valkey-cli --raw get "{$2}:leader:peer_manager" 2>/dev/null | tr -d '\r'; }
+# foghorn_cluster <foghorn service>: the CLUSTER_ID the replica runs with. It
+# scopes the cell's Redis keys and names the cell's control plane
+# (central-primary), not the media cluster its edges join (demo-media).
+foghorn_cluster() {
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(container_of "$1")" 2>/dev/null | sed -n 's/^CLUSTER_ID=//p'
+}
+# peer_leader <redis service> <foghorn service>: the instance holding the
+# PeerManager lease of the Foghorn replica's cell.
+peer_leader() {
+  local cluster
+  cluster=$(foghorn_cluster "$2")
+  [ -n "$cluster" ] || return 1
+  stack_exec "$1" valkey-cli --raw get "{$cluster}:leader:peer_manager" 2>/dev/null | tr -d '\r'
+}
 foghorn_service_of() { # foghorn_service_of <FOGHORN_INSTANCE_ID>
   case "$1" in
     foghorn-1) echo foghorn ;;
@@ -71,8 +81,10 @@ base_of() { # base_of <foghorn service>: its /play base URL
   done
 }
 
-FOGHORN_A_CUT=$(foghorn_service_of "$(peer_leader foghorn-redis "$CELL_A")") || FOGHORN_A_CUT=foghorn
-FOGHORN_B_CUT=$(foghorn_service_of "$(peer_leader foghorn-redis-b "$CELL_B")") || FOGHORN_B_CUT=foghorn-b
+FOGHORN_A_CUT=$(foghorn_service_of "$(peer_leader foghorn-redis foghorn)") ||
+  { fail "cell A's PeerManager lease names no Foghorn replica"; finish; }
+FOGHORN_B_CUT=$(foghorn_service_of "$(peer_leader foghorn-redis-b foghorn-b)") ||
+  { fail "cell B's PeerManager lease names no Foghorn replica"; finish; }
 QM_CUT=$(advisory_holder quartermaster quartermaster quartermaster-2)
 COMMODORE_CUT=$(advisory_holder commodore commodore commodore-2)
 PERISCOPE_CUT=$(advisory_holder periscope periscope-ingest periscope-ingest-2)
@@ -142,13 +154,13 @@ for svc in "${CUT[@]}"; do
   eventually "$SESSION_BOUND" "Postgres ends every session, and session lock, of the silent $svc" no_sessions_from "$svc"
 done
 
-lease_on_survivor() { # lease_on_survivor <redis> <cell> <cut foghorn service>
+lease_on_survivor() { # lease_on_survivor <redis> <foghorn service of the cell> <cut foghorn service>
   local holder
   holder=$(foghorn_service_of "$(peer_leader "$1" "$2")") || return 1
   [ "$holder" != "$3" ]
 }
-eventually "$LEASE_BOUND" "cell A's PeerManager lease moves off the silent $FOGHORN_A_CUT" lease_on_survivor foghorn-redis "$CELL_A" "$FOGHORN_A_CUT"
-eventually "$LEASE_BOUND" "cell B's PeerManager lease moves off the silent $FOGHORN_B_CUT" lease_on_survivor foghorn-redis-b "$CELL_B" "$FOGHORN_B_CUT"
+eventually "$LEASE_BOUND" "cell A's PeerManager lease moves off the silent $FOGHORN_A_CUT" lease_on_survivor foghorn-redis foghorn "$FOGHORN_A_CUT"
+eventually "$LEASE_BOUND" "cell B's PeerManager lease moves off the silent $FOGHORN_B_CUT" lease_on_survivor foghorn-redis-b foghorn-b "$FOGHORN_B_CUT"
 
 streams_listed() { json_has "$(gql '{streamsConnection(page:{first:1}){totalCount}}')" '.data.streamsConnection.totalCount >= 0'; }
 nodes_listed() { json_has "$(gql_session '{nodesConnection(page:{first:5}){nodes{nodeName}}}')" '(.errors == null) and (.data.nodesConnection.nodes | length) >= 1'; }

@@ -175,6 +175,34 @@ silent_replica_targets_the_lock_holder() (
 )
 expect 'scenario 115 black-holes the session lock and lease holders' silent_replica_targets_the_lock_holder
 
+# Foghorn scopes its Redis keys by its own CLUSTER_ID, which names the cell's
+# control plane (central-primary) and not the media cluster its edges join
+# (demo-media), so scenario 115 reads the PeerManager lease under the
+# replica's configured cluster.
+silent_replica_reads_the_cells_peer_lease() (
+  eval "$(sed -n '/^foghorn_cluster() {/,/^}$/p;/^peer_leader() {/,/^}$/p' "$here/scenarios/115-silent-replica.sh")"
+  container_of() { echo "cid-$1"; }
+  docker() {
+    [ "$1" = inspect ] || return 1
+    case "${*: -1}" in
+      cid-foghorn | cid-foghorn-2) printf 'PATH=/usr/bin\nCLUSTER_ID=central-primary\nNODE_ID=central-node-1\n' ;;
+      cid-foghorn-b) printf 'CLUSTER_ID=us-primary\n' ;;
+      *) return 1 ;;
+    esac
+  }
+  stack_exec() {
+    case "$1 ${*: -1}" in
+      'foghorn-redis {central-primary}:leader:peer_manager') printf 'foghorn-2\r\n' ;;
+      'foghorn-redis-b {us-primary}:leader:peer_manager') printf 'foghorn-b\r\n' ;;
+      *) printf '\n' ;;
+    esac
+  }
+  [ "$(peer_leader foghorn-redis foghorn)" = foghorn-2 ] || return 1
+  [ "$(peer_leader foghorn-redis-b foghorn-b)" = foghorn-b ] || return 1
+  ! peer_leader foghorn-redis unknown >/dev/null
+)
+expect 'scenario 115 reads each cell PeerManager lease under the Foghorn cluster ID' silent_replica_reads_the_cells_peer_lease
+
 # Every internal gRPC listener serves an internal-CA leaf, so a plaintext
 # grpcurl call fails against the stack.
 grpcurl_verifies_the_internal_ca() (
