@@ -54,6 +54,24 @@ describe("series chart", () => {
     expect(target.querySelector(".chart-key")?.textContent).toBe("LocalLivepeer");
   });
 
+  it("keeps adjacent hourly bars separate over 30 days", () => {
+    const target = render({
+      range: { ...range, end: "2027-01-07T08:00:00Z" },
+      series: [
+        {
+          label: "Viewer hours",
+          color: "#6b93ec",
+          values: [
+            { ts: hour(8), value: 4 },
+            { ts: hour(9), value: 2 },
+          ],
+        },
+      ],
+    });
+    const [first, second] = target.querySelectorAll(".chart-bar");
+    expect(number(first, "x") + number(first, "width")).toBeLessThanOrEqual(number(second, "x"));
+  });
+
   it("starts the axis at zero even when every value is far from it", () => {
     const target = render({
       kind: "line",

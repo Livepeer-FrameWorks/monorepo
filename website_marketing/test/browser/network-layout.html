@@ -66,6 +66,35 @@
           const viewers = doc.querySelector('[data-counter="viewers"] dd')?.textContent;
           if (!viewport || !rail || !doc.querySelector(".network-leaderboard table")) return;
           if (!viewers || viewers === "Unavailable") return;
+          for (const grid of doc.querySelectorAll(".counter-strip, .insights-grid")) {
+            const rows = new Map();
+            for (const cell of grid.querySelectorAll(
+              ".counter, .series-figure, .storage-breakdown"
+            )) {
+              const { top } = cell.getBoundingClientRect();
+              if (!rows.has(top)) rows.set(top, []);
+              rows.get(top).push(cell);
+            }
+            for (const cells of rows.values()) {
+              const last = cells.at(-1).getBoundingClientRect();
+              check(
+                `${grid.className} row fills the slab`,
+                Math.abs(last.right - grid.getBoundingClientRect().right) <= 1,
+                `${cells.length} cells`
+              );
+              for (const selector of [".counter dd", ".series-chart", ".chart-readout"]) {
+                const tops = cells
+                  .map((cell) => cell.querySelector(selector)?.getBoundingClientRect().top)
+                  .filter((top) => top !== undefined);
+                if (tops.length > 1)
+                  check(
+                    `${selector} aligns across the row`,
+                    Math.max(...tops) - Math.min(...tops) <= 1,
+                    tops.map(Math.round).join(", ")
+                  );
+              }
+            }
+          }
           check(
             "Map remains visible",
             viewport.height >= 260,

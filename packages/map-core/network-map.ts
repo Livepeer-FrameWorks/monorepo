@@ -39,6 +39,7 @@ import {
   parseSummary,
   ratio,
   secondsToHours,
+  SUMMARY_WINDOWS,
   summaryCounters,
   summaryWindow,
   summaryWindowLabel,
@@ -306,6 +307,29 @@ export function mountNetworkExplorer(
 
   const counters = node("section", undefined, "network-counters");
   counters.setAttribute("aria-label", "Platform counters");
+  const liveGroup = counterGroup("Live now", "live");
+  const totalsGroup = counterGroup("", "totals");
+  counters.append(liveGroup.group);
+  const counterNotice = node(
+    "p",
+    "Platform totals are temporarily unavailable.",
+    "evidence-note counter-notice"
+  );
+  if (!teaser) {
+    const shortcuts = node("div", undefined, "summary-periods");
+    shortcuts.setAttribute("role", "group");
+    shortcuts.setAttribute("aria-label", "Map and platform activity period");
+    for (const [key, duration, label] of PERIODS) {
+      if (!SUMMARY_WINDOWS.some((entry) => entry.hours === duration)) continue;
+      const shortcut = button(key, () => changePeriod(key));
+      shortcut.dataset.period = key;
+      shortcut.setAttribute("aria-label", `Last ${label}`);
+      shortcuts.append(shortcut);
+    }
+    totalsGroup.header.append(shortcuts);
+    counters.append(totalsGroup.group);
+  }
+  counters.append(counterNotice);
   const below = node("div", undefined, "explorer-below");
   const livepeerBelow = node("div", undefined, "livepeer-below");
   const insights = node("section", undefined, "network-insights");
@@ -1034,37 +1058,40 @@ export function mountNetworkExplorer(
     }
   }
 
-  function renderCounters() {
-    counters.replaceChildren();
-    const groups = summaryCounters(summary);
-    const label = summaryWindowLabel(summaryWindow(hours));
-    const sections: Array<[string, Counter[]]> = teaser
-      ? [["Live now", groups.live.slice(0, 4)]]
-      : [
-          ["Live now", groups.live],
-          [`Last ${label}`, groups.totals],
-        ];
-    for (const [heading, items] of sections) {
-      const group = node("div", undefined, "counter-group");
-      group.append(node("h3", heading, "counter-heading"));
-      const list = node("dl", undefined, "counter-strip");
-      for (const item of items) {
-        const row = node("div", undefined, "counter");
-        row.dataset.counter = item.id;
-        if (item.title) row.title = item.title;
-        const dd = node("dd", item.value);
-        if (item.value === "Unavailable") dd.classList.add("is-unavailable");
-        row.append(node("dt", item.label), dd);
-        if (item.note) row.append(node("span", item.note, "counter-note"));
-        list.append(row);
-      }
-      group.append(list);
-      counters.append(group);
+  function counterGroup(label: string, kind: "live" | "totals") {
+    const group = node("div", undefined, `counter-group counter-${kind}`);
+    const header = node("header", undefined, "counter-header");
+    const heading = node("h3", label, "counter-heading");
+    const list = node("dl", undefined, "counter-strip");
+    header.append(heading);
+    group.append(header, list);
+    return { group, header, heading, list };
+  }
+
+  function renderStrip(list: HTMLElement, items: Counter[]) {
+    list.replaceChildren();
+    for (const item of items) {
+      const row = node("div", undefined, "counter");
+      row.dataset.counter = item.id;
+      if (item.title) row.title = item.title;
+      const dd = node("dd", item.value);
+      if (item.value === UNAVAILABLE) dd.classList.add("is-unavailable");
+      row.append(node("dt", item.label), dd);
+      if (item.note) row.append(node("dd", item.note, "counter-note"));
+      list.append(row);
     }
-    if (summaryFailed)
-      counters.append(
-        node("p", "Platform totals are temporarily unavailable.", "evidence-note counter-notice")
-      );
+  }
+
+  function renderCounters() {
+    const groups = summaryCounters(summary);
+    if (summary || summaryFailed || !liveGroup.list.childElementCount)
+      renderStrip(liveGroup.list, teaser ? groups.live.slice(0, 4) : groups.live);
+    counterNotice.hidden = !summaryFailed;
+    if (teaser) return;
+    totalsGroup.heading.textContent = `Last ${summaryWindowLabel(summaryWindow(hours))}`;
+    for (const shortcut of totalsGroup.header.querySelectorAll("button"))
+      shortcut.setAttribute("aria-pressed", String(shortcut.dataset.period === period));
+    renderStrip(totalsGroup.list, groups.totals);
   }
 
   function renderInsights() {
@@ -1076,7 +1103,11 @@ export function mountNetworkExplorer(
       node("span", "PLATFORM ACTIVITY", "map-eyebrow"),
       node("h3", `Last ${summaryWindowLabel(chosen)}`)
     );
-    if (chosen !== period)
+    if (summary) {
+      const interval = summary.window.interval === "1d" ? "Daily" : "Hourly";
+      head.append(node("span", interval, "activity-interval"));
+    }
+    if (!SUMMARY_WINDOWS.some((entry) => entry.hours === hours))
       head.append(
         node(
           "p",
@@ -1116,6 +1147,7 @@ export function mountNetworkExplorer(
         format: (v) => formatNumber(v, 1),
         range,
         kind: "bar",
+        note: "Total watch time across all viewers.",
         series: [{ label: "Viewer hours", color: "#6b93ec", values: pick("viewerHours") }],
       },
       {
@@ -1138,11 +1170,12 @@ export function mountNetworkExplorer(
         range,
         kind: "bar",
         series: [{ label: "Delivered", color: "#6b93ec", values: pick("egressBytes", 1e9) }],
-        note: "Playback and restream.",
+        note: "Data sent to viewers and restream destinations.",
       },
       {
         title: "Transcoding",
         axis: "Transcoded hours",
+        note: "Local and Livepeer processing hours stack to show the total.",
         format: (v) => formatNumber(v, 1),
         range,
         kind: "bar",
@@ -1157,6 +1190,7 @@ export function mountNetworkExplorer(
         format: (v) => formatNumber(v, 1),
         range,
         kind: "bar",
+        note: "Combined duration of all streams, including simultaneous broadcasts.",
         series: [{ label: "Stream hours", color: "#6b93ec", values: pick("streamHours") }],
       },
       {
@@ -1169,11 +1203,12 @@ export function mountNetworkExplorer(
         series: [
           { label: "Active broadcasters", color: "#6b93ec", values: pick("activeBroadcasters") },
         ],
-        note: "Distinct accounts that streamed or had media processed in each interval; an account active in several intervals counts in each.",
+        note: "Accounts that streamed or processed media. An account active in several intervals counts in each.",
       },
       {
         title: "Stored media",
         axis: "Stored (GB)",
+        note: "Synced media occupies both local disks and object storage.",
         format: (v) => formatNumber(v, 1),
         range,
         kind: "line",
@@ -1187,12 +1222,17 @@ export function mountNetworkExplorer(
     for (const chart of charts) {
       const cell = node("div", undefined, "insight-cell");
       renderSeriesChart(cell, chart);
-      if (chart.title === "Stored media") cell.append(artifactFacts());
+      if (chart.title === "Stored media") {
+        cell.classList.add("storage-cell");
+        const breakdown = node("div", undefined, "storage-breakdown");
+        breakdown.append(node("h4", "Media by type", "series-header"), artifactFacts());
+        cell.append(breakdown);
+      }
       grid.append(cell);
     }
     const countries = node("div", undefined, "insight-cell");
     const figure = node("figure", undefined, "series-figure");
-    figure.append(node("figcaption", "Top viewer countries", "series-title"));
+    figure.append(node("figcaption", "Top viewer countries", "series-header series-title"));
     const rows = (summary.countries ?? []).filter((c) => value(c.viewerHours) !== undefined);
     const top = Math.max(0, ...rows.map((c) => c.viewerHours!));
     if (!rows.length) figure.append(node("p", "No data for this period.", "evidence-note"));
@@ -1301,7 +1341,7 @@ export function mountNetworkExplorer(
       const next = parseSummary(
         await options.source.networkSummary(summaryWindow(hours), controller.signal)
       );
-      if (!next) throw new Error("Invalid summary");
+      if (next?.window.name !== summaryWindow(hours)) throw new Error("Invalid summary");
       if (disposed || controller.signal.aborted) return;
       summary = next;
       summaryFailed = false;
@@ -1323,15 +1363,24 @@ export function mountNetworkExplorer(
     });
   }
 
-  periodChoice.input.onchange = () => {
-    const chosen = PERIODS.find(([name]) => name === periodChoice.input.value) ?? PERIODS[2];
-    period = chosen[0];
+  function changePeriod(key: string) {
+    if (key === period) return;
+    const chosen = PERIODS.find(([name]) => name === key) ?? PERIODS[2];
+    period = periodChoice.input.value = chosen[0];
     hours = chosen[1];
     persist({});
+    if (summary?.window.name !== summaryWindow(hours)) {
+      summary = undefined;
+      summaryFailed = false;
+      void loadSummary();
+    }
     renderCounters();
-    void loadSummary();
+    renderInsights();
+    if (view === "frameworks") renderFrameworksRail();
+    redraw();
     void panel?.refresh();
-  };
+  }
+  periodChoice.input.onchange = () => changePeriod(periodChoice.input.value);
   colorChoice.input.onchange = () => {
     colorBy = colorChoice.input.value as ColorBy;
     persist({});

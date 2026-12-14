@@ -460,7 +460,7 @@ describe("network explorer", () => {
     expect(chart.querySelectorAll(".chart-series-line")).toHaveLength(1);
     expect(chart.querySelector(".chart-readout span")?.textContent).toBe("4");
     expect(chart.querySelector(".series-note")?.textContent).toContain(
-      "an account active in several intervals counts in each"
+      "An account active in several intervals counts in each"
     );
   });
 
@@ -481,6 +481,32 @@ describe("network explorer", () => {
     )!;
     expect(peak.querySelector("svg")).toBeNull();
     expect(peak.textContent).toContain("Five-minute data is kept for 30 days");
+  });
+
+  it("switches the map and totals together without relabelling old data or losing focus", async () => {
+    const routes = { summary: summaryFixture() };
+    const { container } = mount({}, routes);
+    await vi.waitFor(() => expect(counter(container, "uniqueViewers")).toBe("≈ 40"));
+    const header = () => container.querySelector(".insights-header")!;
+    expect(header().textContent).not.toContain("closest to the map's period");
+    const period = container.querySelector<HTMLSelectElement>('[aria-label="Period"]')!;
+    for (const [key, name] of [
+      ["7d", "LAST_7D"],
+      ["30d", "LAST_30D"],
+    ] as const) {
+      routes.summary.window.name = name;
+      const shortcut = container.querySelector<HTMLButtonElement>(`[data-period="${key}"]`)!;
+      shortcut.focus();
+      shortcut.click();
+      expect(period.value).toBe(key);
+      expect(window.location.search).toContain(`window=${key}`);
+      expect(counter(container, "uniqueViewers")).not.toBe("≈ 40");
+      expect(container.querySelector(".series-chart")).toBeNull();
+      await vi.waitFor(() => expect(counter(container, "uniqueViewers")).toBe("≈ 40"));
+      expect(shortcut.getAttribute("aria-pressed")).toBe("true");
+      expect(document.activeElement).toBe(shortcut);
+      expect(header().textContent).not.toContain("closest to the map's period");
+    }
   });
 
   it("asks for the summary period that covers the map's period and says when they differ", async () => {

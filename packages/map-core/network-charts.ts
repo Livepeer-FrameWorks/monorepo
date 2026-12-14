@@ -354,7 +354,7 @@ export type SeriesChartOptions = {
   range: Range;
   kind: "bar" | "line";
   series: SeriesChartSeries[];
-  // note says what the measure counts, under the title.
+  // note explains what the measure counts.
   note?: string;
   // empty replaces "No data for this period." when the summary explains why a series is absent.
   empty?: string;
@@ -366,38 +366,36 @@ export type SeriesChartOptions = {
 export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptions) {
   const start = Date.parse(options.range.start),
     end = Date.parse(options.range.end);
-  const stamps = [
-    ...new Set(
-      options.series.flatMap((s) =>
-        s.values
-          .filter((v) => v.value !== undefined && Number.isFinite(v.value))
-          .map((v) => Date.parse(v.ts))
-      )
-    ),
-  ]
-    .filter((t) => Number.isFinite(t) && t >= start && t <= end)
-    .sort((a, b) => a - b);
+  // Index once per series. The 30-day view can have 720 hourly samples per line.
+  const times = new Set<number>();
+  const series = options.series.map((s) => {
+    const samples = new Map<number, number>();
+    for (const point of s.values) {
+      const t = Date.parse(point.ts);
+      if (!Number.isFinite(t) || t < start || t > end) continue;
+      if (point.value === undefined || !Number.isFinite(point.value)) continue;
+      times.add(t);
+      samples.set(t, Math.max(0, point.value));
+    }
+    return { ...s, samples };
+  });
+  const stamps = [...times].sort((a, b) => a - b);
   const figure = element("figure", "series-figure");
-  figure.append(element("figcaption", "series-title", options.title));
-  if (options.note) figure.append(element("p", "evidence-note series-note", options.note));
+  const caption = element("figcaption", "series-header");
+  caption.append(element("span", "series-title", options.title));
+  figure.append(caption);
   if (!stamps.length || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
     figure.append(element("p", "evidence-note", options.empty ?? "No data for this period."));
     target.append(figure);
     return;
   }
-  const at = (s: SeriesChartSeries, t: number) => {
-    const entry = s.values.find((v) => Date.parse(v.ts) === t);
-    return entry && entry.value !== undefined && Number.isFinite(entry.value)
-      ? Math.max(0, entry.value)
-      : undefined;
-  };
   const stacked = options.kind === "bar";
   const peak = Math.max(
     1e-9,
     ...stamps.map((t) =>
       stacked
-        ? options.series.reduce((n, s) => n + (at(s, t) ?? 0), 0)
-        : Math.max(0, ...options.series.map((s) => at(s, t) ?? 0))
+        ? series.reduce((n, s) => n + (s.samples.get(t) ?? 0), 0)
+        : Math.max(0, ...series.map((s) => s.samples.get(t) ?? 0))
     )
   );
   const svg = vector("svg", {
@@ -417,7 +415,7 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
     bottom = 154;
   const { limit, steps } = niceScale(peak);
   const span = end - start;
-  const slot = Math.max(1, ((right - left) * options.range.intervalSeconds * 1000) / span);
+  const slot = ((right - left) * options.range.intervalSeconds * 1000) / span;
   const x = (t: number) => left + ((right - left) * (t - start)) / span;
   const y = (v: number) => bottom - ((bottom - top) * v) / limit;
   const yAxis = vector("g", { "aria-label": options.axis });
@@ -476,11 +474,11 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
   });
   const marks = vector("g", {});
   svg.append(marks, guide);
-  const barWidth = Math.max(1, Math.min(14, slot - 2));
+  const barWidth = Math.min(slot, Math.max(1, Math.min(14, slot - 2)));
   for (const t of stacked ? stamps : []) {
     let base = 0;
-    for (const s of options.series) {
-      const v = at(s, t);
+    for (const s of series) {
+      const v = s.samples.get(t);
       if (v === undefined || v <= 0) continue;
       // A 1px surface gap separates stacked segments.
       const y1 = y(base + v),
@@ -502,16 +500,16 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
   // markers only on points no segment reaches; the readout still names every interval.
   const dense = stamps.length > 48;
   if (!stacked)
-    for (const s of options.series) {
+    for (const s of series) {
       const joined = new Set<number>();
       let previous: number | undefined;
       for (const t of stamps) {
-        const v = at(s, t);
+        const v = s.samples.get(t);
         if (v === undefined) {
           previous = undefined;
           continue;
         }
-        const pv = previous === undefined ? undefined : at(s, previous);
+        const pv = previous === undefined ? undefined : s.samples.get(previous);
         if (
           previous !== undefined &&
           pv !== undefined &&
@@ -532,7 +530,7 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
         previous = t;
       }
       for (const t of stamps) {
-        const v = at(s, t);
+        const v = s.samples.get(t);
         if (v === undefined || (dense && joined.has(t))) continue;
         marks.append(
           vector("circle", { cx: x(t), cy: y(v), r: 2.5, fill: s.color, class: "chart-point" })
@@ -543,9 +541,9 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
   readout.setAttribute("role", "status");
   let selected = stamps.length - 1;
   const describe = (t: number) =>
-    options.series.map((s) => {
-      const v = at(s, t);
-      return `${options.series.length > 1 ? `${s.label}: ` : ""}${v === undefined ? "No data" : options.format(v)}`;
+    series.map((s) => {
+      const v = s.samples.get(t);
+      return `${series.length > 1 ? `${s.label}: ` : ""}${v === undefined ? "No data" : options.format(v)}`;
     });
   const inspect = (index: number) => {
     selected = (index + stamps.length) % stamps.length;
@@ -589,15 +587,16 @@ export function renderSeriesChart(target: HTMLElement, options: SeriesChartOptio
   svg.addEventListener("pointerdown", (event) => inspectAtPointer(event as PointerEvent));
   inspect(selected);
   figure.append(svg);
-  if (options.series.length > 1) {
-    const legend = element("div", "chart-key");
-    for (const s of options.series) {
+  if (series.length > 1) {
+    const legend = element("span", "chart-key");
+    for (const s of series) {
       const key = element("span", "chart-key-entry", s.label);
       key.style.setProperty("--key-color", s.color);
       legend.append(key);
     }
-    figure.append(legend);
+    caption.append(legend);
   }
   figure.append(readout);
+  if (options.note) figure.append(element("p", "evidence-note series-note", options.note));
   target.append(figure);
 }
