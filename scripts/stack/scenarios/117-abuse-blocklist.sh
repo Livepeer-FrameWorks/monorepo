@@ -40,15 +40,25 @@ operator_cli() { FW_USER_TOKEN="$OPERATOR_TOKEN" "$CLI" "$@"; }
 
 STREAM=$(create_stream stack-abuse-blocklist false)
 SID=$(echo "$STREAM" | jq -r '.id // empty')
+UUID=$(echo "$STREAM" | jq -r '.streamId // empty')
 KEY=$(echo "$STREAM" | jq -r '.streamKey // empty')
-[ -n "$SID" ] && [ -n "$KEY" ] || { fail "createStream: $STREAM"; finish; }
-INTERNAL=$(internal_name_of "$SID")
+[ -n "$SID" ] && [ -n "$UUID" ] && [ -n "$KEY" ] || { fail "createStream: $STREAM"; finish; }
+# An empty internal name would turn every session and refusal check into a pass.
+INTERNAL=$(internal_name_of "$UUID")
+[ -n "$INTERNAL" ] || { fail "no internal name for stream $UUID"; finish; }
+# moderated <description> <expected text> <cli args...>: runs an operator
+# command and passes when its output names the expected result.
+moderated() {
+  local what=$1 want=$2 out
+  shift 2
+  out=$(operator_cli "$@" 2>&1)
+  if grep -qF "$want" <<<"$out"; then pass "$what"; else fail "$what: $out"; fi
+}
 
 log "A. an operator stop disconnects the live publisher"
 if PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$KEY" 320x240 10 600); then
   session_gone() { [ -z "$(open_generation "$FOGHORN_A_DB" "$INTERNAL")" ]; }
-  check "streams stop queues the disconnect" grep -q 'Disconnect queued' \
-    <<<"$(operator_cli admin streams stop "$SID" --reason 'stack takedown' 2>&1)"
+  moderated "streams stop queues the disconnect" 'Disconnect queued' admin streams stop "$SID" --reason 'stack takedown'
   eventually 60 "the stopped publisher's ingest session ends" session_gone
   stop_publisher "$PUB"
   PUB=''
@@ -58,11 +68,10 @@ else
 fi
 
 log "B. an operator block refuses the next publish"
-check "streams block blocks the stream" grep -q 'Blocked stream' \
-  <<<"$(operator_cli admin streams block "$SID" --reason 'stack piracy' 2>&1)"
+# The Relay ID the API hands out and the stream UUID both name the stream.
+moderated "streams block blocks the stream" 'Blocked stream' admin streams block "$SID" --reason 'stack piracy'
 check "a publish to the blocked stream is refused" publish_refused "$FOGHORN_A_DB" "$INTERNAL" "$EDGE_A_RTMP" "$KEY"
-check "streams unblock lifts the block" grep -q 'Unblocked stream' \
-  <<<"$(operator_cli admin streams unblock "$SID" --reason 'stack appeal' 2>&1)"
+moderated "streams unblock lifts the block" 'Unblocked stream' admin streams unblock "$UUID" --reason 'stack appeal'
 if PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$KEY" 320x240 10 30); then
   pass 'the unblocked stream is admitted again'
   stop_publisher "$PUB"

@@ -983,7 +983,7 @@ ladder_heights_read_the_origin() (
       *) echo "{$renditions}" ;;
     esac
   }
-  [ "$(video_heights stream-uuid | tr '\n' ' ')" = "360 480 480 " ]
+  [ "$(video_heights 60000000-0000-4000-8000-0000000000a1 | tr '\n' ' ')" = "360 480 480 " ]
 )
 expect 'ladder heights read the publisher buffer, not a newer cell-B replica list' ladder_heights_read_the_origin
 
@@ -1201,6 +1201,30 @@ fresh_signup_pulls_are_verified_first() (
   [ "$missing" = 0 ]
 )
 expect 'stack scripts verify a fresh signup before its pulls and restreams' fresh_signup_pulls_are_verified_first
+
+# A Relay stream ID (createStream's .id) resolves no internal name. The helper
+# refuses it instead of returning an empty name that turns every later
+# "no open session" or "publish refused" check into a pass.
+internal_name_refuses_relay_id() (
+  local queried="$work/internal-name-queried" name
+  pg() { touch "$queried"; echo live-name; }
+  if name=$(internal_name_of "$(printf 'Stream:%s' 60000000-0000-4000-8000-0000000000c1 | base64)" 2>/dev/null); then
+    echo "    internal_name_of accepted a Relay ID: '$name'"
+    return 1
+  fi
+  [ ! -e "$queried" ] || { echo '    internal_name_of queried Commodore with a Relay ID'; return 1; }
+  [ "$(internal_name_of 60000000-0000-4000-8000-0000000000c1)" = live-name ] || return 1
+  pg() { :; }
+  ! internal_name_of 60000000-0000-4000-8000-0000000000c1 >/dev/null 2>&1
+)
+expect 'internal_name_of refuses a Relay stream ID and an unknown stream' internal_name_refuses_relay_id
+
+# Scenario 117 names the stream by its UUID wherever it reads databases.
+abuse_blocklist_reads_internal_name_by_uuid() {
+  grep -q 'INTERNAL=$(internal_name_of "$UUID")' "$here/scenarios/117-abuse-blocklist.sh" &&
+    grep -q '\[ -n "$INTERNAL" \] ||' "$here/scenarios/117-abuse-blocklist.sh"
+}
+expect 'scenario 117 resolves its internal name from the stream UUID and refuses an empty one' abuse_blocklist_reads_internal_name_by_uuid
 
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"

@@ -595,8 +595,16 @@ wait_billing_entitlement_reconcile() { # tenant [seconds]
 ch() { # ch <sql>: CLICKHOUSE_URL carries the credentials as query parameters
   curl -s -m 20 "$CLICKHOUSE_URL" --data-binary "$1"
 }
-internal_name_of() { # internal_name_of <stream uuid>
-  pg commodore "SELECT internal_name FROM commodore.streams WHERE tenant_id='$STACK_TENANT_ID' AND id='$1'"
+# internal_name_of <stream uuid>: fails on anything but a UUID, such as
+# createStream's Relay .id, and on a stream the tenant does not own, so an
+# empty name never reaches a "no open session" check.
+internal_name_of() {
+  local name
+  [[ $1 =~ ^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$ ]] ||
+    { echo "internal_name_of: '$1' is not a stream UUID; pass createStream's streamId" >&2; return 1; }
+  name=$(pg commodore "SELECT internal_name FROM commodore.streams WHERE tenant_id='$STACK_TENANT_ID' AND id='$1'") || return 1
+  [ -n "$name" ] || { echo "internal_name_of: no stream $1 for tenant $STACK_TENANT_ID" >&2; return 1; }
+  printf '%s\n' "$name"
 }
 # ingest_sessions <foghorn db> <internal name>: "id|node|ended_reason|started epoch|ended epoch"
 # per ingest generation of the stream, oldest first. Mist runtimes are named

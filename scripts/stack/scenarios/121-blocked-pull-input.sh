@@ -137,7 +137,7 @@ fi
 log "B. an operator block ends the running pull input"
 BLOCK_OUT=$(operator_cli admin streams block "$SID" --reason 'stack piracy' 2>&1)
 grep -q 'Blocked stream' <<<"$BLOCK_OUT" && BLOCKED_STREAM=1
-check 'streams block blocks the pull stream' [ "$BLOCKED_STREAM" = 1 ]
+if [ "$BLOCKED_STREAM" = 1 ]; then pass 'streams block blocks the pull stream'; else fail "streams block blocks the pull stream: $BLOCK_OUT"; fi
 check 'streams block queues the stop of the pull input' grep -q 'Disconnect queued' <<<"$BLOCK_OUT"
 session_ended() {
   [ "$(pg "$FOGHORN_B_DB" "SELECT count(*) FROM foghorn.pull_ingest_sessions
