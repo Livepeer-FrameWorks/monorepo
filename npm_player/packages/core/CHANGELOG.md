@@ -1,5 +1,12 @@
 # @livepeer-frameworks/player-core
 
+## 0.7.4
+
+### Patch Changes
+
+- 9452c8e: The player now sends its playback token on its own Mist stream info requests (`json_<stream>.js` over HTTP and WebSocket, including the metadata track socket): as `fwjwt` (or `jwt` to a directly reached MistServer) with query transport, and as `Authorization: Bearer` on HTTP requests with header transport. FrameWorks edges answer a protected stream's stream info only to a request that passes its playback policy, so earlier player versions cannot read the stream info of a stream protected with query transport.
+- 0ecf688: The player shows "This stream isn't public yet" when the gateway refuses playback with `STREAM_NOT_PUBLIC` (reason `tenant_unverified`): the stream belongs to an account that is not verified yet, so only its owner can preview it. The player does not retry the refusal.
+
 ## 0.7.3
 
 ### Patch Changes

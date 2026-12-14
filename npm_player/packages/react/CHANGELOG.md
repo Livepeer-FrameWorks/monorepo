@@ -1,5 +1,13 @@
 # @livepeer-frameworks/player-react
 
+## 0.7.4
+
+### Patch Changes
+
+- Updated dependencies [9452c8e]
+- Updated dependencies [0ecf688]
+  - @livepeer-frameworks/player-core@0.7.4
+
 ## 0.7.3
 
 ### Patch Changes

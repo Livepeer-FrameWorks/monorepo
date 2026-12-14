@@ -1,5 +1,13 @@
 # @livepeer-frameworks/player-wc
 
+## 0.6.9
+
+### Patch Changes
+
+- Updated dependencies [9452c8e]
+- Updated dependencies [0ecf688]
+  - @livepeer-frameworks/player-core@0.7.4
+
 ## 0.6.8
 
 ### Patch Changes
