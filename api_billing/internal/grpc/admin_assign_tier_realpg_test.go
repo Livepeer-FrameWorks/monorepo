@@ -325,8 +325,16 @@ VALUES($1,$2,$3,$4,'customer',NOW()-INTERVAL '1 day',NOW()+INTERVAL '29 days',NO
 		`, tenantID).Scan(&subdomain); err != nil || !subdomain {
 			t.Fatalf("production entitlement after assignment = %v, err %v", subdomain, err)
 		}
+		// The move to a paid tier also verifies the tenant; the subscription
+		// refresh carries that change, so no second refresh is queued.
+		if n := purserCount(t, db, `SELECT COUNT(*) FROM purser.tenant_verifications WHERE tenant_id = $1::uuid AND status = 'verified' AND method = 'paid_tier'`, tenantID); n != 1 {
+			t.Fatalf("paid-tier verifications = %d, want 1", n)
+		}
 		if n := purserCount(t, db, `SELECT COUNT(*) FROM purser.media_authority_refresh_outbox WHERE tenant_id = $1::uuid`, tenantID); n != 1 {
 			t.Fatalf("media authority refresh obligations = %d, want 1", n)
+		}
+		if n := purserCount(t, db, `SELECT COUNT(*) FROM purser.media_authority_refresh_outbox WHERE tenant_id = $1::uuid AND reason = 'subscription_authority_changed'`, tenantID); n != 1 {
+			t.Fatalf("subscription authority refresh obligations = %d, want 1", n)
 		}
 		ev, actor := updatedEvent(t, tenantID)
 		if ev.GetReason() != "staging storage test" || ev.GetTierId() != tiers["production"] || actor != operatorID {

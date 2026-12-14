@@ -25,7 +25,10 @@ records `blocked_card`. Without a blocklist answer the attempt fails and the web
 Further checks implement `FingerprintChecker` and are passed to `verification.New`.
 
 Every change and refused attempt is appended to `purser.tenant_verification_events` with its actor
-and reason, and enqueues a media authority refresh so the media plane picks up the new level. The
+and reason, and enqueues a media authority refresh so the media plane picks up the new level. A
+subscription created on or moved to a paid tier queues no separate verification refresh: the
+`subscription_authority_changed` refresh its own change queues invalidates the same caches and
+recompiles the same tenant authority. The
 trust level is part of the tenant authority's dependents digest, so Commodore also recompiles every
 media object of the tenant. A live stream's sealed secret carries its push targets and pull source
 only while the tenant is verified, so verifying changes the secret and publishes a new object
