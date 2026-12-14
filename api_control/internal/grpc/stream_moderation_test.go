@@ -15,6 +15,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/assetview"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"google.golang.org/grpc/codes"
@@ -111,6 +112,53 @@ func TestAdminStopStreamQueuesStopWithoutBlocking(t *testing.T) {
 	}
 	if resp.GetBlocked() || !resp.GetIngestStopRequested() {
 		t.Fatalf("stop = %+v", resp)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The GraphQL API and dashboard name a stream by its Relay ID, so an operator
+// command given that ID moderates the stream it encodes.
+func TestAdminStopStreamAcceptsRelayStreamID(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	defer done()
+	mock.ExpectBegin()
+	mock.ExpectQuery("GetOperatorStreamByID").WithArgs(moderatedStreamID).
+		WillReturnRows(sqlmock.NewRows(operatorStreamColumns).AddRow(
+			moderatedStreamID, moderatedTenantID, "user-1", "match", "live+pirate", "pirate-playback", "push",
+			"cluster-eu", "cluster-eu", time.Now(), time.Now(), false, "", "", nil))
+	expectClaimedPublisher(mock)
+	mock.ExpectExec("INSERT INTO commodore.media_authority_refresh_obligations").
+		WithArgs(sqlmock.AnyArg(), moderatedTenantID, "requested", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("RecordOperatorAccountAudit").WithArgs(moderatedTenantID, "op-user", moderatedStreamID, "stream_stopped", "takedown").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	resp, err := s.AdminStopStream(operatorJWTContext(), &commodorepb.AdminStreamModerationRequest{
+		Stream: globalid.Encode(globalid.TypeStream, moderatedStreamID), Reason: "takedown",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.GetStreamId() != moderatedStreamID || !resp.GetIngestStopRequested() {
+		t.Fatalf("stop = %+v", resp)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A Relay ID of another node type is not a stream reference.
+func TestAdminInspectStreamRefusesRelayIDOfAnotherType(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	defer done()
+	_, err := s.AdminInspectStream(operatorJWTContext(), &commodorepb.AdminInspectStreamRequest{
+		Stream: globalid.Encode(globalid.TypeClip, moderatedStreamID),
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("inspect clip id: err = %v, want InvalidArgument", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

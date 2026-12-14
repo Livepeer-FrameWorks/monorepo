@@ -10,6 +10,7 @@ import (
 	"frameworks/api_control/internal/database/commodoredb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/assetview"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/google/uuid"
@@ -18,11 +19,22 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// resolveOperatorStream finds any tenant's live stream by UUID or playback ID.
+// resolveOperatorStream finds any tenant's live stream by UUID, Relay stream
+// ID or playback ID. The GraphQL API and dashboard name a stream by its Relay
+// ID, so an operator commonly receives that form.
 func resolveOperatorStream(ctx context.Context, q *commodoredb.Queries, ref string) (commodoredb.GetOperatorStreamByIDRow, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return commodoredb.GetOperatorStreamByIDRow{}, status.Error(codes.InvalidArgument, "stream is required")
+	}
+	if typ, id, ok := globalid.Decode(ref); ok && globalid.IsKnownType(typ) {
+		if typ != globalid.TypeStream {
+			return commodoredb.GetOperatorStreamByIDRow{}, status.Errorf(codes.InvalidArgument, "%s ID is not a stream reference", typ)
+		}
+		if _, err := uuid.Parse(id); err != nil {
+			return commodoredb.GetOperatorStreamByIDRow{}, status.Error(codes.InvalidArgument, "invalid stream ID")
+		}
+		ref = id
 	}
 	streamID := ref
 	if _, err := uuid.Parse(ref); err != nil {

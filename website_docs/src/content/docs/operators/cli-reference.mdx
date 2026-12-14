@@ -3093,7 +3093,8 @@ frameworks admin blocklist remove <ENTRY_UUID> --reason "Appeal upheld"
 
 ### frameworks admin streams
 
-Act on any tenant's stream by stream UUID or playback ID. Requires a
+Act on any tenant's stream by stream UUID, the stream `id` the GraphQL API
+returns, or playback ID. Requires a
 platform-operator session; every action takes `--reason` and is recorded in the
 tenant's private operator history.
 
