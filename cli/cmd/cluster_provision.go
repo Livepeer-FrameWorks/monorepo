@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"maps"
 	"math/big"
@@ -7752,7 +7753,7 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 		// wins; otherwise a production gateway without a resolvable cell Foghorn
 		// fails provisioning.
 		if strings.TrimSpace(env["auth_webhook_url"]) == "" && strings.TrimSpace(env["LIVEPEER_AUTH_WEBHOOK_URL"]) == "" {
-			authURL, authErr := livepeerGatewayAuthWebhookURL(manifest, task.ClusterID)
+			authURL, authErr := livepeerGatewayAuthWebhookURL(manifest, task.ClusterID, task.Host)
 			switch {
 			case authErr == nil:
 				env["auth_webhook_url"] = authURL
@@ -9375,13 +9376,18 @@ func foghornForCluster(manifest *inventory.Manifest, clusterID string) (inventor
 }
 
 // livepeerGatewayAuthWebhookURL returns the auth webhook of the Foghorn serving
-// the gateway's own cluster, addressed by that Foghorn host's mesh name.
-func livepeerGatewayAuthWebhookURL(manifest *inventory.Manifest, clusterID string) (string, error) {
+// the gateway's own cluster, addressed by the mesh name of one Foghorn replica.
+// A gateway on a host that runs a replica uses that replica, so the gateway and
+// its webhook share one failure domain and a lost Foghorn host stops only the
+// gateway beside it. go-livepeer dials the webhook with a 2 s budget, which Go
+// spends on the first A record of a multi-record name, and Privateer service
+// names are static and span every cell, so a shared name gives no failover.
+func livepeerGatewayAuthWebhookURL(manifest *inventory.Manifest, clusterID, gatewayHost string) (string, error) {
 	foghornSvc, ok := foghornForCluster(manifest, clusterID)
 	if !ok {
 		return "", fmt.Errorf("service livepeer-gateway: no enabled Foghorn serves cluster %q, so its auth webhook cannot be resolved; set auth_webhook_url explicitly", clusterID)
 	}
-	hostName, ok := firstServiceHostName(foghornSvc)
+	hostName, ok := foghornReplicaForGateway(foghornSvc, gatewayHost)
 	if !ok {
 		return "", fmt.Errorf("service livepeer-gateway: the Foghorn serving cluster %q has no host", clusterID)
 	}
@@ -9396,14 +9402,26 @@ func livepeerGatewayAuthWebhookURL(manifest *inventory.Manifest, clusterID strin
 	return fmt.Sprintf("http://%s:%d/webhooks/livepeer/auth", meshHost, port), nil
 }
 
-func firstServiceHostName(svc inventory.ServiceConfig) (string, bool) {
-	if svc.Host != "" {
-		return svc.Host, true
+// foghornReplicaForGateway picks the Foghorn host a gateway on gatewayHost
+// calls: the replica on that host when there is one, otherwise a replica chosen
+// by a hash of the gateway host, so renders are stable and gateways on
+// different hosts spread across the replicas.
+func foghornReplicaForGateway(foghornSvc inventory.ServiceConfig, gatewayHost string) (string, bool) {
+	var hosts []string
+	for _, h := range serviceHosts(foghornSvc) {
+		if h != "" {
+			hosts = append(hosts, h)
+		}
 	}
-	if len(svc.Hosts) > 0 && svc.Hosts[0] != "" {
-		return svc.Hosts[0], true
+	if len(hosts) == 0 {
+		return "", false
 	}
-	return "", false
+	if slices.Contains(hosts, gatewayHost) {
+		return gatewayHost, true
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(gatewayHost))
+	return hosts[h.Sum32()%uint32(len(hosts))], true
 }
 
 // chandlerForCluster returns the Chandler service entry assigned to the

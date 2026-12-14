@@ -4,6 +4,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -650,14 +651,14 @@ func TestLivepeerGatewayAuthWebhookURLResolvesOwnCellFoghorn(t *testing.T) {
 			"foghorn-us": {Enabled: true, Deploy: "foghorn", Hosts: []string{"fw-us-1"}, Cluster: "media-us"},
 		},
 	}
-	got, err := livepeerGatewayAuthWebhookURL(manifest, "media-us")
+	got, err := livepeerGatewayAuthWebhookURL(manifest, "media-us", "fw-eu-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != "http://fw-us-1.internal:18008/webhooks/livepeer/auth" {
 		t.Fatalf("auth URL = %q, want the US cell Foghorn", got)
 	}
-	if _, err := livepeerGatewayAuthWebhookURL(manifest, "media-ap"); err == nil {
+	if _, err := livepeerGatewayAuthWebhookURL(manifest, "media-ap", "fw-eu-1"); err == nil {
 		t.Fatal("a gateway cluster without a Foghorn must not resolve an auth URL")
 	}
 }
@@ -743,5 +744,77 @@ func TestNetworkObservationNamespaceFollowsGatewayNetwork(t *testing.T) {
 	}
 	if err := applyNetworkObservationNamespace(&inventory.Manifest{Profile: "staging"}, "livepeer-gateway", map[string]string{"network": "custom-chain"}); err == nil {
 		t.Fatal("a network with no known chain ID must not publish under a guessed one")
+	}
+}
+
+// renderGatewayAuthWebhook renders the livepeer-gateway-eu task on the given
+// host and returns the auth webhook it was given.
+func renderGatewayAuthWebhook(t *testing.T, manifest *inventory.Manifest, host string) string {
+	t.Helper()
+	env, err := buildServiceEnvVars(&orchestrator.Task{
+		Name: "livepeer-gateway-eu@" + host, Type: "livepeer-gateway", ServiceID: "livepeer-gateway-eu", Host: host, ClusterID: "media-eu",
+	}, manifest, gatewayRuntimeData(), "", "", map[string]string{}, nil, "native")
+	if err != nil {
+		t.Fatalf("render gateway on %s: %v", host, err)
+	}
+	return env["auth_webhook_url"]
+}
+
+// Each gateway's auth webhook is the Foghorn replica in its own failure
+// domain: a gateway sharing a host with a replica of its cell's Foghorn uses
+// that replica, so losing one Foghorn host stops only the gateway beside it.
+func TestLivepeerGatewayAuthWebhookUsesColocatedFoghornReplica(t *testing.T) {
+	hosts := []string{"fw-eu-1", "fw-eu-2", "fw-eu-3"}
+	manifest := &inventory.Manifest{
+		Profile: "dev",
+		Hosts:   map[string]inventory.Host{"fw-eu-1": {}, "fw-eu-2": {}, "fw-eu-3": {}},
+		Services: map[string]inventory.ServiceConfig{
+			"foghorn-eu":          {Enabled: true, Deploy: "foghorn", Hosts: hosts, Cluster: "media-eu"},
+			"livepeer-gateway-eu": {Enabled: true, Deploy: "livepeer-gateway", Hosts: hosts, Cluster: "media-eu"},
+		},
+	}
+	for _, host := range hosts {
+		want := "http://" + host + ".internal:18008/webhooks/livepeer/auth"
+		if got := renderGatewayAuthWebhook(t, manifest, host); got != want {
+			t.Fatalf("gateway on %s: auth URL = %q, want its co-located Foghorn %q", host, got, want)
+		}
+	}
+}
+
+// A gateway on a host without a Foghorn replica gets one replica of its
+// cell's Foghorn, chosen from its own host name, so the same render always
+// yields the same replica and gateways on different hosts spread across the
+// replicas instead of all depending on the first one.
+func TestLivepeerGatewayAuthWebhookSpreadsRemoteGatewaysAcrossReplicas(t *testing.T) {
+	foghornHosts := []string{"fw-eu-1", "fw-eu-2", "fw-eu-3"}
+	gatewayHosts := []string{"gw-eu-1", "gw-eu-2", "gw-eu-3", "gw-eu-4", "gw-eu-5", "gw-eu-6"}
+	manifest := &inventory.Manifest{
+		Profile: "dev",
+		Hosts:   map[string]inventory.Host{},
+		Services: map[string]inventory.ServiceConfig{
+			"foghorn-eu":          {Enabled: true, Deploy: "foghorn", Hosts: foghornHosts, Cluster: "media-eu"},
+			"livepeer-gateway-eu": {Enabled: true, Deploy: "livepeer-gateway", Hosts: gatewayHosts, Cluster: "media-eu"},
+		},
+	}
+	for _, h := range append(slices.Clone(foghornHosts), gatewayHosts...) {
+		manifest.Hosts[h] = inventory.Host{}
+	}
+	valid := map[string]bool{}
+	for _, h := range foghornHosts {
+		valid["http://"+h+".internal:18008/webhooks/livepeer/auth"] = true
+	}
+	used := map[string]bool{}
+	for _, host := range gatewayHosts {
+		got := renderGatewayAuthWebhook(t, manifest, host)
+		if !valid[got] {
+			t.Fatalf("gateway on %s: auth URL = %q, want one of the cell's Foghorn replicas", host, got)
+		}
+		if again := renderGatewayAuthWebhook(t, manifest, host); again != got {
+			t.Fatalf("gateway on %s: auth URL changed between renders: %q then %q", host, got, again)
+		}
+		used[got] = true
+	}
+	if len(used) < 2 {
+		t.Fatalf("gateways on %d hosts all use %v; they must spread across the Foghorn replicas", len(gatewayHosts), used)
 	}
 }
