@@ -14,7 +14,7 @@ import (
 func TestPostgresDemoSeedAppliesToCurrentBaseline(t *testing.T) {
 	requireDocker(t)
 
-	const name = "fw-demo-seed-pg"
+	name := uniqueContainerName("fw-demo-seed-pg")
 	pgStart(t, name)
 
 	for _, database := range []string{"quartermaster", "purser", "commodore", "foghorn", "periscope"} {

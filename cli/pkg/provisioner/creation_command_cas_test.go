@@ -17,7 +17,7 @@ import (
 func TestCreationCommandCASMutualExclusion(t *testing.T) {
 	requireDocker(t)
 
-	const name = "fw-creation-cas"
+	name := uniqueContainerName("fw-creation-cas")
 	pgStart(t, name)
 	defer rmContainer(t, name)
 	pgCreateDB(t, name, "cas")

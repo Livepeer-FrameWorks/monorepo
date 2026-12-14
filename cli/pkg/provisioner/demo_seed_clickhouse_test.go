@@ -26,7 +26,7 @@ func TestClickHouseDemoSeedAndMeteringQueries(t *testing.T) {
 		t.Fatalf("read ClickHouse demo seed: %v", err)
 	}
 
-	const name = "fw-demo-seed-ch"
+	name := uniqueContainerName("fw-demo-seed-ch")
 	chStart(t, name)
 	chApply(t, name, string(schemaSQL))
 	chApply(t, name, string(seedSQL))

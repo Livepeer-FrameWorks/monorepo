@@ -20,7 +20,7 @@ func TestArtifactPlaybackIndexUpgradeFromReleasedLower(t *testing.T) {
 		t.Fatalf("schema verification tag %s predates playback-index repair %s", fromTag, repairTag)
 	}
 
-	const name = "fw-pb-idx-upgrade"
+	name := uniqueContainerName("fw-pb-idx-upgrade")
 	pgStart(t, name)
 	defer rmContainer(t, name)
 	pgCreateDB(t, name, "up")
