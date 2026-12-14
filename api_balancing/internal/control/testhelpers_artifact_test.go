@@ -447,6 +447,18 @@ func (m *mockArtifactRepo) UpdateDVRCompletionByHash(_ context.Context, _ string
 
 // setupArtifactTestDeps swaps package-level vars (db, s3Client, artifactRepo) and returns
 // the sqlmock handle plus mock objects. Restores originals on t.Cleanup.
+// waitDVRUploadFollowups waits for the work stored segments started after
+// their reports were answered, which reads the package's database handle and
+// dependencies, before a test restores them.
+func waitDVRUploadFollowups(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := WaitDVRUploadFollowups(ctx); err != nil {
+		t.Errorf("DVR upload follow-ups still running at cleanup: %v", err)
+	}
+}
+
 func setupArtifactTestDeps(t *testing.T) (sqlmock.Sqlmock, *mockS3Client, *mockArtifactRepo) {
 	t.Helper()
 
@@ -479,6 +491,7 @@ func setupArtifactTestDeps(t *testing.T) (sqlmock.Sqlmock, *mockS3Client, *mockA
 	sm := state.ResetDefaultManagerForTests()
 
 	t.Cleanup(func() {
+		waitDVRUploadFollowups(t)
 		db = prevDB
 		freezeSourceSizeFn = prevSize
 		s3Client = prevS3
@@ -516,6 +529,7 @@ func setupArtifactTestDepsWithDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock, *mockS
 	sm := state.ResetDefaultManagerForTests()
 
 	t.Cleanup(func() {
+		waitDVRUploadFollowups(t)
 		db = prevDB
 		freezeSourceSizeFn = prevSize
 		s3Client = prevS3

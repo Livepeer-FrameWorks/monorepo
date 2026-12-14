@@ -94,6 +94,7 @@ func TestFailedRecordingCompletesWhenItsSegmentsUpload_RealPG(t *testing.T) {
 	prevRetry := FinalizeRetrySeconds
 	FinalizeRetrySeconds = 0
 	t.Cleanup(func() {
+		waitDVRUploadFollowups(t)
 		SetDB(prev)
 		FinalizeRetrySeconds = prevRetry
 	})
@@ -319,6 +320,7 @@ func TestPartialRecordingCompletesWhenItsLostSegmentIsStored_RealPG(t *testing.T
 	prevRetry := FinalizeRetrySeconds
 	FinalizeRetrySeconds = 0
 	t.Cleanup(func() {
+		waitDVRUploadFollowups(t)
 		SetDB(prev)
 		FinalizeRetrySeconds = prevRetry
 	})

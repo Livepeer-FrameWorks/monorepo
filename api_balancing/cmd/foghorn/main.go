@@ -2216,6 +2216,9 @@ func main() {
 		if shutdownErr := triggerProcessor.Shutdown(ctx); shutdownErr != nil {
 			logger.WithError(shutdownErr).Warn("Trigger processor shutdown did not finish cleanly; some client lifecycle batches may have been lost")
 		}
+		if waitErr := control.WaitDVRUploadFollowups(ctx); waitErr != nil {
+			logger.WithError(waitErr).Warn("DVR repairs or chapter requeues started by stored segments were still running when the shutdown budget ran out")
+		}
 	})
 	controlDrain.begin = func(ctx context.Context, closeListeners func()) {
 		control.BeginShutdown(ctx, closeListeners, logger)

@@ -450,13 +450,13 @@ func applyDVRUploadedBatch(batch *dvrUploadedBatch, logger logging.Logger) error
 		return fmt.Errorf("mark dvr segments uploaded: %w", markErr)
 	}
 	if marked > 0 && parentStatus == "failed" {
-		go repairDVRAfterUpload(batch.dvrHash, tenantID, batch.nodeID, logger)
+		dvrUploadFollowups.Go(func() { repairDVRAfterUpload(batch.dvrHash, tenantID, batch.nodeID, logger) })
 	}
 	if marked > 0 && parentStatus == "completed_partial" {
-		go repairPartialDVRAfterUpload(batch.dvrHash, tenantID, batch.nodeID, logger)
+		dvrUploadFollowups.Go(func() { repairPartialDVRAfterUpload(batch.dvrHash, tenantID, batch.nodeID, logger) })
 	}
 	if marked > 0 {
-		go refinalizeChaptersAfterUpload(batch.dvrHash, tenantID, names, logger)
+		dvrUploadFollowups.Go(func() { refinalizeChaptersAfterUpload(batch.dvrHash, tenantID, names, logger) })
 	}
 	count, size, err := DVRSegmentProgress(ctx, tenantID, batch.dvrHash)
 	if err != nil {
@@ -465,6 +465,65 @@ func applyDVRUploadedBatch(batch *dvrUploadedBatch, logger logging.Logger) error
 	}
 	publishDVRSegmentProgress(ctx, batch.dvrHash, "recording", count, size, batch.nodeID, logger)
 	return nil
+}
+
+// trackedWork runs goroutines that outlive the call that started them and
+// lets a caller wait until every one of them has returned.
+type trackedWork struct {
+	mu      sync.Mutex
+	running int
+	idle    chan struct{}
+}
+
+// Go runs fn on its own goroutine, counted until it returns.
+func (w *trackedWork) Go(fn func()) {
+	w.mu.Lock()
+	if w.running == 0 {
+		w.idle = make(chan struct{})
+	}
+	w.running++
+	w.mu.Unlock()
+	go func() {
+		defer func() {
+			w.mu.Lock()
+			w.running--
+			if w.running == 0 {
+				close(w.idle)
+			}
+			w.mu.Unlock()
+		}()
+		fn()
+	}()
+}
+
+// Wait returns once no goroutine started by Go is running, or with ctx's
+// error when ctx ends first.
+func (w *trackedWork) Wait(ctx context.Context) error {
+	w.mu.Lock()
+	if w.running == 0 {
+		w.mu.Unlock()
+		return nil
+	}
+	idle := w.idle
+	w.mu.Unlock()
+	select {
+	case <-idle:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// dvrUploadFollowups holds the repairs and chapter requeues a stored segment
+// starts after its report is answered. They use the process's database pools
+// and state, so shutdown waits for them before those are closed.
+var dvrUploadFollowups trackedWork
+
+// WaitDVRUploadFollowups returns once the work stored segments started after
+// their reports were answered has finished, or with ctx's error when ctx ends
+// first.
+func WaitDVRUploadFollowups(ctx context.Context) error {
+	return dvrUploadFollowups.Wait(ctx)
 }
 
 // repairDVRAfterUpload finalizes again a failed recording whose segments the
