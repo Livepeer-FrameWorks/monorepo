@@ -142,7 +142,7 @@ The request is recorded in Commodore's operator audit log first. Foghorn waits u
    | `failed_source_missing`              | Source segments lost from both local AND the recovery freeze, or the origin stayed offline past the grace. Inspect `lastFailureReason`; see below to retry. |
    | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts) or invalid ledger input. Inspect `lastFailureReason`; see below to retry.                                  |
 
-Every chapter that fails logs `DVR chapter failed` at Warn on Foghorn, with the chapter, its `dvr_hash`, the reason and the last attempt's error, and increments `foghorn_dvr_chapters_failed_total{state}`; the `FoghornDVRChapterFailed` alert fires on any increase. A recording gap, such as an encoder reconnect, does not fail a chapter: it finalizes with `hasGaps`.
+Every chapter that fails logs `DVR chapter failed` at Warn on Foghorn, with the chapter, its `dvr_hash`, the reason and the last attempt's error, and increments `foghorn_dvr_chapters_failed_total{state}`; the `FoghornDVRChapterFailed` alert fires on any increase. A recording gap, such as an encoder reconnect, does not fail a chapter: it finalizes with `hasGaps`. A chapter of a stopped recording whose node has not yet uploaded some of its segments waits up to 4 hours past its end while the node is online, because the node offers those segments again; past that it finalizes without them and with `hasGaps`, and their files stay on the node and in S3.
 
 ## Retrying failed chapters
 

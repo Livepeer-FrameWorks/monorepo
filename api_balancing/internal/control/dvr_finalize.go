@@ -256,12 +256,12 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 		cancel()
 	}
 
-	lost, err := MarkRemainingDVRSegmentsLost(ctx, dvrHash, "upload_failed")
+	lost, err := MarkRemainingDVRSegmentsLost(ctx, dvrHash, DVRSegmentDropUploadUnfinished)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to reclassify remaining segments as lost_local")
 	}
 	if lost > 0 {
-		logger.WithField("segments_lost", lost).Warn("DVR finalized with lost segments; terminal chapter tail may be trimmed, internal chapter loss will fail the chapter")
+		logger.WithField("segments_lost", lost).Warn("DVR finalized with segments not yet uploaded; their chapters wait for the recording node to offer them again")
 	}
 
 	// Compute retention_until from the persisted dvr_retention_days column,
@@ -498,6 +498,12 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 	}
 	return result, nil
 }
+
+// DVRSegmentDropUploadUnfinished is the drop reason of a segment FinalizeDVR
+// recorded lost because its upload had not finished within the retry window.
+// Its file usually remains on the recording node, which offers it again; the
+// chapter finalization queue waits for that before it dispatches the chapter.
+const DVRSegmentDropUploadUnfinished = "upload_unfinished"
 
 // dvrNoPlayableSegmentsReason is the error a recording fails with when no
 // segment of it reached storage. It is the only failure RepairFailedDVR undoes.

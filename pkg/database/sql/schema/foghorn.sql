@@ -678,7 +678,7 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_segments (
     status           VARCHAR(20) NOT NULL DEFAULT 'pending',
         -- pending | uploaded | failed_upload | deleted_local | orphan_unreachable | lost_local | reclaimed
     drop_reason      VARCHAR(32),
-        -- disk_pressure | retention_expired | operator_cleanup | upload_failed | chapter_reclaim
+        -- disk_pressure | retention_expired | operator_cleanup | upload_failed | upload_unfinished | chapter_reclaim
     created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     uploaded_at      TIMESTAMPTZ,
     deleted_local_at TIMESTAMPTZ,

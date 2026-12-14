@@ -56,6 +56,14 @@ const (
 	// still-recording DVR waits for the ledger to cover its range. A hole that
 	// outlasts it is a real media gap, finalized with has_gaps.
 	chapterLedgerSettleMaxWait = 5 * time.Minute
+	// chapterUploadHealMaxWait bounds how long past its end a chapter waits
+	// for segments FinalizeDVR recorded lost because their upload had not
+	// finished, while their recording node is alive. That node keeps
+	// offering a stopped recording's unsynced segments every 10 s, and an
+	// offer heals the row, so a file still on its disk normally returns
+	// within minutes. It is the bound the queue already gives a gone
+	// origin's pending segments.
+	chapterUploadHealMaxWait = chapterFinalizeAbandonNodeGrace
 )
 
 type ChapterFinalizationQueueConfig struct {
@@ -255,6 +263,25 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 	segments, err := control.ListDVRSegmentsOwnedByChapter(ctx, c.ArtifactHash, c.StartMs, c.EndMs)
 	if err != nil {
 		return fmt.Errorf("list source segments: %w", err)
+	}
+	// A segment FinalizeDVR recorded lost because its upload had not finished
+	// usually still sits on the recording node, which offers it again and so
+	// heals the row to 'pending', a local source for the remux. Dispatching
+	// first would trim it from the chapter's tail while its bytes still exist.
+	if hasUnuploadedLostSegment(segments) && nodeAlive(parent.recordingNode) {
+		if time.Since(time.UnixMilli(c.EndMs)) < chapterUploadHealMaxWait {
+			q.logger.WithFields(logging.Fields{
+				"chapter_id":     c.ChapterID,
+				"dvr_hash":       c.ArtifactHash,
+				"recording_node": parent.recordingNode,
+			}).Debug("Chapter finalize: awaiting segments the recording node has not uploaded yet")
+			return nil
+		}
+		q.logger.WithFields(logging.Fields{
+			"chapter_id": c.ChapterID,
+			"dvr_hash":   c.ArtifactHash,
+			"wait":       chapterUploadHealMaxWait.String(),
+		}).Warn("Chapter finalize: segments recorded lost before upload did not return within the wait; finalizing without them, the chapter records has_gaps and reclaim keeps them")
 	}
 	if len(segments) == 0 {
 		// A stopped recording's chapter with no segment at or after its start
@@ -596,6 +623,18 @@ func (q *ChapterFinalizationQueue) buildSegmentRefs(_ /*tenantID*/, _ /*streamIn
 		refs = append(refs, ref)
 	}
 	return refs, missing, trimmedTail, nil
+}
+
+// hasUnuploadedLostSegment reports whether a row is one FinalizeDVR recorded
+// lost because its upload had not finished, as opposed to a file the node
+// reported gone.
+func hasUnuploadedLostSegment(rows []control.DVRSegmentRow) bool {
+	for _, r := range rows {
+		if r.Status == "lost_local" && r.DropReason.String == control.DVRSegmentDropUploadUnfinished {
+			return true
+		}
+	}
+	return false
 }
 
 // refsMaxSequence is the highest ledger sequence among the dispatched

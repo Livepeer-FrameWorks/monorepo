@@ -366,8 +366,11 @@ DVR has a _live_ phase and a _finalization_ phase; only the second enters the pr
    `api_balancing/internal/jobs/chapter_finalization_queue.go`) picks up `state='closed'`
    chapters, allocates the deterministic playback `artifact_hash`, inserts the **chapter VOD**
    row (`artifact_type='vod'`, `origin_type='dvr_chapter'`, `library_visible=false`,
-   `status='finalizing'`), and dispatches a **`dvr_chapter_finalize`** job. The chapter's
-   source segments are reclaimed only once its artifact holds them.
+   `status='finalizing'`), and dispatches a **`dvr_chapter_finalize`** job. Before that it
+   waits, bounded, for the ledger to cover the chapter and for segments the recording node
+   still holds but has not uploaded, so the chapter does not silently end before them
+   (`docs/architecture/dvr-continuous-archive.md`, Finalize dispatch). The chapter's source
+   segments are reclaimed only once its artifact holds them.
    Commodore registers that derived VOD only by joining the tenant-owned parent
    DVR and snapshots its `requires_auth`, playback-policy document, and encrypted
    webhook secret. A missing parent aborts registration; it can never manufacture
