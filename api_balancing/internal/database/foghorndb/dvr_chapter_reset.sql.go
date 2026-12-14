@@ -20,7 +20,9 @@ SELECT EXISTS (
     WHERE s.artifact_hash = $1
       AND s.segment_name = ANY($2::text[])
       AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
-      AND c.state IN ('finalized', 'frozen') AND c.reclaim_started_at IS NULL
+      AND c.state IN ('finalized', 'frozen')
+      AND (c.reclaim_started_at IS NULL
+        OR c.reclaim_started_at < NOW() - make_interval(secs => $3::double precision))
       AND (s.sequence = ANY(c.source_omitted_sequences)
         OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
         OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
@@ -29,15 +31,16 @@ SELECT EXISTS (
 `
 
 type HasDVRChapterLackingStoredSegmentParams struct {
-	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
-	SegmentNames []string `db:"segment_names" json:"segment_names"`
+	ArtifactHash        string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames        []string `db:"segment_names" json:"segment_names"`
+	ReclaimStaleSeconds float64  `db:"reclaim_stale_seconds" json:"reclaim_stale_seconds"`
 }
 
 // Whether one of the named segments is in storage while the finalized artifact
 // of the chapter that owns it lacks it: the dispatch left it out, it lies
 // outside the artifact's media span, or it was recorded after the dispatch.
 func (q *Queries) HasDVRChapterLackingStoredSegment(ctx context.Context, arg HasDVRChapterLackingStoredSegmentParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasDVRChapterLackingStoredSegment, arg.ArtifactHash, pq.Array(arg.SegmentNames))
+	row := q.db.QueryRowContext(ctx, hasDVRChapterLackingStoredSegment, arg.ArtifactHash, pq.Array(arg.SegmentNames), arg.ReclaimStaleSeconds)
 	var lacking bool
 	err := row.Scan(&lacking)
 	return lacking, err
@@ -118,12 +121,14 @@ const requeueDVRChaptersForStoredSegments = `-- name: RequeueDVRChaptersForStore
 WITH requeued AS (
     UPDATE foghorn.dvr_chapters c
     SET state = 'closed', last_failure_reason = NULL, finalize_node_id = NULL,
-        finalize_attempts_at_reset = c.finalize_attempts, frozen_at = NULL
+        finalize_attempts_at_reset = c.finalize_attempts, frozen_at = NULL, reclaim_started_at = NULL
     FROM foghorn.artifacts p
     WHERE c.artifact_hash = $1
       AND ($2::text = '' OR c.chapter_id = $2::text)
-      AND c.state IN ('finalized', 'frozen') AND c.reclaim_started_at IS NULL
-      AND p.artifact_hash = c.artifact_hash AND p.tenant_id = $3::uuid
+      AND c.state IN ('finalized', 'frozen')
+      AND (c.reclaim_started_at IS NULL
+        OR c.reclaim_started_at < NOW() - make_interval(secs => $3::double precision))
+      AND p.artifact_hash = c.artifact_hash AND p.tenant_id = $4::uuid
       AND p.artifact_type = 'dvr' AND p.status <> 'deleted' AND NOT p.federated_pointer
       AND EXISTS (
             SELECT 1 FROM foghorn.artifacts v WHERE v.artifact_hash = c.playback_artifact_hash
@@ -140,7 +145,8 @@ WITH requeued AS (
       AND NOT EXISTS (
             SELECT 1 FROM foghorn.dvr_segments s
             WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
-              AND (s.s3_key = '' OR s.status NOT IN ('uploaded', 'deleted_local'))
+              AND (s.s3_key = '' OR s.status NOT IN ('uploaded', 'deleted_local')
+                OR (c.reclaim_started_at IS NOT NULL AND s.status <> 'uploaded'))
               AND NOT (s.sequence = ANY(c.source_omitted_sequences)
                 OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
                 OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
@@ -151,9 +157,10 @@ SELECT chapter_id, finalize_attempts FROM requeued ORDER BY chapter_id
 `
 
 type RequeueDVRChaptersForStoredSegmentsParams struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	ChapterID    string `db:"chapter_id" json:"chapter_id"`
-	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash        string  `db:"artifact_hash" json:"artifact_hash"`
+	ChapterID           string  `db:"chapter_id" json:"chapter_id"`
+	ReclaimStaleSeconds float64 `db:"reclaim_stale_seconds" json:"reclaim_stale_seconds"`
+	TenantID            string  `db:"tenant_id" json:"tenant_id"`
 }
 
 type RequeueDVRChaptersForStoredSegmentsRow struct {
@@ -168,9 +175,20 @@ type RequeueDVRChaptersForStoredSegmentsRow struct {
 // artifact holds is in storage, so the new version loses none of the old one's
 // media. The playback artifact stays 'ready': the previous version keeps
 // serving until the new one replaces it. An empty chapter_id considers every
-// chapter of the recording.
+// chapter of the recording. A chapter whose reclaim started qualifies once its
+// reclaim fence is stale, so no reclaim pass runs on it, and only while every
+// segment the artifact holds is still 'uploaded': reclaim deletes the storage
+// object of a deleted_local or orphan_unreachable segment before it records
+// the segment reclaimed, so such a row may name an object that is gone. The
+// requeue clears the fence; the chapter is frozen and reclaimed again after
+// its new version.
 func (q *Queries) RequeueDVRChaptersForStoredSegments(ctx context.Context, arg RequeueDVRChaptersForStoredSegmentsParams) ([]RequeueDVRChaptersForStoredSegmentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, requeueDVRChaptersForStoredSegments, arg.ArtifactHash, arg.ChapterID, arg.TenantID)
+	rows, err := q.db.QueryContext(ctx, requeueDVRChaptersForStoredSegments,
+		arg.ArtifactHash,
+		arg.ChapterID,
+		arg.ReclaimStaleSeconds,
+		arg.TenantID,
+	)
 	if err != nil {
 		return nil, err
 	}

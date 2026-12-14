@@ -115,7 +115,7 @@ func TestChapterFinalizedAgainOnceALeftOutSegmentIsStored_RealPG(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := &ChapterFinalizationQueue{db: conn, logger: logging.NewLogger()}
-	refs, omitted, missing, err := q.buildSegmentRefs(segments, false)
+	refs, omitted, missing, err := q.buildSegmentRefs(segments, "")
 	if err != nil || missing != 0 || len(omitted) != 0 || len(refs) != 3 {
 		t.Fatalf("rebuild refs=%d omitted=%v missing=%d err=%v, want all three segments", len(refs), omitted, missing, err)
 	}
@@ -161,5 +161,73 @@ func TestChapterFinalizedAgainOnceALeftOutSegmentIsStored_RealPG(t *testing.T) {
 	}
 	if artifactStatus != "ready" || dtshSynced || dtshKey.Valid {
 		t.Fatalf("artifact finalized again status=%s dtsh_synced=%v dtsh_key=%v, want ready with its .dtsh to sync again", artifactStatus, dtshSynced, dtshKey)
+	}
+}
+
+// A chapter whose reclaim started before its left-out segment reached storage
+// is finalized again once its reclaim fence is stale, while every segment its
+// artifact holds is still uploaded. Once reclaim took a held segment off its
+// node, the storage object may be gone with the row not yet reclaimed, so the
+// chapter keeps its version and reclaim goes on.
+func TestChapterWithStaleReclaimFenceFinalizedAgain_RealPG(t *testing.T) {
+	conn := startRealPGForCleanup(t)
+	prev := control.GetDB()
+	control.SetDB(conn)
+	t.Cleanup(func() { control.SetDB(prev) })
+	ctx := t.Context()
+
+	const tenant = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%v\n%s", err, query)
+		}
+	}
+	seed := func(dvr, fenceAge, heldStatus string) {
+		t.Helper()
+		playback := dvr + "-pb"
+		exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status)
+			VALUES ($1, 'dvr', $2, 'completed')`, dvr, tenant)
+		exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id)
+			VALUES ($1, 'vod', $2, 'ready', 'dvr_chapter', $3)`, playback, tenant, dvr+"-ch")
+		exec(`INSERT INTO foghorn.dvr_segments
+			(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status)
+			VALUES ($1, '0.ts', 0, 0, 3000, 3000, 'dvr/0.ts', $2),
+			       ($1, '1.ts', 1, 3000, 6000, 3000, 'dvr/1.ts', 'uploaded')`, dvr, heldStatus)
+		exec(`INSERT INTO foghorn.dvr_chapters
+			(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
+			 playback_artifact_hash, playback_id, has_gaps, actual_media_start_ms, actual_media_end_ms,
+			 source_max_sequence, source_omitted_sequences, frozen_at, reclaim_started_at)
+			VALUES ($1, $2, 'fixed_interval', 60, 0, 60000, 'frozen', 1,
+			        $3, $1, true, 0, 3000, 0, '{}', NOW(), NOW() - $4::interval)`, dvr+"-ch", dvr, playback, fenceAge)
+	}
+	requeue := func(dvr string) (ids []string, fenceCleared bool) {
+		t.Helper()
+		got, err := control.RefinalizeChaptersForStoredSegments(ctx, tenant, dvr, "", []string{"1.ts"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range got {
+			ids = append(ids, c.ChapterID)
+		}
+		var fence sql.NullTime
+		if err := conn.QueryRowContext(ctx, `SELECT reclaim_started_at FROM foghorn.dvr_chapters WHERE chapter_id = $1`,
+			dvr+"-ch").Scan(&fence); err != nil {
+			t.Fatal(err)
+		}
+		return ids, !fence.Valid
+	}
+
+	seed("fence-fresh", "1 minute", "uploaded")
+	if ids, _ := requeue("fence-fresh"); len(ids) != 0 {
+		t.Fatalf("a chapter whose reclaim pass may still run requeued %v", ids)
+	}
+	seed("fence-stale", "10 minutes", "uploaded")
+	if ids, cleared := requeue("fence-stale"); !slices.Equal(ids, []string{"fence-stale-ch"}) || !cleared {
+		t.Fatalf("stale fence requeue = %v fence cleared=%v, want the chapter requeued with its fence cleared", ids, cleared)
+	}
+	seed("fence-stale-taken", "10 minutes", "deleted_local")
+	if ids, _ := requeue("fence-stale-taken"); len(ids) != 0 {
+		t.Fatalf("a chapter whose reclaim took a held segment off its node requeued %v", ids)
 	}
 }

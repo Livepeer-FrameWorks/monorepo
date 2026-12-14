@@ -44,7 +44,7 @@ import (
 const (
 	chapterReclaimDefaultTick  = 1 * time.Minute
 	chapterReclaimBatchMax     = 20
-	chapterReclaimFreshness    = 5 * time.Minute
+	chapterReclaimFreshness    = control.ChapterReclaimFreshness
 	chapterReclaimSegmentBatch = 100
 	// chapterReclaimRequestTimeout bounds each database statement and each S3
 	// request of a pass on its own. No deadline spans a whole chapter: a
@@ -334,9 +334,10 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 // still arrive: finalizing the chapter again with it needs every segment the
 // artifact holds. Proof that such a segment can no longer arrive is settled
 // here first. Not while such a segment is in storage either: the chapter goes
-// back to the finalization queue so its next version holds it, unless its
-// reclaim already started on an earlier pass or a segment the artifact holds
-// is no longer available, in which case the lacking segment simply stays.
+// back to the finalization queue so its next version holds it, unless a
+// segment the artifact holds is no longer available, or its reclaim started on
+// an earlier pass and already took a held segment off its node. Then the
+// lacking segment simply stays.
 func (s *ChapterReclaimSweep) chapterSourceSettled(ctx context.Context, c control.DVRChapterRow) (bool, error) {
 	rows, err := s.listReclaimCandidates(ctx, c.ArtifactHash, c.StartMs, c.EndMs, chapterReclaimUnsettledStatuses)
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
 )
@@ -61,6 +62,11 @@ func ResetFailedDVRChapters(ctx context.Context, tenantID, dvrHash, chapterID st
 	return reset, nil
 }
 
+// ChapterReclaimFreshness is how long a chapter's reclaim fence holds. A
+// reclaim pass stops starting work well within it, so a fence older than this
+// means no pass runs on the chapter.
+const ChapterReclaimFreshness = 5 * time.Minute
+
 // RefinalizeChaptersForStoredSegments returns to the finalization queue the
 // finalized or frozen chapters of one recording whose artifact lacks a segment
 // that is now in storage, so their next version holds it. The playback
@@ -76,7 +82,7 @@ func RefinalizeChaptersForStoredSegments(ctx context.Context, tenantID, dvrHash,
 	}
 	if len(segmentNames) > 0 {
 		lacking, err := foghorndb.New(db).HasDVRChapterLackingStoredSegment(ctx, foghorndb.HasDVRChapterLackingStoredSegmentParams{
-			ArtifactHash: dvrHash, SegmentNames: segmentNames,
+			ArtifactHash: dvrHash, SegmentNames: segmentNames, ReclaimStaleSeconds: ChapterReclaimFreshness.Seconds(),
 		})
 		if err != nil {
 			return nil, fmt.Errorf("check chapters lacking stored segments: %w", err)
@@ -88,7 +94,7 @@ func RefinalizeChaptersForStoredSegments(ctx context.Context, tenantID, dvrHash,
 	var requeued []ResetChapter
 	err := WithDVRChapterMutationTx(ctx, dvrHash, func(tx *sql.Tx) error {
 		rows, queryErr := foghorndb.New(tx).RequeueDVRChaptersForStoredSegments(ctx, foghorndb.RequeueDVRChaptersForStoredSegmentsParams{
-			ArtifactHash: dvrHash, TenantID: tenantID, ChapterID: chapterID,
+			ArtifactHash: dvrHash, TenantID: tenantID, ChapterID: chapterID, ReclaimStaleSeconds: ChapterReclaimFreshness.Seconds(),
 		})
 		if queryErr != nil {
 			return fmt.Errorf("requeue chapters lacking stored segments: %w", queryErr)

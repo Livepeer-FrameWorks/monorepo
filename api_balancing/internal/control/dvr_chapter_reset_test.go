@@ -25,7 +25,7 @@ func TestFailedChapterResetAcceptsAJWT(t *testing.T) {
 func TestRefinalizeChaptersForStoredSegments_NothingLackingTakesNoLock(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	mock.ExpectQuery(`name: HasDVRChapterLackingStoredSegment`).
-		WithArgs("dvr-1", pq.Array([]string{"seg-1"})).
+		WithArgs("dvr-1", pq.Array([]string{"seg-1"}), ChapterReclaimFreshness.Seconds()).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	got, err := RefinalizeChaptersForStoredSegments(context.Background(), "tenant-1", "dvr-1", "", []string{"seg-1"})
 	if err != nil || len(got) != 0 {
@@ -42,11 +42,11 @@ func TestRefinalizeChaptersForStoredSegments_NothingLackingTakesNoLock(t *testin
 func TestRefinalizeChaptersForStoredSegments_RequeuesLackingChapter(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	mock.ExpectQuery(`name: HasDVRChapterLackingStoredSegment`).
-		WithArgs("dvr-1", pq.Array([]string{"seg-1"})).
+		WithArgs("dvr-1", pq.Array([]string{"seg-1"}), ChapterReclaimFreshness.Seconds()).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectBegin()
 	mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(`name: RequeueDVRChaptersForStoredSegments`).WithArgs("dvr-1", "", "tenant-1").
+	mock.ExpectQuery(`name: RequeueDVRChaptersForStoredSegments`).WithArgs("dvr-1", "", ChapterReclaimFreshness.Seconds(), "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"chapter_id", "finalize_attempts"}).AddRow("ch-1", int32(1)))
 	mock.ExpectCommit()
 	got, err := RefinalizeChaptersForStoredSegments(context.Background(), "tenant-1", "dvr-1", "", []string{"seg-1"})

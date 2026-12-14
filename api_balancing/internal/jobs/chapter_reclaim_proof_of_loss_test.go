@@ -80,7 +80,7 @@ func TestChapterReclaim_RemovedNodeOrphansOnlySegmentsTheArtifactHolds(t *testin
 	// again; reclaim goes on with what the artifact holds.
 	mock.ExpectBegin()
 	mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(`UPDATE foghorn\.dvr_chapters`).WithArgs("dvr-1", "ch-1", "tenant-1").
+	mock.ExpectQuery(`UPDATE foghorn\.dvr_chapters`).WithArgs("dvr-1", "ch-1", control.ChapterReclaimFreshness.Seconds(), "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"chapter_id", "finalize_attempts"}))
 	mock.ExpectCommit()
 	mock.ExpectExec(`UPDATE foghorn.dvr_chapters SET reclaim_started_at = NOW\(\)`).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -185,7 +185,7 @@ func TestChapterReclaim_LeftOutSegmentInStorageFinalizesTheChapterAgain(t *testi
 	mock.ExpectQuery(`FROM foghorn\.artifacts a`).WithArgs("dvr-1").WillReturnRows(reclaimParentRow("node-1"))
 	mock.ExpectBegin()
 	mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(`UPDATE foghorn\.dvr_chapters c\s+SET state = 'closed'`).WithArgs("dvr-1", "ch-1", "tenant-1").
+	mock.ExpectQuery(`UPDATE foghorn\.dvr_chapters c\s+SET state = 'closed'`).WithArgs("dvr-1", "ch-1", control.ChapterReclaimFreshness.Seconds(), "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"chapter_id", "finalize_attempts"}).AddRow("ch-1", int32(1)))
 	mock.ExpectCommit()
 
