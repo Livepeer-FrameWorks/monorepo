@@ -554,36 +554,75 @@ func (s *FoghornGRPCServer) findRecordingDVR(ctx context.Context, tenantID, stre
 	}
 }
 
-// chapterArtifactBestOverlap returns the finalized chapter for the given
-// stream with the largest overlap of [clipStartMs, clipEndMs): its
-// playback_artifact_hash, the overlapping interval and the chapter's recorded
-// media start. Searches across every DVR recording the stream has produced, so
+// chapterOverlap is the chapter a clip can be cut from: its playback
+// artifact, the gap-free interval of the clip range its served version holds,
+// and its recorded media start.
+type chapterOverlap struct {
+	PlaybackArtifactHash string
+	OverlapStart         int64
+	OverlapEnd           int64
+	MediaStartMs         int64
+}
+
+// chapterArtifactBestOverlap returns the playable chapter of the given stream
+// whose served version holds the longest gap-free part of [clipStartMs,
+// clipEndMs). Searches across every DVR recording the stream has produced, so
 // a clip from an old chapter works regardless of which DVR is currently
-// active. Uses the chapter's actual media span when known (it can differ from
-// the scheduled start_ms/end_ms when segment boundaries don't align to
-// rotation), so the reported overlap reflects real media. Returns a zero row
-// when no chapter overlaps.
-func (s *FoghornGRPCServer) chapterArtifactBestOverlap(ctx context.Context, tenantID, streamInternalName string, clipStartMs, clipEndMs int64) (foghorndb.FindBestDVRChapterOverlapRow, error) {
+// active. A chapter's media span is its actual one when known (it can differ
+// from the scheduled start_ms/end_ms when segment boundaries don't align to
+// rotation), less the segments its version lacks, so the reported interval
+// is media the artifact has. Returns a zero value when no chapter overlaps.
+func (s *FoghornGRPCServer) chapterArtifactBestOverlap(ctx context.Context, tenantID, streamInternalName string, clipStartMs, clipEndMs int64) (chapterOverlap, error) {
 	if s.db == nil {
-		return foghorndb.FindBestDVRChapterOverlapRow{}, fmt.Errorf("db not configured")
+		return chapterOverlap{}, fmt.Errorf("db not configured")
 	}
 	if tenantID == "" {
-		return foghorndb.FindBestDVRChapterOverlapRow{}, fmt.Errorf("tenant_id is required")
+		return chapterOverlap{}, fmt.Errorf("tenant_id is required")
 	}
-	row, err := foghorndb.New(s.db).FindBestDVRChapterOverlap(ctx, foghorndb.FindBestDVRChapterOverlapParams{
+	rows, err := foghorndb.New(s.db).ListDVRChapterOverlaps(ctx, foghorndb.ListDVRChapterOverlapsParams{
 		ClipStartMs: clipStartMs, ClipEndMs: clipEndMs,
 		StreamInternalName: sql.NullString{String: streamInternalName, Valid: true}, TenantID: tenantID,
 	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return foghorndb.FindBestDVRChapterOverlapRow{}, nil
-	}
 	if err != nil {
-		return foghorndb.FindBestDVRChapterOverlapRow{}, err
+		return chapterOverlap{}, err
 	}
-	if row.PlaybackArtifactHash == "" || row.OverlapEnd <= row.OverlapStart {
-		return foghorndb.FindBestDVRChapterOverlapRow{}, nil
+	var best chapterOverlap
+	for _, row := range rows {
+		if row.PlaybackArtifactHash == "" || row.OverlapEnd-row.OverlapStart <= best.OverlapEnd-best.OverlapStart {
+			// Rows come largest overlap first; a chapter's held run is never
+			// longer than its overlap.
+			continue
+		}
+		start, end := longestRunWithout(row.OverlapStart, row.OverlapEnd, row.LackingStarts, row.LackingEnds)
+		if end-start > best.OverlapEnd-best.OverlapStart {
+			best = chapterOverlap{PlaybackArtifactHash: row.PlaybackArtifactHash, OverlapStart: start, OverlapEnd: end, MediaStartMs: row.MediaStartMs}
+		}
 	}
-	return row, nil
+	return best, nil
+}
+
+// longestRunWithout returns the longest part of [start, end) that none of the
+// holes [holeStarts[i], holeEnds[i]) touches. holeStarts is ascending.
+func longestRunWithout(start, end int64, holeStarts, holeEnds []int64) (int64, int64) {
+	var bestStart, bestEnd int64
+	cursor := start
+	for i := range holeStarts {
+		if i >= len(holeEnds) {
+			break
+		}
+		holeStart, holeEnd := max(holeStarts[i], start), min(holeEnds[i], end)
+		if holeEnd <= holeStart {
+			continue
+		}
+		if holeStart-cursor > bestEnd-bestStart {
+			bestStart, bestEnd = cursor, holeStart
+		}
+		cursor = max(cursor, holeEnd)
+	}
+	if end-cursor > bestEnd-bestStart {
+		bestStart, bestEnd = cursor, end
+	}
+	return bestStart, bestEnd
 }
 
 func nonEmptyStrings(values []string) []string {

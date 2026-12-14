@@ -8,57 +8,9 @@ package foghorndb
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
-
-const findBestDVRChapterOverlap = `-- name: FindBestDVRChapterOverlap :one
-SELECT COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
-       GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), $1::bigint)::bigint AS overlap_start,
-       LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), $2::bigint)::bigint AS overlap_end,
-       COALESCE(c.actual_media_start_ms, 0)::bigint AS media_start_ms
-FROM foghorn.dvr_chapters c
-JOIN foghorn.artifacts a ON a.artifact_hash = c.artifact_hash
-WHERE a.artifact_type = 'dvr'
-  AND a.stream_internal_name = $3
-  AND a.tenant_id = $4::uuid
-  AND c.state IN ('finalized', 'frozen', 'reclaimed')
-  AND c.playback_artifact_hash IS NOT NULL
-  AND COALESCE(c.actual_media_end_ms, c.end_ms) > $1::bigint
-  AND COALESCE(c.actual_media_start_ms, c.start_ms) < $2::bigint
-ORDER BY (LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), $2::bigint)
-        - GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), $1::bigint)) DESC
-LIMIT 1
-`
-
-type FindBestDVRChapterOverlapParams struct {
-	ClipStartMs        int64          `db:"clip_start_ms" json:"clip_start_ms"`
-	ClipEndMs          int64          `db:"clip_end_ms" json:"clip_end_ms"`
-	StreamInternalName sql.NullString `db:"stream_internal_name" json:"stream_internal_name"`
-	TenantID           string         `db:"tenant_id" json:"tenant_id"`
-}
-
-type FindBestDVRChapterOverlapRow struct {
-	PlaybackArtifactHash string `db:"playback_artifact_hash" json:"playback_artifact_hash"`
-	OverlapStart         int64  `db:"overlap_start" json:"overlap_start"`
-	OverlapEnd           int64  `db:"overlap_end" json:"overlap_end"`
-	MediaStartMs         int64  `db:"media_start_ms" json:"media_start_ms"`
-}
-
-func (q *Queries) FindBestDVRChapterOverlap(ctx context.Context, arg FindBestDVRChapterOverlapParams) (FindBestDVRChapterOverlapRow, error) {
-	row := q.db.QueryRowContext(ctx, findBestDVRChapterOverlap,
-		arg.ClipStartMs,
-		arg.ClipEndMs,
-		arg.StreamInternalName,
-		arg.TenantID,
-	)
-	var i FindBestDVRChapterOverlapRow
-	err := row.Scan(
-		&i.PlaybackArtifactHash,
-		&i.OverlapStart,
-		&i.OverlapEnd,
-		&i.MediaStartMs,
-	)
-	return i, err
-}
 
 const findLatestDVRForStream = `-- name: FindLatestDVRForStream :one
 SELECT artifact_hash,
@@ -130,6 +82,97 @@ func (q *Queries) ListActiveDVRRecordingNodes(ctx context.Context, artifactHash 
 			return nil, err
 		}
 		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDVRChapterOverlaps = `-- name: ListDVRChapterOverlaps :many
+SELECT COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
+       GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), $1::bigint)::bigint AS overlap_start,
+       LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), $2::bigint)::bigint AS overlap_end,
+       COALESCE(c.actual_media_start_ms, 0)::bigint AS media_start_ms,
+       COALESCE(l.starts, '{}')::bigint[] AS lacking_starts,
+       COALESCE(l.ends, '{}')::bigint[] AS lacking_ends
+FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts a ON a.artifact_hash = c.artifact_hash
+LEFT JOIN LATERAL (
+    SELECT array_agg(s.media_start_ms ORDER BY s.media_start_ms) AS starts,
+           array_agg(s.media_end_ms ORDER BY s.media_start_ms) AS ends
+    FROM foghorn.dvr_segments s
+    WHERE s.artifact_hash = c.artifact_hash
+      AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+      AND s.media_end_ms > $1::bigint AND s.media_start_ms < $2::bigint
+      AND (s.sequence = ANY(c.source_omitted_sequences)
+        OR s.sequence > COALESCE(c.source_max_sequence, s.sequence))
+) l ON true
+WHERE a.artifact_type = 'dvr'
+  AND a.stream_internal_name = $3
+  AND a.tenant_id = $4::uuid
+  AND c.playback_artifact_hash IS NOT NULL
+  AND (c.state IN ('finalized', 'frozen', 'reclaimed')
+    OR (c.state = 'closed' AND EXISTS (
+          SELECT 1 FROM foghorn.artifacts v
+          WHERE v.artifact_hash = c.playback_artifact_hash AND v.status = 'ready')))
+  AND COALESCE(c.actual_media_end_ms, c.end_ms) > $1::bigint
+  AND COALESCE(c.actual_media_start_ms, c.start_ms) < $2::bigint
+ORDER BY (LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), $2::bigint)
+        - GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), $1::bigint)) DESC
+LIMIT 16
+`
+
+type ListDVRChapterOverlapsParams struct {
+	ClipStartMs        int64          `db:"clip_start_ms" json:"clip_start_ms"`
+	ClipEndMs          int64          `db:"clip_end_ms" json:"clip_end_ms"`
+	StreamInternalName sql.NullString `db:"stream_internal_name" json:"stream_internal_name"`
+	TenantID           string         `db:"tenant_id" json:"tenant_id"`
+}
+
+type ListDVRChapterOverlapsRow struct {
+	PlaybackArtifactHash string  `db:"playback_artifact_hash" json:"playback_artifact_hash"`
+	OverlapStart         int64   `db:"overlap_start" json:"overlap_start"`
+	OverlapEnd           int64   `db:"overlap_end" json:"overlap_end"`
+	MediaStartMs         int64   `db:"media_start_ms" json:"media_start_ms"`
+	LackingStarts        []int64 `db:"lacking_starts" json:"lacking_starts"`
+	LackingEnds          []int64 `db:"lacking_ends" json:"lacking_ends"`
+}
+
+// The playable chapters of the stream overlapping the clip range, largest
+// overlap first: finalized, frozen or reclaimed, or closed again while the
+// previous version of their playback artifact serves. A chapter that is
+// finalizing is left out: its node writes the new version over the old file.
+// Each row carries the media ranges inside the overlap that the served version
+// lacks: segments the dispatch left out or recorded after it.
+func (q *Queries) ListDVRChapterOverlaps(ctx context.Context, arg ListDVRChapterOverlapsParams) ([]ListDVRChapterOverlapsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDVRChapterOverlaps,
+		arg.ClipStartMs,
+		arg.ClipEndMs,
+		arg.StreamInternalName,
+		arg.TenantID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDVRChapterOverlapsRow{}
+	for rows.Next() {
+		var i ListDVRChapterOverlapsRow
+		if err := rows.Scan(
+			&i.PlaybackArtifactHash,
+			&i.OverlapStart,
+			&i.OverlapEnd,
+			&i.MediaStartMs,
+			pq.Array(&i.LackingStarts),
+			pq.Array(&i.LackingEnds),
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

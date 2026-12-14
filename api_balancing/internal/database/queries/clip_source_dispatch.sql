@@ -31,20 +31,41 @@ FROM foghorn.artifact_nodes
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND is_orphaned = false;
 
--- name: FindBestDVRChapterOverlap :one
+-- name: ListDVRChapterOverlaps :many
+-- The playable chapters of the stream overlapping the clip range, largest
+-- overlap first: finalized, frozen or reclaimed, or closed again while the
+-- previous version of their playback artifact serves. A chapter that is
+-- finalizing is left out: its node writes the new version over the old file.
+-- Each row carries the media ranges inside the overlap that the served version
+-- lacks: segments the dispatch left out or recorded after it.
 SELECT COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
        GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), sqlc.arg(clip_start_ms)::bigint)::bigint AS overlap_start,
        LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), sqlc.arg(clip_end_ms)::bigint)::bigint AS overlap_end,
-       COALESCE(c.actual_media_start_ms, 0)::bigint AS media_start_ms
+       COALESCE(c.actual_media_start_ms, 0)::bigint AS media_start_ms,
+       COALESCE(l.starts, '{}')::bigint[] AS lacking_starts,
+       COALESCE(l.ends, '{}')::bigint[] AS lacking_ends
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts a ON a.artifact_hash = c.artifact_hash
+LEFT JOIN LATERAL (
+    SELECT array_agg(s.media_start_ms ORDER BY s.media_start_ms) AS starts,
+           array_agg(s.media_end_ms ORDER BY s.media_start_ms) AS ends
+    FROM foghorn.dvr_segments s
+    WHERE s.artifact_hash = c.artifact_hash
+      AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+      AND s.media_end_ms > sqlc.arg(clip_start_ms)::bigint AND s.media_start_ms < sqlc.arg(clip_end_ms)::bigint
+      AND (s.sequence = ANY(c.source_omitted_sequences)
+        OR s.sequence > COALESCE(c.source_max_sequence, s.sequence))
+) l ON true
 WHERE a.artifact_type = 'dvr'
   AND a.stream_internal_name = sqlc.arg(stream_internal_name)
   AND a.tenant_id = sqlc.arg(tenant_id)::uuid
-  AND c.state IN ('finalized', 'frozen', 'reclaimed')
   AND c.playback_artifact_hash IS NOT NULL
+  AND (c.state IN ('finalized', 'frozen', 'reclaimed')
+    OR (c.state = 'closed' AND EXISTS (
+          SELECT 1 FROM foghorn.artifacts v
+          WHERE v.artifact_hash = c.playback_artifact_hash AND v.status = 'ready')))
   AND COALESCE(c.actual_media_end_ms, c.end_ms) > sqlc.arg(clip_start_ms)::bigint
   AND COALESCE(c.actual_media_start_ms, c.start_ms) < sqlc.arg(clip_end_ms)::bigint
 ORDER BY (LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), sqlc.arg(clip_end_ms)::bigint)
         - GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), sqlc.arg(clip_start_ms)::bigint)) DESC
-LIMIT 1;
+LIMIT 16;

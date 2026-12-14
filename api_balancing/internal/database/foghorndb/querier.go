@@ -333,7 +333,6 @@ type Querier interface {
 	FindActiveDVRForStream(ctx context.Context, arg FindActiveDVRForStreamParams) (FindActiveDVRForStreamRow, error)
 	FindActiveProcessingJob(ctx context.Context, arg FindActiveProcessingJobParams) (string, error)
 	FindArtifactHashForSession(ctx context.Context, arg FindArtifactHashForSessionParams) (string, error)
-	FindBestDVRChapterOverlap(ctx context.Context, arg FindBestDVRChapterOverlapParams) (FindBestDVRChapterOverlapRow, error)
 	FindDVRStartRaceWinner(ctx context.Context, arg FindDVRStartRaceWinnerParams) (FindDVRStartRaceWinnerRow, error)
 	FindLatestDVRForStream(ctx context.Context, arg FindLatestDVRForStreamParams) (FindLatestDVRForStreamRow, error)
 	GetAbortableVodUpload(ctx context.Context, arg GetAbortableVodUploadParams) (GetAbortableVodUploadRow, error)
@@ -618,6 +617,13 @@ type Querier interface {
 	ListCollectableMediaAuthorities(ctx context.Context, arg ListCollectableMediaAuthoritiesParams) ([]ListCollectableMediaAuthoritiesRow, error)
 	ListComponentVersionsForNodes(ctx context.Context, nodeIds []string) ([]ListComponentVersionsForNodesRow, error)
 	ListCooledDownRuntimePushTargetEffectsForRearm(ctx context.Context) ([]ListCooledDownRuntimePushTargetEffectsForRearmRow, error)
+	// The playable chapters of the stream overlapping the clip range, largest
+	// overlap first: finalized, frozen or reclaimed, or closed again while the
+	// previous version of their playback artifact serves. A chapter that is
+	// finalizing is left out: its node writes the new version over the old file.
+	// Each row carries the media ranges inside the overlap that the served version
+	// lacks: segments the dispatch left out or recorded after it.
+	ListDVRChapterOverlaps(ctx context.Context, arg ListDVRChapterOverlapsParams) ([]ListDVRChapterOverlapsRow, error)
 	ListDVRChaptersForArtifact(ctx context.Context, arg ListDVRChaptersForArtifactParams) ([]ListDVRChaptersForArtifactRow, error)
 	ListDVRChaptersNeedingFinalization(ctx context.Context, arg ListDVRChaptersNeedingFinalizationParams) ([]ListDVRChaptersNeedingFinalizationRow, error)
 	ListDVRChaptersNeedingReclaim(ctx context.Context, arg ListDVRChaptersNeedingReclaimParams) ([]ListDVRChaptersNeedingReclaimRow, error)
@@ -1109,7 +1115,13 @@ type Querier interface {
 	// artifact holds is in storage, so the new version loses none of the old one's
 	// media. The playback artifact stays 'ready': the previous version keeps
 	// serving until the new one replaces it. An empty chapter_id considers every
-	// chapter of the recording.
+	// chapter of the recording. A chapter whose reclaim started qualifies once its
+	// reclaim fence is stale, so no reclaim pass runs on it, and only while every
+	// segment the artifact holds is still 'uploaded': reclaim deletes the storage
+	// object of a deleted_local or orphan_unreachable segment before it records
+	// the segment reclaimed, so such a row may name an object that is gone. The
+	// requeue clears the fence; the chapter is frozen and reclaimed again after
+	// its new version.
 	RequeueDVRChaptersForStoredSegments(ctx context.Context, arg RequeueDVRChaptersForStoredSegmentsParams) ([]RequeueDVRChaptersForStoredSegmentsRow, error)
 	// Returns failed chapters of one recording to 'closed' for the finalization
 	// queue, and their failed playback artifacts to 'finalizing', the state they
