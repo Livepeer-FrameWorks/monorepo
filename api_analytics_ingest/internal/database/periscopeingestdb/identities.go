@@ -15,15 +15,17 @@ import (
 // tenant_id is a UUID, and by the time column the table partitions or sorts
 // by, read from the row field named in timeField.
 var identifiedStatements = map[string]*statementIdentity{
-	insertRoutingDecision:              byTenantAndTimestamp,
-	insertStreamLifecycleEvent:         byTenantAndTimestamp,
-	insertStreamBufferEvent:            byTenantAndTimestamp,
-	insertStreamEndEvent:               byTenantAndTimestamp,
-	insertTrackListStreamEvent:         byTenantAndTimestamp,
-	insertPushRewriteEvent:             byTenantAndTimestamp,
-	insertStreamLifecycleHealth:        byTenantAndTimestamp,
-	insertStreamBufferHealth:           byTenantAndTimestamp,
-	insertViewerConnectionEvent:        byTenantAndTimestamp,
+	insertRoutingDecision:       byTenantAndTimestamp,
+	insertStreamLifecycleEvent:  byTenantAndTimestamp,
+	insertStreamBufferEvent:     byTenantAndTimestamp,
+	insertStreamEndEvent:        byTenantAndTimestamp,
+	insertTrackListStreamEvent:  byTenantAndTimestamp,
+	insertPushRewriteEvent:      byTenantAndTimestamp,
+	insertStreamLifecycleHealth: byTenantAndTimestamp,
+	insertStreamBufferHealth:    byTenantAndTimestamp,
+	// A viewer connect or disconnect is one row per trigger event id.
+	insertViewerConnectionEvent: {tenant: true, timeColumn: "timestamp", timeField: "Timestamp", scope: rowScopeOf,
+		eventColumn: "event_id", eventField: "EventID"},
 	insertTrackListEvent:               byTenantAndTimestamp,
 	insertClientQOESample:              byTenantAndTimestamp,
 	insertPlayerBootSample:             byTenantAndTimestamp,
@@ -69,6 +71,20 @@ var (
 	byTenantAndTimestamp = &statementIdentity{tenant: true, timeColumn: "timestamp", timeField: "Timestamp", scope: rowScopeOf}
 	byTenant             = &statementIdentity{tenant: true, scope: rowScopeOf}
 )
+
+// rowEventID reads a typed row's event id from the field named by eventField.
+func rowEventID(id *statementIdentity, row any) uuid.UUID {
+	v := reflect.ValueOf(row)
+	if v.Kind() != reflect.Struct {
+		return uuid.Nil
+	}
+	if f := v.FieldByName(id.eventField); f.IsValid() {
+		if event, ok := f.Interface().(uuid.UUID); ok {
+			return event
+		}
+	}
+	return uuid.Nil
+}
 
 // rowScopeOf reads a typed row's lookup bounds: its TenantID when the
 // statement is bounded by tenant, and the field named by timeField.

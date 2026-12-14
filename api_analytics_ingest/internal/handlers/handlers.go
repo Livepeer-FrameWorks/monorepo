@@ -1414,7 +1414,8 @@ func (h *AnalyticsHandler) flushBeforeRead(ctx context.Context, table string, ma
 // isDuplicateEvent reports whether table already holds event's id. Under a
 // poll batch's write buffer it reports false without a lookup: every row a
 // redelivered record writes carries the same ingest_id as before, and the
-// flush drops the rows whose ingest_id is already stored.
+// flush drops the rows whose ingest_id is already stored, and for a table with
+// an event column (viewer_connection_events) also the rows whose event id is.
 func (h *AnalyticsHandler) isDuplicateEvent(ctx context.Context, table string, event kafka.AnalyticsEvent) bool {
 	eventID, eventType := parseUUID(event.EventID), event.EventType
 	if eventID == uuid.Nil || periscopeingestdb.WriteBufferFrom(ctx) != nil {

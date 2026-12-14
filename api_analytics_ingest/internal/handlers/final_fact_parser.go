@@ -185,8 +185,17 @@ func (h *AnalyticsHandler) projectViewerSessionFinal(ctx context.Context, trigge
 		payloadRaw:          payloadRaw,
 	}
 
-	if divergenceErr := h.checkViewerSessionDivergence(ctx, row); divergenceErr != nil {
+	repeat, divergenceErr := h.checkViewerSessionDivergence(ctx, row)
+	if divergenceErr != nil {
 		return fmt.Errorf("viewer_sessions_final divergence guardrail: %w", divergenceErr)
+	}
+	if repeat {
+		h.logger.WithFields(logging.Fields{
+			"source_event_id": sourceEventID,
+			"node_id":         nodeID,
+			"session_id":      sessionID,
+		}).Debug("Keeping the projected viewer session over a repeated USER_END with the same rated values")
+		return nil
 	}
 
 	batch, err := periscopeingestdb.PrepareViewerSessionFinal(ctx, h.clickhouse)
@@ -988,13 +997,14 @@ func (h *AnalyticsHandler) checkRestreamSessionDivergence(ctx context.Context, r
 // source_event_id) and, if found, compares rated fields to the new
 // projection. Material divergence must be durably recorded before the
 // newer projection is written because the billing cursor does not revisit
-// already-seen logical facts.
-func (h *AnalyticsHandler) checkViewerSessionDivergence(ctx context.Context, row viewerSessionFinalRow) error {
+// already-seen logical facts. It reports true for a prior projection the new one
+// does not diverge from: the same end delivered again, which adds no row.
+func (h *AnalyticsHandler) checkViewerSessionDivergence(ctx context.Context, row viewerSessionFinalRow) (bool, error) {
 	if err := h.flushBeforeRead(ctx, "viewer_sessions_final", func(pending any) bool {
 		prior, ok := pending.(periscopeingestdb.ViewerSessionFinalRow)
 		return ok && prior.TenantID == row.tenantID && prior.NodeID == row.nodeID && prior.SessionID == row.sessionID && prior.SourceEventID == row.sourceEventID
 	}); err != nil {
-		return err
+		return false, err
 	}
 	rows, err := h.clickhouse.Query(ctx, `
 		SELECT
@@ -1008,22 +1018,22 @@ func (h *AnalyticsHandler) checkViewerSessionDivergence(ctx context.Context, row
 		GROUP BY tenant_id, node_id, session_id, source_event_id`,
 		row.tenantID, row.nodeID, row.sessionID, row.sourceEventID)
 	if err != nil {
-		return fmt.Errorf("lookup prior viewer session projection: %w", err)
+		return false, fmt.Errorf("lookup prior viewer session projection: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
 	if !rows.Next() {
 		if iterErr := rows.Err(); iterErr != nil {
-			return fmt.Errorf("iterate prior viewer session projection: %w", iterErr)
+			return false, fmt.Errorf("iterate prior viewer session projection: %w", iterErr)
 		}
-		return nil
+		return false, nil
 	}
 	var priorDuration uint32
 	var priorUp, priorDown uint64
 	var priorCluster string
 	var priorProjectionVersionMS int64
 	if scanErr := rows.Scan(&priorDuration, &priorUp, &priorDown, &priorCluster, &priorProjectionVersionMS); scanErr != nil {
-		return fmt.Errorf("scan prior viewer session projection: %w", scanErr)
+		return false, fmt.Errorf("scan prior viewer session projection: %w", scanErr)
 	}
 
 	type divergence struct {
@@ -1064,7 +1074,7 @@ func (h *AnalyticsHandler) checkViewerSessionDivergence(ctx context.Context, row
 	}
 
 	if len(found) == 0 {
-		return nil
+		return true, nil
 	}
 
 	naturalKey := map[string]string{
@@ -1076,27 +1086,27 @@ func (h *AnalyticsHandler) checkViewerSessionDivergence(ctx context.Context, row
 	}
 	naturalKeyJSON, err := json.Marshal(naturalKey)
 	if err != nil {
-		return fmt.Errorf("marshal viewer session divergence natural key: %w", err)
+		return false, fmt.Errorf("marshal viewer session divergence natural key: %w", err)
 	}
 
 	observedAtMS := time.Now().UnixMilli()
 	for _, d := range found {
 		priorJSON, err := json.Marshal(d.prior)
 		if err != nil {
-			return fmt.Errorf("marshal viewer session divergence prior value: %w", err)
+			return false, fmt.Errorf("marshal viewer session divergence prior value: %w", err)
 		}
 		newJSON, err := json.Marshal(d.newer)
 		if err != nil {
-			return fmt.Errorf("marshal viewer session divergence new value: %w", err)
+			return false, fmt.Errorf("marshal viewer session divergence new value: %w", err)
 		}
 		if err := h.recordProjectionDivergence(ctx, observedAtMS, priorProjectionVersionMS, "viewer_sessions_final", "delivered_minutes", d.field, string(naturalKeyJSON), string(priorJSON), string(newJSON), row.sourceEventID); err != nil {
-			return fmt.Errorf("record viewer session divergence for field %s: %w", d.field, err)
+			return false, fmt.Errorf("record viewer session divergence for field %s: %w", d.field, err)
 		}
 		if h.metrics != nil && h.metrics.ProjectionDivergences != nil {
 			h.metrics.ProjectionDivergences.WithLabelValues("viewer_sessions_final", "delivered_minutes", d.field).Inc()
 		}
 	}
-	return nil
+	return false, nil
 }
 
 func (h *AnalyticsHandler) checkStreamSessionDivergence(ctx context.Context, row streamSessionFinalRow, projected *projectedStreamSession) error {

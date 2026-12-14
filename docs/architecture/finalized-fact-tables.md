@@ -26,7 +26,7 @@ Every `*_final` and 5-min ledger table follows the same physical shape:
 - **Ordering**: `ORDER BY (tenant_id, projection_version_ms, …natural-key columns…)` — tenant for pruning, projection time for cursor range scans, then the natural key for prior-projection lookups.
 - **Partitioning**: `PARTITION BY toYYYYMM(toDateTime(projection_version_ms / 1000))` — monthly partitions on projection time.
 
-Multiple rows for the same logical fact coexist on disk. The parser may write more than one — re-projection after a code change, a Kafka retry, a divergent payload. Readers materialize the logical fact on read via `min/argMax`, never via FINAL on the hot path.
+Multiple rows for the same logical fact coexist on disk when a later projection changes it: a divergent payload, or a winning stream end. A redelivered record adds no row (its `ingest_id` is stored), and a repeated `USER_END` that carries the projected rated values, such as one the edge resent after its acknowledgement was lost, writes no projection. Readers materialize the logical fact on read via `min/argMax`, never via FINAL on the hot path.
 
 ### Two read shapes, again
 

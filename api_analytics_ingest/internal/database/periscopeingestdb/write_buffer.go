@@ -102,6 +102,13 @@ type statementIdentity struct {
 	timeColumn string
 	timeField  string
 	scope      func(id *statementIdentity, row any) rowScope
+	// eventColumn names the column of a table that holds one row per event:
+	// its event id, read from the row field eventField. A row whose event id
+	// another record already wrote is dropped like a redelivery, because a
+	// trigger forwarded again keeps its event id while its record's bytes, and
+	// so its ingest_id, can differ.
+	eventColumn string
+	eventField  string
 }
 
 type pendingStatement struct {
@@ -120,6 +127,8 @@ type pendingRow struct {
 	values []interface{}
 	id     uuid.UUID
 	scope  rowScope
+	// event is the row's event id when its statement has an eventColumn.
+	event uuid.UUID
 	// handledAtMS is the arrival column value the handler wrote.
 	handledAtMS int64
 }
@@ -270,6 +279,10 @@ func (b *WriteBuffer) add(query string, origin any, identity *statementIdentity,
 				rows[i].handledAtMS = handledAtMS
 			}
 		}
+		if identity != nil && identity.eventColumn != "" {
+			rows[i].event = rowEventID(identity, rows[i].typed)
+			rows[i].scope = identity.scope(identity, rows[i].typed)
+		}
 		if identity == nil || !identified {
 			continue
 		}
@@ -329,7 +342,7 @@ func (b *WriteBuffer) TakeFailures() []RowFailure {
 }
 
 // Flush drops rows whose ingest_id is already stored or repeated in the batch,
-// then inserts every pending statement in first-written order. A row
+// and rows whose event id another record stored or buffered, then inserts every pending statement in first-written order. A row
 // ClickHouse rejects permanently is recorded as a RowFailure and the rest of
 // its statement is still inserted. A transient failure returns the error;
 // statements already inserted are not resent. Cancelling ctx does not
@@ -338,6 +351,9 @@ func (b *WriteBuffer) TakeFailures() []RowFailure {
 func (b *WriteBuffer) Flush(ctx context.Context) error {
 	ctx = context.WithoutCancel(ctx)
 	if err := b.dropStoredRows(ctx); err != nil {
+		return err
+	}
+	if err := b.dropStoredEvents(ctx); err != nil {
 		return err
 	}
 	b.restampArrivals()
@@ -411,7 +427,7 @@ func (b *WriteBuffer) dropStoredRows(ctx context.Context) error {
 		stored := make(map[uuid.UUID]struct{})
 		for start := 0; start < len(t.ids); start += maxIDsPerLookup {
 			end := min(start+maxIDsPerLookup, len(t.ids))
-			if err := b.storedIngestIDs(ctx, table, t.identity.timeColumn, t.ids[start:end], t.scopes[start:end], stored); err != nil {
+			if err := b.storedIDs(ctx, table, "ingest_id", t.identity.timeColumn, t.ids[start:end], t.scopes[start:end], stored); err != nil {
 				pkgdatabase.ObserveDatabaseError("periscope-ingest", pkgdatabase.EngineClickHouse, err, false)
 				if b.retryable(err) {
 					return fmt.Errorf("%s duplicate lookup: %w", table, err)
@@ -443,16 +459,101 @@ func (b *WriteBuffer) dropStoredRows(ctx context.Context) error {
 	return nil
 }
 
-// storedIngestIDs adds to stored the ids table already holds. The lookup is
-// bounded by the rows' tenants and, when the table has a time column, by the
-// rows' time range, so ClickHouse reads only their partitions and key range
-// before the ingest_id skip index.
-func (b *WriteBuffer) storedIngestIDs(ctx context.Context, table, timeColumn string, ids []uuid.UUID, scopes []rowScope, stored map[uuid.UUID]struct{}) error {
+// dropStoredEvents removes rows of a table with an eventColumn whose event id
+// a row of another record carries earlier in the batch, or the table already
+// holds, looked up with one query per table and id chunk.
+func (b *WriteBuffer) dropStoredEvents(ctx context.Context) error {
+	type tableEvents struct {
+		identity *statementIdentity
+		ids      []uuid.UUID
+		scopes   []rowScope
+	}
+	type tableEvent struct {
+		table string
+		event uuid.UUID
+	}
+	byTable := make(map[string]*tableEvents)
+	var tables []string
+	firstOrigin := make(map[tableEvent]any)
+	repeated := make(map[string]int)
+	for _, st := range b.statements {
+		if st.identity == nil || st.identity.eventColumn == "" {
+			continue
+		}
+		st.rows = filterRows(st.rows, func(r pendingRow) bool {
+			if r.event == uuid.Nil {
+				return true
+			}
+			key := tableEvent{table: st.table, event: r.event}
+			if origin, seen := firstOrigin[key]; seen {
+				if origin != r.origin {
+					repeated[st.table]++
+					return false
+				}
+				return true
+			}
+			firstOrigin[key] = r.origin
+			t := byTable[st.table]
+			if t == nil {
+				t = &tableEvents{identity: st.identity}
+				byTable[st.table] = t
+				tables = append(tables, st.table)
+			}
+			t.ids = append(t.ids, r.event)
+			t.scopes = append(t.scopes, r.scope)
+			return true
+		})
+	}
+	for table, n := range repeated {
+		if b.opts.OnDuplicate != nil {
+			b.opts.OnDuplicate(table, n)
+		}
+	}
+	for _, table := range tables {
+		t := byTable[table]
+		stored := make(map[uuid.UUID]struct{})
+		for start := 0; start < len(t.ids); start += maxIDsPerLookup {
+			end := min(start+maxIDsPerLookup, len(t.ids))
+			if err := b.storedIDs(ctx, table, t.identity.eventColumn, t.identity.timeColumn, t.ids[start:end], t.scopes[start:end], stored); err != nil {
+				pkgdatabase.ObserveDatabaseError("periscope-ingest", pkgdatabase.EngineClickHouse, err, false)
+				if b.retryable(err) {
+					return fmt.Errorf("%s duplicate event lookup: %w", table, err)
+				}
+			}
+		}
+		if len(stored) == 0 {
+			continue
+		}
+		dropped := 0
+		for _, st := range b.statements {
+			if st.table != table || st.identity == nil || st.identity.eventColumn == "" {
+				continue
+			}
+			st.rows = filterRows(st.rows, func(r pendingRow) bool {
+				if _, dup := stored[r.event]; dup && r.event != uuid.Nil {
+					dropped++
+					return false
+				}
+				return true
+			})
+		}
+		if b.opts.OnDuplicate != nil && dropped > 0 {
+			b.opts.OnDuplicate(table, dropped)
+		}
+	}
+	return nil
+}
+
+// storedIDs adds to stored the values of column among ids that table already
+// holds. The lookup is bounded by the rows' tenants and, when the table has a
+// time column, by the rows' time range, so ClickHouse reads only their
+// partitions and key range before the column's skip index.
+func (b *WriteBuffer) storedIDs(ctx context.Context, table, column, timeColumn string, ids []uuid.UUID, scopes []rowScope, stored map[uuid.UUID]struct{}) error {
 	args := make([]interface{}, 0, len(ids)+8)
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	where := []string{fmt.Sprintf("ingest_id IN (%s)", placeholders(len(ids)))}
+	where := []string{fmt.Sprintf("%s IN (%s)", column, placeholders(len(ids)))}
 
 	tenants := make([]interface{}, 0, 1)
 	seenTenant := make(map[uuid.UUID]struct{})
@@ -486,7 +587,7 @@ func (b *WriteBuffer) storedIngestIDs(ctx context.Context, table, timeColumn str
 		where = append(where, fmt.Sprintf("%s >= ? AND %s <= ?", timeColumn, timeColumn))
 		args = append(args, from.Truncate(time.Second).Add(-time.Second), to.Truncate(time.Second).Add(time.Second))
 	}
-	rows, err := b.db.Query(ctx, fmt.Sprintf("SELECT DISTINCT ingest_id FROM %s WHERE %s", table, strings.Join(where, " AND ")), args...)
+	rows, err := b.db.Query(ctx, fmt.Sprintf("SELECT DISTINCT %s FROM %s WHERE %s", column, table, strings.Join(where, " AND ")), args...)
 	if err != nil {
 		return err
 	}

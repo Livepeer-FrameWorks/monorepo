@@ -118,7 +118,7 @@ func TestCheckViewerSessionDivergence(t *testing.T) {
 
 	t.Run("no prior projection records nothing", func(t *testing.T) {
 		h, batch := newDivergenceHandler(nil)
-		if err := h.checkViewerSessionDivergence(context.Background(), base); err != nil {
+		if _, err := h.checkViewerSessionDivergence(context.Background(), base); err != nil {
 			t.Fatal(err)
 		}
 		if len(batch.rows) != 0 {
@@ -128,7 +128,7 @@ func TestCheckViewerSessionDivergence(t *testing.T) {
 
 	t.Run("identical prior within epsilon records nothing", func(t *testing.T) {
 		h, batch := newDivergenceHandler(matchingPrior())
-		if err := h.checkViewerSessionDivergence(context.Background(), base); err != nil {
+		if _, err := h.checkViewerSessionDivergence(context.Background(), base); err != nil {
 			t.Fatal(err)
 		}
 		if len(batch.rows) != 0 {
@@ -139,7 +139,7 @@ func TestCheckViewerSessionDivergence(t *testing.T) {
 	t.Run("cluster change is recorded", func(t *testing.T) {
 		prior := []any{uint32(100), uint64(5000), uint64(3000), "old-cluster", int64(1000)}
 		h, batch := newDivergenceHandler(prior)
-		if err := h.checkViewerSessionDivergence(context.Background(), base); err != nil {
+		if _, err := h.checkViewerSessionDivergence(context.Background(), base); err != nil {
 			t.Fatal(err)
 		}
 		assertDivergence(t, batch, "viewer_sessions_final", "delivered_minutes", "cluster_id")
@@ -149,7 +149,7 @@ func TestCheckViewerSessionDivergence(t *testing.T) {
 		row := base
 		row.durationSeconds = 250 // prior 100 → delta >= 1
 		h, batch := newDivergenceHandler(matchingPrior())
-		if err := h.checkViewerSessionDivergence(context.Background(), row); err != nil {
+		if _, err := h.checkViewerSessionDivergence(context.Background(), row); err != nil {
 			t.Fatal(err)
 		}
 		assertDivergence(t, batch, "viewer_sessions_final", "delivered_minutes", "duration_seconds")
@@ -159,7 +159,7 @@ func TestCheckViewerSessionDivergence(t *testing.T) {
 		row := base
 		row.uploadedBytes = 5000 + 512 // < 1 KiB epsilon
 		h, batch := newDivergenceHandler(matchingPrior())
-		if err := h.checkViewerSessionDivergence(context.Background(), row); err != nil {
+		if _, err := h.checkViewerSessionDivergence(context.Background(), row); err != nil {
 			t.Fatal(err)
 		}
 		if len(batch.rows) != 0 {

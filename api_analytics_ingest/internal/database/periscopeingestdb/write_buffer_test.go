@@ -89,7 +89,7 @@ type fakeBufferBatch struct {
 }
 
 func (b *fakeBufferBatch) Append(v ...interface{}) error {
-	n := v[0].(int)
+	n, _ := v[0].(int)
 	if b.conn.appendErr != nil {
 		if err := b.conn.appendErr(n); err != nil {
 			return err
