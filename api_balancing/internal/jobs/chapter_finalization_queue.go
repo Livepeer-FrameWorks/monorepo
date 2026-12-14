@@ -44,10 +44,6 @@ const (
 	chapterFinalizationMinTimeout       = 30 * time.Minute
 	chapterFinalizationMaxTimeout       = 24 * time.Hour
 	chapterRecoveryURLTTL               = 6 * time.Hour
-	// chapterLedgerSettleMaxWait bounds how long past its end a chapter of a
-	// still-recording DVR waits for the ledger to cover its range. A hole that
-	// outlasts it is a real media gap, finalized with has_gaps.
-	chapterLedgerSettleMaxWait = 5 * time.Minute
 )
 
 type ChapterFinalizationQueueConfig struct {
@@ -219,28 +215,21 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 		return fmt.Errorf("read parent DVR: %w", err)
 	}
 
-	// The sweeper closes a chapter at its boundary, but the segment running
-	// across that boundary, and any segment whose RECORDING_SEGMENT sync
-	// lags, reaches the ledger later. A segment that starts inside the range
-	// belongs to no other chapter, so dispatching early drops its media.
+	// The sweeper closes a chapter at its boundary, before the segment
+	// running across that boundary has finished; that segment starts inside
+	// the range and belongs to no other chapter. A still-recording chapter
+	// waits until the writer is provably past it (chapterLedgerSettled).
 	if parent.recordingActive {
 		settled, settleErr := chapterLedgerSettled(ctx, c, parent.startedAtMs)
 		if settleErr != nil {
 			return fmt.Errorf("check chapter ledger coverage: %w", settleErr)
 		}
 		if !settled {
-			if time.Since(time.UnixMilli(c.EndMs)) < chapterLedgerSettleMaxWait {
-				q.logger.WithFields(logging.Fields{
-					"chapter_id": c.ChapterID,
-					"dvr_hash":   c.ArtifactHash,
-				}).Debug("Chapter finalize: ledger does not cover the chapter yet; awaiting its segments")
-				return nil
-			}
 			q.logger.WithFields(logging.Fields{
 				"chapter_id": c.ChapterID,
 				"dvr_hash":   c.ArtifactHash,
-				"wait":       chapterLedgerSettleMaxWait.String(),
-			}).Warn("Chapter finalize: ledger hole outlasted the settle wait; finalizing with the recorded segments, the hole becomes a chapter gap")
+			}).Debug("Chapter finalize: the recording has not written past the chapter yet; awaiting its segments")
+			return nil
 		}
 	}
 
@@ -504,15 +493,26 @@ type parentDVR struct {
 	startedAtMs     int64
 }
 
-// chapterLedgerSettled reports whether the ledger holds every segment whose
-// media starts inside the chapter: the rows overlapping the chapter cover it
-// from the later of its start and the recording's first media to its end.
+// chapterLedgerSettled reports whether a still-recording chapter may be
+// built. Either the rows overlapping the chapter cover it without a hole from
+// the later of its start and the recording's first media to its end, or the
+// ledger holds media that starts at or after the chapter's end. The second is
+// proof that no segment of the chapter is still being written: the writer has
+// moved past it. A hole left then is a recording gap or a segment whose report
+// is late. The chapter is built with the hole as a gap; a late segment gets the
+// next ledger sequence, above the attempt's source_max_sequence, so once it is
+// stored RefinalizeChaptersForStoredSegments builds the chapter again with it.
+// Until either holds the writer may still be inside the chapter, and a writer
+// that stops instead ends the recording, whose closed ledger dispatches at once.
 func chapterLedgerSettled(ctx context.Context, c control.DVRChapterRow, startedAtMs int64) (bool, error) {
 	rows, err := control.ListDVRSegmentsForRange(ctx, c.ArtifactHash, c.StartMs, c.EndMs)
 	if err != nil {
 		return false, err
 	}
-	return control.DVRSegmentsCoverRange(rows, max(c.StartMs, startedAtMs), c.EndMs), nil
+	if control.DVRSegmentsCoverRange(rows, max(c.StartMs, startedAtMs), c.EndMs) {
+		return true, nil
+	}
+	return control.DVRSegmentRecordedFrom(ctx, c.ArtifactHash, c.EndMs)
 }
 
 func (q *ChapterFinalizationQueue) readParentDVR(ctx context.Context, dvrHash string) (parentDVR, error) {

@@ -509,6 +509,9 @@ type Querier interface {
 	// of the chapter that owns it lacks it: the dispatch left it out, it lies
 	// outside the artifact's media span, or it was recorded after the dispatch.
 	HasDVRChapterLackingStoredSegment(ctx context.Context, arg HasDVRChapterLackingStoredSegmentParams) (bool, error)
+	// Whether the ledger holds media of the recording that starts at or after
+	// from_ms.
+	HasDVRSegmentStartingFrom(ctx context.Context, arg HasDVRSegmentStartingFromParams) (bool, error)
 	HasMediaAuthorityConfirmationRequired(ctx context.Context, asOf time.Time) (bool, error)
 	// The node offering the segment again holds its file.
 	HealLostDVRSegments(ctx context.Context, arg HealLostDVRSegmentsParams) error

@@ -211,6 +211,14 @@ SET status = 'lost_local', drop_reason = sqlc.arg(drop_reason)::text, dropped_at
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'));
 
+-- name: HasDVRSegmentStartingFrom :one
+-- Whether the ledger holds media of the recording that starts at or after
+-- from_ms.
+SELECT EXISTS (
+    SELECT 1 FROM foghorn.dvr_segments
+    WHERE artifact_hash = sqlc.arg(artifact_hash) AND media_start_ms >= sqlc.arg(from_ms)::bigint
+)::boolean AS recorded;
+
 -- name: ListAwaitedDVRSegmentHolders :many
 -- The nodes holding the recording's segments that have not reached storage and
 -- could still: '' stands for rows recorded before segments carried their node.

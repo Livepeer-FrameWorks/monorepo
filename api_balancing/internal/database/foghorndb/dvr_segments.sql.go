@@ -75,6 +75,27 @@ func (q *Queries) GetNextDVRSegmentSequence(ctx context.Context, artifactHash st
 	return column_1, err
 }
 
+const hasDVRSegmentStartingFrom = `-- name: HasDVRSegmentStartingFrom :one
+SELECT EXISTS (
+    SELECT 1 FROM foghorn.dvr_segments
+    WHERE artifact_hash = $1 AND media_start_ms >= $2::bigint
+)::boolean AS recorded
+`
+
+type HasDVRSegmentStartingFromParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	FromMs       int64  `db:"from_ms" json:"from_ms"`
+}
+
+// Whether the ledger holds media of the recording that starts at or after
+// from_ms.
+func (q *Queries) HasDVRSegmentStartingFrom(ctx context.Context, arg HasDVRSegmentStartingFromParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasDVRSegmentStartingFrom, arg.ArtifactHash, arg.FromMs)
+	var recorded bool
+	err := row.Scan(&recorded)
+	return recorded, err
+}
+
 const healLostDVRSegments = `-- name: HealLostDVRSegments :exec
 UPDATE foghorn.dvr_segments SET status = 'pending', drop_reason = NULL, dropped_at = NULL,
     node_id = COALESCE(NULLIF($1::text, ''), node_id)

@@ -73,6 +73,7 @@ func TestDispatchChapter_WaitsForTheBoundarySegment(t *testing.T) {
 	controlMock.ExpectQuery(`FROM foghorn\.dvr_segments\s+WHERE artifact_hash = \$1 AND media_start_ms < \$3 AND media_end_ms > \$2`).
 		WithArgs("dvrhash", startedAt, endMs).
 		WillReturnRows(settleLedger(startedAt, false))
+	expectRecordedFrom(controlMock, endMs, false)
 
 	q := &ChapterFinalizationQueue{db: mockDB, logger: logging.NewLogger()}
 	c := control.DVRChapterRow{ChapterID: "chap-1", ArtifactHash: "dvrhash", StartMs: startedAt, EndMs: endMs, CreatedAt: time.Now()}
@@ -120,9 +121,16 @@ func TestDispatchChapter_ProceedsOnceTheLedgerCoversTheChapter(t *testing.T) {
 	}
 }
 
-// A hole that outlasts the settle wait is a real media gap; the chapter
-// finalizes with what was recorded instead of waiting forever.
-func TestDispatchChapter_HoleOutlastingTheSettleWaitProceeds(t *testing.T) {
+func expectRecordedFrom(controlMock sqlmock.Sqlmock, fromMs int64, recorded bool) {
+	controlMock.ExpectQuery(`SELECT EXISTS \(\s+SELECT 1 FROM foghorn\.dvr_segments\s+WHERE artifact_hash = \$1 AND media_start_ms >= \$2::bigint`).
+		WithArgs("dvrhash", fromMs).
+		WillReturnRows(sqlmock.NewRows([]string{"recorded"}).AddRow(recorded))
+}
+
+// No amount of waiting proves a hole final. While nothing is recorded past the
+// chapter, the writer may still be inside it, however long ago the chapter
+// ended: the chapter keeps waiting and reads no source list.
+func TestDispatchChapter_HoleWithoutLaterMediaWaitsHoweverLong(t *testing.T) {
 	controlMock := withControlDB(t)
 	mockDB, qmock, err := sqlmock.New()
 	if err != nil {
@@ -130,12 +138,43 @@ func TestDispatchChapter_HoleOutlastingTheSettleWaitProceeds(t *testing.T) {
 	}
 	defer mockDB.Close()
 
-	startedAt := time.Now().Add(-120*time.Second - chapterLedgerSettleMaxWait - time.Minute).UnixMilli()
+	startedAt := time.Now().Add(-120*time.Second - 6*time.Hour).UnixMilli()
 	endMs := startedAt + 120000
 	qmock.ExpectQuery(`FROM foghorn\.artifacts`).WithArgs("dvrhash").WillReturnRows(settleParent(true, startedAt))
 	controlMock.ExpectQuery(`media_start_ms < \$3 AND media_end_ms > \$2`).
 		WithArgs("dvrhash", startedAt, endMs).
 		WillReturnRows(settleLedger(startedAt, false))
+	expectRecordedFrom(controlMock, endMs, false)
+
+	q := &ChapterFinalizationQueue{db: mockDB, logger: logging.NewLogger()}
+	c := control.DVRChapterRow{ChapterID: "chap-1", ArtifactHash: "dvrhash", StartMs: startedAt, EndMs: endMs, CreatedAt: time.Now()}
+	if err := q.dispatchChapter(context.Background(), c); err != nil {
+		t.Fatalf("dispatchChapter: %v", err)
+	}
+	if err := controlMock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("control DB: %v", err)
+	}
+}
+
+// Media recorded past the chapter proves the writer left it: a hole that is
+// still open is a recording gap or a late report, and the chapter is built
+// with it at once, however recently the chapter ended. A late segment finalizes
+// it again once stored.
+func TestDispatchChapter_HoleProceedsOnceMediaIsRecordedPastTheChapter(t *testing.T) {
+	controlMock := withControlDB(t)
+	mockDB, qmock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock.New: %v", err)
+	}
+	defer mockDB.Close()
+
+	startedAt := time.Now().Add(-125 * time.Second).UnixMilli()
+	endMs := startedAt + 120000
+	qmock.ExpectQuery(`FROM foghorn\.artifacts`).WithArgs("dvrhash").WillReturnRows(settleParent(true, startedAt))
+	controlMock.ExpectQuery(`media_start_ms < \$3 AND media_end_ms > \$2`).
+		WithArgs("dvrhash", startedAt, endMs).
+		WillReturnRows(settleLedger(startedAt, false))
+	expectRecordedFrom(controlMock, endMs, true)
 	controlMock.ExpectQuery(`media_start_ms >= \$2 AND media_start_ms < \$3`).
 		WithArgs("dvrhash", startedAt, endMs).
 		WillReturnRows(sqlmock.NewRows(settleSegCols))

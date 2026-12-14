@@ -615,6 +615,21 @@ func ListDVRSegmentsForRange(ctx context.Context, artifactHash string, startMs, 
 	return mapDVRSegmentRows(rows), nil
 }
 
+// DVRSegmentRecordedFrom reports whether the ledger holds media of the
+// recording that starts at or after fromMs.
+func DVRSegmentRecordedFrom(ctx context.Context, artifactHash string, fromMs int64) (bool, error) {
+	if db == nil {
+		return false, sql.ErrConnDone
+	}
+	recorded, err := foghorndb.New(db).HasDVRSegmentStartingFrom(ctx, foghorndb.HasDVRSegmentStartingFromParams{
+		ArtifactHash: artifactHash, FromMs: fromMs,
+	})
+	if err != nil {
+		return false, fmt.Errorf("check media recorded from %d: %w", fromMs, err)
+	}
+	return recorded, nil
+}
+
 // DVRSegmentsCoverRange reports whether ledger rows ordered by media start
 // (ListDVRSegmentsForRange) cover [startMs, endMs) without a hole: every
 // segment whose media starts in the range is recorded, including the one
