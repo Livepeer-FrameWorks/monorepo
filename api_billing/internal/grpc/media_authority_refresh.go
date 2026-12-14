@@ -129,6 +129,16 @@ func mediaAuthorityRefreshRequiresEntitlementReconcile(reason string) bool {
 	}
 }
 
+// mediaAuthorityRefreshInvalidatesTenantCache reports whether delivering a
+// refresh also drops the tenant's cached billing decisions in Commodore and,
+// through Commodore's fan-out, every Foghorn. A trust-level change must reach
+// connected admission before those caches expire, and every verification path
+// (card, payment and paid-tier triggers, operator, classification) queues
+// tenant_verification_changed in the transaction that changes the level.
+func mediaAuthorityRefreshInvalidatesTenantCache(reason string) bool {
+	return reason == "tenant_verification_changed" || mediaAuthorityRefreshRequiresEntitlementReconcile(reason)
+}
+
 // deliverMediaAuthorityRefreshRow reports whether the refresh was delivered and its row completed. A failed delivery
 // that was rescheduled returns (false, nil).
 func (s *PurserServer) deliverMediaAuthorityRefreshRow(ctx context.Context, client mediaAuthorityRefreshClient, row purserdb.ClaimMediaAuthorityRefreshBatchRow) (bool, error) {
@@ -147,6 +157,8 @@ func (s *PurserServer) deliverMediaAuthorityRefreshRow(ctx context.Context, clie
 			s.incMediaAuthorityRefreshFailure("entitlement_reconcile")
 			return false, s.failMediaAuthorityRefresh(ctx, queries, id, row, fmt.Errorf("reconcile tenant entitlements: %w", reconcileErr))
 		}
+	}
+	if mediaAuthorityRefreshInvalidatesTenantCache(row.Reason) {
 		invalidationErr = s.invalidateTenantCache(ctx, row.TenantID, row.Reason)
 		if invalidationErr != nil {
 			s.incMediaAuthorityRefreshFailure("cache_invalidation")

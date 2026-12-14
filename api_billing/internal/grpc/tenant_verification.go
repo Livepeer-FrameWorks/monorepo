@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 
 	"frameworks/api_billing/internal/appconfig"
 	"frameworks/api_billing/internal/database/purserdb"
@@ -141,24 +140,8 @@ func (s *PurserServer) AdminSetTenantVerification(ctx context.Context, req *purs
 		s.logger.WithFields(logging.Fields{
 			"tenant_id": tenantID, "verified": req.GetVerified(), "actor": actor, "reason": reason,
 		}).Info("Operator changed tenant verification")
-		s.invalidateMediaTenantCache(tenantID, "tenant_verification_changed")
 	}
 	return s.GetTenantVerification(ctx, &purserpb.GetTenantVerificationRequest{TenantId: tenantID, IncludeHistory: true})
-}
-
-// invalidateMediaTenantCache asks Commodore to drop cached tenant decisions so
-// a trust change reaches connected media admission before its cache expires.
-func (s *PurserServer) invalidateMediaTenantCache(tenantID, reason string) {
-	if s.commodoreClient == nil {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if _, err := s.commodoreClient.InvalidateTenantCache(ctx, tenantID, reason); err != nil {
-			s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Failed to invalidate media tenant cache after verification change")
-		}
-	}()
 }
 
 // verificationReturnURLs resolves where Stripe returns after card

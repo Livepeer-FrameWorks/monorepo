@@ -286,3 +286,55 @@ func TestPurserRefreshRetainsFailedCacheObligationAfterAuthorityAcceptance(t *te
 		t.Fatal(err)
 	}
 }
+
+// Every verification change queues a tenant_verification_changed refresh in
+// its own transaction: card, payment, top-up and paid-tier triggers, operator
+// changes and the classification. Delivering it drops Commodore's and, through
+// Commodore's fan-out, every Foghorn's cached billing decision for the tenant,
+// so a newly verified tenant is not refused from a cached unverified answer.
+func TestVerificationRefreshInvalidatesTenantCaches(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id := uuid.New()
+	mock.ExpectExec(`UPDATE purser\.media_authority_refresh_outbox`).WithArgs(id, int64(2)).WillReturnResult(sqlmock.NewResult(0, 1))
+	cache := &recordingCommodoreCache{}
+	refresh := &recordingRefreshClient{}
+	server := &PurserServer{db: db, commodoreClient: cache}
+	delivered, err := server.deliverMediaAuthorityRefreshRow(context.Background(), refresh, purserdb.ClaimMediaAuthorityRefreshBatchRow{
+		ID: id.String(), TenantID: "tenant-v", SourceEventID: "verification", Reason: "tenant_verification_changed", Attempts: 1, Revision: 2,
+	})
+	if err != nil || !delivered || refresh.calls != 1 {
+		t.Fatalf("delivered=%v err=%v refresh=%d", delivered, err, refresh.calls)
+	}
+	if cache.tenantID != "tenant-v" || cache.reason != "tenant_verification_changed" {
+		t.Fatalf("tenant cache invalidation = %q/%q, want tenant-v/tenant_verification_changed", cache.tenantID, cache.reason)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A verification refresh whose cache invalidation fails stays queued and is
+// retried, so the caches are dropped once Commodore answers.
+func TestVerificationRefreshRetriesFailedCacheInvalidation(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id := uuid.New()
+	mock.ExpectExec(`UPDATE purser\.media_authority_refresh_outbox`).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), id, int64(3)).WillReturnResult(sqlmock.NewResult(0, 1))
+	server := &PurserServer{db: db, commodoreClient: &failingRefreshCache{}}
+	delivered, err := server.deliverMediaAuthorityRefreshRow(context.Background(), &recordingRefreshClient{}, purserdb.ClaimMediaAuthorityRefreshBatchRow{
+		ID: id.String(), TenantID: "tenant-v", SourceEventID: "verification", Reason: "tenant_verification_changed", Attempts: 1, Revision: 3,
+	})
+	if err != nil || delivered {
+		t.Fatalf("delivered=%v err=%v, want the row rescheduled", delivered, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
