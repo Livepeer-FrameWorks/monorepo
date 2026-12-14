@@ -57,6 +57,11 @@ var ErrDVRSegmentTerminal = errors.New("dvr artifact in terminal state; segment 
 // it would corrupt chapter placement.
 var ErrDVRSegmentTimingMismatch = errors.New("dvr segment timing mismatch; refusing to reuse sequence")
 
+// ErrDVRSegmentNotHolder is returned when the reporting node does not hold
+// the segment: another node holds its row, or the ledger has no row for it and
+// the node never recorded the recording.
+var ErrDVRSegmentNotHolder = errors.New("dvr segment held by another node; record refused")
+
 // errTxRollbackNoop is returned from a database.WithRetryablePostgresTx
 // callback that decided to change nothing, so the helper rolls the
 // transaction back instead of committing. It is not retryable; callers
@@ -121,7 +126,7 @@ func InsertDVRSegment(
 	mediaStartMs, mediaEndMs, durationMs int64,
 	allowRecoveryInsert bool,
 ) (seq int64, uploaded, repeat bool, err error) {
-	results, err := InsertDVRSegments(ctx, tenantID, artifactHash, "", []DVRSegmentRecord{{
+	results, err := InsertDVRSegments(ctx, tenantID, artifactHash, "", false, []DVRSegmentRecord{{
 		SegmentName: segmentName, S3Key: s3Key,
 		MediaStartMs: mediaStartMs, MediaEndMs: mediaEndMs, DurationMs: durationMs,
 		RecoveryInsert: allowRecoveryInsert,
@@ -146,6 +151,12 @@ func InsertDVRSegment(
 // a repeat. nodeID, the reporting recording node, becomes the holder of every
 // inserted or healed row.
 //
+// A node may record only segments it holds: a row it holds, a row recorded
+// before segments carried their node when recordingNode says it held the
+// recording, and a segment the ledger has no row for when recordingNode is
+// true. Any other record is refused with ErrDVRSegmentNotHolder. An empty
+// nodeID records for no node and skips this check.
+//
 // A record is refused with ErrDVRSegmentTerminal when the parent artifact is
 // in a terminal state, so the caller can emit DVRSegmentDropped
 // (was_uploaded=false) instead of looping a doomed retry. Startup recovery can
@@ -157,7 +168,7 @@ func InsertDVRSegment(
 // Sequences continue from max(sequence)+1, read under the parent lock, so
 // concurrent batches of the same artifact stay monotonic. The unique index
 // idx_foghorn_dvr_segments_sequence enforces the invariant.
-func InsertDVRSegments(ctx context.Context, tenantID, artifactHash, nodeID string, records []DVRSegmentRecord) ([]DVRSegmentRecordResult, error) {
+func InsertDVRSegments(ctx context.Context, tenantID, artifactHash, nodeID string, recordingNode bool, records []DVRSegmentRecord) ([]DVRSegmentRecordResult, error) {
 	if db == nil {
 		return nil, sql.ErrConnDone
 	}
@@ -212,12 +223,20 @@ func InsertDVRSegments(ctx context.Context, tenantID, artifactHash, nodeID strin
 				continue
 			}
 			if row, ok := existing[rec.SegmentName]; ok {
+				if nodeID != "" && row.NodeID != nodeID && (row.NodeID != "" || !recordingNode) {
+					results[i].Err = ErrDVRSegmentNotHolder
+					continue
+				}
 				results[i] = existingDVRSegmentResult(row, rec, artifactStatus)
 				if results[i].Err == nil && row.Status == "lost_local" {
 					heal = append(heal, rec.SegmentName)
 					row.Status = "pending"
 					existing[rec.SegmentName] = row
 				}
+				continue
+			}
+			if nodeID != "" && !recordingNode {
+				results[i].Err = ErrDVRSegmentNotHolder
 				continue
 			}
 			if _, terminal := dvrSegmentTerminalStatuses[artifactStatus]; terminal {
@@ -359,13 +378,14 @@ func MarkDVRSegmentUploaded(ctx context.Context, tenantID, artifactHash, segment
 
 // MarkDVRSegmentsUploaded is MarkDVRSegmentUploaded for several segments of one recording in one
 // statement; sizes[i] is the size of names[i]. It returns how many segment rows changed and the
-// recording's status.
-func MarkDVRSegmentsUploaded(ctx context.Context, tenantID, artifactHash string, names []string, sizes []int64) (marked int64, parentStatus string, err error) {
+// recording's status. A row whose holder is another node than reportingNode does not change: only
+// the node holding a segment uploads it.
+func MarkDVRSegmentsUploaded(ctx context.Context, tenantID, artifactHash, reportingNode string, names []string, sizes []int64) (marked int64, parentStatus string, err error) {
 	if db == nil {
 		return 0, "", sql.ErrConnDone
 	}
 	row, err := foghorndb.New(db).MarkDVRSegmentsUploaded(ctx, foghorndb.MarkDVRSegmentsUploadedParams{
-		ArtifactHash: artifactHash, SegmentNames: names, SegmentSizes: sizes, TenantID: tenantID,
+		ArtifactHash: artifactHash, SegmentNames: names, SegmentSizes: sizes, TenantID: tenantID, ReportingNode: reportingNode,
 		StorageClusterID: localClusterID, BackendID: localBackendFingerprint(),
 	})
 	if err != nil {

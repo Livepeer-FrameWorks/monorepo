@@ -207,7 +207,8 @@ func TestProcessRecordDVRSegment_HappyPathInsertsAndReplies(t *testing.T) {
 		WithArgs("dvr-hot").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).
 			AddRow("tenant-1", "live+demo"))
-	// dvrReportNodeAuthorized (tenant-scoped): the reporting node is the dispatched recording owner.
+	// dvrRecordingNode: no artifact_nodes row yet; the reporting node is the dispatched recording owner.
+	expectDVRRecordingNodes(mock, "dvr-hot")
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-hot", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
@@ -218,7 +219,7 @@ func TestProcessRecordDVRSegment_HappyPathInsertsAndReplies(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
 		WithArgs("dvr-hot", pq.Array([]string{"seg-3.ts"})).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
+		WillReturnRows(sqlmock.NewRows(dvrExistingSegmentCols))
 	mock.ExpectQuery("SELECT \\(COALESCE\\(MAX\\(sequence\\), -1\\) \\+ 1\\)::bigint").
 		WithArgs("dvr-hot").
 		WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(3))
@@ -276,6 +277,7 @@ func TestProcessRecordDVRSegment_RidesOutMultiSecondWriteStall(t *testing.T) {
 		WithArgs("dvr-stall").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).
 			AddRow("tenant-1", "live+demo"))
+	expectDVRRecordingNodes(mock, "dvr-stall")
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-stall", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
@@ -286,7 +288,7 @@ func TestProcessRecordDVRSegment_RidesOutMultiSecondWriteStall(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
 		WithArgs("dvr-stall", pq.Array([]string{"51_67.ts"})).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
+		WillReturnRows(sqlmock.NewRows(dvrExistingSegmentCols))
 	mock.ExpectQuery("SELECT \\(COALESCE\\(MAX\\(sequence\\), -1\\) \\+ 1\\)::bigint").
 		WithArgs("dvr-stall").
 		WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(67))
@@ -333,6 +335,7 @@ func TestProcessRecordDVRSegment_StalledNodeRefreshDoesNotStarveLedgerInsert(t *
 		WithArgs("dvr-touch").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).
 			AddRow("tenant-1", "live+demo"))
+	expectDVRRecordingNodes(mock, "dvr-touch")
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-touch", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
@@ -342,7 +345,7 @@ func TestProcessRecordDVRSegment_StalledNodeRefreshDoesNotStarveLedgerInsert(t *
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("recording"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
 		WithArgs("dvr-touch", pq.Array([]string{"seg-1.ts"})).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
+		WillReturnRows(sqlmock.NewRows(dvrExistingSegmentCols))
 	mock.ExpectQuery("SELECT \\(COALESCE\\(MAX\\(sequence\\), -1\\) \\+ 1\\)::bigint").
 		WithArgs("dvr-touch").
 		WillReturnRows(sqlmock.NewRows([]string{"seq"}).AddRow(1))
@@ -383,7 +386,8 @@ func TestProcessRecordDVRSegment_TerminalInsertRejected(t *testing.T) {
 		WithArgs("dvr-done").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).
 			AddRow("tenant-1", "live+demo"))
-	// dvrReportNodeAuthorized (tenant-scoped): node-9 owns this (still-active) recording.
+	// dvrRecordingNode: node-9 is the dispatched owner of this (still-active) recording.
+	expectDVRRecordingNodes(mock, "dvr-done")
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-done", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
@@ -395,7 +399,7 @@ func TestProcessRecordDVRSegment_TerminalInsertRejected(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("completed"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
 		WithArgs("dvr-done", pq.Array([]string{"seg-9.ts"})).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}))
+		WillReturnRows(sqlmock.NewRows(dvrExistingSegmentCols))
 	mock.ExpectRollback()
 
 	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
@@ -431,6 +435,7 @@ func TestProcessRecordDVRSegment_UploadedSegmentGetsNoUploadURL(t *testing.T) {
 		WithArgs("dvr-stopping").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).
 			AddRow("tenant-1", "live+demo"))
+	expectDVRRecordingNodes(mock, "dvr-stopping")
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-stopping", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("stopping", "node-9"))
@@ -440,8 +445,8 @@ func TestProcessRecordDVRSegment_UploadedSegmentGetsNoUploadURL(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"status"}).AddRow("stopping"))
 	mock.ExpectQuery("SELECT sequence, status, media_start_ms, media_end_ms, duration_ms").
 		WithArgs("dvr-stopping", pq.Array([]string{"seg-5.ts"})).
-		WillReturnRows(sqlmock.NewRows([]string{"sequence", "status", "media_start_ms", "media_end_ms", "duration_ms", "segment_name"}).
-			AddRow(int64(5), "uploaded", int64(1000), int64(2000), int64(1000), "seg-5.ts"))
+		WillReturnRows(sqlmock.NewRows(dvrExistingSegmentCols).
+			AddRow(int64(5), "uploaded", int64(1000), int64(2000), int64(1000), "seg-5.ts", "node-9"))
 	mock.ExpectCommit()
 
 	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
@@ -478,8 +483,9 @@ func TestProcessRecordDVRSegment_NoS3Client(t *testing.T) {
 		WithArgs("dvr-s3").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).
 			AddRow("tenant-1", "live+demo"))
-	// dvrReportNodeAuthorized (tenant-scoped, strict): node-9 owns this active recording, so the record
-	// passes the owner gate and stops at the missing S3 client before any ledger row or node refresh.
+	// dvrRecordingNode: node-9 is the dispatched owner of this active recording, so the record passes
+	// the gate and stops at the missing S3 client before any ledger row or node refresh.
+	expectDVRRecordingNodes(mock, "dvr-s3")
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-s3", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-9"))
@@ -507,10 +513,13 @@ func TestProcessRecordDVRSegment_NonOwnerRejected(t *testing.T) {
 		WithArgs("dvr-owned").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "stream_internal_name"}).
 			AddRow("tenant-1", "live+demo"))
-	// dvrReportNodeAuthorized (tenant-scoped): an active recording dispatched to a DIFFERENT node.
+	// An active recording dispatched to a DIFFERENT node, which rogue-node never held and whose
+	// segment it does not hold.
+	expectDVRRecordingNodes(mock, "dvr-owned", "owner-node")
 	mock.ExpectQuery(dvrNodeAuthSelectRe).
 		WithArgs("dvr-owned", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "owner-node"))
+	expectSegmentHolders(mock, "dvr-owned", []string{"seg-0.ts"})
 	// No artifact_nodes INSERT, no InsertDVRSegment tx: the guard rejects first.
 
 	processRecordDVRSegment(&ipcpb.RecordDVRSegmentRequest{
@@ -545,12 +554,10 @@ func TestProcessMarkDVRSegmentUploaded_MutatesRow(t *testing.T) {
 	mock.ExpectQuery(dvrOwnerTenantRe).
 		WithArgs("dvr-u").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-	// dvrReportNodeAuthorized (tenant-scoped): node-1 owns this recording.
-	mock.ExpectQuery(dvrNodeAuthSelectRe).
-		WithArgs("dvr-u", "tenant-1").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
+	// node-1 holds the segment.
+	expectSegmentHolders(mock, "dvr-u", []string{"seg-1.ts"}, "node-1")
 	mock.ExpectQuery("UPDATE foghorn.dvr_segments").
-		WithArgs("dvr-u", "tenant-1", pq.Array([]int64{4096}), pq.Array([]string{"seg-1.ts"}), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs("dvr-u", "tenant-1", pq.Array([]int64{4096}), pq.Array([]string{"seg-1.ts"}), "node-1", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"marked_segments", "parent_status"}).AddRow(1, "recording"))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\)::bigint AS segment_count, COALESCE\\(SUM\\(size_bytes\\), 0\\)::bigint AS size_bytes").
 		WithArgs("dvr-u", "tenant-1").
@@ -581,9 +588,11 @@ func TestProcessMarkDVRSegmentUploaded_ReportsOfOneRecordingShareTheirStatements
 	mock.ExpectQuery(dvrOwnerTenantRe).
 		WithArgs("dvr-b").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-	mock.ExpectQuery(dvrNodeAuthSelectRe).
-		WithArgs("dvr-b", "tenant-1").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
+	holders := sqlmock.NewRows([]string{"segment_name", "node_id"})
+	for i := range reports {
+		holders.AddRow(fmt.Sprintf("seg-%d.ts", i), "node-1")
+	}
+	mock.ExpectQuery(dvrSegmentHoldersRe).WillReturnRows(holders)
 	mock.ExpectQuery("UPDATE foghorn.dvr_segments").
 		WillReturnRows(sqlmock.NewRows([]string{"marked_segments", "parent_status"}).AddRow(reports, "recording"))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\)::bigint AS segment_count, COALESCE\\(SUM\\(size_bytes\\), 0\\)::bigint AS size_bytes").
@@ -621,17 +630,15 @@ func TestProcessMarkDVRSegmentUploaded_EmptyNoop(t *testing.T) {
 	}
 }
 
-// Invariant: an uploaded mark from a non-owning node is a no-op — the owner guard rejects before the
-// ledger UPDATE, so the row is never touched.
+// Invariant: an uploaded mark from a node that does not hold the segment is a no-op — the holder
+// guard rejects before the ledger UPDATE, so the row is never touched.
 func TestProcessMarkDVRSegmentUploaded_NonOwnerNoop(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 
 	mock.ExpectQuery(dvrOwnerTenantRe).
 		WithArgs("dvr-u2").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-	mock.ExpectQuery(dvrNodeAuthSelectRe).
-		WithArgs("dvr-u2", "tenant-1").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "owner-node"))
+	expectSegmentHolders(mock, "dvr-u2", []string{"seg-1.ts"}, "owner-node")
 	// No UPDATE expected.
 
 	processMarkDVRSegmentUploaded(&ipcpb.MarkDVRSegmentUploaded{

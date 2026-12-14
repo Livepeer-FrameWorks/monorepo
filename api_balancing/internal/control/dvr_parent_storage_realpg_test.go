@@ -122,14 +122,14 @@ func TestMarkDVRSegmentsUploadedMarksEachNamedSegmentWithItsSize_RealPG(t *testi
 		}
 	}
 
-	marked, parentStatus, err := MarkDVRSegmentsUploaded(t.Context(), tenant, hash, []string{"c.ts", "a.ts"}, []int64{300, 100})
+	marked, parentStatus, err := MarkDVRSegmentsUploaded(t.Context(), tenant, hash, "owner", []string{"c.ts", "a.ts"}, []int64{300, 100})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if marked != 2 || parentStatus != "recording" {
 		t.Fatalf("batch mark = %d rows on a %q recording, want 2 on recording", marked, parentStatus)
 	}
-	if again, _, err := MarkDVRSegmentsUploaded(t.Context(), tenant, hash, []string{"c.ts", "a.ts"}, []int64{300, 100}); err != nil || again != 0 {
+	if again, _, err := MarkDVRSegmentsUploaded(t.Context(), tenant, hash, "owner", []string{"c.ts", "a.ts"}, []int64{300, 100}); err != nil || again != 0 {
 		t.Fatalf("repeated batch mark = %d rows, %v; want 0", again, err)
 	}
 	rows, err := conn.QueryContext(t.Context(), `SELECT segment_name, status, COALESCE(size_bytes, -1) FROM foghorn.dvr_segments

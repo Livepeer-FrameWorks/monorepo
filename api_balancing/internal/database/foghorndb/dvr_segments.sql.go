@@ -100,6 +100,7 @@ const healLostDVRSegments = `-- name: HealLostDVRSegments :exec
 UPDATE foghorn.dvr_segments SET status = 'pending', drop_reason = NULL, dropped_at = NULL,
     node_id = COALESCE(NULLIF($1::text, ''), node_id)
 WHERE artifact_hash = $2 AND segment_name = ANY($3::text[]) AND status = 'lost_local'
+  AND (node_id IS NULL OR $1::text IN ('', node_id))
 `
 
 type HealLostDVRSegmentsParams struct {
@@ -108,7 +109,8 @@ type HealLostDVRSegmentsParams struct {
 	SegmentNames []string `db:"segment_names" json:"segment_names"`
 }
 
-// The node offering the segment again holds its file.
+// The node offering the segment again holds its file. A row another node
+// holds does not change; an empty node_id is a caller that reports for no node.
 func (q *Queries) HealLostDVRSegments(ctx context.Context, arg HealLostDVRSegmentsParams) error {
 	_, err := q.db.ExecContext(ctx, healLostDVRSegments, arg.NodeID, arg.ArtifactHash, pq.Array(arg.SegmentNames))
 	return err
@@ -472,7 +474,8 @@ func (q *Queries) ListEvictableDVRSegments(ctx context.Context, arg ListEvictabl
 }
 
 const listExistingDVRSegments = `-- name: ListExistingDVRSegments :many
-SELECT sequence, status, media_start_ms, media_end_ms, duration_ms, segment_name
+SELECT sequence, status, media_start_ms, media_end_ms, duration_ms, segment_name,
+       COALESCE(node_id, '')::text AS node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1 AND segment_name = ANY($2::text[])
 `
@@ -489,10 +492,12 @@ type ListExistingDVRSegmentsRow struct {
 	MediaEndMs   int64  `db:"media_end_ms" json:"media_end_ms"`
 	DurationMs   int64  `db:"duration_ms" json:"duration_ms"`
 	SegmentName  string `db:"segment_name" json:"segment_name"`
+	NodeID       string `db:"node_id" json:"node_id"`
 }
 
 // The ledger rows of the named segments, read by a segment record batch under
-// its parent lock.
+// its parent lock. node_id is the node holding the segment, empty for a row
+// recorded before segments carried their node.
 func (q *Queries) ListExistingDVRSegments(ctx context.Context, arg ListExistingDVRSegmentsParams) ([]ListExistingDVRSegmentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listExistingDVRSegments, arg.ArtifactHash, pq.Array(arg.SegmentNames))
 	if err != nil {
@@ -509,6 +514,7 @@ func (q *Queries) ListExistingDVRSegments(ctx context.Context, arg ListExistingD
 			&i.MediaEndMs,
 			&i.DurationMs,
 			&i.SegmentName,
+			&i.NodeID,
 		); err != nil {
 			return nil, err
 		}
@@ -802,6 +808,7 @@ WITH marked AS (
     WHERE foghorn.dvr_segments.artifact_hash = $1
       AND segment_name = ANY($4::text[])
       AND status IN ('pending', 'failed_upload')
+      AND (node_id IS NULL OR node_id = $5::text)
       AND EXISTS (
           SELECT 1 FROM foghorn.artifacts a
           WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
@@ -811,8 +818,8 @@ WITH marked AS (
 ), parent_storage AS (
     UPDATE foghorn.artifacts AS parent
     SET storage_location = 's3', sync_status = 'in_progress',
-        storage_cluster_id = COALESCE(parent.storage_cluster_id, NULLIF($5::text, '')),
-        backend_id = COALESCE(parent.backend_id, NULLIF($6::text, '')),
+        storage_cluster_id = COALESCE(parent.storage_cluster_id, NULLIF($6::text, '')),
+        backend_id = COALESCE(parent.backend_id, NULLIF($7::text, '')),
         durable_backend_local = true, updated_at = NOW()
     WHERE parent.artifact_hash IN (SELECT DISTINCT marked.artifact_hash FROM marked)
       AND parent.artifact_type = 'dvr'
@@ -829,6 +836,7 @@ type MarkDVRSegmentsUploadedParams struct {
 	TenantID         string   `db:"tenant_id" json:"tenant_id"`
 	SegmentSizes     []int64  `db:"segment_sizes" json:"segment_sizes"`
 	SegmentNames     []string `db:"segment_names" json:"segment_names"`
+	ReportingNode    string   `db:"reporting_node" json:"reporting_node"`
 	StorageClusterID string   `db:"storage_cluster_id" json:"storage_cluster_id"`
 	BackendID        string   `db:"backend_id" json:"backend_id"`
 }
@@ -841,12 +849,14 @@ type MarkDVRSegmentsUploadedRow struct {
 // MarkDVRSegmentUploaded for several segments of one recording in one statement:
 // segment_sizes[i] is the size of segment_names[i]. Returns how many segment
 // rows changed and the recording's status, which the statement leaves as is.
+// A row whose holder is another node than reporting_node does not change.
 func (q *Queries) MarkDVRSegmentsUploaded(ctx context.Context, arg MarkDVRSegmentsUploadedParams) (MarkDVRSegmentsUploadedRow, error) {
 	row := q.db.QueryRowContext(ctx, markDVRSegmentsUploaded,
 		arg.ArtifactHash,
 		arg.TenantID,
 		pq.Array(arg.SegmentSizes),
 		pq.Array(arg.SegmentNames),
+		arg.ReportingNode,
 		arg.StorageClusterID,
 		arg.BackendID,
 	)

@@ -512,7 +512,8 @@ type Querier interface {
 	// from_ms.
 	HasDVRSegmentStartingFrom(ctx context.Context, arg HasDVRSegmentStartingFromParams) (bool, error)
 	HasMediaAuthorityConfirmationRequired(ctx context.Context, asOf time.Time) (bool, error)
-	// The node offering the segment again holds its file.
+	// The node offering the segment again holds its file. A row another node
+	// holds does not change; an empty node_id is a caller that reports for no node.
 	HealLostDVRSegments(ctx context.Context, arg HealLostDVRSegmentsParams) error
 	IngestAdmissionAbandoned(ctx context.Context, arg IngestAdmissionAbandonedParams) (bool, error)
 	// Node-scoped execution identity is resolved before tenant discovery. A report
@@ -655,7 +656,8 @@ type Querier interface {
 	ListEvictableDVRSegments(ctx context.Context, arg ListEvictableDVRSegmentsParams) ([]string, error)
 	ListExhaustedProcessingJobIDs(ctx context.Context, arg ListExhaustedProcessingJobIDsParams) ([]string, error)
 	// The ledger rows of the named segments, read by a segment record batch under
-	// its parent lock.
+	// its parent lock. node_id is the node holding the segment, empty for a row
+	// recorded before segments carried their node.
 	ListExistingDVRSegments(ctx context.Context, arg ListExistingDVRSegmentsParams) ([]ListExistingDVRSegmentsRow, error)
 	ListExpiredArtifacts(ctx context.Context, retentionDays int32) ([]ListExpiredArtifactsRow, error)
 	ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error)
@@ -889,6 +891,7 @@ type Querier interface {
 	// MarkDVRSegmentUploaded for several segments of one recording in one statement:
 	// segment_sizes[i] is the size of segment_names[i]. Returns how many segment
 	// rows changed and the recording's status, which the statement leaves as is.
+	// A row whose holder is another node than reporting_node does not change.
 	MarkDVRSegmentsUploaded(ctx context.Context, arg MarkDVRSegmentsUploadedParams) (MarkDVRSegmentsUploadedRow, error)
 	MarkDVRStarting(ctx context.Context, arg MarkDVRStartingParams) (int64, error)
 	MarkDVRStopPending(ctx context.Context, arg MarkDVRStopPendingParams) error

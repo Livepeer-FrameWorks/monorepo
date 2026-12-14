@@ -5,16 +5,20 @@ FOR UPDATE;
 
 -- name: ListExistingDVRSegments :many
 -- The ledger rows of the named segments, read by a segment record batch under
--- its parent lock.
-SELECT sequence, status, media_start_ms, media_end_ms, duration_ms, segment_name
+-- its parent lock. node_id is the node holding the segment, empty for a row
+-- recorded before segments carried their node.
+SELECT sequence, status, media_start_ms, media_end_ms, duration_ms, segment_name,
+       COALESCE(node_id, '')::text AS node_id
 FROM foghorn.dvr_segments
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(segment_names)::text[]);
 
 -- name: HealLostDVRSegments :exec
--- The node offering the segment again holds its file.
+-- The node offering the segment again holds its file. A row another node
+-- holds does not change; an empty node_id is a caller that reports for no node.
 UPDATE foghorn.dvr_segments SET status = 'pending', drop_reason = NULL, dropped_at = NULL,
     node_id = COALESCE(NULLIF(sqlc.arg(node_id)::text, ''), node_id)
-WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(segment_names)::text[]) AND status = 'lost_local';
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(segment_names)::text[]) AND status = 'lost_local'
+  AND (node_id IS NULL OR sqlc.arg(node_id)::text IN ('', node_id));
 
 -- name: AnchorDVRStartAtFirstMedia :exec
 -- The first recorded segment's wall-clock start anchors the chapter grid.
@@ -76,6 +80,7 @@ WHERE parent.artifact_hash IN (SELECT marked.artifact_hash FROM marked)
 -- MarkDVRSegmentUploaded for several segments of one recording in one statement:
 -- segment_sizes[i] is the size of segment_names[i]. Returns how many segment
 -- rows changed and the recording's status, which the statement leaves as is.
+-- A row whose holder is another node than reporting_node does not change.
 WITH marked AS (
     UPDATE foghorn.dvr_segments
     SET status = 'uploaded',
@@ -84,6 +89,7 @@ WITH marked AS (
     WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
       AND segment_name = ANY(sqlc.arg(segment_names)::text[])
       AND status IN ('pending', 'failed_upload')
+      AND (node_id IS NULL OR node_id = sqlc.arg(reporting_node)::text)
       AND EXISTS (
           SELECT 1 FROM foghorn.artifacts a
           WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash

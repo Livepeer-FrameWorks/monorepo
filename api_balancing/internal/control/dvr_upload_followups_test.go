@@ -22,8 +22,7 @@ func TestDVRUploadFollowupFinishesBeforeItsDependenciesAreReleased(t *testing.T)
 
 	mock.ExpectQuery(dvrOwnerTenantRe).WithArgs("dvr-f").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-	mock.ExpectQuery(dvrNodeAuthSelectRe).WithArgs("dvr-f", "tenant-1").
-		WillReturnRows(sqlmock.NewRows([]string{"status", "dispatch_node"}).AddRow("recording", "node-1"))
+	expectSegmentHolders(mock, "dvr-f", []string{"seg-1.ts"}, "node-1")
 	mock.ExpectQuery("UPDATE foghorn.dvr_segments").
 		WillReturnRows(sqlmock.NewRows([]string{"marked_segments", "parent_status"}).AddRow(1, "recording"))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\)::bigint AS segment_count").WithArgs("dvr-f", "tenant-1").

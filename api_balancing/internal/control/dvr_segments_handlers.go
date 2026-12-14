@@ -154,13 +154,14 @@ func runDVRRecordBatch(key string, batch *dvrRecordBatch, logger logging.Logger)
 	applyDVRRecordBatch(ctx, batch, logger)
 }
 
-// applyDVRRecordBatch binds the batch to the dispatched recording owner before
-// any mutation, strictly and scoped to the owning tenant: only the node this
-// DVR was dispatched to may revive artifact_nodes, insert ledger rows, or mint
-// presigned PUT URLs. A non-owner (stale/reassigned/foreign) node — or a
-// terminal row whose owner mismatches — is refused with no side effect; the
-// owner lookup's query error fails closed. Then it records every segment in one
-// ledger transaction and answers each record.
+// applyDVRRecordBatch records every segment of the batch in one ledger
+// transaction, scoped to the owning tenant, and answers each record. A node
+// records only segments it holds (see InsertDVRSegments): after a recording
+// moved, the node it moved from still records and uploads the segments on its
+// disk, while only nodes that recorded the recording add new ones. A node that
+// neither recorded the recording nor holds a segment of the batch is refused
+// before the transaction, with no artifact_nodes revive, ledger row or
+// presigned PUT URL; a lookup error fails closed.
 func applyDVRRecordBatch(ctx context.Context, batch *dvrRecordBatch, logger logging.Logger) {
 	dvrHash, nodeID := batch.dvrHash, batch.nodeID
 	refuseAll := func(reason string) {
@@ -173,12 +174,27 @@ func applyDVRRecordBatch(ctx context.Context, batch *dvrRecordBatch, logger logg
 		refuseAll("dvr_artifact_not_found")
 		return
 	}
-	if authorized, chkErr := dvrReportNodeAuthorized(ctx, dvrHash, tenantID, nodeID, dvrAuthStrict); chkErr != nil || !authorized {
-		logger.WithError(chkErr).WithFields(logging.Fields{
-			"dvr_hash": dvrHash,
-			"segments": len(batch.reports),
-			"node_id":  nodeID,
-		}).Warn("Rejecting DVR segment records: reporting node is not the dispatched recording owner (or lookup failed)")
+	log := logger.WithFields(logging.Fields{
+		"dvr_hash": dvrHash,
+		"segments": len(batch.reports),
+		"node_id":  nodeID,
+	})
+	recordingNode, chkErr := dvrRecordingNode(ctx, db, tenantID, dvrHash, nodeID)
+	if chkErr == nil && !recordingNode {
+		names := make([]string, len(batch.reports))
+		for i, r := range batch.reports {
+			names[i] = r.req.GetSegmentName()
+		}
+		var held []string
+		held, _, chkErr = dvrSegmentsHeldBy(ctx, db, tenantID, dvrHash, nodeID, names, "records", log)
+		if chkErr == nil && len(held) == 0 {
+			log.Warn("Rejecting DVR segment records: the reporting node neither recorded the recording nor holds these segments")
+			refuseAll("not_recording_owner")
+			return
+		}
+	}
+	if chkErr != nil {
+		log.WithError(chkErr).Warn("Rejecting DVR segment records: the reporting node's hold on the recording could not be checked")
 		refuseAll("not_recording_owner")
 		return
 	}
@@ -200,7 +216,7 @@ func applyDVRRecordBatch(ctx context.Context, batch *dvrRecordBatch, logger logg
 			RecoveryInsert: r.req.GetRecoveryInsert(),
 		}
 	}
-	results, err := InsertDVRSegments(ctx, tenantID, dvrHash, nodeID, records)
+	results, err := InsertDVRSegments(ctx, tenantID, dvrHash, nodeID, recordingNode, records)
 	if err != nil {
 		logger.WithError(err).WithFields(logging.Fields{
 			"dvr_hash": dvrHash,
@@ -217,6 +233,10 @@ func applyDVRRecordBatch(ctx context.Context, batch *dvrRecordBatch, logger logg
 		switch {
 		case errors.Is(res.Err, ErrDVRSegmentTerminal):
 			refuseRecordDVRSegment(batch.reports[i], "dvr_terminal", logger)
+		case errors.Is(res.Err, ErrDVRSegmentNotHolder):
+			log.WithField("segment_name", batch.reports[i].req.GetSegmentName()).
+				Warn("Refused DVR segment record: the reporting node does not hold the segment")
+			refuseRecordDVRSegment(batch.reports[i], "not_segment_holder", logger)
 		case errors.Is(res.Err, ErrDVRSegmentTimingMismatch):
 			// Wrong file with the same name. Refuse to corrupt chapter
 			// placement. Sidecar logs unreconciliable and leaves the ledger
@@ -301,30 +321,6 @@ func refuseRecordDVRSegment(r dvrRecordReport, reason string, logger logging.Log
 		Accepted:    false,
 		Reason:      reason,
 	}, logger)
-}
-
-// dvrSegmentReportOwner resolves the tenant owning dvrHash and checks that nodeID is its dispatched
-// recording node. ok=false with a nil error is a final rejection; an error is a lookup that did not
-// complete, so the report must be delivered again.
-func dvrSegmentReportOwner(ctx context.Context, conn *sql.DB, dvrHash, segmentName, nodeID, report string, logger logging.Logger) (tenantID string, ok bool, err error) {
-	fields := logging.Fields{"dvr_hash": dvrHash, "segment_name": segmentName, "node_id": nodeID}
-	tenantID, found, ownErr := dvrOwnerTenantOn(ctx, conn, dvrHash)
-	if ownErr != nil || !found {
-		logger.WithError(ownErr).WithFields(fields).Warn("Ignoring DVR segment " + report + ": no tenant-owned DVR row for hash (or lookup failed)")
-		if ownErr != nil {
-			return "", false, fmt.Errorf("resolve dvr owner tenant: %w", ownErr)
-		}
-		return "", false, nil
-	}
-	authorized, chkErr := dvrReportNodeAuthorizedOn(ctx, conn, dvrHash, tenantID, nodeID, dvrAuthStrict)
-	if chkErr != nil || !authorized {
-		logger.WithError(chkErr).WithFields(fields).Warn("Ignoring DVR segment " + report + ": reporting node is not the dispatched recording owner (or lookup failed)")
-		if chkErr != nil {
-			return "", false, fmt.Errorf("verify dvr segment reporting node: %w", chkErr)
-		}
-		return "", false, nil
-	}
-	return tenantID, true, nil
 }
 
 // An edge sends its whole backlog of uploaded reports at once after a
@@ -416,31 +412,47 @@ func runDVRUploadedBatch(key string, batch *dvrUploadedBatch, logger logging.Log
 	}
 }
 
-// applyDVRUploadedBatch gates the (tenant-scoped) ledger mutation on the
-// dispatched recording owner, then marks every segment of the batch and
-// publishes the recording's progress. A non-owner reporting uploads for
-// another node's recording is rejected with no mutation; a hash with no local
-// DVR row is refused.
+// applyDVRUploadedBatch marks the batch's segments that the reporting node
+// holds as uploaded, scoped to the owning tenant, and publishes the
+// recording's progress. The holder is the segment row's node_id, or for a row
+// recorded before segments carried their node, any node that held the
+// recording, so the node a recording moved from still settles the uploads of
+// the segments on its disk. Reports for segments another node holds are
+// refused and logged; refusing them is final. A hash with no local DVR row is
+// refused; a lookup error asks for the report again.
 func applyDVRUploadedBatch(batch *dvrUploadedBatch, logger logging.Logger) error {
 	ctx, cancel := context.WithTimeout(context.Background(), dvrUploadedBatchTimout)
 	defer cancel()
-	tenantID, ok, err := dvrSegmentReportOwner(ctx, db, batch.dvrHash, batch.reports[0].segmentName, batch.nodeID, "uploaded", logger)
-	if !ok {
-		return err
+	log := logger.WithFields(logging.Fields{"dvr_hash": batch.dvrHash, "node_id": batch.nodeID})
+	tenantID, found, err := dvrOwnerTenantOn(ctx, db, batch.dvrHash)
+	if err != nil || !found {
+		log.WithError(err).WithField("segment_name", batch.reports[0].segmentName).
+			Warn("Ignoring DVR segment uploaded: no tenant-owned DVR row for hash (or lookup failed)")
+		if err != nil {
+			return fmt.Errorf("resolve dvr owner tenant: %w", err)
+		}
+		return nil
 	}
 	sizes := make(map[string]int64, len(batch.reports))
-	names := make([]string, 0, len(batch.reports))
+	reported := make([]string, 0, len(batch.reports))
 	for _, report := range batch.reports {
 		if _, seen := sizes[report.segmentName]; !seen {
-			names = append(names, report.segmentName)
+			reported = append(reported, report.segmentName)
 		}
 		sizes[report.segmentName] = report.sizeBytes
+	}
+	names, _, err := dvrSegmentsHeldBy(ctx, db, tenantID, batch.dvrHash, batch.nodeID, reported, "uploaded", log)
+	if err != nil {
+		return err
+	}
+	if len(names) == 0 {
+		return nil
 	}
 	sizeList := make([]int64, len(names))
 	for i, name := range names {
 		sizeList[i] = sizes[name]
 	}
-	marked, parentStatus, markErr := MarkDVRSegmentsUploaded(ctx, tenantID, batch.dvrHash, names, sizeList)
+	marked, parentStatus, markErr := MarkDVRSegmentsUploaded(ctx, tenantID, batch.dvrHash, batch.nodeID, names, sizeList)
 	if markErr != nil {
 		logger.WithError(markErr).WithFields(logging.Fields{
 			"dvr_hash": batch.dvrHash,

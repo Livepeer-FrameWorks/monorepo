@@ -163,7 +163,7 @@ func applyDVRSegmentDrops(key dvrSegmentDropKey, batch []dvrSegmentDropReport) e
 			names = append(names, name)
 		}
 	}
-	accepted, unrecorded, err := dvrSegmentsHeldBy(ctx, conn, tenantID, key.dvrHash, key.nodeID, names, log)
+	accepted, unrecorded, err := dvrSegmentsHeldBy(ctx, conn, tenantID, key.dvrHash, key.nodeID, names, "dropped", log)
 	if err != nil {
 		return err
 	}
@@ -226,8 +226,9 @@ func dvrRecordingNode(ctx context.Context, conn *sql.DB, tenantID, dvrHash, node
 }
 
 // dvrSegmentsHeldBy splits names into the segments nodeID holds and those the
-// ledger has no row for, and logs the rest: segments another node holds.
-func dvrSegmentsHeldBy(ctx context.Context, conn *sql.DB, tenantID, dvrHash, nodeID string, names []string, log *logrus.Entry) (accepted, unrecorded []string, err error) {
+// ledger has no row for, and logs the rest, segments another node holds, as
+// refused reports of the given kind.
+func dvrSegmentsHeldBy(ctx context.Context, conn *sql.DB, tenantID, dvrHash, nodeID string, names []string, report string, log *logrus.Entry) (accepted, unrecorded []string, err error) {
 	holders := make(map[string]string, len(names))
 	for chunk := range slices.Chunk(names, dvrSegmentLookupChunk) {
 		rows, lookupErr := foghorndb.New(conn).ListDVRSegmentHolders(ctx, foghorndb.ListDVRSegmentHoldersParams{
@@ -273,7 +274,7 @@ func dvrSegmentsHeldBy(ctx context.Context, conn *sql.DB, tenantID, dvrHash, nod
 			"refused":         len(refused),
 			"first_refused":   refused[0],
 			"segment_holders": slices.Sorted(maps.Keys(refusedHolders)),
-		}).Warn("Refusing DVR segment dropped: the reporting node does not hold these segments")
+		}).Warn("Refusing DVR segment " + report + ": the reporting node does not hold these segments")
 	}
 	return accepted, unrecorded, nil
 }
