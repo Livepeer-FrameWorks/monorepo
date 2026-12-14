@@ -191,10 +191,12 @@ expect 'stack grpcurl calls and CLI contexts verify the internal CA' grpcurl_ver
 go_stack_drivers_verify_the_internal_ca() (
   local repo drivers plaintext
   repo=$(cd "$here/../.." && pwd)
+  # Tracked files only: untracked agent and workspace checkouts inside the
+  # repo carry their own, possibly older, copies of the same drivers.
   drivers=$({
-    grep -rlE --include='*.go' --exclude-dir=node_modules --exclude-dir=.git '^//go:build .*stack_verify' "$repo"
-    find "$here" -name node_modules -prune -o -name '*.go' -print
-  } | sort -u)
+    git -C "$repo" grep -lE '^//go:build .*stack_verify' -- '*.go'
+    git -C "$repo" ls-files -- 'scripts/stack/*.go'
+  } | sed "s|^|$repo/|" | sort -u)
   [ -n "$drivers" ] || { echo "    no stack Go drivers found"; return 1; }
   # shellcheck disable=SC2086
   plaintext=$(grep -lE 'credentials/insecure|insecure\.NewCredentials|grpc\.WithInsecure' $drivers)
