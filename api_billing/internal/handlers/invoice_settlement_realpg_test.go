@@ -5,6 +5,7 @@ package handlers
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"testing"
 	"time"
 
@@ -48,30 +49,52 @@ func invoiceStatus(t *testing.T, db *sql.DB, invoiceID string) string {
 	return status
 }
 
-// confirmInTx confirms one payment, then hands back the settlement step and the
-// commit step separately so the test can hold a transaction open across another
-// one — which is how two concurrent webhook handlers actually interleave.
-func confirmInTx(t *testing.T, svc *Service, db *sql.DB, invoiceID, txID string) (settle, commit func() error) {
-	t.Helper()
-	ctx := context.Background()
+// confirmAndSettle confirms one payment and settles its invoice, and returns with
+// the transaction still open so the test can hold it across another one, which
+// is how two concurrent webhook handlers interleave. It takes its locks in the
+// order updateInvoicePaymentStatus takes them: the invoice's payment lock before
+// the payment row. Confirming a payment also verifies its tenant, which holds
+// the tenant's verification row until commit, so a second confirmation taken
+// before the invoice lock waits on that row instead.
+func confirmAndSettle(ctx context.Context, svc *Service, db *sql.DB, invoiceID, txID string) (commit func() error, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		t.Fatalf("begin tx: %v", err)
+		return nil, fmt.Errorf("begin tx: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `
+	queries := purserdb.New(tx)
+	if err = queries.LockInvoicePaymentCreation(ctx, invoiceID); err != nil {
+		_ = tx.Rollback()
+		return nil, fmt.Errorf("lock invoice: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, `
 		UPDATE purser.billing_payments SET status='confirmed', confirmed_at=NOW(), updated_at=NOW()
 		WHERE invoice_id=$1::uuid AND tx_id=$2`, invoiceID, txID); err != nil {
 		_ = tx.Rollback()
-		t.Fatalf("confirm payment: %v", err)
+		return nil, fmt.Errorf("confirm payment: %w", err)
 	}
-	queries := purserdb.New(tx)
-	settle = func() error {
-		if err := queries.LockInvoicePaymentCreation(ctx, invoiceID); err != nil {
-			return err
+	if err = svc.settleInvoiceIfCovered(ctx, tx, queries, invoiceID, time.Now()); err != nil {
+		_ = tx.Rollback()
+		return nil, fmt.Errorf("settle invoice: %w", err)
+	}
+	return tx.Commit, nil
+}
+
+// waitForAdvisoryLockWaiter waits until a session waits on an advisory lock,
+// which here is the invoice lock a second confirmation queues behind.
+func waitForAdvisoryLockWaiter(ctx context.Context, t *testing.T, db *sql.DB) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var waiting bool
+		if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatalf("read lock waiters: %v", err)
 		}
-		return svc.settleInvoiceIfCovered(ctx, tx, queries, invoiceID, time.Now())
+		if waiting {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
-	return settle, tx.Commit
+	t.Fatal("the second confirmation never waited on the invoice lock")
 }
 
 // Two payment confirmations for the same invoice land concurrently, each in its
@@ -88,39 +111,49 @@ func TestInvoiceSettlementSurvivesConcurrentConfirmations_RealPG(t *testing.T) {
 	db := startPurserUsageRealPG(t)
 	svc := &Service{db: db, logger: logrus.New()}
 	invoiceID, txIDs := seedHalfPaidInvoice(t, db)
-
-	settleA, commitA := confirmInTx(t, svc, db, invoiceID, txIDs[0])
-	settleB, commitB := confirmInTx(t, svc, db, invoiceID, txIDs[1])
+	// Cancelling rolls back a transaction a failed assertion left open.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 
 	// A settles first and keeps its transaction open, so it still holds the
 	// invoice lock. At this point only half the invoice is confirmed.
-	if err := settleA(); err != nil {
-		t.Fatalf("first settlement: %v", err)
+	commitA, err := confirmAndSettle(ctx, svc, db, invoiceID, txIDs[0])
+	if err != nil {
+		t.Fatalf("first confirmation: %v", err)
 	}
 
-	settledB := make(chan error, 1)
-	go func() { settledB <- settleB() }()
+	type outcome struct {
+		commit func() error
+		err    error
+	}
+	settledB := make(chan outcome, 1)
+	go func() {
+		commit, settleErr := confirmAndSettle(ctx, svc, db, invoiceID, txIDs[1])
+		settledB <- outcome{commit, settleErr}
+	}()
 
 	// B must not settle while A is mid-flight; if it can, both are reading a
 	// partial picture and both will conclude the invoice is short.
+	waitForAdvisoryLockWaiter(ctx, t, db)
 	select {
-	case err := <-settledB:
-		t.Fatalf("second confirmation settled concurrently with the first (err=%v)", err)
-	case <-time.After(500 * time.Millisecond):
+	case got := <-settledB:
+		t.Fatalf("second confirmation settled concurrently with the first (err=%v)", got.err)
+	default:
 	}
 
-	if err := commitA(); err != nil {
+	if err = commitA(); err != nil {
 		t.Fatalf("commit first confirmation: %v", err)
 	}
+	var b outcome
 	select {
-	case err := <-settledB:
-		if err != nil {
-			t.Fatalf("second settlement: %v", err)
-		}
+	case b = <-settledB:
 	case <-time.After(10 * time.Second):
 		t.Fatal("second settlement never unblocked after the first committed")
 	}
-	if err := commitB(); err != nil {
+	if b.err != nil {
+		t.Fatalf("second confirmation: %v", b.err)
+	}
+	if err = b.commit(); err != nil {
 		t.Fatalf("commit second confirmation: %v", err)
 	}
 
@@ -135,23 +168,25 @@ func TestInvoiceSettlementWaitsForFullCoverage_RealPG(t *testing.T) {
 	db := startPurserUsageRealPG(t)
 	svc := &Service{db: db, logger: logrus.New()}
 	invoiceID, txIDs := seedHalfPaidInvoice(t, db)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
 
-	settleA, commitA := confirmInTx(t, svc, db, invoiceID, txIDs[0])
-	if err := settleA(); err != nil {
-		t.Fatalf("first settlement: %v", err)
+	commitA, err := confirmAndSettle(ctx, svc, db, invoiceID, txIDs[0])
+	if err != nil {
+		t.Fatalf("first confirmation: %v", err)
 	}
-	if err := commitA(); err != nil {
+	if err = commitA(); err != nil {
 		t.Fatalf("commit first confirmation: %v", err)
 	}
 	if status := invoiceStatus(t, db, invoiceID); status != "pending" {
 		t.Fatalf("invoice settled on half payment: status=%q", status)
 	}
 
-	settleB, commitB := confirmInTx(t, svc, db, invoiceID, txIDs[1])
-	if err := settleB(); err != nil {
-		t.Fatalf("second settlement: %v", err)
+	commitB, err := confirmAndSettle(ctx, svc, db, invoiceID, txIDs[1])
+	if err != nil {
+		t.Fatalf("second confirmation: %v", err)
 	}
-	if err := commitB(); err != nil {
+	if err = commitB(); err != nil {
 		t.Fatalf("commit second confirmation: %v", err)
 	}
 	if status := invoiceStatus(t, db, invoiceID); status != "paid" {
