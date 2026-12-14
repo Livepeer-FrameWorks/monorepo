@@ -596,7 +596,9 @@ race condition), Foghorn forwards it via ForwardArtifactCommand (safety net).
 
 1. Foghorn sends `cluster_id` in `ValidateStreamKey` during ingest
 2. Commodore records `active_ingest_cluster_id` on the stream
-3. On CreateClip, Commodore routes to the ingest cluster (not primary)
+3. On CreateClip, Commodore routes to the ingest cluster (not primary) while
+   the ingest lease is fresh, and a historical range to the cluster whose
+   recording holds it ([clips-dvr.md](clips-dvr.md#createclip-flow))
 4. Clip/DVR/VOD DB records store `origin_cluster_id`
 5. On DeleteClip/StopDVR/DeleteDVR/DeleteVodAsset:
    - Query `origin_cluster_id` from business registry

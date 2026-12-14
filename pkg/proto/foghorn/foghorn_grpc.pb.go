@@ -447,6 +447,7 @@ const (
 	DVRControlService_DeleteDVR_FullMethodName                 = "/foghorn.DVRControlService/DeleteDVR"
 	DVRControlService_RetrieveDVRChapter_FullMethodName        = "/foghorn.DVRControlService/RetrieveDVRChapter"
 	DVRControlService_ListDVRChapters_FullMethodName           = "/foghorn.DVRControlService/ListDVRChapters"
+	DVRControlService_FindClipChapterCoverage_FullMethodName   = "/foghorn.DVRControlService/FindClipChapterCoverage"
 	DVRControlService_OverrideArtifactRetention_FullMethodName = "/foghorn.DVRControlService/OverrideArtifactRetention"
 	DVRControlService_TestPlaybackAccess_FullMethodName        = "/foghorn.DVRControlService/TestPlaybackAccess"
 	DVRControlService_DiagnoseDVR_FullMethodName               = "/foghorn.DVRControlService/DiagnoseDVR"
@@ -477,6 +478,12 @@ type DVRControlServiceClient interface {
 	DeleteDVR(ctx context.Context, in *shared.DeleteDVRRequest, opts ...grpc.CallOption) (*shared.DeleteDVRResponse, error)
 	RetrieveDVRChapter(ctx context.Context, in *foghorn_control.RetrieveDVRChapterRequest, opts ...grpc.CallOption) (*foghorn_control.RetrieveDVRChapterResponse, error)
 	ListDVRChapters(ctx context.Context, in *foghorn_control.ListDVRChaptersRequest, opts ...grpc.CallOption) (*foghorn_control.ListDVRChaptersResponse, error)
+	// FindClipChapterCoverage reports the chapter this cell's CreateClip would
+	// cut a wall-clock range from, with the gap-free part of the range it holds.
+	// Service authentication only: Commodore calls it on each DVR origin cell of
+	// a stream whose ingest lease has expired to choose where a historical clip
+	// is created.
+	FindClipChapterCoverage(ctx context.Context, in *FindClipChapterCoverageRequest, opts ...grpc.CallOption) (*FindClipChapterCoverageResponse, error)
 	// OverrideArtifactRetention pushes a per-asset retention horizon into
 	// foghorn.artifacts so the existing RetentionJob picks up the new value
 	// on its next tick. Called by Commodore.UpdateAssetRetention /
@@ -584,6 +591,16 @@ func (c *dVRControlServiceClient) ListDVRChapters(ctx context.Context, in *fogho
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(foghorn_control.ListDVRChaptersResponse)
 	err := c.cc.Invoke(ctx, DVRControlService_ListDVRChapters_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dVRControlServiceClient) FindClipChapterCoverage(ctx context.Context, in *FindClipChapterCoverageRequest, opts ...grpc.CallOption) (*FindClipChapterCoverageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FindClipChapterCoverageResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_FindClipChapterCoverage_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -744,6 +761,12 @@ type DVRControlServiceServer interface {
 	DeleteDVR(context.Context, *shared.DeleteDVRRequest) (*shared.DeleteDVRResponse, error)
 	RetrieveDVRChapter(context.Context, *foghorn_control.RetrieveDVRChapterRequest) (*foghorn_control.RetrieveDVRChapterResponse, error)
 	ListDVRChapters(context.Context, *foghorn_control.ListDVRChaptersRequest) (*foghorn_control.ListDVRChaptersResponse, error)
+	// FindClipChapterCoverage reports the chapter this cell's CreateClip would
+	// cut a wall-clock range from, with the gap-free part of the range it holds.
+	// Service authentication only: Commodore calls it on each DVR origin cell of
+	// a stream whose ingest lease has expired to choose where a historical clip
+	// is created.
+	FindClipChapterCoverage(context.Context, *FindClipChapterCoverageRequest) (*FindClipChapterCoverageResponse, error)
 	// OverrideArtifactRetention pushes a per-asset retention horizon into
 	// foghorn.artifacts so the existing RetentionJob picks up the new value
 	// on its next tick. Called by Commodore.UpdateAssetRetention /
@@ -821,6 +844,9 @@ func (UnimplementedDVRControlServiceServer) RetrieveDVRChapter(context.Context, 
 }
 func (UnimplementedDVRControlServiceServer) ListDVRChapters(context.Context, *foghorn_control.ListDVRChaptersRequest) (*foghorn_control.ListDVRChaptersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListDVRChapters not implemented")
+}
+func (UnimplementedDVRControlServiceServer) FindClipChapterCoverage(context.Context, *FindClipChapterCoverageRequest) (*FindClipChapterCoverageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method FindClipChapterCoverage not implemented")
 }
 func (UnimplementedDVRControlServiceServer) OverrideArtifactRetention(context.Context, *OverrideArtifactRetentionRequest) (*OverrideArtifactRetentionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method OverrideArtifactRetention not implemented")
@@ -971,6 +997,24 @@ func _DVRControlService_ListDVRChapters_Handler(srv interface{}, ctx context.Con
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(DVRControlServiceServer).ListDVRChapters(ctx, req.(*foghorn_control.ListDVRChaptersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DVRControlService_FindClipChapterCoverage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FindClipChapterCoverageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).FindClipChapterCoverage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_FindClipChapterCoverage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).FindClipChapterCoverage(ctx, req.(*FindClipChapterCoverageRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1253,6 +1297,10 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListDVRChapters",
 			Handler:    _DVRControlService_ListDVRChapters_Handler,
+		},
+		{
+			MethodName: "FindClipChapterCoverage",
+			Handler:    _DVRControlService_FindClipChapterCoverage_Handler,
 		},
 		{
 			MethodName: "OverrideArtifactRetention",

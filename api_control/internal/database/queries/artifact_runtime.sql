@@ -20,6 +20,34 @@ SELECT internal_name, active_ingest_cluster_id, active_ingest_cluster_updated_at
 FROM commodore.streams
 WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL;
 
+-- name: ListClipChapterOriginClusters :many
+-- The origin cells of the stream's recordings whose capture window can hold
+-- the range. A recording without projected capture times stays a candidate.
+SELECT DISTINCT origin_cluster_id::text AS origin_cluster_id
+FROM commodore.dvr_recordings
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid
+  AND stream_id = sqlc.arg(stream_id)::uuid
+  AND COALESCE(origin_cluster_id, '') <> ''
+  AND (started_at IS NULL OR started_at <= sqlc.arg(range_end)::timestamptz)
+  AND (ended_at IS NULL OR ended_at >= sqlc.arg(range_start)::timestamptz)
+ORDER BY origin_cluster_id
+LIMIT sqlc.arg(max_origins)::int;
+
+-- name: ClipChapterRegisteredAtOrigin :one
+-- A chapter qualifies as a clip source only when it is registered under a
+-- recording of this tenant's stream that originates on the queried cell.
+SELECT EXISTS (
+    SELECT 1
+    FROM commodore.dvr_recordings d
+    JOIN commodore.dvr_chapter_playback cp
+      ON cp.tenant_id = d.tenant_id AND cp.dvr_hash = d.dvr_hash
+    WHERE d.tenant_id = sqlc.arg(tenant_id)::uuid
+      AND d.stream_id = sqlc.arg(stream_id)::uuid
+      AND d.dvr_hash = sqlc.arg(dvr_hash)::text
+      AND d.origin_cluster_id = sqlc.arg(origin_cluster_id)::text
+      AND cp.artifact_hash = sqlc.arg(chapter_artifact_hash)::text
+)::boolean AS registered;
+
 -- name: GetClipRegistry :one
 SELECT c.id, c.clip_hash, c.playback_id, c.stream_id::text, c.title, c.description,
        c.start_time, c.duration, c.clip_mode,

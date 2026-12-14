@@ -53,7 +53,7 @@ func TestListDVRChapterOverlaps_ServedVersionsAndTheirHoles_RealPG(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].PlaybackArtifactHash != "ov-closed-pb" {
+	if len(rows) != 1 || rows[0].PlaybackArtifactHash != "ov-closed-pb" || rows[0].DvrArtifactHash != "ov-dvr" {
 		t.Fatalf("overlaps = %+v, want only the closed chapter whose previous version serves", rows)
 	}
 	if got := rows[0]; len(got.LackingStarts) != 1 || got.LackingStarts[0] != 30000 || got.LackingEnds[0] != 36000 {

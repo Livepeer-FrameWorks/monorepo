@@ -623,7 +623,8 @@ type Querier interface {
 	// finalizing is left out: its row describes the attempt in flight, not the
 	// served version, and that version is replaced when the attempt completes.
 	// Each row carries the media ranges inside the overlap that the served version
-	// lacks: segments the dispatch left out or recorded after it.
+	// lacks: segments the dispatch left out or recorded after it, and the parent
+	// DVR the chapter belongs to.
 	ListDVRChapterOverlaps(ctx context.Context, arg ListDVRChapterOverlapsParams) ([]ListDVRChapterOverlapsRow, error)
 	ListDVRChaptersForArtifact(ctx context.Context, arg ListDVRChaptersForArtifactParams) ([]ListDVRChaptersForArtifactRow, error)
 	ListDVRChaptersNeedingFinalization(ctx context.Context, arg ListDVRChaptersNeedingFinalizationParams) ([]ListDVRChaptersNeedingFinalizationRow, error)

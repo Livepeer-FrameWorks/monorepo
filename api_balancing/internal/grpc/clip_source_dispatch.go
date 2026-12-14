@@ -556,12 +556,13 @@ func (s *FoghornGRPCServer) findRecordingDVR(ctx context.Context, tenantID, stre
 
 // chapterOverlap is the chapter a clip can be cut from: its playback
 // artifact, the gap-free interval of the clip range its served version holds,
-// and its recorded media start.
+// its recorded media start, and its parent DVR.
 type chapterOverlap struct {
 	PlaybackArtifactHash string
 	OverlapStart         int64
 	OverlapEnd           int64
 	MediaStartMs         int64
+	DVRArtifactHash      string
 }
 
 // chapterArtifactBestOverlap returns the playable chapter of the given stream
@@ -595,7 +596,10 @@ func (s *FoghornGRPCServer) chapterArtifactBestOverlap(ctx context.Context, tena
 		}
 		start, end := longestRunWithout(row.OverlapStart, row.OverlapEnd, row.LackingStarts, row.LackingEnds)
 		if end-start > best.OverlapEnd-best.OverlapStart {
-			best = chapterOverlap{PlaybackArtifactHash: row.PlaybackArtifactHash, OverlapStart: start, OverlapEnd: end, MediaStartMs: row.MediaStartMs}
+			best = chapterOverlap{
+				PlaybackArtifactHash: row.PlaybackArtifactHash, OverlapStart: start, OverlapEnd: end,
+				MediaStartMs: row.MediaStartMs, DVRArtifactHash: row.DvrArtifactHash,
+			}
 		}
 	}
 	return best, nil

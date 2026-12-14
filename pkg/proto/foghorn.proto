@@ -61,6 +61,13 @@ service DVRControlService {
   rpc RetrieveDVRChapter(foghorn_control.RetrieveDVRChapterRequest) returns (foghorn_control.RetrieveDVRChapterResponse);
   rpc ListDVRChapters(foghorn_control.ListDVRChaptersRequest) returns (foghorn_control.ListDVRChaptersResponse);
 
+  // FindClipChapterCoverage reports the chapter this cell's CreateClip would
+  // cut a wall-clock range from, with the gap-free part of the range it holds.
+  // Service authentication only: Commodore calls it on each DVR origin cell of
+  // a stream whose ingest lease has expired to choose where a historical clip
+  // is created.
+  rpc FindClipChapterCoverage(FindClipChapterCoverageRequest) returns (FindClipChapterCoverageResponse);
+
   // OverrideArtifactRetention pushes a per-asset retention horizon into
   // foghorn.artifacts so the existing RetentionJob picks up the new value
   // on its next tick. Called by Commodore.UpdateAssetRetention /
@@ -747,6 +754,21 @@ message InvalidatePlaybackAuthResponse {
 // customer adjusts retention on a finalized DVR / clip / VOD. Active
 // artifacts are rejected (retention applies post-finalize only).
 //
+message FindClipChapterCoverageRequest {
+  string tenant_id = 1;
+  string stream_internal_name = 2;
+  int64 range_start_ms = 3; // Unix ms, inclusive
+  int64 range_end_ms = 4;   // Unix ms, exclusive
+}
+
+// Empty playback_artifact_hash means no playable chapter overlaps the range.
+message FindClipChapterCoverageResponse {
+  string playback_artifact_hash = 1;
+  string dvr_artifact_hash = 2;  // parent DVR of the chapter
+  int64 covered_start_ms = 3;    // gap-free part of the range the served version holds
+  int64 covered_end_ms = 4;
+}
+
 message OverrideArtifactRetentionRequest {
   string tenant_id = 1;
   string dvr_hash = 2;       // dvr_hash | clip_hash | vod_hash; matched against foghorn.artifacts.artifact_hash

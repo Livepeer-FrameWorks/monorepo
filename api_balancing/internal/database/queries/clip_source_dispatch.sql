@@ -38,13 +38,15 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
 -- finalizing is left out: its row describes the attempt in flight, not the
 -- served version, and that version is replaced when the attempt completes.
 -- Each row carries the media ranges inside the overlap that the served version
--- lacks: segments the dispatch left out or recorded after it.
+-- lacks: segments the dispatch left out or recorded after it, and the parent
+-- DVR the chapter belongs to.
 SELECT COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
        GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), sqlc.arg(clip_start_ms)::bigint)::bigint AS overlap_start,
        LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), sqlc.arg(clip_end_ms)::bigint)::bigint AS overlap_end,
        COALESCE(c.actual_media_start_ms, 0)::bigint AS media_start_ms,
        COALESCE(l.starts, '{}')::bigint[] AS lacking_starts,
-       COALESCE(l.ends, '{}')::bigint[] AS lacking_ends
+       COALESCE(l.ends, '{}')::bigint[] AS lacking_ends,
+       a.artifact_hash AS dvr_artifact_hash
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts a ON a.artifact_hash = c.artifact_hash
 LEFT JOIN LATERAL (

@@ -361,6 +361,14 @@ func (c *GRPCClient) ListDVRChapters(ctx context.Context, req *foghorncontrolpb.
 	return resp, trailers, err
 }
 
+// FindClipChapterCoverage asks one cell which of its chapters a clip of the
+// range would be cut from.
+func (c *GRPCClient) FindClipChapterCoverage(ctx context.Context, req *foghornpb.FindClipChapterCoverageRequest) (*foghornpb.FindClipChapterCoverageResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.FindClipChapterCoverage(ctx, req)
+}
+
 // DiagnoseDVR reads one recording's lifecycle, segment ledger, and chapter
 // finalization state. Foghorn admits only a platform-operator JWT, so callers
 // pass a context built with WithOperatorBearer.

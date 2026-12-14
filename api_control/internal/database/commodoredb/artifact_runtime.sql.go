@@ -8,6 +8,7 @@ package commodoredb
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 const artifactIdentifierExists = `-- name: ArtifactIdentifierExists :one
@@ -31,6 +32,43 @@ func (q *Queries) ArtifactIdentifierExists(ctx context.Context, internalName str
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const clipChapterRegisteredAtOrigin = `-- name: ClipChapterRegisteredAtOrigin :one
+SELECT EXISTS (
+    SELECT 1
+    FROM commodore.dvr_recordings d
+    JOIN commodore.dvr_chapter_playback cp
+      ON cp.tenant_id = d.tenant_id AND cp.dvr_hash = d.dvr_hash
+    WHERE d.tenant_id = $1::uuid
+      AND d.stream_id = $2::uuid
+      AND d.dvr_hash = $3::text
+      AND d.origin_cluster_id = $4::text
+      AND cp.artifact_hash = $5::text
+)::boolean AS registered
+`
+
+type ClipChapterRegisteredAtOriginParams struct {
+	TenantID            string `db:"tenant_id" json:"tenant_id"`
+	StreamID            string `db:"stream_id" json:"stream_id"`
+	DvrHash             string `db:"dvr_hash" json:"dvr_hash"`
+	OriginClusterID     string `db:"origin_cluster_id" json:"origin_cluster_id"`
+	ChapterArtifactHash string `db:"chapter_artifact_hash" json:"chapter_artifact_hash"`
+}
+
+// A chapter qualifies as a clip source only when it is registered under a
+// recording of this tenant's stream that originates on the queried cell.
+func (q *Queries) ClipChapterRegisteredAtOrigin(ctx context.Context, arg ClipChapterRegisteredAtOriginParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, clipChapterRegisteredAtOrigin,
+		arg.TenantID,
+		arg.StreamID,
+		arg.DvrHash,
+		arg.OriginClusterID,
+		arg.ChapterArtifactHash,
+	)
+	var registered bool
+	err := row.Scan(&registered)
+	return registered, err
 }
 
 const getClipDeletionRoute = `-- name: GetClipDeletionRoute :one
@@ -221,6 +259,57 @@ func (q *Queries) GetStreamDisplayMetadata(ctx context.Context, arg GetStreamDis
 	var i GetStreamDisplayMetadataRow
 	err := row.Scan(&i.Title, &i.Description)
 	return i, err
+}
+
+const listClipChapterOriginClusters = `-- name: ListClipChapterOriginClusters :many
+SELECT DISTINCT origin_cluster_id::text AS origin_cluster_id
+FROM commodore.dvr_recordings
+WHERE tenant_id = $1::uuid
+  AND stream_id = $2::uuid
+  AND COALESCE(origin_cluster_id, '') <> ''
+  AND (started_at IS NULL OR started_at <= $3::timestamptz)
+  AND (ended_at IS NULL OR ended_at >= $4::timestamptz)
+ORDER BY origin_cluster_id
+LIMIT $5::int
+`
+
+type ListClipChapterOriginClustersParams struct {
+	TenantID   string    `db:"tenant_id" json:"tenant_id"`
+	StreamID   string    `db:"stream_id" json:"stream_id"`
+	RangeEnd   time.Time `db:"range_end" json:"range_end"`
+	RangeStart time.Time `db:"range_start" json:"range_start"`
+	MaxOrigins int32     `db:"max_origins" json:"max_origins"`
+}
+
+// The origin cells of the stream's recordings whose capture window can hold
+// the range. A recording without projected capture times stays a candidate.
+func (q *Queries) ListClipChapterOriginClusters(ctx context.Context, arg ListClipChapterOriginClustersParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listClipChapterOriginClusters,
+		arg.TenantID,
+		arg.StreamID,
+		arg.RangeEnd,
+		arg.RangeStart,
+		arg.MaxOrigins,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var origin_cluster_id string
+		if err := rows.Scan(&origin_cluster_id); err != nil {
+			return nil, err
+		}
+		items = append(items, origin_cluster_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const normalizeArtifactPlaybackID = `-- name: NormalizeArtifactPlaybackID :one

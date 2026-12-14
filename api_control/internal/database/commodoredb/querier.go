@@ -98,6 +98,9 @@ type Querier interface {
 	ClearArtifactCatalogTombstone(ctx context.Context, arg ClearArtifactCatalogTombstoneParams) error
 	ClearArtifactCreationCommandAck(ctx context.Context, arg ClearArtifactCreationCommandAckParams) error
 	ClearManagedStreamActiveCluster(ctx context.Context, arg ClearManagedStreamActiveClusterParams) (int64, error)
+	// A chapter qualifies as a clip source only when it is registered under a
+	// recording of this tenant's stream that originates on the queried cell.
+	ClipChapterRegisteredAtOrigin(ctx context.Context, arg ClipChapterRegisteredAtOriginParams) (bool, error)
 	CloseTenantAccount(ctx context.Context, arg CloseTenantAccountParams) error
 	CompleteAccountEmail(ctx context.Context, arg CompleteAccountEmailParams) error
 	CompleteInvalidation(ctx context.Context, id string) error
@@ -450,6 +453,9 @@ type Querier interface {
 	ListBlocklistEntries(ctx context.Context, arg ListBlocklistEntriesParams) ([]ListBlocklistEntriesRow, error)
 	ListBootstrapMistNativeStreams(ctx context.Context, tenantID string) ([]ListBootstrapMistNativeStreamsRow, error)
 	ListChapterParentRecordings(ctx context.Context, arg ListChapterParentRecordingsParams) ([]ListChapterParentRecordingsRow, error)
+	// The origin cells of the stream's recordings whose capture window can hold
+	// the range. A recording without projected capture times stays a candidate.
+	ListClipChapterOriginClusters(ctx context.Context, arg ListClipChapterOriginClustersParams) ([]string, error)
 	// A consumed code is terminal even if its original expiry has not passed.
 	ListConsumedAuthorizationCodeKeys(ctx context.Context, batchSize int32) ([]ListConsumedAuthorizationCodeKeysRow, error)
 	ListConsumedWalletChallengeKeys(ctx context.Context, batchSize int32) ([]string, error)

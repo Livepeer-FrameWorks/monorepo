@@ -293,7 +293,7 @@ func expectActiveDVR(mock sqlmock.Sqlmock, startedAtMs, windowSec, lowerBound, e
 		WillReturnRows(segRows)
 }
 
-var chapterOverlapColumns = []string{"playback_artifact_hash", "ov_start", "ov_end", "media_start_ms", "lacking_starts", "lacking_ends"}
+var chapterOverlapColumns = []string{"playback_artifact_hash", "ov_start", "ov_end", "media_start_ms", "lacking_starts", "lacking_ends", "dvr_artifact_hash"}
 
 // expectChapter mocks chapterArtifactBestOverlap. Pass hash=="" for no match.
 func expectChapter(mock sqlmock.Sqlmock, reqStart, reqEnd int64, hash string, ovStart, ovEnd int64) {
@@ -305,7 +305,7 @@ func expectChapter(mock sqlmock.Sqlmock, reqStart, reqEnd int64, hash string, ov
 func expectChapterWithMediaStart(mock sqlmock.Sqlmock, reqStart, reqEnd int64, hash string, ovStart, ovEnd, mediaStartMs int64) {
 	rows := sqlmock.NewRows(chapterOverlapColumns)
 	if hash != "" {
-		rows.AddRow(hash, ovStart, ovEnd, mediaStartMs, "{}", "{}")
+		rows.AddRow(hash, ovStart, ovEnd, mediaStartMs, "{}", "{}", "dvr-h")
 	}
 	mock.ExpectQuery(`SELECT COALESCE\(c.playback_artifact_hash, ''\)`).
 		WithArgs(reqStart, reqEnd, "stream-1", testTenantID).

@@ -242,6 +242,28 @@ Gateway -> Commodore.CreateClip(tenant_id, stream_id, timing)
         +-- 7. Processing result finalizes foghorn artifact state
 ```
 
+Each cell keeps its own chapter ledger, and Foghorn cuts a clip only from its
+own ledger, so Commodore picks the cell before step 2:
+
+- While the stream's ingest lease is fresh, the ingest cell.
+- Once it has expired, a range given in Unix time (absolute, duration from
+  `start_unix`) goes to the cell whose recording holds it. Commodore lists the
+  origin cells of the stream's recordings whose capture window can hold the
+  range (`ListClipChapterOriginClusters`). When any lies outside the tenant's
+  default cell, it asks each cell the tenant is entitled to which chapter its
+  CreateClip would cut the range from (`DVRControlService.FindClipChapterCoverage`,
+  service authentication only, the same `ListDVRChapterOverlaps` selection
+  the clip source dispatch uses). A cell qualifies when that chapter holds the
+  whole range without a gap and is registered in `commodore.dvr_chapter_playback`
+  under one of the stream's recordings originating on that cell. Exactly one
+  qualifying cell receives the create. None leaves the tenant route, whose
+  Foghorn applies its own best-effort coverage. Two qualifying cells, an
+  unreachable entitled cell, or a cell without the lookup fail the request
+  before a creation intent exists.
+- Any other request, the tenant route.
+
+The caller's `cluster_id` never chooses the cell.
+
 ### ResolveViewerEndpoint Flow
 
 ```

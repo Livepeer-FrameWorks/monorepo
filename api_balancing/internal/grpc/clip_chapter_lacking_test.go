@@ -14,8 +14,8 @@ import (
 func TestChapterArtifactBestOverlap_SubtractsSegmentsTheVersionLacks(t *testing.T) {
 	srv, mock := newDispatchServer(t)
 	rows := sqlmock.NewRows(chapterOverlapColumns).
-		AddRow("chap-gap", int64(0), int64(60000), int64(0), "{10000,25000}", "{25000,40000}").
-		AddRow("chap-whole", int64(30000), int64(60000), int64(30000), "{}", "{}")
+		AddRow("chap-gap", int64(0), int64(60000), int64(0), "{10000,25000}", "{25000,40000}", "dvr-gap").
+		AddRow("chap-whole", int64(30000), int64(60000), int64(30000), "{}", "{}", "dvr-whole")
 	mock.ExpectQuery(`SELECT COALESCE\(c.playback_artifact_hash, ''\)`).
 		WithArgs(int64(0), int64(60000), "stream-1", testTenantID).
 		WillReturnRows(rows)
@@ -24,7 +24,7 @@ func TestChapterArtifactBestOverlap_SubtractsSegmentsTheVersionLacks(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.PlaybackArtifactHash != "chap-whole" || got.OverlapStart != 30000 || got.OverlapEnd != 60000 {
+	if got.PlaybackArtifactHash != "chap-whole" || got.OverlapStart != 30000 || got.OverlapEnd != 60000 || got.DVRArtifactHash != "dvr-whole" {
 		t.Fatalf("best = %+v, want chap-whole [30000,60000): chap-gap holds only [40000,60000)", got)
 	}
 }
