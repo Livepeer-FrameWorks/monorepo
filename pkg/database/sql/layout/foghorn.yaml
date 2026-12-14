@@ -21,6 +21,7 @@ colocated_tables:
   - foghorn.media_authority_restore_fence
   - foghorn.tenant_authority_projection
   - foghorn.tenant_authority_grants
+  - foghorn.tenant_trust_levels
   - foghorn.control_replicas
   - foghorn.vod_original_retention_activation
   - foghorn.placement_membership_snapshot
