@@ -13,22 +13,6 @@ import (
 	"github.com/lib/pq"
 )
 
-const latestRecordingNode = `-- name: LatestRecordingNode :one
-SELECT COALESCE(node_id, '')::text AS node_id
-FROM foghorn.artifact_nodes
-WHERE artifact_hash = $1
-  AND is_orphaned = false
-ORDER BY last_seen_at DESC NULLS LAST
-LIMIT 1
-`
-
-func (q *Queries) LatestRecordingNode(ctx context.Context, artifactHash string) (string, error) {
-	row := q.db.QueryRowContext(ctx, latestRecordingNode, artifactHash)
-	var node_id string
-	err := row.Scan(&node_id)
-	return node_id, err
-}
-
 const listFinalizedChaptersMissingDTSH = `-- name: ListFinalizedChaptersMissingDTSH :many
 SELECT c.playback_artifact_hash, COALESCE(an.node_id, '')::text AS node_id
 FROM foghorn.dvr_chapters AS c
@@ -89,7 +73,8 @@ SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
        o.actual_media_end_ms AS owner_media_end_ms,
        o.source_max_sequence AS owner_source_max_sequence,
        COALESCE(o.source_omitted_sequences, '{}')::bigint[] AS owner_source_omitted_sequences,
-       o.finalize_started_at AS owner_finalize_started_at
+       o.finalize_started_at AS owner_finalize_started_at,
+       COALESCE(s.node_id, '')::text AS node_id
 FROM foghorn.dvr_segments AS s
 LEFT JOIN LATERAL (
     SELECT c.chapter_id, c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence,
@@ -132,12 +117,14 @@ type ListReclaimableDVRSegmentsRow struct {
 	OwnerSourceMaxSequence      sql.NullInt64 `db:"owner_source_max_sequence" json:"owner_source_max_sequence"`
 	OwnerSourceOmittedSequences []int64       `db:"owner_source_omitted_sequences" json:"owner_source_omitted_sequences"`
 	OwnerFinalizeStartedAt      sql.NullTime  `db:"owner_finalize_started_at" json:"owner_finalize_started_at"`
+	NodeID                      string        `db:"node_id" json:"node_id"`
 }
 
-// The segments overlapping the range in the given statuses, each with whether
-// every chapter it overlaps is frozen or reclaimed and with the chapter that
-// owns it: the one whose range holds its media start. The caller deletes a
-// segment only when that chapter's finalized artifact holds it.
+// The segments overlapping the range in the given statuses, each with the
+// node that holds it (empty for a row recorded before segments carried their
+// node), whether every chapter it overlaps is frozen or reclaimed, and the
+// chapter that owns it: the one whose range holds its media start. The caller
+// deletes a segment only when that chapter's finalized artifact holds it.
 func (q *Queries) ListReclaimableDVRSegments(ctx context.Context, arg ListReclaimableDVRSegmentsParams) ([]ListReclaimableDVRSegmentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReclaimableDVRSegments,
 		arg.ArtifactHash,
@@ -169,6 +156,7 @@ func (q *Queries) ListReclaimableDVRSegments(ctx context.Context, arg ListReclai
 			&i.OwnerSourceMaxSequence,
 			pq.Array(&i.OwnerSourceOmittedSequences),
 			&i.OwnerFinalizeStartedAt,
+			&i.NodeID,
 		); err != nil {
 			return nil, err
 		}

@@ -569,7 +569,6 @@ type Querier interface {
 	// playback artifact stays 'ready'.
 	LatestPlayableDVRChapterID(ctx context.Context, artifactHash string) (sql.NullString, error)
 	LatestPullNodeEnd(ctx context.Context, arg LatestPullNodeEndParams) (int64, error)
-	LatestRecordingNode(ctx context.Context, artifactHash string) (string, error)
 	ListActiveAdmissionPushTargetEffectsForUpdate(ctx context.Context, arg ListActiveAdmissionPushTargetEffectsForUpdateParams) ([]ListActiveAdmissionPushTargetEffectsForUpdateRow, error)
 	ListActiveArtifactNodes(ctx context.Context, artifactHash string) ([]string, error)
 	ListActiveClips(ctx context.Context) ([]ListActiveClipsRow, error)
@@ -746,10 +745,11 @@ type Querier interface {
 	// first. Any node may hold relay caches of them without having reported them,
 	// so their deletes go to every node, not only to artifact_nodes holders.
 	ListRecentlyDeletedRelayCacheableArtifacts(ctx context.Context, deletedAfter time.Time) ([]ListRecentlyDeletedRelayCacheableArtifactsRow, error)
-	// The segments overlapping the range in the given statuses, each with whether
-	// every chapter it overlaps is frozen or reclaimed and with the chapter that
-	// owns it: the one whose range holds its media start. The caller deletes a
-	// segment only when that chapter's finalized artifact holds it.
+	// The segments overlapping the range in the given statuses, each with the
+	// node that holds it (empty for a row recorded before segments carried their
+	// node), whether every chapter it overlaps is frozen or reclaimed, and the
+	// chapter that owns it: the one whose range holds its media start. The caller
+	// deletes a segment only when that chapter's finalized artifact holds it.
 	ListReclaimableDVRSegments(ctx context.Context, arg ListReclaimableDVRSegmentsParams) ([]ListReclaimableDVRSegmentsRow, error)
 	// Recover every expired federated-pointer saga on the short cadence. The
 	// current signed-authority state selects the same guarded fence that ordinary

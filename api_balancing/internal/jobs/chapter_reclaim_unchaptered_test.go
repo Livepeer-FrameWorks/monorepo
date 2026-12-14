@@ -36,7 +36,7 @@ func unchapteredRows(segments ...[5]any) *sqlmock.Rows {
 	rows := sqlmock.NewRows(reclaimCandidateColumns)
 	for _, seg := range segments {
 		rows.AddRow(seg[0], seg[1], seg[2], seg[3], seg[4], time.Unix(0, 0),
-			"uploaded", "", true, "ch-1", "frozen", int64(0), int64(6000), int64(1), "{}", nil)
+			"uploaded", "", true, "ch-1", "frozen", int64(0), int64(6000), int64(1), "{}", nil, "")
 	}
 	return rows
 }

@@ -246,67 +246,55 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 	}
 
 	stepCtx, cancel = step()
-	recordingNode, err := s.readRecordingNode(stepCtx, c.ArtifactHash)
+	recordingNodes, err := s.readRecordingNodes(stepCtx, c.ArtifactHash)
+	cancel()
+	if err != nil {
+		return err
+	}
+	stepCtx, cancel = step()
+	pending, err := s.listSegmentsAwaitingLocalDelete(stepCtx, c.ArtifactHash, c.StartMs, c.EndMs)
 	cancel()
 	if err != nil {
 		return err
 	}
 
-	// Phase A: Helmsman-side local delete. With a live recording node
-	// we send the Helmsman a delete order and let DVRSegmentDropped
-	// transition the ledger row to deleted_local. A recording node that
-	// is offline but still a member of its cluster gets the order when it
-	// returns. One removed from the cluster never returns: we mark the
-	// segments orphan_unreachable Foghorn-side (distinct authority from
-	// deleted_local) so Phase B can still clean up the S3 temp objects. The
-	// segments listed here are ones the chapter artifact holds, so neither
-	// path removes media no artifact has.
-	switch {
-	case recordingNode != "" && nodeAlive(recordingNode):
-		stepCtx, cancel = step()
-		pending, listErr := s.listSegmentsAwaitingLocalDelete(stepCtx, c.ArtifactHash, c.StartMs, c.EndMs)
-		cancel()
-		if listErr != nil {
-			return listErr
-		}
-		if !s.orderLocalDeletes(recordingNode, c, pending) {
-			return nil
-		}
-	case recordingNode != "" && recordingNodeMembership(ctx, recordingNode) != control.NodeMembershipRemoved:
+	// Phase A: Helmsman-side local delete, on the node that holds each
+	// segment. A live holder gets the delete order and its DVRSegmentDropped
+	// moves the row to deleted_local. A holder that is offline but still a
+	// member of its cluster gets the order when it returns. A holder removed
+	// from the cluster never returns: its segments are marked
+	// orphan_unreachable Foghorn-side (distinct authority from deleted_local)
+	// so Phase B can still clean up the S3 temp objects. The segments listed
+	// here are ones the chapter artifact holds, so neither path removes media
+	// no artifact has.
+	plan := s.planLocalDeletes(ctx, recordingNodes, pending)
+	if len(plan.awaiting) > 0 {
 		s.logger.WithFields(logging.Fields{
 			"dvr_hash":       c.ArtifactHash,
 			"chapter_id":     c.ChapterID,
-			"recording_node": recordingNode,
-		}).Debug("Chapter reclaim: recording node offline but still a cluster member; awaiting it")
-		return nil
-	default:
-		// The recording node was removed from its cluster, or no node holds
-		// the recording's files anymore.
+			"awaiting_nodes": plan.awaiting,
+		}).Debug("Chapter reclaim: nodes holding segments are offline but still cluster members; awaiting them")
+	}
+	if len(plan.orphaned) > 0 {
+		s.logger.WithFields(logging.Fields{
+			"dvr_hash":   c.ArtifactHash,
+			"chapter_id": c.ChapterID,
+			"orphaned":   len(plan.orphaned),
+		}).Warn("Chapter reclaim: node holding segments removed from its cluster; marking segments orphan_unreachable")
+	}
+	for _, name := range plan.orphaned {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		stepCtx, cancel = step()
-		pending, listErr := s.listSegmentsAwaitingLocalDelete(stepCtx, c.ArtifactHash, c.StartMs, c.EndMs)
+		upErr := s.markSegmentOrphanUnreachable(stepCtx, c.ArtifactHash, name)
 		cancel()
-		if listErr != nil {
-			return listErr
+		if upErr != nil {
+			s.logger.WithError(upErr).WithField("segment_name", name).Warn("Chapter reclaim: orphan-unreachable ledger update failed")
 		}
-		if len(pending) > 0 {
-			s.logger.WithFields(logging.Fields{
-				"dvr_hash":       c.ArtifactHash,
-				"chapter_id":     c.ChapterID,
-				"recording_node": recordingNode,
-				"orphaned":       len(pending),
-			}).Warn("Chapter reclaim: recording node removed from its cluster; marking segments orphan_unreachable")
-		}
-		for _, seg := range pending {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			stepCtx, cancel = step()
-			upErr := s.markSegmentOrphanUnreachable(stepCtx, c.ArtifactHash, seg.name)
-			cancel()
-			if upErr != nil {
-				s.logger.WithError(upErr).WithField("segment_name", seg.name).Warn("Chapter reclaim: orphan-unreachable ledger update failed")
-			}
-		}
+	}
+	if !s.orderLocalDeletes(c, plan.orders) {
+		return nil
 	}
 
 	// Phase B: delete the S3 recovery objects for segments whose local
@@ -399,35 +387,112 @@ func (s *ChapterReclaimSweep) chapterSourceSettled(ctx context.Context, c contro
 	return true, nil
 }
 
-// orderLocalDeletes sends nodeID the local delete orders for the first
-// chapterReclaimOrderMax pending segments and reports whether every order was
-// sent. pending is ordered oldest media first, so segments a live recording's
-// rolling manifest still lists come last, and a pass that runs before the
-// reports of the previous one land orders the same segments again instead of
-// adding more.
-func (s *ChapterReclaimSweep) orderLocalDeletes(nodeID string, c control.DVRChapterRow, pending []evictableSegment) bool {
-	pending = pending[:min(len(pending), chapterReclaimOrderMax)]
-	for i := 0; i < len(pending); i += chapterReclaimSegmentBatch {
-		batch := pending[i:min(i+chapterReclaimSegmentBatch, len(pending))]
-		names := make([]string, 0, len(batch))
-		for _, seg := range batch {
-			names = append(names, seg.name)
+// localDeletePlan is what one reclaim pass does with the segments still on a
+// node: the delete orders per holding node, the segments whose holder left the
+// cluster, and the offline member nodes whose segments wait for them.
+type localDeletePlan struct {
+	orders   map[string][]string
+	orphaned []string
+	awaiting []string
+}
+
+type holderState int
+
+const (
+	holderLive holderState = iota
+	holderAway
+	holderRemoved
+)
+
+// planLocalDeletes assigns each pending segment to the node that holds it. A
+// segment recorded before segments carried their node may be on any node that
+// held the recording: it is ordered deleted on each live one, waits while one
+// of them is offline but still a member, and is orphaned only when every one
+// was removed or none is known. At most chapterReclaimOrderMax segments are
+// ordered, the oldest first among those whose holders are live, so a pass that
+// runs before the reports of the previous one land orders the same segments
+// again instead of adding more, and a segment waiting on an offline node does
+// not hold back the segments of live ones.
+func (s *ChapterReclaimSweep) planLocalDeletes(ctx context.Context, recordingNodes []string, pending []evictableSegment) localDeletePlan {
+	plan := localDeletePlan{orders: map[string][]string{}}
+	states := map[string]holderState{}
+	stateOf := func(nodeID string) holderState {
+		st, ok := states[nodeID]
+		if !ok {
+			switch {
+			case nodeAlive(nodeID):
+				st = holderLive
+			case recordingNodeMembership(ctx, nodeID) == control.NodeMembershipRemoved:
+				st = holderRemoved
+			default:
+				st = holderAway
+				plan.awaiting = append(plan.awaiting, nodeID)
+			}
+			states[nodeID] = st
 		}
-		req := &ipcpb.ReclaimDVRSegment{
-			RequestId:    fmt.Sprintf("chapter-reclaim-%s-%d", c.ChapterID, i),
-			DvrHash:      c.ArtifactHash,
-			SegmentNames: names,
+		return st
+	}
+	ordered := 0
+	for _, seg := range pending {
+		candidates := []string{seg.nodeID}
+		if seg.nodeID == "" {
+			candidates = recordingNodes
 		}
-		if err := s.sendReclaim(nodeID, req); err != nil {
-			s.logger.WithError(err).WithFields(logging.Fields{
-				"dvr_hash":  c.ArtifactHash,
-				"node_id":   nodeID,
-				"batch_len": len(names),
-			}).Warn("Chapter reclaim: Helmsman send failed; will retry on next tick")
-			return false
+		var live []string
+		away := false
+		for _, nodeID := range candidates {
+			switch stateOf(nodeID) {
+			case holderLive:
+				live = append(live, nodeID)
+			case holderAway:
+				away = true
+			}
+		}
+		switch {
+		case away:
+			continue
+		case len(live) == 0:
+			plan.orphaned = append(plan.orphaned, seg.name)
+		case ordered < chapterReclaimOrderMax:
+			for _, nodeID := range live {
+				plan.orders[nodeID] = append(plan.orders[nodeID], seg.name)
+			}
+			ordered++
 		}
 	}
-	return true
+	return plan
+}
+
+// orderLocalDeletes sends each node its delete orders in batches and reports
+// whether every order was sent.
+func (s *ChapterReclaimSweep) orderLocalDeletes(c control.DVRChapterRow, orders map[string][]string) bool {
+	nodes := make([]string, 0, len(orders))
+	for nodeID := range orders {
+		nodes = append(nodes, nodeID)
+	}
+	slices.Sort(nodes)
+	sent := true
+	for _, nodeID := range nodes {
+		names := orders[nodeID]
+		for i := 0; i < len(names); i += chapterReclaimSegmentBatch {
+			batch := names[i:min(i+chapterReclaimSegmentBatch, len(names))]
+			req := &ipcpb.ReclaimDVRSegment{
+				RequestId:    fmt.Sprintf("chapter-reclaim-%s-%d", c.ChapterID, i),
+				DvrHash:      c.ArtifactHash,
+				SegmentNames: batch,
+			}
+			if err := s.sendReclaim(nodeID, req); err != nil {
+				s.logger.WithError(err).WithFields(logging.Fields{
+					"dvr_hash":  c.ArtifactHash,
+					"node_id":   nodeID,
+					"batch_len": len(batch),
+				}).Warn("Chapter reclaim: Helmsman send failed; will retry on next tick")
+				sent = false
+				break
+			}
+		}
+	}
+	return sent
 }
 
 // deleteRecoveryObjects deletes the segments' S3 recovery objects in
@@ -486,8 +551,9 @@ func (s *ChapterReclaimSweep) deleteRecoveryObjects(ctx context.Context, dvrHash
 }
 
 type evictableSegment struct {
-	name  string
-	s3Key string
+	name   string
+	s3Key  string
+	nodeID string
 }
 
 // listSegmentsAwaitingLocalDelete returns the segments overlapping
@@ -520,7 +586,7 @@ func (s *ChapterReclaimSweep) querySegmentsByStatus(ctx context.Context, dvrHash
 	var out []evictableSegment
 	for _, row := range rows {
 		if reclaimEligible(row) {
-			out = append(out, evictableSegment{name: row.SegmentName, s3Key: row.S3Key})
+			out = append(out, evictableSegment{name: row.SegmentName, s3Key: row.S3Key, nodeID: row.NodeID})
 		}
 	}
 	return out, nil
@@ -614,14 +680,15 @@ func (s *ChapterReclaimSweep) markReclaimedIfRangeComplete(ctx context.Context, 
 // chapterReclaimUnsettledStatuses are the ledger states other than 'reclaimed'.
 var chapterReclaimUnsettledStatuses = []string{"pending", "uploaded", "failed_upload", "deleted_local", "orphan_unreachable", "lost_local"}
 
-// readRecordingNode returns the node hosting the recording's local TS
-// segments, alive or not, or "" when no node holds them.
-func (s *ChapterReclaimSweep) readRecordingNode(ctx context.Context, dvrHash string) (string, error) {
-	nodeID, err := foghorndb.New(s.db).LatestRecordingNode(ctx, dvrHash)
+// readRecordingNodes returns every node that has held the recording's files,
+// alive or not. A segment recorded before segments carried their node may be
+// on any of them.
+func (s *ChapterReclaimSweep) readRecordingNodes(ctx context.Context, dvrHash string) ([]string, error) {
+	nodes, err := foghorndb.New(s.db).ListDVRRecordingNodeIDs(ctx, dvrHash)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+		return nil, err
 	}
-	return nodeID, nil
+	return slices.DeleteFunc(nodes, func(id string) bool { return id == "" }), nil
 }
 
 func nodeAlive(nodeID string) bool {

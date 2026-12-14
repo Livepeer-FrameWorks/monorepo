@@ -18,9 +18,10 @@ import (
 // the list: until Helmsman's reports land, the next pass orders the same
 // segments again instead of adding new ones to the reports outstanding.
 func TestChapterReclaimOrdersABoundedNumberOfLocalDeletes(t *testing.T) {
+	touchAliveNodes(t, "edge")
 	pending := make([]evictableSegment, 1250)
 	for i := range pending {
-		pending[i].name = fmt.Sprintf("seg-%04d.ts", i)
+		pending[i] = evictableSegment{name: fmt.Sprintf("seg-%04d.ts", i), nodeID: "edge"}
 	}
 	var ordered []string
 	s := NewChapterReclaimSweep(ChapterReclaimSweepConfig{Logger: logging.NewLogger()})
@@ -28,7 +29,8 @@ func TestChapterReclaimOrdersABoundedNumberOfLocalDeletes(t *testing.T) {
 		ordered = append(ordered, req.GetSegmentNames()...)
 		return nil
 	}
-	if !s.orderLocalDeletes("edge", control.DVRChapterRow{ChapterID: "ch", ArtifactHash: "dvr"}, pending) {
+	plan := s.planLocalDeletes(context.Background(), []string{"edge"}, pending)
+	if !s.orderLocalDeletes(control.DVRChapterRow{ChapterID: "ch", ArtifactHash: "dvr"}, plan.orders) {
 		t.Fatal("orders were not sent")
 	}
 	if len(ordered) != 500 || ordered[0] != "seg-0000.ts" || ordered[499] != "seg-0499.ts" {

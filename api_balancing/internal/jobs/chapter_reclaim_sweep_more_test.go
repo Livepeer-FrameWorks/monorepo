@@ -5,58 +5,37 @@ import (
 	"database/sql"
 	"testing"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
 
-// TestReadRecordingNode pins the live-node gate: the latest non-orphaned
-// artifact_nodes row only counts if that node is currently alive. A dead node or
-// no row yields "" so the caller's abandon-grace branch takes over — a stale row
-// must never wedge reclaim onto a node that will never ack.
-func TestReadRecordingNode(t *testing.T) {
+// TestReadRecordingNodes lists every node that has held the recording, alive
+// or not: a row recorded before segments carried their node may be on any of
+// them. No row yields none, so such a row is orphaned rather than waited on.
+func TestReadRecordingNodes(t *testing.T) {
 	ctx := context.Background()
 
-	t.Run("no row returns empty", func(t *testing.T) {
+	t.Run("no row returns none", func(t *testing.T) {
 		mockDB, mock, _ := sqlmock.New()
 		defer mockDB.Close()
 		mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("dvr-hash").WillReturnError(sql.ErrNoRows)
 		s := &ChapterReclaimSweep{db: mockDB, logger: logging.NewLogger()}
-		got, err := s.readRecordingNode(ctx, "dvr-hash")
-		if err != nil || got != "" {
-			t.Fatalf("no row must return (\"\", nil), got (%q, %v)", got, err)
+		got, err := s.readRecordingNodes(ctx, "dvr-hash")
+		if err != nil || len(got) != 0 {
+			t.Fatalf("no row must return (none, nil), got (%v, %v)", got, err)
 		}
 	})
 
-	t.Run("row for dead node returns that node", func(t *testing.T) {
-		sm := state.ResetDefaultManagerForTests()
-		defer sm.Shutdown()
-		// State manager has no live nodes -> "dead-node" is not alive.
+	t.Run("every node is returned, alive or not", func(t *testing.T) {
 		mockDB, mock, _ := sqlmock.New()
 		defer mockDB.Close()
 		mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("dvr-hash").
-			WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("dead-node"))
+			WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("dead-node").AddRow("live-node"))
 		s := &ChapterReclaimSweep{db: mockDB, logger: logging.NewLogger()}
-		got, err := s.readRecordingNode(ctx, "dvr-hash")
-		if err != nil || got != "dead-node" {
-			t.Fatalf("an offline recording node is still the one holding the files, got (%q, %v)", got, err)
-		}
-	})
-
-	t.Run("row for live node returns node id", func(t *testing.T) {
-		sm := state.ResetDefaultManagerForTests()
-		defer sm.Shutdown()
-		sm.SetNodeInfo("live-node", "", true, nil, nil, "", "", nil)
-		sm.TouchNode("live-node", true) // recent heartbeat -> AliveNodeIDs includes it
-		mockDB, mock, _ := sqlmock.New()
-		defer mockDB.Close()
-		mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("dvr-hash").
-			WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("live-node"))
-		s := &ChapterReclaimSweep{db: mockDB, logger: logging.NewLogger()}
-		got, err := s.readRecordingNode(ctx, "dvr-hash")
-		if err != nil || got != "live-node" {
-			t.Fatalf("live node must be returned, got (%q, %v)", got, err)
+		got, err := s.readRecordingNodes(ctx, "dvr-hash")
+		if err != nil || len(got) != 2 || got[0] != "dead-node" || got[1] != "live-node" {
+			t.Fatalf("want both nodes, got (%v, %v)", got, err)
 		}
 	})
 }

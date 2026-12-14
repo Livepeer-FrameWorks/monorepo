@@ -13,10 +13,11 @@ WHERE c.state = 'finalized'
 LIMIT 50;
 
 -- name: ListReclaimableDVRSegments :many
--- The segments overlapping the range in the given statuses, each with whether
--- every chapter it overlaps is frozen or reclaimed and with the chapter that
--- owns it: the one whose range holds its media start. The caller deletes a
--- segment only when that chapter's finalized artifact holds it.
+-- The segments overlapping the range in the given statuses, each with the
+-- node that holds it (empty for a row recorded before segments carried their
+-- node), whether every chapter it overlaps is frozen or reclaimed, and the
+-- chapter that owns it: the one whose range holds its media start. The caller
+-- deletes a segment only when that chapter's finalized artifact holds it.
 SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
        s.media_start_ms, s.media_end_ms, s.created_at,
        s.status, COALESCE(s.drop_reason, '')::text AS drop_reason,
@@ -33,7 +34,8 @@ SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
        o.actual_media_end_ms AS owner_media_end_ms,
        o.source_max_sequence AS owner_source_max_sequence,
        COALESCE(o.source_omitted_sequences, '{}')::bigint[] AS owner_source_omitted_sequences,
-       o.finalize_started_at AS owner_finalize_started_at
+       o.finalize_started_at AS owner_finalize_started_at,
+       COALESCE(s.node_id, '')::text AS node_id
 FROM foghorn.dvr_segments AS s
 LEFT JOIN LATERAL (
     SELECT c.chapter_id, c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence,
@@ -64,11 +66,3 @@ SET status = 'orphan_unreachable', deleted_local_at = NOW()
 WHERE artifact_hash = $1
   AND segment_name = $2
   AND status IN ('pending', 'uploaded', 'failed_upload');
-
--- name: LatestRecordingNode :one
-SELECT COALESCE(node_id, '')::text AS node_id
-FROM foghorn.artifact_nodes
-WHERE artifact_hash = $1
-  AND is_orphaned = false
-ORDER BY last_seen_at DESC NULLS LAST
-LIMIT 1;

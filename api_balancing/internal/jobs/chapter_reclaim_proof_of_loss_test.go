@@ -29,7 +29,7 @@ func omittedChapterRows(segments ...reclaimSegment) *sqlmock.Rows {
 	for _, seg := range segments {
 		start := seg.sequence * 3000
 		rows.AddRow(seg.name, "dvr/"+seg.name, seg.sequence, start, start+3000, time.Unix(0, 0),
-			seg.status, seg.dropReason, true, "ch-1", "frozen", int64(0), int64(9000), int64(2), "{1}", nil)
+			seg.status, seg.dropReason, true, "ch-1", "frozen", int64(0), int64(9000), int64(2), "{1}", nil, "")
 	}
 	return rows
 }
@@ -133,6 +133,13 @@ func TestChapterReclaim_OfflineMemberNodeWaits(t *testing.T) {
 	mock.ExpectExec(`UPDATE foghorn.dvr_chapters SET reclaim_started_at = NOW\(\)`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("dvr-1").
 		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("node-1"))
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).
+		WithArgs("dvr-1", int64(9000), int64(0), statusSetArg{want: []string{"uploaded", "pending", "failed_upload"}}).
+		WillReturnRows(omittedChapterRows(reclaimSegment{"in-0.ts", "uploaded", "", 0}))
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).
+		WithArgs("dvr-1", int64(9000), int64(0), statusSetArg{want: []string{"deleted_local", "orphan_unreachable", "lost_local"}}).
+		WillReturnRows(omittedChapterRows())
+	mock.ExpectQuery(`LEFT JOIN LATERAL`).WillReturnRows(omittedChapterRows(reclaimSegment{"in-0.ts", "uploaded", "", 0}))
 
 	if err := s.reclaimChapter(context.Background(), c); err != nil {
 		t.Fatal(err)

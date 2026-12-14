@@ -33,7 +33,7 @@ var reclaimCandidateColumns = []string{
 	"segment_name", "s3_key", "sequence", "media_start_ms", "media_end_ms", "created_at",
 	"status", "drop_reason",
 	"overlapping_chapters_done", "owner_chapter_id", "owner_state", "owner_media_start_ms", "owner_media_end_ms",
-	"owner_source_max_sequence", "owner_source_omitted_sequences", "owner_finalize_started_at",
+	"owner_source_max_sequence", "owner_source_omitted_sequences", "owner_finalize_started_at", "node_id",
 }
 
 // reclaimCandidates returns ListReclaimableDVRSegments rows for the named
@@ -43,7 +43,7 @@ func reclaimCandidates(nameKeyPairs ...string) *sqlmock.Rows {
 	for i := 0; i+1 < len(nameKeyPairs); i += 2 {
 		start := int64(i/2) * 2000
 		rows.AddRow(nameKeyPairs[i], nameKeyPairs[i+1], int64(i/2), start, start+2000, time.Unix(0, 0),
-			"uploaded", "", true, "chap-1", "frozen", int64(0), int64(1)<<50, int64(1)<<40, "{}", nil)
+			"uploaded", "", true, "chap-1", "frozen", int64(0), int64(1)<<50, int64(1)<<40, "{}", nil, "")
 	}
 	return rows
 }
