@@ -508,10 +508,11 @@ func runPreRenewalClaimsHonoured(t *testing.T, db *sql.DB) {
 	preRenewalClaim("6 minutes")
 	claim := claimOne(t, store, lease, 1)[0]
 
-	// A pre-renewal replica re-claims the row after the renewed claim lapsed:
-	// the row keeps that claim's past lease end and gets a fresh claimed_at.
+	// A pre-renewal replica re-claims the row only after the renewed claim's
+	// lease ran out, so the row keeps that earlier lease end and gets a later
+	// claimed_at.
 	if _, err := db.ExecContext(ctx, `UPDATE lookout.notification_outbox
-		SET leased_until = NOW() - INTERVAL '10 seconds' WHERE delivered_at IS NULL AND failed_at IS NULL`); err != nil {
+		SET leased_until = NOW() - INTERVAL '2 minutes' WHERE delivered_at IS NULL AND failed_at IS NULL`); err != nil {
 		t.Fatal(err)
 	}
 	preRenewalClaim("90 seconds")
