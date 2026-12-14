@@ -73,7 +73,7 @@ describe("verify page panel", () => {
   });
 
   it("confirms verification with what it turned on", () => {
-    render(Panel, { verification: { verified: true, method: "card" }, onAddCard: vi.fn() });
+    render(Panel, { verification: { verified: true }, onAddCard: vi.fn() });
     expect(screen.getByTestId("verification-success").textContent).toContain(
       "You're verified. Public playback, restreaming and the full free tier are on."
     );
