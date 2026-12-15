@@ -6,12 +6,20 @@ usage() {
 Usage: scripts/remote-dev.sh <doctor|sync|run|submit|attach|status|cancel|storage|shell|path|ssh-config> [slot] [command...]
 
 Jobs:
-  run <slot> [--] <command...>     submit, then attach; exits with the job's exit code
-  submit <slot> [--] <command...>  start a job on the host and print its id
+  run <slot> [options] [--] <command...>     submit, then attach; exits with the job's exit code
+  submit <slot> [options] [--] <command...>  queue a job on the host and print its id
   attach <job>                     stream a job's output (from the start) until it ends
   status [job]                     your recent jobs, or one job's events and last output
-  cancel <job>                     stop a job; its command's own teardown runs
+  cancel <job>                     stop a job, queued or running; its command's own teardown runs
+  queue                            running jobs, slots held outside the queue, waiting jobs and ETAs
   A job runs detached on the host: a dropped SSH connection never stops it.
+  Options:
+    --class gate|stack|job|short   what the job needs (default: gate for verify-prepush,
+                                   verify-schema-migrations, make test and make verify; stack for
+                                   verify-stack and scripts/stack/; job otherwise). gate, stack and
+                                   job take a lane; one gate at a time; stacks and gates never
+                                   overlap; short jobs share the host beside them.
+    --max-wait SECONDS             give up with exit 75 when not admitted in time (default: wait)
 
 Environment:
   FRAMEWORKS_GITOPS_DIR  GitOps checkout (default: sibling ../gitops)
@@ -215,7 +223,18 @@ case "$action" in
   run|submit)
     resolve_slot "${1:-}"
     shift || true
-    [[ ${1:-} != -- ]] || shift
+    job_class=auto
+    max_wait=0
+    while (( $# )); do
+      case $1 in
+        --class) job_class=${2:-}; shift 2 || die "--class needs a value" ;;
+        --max-wait) max_wait=${2:-}; shift 2 || die "--max-wait needs a value" ;;
+        --) shift; break ;;
+        *) break ;;
+      esac
+    done
+    [[ $job_class =~ ^(auto|gate|stack|job|short)$ ]] || die "--class must be gate, stack, job or short"
+    [[ $max_wait =~ ^[0-9]{1,7}$ ]] || die "--max-wait must be a number of seconds"
     [[ $# -gt 0 ]] || die "$action requires a command"
     minimum_free_gb=${REMOTE_DEV_MIN_FREE_GB:-48}
     [[ $minimum_free_gb =~ ^[1-9][0-9]{0,3}$ ]] || die "REMOTE_DEV_MIN_FREE_GB must be a positive integer below 10000"
@@ -228,7 +247,7 @@ $(remote_environment)
 [[ -f scripts/remote-dev-jobs.sh ]] || { printf '%s\\n' 'remote-dev: this slot predates durable jobs; run scripts/remote-dev.sh sync $slot first' >&2; exit 2; }
 export REMOTE_DEV_BASE=/srv/frameworks-dev REMOTE_DEV_MEMINFO=/proc/meminfo REMOTE_DEV_MIN_FREE_GB=$minimum_free_gb
 export REMOTE_DEV_JOB_TMP=$(printf '%q' "/srv/frameworks-dev/cache/$remote_user/job-tmp")
-exec bash scripts/remote-dev-jobs.sh submit $(printf '%q' "$slot") job 0 -- $quoted_command
+exec bash scripts/remote-dev-jobs.sh submit $(printf '%q' "$slot") $job_class $max_wait -- $quoted_command
 EOF
 )
     # shellcheck disable=SC2029
@@ -252,6 +271,9 @@ EOF
   cancel)
     [[ $# == 1 ]] || die "cancel requires a job id"
     host_jobs cancel "$1"
+    ;;
+  queue)
+    host_jobs queue
     ;;
   storage)
     resolve_slot "${1:-}"

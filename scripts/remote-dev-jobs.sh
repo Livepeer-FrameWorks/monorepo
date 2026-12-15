@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Durable remote-dev jobs on the remote-dev host.
 #
-#   submit <slot> <class> <max-wait-seconds> -- <command...>   (run inside the slot checkout)
+#   submit <slot> <auto|gate|stack|job|short> <max-wait-seconds> -- <command...>
+#                                     (run inside the slot checkout; 0 waits without limit)
 #   attach <job> [byte-offset]
 #   exitcode <job>
 #   status [job]
 #   cancel <job>
+#   queue
 #
 # A job is a directory under $REMOTE_DEV_BASE/cache/jobs/<user>/<job>:
 #   meta         submission facts (shell-quoted assignments)
@@ -14,13 +16,15 @@
 #   events.log   append-only: submitted, admitted, ended rc=N, cancel requests
 #   output.log   append-only command output; every attempt starts with a header
 #   supervisor   "<pid> <process start time> <boot id>" of the supervising process
-#   state        preflight | queued | running
+#   state        preflight | queued: <position and reason> | running in lane <a|b>
 #   exit         the exit code, written last
 #
 # The supervisor runs in its own session with SIGHUP ignored, so a dropped SSH
 # connection ends only the attach that was watching it. Stopping a job is an
 # explicit cancel, which reaches the command's own teardown through TERM.
 set -uo pipefail
+# The queue and job directories are shared by every developer account.
+umask 0002
 
 base=${REMOTE_DEV_BASE:-/srv/frameworks-dev}
 meminfo=${REMOTE_DEV_MEMINFO:-/proc/meminfo}
@@ -109,6 +113,8 @@ launch_supervisor() {
 cmd_submit() {
   local slot=$1 class=$2 max_wait=$3 id commit
   shift 3
+  [[ $class =~ ^(auto|gate|stack|job|short)$ ]] || fail "unknown job class: $class (gate, stack, job or short)" 2
+  [[ $max_wait =~ ^[0-9]{1,7}$ ]] || fail "invalid maximum wait: $max_wait" 2
   [[ ${1:-} == -- ]] && shift
   (($#)) || fail "submit requires a command"
   mkdir -p "$jobs_root/$user_name" || fail "cannot create $jobs_root/$user_name"
@@ -134,63 +140,322 @@ cmd_submit() {
   printf '%s\n' "$id"
 }
 
-# Admits the job into one of the three heavy-job slots or exits 75. The
-# admission lock serializes the disk and memory checks of concurrent starts.
-admit() {
-  exec {admission_fd}>"$base/cache/.admission.lock"
-  flock "$admission_fd"
+# ---------------------------------------------------------------------------
+# Admission queue
+#
+# One FIFO queue admits every job. A ticket waits in $queue_dir/tickets, named
+# by its sequence number; its supervisor polls every two seconds on the host,
+# so no SSH session waits and nothing waits on a lock without a timeout.
+#
+# Classes say what a job needs:
+#   gate   a whole lane; one gate at a time (prepush, full make test, schema
+#          migrations: their database fixtures exhausted host memory together)
+#   stack  a whole lane; never beside a gate (stack edges sized their capacity
+#          from host-wide CPU, so a gate's load refused their placements)
+#   job    a whole lane (the default for anything not recognized below)
+#   short  no lane of its own (one package's tests, a single scenario, a build)
+# The head ticket is admitted first. A short ticket may pass a head that waits
+# for a lane or an exclusion rule, never one that waits for memory or disk.
+#
+# Lane A holds .heavy-1.lock and lane B .heavy-2.lock exclusively; short jobs
+# share .heavy-3.lock. Scripts that still take those locks directly see the
+# queue's jobs as occupied slots, and the queue sees theirs.
+# ---------------------------------------------------------------------------
+queue_dir=$base/cache/queue
+queue_poll_seconds=${REMOTE_DEV_QUEUE_POLL_SECONDS:-2}
+
+queue_lock() {
+  mkdir -p "$queue_dir/tickets" "$queue_dir/running"
+  exec {queue_fd}>"$queue_dir/.lock"
+  flock -w 10 "$queue_fd"
+}
+
+queue_unlock() {
+  exec {queue_fd}>&-
+}
+
+record_alive() {
+  local pid start boot current_boot
+  read -r pid start boot || return 1
+  read -r current_boot </proc/sys/kernel/random/boot_id || return 1
+  [[ $boot == "$current_boot" && $(process_start "$pid") == "$start" ]]
+}
+
+# Tickets and running records hold "<pid> <start> <boot>" on their first line;
+# one whose supervisor no longer exists is dropped.
+prune_queue() {
+  local file
+  for file in "$queue_dir"/tickets/* "$queue_dir"/running/*; do
+    [[ -f $file ]] || continue
+    record_alive <"$file" || rm -f -- "$file"
+  done
+}
+
+# Field <n> (1-based) of the second line of a record: "<job dir> <class> <lane> <since>".
+record_field() {
+  sed -n 2p "$1" | awk -v n="$2" '{print $n}'
+}
+
+classify() {
+  local command=" $* "
+  case $command in
+    *verify-stack* | *scripts/stack/*) echo stack ;;
+    *verify-prepush* | *verify-schema-migrations* | *" make test "* | *" make verify "*) echo gate ;;
+    *) echo job ;;
+  esac
+}
+
+# Prints the pid and command of whoever holds a lock file, from /proc/locks.
+# Prints the oldest process that has a lock file open: a lock taken through
+# bash's flock on a file descriptor outlives the flock process /proc/locks
+# names. Other accounts' descriptors are not visible; /proc/locks names those.
+lock_holder() {
+  local path inode pid='' candidate
+  path=$(readlink -f "$1")
+  pid=$(for candidate in $(find /proc/[0-9]*/fd -maxdepth 1 -lname "$path" 2>/dev/null | cut -d/ -f3 | sort -u); do
+    printf '%s %s\n' "$(process_start "$candidate")" "$candidate"
+  done | sort -n | awk 'NF == 2 {print $2; exit}')
+  if [[ -z $pid ]]; then
+    inode=$(stat -c %i "$1" 2>/dev/null) || return 0
+    pid=$(awk -v inode="$inode" '$2 != "->" {split($6, id, ":"); if (id[3] == inode) {print $5; exit}}' /proc/locks 2>/dev/null)
+  fi
+  if [[ -z $pid ]]; then
+    printf 'an unknown process'
+    return 0
+  fi
+  printf 'pid %s (%s)' "$pid" "$( (tr '\0' ' ' <"/proc/$pid/cmdline") 2>/dev/null | cut -c1-80)"
+}
+
+lock_free() {
+  local fd
+  exec {fd}>"$1"
+  if flock -n "$fd"; then
+    exec {fd}>&-
+    return 0
+  fi
+  exec {fd}>&-
+  return 1
+}
+
+remove_orphan_containers() {
   # Containers of a job runner that no longer exists keep their memory until
   # removed (scripts/remote-dev-job.sh labels them with boot, pid and start time).
-  if command -v docker >/dev/null 2>&1 && read -r boot_id </proc/sys/kernel/random/boot_id; then
-    while read -r container owner; do
-      IFS=/ read -r owner_boot owner_pid owner_start <<<"$owner"
-      if [[ $owner_boot == "$boot_id" && $owner_pid =~ ^[0-9]+$ && $(process_start "$owner_pid") == "$owner_start" ]]; then
-        continue
-      fi
-      docker rm -fv "$container" >/dev/null 2>&1 || true
-    done < <(docker ps -a --filter label=frameworks.remote-dev.runner --format '{{.ID}} {{.Label "frameworks.remote-dev.runner"}}' 2>/dev/null || true)
-  fi
-  local lock probe occupied_slots required_gb available_kb required_memory_gb available_memory_kb
-  for lock in "$base"/cache/.heavy-{1,2,3}.lock; do
-    exec {lock_fd}>"$lock"
-    if flock -n "$lock_fd"; then
-      occupied_slots=1
-      for probe in "$base"/cache/.heavy-{1,2,3}.lock; do
-        [[ $probe != "$lock" ]] || continue
-        exec {probe_fd}>"$probe"
-        flock -n "$probe_fd" || occupied_slots=$((occupied_slots + 1))
-        exec {probe_fd}>&-
-      done
-      required_gb=$((minimum_free_gb * occupied_slots))
-      available_kb=$(df -Pk . | awk 'NR == 2 {print $4}')
-      if [[ ! $available_kb =~ ^[0-9]+$ ]] || ((available_kb * 1024 < required_gb * 1000000000)); then
-        printf 'remote-dev: workspace disk is below %s GB free for %s occupied heavy-job slots; run scripts/remote-dev.sh storage %s --apply before retrying\n' "$required_gb" "$occupied_slots" "$slot" >&2
-        return 75
-      fi
-      # A job's database engines (tmpfs data) and compilers keep growing after
-      # admission, so every occupied slot keeps its own memory budget available.
-      required_memory_gb=$((minimum_free_memory_gb * occupied_slots))
-      available_memory_kb=$(awk '$1 == "MemAvailable:" {print $2}' "$meminfo")
-      if [[ ! $available_memory_kb =~ ^[0-9]+$ ]] || ((available_memory_kb * 1024 < required_memory_gb * 1000000000)); then
-        printf 'remote-dev: host memory is below %s GB available for %s occupied heavy-job slots; retry after a heavy job finishes\n' "$required_memory_gb" "$occupied_slots" >&2
-        return 75
-      fi
-      flock -u "$admission_fd"
-      exec {admission_fd}>&-
-      event "admitted slot=${lock##*/}"
+  command -v docker >/dev/null 2>&1 || return 0
+  local boot_id container owner owner_boot owner_pid owner_start
+  read -r boot_id </proc/sys/kernel/random/boot_id || return 0
+  while read -r container owner; do
+    IFS=/ read -r owner_boot owner_pid owner_start <<<"$owner"
+    if [[ $owner_boot == "$boot_id" && $owner_pid =~ ^[0-9]+$ && $(process_start "$owner_pid") == "$owner_start" ]]; then
+      continue
+    fi
+    docker rm -fv "$container" >/dev/null 2>&1 || true
+  done < <(docker ps -a --filter label=frameworks.remote-dev.runner --format '{{.ID}} {{.Label "frameworks.remote-dev.runner"}}' 2>/dev/null || true)
+}
+
+# Tries to admit this job now. Returns 0 holding its slot lock, 1 with
+# $wait_reason and $wait_kind (lane | memory) set, or 75 when it cannot start
+# without maintenance.
+# Succeeds, with $wait_reason set, when a running job's class rules out
+# starting a job of class $1 now.
+excluded() {
+  local record running_class
+  for record in "$queue_dir"/running/*; do
+    [[ -f $record ]] || continue
+    running_class=$(record_field "$record" 2)
+    if [[ $1 == gate && $running_class == gate ]]; then
+      wait_reason="a gate is running ($(basename "$record")); gates run one at a time"
       return 0
     fi
-    exec {lock_fd}>&-
+    if [[ $1 == gate && $running_class == stack ]] || [[ $1 == stack && $running_class == gate ]]; then
+      wait_reason="a $running_class is running ($(basename "$record")); stacks and gates do not overlap"
+      return 0
+    fi
   done
-  printf '%s\n' 'remote-dev: all heavy-job slots are occupied; retry after one finishes' >&2
-  return 75
+  return 1
+}
+
+try_admit() {
+  local lane_lock admission_fd occupied foreign required_gb available_kb
+  local required_memory_gb available_memory_kb running_short lane_holder=''
+  wait_kind=exclusion
+  excluded "$class" && return 1
+  running_short=$(grep -ls "^[^ ]* short " "$queue_dir"/running/* | wc -l)
+
+  wait_kind=lane
+  # Older scripts take this lock and may hold it while they wait for slots;
+  # the queue never waits on it for more than a few seconds per poll.
+  exec {admission_fd}>"$base/cache/.admission.lock"
+  if ! flock -w 5 "$admission_fd"; then
+    exec {admission_fd}>&-
+    wait_reason="the admission lock is held by $(lock_holder "$base/cache/.admission.lock")"
+    return 1
+  fi
+  remove_orphan_containers
+
+  slot_fd=''
+  if [[ $class == short ]]; then
+    exec {slot_fd}>"$base/cache/.heavy-3.lock"
+    if ! flock -s -n "$slot_fd"; then
+      exec {slot_fd}>&- {admission_fd}>&-
+      slot_fd=''
+      wait_reason="the short-job slot is held exclusively by $(lock_holder "$base/cache/.heavy-3.lock")"
+      return 1
+    fi
+    lane=''
+  else
+    for lane_lock in "$base/cache/.heavy-1.lock:a" "$base/cache/.heavy-2.lock:b"; do
+      exec {slot_fd}>"${lane_lock%:*}"
+      if flock -n "$slot_fd"; then
+        lane=${lane_lock##*:}
+        break
+      fi
+      exec {slot_fd}>&-
+      slot_fd=''
+      lane_holder+=" lane ${lane_lock##*:}: $(lock_holder "${lane_lock%:*}");"
+    done
+    if [[ -z $slot_fd ]]; then
+      wait_reason="both lanes are busy;${lane_holder%;}"
+      exec {admission_fd}>&-
+      return 1
+    fi
+  fi
+
+  # Every running job keeps a disk and memory budget: database engines on tmpfs
+  # and compilers keep growing after admission. Locks held outside the queue
+  # count as jobs too.
+  occupied=$(($(find "$queue_dir/running" -type f | wc -l) + 1))
+  foreign=0
+  for lane_lock in "$base/cache/.heavy-1.lock:a" "$base/cache/.heavy-2.lock:b"; do
+    [[ ${lane_lock##*:} == "$lane" ]] && continue
+    grep -qsE "^[^ ]+ (gate|stack|job) ${lane_lock##*:} " "$queue_dir"/running/* && continue
+    lock_free "${lane_lock%:*}" || foreign=$((foreign + 1))
+  done
+  if [[ $class != short ]] && ((running_short == 0)) && ! lock_free "$base/cache/.heavy-3.lock"; then
+    foreign=$((foreign + 1))
+  fi
+  occupied=$((occupied + foreign))
+  required_gb=$((minimum_free_gb * occupied))
+  available_kb=$(df -Pk . | awk 'NR == 2 {print $4}')
+  if [[ ! $available_kb =~ ^[0-9]+$ ]] || ((available_kb * 1024 < required_gb * 1000000000)); then
+    printf 'remote-dev: workspace disk is below %s GB free for %s occupied heavy-job slots; run scripts/remote-dev.sh storage %s --apply before retrying\n' "$required_gb" "$occupied" "$slot" >&2
+    exec {slot_fd}>&- {admission_fd}>&-
+    return 75
+  fi
+  required_memory_gb=$((minimum_free_memory_gb * occupied))
+  available_memory_kb=$(awk '$1 == "MemAvailable:" {print $2}' "$meminfo")
+  if [[ ! $available_memory_kb =~ ^[0-9]+$ ]] || ((available_memory_kb * 1024 < required_memory_gb * 1000000000)); then
+    wait_kind=memory
+    wait_reason="host memory is below $required_memory_gb GB available for $occupied occupied heavy-job slots"
+    exec {slot_fd}>&- {admission_fd}>&-
+    slot_fd=''
+    return 1
+  fi
+  if [[ $class == short ]]; then
+    # A short job runs in the lane with fewer jobs; lane B when they are even.
+    local in_a in_b
+    in_a=$(grep -l "^[^ ]* [^ ]* a " "$queue_dir"/running/* 2>/dev/null | wc -l)
+    in_b=$(grep -l "^[^ ]* [^ ]* b " "$queue_dir"/running/* 2>/dev/null | wc -l)
+    lane=b
+    ((in_a < in_b)) && lane=a
+  fi
+  exec {admission_fd}>&-
+  return 0
+}
+
+ticket_file=''
+
+dequeue() {
+  [[ -n $ticket_file ]] && rm -f -- "$ticket_file"
+  ticket_file=''
+}
+
+# Waits in the queue until admitted (0), until max_wait seconds passed (75), or
+# until admission is impossible without maintenance (75).
+admit() {
+  local seq tickets head head_kind waited=0 last_reason='' position status
+  until queue_lock; do sleep "$queue_poll_seconds"; done
+  seq=$(($(cat "$queue_dir/seq" 2>/dev/null || echo 0) + 1))
+  write_atomically "$queue_dir/seq" "$seq"
+  ticket_file=$queue_dir/tickets/$(printf '%012d' "$seq")
+  printf '%s\n%s %s - %s\n' "$(cat "$job_dir/supervisor")" "$job_dir" "$class" "$(date +%s)" >"$ticket_file"
+  queue_unlock
+  event "queued ticket=$seq class=$class"
+  local started=$SECONDS
+  while true; do
+    if queue_lock; then
+      prune_queue
+      mapfile -t tickets < <(find "$queue_dir/tickets" -type f | sort)
+      head=${tickets[0]:-}
+      position=1
+      for position in $(seq 1 "${#tickets[@]}"); do
+        [[ ${tickets[position - 1]} == "$ticket_file" ]] && break
+      done
+      head_kind=$(sed -n 3p "$head" 2>/dev/null)
+      status=1
+      wait_reason="waiting behind $(basename "$(record_field "$head" 1)") (head of the queue)"
+      # A job may pass the head only where it cannot delay it: a short job takes
+      # no lane, and a head held back by a gate or stack rule gets that job's
+      # lane when it ends, whatever runs in the other lane.
+      local passable=''
+      if [[ $head != "$ticket_file" ]]; then
+        if [[ $class == short && $head_kind != memory ]]; then
+          passable=1
+        elif [[ $head_kind == exclusion ]] && (excluded "$(record_field "$head" 2)"); then
+          passable=1
+        fi
+      fi
+      if [[ $head == "$ticket_file" || -n $passable ]]; then
+        try_admit
+        status=$?
+      fi
+      if ((status == 0)); then
+        dequeue
+        printf '%s\n%s %s %s %s\n' "$(cat "$job_dir/supervisor")" "$job_dir" "$class" "$lane" "$(date +%s)" \
+          >"$queue_dir/running/${job_dir##*/}"
+        queue_unlock
+        event "admitted class=$class lane=$lane after $((SECONDS - started))s"
+        printf 'remote-dev: admitted as %s in lane %s after %ss in the queue\n' "$class" "$lane" "$((SECONDS - started))"
+        return 0
+      fi
+      if [[ $head == "$ticket_file" ]]; then
+        printf '%s\n%s %s - %s\n%s\n' "$(cat "$job_dir/supervisor")" "$job_dir" "$class" "$(record_field "$ticket_file" 4)" \
+          "$wait_kind" >"$ticket_file.tmp" && mv -f "$ticket_file.tmp" "$ticket_file"
+      fi
+      queue_unlock
+      if ((status == 75)); then
+        dequeue
+        return 75
+      fi
+    else
+      wait_reason='the queue lock did not come free within 10 s'
+      position='?'
+    fi
+    if [[ "$position $wait_reason" != "$last_reason" ]]; then
+      printf 'remote-dev: queued at position %s: %s (scripts/remote-dev.sh queue shows holders and ETAs)\n' "$position" "$wait_reason"
+      write_atomically "$job_dir/state" "queued: position $position: $wait_reason"
+      last_reason="$position $wait_reason"
+    fi
+    waited=$((SECONDS - started))
+    if ((max_wait > 0 && waited >= max_wait)); then
+      printf 'remote-dev: not admitted within %ss: %s\n' "$max_wait" "$wait_reason" >&2
+      dequeue
+      return 75
+    fi
+    sleep "$queue_poll_seconds"
+  done
 }
 
 finish() {
-  local status=$1
+  local status=$1 elapsed
   trap '' TERM INT
+  dequeue
+  elapsed=$((SECONDS - started_seconds))
+  if [[ -f $queue_dir/running/${job_dir##*/} ]]; then
+    rm -f -- "$queue_dir/running/${job_dir##*/}"
+    printf '%s %s %s %s\n' "$(date +%s)" "$class" "$((SECONDS - admitted_seconds))" "$status" >>"$queue_dir/history"
+  fi
   write_atomically "$job_dir/exit" "$status"
-  event "ended rc=$status after $((SECONDS - started_seconds))s"
+  event "ended rc=$status after ${elapsed}s"
   rm -f "$job_dir/state"
   exit "$status"
 }
@@ -228,6 +493,7 @@ cmd_supervise() {
   write_atomically "$job_dir/state" preflight
   bash "$job_dir/bin/remote-dev-preflight.sh" "${argv[@]}" || finish $?
   write_atomically "$job_dir/state" queued
+  [[ $class != auto ]] || class=$(classify "${argv[@]}")
   minimum_free_gb=${REMOTE_DEV_MIN_FREE_GB:-48}
   [[ $minimum_free_gb =~ ^[1-9][0-9]{0,3}$ ]] || {
     printf '%s\n' 'remote-dev: REMOTE_DEV_MIN_FREE_GB must be a positive integer below 10000' >&2
@@ -236,8 +502,10 @@ cmd_supervise() {
   # Memory each occupied heavy-job slot keeps available on the 62 GB host.
   minimum_free_memory_gb=16
   admit || finish $?
+  admitted_seconds=$SECONDS
+  export FW_LANE=$lane
 
-  write_atomically "$job_dir/state" running
+  write_atomically "$job_dir/state" "running in lane $lane"
   mkdir -p .stack && touch .stack/last-job
   bash "$job_dir/bin/remote-dev-job.sh" "${REMOTE_DEV_JOB_TMP:-$base/cache/$user_name/job-tmp}" "${argv[@]}" </dev/null &
   child=$!
@@ -311,8 +579,89 @@ cmd_status() {
     id='' class='' submitted=0 command=''
     # shellcheck disable=SC1091
     source "$dir/meta" 2>/dev/null || continue
-    printf '%-48s %-10s %-6s %9s  %s\n' "$id" "$(job_state "$dir" | tr ' ' '=')" "$class" \
+    printf '%-48s %-10s %-6s %9s  %s\n' "$id" "$(job_state "$dir" | sed 's/^exit /exit=/; s/[ :].*//')" "$class" \
       "$(format_duration $(($(date +%s) - submitted)))" "${command:0:80}"
+  done
+}
+
+# Median duration in seconds of the last 20 finished jobs of a class, or a
+# class default before there is history. ETAs are estimates, never promises.
+class_median() {
+  local median
+  median=$(awk -v class="$1" '$2 == class {print $3}' "$queue_dir/history" 2>/dev/null | tail -n 20 | sort -n |
+    awk '{v[NR] = $1} END {if (NR) print v[int((NR + 1) / 2)]}')
+  if [[ -n $median ]]; then
+    echo "$median"
+    return
+  fi
+  case $1 in
+    gate) echo 9000 ;;
+    stack) echo 14400 ;;
+    short) echo 600 ;;
+    *) echo 1800 ;;
+  esac
+}
+
+cmd_queue() {
+  local now record pid start boot job_dir rclass rlane since remaining lane_lock holder label
+  local -A lane_free=([a]=0 [b]=0)
+  now=$(date +%s)
+  if queue_lock; then
+    prune_queue
+    queue_unlock
+  fi
+  printf 'RUNNING\n%-44s %-8s %-6s %-4s %-26s %9s %9s\n' JOB USER CLASS LANE COMMIT ELAPSED REMAINING
+  for record in "$queue_dir"/running/*; do
+    [[ -f $record ]] || continue
+    { read -r pid start boot && read -r job_dir rclass rlane since; } <"$record"
+    local commit='' user=''
+    # shellcheck disable=SC1091
+    source "$job_dir/meta" 2>/dev/null
+    remaining=$(($(class_median "$rclass") - (now - since)))
+    ((remaining > 0)) || remaining=0
+    if [[ $rclass != short ]] && ((now + remaining > lane_free[$rlane])); then
+      lane_free[$rlane]=$((now + remaining))
+    fi
+    printf '%-44s %-8s %-6s %-4s %-26s %9s %9s\n' "${job_dir##*/}" "$user" "$rclass" "$rlane" "${commit:0:26}" \
+      "$(format_duration $((now - since)))" "~$(format_duration "$remaining")"
+  done
+  # Slots held outside the queue (scripts that take the lock files directly).
+  for lane_lock in "$base/cache/.heavy-1.lock:a" "$base/cache/.heavy-2.lock:b" "$base/cache/.heavy-3.lock:short"; do
+    label=${lane_lock##*:}
+    if [[ $label == short ]]; then
+      grep -qs "^[^ ]* short " "$queue_dir"/running/* && continue
+    else
+      grep -qsE "^[^ ]+ (gate|stack|job) $label " "$queue_dir"/running/* && continue
+    fi
+    lock_free "${lane_lock%:*}" && continue
+    holder=$(lock_holder "${lane_lock%:*}")
+    printf '%-44s held outside the queue by %s\n' "${lane_lock%:*}" "${holder:-an unknown process}"
+    [[ $label == short ]] || lane_free[$label]=$((now + $(class_median gate)))
+  done
+  if ! lock_free "$base/cache/.admission.lock"; then
+    printf '%-44s held by %s\n' "$base/cache/.admission.lock" "$(lock_holder "$base/cache/.admission.lock")"
+  fi
+
+  printf '\nQUEUED\n%-4s %-44s %-8s %-6s %9s %10s  %s\n' POS JOB USER CLASS WAITED ETA WAITING-FOR
+  local position=0 eta lane_pick
+  for record in $(find "$queue_dir/tickets" -type f -name '[0-9]*' 2>/dev/null | sort); do
+    position=$((position + 1))
+    { read -r pid start boot && read -r job_dir rclass _ since; } <"$record"
+    local user='' state=''
+    # shellcheck disable=SC1091
+    source "$job_dir/meta" 2>/dev/null
+    state=$(cat "$job_dir/state" 2>/dev/null)
+    if [[ $rclass == short ]]; then
+      eta=$now
+    else
+      lane_pick=a
+      ((lane_free[b] < lane_free[a])) && lane_pick=b
+      eta=${lane_free[$lane_pick]}
+      ((eta > now)) || eta=$now
+      lane_free[$lane_pick]=$((eta + $(class_median "$rclass")))
+    fi
+    printf '%-4s %-44s %-8s %-6s %9s %10s  %s\n' "$position" "${job_dir##*/}" "$user" "$rclass" \
+      "$(format_duration $((now - since)))" "~$(format_duration $((eta - now)))" "${state#queued: position * }"
   done
 }
 
@@ -325,5 +674,6 @@ case $action in
   exitcode) cmd_exitcode "$@" ;;
   status) cmd_status "$@" ;;
   cancel) cmd_cancel "$@" ;;
-  *) fail "usage: remote-dev-jobs.sh <submit|attach|exitcode|status|cancel> ..." 2 ;;
+  queue) cmd_queue "$@" ;;
+  *) fail "usage: remote-dev-jobs.sh <submit|attach|exitcode|status|cancel|queue> ..." 2 ;;
 esac

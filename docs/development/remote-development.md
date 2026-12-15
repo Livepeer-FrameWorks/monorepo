@@ -36,9 +36,46 @@ HEAD, and then mirrors tracked and untracked working-tree changes. Repository ig
 local dependencies and secrets out of the transfer. Shared Go, pnpm, and Cargo caches live outside
 the slots.
 
-Three simultaneous `run` jobs are the enforced limit. A fourth exits with status 75 so an agent can
-retry later. Interactive shells are not counted; do not use them to bypass the limit for heavy
-work. Prefer the smallest Make target that exercises the change.
+### The queue
+
+Every job waits in one first-in, first-out queue on the host until it is admitted. The class of a
+job says what it needs:
+
+| Class   | Needs                                                  | Default for                                                        |
+| ------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
+| `gate`  | a whole lane; one gate at a time; never beside a stack | `verify-prepush`, `verify-schema-migrations`, `make test`/`verify` |
+| `stack` | a whole lane; never beside a gate                      | `verify-stack`, `scripts/stack/...`                                |
+| `job`   | a whole lane                                           | anything else                                                      |
+| `short` | no lane of its own; runs beside the others             | nothing: pass `--class short`                                      |
+
+There are two lanes. Give single-package tests, one scenario against a running stack
+(`STACK_REUSE=1`), syncs and builds `--class short` so they do not wait for a lane. The job at the
+head of the queue is admitted first. A later job passes it only where it cannot delay it: a short
+job passes a head that waits for a lane or a class rule, and a lane job passes a head that a class
+rule holds back (that head gets the lane of the job it waits for). Nothing passes a head that waits
+for memory or disk.
+
+```bash
+scripts/remote-dev.sh queue                                   # holders, waiting jobs, ETAs
+scripts/remote-dev.sh run issue-123 --class short make test-foghorn
+scripts/remote-dev.sh run issue-123 --max-wait 600 make verify-prepush   # 75 if not admitted in 10 min
+```
+
+`queue` lists the running jobs with their class, lane, commit and elapsed time, every slot lock
+held outside the queue with the process holding it, and the waiting jobs with what each waits
+for. ETAs come from the median duration of the last 20 finished jobs of each class; they are
+estimates. A queued job's output names its position and what it waits for, and `cancel` removes
+it from the queue. Interactive shells are not counted; do not use them for heavy work. Prefer the
+smallest Make target that exercises the change.
+
+Take slots only through `remote-dev.sh run` or `submit`. Never take
+`/srv/frameworks-dev/cache/.heavy-*.lock` or `.admission.lock` by hand, and never wrap a gate in
+your own polling loop: such a job skips the disk and memory budget, the container cleanup and the
+queue order, and waits behind whatever keeps starting first. The queue keeps those lock files
+held for its own jobs (lane A `.heavy-1.lock`, lane B `.heavy-2.lock`, short jobs share
+`.heavy-3.lock`), so older scripts that still take them see the queue's jobs as occupied slots,
+and the queue counts their slots as occupied. It waits at most a few seconds per poll for
+`.admission.lock` and names its holder while that lock stays taken.
 
 ### Durable jobs
 
@@ -71,11 +108,11 @@ temporary paths with persistent ad hoc cache directories; Go, pnpm, and Cargo ca
 persist separately. Environment generation, compose verification and test selection honor the
 configured shared Go cache. An uncatchable host/process kill can still require orphan cleanup.
 
-`run` budgets 48 GB of free workspace disk per occupied heavy-job slot
-(`REMOTE_DEV_MIN_FREE_GB` overrides the per-slot budget). The first job needs
-48 GB free, a second needs 96 GB, and a third needs 144 GB. Admissions share a
-lock so simultaneous starts cannot reuse one allocation; jobs with enough
-headroom still run concurrently. Insufficient headroom returns 75. Check
+Admission budgets 48 GB of free workspace disk and 16 GB of available memory per running job,
+counting slots held outside the queue (`REMOTE_DEV_MIN_FREE_GB` overrides the disk budget). The
+first job needs 48 GB free, a second needs 96 GB, and a third needs 144 GB. Admissions share a
+lock so simultaneous starts cannot reuse one allocation. A job short of memory waits in the queue;
+insufficient disk returns 75, because only storage maintenance frees it. Check
 `/srv/frameworks-dev`, not `/`: the build disk can be full while the OS disk
 has space. This admission budget is not a filesystem quota for running jobs.
 Use `storage <slot> --usage` to identify the actual devices and filesystem sizes;
@@ -95,7 +132,7 @@ runs a read-only audit without taking heavy-job locks, including against slots
 with older scripts. Partial results and permission errors remain in the report;
 directory totals and Docker's shared image layers must not be added together.
 Apply reserves all three heavy-job
-locks; running jobs finish normally, and new jobs return 75 until maintenance ends.
+locks; running jobs finish normally, and queued jobs wait until maintenance ends.
 Without a wait allowance, an occupied slot returns 75. Do not invoke maintenance
 inside `remote-dev.sh run`, which already owns one of those locks.
 

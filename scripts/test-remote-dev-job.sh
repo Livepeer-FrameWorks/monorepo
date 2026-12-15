@@ -3,7 +3,8 @@ set -euo pipefail
 command -v setsid >/dev/null || { echo 'SKIP: remote job lifecycle requires Linux setsid'; exit 0; }
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fixture=$(mktemp -d)
-trap 'rm -rf "$fixture"' EXIT
+# Detached fixture jobs outlive a failed assertion; their supervisors cancel them.
+trap 'if pkill -TERM -f -- "$fixture/remote/cache/jobs/" 2>/dev/null; then sleep 0.5; fi; rm -rf "$fixture"' EXIT
 runner="$repo/scripts/remote-dev-job.sh"
 # The runner inspects these caches; the caller's own must not decide the result.
 unset GOCACHE GOMODCACHE
@@ -158,6 +159,8 @@ fi
 exec bash -c "$command"
 SSH
 chmod +x "$fixture/bin/ssh"
+# Queued supervisors poll faster than the host's two seconds.
+export REMOTE_DEV_QUEUE_POLL_SECONDS=0.2
 printf 'MemTotal: 400000000 kB\nMemAvailable: 200000000 kB\n' > "$fixture/remote/meminfo"
 cat > "$fixture/bin/df" <<'DF'
 #!/usr/bin/env bash
@@ -295,7 +298,7 @@ kill -KILL -- "-$session" 2>/dev/null || true
 wait "$session" 2>/dev/null || true
 sleep 0.3
 [[ ! -e "$jobs_dir/$job_id/exit" ]] || { echo 'FAIL: a dropped SSH session ended its job' >&2; exit 1; }
-[[ $(remote_dev status "$job_id" | sed -n 's/^state: *//p') == running ]] || {
+[[ $(remote_dev status "$job_id" | sed -n 's/^state: *//p') == running* ]] || {
   echo 'FAIL: status did not report the detached job as running' >&2
   remote_dev status "$job_id" >&2
   exit 1
@@ -313,7 +316,7 @@ if [[ $status != 7 ]] || ! grep -qx before-drop "$fixture/attach.out" || ! grep 
   exit 1
 fi
 [[ $(<"$jobs_dir/$job_id/exit") == 7 ]] || { echo 'FAIL: the job exit file does not hold the exit code' >&2; exit 1; }
-for entry in 'submitted slot=job-test' 'admitted slot=' 'ended rc=7'; do
+for entry in 'submitted slot=job-test' 'admitted class=job lane=a' 'ended rc=7'; do
   grep -qF "$entry" "$jobs_dir/$job_id/events.log" || {
     echo "FAIL: the job event log lacks '$entry'" >&2
     cat "$jobs_dir/$job_id/events.log" >&2
@@ -431,7 +434,7 @@ for available_kb in 80000000 200000000; do
   PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
     REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
     REMOTE_DEV_TEST_AVAILABLE_KB="$available_kb" REMOTE_DEV_TEST_CASE_DIR="$capacity" \
-    timeout 5s bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_CASE_DIR/second-started"'
+    bash "$repo/scripts/remote-dev.sh" run job-test --max-wait 5 bash -c 'touch "$REMOTE_DEV_TEST_CASE_DIR/second-started"'
   status=$?
   set -e
   touch "$capacity/release"
@@ -463,7 +466,7 @@ for available_kb in 15624999 15625000; do
   PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
     REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
     REMOTE_DEV_TEST_MEMINFO="$fixture/meminfo-$available_kb" REMOTE_DEV_TEST_MARK="$fixture/memory-$available_kb" \
-    bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_MARK"' >"$fixture/memory.err" 2>&1
+    bash "$repo/scripts/remote-dev.sh" run job-test --max-wait 2 bash -c 'touch "$REMOTE_DEV_TEST_MARK"' >"$fixture/memory.err" 2>&1
   status=$?
   set -e
   if [[ "$available_kb" = 15624999 ]]; then
@@ -511,7 +514,7 @@ for available_kb in 31249999 31250000; do
   PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
     REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
     REMOTE_DEV_TEST_MEMINFO="$capacity/meminfo" REMOTE_DEV_TEST_CASE_DIR="$capacity" \
-    timeout 5s bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_CASE_DIR/second-started"' 2>/dev/null
+    bash "$repo/scripts/remote-dev.sh" run job-test --max-wait 2 bash -c 'touch "$REMOTE_DEV_TEST_CASE_DIR/second-started"' >/dev/null 2>&1
   status=$?
   set -e
   touch "$capacity/release"
@@ -528,6 +531,83 @@ for available_kb in 31249999 31250000; do
     }
   fi
 done
+
+# One FIFO queue admits every job. Before it, four admission protocols competed
+# on the host, a job needing every slot waited 4-10 h behind single-slot jobs
+# that kept starting first, and nobody could see who held a slot.
+queue_case="$fixture/queue"
+mkdir -p "$queue_case"
+queued_job() {
+  local name=$1 class=$2
+  REMOTE_DEV_TEST_AVAILABLE_KB=400000000 remote_dev submit job-test --class "$class" bash -c '
+    echo "$(date +%s.%N) $1" >>"$REMOTE_DEV_TEST_FIXTURE/queue/started"
+    while [[ ! -e "$REMOTE_DEV_TEST_FIXTURE/queue/release-$1" ]]; do sleep 0.05; done
+  ' bash "$name"
+}
+wait_state() {
+  local _
+  for _ in $(seq 1 200); do
+    [[ $(cat "$jobs_dir/$1/state" 2>/dev/null) == *"$2"* ]] && return 0
+    sleep 0.05
+  done
+  echo "FAIL: job $1 never reached state '$2' ($(cat "$jobs_dir/$1/state" 2>/dev/null))" >&2
+  exit 1
+}
+gate_a=$(queued_job gate-a gate)
+wait_state "$gate_a" 'running in lane a'
+gate_b=$(queued_job gate-b gate)
+wait_state "$gate_b" 'a gate is running'
+# A short job passes a head that waits for a rule, and needs no lane.
+short_c=$(queued_job short-c short)
+wait_state "$short_c" running
+touch "$queue_case/release-short-c"
+# A lane job passes a gate held back by the one-gate rule: it takes lane B,
+# and the waiting gate still gets lane A the moment the running gate ends.
+job_d=$(queued_job job-d job)
+wait_state "$job_d" 'running in lane b'
+job_e=$(queued_job job-e job)
+wait_state "$job_e" 'both lanes are busy'
+queue_view=$(remote_dev queue)
+for expected in "$gate_a.* gate .* a " "$job_d.* job .* b " "^1 .*$gate_b .* gate .*a gate is running" "^2 .*$job_e .* job .*both lanes are busy; lane a: pid [0-9]+"; do
+  grep -qE "$expected" <<<"$queue_view" || {
+    echo "FAIL: the queue view lacks /$expected/" >&2
+    printf '%s\n' "$queue_view" >&2
+    exit 1
+  }
+done
+touch "$queue_case/release-gate-a"
+wait_state "$gate_b" 'running in lane a'
+[[ $(cat "$jobs_dir/$job_e/state") == queued* ]] || { echo 'FAIL: a later job took the lane the head waited for' >&2; exit 1; }
+touch "$queue_case/release-job-d"
+wait_state "$job_e" 'running in lane b'
+touch "$queue_case/release-gate-b" "$queue_case/release-job-e"
+for job in "$gate_a" "$gate_b" "$short_c" "$job_d" "$job_e"; do
+  remote_dev attach "$job" >/dev/null 2>&1 || { echo "FAIL: queued job $job did not finish cleanly" >&2; exit 1; }
+done
+[[ $(awk '{print $2}' "$queue_case/started" | tr '\n' ' ') == 'gate-a short-c job-d gate-b job-e ' ]] || {
+  echo "FAIL: jobs started out of queue order: $(awk '{print $2}' "$queue_case/started" | tr '\n' ' ')" >&2
+  exit 1
+}
+
+# Scripts that still take the lock files directly: their slots count as held,
+# and an admission lock they keep while waiting never hangs a queued job (it
+# blocked every run without a timeout).
+setsid flock "$fixture/remote/cache/.heavy-1.lock" flock "$fixture/remote/cache/.heavy-2.lock" \
+  flock "$fixture/remote/cache/.admission.lock" sleep 30 &
+legacy=$!
+sleep 0.3
+set +e
+REMOTE_DEV_TEST_AVAILABLE_KB=400000000 remote_dev run job-test --max-wait 8 bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/legacy-started"' \
+  >"$fixture/legacy.out" 2>&1
+status=$?
+set -e
+kill -- "-$legacy" 2>/dev/null || true
+wait "$legacy" 2>/dev/null || true
+if [[ $status != 75 || -e "$fixture/legacy-started" ]] || ! grep -qE 'admission lock is held by pid [0-9]+ \(flock' "$fixture/legacy.out"; then
+  echo "FAIL: a queued job did not wait out a held admission lock with its holder named (status $status)" >&2
+  cat "$fixture/legacy.out" >&2
+  exit 1
+fi
 
 # A container outlives the command that started it whenever that command dies
 # before its own cleanup (a SIGKILL, an OOM kill, a go test timeout panic), and
