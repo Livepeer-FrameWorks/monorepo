@@ -138,19 +138,27 @@ func playRewriteStartingPolicyRequest(play *ipcpb.ViewerResolveTrigger) string {
 }
 
 // ViewerPlacementConnection contains server-resolved identity and Mist connection
-// evidence. A resolver must derive canonical protocol, signed object identity and
-// owner generation itself; URL query parameters and prefilled geo are not inputs.
+// evidence. A resolver must derive the playback format, signed object identity
+// and owner generation itself; URL query parameters and prefilled geo are not
+// inputs. The request URL's path only chooses among the formats of the
+// reported connector.
 type ViewerPlacementConnection struct {
 	TenantID, InternalName, ClusterID, NodeID string
-	Connector, ClientAddress                  string
+	Connector, RequestURL, ClientAddress      string
 	PreSource                                 bool
 }
 
+// protocol is the canonical registry format the connection plays, which
+// placement admission requires the node to offer.
 func (connection ViewerPlacementConnection) protocol() (string, error) {
+	var format mist.FormatID
+	var err error
 	if connection.PreSource {
-		return mist.PlayRewriteProtocol(connection.Connector)
+		format, err = mist.PlayRewriteFormat(connection.Connector, connection.RequestURL)
+	} else {
+		format, err = mist.ViewerFormat(connection.Connector, connection.RequestURL)
 	}
-	return mist.ViewerProtocol(connection.Connector)
+	return string(format), err
 }
 
 type ViewerPlacementAdmission func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error)
@@ -201,7 +209,7 @@ func viewerStartError(err error) error {
 
 func (p *Processor) checkViewerPlacement(ctx context.Context, tenantID, internalName, clusterID, nodeID string, viewer *ipcpb.ViewerConnectTrigger) (*federation.PlacementAdmissionDecision, error) {
 	return p.checkPlacementConnection(ctx, ViewerPlacementConnection{TenantID: tenantID, InternalName: internalName, ClusterID: clusterID, NodeID: nodeID,
-		Connector: viewer.GetConnector(), ClientAddress: viewer.GetHost()})
+		Connector: viewer.GetConnector(), RequestURL: viewer.GetRequestUrl(), ClientAddress: viewer.GetHost()})
 }
 
 func (p *Processor) checkPlacementConnection(ctx context.Context, connection ViewerPlacementConnection) (*federation.PlacementAdmissionDecision, error) {

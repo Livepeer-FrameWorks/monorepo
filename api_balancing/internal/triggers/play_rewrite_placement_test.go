@@ -23,7 +23,10 @@ func TestPlayRewritePlacementPrecedesMediaAndViewerEffects(t *testing.T) {
 			calls := 0
 			p.SetViewerPlacementAdmission(func(ctx context.Context, connection ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
 				calls++
-				if connection != (ViewerPlacementConnection{TenantID: "tenant", InternalName: "stream", ClusterID: "cluster", NodeID: "node", Connector: "HLS", ClientAddress: "203.0.113.1", PreSource: true}) {
+				evidence := connection
+				evidence.RequestURL = ""
+				if evidence != (ViewerPlacementConnection{TenantID: "tenant", InternalName: "stream", ClusterID: "cluster", NodeID: "node", Connector: "HLS", ClientAddress: "203.0.113.1", PreSource: true}) ||
+					!strings.HasPrefix(connection.RequestURL, "https://edge/hls/stream/index.m3u8?") {
 					t.Fatalf("incorrect pre-source evidence: %+v", connection)
 				}
 				if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 3*time.Second {
@@ -139,18 +142,23 @@ func TestPlayRewriteMediaPreviewFollowsPlaybackPolicy(t *testing.T) {
 	for _, tc := range []struct {
 		connector, requestURL string
 		requiresAuth, allowed bool
+		format                string
 	}{
-		{"JPG", "https://edge/live+stream.jpg", true, false},
-		{"ThumbVTT", "https://edge/live+stream.thumbvtt", true, false},
-		{"JPG", "https://edge/live+stream.jpg", false, true},
-		{"ThumbVTT", "https://edge/live+stream.thumbvtt", false, true},
+		{"JPG", "https://edge/live+stream.jpg", true, false, "jpg"},
+		{"ThumbVTT", "https://edge/live+stream.thumbvtt", true, false, "mist_html"},
+		{"JPG", "https://edge/live+stream.jpg", false, true, "jpg"},
+		{"JPG", "https://edge/live+stream.mjpg", false, true, "mjpg"},
+		{"ThumbVTT", "https://edge/live+stream.thumbvtt", false, true, "mist_html"},
 	} {
-		t.Run(fmt.Sprintf("%s requires_auth=%t", tc.connector, tc.requiresAuth), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s requires_auth=%t", tc.requestURL, tc.requiresAuth), func(t *testing.T) {
 			sm := resetStateTrigHandlers(t)
 			p := newTestProcessor(t)
 			p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", BillingModel: "postpaid", RequiresAuthKnown: true, RequiresAuth: tc.requiresAuth}, time.Minute)
-			p.SetViewerPlacementAdmission(func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
-				decision := placementDecisionForTest("tenant", "stream", "cluster", "node", "mist_html", placement.Serve)
+			p.SetViewerPlacementAdmission(func(_ context.Context, connection ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+				if format, err := connection.protocol(); err != nil || format != tc.format {
+					t.Fatalf("%s preview admitted as %q (%v), want %s", tc.connector, format, err, tc.format)
+				}
+				decision := placementDecisionForTest("tenant", "stream", "cluster", "node", tc.format, placement.Serve)
 				decision.SourceGeneration = "source"
 				return decision, nil
 			})
@@ -164,8 +172,9 @@ func TestPlayRewriteMediaPreviewFollowsPlaybackPolicy(t *testing.T) {
 			} else if err == nil || !abort || response != "" {
 				t.Fatalf("preview of a protected stream without a passing token answered %q abort=%t err=%v, want a refusal", response, abort, err)
 			}
-			if stats := sm.GetVirtualViewerStats(); stats.Active != 0 {
-				t.Fatal("preview request started a viewer")
+			// Motion JPEG is a stream a viewer watches; a snapshot is not.
+			if stats, wantViewers := sm.GetVirtualViewerStats(), map[bool]int{true: 1, false: 0}[tc.format == "mjpg"]; stats.Active != wantViewers {
+				t.Fatalf("%s request started %d viewers, want %d", tc.format, stats.Active, wantViewers)
 			}
 		})
 	}

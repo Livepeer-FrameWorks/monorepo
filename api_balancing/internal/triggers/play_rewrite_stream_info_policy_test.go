@@ -75,8 +75,12 @@ func TestPlayRewriteStreamInfoFollowsPlaybackPolicy(t *testing.T) {
 			}
 			p.commodoreClient = commodoreClient
 			p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", BillingModel: "postpaid", RequiresAuthKnown: true, RequiresAuth: tc.requiresAuth}, time.Minute)
-			p.SetViewerPlacementAdmission(func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
-				decision := placementDecisionForTest("tenant", "stream", "cluster", "node", "mist_html", placement.Serve)
+			p.SetViewerPlacementAdmission(func(_ context.Context, connection ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+				format, err := connection.protocol()
+				if err != nil {
+					t.Fatalf("connector %s: %v", connection.Connector, err)
+				}
+				decision := placementDecisionForTest("tenant", "stream", "cluster", "node", format, placement.Serve)
 				decision.SourceGeneration = "source"
 				return decision, nil
 			})

@@ -1077,7 +1077,7 @@ func TestHandlePlayRewriteBareMistNativeResolvesThroughInternalName(t *testing.T
 			PlayRewrite: &ipcpb.ViewerResolveTrigger{
 				RequestedStream: "60546679b497415db2338cd5cae54992",
 				ViewerHost:      "192.0.2.10",
-				OutputType:      "MKV",
+				OutputType:      "EBML",
 				RequestUrl:      "https://edge.example/view/60546679b497415db2338cd5cae54992.mkv?duration=30&startunix=-60",
 			},
 		},

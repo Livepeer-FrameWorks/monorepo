@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -142,7 +141,11 @@ func IsRetryableExitReason(reason string) bool {
 	return !deterministic
 }
 
-// IsPlaybackViewerConnector reports whether a Mist connector represents an actual viewer session.
+// IsPlaybackViewerConnector reports whether a Mist connector represents an
+// actual viewer session: one of its connector names serves only viewer
+// formats of the registry, or is a push-only or ingest connector reading the
+// stream outside INPUT:/OUTPUT: (refused later by admission). JPG serves a
+// viewer format (mjpg) and a preview (jpg), so only its request path decides.
 func IsPlaybackViewerConnector(connector string) bool {
 	connector = strings.TrimSpace(connector)
 	if connector == "" {
@@ -151,22 +154,28 @@ func IsPlaybackViewerConnector(connector string) bool {
 
 	parts := strings.Split(connector, ",")
 	for _, part := range parts {
-		part = strings.ToLower(strings.TrimSpace(part))
-		if part == "info_json" {
+		if strings.EqualFold(strings.TrimSpace(part), "info_json") {
 			return false
 		}
 	}
 
 	for _, part := range parts {
-		part = strings.ToLower(strings.TrimSpace(part))
-		if part == "" || strings.HasPrefix(part, "input:") || strings.HasPrefix(part, "output:") {
+		part = strings.TrimSpace(part)
+		lower := strings.ToLower(part)
+		if part == "" || strings.HasPrefix(lower, "input:") || strings.HasPrefix(lower, "output:") {
 			continue
 		}
-		switch part {
-		case "hls", "webrtc", "whep", "dash", "cmaf", "hss",
-			"mp4", "webm", "mkv", "flv", "rtmp", "rtsp", "srt", "dtsc", "dtscquic",
-			"ts", "httpts", "raw/ws", "wsraw", "h264", "aac", "mp3", "flac", "wav", "ogg", "opus",
-			"webrtc/ws", "mp4/ws", "ebml/ws", "h264/ws", "json/ws":
+		for _, name := range nonPlaybackConnectors {
+			if strings.EqualFold(part, name) {
+				return true
+			}
+		}
+		formats := connectorFormats(part)
+		viewer := len(formats) > 0
+		for _, f := range formats {
+			viewer = viewer && isViewerFormat(f)
+		}
+		if viewer {
 			return true
 		}
 	}
@@ -177,17 +186,13 @@ func IsPlaybackViewerConnector(connector string) bool {
 // IsPlaybackViewerRequest filters Mist viewer/session triggers down to actual playback media.
 func IsPlaybackViewerRequest(connector, requestURL string) bool {
 	playbackConnector := IsPlaybackViewerConnector(connector)
-	if strings.TrimSpace(requestURL) == "" {
-		return playbackConnector
-	}
-	u, err := url.Parse(strings.TrimSpace(requestURL))
-	if err != nil {
+	paths := requestPathCandidates(requestURL)
+	if len(paths) == 0 {
 		return playbackConnector
 	}
 	// Query strings, hostnames and stream-name substrings cannot turn a media
 	// session into an asset and bypass USER_NEW authentication/admission.
-	req := strings.ToLower(u.Path)
-	base := path.Base(req)
+	base := strings.ToLower(path.Base(paths[0]))
 	metadataJSON := strings.HasPrefix(base, "json_") && (strings.HasSuffix(base, ".js") || strings.HasSuffix(base, ".json"))
 	if metadataJSON && (!playbackConnector || strings.EqualFold(strings.TrimSpace(connector), "Raw/WS")) {
 		return false
@@ -198,12 +203,21 @@ func IsPlaybackViewerRequest(connector, requestURL string) bool {
 	if isNonPlaybackAssetConnector(connector) {
 		return false
 	}
-	for _, suffix := range []string{".jpg", ".jpeg", ".png", ".thumbvtt", ".json"} {
-		if strings.HasSuffix(base, suffix) {
-			return false
+	for _, candidate := range paths {
+		for _, f := range FormatsForRequestPath(candidate) {
+			if isViewerFormat(f) {
+				return true
+			}
 		}
 	}
-	return hasPlaybackRequestMarker(req)
+	return false
+}
+
+// isViewerFormat reports whether a session playing a format is a viewer. The
+// player page and a still JPG snapshot are not: the page is answered by the
+// HTTP connector, and a snapshot is a preview PLAY_REWRITE already checks.
+func isViewerFormat(f Format) bool {
+	return f.Kind != KindPage && f.ID != FormatJPG
 }
 
 // ProcessingReadSessionPrefix begins the Mist session token (tkn) a processing job reads its source
@@ -219,24 +233,12 @@ func IsProcessingReadDisconnect(disconnect *ipcpb.ViewerDisconnectTrigger) bool 
 		strings.HasPrefix(disconnect.GetSessionId(), ProcessingReadSessionPrefix)
 }
 
+// isNonPlaybackAssetConnector reports connectors that serve stream previews,
+// never media: their requests are not viewers whatever path they carry.
 func isNonPlaybackAssetConnector(connector string) bool {
 	for part := range strings.SplitSeq(connector, ",") {
 		switch strings.ToLower(strings.TrimSpace(part)) {
-		case "thumbvtt", "jpg", "jpeg", "png", "spritesheet", "sprite":
-			return true
-		}
-	}
-	return false
-}
-
-func hasPlaybackRequestMarker(req string) bool {
-	for _, marker := range []string{
-		"/hls/", "/cmaf/", "/webrtc/",
-		".m3u8", ".mpd", ".mp4", ".m4s", ".webm", ".mkv", ".flv", ".ts",
-		".aac", ".mp3", ".flac", ".wav", ".ogg", ".opus", ".sdp", ".raw", ".h264",
-		".vtt", ".webvtt", ".srt",
-	} {
-		if strings.Contains(req, marker) {
+		case "thumbvtt", "png", "spritesheet", "sprite":
 			return true
 		}
 	}

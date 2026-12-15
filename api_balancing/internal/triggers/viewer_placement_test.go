@@ -12,6 +12,7 @@ import (
 	"frameworks/api_balancing/internal/federation"
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
 	"frameworks/api_balancing/internal/state"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	mediapb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
@@ -28,7 +29,10 @@ func TestUserNewPlacementPrecedesViewerSideEffects(t *testing.T) {
 			calls := 0
 			p.SetViewerPlacementAdmission(func(ctx context.Context, connection ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
 				calls++
-				if connection != (ViewerPlacementConnection{TenantID: "tenant", InternalName: "stream", ClusterID: "test-cluster", NodeID: "node", Connector: "HLS", ClientAddress: "203.0.113.1"}) {
+				evidence := connection
+				evidence.RequestURL = ""
+				if evidence != (ViewerPlacementConnection{TenantID: "tenant", InternalName: "stream", ClusterID: "test-cluster", NodeID: "node", Connector: "HLS", ClientAddress: "203.0.113.1"}) ||
+					!strings.HasPrefix(connection.RequestURL, "https://edge/hls/stream/index.m3u8?policy_revision=999") {
 					t.Fatalf("incorrect trusted connection: %+v", connection)
 				}
 				if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 3*time.Second {
@@ -90,6 +94,59 @@ func TestUserNewPlacementPrecedesViewerSideEffects(t *testing.T) {
 			}
 			if want == "false" && trigger.GetViewerConnect().NodeId != nil {
 				t.Fatal("denied viewer reached enrichment side effects")
+			}
+		})
+	}
+}
+
+// Every registry format reaches USER_NEW placement admission as itself when
+// Mist reports it through its owning connector, so the node's offer is
+// checked for that exact format and the admitted session carries it. A JPG
+// snapshot opens no viewer and never reaches admission.
+func TestUserNewAdmitsEveryRegistryFormatThroughItsConnector(t *testing.T) {
+	for _, f := range mist.Formats() {
+		if f.ID == mist.FormatMistHTML {
+			continue
+		}
+		connector := f.Connector
+		switch {
+		case f.Connector == "WSRaw":
+			connector = "Raw/WS"
+		case f.Handler == "ws":
+			connector += "/WS"
+		}
+		requestURL := "https://edge.example/view" + strings.ReplaceAll(f.Path, "$", "live+stream")
+		if f.Transport == mist.TransportDirect {
+			requestURL = f.Handler + "://edge.example" + strings.ReplaceAll(f.Path, "$", "live+stream")
+		}
+		t.Run(string(f.ID), func(t *testing.T) {
+			resetStateTrigHandlers(t)
+			p := minimalProcessorTrigHandlers(t)
+			p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", MaxViewers: 1, RequiresAuthKnown: true}, time.Minute)
+			rememberVerifiedForTest(p, "tenant")
+			var admitted []string
+			p.SetViewerPlacementAdmission(func(_ context.Context, connection ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+				protocol, err := connection.protocol()
+				if err != nil {
+					return federation.PlacementAdmissionDecision{}, err
+				}
+				admitted = append(admitted, protocol)
+				decision := placementDecisionForTest(connection.TenantID, connection.InternalName, connection.ClusterID, connection.NodeID, protocol, placement.Serve)
+				decision.SourceGeneration = "source"
+				return decision, nil
+			})
+			trigger := &ipcpb.MistTrigger{NodeId: "node", TenantId: ptrTrigHandlers("tenant"), ClusterId: ptrTrigHandlers("test-cluster"), TriggerPayload: &ipcpb.MistTrigger_ViewerConnect{
+				ViewerConnect: &ipcpb.ViewerConnectTrigger{StreamName: "live+stream", Connector: connector, Host: "203.0.113.1", SessionId: "session", RequestUrl: requestURL}}}
+			decision, abort, err := p.handleUserNew(trigger)
+			if err != nil || abort || decision != "true" {
+				t.Fatalf("%s via %s refused: %q abort=%t err=%v", f.ID, connector, decision, abort, err)
+			}
+			want := []string{string(f.ID)}
+			if f.ID == mist.FormatJPG {
+				want = nil
+			}
+			if strings.Join(admitted, ",") != strings.Join(want, ",") {
+				t.Fatalf("%s via %s admitted as %v, want %v", f.ID, connector, admitted, want)
 			}
 		})
 	}

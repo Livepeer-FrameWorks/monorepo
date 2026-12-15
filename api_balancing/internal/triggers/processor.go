@@ -3142,14 +3142,15 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 	}
 	if !acceptedPull {
 		// The emitting node is rebound to its authenticated control session. A
-		// public request URL cannot choose the protocol or destination identity.
+		// public request URL cannot choose the destination identity, and its
+		// path only chooses among the formats of the connector Mist reported.
 		viewerCluster := strings.TrimSpace(p.resolveNodeClusterIDWithContext(requestCtx, trigger.GetNodeId()))
 		if viewerCluster == "" {
 			viewerCluster = strings.TrimSpace(trigger.GetClusterId())
 		}
 		placementDecision, placementErr := p.checkPlacementConnection(requestCtx, ViewerPlacementConnection{
 			TenantID: target.TenantID, InternalName: mist.ExtractInternalName(target.InternalName), ClusterID: viewerCluster, NodeID: trigger.GetNodeId(),
-			Connector: playRewrite.GetOutputType(), ClientAddress: playRewrite.GetViewerHost(), PreSource: true})
+			Connector: playRewrite.GetOutputType(), RequestURL: playRewrite.GetRequestUrl(), ClientAddress: playRewrite.GetViewerHost(), PreSource: true})
 		if placementErr != nil {
 			placementErr = playbackPlacementError(playRewrite.GetOutputType(), placementErr)
 			// A starting source is answered as unavailable, which players retry.

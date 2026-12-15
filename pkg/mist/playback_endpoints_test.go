@@ -19,7 +19,7 @@ func TestPlaybackProtocolSeparatesRequestsFromConnectorObservations(t *testing.T
 			t.Errorf("canonical protocol %q is not stable", want)
 		}
 	}
-	if _, err := ViewerProtocol("json_ws"); err == nil {
+	if _, err := ViewerFormat("json_ws", ""); err == nil {
 		t.Fatal("request normalization broadened trusted connector evidence")
 	}
 }
