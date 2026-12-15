@@ -48,14 +48,14 @@ func TestReleaseMetadataV0311AcceptsItsOwnCandidateCLI(t *testing.T) {
 	}
 }
 
-func TestReleaseMetadataV0319RequiresCLIWithVerificationMigration(t *testing.T) {
+func TestReleaseMetadataV0319RequiresCLIWithActivationIndex(t *testing.T) {
 	previous := fwv.Version
 	t.Cleanup(func() { fwv.Version = previous })
 
 	cmd := newReleaseMetadataCmd()
 	var buf bytes.Buffer
 	cmd.SetOut(&buf)
-	cmd.SetArgs([]string{"v0.3.19-rc6"})
+	cmd.SetArgs([]string{"v0.3.19-rc7"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -63,15 +63,15 @@ func TestReleaseMetadataV0319RequiresCLIWithVerificationMigration(t *testing.T) 
 	if err := yaml.Unmarshal(buf.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	manifest.PlatformVersion = "v0.3.19-rc6"
+	manifest.PlatformVersion = "v0.3.19-rc7"
 
-	fwv.Version = "v0.3.19-rc5"
-	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err == nil {
-		t.Fatal("RC5 CLI passed the floor for a release with the network-observer migrations added in RC6")
-	}
 	fwv.Version = "v0.3.19-rc6"
+	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err == nil {
+		t.Fatal("RC6 CLI passed the floor without the activation index migration")
+	}
+	fwv.Version = "v0.3.19-rc7"
 	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err != nil {
-		t.Fatalf("RC6 rejected its own CLI: %v", err)
+		t.Fatalf("RC7 rejected its own CLI: %v", err)
 	}
 }
 

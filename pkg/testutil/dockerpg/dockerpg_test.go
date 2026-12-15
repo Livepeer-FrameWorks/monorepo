@@ -124,3 +124,20 @@ func TestSharedYugabyteDatabaseNameIsSafeAndBounded(t *testing.T) {
 		t.Fatalf("empty normalized prefix = %q", got)
 	}
 }
+
+func TestRenderedBaselineKeepsDeclaredLayoutDuringDistributedRun(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(SharedYugabyteBaselinesEnv, dir)
+	t.Setenv(SharedYugabyteLayoutEnv, "distributed")
+	for suffix, data := range map[string]string{".layout": "colocated\n", ".sql": "CREATE TABLE t (id int)" + colocationOptOut + ";"} {
+		if err := os.WriteFile(filepath.Join(dir, "test"+suffix), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ddl, colocated := sharedBaselineLayout(t, "test", true); !colocated || ddl != "CREATE TABLE t (id int);" {
+		t.Fatalf("every-table-colocated fixture got colocated=%t, ddl=%q", colocated, ddl)
+	}
+	if ddl, colocated := sharedBaselineLayout(t, "test", false); colocated || ddl != "CREATE TABLE t (id int)"+colocationOptOut+";" {
+		t.Fatalf("distributed fixture got colocated=%t, ddl=%q", colocated, ddl)
+	}
+}

@@ -215,13 +215,6 @@ func renderedBaseline(t testing.TB, database string) (string, bool) {
 	if err != nil {
 		t.Fatalf("read rendered %s layout: %v", database, err)
 	}
-	switch override := strings.TrimSpace(os.Getenv(SharedYugabyteLayoutEnv)); override {
-	case "":
-	case "distributed":
-		return string(baseline), false
-	default:
-		t.Fatalf("%s is %q, want distributed or unset", SharedYugabyteLayoutEnv, override)
-	}
 	switch placement := strings.TrimSpace(string(layout)); placement {
 	case "colocated":
 		return string(baseline), true
@@ -237,15 +230,29 @@ func renderedBaseline(t testing.TB, database string) (string, bool) {
 // (cli/pkg/provisioner RewriteDDLForLayout).
 const colocationOptOut = " WITH (COLOCATION = false)"
 
-func createSharedBaselineDatabase(t testing.TB, baseDSN, prefix, database string, everyTableColocated bool) *sharedBaselineDatabase {
+func sharedBaselineLayout(t testing.TB, database string, everyTableColocated bool) (string, bool) {
 	t.Helper()
 	baseline, colocated := renderedBaseline(t, database)
 	if everyTableColocated {
 		if !colocated {
 			t.Fatalf("the %s baseline is not rendered for a colocated database; its tables cannot all be colocated", database)
 		}
-		baseline = strings.ReplaceAll(baseline, colocationOptOut, "")
+		return strings.ReplaceAll(baseline, colocationOptOut, ""), true
 	}
+	switch override := strings.TrimSpace(os.Getenv(SharedYugabyteLayoutEnv)); override {
+	case "":
+		return baseline, colocated
+	case "distributed":
+		return baseline, false
+	default:
+		t.Fatalf("%s is %q, want distributed or unset", SharedYugabyteLayoutEnv, override)
+		return "", false
+	}
+}
+
+func createSharedBaselineDatabase(t testing.TB, baseDSN, prefix, database string, everyTableColocated bool) *sharedBaselineDatabase {
+	t.Helper()
+	baseline, colocated := sharedBaselineLayout(t, database, everyTableColocated)
 	parsed, err := url.Parse(baseDSN)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		t.Fatalf("parse %s: %v", SharedYugabyteDSNEnv, err)

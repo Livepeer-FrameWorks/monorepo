@@ -1616,6 +1616,13 @@ CREATE INDEX IF NOT EXISTS idx_media_placement_changes_pending
     ON commodore.media_placement_changes(tenant_id, created_at)
     WHERE rollout_status IN ('pending', 'blocked');
 
+-- The activation sweep pages across tenants. Explicit ASC avoids hashing the
+-- first key on distributed Yugabyte tables.
+CREATE INDEX IF NOT EXISTS idx_media_placement_changes_activation
+    ON commodore.media_placement_changes(tenant_id ASC, created_at ASC)
+    INCLUDE (updated_at, scope_kind, scope_id)
+    WHERE rollout_status IN ('pending', 'blocked');
+
 CREATE TABLE IF NOT EXISTS commodore.media_authority_counters (
     authority_kind VARCHAR(32) NOT NULL,
     authority_id VARCHAR(255) NOT NULL,
