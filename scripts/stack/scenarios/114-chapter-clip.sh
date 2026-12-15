@@ -125,9 +125,16 @@ clip_done() {
   return 1
 }
 eventually 300 "the chapter clip reaches ready" clip_done
+# Only lines that name this clip, its chapter or its recording count: other
+# scenarios cut clips on the same edge meanwhile.
+CHAPTER_HASH=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(playback_artifact_hash,'') FROM foghorn.dvr_chapters WHERE chapter_id='$CHAPTER_ID'")
+CHAPTER_PB=$(jq -r '.playbackId // empty' <<<"$C")
+OWN_IDS=$(printf '%s\n' "$CHASH" "$CPB" "$DVR" "$CHAPTER_HASH" "$CHAPTER_PB" | sed '/^$/d' | paste -sd'|' -)
 no_past_end() {
-  log_absent "$SINCE_LOG" "Playback start past end of non-live source" edge &&
-    log_absent "$SINCE_LOG" "Entire range is in the past" edge
+  local out
+  [ -n "$OWN_IDS" ] || return 1
+  out=$(logs_since "$SINCE_LOG" edge) || return 1
+  ! printf '%s\n' "$out" | grep -E 'Playback start past end of non-live source|Entire range is in the past' | grep -E "$OWN_IDS" >/dev/null
 }
 check "Mist placed the clip's cut inside the chapter" no_past_end
 

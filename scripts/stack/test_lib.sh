@@ -1201,6 +1201,149 @@ registration_waits_out_rate_limit() (
 )
 expect 'a rate-limited registration waits its Retry-After and is admitted once' registration_waits_out_rate_limit
 
+# gql_fixture <query> <answer...>: Bridge answers each POST /graphql with the
+# next "<status>[:<Retry-After>][:<retry_after in the body>]"; prints what gql
+# returned, the request count and the waits it slept.
+gql_fixture() (
+  local port_file="$work/gql-port" log="$work/gql-requests" pid got query=$1
+  shift
+  rm -f "$port_file" "$log"
+  python3 - "$port_file" "$log" "$@" <<'PY' &
+import http.server,json,sys
+port_file,log,*plan=sys.argv[1:]
+class H(http.server.BaseHTTPRequestHandler):
+  def do_POST(self):
+    body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+    with open(log,'a') as f:f.write(self.path+' '+body['query'].split('{')[0].strip()+'\n')
+    status,_,rest=(plan.pop(0) if plan else '500').partition(':')
+    retry,_,in_body=rest.partition(':')
+    if status=='429':
+      reply={"error":"rate_limit_exceeded","message":"Too many requests."}
+      if in_body:reply["retry_after"]=int(in_body)
+    else:
+      reply={"data":{"ok":int(status)}}
+    data=json.dumps(reply,separators=(',',':')).encode()
+    self.send_response(int(status))
+    if retry:self.send_header('Retry-After',retry)
+    self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data)
+  def log_message(self,*a):pass
+s=http.server.HTTPServer(('127.0.0.1',0),H)
+with open(port_file,'w') as f:f.write(str(s.server_address[1]))
+s.serve_forever()
+PY
+  pid=$!
+  echo "$pid" >>"$work/pids"
+  for _ in $(seq 50); do [ -s "$port_file" ] && break; command sleep 0.1; done
+  : >"$work/gql-slept"
+  sleep() { printf '%s ' "$1" >>"$work/gql-slept"; }
+  got=$(BRIDGE_URL="http://127.0.0.1:$(cat "$port_file")" gql "$query" '{}' 2>/dev/null)
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  printf '%s %s slept:%s\n' "$got" "$(grep -c '^/graphql ' "$log")" "$(cat "$work/gql-slept")"
+)
+gql_waits_out_rate_limit() (
+  local got
+  got=$(gql_fixture '{streamsConnection{totalCount}}' 429:2 200)
+  [ "$got" = '{"data":{"ok":200}} 2 slept:2 ' ] || { echo "    rate-limited read: $got"; return 1; }
+  got=$(gql_fixture 'mutation{createStream{id}}' 429:1 429::3 200)
+  [ "$got" = '{"data":{"ok":200}} 3 slept:1 3 ' ] || { echo "    rate-limited mutation (header, then body): $got"; return 1; }
+  got=$(gql_fixture '{x}' 429 200)
+  [ "$got" = '{"data":{"ok":200}} 2 slept:5 ' ] || { echo "    rate-limited without a wait: $got"; return 1; }
+  got=$(gql_fixture '{x}' 503 200)
+  [ "$got" = '{"data":{"ok":503}} 1 slept:' ] || { echo "    another error was sent again: $got"; return 1; }
+  got=$(gql_fixture '{x}' 429:3600)
+  [ "$got" = '{"error":"rate_limit_exceeded","message":"Too many requests."} 1 slept:' ] || { echo "    an hour-long Retry-After was waited: $got"; return 1; }
+  got=$(STACK_GQL_RATE_WAIT=100 gql_fixture '{x}' 429:60 429:60 200)
+  [ "$got" = '{"error":"rate_limit_exceeded","message":"Too many requests."} 2 slept:60 ' ] || { echo "    waits beyond the total: $got"; return 1; }
+)
+expect 'a rate-limited API call, mutation or read, waits the answer it was given and is sent again within the bound' gql_waits_out_rate_limit
+
+# Scenarios of one tenant running side by side ask for the run's webhook
+# endpoint at once; only one may be created, or the other's secret is lost and
+# its deliveries read INVALID.
+webhook_endpoint_created_once() (
+  local a b
+  STACK_STATE_DIR="$work/webhook-state"
+  rm -rf "$STACK_STATE_DIR"
+  mkdir -p "$STACK_STATE_DIR"
+  gql_session() {
+    local n
+    echo created >>"$STACK_STATE_DIR/creations"
+    n=$(wc -l <"$STACK_STATE_DIR/creations" | tr -d ' ')
+    command sleep 1
+    printf '{"data":{"createWebhookEndpoint":{"__typename":"WebhookEndpointSecret","secret":"whsec_%s","endpoint":{"id":"ep%s"}}}}' "$n" "$n"
+  }
+  webhook_endpoint >"$work/ep-a" &
+  a=$!
+  webhook_endpoint >"$work/ep-b" &
+  b=$!
+  wait "$a" "$b"
+  [ "$(wc -l <"$STACK_STATE_DIR/creations" | tr -d ' ')" = 1 ] || { echo "    created $(wc -l <"$STACK_STATE_DIR/creations") endpoints"; return 1; }
+  [ -s "$work/ep-a" ] && cmp -s "$work/ep-a" "$work/ep-b" || { echo "    callers got '$(cat "$work/ep-a")' and '$(cat "$work/ep-b")'"; return 1; }
+)
+expect 'two scenarios asking for the webhook endpoint at once create one and share its secret' webhook_endpoint_created_once
+held_lock_of_a_dead_holder_is_taken_over() (
+  STACK_STATE_DIR="$work/lock-state"
+  rm -rf "$STACK_STATE_DIR"
+  mkdir -p "$STACK_STATE_DIR/locks/x.lock"
+  bash -c 'exit 0' &
+  wait $!
+  echo $! >"$STACK_STATE_DIR/locks/x.lock/pid"
+  state_lock x && state_unlock x
+)
+expect 'a lock left by a holder that died is taken over' held_lock_of_a_dead_holder_is_taken_over
+
+# Every tenant's endpoint posts to its own receiver path: a scenario reads only
+# its own deliveries, never another tenant's (whose signature reads INVALID).
+webhook_events_read_only_their_endpoint() (
+  local got
+  STACK_STATE_DIR="$work/events-state"
+  mkdir -p "$STACK_STATE_DIR"
+  echo "ep1 whsec_$(printf 'own-secret' | base64) http://webhook-receiver:18777/hooks/own" >"$STACK_STATE_DIR/webhook-endpoint"
+  webhook_requests() {
+    python3 - <<'PY'
+import base64, hashlib, hmac, json
+def row(path, secret, body):
+    sig = base64.b64encode(hmac.new(secret, f"m1.1.{body}".encode(), hashlib.sha256).digest()).decode()
+    return {"t": 100, "path": path, "headers": {"webhook-id": "m1", "webhook-timestamp": "1", "webhook-signature": "v1," + sig}, "body": body}
+own = json.dumps({"type": "recording.started", "data": {"artifact": {"streamId": "own-stream"}}})
+other = json.dumps({"type": "recording.started", "data": {"artifact": {"streamId": "other-stream"}}})
+print(json.dumps([row("/hooks/own", b"own-secret", own), row("/hooks/other", b"other-secret", other)]))
+PY
+  }
+  got=$(webhook_events 50)
+  [ "$(wc -l <<<"$got" | tr -d ' ')" = 1 ] && grep -q '^recording.started m1 valid .*own-stream' <<<"$got" ||
+    { echo "    events read: $got"; return 1; }
+  saw_event 50 recording.started 'tostring | contains("own-stream")' || { echo '    own event not seen'; return 1; }
+  ! saw_event 50 recording.started 'tostring | contains("other-stream")' || { echo "    another endpoint's event seen"; return 1; }
+)
+expect "webhook_events reads only its endpoint's deliveries" webhook_events_read_only_their_endpoint
+
+# A delivery assertion names the scenario's own stream, clip or recording:
+# scenarios run side by side, and any tenant's matching event would pass a
+# bare type check.
+every_webhook_assertion_is_scoped() {
+  python3 - "$here"/scenarios/[0-9]*.sh <<'PY'
+import re, shlex, sys
+bad = []
+for path in sys.argv[1:]:
+    for n, line in enumerate(open(path), 1):
+        if line.lstrip().startswith("#") or "saw_event " not in line:
+            continue
+        call = re.split(r"\|\||&&|;|\)\s*$", line.split("saw_event ", 1)[1])[0]
+        try:
+            args = shlex.split(call)
+        except ValueError:
+            continue
+        if len(args) < 3:
+            bad.append(f"{path.rsplit('/', 1)[1]}:{n}: {line.strip()}")
+for b in bad:
+    print("      " + b)
+sys.exit(1 if bad else 0)
+PY
+}
+expect 'every saw_event in a scenario filters the payload to its own object' every_webhook_assertion_is_scoped
+
 # Bridge limits registrations per client address, so a stack script that posts
 # its own registration instead of using register_account fails once the limit
 # is reached.

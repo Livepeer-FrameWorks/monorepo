@@ -139,7 +139,9 @@ for n in 1 2; do
     [ -n "$REFUSED_AT" ]
   }
   eventually 60 "$SERVING (viewer $n's edge) refused key $n's session on the updated grant" refused_on_edge || break
-  rerun_refused() { log_has "$SINCE" 'USER_NEW refused: session failed' "$SERVING"; }
+  rerun_refused() {
+    [ -n "$(log_json "$SINCE" "select((.msg // \"\" | startswith(\"USER_NEW refused: session failed\")) and .kid == \"$kid\") | .kid" "$SERVING")" ]
+  }
   eventually 20 "Mist's re-run USER_NEW for it was answered on $SERVING" rerun_refused
   if calls=$(foghorn_calls "$SINCE" "$REFUSED_AT"); then
     check "the re-check sent no per-viewer trigger to Foghorn until the refusal (got $calls)" [ "$calls" = 0 ]

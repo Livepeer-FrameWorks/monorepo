@@ -52,8 +52,8 @@ clip_done() {
   return 1
 }
 eventually 240 "clip reaches ready" clip_done
-eventually 60 "clip.requested webhook" saw_event "$SINCE" clip.requested
-eventually 120 "clip.ready webhook" saw_event "$SINCE" clip.ready
+eventually 60 "clip.requested webhook" saw_event "$SINCE" clip.requested ".artifact.artifactId == \"$CHASH\""
+eventually 120 "clip.ready webhook" saw_event "$SINCE" clip.ready ".artifact.artifactId == \"$CHASH\""
 every_replica "clip plays" "$CPB" media_at
 
 cells() {

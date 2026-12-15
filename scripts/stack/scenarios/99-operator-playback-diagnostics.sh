@@ -203,7 +203,7 @@ PY
 DENY_TS=$(utc_now)
 denied_expired() {
   hls_session_url "$EDGE_A_URL/hls/$PB/index.m3u8?jwt=$EXPIRED" >/dev/null
-  [ -n "$(log_json "$DENY_TS" 'select(.msg == "Playback access denied" and .reason == "jwt-expired") | .time' "${FOGHORN_A_SERVICES[@]}")" ]
+  [ -n "$(log_json "$DENY_TS" "select(.msg == \"Playback access denied\" and .reason == \"jwt-expired\" and .kid == \"$KID\") | .time" "${FOGHORN_A_SERVICES[@]}")" ]
 }
 eventually 90 "an expired viewer token is denied as jwt-expired" denied_expired || finish
 

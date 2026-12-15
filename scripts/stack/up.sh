@@ -261,6 +261,13 @@ psql_db commodore -q -c "UPDATE commodore.users SET password_hash = crypt('$STAC
 # The QA customer's declared wallet signs in headlessly as that user.
 qa_tenant_id="$(psql_db quartermaster -Atc "SELECT tenant_id FROM quartermaster.bootstrap_tenant_aliases WHERE alias = 'stack-qa'")"
 [ -n "$qa_tenant_id" ] || fail "the stack-qa tenant alias is not in Quartermaster"
+# An enterprise tenant's API rate limit is its tenant row's (100 requests a
+# minute by default), which a bootstrap declaration cannot set. The QA tenants
+# get the developer tier's 600 a minute, as the demo tenant has, so scenarios
+# of one tenant running side by side do not queue on the limit.
+psql_db quartermaster -q -c "UPDATE quartermaster.tenants SET rate_limit_per_minute = 600, rate_limit_burst = 120
+  WHERE id IN (SELECT tenant_id FROM quartermaster.bootstrap_tenant_aliases WHERE alias LIKE 'stack-qa%')" >/dev/null ||
+  fail "could not set the QA tenants' API rate limit"
 # Every cell a Foghorn runs in must have a platform-official media cluster that
 # the cell's Foghorn serves, an enrolled edge reports into and the QA customer
 # is entitled to, as each staging cell has. A cell whose only edge sits in a

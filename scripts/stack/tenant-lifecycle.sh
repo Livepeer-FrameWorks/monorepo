@@ -7,13 +7,16 @@
 # helpers below while a flow runs.
 # shellcheck disable=SC2154
 
+# setup_tenant_webhooks: the tenant's endpoint, on its own receiver path so
+# webhook_events reads only its deliveries (lib.sh webhook_endpoint).
 setup_tenant_webhooks() {
-  local response
+  local response url
+  url="$RECEIVER_HOOK_URL/$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
   response=$(gql 'mutation($i:CreateWebhookEndpointInput!){createWebhookEndpoint(input:$i){... on WebhookEndpointSecret{secret endpoint{id}} ... on ValidationError{message}}}' \
-    "$(jq -cn --arg u "$RECEIVER_HOOK_URL" '{i:{url:$u,description:"stack scenarios",eventTypes:["stream.live","stream.idle","recording.started","recording.stopped","recording.ready","clip.requested","clip.ready"]}}')")
+    "$(jq -cn --arg u "$url" '{i:{url:$u,description:"stack scenarios",eventTypes:["stream.live","stream.idle","recording.started","recording.stopped","recording.ready","clip.requested","clip.ready"]}}')")
   endpoint=$(echo "$response" | jq -r '.data.createWebhookEndpoint.endpoint.id // empty')
   [ -n "$endpoint" ] || { echo "$response"; return 1; }
-  echo "$response" | jq -r '.data.createWebhookEndpoint | "\(.endpoint.id) \(.secret)"' >"$STACK_STATE_DIR/webhook-endpoint"
+  echo "$response" | jq -r --arg u "$url" '.data.createWebhookEndpoint | "\(.endpoint.id) \(.secret) \($u)"' >"$STACK_STATE_DIR/webhook-endpoint"
 }
 # webhook_events uses the helper below rather than the demo user's session.
 webhook_endpoint() { cat "$STACK_STATE_DIR/webhook-endpoint"; }

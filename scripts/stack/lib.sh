@@ -355,10 +355,33 @@ netfault_stop() { # netfault_stop <service>: removes the rules, their chains and
 
 # ---- API -------------------------------------------------------------------
 
-gql() { # gql <query> [variables-json] [token]
-  curl -s -m 30 "$BRIDGE_URL/graphql" -H "Authorization: Bearer ${3:-$STACK_API_TOKEN}" \
-    -H 'Content-Type: application/json' \
-    --data "$(jq -cn --arg q "$1" --argjson v "${2:-{\}}" '{query:$q, variables:$v}')"
+# gql <query> [variables-json] [token]: the response body. Bridge limits each
+# tenant's requests per minute and answers 429 before the operation runs, so a
+# refused request, a mutation as much as a read, is sent again after the wait
+# the answer names (Retry-After, else its retry_after, else 5 s), within
+# STACK_GQL_RATE_WAIT seconds in all (default 120). Scenarios of one tenant
+# running side by side share its limit.
+gql() {
+  local data headers out code wait waited=0 attempt
+  data=$(jq -cn --arg q "$1" --argjson v "${2:-{\}}" '{query:$q, variables:$v}')
+  headers=$(mktemp "${TMPDIR:-/tmp}/fw-gql.XXXXXX")
+  for attempt in 1 2 3 4 5 6 7 8; do
+    out=$(curl -s -m 30 -D "$headers" -w '\n%{http_code}' "$BRIDGE_URL/graphql" -H "Authorization: Bearer ${3:-$STACK_API_TOKEN}" \
+      -H 'Content-Type: application/json' --data "$data")
+    code=${out##*$'\n'}
+    out=${out%$'\n'*}
+    [ "$code" = 429 ] && [ "$attempt" -lt 8 ] || break
+    wait=$(awk -F': *' 'tolower($1) == "retry-after" {gsub(/\r/, "", $2); print $2}' "$headers")
+    case $wait in '' | *[!0-9]*) wait=$(jq -r '.retry_after // empty' <<<"$out" 2>/dev/null) ;; esac
+    case $wait in '' | *[!0-9]*) wait=5 ;; esac
+    [ "$wait" -ge 1 ] || wait=1
+    [ $((waited + wait)) -le "${STACK_GQL_RATE_WAIT:-120}" ] || break
+    echo "gql: rate-limited (HTTP 429), sending again in ${wait}s" >&2
+    sleep "$wait"
+    waited=$((waited + wait))
+  done
+  rm -f "$headers"
+  printf '%s' "$out"
 }
 # bot_fields: the behavioral bot-check fields Commodore requires when no
 # Turnstile secret is configured (the stack has none), as a JSON object to merge
@@ -1107,32 +1130,76 @@ mail_token() {
   esac
 }
 
-# webhook_endpoint: one "*" endpoint at the receiver per stack run; prints
-# "<endpoint id> <whsec secret>".
+# state_lock <name>: holds the state directory's lock <name> until
+# state_unlock <name>, waiting up to 120 s. Scenarios of one tenant that run
+# side by side share its state directory. A lock whose holder died is taken
+# over; mkdir is the lock because a deployed-target run executes scenarios on
+# a host that may lack flock.
+state_lock() {
+  local dir="$STACK_STATE_DIR/locks/$1.lock" deadline=$(($(date +%s) + 120)) holder
+  mkdir -p "$STACK_STATE_DIR/locks"
+  until mkdir "$dir" 2>/dev/null; do
+    holder=$(cat "$dir/pid" 2>/dev/null)
+    if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+      rm -rf "$dir"
+      continue
+    fi
+    [ "$(date +%s)" -lt "$deadline" ] || { echo "state_lock $1: still held by ${holder:-?}" >&2; return 1; }
+    sleep 0.2
+  done
+  echo "${BASHPID:-$$}" >"$dir/pid"
+}
+state_unlock() { rm -rf "$STACK_STATE_DIR/locks/$1.lock"; }
+
+# webhook_endpoint: one "*" endpoint at the receiver per tenant state
+# directory and run; prints "<endpoint id> <whsec secret> <url>". Each endpoint
+# has its own path under the receiver, so a scenario reads only its tenant's
+# deliveries while other tenants' scenarios run beside it. Created under a
+# lock: two scenarios creating it at once would each keep a different secret,
+# and every delivery signed with the other one would read INVALID.
 webhook_endpoint() {
-  local cache="$STACK_STATE_DIR/webhook-endpoint" r
+  local cache="$STACK_STATE_DIR/webhook-endpoint" r rc=0 url
   if [ -s "$cache" ]; then cat "$cache"; return 0; fi
-  r=$(gql_session 'mutation($i:CreateWebhookEndpointInput!){createWebhookEndpoint(input:$i){__typename ... on WebhookEndpointSecret{secret endpoint{id}} ... on ValidationError{message}}}' \
-    "$(jq -cn --arg u "$RECEIVER_HOOK_URL" '{i:{url:$u,description:"stack scenarios",eventTypes:["*"]}}')")
-  echo "$r" | jq -r '.data.createWebhookEndpoint | select(.__typename=="WebhookEndpointSecret") | "\(.endpoint.id) \(.secret)"' >"$cache"
-  [ -s "$cache" ] || { echo "createWebhookEndpoint: $r" >&2; rm -f "$cache"; return 1; }
-  cat "$cache"
+  state_lock webhook-endpoint || return 1
+  if [ ! -s "$cache" ]; then
+    url="$RECEIVER_HOOK_URL/$(python3 -c 'import secrets; print(secrets.token_hex(8))')"
+    r=$(gql_session 'mutation($i:CreateWebhookEndpointInput!){createWebhookEndpoint(input:$i){__typename ... on WebhookEndpointSecret{secret endpoint{id}} ... on ValidationError{message}}}' \
+      "$(jq -cn --arg u "$url" '{i:{url:$u,description:"stack scenarios",eventTypes:["*"]}}')")
+    echo "$r" | jq -r --arg u "$url" '.data.createWebhookEndpoint | select(.__typename=="WebhookEndpointSecret") | "\(.endpoint.id) \(.secret) \($u)"' >"$cache.new"
+    if [ -s "$cache.new" ]; then
+      mv "$cache.new" "$cache"
+    else
+      echo "createWebhookEndpoint: $r" >&2
+      rm -f "$cache.new"
+      rc=1
+    fi
+  fi
+  state_unlock webhook-endpoint
+  [ "$rc" = 0 ] && cat "$cache"
 }
 webhook_requests() { curl -s -m 10 "$RECEIVER_URL/requests"; }
 
 # webhook_events <since-epoch>: "<type> <webhook-id> <sig-valid> <data-json>" per
-# delivery received at or after since, signatures checked against the endpoint secret.
+# delivery to this state directory's endpoint received at or after since,
+# signatures checked against the endpoint secret. An endpoint cached without
+# its URL (created before endpoints had their own path) reads the receiver's
+# shared path.
 webhook_events() {
-  local secret
-  secret=$(webhook_endpoint | awk '{print $2}')
+  local endpoint secret url
+  endpoint=$(webhook_endpoint)
+  secret=$(awk '{print $2}' <<<"$endpoint")
+  url=$(awk '{print $3}' <<<"$endpoint")
   webhook_requests | python3 -c '
-import base64, hashlib, hmac, json, sys
-since, secret = float(sys.argv[1]), sys.argv[2]
+import base64, hashlib, hmac, json, sys, urllib.parse
+since, secret, url = float(sys.argv[1]), sys.argv[2], sys.argv[3]
+path = urllib.parse.urlsplit(url).path
 key = base64.b64decode(secret.split("_", 1)[1]) if "_" in secret else b""
 raw = sys.stdin.read().strip()
 rows = json.loads(raw) if raw.startswith("[") else [json.loads(l) for l in raw.splitlines() if l.strip()]
 for r in rows:
     if float(r.get("t", 0)) < since:
+        continue
+    if urllib.parse.urlsplit(r.get("path") or "").path != path:
         continue
     h = {k.lower(): v for k, v in (r.get("headers") or {}).items()}
     mid, stamp, sigs = h.get("webhook-id", ""), h.get("webhook-timestamp", ""), h.get("webhook-signature", "")
@@ -1144,7 +1211,7 @@ for r in rows:
     except Exception:
         b = {}
     print(b.get("type", "?"), mid, "valid" if ok else "INVALID", json.dumps(b.get("data") or {}, separators=(",", ":")))
-' "$1" "$secret"
+' "$1" "$secret" "${url:-$RECEIVER_HOOK_URL}"
 }
 # saw_event <since> <type> [jq filter on data]: at least one signed delivery.
 saw_event() {

@@ -96,7 +96,7 @@ if [ -n "$SID" ]; then
   check "refreshStreamKey replaces the credential" [ "$key" != "$next_key" ]
   check 'default rotation keeps the current publisher' kill -0 "$API_PUB"
   check 'default rotation keeps the same session' json_has "$(ingest)" ".data.stream.ingest.sessionId == \"$session\" and .data.stream.ingest.isLive == true"
-  eventually 60 "stream.key_rotated webhook" saw_event "$SINCE" stream.key_rotated
+  eventually 60 "stream.key_rotated webhook" saw_event "$SINCE" stream.key_rotated ".streamId == \"$raw_stream\""
   R=$(gql 'mutation($id:ID!){disconnectIngest(streamId:$id){__typename ... on IngestDisconnectSuccess{stopRequested}}}' "$vars")
   check 'disconnect persists a stop request' json_has "$R" '.data.disconnectIngest.stopRequested == true'
   eventually 90 'disconnect ends the running publisher before its lifetime expires' publisher_stopped_before_deadline "$((before+585000))" publisher_gone || finish

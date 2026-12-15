@@ -103,8 +103,12 @@ other_live_in_a() {
 eventually 60 'the target on the other edge reports pushing' other_pushing
 eventually 60 'the other edge admits the allowed push' other_live_in_a
 
+# The refusal counts only on a line that names this source's stream or the own
+# target's key: other scenarios push from the same edge.
 own_refused() {
-  log_has "$since" "could not connect to $EDGE:1935: address not allowed" "$EDGE"
+  local out
+  out=$(logs_since "$since" "$EDGE") || return 1
+  printf '%s\n' "$out" | grep -F "could not connect to $EDGE:1935: address not allowed" | grep -E "$internal|$own_key" >/dev/null
 }
 eventually 60 "Mist on $EDGE refuses to connect to its own address" own_refused
 
