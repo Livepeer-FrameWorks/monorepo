@@ -500,17 +500,23 @@ func (m *DNSManager) syncOneCluster(
 	}
 
 	if len(nodes) == 0 && candidateCount > 0 {
-		since, warn := m.markNoHealthyNodes(clusterSlug, serviceType, m.clock())
-		decisionFields["unhealthy_since"] = since.UTC().Format(time.RFC3339)
-		if warn {
-			m.logger.WithFields(decisionFields).Warn("No healthy nodes for cluster; preserving existing DNS")
-		} else {
+		observation := m.markNoHealthyNodes(clusterSlug, serviceType, m.clock())
+		decisionFields["unhealthy_since"] = observation.since.UTC().Format(time.RFC3339)
+		decisionFields["reconciles"] = observation.reconciles
+		switch {
+		case !observation.warn:
 			m.logger.WithFields(decisionFields).Debug("No healthy nodes for cluster; preserving existing DNS")
+		case observation.reconciles == 1:
+			m.logger.WithFields(decisionFields).Warn("No healthy nodes for cluster; preserving existing DNS")
+		default:
+			decisionFields["suppressed_reconciles"] = observation.suppressed
+			m.logger.WithFields(decisionFields).Warn("No healthy nodes for cluster; preserving existing DNS")
 		}
 		return
 	}
-	if since, wasSet := m.clearNoHealthyNodes(clusterSlug, serviceType); wasSet {
+	if since, reconciles, wasSet := m.clearNoHealthyNodes(clusterSlug, serviceType); wasSet {
 		decisionFields["unhealthy_for"] = m.clock().Sub(since).Round(time.Second).String()
+		decisionFields["reconciles"] = reconciles
 		m.logger.WithFields(decisionFields).Info("Cluster service left the no-healthy-node state")
 	}
 
