@@ -48,11 +48,11 @@ poller_record() {
   pg quartermaster "SELECT holder || ' ' || floor(extract(epoch FROM heartbeat_at))::bigint
     FROM quartermaster.elected_jobs WHERE job_name = '$POLLER_JOB'"
 }
-# healthy_instances <excluded host>: "<host> <service id>" of every running
-# instance stored healthy, other than the excluded host's.
+# healthy_instances <excluded service>: "<host> <service id>" of every running
+# instance stored healthy, other than the excluded service's own.
 healthy_instances() {
   pg quartermaster "SELECT advertise_host || ' ' || service_id FROM quartermaster.service_instances
-    WHERE status = 'running' AND health_status = 'healthy' AND advertise_host <> '$1' ORDER BY 1"
+    WHERE status = 'running' AND health_status = 'healthy' AND advertise_host <> '$(advertise_host_of "$1")' ORDER BY 1"
 }
 # dns_healthy_count: the healthy member count in a ListHealthyNodesForDNS answer on stdin.
 dns_healthy_count() { jq -r '.healthyNodes // 0' 2>/dev/null; }

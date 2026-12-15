@@ -75,7 +75,18 @@ services:
   # scripts/stack/seed.sql) as production runs them on separate hosts. The
   # network alias puts each behind the same name as the first replica, so every
   # client that dials commodore:19001 or quartermaster:19002 resolves both, the
-  # way <service>.internal resolves every instance on the mesh.
+  # way <service>.internal resolves every instance on the mesh. That shared name
+  # never identifies one replica, so each registers with Quartermaster under a
+  # name of its own, as a production replica registers its node's address: the
+  # first replicas as quartermaster-1 and commodore-1 (scripts/stack/lib.sh
+  # advertise_host_of). Health probes then reach the replica they judge.
+  quartermaster:
+    environment:
+      QUARTERMASTER_HOST: quartermaster-1
+    networks:
+      frameworks:
+        aliases: [quartermaster-1]
+
   quartermaster-2:
     extends:
       file: docker-compose.yml
@@ -577,14 +588,20 @@ services:
     command: ["server", "-s3", "-dir=/data", "-s3.port=8080", "-volume.port=18081"]
     networks: [frameworks]
     logging: *stack-logging
+  # The first Commodore replica registers under a name of its own, like the
+  # first Quartermaster replica (see quartermaster above).
   commodore:
     environment:
+      COMMODORE_HOST: commodore-1
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       SMTP_USER: ""
       SMTP_PASSWORD: ""
       SMTP_ALLOW_INSECURE: "true"
       FROM_EMAIL: stack@frameworks.network
+    networks:
+      frameworks:
+        aliases: [commodore-1]
   purser:
     build:
       args:

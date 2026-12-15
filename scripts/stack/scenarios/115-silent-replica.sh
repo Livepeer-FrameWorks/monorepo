@@ -211,7 +211,7 @@ fi
 
 instance_health() { # instance_health <service>: "<instances> <healthy instances>" of its running rows
   pg quartermaster "SELECT count(*) || ' ' || count(*) FILTER (WHERE health_status = 'healthy')
-    FROM quartermaster.service_instances WHERE advertise_host = '$1' AND status = 'running'"
+    FROM quartermaster.service_instances WHERE advertise_host = '$(advertise_host_of "$1")' AND status = 'running'"
 }
 marked_unhealthy() {
   local total healthy

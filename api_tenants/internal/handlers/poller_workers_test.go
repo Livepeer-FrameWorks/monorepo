@@ -2,8 +2,13 @@ package handlers
 
 import (
 	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,4 +71,62 @@ func pollerGoroutines(markers []string) string {
 		}
 	}
 	return strings.Join(matched, "\n\n")
+}
+
+// Each health probe of the poller opens its own connection. An instance whose
+// advertise host also names a second instance (the second Quartermaster
+// replica's alias in the stack) was otherwise judged for good by the address
+// the first successful probe reached: the kept-alive connection to the other,
+// healthy instance answered every later probe, so the silent instance was
+// never marked unhealthy.
+func TestHealthPollerProbesOnAFreshConnectionEachTime(t *testing.T) {
+	var dialed atomic.Int32
+	instance := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	instance.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			dialed.Add(1)
+		}
+	}
+	instance.Start()
+	defer instance.Close()
+
+	mockDB, _, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mockDB.Close() })
+	Init(mockDB, logging.NewLogger())
+	previousProbe, previousRefresh := currentHealthProbe.Load(), healthRefreshAfterSeconds.Load()
+	t.Cleanup(func() {
+		currentHealthProbe.Store(previousProbe)
+		healthRefreshAfterSeconds.Store(previousRefresh)
+	})
+	workers := fwserver.NewWorkers()
+	StartHealthPoller(workers, HealthPollerConfig{PollIntervalSeconds: 3600, TimeoutMS: 2000})
+	t.Cleanup(func() {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		workers.Stop(stopCtx)
+	})
+
+	host, portText, err := net.SplitHostPort(instance.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst := serviceInstance{id: "qm-1", serviceID: "quartermaster", proto: "http", host: host, port: port, path: "/health"}
+	probe := currentHealthProbe.Load()
+	for round := 1; round <= 3; round++ {
+		if err := probe.check(inst, "http"); err != nil {
+			t.Fatalf("probe %d: %v", round, err)
+		}
+	}
+	if got := dialed.Load(); got != 3 {
+		t.Fatalf("three probes opened %d connections to the instance, want one each", got)
+	}
 }

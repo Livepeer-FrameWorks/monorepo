@@ -124,7 +124,7 @@ func StartHealthPoller(workers *fwserver.Workers, cfg HealthPollerConfig) {
 		minAgeSeconds = int(interval.Seconds())
 	}
 
-	client := &http.Client{Timeout: timeout}
+	client := newHealthProbeClient(timeout)
 	sem := make(chan struct{}, maxConc)
 	minAge := time.Duration(minAgeSeconds) * time.Second
 	// An instance is probed again once minAge has passed and the next round
@@ -594,6 +594,20 @@ func persistHeldVerdict(r probeResult) {
 // healthProbeTimeout bounds one health check of one instance.
 const healthProbeTimeout = 2 * time.Second
 
+// newHealthProbeClient returns the HTTP client of health probes. Each probe
+// resolves the instance's host and dials it anew: a kept-alive connection
+// would carry every later verdict to whichever address an earlier probe
+// reached, so an instance whose host also names another instance stays
+// healthy for as long as that other one answers.
+func newHealthProbeClient(timeout time.Duration) *http.Client {
+	transport := &http.Transport{Proxy: http.ProxyFromEnvironment}
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	}
+	transport.DisableKeepAlives = true
+	return &http.Client{Timeout: timeout, Transport: transport}
+}
+
 // healthProbe checks one service instance over its health protocol.
 type healthProbe struct {
 	client *http.Client
@@ -743,7 +757,7 @@ var (
 // waiting for the next poll. It returns the new status per instance ID;
 // instances that cannot be checked are left out.
 func ProbeDiscoveredInstances(ctx context.Context, rows []quartermasterdb.ServiceDiscoveryRow) map[string]string {
-	probe := healthProbe{client: &http.Client{Timeout: healthProbeTimeout}}
+	probe := healthProbe{client: newHealthProbeClient(healthProbeTimeout)}
 	if current := currentHealthProbe.Load(); current != nil {
 		probe = *current
 	}

@@ -333,6 +333,16 @@ netfault_partition() {
 # stack_ipv4 <service>: the service container's address on the stack network,
 # the client address Postgres sees for its sessions.
 stack_ipv4() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' "$(container_of "$1")" 2>/dev/null | awk '{print $1}'; }
+# advertise_host_of <service>: the advertise_host of the service's own
+# Quartermaster rows. The first Quartermaster and Commodore replicas register
+# as <service>-1, since their service name is also the second replica's alias
+# (docker-compose.stack.yml); every other service registers its own name.
+advertise_host_of() {
+  case "$1" in
+    quartermaster | commodore) echo "$1-1" ;;
+    *) echo "$1" ;;
+  esac
+}
 netfault_rules() { netfault "$1" sh -c 'iptables -S FW_FAULT_IN; iptables -S FW_FAULT_OUT' 2>/dev/null; }
 netfault_stop() { # netfault_stop <service>: removes the rules, their chains and the helper
   local name
