@@ -507,8 +507,10 @@ verify-frontend-lint:
 
 # The CI Migration release state job runs one matrix job per target in MIGRATION_RELEASE_STATE_CI_JOBS. Together they
 # run what verify-migration-release-state runs on one machine; TestMigrationReleaseStateCIMatrixRunsThePrepushStage
-# checks that from the targets they reach.
-MIGRATION_RELEASE_STATE_CI_JOBS := verify-migration-release-checks verify-schema-migrations-core verify-foghorn-valkey
+# checks that from the targets they reach. The migration contracts run as MIGRATION_CONTRACT_CI_SHARDS shards
+# (verify-schema-migrations-core-shard-<i>-of-<n>), since one runner takes about an hour for all of them.
+MIGRATION_CONTRACT_CI_SHARDS := verify-schema-migrations-core-shard-1-of-4 verify-schema-migrations-core-shard-2-of-4 verify-schema-migrations-core-shard-3-of-4 verify-schema-migrations-core-shard-4-of-4
+MIGRATION_RELEASE_STATE_CI_JOBS := verify-migration-release-checks $(MIGRATION_CONTRACT_CI_SHARDS) verify-foghorn-valkey
 migration-release-state-ci-matrix:
 	@printf '%s\n' $(MIGRATION_RELEASE_STATE_CI_JOBS) | jq -Rnc '{target: [inputs]}'
 
@@ -1871,13 +1873,19 @@ migration-contract/%:
 	@$(if $(MC_$*),,$(error no contract MC_$* for $@))$(CURDIR)/scripts/run-labelled.sh $* env FRAMEWORKS_SCHEMA_VERIFY_FROM_TAG='$(SCHEMA_VERIFY_FROM_TAG)' \
 		$(CONTRACT_GO_TEST) $(firstword $(MC_$*)) $* $(wordlist 2,$(words $(MC_$*)),$(MC_$*))
 
-# Prints shard SHARD=<i>/<n> of MIGRATION_CONTRACT_TARGETS (every n-th target from
-# the i-th), for CI jobs that each run one shard:
-#   make verify-schema-migrations-core MIGRATION_CONTRACTS_RUN="$$(make -s migration-contract-shard SHARD=1/3)"
+# Shard <i>/<n> of MIGRATION_CONTRACT_TARGETS is every n-th target from the i-th;
+# MIGRATION_CONTRACTS lists the longest first, so each shard gets one of the n
+# longest. migration-contract-shard SHARD=<i>/<n> prints one, and
+# verify-schema-migrations-core-shard-<i>-of-<n> runs one (the CI matrix jobs).
+MIGRATION_CONTRACT_SHARD_AWK = BEGIN { if (split(shard, s, "/") != 2 || s[1] < 1 || s[1] > s[2]) exit 2 } (NR - 1) % s[2] == s[1] - 1
+migration-contract-shard-targets = $(or $(shell printf '%s\n' $(MIGRATION_CONTRACT_TARGETS) | awk -v shard='$(1)' '$(MIGRATION_CONTRACT_SHARD_AWK)'),$(error shard "$(1)" selects no migration contract; use <i>/<n> with 1 <= i <= n))
+MIGRATION_CONTRACT_SHARD_RUN = $(call migration-contract-shard-targets,$(subst -of-,/,$*))
 .PHONY: migration-contract-shard
 migration-contract-shard:
-	@printf '%s\n' $(MIGRATION_CONTRACT_TARGETS) | awk -v shard='$(SHARD)' \
-		'BEGIN { if (split(shard, s, "/") != 2 || s[1] < 1 || s[1] > s[2]) { print "SHARD must be <i>/<n>, 1 <= i <= n"; exit 2 } } (NR - 1) % s[2] == s[1] - 1'
+	@printf '%s\n' $(call migration-contract-shard-targets,$(SHARD))
+
+verify-schema-migrations-core-shard-%:
+	@$(MAKE) --no-print-directory verify-schema-migrations-core MIGRATION_CONTRACTS_RUN='$(MIGRATION_CONTRACT_SHARD_RUN)'
 
 verify-schema-migrations-core: verify-foghorn-test-selection
 	@docker info >/dev/null 2>&1 || { echo "ERROR: verify-schema-migrations requires a running Docker daemon"; exit 1; }

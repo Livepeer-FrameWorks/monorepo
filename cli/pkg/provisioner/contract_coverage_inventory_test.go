@@ -1,9 +1,12 @@
 package provisioner
 
 import (
+	"fmt"
+	"os/exec"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -12,6 +15,9 @@ import (
 type makeTarget struct {
 	prereqs []string
 	recipe  []makeRecipeLine
+	// variables is the Makefile's variable table, shared by every target, for the $(NAME) words its recipe passes to
+	// a sub-make.
+	variables makeVariables
 }
 
 // makeRecipeLine carries the `ifeq ($(VAR),value)` branch conditions around a recipe line. Conditions on variables
@@ -38,12 +44,14 @@ func (l makeRecipeLine) activeFor(vars map[string]string) bool {
 }
 
 var (
-	makeRuleLine        = regexp.MustCompile(`^([A-Za-z0-9_.%-]+):(?:[^=]|$)(.*)$`)
-	makeSimpleVariable  = regexp.MustCompile(`^([A-Z0-9_]+) := (.*)$`)
+	makeRuleLine        = regexp.MustCompile(`^([A-Za-z0-9_./%-]+):(?:[^=]|$)(.*)$`)
+	makeSimpleVariable  = regexp.MustCompile(`^([A-Z0-9_]+) (:=|\+=) (.*)$`)
 	makeConditionalLine = regexp.MustCompile(`^(ifeq|ifneq|ifdef|ifndef|else|endif)\b`)
 	makeIfeqVariable    = regexp.MustCompile(`ifeq \(\$\(([A-Z_]+)\),([^)]*)\)$`)
 	makeSubInvocation   = regexp.MustCompile(`\$\(MAKE\)((?:\s+\S+)+)`)
-	contractProfileEmit = regexp.MustCompile(`\$\(CONTRACT_GO_TEST\)\s+\S+\s+(postgres|clickhouse|valkey|yugabyte)/([a-z0-9-]+)\s`)
+	// The module argument is a word, or the first word of the MC_<label> contract definition the
+	// migration-contract/% pattern rule reads.
+	contractProfileEmit = regexp.MustCompile(`\$\(CONTRACT_GO_TEST\)\s+(?:\$\(firstword \$\((MC_[^)\s]+)\)\)|\S+)\s+(postgres|clickhouse|valkey|yugabyte)/([a-z0-9-]+)\s`)
 	ciMakeCommand       = regexp.MustCompile(`(?m)^\s+run: make ([a-z0-9-]+)((?:[ \t]+[A-Z_]+=[a-z0-9-]+)*)[ \t]*$`)
 	// schemaUnitTarget names one Yugabyte schema contract group for one database; the verify-schema-yugabyte-unit-%
 	// pattern rule runs it.
@@ -65,17 +73,143 @@ func expandMakeSimpleVariable(variables map[string]string, value string) (string
 }
 
 // makeSimpleVariables returns every simple (:=) variable whose value is a word list, once the references it makes to
-// such variables defined before it are expanded.
+// such variables defined before it are expanded, with the words later += lines append.
 func makeSimpleVariables(makefile string) map[string]string {
 	variables := map[string]string{}
 	for _, line := range strings.Split(makefile, "\n") {
-		if match := makeSimpleVariable.FindStringSubmatch(line); match != nil {
-			if value, ok := expandMakeSimpleVariable(variables, match[2]); ok {
-				variables[match[1]] = value
+		trackMakeSimpleVariable(variables, line)
+	}
+	return variables
+}
+
+// trackMakeSimpleVariable applies one := line, or one += line to a simple variable already in variables.
+func trackMakeSimpleVariable(variables map[string]string, line string) {
+	match := makeSimpleVariable.FindStringSubmatch(line)
+	if match == nil {
+		return
+	}
+	value, ok := expandMakeSimpleVariable(variables, match[3])
+	if !ok {
+		return
+	}
+	if match[2] == ":=" {
+		variables[match[1]] = value
+	} else if current, simple := variables[match[1]]; simple {
+		variables[match[1]] = strings.TrimSpace(current + " " + value)
+	}
+}
+
+// makeVariables maps each Makefile variable to its value: expanded for a simple (:=) variable where that was
+// possible at its definition, otherwise as written.
+type makeVariables map[string]string
+
+var (
+	makeVariableAssignment = regexp.MustCompile(`^([A-Za-z0-9_./-]+) *(:=|\?=|\+=|=) *(.*)$`)
+	makeAnyVariableRef     = regexp.MustCompile(`\$\(([A-Za-z0-9_./-]+)\)`)
+	makeAddprefixCall      = regexp.MustCompile(`\$\(addprefix ([^,$()]*),\$\(([A-Za-z0-9_./-]+)\)\)`)
+)
+
+// parseMakeVariables reads every variable assignment (=, :=, ?= and +=) outside recipes and define blocks, with
+// backslash continuations joined. Conditionals are not evaluated: the last assignment wins.
+func parseMakeVariables(makefile string) makeVariables {
+	variables := makeVariables{}
+	simple := map[string]bool{}
+	expandNow := func(value string) string {
+		if expanded, ok := variables.expand(value, 0); ok {
+			return expanded
+		}
+		return value
+	}
+	inDefine := false
+	lines := strings.Split(makefile, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
+		if strings.HasPrefix(line, "\t") {
+			continue
+		}
+		for strings.HasSuffix(line, `\`) && i+1 < len(lines) {
+			i++
+			line = strings.TrimSuffix(line, `\`) + " " + strings.TrimSpace(lines[i])
+		}
+		switch {
+		case strings.HasPrefix(line, "define "):
+			inDefine = true
+			continue
+		case strings.HasPrefix(line, "endef"):
+			inDefine = false
+			continue
+		case inDefine:
+			continue
+		}
+		match := makeVariableAssignment.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		name, operator, value := match[1], match[2], strings.TrimSpace(match[3])
+		switch operator {
+		case ":=":
+			variables[name], simple[name] = expandNow(value), true
+		case "?=":
+			if _, defined := variables[name]; !defined {
+				variables[name] = value
 			}
+		case "+=":
+			if simple[name] {
+				value = expandNow(value)
+			}
+			variables[name] = strings.TrimSpace(variables[name] + " " + value)
+		default:
+			variables[name], simple[name] = value, false
 		}
 	}
 	return variables
+}
+
+// expand replaces the $(NAME) and $(addprefix prefix,$(NAME)) references in value with the words they stand for, and
+// returns false when the result still holds a reference it cannot expand.
+func (v makeVariables) expand(value string, depth int) (string, bool) {
+	if depth > 32 {
+		return value, false
+	}
+	ok := true
+	value = makeAddprefixCall.ReplaceAllStringFunc(value, func(call string) string {
+		match := makeAddprefixCall.FindStringSubmatch(call)
+		words, known := v.wordsAt(match[2], depth+1)
+		if !known {
+			ok = false
+			return call
+		}
+		for i := range words {
+			words[i] = match[1] + words[i]
+		}
+		return strings.Join(words, " ")
+	})
+	value = makeAnyVariableRef.ReplaceAllStringFunc(value, func(reference string) string {
+		words, known := v.wordsAt(makeAnyVariableRef.FindStringSubmatch(reference)[1], depth+1)
+		if !known {
+			ok = false
+			return reference
+		}
+		return strings.Join(words, " ")
+	})
+	return value, ok && !strings.Contains(value, "$")
+}
+
+// words returns the words of variable name, and false when it is undefined or holds a reference expand cannot follow.
+func (v makeVariables) words(name string) ([]string, bool) {
+	return v.wordsAt(name, 0)
+}
+
+func (v makeVariables) wordsAt(name string, depth int) ([]string, bool) {
+	value, defined := v[name]
+	if !defined {
+		return nil, false
+	}
+	expanded, ok := v.expand(value, depth)
+	if !ok {
+		return nil, false
+	}
+	return strings.Fields(expanded), true
 }
 
 // parseMakeTargets reads every rule, including pattern rules. A prerequisite that names a simple (:=) variable defined
@@ -87,11 +221,7 @@ func parseMakeTargets(makefile string) map[string]*makeTarget {
 	// Each frame holds one if/else chain: the conditions of its current branch.
 	var frames [][]makeCondition
 	for _, line := range strings.Split(makefile, "\n") {
-		if match := makeSimpleVariable.FindStringSubmatch(line); match != nil {
-			if value, ok := expandMakeSimpleVariable(variables, match[2]); ok {
-				variables[match[1]] = value
-			}
-		}
+		trackMakeSimpleVariable(variables, line)
 		switch {
 		case strings.HasPrefix(line, "\t"):
 			if current != nil {
@@ -126,6 +256,10 @@ func parseMakeTargets(makefile string) map[string]*makeTarget {
 			target.prereqs = append(target.prereqs, prereq)
 		}
 		current = target
+	}
+	table := parseMakeVariables(makefile)
+	for _, target := range targets {
+		target.variables = table
 	}
 	return targets
 }
@@ -193,8 +327,10 @@ func makeRecipeWithStem(targets map[string]*makeTarget, name string, recipe []ma
 }
 
 // reachableMakeTargets follows prerequisites and $(MAKE) sub-invocations from root. vars substitutes $(NAME)
-// references in sub-invocation target names; a name that still holds a variable afterwards is not followed, and
-// neither is a prerequisite that names a variable parseMakeTargets could not expand.
+// references in sub-invocation target names; a name that is then one $(NAME) reference expands to that Makefile
+// variable's words, as the Makefile defines them (a NAME=value the sub-make is given is not applied). Any other name
+// that still holds a variable is not followed, and neither is a prerequisite that names a variable parseMakeTargets
+// could not expand.
 func reachableMakeTargets(t *testing.T, targets map[string]*makeTarget, root string, vars map[string]string) map[string]bool {
 	t.Helper()
 	seen := map[string]bool{}
@@ -224,10 +360,23 @@ func reachableMakeTargets(t *testing.T, targets map[string]*makeTarget, root str
 					for name, value := range vars {
 						field = strings.ReplaceAll(field, "$("+name+")", value)
 					}
-					if strings.Contains(field, "$") || strings.ContainsAny(field, ";|&") {
+					if strings.ContainsAny(field, ";|&") {
 						continue
 					}
-					queue = append(queue, field)
+					if !strings.Contains(field, "$") {
+						queue = append(queue, field)
+						continue
+					}
+					// A word that is one Makefile variable, such as the contract list the shared-server wrapper
+					// passes on, names every target of that variable's own value.
+					if reference := makeAnyVariableRef.FindStringSubmatch(field); reference != nil && reference[0] == field {
+						words, _ := target.variables.words(reference[1])
+						for _, word := range words {
+							if !strings.HasPrefix(word, "-") && !strings.Contains(word, "=") {
+								queue = append(queue, word)
+							}
+						}
+					}
 				}
 			}
 		}
@@ -245,7 +394,13 @@ func emittedContractProfiles(targets map[string]*makeTarget, reached map[string]
 		for _, recipeLine := range makeRecipeWithStem(targets, name, target.recipe) {
 			recipe += recipeLine.text + "\n"
 			for _, match := range contractProfileEmit.FindAllStringSubmatch(recipeLine.text, -1) {
-				profiles[match[1]+"/"+match[2]] = true
+				// migration-contract/<label> stops with an error when MC_<label> is not defined.
+				if match[1] != "" {
+					if strings.TrimSpace(target.variables[match[1]]) == "" {
+						continue
+					}
+				}
+				profiles[match[2]+"/"+match[3]] = true
 			}
 		}
 		if unit := schemaUnitTarget.FindStringSubmatch(name); unit != nil {
@@ -401,9 +556,81 @@ func TestMigrationReleaseStateCIMatrixRunsThePrepushStage(t *testing.T) {
 		}
 	}
 	for name := range matrix {
-		if name != "verify-migration-release-checks" && !prepush[name] {
+		// The release checks are the lines verify-migration-release-state runs itself, and a shard wrapper only runs
+		// verify-schema-migrations-core on its shard (TestMigrationContractCIShardsPartitionTheContracts).
+		if name != "verify-migration-release-checks" && !migrationContractCIShard.MatchString(name) && !prepush[name] {
 			t.Errorf("a migration-release-state CI job runs %s, which verify-migration-release-state does not", name)
 		}
+	}
+}
+
+var migrationContractCIShard = regexp.MustCompile(`^verify-schema-migrations-core-shard-([0-9]+)-of-([0-9]+)$`)
+
+// The CI shard jobs together run every migration contract exactly once: their targets are shards 1..n of one n, and
+// the lists make prints for them are disjoint and add up to MIGRATION_CONTRACT_TARGETS.
+func TestMigrationContractCIShardsPartitionTheContracts(t *testing.T) {
+	makefile := readRepoFile(t, "Makefile")
+	targets := parseMakeTargets(makefile)
+	wrapper, ok := targets["verify-schema-migrations-core-shard-%"]
+	if !ok || len(wrapper.recipe) != 1 ||
+		wrapper.recipe[0].text != "\t@$(MAKE) --no-print-directory verify-schema-migrations-core MIGRATION_CONTRACTS_RUN='$(MIGRATION_CONTRACT_SHARD_RUN)'" {
+		t.Fatal("verify-schema-migrations-core-shard-% must only run verify-schema-migrations-core on MIGRATION_CONTRACT_SHARD_RUN")
+	}
+	// The wrapper and migration-contract-shard, which this test runs, select a shard through the same function.
+	printer, ok := targets["migration-contract-shard"]
+	if wrapper.variables["MIGRATION_CONTRACT_SHARD_RUN"] != "$(call migration-contract-shard-targets,$(subst -of-,/,$*))" ||
+		!ok || len(printer.recipe) != 1 || printer.recipe[0].text != "\t@printf '%s\\n' $(call migration-contract-shard-targets,$(SHARD))" {
+		t.Fatal("the shard wrapper and migration-contract-shard must both select through migration-contract-shard-targets")
+	}
+	all, ok := wrapper.variables.words("MIGRATION_CONTRACT_TARGETS")
+	if !ok || len(all) == 0 {
+		t.Fatal("MIGRATION_CONTRACT_TARGETS names no targets")
+	}
+	shards := map[int]bool{}
+	count := 0
+	for _, job := range ciMigrationMatrixTargets(t, readRepoFile(t, ".github/workflows/ci.yml"), makefile) {
+		match := migrationContractCIShard.FindStringSubmatch(job)
+		if match == nil {
+			continue
+		}
+		index, _ := strconv.Atoi(match[1])
+		total, _ := strconv.Atoi(match[2])
+		if count != 0 && total != count {
+			t.Fatalf("CI shard %s splits the contracts %d ways, another shard %d ways", job, total, count)
+		}
+		count = total
+		shards[index] = true
+	}
+	if count == 0 {
+		t.Fatal("no migration-release-state CI job runs a verify-schema-migrations-core shard")
+	}
+	runs := map[string]int{}
+	for index := 1; index <= count; index++ {
+		if !shards[index] {
+			t.Errorf("no CI job runs migration contract shard %d of %d", index, count)
+			continue
+		}
+		cmd := exec.CommandContext(t.Context(), "make", "-s", "--no-print-directory", "migration-contract-shard", fmt.Sprintf("SHARD=%d/%d", index, count))
+		cmd.Dir = "../../.."
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("make migration-contract-shard SHARD=%d/%d: %v", index, count, err)
+		}
+		if len(strings.Fields(string(out))) == 0 {
+			t.Errorf("migration contract shard %d of %d is empty", index, count)
+		}
+		for _, name := range strings.Fields(string(out)) {
+			runs[name]++
+		}
+	}
+	for _, name := range all {
+		if runs[name] != 1 {
+			t.Errorf("the CI shards run %s %d times, want once", name, runs[name])
+		}
+		delete(runs, name)
+	}
+	for name := range runs {
+		t.Errorf("a CI shard runs %s, which MIGRATION_CONTRACT_TARGETS does not list", name)
 	}
 }
 

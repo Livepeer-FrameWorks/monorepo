@@ -1080,7 +1080,8 @@ jobs:
         run: make verify-compose-profiles
 
   # One runner per MIGRATION_RELEASE_STATE_CI_JOBS target: the release checks (tag, catalog, migration versions,
-  # release-state guard, preflight, sqlc), the PostgreSQL/ClickHouse schema and contract proofs, and the Valkey contracts.
+  # release-state guard, preflight, sqlc), one runner per shard of the PostgreSQL/ClickHouse schema and contract proofs,
+  # and the Valkey contracts.
   migration-release-state:
     name: Migration release state (${{ matrix.target }})
     needs: changes

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -25,11 +24,17 @@ func TestMediaAuthorityRegressionsAreCIGates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(ciMigrationMatrixTargets(t, string(workflow), string(makefile)), "verify-schema-migrations-core") {
+	targets := parseMakeTargets(string(makefile))
+	reached := map[string]bool{}
+	for _, job := range ciMigrationMatrixTargets(t, string(workflow), string(makefile)) {
+		for name := range reachableMakeTargets(t, targets, job, nil) {
+			reached[name] = true
+		}
+	}
+	if !reached["verify-schema-migrations-core"] {
 		t.Fatal("CI does not invoke the PostgreSQL contract gate")
 	}
-	recipe := regexp.MustCompile(`(?m)^verify-schema-migrations-core:[^\n]*\n(?:\t[^\n]*\n)*`).FindString(string(makefile))
-	if !strings.Contains(recipe, "\t@$(MAKE) --no-print-directory verify-placement-db\n") {
+	if !reachableMakeTargets(t, targets, "verify-schema-migrations-core", nil)["verify-placement-db"] {
 		t.Fatal("PostgreSQL CI omits placement and authority contracts")
 	}
 	placementRecipe := regexp.MustCompile(`(?m)^verify-placement-db:[^\n]*\n(?:\t[^\n]*\n)*`).FindString(string(makefile))
@@ -38,11 +43,27 @@ func TestMediaAuthorityRegressionsAreCIGates(t *testing.T) {
 	}
 	selectors := regexp.MustCompile(`(?m)^COMMODORE_MEDIA_AUTHORITY_REAL(?:PG|YB)_TESTS(?:_[CD])? := [^\n]*`).FindAllString(string(makefile), -1)
 	joined := strings.Join(selectors, "\n")
+	// Business-logic authority contracts whose outcome does not depend on the engine run on PostgreSQL only; every other
+	// authority contract also runs on Yugabyte.
+	postgresOnly := map[string]bool{
+		"TestMediaAuthorityTenantFanoutChunks_RealPG":                                  true,
+		"TestMediaAuthorityPlaybackPolicyChange_OnlyStreamAndChildrenRepublish_RealPG": true,
+	}
 	for _, pg := range regexp.MustCompile(`Test[A-Za-z0-9_]+_RealPG`).FindAllString(joined, -1) {
 		yb := strings.TrimSuffix(pg, "_RealPG") + "_RealYugabyte"
+		if postgresOnly[pg] {
+			if strings.Contains(joined, yb) {
+				t.Errorf("PostgreSQL-only authority contract %s also has a Yugabyte gate; drop it from postgresOnly", pg)
+			}
+			delete(postgresOnly, pg)
+			continue
+		}
 		if !strings.Contains(joined, yb) {
 			t.Errorf("PostgreSQL authority contract has no Yugabyte gate: %s", pg)
 		}
+	}
+	for pg := range postgresOnly {
+		t.Errorf("PostgreSQL-only authority contract %s no longer runs on PostgreSQL", pg)
 	}
 	filter := regexp.MustCompile(`(?m)^            yugabyte_commodore:\n(?:              - [^\n]*\n)*`).FindString(string(workflow))
 	for _, path := range []string{"api_control/internal/**", "pkg/mediaauthority/**", "pkg/placement/**", "pkg/auth/**", "pkg/proto/**"} {
