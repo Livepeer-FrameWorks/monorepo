@@ -21,6 +21,14 @@ scripts/remote-dev.sh run issue-123 make test-cli
 The Node runtime is installed once in the developer's isolated cache. `doctor` rejects a runtime
 outside the Node 24 range required by the repository.
 
+Every `run` first checks the host toolchain (`scripts/remote-dev-preflight.sh`), before it takes a
+heavy-job slot: Git, Go at the `go` directive of `pkg/go.mod` or newer, Node 24 with pnpm, and a
+Docker daemon that answers. A command that runs Molecule also needs the Molecule virtualenv in
+`/srv/frameworks-dev/cache/<user>/molecule-venv` with the ansible-core series of
+`ansible/requirements-ci-molecule.txt`. The job environment puts that virtualenv's `molecule` and
+`ansible*` commands first on `PATH`, so Molecule does not pick up the host's own Ansible release.
+A failed check exits 78 and names the repair.
+
 Use a distinct slot for each agent conversation or branch. The wrapper validates slot names and
 maps each one to `/srv/frameworks-dev/workspaces/<user>/<slot>/monorepo`. Sync removes stale files
 inside that slot only. It transfers unpublished commit objects first, checks out the exact local

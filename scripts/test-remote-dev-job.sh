@@ -140,6 +140,87 @@ cat > "$fixture/bin/df" <<'DF'
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfixture 100000000 1000 %s 1%% /\n' "${REMOTE_DEV_TEST_AVAILABLE_KB:-99000000}"
 DF
 chmod +x "$fixture/bin/df"
+# The toolchain preflight runs before admission; stubs stand in for the host's
+# tools so the test host's own versions do not decide the result.
+mkdir -p "$fixture/remote/workspaces/fixture/job-test/monorepo/pkg" "$fixture/remote/workspaces/fixture/job-test/monorepo/ansible"
+cp "$repo/scripts/remote-dev-preflight.sh" "$fixture/remote/workspaces/fixture/job-test/monorepo/scripts/"
+cp "$repo/ansible/requirements-ci-molecule.txt" "$fixture/remote/workspaces/fixture/job-test/monorepo/ansible/"
+printf 'module fixture\n\ngo 1.27.0\n' > "$fixture/remote/workspaces/fixture/job-test/monorepo/pkg/go.mod"
+cat > "$fixture/bin/go" <<'GO'
+#!/usr/bin/env bash
+[[ "$*" == "env GOVERSION" ]] && echo "${REMOTE_DEV_TEST_GO_VERSION:-go1.27.4-X:nodwarf5}"
+GO
+cat > "$fixture/bin/node" <<'NODE'
+#!/usr/bin/env bash
+echo "${REMOTE_DEV_TEST_NODE_MAJOR:-24}"
+NODE
+printf '#!/usr/bin/env bash\necho 10.0.0\n' > "$fixture/bin/pnpm"
+cat > "$fixture/bin/docker" <<'DOCKER'
+#!/usr/bin/env bash
+[[ ${1:-} != version ]] || echo 29.0.0
+DOCKER
+chmod +x "$fixture/bin/go" "$fixture/bin/node" "$fixture/bin/pnpm" "$fixture/bin/docker"
+
+set +e
+PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
+  REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture REMOTE_DEV_TEST_NODE_MAJOR=22 REMOTE_DEV_TEST_GO_VERSION=go1.26.9 \
+  bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/stale-toolchain-started"' 2>"$fixture/preflight.err"
+status=$?
+set -e
+[[ "$status" = 78 && ! -e "$fixture/stale-toolchain-started" ]] || {
+  echo "FAIL: a job started on a host whose Go and Node do not match the repository (status $status)" >&2
+  exit 1
+}
+if ! grep -qF 'go 1.26.9 is older than the go 1.27.0 directive' "$fixture/preflight.err" ||
+  ! grep -qF 'node 22 is not Node 24' "$fixture/preflight.err"; then
+  echo 'FAIL: the toolchain preflight did not name every stale tool' >&2
+  cat "$fixture/preflight.err" >&2
+  exit 1
+fi
+
+# Molecule lives in a virtualenv that was never on a job's PATH (exit 127 after
+# a queue wait), and the host's own ansible is another release than CI's.
+set +e
+PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
+  REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
+  bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/no-molecule-started"; : molecule' 2>"$fixture/preflight.err"
+status=$?
+set -e
+if [[ "$status" != 78 || -e "$fixture/no-molecule-started" ]] || ! grep -qF 'molecule is not on PATH' "$fixture/preflight.err"; then
+  echo "FAIL: a Molecule job started without Molecule on PATH (status $status)" >&2
+  cat "$fixture/preflight.err" >&2
+  exit 1
+fi
+venv="$fixture/remote/cache/fixture/molecule-venv/bin"
+mkdir -p "$venv"
+cat > "$venv/python" <<'PYTHON'
+#!/usr/bin/env bash
+[[ "$*" != *"print(ansible.__version__)"* ]] || echo "${REMOTE_DEV_TEST_ANSIBLE:-2.17.14}"
+PYTHON
+cat > "$venv/molecule" <<'MOLECULE'
+#!/usr/bin/env bash
+touch "$REMOTE_DEV_TEST_FIXTURE/molecule-ran"
+MOLECULE
+printf '#!/usr/bin/env bash\n' > "$venv/ansible-playbook"
+printf '#!/usr/bin/env bash\n' > "$fixture/bin/ansible-playbook"
+chmod +x "$venv/python" "$venv/molecule" "$venv/ansible-playbook" "$fixture/bin/ansible-playbook"
+PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
+  REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
+  bash "$repo/scripts/remote-dev.sh" run job-test molecule test
+[[ -e "$fixture/molecule-ran" ]] || { echo 'FAIL: the Molecule virtualenv was not on the job PATH' >&2; exit 1; }
+set +e
+PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
+  REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture REMOTE_DEV_TEST_ANSIBLE=2.22.0 \
+  bash "$repo/scripts/remote-dev.sh" run job-test molecule test 2>"$fixture/preflight.err"
+status=$?
+set -e
+if [[ "$status" != 78 ]] || ! grep -qF 'has ansible-core 2.22.0, CI installs 2.17.*' "$fixture/preflight.err"; then
+  echo "FAIL: a Molecule job started with another ansible-core release than CI (status $status)" >&2
+  cat "$fixture/preflight.err" >&2
+  exit 1
+fi
+rm -rf "$fixture/remote/cache/fixture/molecule-venv" "$fixture/remote/cache/fixture/molecule-bin" "$fixture/bin/ansible-playbook"
+
 PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
   REMOTE_DEV_TEST_FIXTURE="$fixture" \
   REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture TMPDIR="$fixture/legacy" \
@@ -361,6 +442,7 @@ case ${1:-} in
     shift
     for argument in "$@"; do [[ $argument == -* ]] || rm -f -- "$dir/$argument"; done
     ;;
+  version) echo 29.0.0 ;;
   *) exit 1 ;;
 esac
 DOCKER

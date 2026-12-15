@@ -69,6 +69,17 @@ export PNPM_STORE_DIR=/srv/frameworks-dev/cache/$remote_user/pnpm-store
 export CARGO_HOME=/srv/frameworks-dev/cache/$remote_user/cargo
 export PATH="\$PNPM_HOME/bin:\$PNPM_HOME:\$HOME/go/bin:\$CARGO_HOME/bin:\$PATH"
 mkdir -p "\$GOCACHE" "\$GOMODCACHE" "\$PNPM_HOME/bin" "\$PNPM_STORE_DIR" "\$CARGO_HOME"
+# Molecule and the ansible-core release CI pins live in a virtualenv. Only its
+# Molecule and Ansible commands go first on PATH: its python3 must not replace
+# the host's for every other job.
+molecule_venv=/srv/frameworks-dev/cache/$remote_user/molecule-venv
+if [[ -x \$molecule_venv/bin/molecule ]]; then
+  mkdir -p "\$molecule_venv/../molecule-bin"
+  for tool in "\$molecule_venv/bin/molecule" "\$molecule_venv"/bin/ansible*; do
+    ln -sfn "\$tool" "\$molecule_venv/../molecule-bin/\${tool##*/}"
+  done
+  export PATH="\$molecule_venv/../molecule-bin:\$PATH"
+fi
 EOF
 }
 
@@ -165,6 +176,7 @@ set -e
 umask 0002
 cd $(printf '%q' "$remote_repo")
 $(remote_environment)
+bash scripts/remote-dev-preflight.sh $quoted_command || exit \$?
 exec {admission_fd}>/srv/frameworks-dev/cache/.admission.lock
 flock "\$admission_fd"
 # Containers of a job runner that no longer exists keep their memory until
