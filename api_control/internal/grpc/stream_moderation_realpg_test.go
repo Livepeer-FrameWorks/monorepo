@@ -41,7 +41,9 @@ func TestWithheldAssetKeysCoverDerivedAssets_RealPG(t *testing.T) {
 	suspended := seed(suspendedTenant)
 	other := seed(otherTenant)
 	exec(`INSERT INTO commodore.stream_operator_blocks(stream_id,tenant_id,reason,blocked_by) VALUES($1,$2,'piracy','operator')`, blocked.stream, blockedTenant)
-	exec(`INSERT INTO commodore.tenant_account_states(tenant_id,suspended_at,suspended_by,suspension_reason) VALUES($1,NOW(),'operator','abuse')`, suspendedTenant)
+	// Inserting the tenant's user already created its account state row.
+	exec(`INSERT INTO commodore.tenant_account_states(tenant_id,suspended_at,suspended_by,suspension_reason) VALUES($1,NOW(),'operator','abuse')
+		ON CONFLICT (tenant_id) DO UPDATE SET suspended_at=EXCLUDED.suspended_at, suspended_by=EXCLUDED.suspended_by, suspension_reason=EXCLUDED.suspension_reason`, suspendedTenant)
 
 	keys, err := commodoredb.New(db).ListWithheldAssetKeys(ctx)
 	if err != nil {
