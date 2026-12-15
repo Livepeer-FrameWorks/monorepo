@@ -455,6 +455,46 @@ PY
 }
 expect "an allowlist entry explains only its invariant, entity and detail; failures name the scenario" narrow
 
+# The runner's state directory outlives a run (STACK_REUSE=1). Scenario 86
+# allowlists the edge's OOM kill it causes; a later run that does not cause one
+# must still fail a real edge OOM.
+allow_scope() { # allow_scope <seconds the sweep's run began after the entry> <want: allowed|fails>
+  python3 - "$here" "$work/allow-state/sweep-allow.tsv" "$1" "$2" <<'PY'
+import io, sys, contextlib
+sys.path.insert(0, sys.argv[1])
+import sweep
+path, offset, want = sys.argv[2], int(sys.argv[3]), sys.argv[4]
+written = max(int(line.rstrip("\n").split("\t")[-1]) for line in open(path))
+r = sweep.Report(sweep.load_allow([path], written + offset), [])
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    ok = r.check("host", "container edge", ["OOM-killed"], scenario="run")
+assert ok == (want == "allowed"), buf.getvalue()
+PY
+}
+rm -rf "$work/allow-state"
+(
+  STACK_STATE_DIR="$work/allow-state" STACK_ENDPOINTS_FILE=/dev/null
+  # shellcheck source=scripts/stack/lib.sh
+  . "$here/lib.sh"
+  STACK_SCENARIO=86-processing-kernel-oom
+  sweep_allow host 'container edge' '^OOM-killed$' 'owned native processor kernel kill'
+)
+expect "an allowlist entry of this run explains the edge OOM it caused" allow_scope 0 allowed
+expect "an allowlist entry of an earlier run on a reused slot does not explain a new edge OOM" allow_scope 1 fails
+printf '86-processing-kernel-oom\thost\tcontainer edge\t^OOM-killed$\tunstamped\n' >"$work/allow-state/sweep-allow.tsv"
+printf '86-processing-kernel-oom\thost\tcontainer edge\t^OOM-killed$\tstamped\t%s\n' "$(date +%s)" >>"$work/allow-state/sweep-allow.tsv"
+unstamped_ignored() {
+  python3 - "$here" "$work/allow-state/sweep-allow.tsv" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import sweep
+got = sweep.load_allow([sys.argv[2]], 0)
+assert [e[4] for e in got] == ["stamped"], got
+PY
+}
+expect "an allowlist entry without its write time is never honoured" unstamped_ignored
+
 # ---- dvr stop obligations -------------------------------------------------------
 # Staging's shape: a recording deleted while starting kept stop_pending for hours
 # because every "no writer" answer from its edge was refused.

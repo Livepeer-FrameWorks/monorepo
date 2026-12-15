@@ -622,7 +622,10 @@ class Report:
                 print(f"NOTE  sweep: allowlist entry of {scenario} ({inv} {ent} /{rx}/) matched nothing")
 
 
-def load_allow(paths):
+def load_allow(paths, since):
+    """Allowlist entries written at or after since. The file lives in a state
+    directory that outlives a run, so an entry of an earlier run, or one
+    without its write time, never explains this run's failures."""
     out = []
     for path in paths:
         if not path or not os.path.exists(path):
@@ -630,8 +633,14 @@ def load_allow(paths):
         with open(path) as f:
             for line in f:
                 parts = line.rstrip("\n").split("\t")
-                if len(parts) == 5 and not line.startswith("#"):
-                    out.append(tuple(parts))
+                if len(parts) != 6 or line.startswith("#"):
+                    continue
+                try:
+                    written = int(parts[5])
+                except ValueError:
+                    continue
+                if written >= since:
+                    out.append(tuple(parts[:5]))
     return out
 
 
@@ -1146,8 +1155,8 @@ def docker(*args):
 def run(args):
     env = os.environ
     src = Sources(env)
-    report = Report(load_allow(args.allow), load_windows(args.windows))
     since = args.since
+    report = Report(load_allow(args.allow, since), load_windows(args.windows))
     staging = env.get("STACK_TARGET", "stack") == "staging"
     foghorn_dbs = [d for d in (env.get("FOGHORN_A_DB", "foghorn"), env.get("FOGHORN_B_DB", "foghorn_b")) if d]
     if src.pg(foghorn_dbs[0], "SELECT 1") is None:

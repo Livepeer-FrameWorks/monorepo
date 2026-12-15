@@ -554,10 +554,12 @@ sweep_ledger() {
 # scenario produces on purpose. Narrow by design: one invariant (analytics, api,
 # artifacts, dvr, host), one exact entity as the sweep names it (e.g.
 # "vod <artifact hash>", "container edge"), and a regex the failure detail must
-# match. Anything else about the entity still fails.
+# match. Anything else about the entity still fails. Each entry carries the
+# time it was written: the runner's state directory outlives a run
+# (STACK_REUSE), and the sweep honours only entries written since its run began.
 sweep_allow() {
   [ -n "$2" ] || return 0
-  printf '%s\t%s\t%s\t%s\t%s\n' "$STACK_SCENARIO" "$1" "$2" "$3" "$4" >>"$STACK_STATE_DIR/sweep-allow.tsv"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$STACK_SCENARIO" "$1" "$2" "$3" "$4" "$(date +%s)" >>"$STACK_STATE_DIR/sweep-allow.tsv"
 }
 
 # ---- databases --------------------------------------------------------------
