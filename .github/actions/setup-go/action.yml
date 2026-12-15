@@ -1,0 +1,65 @@
+name: Set up Go with the job's own build cache
+description: >-
+  Installs the Go of .go-version and restores the build, module and lint caches under the caller's cache key. Each
+  job that compiles its own set of packages, tags or flags names its own key: under one shared key the first job to
+  finish, often one that compiles almost nothing, would store the cache every other job restores. Runs outside pull
+  requests store the cache when their key has none yet; the key holds the ISO week, so the stored build cache follows
+  the code at least weekly, and a run restores the newest earlier cache of its key, then of the fallback key.
+
+inputs:
+  cache-key:
+    description: The job's cache name.
+    required: true
+  fallback-key:
+    description: Another cache name to restore from while the job has no cache of its own.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: .go-version
+        cache: false
+      env:
+        GOTOOLCHAIN: local
+
+    - id: cache
+      shell: bash
+      env:
+        CACHE_KEY: ${{ inputs.cache-key }}
+        FALLBACK_KEY: ${{ inputs.fallback-key }}
+        GO_SUMS: ${{ hashFiles('**/go.sum') }}
+      run: |
+        set -euo pipefail
+        prefix="go-${RUNNER_OS}-${RUNNER_ARCH}-$(go env GOVERSION)"
+        {
+          echo "key=${prefix}-${CACHE_KEY}-${GO_SUMS}-$(date -u +%G-W%V)"
+          echo "restore<<EOF"
+          echo "${prefix}-${CACHE_KEY}-${GO_SUMS}-"
+          echo "${prefix}-${CACHE_KEY}-"
+          if [[ -n "${FALLBACK_KEY}" ]]; then
+            echo "${prefix}-${FALLBACK_KEY}-"
+          fi
+          echo "EOF"
+          echo "paths<<EOF"
+          go env GOCACHE
+          go env GOMODCACHE
+          echo "${HOME}/.cache/golangci-lint"
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+
+    - if: github.event_name != 'pull_request'
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.cache.outputs.paths }}
+        key: ${{ steps.cache.outputs.key }}
+        restore-keys: ${{ steps.cache.outputs.restore }}
+
+    - if: github.event_name == 'pull_request'
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ steps.cache.outputs.paths }}
+        key: ${{ steps.cache.outputs.key }}
+        restore-keys: ${{ steps.cache.outputs.restore }}

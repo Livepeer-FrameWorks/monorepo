@@ -631,12 +631,9 @@ jobs:
         with:
           # proto-breaking compares against the latest release tag.
           fetch-depth: 0
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
-        env:
-          GOTOOLCHAIN: local
+          cache-key: go-build
       - name: Install gqlgen
         run: go install github.com/99designs/gqlgen@v0.17.86
       - name: Check proto codegen is up to date
@@ -651,6 +648,21 @@ jobs:
       - name: Check standalone prober installation
         run: make test-network-prober-install
 
+  # A tag's release run restores caches of its tag and of master only. Installing the release workflow's pinned zig on
+  # master keeps its archive in master's cache, so every release restores it instead of downloading it.
+  release-toolchain-cache:
+    name: Release toolchain cache (${{ matrix.runner }})
+    if: github.event_name != 'pull_request'
+    continue-on-error: true
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+
   go-test:
     name: Go test + coverage
     needs: changes
@@ -658,12 +670,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
-        env:
-          GOTOOLCHAIN: local
+          cache-key: go-test
       - name: Install gqlgen
         run: go install github.com/99designs/gqlgen@v0.17.86
       - uses: actions/setup-python@v6
@@ -729,12 +738,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
-        env:
-          GOTOOLCHAIN: local
+          cache-key: go-lint
       - name: Install golangci-lint
         run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
       - name: Verify Go lint, formatting and transaction boundaries
@@ -778,7 +784,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
+          cache: false
       - uses: ./.github/actions/setup-node-pnpm
       - name: Generate SvelteKit types
         run: pnpm --filter frameworks-frontend exec svelte-kit sync
@@ -863,7 +869,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
+          cache: false
         env:
           GOTOOLCHAIN: local
       - run: make verify-feature-registry
@@ -878,7 +884,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
+          cache: false
         env:
           GOTOOLCHAIN: local
       - run: make verify-pricing-catalog
@@ -893,12 +899,9 @@ jobs:
         with:
           # The SDK operation manifest records each operation's first release from the tags.
           fetch-depth: 0
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
-        env:
-          GOTOOLCHAIN: local
+          cache-key: generated-contracts
       - uses: ./.github/actions/setup-node-pnpm
       - name: Typed configuration reference and schema
         run: make verify-config-annotations
@@ -934,12 +937,9 @@ jobs:
         with:
           # verify-api-compat and verify-schema-compat read release schemas from the tags.
           fetch-depth: 0
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
-        env:
-          GOTOOLCHAIN: local
+          cache-key: sdk
       - uses: ./.github/actions/setup-node-pnpm
       - uses: actions/setup-python@v6
         with:
@@ -977,7 +977,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
+          cache: false
         env:
           GOTOOLCHAIN: local
       - name: docker compose config for every profile preset
@@ -992,12 +992,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
-        env:
-          GOTOOLCHAIN: local
+          cache-key: migration-release-state
       - name: Validate tag, catalog, and migration versions
         run: make validate-migrations
         env:
@@ -1071,12 +1068,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
-        env:
-          GOTOOLCHAIN: local
+          cache-key: yugabyte-${{ matrix.target }}
+          fallback-key: yugabyte
       - uses: actions/setup-python@v6
         if: startsWith(matrix.target, 'yugabyte-role-engine-contracts-')
         with:
@@ -1122,12 +1117,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
-        env:
-          GOTOOLCHAIN: local
+          cache-key: yugabyte-services
+          fallback-key: yugabyte
       - name: Run Network Observer Yugabyte contracts
         if: needs.changes.outputs.yugabyte_network_observer == 'true'
         run: make verify-yugabyte-service SERVICE=network-observer
@@ -1205,12 +1198,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v6
+      - uses: ./.github/actions/setup-go
         with:
-          go-version-file: .go-version
-          cache-dependency-path: "**/go.sum"
-        env:
-          GOTOOLCHAIN: local
+          cache-key: explain-audit
       - name: Audit declared and distributed layouts
         run: make verify-yugabyte-explain-audit
       - name: Upload plans and coverage gaps
@@ -1249,6 +1239,7 @@ jobs:
       [
         changes,
         go-build,
+        release-toolchain-cache,
         go-test,
         go-lint,
         frontend-lint,

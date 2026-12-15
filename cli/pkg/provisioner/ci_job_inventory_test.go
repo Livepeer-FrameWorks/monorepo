@@ -71,6 +71,54 @@ func TestMasterCIRunsAreNeverCancelled(t *testing.T) {
 	}
 }
 
+// setup-go's built-in cache stores one key for every job, saved by whichever
+// job finishes first: a 30-second job's near-empty build cache then stood in
+// for every other job's. Each compiling job keeps a cache under its own key.
+func TestGoJobsKeepABuildCacheOfTheirOwn(t *testing.T) {
+	workflow := readCIWorkflow(t)
+	for _, step := range regexp.MustCompile(`(?m)^      - uses: actions/setup-go@[^\n]*\n((?:        [^\n]*\n)*)`).FindAllStringSubmatch(workflow, -1) {
+		if !strings.Contains(step[1], "cache: false") {
+			t.Errorf("CI setup-go step uses the shared built-in cache:\n%s", step[0])
+		}
+	}
+	seen := map[string]bool{}
+	keys := regexp.MustCompile(`(?m)^      - uses: \./\.github/actions/setup-go\n        with:\n          cache-key: ([^\n]+)$`).FindAllStringSubmatch(workflow, -1)
+	if len(keys) < 5 {
+		t.Fatalf("only %d CI jobs set up Go with a cache of their own", len(keys))
+	}
+	for _, key := range keys {
+		if seen[key[1]] {
+			t.Errorf("two CI jobs share the Go cache key %s", key[1])
+		}
+		seen[key[1]] = true
+	}
+}
+
+// The release builds restore the zig archive the CI workflow caches on master,
+// which only matches when both install the same zig.
+func TestReleaseZigIsTheOneCIKeepsCached(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	release, err := os.ReadFile(filepath.Join(filepath.Dir(source), "../../../.github/workflows/release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zig := regexp.MustCompile(`uses: mlugg/setup-zig@v2\n\s+with:\n\s+version: (\S+)\n`)
+	ci := zig.FindAllStringSubmatch(readCIWorkflow(t), -1)
+	if len(ci) != 1 {
+		t.Fatalf("CI installs zig %d times with a pinned version, want once", len(ci))
+	}
+	uses := strings.Count(string(release), "uses: mlugg/setup-zig@")
+	pinned := zig.FindAllStringSubmatch(string(release), -1)
+	if uses == 0 || len(pinned) != uses {
+		t.Fatalf("release installs zig %d times, %d of them pinned", uses, len(pinned))
+	}
+	for _, p := range pinned {
+		if p[1] != ci[0][1] {
+			t.Errorf("release installs zig %s, CI caches zig %s", p[1], ci[0][1])
+		}
+	}
+}
+
 // Frontend lint runs pnpm lint and Prettier over the whole tree, so every file
 // type they read must start it.
 func TestFrontendLintRunsForEveryLintedFileType(t *testing.T) {

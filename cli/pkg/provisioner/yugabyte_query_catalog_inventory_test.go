@@ -96,7 +96,7 @@ func TestYugabyteCIJobChecksOutTagHistory(t *testing.T) {
 	servicesJob := ciJob(t, contents, "database-yugabyte-services", "codecov-notify")
 	for name, job := range map[string]string{"database-yugabyte": matrixJob, "database-yugabyte-services": servicesJob} {
 		checkout := strings.Index(job, "- uses: actions/checkout@")
-		setupGo := strings.Index(job, "- uses: actions/setup-go@")
+		setupGo := strings.Index(job, "- uses: ./.github/actions/setup-go\n")
 		if checkout < 0 || setupGo < 0 || checkout >= setupGo {
 			t.Fatalf("%s checkout/setup-go steps not found in order", name)
 		}

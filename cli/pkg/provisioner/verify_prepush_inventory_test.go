@@ -30,9 +30,10 @@ var prepushStageOfCIJob = map[string]string{
 	"database-explain-audit":     "verify-yugabyte-explain-audit",
 }
 
-// CI jobs with no stage: the path filter, Go test (make test runs it) and the
-// jobs that only report other jobs' results.
-var ciJobsWithoutPrepushStage = []string{"changes", "go-test", "codecov-notify", "ci-passed"}
+// CI jobs with no stage: the path filter, Go test (make test runs it), the job
+// that only fills the release workflow's toolchain cache and the jobs that only
+// report other jobs' results.
+var ciJobsWithoutPrepushStage = []string{"changes", "go-test", "release-toolchain-cache", "codecov-notify", "ci-passed"}
 
 // Every CI job has a verify-prepush stage, and a stage runs each pnpm step of
 // its job, so a push cannot fail a job that nothing local ran.
