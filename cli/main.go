@@ -14,8 +14,8 @@ func main() {
 	root := cmd.NewRootCmd()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := root.ExecuteContext(ctx); err != nil {
-		code, message := exitStatus(err)
+	if ran, err := root.ExecuteContextC(ctx); err != nil {
+		code, message := exitStatus(cmd.ExplainPlatformSkew(ran, err))
 		if message != "" {
 			fmt.Fprintln(os.Stderr, message)
 		}

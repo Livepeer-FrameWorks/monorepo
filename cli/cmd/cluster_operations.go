@@ -116,6 +116,9 @@ func runClusterOperations(cmd *cobra.Command, opts clusterOperationsOptions, gro
 		return err
 	}
 	request := &foghornpb.DiagnoseOperationsRequest{WindowSeconds: report.WindowSeconds, Groups: groups}
+	// skewErr keeps a Foghorn's refusal of an RPC its release lacks, so a
+	// report with nothing readable says which release is missing it.
+	var skewErr error
 	for _, entry := range entries {
 		label := foghornEntryLabel(entry)
 		client, connErr := diagnosticFoghornClient(ctx, resolver, cfg, entry)
@@ -128,7 +131,11 @@ func runClusterOperations(cmd *cobra.Command, opts clusterOperationsOptions, gro
 		cancel()
 		_ = client.Close()
 		if callErr != nil {
-			report.Signals = append(report.Signals, operationsSignal{Service: label, Name: "foghorn", Status: "unknown", Detail: callErr.Error()})
+			state, detail, skewed := skewSignalStatus(callErr)
+			if skewed && skewErr == nil {
+				skewErr = callErr
+			}
+			report.Signals = append(report.Signals, operationsSignal{Service: label, Name: "foghorn", Status: state, Detail: detail})
 			continue
 		}
 		appendOperationsCell(&report, label, cell)
@@ -157,6 +164,9 @@ func runClusterOperations(cmd *cobra.Command, opts clusterOperationsOptions, gro
 		available = available || signal.Value != nil
 	}
 	if !available {
+		if skewErr != nil {
+			return fmt.Errorf("no operational signals could be read: %w", skewErr)
+		}
 		return errors.New("no operational signals could be read")
 	}
 	return nil
