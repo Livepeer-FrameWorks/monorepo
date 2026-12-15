@@ -277,7 +277,9 @@ func streamPlaybackTracks(internalName string) []mist.PlaybackTrack {
 	if stream == nil {
 		return nil
 	}
-	return playbackformat.Tracks(stream.Tracks, func(track state.StreamTrack) (string, string) { return track.Codec, track.Type })
+	return playbackformat.Tracks(stream.Tracks, func(track state.StreamTrack) mist.PlaybackTrack {
+		return mist.PlaybackTrack{Codec: track.Codec, Type: track.Type, BFrames: track.BFrames}
+	})
 }
 
 func ViewerPlacementLocation(lat, lon float64) *placement.Coordinates {

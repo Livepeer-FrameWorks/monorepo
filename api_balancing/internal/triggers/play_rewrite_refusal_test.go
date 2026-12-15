@@ -10,6 +10,7 @@ import (
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/federation"
 	"frameworks/api_balancing/internal/state"
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -208,5 +209,40 @@ func TestPlayRewriteUnadmittedBareStreamIsARefusal(t *testing.T) {
 		RequestedStream: "bare-stream", ViewerHost: "192.0.2.10", OutputType: "HLS"}}})
 	if response != "" || !abort || playRewriteRefusalReason(t, err) != "stream_unavailable" {
 		t.Fatalf("unadmitted stream = response:%q abort:%v err:%v, want a stream_unavailable refusal", response, abort, err)
+	}
+}
+
+func TestPlayRewriteRechecksDeletionWhenTheSourceDisappears(t *testing.T) {
+	for _, deleted := range []bool{true, false} {
+		p, mock, closeDB, tenant, active := localAuthorityFixture(t)
+		defer closeDB()
+		resetStateTrigHandlers(t)
+		now := time.Now().Add(time.Hour)
+		expectLocalPair(mock, active, tenant, now, now, true)
+		asked := recordFetches(p)
+		mock.ExpectQuery("BeginMediaAuthorityConfirmation").WillReturnRows(sqlmock.NewRows([]string{"started_at"}).AddRow(time.Now()))
+		current := active
+		if deleted {
+			current = remarshalForTest(t, active, &mediaauthoritypb.MediaObjectAuthority{}, func(m proto.Message) {
+				m.(*mediaauthoritypb.MediaObjectAuthority).Lifecycle = mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_TOMBSTONE
+			})
+		}
+		expectLocalPair(mock, current, tenant, now, now, true)
+		p.SetViewerPlacementAdmission(func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+			return federation.PlacementAdmissionDecision{}, &federation.NoSourcePathError{ClusterID: "cluster-a", NodeID: "edge-node-1"}
+		})
+		trigger := &ipcpb.MistTrigger{NodeId: "edge-node-1", ClusterId: ptrTrigHandlers("cluster-a"),
+			TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{PlayRewrite: &ipcpb.ViewerResolveTrigger{
+				RequestedStream: "PlaybackKey", ViewerHost: "192.0.2.10", OutputType: "HLS"}}}
+		response, abort, err := p.handlePlayRewrite(trigger)
+		if response != "" || err == nil || abort != deleted || (playRewriteRefusalReason(t, err) == "stream_deleted") != deleted {
+			t.Fatalf("deleted=%t got response=%q abort=%t err=%v", deleted, response, abort, err)
+		}
+		if got := asked(); len(got) != 1 || got[0].AuthorityID == "" {
+			t.Fatalf("expected one refresh by authority ID, got %+v", got)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

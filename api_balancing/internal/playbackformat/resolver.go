@@ -232,20 +232,20 @@ func prefixSegment(prefix string) string {
 
 // Tracks converts a stream's known tracks for playability. It returns nil,
 // which means unknown, when no track has a codec.
-func Tracks[T any](in []T, codecType func(T) (codec, trackType string)) []mist.PlaybackTrack {
+func Tracks[T any](in []T, convert func(T) mist.PlaybackTrack) []mist.PlaybackTrack {
 	var out []mist.PlaybackTrack
 	for _, track := range in {
-		codec, trackType := codecType(track)
-		if codec == "" {
+		entry := convert(track)
+		if entry.Codec == "" {
 			continue
 		}
-		switch strings.ToLower(trackType) {
+		switch strings.ToLower(entry.Type) {
 		case "video", "audio", "meta":
-			trackType = strings.ToLower(trackType)
+			entry.Type = strings.ToLower(entry.Type)
 		default:
-			trackType = "meta"
+			entry.Type = "meta"
 		}
-		out = append(out, mist.PlaybackTrack{Type: trackType, Codec: codec})
+		out = append(out, entry)
 	}
 	return out
 }

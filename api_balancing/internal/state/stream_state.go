@@ -166,6 +166,7 @@ func SetLogger(logger logging.Logger) {
 
 // StreamTrack represents track information from MistServer
 type StreamTrack struct {
+	BFrames    bool    `json:"bframes,omitempty"`
 	TrackID    string  `json:"track_id"`
 	Codec      string  `json:"codec"`
 	Type       string  `json:"type"` // "video", "audio"
@@ -765,7 +766,25 @@ func applyIdentity(dst *string, incoming string) {
 	}
 }
 
-func (sm *StreamStateManager) UpdateStreamFromBuffer(streamName, internalName, nodeID, tenantID, bufferState string, streamDetailsJSON string) error {
+// A buffer level can omit track details. Only a codec-bearing inventory
+// replaces the last known list for this stream.
+func playbackTrackInventory(tracks []*ipcpb.StreamTrack) []StreamTrack {
+	var out []StreamTrack
+	for _, track := range tracks {
+		if track.GetCodec() == "" {
+			continue
+		}
+		out = append(out, StreamTrack{
+			TrackID: track.GetTrackName(), Codec: track.GetCodec(), Type: track.GetTrackType(),
+			BFrames: track.GetHasBframes(), Bitrate: int(track.GetBitrateKbps()), FPS: track.GetFps(),
+			Width: int(track.GetWidth()), Height: int(track.GetHeight()),
+			Channels: int(track.GetChannels()), SampleRate: int(track.GetSampleRate()),
+		})
+	}
+	return out
+}
+
+func (sm *StreamStateManager) UpdateStreamFromBuffer(streamName, internalName, nodeID, tenantID, bufferState string, streamDetailsJSON string, tracks ...*ipcpb.StreamTrack) error {
 	sm.mu.Lock()
 	if !runtimeObservationMatches(sm.streamInstances[internalName][nodeID], streamName) {
 		sm.mu.Unlock()
@@ -842,6 +861,9 @@ func (sm *StreamStateManager) UpdateStreamFromBuffer(streamName, internalName, n
 		} else {
 			state.HasIssues = false
 		}
+	}
+	if inventory := playbackTrackInventory(tracks); len(inventory) > 0 {
+		state.Tracks = inventory
 	}
 	streamPayload, _ := json.Marshal(state)
 	instPayload, _ := json.Marshal(inst)
@@ -1367,7 +1389,7 @@ func saturatingAddBandwidth(current, delta uint64) uint64 {
 	return current + delta
 }
 
-func (sm *StreamStateManager) UpdateTrackList(internalName, nodeID, tenantID, trackListJSON string) {
+func (sm *StreamStateManager) UpdateTrackList(internalName, nodeID, tenantID, trackListJSON string, tracks ...*ipcpb.StreamTrack) {
 	sm.mu.Lock()
 	union := sm.streams[internalName]
 	if union == nil {
@@ -1376,6 +1398,9 @@ func (sm *StreamStateManager) UpdateTrackList(internalName, nodeID, tenantID, tr
 	}
 	applyIdentity(&union.TenantID, tenantID)
 	union.LastTrackList = trackListJSON
+	if inventory := playbackTrackInventory(tracks); len(inventory) > 0 {
+		union.Tracks = inventory
+	}
 	union.LastUpdate = time.Now()
 	if sm.streamInstances[internalName] == nil {
 		sm.streamInstances[internalName] = make(map[string]*StreamInstanceState)

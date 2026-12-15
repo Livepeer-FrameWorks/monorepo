@@ -72,8 +72,8 @@ func withQueryParam(rawURL, name, value string) string {
 	if err != nil {
 		return rawURL
 	}
-	query := parsed.Query()
-	query.Set(name, value)
-	parsed.RawQuery = query.Encode()
+	if err := mist.SetViewerParams(parsed, url.Values{name: {value}}); err != nil {
+		return rawURL
+	}
 	return parsed.String()
 }

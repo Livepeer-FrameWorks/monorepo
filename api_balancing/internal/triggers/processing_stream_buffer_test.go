@@ -79,3 +79,38 @@ func TestUnresolvedLiveStreamBufferIsNotForwarded(t *testing.T) {
 		t.Fatalf("an unresolved stream's buffer report reached Decklog: %v", got[0].GetStreamBuffer())
 	}
 }
+
+func TestPlaybackTrackInventorySurvivesTypedTriggers(t *testing.T) {
+	sm := resetStateTrigHandlers(t)
+	p := minimalProcessorTrigHandlers(t)
+	bframes := true
+	tracks := []*ipcpb.StreamTrack{
+		{TrackName: "video_1", TrackType: "video", Codec: "H264", HasBframes: &bframes},
+		{TrackName: "audio_2", TrackType: "audio", Codec: "AAC"},
+	}
+	for _, event := range []string{"buffer", "track-list"} {
+		t.Run(event, func(t *testing.T) {
+			stream := "live+" + event
+			trigger := &ipcpb.MistTrigger{NodeId: "edge", TriggerUuid: "track-state", TriggerUnixMillis: time.Now().UnixMilli()}
+			var err error
+			if event == "buffer" {
+				trigger.TriggerPayload = &ipcpb.MistTrigger_StreamBuffer{StreamBuffer: &ipcpb.StreamBufferTrigger{
+					StreamName: stream, BufferState: "FULL", Tracks: tracks,
+				}}
+				_, _, err = p.handleStreamBuffer(trigger)
+			} else {
+				trigger.TriggerPayload = &ipcpb.MistTrigger_TrackList{TrackList: &ipcpb.StreamTrackListTrigger{
+					StreamName: stream, Tracks: tracks,
+				}}
+				_, _, err = p.handleLiveTrackList(trigger)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := sm.GetStreamState(event)
+			if got == nil || len(got.Tracks) != 2 || got.Tracks[0].Codec != "H264" || !got.Tracks[0].BFrames || got.Tracks[1].Codec != "AAC" {
+				t.Fatalf("missing playback tracks after %s: %+v", event, got)
+			}
+		})
+	}
+}

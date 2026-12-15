@@ -1,6 +1,7 @@
 package mist
 
 import (
+	"errors"
 	"net/url"
 	"strings"
 
@@ -66,7 +67,17 @@ func queryValue(requestURL, name string) string {
 	if err != nil {
 		return ""
 	}
-	return strings.TrimSpace(u.Query().Get(name))
+	query := u.Query()
+	if u.Scheme == "srt" {
+		if _, raw, ok := strings.Cut(query.Get("streamid"), "?"); ok {
+			params, err := url.ParseQuery(raw)
+			if err != nil {
+				return ""
+			}
+			return strings.TrimSpace(params.Get(name))
+		}
+	}
+	return strings.TrimSpace(query.Get(name))
 }
 
 // OwnerPreviewParam carries an owner preview token on media URLs. It admits the
@@ -77,4 +88,34 @@ const OwnerPreviewParam = "fwpreview"
 // OwnerPreviewToken returns the owner preview token a request URL carries, or "".
 func OwnerPreviewToken(requestURL string) string {
 	return queryValue(requestURL, OwnerPreviewParam)
+}
+
+// SetViewerParams keeps SRT socket options on the URL. FFmpeg sends only
+// streamid to Mist, which parses viewer parameters after the stream name.
+func SetViewerParams(u *url.URL, params url.Values) error {
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return err
+	}
+	target := query
+	var stream string
+	if u.Scheme == "srt" {
+		var raw string
+		stream, raw, _ = strings.Cut(query.Get("streamid"), "?")
+		if len(query["streamid"]) != 1 || strings.TrimSpace(stream) == "" {
+			return errors.New("SRT playback requires one stream ID")
+		}
+		target, err = url.ParseQuery(raw)
+		if err != nil {
+			return err
+		}
+	}
+	for name, values := range params {
+		target[name] = values
+	}
+	if u.Scheme == "srt" {
+		query.Set("streamid", stream+"?"+target.Encode())
+	}
+	u.RawQuery = query.Encode()
+	return nil
 }

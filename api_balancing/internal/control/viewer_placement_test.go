@@ -15,8 +15,29 @@ import (
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
+
+func TestLivePlaybackCatalogUsesObservedTrackCompatibility(t *testing.T) {
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	catalog := mist.PlaybackFormatCatalog{
+		{Format: mist.FormatWHEP, URL: "http://HOST/whep/$", NoBFrames: true, Codecs: mist.CodecSets{{{"H264"}, {"opus"}}}},
+		{Format: mist.FormatWAV, URL: "http://HOST/$.wav", Codecs: mist.CodecSets{{{"PCM"}}}},
+		{Format: mist.FormatMP3, URL: "http://HOST/$.mp3", Codecs: mist.CodecSets{{{"MP3"}}}},
+		{Format: mist.FormatHLS, URL: "http://HOST/hls/$/index.m3u8", Codecs: mist.CodecSets{{{"H264"}, {"AAC"}}}},
+	}
+	for _, bframes := range []bool{true, false} {
+		sm.UpdateTrackList("internal", "edge", "tenant", "",
+			&ipcpb.StreamTrack{TrackType: "video", Codec: "H264", HasBframes: &bframes},
+			&ipcpb.StreamTrack{TrackType: "audio", Codec: "AAC"})
+		outputs := playbackformat.Advertise(catalog, "https://edge.example", "public", streamPlaybackTracks("internal"), true)
+		if outputs["HLS"] == nil || (outputs["WHEP"] != nil) == bframes || outputs["MP3"] != nil || outputs["WAV"] != nil {
+			t.Fatalf("bframes=%t: incompatible playback advertisement %v", bframes, outputs)
+		}
+	}
+}
 
 type viewerPreparerFunc func(context.Context, ViewerPlacementRequest) (balancer.PlacementPreparationResult, error)
 

@@ -39,6 +39,20 @@ type PlacementIngestIdentity struct {
 // same connection retried on that node is refused again.
 var ErrProtocolNotOffered = errors.New("protocol not offered by this node")
 
+// NoSourcePathError reports a destination without a current path to the
+// source. Only an authoritative refusal can make that condition terminal.
+type NoSourcePathError struct {
+	ClusterID, NodeID string
+}
+
+func (e *NoSourcePathError) Error() string {
+	return fmt.Sprintf("selected destination %s/%s cannot be assessed (%s)", e.ClusterID, e.NodeID, placement.NoSourcePath)
+}
+
+func (e *NoSourcePathError) GRPCStatus() *status.Status {
+	return status.New(codes.Unavailable, e.Error())
+}
+
 // ErrPlacementAuthorityChanged reports that signed authority changed on every
 // decision round. Each round re-decides on the newer snapshot, so this is not a
 // refusal by policy; the caller retries.
@@ -304,7 +318,9 @@ func (gate *PlacementPolicyGate) decide(ctx context.Context, req *placementpb.Pr
 	case placement.NodeUnavailable:
 		result.Outcome = placementpb.PreparationOutcome_PREPARATION_OUTCOME_NODE_UNAVAILABLE
 		result.UnavailableDetail = evaluated.UnavailableDetail(req.ClusterId, req.NodeId)
-	case placement.StaleTelemetry, placement.UnknownCapacity, placement.InvalidMetrics, placement.NoSourcePath,
+	case placement.NoSourcePath:
+		return PlacementPolicyValidation{}, time.Time{}, &NoSourcePathError{ClusterID: req.ClusterId, NodeID: req.NodeId}
+	case placement.StaleTelemetry, placement.UnknownCapacity, placement.InvalidMetrics,
 		placement.PolicyFactsUnavailable, placement.UnknownOwnership, placement.PriceUnavailable:
 		return PlacementPolicyValidation{}, time.Time{}, status.Errorf(codes.Unavailable, "selected destination %s/%s cannot be assessed (%s)", req.ClusterId, req.NodeId, assessment.Reason)
 	default:

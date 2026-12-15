@@ -3152,6 +3152,15 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 			TenantID: target.TenantID, InternalName: mist.ExtractInternalName(target.InternalName), ClusterID: viewerCluster, NodeID: trigger.GetNodeId(),
 			Connector: playRewrite.GetOutputType(), RequestURL: playRewrite.GetRequestUrl(), ClientAddress: playRewrite.GetViewerHost(), PreSource: true})
 		if placementErr != nil {
+			// A source can disappear before the stream's signed tombstone
+			// reaches this cell. A missing path alone is still retryable.
+			if missing, ok := errors.AsType[*federation.NoSourcePathError](placementErr); ok && missing.NodeID == trigger.GetNodeId() && missing.ClusterID == viewerCluster && local.target != nil && local.object.Authority.GetLiveStream() != nil {
+				p.fetchLocalAuthority(requestCtx, localauthority.AuthorityLookup{AuthorityID: local.object.AuthorityID})
+				current, _, readErr := p.readReadyLocalPlayback(requestCtx, local.object.Authority.GetPlaybackId(), true)
+				if current.object.AuthorityID == local.object.AuthorityID && IsLocalAuthorityDenied(readErr) {
+					return "", true, localAuthorityDenialRefusal(readErr)
+				}
+			}
 			placementErr = playbackPlacementError(playRewrite.GetOutputType(), placementErr)
 			// A starting source is answered as unavailable, which players retry.
 			// A request the playback policy refuses is denied instead, so a
@@ -5334,7 +5343,7 @@ func (p *Processor) handleStreamBuffer(trigger *ipcpb.MistTrigger) (string, bool
 			trigger.GetNodeId(),
 			info.TenantID,
 			streamBuffer.GetBufferState(),
-			"",
+			"", streamBuffer.GetTracks()...,
 		); err != nil {
 			// The observation below still records this edge, so the buffer level
 			// stays current; only the union's write-through was lost.
@@ -6406,8 +6415,6 @@ func (p *Processor) handleLiveTrackList(trigger *ipcpb.MistTrigger) (string, boo
 		"quality_tier":  liveTrackList.GetQualityTier(),
 	}).Debug("Processing structured LIVE_TRACK_LIST")
 
-	// Quality metrics are available but we send raw trackListJSON to protobuf
-
 	info := p.applyStreamContext(trigger, internalName)
 	if streamID := trigger.GetStreamId(); streamID != "" {
 		liveTrackList.StreamId = &streamID
@@ -6426,8 +6433,7 @@ func (p *Processor) handleLiveTrackList(trigger *ipcpb.MistTrigger) (string, boo
 		}
 	}
 
-	// Update state track list - using empty JSON string since we have structured data
-	state.DefaultManager().UpdateTrackList(internalName, nodeID, info.TenantID, "")
+	state.DefaultManager().UpdateTrackList(internalName, nodeID, info.TenantID, "", tracks...)
 
 	return "", false, nil
 }

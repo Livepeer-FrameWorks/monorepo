@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"regexp"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"google.golang.org/protobuf/proto"
 )
@@ -75,14 +76,9 @@ func withViewerQueryParams(response *sharedpb.ViewerEndpointResponse, params url
 		default:
 			return "", errors.New("invalid playback destination scheme")
 		}
-		query, err := url.ParseQuery(u.RawQuery)
-		if err != nil {
+		if err := mist.SetViewerParams(u, params); err != nil {
 			return "", errors.New("invalid playback destination query")
 		}
-		for name, values := range params {
-			query[name] = append([]string(nil), values...)
-		}
-		u.RawQuery = query.Encode()
 		return u.String(), nil
 	}
 	endpoints := append([]*sharedpb.ViewerEndpoint{result.Primary}, result.Fallbacks...)

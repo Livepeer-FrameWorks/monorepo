@@ -1046,8 +1046,8 @@ func artifactPlaybackTracks(summary string) []mist.PlaybackTrack {
 	if err != nil {
 		return nil
 	}
-	return playbackformat.Tracks(tracks, func(track *commodorepb.MediaTrack) (string, string) {
-		return track.GetCodec(), track.GetType()
+	return playbackformat.Tracks(tracks, func(track *commodorepb.MediaTrack) mist.PlaybackTrack {
+		return mist.PlaybackTrack{Codec: track.GetCodec(), Type: track.GetType()}
 	})
 }
 
@@ -1198,17 +1198,10 @@ func AppendEndpointViewerSession(endpoint *sharedpb.ViewerEndpoint, sessionID st
 // AppendViewerSessionParam stamps a playback session on one playback URL as Mist's session
 // token, which Mist carries into every manifest and segment URL of the playback.
 func AppendViewerSessionParam(rawURL, sessionID string) string {
-	if sessionID == "" || rawURL == "" {
+	if sessionID == "" {
 		return rawURL
 	}
-	parsedURL, err := url.Parse(rawURL)
-	if err != nil {
-		return rawURL
-	}
-	query := parsedURL.Query()
-	query.Set(mist.ViewerSessionParam, sessionID)
-	parsedURL.RawQuery = query.Encode()
-	return parsedURL.String()
+	return withQueryParam(rawURL, mist.ViewerSessionParam, sessionID)
 }
 
 // EnsureTrailingSlash adds a trailing slash if not present.

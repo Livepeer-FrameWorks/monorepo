@@ -166,3 +166,15 @@ func TestWithViewerSessionIssuesOneSessionPerPlayback(t *testing.T) {
 		t.Fatalf("primary %q does not carry the prepared destination's session %q", stamped.GetPrimary().GetUrl(), prepared)
 	}
 }
+
+func TestSRTPullCarriesSessionInStreamID(t *testing.T) {
+	session := "01952eb6-87a5-79b3-81d0-bfe8256a5084"
+	url := AppendViewerSessionParam("srt://example.com:8889?streamid=live%2Bx&latency=100000", session)
+	want := "srt://example.com:8889?latency=100000&streamid=live%2Bx%3Ftkn%3D" + session
+	if url != want || mist.ViewerSessionID(url) != session {
+		t.Fatalf("SRT pull URL = %q, want %q and its session", url, want)
+	}
+	if got := AppendViewerSessionParam(url, session); got != url {
+		t.Fatalf("restamping session changed SRT pull URL to %q", got)
+	}
+}
