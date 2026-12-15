@@ -7,11 +7,14 @@
 #   1. each baseline sysctl's running value (/proc/sys) equals node_tuning's;
 #   2. no obsolete host file of an earlier release (node_tuning_obsolete_files)
 #      exists;
-#   3. no systemd-resolved LLMNR (5355) or mDNS (5353) listener is open.
+#   3. no systemd-resolved LLMNR (5355) or mDNS (5353) listener is open;
+#   4. no boot unit the role's boot policies own (networkd wait-online,
+#      cloud-init hotplug) is failed.
 # Catches: an edge whose drop-in is stale or was never loaded (production edges
 # ran ip_local_port_range 10000 65535 against a 32768 60999 baseline), a
 # leftover `edge tune` frameworks-edge.conf overriding the baseline at boot,
-# and a resolver answering multicast name queries on a public interface.
+# a resolver answering multicast name queries on a public interface, and a
+# wait-online left failed since boot by a managed link without carrier.
 # Stack edges are containers that `edge provision` never touches, so on the
 # stack the scenario reports blocked.
 . "$(dirname "$0")/../lib.sh"
@@ -68,6 +71,13 @@ present_obsolete() {
 multicast_listeners() {
   stack_exec "$1" sh -c "ss -Hlnu '( sport = :5353 or sport = :5355 )'; ss -Hlnt '( sport = :5355 )'"
 }
+# failed_boot_units <edge>: the failed units among those node_tuning's
+# network_wait_online.yml and cloud_init_hotplug.yml repair. list-units exits
+# non-zero when systemd cannot be reached, so an unreadable host is not a pass.
+failed_boot_units() {
+  stack_exec "$1" systemctl list-units --state=failed --plain --no-legend --no-pager \
+    systemd-networkd-wait-online.service cloud-init-hotplugd.service
+}
 
 edges=$(stack_services | grep -E '^edge(-[a-z0-9]+)?$' || true)
 [ -n "$edges" ] || { blocked 'the staging service map lists no edge'; finish; }
@@ -96,6 +106,14 @@ for edge in $edges; do
     fail "$edge: LLMNR or mDNS listener open"
   else
     pass "$edge: no LLMNR or mDNS listener"
+  fi
+  if ! failed_units=$(failed_boot_units "$edge"); then
+    fail "$edge: list failed boot units"
+  elif [ -n "$failed_units" ]; then
+    printf '    %s\n' "$failed_units"
+    fail "$edge: boot unit failed"
+  else
+    pass "$edge: no network wait-online or cloud-init hotplug unit failed"
   fi
 done
 finish

@@ -55,6 +55,27 @@ obsolete_edge_probe_reports_only_existing_files() (
 )
 expect 'the edge baseline probe lists obsolete files and succeeds when they are absent' obsolete_edge_probe_reports_only_existing_files
 
+# Production edges kept systemd-networkd-wait-online failed from their first
+# boot onward; the probe asks systemd for failed boot-policy units only and an
+# unreachable systemd is an error, not an empty (passing) list.
+failed_boot_unit_probe_reports_failed_units() (
+  local output
+  eval "$(sed -n '/^failed_boot_units() {$/,/^}$/p' "$here/scenarios/110-edge-host-baseline.sh")"
+  stack_exec() { shift; "$@"; }
+  systemctl() {
+    [ "$*" = 'list-units --state=failed --plain --no-legend --no-pager systemd-networkd-wait-online.service cloud-init-hotplugd.service' ] || return 3
+    printf '%s' "$FAKE_FAILED"
+    return "${FAKE_RC:-0}"
+  }
+  FAKE_FAILED='' output=$(failed_boot_units edge) || return 1
+  [ -z "$output" ] || return 1
+  FAKE_FAILED='systemd-networkd-wait-online.service loaded failed failed Wait for Network to be Configured' \
+    output=$(failed_boot_units edge) || return 1
+  [ "$output" = 'systemd-networkd-wait-online.service loaded failed failed Wait for Network to be Configured' ] || return 1
+  ! FAKE_RC=1 failed_boot_units edge >/dev/null
+)
+expect 'the edge baseline probe lists failed boot-policy units and fails when systemd is unreachable' failed_boot_unit_probe_reports_failed_units
+
 # A null-routed host answers nothing: the blackhole drops both directions off
 # loopback and never rejects, which would tell the peers with an RST.
 blackhole_drops_silently() (
