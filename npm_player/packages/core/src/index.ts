@@ -39,6 +39,12 @@ export {
 } from "./core/PlayerRegistry";
 export { GatewayClient, DEFAULT_GATEWAY_URL } from "./core/GatewayClient";
 export type { ViewerProtocol } from "./core/ViewerProtocol";
+export {
+  PLAYBACK_FORMATS,
+  parsePlaybackFormat,
+  playbackFormatForOutputKey,
+} from "./core/PlaybackFormats";
+export type { PlaybackFormat, PlaybackFormatId, PlaybackFormatSpec } from "./core/PlaybackFormats";
 
 export { StreamStateClient } from "./core/StreamStateClient";
 export { QualityMonitor } from "./core/QualityMonitor";

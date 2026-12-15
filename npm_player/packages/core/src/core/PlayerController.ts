@@ -11,6 +11,7 @@
 import { TypedEventEmitter } from "./EventEmitter";
 import { DEFAULT_GATEWAY_URL, GatewayClient, StreamStartingError } from "./GatewayClient";
 import { canonicalViewerProtocol, type ViewerProtocol } from "./ViewerProtocol";
+import { PLAYBACK_FORMATS, playbackFormatForMistType, playerSourceType } from "./PlaybackFormats";
 import { StreamStateClient } from "./StreamStateClient";
 import type { PlayerManager, PlayerManagerEvents } from "./PlayerManager";
 import { globalPlayerManager } from "./PlayerRegistry";
@@ -431,57 +432,26 @@ export const MIST_SOURCE_TYPES: Record<
 };
 
 /**
- * Map Gateway protocol names to MistServer MIME types
- * Gateway outputs use simplified protocol names like "HLS", "WHEP"
- * while MistServer uses full MIME types
+ * Map gateway output keys ("HLS", "WHEP") to the source types the player
+ * selects by. Every format of the registry maps by its output key; the
+ * remaining keys are names that hand-built `endpoints` still use and that no
+ * gateway output means differently. "SRT" is the srt:// pull; the SubRip file
+ * is "SRT_SUBTITLE".
  */
 export const PROTOCOL_TO_MIME: Record<string, string> = {
-  // Standard protocols
-  HLS: "html5/application/vnd.apple.mpegurl",
-  DASH: "dash/video/mp4",
-  MP4: "html5/video/mp4",
-  WEBM: "html5/video/webm",
-  TS: "html5/video/mpeg",
-  H264: "html5/video/h264",
-  WHEP: "whep",
+  ...Object.fromEntries(
+    PLAYBACK_FORMATS.map((format) => [format.output_key, playerSourceType(format)])
+  ),
+  PLAYER_JS: "mist/html",
   WebRTC: "webrtc",
-  MIST_WEBRTC: "mist/webrtc", // MistServer native WebRTC signaling
-
-  // WebSocket variants
-  MEWS: "ws/video/mp4",
   MEWS_WS: "ws/video/mp4",
   MEWS_WSS: "wss/video/mp4",
-  MEWS_WEBM: "ws/video/webm",
-  MEWS_WEBM_SSL: "wss/video/webm",
-  RAW_WS: "ws/video/raw",
   RAW_WSS: "wss/video/raw",
-  H264_WS: "ws/video/h264",
   H264_WSS: "wss/video/h264",
-
-  // Audio
-  AAC: "html5/audio/aac",
-  MP3: "html5/audio/mp3",
-  FLAC: "html5/audio/flac",
-  WAV: "html5/audio/wav",
-
-  // Subtitles
   VTT: "html5/text/vtt",
-  SRT: "html5/text/plain",
-
-  // CMAF variants
   CMAF: "html5/application/vnd.apple.mpegurl;version=7",
-  HLS_CMAF: "html5/application/vnd.apple.mpegurl;version=7",
-
-  // Images
   JPEG: "html5/image/jpeg",
-  JPG: "html5/image/jpeg",
-
-  // MistServer specific
-  HTTP: "html5/video/mp4", // Default HTTP is MP4
-  JSON: "html5/text/javascript",
-  JSON_WS: "html5/text/javascript",
-  MIST_HTML: "mist/html",
-  PLAYER_JS: "mist/html",
+  HTTP: "html5/video/mp4",
 };
 
 /**
@@ -3489,9 +3459,7 @@ export class PlayerController extends TypedEventEmitter<PlayerControllerEvents> 
       ? observed.filter((source) => {
           const canonicalRequired = canonicalViewerProtocol(required);
           const available = canonicalViewerProtocol(this.mapMistTypeToProtocol(source.type));
-          return (
-            available === canonicalRequired || (canonicalRequired === "mkv" && available === "webm")
-          );
+          return available === canonicalRequired;
         })
       : observed;
     const enriched = selected.map((source) => {
@@ -3526,7 +3494,7 @@ export class PlayerController extends TypedEventEmitter<PlayerControllerEvents> 
     if (mistType.includes("whep")) return "WHEP";
     if (mistType.includes("mp4")) return "MP4";
     if (mistType.includes("webm")) return "WEBM";
-    return mistType;
+    return playbackFormatForMistType(mistType)?.output_key ?? mistType;
   }
 
   /**

@@ -1,47 +1,45 @@
 import type { ContentEndpoints, EndpointInfo } from "../types";
+import {
+  PLAYBACK_FORMATS,
+  parsePlaybackFormat,
+  playbackFormatForOutputKey,
+  type PlaybackFormat,
+} from "./PlaybackFormats";
 
-export const viewerProtocols = {
-  WEBRTC: "webrtc",
-  WHEP: "whep",
-  HLS: "hls",
-  DASH: "dash",
-  HLS_CMAF: "cmaf",
-  MEWS: "wsmp4",
+/** A `MediaViewerProtocol` value the gateway accepts for `resolveViewerEndpoint`. */
+export type ViewerProtocol =
+  | PlaybackFormat["graphql_values"][number]
+  /** @deprecated No edge serves WebM over WebSocket; the gateway refuses it. */
+  | "MEWS_WEBM";
+
+/**
+ * Canonical format id per `MediaViewerProtocol` value, from the format
+ * registry. MEWS_WEBM names no format; its id matches nothing a gateway lists.
+ */
+export const viewerProtocols: Readonly<Record<ViewerProtocol, string>> = Object.freeze({
+  ...(Object.fromEntries(
+    PLAYBACK_FORMATS.flatMap((format) => format.graphql_values.map((value) => [value, format.id]))
+  ) as Record<PlaybackFormat["graphql_values"][number], string>),
   MEWS_WEBM: "mews_webm",
-  MP4: "mp4",
-  WEBM: "webm",
-  MKV: "mkv",
-  TS: "ts",
-  AAC: "aac",
-  H264: "h264",
-  H264_WS: "h264_ws",
-  RAW_WS: "raw_ws",
-  JSON_WS: "json_ws",
-  FLV: "flv",
-  HDS: "hds",
-  SMOOTHSTREAMING: "smoothstreaming",
-  SDP: "sdp",
-  MIST_HTML: "mist_html",
-  RTMP: "rtmp",
-  RTSP: "rtsp",
-  SRT: "srt",
-  DTSC: "dtsc",
-} as const;
-
-export type ViewerProtocol = keyof typeof viewerProtocols;
+});
 
 /** Feature slug a gateway lists when resolveViewerEndpoint accepts `protocol`. */
 export const VIEWER_PROTOCOL_SELECTION_FEATURE = "viewer-protocol-selection";
 
-const canonicalProtocols = new Set<string>(Object.values(viewerProtocols));
-
+/**
+ * Canonical format id of a `MediaViewerProtocol` value, an outputs key, or a
+ * format id or alias as a gateway reports it in `protocol`. Upper-case names
+ * compare exactly, so "SRT" is the srt:// pull while "srt" is SubRip.
+ */
 export function canonicalViewerProtocol(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
-  if (value.toUpperCase() === "MIST_WEBRTC") return "webrtc";
-  return (
-    viewerProtocols[value.toUpperCase() as ViewerProtocol] ??
-    (canonicalProtocols.has(value) ? value : undefined)
-  );
+  if (Object.prototype.hasOwnProperty.call(viewerProtocols, value)) {
+    return viewerProtocols[value as ViewerProtocol];
+  }
+  const byKey = playbackFormatForOutputKey(value);
+  if (byKey) return byKey.id;
+  if (value !== value.toLowerCase()) return undefined;
+  return parsePlaybackFormat(value)?.id;
 }
 
 export function requireViewerProtocol(
@@ -60,10 +58,9 @@ export function requireViewerProtocol(
   }
   const outputs: NonNullable<EndpointInfo["outputs"]> = {};
   for (const [key, output] of Object.entries(primary.outputs ?? {})) {
-    const outputProtocol = canonicalViewerProtocol(key);
-    const compatible =
-      outputProtocol === canonical || (canonical === "mkv" && outputProtocol === "webm");
-    if (compatible && output?.url === primary.url) outputs[key] = output;
+    if (canonicalViewerProtocol(key) === canonical && output?.url === primary.url) {
+      outputs[key] = output;
+    }
   }
   if (!Object.keys(outputs).length) {
     throw new Error("Gateway did not return the requested playback output");
@@ -73,15 +70,21 @@ export function requireViewerProtocol(
 
 function validViewerURL(value: string | undefined, protocol: string): boolean {
   if (!value) return false;
+  const format = parsePlaybackFormat(protocol);
+  if (!format) return false;
   try {
     const url = new URL(value);
     if (!url.hostname || url.username || url.password || url.hash) return false;
-    if (["webrtc", "wsmp4", "mews_webm", "h264_ws", "raw_ws", "json_ws"].includes(protocol)) {
-      return url.protocol === "ws:" || url.protocol === "wss:";
+    switch (format.handler) {
+      case "http":
+        return url.protocol === "http:" || url.protocol === "https:";
+      case "ws":
+        return url.protocol === "ws:" || url.protocol === "wss:";
+      case "rtmp":
+        return url.protocol === "rtmp:" || url.protocol === "rtmps:";
+      default:
+        return url.protocol === `${format.handler}:`;
     }
-    if (protocol === "rtmp") return url.protocol === "rtmp:" || url.protocol === "rtmps:";
-    if (["rtsp", "srt", "dtsc"].includes(protocol)) return url.protocol === `${protocol}:`;
-    return url.protocol === "http:" || url.protocol === "https:";
   } catch {
     return false;
   }
