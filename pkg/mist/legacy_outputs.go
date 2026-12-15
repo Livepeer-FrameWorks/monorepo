@@ -8,8 +8,9 @@ import (
 
 // legacyFormatProtocols maps each format the legacy outputs map describes to
 // the protocol name ResolvePlaybackURL resolves it by. Formats missing here
-// (mp3, flac, wav, ogg, fmp4, 3gp, jpg, mjpg, json, srt) are not resolvable
-// from a legacy outputs map; mkv resolves from the native Matroska key only.
+// (mp3, flac, wav, ogg, fmp4, 3gp, json, srt) are not resolvable from a
+// legacy outputs map; mkv resolves from the native Matroska key only, and jpg
+// and mjpg from the HTTP listener of a node that reports the JPG connector.
 var legacyFormatProtocols = map[FormatID]string{
 	FormatHLS:      "hls",
 	FormatLLHLS:    "cmaf",
@@ -52,6 +53,8 @@ func LegacyPlaybackFormatCatalog(outputs map[string]any) PlaybackFormatCatalog {
 			if !strings.HasSuffix(template, "/$.mkv") {
 				continue
 			}
+		} else if f.Connector == legacyJPGConnector {
+			template = legacyJPGTemplate(outputs, f.Path)
 		} else if protocol, ok := legacyFormatProtocols[f.ID]; ok {
 			template = playbackTemplate(outputs, protocol)
 		}
@@ -64,6 +67,24 @@ func LegacyPlaybackFormatCatalog(outputs map[string]any) PlaybackFormatCatalog {
 		catalog = append(catalog, PlaybackFormatEntry{Format: f.ID, Connector: f.Connector, URL: template})
 	}
 	return catalog
+}
+
+// legacyJPGConnector is the JPG output's key in a legacy outputs map.
+const legacyJPGConnector = "JPG"
+
+// legacyJPGTemplate places a JPG format's path on the HTTP listener of a
+// legacy node that reports the JPG connector. Mist reports that connector's
+// URL without a stream path, and before the typed catalog its snapshots were
+// admitted through the HTTP listener, so the listener stays the evidence.
+func legacyJPGTemplate(outputs map[string]any, formatPath string) string {
+	if !hasReportedListener(outputs, legacyJPGConnector) {
+		return ""
+	}
+	page := playbackTemplate(outputs, "mist_html")
+	if !strings.HasSuffix(page, "/$.html") {
+		return ""
+	}
+	return strings.TrimSuffix(page, "/$.html") + formatPath
 }
 
 // NodePlaybackFormats is the catalog a node serves: its typed catalog when

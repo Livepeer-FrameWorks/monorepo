@@ -1,6 +1,7 @@
 package mist
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -41,6 +42,10 @@ func TestLegacyPlaybackFormatCatalogMatchesResolvePlaybackURL(t *testing.T) {
 						var want string
 						if f.ID == FormatMKV {
 							want = ResolveNativeMatroskaPlaybackURL(outputs, base, stream)
+						} else if f.Connector == "JPG" {
+							if page := ResolvePlaybackURL(outputs, base, "mist_html", stream); hasReportedListener(outputs, "JPG") && strings.HasSuffix(page, ".html") {
+								want = strings.TrimSuffix(page, ".html") + strings.TrimPrefix(f.Path, "/$")
+							}
 						} else if protocol, ok := legacyFormatProtocols[f.ID]; ok {
 							want = ResolvePlaybackURL(outputs, base, protocol, stream)
 						}
@@ -65,9 +70,20 @@ func TestLegacyPlaybackFormatCatalogMatchesResolvePlaybackURL(t *testing.T) {
 			}
 		})
 	}
-	for _, id := range []FormatID{FormatMP3, FormatFLAC, FormatWAV, FormatOGG, FormatFMP4, Format3GP, FormatJPG, FormatMJPG, FormatJSON, FormatSRT} {
+	for _, id := range []FormatID{FormatMP3, FormatFLAC, FormatWAV, FormatOGG, FormatFMP4, Format3GP, FormatJSON, FormatSRT} {
 		if _, ok := LegacyPlaybackFormatCatalog(capturedCatalog).Lookup(id); ok {
 			t.Errorf("%s is not resolvable from a legacy outputs map and must not be offered", id)
+		}
+	}
+	// JPG snapshots were admitted through the HTTP listener before the typed
+	// catalog; a legacy node reporting the JPG connector keeps offering them.
+	for id, want := range map[FormatID]string{FormatJPG: "https://edge.example/view/live+x.jpg", FormatMJPG: "https://edge.example/view/live+x.mjpg"} {
+		entry, ok := LegacyPlaybackFormatCatalog(production).Lookup(id)
+		if got := entry.ResolveURL("https://edge.example/view/", "live+x"); !ok || got != want {
+			t.Errorf("legacy %s: %q (offered %v), want %q", id, got, ok, want)
+		}
+		if _, ok := LegacyPlaybackFormatCatalog(maps["pre-native-matroska"]).Lookup(id); ok {
+			t.Errorf("a node that never reported JPG must not offer %s", id)
 		}
 	}
 	if _, ok := LegacyPlaybackFormatCatalog(maps["pre-native-matroska"]).Lookup(FormatMKV); ok {
