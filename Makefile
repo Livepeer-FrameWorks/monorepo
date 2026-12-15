@@ -443,6 +443,7 @@ verify-go-build:
 	$(MAKE) --no-print-directory build
 	$(MAKE) --no-print-directory test-network-prober-install
 	$(MAKE) --no-print-directory verify-edge-caddy-tls
+	$(MAKE) --no-print-directory verify-ci-go-filter
 
 # The CI "SDKs (TypeScript, Go, Python)" job, step for step.
 verify-sdks:
@@ -2480,6 +2481,15 @@ verify-release-assets:
 # check that every publishing release job waits for the final-release gate.
 verify-release-ci-status:
 	@cd scripts/release-ci-status && go test ./... -count=1
+
+# The CI go paths filter lists the files Go code embeds or keeps in testdata; ci-go-filter rewrites those entries
+# from go list and verify-ci-go-filter fails when they are out of date.
+.PHONY: ci-go-filter verify-ci-go-filter
+ci-go-filter:
+	@cd scripts/ci-go-filter && go run . -repo ../..
+
+verify-ci-go-filter:
+	@cd scripts/ci-go-filter && go test ./... -count=1 && go run . -repo ../.. -check
 
 .PHONY: test-swift-gql-generation
 test-swift-gql-generation:
