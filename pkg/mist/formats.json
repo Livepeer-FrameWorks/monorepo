@@ -1,0 +1,407 @@
+[
+  {
+    "id": "hls",
+    "aliases": [
+      "m3u8"
+    ],
+    "connector": "HLS",
+    "handler": "http",
+    "path": "/hls/$/index.m3u8",
+    "path_prefix": "/hls/$/",
+    "transport": "http",
+    "kind": "media",
+    "mime": "application/vnd.apple.mpegurl",
+    "mist_type": "html5/application/vnd.apple.mpegurl"
+  },
+  {
+    "id": "llhls",
+    "aliases": [
+      "ll-hls",
+      "cmaf",
+      "hls_cmaf"
+    ],
+    "connector": "CMAF",
+    "handler": "http",
+    "path": "/cmaf/$/index.m3u8",
+    "path_prefix": "/cmaf/$/",
+    "transport": "http",
+    "kind": "media",
+    "mime": "application/vnd.apple.mpegurl",
+    "mist_type": "html5/application/vnd.apple.mpegurl;version=7"
+  },
+  {
+    "id": "dash",
+    "aliases": [
+      "mpd"
+    ],
+    "connector": "CMAF",
+    "handler": "http",
+    "path": "/cmaf/$/index.mpd",
+    "path_prefix": "/cmaf/$/",
+    "transport": "http",
+    "kind": "media",
+    "mime": "application/dash+xml",
+    "mist_type": "dash/video/mp4"
+  },
+  {
+    "id": "mss",
+    "aliases": [
+      "smoothstreaming",
+      "smooth",
+      "hss"
+    ],
+    "connector": "CMAF",
+    "handler": "http",
+    "path": "/cmaf/$/Manifest",
+    "path_prefix": "/cmaf/$/",
+    "transport": "http",
+    "kind": "media",
+    "mime": "application/vnd.ms-sstr+xml",
+    "mist_type": "html5/application/vnd.ms-sstr+xml"
+  },
+  {
+    "id": "hds",
+    "aliases": [
+      "f4m"
+    ],
+    "connector": "HDS",
+    "handler": "http",
+    "path": "/dynamic/$/manifest.f4m",
+    "path_prefix": "/dynamic/$/",
+    "transport": "http",
+    "kind": "media",
+    "mime": "application/f4m+xml",
+    "mist_type": "flash/11"
+  },
+  {
+    "id": "webrtc",
+    "aliases": [
+      "mist_webrtc",
+      "wswebrtc"
+    ],
+    "connector": "WebRTC",
+    "handler": "ws",
+    "path": "/webrtc/$",
+    "path_prefix": "/webrtc/$",
+    "transport": "webrtc",
+    "kind": "media",
+    "mist_type": "webrtc"
+  },
+  {
+    "id": "whep",
+    "connector": "WebRTC",
+    "handler": "http",
+    "path": "/whep/$",
+    "path_prefix": "/whep/$",
+    "transport": "webrtc",
+    "kind": "media",
+    "mime": "application/sdp",
+    "mist_type": "whep"
+  },
+  {
+    "id": "mp4",
+    "connector": "MP4",
+    "handler": "http",
+    "path": "/$.mp4",
+    "transport": "http",
+    "kind": "media",
+    "mime": "video/mp4",
+    "mist_type": "html5/video/mp4"
+  },
+  {
+    "id": "fmp4",
+    "connector": "MP4",
+    "handler": "http",
+    "path": "/$.fmp4",
+    "transport": "http",
+    "kind": "media",
+    "mime": "video/mp4"
+  },
+  {
+    "id": "3gp",
+    "connector": "MP4",
+    "handler": "http",
+    "path": "/$.3gp",
+    "transport": "http",
+    "kind": "media",
+    "mime": "video/3gpp"
+  },
+  {
+    "id": "wsmp4",
+    "aliases": [
+      "mews"
+    ],
+    "connector": "MP4",
+    "handler": "ws",
+    "path": "/$.mp4",
+    "transport": "ws",
+    "kind": "media",
+    "mime": "video/mp4",
+    "mist_type": "ws/video/mp4"
+  },
+  {
+    "id": "webm",
+    "connector": "EBML",
+    "handler": "http",
+    "path": "/$.webm",
+    "transport": "http",
+    "kind": "media",
+    "mime": "video/webm",
+    "mist_type": "html5/video/webm"
+  },
+  {
+    "id": "mkv",
+    "aliases": [
+      "matroska"
+    ],
+    "connector": "EBML",
+    "handler": "http",
+    "path": "/$.mkv",
+    "transport": "http",
+    "kind": "media",
+    "mime": "video/x-matroska"
+  },
+  {
+    "id": "ts",
+    "aliases": [
+      "mpegts",
+      "mpeg-ts"
+    ],
+    "connector": "HTTPTS",
+    "handler": "http",
+    "path": "/$.ts",
+    "transport": "http",
+    "kind": "media",
+    "mime": "video/mp2t",
+    "mist_type": "html5/video/mpeg"
+  },
+  {
+    "id": "flv",
+    "connector": "FLV",
+    "handler": "http",
+    "path": "/$.flv",
+    "transport": "http",
+    "kind": "media",
+    "mime": "video/x-flv",
+    "mist_type": "flash/7"
+  },
+  {
+    "id": "aac",
+    "connector": "AAC",
+    "handler": "http",
+    "path": "/$.aac",
+    "transport": "http",
+    "kind": "media",
+    "mime": "audio/aac",
+    "mist_type": "html5/audio/aac"
+  },
+  {
+    "id": "mp3",
+    "connector": "MP3",
+    "handler": "http",
+    "path": "/$.mp3",
+    "transport": "http",
+    "kind": "media",
+    "mime": "audio/mpeg",
+    "mist_type": "html5/audio/mp3"
+  },
+  {
+    "id": "flac",
+    "connector": "FLAC",
+    "handler": "http",
+    "path": "/$.flac",
+    "transport": "http",
+    "kind": "media",
+    "mime": "audio/flac",
+    "mist_type": "html5/audio/flac"
+  },
+  {
+    "id": "wav",
+    "connector": "WAV",
+    "handler": "http",
+    "path": "/$.wav",
+    "transport": "http",
+    "kind": "media",
+    "mime": "audio/wav",
+    "mist_type": "html5/audio/wav"
+  },
+  {
+    "id": "ogg",
+    "connector": "OGG",
+    "handler": "http",
+    "path": "/$.ogg",
+    "transport": "http",
+    "kind": "media",
+    "mime": "video/ogg",
+    "mist_type": "html5/video/ogg"
+  },
+  {
+    "id": "h264",
+    "connector": "H264",
+    "handler": "http",
+    "path": "/$.h264",
+    "transport": "http",
+    "kind": "media",
+    "mime": "video/h264",
+    "mist_type": "html5/video/h264"
+  },
+  {
+    "id": "h264_ws",
+    "connector": "H264",
+    "handler": "ws",
+    "path": "/$.h264",
+    "transport": "ws",
+    "kind": "media",
+    "mime": "video/h264",
+    "mist_type": "ws/video/h264"
+  },
+  {
+    "id": "raw_ws",
+    "connector": "WSRaw",
+    "handler": "ws",
+    "path": "/$.raw",
+    "transport": "ws",
+    "kind": "media",
+    "mist_type": "ws/video/raw"
+  },
+  {
+    "id": "sdp",
+    "connector": "SDP",
+    "handler": "http",
+    "path": "/$.sdp",
+    "transport": "http",
+    "kind": "media",
+    "mime": "application/sdp",
+    "mist_type": "html5/application/sdp"
+  },
+  {
+    "id": "jpg",
+    "aliases": [
+      "jpeg"
+    ],
+    "connector": "JPG",
+    "handler": "http",
+    "path": "/$.jpg",
+    "path_aliases": [
+      "/$.jpeg"
+    ],
+    "transport": "http",
+    "kind": "image",
+    "mime": "image/jpeg",
+    "mist_type": "html5/image/jpeg"
+  },
+  {
+    "id": "mjpg",
+    "aliases": [
+      "mjpeg"
+    ],
+    "connector": "JPG",
+    "handler": "http",
+    "path": "/$.mjpg",
+    "path_aliases": [
+      "/$.mjpeg"
+    ],
+    "transport": "http",
+    "kind": "image",
+    "mime": "multipart/x-mixed-replace",
+    "mist_type": "html5/image/jpeg"
+  },
+  {
+    "id": "json",
+    "connector": "JSON",
+    "handler": "http",
+    "path": "/$.json",
+    "transport": "http",
+    "kind": "metadata",
+    "mime": "application/json",
+    "mist_type": "html5/text/javascript"
+  },
+  {
+    "id": "json_ws",
+    "connector": "JSON",
+    "handler": "ws",
+    "path": "/$.json",
+    "transport": "ws",
+    "kind": "metadata",
+    "mime": "application/json",
+    "mist_type": "html5/text/javascript"
+  },
+  {
+    "id": "srt",
+    "aliases": [
+      "subrip"
+    ],
+    "connector": "SubRip",
+    "handler": "http",
+    "path": "/$.srt",
+    "transport": "http",
+    "kind": "subtitle",
+    "mime": "application/x-subrip",
+    "mist_type": "html5/text/plain"
+  },
+  {
+    "id": "webvtt",
+    "aliases": [
+      "vtt"
+    ],
+    "connector": "SubRip",
+    "handler": "http",
+    "path": "/$.webvtt",
+    "path_aliases": [
+      "/$.vtt"
+    ],
+    "transport": "http",
+    "kind": "subtitle",
+    "mime": "text/vtt",
+    "mist_type": "html5/text/vtt"
+  },
+  {
+    "id": "rtmp",
+    "connector": "RTMP",
+    "handler": "rtmp",
+    "path": "/play/$",
+    "transport": "direct",
+    "kind": "media",
+    "mist_type": "flash/10"
+  },
+  {
+    "id": "rtsp",
+    "connector": "RTSP",
+    "handler": "rtsp",
+    "path": "/$",
+    "transport": "direct",
+    "kind": "media",
+    "mist_type": "rtsp"
+  },
+  {
+    "id": "srt_pull",
+    "connector": "TSSRT",
+    "handler": "srt",
+    "path": "?streamid=$",
+    "transport": "direct",
+    "kind": "media",
+    "mist_type": "srt"
+  },
+  {
+    "id": "dtsc",
+    "connector": "DTSC",
+    "handler": "dtsc",
+    "path": "/$",
+    "transport": "direct",
+    "kind": "media",
+    "mist_type": "dtsc"
+  },
+  {
+    "id": "mist_html",
+    "aliases": [
+      "html",
+      "http"
+    ],
+    "connector": "HTTP",
+    "handler": "http",
+    "path": "/$.html",
+    "transport": "http",
+    "kind": "page",
+    "mime": "text/html"
+  }
+]
