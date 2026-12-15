@@ -29,9 +29,9 @@ func seedUnchapteredRecording(t *testing.T, conn *sql.DB, hash, chapterState str
 	exec(`INSERT INTO foghorn.dvr_chapters
 		(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
 		 actual_media_start_ms, actual_media_end_ms, source_max_sequence, finalize_node_id)
-		VALUES ($1 || '-chapter', $1, 'fixed_interval', 86400, 0, 20000, $2, 1,
-		        CASE WHEN $2 = 'frozen' THEN 0 END, CASE WHEN $2 = 'frozen' THEN 9000 END, 1,
-		        CASE WHEN $2 = 'finalizing' THEN 'node-1' END)`, hash, chapterState)
+		VALUES ($1::text || '-chapter', $1::text, 'fixed_interval', 86400, 0, 20000, $2::text, 1,
+		        CASE WHEN $2::text = 'frozen' THEN 0 END, CASE WHEN $2::text = 'frozen' THEN 9000 END, 1,
+		        CASE WHEN $2::text = 'finalizing' THEN 'node-1' END)`, hash, chapterState)
 	for _, seg := range []struct {
 		name       string
 		seq        int64
@@ -45,7 +45,7 @@ func seedUnchapteredRecording(t *testing.T, conn *sql.DB, hash, chapterState str
 	} {
 		exec(`INSERT INTO foghorn.dvr_segments
 			(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status)
-			VALUES ($1, $2, $3, $4::bigint, $5::bigint, $5::bigint - $4::bigint, 'dvr/' || $2, $6)`,
+			VALUES ($1, $2::text, $3, $4::bigint, $5::bigint, $5::bigint - $4::bigint, 'dvr/' || $2::text, $6)`,
 			hash, seg.name, seg.seq, seg.start, seg.end, seg.status)
 	}
 }
