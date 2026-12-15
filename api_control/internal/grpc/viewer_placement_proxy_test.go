@@ -65,13 +65,16 @@ func TestPreparedViewerProxyRoutesByContentNotViewerTenant(t *testing.T) {
 			ctx := context.WithValue(t.Context(), ctxkeys.KeyTenantID, viewerTenant)
 			ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("x-payment", "payment-proof", "payment-signature", "payment-signature"))
 			ip, token := "192.0.2.7", "viewer-token"
-			response, err := server.ResolveViewerEndpoint(ctx, &sharedpb.ViewerEndpointRequest{ContentId: "public", Protocol: "whep", ViewerIp: &ip, ViewerToken: &token})
+			origin, referer, userAgent := "https://embed.example", "https://embed.example/watch", "Mozilla/5.0 ExamplePlayer/2.1"
+			response, err := server.ResolveViewerEndpoint(ctx, &sharedpb.ViewerEndpointRequest{ContentId: "public", Protocol: "whep", ViewerIp: &ip, ViewerToken: &token,
+				ViewerOrigin: &origin, ViewerReferer: &referer, ViewerUserAgent: &userAgent})
 			if err != nil || response.GetPrimary().GetNodeId() != "us-edge" || response.GetPrimary().GetClusterId() != "us" || response.GetPrimary().GetUrl() != "https://us.example/whep/public" || len(response.GetFallbacks()) != 0 {
 				t.Fatalf("content coordinator/destination changed: %+v, %v", response, err)
 			}
 			select {
 			case req := <-calls:
-				if req.Protocol != "whep" || req.ContentId != "public" || req.GetViewerIp() != ip || req.GetViewerToken() != token {
+				if req.Protocol != "whep" || req.ContentId != "public" || req.GetViewerIp() != ip || req.GetViewerToken() != token ||
+					req.GetViewerOrigin() != origin || req.GetViewerReferer() != referer || req.GetViewerUserAgent() != userAgent {
 					t.Fatalf("proxy lost viewer request: %+v", req)
 				}
 			default:

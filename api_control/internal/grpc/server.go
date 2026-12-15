@@ -10037,7 +10037,7 @@ func (s *CommodoreServer) ResolveViewerEndpoint(ctx context.Context, req *shared
 
 	resp, trailers, err := foghornClient.ResolveViewer(outCtx, &sharedpb.ViewerEndpointRequest{
 		ContentId: contentID, ViewerIp: req.ViewerIp, ViewerToken: req.ViewerToken, Protocol: req.GetProtocol(),
-		ViewerOrigin: req.ViewerOrigin, ViewerReferer: req.ViewerReferer,
+		ViewerOrigin: req.ViewerOrigin, ViewerReferer: req.ViewerReferer, ViewerUserAgent: req.ViewerUserAgent,
 		OwnerPreviewToken: s.ownerPreviewToken(ctx),
 	})
 	if err != nil {
