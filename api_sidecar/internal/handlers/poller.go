@@ -3611,8 +3611,10 @@ func validLocalDtsh(path string) bool {
 	return true
 }
 
-// mistCPUTenths converts Mist's `cpu` stat, whole-system usage in per-mille
-// (controller cpuK, 0-1000), to tenths of a percent, which is the same scale.
+// mistCPUTenths converts Mist's `cpu` stat, the node's usage of its own CPU
+// budget in per-mille (controller cpuK, 0-1000; the cgroup quota or cpuset
+// when one applies, else the whole host), to tenths of a percent, which is
+// the same scale.
 func mistCPUTenths(rawCPU float64) uint32 {
 	if !(rawCPU > 0) {
 		return 0
