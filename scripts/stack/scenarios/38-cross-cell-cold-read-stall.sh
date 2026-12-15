@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, stalls an edge's storage reads through an S3 fault proxy
 # concurrency: parallel lock:s3-proxy
+# services: edge foghorn livepeer
 # A cell-B edge plays cell-A VODs whose first cold read stalls.
 #
 # One stall: the S3 proxy sends 64 KiB of the relay's block GET and then

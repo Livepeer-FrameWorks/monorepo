@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: test
 # concurrency: exclusive
+# services: bridge purser signalman
 # Bridge runs two replicas (docker-compose.stack.yml: bridge-2). An API token
 # holds a tenantEvents WebSocket on each; revoking the token through bridge
 # closes both with 4403 within two seconds of the revocation's answer, and

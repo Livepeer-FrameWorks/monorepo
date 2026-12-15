@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, uses the isolated stack's internal RTMP addresses
 # concurrency: parallel
+# services: bridge commodore edge foghorn
 # One stream key must publish with its RTMP target disabled, enabled and disabled again.
 . "$(dirname "$0")/../lib.sh"
 

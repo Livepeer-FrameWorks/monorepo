@@ -2,6 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: parallel lock:anon-ip
+# services: bridge commodore edge foghorn
 # staging: safe
 # Many anonymous viewers can start one stream through the same ingress peer.
 . "$(dirname "$0")/../lib.sh"

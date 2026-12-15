@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, restarts and updates an edge
 # concurrency: exclusive
+# services: cli commodore edge foghorn livepeer periscope quartermaster
 # Node lifecycle faults (slow and disruptive, so manual only):
 #   1. Helmsman restarts with a processing job in flight: the job finishes or is
 #      re-dispatched within minutes, never after the 30-min lease.

@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: test
 # concurrency: parallel
+# services: bridge signalman
 # Anonymous subscription denials terminate on both transports and both replicas.
 . "$(dirname "$0")/../lib.sh"
 need python3 timeout || finish

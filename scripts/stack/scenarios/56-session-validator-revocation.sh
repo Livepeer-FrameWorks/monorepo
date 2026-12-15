@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, inserts disposable session fixtures and restarts Bridge replicas
 # concurrency: exclusive
+# services: bosun bridge commodore foghorn livepeer periscope purser quartermaster signalman skipper
 # Named revocation reaches every JWT ingress, without rejecting another device
 # of the same operator. Direct state fixtures isolate validation from issuance.
 . "$(dirname "$0")/../lib.sh"

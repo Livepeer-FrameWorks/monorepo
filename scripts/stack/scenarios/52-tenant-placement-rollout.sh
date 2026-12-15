@@ -3,6 +3,7 @@
 # staging: unsafe, changes the QA tenant's own placement policy and clears it again
 # tenant: qa
 # concurrency: parallel
+# services: bridge commodore edge foghorn
 # A tenant-scope placement change rolls out to streams the cells already hold
 # without refusing a resolution. Commodore delivers the tenant authority first
 # and each stream's recompiled authority after it, so a cell holds the new

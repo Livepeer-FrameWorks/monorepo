@@ -2,6 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: exclusive
+# services: bridge cli commodore edge foghorn purser quartermaster
 # staging: unsafe, creates a paid fixture tenant and cuts the publishing edge's control connection
 # Real live-buffer and rolling-DVR clips stay queued across a control blip,
 # then complete and decode through every replica after the edge reconnects.

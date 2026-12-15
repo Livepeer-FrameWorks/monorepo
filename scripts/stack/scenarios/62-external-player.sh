@@ -3,6 +3,7 @@
 # staging: unsafe, launches a browser container on this stack's private network
 # tenant: test
 # concurrency: parallel heavy
+# services: commodore edge foghorn player sdk
 # A normal external-origin HLS browser follows every Foghorn replica's redirect
 # and decodes live frames. CORS on a curl response alone cannot prove this path.
 . "$(dirname "$0")/../lib.sh"

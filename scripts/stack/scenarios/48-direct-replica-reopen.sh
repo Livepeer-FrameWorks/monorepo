@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, provisions managed executable inputs and restarts destination MistServer
 # concurrency: exclusive
+# services: bridge cli commodore edge foghorn purser quartermaster signalman
 # A managed stream stays live on its source edge while its destination replica
 # ends and is cleared. A new viewer opens the same public alias directly on
 # the destination, without /play, and must receive TS bytes under a new pull.

@@ -101,6 +101,77 @@ PY
 }
 expect "every scenario declares its concurrency, and none declared parallel disrupts a shared service" every_concurrency_declared
 
+# STACK_SCENARIOS=affected selects by the services a scenario declares, so a
+# scenario must declare every service its text exercises (tags.py).
+services_honest() { # services_honest <scenarios dir>
+  python3 - "$here" "$1" <<'PY'
+import glob, os, sys
+sys.path.insert(0, sys.argv[1])
+import tags
+bad = []
+for f in sorted(glob.glob(os.path.join(sys.argv[2], "[0-9]*-*.sh"))):
+    text = open(f).read()
+    have = tags.declared(text)
+    name = os.path.basename(f)
+    if have is None:
+        bad.append(f"{name}: needs one '# services: <service> ...' line")
+        continue
+    if have - set(tags.SERVICES):
+        bad.append(f"{name}: unknown services {sorted(have - set(tags.SERVICES))}")
+    if tags.references(text) - have:
+        bad.append(f"{name}: exercises {sorted(tags.references(text) - have)} without declaring them")
+for b in bad:
+    print("      " + b)
+sys.exit(1 if bad else 0)
+PY
+}
+expect "every scenario declares each service it exercises" services_honest "$here/scenarios"
+mkdir -p "$work/tags"
+printf '#!/usr/bin/env bash\n# services: edge\nstack_ctl restart foghorn\n' >"$work/tags/01-undeclared.sh"
+untagged_service_refused() { ! services_honest "$work/tags" >/dev/null; }
+expect "a scenario restarting Foghorn while declaring only edge fails the check" untagged_service_refused
+
+affected_selects() { # affected_selects <want> <changed path...>: numbers among 01-123 the change selects
+  local want=$1
+  shift
+  [ "$(python3 - "$here" "$@" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import tags
+print(",".join(tags.select(sys.argv[1] + "/scenarios", sys.argv[2:], tags.load_map())))
+PY
+)" = "$want" ]
+}
+billing_change() {
+  local got
+  got=$(python3 - "$here" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import tags
+print(" ".join(tags.select(sys.argv[1] + "/scenarios", ["api_billing/internal/handlers/x.go"], tags.load_map())))
+PY
+)
+  case " $got " in *" 27 "*) ;; *) echo "      27 not selected: $got"; return 1 ;; esac
+  case " $got " in *" 54 "*) ;; *) echo "      54 not selected: $got"; return 1 ;; esac
+  case " $got " in *" 69 "*) echo "      69 selected: $got"; return 1 ;; esac
+  case " $got " in *" 01 "*" 112 "*) ;; *) echo "      smoke missing: $got"; return 1 ;; esac
+}
+expect "an api_billing change selects the billing scenarios and the smoke set, not 69" billing_change
+expect "a docs-only change selects the smoke set" affected_selects 01,05,06,07,47,112 docs/architecture/x.md README.md
+expect "a changed scenario file selects itself, even a manual one" affected_selects 01,05,06,07,09,47,112 scripts/stack/scenarios/09-node-lifecycle.sh
+all_selected() {
+  local n
+  n=$(python3 - "$here" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import tags
+print(len(tags.select(sys.argv[1] + "/scenarios", sys.argv[2:] or ["pkg/auth/x.go"], tags.load_map())))
+PY
+)
+  [ "$n" -ge "$(grep -l '^# stack-scenario: default$' "$here"/scenarios/[0-9]*-*.sh | wc -l | tr -d ' ')" ]
+}
+expect "a pkg change selects every default scenario" all_selected
+
 if [ "$failures" -gt 0 ]; then
   echo "scenario list checks: $failures failed"
   exit 1

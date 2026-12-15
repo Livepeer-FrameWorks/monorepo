@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, stops a cell's Livepeer gateway
 # concurrency: exclusive
+# services: commodore edge foghorn livepeer
 # Live ABR through the cell's offchain Livepeer gateway, then the CPU fallback
 # when the gateway dies. A 854x480@15 source keeps transcoding cheap: the 360p
 # rung is real work, the 480p rung is equal-area (kept), 720p/1080p are inhibited.

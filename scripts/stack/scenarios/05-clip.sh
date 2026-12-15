@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: bosun bridge commodore edge foghorn
 # Clip from a live buffer: create -> ready -> plays through every replica of
 # both cells, clip.* webhooks signed, bytes and thumbnails in the origin cell.
 # Catches: F8 (clip assigned another cell's durable storage, thumbnails

@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, lowers an edge's logical capacity and restarts its Helmsman
 # concurrency: exclusive
+# services: commodore edge foghorn livepeer
 # An edge over its freeze threshold reclaims eligible data: the relay's
 # block caches in every cache root (upload sources included) and sidecars whose
 # media is gone, and its cleanup pass evicts the lowest-priority durable

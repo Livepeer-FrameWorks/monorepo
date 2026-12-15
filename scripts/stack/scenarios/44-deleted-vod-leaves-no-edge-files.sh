@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: bridge edge foghorn livepeer
 # A VOD processed in its origin cell and read through the other cell's edge is
 # deleted; afterwards no edge holds any file of it: not the origin edge's
 # canonical media, its .dtsh, or the upload/ relay cache processing read, and

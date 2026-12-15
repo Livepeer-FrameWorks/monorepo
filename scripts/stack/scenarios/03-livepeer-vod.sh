@@ -2,6 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: exclusive
+# services: bosun bridge edge foghorn livepeer network-observer periscope purser quartermaster
 # staging: unsafe, stops a cell's Livepeer gateway
 # VOD processing through Livepeer, the CPU fallback with its config persisted,
 # and a fail-fast import of a missing source.

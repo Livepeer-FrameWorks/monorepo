@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, stages edge releases, updates an edge's Mist and removes a package file list from its install
 # concurrency: exclusive
+# services: cli edge foghorn quartermaster
 # Helmsman checks the installed Mist against the package's own file list
 # (share/mistserver/SHA256SUMS) after an install, and Foghorn completes the
 # Mist warm-up only with a passing check of that update:

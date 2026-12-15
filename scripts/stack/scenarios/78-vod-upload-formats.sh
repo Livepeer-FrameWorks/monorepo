@@ -2,6 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: parallel heavy
+# services: bridge commodore edge foghorn livepeer
 # staging: safe
 # Requires container ingestion and complete recordings on both edges.
 . "$(dirname "$0")/../lib.sh"

@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: bridge commodore edge foghorn livepeer
 # Viewers play a VOD over keep-alive HLS through an edge's public /view base,
 # the VOD is deleted, and Matroska pushes through that same base start at once.
 # Deleting the VOD stops its Mist sessions, which closes upstream connections

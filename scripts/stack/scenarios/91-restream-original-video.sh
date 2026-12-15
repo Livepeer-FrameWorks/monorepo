@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, uses the isolated stack's internal RTMP addresses
 # concurrency: parallel
+# services: bridge commodore edge foghorn livepeer
 # The live ladder replaces an original it cannot keep (here 648p with B-frames)
 # and hides it from viewers. SOURCE_VIDEO and AUTO restreams must keep sending
 # that original after it is replaced.

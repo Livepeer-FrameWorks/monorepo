@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, black-holes one replica of every replicated service
 # concurrency: exclusive
+# services: bridge cli commodore edge foghorn periscope quartermaster
 # A null-routed host keeps its processes running and answers nothing: no FIN or
 # RST reaches a peer, so every connection to it goes silent instead of failing.
 # One replica of every replicated service is cut off that way at once, with

@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, enrolls a disposable edge, changes capacity and blocks its S3 uploads
 # concurrency: exclusive
+# services: bridge commodore edge foghorn livepeer quartermaster
 # The round trip uses the tenant API and Quartermaster RPC; inventory SQL is
 # read-only. Live reports must agree without changing the controller process.
 . "$(dirname "$0")/../lib.sh"

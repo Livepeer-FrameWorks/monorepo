@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, checks isolated cell session state and publishes to both edges
 # concurrency: parallel
+# services: commodore edge foghorn
 # Publish A, play through B, then publish B and play through A, and reverse.
 # Each connection is attempted once. Distinct decoded colours reject a stale
 # relay buffer even when its HLS endpoint still answers successfully.

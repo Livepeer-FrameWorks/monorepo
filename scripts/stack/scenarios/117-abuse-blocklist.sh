@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, adds a platform blocklist entry for the runner's address and blocks a stream
 # concurrency: exclusive
+# services: bridge cli commodore edge foghorn periscope
 # Operator abuse tools, run with the real CLI as the fixture platform operator:
 #   A. `admin streams stop` disconnects a live push publisher: its Foghorn
 #      ingest session ends while the publisher still had minutes to send.

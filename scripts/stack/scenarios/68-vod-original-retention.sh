@@ -2,6 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: parallel
+# services: bridge foghorn livepeer purser
 # staging: unsafe, changes the tenant's original-upload policy
 # Preserve source bytes, opt out, download privately, and delete only the original.
 . "$(dirname "$0")/../lib.sh"

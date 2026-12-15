@@ -3,6 +3,7 @@
 # staging: unsafe, changes an isolated cluster's private-source flag, adds a platform blocklist entry and blocks a stream
 # tenant: qa
 # concurrency: exclusive
+# services: bridge cli commodore edge foghorn quartermaster
 # Operator moderation of a running pull stream, with the real CLI as the
 # fixture platform operator:
 #   A. A `referrer_host` blocklist entry refuses a new viewer whose browser

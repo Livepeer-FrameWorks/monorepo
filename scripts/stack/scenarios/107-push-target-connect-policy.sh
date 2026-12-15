@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, pushes to the isolated stack's internal edge addresses
 # concurrency: parallel
+# services: bridge commodore edge foghorn
 # Mist checks the address a multistream push connects to against the edge's
 # destination policy, which Helmsman writes into the live template. A target
 # whose name passes Commodore's save check and Helmsman's pre-start check (the

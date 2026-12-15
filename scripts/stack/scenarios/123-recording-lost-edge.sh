@@ -3,6 +3,7 @@
 # staging: unsafe, stops an edge's Helmsman and removes a recording's files on it
 # tenant: qa
 # concurrency: exclusive
+# services: commodore edge foghorn
 # A recording whose edge loses it mid-capture: Helmsman is down while its writer
 # dies and the recording's files go, so the restarted Helmsman holds no job and
 # no layout for it. Each stop Foghorn sends then reaches a node that runs no

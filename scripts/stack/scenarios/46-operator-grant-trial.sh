@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, creates a disposable tenant and changes its billing and account access
 # concurrency: parallel
+# services: bosun bridge cli commodore edge foghorn purser quartermaster signalman
 # A trial expires back to empty PAYG; user suspension is then tested under a
 # fresh admitted grant so billing denial cannot masquerade as user revocation.
 . "$(dirname "$0")/../lib.sh"

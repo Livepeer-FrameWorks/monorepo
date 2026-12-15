@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: bridge commodore edge foghorn
 # Save a daily chapter interval immediately after creation and record briefly
 # on each cell. Every accepted recording must pin the saved interval, even
 # when the live rewind window is much smaller. A later save cannot rewrite it.

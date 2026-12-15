@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # tenant: qa
 # concurrency: exclusive
+# services: bridge edge foghorn livepeer quartermaster
 # staging: unsafe, stops the Livepeer gateway
 # High-bitrate UHD uploads must reach READY with the full ladder through
 # Livepeer and through pure local MistProcAV: odd-width 2380x2160 HEVC (8-bit

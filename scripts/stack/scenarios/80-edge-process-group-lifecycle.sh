@@ -3,6 +3,7 @@
 # staging: unsafe, restarts and kills the Mist angel on the isolated edge
 # tenant: qa
 # concurrency: exclusive
+# services: commodore edge foghorn
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq python3 docker || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'requires an isolated edge'; finish; }

@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: bosun bridge edge foghorn periscope purser signalman
 # A customer publishes RTMP and SRT on platform capacity. A stream placement
 # policy set through the user-facing review/apply contract restricts publishing
 # and viewing to platform capacity. RTMP also records DVR, decodes as a viewer,

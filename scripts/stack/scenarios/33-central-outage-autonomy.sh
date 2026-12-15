@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, stops Commodore and Quartermaster
 # concurrency: exclusive
+# services: bridge cli commodore edge foghorn quartermaster
 # Both Commodore and both Quartermaster replicas are stopped while one stream
 # publishes into each cell. The cells keep deciding on their signed local
 # state:

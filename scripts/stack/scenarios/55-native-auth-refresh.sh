@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: bridge cli periscope
 # A CLI device grant rotates through the JSON native refresh endpoint without
 # browser cookies. Catches native refresh being rejected for missing PKCE fields
 # or accidentally reading/writing the browser's refresh cookie.

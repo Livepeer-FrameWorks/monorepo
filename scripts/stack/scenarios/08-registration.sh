@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, rejects SMTP with firewall rules on Commodore's host
 # concurrency: exclusive
+# services: bridge commodore quartermaster
 # Self-service signup end to end through the stack's Mailpit SMTP: register ->
 # verification email -> verify -> login -> first stream, plus delivery through
 # the account-email outbox when the first SMTP attempt fails.

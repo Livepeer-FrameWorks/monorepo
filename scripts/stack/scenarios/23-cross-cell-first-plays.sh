@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: exclusive
+# services: commodore edge foghorn
 # A new stream forces a new origin-pull arrangement. Twenty distinct streams
 # per direction make the first cross-cell segment, not a warmed viewer, the
 # assertion. This is manual because forty publishers and cleanup take time.

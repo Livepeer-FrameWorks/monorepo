@@ -1,0 +1,35 @@
+# Changed path (fnmatch glob, first match wins) -> the stack services it
+# builds into (tags.py). "scenario": the scenario file itself; "smoke": only
+# the smoke set; "all": every default scenario. A path no line matches
+# selects every default scenario.
+scripts/stack/scenarios/[0-9]*-*.sh	scenario
+api_balancing/*	foghorn
+api_sidecar/*	edge
+edge/*	edge
+api_control/*	commodore
+api_gateway/*	bridge
+api_tenants/*	quartermaster
+api_billing/*	purser
+api_analytics_ingest/*	periscope
+api_analytics_query/*	periscope
+api_firehose/*	decklog
+api_realtime/*	signalman
+api_webhooks/*	bosun
+api_consultant/*	skipper
+api_network_observer/*	network-observer
+cli/*	cli
+npm_api/*	sdk
+sdk_go/*	sdk
+sdk_python/*	sdk
+npm_player/*	player
+docs/*	smoke
+website_application/*	smoke
+website_docs/*	smoke
+website_marketing/*	smoke
+app_android/*	smoke
+app_mac/*	smoke
+npm_studio/*	smoke
+brand/*	smoke
+ansible/*	smoke
+infrastructure/*	smoke
+*.md	smoke

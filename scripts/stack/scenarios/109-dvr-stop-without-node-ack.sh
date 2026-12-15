@@ -3,6 +3,7 @@
 # staging: unsafe, stops an edge's Helmsman and moves a stop obligation's first-seen time back
 # tenant: qa
 # concurrency: exclusive
+# services: bridge commodore edge foghorn
 # A recording whose node never acknowledges its stop settles from its segment
 # ledger. The recording node's Helmsman is down when the recording is stopped
 # through the API, so no stop reaches it and no DVRStopped comes back. Foghorn's

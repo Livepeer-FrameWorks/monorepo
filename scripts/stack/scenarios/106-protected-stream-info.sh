@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: bridge commodore edge foghorn
 # A protected stream's stream info (json_ and info_ on the edge) lists its
 # tracks and source URLs, so the edge answers it only to a request that passes
 # the stream's playback policy: a valid token (fwjwt or a bearer token) from an

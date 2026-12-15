@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, stops Commodore
 # concurrency: exclusive
+# services: commodore edge foghorn
 # A viewer admitted on the edge's saved playback grant because Foghorn
 # answered use-grant, while the edge's control stream stayed up, is handed
 # back to Foghorn as soon as Foghorn decides that stream's triggers itself

@@ -2,6 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: parallel
+# services: bosun bridge cli edge foghorn livepeer purser
 # staging: unsafe, uses the stack operator and uploads a test asset
 . "$(dirname "$0")/../lib.sh"
 need curl ffmpeg ffprobe jq python3 || finish

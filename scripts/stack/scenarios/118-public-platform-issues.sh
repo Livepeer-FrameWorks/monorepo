@@ -2,6 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: parallel
+# services: bridge edge foghorn
 # staging: unsafe, publishes fixture issues with the stack operator
 . "$(dirname "$0")/../lib.sh"
 need curl jq python3 || finish

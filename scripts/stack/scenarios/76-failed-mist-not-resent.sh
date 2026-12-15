@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, enrolls a second edge into the platform cluster and stages edge releases
 # concurrency: exclusive
+# services: edge foghorn quartermaster
 # Foghorn never sends Mist again by itself after a failed Mist attempt at the
 # same target that may have changed something on the edge, also on a cluster
 # with more than one routable edge: a second edge joins cell A's cluster, and

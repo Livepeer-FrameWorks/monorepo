@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: bridge commodore edge foghorn livepeer
 # A clip of a stopped recording, cut from its finalized chapter: the stream
 # records fixed chapters, stops inside one, and once that chapter is frozen
 # with its .dtsh a clip of a range inside it is requested by wall-clock time.

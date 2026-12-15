@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, stops destination Foghorn replicas to prove durable revocation
 # concurrency: exclusive
+# services: bridge commodore edge foghorn
 # Deletion closes a real encoder, including when its owning cell is temporarily
 # unreachable. The catalog identity must survive until the stop is confirmed.
 . "$(dirname "$0")/../lib.sh"

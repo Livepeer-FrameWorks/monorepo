@@ -2,6 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: exclusive
+# services: edge foghorn livepeer periscope purser quartermaster
 # staging: unsafe, stops the Livepeer gateway
 # An uploaded original video track that already fits a ladder rung is that
 # rung: no process produces it, nothing bills it, it stays visible. Fit means

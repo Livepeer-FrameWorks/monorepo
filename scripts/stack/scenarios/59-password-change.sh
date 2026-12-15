@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, creates a disposable password user and session fixtures
 # concurrency: parallel
+# services: bridge commodore
 # Password change keeps the caller's credentials usable and ends the other
 # device through the real RPC and native refresh transports.
 . "$(dirname "$0")/../lib.sh"

@@ -4,7 +4,8 @@
 # container's logs for defect signatures, and tears the slot down.
 #
 #   STACK_SLOT=N            slot (default 1)
-#   STACK_SCENARIOS=...     default | manual | all | failed | 01,04,... (scenarios/list.sh);
+#   STACK_SCENARIOS=...     default | manual | all | failed | smoke | affected[:<base>] |
+#                           01,04,... (scenarios/list.sh);
 #                           failed: the scenarios this slot's last run failed
 #                           ($STACK_STATE_DIR/failed-scenarios.txt), usually
 #                           with STACK_REUSE=1 (make verify-stack-rerun)
@@ -106,10 +107,19 @@ install_stack_browser_deps "$stack_repo_root" ||
   echo "WARN: the stack browser fixture's install failed; scenario 62 will fail"
 build_npm_api_dist "$stack_repo_root"
 
+selection=${STACK_SCENARIOS:-default}
+case "$selection" in
+  affected | affected:*)
+    # The change is read from this checkout's git, which stack-runner lacks.
+    base=${selection#affected}
+    selection=$(python3 "$here/tags.py" affected "$here/scenarios" ${base:+"${base#:}"}) || exit 1
+    echo "STACK_SCENARIOS=${STACK_SCENARIOS}: $selection"
+    ;;
+esac
 scenarios=()
 while IFS= read -r path; do
   [ -n "$path" ] && scenarios+=("$path")
-done < <(stack_compose exec -T -e STACK_SCENARIOS="${STACK_SCENARIOS:-default}" \
+done < <(stack_compose exec -T -e STACK_SCENARIOS="$selection" \
   -e STACK_FAILED_FILE="/repo/.stack/slot-$STACK_SLOT/failed-scenarios.txt" stack-runner \
   bash /repo/scripts/stack/scenarios/list.sh)
 [ "${#scenarios[@]}" -gt 0 ] || { echo "no scenarios selected (STACK_SCENARIOS=${STACK_SCENARIOS:-default})"; exit 1; }

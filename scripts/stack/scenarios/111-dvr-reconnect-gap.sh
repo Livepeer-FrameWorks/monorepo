@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: bridge commodore edge foghorn
 # An RTMP encoder that drops and reconnects to the same stream a few seconds
 # later, in the middle of a fixed DVR chapter: the recording continues on the
 # same dvr_hash and its segment ledger holds a gap of the reconnect's length.

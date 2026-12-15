@@ -3,6 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: parallel
+# services: commodore edge foghorn
 # One viewer's HLS session reaches Foghorn once, not once per request. Mist
 # fires PLAY_REWRITE for the master playlist, every variant playlist and every
 # segment; Foghorn admits the session's first request and sends the serving

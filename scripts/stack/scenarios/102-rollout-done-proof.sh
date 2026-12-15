@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, stages edge releases, updates an edge's Helmsman and rewrites its saved update state
 # concurrency: exclusive
+# services: cli edge foghorn quartermaster
 # `cluster edges rollout status` reports a cluster converged only when
 # Foghorn's done proof, read from its saved rows, agrees: the cluster's target
 # becomes a release of the edge image's own Helmsman under a new label, the

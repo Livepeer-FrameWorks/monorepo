@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, creates a tenant with a private cluster, enrolls a disposable private edge, stages edge releases and holds its updates
 # concurrency: exclusive
+# services: bridge cli edge foghorn quartermaster
 # No edge update starts while a tenant-private cluster's control moves to
 # another cell or a move holds its updates, and a move is refused while an
 # edge update is open. A fresh tenant signs up, creates a private cluster

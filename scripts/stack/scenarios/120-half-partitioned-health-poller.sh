@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, cuts the Quartermaster replica that runs the health poller off from everything but Postgres
 # concurrency: exclusive
+# services: bridge commodore foghorn quartermaster
 # A half-partitioned Quartermaster replica reaches Postgres and nothing else
 # (lib.sh netfault_partition), so it keeps its session lock and with it the
 # health poller election, while every probe it sends fails. Recording those

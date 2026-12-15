@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, cuts an edge's control connection with firewall rules
 # concurrency: exclusive
+# services: bosun bridge commodore edge foghorn quartermaster
 # An edge that loses Foghorn while a publisher is live (slow: case B holds the
 # edge isolated past the 5-min lost-node window, so manual only).
 #   A. Only the control path is cut for 60 s. The ingest session stays open, the

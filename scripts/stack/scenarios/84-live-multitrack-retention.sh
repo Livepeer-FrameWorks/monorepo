@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, publishes a multitrack live stream
 # concurrency: parallel heavy
+# services: commodore edge foghorn livepeer periscope
 # An Enhanced RTMP multitrack publish (1080p/720p/360p H264 at their rung
 # bitrates) keeps its tracks as the live ladder's 1080/720/360 rungs: only the
 # missing 480p rung is transcoded and billed, and HLS lists every rung once.

@@ -11,6 +11,7 @@
 # an unknown window is refused.
 # tenant: qa
 # concurrency: exclusive
+# services: bridge commodore edge quartermaster
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 psql || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'requires an isolated stack'; finish; }

@@ -2,6 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: exclusive
+# services: bridge cli commodore edge foghorn livepeer quartermaster
 # staging: unsafe, changes ladders, stops Livepeer and publishes a stream
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 || finish

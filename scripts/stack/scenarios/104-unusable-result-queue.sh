@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, replaces an edge's control outbox folder, restarts its Helmsman and stages edge releases
 # concurrency: exclusive
+# services: edge foghorn
 # A Helmsman whose update result queue cannot be prepared still registers,
 # and Foghorn starts no edge update on it: the edge's control outbox folder is
 # replaced by a file and Helmsman restarts; it reconnects (the node turns

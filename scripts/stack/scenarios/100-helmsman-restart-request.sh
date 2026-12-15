@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, stages edge releases and updates an edge's Helmsman
 # concurrency: exclusive
+# services: edge foghorn quartermaster
 # Foghorn asks a Helmsman to restart only when the process that installed a
 # Helmsman update is still connected on its old stream well after the update's
 # result was saved. The cluster's target becomes a release of the edge image's

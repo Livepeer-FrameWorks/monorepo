@@ -3,6 +3,7 @@
 # staging: unsafe, uses the disposable stack's well-known wallet fixture key
 # tenant: qa
 # concurrency: parallel
+# services: bridge commodore purser quartermaster skipper
 # Real SIWE headers and the MCP bearer handoff must never create sessions or
 # refresh credentials. An explicit wallet login remains refreshable.
 . "$(dirname "$0")/../lib.sh"
