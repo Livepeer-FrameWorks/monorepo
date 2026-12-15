@@ -1,6 +1,8 @@
 package logging
 
 import (
+	"sync"
+
 	"github.com/sirupsen/logrus"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
@@ -23,11 +25,16 @@ const (
 	ErrorLevel = logrus.ErrorLevel
 )
 
+// bootstrapLevel reads LOG_LEVEL once per process. Services apply their typed
+// LOG_LEVEL after configuration loads, and a single read keeps the env reads
+// Go's test cache records identical between runs of an unchanged package.
+var bootstrapLevel = sync.OnceValue(config.GetLogLevel)
+
 // NewLogger creates a new configured logger instance
 func NewLogger() *logrus.Logger {
 	logger := logrus.New()
 	logger.SetFormatter(&logrus.JSONFormatter{})
-	logger.SetLevel(config.GetLogLevel())
+	logger.SetLevel(bootstrapLevel())
 	return logger
 }
 
