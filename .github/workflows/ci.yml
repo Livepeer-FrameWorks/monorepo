@@ -7,9 +7,12 @@ on:
     branches: [master]
   workflow_dispatch: # manual trigger from Actions UI
 
+# A newer push to a pull request replaces its running checks. Every master and dispatched run finishes, so each
+# master commit, and every release tag cut from one, has a complete CI result. Those runs get a group of their own:
+# in a shared group without cancel-in-progress, a third run would still cancel the one waiting behind the first.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read

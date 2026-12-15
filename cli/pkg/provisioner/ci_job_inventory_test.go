@@ -54,6 +54,23 @@ func TestCIPassedNeedsEveryJob(t *testing.T) {
 	}
 }
 
+// A release tag reads the CI result of its commit, so a later master push
+// must neither cancel a running master run nor a waiting one. Only a pull
+// request's newer push replaces its earlier run.
+func TestMasterCIRunsAreNeverCancelled(t *testing.T) {
+	workflow := readCIWorkflow(t)
+	block := regexp.MustCompile(`(?m)^concurrency:\n((?:  [^\n]*\n)+)`).FindStringSubmatch(workflow)
+	if block == nil {
+		t.Fatal("ci.yml has no workflow concurrency block")
+	}
+	if !strings.Contains(block[1], "cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n") {
+		t.Errorf("only pull request runs may cancel in progress:\n%s", block[1])
+	}
+	if !strings.Contains(block[1], "group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n") {
+		t.Errorf("a push run must have a group of its own, or a third push cancels the waiting one:\n%s", block[1])
+	}
+}
+
 // Frontend lint runs pnpm lint and Prettier over the whole tree, so every file
 // type they read must start it.
 func TestFrontendLintRunsForEveryLintedFileType(t *testing.T) {
