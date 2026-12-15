@@ -48,6 +48,19 @@ expect "staging refuses a named unsafe scenario" refuses 01,02 02-restarts.sh
 expect "staging refuses a named undeclared scenario" refuses 03 03-undeclared.sh
 expect "stack runs a named unsafe scenario" selects stack 02 "02-restarts.sh "
 
+# STACK_SCENARIOS=failed reads the slot's failed-scenario record (verify.sh).
+export STACK_FAILED_FILE="$work/failed-scenarios.txt"
+printf '02\n100\n# FAIL     logcheck\n# FAIL     02-restarts (1/1) (exit 1)\n' >"$STACK_FAILED_FILE"
+expect "failed selects exactly the recorded numbers, comment lines aside" selects stack failed "02-restarts.sh 100-three-digit.sh "
+expect "failed on staging refuses a recorded unsafe scenario" refuses failed 02-restarts.sh
+printf '# FAIL     sweep\n' >"$STACK_FAILED_FILE"
+no_failed_recorded() { ! list stack failed >/dev/null && grep -q 'recorded no failed scenario' "$work/err"; }
+expect "failed with a record naming no scenario exits 1 and says so" no_failed_recorded
+rm -f "$STACK_FAILED_FILE"
+no_record() { ! list stack failed >/dev/null && grep -q 'no failed-scenario record' "$work/err"; }
+expect "failed without a record exits 1 and says so" no_record
+unset STACK_FAILED_FILE
+
 every_declared() {
   local f ok=0
   for f in "$here"/scenarios/[0-9][0-9]-*.sh "$here"/scenarios/[0-9][0-9][0-9]-*.sh; do

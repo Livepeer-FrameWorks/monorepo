@@ -4,6 +4,9 @@
 #   manual             every "stack-scenario: manual" scenario
 #   all                both
 #   01,04,100,…        those numbers, whatever their tag
+#   failed             the scenarios the slot's last run recorded as failed
+#                      (STACK_FAILED_FILE, written by verify.sh); exits 1 when
+#                      there is no record or it names none
 #
 # Every scenario declares "staging: safe" or "staging: unsafe, <what it does>".
 # With STACK_TARGET=staging only safe scenarios are selected: a scenario that
@@ -12,6 +15,18 @@
 set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 want=${STACK_SCENARIOS:-default}
+if [ "$want" = failed ]; then
+  record=${STACK_FAILED_FILE:-}
+  if [ -z "$record" ] || [ ! -f "$record" ]; then
+    echo "STACK_SCENARIOS=failed: no failed-scenario record (${record:-STACK_FAILED_FILE unset}); run the suite first" >&2
+    exit 1
+  fi
+  want=$(grep -E '^[0-9]+$' "$record" | paste -sd, - || true)
+  if [ -z "$want" ]; then
+    echo "STACK_SCENARIOS=failed: the last run recorded no failed scenario ($record)" >&2
+    exit 1
+  fi
+fi
 staging=0
 [ "${STACK_TARGET:-stack}" = staging ] && staging=1
 refused=0

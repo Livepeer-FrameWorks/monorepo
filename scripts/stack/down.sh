@@ -19,5 +19,5 @@ if docker image inspect "$STACK_EDGE_IMAGE" >/dev/null 2>&1; then
     echo "stack slot $STACK_SLOT edge image retained: Docker refused its removal" >&2
   fi
 fi
-rm -f "$STACK_STATE_DIR/ready"
+rm -f "$STACK_STATE_DIR/ready" "$STACK_STATE_DIR/ready-services"
 echo "stack slot $STACK_SLOT ($COMPOSE_PROJECT_NAME) removed"

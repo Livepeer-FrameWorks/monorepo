@@ -233,10 +233,7 @@ for edge in edge edge-b; do
 done
 
 log "6/7 health"
-unhealthy() {
-  stack_compose ps --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy") { print $1 " " $2 " " $3 }' |
-    grep -vE '^(kafka-init|storage-init|storage-init-b) exited' || true
-}
+unhealthy() { stack_unsettled_services; }
 settled() { [ -z "$(unhealthy)" ]; }
 deadline=$(($(date +%s) + 300))
 until settled; do
@@ -322,5 +319,6 @@ foghorns_healthy() {
 }
 wait_for 120 "all four Foghorns healthy in Quartermaster" foghorns_healthy
 
+stack_compose ps --status running --services | sort -u >"$STACK_STATE_DIR/ready-services"
 date -u +%Y-%m-%dT%H:%M:%SZ >"$STACK_STATE_DIR/ready"
 log "slot $STACK_SLOT ready (project $COMPOSE_PROJECT_NAME)"

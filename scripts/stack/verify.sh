@@ -4,10 +4,18 @@
 # container's logs for defect signatures, and tears the slot down.
 #
 #   STACK_SLOT=N            slot (default 1)
-#   STACK_SCENARIOS=...     default | manual | all | 01,04,... (scenarios/list.sh)
+#   STACK_SCENARIOS=...     default | manual | all | failed | 01,04,... (scenarios/list.sh);
+#                           failed: the scenarios this slot's last run failed
+#                           ($STACK_STATE_DIR/failed-scenarios.txt), usually
+#                           with STACK_REUSE=1 (make verify-stack-rerun)
 #   MIST_SOURCE_DIR=<dir>   build MistServer from a local checkout
-#   STACK_KEEP=1            leave the slot running afterwards (for debugging)
-#   STACK_REUSE=1           run against an already-up slot instead of up.sh
+#   STACK_KEEP=1            leave the slot running afterwards (for debugging);
+#                           on-failure keeps it only when the run failed
+#   STACK_REUSE=1           run against an already-up slot instead of up.sh;
+#                           refused when a service of the slot is down
+#   STACK_RERUN_FAILED=0    do not run a failed scenario a second time; by
+#                           default it runs once more after the others, and one
+#                           that passes then is reported FLAKY: the run still fails
 #   STACK_REPEAT=N          repeat each selected scenario N times (default 1)
 #   STACK_DVR_WINDOW_SECONDS=N  the demo tier's DVR window, the length of the
 #                           window-sized chapters scenarios record (default 120)
@@ -51,8 +59,9 @@ teardown() {
       tar -C "$STACK_STATE_DIR/runner-state" -xf - 2>/dev/null || true
     echo "scenario state of the failed run: $STACK_STATE_DIR/runner-state"
   fi
-  if [ "${STACK_KEEP:-}" = 1 ]; then
-    echo "STACK_KEEP=1: slot $STACK_SLOT left running (scripts/stack/down.sh removes it)"
+  if [ "${STACK_KEEP:-}" = 1 ] || { [ "${STACK_KEEP:-}" = on-failure ] && [ "$rc" -ne 0 ]; }; then
+    echo "STACK_KEEP=${STACK_KEEP}: slot $STACK_SLOT left running (scripts/stack/down.sh removes it;" \
+      "make verify-stack-rerun reruns the failed scenarios on it)"
   else
     bash "$here/down.sh" >/dev/null 2>&1 || true
   fi
@@ -63,6 +72,14 @@ teardown() {
 logs_since=""
 if [ "${STACK_REUSE:-}" = 1 ] && [ -f "$STACK_STATE_DIR/ready" ]; then
   echo "reusing slot $STACK_SLOT (ready since $(cat "$STACK_STATE_DIR/ready"))"
+  # A scenario of the kept run may have left a service stopped or crashed; a
+  # rerun on that slot would read as product failures elsewhere.
+  down_services="$(stack_unsettled_services; stack_missing_services | sed 's/$/ not running/')"
+  if [ -n "$down_services" ]; then
+    printf 'refusing to reuse slot %s: services not running and healthy:\n%s\n' "$STACK_SLOT" "$down_services" >&2
+    echo 'a fresh run (without STACK_REUSE) is needed' >&2
+    exit 1
+  fi
   logs_since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 else
   trap teardown EXIT
@@ -85,7 +102,8 @@ build_npm_api_dist "$stack_repo_root"
 scenarios=()
 while IFS= read -r path; do
   [ -n "$path" ] && scenarios+=("$path")
-done < <(stack_compose exec -T -e STACK_SCENARIOS="${STACK_SCENARIOS:-default}" stack-runner \
+done < <(stack_compose exec -T -e STACK_SCENARIOS="${STACK_SCENARIOS:-default}" \
+  -e STACK_FAILED_FILE="/repo/.stack/slot-$STACK_SLOT/failed-scenarios.txt" stack-runner \
   bash /repo/scripts/stack/scenarios/list.sh)
 [ "${#scenarios[@]}" -gt 0 ] || { echo "no scenarios selected (STACK_SCENARIOS=${STACK_SCENARIOS:-default})"; exit 1; }
 cli_scenarios=0
@@ -152,8 +170,16 @@ run_since=$(date +%s)
 sweep_windows="$STACK_STATE_DIR/sweep-scenarios.tsv"
 sweep_baseline="$STACK_STATE_DIR/sweep-restarts.txt"
 : >"$sweep_windows"
+# Docker keeps a container's OOMKilled flag until it restarts; where it is set
+# already (a kept slot), the cgroup's oom_kill count tells the sweep whether
+# the scenarios added a kill.
 for id in $(stack_compose ps -a -q 2>/dev/null); do
-  docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}}' "$id" 2>/dev/null
+  read -r svc restarts oom < <(docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.RestartCount}} {{.State.OOMKilled}}' "$id" 2>/dev/null) || continue
+  kills=-
+  if [ "$oom" = true ]; then
+    kills=$(docker exec "$id" cat /sys/fs/cgroup/memory.events 2>/dev/null | awk '$1 == "oom_kill" { print $2 }')
+  fi
+  echo "$svc $restarts $oom ${kills:--}"
 done >"$sweep_baseline"
 dead="$(dead_containers)"
 if [ -n "$dead" ]; then
@@ -163,38 +189,69 @@ if [ -n "$dead" ]; then
 fi
 runner_env="$STACK_STATE_DIR/runner-env.txt"
 stack_compose exec -T stack-runner env | sed 's/=.*//' >"$runner_env"
+# run_scenario <runner path> <label>: one run of the scenario and its log
+# check, recorded in the sweep windows. Sets scenario_rc and logs_ok.
+run_scenario() {
+  local path=$1 label=$2 name scenario_since window_start scenario_file knobs knob
+  name="$(basename "$path" .sh)"
+  printf '\n==== %s ====\n' "$label"
+  scenario_since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  window_start=$(date +%s)
+  scenario_file="$stack_repo_root/${path#/repo/}"
+  if grep -q '^# stack-runner: host$' "$scenario_file"; then
+    # Docker ingress fixtures share host paths and compile with the host's Go cache.
+    STACK_ENDPOINTS_FILE=/dev/null STACK_REPO="$stack_repo_root" bash "$scenario_file"
+  else
+    knobs=()
+    while IFS= read -r knob; do knobs+=(-e "$knob"); done < <(stack_scenario_knobs "$scenario_file" "$runner_env")
+    stack_compose exec -T ${knobs[@]+"${knobs[@]}"} -e STACK_DVR_WINDOW_SECONDS="${STACK_DVR_WINDOW_SECONDS:-120}" stack-runner \
+      bash /repo/scripts/stack/stack-qa-tenant.sh run "$path"
+  fi
+  scenario_rc=$?
+  printf '%s\t%s\t%s\n' "$name" "$window_start" "$(date +%s)" >>"$sweep_windows"
+  logs_ok=1
+  bash "$here/logcheck.sh" "$scenario_since" "$name" || logs_ok=0
+}
+# A scenario that failed is recorded for STACK_SCENARIOS=failed and, unless
+# STACK_RERUN_FAILED=0, runs once more after the others. Passing then marks it
+# FLAKY, never PASS: the run still fails, and the failure stays in the record.
+failed_paths=()
 for path in "${scenarios[@]}"; do
   name="$(basename "$path" .sh)"
   for iteration in $(seq 1 "$repeat"); do
     label="$name ($iteration/$repeat)"
-    printf '\n==== %s ====\n' "$label"
-    scenario_since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
-    window_start=$(date +%s)
-    scenario_file="$stack_repo_root/${path#/repo/}"
-    if grep -q '^# stack-runner: host$' "$scenario_file"; then
-      # Docker ingress fixtures share host paths and compile with the host's Go cache.
-      STACK_ENDPOINTS_FILE=/dev/null STACK_REPO="$stack_repo_root" bash "$scenario_file"
-    else
-      knobs=()
-      while IFS= read -r knob; do knobs+=(-e "$knob"); done < <(stack_scenario_knobs "$scenario_file" "$runner_env")
-      stack_compose exec -T ${knobs[@]+"${knobs[@]}"} -e STACK_DVR_WINDOW_SECONDS="${STACK_DVR_WINDOW_SECONDS:-120}" stack-runner \
-        bash /repo/scripts/stack/stack-qa-tenant.sh run "$path"
-    fi
-    rc=$?
-    printf '%s\t%s\t%s\n' "$name" "$window_start" "$(date +%s)" >>"$sweep_windows"
-    case "$rc" in
+    run_scenario "$path" "$label"
+    case "$scenario_rc" in
       0) summary+=("PASS     $label") ;;
       2) summary+=("BLOCKED  $label"); blocked=1 ;;
-      *) summary+=("FAIL     $label (exit $rc)"); failed=1 ;;
+      *) summary+=("FAIL     $label (exit $scenario_rc)"); failed=1 ;;
     esac
-    if bash "$here/logcheck.sh" "$scenario_since" "$name"; then
+    if [ "$logs_ok" = 1 ]; then
       summary+=("PASS     $label logs")
     else
       summary+=("FAIL     $label logs")
       failed=1
     fi
+    if [ "$logs_ok" = 0 ] || { [ "$scenario_rc" != 0 ] && [ "$scenario_rc" != 2 ]; }; then
+      case " ${failed_paths[*]-} " in *" $path "*) ;; *) failed_paths+=("$path") ;; esac
+    fi
   done
 done
+if [ "${STACK_RERUN_FAILED:-1}" != 0 ]; then
+  for path in ${failed_paths[@]+"${failed_paths[@]}"}; do
+    label="$(basename "$path" .sh) (rerun after a failure)"
+    run_scenario "$path" "$label"
+    if [ "$scenario_rc" = 0 ] && [ "$logs_ok" = 1 ]; then
+      summary+=("FLAKY    $label: failed, then passed; the run still fails")
+    else
+      summary+=("FAIL     $label: failed again (exit $scenario_rc, logs $([ "$logs_ok" = 1 ] && echo ok || echo failed))")
+    fi
+  done
+fi
+for path in ${failed_paths[@]+"${failed_paths[@]}"}; do
+  name="$(basename "$path")"
+  echo "${name%%-*}"
+done >"$STACK_STATE_DIR/failed-scenarios.txt"
 
 dead="$(dead_containers)"
 if [ -n "$dead" ]; then
@@ -241,6 +298,13 @@ fi
 
 printf '\n==== stack slot %s summary ====\n' "$STACK_SLOT"
 printf '%s\n' "${summary[@]}"
+# The record's comment lines keep the run-wide failures next to the scenario
+# numbers; a rerun repeats the log check and the sweep anyway.
+printf '%s\n' "${summary[@]}" | grep -E '^(FAIL|FLAKY)' | sed 's/^/# /' >>"$STACK_STATE_DIR/failed-scenarios.txt"
+if [ "${#failed_paths[@]}" -gt 0 ]; then
+  printf '\nfailed scenarios: %s (STACK_SCENARIOS=failed, or make verify-stack-rerun on a kept slot)\n' \
+    "$(grep -E '^[0-9]+$' "$STACK_STATE_DIR/failed-scenarios.txt" | paste -sd, -)"
+fi
 [ "$failed" -ne 0 ] && exit 1
 [ "$blocked" -ne 0 ] && exit 2
 exit 0

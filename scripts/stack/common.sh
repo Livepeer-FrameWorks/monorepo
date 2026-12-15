@@ -81,6 +81,21 @@ export COMPOSE_FILE="$stack_repo_root/docker-compose.yml:$stack_repo_root/docker
 
 stack_compose() { docker compose --project-directory "$stack_repo_root" "$@"; }
 
+# stack_unsettled_services: "<service> <state> <health>" of every running
+# service container that is not healthy yet, the one-shot setup services aside.
+stack_unsettled_services() {
+  stack_compose ps --format '{{.Service}} {{.State}} {{.Health}}' | awk '$2 != "running" || ($3 != "" && $3 != "healthy") { print $1 " " $2 " " $3 }' |
+    grep -vE '^(kafka-init|storage-init|storage-init-b) exited' || true
+}
+
+# stack_missing_services: the services up.sh found running when the slot became
+# ready ($STACK_STATE_DIR/ready-services) that are not running now, such as one
+# a scenario stopped and never started again.
+stack_missing_services() {
+  [ -f "$STACK_STATE_DIR/ready-services" ] || return 0
+  comm -23 <(sort -u "$STACK_STATE_DIR/ready-services") <(stack_compose ps --status running --services 2>/dev/null | sort -u)
+}
+
 stack_generate_shared_secrets() {
   (cd "$stack_repo_root/cli" && GOCACHE="${GOCACHE:-$PWD/.gocache}" go run . cluster secrets generate-shared --out "$1" >/dev/null)
 }

@@ -1452,26 +1452,64 @@ def ledger_streams(path, since):
 EDGE_PUBLIC = {"tcp": [22, 80, 443, 1935, 5554, 4200], "udp": [443, 8889, 18203]}
 
 
+class HostBaseline:
+    """A container's state before the scenarios (verify.sh): its restart count,
+    Docker's OOMKilled flag, and its cgroup's oom_kill count when the flag was
+    already set (None when unread)."""
+
+    def __init__(self, restarts=0, oom=False, oom_kills=None):
+        self.restarts, self.oom, self.oom_kills = restarts, oom, oom_kills
+
+
+def load_host_baseline(path):
+    """verify.sh's "<service> <restarts> [<oom flag> <oom_kill count or ->]" lines."""
+    out = {}
+    if not path or not os.path.exists(path):
+        return out
+    with open(path) as f:
+        for line in f:
+            p = line.split()
+            if len(p) == 2:
+                out[p[0]] = HostBaseline(int(p[1]))
+            elif len(p) == 4:
+                kills = int(p[3]) if p[3].isdigit() else None
+                out[p[0]] = HostBaseline(int(p[1]), p[2] == "true", kills)
+    return out
+
+
+def oom_kill_count(cid):
+    """The container cgroup's oom_kill count (cgroup v2 memory.events), or None."""
+    text = docker("exec", cid, "cat", "/sys/fs/cgroup/memory.events")
+    for line in (text or "").splitlines():
+        name, _, value = line.partition(" ")
+        if name == "oom_kill" and value.strip().isdigit():
+            return int(value)
+    return None
+
+
+def stale_oom_flag(before, kills_now):
+    """Docker keeps a container's OOMKilled flag until it restarts, so on a
+    reused slot it can describe a kill from an earlier run. The flag is stale
+    only when it was already set before the scenarios and the cgroup's oom_kill
+    count, read both times, has not moved; anything unread counts as a new kill."""
+    return before.oom and before.oom_kills is not None and kills_now is not None and kills_now == before.oom_kills
+
+
 def host_checks(report, args):
     project = os.environ.get("COMPOSE_PROJECT_NAME", "")
     ids = (docker("ps", "-a", "-q", "--filter", f"label=com.docker.compose.project={project}") or "").split()
     if not ids:
         report.block("host", "no docker access to the slot's containers")
         return
-    baseline = {}
-    if args.baseline and os.path.exists(args.baseline):
-        with open(args.baseline) as f:
-            for line in f:
-                p = line.split()
-                if len(p) == 2:
-                    baseline[p[0]] = int(p[1])
-    out = docker("inspect", "-f", "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{.State.OOMKilled}} {{.State.Status}}", *ids) or ""
+    baseline = load_host_baseline(args.baseline)
+    out = docker("inspect", "-f", "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{.State.OOMKilled}} {{.State.Status}} {{.Id}}", *ids) or ""
     for line in out.splitlines():
-        svc, restarts, oom, status = line.split()
+        svc, restarts, oom, status, cid = line.split()
+        before = baseline.get(svc, HostBaseline())
         problems = []
-        if int(restarts) > baseline.get(svc, 0):
-            problems.append(f"restarted {int(restarts) - baseline.get(svc, 0)} time(s) by its restart policy")
-        if oom == "true":
+        if int(restarts) > before.restarts:
+            problems.append(f"restarted {int(restarts) - before.restarts} time(s) by its restart policy")
+        if oom == "true" and not stale_oom_flag(before, oom_kill_count(cid) if before.oom else None):
             problems.append("OOM-killed")
         report.check("host", f"container {svc}", problems, scenario="run")
         if svc.startswith("foghorn"):

@@ -495,6 +495,26 @@ PY
 }
 expect "an allowlist entry without its write time is never honoured" unstamped_ignored
 
+# Docker keeps OOMKilled set until the container restarts, so on a reused slot
+# an earlier run's kill shows again; only an unchanged oom_kill count proves it stale.
+oom_flag() { # oom_flag <baseline line> <oom_kill count now or -> <want: stale|new>
+  printf '%s\n' "$1" >"$work/baseline.txt"
+  python3 - "$here" "$work/baseline.txt" "$2" "$3" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import sweep
+before = sweep.load_host_baseline(sys.argv[2]).get("edge", sweep.HostBaseline())
+now = None if sys.argv[3] == "-" else int(sys.argv[3])
+assert sweep.stale_oom_flag(before, now) == (sys.argv[4] == "stale"), (vars(before), now)
+PY
+}
+expect "a flag set before the run with an unchanged oom_kill count is stale" oom_flag 'edge 0 true 3' 3 stale
+expect "a flag set before the run with a higher oom_kill count is a new kill" oom_flag 'edge 0 true 3' 4 new
+expect "a flag not set before the run is a new kill" oom_flag 'edge 0 false -' 3 new
+expect "a flag whose count was unread before the run is a new kill" oom_flag 'edge 0 true -' 3 new
+expect "a flag whose count is unread now is a new kill" oom_flag 'edge 0 true 3' - new
+expect "a baseline without OOM fields (restarts only) treats the flag as a new kill" oom_flag 'edge 2' 0 new
+
 # ---- dvr stop obligations -------------------------------------------------------
 # Staging's shape: a recording deleted while starting kept stop_pending for hours
 # because every "no writer" answer from its edge was refused.

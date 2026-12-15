@@ -1011,9 +1011,15 @@ verify-media-lifecycle:
 # (docs/development/remote-development.md); it is not a CI job.
 # STACK_TARGET=staging runs the staging-safe scenarios against the deployed
 # cluster instead, configured from the gitops manifest (cluster stack-target).
-.PHONY: verify-stack stack-up stack-down
+.PHONY: verify-stack verify-stack-rerun stack-up stack-down
 verify-stack: verify-stack-fixtures
 	@bash $(CURDIR)/scripts/stack/verify.sh
+
+# Reruns only the scenarios the slot's last run failed, on that kept slot
+# (STACK_KEEP=1 or on-failure), then its log check and sweep. A fix proven
+# here still needs a full run before it counts for a release.
+verify-stack-rerun:
+	@STACK_REUSE=1 STACK_SCENARIOS=failed bash $(CURDIR)/scripts/stack/verify.sh
 
 stack-up:
 	@bash $(CURDIR)/scripts/stack/up.sh
