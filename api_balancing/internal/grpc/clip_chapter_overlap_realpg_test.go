@@ -35,7 +35,7 @@ func TestListDVRChapterOverlaps_ServedVersionsAndTheirHoles_RealPG(t *testing.T)
 			(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
 			 playback_artifact_hash, playback_id, actual_media_start_ms, actual_media_end_ms,
 			 source_max_sequence, source_omitted_sequences)
-			VALUES ($1, 'ov-dvr', 'fixed_interval', 60, $2, $2 + 60000, $3, 1, $4, $1, $2, $2 + 60000, 100, $5::bigint[])`,
+			VALUES ($1, 'ov-dvr', 'fixed_interval', 60, $2::bigint, $2::bigint + 60000, $3, 1, $4, $1, $2::bigint, $2::bigint + 60000, 100, $5::bigint[])`,
 			id, startMs, state, id+"-pb", omitted)
 	}
 	chapter("ov-closed", "closed", 0, "{1}")
