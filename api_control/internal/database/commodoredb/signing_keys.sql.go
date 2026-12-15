@@ -246,7 +246,8 @@ SELECT id::text AS id, kid, name, algorithm, public_key_pem, status,
        created_at, last_used_at, revoked_at
 FROM commodore.signing_keys
 WHERE tenant_id = $1::uuid
-  AND (created_at, id) < ($2::timestamp, $3::uuid)
+  AND created_at <= $2::timestamp
+  AND (created_at < $2::timestamp OR id < $3::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT $4
 `
@@ -375,7 +376,8 @@ SELECT id::text AS id, kid, name, algorithm, public_key_pem, status,
 FROM commodore.signing_keys
 WHERE tenant_id = $1::uuid
   AND status = $2
-  AND (created_at, id) < ($3::timestamp, $4::uuid)
+  AND created_at <= $3::timestamp
+  AND (created_at < $3::timestamp OR id < $4::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT $5
 `

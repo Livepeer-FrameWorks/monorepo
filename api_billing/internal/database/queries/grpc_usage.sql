@@ -40,10 +40,10 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text
   AND period_end > sqlc.arg(window_start)::timestamptz
   AND (
       NOT sqlc.arg(has_cursor)::boolean
-      OR (sqlc.arg(backward)::boolean AND (COALESCE(period_start, created_at), id) >
-          (sqlc.arg(cursor_at)::timestamptz, sqlc.arg(cursor_id)::text))
-      OR (NOT sqlc.arg(backward)::boolean AND (COALESCE(period_start, created_at), id) <
-          (sqlc.arg(cursor_at)::timestamptz, sqlc.arg(cursor_id)::text))
+      OR (sqlc.arg(backward)::boolean AND COALESCE(period_start, created_at) >= sqlc.arg(cursor_at)::timestamptz
+          AND (COALESCE(period_start, created_at) > sqlc.arg(cursor_at)::timestamptz OR id > sqlc.arg(cursor_id)::text))
+      OR (NOT sqlc.arg(backward)::boolean AND COALESCE(period_start, created_at) <= sqlc.arg(cursor_at)::timestamptz
+          AND (COALESCE(period_start, created_at) < sqlc.arg(cursor_at)::timestamptz OR id < sqlc.arg(cursor_id)::text))
   )
 ORDER BY
     CASE WHEN NOT sqlc.arg(backward)::boolean THEN COALESCE(period_start, created_at) END DESC,

@@ -137,7 +137,8 @@ SELECT id::text, actor_user_id, target_id, action, reason, created_at
 FROM commodore.operator_account_audit
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid
     AND (sqlc.narg(before_at)::timestamptz IS NULL OR
-    (created_at, id) < (sqlc.narg(before_at)::timestamptz, NULLIF(sqlc.arg(before_id)::text, '')::uuid))
+    (created_at <= sqlc.narg(before_at)::timestamptz
+     AND (created_at < sqlc.narg(before_at)::timestamptz OR id < NULLIF(sqlc.arg(before_id)::text, '')::uuid)))
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(row_limit)::integer;
 

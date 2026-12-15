@@ -38,7 +38,7 @@ WHERE job.job_id=sqlc.arg(job_id) AND job.tenant_id::text=sqlc.arg(tenant_id)
       AND older.required_memory_bytes<=sqlc.arg(node_budget)::bigint
       AND NOT EXISTS (SELECT 1 FROM foghorn.processing_node_reservations AS held WHERE held.job_id=older.job_id AND held.node_id<>sqlc.arg(node_id)::text AND held.required_memory_bytes>0)
       AND (older.preferred_node_id IS NULL OR older.preferred_node_id=sqlc.arg(node_id)::text)
-      AND (older.created_at,older.job_id)<(job.created_at,job.job_id)
+      AND older.created_at<=job.created_at AND (older.created_at<job.created_at OR older.job_id<job.job_id)
   )
 ON CONFLICT(node_id) DO UPDATE SET
  job_id=EXCLUDED.job_id,tenant_id=EXCLUDED.tenant_id,required_memory_bytes=EXCLUDED.required_memory_bytes,

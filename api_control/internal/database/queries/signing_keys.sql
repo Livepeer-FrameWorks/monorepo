@@ -49,7 +49,8 @@ SELECT id::text AS id, kid, name, algorithm, public_key_pem, status,
        created_at, last_used_at, revoked_at
 FROM commodore.signing_keys
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid
-  AND (created_at, id) < (sqlc.arg(after_created_at)::timestamp, sqlc.arg(after_id)::uuid)
+  AND created_at <= sqlc.arg(after_created_at)::timestamp
+  AND (created_at < sqlc.arg(after_created_at)::timestamp OR id < sqlc.arg(after_id)::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(row_limit);
 
@@ -59,7 +60,8 @@ SELECT id::text AS id, kid, name, algorithm, public_key_pem, status,
 FROM commodore.signing_keys
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid
   AND status = sqlc.arg(status)
-  AND (created_at, id) < (sqlc.arg(after_created_at)::timestamp, sqlc.arg(after_id)::uuid)
+  AND created_at <= sqlc.arg(after_created_at)::timestamp
+  AND (created_at < sqlc.arg(after_created_at)::timestamp OR id < sqlc.arg(after_id)::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(row_limit);
 

@@ -412,7 +412,8 @@ WHERE ($1::text IS NULL OR scope = $1::text)
   AND (cardinality($3::text[]) = 0 OR status = ANY($3::text[]))
   AND ($4::text IS NULL OR cluster_id = $4::text)
   AND ($5::timestamptz IS NULL
-       OR (created_at, id) < ($5::timestamptz, $6::uuid))
+       OR (created_at <= $5::timestamptz
+           AND (created_at < $5::timestamptz OR id < $6::uuid)))
 ORDER BY created_at DESC, id DESC
 LIMIT $7::integer
 `
@@ -522,7 +523,8 @@ WHERE tenant_id = $1::uuid
   AND (cardinality($2::text[]) = 0 OR status = ANY($2::text[]))
   AND ($3::text IS NULL OR cluster_id = $3::text)
   AND ($4::timestamptz IS NULL
-       OR (created_at, id) < ($4::timestamptz, $5::uuid))
+       OR (created_at <= $4::timestamptz
+           AND (created_at < $4::timestamptz OR id < $5::uuid)))
 ORDER BY created_at DESC, id DESC
 LIMIT $6::integer
 `

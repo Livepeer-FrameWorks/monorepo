@@ -160,7 +160,8 @@ RETURNING mode_version;
 INSERT INTO foghorn.node_artifact_report_watermark AS w (node_id, connection_fence, seq)
 VALUES ($1, $2, $3)
 ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence, seq = EXCLUDED.seq
-WHERE (w.connection_fence, w.seq) < (EXCLUDED.connection_fence, EXCLUDED.seq)
+WHERE w.connection_fence <= EXCLUDED.connection_fence
+  AND (w.connection_fence < EXCLUDED.connection_fence OR w.seq < EXCLUDED.seq)
 RETURNING connection_fence;
 
 -- name: AllocateNodeControlFence :one

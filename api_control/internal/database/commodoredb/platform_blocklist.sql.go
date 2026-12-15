@@ -244,7 +244,8 @@ FROM commodore.platform_blocklist
 WHERE ($1::text = '' OR entry_type = $1::text)
   AND ($2::boolean OR expires_at IS NULL OR expires_at > NOW())
   AND ($3::timestamptz IS NULL
-       OR (created_at, id) < ($3::timestamptz, $4::uuid))
+       OR (created_at <= $3::timestamptz
+           AND (created_at < $3::timestamptz OR id < $4::uuid)))
 ORDER BY created_at DESC, id DESC
 LIMIT $5::integer
 `

@@ -142,7 +142,8 @@ FROM (SELECT unnest(sqlc.arg(node_ids)::text[]) AS node_id,
              unnest(sqlc.arg(seqs)::bigint[]) AS seq) AS r
 ORDER BY r.node_id
 ON CONFLICT (node_id) DO UPDATE SET connection_fence = EXCLUDED.connection_fence, seq = EXCLUDED.seq
-WHERE (w.connection_fence, w.seq) <= (EXCLUDED.connection_fence, EXCLUDED.seq)
+WHERE w.connection_fence <= EXCLUDED.connection_fence
+  AND (w.connection_fence < EXCLUDED.connection_fence OR w.seq <= EXCLUDED.seq)
 RETURNING w.node_id::text AS node_id;
 
 -- name: RefreshNodesArtifactPresence :many

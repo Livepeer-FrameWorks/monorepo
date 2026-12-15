@@ -1175,8 +1175,9 @@ const listHeldMediaAuthorityPage = `-- name: ListHeldMediaAuthorityPage :many
 SELECT authority_kind, authority_id, authority_version
 FROM foghorn.media_authorities
 WHERE valid_until > $1::timestamptz
-  AND (authority_kind COLLATE "C", authority_id COLLATE "C") >
-      ($2::text COLLATE "C", $3::text COLLATE "C")
+  AND authority_kind COLLATE "C" >= $2::text COLLATE "C"
+  AND (authority_kind COLLATE "C" > $2::text COLLATE "C"
+       OR authority_id COLLATE "C" > $3::text COLLATE "C")
 ORDER BY authority_kind COLLATE "C", authority_id COLLATE "C"
 LIMIT $4
 `

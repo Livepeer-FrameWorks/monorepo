@@ -50,7 +50,8 @@ WHERE parent.tenant_id=$1::uuid
  AND c.artifact_hash=$2::text
  AND ($3::bigint=0 OR c.end_ms>$3::bigint)
  AND ($4::bigint=0 OR c.start_ms<$4::bigint)
- AND (NOT $5::boolean OR (c.start_ms,c.chapter_id) < ($6::bigint,$7::text))
+ AND (NOT $5::boolean OR (c.start_ms<=$6::bigint
+      AND (c.start_ms<$6::bigint OR c.chapter_id<$7::text)))
 ORDER BY c.start_ms DESC,c.chapter_id DESC
 LIMIT $8::integer
 `
@@ -139,7 +140,8 @@ WHERE parent.tenant_id=$1::uuid
  AND c.artifact_hash=$2::text
  AND ($3::bigint=0 OR c.end_ms>$3::bigint)
  AND ($4::bigint=0 OR c.start_ms<$4::bigint)
- AND (NOT $5::boolean OR (c.start_ms,c.chapter_id) > ($6::bigint,$7::text))
+ AND (NOT $5::boolean OR (c.start_ms>=$6::bigint
+      AND (c.start_ms>$6::bigint OR c.chapter_id>$7::text)))
 ORDER BY c.start_ms ASC,c.chapter_id ASC
 LIMIT $8::integer
 `

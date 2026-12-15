@@ -22,8 +22,10 @@ FROM purser.billing_tiers
 WHERE (sqlc.arg(include_inactive)::boolean OR COALESCE(is_active, true))
   AND (
       NOT sqlc.arg(has_cursor)::boolean
-      OR (sqlc.arg(backward)::boolean AND (COALESCE(tier_level, 0), id) < (sqlc.arg(cursor_tier_level)::integer, sqlc.arg(cursor_id)::text::uuid))
-      OR (NOT sqlc.arg(backward)::boolean AND (COALESCE(tier_level, 0), id) > (sqlc.arg(cursor_tier_level)::integer, sqlc.arg(cursor_id)::text::uuid))
+      OR (sqlc.arg(backward)::boolean AND COALESCE(tier_level, 0) <= sqlc.arg(cursor_tier_level)::integer
+          AND (COALESCE(tier_level, 0) < sqlc.arg(cursor_tier_level)::integer OR id < sqlc.arg(cursor_id)::text::uuid))
+      OR (NOT sqlc.arg(backward)::boolean AND COALESCE(tier_level, 0) >= sqlc.arg(cursor_tier_level)::integer
+          AND (COALESCE(tier_level, 0) > sqlc.arg(cursor_tier_level)::integer OR id > sqlc.arg(cursor_id)::text::uuid))
   )
 ORDER BY
     CASE WHEN NOT sqlc.arg(backward)::boolean THEN COALESCE(tier_level, 0) END ASC,

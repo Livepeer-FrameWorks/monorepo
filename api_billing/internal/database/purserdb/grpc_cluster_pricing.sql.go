@@ -472,8 +472,10 @@ FROM purser.cluster_pricing
 WHERE required_tier_level <= $1::int
   AND (
       NOT $2::boolean
-      OR ($3::boolean AND (created_at, cluster_id) > ($4::timestamp, $5::text))
-      OR (NOT $3::boolean AND (created_at, cluster_id) < ($4::timestamp, $5::text))
+      OR ($3::boolean AND created_at >= $4::timestamp
+          AND (created_at > $4::timestamp OR cluster_id > $5::text))
+      OR (NOT $3::boolean AND created_at <= $4::timestamp
+          AND (created_at < $4::timestamp OR cluster_id < $5::text))
   )
 ORDER BY
     CASE WHEN $3::boolean THEN created_at END ASC,

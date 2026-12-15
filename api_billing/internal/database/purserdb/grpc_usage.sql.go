@@ -287,10 +287,10 @@ WHERE tenant_id = $1::text
   AND period_end > $7::timestamptz
   AND (
       NOT $8::boolean
-      OR ($9::boolean AND (COALESCE(period_start, created_at), id) >
-          ($10::timestamptz, $11::text))
-      OR (NOT $9::boolean AND (COALESCE(period_start, created_at), id) <
-          ($10::timestamptz, $11::text))
+      OR ($9::boolean AND COALESCE(period_start, created_at) >= $10::timestamptz
+          AND (COALESCE(period_start, created_at) > $10::timestamptz OR id > $11::text))
+      OR (NOT $9::boolean AND COALESCE(period_start, created_at) <= $10::timestamptz
+          AND (COALESCE(period_start, created_at) < $10::timestamptz OR id < $11::text))
   )
 ORDER BY
     CASE WHEN NOT $9::boolean THEN COALESCE(period_start, created_at) END DESC,

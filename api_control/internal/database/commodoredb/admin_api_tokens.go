@@ -28,7 +28,8 @@ ORDER BY created_at DESC, id DESC
 LIMIT $4`
 
 const listAdminAPITokensForwardAfterSQL = adminAPITokenColumns + adminAPITokenFilter + `
-  AND (created_at, id) < ($5::timestamp, $6::uuid)
+  AND created_at <= $5::timestamp
+  AND (created_at < $5::timestamp OR id < $6::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT $4`
 
@@ -37,7 +38,8 @@ ORDER BY created_at ASC, id ASC
 LIMIT $4`
 
 const listAdminAPITokensBackwardBeforeSQL = adminAPITokenColumns + adminAPITokenFilter + `
-  AND (created_at, id) > ($5::timestamp, $6::uuid)
+  AND created_at >= $5::timestamp
+  AND (created_at > $5::timestamp OR id > $6::uuid)
 ORDER BY created_at ASC, id ASC
 LIMIT $4`
 

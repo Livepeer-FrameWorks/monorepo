@@ -332,7 +332,8 @@ SELECT id::text, actor_user_id, target_id, action, reason, created_at
 FROM commodore.operator_account_audit
 WHERE tenant_id = $1::uuid
     AND ($2::timestamptz IS NULL OR
-    (created_at, id) < ($2::timestamptz, NULLIF($3::text, '')::uuid))
+    (created_at <= $2::timestamptz
+     AND (created_at < $2::timestamptz OR id < NULLIF($3::text, '')::uuid)))
 ORDER BY created_at DESC, id DESC
 LIMIT $4::integer
 `

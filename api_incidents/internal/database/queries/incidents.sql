@@ -158,7 +158,8 @@ WHERE (sqlc.narg(scope)::text IS NULL OR scope = sqlc.narg(scope)::text)
   AND (cardinality(sqlc.arg(statuses)::text[]) = 0 OR status = ANY(sqlc.arg(statuses)::text[]))
   AND (sqlc.narg(cluster_id)::text IS NULL OR cluster_id = sqlc.narg(cluster_id)::text)
   AND (sqlc.narg(after_created_at)::timestamptz IS NULL
-       OR (created_at, id) < (sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::uuid))
+       OR (created_at <= sqlc.narg(after_created_at)::timestamptz
+           AND (created_at < sqlc.narg(after_created_at)::timestamptz OR id < sqlc.narg(after_id)::uuid)))
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(row_limit)::integer;
 
@@ -177,7 +178,8 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid
   AND (cardinality(sqlc.arg(statuses)::text[]) = 0 OR status = ANY(sqlc.arg(statuses)::text[]))
   AND (sqlc.narg(cluster_id)::text IS NULL OR cluster_id = sqlc.narg(cluster_id)::text)
   AND (sqlc.narg(after_created_at)::timestamptz IS NULL
-       OR (created_at, id) < (sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::uuid))
+       OR (created_at <= sqlc.narg(after_created_at)::timestamptz
+           AND (created_at < sqlc.narg(after_created_at)::timestamptz OR id < sqlc.narg(after_id)::uuid)))
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(row_limit)::integer;
 

@@ -543,8 +543,9 @@ JOIN commodore.media_authority_deliveries AS delivery
  AND delivery.cell_id = distribution.cell_id
 WHERE distribution.cell_id = sqlc.arg(cell_id)
   AND LEAST(versions.valid_until, delivery.correction_until) > sqlc.arg(as_of)::timestamptz
-  AND (distribution.authority_kind COLLATE "C", distribution.authority_id COLLATE "C") >
-      (sqlc.arg(after_kind)::text COLLATE "C", sqlc.arg(after_id)::text COLLATE "C")
+  AND distribution.authority_kind COLLATE "C" >= sqlc.arg(after_kind)::text COLLATE "C"
+  AND (distribution.authority_kind COLLATE "C" > sqlc.arg(after_kind)::text COLLATE "C"
+       OR distribution.authority_id COLLATE "C" > sqlc.arg(after_id)::text COLLATE "C")
 ORDER BY distribution.authority_kind COLLATE "C", distribution.authority_id COLLATE "C"
 LIMIT sqlc.arg(page_size);
 
@@ -597,11 +598,13 @@ WITH held AS MATERIALIZED (
             AND successor.authority_version > distribution.highest_acknowledged_version
             AND LEAST(expired.valid_until, successor.correction_until) <= sqlc.arg(as_of)::timestamptz
       ))
-      AND (distribution.authority_kind COLLATE "C", distribution.authority_id COLLATE "C") >
-          (sqlc.arg(after_kind)::text COLLATE "C", sqlc.arg(after_id)::text COLLATE "C")
+      AND distribution.authority_kind COLLATE "C" >= sqlc.arg(after_kind)::text COLLATE "C"
+      AND (distribution.authority_kind COLLATE "C" > sqlc.arg(after_kind)::text COLLATE "C"
+           OR distribution.authority_id COLLATE "C" > sqlc.arg(after_id)::text COLLATE "C")
       AND (sqlc.arg(final_page)::boolean OR
-          (distribution.authority_kind COLLATE "C", distribution.authority_id COLLATE "C") <=
-          (sqlc.arg(last_kind)::text COLLATE "C", sqlc.arg(last_id)::text COLLATE "C"))
+          (distribution.authority_kind COLLATE "C" <= sqlc.arg(last_kind)::text COLLATE "C"
+           AND (distribution.authority_kind COLLATE "C" < sqlc.arg(last_kind)::text COLLATE "C"
+                OR distribution.authority_id COLLATE "C" <= sqlc.arg(last_id)::text COLLATE "C")))
 ), identities AS (
     SELECT authority_kind, authority_id FROM held
     UNION
@@ -1728,7 +1731,8 @@ SELECT changes.tenant_id::text AS tenant_id,
 FROM commodore.media_placement_changes AS changes
 WHERE changes.rollout_status IN ('pending', 'blocked')
   AND changes.updated_at < NOW() - sqlc.arg(min_age_ms)::bigint * INTERVAL '1 millisecond'
-  AND (changes.tenant_id, changes.created_at) > (sqlc.arg(after_tenant_id)::uuid, sqlc.arg(after_created_at)::timestamptz)
+  AND changes.tenant_id >= sqlc.arg(after_tenant_id)::uuid
+  AND (changes.tenant_id > sqlc.arg(after_tenant_id)::uuid OR changes.created_at > sqlc.arg(after_created_at)::timestamptz)
 ORDER BY changes.tenant_id, changes.created_at
 LIMIT sqlc.arg(max_rows)::integer;
 

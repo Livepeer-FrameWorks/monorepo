@@ -48,7 +48,8 @@ FROM commodore.platform_blocklist
 WHERE (sqlc.arg(entry_type)::text = '' OR entry_type = sqlc.arg(entry_type)::text)
   AND (sqlc.arg(include_expired)::boolean OR expires_at IS NULL OR expires_at > NOW())
   AND (sqlc.narg(before_at)::timestamptz IS NULL
-       OR (created_at, id) < (sqlc.narg(before_at)::timestamptz, sqlc.arg(before_id)::uuid))
+       OR (created_at <= sqlc.narg(before_at)::timestamptz
+           AND (created_at < sqlc.narg(before_at)::timestamptz OR id < sqlc.arg(before_id)::uuid)))
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(row_limit)::integer;
 

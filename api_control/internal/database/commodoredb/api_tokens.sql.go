@@ -141,7 +141,8 @@ SELECT id::text, token_name, permissions,
 FROM commodore.api_tokens
 WHERE (user_id = $1::uuid OR $2::boolean)
   AND tenant_id = $3::uuid
-  AND (created_at, id) > ($4::timestamp, $5::uuid)
+  AND created_at >= $4::timestamp
+  AND (created_at > $4::timestamp OR id > $5::uuid)
 ORDER BY created_at ASC, id ASC
 LIMIT $6
 `
@@ -274,7 +275,8 @@ SELECT id::text, token_name, permissions,
 FROM commodore.api_tokens
 WHERE (user_id = $1::uuid OR $2::boolean)
   AND tenant_id = $3::uuid
-  AND (created_at, id) < ($4::timestamp, $5::uuid)
+  AND created_at <= $4::timestamp
+  AND (created_at < $4::timestamp OR id < $5::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT $6
 `

@@ -101,7 +101,8 @@ FROM (
       AND federated_pointer = false
       AND tenant_id IS NOT NULL
 ) p
-WHERE (p.tenant, p.cluster) > ($1::text, $2::text)
+WHERE p.tenant >= $1::text
+  AND (p.tenant > $1::text OR p.cluster > $2::text)
 ORDER BY p.tenant, p.cluster
 LIMIT $3
 `

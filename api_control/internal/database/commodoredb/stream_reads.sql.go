@@ -445,7 +445,8 @@ WHERE s.user_id = $1 AND s.tenant_id = $2 AND s.deleted_at IS NULL
   AND (NOT $3::boolean
        OR LOWER(s.title) LIKE $4
        OR LOWER(s.internal_name) LIKE $4)
-  AND (s.created_at, s.id) > ($5::timestamp, $6::uuid)
+  AND s.created_at >= $5::timestamp
+  AND (s.created_at > $5::timestamp OR s.id > $6::uuid)
 ORDER BY s.created_at ASC, s.id ASC
 LIMIT $7
 `
@@ -676,7 +677,8 @@ WHERE s.user_id = $1 AND s.tenant_id = $2 AND s.deleted_at IS NULL
   AND (NOT $3::boolean
        OR LOWER(s.title) LIKE $4
        OR LOWER(s.internal_name) LIKE $4)
-  AND (s.created_at, s.id) < ($5::timestamp, $6::uuid)
+  AND s.created_at <= $5::timestamp
+  AND (s.created_at < $5::timestamp OR s.id < $6::uuid)
 ORDER BY s.created_at DESC, s.id DESC
 LIMIT $7
 `

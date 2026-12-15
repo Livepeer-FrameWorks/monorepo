@@ -402,7 +402,8 @@ SELECT id, tenant_id, user_id, auth_method, client_id, device_label, client_vers
 WHERE tenant_id = $1 AND user_id = $2
   AND revoked_at IS NULL AND idle_expires_at > NOW() AND absolute_expires_at > NOW()
   AND ($3::timestamptz IS NULL OR
-       (created_at, id) < ($3::timestamptz, $4::uuid))
+       (created_at <= $3::timestamptz
+        AND (created_at < $3::timestamptz OR id < $4::uuid)))
 ORDER BY created_at DESC, id DESC LIMIT $5
 `
 

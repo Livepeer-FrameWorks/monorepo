@@ -200,8 +200,10 @@ FROM purser.cluster_pricing
 WHERE required_tier_level <= sqlc.arg(tier_level)::int
   AND (
       NOT sqlc.arg(has_cursor)::boolean
-      OR (sqlc.arg(backward)::boolean AND (created_at, cluster_id) > (sqlc.narg(cursor_at)::timestamp, sqlc.arg(cursor_id)::text))
-      OR (NOT sqlc.arg(backward)::boolean AND (created_at, cluster_id) < (sqlc.narg(cursor_at)::timestamp, sqlc.arg(cursor_id)::text))
+      OR (sqlc.arg(backward)::boolean AND created_at >= sqlc.narg(cursor_at)::timestamp
+          AND (created_at > sqlc.narg(cursor_at)::timestamp OR cluster_id > sqlc.arg(cursor_id)::text))
+      OR (NOT sqlc.arg(backward)::boolean AND created_at <= sqlc.narg(cursor_at)::timestamp
+          AND (created_at < sqlc.narg(cursor_at)::timestamp OR cluster_id < sqlc.arg(cursor_id)::text))
   )
 ORDER BY
     CASE WHEN sqlc.arg(backward)::boolean THEN created_at END ASC,

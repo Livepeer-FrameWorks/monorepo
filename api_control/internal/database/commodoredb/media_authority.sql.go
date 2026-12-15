@@ -1460,8 +1460,9 @@ JOIN commodore.media_authority_deliveries AS delivery
  AND delivery.cell_id = distribution.cell_id
 WHERE distribution.cell_id = $1
   AND LEAST(versions.valid_until, delivery.correction_until) > $2::timestamptz
-  AND (distribution.authority_kind COLLATE "C", distribution.authority_id COLLATE "C") >
-      ($3::text COLLATE "C", $4::text COLLATE "C")
+  AND distribution.authority_kind COLLATE "C" >= $3::text COLLATE "C"
+  AND (distribution.authority_kind COLLATE "C" > $3::text COLLATE "C"
+       OR distribution.authority_id COLLATE "C" > $4::text COLLATE "C")
 ORDER BY distribution.authority_kind COLLATE "C", distribution.authority_id COLLATE "C"
 LIMIT $5
 `
@@ -1595,7 +1596,8 @@ SELECT changes.tenant_id::text AS tenant_id,
 FROM commodore.media_placement_changes AS changes
 WHERE changes.rollout_status IN ('pending', 'blocked')
   AND changes.updated_at < NOW() - $1::bigint * INTERVAL '1 millisecond'
-  AND (changes.tenant_id, changes.created_at) > ($2::uuid, $3::timestamptz)
+  AND changes.tenant_id >= $2::uuid
+  AND (changes.tenant_id > $2::uuid OR changes.created_at > $3::timestamptz)
 ORDER BY changes.tenant_id, changes.created_at
 LIMIT $4::integer
 `
@@ -3115,11 +3117,13 @@ WITH held AS MATERIALIZED (
             AND successor.authority_version > distribution.highest_acknowledged_version
             AND LEAST(expired.valid_until, successor.correction_until) <= $3::timestamptz
       ))
-      AND (distribution.authority_kind COLLATE "C", distribution.authority_id COLLATE "C") >
-          ($4::text COLLATE "C", $5::text COLLATE "C")
+      AND distribution.authority_kind COLLATE "C" >= $4::text COLLATE "C"
+      AND (distribution.authority_kind COLLATE "C" > $4::text COLLATE "C"
+           OR distribution.authority_id COLLATE "C" > $5::text COLLATE "C")
       AND ($6::boolean OR
-          (distribution.authority_kind COLLATE "C", distribution.authority_id COLLATE "C") <=
-          ($7::text COLLATE "C", $8::text COLLATE "C"))
+          (distribution.authority_kind COLLATE "C" <= $7::text COLLATE "C"
+           AND (distribution.authority_kind COLLATE "C" < $7::text COLLATE "C"
+                OR distribution.authority_id COLLATE "C" <= $8::text COLLATE "C")))
 ), identities AS (
     SELECT authority_kind, authority_id FROM held
     UNION

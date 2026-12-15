@@ -646,8 +646,9 @@ WHERE authority_kind = sqlc.arg(authority_kind)
 SELECT authority_kind, authority_id, authority_version
 FROM foghorn.media_authorities
 WHERE valid_until > sqlc.arg(as_of)::timestamptz
-  AND (authority_kind COLLATE "C", authority_id COLLATE "C") >
-      (sqlc.arg(after_kind)::text COLLATE "C", sqlc.arg(after_id)::text COLLATE "C")
+  AND authority_kind COLLATE "C" >= sqlc.arg(after_kind)::text COLLATE "C"
+  AND (authority_kind COLLATE "C" > sqlc.arg(after_kind)::text COLLATE "C"
+       OR authority_id COLLATE "C" > sqlc.arg(after_id)::text COLLATE "C")
 ORDER BY authority_kind COLLATE "C", authority_id COLLATE "C"
 LIMIT sqlc.arg(page_size);
 

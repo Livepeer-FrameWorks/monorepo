@@ -389,8 +389,9 @@ func TestKeysetBuilder(t *testing.T) {
 		params := &Params{Direction: Forward, Cursor: cursor}
 		condition, args := builder.Condition(params, 3)
 
-		if condition != "(created_at, id) < ($3, $4)" {
-			t.Errorf("condition = %q, want %q", condition, "(created_at, id) < ($3, $4)")
+		want := "(created_at <= $3 AND (created_at < $3 OR id < $4))"
+		if condition != want {
+			t.Errorf("condition = %q, want %q", condition, want)
 		}
 		if len(args) != 2 {
 			t.Errorf("args len = %d, want 2", len(args))
@@ -401,8 +402,9 @@ func TestKeysetBuilder(t *testing.T) {
 		params := &Params{Direction: Backward, Cursor: cursor}
 		condition, args := builder.Condition(params, 1)
 
-		if condition != "(created_at, id) > ($1, $2)" {
-			t.Errorf("condition = %q, want %q", condition, "(created_at, id) > ($1, $2)")
+		want := "(created_at >= $1 AND (created_at > $1 OR id > $2))"
+		if condition != want {
+			t.Errorf("condition = %q, want %q", condition, want)
 		}
 		if len(args) != 2 {
 			t.Errorf("args len = %d, want 2", len(args))

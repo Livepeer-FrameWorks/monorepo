@@ -60,11 +60,13 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND (
       NOT sqlc.arg(has_cursor)::boolean
       OR (sqlc.arg(backward)::boolean
-          AND (COALESCE(period_start, created_at), id) >
-              (sqlc.arg(cursor_at), sqlc.arg(cursor_id)::text::uuid))
+          AND COALESCE(period_start, created_at) >= sqlc.arg(cursor_at)
+          AND (COALESCE(period_start, created_at) > sqlc.arg(cursor_at)
+               OR id > sqlc.arg(cursor_id)::text::uuid))
       OR (NOT sqlc.arg(backward)::boolean
-          AND (COALESCE(period_start, created_at), id) <
-              (sqlc.arg(cursor_at), sqlc.arg(cursor_id)::text::uuid))
+          AND COALESCE(period_start, created_at) <= sqlc.arg(cursor_at)
+          AND (COALESCE(period_start, created_at) < sqlc.arg(cursor_at)
+               OR id < sqlc.arg(cursor_id)::text::uuid))
   )
 ORDER BY
     CASE WHEN NOT sqlc.arg(backward)::boolean THEN COALESCE(period_start, created_at) END DESC,
@@ -133,11 +135,13 @@ WHERE invoice.tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND (
       NOT sqlc.arg(has_cursor)::boolean
       OR (sqlc.arg(backward)::boolean
-          AND (payment.created_at, payment.id) >
-              (sqlc.arg(cursor_at), sqlc.arg(cursor_id)::text::uuid))
+          AND payment.created_at >= sqlc.arg(cursor_at)
+          AND (payment.created_at > sqlc.arg(cursor_at)
+               OR payment.id > sqlc.arg(cursor_id)::text::uuid))
       OR (NOT sqlc.arg(backward)::boolean
-          AND (payment.created_at, payment.id) <
-              (sqlc.arg(cursor_at), sqlc.arg(cursor_id)::text::uuid))
+          AND payment.created_at <= sqlc.arg(cursor_at)
+          AND (payment.created_at < sqlc.arg(cursor_at)
+               OR payment.id < sqlc.arg(cursor_id)::text::uuid))
   )
 ORDER BY
     CASE WHEN NOT sqlc.arg(backward)::boolean THEN payment.created_at END DESC,

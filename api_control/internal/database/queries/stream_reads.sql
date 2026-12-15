@@ -55,7 +55,8 @@ WHERE s.user_id = sqlc.arg(user_id) AND s.tenant_id = sqlc.arg(tenant_id) AND s.
   AND (NOT sqlc.arg(apply_search)::boolean
        OR LOWER(s.title) LIKE sqlc.arg(search_like)
        OR LOWER(s.internal_name) LIKE sqlc.arg(search_like))
-  AND (s.created_at, s.id) < (sqlc.arg(cursor_time)::timestamp, sqlc.arg(cursor_id)::uuid)
+  AND s.created_at <= sqlc.arg(cursor_time)::timestamp
+  AND (s.created_at < sqlc.arg(cursor_time)::timestamp OR s.id < sqlc.arg(cursor_id)::uuid)
 ORDER BY s.created_at DESC, s.id DESC
 LIMIT sqlc.arg(row_limit);
 
@@ -98,7 +99,8 @@ WHERE s.user_id = sqlc.arg(user_id) AND s.tenant_id = sqlc.arg(tenant_id) AND s.
   AND (NOT sqlc.arg(apply_search)::boolean
        OR LOWER(s.title) LIKE sqlc.arg(search_like)
        OR LOWER(s.internal_name) LIKE sqlc.arg(search_like))
-  AND (s.created_at, s.id) > (sqlc.arg(cursor_time)::timestamp, sqlc.arg(cursor_id)::uuid)
+  AND s.created_at >= sqlc.arg(cursor_time)::timestamp
+  AND (s.created_at > sqlc.arg(cursor_time)::timestamp OR s.id > sqlc.arg(cursor_id)::uuid)
 ORDER BY s.created_at ASC, s.id ASC
 LIMIT sqlc.arg(row_limit);
 

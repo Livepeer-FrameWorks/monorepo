@@ -400,7 +400,7 @@ func TestMarkNodeArtifactsOrphaned_StaleReportRejected(t *testing.T) {
 
 	mock.ExpectBegin()
 	// CAS: (fence 5, seq 90) loses to the stored pair → no row.
-	mock.ExpectQuery(`INSERT INTO foghorn.node_artifact_report_watermark AS w .* ON CONFLICT .* WHERE \(w.connection_fence, w.seq\) < \(EXCLUDED.connection_fence, EXCLUDED.seq\)\s+RETURNING connection_fence`).
+	mock.ExpectQuery(`INSERT INTO foghorn.node_artifact_report_watermark AS w .* ON CONFLICT .* WHERE w.connection_fence <= EXCLUDED.connection_fence\s+AND \(w.connection_fence < EXCLUDED.connection_fence OR w.seq < EXCLUDED.seq\)\s+RETURNING connection_fence`).
 		WithArgs("node-1", int64(5), int64(90)).
 		WillReturnError(sql.ErrNoRows)
 	// No orphan UPDATE — the stale report is dropped and the tx rolls back.
@@ -420,7 +420,7 @@ func TestMarkNodeArtifactsOrphaned_FreshReportAppliesAndAdvancesWatermark(t *tes
 
 	mock.ExpectBegin()
 	// CAS applies (RETURNING the fence).
-	mock.ExpectQuery(`INSERT INTO foghorn.node_artifact_report_watermark AS w .* ON CONFLICT .* WHERE \(w.connection_fence, w.seq\) < \(EXCLUDED.connection_fence, EXCLUDED.seq\)\s+RETURNING connection_fence`).
+	mock.ExpectQuery(`INSERT INTO foghorn.node_artifact_report_watermark AS w .* ON CONFLICT .* WHERE w.connection_fence <= EXCLUDED.connection_fence\s+AND \(w.connection_fence < EXCLUDED.connection_fence OR w.seq < EXCLUDED.seq\)\s+RETURNING connection_fence`).
 		WithArgs("node-1", int64(8), int64(90)).
 		WillReturnRows(sqlmock.NewRows([]string{"connection_fence"}).AddRow(int64(8)))
 	mock.ExpectQuery("UPDATE foghorn.artifact_nodes.*SET is_orphaned = true.*WHERE node_id.*AND is_orphaned = false.*RETURNING artifact_hash, role").

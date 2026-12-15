@@ -49,7 +49,8 @@ SELECT * FROM commodore.auth_sessions
 WHERE tenant_id = $1 AND user_id = $2
   AND revoked_at IS NULL AND idle_expires_at > NOW() AND absolute_expires_at > NOW()
   AND (sqlc.narg(before_created_at)::timestamptz IS NULL OR
-       (created_at, id) < (sqlc.narg(before_created_at)::timestamptz, sqlc.narg(before_id)::uuid))
+       (created_at <= sqlc.narg(before_created_at)::timestamptz
+        AND (created_at < sqlc.narg(before_created_at)::timestamptz OR id < sqlc.narg(before_id)::uuid)))
 ORDER BY created_at DESC, id DESC LIMIT sqlc.arg(page_limit);
 
 -- name: CountAuthSessions :one

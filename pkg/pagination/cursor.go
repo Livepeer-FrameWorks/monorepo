@@ -203,19 +203,18 @@ func (b *KeysetBuilder) Condition(params *Params, startArgIdx int) (string, []in
 		return "", nil
 	}
 
+	// The bound is written as scalars, not as the row comparison (ts, id) < (...):
+	// on a colocated Yugabyte database a row comparison that is an index scan's
+	// lower bound in index order returns no rows.
+	ts, id := b.TimestampColumn, b.IDColumn
+	tsArg, idArg := startArgIdx, startArgIdx+1
+	args := []interface{}{params.Cursor.Timestamp, params.Cursor.ID}
 	if params.Direction == Forward {
-		// Forward: WHERE (ts, id) < ($cursor_ts, $cursor_id)
-		// This fetches items BEFORE the cursor position (older items when sorted DESC)
-		return fmt.Sprintf("(%s, %s) < ($%d, $%d)",
-				b.TimestampColumn, b.IDColumn, startArgIdx, startArgIdx+1),
-			[]interface{}{params.Cursor.Timestamp, params.Cursor.ID}
+		// Forward fetches the items before the cursor (older items when sorted DESC).
+		return fmt.Sprintf("(%s <= $%d AND (%s < $%d OR %s < $%d))", ts, tsArg, ts, tsArg, id, idArg), args
 	}
-
-	// Backward: WHERE (ts, id) > ($cursor_ts, $cursor_id)
-	// This fetches items AFTER the cursor position (newer items when sorted ASC)
-	return fmt.Sprintf("(%s, %s) > ($%d, $%d)",
-			b.TimestampColumn, b.IDColumn, startArgIdx, startArgIdx+1),
-		[]interface{}{params.Cursor.Timestamp, params.Cursor.ID}
+	// Backward fetches the items after the cursor (newer items when sorted ASC).
+	return fmt.Sprintf("(%s >= $%d AND (%s > $%d OR %s > $%d))", ts, tsArg, ts, tsArg, id, idArg), args
 }
 
 // OrderBy returns a SQL ORDER BY clause for keyset pagination.

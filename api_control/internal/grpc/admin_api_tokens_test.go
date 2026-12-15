@@ -141,7 +141,7 @@ func TestAdminListAPITokensFollowsCursorAndTenantFilter(t *testing.T) {
 	mock.ExpectQuery("SELECT COUNT").
 		WithArgs(tenant, false, acceptedSetArg{}).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
-	mock.ExpectQuery(`\(created_at, id\) < \(\$5::timestamp, \$6::uuid\)`).
+	mock.ExpectQuery(`created_at <= \$5::timestamp\s+AND \(created_at < \$5::timestamp OR id < \$6::uuid\)`).
 		WithArgs(tenant, false, acceptedSetArg{}, int32(51), cursorTime, "22222222-2222-2222-2222-222222222222").
 		WillReturnRows(sqlmock.NewRows(adminTokenColumns).
 			AddRow("tok-z", tenant, "ci", "{streams:read}", "active", nil, nil, cursorTime.Add(-time.Hour)))

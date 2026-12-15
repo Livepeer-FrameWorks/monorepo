@@ -169,8 +169,10 @@ FROM purser.billing_tiers
 WHERE ($1::boolean OR COALESCE(is_active, true))
   AND (
       NOT $2::boolean
-      OR ($3::boolean AND (COALESCE(tier_level, 0), id) < ($4::integer, $5::text::uuid))
-      OR (NOT $3::boolean AND (COALESCE(tier_level, 0), id) > ($4::integer, $5::text::uuid))
+      OR ($3::boolean AND COALESCE(tier_level, 0) <= $4::integer
+          AND (COALESCE(tier_level, 0) < $4::integer OR id < $5::text::uuid))
+      OR (NOT $3::boolean AND COALESCE(tier_level, 0) >= $4::integer
+          AND (COALESCE(tier_level, 0) > $4::integer OR id > $5::text::uuid))
   )
 ORDER BY
     CASE WHEN NOT $3::boolean THEN COALESCE(tier_level, 0) END ASC,

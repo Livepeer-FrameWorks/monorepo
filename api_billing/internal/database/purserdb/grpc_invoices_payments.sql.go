@@ -242,11 +242,13 @@ WHERE invoice.tenant_id = $1::text::uuid
   AND (
       NOT $8::boolean
       OR ($9::boolean
-          AND (payment.created_at, payment.id) >
-              ($10, $11::text::uuid))
+          AND payment.created_at >= $10
+          AND (payment.created_at > $10
+               OR payment.id > $11::text::uuid))
       OR (NOT $9::boolean
-          AND (payment.created_at, payment.id) <
-              ($10, $11::text::uuid))
+          AND payment.created_at <= $10
+          AND (payment.created_at < $10
+               OR payment.id < $11::text::uuid))
   )
 ORDER BY
     CASE WHEN NOT $9::boolean THEN payment.created_at END DESC,
@@ -372,11 +374,13 @@ WHERE tenant_id = $1::text::uuid
   AND (
       NOT $4::boolean
       OR ($5::boolean
-          AND (COALESCE(period_start, created_at), id) >
-              ($6, $7::text::uuid))
+          AND COALESCE(period_start, created_at) >= $6
+          AND (COALESCE(period_start, created_at) > $6
+               OR id > $7::text::uuid))
       OR (NOT $5::boolean
-          AND (COALESCE(period_start, created_at), id) <
-              ($6, $7::text::uuid))
+          AND COALESCE(period_start, created_at) <= $6
+          AND (COALESCE(period_start, created_at) < $6
+               OR id < $7::text::uuid))
   )
 ORDER BY
     CASE WHEN NOT $5::boolean THEN COALESCE(period_start, created_at) END DESC,

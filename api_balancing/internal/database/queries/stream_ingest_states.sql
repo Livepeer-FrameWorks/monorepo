@@ -34,7 +34,7 @@ WHERE target.tenant_id=sqlc.arg(tenant_id)::uuid AND target.id=c.id
   AND NOT EXISTS (
     SELECT 1 FROM foghorn.ingest_sessions newer
     WHERE newer.tenant_id=target.tenant_id AND newer.stream_internal_name=target.stream_internal_name
-      AND (newer.started_at,newer.id)>(c.started_at,c.id)
+      AND newer.started_at>=c.started_at AND (newer.started_at>c.started_at OR newer.id>c.id)
   )
 RETURNING target.id::text AS session_id,COALESCE(target.stream_id::text,'')::text AS stream_id,COALESCE(target.ended_reason,'')::text AS ended_reason;
 
@@ -71,7 +71,7 @@ WHERE target.tenant_id=sqlc.arg(tenant_id)::uuid AND target.cell_session_id=c.ce
     SELECT 1 FROM foghorn.pull_ingest_sessions newer
     WHERE newer.tenant_id=target.tenant_id AND newer.stream_internal_name=target.stream_internal_name
       AND newer.admission_state='active' AND newer.cell_session_id<>c.cell_session_id
-      AND (newer.started_at,newer.id)>(c.started_at,c.id)
+      AND newer.started_at>=c.started_at AND (newer.started_at>c.started_at OR newer.id>c.id)
   )
 RETURNING target.cell_session_id::text AS session_id,target.stream_id::text AS stream_id,COALESCE(target.ended_reason,'')::text AS ended_reason;
 

@@ -723,7 +723,7 @@ func (s *Store) ListDeliveries(ctx context.Context, tenantID string, f DeliveryF
 	rows, err := s.DB.QueryContext(ctx, `
 		SELECT `+deliveryColumns+` FROM bosun.webhook_deliveries d
 		WHERE `+deliveryFilterWhere+`
-		  AND ($8::timestamptz IS NULL OR (d.created_at, d.id) < ($8::timestamptz, $9::uuid))
+		  AND ($8::timestamptz IS NULL OR (d.created_at <= $8::timestamptz AND (d.created_at < $8::timestamptz OR d.id < $9::uuid)))
 		ORDER BY d.created_at DESC, d.id DESC
 		LIMIT $10`,
 		tenantID, endpointID, statuses, eventType, eventID, createdAfter, createdBefore, after, afterID, f.Limit+1)

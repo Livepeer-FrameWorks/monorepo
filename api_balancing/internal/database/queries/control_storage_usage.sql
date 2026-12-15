@@ -14,7 +14,8 @@ FROM (
       AND federated_pointer = false
       AND tenant_id IS NOT NULL
 ) p
-WHERE (p.tenant, p.cluster) > (sqlc.arg(last_tenant)::text, sqlc.arg(last_cluster)::text)
+WHERE p.tenant >= sqlc.arg(last_tenant)::text
+  AND (p.tenant > sqlc.arg(last_tenant)::text OR p.cluster > sqlc.arg(last_cluster)::text)
 ORDER BY p.tenant, p.cluster
 LIMIT sqlc.arg(page_limit);
 

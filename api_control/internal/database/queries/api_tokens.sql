@@ -75,7 +75,8 @@ SELECT id::text, token_name, permissions,
 FROM commodore.api_tokens
 WHERE (user_id = sqlc.arg(user_id)::uuid OR sqlc.arg(tenant_manager)::boolean)
   AND tenant_id = sqlc.arg(tenant_id)::uuid
-  AND (created_at, id) < (sqlc.arg(cursor_time)::timestamp, sqlc.arg(cursor_id)::uuid)
+  AND created_at <= sqlc.arg(cursor_time)::timestamp
+  AND (created_at < sqlc.arg(cursor_time)::timestamp OR id < sqlc.arg(cursor_id)::uuid)
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(row_limit);
 
@@ -96,7 +97,8 @@ SELECT id::text, token_name, permissions,
 FROM commodore.api_tokens
 WHERE (user_id = sqlc.arg(user_id)::uuid OR sqlc.arg(tenant_manager)::boolean)
   AND tenant_id = sqlc.arg(tenant_id)::uuid
-  AND (created_at, id) > (sqlc.arg(cursor_time)::timestamp, sqlc.arg(cursor_id)::uuid)
+  AND created_at >= sqlc.arg(cursor_time)::timestamp
+  AND (created_at > sqlc.arg(cursor_time)::timestamp OR id > sqlc.arg(cursor_id)::uuid)
 ORDER BY created_at ASC, id ASC
 LIMIT sqlc.arg(row_limit);
 
