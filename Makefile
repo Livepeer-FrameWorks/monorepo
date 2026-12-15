@@ -2692,10 +2692,10 @@ provision-hello: ansible-galaxy-install
 # Regional probes are manually deployable; the coordinator owns the shared inventory.
 .PHONY: test-network-observer test-network-prober-install build-bin-network-observer build-bin-network-prober verify-network-observer-db verify-yugabyte-network-observer-contracts
 verify-network-observer-db: verify-network-observer-inbox-expansion
-	@$(CONTRACT_GO_TEST) api_network_observer postgres/network-observer -tags schema_verify -run 'TestObserverReplayRollbackAndRestart_RealPG|TestObserverReceiptDoesNotWaitForScheduler_RealPG|TestObserverInboxPoisonIsolation_RealPG|TestObserverInboxBulkPreservesBytesAndPartialConflicts_RealPG|TestObserverWorkRefreshesRegionAndGeography_RealPG|TestRegisteredProberRefreshesGeoIP_RealPG|TestObserverMetricsContract_RealPG' -count=1 -timeout 300s ./internal/coordinator/
+	@$(CONTRACT_GO_TEST) api_network_observer postgres/network-observer -tags schema_verify -run 'TestObserverReplayRollbackAndRestart_RealPG|TestObserverReceiptDoesNotWaitForScheduler_RealPG|TestObserverInboxPoisonIsolation_RealPG|TestObserverInboxBulkPreservesBytesAndPartialConflicts_RealPG|TestObserverWorkRefreshesRegionAndGeography_RealPG|TestRegisteredProberRefreshesGeoIP_RealPG|TestObserverMetricsContract_RealPG|TestObserverInboxEvidencePrune_RealPG' -count=1 -timeout 300s ./internal/coordinator/
 
 verify-yugabyte-network-observer-contracts: verify-yugabyte-shared-fixture
-	@$(CONTRACT_GO_TEST) api_network_observer yugabyte/network-observer -tags schema_verify -run 'TestObserverReplayRollbackAndRestart_RealYugabyte|TestObserverInboxPoisonIsolation_RealYugabyte|TestObserverInboxBulkPreservesBytesAndPartialConflicts_RealYugabyte' -count=1 -timeout 300s ./internal/coordinator/
+	@$(CONTRACT_GO_TEST) api_network_observer yugabyte/network-observer -tags schema_verify -run 'TestObserverReplayRollbackAndRestart_RealYugabyte|TestObserverInboxPoisonIsolation_RealYugabyte|TestObserverInboxBulkPreservesBytesAndPartialConflicts_RealYugabyte|TestObserverInboxEvidencePrune_RealYugabyte' -count=1 -timeout 300s ./internal/coordinator/
 
 test-network-observer:
 	$(call run-go-tests,network-observer,api_network_observer)
@@ -2722,7 +2722,7 @@ verify-network-observer-inbox-expansion:
 
 .PHONY: verify-network-observer-inbox
 verify-network-observer-inbox:
-	@$(CONTRACT_GO_TEST) api_network_observer postgres/network-observer-inbox -tags schema_verify -run 'TestObserverReceipt.*_RealPG|TestObserverInbox(Poison|Bulk|Output).*_RealPG|TestObserverWork.*_RealPG|TestRegisteredProberRefreshesGeoIP_RealPG|TestObserverMetricsContract_RealPG' -count=1 -timeout 300s ./internal/coordinator/
+	@$(CONTRACT_GO_TEST) api_network_observer postgres/network-observer-inbox -tags schema_verify -run 'TestObserverReceipt.*_RealPG|TestObserverInbox(Poison|Bulk|Output|EvidencePrune).*_RealPG|TestObserverWork.*_RealPG|TestRegisteredProberRefreshesGeoIP_RealPG|TestObserverMetricsContract_RealPG' -count=1 -timeout 300s ./internal/coordinator/
 
 .PHONY: verify-network-observer-load
 verify-network-observer-load:

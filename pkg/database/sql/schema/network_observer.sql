@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS network_observer.ingest_receipts (
  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
  PRIMARY KEY (tenant_id,id)
 );
+-- Serves the bounded age-ordered receipt prune.
+CREATE INDEX IF NOT EXISTS idx_network_observer_receipts_received ON network_observer.ingest_receipts(tenant_id, received_at ASC);
 CREATE TABLE IF NOT EXISTS network_observer.telemetry_outbox (
  tenant_id UUID NOT NULL,
  id UUID NOT NULL,
@@ -66,6 +68,15 @@ CREATE TABLE IF NOT EXISTS network_observer.observation_inbox (
 );
 CREATE INDEX IF NOT EXISTS idx_network_observer_inbox_pending ON network_observer.observation_inbox(tenant_id,observer_id,received_at,id) WHERE status='pending';
 CREATE INDEX IF NOT EXISTS idx_network_observer_inbox_completed ON network_observer.observation_inbox(tenant_id,completed_at) WHERE status!='pending';
+-- Durable count of rejected inbox observations by observer and code; the
+-- metrics scrape reads it instead of counting retained inbox rows.
+CREATE TABLE IF NOT EXISTS network_observer.inbox_rejections (
+ tenant_id UUID NOT NULL,
+ observer_id TEXT NOT NULL,
+ error_code TEXT NOT NULL,
+ records BIGINT NOT NULL DEFAULT 0 CHECK (records >= 0),
+ PRIMARY KEY (tenant_id,observer_id,error_code)
+);
 
 -- created_release: the release that created the database (see commodore.sql).
 CREATE TABLE IF NOT EXISTS public._schema_baseline (

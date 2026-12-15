@@ -181,11 +181,10 @@ func main() {
 		}
 		return refreshErr
 	})
+	go runEvidencePrune(ctx, api.Store, logger)
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
-		prune := time.NewTicker(time.Hour)
-		defer prune.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -200,10 +199,6 @@ func main() {
 					if n < 64 {
 						break
 					}
-				}
-			case <-prune.C:
-				if pruneErr := api.Store.Update(ctx, func(_ *store.State, tx *sql.Tx) error { return api.Store.Prune(ctx, tx) }); pruneErr != nil {
-					logger.WithError(pruneErr).Warn("Observation evidence pruning failed")
 				}
 			}
 		}
@@ -239,6 +234,28 @@ func main() {
 	}()
 	if err = httpServer.Serve(plainListener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		logger.WithError(err).Fatal("Observer HTTP server failed")
+	}
+}
+
+// runEvidencePrune drains expired evidence hourly on its own goroutine, so a
+// long backlog never delays inbox processing.
+func runEvidencePrune(ctx context.Context, evidence *store.Store, logger logging.Logger) {
+	ticker := time.NewTicker(time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			deleted, err := evidence.Prune(ctx)
+			if err != nil {
+				logger.WithError(err).WithField("deleted", deleted).Warn("Observation evidence pruning failed")
+				continue
+			}
+			if deleted > 0 {
+				logger.WithField("deleted", deleted).Info("Pruned expired observation evidence")
+			}
+		}
 	}
 }
 

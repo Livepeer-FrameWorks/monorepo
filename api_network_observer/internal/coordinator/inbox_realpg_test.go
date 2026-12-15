@@ -239,11 +239,98 @@ func verifyInboxPoisonIsolation(t *testing.T, db *sql.DB) {
 	if rejected != 101 || retained != 0 || pending != 0 {
 		t.Fatalf("terminal dispositions did not release payloads: rejected=%d retained=%d pending=%d", rejected, retained, pending)
 	}
+	var counted int64
+	if err := db.QueryRowContext(t.Context(), "SELECT coalesce(sum(records),0) FROM network_observer.inbox_rejections WHERE tenant_id=$1 AND observer_id='bad'", api.Store.TenantID).Scan(&counted); err != nil {
+		t.Fatal(err)
+	}
+	if counted != 101 {
+		t.Fatalf("rejection count %d does not match the 101 recorded rejections", counted)
+	}
 	var outbox int
 	if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM network_observer.telemetry_outbox WHERE tenant_id=$1", api.Store.TenantID).Scan(&outbox); err != nil {
 		t.Fatal(err)
 	}
 	if outbox != 1 {
 		t.Fatalf("invalid clocks became public telemetry or replay duplicated valid event: %d", outbox)
+	}
+}
+
+func TestObserverInboxEvidencePrune_RealPG(t *testing.T) {
+	verifyEvidencePrune(t, startObserverPostgres(t))
+}
+
+func TestObserverInboxEvidencePrune_RealYugabyte(t *testing.T) {
+	db, ok := dockerpg.OpenSharedYugabyteBaseline(t, "network_observer", "network_observer")
+	if !ok {
+		t.Fatal("run through the shared Yugabyte fixture")
+	}
+	verifyEvidencePrune(t, db)
+}
+
+// Pruning drains a backlog larger than one batch while another transaction
+// holds the scheduler lock, and keeps every receipt whose inbox row remains.
+func verifyEvidencePrune(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx := t.Context()
+	tenant, other := uuid.NewString(), uuid.NewString()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{tenant, other} {
+		exec(`INSERT INTO network_observer.ingest_receipts(tenant_id,id,digest,received_at)
+		 SELECT $1,md5($1::text||g::text)::uuid,'legacy',now()-interval '40 days' FROM generate_series(1,2105) g`, id)
+	}
+	receipt := func(age string) string {
+		id := uuid.NewString()
+		exec("INSERT INTO network_observer.ingest_receipts(tenant_id,id,digest,received_at) VALUES($1,$2,'d',now()-$3::interval)", tenant, id, age)
+		return id
+	}
+	pending, expired, recentlyCompleted, recent := receipt("40 days"), receipt("40 days"), receipt("40 days"), receipt("1 day")
+	exec("INSERT INTO network_observer.observation_inbox(tenant_id,id,observer_id,kind,payload,received_at) VALUES($1,$2,'site','prober','{}',now()-interval '40 days')", tenant, pending)
+	for id, completed := range map[string]string{expired: "35 days", recentlyCompleted: "1 day", recent: "1 day"} {
+		exec("INSERT INTO network_observer.observation_inbox(tenant_id,id,observer_id,kind,status,error_code,received_at,completed_at) VALUES($1,$2,'site','prober','rejected','CLOCK_INVALID',now()-interval '40 days',now()-$3::interval)", tenant, id, completed)
+	}
+	exec("INSERT INTO network_observer.scheduler_lock(tenant_id) VALUES($1) ON CONFLICT DO NOTHING", tenant)
+	lock, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Rollback() //nolint:errcheck // The transaction deliberately holds the scheduling lock.
+	var held string
+	if err = lock.QueryRowContext(ctx, "SELECT tenant_id FROM network_observer.scheduler_lock WHERE tenant_id=$1 FOR UPDATE", tenant).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	pruneCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	deleted, err := (&store.Store{DB: db, TenantID: tenant}).Prune(pruneCtx)
+	if err != nil {
+		t.Fatalf("prune waited on the scheduler lock or failed: %v", err)
+	}
+	if deleted != 2105+2 {
+		t.Fatalf("deleted %d rows, want the 2105 legacy receipts plus one expired inbox row and its receipt", deleted)
+	}
+	present := func(table, id string) bool {
+		t.Helper()
+		var n int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM network_observer."+table+" WHERE tenant_id=$1 AND id=$2", tenant, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	for name, want := range map[string]bool{"pending": true, "recently completed": true, "recent": true, "expired": false} {
+		id := map[string]string{"pending": pending, "recently completed": recentlyCompleted, "recent": recent, "expired": expired}[name]
+		if receipt, inbox := present("ingest_receipts", id), present("observation_inbox", id); receipt != want || inbox != want {
+			t.Fatalf("%s evidence: receipt=%v inbox=%v, want both %v", name, receipt, inbox, want)
+		}
+	}
+	var otherReceipts int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM network_observer.ingest_receipts WHERE tenant_id=$1", other).Scan(&otherReceipts); err != nil {
+		t.Fatal(err)
+	}
+	if otherReceipts != 2105 {
+		t.Fatalf("prune touched another tenant's receipts: %d left", otherReceipts)
 	}
 }

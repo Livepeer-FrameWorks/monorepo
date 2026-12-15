@@ -55,7 +55,7 @@ func TestReleaseMetadataV0319RequiresCLIWithVerificationMigration(t *testing.T) 
 	cmd := newReleaseMetadataCmd()
 	var buf bytes.Buffer
 	cmd.SetOut(&buf)
-	cmd.SetArgs([]string{"v0.3.19-rc3"})
+	cmd.SetArgs([]string{"v0.3.19-rc6"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -63,15 +63,15 @@ func TestReleaseMetadataV0319RequiresCLIWithVerificationMigration(t *testing.T) 
 	if err := yaml.Unmarshal(buf.Bytes(), &manifest); err != nil {
 		t.Fatal(err)
 	}
-	manifest.PlatformVersion = "v0.3.19-rc3"
+	manifest.PlatformVersion = "v0.3.19-rc6"
 
-	fwv.Version = "v0.3.19-rc2"
+	fwv.Version = "v0.3.19-rc5"
 	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err == nil {
-		t.Fatal("RC2 CLI passed the floor for a release with the Foghorn DVR migrations added in RC3")
+		t.Fatal("RC5 CLI passed the floor for a release with the network-observer migrations added in RC6")
 	}
-	fwv.Version = "v0.3.19-rc3"
+	fwv.Version = "v0.3.19-rc6"
 	if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err != nil {
-		t.Fatalf("RC3 rejected its own CLI: %v", err)
+		t.Fatalf("RC6 rejected its own CLI: %v", err)
 	}
 }
 

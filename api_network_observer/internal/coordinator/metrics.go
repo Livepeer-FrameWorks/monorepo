@@ -25,7 +25,7 @@ func newObservationMetrics() *observationMetrics {
 		health:        observationDesc(prometheus.Opts{Name: "network_observer_health_read_success", Help: "Whether the current collection-health snapshot was read successfully."}),
 		inboxPending:  observationDesc(prometheus.Opts{Name: "network_observer_inbox_pending_records", Help: "Durably received observations waiting for application."}, "observer"),
 		inboxOldest:   observationDesc(prometheus.Opts{Name: "network_observer_inbox_oldest_pending_seconds", Help: "Age of the oldest observation waiting for application."}, "observer"),
-		inboxRejected: observationDesc(prometheus.Opts{Name: "network_observer_inbox_rejected_records", Help: "Retained terminal rejection evidence."}, "observer", "code"),
+		inboxRejected: observationDesc(prometheus.Opts{Name: "network_observer_inbox_rejected_records_total", Help: "Durable count of inbox observations rejected by application."}, "observer", "code"),
 		lastWork:      observationDesc(prometheus.Opts{Name: "network_observer_prober_last_work_timestamp_seconds", Help: "Most recent successful prober control poll."}, "observer", "region"),
 		proberPending: observationDesc(prometheus.Opts{Name: "network_observer_prober_pending_records", Help: "Observations pending delivery on the prober."}, "observer", "region"),
 		dropped:       observationDesc(prometheus.Opts{Name: "network_observer_prober_dropped_records_total", Help: "Durable count of observations dropped on the prober."}, "observer", "region"),
@@ -117,8 +117,10 @@ func (a *API) pendingMetrics(ctx context.Context, metrics *observationMetrics) e
 	return rows.Err()
 }
 
+// rejectionMetrics reads the per-observer rejection counts inbox processing
+// maintains, one row per observer and code, never the retained inbox rows.
 func (a *API) rejectionMetrics(ctx context.Context, metrics *observationMetrics) error {
-	rows, err := a.Store.DB.QueryContext(ctx, `SELECT observer_id,error_code,count(*) FROM network_observer.observation_inbox WHERE tenant_id=$1 AND status='rejected' GROUP BY observer_id,error_code`, a.Store.TenantID)
+	rows, err := a.Store.DB.QueryContext(ctx, `SELECT observer_id,error_code,records FROM network_observer.inbox_rejections WHERE tenant_id=$1`, a.Store.TenantID)
 	if err != nil {
 		return err
 	}
@@ -129,7 +131,7 @@ func (a *API) rejectionMetrics(ctx context.Context, metrics *observationMetrics)
 		if scanErr := rows.Scan(&id, &code, &count); scanErr != nil {
 			return scanErr
 		}
-		metrics.add(metrics.inboxRejected, prometheus.GaugeValue, float64(count), id, code)
+		metrics.add(metrics.inboxRejected, prometheus.CounterValue, float64(count), id, code)
 	}
 	return rows.Err()
 }

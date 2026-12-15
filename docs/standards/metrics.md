@@ -842,7 +842,8 @@ unhydrated or the authority bound expires.
 The network-observer `/metrics` endpoint reports `network_observer_health_read_success`
 (gauge), `network_observer_inbox_pending_records` and
 `network_observer_inbox_oldest_pending_seconds` (gauges by observer), and
-`network_observer_inbox_rejected_records` (retained evidence gauge by observer/code).
+`network_observer_inbox_rejected_records_total` (durable counter of rejected
+observations by observer/code).
 Prober control health supplies `network_observer_prober_last_work_timestamp_seconds`,
 `network_observer_prober_pending_records`,
 `network_observer_prober_oldest_pending_seconds`,

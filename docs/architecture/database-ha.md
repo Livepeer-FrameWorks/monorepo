@@ -420,7 +420,7 @@ cluster for tables that hold a few hundred rows.
 | skipper          | distributed | 0                  | 10                 |
 | lookout          | distributed | 0                  | 10                 |
 | bosun            | distributed | 0                  | 9                  |
-| network_observer | distributed | 0                  | 10                 |
+| network_observer | distributed | 0                  | 11                 |
 
 The counts come from each layout file, with its schema-tracking table, and for a
 distributed database from the tables its baseline creates;
