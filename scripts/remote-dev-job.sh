@@ -59,7 +59,8 @@ if [[ -n $docker_bin && -r /proc/sys/kernel/random/boot_id ]]; then
   read -ra runner_fields <<<"${runner_stat##*) }"
   container_owner="$boot_id/$$/${runner_fields[19]}"
   {
-    printf '#!/usr/bin/env bash\ndocker=%q\nowner_label=%q\n' "$docker_bin" "frameworks.remote-dev.runner=$container_owner"
+    printf '#!/usr/bin/env bash\ndocker=%q\nowner_label=%q\nlane_slice=%q\n' "$docker_bin" \
+      "frameworks.remote-dev.runner=$container_owner" "${FW_LANE_SLICE:-}"
     cat <<'SHIM'
 arguments=("$@")
 index=0
@@ -72,7 +73,14 @@ while (( index < ${#arguments[@]} )); do
 done
 [[ ${arguments[index]:-} != container ]] || index=$((index + 1))
 case ${arguments[index]:-} in
-  run|create) arguments=("${arguments[@]:0:index+1}" --label "$owner_label" "${arguments[@]:index+1}") ;;
+  run|create)
+    injected=(--label "$owner_label")
+    # A container joins the job's lane slice unless the command chose a parent.
+    if [[ -n $lane_slice && " ${arguments[*]} " != *" --cgroup-parent"* ]]; then
+      injected+=(--cgroup-parent "$lane_slice")
+    fi
+    arguments=("${arguments[@]:0:index+1}" "${injected[@]}" "${arguments[@]:index+1}")
+    ;;
 esac
 exec "$docker" "${arguments[@]}"
 SHIM
@@ -132,6 +140,10 @@ trap 'forward 143' TERM
 
 # Explicit stdin preserves streamed input when the command runs asynchronously.
 (( signal_status == 0 )) || exit "$signal_status"
+# A queued job in an installed lane runs on that lane's CPUs (FW_LANE_CPUS).
+if [[ -n ${FW_LANE_CPUS:-} ]]; then
+  set -- taskset -c "$FW_LANE_CPUS" "$@"
+fi
 setsid -- "$@" <&0 &
 runner_pid=$!
 (( signal_status == 0 )) || forward "$signal_status"

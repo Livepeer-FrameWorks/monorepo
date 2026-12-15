@@ -503,7 +503,16 @@ cmd_supervise() {
   minimum_free_memory_gb=16
   admit || finish $?
   admitted_seconds=$SECONDS
-  export FW_LANE=$lane
+  export FW_LANE=$lane FW_LANE_SLICE='' FW_LANE_CPUS=''
+  # With the lane slices installed (scripts/remote-dev-install-lanes.sh), the
+  # job's commands run on its lane's CPUs and its containers join the lane's
+  # slice (scripts/remote-dev-job.sh).
+  if command -v systemctl >/dev/null 2>&1 &&
+    [[ -n $(systemctl show -p FragmentPath --value "fw-lane-$lane.slice" 2>/dev/null) ]]; then
+    FW_LANE_SLICE=fw-lane-$lane.slice
+    FW_LANE_CPUS=$(systemctl show -p AllowedCPUs --value "$FW_LANE_SLICE" 2>/dev/null)
+    printf 'remote-dev: lane %s is %s on CPUs %s\n' "$lane" "$FW_LANE_SLICE" "${FW_LANE_CPUS:-all}"
+  fi
 
   write_atomically "$job_dir/state" "running in lane $lane"
   mkdir -p .stack && touch .stack/last-job

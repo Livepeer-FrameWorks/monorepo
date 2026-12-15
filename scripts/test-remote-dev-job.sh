@@ -609,6 +609,21 @@ if [[ $status != 75 || -e "$fixture/legacy-started" ]] || ! grep -qE 'admission 
   exit 1
 fi
 
+# With the lane slices installed, an admitted job gets its lane's slice and CPUs.
+cat > "$fixture/bin/systemctl" <<'SYSTEMCTL'
+#!/usr/bin/env bash
+case "$*" in
+  "show -p FragmentPath --value fw-lane-a.slice") echo /etc/systemd/system/fw-lane-a.slice ;;
+  "show -p AllowedCPUs --value fw-lane-a.slice") echo 0 ;;
+esac
+SYSTEMCTL
+chmod +x "$fixture/bin/systemctl"
+REMOTE_DEV_TEST_AVAILABLE_KB=400000000 remote_dev run job-test bash -c '
+  [[ $FW_LANE == a && $FW_LANE_SLICE == fw-lane-a.slice && $(nproc) == 1 ]] ||
+    { echo "FAIL: an admitted job did not get its installed lane (lane $FW_LANE, slice $FW_LANE_SLICE, $(nproc) CPUs)" >&2; exit 1; }
+' >"$fixture/lane.out" 2>&1 || { cat "$fixture/lane.out" >&2; exit 1; }
+rm -f "$fixture/bin/systemctl"
+
 # A container outlives the command that started it whenever that command dies
 # before its own cleanup (a SIGKILL, an OOM kill, a go test timeout panic), and
 # leaked database containers kept half of the remote host's memory. The fake
@@ -628,6 +643,7 @@ case ${1:-} in
       case $1 in
         --label) labels+=("$2"); shift 2 ;;
         --name) name=$2; shift 2 ;;
+        --cgroup-parent) labels+=("cgroup-parent=$2"); shift 2 ;;
         -*) shift ;;
         *) break ;;
       esac
@@ -670,6 +686,21 @@ PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_DOCKER_DIR="$docker_dir" \
     grep -q "^frameworks.remote-dev.runner=" "$REMOTE_DEV_TEST_DOCKER_DIR/finished-job"
   ' || { echo 'FAIL: a container started by a remote job did not carry the job runner label' >&2; exit 1; }
 [[ ! -e "$docker_dir/finished-job" ]] || { echo 'FAIL: a container started by a remote job outlived the job' >&2; exit 1; }
+
+# Lanes: a job admitted into an installed lane slice runs on the lane's CPUs,
+# and its containers join the slice, so its database fixtures cannot exhaust
+# the other lane's memory. A parent the command chose itself is kept.
+PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_DOCKER_DIR="$docker_dir" FW_LANE_SLICE=fw-lane-b.slice FW_LANE_CPUS=0 \
+  bash "$runner" "$fixture/container-jobs" bash -c '
+    [[ $(nproc) == 1 ]] || { echo "FAIL: a lane job was not pinned to its lane CPUs ($(nproc) CPUs)" >&2; exit 1; }
+    docker run -d --name lane-job image >/dev/null
+    docker create --cgroup-parent custom.slice --name own-parent image >/dev/null
+    grep -qx "cgroup-parent=fw-lane-b.slice" "$REMOTE_DEV_TEST_DOCKER_DIR/lane-job" ||
+      { echo "FAIL: a lane job container did not join the lane slice" >&2; exit 1; }
+    [[ $(grep -c "^cgroup-parent=" "$REMOTE_DEV_TEST_DOCKER_DIR/own-parent") == 1 ]] &&
+      grep -qx "cgroup-parent=custom.slice" "$REMOTE_DEV_TEST_DOCKER_DIR/own-parent" ||
+      { echo "FAIL: the lane slice replaced a cgroup parent the command chose" >&2; exit 1; }
+  '
 
 PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_DOCKER_DIR="$docker_dir" \
   bash "$runner" "$fixture/container-jobs" bash -c '

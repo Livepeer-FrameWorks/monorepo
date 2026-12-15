@@ -1,0 +1,17 @@
+# Remote-dev lane B: half of the 24-core, 62 GiB remote-dev host for one queued
+# job and the short jobs placed beside it (scripts/remote-dev-jobs.sh). Containers
+# join it through docker --cgroup-parent=fw-lane-b.slice, so a job's database
+# fixtures and stack containers stay on its CPUs and run out of memory inside
+# the lane instead of OOM-killing lane A's or the host's processes. About
+# 6 GiB stay outside both lanes for sshd, dockerd and the host.
+# Installed by scripts/remote-dev-install-lanes.sh.
+[Unit]
+Description=FrameWorks remote-dev lane B
+Before=slices.target
+
+[Slice]
+AllowedCPUs=12-23
+MemoryAccounting=yes
+MemoryHigh=26G
+MemoryMax=28G
+TasksAccounting=yes

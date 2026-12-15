@@ -77,6 +77,26 @@ held for its own jobs (lane A `.heavy-1.lock`, lane B `.heavy-2.lock`, short job
 and the queue counts their slots as occupied. It waits at most a few seconds per poll for
 `.admission.lock` and names its holder while that lock stays taken.
 
+### Lanes
+
+The host's two lanes are the systemd slices `fw-lane-a.slice` (CPUs 0-11) and `fw-lane-b.slice`
+(CPUs 12-23), each with `MemoryHigh=26G` and `MemoryMax=28G`, leaving about 6 GiB for sshd,
+dockerd and the host (`scripts/remote-dev-lanes/`). A root account installs or removes them from a
+synced slot:
+
+```bash
+sudo /srv/frameworks-dev/workspaces/<user>/<slot>/monorepo/scripts/remote-dev-install-lanes.sh
+sudo /srv/frameworks-dev/workspaces/<user>/<slot>/monorepo/scripts/remote-dev-install-lanes.sh --remove
+```
+
+Once they exist, an admitted job's commands run on its lane's CPUs, and every container it starts
+through `docker run` or `docker create` joins the lane's slice (`--cgroup-parent`), unless the
+command chose a parent itself. A lane that runs out of memory then OOM-kills inside that lane
+instead of another job's database fixtures. Jobs see their lane in `FW_LANE`, `FW_LANE_SLICE`
+and `FW_LANE_CPUS`. Docker Compose talks to the Docker API directly, so a compose project joins
+the lane only through `cgroup_parent: ${FW_LANE_SLICE}` in its own compose files. Without the
+slices the queue still admits one job per lane, but nothing bounds a lane's CPU or memory.
+
 ### Durable jobs
 
 `run` submits the command as a job on the host and then attaches to it. The job runs detached in
