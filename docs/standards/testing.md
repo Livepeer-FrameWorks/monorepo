@@ -273,7 +273,7 @@ logic.
 
 ### Required Checks
 
-- CI runs Go build, `make test-junit`, `make coverage`, Go lint with the baseline, frontend lint, frontend tests, and frontend build when relevant paths change.
+- CI runs Go build, `make test-junit` (one race-enabled pass that writes the JUnit report and the coverage profile), Go lint with the baseline, frontend lint, frontend tests, and frontend build when relevant paths change.
 - Locally, `make test` runs the Go test suite and `make lint` runs the Go + frontend lint checks.
 
 ### Local CI Parity

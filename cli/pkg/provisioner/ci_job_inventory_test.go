@@ -119,6 +119,34 @@ func TestReleaseZigIsTheOneCIKeepsCached(t *testing.T) {
 	}
 }
 
+// The Go test job runs every test once: the race-enabled pass writes the JUnit
+// report and the coverage profile, instead of a second, coverage-only pass.
+func TestGoTestJobRunsEachTestOnce(t *testing.T) {
+	job := ciJob(t, readCIWorkflow(t), "go-test", "go-lint")
+	commands := regexp.MustCompile(`(?m)^\s+run: make ([a-z0-9-]+)`).FindAllStringSubmatch(job, -1)
+	var targets []string
+	for _, c := range commands {
+		targets = append(targets, c[1])
+	}
+	if !slices.Contains(targets, "test-junit") || slices.Contains(targets, "coverage") {
+		t.Errorf("Go test job runs make %v, want test-junit and no separate coverage pass", targets)
+	}
+	makefile := readRepoFile(t, "Makefile")
+	recipe := regexp.MustCompile(`(?m)^test-junit:[^\n]*\n(?:\t[^\n]*\n)*`).FindString(makefile)
+	var passes []string
+	for _, line := range strings.Split(recipe, "\n") {
+		if strings.Contains(line, "go test ") {
+			passes = append(passes, line)
+		}
+	}
+	if len(passes) != 1 || !strings.Contains(passes[0], "-race") || !strings.Contains(passes[0], "-coverprofile=") || !strings.Contains(passes[0], "-coverpkg=./...") {
+		t.Errorf("test-junit must run one go test pass with -race and coverage, got %q", passes)
+	}
+	if strings.Contains(recipe, "go mod tidy") || strings.Contains(recipe, "@latest") {
+		t.Error("test-junit must neither rewrite go.mod nor install an unpinned tool")
+	}
+}
+
 // Frontend lint runs pnpm lint and Prettier over the whole tree, so every file
 // type they read must start it.
 func TestFrontendLintRunsForEveryLintedFileType(t *testing.T) {

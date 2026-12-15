@@ -1101,22 +1101,31 @@ test-lookout:
 test-bosun:
 	$(call run-go-tests,bosun,$(SERVICE_DIR_bosun))
 
-# Run unit tests with JUnit XML output for Codecov Test Analytics
+# CI's Go test job: one race-enabled pass over every module writes the JUnit XML for Codecov Test Analytics and the
+# combined coverage profile (coverage/coverage.out, generated code left out) together, so each test runs once.
+GO_JUNIT_REPORT_VERSION := v2.1.0
 test-junit: cli-embed-assets
-	@echo "Running unit tests with JUnit output for all Go modules..."
+	@echo "Running unit tests with race detection, JUnit output and coverage for all Go modules..."
 	@mkdir -p $(CURDIR)/test-results
 	@rm -f $(CURDIR)/test-results/go-junit.xml
-	go install github.com/jstemmer/go-junit-report/v2@latest
+	@rm -rf $(CURDIR)/coverage && mkdir -p $(CURDIR)/coverage
+	@echo "mode: atomic" > $(CURDIR)/coverage/coverage.out
+	go install github.com/jstemmer/go-junit-report/v2@$(GO_JUNIT_REPORT_VERSION)
 	@failed=0; \
 	failed_modules=""; \
 	for service_dir in $(GO_SERVICES); do \
 		service_name=$$(basename $$service_dir); \
+		profile=$(CURDIR)/coverage/$$service_name.profile; \
 		echo "==> $$service_name"; \
 		(cd $$service_dir && \
-			go mod tidy && \
-			go test $(GO_TAG_FLAGS) ./... -race -count=1 -v) > $(CURDIR)/test-results/$$service_name.out 2>&1; \
+			go test $(GO_TAG_FLAGS) ./... -race -count=1 -v -covermode=atomic -coverpkg=./... -coverprofile="$$profile") > $(CURDIR)/test-results/$$service_name.out 2>&1; \
 		test_exit=$$?; \
 		go-junit-report < $(CURDIR)/test-results/$$service_name.out >> $(CURDIR)/test-results/go-junit.xml 2>/dev/null; \
+		if [ -s "$$profile" ]; then \
+			tail -n +2 "$$profile" >> $(CURDIR)/coverage/coverage.out; \
+			echo "   coverage: $$(cd $$service_dir && go tool cover -func="$$profile" | awk '/total:/ {print $$3}')"; \
+		fi; \
+		rm -f "$$profile"; \
 		if [ $$test_exit -ne 0 ]; then \
 			echo "  FAILED: $$service_name"; \
 			grep -E -- "--- FAIL:|^FAIL\b|^panic:" $(CURDIR)/test-results/$$service_name.out || tail -20 $(CURDIR)/test-results/$$service_name.out; \
@@ -1126,6 +1135,9 @@ test-junit: cli-embed-assets
 			rm -f $(CURDIR)/test-results/$$service_name.out; \
 		fi; \
 	done; \
+	grep -v -e '\.pb\.go:' -e 'graph/generated/' -e 'graph/model/models_gen\.go:' $(CURDIR)/coverage/coverage.out > $(CURDIR)/coverage/coverage.filtered.out; \
+	mv $(CURDIR)/coverage/coverage.filtered.out $(CURDIR)/coverage/coverage.out; \
+	echo "Combined coverage saved to $(CURDIR)/coverage/coverage.out"; \
 	if [ $$failed -eq 0 ]; then \
 		echo "✓ Unit tests passed"; \
 	else \
