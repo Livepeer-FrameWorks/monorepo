@@ -358,10 +358,64 @@ func sortedKeys(set map[string]bool) []string {
 	return keys
 }
 
+// ciMigrationMatrixTargets returns the Make targets the migration-release-state CI job runs, one matrix job each: the
+// MIGRATION_RELEASE_STATE_CI_JOBS words the changes job lists through `make migration-release-state-ci-matrix`.
+func ciMigrationMatrixTargets(t *testing.T, workflow, makefile string) []string {
+	t.Helper()
+	changes := ciJob(t, workflow, "changes", "go-build")
+	if !strings.Contains(changes, "migration_matrix: ${{ steps.migration_matrix.outputs.matrix }}") ||
+		!strings.Contains(changes, `run: echo "matrix=$(make --no-print-directory -s migration-release-state-ci-matrix)" >> "$GITHUB_OUTPUT"`) {
+		t.Fatal("changes CI job must publish the migration-release-state-ci-matrix listing as its migration_matrix output")
+	}
+	job := ciJob(t, workflow, "migration-release-state", "database-yugabyte")
+	if !strings.Contains(job, "matrix: ${{ fromJSON(needs.changes.outputs.migration_matrix) }}") ||
+		!strings.Contains(job, "run: make ${{ matrix.target }}\n") {
+		t.Fatal("migration-release-state CI job must run one matrix job per migration-release-state-ci-matrix target")
+	}
+	matrix, ok := parseMakeTargets(makefile)["migration-release-state-ci-matrix"]
+	if !ok || len(matrix.recipe) != 1 || !strings.Contains(matrix.recipe[0].text, "$(MIGRATION_RELEASE_STATE_CI_JOBS)") {
+		t.Fatal("migration-release-state-ci-matrix must list MIGRATION_RELEASE_STATE_CI_JOBS")
+	}
+	jobs := strings.Fields(makeSimpleVariables(makefile)["MIGRATION_RELEASE_STATE_CI_JOBS"])
+	if len(jobs) == 0 {
+		t.Fatal("MIGRATION_RELEASE_STATE_CI_JOBS names no targets")
+	}
+	return jobs
+}
+
+// The matrix jobs together run every target the verify-prepush stage runs on one machine, so neither runs a check the
+// other misses.
+func TestMigrationReleaseStateCIMatrixRunsThePrepushStage(t *testing.T) {
+	makefile := readRepoFile(t, "Makefile")
+	targets := parseMakeTargets(makefile)
+	matrix := map[string]bool{}
+	for _, job := range ciMigrationMatrixTargets(t, readRepoFile(t, ".github/workflows/ci.yml"), makefile) {
+		for name := range reachableMakeTargets(t, targets, job, nil) {
+			matrix[name] = true
+		}
+	}
+	prepush := reachableMakeTargets(t, targets, "verify-migration-release-state", nil)
+	for name := range prepush {
+		if name != "verify-migration-release-state" && !matrix[name] {
+			t.Errorf("verify-migration-release-state runs %s, which no migration-release-state CI job runs", name)
+		}
+	}
+	for name := range matrix {
+		if name != "verify-migration-release-checks" && !prepush[name] {
+			t.Errorf("a migration-release-state CI job runs %s, which verify-migration-release-state does not", name)
+		}
+	}
+}
+
 func TestDatabaseContractCIJobUploadsEveryProfileItWrites(t *testing.T) {
 	makefile := readRepoFile(t, "Makefile")
-	job := ciJob(t, readRepoFile(t, ".github/workflows/ci.yml"), "migration-release-state", "database-yugabyte")
-	profiles := ciContractProfiles(t, makefile, job)
+	workflow := readRepoFile(t, ".github/workflows/ci.yml")
+	job := ciJob(t, workflow, "migration-release-state", "database-yugabyte")
+	var matrix []ciMakeInvocation
+	for _, target := range ciMigrationMatrixTargets(t, workflow, makefile) {
+		matrix = append(matrix, ciMakeInvocation{target: target})
+	}
+	profiles := makeContractProfiles(t, makefile, matrix)
 	for _, engine := range []string{"postgres", "clickhouse", "valkey"} {
 		found := false
 		for _, profile := range sortedKeys(profiles) {

@@ -499,6 +499,19 @@ verify-frontend-lint:
 
 # The CI "Migration release state" job, step for step (.github/workflows/ci.yml).
 # Needs Docker for the PostgreSQL, ClickHouse, and Valkey contracts.
+# The CI Migration release state job runs one matrix job per target in MIGRATION_RELEASE_STATE_CI_JOBS. Together they
+# run what verify-migration-release-state runs on one machine; TestMigrationReleaseStateCIMatrixRunsThePrepushStage
+# checks that from the targets they reach.
+MIGRATION_RELEASE_STATE_CI_JOBS := verify-migration-release-checks verify-schema-migrations-core verify-foghorn-valkey
+migration-release-state-ci-matrix:
+	@printf '%s\n' $(MIGRATION_RELEASE_STATE_CI_JOBS) | jq -Rnc '{target: [inputs]}'
+
+verify-migration-release-checks:
+	$(MAKE) --no-print-directory validate-migrations
+	$(MAKE) --no-print-directory test-release-state
+	$(MAKE) --no-print-directory test-release-preflight
+	$(MAKE) --no-print-directory sqlc-check
+
 verify-migration-release-state:
 	$(MAKE) --no-print-directory validate-migrations
 	$(MAKE) --no-print-directory test-release-state

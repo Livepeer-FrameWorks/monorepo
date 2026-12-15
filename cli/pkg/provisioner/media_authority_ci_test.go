@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -24,7 +25,7 @@ func TestMediaAuthorityRegressionsAreCIGates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(workflow), "run: make verify-schema-migrations-core") {
+	if !slices.Contains(ciMigrationMatrixTargets(t, string(workflow), string(makefile)), "verify-schema-migrations-core") {
 		t.Fatal("CI does not invoke the PostgreSQL contract gate")
 	}
 	recipe := regexp.MustCompile(`(?m)^verify-schema-migrations-core:[^\n]*\n(?:\t[^\n]*\n)*`).FindString(string(makefile))

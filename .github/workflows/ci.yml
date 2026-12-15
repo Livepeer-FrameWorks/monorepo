@@ -45,6 +45,7 @@ jobs:
       yugabyte_bosun: ${{ steps.filter.outputs.yugabyte_bosun }}
       yugabyte_network_observer: ${{ steps.filter.outputs.yugabyte_network_observer }}
       yugabyte_matrix: ${{ steps.yugabyte_matrix.outputs.matrix }}
+      migration_matrix: ${{ steps.migration_matrix.outputs.matrix }}
     steps:
       - uses: actions/checkout@v6
       - uses: dorny/paths-filter@v4
@@ -620,6 +621,11 @@ jobs:
       - name: List the Yugabyte contract jobs
         id: yugabyte_matrix
         run: echo "matrix=$(make --no-print-directory -s yugabyte-ci-matrix)" >> "$GITHUB_OUTPUT"
+      # One Migration release state job per target in the Makefile's MIGRATION_RELEASE_STATE_CI_JOBS, the targets
+      # verify-migration-release-state runs on one machine.
+      - name: List the migration release state jobs
+        id: migration_matrix
+        run: echo "matrix=$(make --no-print-directory -s migration-release-state-ci-matrix)" >> "$GITHUB_OUTPUT"
 
   go-build:
     name: Go build
@@ -979,45 +985,40 @@ jobs:
       - name: docker compose config for every profile preset
         run: make verify-compose-profiles
 
+  # One runner per MIGRATION_RELEASE_STATE_CI_JOBS target: the release checks (tag, catalog, migration versions,
+  # release-state guard, preflight, sqlc), the PostgreSQL/ClickHouse schema and contract proofs, and the Valkey contracts.
   migration-release-state:
-    name: Migration release state
+    name: Migration release state (${{ matrix.target }})
     needs: changes
     if: needs.changes.outputs.release == 'true' || needs.changes.outputs.database == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.migration_matrix) }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-go
         with:
-          cache-key: migration-release-state
-      - name: Validate tag, catalog, and migration versions
-        run: make validate-migrations
+          cache-key: migration-${{ matrix.target }}
+          fallback-key: migration
+      - name: Run ${{ matrix.target }}
+        run: make ${{ matrix.target }}
         env:
           RELEASE_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
-      - name: Test release-state lifecycle guard
-        run: make test-release-state
-      - name: Test release tag preflight
-        run: make test-release-preflight
-      - name: Check generated PostgreSQL queries
-        run: make sqlc-check
-      - name: Prove schema migration convergence
-        run: make verify-schema-migrations-core
-        env:
           CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Prove Foghorn Valkey contracts
-        run: make verify-foghorn-valkey
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
+      # The release checks run no database contract, so they write no coverage profile.
       - name: Upload database contract coverage artifact
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.target != 'verify-migration-release-checks' }}
         uses: actions/upload-artifact@v7
         with:
-          name: postgres-clickhouse-contract-coverage
+          name: postgres-clickhouse-contract-coverage-${{ matrix.target }}
           path: coverage/contracts/
           if-no-files-found: error
+      # Each matrix job uploads the profiles of the engines it ran.
       - name: Upload PostgreSQL contract coverage to Codecov
-        if: success()
+        if: success() && hashFiles('coverage/contracts/postgres/*.out') != ''
         timeout-minutes: 5
         continue-on-error: true
         uses: codecov/codecov-action@v6
@@ -1028,7 +1029,7 @@ jobs:
           name: postgres-contract-coverage
           fail_ci_if_error: false
       - name: Upload ClickHouse contract coverage to Codecov
-        if: success()
+        if: success() && hashFiles('coverage/contracts/clickhouse/*.out') != ''
         timeout-minutes: 5
         continue-on-error: true
         uses: codecov/codecov-action@v6
@@ -1039,7 +1040,7 @@ jobs:
           name: clickhouse-contract-coverage
           fail_ci_if_error: false
       - name: Upload Valkey contract coverage to Codecov
-        if: success()
+        if: success() && hashFiles('coverage/contracts/valkey/*.out') != ''
         timeout-minutes: 5
         continue-on-error: true
         uses: codecov/codecov-action@v6
