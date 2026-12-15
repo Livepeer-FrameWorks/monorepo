@@ -255,7 +255,8 @@ WITH page AS (
     WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
       AND ts.created_at > NOW() - INTERVAL '14 days'
       AND ts.status <> 'cancelled'
-      AND (ts.created_at, ts.tenant_id) > ($1::timestamptz, $2::uuid)
+      AND ts.created_at >= $1::timestamptz
+      AND (ts.created_at > $1::timestamptz OR ts.tenant_id > $2::uuid)
     ORDER BY ts.created_at ASC, ts.tenant_id ASC
     LIMIT 50
 )
@@ -294,6 +295,9 @@ type ListVerificationReminderPageRow struct {
 // A tenant without a row is due only without payment evidence; one whose own
 // subscription is on a paid tier has it by definition, so only the others call
 // purser.tenant_verification_evidence, after every cheaper check passed.
+// The cursor is a scalar bound on created_at plus a tie filter, not a row
+// comparison: on a colocated Yugabyte database (2026.1) a row comparison that
+// is the scan's lower bound in index order returns no rows.
 func (q *Queries) ListVerificationReminderPage(ctx context.Context, arg ListVerificationReminderPageParams) ([]ListVerificationReminderPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, listVerificationReminderPage, arg.AfterCreatedAt, arg.AfterTenantID)
 	if err != nil {

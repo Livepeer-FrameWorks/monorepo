@@ -102,13 +102,17 @@ SELECT purser.enqueue_media_authority_refresh(sqlc.arg(tenant_id)::text::uuid, '
 -- A tenant without a row is due only without payment evidence; one whose own
 -- subscription is on a paid tier has it by definition, so only the others call
 -- purser.tenant_verification_evidence, after every cheaper check passed.
+-- The cursor is a scalar bound on created_at plus a tie filter, not a row
+-- comparison: on a colocated Yugabyte database (2026.1) a row comparison that
+-- is the scan's lower bound in index order returns no rows.
 WITH page AS (
     SELECT ts.tenant_id, ts.created_at, ts.tier_id
     FROM purser.tenant_subscriptions ts
     WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
       AND ts.created_at > NOW() - INTERVAL '14 days'
       AND ts.status <> 'cancelled'
-      AND (ts.created_at, ts.tenant_id) > (sqlc.arg(after_created_at)::timestamptz, sqlc.arg(after_tenant_id)::uuid)
+      AND ts.created_at >= sqlc.arg(after_created_at)::timestamptz
+      AND (ts.created_at > sqlc.arg(after_created_at)::timestamptz OR ts.tenant_id > sqlc.arg(after_tenant_id)::uuid)
     ORDER BY ts.created_at ASC, ts.tenant_id ASC
     LIMIT 50
 )

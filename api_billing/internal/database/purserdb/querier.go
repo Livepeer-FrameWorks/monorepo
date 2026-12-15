@@ -937,6 +937,9 @@ type Querier interface {
 	// A tenant without a row is due only without payment evidence; one whose own
 	// subscription is on a paid tier has it by definition, so only the others call
 	// purser.tenant_verification_evidence, after every cheaper check passed.
+	// The cursor is a scalar bound on created_at plus a tie filter, not a row
+	// comparison: on a colocated Yugabyte database (2026.1) a row comparison that
+	// is the scan's lower bound in index order returns no rows.
 	ListVerificationReminderPage(ctx context.Context, arg ListVerificationReminderPageParams) ([]ListVerificationReminderPageRow, error)
 	ListX402QuoteMetrics(ctx context.Context) ([]ListX402QuoteMetricsRow, error)
 	// granted_base_price and waive_usage come from an operator grant in force.
