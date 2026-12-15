@@ -291,9 +291,12 @@ Your endpoint receives:
 (RTMP and SRT players, server-side calls). `userAgent` is the viewer's client identifier as the
 edge reports it: the HTTP or RTSP `User-Agent` header, or the RTMP player's `flashVer`, with
 control characters removed and cut to 512 bytes. It is an empty string when the viewer sent
-none. The key is absent on the endpoint resolution check (`resolveViewerEndpoint`), which
-is made before the player reaches an edge, and on calls from edges whose MistServer build does
-not report the User-Agent yet. Treat an absent
+none. On the endpoint resolution check, which is made before the player reaches an edge, it is
+the `User-Agent` of the resolve request: a player resolving through Foghorn's `/play` URL sends
+its own, and a browser calling `resolveViewerEndpoint` sends one with its `Origin`. The key is
+absent when the resolve request has no `Origin` (a `resolveViewerEndpoint` call from your own
+backend or another server, whose `User-Agent` is its HTTP client's, not the viewer's) and on
+calls from edges whose MistServer build does not report the User-Agent yet. Treat an absent
 `userAgent` as unknown rather than as a mismatch. The `User-Agent` header of the request your
 endpoint receives is FrameWorks' own (`FrameWorks-PlaybackPolicy/1.0`), not the viewer's.
 `context` is present only when the policy sets one. New fields can be added to this body; parse

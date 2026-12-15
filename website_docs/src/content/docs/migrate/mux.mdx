@@ -306,8 +306,9 @@ referrer/UA gating, FrameWorks ships an equivalent surface — see
   `referer`, and `userAgent` fields (the request's own headers are FrameWorks', not the
   viewer's); your endpoint applies its rules to those fields and returns 200 to allow or 403
   to deny. A referrer-domain allowlist alone needs no endpoint: set `allowedOrigins` on the
-  policy. `userAgent` is absent on the endpoint resolution check and on edges whose MistServer
-  build does not report it yet, so treat a missing value as unknown.
+  policy. `userAgent` is absent on a `resolveViewerEndpoint` call without an `Origin` (one made
+  from your backend, whose `User-Agent` is not the viewer's) and on edges whose MistServer build
+  does not report it yet, so treat a missing value as unknown.
 
 Signing keys do not transfer between platforms — reissue on FrameWorks. Migration concierge
 available via [in-app ticket](%APP_URL%/support) if you have a large library of pre-signed
