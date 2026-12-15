@@ -37,7 +37,7 @@ func TestMarkDVRSegmentUploaded(t *testing.T) {
 	prevLocal := localClusterID
 	SetLocalClusterID("cluster-eu")
 	t.Cleanup(func() { SetLocalClusterID(prevLocal) })
-	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'uploaded', size_bytes = \$3, uploaded_at = NOW\(\).*WHERE foghorn.dvr_segments.artifact_hash = \$4 AND segment_name = \$5\s+AND status IN \('pending', 'failed_upload'\).*UPDATE foghorn.artifacts AS parent\s+SET storage_location = 's3', sync_status = 'in_progress'`).
+	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'uploaded', size_bytes = \$3, uploaded_at = NOW\(\),\s+drop_reason = NULL, dropped_at = NULL\s+WHERE foghorn.dvr_segments.artifact_hash = \$4 AND segment_name = \$5\s+AND \(status IN \('pending', 'failed_upload'\) OR \(status = 'lost_local' AND drop_reason = 'upload_unfinished'\)\).*UPDATE foghorn.artifacts AS parent\s+SET storage_location = 's3', sync_status = 'in_progress'`).
 		WithArgs("cluster-eu", localBackendFingerprint(), int64(2048), "art-1", "seg-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	if err := MarkDVRSegmentUploaded(context.Background(), "tenant-1", "art-1", "seg-1", 2048); err != nil {

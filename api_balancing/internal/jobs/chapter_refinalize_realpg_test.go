@@ -87,8 +87,10 @@ func TestChapterFinalizedAgainOnceALeftOutSegmentIsStored_RealPG(t *testing.T) {
 		}
 	}
 
-	if err := control.MarkDVRSegmentUploaded(ctx, tenant, dvr, "1.ts", 1000); err != nil {
-		t.Fatal(err)
+	// The upload report of a segment presumed lost when FinalizeDVR's upload
+	// window closed stores it.
+	if marked, _, err := control.MarkDVRSegmentsUploaded(ctx, tenant, dvr, "node-1", []string{"1.ts"}, []int64{1000}); err != nil || marked != 1 {
+		t.Fatalf("upload report of the presumed-lost segment marked %d err %v, want 1", marked, err)
 	}
 	if ids := refinalize("1.ts"); !slices.Equal(ids, []string{"refinalize-ch"}) {
 		t.Fatalf("requeue after the left-out segment stored = %v, want [refinalize-ch]", ids)
