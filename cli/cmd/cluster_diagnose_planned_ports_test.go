@@ -29,7 +29,7 @@ func TestDiagnosePlannedPortsCoverProxyClickHouseMetricsAndMirrorMakerREST(t *te
 			"caddy": {Enabled: true, Host: "cdn"},
 		},
 	}
-	planned := diagnosePlannedPorts(manifest)
+	planned := diagnosePlannedPorts(manifest, nil)
 	for host, ports := range map[string][]int{
 		"central":  {servicedefs.PublicHTTPPort, servicedefs.PublicHTTPSPort},
 		"cdn":      {servicedefs.PublicHTTPPort, servicedefs.PublicHTTPSPort},

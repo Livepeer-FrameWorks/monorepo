@@ -197,7 +197,7 @@ func deriveInfrastructureRegistry(d *Derived, m *inventory.Manifest) {
 	if d == nil || m == nil {
 		return
 	}
-	addEntry := func(serviceName, serviceType, host string, port int, metadata map[string]string) {
+	addEntryAs := func(protocol, serviceName, serviceType, host string, port int, metadata map[string]string) {
 		if serviceName == "" || serviceType == "" || host == "" || port == 0 {
 			return
 		}
@@ -208,12 +208,15 @@ func deriveInfrastructureRegistry(d *Derived, m *inventory.Manifest) {
 		d.Quartermaster.ServiceRegistry = append(d.Quartermaster.ServiceRegistry, ServiceRegistryEntry{
 			ServiceName: serviceName,
 			Type:        serviceType,
-			Protocol:    "tcp",
+			Protocol:    protocol,
 			ClusterID:   clusterID,
 			NodeID:      host,
 			Port:        port,
 			Metadata:    metadata,
 		})
+	}
+	addEntry := func(serviceName, serviceType, host string, port int, metadata map[string]string) {
+		addEntryAs("tcp", serviceName, serviceType, host, port, metadata)
 	}
 	infraMetadata := func(kind, role, name string) map[string]string {
 		md := map[string]string{
@@ -258,11 +261,16 @@ func deriveInfrastructureRegistry(d *Derived, m *inventory.Manifest) {
 			for _, broker := range brokers {
 				port := broker.Port
 				if port == 0 {
-					port = 9092
+					port = servicedefs.KafkaBrokerPort
 				}
 				md := infraMetadata("kafka", role, "")
 				md["kafka_region_id"] = label
-				addEntry(fmt.Sprintf("kafka-%s-%d", safeServiceNamePart(label), broker.ID), "kafka", broker.Host, port, md)
+				// The broker serves clients on its SASL listener: from the listen
+				// authentication stage on, and alone once enforced, the stage a
+				// new cluster starts at. The poller checks it with a Kafka
+				// ApiVersions exchange, which a SASL listener answers before
+				// authentication.
+				addEntryAs("kafka", fmt.Sprintf("kafka-%s-%d", safeServiceNamePart(label), broker.ID), "kafka", broker.Host, servicedefs.KafkaSASLPort(port), md)
 			}
 		}
 		label := kafka.RegionID

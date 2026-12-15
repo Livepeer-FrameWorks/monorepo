@@ -274,7 +274,7 @@ Stable: `id`. Domain list update-on-drift. Upstream change update-on-drift but l
 service_registry:
   - service_name: chandler
     type: chandler
-    protocol: http # http | grpc | tcp — sourced from servicedefs
+    protocol: http # http | grpc | tcp | kafka — sourced from servicedefs
     cluster_id: media-central-primary
     node_id: regional-eu-1
     port: 18020
@@ -292,6 +292,12 @@ clusters produces one cluster-correct row per host.
 writes it as-is and must not enrich it from on-host state — if a service needs
 values that only exist at apply time, model them as SecretRef-backed fields in the
 schema, not as silent runtime reads.
+
+**Kafka brokers** register at their SASL listener, the manifest's broker port
+plus two, with `protocol: kafka`. The manifest port is the PLAINTEXT listener,
+which a cluster closes once authentication is enforced. The health poller
+sends one ApiVersions request, which a SASL listener answers before
+authentication, and marks the broker healthy only on a Kafka answer.
 
 **livepeer-gateway** service-registry metadata contains only per-instance
 invariants such as `public_port`, `public_scheme`, and `wallet_address`.

@@ -629,7 +629,7 @@ func healthProbeProtocol(inst serviceInstance) (proto, skipReason string) {
 		return proto, "missing host or port"
 	case proto == "http" && inst.path == "":
 		return proto, "no HTTP health path configured"
-	case proto != "http" && proto != "grpc" && proto != "tcp":
+	case proto != "http" && proto != "grpc" && proto != "tcp" && proto != "kafka":
 		return proto, "unsupported protocol"
 	}
 	return proto, ""
@@ -685,6 +685,8 @@ func (p healthProbe) check(inst serviceInstance, proto string) error {
 		}
 		_ = conn.Close()
 		return nil
+	case "kafka":
+		return checkKafkaAPIVersions(ctx, addr)
 	}
 	return fmt.Errorf("unsupported protocol %q", proto)
 }

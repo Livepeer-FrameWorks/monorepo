@@ -378,3 +378,79 @@ func TestDiagnosePortsChecksEveryEdgeBundleListener(t *testing.T) {
 		})
 	}
 }
+
+// A Kafka node binds its manifest port (PLAINTEXT) or that port plus two
+// (SASL) by the authentication stage its properties file records; diagnose
+// ports expects the listeners of that stage, as production's enforced brokers
+// and controllers serve on 9094 and 9095 only.
+func TestDiagnosePortsPlansKafkaListenersOfTheRenderedAuthStage(t *testing.T) {
+	manifest := &inventory.Manifest{
+		Hosts: map[string]inventory.Host{"regional": {Name: "regional", ExternalIP: "10.0.0.4"}},
+		Infrastructure: inventory.InfrastructureConfig{
+			Kafka: &inventory.KafkaConfig{
+				Enabled: true, ClusterID: "eu", RegionID: "eu-west",
+				Controllers: []inventory.KafkaController{{Host: "regional", ID: 101, Port: 9093}},
+				Brokers:     []inventory.KafkaBroker{{Host: "regional", ID: 2, Port: 9092}},
+			},
+		},
+	}
+	targets := []diagnoseHost{{Name: "regional", Host: manifest.Hosts["regional"]}}
+	cases := []struct {
+		stage        string
+		listening    map[int]bool
+		wantUp       []string
+		wantAbsent   []string
+		wantFailures int
+	}{
+		{
+			stage:      kafkaAuthEnforced,
+			listening:  map[int]bool{9094: true, 9095: true},
+			wantUp:     []string{"9094 kafka-broker-2-sasl: listening", "9095 kafka-controller-101-sasl: listening"},
+			wantAbsent: []string{"9092 kafka-broker-2", "9093 kafka-controller-101"},
+		},
+		{
+			stage:     kafkaAuthSwitch,
+			listening: map[int]bool{9092: true, 9093: true, 9094: true, 9095: true},
+			wantUp: []string{"9092 kafka-broker-2: listening", "9093 kafka-controller-101: listening",
+				"9094 kafka-broker-2-sasl: listening", "9095 kafka-controller-101-sasl: listening"},
+		},
+		{
+			stage:      kafkaAuthOpen,
+			listening:  map[int]bool{9092: true},
+			wantUp:     []string{"9092 kafka-broker-2: listening"},
+			wantAbsent: []string{"9094", "9095"},
+			// The controller's PLAINTEXT listener is down.
+			wantFailures: 1,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.stage, func(t *testing.T) {
+			ports := portHostReply(tc.listening)
+			reply := func(host, command string) (string, int) {
+				if command == kafkaObservedStageScript {
+					return fmt.Sprintf("%s %s\n%s %s\n", kafkaBrokerPropertiesPath, tc.stage, kafkaControllerPropertiesPath, tc.stage), 0
+				}
+				return ports(host, command)
+			}
+			var stdout, stderr bytes.Buffer
+			failures := diagnosePorts(context.Background(), &stdout, &stderr, manifest, targets, replyRunnerFor(reply, nil))
+			out := stdout.String() + stderr.String()
+			if failures != tc.wantFailures {
+				t.Errorf("failures = %d, want %d", failures, tc.wantFailures)
+			}
+			for _, want := range tc.wantUp {
+				if !strings.Contains(out, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+			for _, absent := range tc.wantAbsent {
+				if strings.Contains(out, "  "+absent) {
+					t.Errorf("%q planned at stage %s", absent, tc.stage)
+				}
+			}
+			if t.Failed() {
+				t.Logf("output:\n%s", out)
+			}
+		})
+	}
+}

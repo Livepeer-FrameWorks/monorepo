@@ -446,7 +446,7 @@ func TestDiagnosePlannedPortsCoverRegionalKafkaRedisAndAliasedServices(t *testin
 			"foghorn-us": {Enabled: true, Deploy: "foghorn", Host: "us-1"},
 		},
 	}
-	planned := diagnosePlannedPorts(manifest)
+	planned := diagnosePlannedPorts(manifest, nil)
 	for host, ports := range map[string][]int{"eu-1": {9092, 9093, 6379, 26379}, "us-1": {9092, 9093, 6379, 18008}} {
 		for _, port := range ports {
 			if planned[host][port] == "" {

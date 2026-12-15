@@ -31,6 +31,7 @@ import (
 	"frameworks/cli/pkg/remoteaccess"
 	fwssh "frameworks/cli/pkg/ssh"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 )
@@ -1578,7 +1579,7 @@ var doctorKafkaBrokerProbe = func(ctx context.Context, sshPool *fwssh.Pool, host
 	runner, err := getRunner(host, sshPool)
 	if err == nil {
 		if observed, readErr := runner.Run(ctx, kafkaObservedStageScript); readErr == nil && observed != nil {
-			port = kafkaDoctorBrokerPort(port, parseKafkaObservedStages(observed.Stdout)["/opt/kafka/config/frameworks-kafka.properties"])
+			port = kafkaDoctorBrokerPort(port, parseKafkaObservedStages(observed.Stdout)[kafkaBrokerPropertiesPath])
 		}
 	}
 	return checkHostLocalTCPAt(ctx, sshPool, host, kafkaListenAddress(host), port)
@@ -1586,7 +1587,7 @@ var doctorKafkaBrokerProbe = func(ctx context.Context, sshPool *fwssh.Pool, host
 
 func kafkaDoctorBrokerPort(base int, stage string) int {
 	if stage == kafkaAuthEnforced {
-		return base + kafkaSASLPortOffset
+		return servicedefs.KafkaSASLPort(base)
 	}
 	return base
 }

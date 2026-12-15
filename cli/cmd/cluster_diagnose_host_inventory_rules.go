@@ -173,7 +173,7 @@ func evaluateHostInventory(hosts []hostInventory, envs map[string]hostRuleEnv) [
 func hostInventoryRuleEnvs(manifest *inventory.Manifest, hosts []hostInventory) map[string]hostRuleEnv {
 	planned := map[string]map[int]string{}
 	if manifest != nil {
-		planned = diagnosePlannedPorts(manifest)
+		planned = diagnosePlannedPorts(manifest, nil)
 	}
 	envs := map[string]hostRuleEnv{}
 	for _, host := range hosts {

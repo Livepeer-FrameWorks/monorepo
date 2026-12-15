@@ -410,7 +410,12 @@ const edgeNativeCaddyMetricsPort = servicedefs.CaddyAdminPort
 // regional Kafka clusters), Redis instances and Sentinels, and every enabled
 // service, interface and observability component with its gRPC and auxiliary
 // listeners.
-func diagnosePlannedPorts(manifest *inventory.Manifest) map[string]map[int]string {
+//
+// kafkaStage returns the authentication stage a Kafka node's properties file
+// was rendered at ("" when the host has none), and places only the listeners
+// that stage binds. A nil kafkaStage places both the PLAINTEXT and the SASL
+// listener of every Kafka node: ports a node may hold at some stage.
+func diagnosePlannedPorts(manifest *inventory.Manifest, kafkaStage func(host, propertiesPath string) string) map[string]map[int]string {
 	planned := manifest.InfrastructurePortOwners()
 	add := func(host string, port int, owner string) {
 		host = strings.TrimSpace(host)
@@ -424,28 +429,38 @@ func diagnosePlannedPorts(manifest *inventory.Manifest) map[string]map[int]strin
 			planned[host][port] = owner
 		}
 	}
+	// A Kafka node's manifest port is its PLAINTEXT listener; which of it and
+	// its SASL counterpart the node binds depends on the authentication stage
+	// its properties file was rendered at.
+	addKafka := func(host string, port, defaultPort int, owner, propertiesPath string) {
+		if port == 0 {
+			port = defaultPort
+		}
+		if planned[host][port] == owner {
+			delete(planned[host], port)
+		}
+		ports := []int{port, servicedefs.KafkaSASLPort(port)}
+		if kafkaStage != nil {
+			ports = kafkaStageListenerPorts(port, kafkaStage(host, propertiesPath))
+		}
+		for _, p := range ports {
+			if p == port {
+				add(host, p, owner)
+			} else {
+				add(host, p, owner+"-sasl")
+			}
+		}
+	}
 	for _, cluster := range allKafkaClusters(manifest) {
 		for _, broker := range cluster.Brokers {
-			port := broker.Port
-			if port == 0 {
-				port = servicedefs.KafkaBrokerPort
-			}
-			add(broker.Host, port, fmt.Sprintf("kafka-broker-%d", broker.ID))
+			addKafka(broker.Host, broker.Port, servicedefs.KafkaBrokerPort, fmt.Sprintf("kafka-broker-%d", broker.ID), kafkaBrokerPropertiesPath)
 		}
 		for _, ctrl := range cluster.Controllers {
-			port := ctrl.Port
-			if port == 0 {
-				port = servicedefs.KafkaControllerPort
-			}
-			add(ctrl.Host, port, fmt.Sprintf("kafka-controller-%d", ctrl.ID))
+			addKafka(ctrl.Host, ctrl.Port, servicedefs.KafkaControllerPort, fmt.Sprintf("kafka-controller-%d", ctrl.ID), kafkaControllerPropertiesPath)
 		}
 		if len(cluster.Controllers) == 0 {
-			port := cluster.ControllerPort
-			if port == 0 {
-				port = servicedefs.KafkaControllerPort
-			}
 			for _, broker := range cluster.Brokers {
-				add(broker.Host, port, fmt.Sprintf("kafka-broker-%d-controller", broker.ID))
+				addKafka(broker.Host, cluster.ControllerPort, servicedefs.KafkaControllerPort, fmt.Sprintf("kafka-broker-%d-controller", broker.ID), kafkaBrokerPropertiesPath)
 			}
 		}
 	}
@@ -544,7 +559,15 @@ func listeningPorts(ssOutput string) listenerSet {
 // is reported held or closed and never fails.
 func diagnosePorts(ctx context.Context, stdout, stderr io.Writer, manifest *inventory.Manifest, targets []diagnoseHost, runnerFor func(inventory.Host) (ssh.Runner, error)) int {
 	fmt.Fprintln(stdout, "Port Diagnostics (manifest placement versus listeners)")
-	planned := diagnosePlannedPorts(manifest)
+	kafkaHosts := map[string]bool{}
+	for _, cluster := range allKafkaClusters(manifest) {
+		for _, broker := range cluster.Brokers {
+			kafkaHosts[broker.Host] = true
+		}
+		for _, ctrl := range cluster.Controllers {
+			kafkaHosts[ctrl.Host] = true
+		}
+	}
 	catalog := buildStandardPorts()
 	failures := 0
 	for _, target := range targets {
@@ -566,6 +589,22 @@ func diagnosePorts(ctx context.Context, stdout, stderr io.Writer, manifest *inve
 		if target.Edge {
 			hostPlan = edgeBundleListeners(target.EdgeMode, listening.has("tcp", servicedefs.Services["vmagent"].DefaultPort))
 		} else {
+			stages := map[string]string{}
+			if kafkaHosts[target.Name] {
+				observed, stageErr := runner.Run(ctx, kafkaObservedStageScript)
+				if stageErr != nil || observed == nil || observed.ExitCode != 0 {
+					failures++
+					ux.Fail(stderr, fmt.Sprintf("%s: reading the Kafka authentication stage failed: %s", target.Name, diagnosticCommandError(observed, stageErr)))
+				} else {
+					stages = parseKafkaObservedStages(observed.Stdout)
+				}
+			}
+			planned := diagnosePlannedPorts(manifest, func(host, propertiesPath string) string {
+				if host != target.Name {
+					return ""
+				}
+				return stages[propertiesPath]
+			})
 			for port, owner := range planned[target.Name] {
 				hostPlan = append(hostPlan, plannedListener{Port: port, Owner: owner})
 			}

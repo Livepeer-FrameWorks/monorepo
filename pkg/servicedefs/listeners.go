@@ -27,6 +27,11 @@ const (
 	KafkaControllerJMXPort   = 9406
 	KafkaMirrorMakerRESTPort = 8083
 	KafkaMirrorMakerJMXPort  = 9404
+	// KafkaSASLPortOffset is the distance from a Kafka PLAINTEXT listener's
+	// port (the port a manifest names) to its SASL counterpart's, which the
+	// kafka role binds from the listen authentication stage on and alone once
+	// enforced (roles/kafka/defaults/main.yml).
+	KafkaSASLPortOffset = 2
 
 	ClickHousePrometheusPort = 9363
 	// ClickHouseMySQLPort and ClickHousePostgreSQLPort are the wire-protocol
@@ -136,6 +141,12 @@ func ListenerPort(key string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// KafkaSASLPort returns the SASL listener port of the Kafka broker or
+// controller whose PLAINTEXT listener is plaintextPort.
+func KafkaSASLPort(plaintextPort int) int {
+	return plaintextPort + KafkaSASLPortOffset
 }
 
 // ExporterPort returns the exporter port of a Postgres or Redis instance

@@ -75,7 +75,7 @@ func TestDiagnosePlannedPortsCoverRegisteredListeners(t *testing.T) {
 		manifest.Hosts[id+"-host"] = inventory.Host{Name: id + "-host"}
 		manifest.Services[id] = inventory.ServiceConfig{Enabled: true, Host: id + "-host"}
 	}
-	planned := diagnosePlannedPorts(manifest)
+	planned := diagnosePlannedPorts(manifest, nil)
 	for id := range manifest.Services {
 		def, ok := servicedefs.Lookup(id)
 		if !ok {

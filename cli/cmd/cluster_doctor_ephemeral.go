@@ -142,7 +142,7 @@ func checkEphemeralRange(ctx context.Context, runner func() (fwssh.Runner, error
 // edge, native or container, uses host networking, so its listeners share
 // the host's source-port range, which the host baseline sets.
 func doctorEphemeralRangeChecks(pool *fwssh.Pool, manifest *inventory.Manifest, targets []diagnoseHost) []doctorCheck {
-	planned := diagnosePlannedPorts(manifest)
+	planned := diagnosePlannedPorts(manifest, nil)
 	checks := make([]doctorCheck, 0, len(targets))
 	for _, target := range targets {
 		host := target.Host

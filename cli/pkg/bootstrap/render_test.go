@@ -347,6 +347,41 @@ func TestDeriveInfrastructureRegistryForMeshTopology(t *testing.T) {
 	}
 }
 
+// A broker serves clients on its SASL listener, the manifest port plus two,
+// and the PLAINTEXT manifest port is closed once authentication is enforced:
+// the registry places every broker there and has it checked over the Kafka
+// protocol, not by a TCP connect to a port nothing listens on.
+func TestDeriveRegistersKafkaBrokersAtTheirSASLListener(t *testing.T) {
+	m := minimalManifest()
+	m.Hosts["regional-eu-1"] = inventory.Host{Cluster: "core-central-primary", ExternalIP: "203.0.113.12", WireguardIP: "10.99.0.12", WireguardPublicKey: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC="}
+	m.Hosts["regional-us-1"] = inventory.Host{Cluster: "core-central-primary", ExternalIP: "203.0.113.13", WireguardIP: "10.99.0.13", WireguardPublicKey: "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD="}
+	m.Infrastructure.Kafka = &inventory.KafkaConfig{
+		Enabled: true, ClusterID: "eu", RegionID: "eu-west",
+		Brokers: []inventory.KafkaBroker{{Host: "regional-eu-1", ID: 2, Port: 9092}},
+		Regional: []inventory.RegionalKafkaCluster{{
+			RegionID: "us-east", ClusterID: "us",
+			Brokers: []inventory.KafkaBroker{{Host: "regional-us-1", ID: 11}},
+		}},
+	}
+	d, err := Derive(m, DeriveOptions{})
+	if err != nil {
+		t.Fatalf("Derive: %v", err)
+	}
+	seen := 0
+	for _, e := range d.Quartermaster.ServiceRegistry {
+		if e.Type != "kafka" {
+			continue
+		}
+		seen++
+		if e.Port != 9094 || e.Protocol != "kafka" {
+			t.Errorf("%s@%s registered at %s:%d, want kafka:9094", e.ServiceName, e.NodeID, e.Protocol, e.Port)
+		}
+	}
+	if seen != 2 {
+		t.Fatalf("kafka registry entries = %d, want 2: %+v", seen, d.Quartermaster.ServiceRegistry)
+	}
+}
+
 // TestDeriveServiceRegistryFillsServicedefs exercises the servicedefs.Lookup
 // integration: HealthEndpoint and Protocol come from the canonical registry, not
 // from manifest input. Uses chartroom because chandler self-registers and is

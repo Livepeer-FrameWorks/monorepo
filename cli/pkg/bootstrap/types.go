@@ -178,7 +178,7 @@ type IngressSection struct {
 type ServiceRegistryEntry struct {
 	ServiceName    string            `yaml:"service_name"`
 	Type           string            `yaml:"type"`
-	Protocol       string            `yaml:"protocol,omitempty"` // "http" | "grpc" | "tcp"
+	Protocol       string            `yaml:"protocol,omitempty"` // "http" | "grpc" | "tcp" | "kafka"
 	ClusterID      string            `yaml:"cluster_id"`
 	NodeID         string            `yaml:"node_id"`
 	Port           int               `yaml:"port"`

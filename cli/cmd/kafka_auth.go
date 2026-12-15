@@ -15,6 +15,7 @@ import (
 	"frameworks/cli/pkg/orchestrator"
 	"frameworks/cli/pkg/ssh"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/topology"
 )
 
@@ -39,10 +40,6 @@ const (
 	// kafkaAuthStagesKey holds map[string]string, Kafka cluster RegionID to
 	// the stage this run renders, in a run's runtimeData.
 	kafkaAuthStagesKey = "kafka_auth_stages"
-
-	// kafkaSASLPortOffset is the distance from a PLAINTEXT listener's port to
-	// its SASL counterpart's (roles/kafka/defaults/main.yml).
-	kafkaSASLPortOffset = 2
 )
 
 // kafkaAuthUnresolvedStage is the stage a render without a resolved stage
@@ -128,6 +125,21 @@ func currentKafkaAuthStage(observed []string) string {
 		return kafkaAuthEnforced
 	}
 	return least
+}
+
+// kafkaStageListenerPorts returns the ports a Kafka broker or controller whose
+// PLAINTEXT listener is port binds at stage (roles/kafka/vars/main.yml
+// kafka_listeners): PLAINTEXT before enforced, SASL from listen on. A node
+// that rendered no stage yet starts enforced.
+func kafkaStageListenerPorts(port int, stage string) []int {
+	switch stage {
+	case kafkaAuthOpen:
+		return []int{port}
+	case kafkaAuthListen, kafkaAuthSwitch:
+		return []int{port, servicedefs.KafkaSASLPort(port)}
+	default:
+		return []int{servicedefs.KafkaSASLPort(port)}
+	}
 }
 
 var (
@@ -407,6 +419,14 @@ func kafkaClientAuthEnv(deploy string, cluster *kafkaClusterView, runtimeData ma
 	return map[string]string{"KAFKA_SASL_USERNAME": deploy, "KAFKA_SASL_PASSWORD": password}, nil
 }
 
+// The properties files the kafka role renders for a broker (or a combined
+// node) and for a dedicated controller; each records the authentication stage
+// it was rendered at.
+const (
+	kafkaBrokerPropertiesPath     = "/opt/kafka/config/frameworks-kafka.properties"
+	kafkaControllerPropertiesPath = "/opt/kafka/config/frameworks-kafka-controller.properties"
+)
+
 // kafkaObservedStageScript prints "<file> <stage>" for each Kafka properties
 // file on the host; a file without the stage marker predates authentication.
 const kafkaObservedStageScript = `for f in /opt/kafka/config/frameworks-kafka.properties /opt/kafka/config/frameworks-kafka-controller.properties; do
@@ -424,10 +444,10 @@ func observeKafkaAuthStages(ctx context.Context, pool *ssh.Pool, manifest *inven
 	}
 	var nodes []node
 	for _, c := range cluster.Controllers {
-		nodes = append(nodes, node{c.Host, "/opt/kafka/config/frameworks-kafka-controller.properties"})
+		nodes = append(nodes, node{c.Host, kafkaControllerPropertiesPath})
 	}
 	for _, b := range cluster.Brokers {
-		nodes = append(nodes, node{b.Host, "/opt/kafka/config/frameworks-kafka.properties"})
+		nodes = append(nodes, node{b.Host, kafkaBrokerPropertiesPath})
 	}
 	perHost := map[string]map[string]string{}
 	stages := make([]string, 0, len(nodes))
@@ -553,7 +573,7 @@ func kafkaSASLBootstrap(list string) string {
 		if err != nil {
 			continue
 		}
-		parts[i] = net.JoinHostPort(host, strconv.Itoa(n+kafkaSASLPortOffset))
+		parts[i] = net.JoinHostPort(host, strconv.Itoa(servicedefs.KafkaSASLPort(n)))
 	}
 	return strings.Join(parts, ",")
 }
