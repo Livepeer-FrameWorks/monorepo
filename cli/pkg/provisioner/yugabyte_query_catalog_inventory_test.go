@@ -261,7 +261,8 @@ func TestYugabyteContractInventoryIsComplete(t *testing.T) {
 			t.Errorf("database-yugabyte CI job writes non-Yugabyte profile %q", profile)
 		}
 	}
-	for _, profile := range []string{"yugabyte/bosun-ledger", "yugabyte/quartermaster-capabilities", "yugabyte/cli-backup-restore", "yugabyte/schema-bosun", "yugabyte/schema-purser-completion", "yugabyte/schema-purser-preflight"} {
+	// Tenant cluster capabilities are business logic and run on PostgreSQL only (postgres/quartermaster-capabilities).
+	for _, profile := range []string{"yugabyte/bosun-ledger", "yugabyte/cli-backup-restore", "yugabyte/schema-bosun", "yugabyte/schema-purser-completion", "yugabyte/schema-purser-preflight"} {
 		if !profiles[profile] {
 			t.Errorf("database-yugabyte CI job no longer runs the %q contract", profile)
 		}
@@ -282,7 +283,11 @@ func TestYugabyteLanesRunEveryContractOnce(t *testing.T) {
 	makefile := readRepoFile(t, "Makefile")
 	targets := parseMakeTargets(makefile)
 	seen := map[string]int{}
-	for _, lane := range makeVariableWords(makefile, "YUGABYTE_LANES") {
+	lanes := strings.Fields(makeSimpleVariables(makefile)["YUGABYTE_CONTRACT_LANE_TARGETS"])
+	if len(lanes) == 0 {
+		t.Fatal("YUGABYTE_CONTRACT_LANE_TARGETS names no lanes")
+	}
+	for _, lane := range lanes {
 		target, ok := targets[lane]
 		if !ok {
 			t.Fatalf("lane %s has no rule", lane)

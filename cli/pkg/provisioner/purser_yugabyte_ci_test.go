@@ -248,7 +248,7 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 		// related are non-Go and other paths the contracts depend on.
 		related []string
 	}{
-		{"purser", "purser", "api_billing", 5, []string{
+		{"purser", "purser", "api_billing", 4, []string{
 			"api_billing/internal/subscriptions/change.go",
 			"api_billing/internal/database/queries/webhooks.sql",
 			"api_billing/internal/datamigrations/testdata/eurofxref-hist.xml",
