@@ -59,8 +59,9 @@ func resolveTenantStorageRouting(ctx context.Context, tenantID string) (tenantSt
 var tenantStorageRoutingFn = resolveTenantStorageRouting
 
 // canMintOriginLocallyFn reports whether the artifact's origin cluster's durable-storage backing is THIS cell's
-// local S3 backing — i.e. this cell stores, and can verify, that cluster's bytes. The tenant is required because
-// the production advertised-backing lookup is tenant-scoped. Seam for tests.
+// local S3 backing — i.e. this cell stores, and can verify, that cluster's bytes. The backing comes from the
+// placement membership snapshot; the tenant is needed only by the Quartermaster routing read that answers while
+// no snapshot carrying backings is held. Seam for tests.
 var canMintOriginLocallyFn = defaultCanMintOriginLocally
 
 func defaultCanMintOriginLocally(ctx context.Context, tenantID, origin string) bool {
