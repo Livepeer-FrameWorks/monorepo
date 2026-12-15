@@ -10,6 +10,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
+	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 )
 
 const (
@@ -104,7 +105,10 @@ type PlacementPreparationResult struct {
 	Endpoint      string
 	PublicBaseURL string
 	OutputsJSON   string
-	Ready         bool
+	// PlaybackFormats is the destination node's typed catalog, nil when the
+	// destination cell sent none.
+	PlaybackFormats *commonpb.PlaybackFormatCatalog
+	Ready           bool
 }
 
 type PlacementRouteResult struct {

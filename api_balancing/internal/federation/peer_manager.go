@@ -16,6 +16,7 @@ import (
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/geo"
+	"frameworks/api_balancing/internal/playbackformat"
 	"frameworks/api_balancing/internal/state"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
@@ -2377,7 +2378,7 @@ func (pm *PeerManager) buildStreamAd(sm *state.StreamStateManager, snapshot *sta
 		var dtscURL string
 		var dtscObservedAt int64
 		if freshPlacementEvidence(snap.OutputsObservedAt, now) {
-			dtscURL = mist.ResolvePlaybackURL(snap.Outputs, snap.Host, "dtsc", sourceStreamName)
+			dtscURL = playbackformat.ResolveFormat(snap.NodePlaybackFormats(), snap.Host, mist.FormatDTSC, sourceStreamName)
 			if dtscURL != "" {
 				dtscObservedAt = snap.OutputsObservedAt.Unix()
 			}

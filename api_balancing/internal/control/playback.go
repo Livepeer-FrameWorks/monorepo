@@ -16,8 +16,10 @@ import (
 	"frameworks/api_balancing/internal/balancer"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/geo"
+	"frameworks/api_balancing/internal/playbackformat"
 	"frameworks/api_balancing/internal/state"
 
+	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -614,6 +616,7 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 	hasThumbnails = row.HasThumbnails
 	authoritativeCluster = row.AuthoritativeCluster
 	thumbnailServingCluster = sql.NullString{String: row.ThumbnailServingCluster, Valid: row.ThumbnailServingCluster != ""}
+	trackSummary := row.TracksJson
 
 	// Front-door reauthorization: an adopted cross-cluster pointer row persists
 	// in foghorn.artifacts after the tenant's peer set changes, and the serve
@@ -746,7 +749,12 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 		}
 	}
 
-	artifactNodes, preparedEndpoint, placementErr := placeStoredMedia(ctx, deps, tenantID, internalName, resolvedPlaybackID, artifactResp.ArtifactHash, artifactNodes)
+	requested, requestedOK := playbackformat.ParseProtocol(deps.Protocol)
+	if deps.Protocol != "" && (!requestedOK || requested == "") {
+		return nil, ErrInvalidViewerProtocol
+	}
+	tracks := artifactPlaybackTracks(trackSummary)
+	artifactNodes, preparedEndpoint, placementErr := placeStoredMedia(ctx, deps, tenantID, internalName, resolvedPlaybackID, artifactResp.ArtifactHash, artifactNodes, requested, tracks)
 	if placementErr != nil {
 		return nil, placementErr
 	}
@@ -759,6 +767,11 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 	if preparedEndpoint != nil {
 		endpoints = append(endpoints, preparedEndpoint)
 	}
+	formatNotOffered := false
+	storedFormat := ""
+	if format.Valid {
+		storedFormat = format.String
+	}
 	for _, node := range rankedNodes {
 		nodeOutputs, exists := GetNodeOutputs(node.NodeID)
 		if !exists || nodeOutputs.Outputs == nil {
@@ -766,16 +779,13 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 		}
 
 		// Build URLs using playback ID (MistServer resolves via PLAY_REWRITE trigger)
-		var protocol, endpointURL string
-		formatValue := ""
-		if format.Valid {
-			formatValue = format.String
+		outputs := playbackformat.Advertise(nodeOutputs.PlaybackFormats, nodeOutputs.BaseURL, resolvedPlaybackID, tracks, false)
+		primary, ok := selectPrimaryArtifactFormat(outputs, requested, storedFormat)
+		if !ok {
+			formatNotOffered = formatNotOffered || requested != ""
+			continue
 		}
-		protocol, endpointURL = selectPrimaryArtifactOutput(nodeOutputs.Outputs, nodeOutputs.BaseURL, resolvedPlaybackID, formatValue)
-		if endpointURL == "" {
-			endpointURL = EnsureTrailingSlash(nodeOutputs.BaseURL) + resolvedPlaybackID + ".html"
-			protocol = "html"
-		}
+		protocol, endpointURL := playbackformat.EndpointProtocol(primary), outputs[playbackformat.OutputKey(primary)].GetUrl()
 
 		geoDistance := 0.0
 		if geo.IsValidLatLon(deps.GeoLat, deps.GeoLon) && geo.IsValidLatLon(node.GeoLatitude, node.GeoLongitude) {
@@ -789,11 +799,14 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 			Url:         endpointURL,
 			GeoDistance: geoDistance,
 			LoadScore:   float64(node.Score),
-			Outputs:     BuildAdvertisedPlaybackOutputs(nodeOutputs.BaseURL, nodeOutputs.Outputs, resolvedPlaybackID, false),
+			Outputs:     outputs,
 		})
 	}
 
 	if len(endpoints) == 0 {
+		if formatNotOffered {
+			return nil, ErrPlaybackFormatNotOffered
+		}
 		return nil, fmt.Errorf("storage node outputs not available")
 	}
 
@@ -880,6 +893,10 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 // ErrStoredMediaPlacementUnavailable reports that the tenant's serving policy
 // permits none of the destinations holding or able to fetch this artifact. It is
 // a policy refusal, not a missing artifact, and callers surface it as such.
+// ErrPlaybackFormatNotOffered reports that the content's nodes serve it, but
+// none in the requested format.
+var ErrPlaybackFormatNotOffered = errors.New("requested playback format is not offered for this content")
+
 var ErrStoredMediaPlacementUnavailable = errors.New("no permitted playback destination is available for stored media")
 
 // placeStoredMedia keeps storage affinity as the ranking and lets the
@@ -888,7 +905,11 @@ var ErrStoredMediaPlacementUnavailable = errors.New("no permitted playback desti
 // that excludes a cluster is never redirected there even when the bytes are
 // warm on it. A permitted destination absent from local inventory is prepared
 // globally. Final admission re-checks the connection that actually arrives.
-func placeStoredMedia(ctx context.Context, deps *PlaybackDependencies, tenantID, internalName, playbackID, artifactHash string, nodes []state.ArtifactNodeInfo) ([]state.ArtifactNodeInfo, *sharedpb.ViewerEndpoint, error) {
+//
+// requested is the format the viewer asked for, "" for any; placement then
+// requires a node that serves it, and a prepared destination binds to it.
+// tracks are the artifact's known tracks for playability.
+func placeStoredMedia(ctx context.Context, deps *PlaybackDependencies, tenantID, internalName, playbackID, artifactHash string, nodes []state.ArtifactNodeInfo, requested mist.FormatID, tracks []mist.PlaybackTrack) ([]state.ArtifactNodeInfo, *sharedpb.ViewerEndpoint, error) {
 	if deps == nil {
 		return nodes, nil, nil
 	}
@@ -898,12 +919,9 @@ func placeStoredMedia(ctx context.Context, deps *PlaybackDependencies, tenantID,
 		}
 		return nodes, nil, nil
 	}
-	protocol := "hls"
-	if deps.Protocol != "" {
-		protocol = mist.PlaybackProtocol(deps.Protocol)
-		if protocol == "" {
-			return nil, nil, ErrInvalidViewerProtocol
-		}
+	protocol := mist.AutoPlaybackProtocol
+	if requested != "" {
+		protocol = playbackformat.WireProtocol(requested)
 	}
 	request := ViewerPlacementRequest{
 		TenantID: tenantID, ArtifactHash: artifactHash, InternalName: mist.ExtractInternalName(internalName),
@@ -929,14 +947,12 @@ func placeStoredMedia(ctx context.Context, deps *PlaybackDependencies, tenantID,
 		if deps.StoredMediaPreparer == nil {
 			return nil, nil, fmt.Errorf("%w: storage candidates and policy destinations do not intersect", ErrStoredMediaPlacementUnavailable)
 		}
-		prepared, attemptID, err := resolvePreparedViewerEndpoint(ctx, deps.StoredMediaPreparer, request, permission.ObjectID, "")
+		request.Protocol = string(requested)
+		prepared, attemptID, err := resolvePreparedViewerEndpoint(ctx, deps.StoredMediaPreparer, request, permission.ObjectID, "", tracks, false)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: %w", ErrStoredMediaPlacementUnavailable, err)
 		}
 		AppendEndpointViewerSession(prepared.Primary, attemptID)
-		for name, output := range prepared.Primary.Outputs {
-			output.Capabilities = BuildOutputCapabilities(name, false)
-		}
 		return nil, prepared.Primary, nil
 	}
 	return permitted, nil, nil
@@ -1002,33 +1018,37 @@ func artifactGeoDistance(viewerLat, viewerLon float64, node state.ArtifactNodeIn
 	return CalculateGeoDistance(viewerLat, viewerLon, node.GeoLatitude, node.GeoLongitude)
 }
 
-func selectPrimaryArtifactOutput(outputs map[string]any, baseURL, playbackID, format string) (string, string) {
-	if outputs == nil {
-		return "", ""
+// selectPrimaryArtifactFormat picks the primary among a node's advertised
+// outputs for stored media. A requested format is the primary or the node
+// does not serve the request. Otherwise the artifact's stored format (as a
+// registry name: m3u8, mp4, mkv, ...) comes first, then the auto formats,
+// and Mist's HTML page last.
+func selectPrimaryArtifactFormat(outputs map[string]*sharedpb.OutputEndpoint, requested mist.FormatID, storedFormat string) (mist.FormatID, bool) {
+	if requested != "" {
+		return requested, outputs[playbackformat.OutputKey(requested)] != nil
 	}
-	for _, key := range preferredArtifactOutputKeys(format) {
-		raw, ok := outputs[key]
-		if !ok {
-			continue
-		}
-		if u := ResolveTemplateURL(raw, baseURL, playbackID); u != "" {
-			return strings.ToLower(key), u
-		}
+	if stored, ok := mist.ParseFormat(storedFormat); ok && outputs[playbackformat.OutputKey(stored)] != nil {
+		return stored, true
 	}
-	return "", ""
+	if auto, ok := playbackformat.AutoPrimary(outputs); ok {
+		return auto, true
+	}
+	return mist.FormatMistHTML, outputs[playbackformat.OutputKey(mist.FormatMistHTML)] != nil
 }
 
-func preferredArtifactOutputKeys(format string) []string {
-	switch strings.ToLower(strings.TrimSpace(format)) {
-	case "m3u8":
-		return []string{"HLS", "DASH", "CMAF", "HDS"}
-	case "mp4":
-		return []string{"HTTP", "MP4", "HLS", "DASH", "CMAF"}
-	case "webm":
-		return []string{"HTTP", "WEBM", "HLS", "DASH", "CMAF"}
-	default:
-		return []string{"HTTP", "HLS", "DASH", "CMAF"}
+// artifactPlaybackTracks reads an artifact's stored track summary for
+// playability; nil (unknown) when it is absent, unreadable or empty.
+func artifactPlaybackTracks(summary string) []mist.PlaybackTrack {
+	if summary == "" {
+		return nil
 	}
+	tracks, err := commodoreclient.UnmarshalMediaTracks([]byte(summary))
+	if err != nil {
+		return nil
+	}
+	return playbackformat.Tracks(tracks, func(track *commodorepb.MediaTrack) (string, string) {
+		return track.GetCodec(), track.GetType()
+	})
 }
 
 // resolveThumbnailChandlerBase picks the Chandler base URL that serves a thumbnail whose serving cell is servingClusterID.
@@ -1199,56 +1219,6 @@ func EnsureTrailingSlash(s string) string {
 	return s
 }
 
-func canonicalMistOutputBaseURL(baseURL string, rawOutputs map[string]any, streamName string) string {
-	base := strings.TrimSpace(baseURL)
-	if isValidMistOutputBaseURL(base) {
-		return EnsureTrailingSlash(base)
-	}
-	if raw, ok := findOutputRaw(rawOutputs, "HTTP"); ok {
-		if derived := baseFromResolvedMistOutput(ResolveTemplateURL(raw, "", streamName)); derived != "" {
-			return derived
-		}
-	}
-	return EnsureTrailingSlash(base)
-}
-
-func isValidMistOutputBaseURL(raw string) bool {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return false
-	}
-	host := strings.ToLower(u.Hostname())
-	return host != "" && host != "http" && host != "https"
-}
-
-func baseFromResolvedMistOutput(raw string) string {
-	resolved := strings.TrimSpace(strings.Trim(raw, "[]\""))
-	if resolved == "" {
-		return ""
-	}
-	if strings.HasPrefix(resolved, "//") {
-		resolved = "https:" + resolved
-	}
-	u, err := url.Parse(resolved)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return ""
-	}
-	host := strings.ToLower(u.Hostname())
-	if host == "" || host == "http" || host == "https" {
-		return ""
-	}
-	u.RawQuery = ""
-	u.Fragment = ""
-	if !strings.HasSuffix(u.Path, "/") {
-		if idx := strings.LastIndex(u.Path, "/"); idx >= 0 {
-			u.Path = u.Path[:idx+1]
-		} else {
-			u.Path = "/"
-		}
-	}
-	return EnsureTrailingSlash(u.String())
-}
-
 // ExtractPublicHostFromOutputs extracts the public hostname:port from MistServer outputs.
 // MistServer outputs like HLS contain the actual public-facing host (e.g., "localhost:18090")
 // while WebRTC uses "HOST" placeholder. This function extracts the public host from outputs
@@ -1329,308 +1299,6 @@ func hostOnlyForMistTemplate(value string) string {
 		return strings.Trim(h, "[]")
 	}
 	return strings.Trim(host, "[]")
-}
-
-// ResolveTemplateURL replaces placeholders in Mist outputs ($ for stream name, HOST for hostname)
-func ResolveTemplateURL(raw any, baseURL, streamName string) string {
-	return ResolveTemplateURLWithHost(raw, baseURL, streamName, "")
-}
-
-func ResolveTemplateURLWithHost(raw any, baseURL, streamName string, hostOverride string) string {
-	var s string
-	switch v := raw.(type) {
-	case string:
-		s = v
-	case []any:
-		if len(v) > 0 {
-			if ss, ok := v[0].(string); ok {
-				s = ss
-			}
-		}
-	default:
-		return ""
-	}
-	if s == "" {
-		return ""
-	}
-	s = strings.ReplaceAll(s, "$", streamName)
-	if strings.Contains(s, "HOST") {
-		host := hostOnlyForMistTemplate(hostOverride)
-		if host == "" {
-			host = hostOnlyForMistTemplate(baseURL)
-		}
-		if host == "" {
-			return ""
-		}
-		s = strings.ReplaceAll(s, "HOST", host)
-	}
-	s = strings.Trim(s, "[]\"")
-	return s
-}
-
-func toWebSocketURL(rawURL string, secureDefault bool) string {
-	if rawURL == "" {
-		return ""
-	}
-	if strings.HasPrefix(rawURL, "ws://") || strings.HasPrefix(rawURL, "wss://") {
-		return rawURL
-	}
-	if strings.HasPrefix(rawURL, "//") {
-		if secureDefault {
-			return "wss:" + rawURL
-		}
-		return "ws:" + rawURL
-	}
-	if rest, ok := strings.CutPrefix(rawURL, "https://"); ok {
-		return "wss://" + rest
-	}
-	if rest, ok := strings.CutPrefix(rawURL, "http://"); ok {
-		return "ws://" + rest
-	}
-	return rawURL
-}
-
-func addResolvedOutput(outputs map[string]*sharedpb.OutputEndpoint, rawOutputs map[string]any, protocol string, base string, streamName string, isLive bool, keys ...string) bool {
-	raw, ok := findOutputRaw(rawOutputs, keys...)
-	if !ok {
-		return false
-	}
-	u := ResolveTemplateURL(raw, base, streamName)
-	if u == "" {
-		return false
-	}
-	outputs[protocol] = &sharedpb.OutputEndpoint{Protocol: protocol, Url: u, Capabilities: BuildOutputCapabilities(protocol, isLive)}
-	return true
-}
-
-func addWebSocketOutput(outputs map[string]*sharedpb.OutputEndpoint, rawOutputs map[string]any, protocol string, base string, streamName string, secureDefault bool, isLive bool, keys ...string) bool {
-	raw, ok := findOutputRaw(rawOutputs, keys...)
-	if !ok {
-		return false
-	}
-	u := ResolveTemplateURL(raw, base, streamName)
-	if u == "" {
-		return false
-	}
-	wsURL := toWebSocketURL(u, secureDefault)
-	if wsURL == "" {
-		return false
-	}
-	outputs[protocol] = &sharedpb.OutputEndpoint{Protocol: protocol, Url: wsURL, Capabilities: BuildOutputCapabilities(protocol, isLive)}
-	return true
-}
-
-func addDerivedOutput(outputs map[string]*sharedpb.OutputEndpoint, protocol string, base string, streamName string, isLive bool, path string) {
-	if _, exists := outputs[protocol]; exists {
-		return
-	}
-	outputs[protocol] = &sharedpb.OutputEndpoint{Protocol: protocol, Url: base + streamName + path, Capabilities: BuildOutputCapabilities(protocol, isLive)}
-}
-
-func addDerivedWebSocketOutput(outputs map[string]*sharedpb.OutputEndpoint, protocol string, base string, streamName string, secureDefault bool, isLive bool, path string) {
-	if _, exists := outputs[protocol]; exists {
-		return
-	}
-	wsBase := toWebSocketURL(base, secureDefault)
-	if wsBase == "" {
-		return
-	}
-	outputs[protocol] = &sharedpb.OutputEndpoint{Protocol: protocol, Url: wsBase + streamName + path, Capabilities: BuildOutputCapabilities(protocol, isLive)}
-}
-
-// BuildViewerEndpointFromOutputs selects the preferred browser-facing output
-// from a node's raw Mist outputs. Raw Mist names are display labels
-// ("HLS (TS)", "WebRTC with WebSocket signalling"); the returned Outputs map
-// uses FrameWorks' canonical protocol keys ("HLS", "MIST_WEBRTC", ...).
-func BuildViewerEndpointFromOutputs(nodeID string, nodeOutputs *NodeOutputs, streamName string, isLive bool) *sharedpb.ViewerEndpoint {
-	if nodeOutputs == nil || nodeOutputs.Outputs == nil {
-		return nil
-	}
-	baseURL := canonicalMistOutputBaseURL(nodeOutputs.BaseURL, nodeOutputs.Outputs, streamName)
-	publicHost := ExtractPublicHostFromOutputs(nodeOutputs.Outputs)
-	var protocol, endpointURL string
-	if webrtcURL, ok := findOutputRaw(nodeOutputs.Outputs, "WebRTC", "WebRTC with WebSocket signalling"); ok {
-		protocol = "webrtc"
-		endpointURL = ResolveTemplateURLWithHost(webrtcURL, baseURL, streamName, publicHost)
-	} else if hlsURL, ok := findOutputRaw(nodeOutputs.Outputs, "HLS", "HLS (TS)"); ok {
-		protocol = "hls"
-		endpointURL = ResolveTemplateURL(hlsURL, baseURL, streamName)
-	}
-	if endpointURL == "" {
-		return nil
-	}
-	return &sharedpb.ViewerEndpoint{
-		NodeId:   nodeID,
-		BaseUrl:  baseURL,
-		Protocol: protocol,
-		Url:      endpointURL,
-		Outputs:  BuildAdvertisedPlaybackOutputs(baseURL, nodeOutputs.Outputs, streamName, isLive),
-	}
-}
-
-// BuildOutputsMap constructs the per-protocol outputs for a node/stream
-func BuildOutputsMap(baseURL string, rawOutputs map[string]any, streamName string, isLive bool) map[string]*sharedpb.OutputEndpoint {
-	outputs := make(map[string]*sharedpb.OutputEndpoint)
-
-	base := canonicalMistOutputBaseURL(baseURL, rawOutputs, streamName)
-	html := base + streamName + ".html"
-	outputs["MIST_HTML"] = &sharedpb.OutputEndpoint{Protocol: "MIST_HTML", Url: html, Capabilities: BuildOutputCapabilities("MIST_HTML", isLive)}
-	outputs["PLAYER_JS"] = &sharedpb.OutputEndpoint{Protocol: "PLAYER_JS", Url: base + "player.js", Capabilities: BuildOutputCapabilities("PLAYER_JS", isLive)}
-
-	// Extract public host from HTTP outputs for HOST replacement in direct protocols
-	publicHost := ExtractPublicHostFromOutputs(rawOutputs)
-
-	// WHEP
-	addResolvedOutput(outputs, rawOutputs, "WHEP", base, streamName, isLive, "WHEP", "WebRTC with WHEP signalling")
-	if _, ok := outputs["WHEP"]; !ok {
-		if u := DeriveWHEPFromHTML(html); u != "" {
-			outputs["WHEP"] = &sharedpb.OutputEndpoint{Protocol: "WHEP", Url: u, Capabilities: BuildOutputCapabilities("WHEP", isLive)}
-		}
-	}
-
-	if raw, ok := findOutputRaw(rawOutputs, "WebRTC", "WebRTC with WebSocket signalling"); ok {
-		if u := ResolveTemplateURLWithHost(raw, base, streamName, publicHost); u != "" {
-			outputs["MIST_WEBRTC"] = &sharedpb.OutputEndpoint{Protocol: "MIST_WEBRTC", Url: u, Capabilities: BuildOutputCapabilities("MIST_WEBRTC", isLive)}
-		}
-	}
-	addResolvedOutput(outputs, rawOutputs, "HLS", base, streamName, isLive, "HLS", "HLS (TS)")
-	addResolvedOutput(outputs, rawOutputs, "DASH", base, streamName, isLive, "DASH")
-	addResolvedOutput(outputs, rawOutputs, "HLS_CMAF", base, streamName, isLive, "HLS (CMAF)", "CMAF")
-	addResolvedOutput(outputs, rawOutputs, "MP4", base, streamName, isLive, "MP4", "MP4 progressive")
-	addResolvedOutput(outputs, rawOutputs, "WEBM", base, streamName, isLive, "WEBM", "EBML", "MKV", "MKV progressive", "WebM progressive")
-	addResolvedOutput(outputs, rawOutputs, "AAC", base, streamName, isLive, "AAC", "AAC progressive")
-	addResolvedOutput(outputs, rawOutputs, "TS", base, streamName, isLive, "TS", "HTTPTS", "TS HTTP progressive")
-	addResolvedOutput(outputs, rawOutputs, "H264", base, streamName, isLive, "H264", "Annex B progressive")
-	if !isLive {
-		addResolvedOutput(outputs, rawOutputs, "HTTP", base, streamName, isLive, "HTTP")
-	}
-
-	secureDefault := strings.HasPrefix(strings.ToLower(base), "https://")
-	addWebSocketOutput(outputs, rawOutputs, "MEWS", base, streamName, secureDefault, isLive, "MP4 WebSocket", "MP4")
-	addWebSocketOutput(outputs, rawOutputs, "MEWS_WEBM", base, streamName, secureDefault, isLive, "WebM WebSocket", "WEBM", "MKV", "MKV progressive")
-	addWebSocketOutput(outputs, rawOutputs, "RAW_WS", base, streamName, secureDefault, isLive, "WSRaw", "WSRAW", "Raw WebSocket")
-	addWebSocketOutput(outputs, rawOutputs, "H264_WS", base, streamName, secureDefault, isLive, "Annex B WebSocket", "H264")
-	addWebSocketOutput(outputs, rawOutputs, "JSON_WS", base, streamName, secureDefault, isLive, "JSON WebSocket")
-
-	if isLive {
-		addDerivedWebSocketOutput(outputs, "RAW_WS", base, streamName, secureDefault, isLive, ".raw")
-		addDerivedWebSocketOutput(outputs, "MEWS", base, streamName, secureDefault, isLive, ".mp4")
-		addDerivedWebSocketOutput(outputs, "H264_WS", base, streamName, secureDefault, isLive, ".h264")
-	}
-	addDerivedOutput(outputs, "MP4", base, streamName, isLive, ".mp4")
-	addDerivedOutput(outputs, "HLS", base, "hls/"+streamName, isLive, "/index.m3u8")
-
-	directProtocols := []struct {
-		protocol string
-		keys     []string
-	}{
-		{protocol: "RTMP", keys: []string{"RTMP"}},
-		{protocol: "RTSP", keys: []string{"RTSP"}},
-		{protocol: "SRT", keys: []string{"SRT", "TSSRT"}},
-		{protocol: "DTSC", keys: []string{"DTSC"}},
-	}
-	for _, direct := range directProtocols {
-		raw, ok := findOutputRaw(rawOutputs, direct.keys...)
-		if !ok {
-			continue
-		}
-		if u := ResolveTemplateURLWithHost(raw, base, streamName, publicHost); u != "" {
-			outputs[direct.protocol] = &sharedpb.OutputEndpoint{Protocol: direct.protocol, Url: u, Capabilities: BuildOutputCapabilities(direct.protocol, isLive)}
-		}
-	}
-
-	return outputs
-}
-
-// BuildAdvertisedPlaybackOutputs resolves the selected node's complete public
-// playback catalog from its fresh Mist output advertisement. It does not derive
-// unreported listeners from a hostname; placement returns only capabilities the
-// media server declared.
-func BuildAdvertisedPlaybackOutputs(baseURL string, rawOutputs map[string]any, streamName string, isLive bool) map[string]*sharedpb.OutputEndpoint {
-	protocols := []struct {
-		name, mist string
-	}{
-		{"MIST_HTML", "mist_html"}, {"MIST_WEBRTC", "webrtc"}, {"WHEP", "whep"},
-		{"HLS", "hls"}, {"DASH", "dash"}, {"HLS_CMAF", "cmaf"},
-		{"MEWS", "wsmp4"}, {"MEWS_WEBM", "mews_webm"}, {"MP4", "mp4"}, {"WEBM", "webm"},
-		{"TS", "ts"}, {"AAC", "aac"}, {"H264", "h264"}, {"H264_WS", "h264_ws"},
-		{"RAW_WS", "raw_ws"}, {"JSON_WS", "json_ws"}, {"FLV", "flv"}, {"HDS", "hds"},
-		{"SMOOTHSTREAMING", "smoothstreaming"}, {"SDP", "sdp"},
-		{"RTMP", "rtmp"}, {"RTSP", "rtsp"}, {"SRT", "srt"}, {"DTSC", "dtsc"},
-	}
-	outputs := make(map[string]*sharedpb.OutputEndpoint, len(protocols))
-	for _, protocol := range protocols {
-		endpoint := mist.ResolvePlaybackURL(rawOutputs, baseURL, protocol.mist, streamName)
-		if endpoint == "" {
-			continue
-		}
-		outputs[protocol.name] = &sharedpb.OutputEndpoint{Protocol: protocol.name, Url: endpoint, Capabilities: BuildOutputCapabilities(protocol.name, isLive)}
-	}
-	if endpoint := mist.ResolveNativeMatroskaPlaybackURL(rawOutputs, baseURL, streamName); endpoint != "" {
-		outputs["MKV"] = &sharedpb.OutputEndpoint{Protocol: "MKV", Url: endpoint, Capabilities: BuildOutputCapabilities("MKV", isLive)}
-	}
-	if html := outputs["MIST_HTML"]; html != nil {
-		// player.js belongs to the observed HTTP listener, not a media format.
-		if page, err := url.Parse(html.Url); err == nil {
-			outputs["PLAYER_JS"] = &sharedpb.OutputEndpoint{
-				Protocol: "PLAYER_JS", Url: page.ResolveReference(&url.URL{Path: "player.js"}).String(),
-				Capabilities: BuildOutputCapabilities("PLAYER_JS", isLive),
-			}
-		}
-	}
-	return outputs
-}
-
-// BuildOutputCapabilities returns default capabilities for a given protocol and content type
-func BuildOutputCapabilities(protocol string, isLive bool) *sharedpb.OutputCapability {
-	caps := &sharedpb.OutputCapability{
-		SupportsSeek:          !isLive,
-		SupportsQualitySwitch: true,
-		HasAudio:              true,
-		HasVideo:              true,
-	}
-	switch strings.ToUpper(protocol) {
-	case "WHEP":
-		caps.SupportsQualitySwitch = false
-		caps.SupportsSeek = false
-	case "MP4", "WEBM", "MKV":
-		caps.SupportsQualitySwitch = false
-		caps.SupportsSeek = true
-	case "AAC", "MP3", "FLAC", "WAV":
-		caps.SupportsQualitySwitch = false
-		caps.HasVideo = false
-	case "H264":
-		caps.SupportsQualitySwitch = false
-		caps.HasAudio = false
-	case "JSON", "JSON_WS":
-		caps.SupportsSeek = false
-		caps.SupportsQualitySwitch = false
-		caps.HasAudio = false
-		caps.HasVideo = false
-	}
-	return caps
-}
-
-// DeriveWHEPFromHTML derives a WHEP URL by replacing the trailing .../stream.html with .../webrtc/stream
-func DeriveWHEPFromHTML(htmlURL string) string {
-	u, err := url.Parse(htmlURL)
-	if err != nil {
-		return ""
-	}
-	path := strings.Trim(u.Path, "/")
-	parts := strings.Split(path, "/")
-	if len(parts) == 0 {
-		return ""
-	}
-	last := parts[len(parts)-1]
-	if !strings.HasSuffix(last, ".html") {
-		return ""
-	}
-	stream := strings.TrimSuffix(last, ".html")
-	base := parts[:len(parts)-1]
-	base = append(base, "webrtc", stream)
-	u.Path = "/" + strings.Join(base, "/")
-	return u.String()
 }
 
 // CalculateGeoDistance calculates distance in km between two lat/lon points using Haversine formula

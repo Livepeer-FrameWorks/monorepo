@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"frameworks/api_balancing/internal/balancer"
+	"frameworks/api_balancing/internal/playbackformat"
 	"frameworks/api_balancing/internal/state"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -33,10 +35,10 @@ func preparedViewer(t *testing.T, request ViewerPlacementRequest) balancer.Place
 	rawOutputs := map[string]any{
 		"HTTP": "http://HOST:18080/$.html", "WebRTC": "http://HOST:18080/webrtc/$", "WHEP": "http://HOST:18080/whep/$",
 		"HLS": "http://HOST:18080/hls/$/index.m3u8", "DASH": "http://HOST:18080/dash/$/index.mpd", "HLS (CMAF)": "http://HOST:18080/cmaf/$/index.m3u8",
-		"MP4": "http://HOST:18080/$.mp4", "MKV": "http://HOST:18080/$.mkv", "WSRaw": "ws://HOST:18080/$.raw",
+		"MP4": "http://HOST:18080/$.mp4", "EBML": "http://HOST:18080/$.webm", "frameworks:native-matroska": "http://HOST:18080/$.mkv", "WSRaw": "ws://HOST:18080/$.raw",
 		"SmoothStreaming": "http://HOST:18080/smooth/$/Manifest",
 	}
-	endpoint := mist.ResolvePlaybackURL(rawOutputs, baseURL, request.Protocol, request.PlaybackID)
+	endpoint := playbackformat.Resolve(mist.LegacyPlaybackFormatCatalog(rawOutputs), baseURL, request.Protocol, request.PlaybackID)
 	if endpoint == "" {
 		t.Fatalf("fixture does not advertise %q", request.Protocol)
 	}
@@ -50,7 +52,14 @@ func preparedViewer(t *testing.T, request ViewerPlacementRequest) balancer.Place
 }
 
 func TestPreparedViewerNormalizesFormatWithoutPreparingAnotherProtocol(t *testing.T) {
-	for requested, canonical := range map[string]string{"WHEP": "whep", "wswebrtc": "webrtc", "mews": "wsmp4", "raw_ws": "raw_ws", "hss": "smoothstreaming", "hls_cmaf": "cmaf", "mkv": "mkv"} {
+	// requested name → placement wire protocol, endpoint protocol (the output key), URL suffix.
+	type want struct{ wire, protocol, suffix string }
+	for requested, expected := range map[string]want{
+		"WHEP": {"whep", "whep", "/whep/public"}, "wswebrtc": {"webrtc", "mist_webrtc", "/webrtc/public"}, "mews": {"wsmp4", "mews", "/public.mp4"},
+		"raw_ws": {"raw_ws", "raw_ws", "/public.raw"}, "hss": {"smoothstreaming", "smoothstreaming", "/Manifest"},
+		"hls_cmaf": {"cmaf", "hls_cmaf", "/cmaf/public/index.m3u8"}, "mkv": {"mkv", "mkv", "/public.mkv"},
+	} {
+		canonical := expected.wire
 		calls := 0
 		response, err := ResolvePreparedLiveViewerEndpoint(t.Context(), viewerPreparerFunc(func(_ context.Context, req ViewerPlacementRequest) (balancer.PlacementPreparationResult, error) {
 			calls++
@@ -59,16 +68,17 @@ func TestPreparedViewerNormalizesFormatWithoutPreparingAnotherProtocol(t *testin
 			}
 			return preparedViewer(t, req), nil
 		}), ViewerPlacementRequest{TenantID: "tenant", StreamID: "stream", InternalName: "internal", PlaybackID: "public", Protocol: requested}, "")
-		if err != nil || calls != 1 || response.GetPrimary().GetProtocol() != canonical {
+		if err != nil || calls != 1 || response.GetPrimary().GetProtocol() != expected.protocol {
 			t.Fatalf("format %s: %v, %v, calls=%d", requested, response, err, calls)
+		}
+		if !strings.HasSuffix(response.GetPrimary().GetUrl(), expected.suffix) && !strings.Contains(response.GetPrimary().GetUrl(), expected.suffix+"?") {
+			t.Errorf("format %s primary %s is not its own format", requested, response.GetPrimary().GetUrl())
 		}
 		if len(response.Primary.Outputs) < 6 {
 			t.Errorf("format %s reduced Mist's output catalog: %v", canonical, response.Primary.Outputs)
 		}
-		for protocol, key := range map[string]string{"webrtc": "MIST_WEBRTC", "wsmp4": "MEWS", "cmaf": "HLS_CMAF", "mkv": "WEBM"} {
-			if canonical == protocol && response.Primary.Outputs[key] == nil {
-				t.Errorf("format %s lost player output key %s", canonical, key)
-			}
+		if response.Primary.Outputs[strings.ToUpper(expected.protocol)] == nil {
+			t.Errorf("format %s lost player output key %s", canonical, strings.ToUpper(expected.protocol))
 		}
 	}
 }
@@ -88,7 +98,7 @@ func TestPreparedViewerSelectsNodeOnceAndReturnsFullMistCatalog(t *testing.T) {
 		attemptID = prepared.AttemptID
 		return prepared, nil
 	}), ViewerPlacementRequest{TenantID: "tenant", StreamID: "stream", InternalName: "live+internal", PlaybackID: "public"}, "")
-	if err != nil || response.Primary.Protocol != mist.AutoPlaybackProtocol || calls != 1 || len(response.Fallbacks) != 0 || len(response.Primary.Outputs) < 6 || response.Primary.ClusterId != "us" || response.Primary.BaseUrl != "https://edge.example/media" {
+	if err != nil || response.Primary.Protocol != "hls" || calls != 1 || len(response.Fallbacks) != 0 || len(response.Primary.Outputs) < 6 || response.Primary.ClusterId != "us" || response.Primary.BaseUrl != "https://edge.example/media" {
 		t.Fatalf("prepared viewer response: %v, %v, calls=%d", response, err, calls)
 	}
 	for _, protocol := range []string{"HLS", "DASH", "HLS_CMAF", "MIST_WEBRTC", "WHEP", "MP4", "WEBM", "RAW_WS"} {
@@ -221,7 +231,7 @@ func TestStoredMediaPlacementKeepsStorageOrderAndDropsRefusedDestinations(t *tes
 		{NodeID: "warm-b", ClusterID: "us"},
 	}
 	deps := &PlaybackDependencies{StoredMediaPlacement: storedMediaPermitterFunc(func(_ context.Context, req ViewerPlacementRequest) (ViewerPlacementPermission, error) {
-		if req.ArtifactHash != "hash-1" || req.StreamID != "" || req.InternalName != "internal" || req.PlaybackID != "public" || req.Protocol != "hls" {
+		if req.ArtifactHash != "hash-1" || req.StreamID != "" || req.InternalName != "internal" || req.PlaybackID != "public" || req.Protocol != mist.AutoPlaybackProtocol {
 			t.Fatalf("stored media placement lost its signed identity: %+v", req)
 		}
 		return ViewerPlacementPermission{ObjectID: "artifact:1", SourceGeneration: "artifact:digest", ExpiresAt: time.Now().Add(time.Minute),
@@ -239,7 +249,7 @@ func TestStoredMediaPlacementKeepsStorageOrderAndDropsRefusedDestinations(t *tes
 }
 
 func enforceStoredMediaPlacement(ctx context.Context, deps *PlaybackDependencies, tenantID, internalName, playbackID, artifactHash string, nodes []state.ArtifactNodeInfo) ([]state.ArtifactNodeInfo, error) {
-	permitted, _, err := placeStoredMedia(ctx, deps, tenantID, internalName, playbackID, artifactHash, nodes)
+	permitted, _, err := placeStoredMedia(ctx, deps, tenantID, internalName, playbackID, artifactHash, nodes, "", nil)
 	return permitted, err
 }
 
@@ -262,7 +272,7 @@ func TestStoredMediaPlacementPreparesPreferredCellWithoutLocalCopy(t *testing.T)
 				}),
 				StoredMediaPreparer: viewerPreparerFunc(func(_ context.Context, request ViewerPlacementRequest) (balancer.PlacementPreparationResult, error) {
 					calls++
-					wantProtocol := "hls"
+					wantProtocol := mist.AutoPlaybackProtocol
 					if scenario == "explicit mp4" {
 						wantProtocol = "mp4"
 					}
@@ -281,14 +291,15 @@ func TestStoredMediaPlacementPreparesPreferredCellWithoutLocalCopy(t *testing.T)
 					return prepared, nil
 				}),
 			}
+			var requested mist.FormatID
 			if scenario == "explicit mp4" {
-				deps.Protocol = "MP4"
+				requested = mist.FormatMP4
 			}
 			nodes := []state.ArtifactNodeInfo{{NodeID: "eu-edge", ClusterID: "eu"}}
 			if scenario == "no local nodes" {
 				nodes = nil
 			}
-			local, endpoint, err := placeStoredMedia(t.Context(), deps, "tenant", "vod+internal", "public", "hash", nodes)
+			local, endpoint, err := placeStoredMedia(t.Context(), deps, "tenant", "vod+internal", "public", "hash", nodes, requested, nil)
 			if scenario == "cold remote" || scenario == "no local nodes" || scenario == "explicit mp4" {
 				if err != nil || len(local) != 0 || endpoint.GetNodeId() != "us-edge" || endpoint.GetClusterId() != "us" || calls != 1 {
 					t.Fatalf("preferred remote serving failed: %+v %+v %v calls=%d", local, endpoint, err, calls)

@@ -969,7 +969,9 @@ type NodeOutputs struct {
 	BaseURL     string
 	OutputsJSON string         // Raw outputs JSON from MistServer
 	Outputs     map[string]any // Parsed outputs map
-	LastUpdate  time.Time
+	// PlaybackFormats is the node's playback format catalog.
+	PlaybackFormats mist.PlaybackFormatCatalog
+	LastUpdate      time.Time
 }
 
 // artifactDeletedHandler retires a node's placement after the node reports it removed the artifact's
@@ -5784,11 +5786,12 @@ func GetNodeOutputs(nodeID string) (*NodeOutputs, bool) {
 	ns := state.DefaultManager().GetNodeState(nodeID)
 	if ns != nil && (ns.Outputs != nil || ns.OutputsRaw != "") {
 		return &NodeOutputs{
-			NodeID:      nodeID,
-			BaseURL:     ns.BaseURL,
-			OutputsJSON: ns.OutputsRaw,
-			Outputs:     ns.Outputs,
-			LastUpdate:  ns.LastUpdate,
+			NodeID:          nodeID,
+			BaseURL:         ns.BaseURL,
+			OutputsJSON:     ns.OutputsRaw,
+			Outputs:         ns.Outputs,
+			PlaybackFormats: ns.NodePlaybackFormats(),
+			LastUpdate:      ns.LastUpdate,
 		}, true
 	}
 	if db != nil && nodeID != "" {
@@ -5802,11 +5805,13 @@ func GetNodeOutputs(nodeID string) (*NodeOutputs, bool) {
 				}
 			}
 			if len(outputs) > 0 {
+				formats, _ := state.PersistedPlaybackFormats(row.PlaybackFormatsJson, outputs)
 				return &NodeOutputs{
-					NodeID:      nodeID,
-					BaseURL:     baseURL,
-					OutputsJSON: outputsRaw,
-					Outputs:     outputs,
+					NodeID:          nodeID,
+					BaseURL:         baseURL,
+					OutputsJSON:     outputsRaw,
+					Outputs:         outputs,
+					PlaybackFormats: formats,
 				}, true
 			}
 		}

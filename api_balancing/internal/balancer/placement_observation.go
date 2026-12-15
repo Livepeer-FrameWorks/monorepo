@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_balancing/internal/playbackformat"
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
@@ -193,7 +194,7 @@ func observePlacementNodes(req PlacementObservationRequest, capacityOnly bool) (
 				// Validate the reported URL template, not existence of this probe name.
 				name = "placement-capacity-probe"
 			}
-			protocolAvailable = mist.ResolvePlaybackURL(node.Outputs, node.Host, req.Protocol, name) != ""
+			protocolAvailable = playbackformat.Resolve(node.NodePlaybackFormats(), node.Host, req.Protocol, name) != ""
 		}
 		unknownStream := capacityOnly && req.InternalName == "" && len(node.ConfigStreams) != 0
 		if detail := placementUnavailableDetail(node.IsActive, mode, validAddress, capable, protocolAvailable, unknownStream || placementStreamAllowed(node.ConfigStreams, req.InternalName)); detail != "" {

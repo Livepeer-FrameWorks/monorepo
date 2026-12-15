@@ -153,7 +153,7 @@ func TestResolveArtifactPlayback_ChapterPath(t *testing.T) {
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
-	sm.SetNodeInfo("cn1", "https://cn1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+	sm.SetNodeInfo("cn1", "https://cn1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 	sm.TouchNode("cn1", true)
 	sm.SetNodeArtifacts("cn1", []*ipcpb.StoredArtifact{{ClipHash: chapterHash32}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 
@@ -191,8 +191,8 @@ func TestResolveArtifactPlayback_ChapterPath(t *testing.T) {
 		WithArgs(chapterHash32, "vod", "t-chap").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-		}).AddRow("vod+"+chapterHash32, "ready", int64(30), int64(1234), nil, "mkv", "local", "pending", false, "deep-platform", ""))
+			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+		}).AddRow("vod+"+chapterHash32, "ready", int64(30), int64(1234), nil, "mkv", "local", "pending", false, "deep-platform", "", ""))
 
 	resp, err := ResolveArtifactPlayback(ctx, &PlaybackDependencies{DB: mockDB, LocalClusterID: "deep-platform", GeoLat: 52, GeoLon: 5}, "pb-chap")
 	if err != nil {
@@ -217,7 +217,7 @@ func TestResolveArtifactPlayback_ClipArm(t *testing.T) {
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
-	sm.SetNodeInfo("clipn", "https://clipn.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+	sm.SetNodeInfo("clipn", "https://clipn.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 	sm.TouchNode("clipn", true)
 	sm.SetNodeArtifacts("clipn", []*ipcpb.StoredArtifact{{ClipHash: "cliphash1"}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 
@@ -242,8 +242,8 @@ func TestResolveArtifactPlayback_ClipArm(t *testing.T) {
 		WithArgs("cliphash1", "clip", "tclip").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-		}).AddRow("live+source", "ready", int64(8), int64(2048), nil, "mp4", "local", "synced", false, "deep-platform", ""))
+			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+		}).AddRow("live+source", "ready", int64(8), int64(2048), nil, "mp4", "local", "synced", false, "deep-platform", "", ""))
 
 	resp, err := ResolveArtifactPlayback(ctx, &PlaybackDependencies{DB: mockDB, LocalClusterID: "deep-platform", GeoLat: 52, GeoLon: 5}, "clip-pb")
 	if err != nil {
@@ -274,7 +274,7 @@ func TestResolveArtifactPlayback_DvrArmIsLive(t *testing.T) {
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
-	sm.SetNodeInfo("dvrn", "https://dvrn.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+	sm.SetNodeInfo("dvrn", "https://dvrn.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 	sm.TouchNode("dvrn", true)
 	sm.SetNodeArtifacts("dvrn", []*ipcpb.StoredArtifact{{ClipHash: "dvrhash1"}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 
@@ -297,8 +297,8 @@ func TestResolveArtifactPlayback_DvrArmIsLive(t *testing.T) {
 		WithArgs("dvrhash1", "dvr", "tdvr").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-		}).AddRow("dvr+x", "recording", int64(0), int64(0), nil, "mp4", "local", "synced", false, "deep-platform", ""))
+			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+		}).AddRow("dvr+x", "recording", int64(0), int64(0), nil, "mp4", "local", "synced", false, "deep-platform", "", ""))
 
 	resp, err := ResolveArtifactPlayback(ctx, &PlaybackDependencies{DB: mockDB, LocalClusterID: "deep-platform", GeoLat: 52, GeoLon: 5}, "dvr-pb")
 	if err != nil {

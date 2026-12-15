@@ -11,6 +11,7 @@ import (
 
 	"frameworks/api_balancing/internal/balancer"
 	"frameworks/api_balancing/internal/control"
+	"frameworks/api_balancing/internal/playbackformat"
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
@@ -344,7 +345,7 @@ func (reader *LivePushPlacementPaths) publisherState(ctx context.Context, source
 					claim.present = true
 					claim.expiresAt = minPlacementExpiry(node.LastHeartbeat.Add(30*time.Second), stream.ObservedAt.Add(30*time.Second))
 					if freshPlacementEvidence(node.OutputsObservedAt, now) {
-						claim.dtscURL = mist.ResolvePlaybackURL(node.Outputs, node.Host, "dtsc", publisherRuntimeName(claim, sourceContext.internalName))
+						claim.dtscURL = playbackformat.ResolveFormat(node.NodePlaybackFormats(), node.Host, mist.FormatDTSC, publisherRuntimeName(claim, sourceContext.internalName))
 						if claim.dtscURL != "" {
 							claim.expiresAt = minPlacementExpiry(claim.expiresAt, node.OutputsObservedAt.Add(30*time.Second))
 						}

@@ -1262,7 +1262,8 @@ CREATE TABLE IF NOT EXISTS foghorn.node_outputs (
     -- ===== CACHED DATA =====
     outputs JSONB NOT NULL,     -- MistServer output configuration
     base_url VARCHAR(500),      -- Node base URL for routing
-    last_updated TIMESTAMP DEFAULT NOW()
+    last_updated TIMESTAMP DEFAULT NOW(),
+    playback_formats JSONB      -- Typed playback format catalog (protojson); NULL when the sidecar sends none
 );
 
 CREATE INDEX IF NOT EXISTS idx_foghorn_node_outputs_updated_range ON foghorn.node_outputs(last_updated ASC);

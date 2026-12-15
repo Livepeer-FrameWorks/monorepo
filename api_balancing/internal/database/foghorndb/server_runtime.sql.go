@@ -371,18 +371,21 @@ func (q *Queries) GetNodeComponentVersion(ctx context.Context, arg GetNodeCompon
 }
 
 const getPersistedNodeOutputs = `-- name: GetPersistedNodeOutputs :one
-SELECT COALESCE(base_url, '') AS base_url, COALESCE(outputs, '{}'::jsonb)::text AS outputs_json FROM foghorn.node_outputs WHERE node_id = $1
+SELECT COALESCE(base_url, '') AS base_url, COALESCE(outputs, '{}'::jsonb)::text AS outputs_json,
+       COALESCE(playback_formats::text, '')::text AS playback_formats_json
+FROM foghorn.node_outputs WHERE node_id = $1
 `
 
 type GetPersistedNodeOutputsRow struct {
-	BaseUrl     string `db:"base_url" json:"base_url"`
-	OutputsJson string `db:"outputs_json" json:"outputs_json"`
+	BaseUrl             string `db:"base_url" json:"base_url"`
+	OutputsJson         string `db:"outputs_json" json:"outputs_json"`
+	PlaybackFormatsJson string `db:"playback_formats_json" json:"playback_formats_json"`
 }
 
 func (q *Queries) GetPersistedNodeOutputs(ctx context.Context, nodeID string) (GetPersistedNodeOutputsRow, error) {
 	row := q.db.QueryRowContext(ctx, getPersistedNodeOutputs, nodeID)
 	var i GetPersistedNodeOutputsRow
-	err := row.Scan(&i.BaseUrl, &i.OutputsJson)
+	err := row.Scan(&i.BaseUrl, &i.OutputsJson, &i.PlaybackFormatsJson)
 	return i, err
 }
 

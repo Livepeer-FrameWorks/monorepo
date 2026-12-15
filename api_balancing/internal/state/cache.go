@@ -224,6 +224,8 @@ func keepNewerNodeObservations(incoming, local *NodeState) {
 		incoming.OutputsObservedAt = local.OutputsObservedAt
 		incoming.Outputs = local.Outputs
 		incoming.OutputsRaw = local.OutputsRaw
+		incoming.PlaybackFormats = local.PlaybackFormats
+		incoming.PlaybackFormatsJSON = local.PlaybackFormatsJSON
 	}
 	if local.MetricsObservedAt.After(incoming.MetricsObservedAt) {
 		incoming.MetricsObservedAt = local.MetricsObservedAt

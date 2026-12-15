@@ -86,6 +86,7 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
 -- name: ListAllNodes :many
 SELECT node_id, COALESCE(base_url, '')::text AS base_url,
        COALESCE(outputs, '{}'::jsonb) AS outputs,
+       COALESCE(playback_formats::text, '')::text AS playback_formats,
        COALESCE(last_updated, 'epoch'::timestamp) AS last_updated
 FROM foghorn.node_outputs;
 
@@ -97,11 +98,13 @@ SELECT node_id, mode, set_at, COALESCE(set_by, '')::text AS set_by, mode_version
 FROM foghorn.node_maintenance;
 
 -- name: UpsertNodeOutputs :exec
-INSERT INTO foghorn.node_outputs (node_id, base_url, outputs, last_updated)
-VALUES (sqlc.arg(node_id), NULLIF(sqlc.arg(base_url)::text, ''), COALESCE(sqlc.arg(outputs)::jsonb, '{}'::jsonb), NOW())
+INSERT INTO foghorn.node_outputs (node_id, base_url, outputs, playback_formats, last_updated)
+VALUES (sqlc.arg(node_id), NULLIF(sqlc.arg(base_url)::text, ''), COALESCE(sqlc.arg(outputs)::jsonb, '{}'::jsonb),
+        NULLIF(sqlc.arg(playback_formats)::text, '')::jsonb, NOW())
 ON CONFLICT (node_id) DO UPDATE SET
     base_url = NULLIF(EXCLUDED.base_url, ''),
     outputs = COALESCE(EXCLUDED.outputs, '{}'::jsonb),
+    playback_formats = EXCLUDED.playback_formats,
     last_updated = NOW();
 
 -- name: UpsertNodeLifecycles :exec

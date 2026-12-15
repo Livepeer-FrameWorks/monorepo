@@ -263,7 +263,7 @@ func (r *nodeRepositoryDB) ListAllNodes(ctx context.Context) ([]state.NodeRecord
 	}
 	out := make([]state.NodeRecord, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, state.NodeRecord{NodeID: row.NodeID, BaseURL: row.BaseUrl, OutputsJSON: string(row.Outputs), LastUpdated: row.LastUpdated.Time})
+		out = append(out, state.NodeRecord{NodeID: row.NodeID, BaseURL: row.BaseUrl, OutputsJSON: string(row.Outputs), PlaybackFormatsJSON: row.PlaybackFormats, LastUpdated: row.LastUpdated.Time})
 	}
 	return out, nil
 }
@@ -285,12 +285,12 @@ func (r *nodeRepositoryDB) ListNodeMaintenance(ctx context.Context) ([]state.Nod
 	return out, nil
 }
 
-func (r *nodeRepositoryDB) UpsertNodeOutputs(ctx context.Context, nodeID string, baseURL string, outputsJSON string) error {
+func (r *nodeRepositoryDB) UpsertNodeOutputs(ctx context.Context, nodeID string, baseURL string, outputsJSON string, playbackFormatsJSON string) error {
 	if db == nil {
 		return sql.ErrConnDone
 	}
 	return foghorndb.New(db).UpsertNodeOutputs(ctx, foghorndb.UpsertNodeOutputsParams{
-		NodeID: nodeID, BaseUrl: baseURL, Outputs: json.RawMessage(outputsJSON),
+		NodeID: nodeID, BaseUrl: baseURL, Outputs: json.RawMessage(outputsJSON), PlaybackFormats: playbackFormatsJSON,
 	})
 }
 

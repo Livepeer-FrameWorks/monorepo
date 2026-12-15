@@ -30,7 +30,7 @@ func TestResolveContent_ArtifactPlacementRouting(t *testing.T) {
 		sm := state.ResetDefaultManagerForTests()
 		t.Cleanup(sm.Shutdown)
 		lat, lon := 52.0, 5.0
-		sm.SetNodeInfo("warm1", "https://warm1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+		sm.SetNodeInfo("warm1", "https://warm1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 		sm.TouchNode("warm1", true)
 		// StoredArtifact.ClipHash carries the hash for any artifact type.
 		sm.SetNodeArtifacts("warm1", []*ipcpb.StoredArtifact{{ClipHash: "warmhash"}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})

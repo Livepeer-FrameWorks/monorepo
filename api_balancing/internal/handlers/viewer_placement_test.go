@@ -22,18 +22,6 @@ func (fn viewerPlacementFunc) PrepareViewer(ctx context.Context, req control.Vie
 	return fn(ctx, req)
 }
 
-func TestHTTPViewerPlacementProtocolPreservesExplicitFormat(t *testing.T) {
-	for raw, want := range map[string]string{"WHEP": "whep", "wswebrtc": "webrtc", "mews": "wsmp4", "m3u8": "hls", "mpd": "dash", "hss": "smoothstreaming", "ll-hls": "cmaf", "any": "", "all": "", "": ""} {
-		got, err := requestedViewerPlacementProtocol(raw)
-		if err != nil || got != want {
-			t.Errorf("protocol %q: %q, %v; want %q", raw, got, err, want)
-		}
-	}
-	if _, err := requestedViewerPlacementProtocol("unknown"); err == nil {
-		t.Fatal("unknown protocol became automatic negotiation")
-	}
-}
-
 func TestHTTPViewerUsesPreparedDestinationWithoutLegacyBalancer(t *testing.T) {
 	previous := viewerPlacementPreparer
 	t.Cleanup(func() { viewerPlacementPreparer = previous })

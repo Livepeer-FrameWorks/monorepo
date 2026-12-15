@@ -7,8 +7,9 @@ import (
 	"frameworks/api_balancing/internal/balancer"
 	"frameworks/api_balancing/internal/control"
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
+	"frameworks/api_balancing/internal/playbackformat"
 	"frameworks/api_balancing/internal/state"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	federationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
@@ -132,7 +133,7 @@ func (runtime *MediaServePreparationRuntime) Revalidate(ctx context.Context, req
 	if receipt.Response != nil {
 		outputsJSON, outputsErr := encodePlacementOutputs(observed.node.Outputs)
 		if outputsErr != nil || receipt.Response.GetReady() || receipt.Response.GetEndpoint() != observed.endpoint ||
-			receipt.Response.GetPublicBaseUrl() != observed.node.Host || receipt.Response.GetOutputsJson() != outputsJSON || receipt.Response.GetExpiresAt().AsTime().After(observed.expiresAt) {
+			receipt.Response.GetPublicBaseUrl() != observed.node.Host || receipt.Response.GetOutputsJson() != outputsJSON || !samePlacementFormats(receipt.Response.GetPlaybackFormats(), observed.node.NodePlaybackFormats()) || receipt.Response.GetExpiresAt().AsTime().After(observed.expiresAt) {
 			return status.Error(codes.FailedPrecondition, "prepared playback path changed")
 		}
 	}
@@ -208,7 +209,8 @@ func (runtime *MediaServePreparationRuntime) Reconcile(ctx context.Context, req 
 		TenantId: q.TenantId, ObjectId: q.ObjectId, SourceGeneration: q.SourceGeneration,
 		ClusterId: req.ClusterId, NodeId: req.NodeId, Protocol: q.Protocol,
 		PolicyRevision: q.PolicyRevision, ParentRevision: q.ParentRevision, PolicyDigest: q.PolicyDigest,
-		AttemptId: req.AttemptId, Endpoint: observed.endpoint, PublicBaseUrl: observed.node.Host, OutputsJson: outputsJSON, ExpiresAt: timestamppb.New(observed.expiresAt),
+		AttemptId: req.AttemptId, Endpoint: observed.endpoint, PublicBaseUrl: observed.node.Host, OutputsJson: outputsJSON,
+		PlaybackFormats: placementFormats(observed.node.NodePlaybackFormats()), ExpiresAt: timestamppb.New(observed.expiresAt),
 	}, nil
 }
 
@@ -279,7 +281,7 @@ func (runtime *MediaServePreparationRuntime) observe(ctx context.Context, req *p
 	if _, allowed := authority.Clusters[req.ClusterId]; !allowed {
 		return mediaPreparationState{}, status.Error(codes.FailedPrecondition, "selected destination is outside authority")
 	}
-	endpoint := mist.ResolvePlaybackURL(selected.Outputs, selected.Host, req.Query.Protocol, pair.Object.Authority.GetPlaybackId())
+	endpoint := playbackformat.Resolve(selected.NodePlaybackFormats(), selected.Host, req.Query.Protocol, pair.Object.Authority.GetPlaybackId())
 	if endpoint == "" {
 		return mediaPreparationState{}, status.Error(codes.FailedPrecondition, "selected playback endpoint is unavailable")
 	}

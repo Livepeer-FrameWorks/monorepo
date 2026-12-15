@@ -78,27 +78,6 @@ func TestEnsureTrailingSlash(t *testing.T) {
 
 // toWebSocketURL maps http(s)→ws(s), preserves existing ws(s), resolves
 // scheme-relative (//host) by the secureDefault, and passes through anything else.
-func TestToWebSocketURL(t *testing.T) {
-	cases := []struct {
-		raw    string
-		secure bool
-		want   string
-	}{
-		{"", true, ""},
-		{"ws://h/x", true, "ws://h/x"},
-		{"wss://h/x", true, "wss://h/x"},
-		{"//h/x", true, "wss://h/x"},
-		{"//h/x", false, "ws://h/x"},
-		{"https://h/x", true, "wss://h/x"},
-		{"http://h/x", false, "ws://h/x"},
-		{"ftp://h/x", true, "ftp://h/x"}, // unknown scheme passes through
-	}
-	for _, c := range cases {
-		if got := toWebSocketURL(c.raw, c.secure); got != c.want {
-			t.Errorf("toWebSocketURL(%q,%v) = %q, want %q", c.raw, c.secure, got, c.want)
-		}
-	}
-}
 
 // AppendViewerSessionParam stamps the playback session as Mist's session token (?tkn=...);
 // empty inputs are passed through unchanged.

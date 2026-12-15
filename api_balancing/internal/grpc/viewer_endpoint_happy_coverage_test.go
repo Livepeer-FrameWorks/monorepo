@@ -203,7 +203,7 @@ func seedLiveEdgeViewerHappy(t *testing.T, sm *state.StreamStateManager, nodeID,
 func seedStorageArtifactViewerHappy(t *testing.T, sm *state.StreamStateManager, nodeID, baseURL, clipHash string) {
 	t.Helper()
 	lat, lon := 52.0, 5.0
-	sm.SetNodeInfo(nodeID, baseURL, true, &lat, &lon, "loc-"+nodeID, "", map[string]any{"HLS": "/hls/$/index.m3u8"})
+	sm.SetNodeInfo(nodeID, baseURL, true, &lat, &lon, "loc-"+nodeID, "", map[string]any{"HLS": "http://HOST:8080/hls/$/index.m3u8"})
 	sm.UpdateNodeMetrics(nodeID, struct {
 		CPU                  float64
 		RAMMax               float64
@@ -304,8 +304,8 @@ func TestResolveViewerEndpoint_VodDispatchesToStorageNode(t *testing.T) {
 		WithArgs("vodhash1", "vod", "tenant-vod").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-		}).AddRow("art", "ready", int64(120), int64(1000), time.Now(), "mp4", "node", "synced", false, "viewer-happy-platform", ""))
+			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+		}).AddRow("art", "ready", int64(120), int64(1000), time.Now(), "mp4", "node", "synced", false, "viewer-happy-platform", "", ""))
 
 	startViewerHappyCommodoreFake(t, &commodoreViewerHappyFake{
 		artifactPlayback: func(_ context.Context, req *commodorepb.ResolveArtifactPlaybackIDRequest) (*commodorepb.ResolveArtifactPlaybackIDResponse, error) {
@@ -357,8 +357,8 @@ func TestResolveViewerEndpoint_ChapterDispatchesToVODStorageNode(t *testing.T) {
 		WithArgs("chapterhash1", "vod", "tenant-chapter").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-		}).AddRow("chapterhash1", "ready", int64(60), int64(500), time.Now(), "mkv", "node", "synced", false, "viewer-happy-platform", ""))
+			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+		}).AddRow("chapterhash1", "ready", int64(60), int64(500), time.Now(), "mkv", "node", "synced", false, "viewer-happy-platform", "", ""))
 
 	startViewerHappyCommodoreFake(t, &commodoreViewerHappyFake{
 		artifactPlayback: func(_ context.Context, req *commodorepb.ResolveArtifactPlaybackIDRequest) (*commodorepb.ResolveArtifactPlaybackIDResponse, error) {

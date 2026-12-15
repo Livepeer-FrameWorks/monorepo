@@ -430,15 +430,17 @@ func (q *Queries) ListAllNodeArtifacts(ctx context.Context) ([]ListAllNodeArtifa
 const listAllNodes = `-- name: ListAllNodes :many
 SELECT node_id, COALESCE(base_url, '')::text AS base_url,
        COALESCE(outputs, '{}'::jsonb) AS outputs,
+       COALESCE(playback_formats::text, '')::text AS playback_formats,
        COALESCE(last_updated, 'epoch'::timestamp) AS last_updated
 FROM foghorn.node_outputs
 `
 
 type ListAllNodesRow struct {
-	NodeID      string          `db:"node_id" json:"node_id"`
-	BaseUrl     string          `db:"base_url" json:"base_url"`
-	Outputs     json.RawMessage `db:"outputs" json:"outputs"`
-	LastUpdated sql.NullTime    `db:"last_updated" json:"last_updated"`
+	NodeID          string          `db:"node_id" json:"node_id"`
+	BaseUrl         string          `db:"base_url" json:"base_url"`
+	Outputs         json.RawMessage `db:"outputs" json:"outputs"`
+	PlaybackFormats string          `db:"playback_formats" json:"playback_formats"`
+	LastUpdated     sql.NullTime    `db:"last_updated" json:"last_updated"`
 }
 
 func (q *Queries) ListAllNodes(ctx context.Context) ([]ListAllNodesRow, error) {
@@ -454,6 +456,7 @@ func (q *Queries) ListAllNodes(ctx context.Context) ([]ListAllNodesRow, error) {
 			&i.NodeID,
 			&i.BaseUrl,
 			&i.Outputs,
+			&i.PlaybackFormats,
 			&i.LastUpdated,
 		); err != nil {
 			return nil, err
@@ -1399,22 +1402,30 @@ func (q *Queries) UpsertNodeMaintenance(ctx context.Context, arg UpsertNodeMaint
 }
 
 const upsertNodeOutputs = `-- name: UpsertNodeOutputs :exec
-INSERT INTO foghorn.node_outputs (node_id, base_url, outputs, last_updated)
-VALUES ($1, NULLIF($2::text, ''), COALESCE($3::jsonb, '{}'::jsonb), NOW())
+INSERT INTO foghorn.node_outputs (node_id, base_url, outputs, playback_formats, last_updated)
+VALUES ($1, NULLIF($2::text, ''), COALESCE($3::jsonb, '{}'::jsonb),
+        NULLIF($4::text, '')::jsonb, NOW())
 ON CONFLICT (node_id) DO UPDATE SET
     base_url = NULLIF(EXCLUDED.base_url, ''),
     outputs = COALESCE(EXCLUDED.outputs, '{}'::jsonb),
+    playback_formats = EXCLUDED.playback_formats,
     last_updated = NOW()
 `
 
 type UpsertNodeOutputsParams struct {
-	NodeID  string          `db:"node_id" json:"node_id"`
-	BaseUrl string          `db:"base_url" json:"base_url"`
-	Outputs json.RawMessage `db:"outputs" json:"outputs"`
+	NodeID          string          `db:"node_id" json:"node_id"`
+	BaseUrl         string          `db:"base_url" json:"base_url"`
+	Outputs         json.RawMessage `db:"outputs" json:"outputs"`
+	PlaybackFormats string          `db:"playback_formats" json:"playback_formats"`
 }
 
 func (q *Queries) UpsertNodeOutputs(ctx context.Context, arg UpsertNodeOutputsParams) error {
-	_, err := q.db.ExecContext(ctx, upsertNodeOutputs, arg.NodeID, arg.BaseUrl, arg.Outputs)
+	_, err := q.db.ExecContext(ctx, upsertNodeOutputs,
+		arg.NodeID,
+		arg.BaseUrl,
+		arg.Outputs,
+		arg.PlaybackFormats,
+	)
 	return err
 }
 

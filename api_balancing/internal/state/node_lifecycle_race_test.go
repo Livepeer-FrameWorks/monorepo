@@ -58,7 +58,7 @@ func (r *blockingDeleteNodeRepo) DeleteNodeOutputs(context.Context, string) erro
 	return nil
 }
 
-func (r *blockingDeleteNodeRepo) UpsertNodeOutputs(context.Context, string, string, string) error {
+func (r *blockingDeleteNodeRepo) UpsertNodeOutputs(context.Context, string, string, string, string) error {
 	r.mu.Lock()
 	r.operations = append(r.operations, "upsert")
 	r.mu.Unlock()

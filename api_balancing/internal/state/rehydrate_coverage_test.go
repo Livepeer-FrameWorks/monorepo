@@ -33,8 +33,8 @@ func (r *rehydrateNodeRepo) ListAllNodes(_ context.Context) ([]NodeRecord, error
 func (r *rehydrateNodeRepo) ListNodeMaintenance(_ context.Context) ([]NodeMaintenanceRecord, error) {
 	return r.maintenance, r.maintErr
 }
-func (r *rehydrateNodeRepo) UpsertNodeOutputs(_ context.Context, _, _, _ string) error { return nil }
-func (r *rehydrateNodeRepo) DeleteNodeOutputs(_ context.Context, _ string) error       { return nil }
+func (r *rehydrateNodeRepo) UpsertNodeOutputs(_ context.Context, _, _, _, _ string) error { return nil }
+func (r *rehydrateNodeRepo) DeleteNodeOutputs(_ context.Context, _ string) error          { return nil }
 func (r *rehydrateNodeRepo) UpsertNodeLifecycles(_ context.Context, _ []*ipcpb.NodeLifecycleUpdate) error {
 	return nil
 }

@@ -9,6 +9,7 @@ import (
 	"frameworks/api_balancing/internal/balancer"
 	"frameworks/api_balancing/internal/control"
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
+	"frameworks/api_balancing/internal/playbackformat"
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
@@ -296,7 +297,7 @@ func (reader *ConfiguredSourcePlacementPaths) liveSource(ctx context.Context, de
 			continue
 		}
 		candidate := &configuredSource{cellID: reader.CellID, clusterID: node.ClusterID, nodeID: node.NodeID,
-			dtscURL:   mist.ResolvePlaybackURL(node.Outputs, node.Host, "dtsc", descriptor.RuntimeName),
+			dtscURL:   playbackformat.ResolveFormat(node.NodePlaybackFormats(), node.Host, mist.FormatDTSC, descriptor.RuntimeName),
 			expiresAt: minPlacementExpiry(node.LastHeartbeat.Add(30*time.Second), stream.ObservedAt.Add(30*time.Second))}
 		candidate.expiresAt = minPlacementExpiry(candidate.expiresAt, node.OutputsObservedAt.Add(30*time.Second))
 		if candidate.dtscURL == "" || !validPlacementDTSC(candidate.dtscURL, descriptor.RuntimeName) {

@@ -22,6 +22,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
+	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	pkgredis "github.com/Livepeer-FrameWorks/monorepo/pkg/redis"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
@@ -451,12 +452,21 @@ type NodeState struct {
 	LocalWarmupCheck   *ipcpb.LocalWarmupCheck `json:"local_warmup_check,omitempty"`
 	LocalWarmupCheckAt time.Time               `json:"local_warmup_check_at"`
 	// MediaIndexRules is the index version the node's MistServer writes, by media format.
-	MediaIndexRules             map[string]int64             `json:"media_index_rules,omitempty"`
-	Latitude                    *float64                     `json:"latitude,omitempty"`
-	Longitude                   *float64                     `json:"longitude,omitempty"`
-	Location                    string                       `json:"location,omitempty"`
-	Outputs                     map[string]any               `json:"outputs,omitempty"`
-	OutputsRaw                  string                       `json:"outputs_raw,omitempty"`
+	MediaIndexRules map[string]int64 `json:"media_index_rules,omitempty"`
+	Latitude        *float64         `json:"latitude,omitempty"`
+	Longitude       *float64         `json:"longitude,omitempty"`
+	Location        string           `json:"location,omitempty"`
+	Outputs         map[string]any   `json:"outputs,omitempty"`
+	OutputsRaw      string           `json:"outputs_raw,omitempty"`
+	// PlaybackFormats is the catalog of formats the node serves, set with
+	// Outputs: its sidecar's typed catalog, else Outputs converted by the
+	// legacy adapter. An empty catalog serves nothing; nil was written by a
+	// replica without the field and means "convert Outputs". Replaced whole,
+	// never mutated.
+	PlaybackFormats mist.PlaybackFormatCatalog `json:"playback_formats"`
+	// PlaybackFormatsJSON is the sidecar's typed catalog as protojson, ""
+	// when the sidecar sent none; it is what node_outputs persists.
+	PlaybackFormatsJSON         string                       `json:"playback_formats_json,omitempty"`
 	CPU                         float64                      `json:"cpu,omitempty"`
 	RAMMax                      float64                      `json:"ram_max,omitempty"`
 	RAMCurrent                  float64                      `json:"ram_current,omitempty"`
@@ -1895,8 +1905,17 @@ func (sm *StreamStateManager) SetProbeVerified(nodeID string, verified bool) {
 	sm.persistNodeWriteThrough(nodeID, nodePayload)
 }
 
-// SetNodeInfo updates per-node info
+// SetNodeInfo updates per-node info for a node whose sidecar sends no typed
+// playback format catalog.
 func (sm *StreamStateManager) SetNodeInfo(nodeID, baseURL string, isHealthy bool, lat, lon *float64, location string, outputsRaw string, outputs map[string]any) {
+	sm.SetNodeInfoWithPlaybackFormats(nodeID, baseURL, isHealthy, lat, lon, location, outputsRaw, outputs, nil)
+}
+
+// SetNodeInfoWithPlaybackFormats updates per-node info. formats is the
+// sidecar's typed catalog, nil when it sent none; the node's catalog is
+// replaced whenever its outputs are.
+func (sm *StreamStateManager) SetNodeInfoWithPlaybackFormats(nodeID, baseURL string, isHealthy bool, lat, lon *float64, location string, outputsRaw string, outputs map[string]any, formats *commonpb.PlaybackFormatCatalog) {
+	formatsJSON := playbackFormatsJSON(formats)
 	sm.mu.Lock()
 	delete(sm.evictedNodes, nodeID)
 	n := sm.nodes[nodeID]
@@ -1920,16 +1939,23 @@ func (sm *StreamStateManager) SetNodeInfo(nodeID, baseURL string, isHealthy bool
 	n.Location = location
 
 	// Handle outputs parsing
+	outputsUpdated := false
 	if outputs != nil {
 		n.Outputs = cloneJSONMap(outputs)
 		n.OutputsObservedAt = time.Now()
+		outputsUpdated = true
 	} else if outputsRaw != "" {
 		// Try to parse raw JSON if map not provided (e.g. rehydration)
 		var parsed map[string]any
 		if err := json.Unmarshal([]byte(outputsRaw), &parsed); err == nil {
 			n.Outputs = parsed
 			n.OutputsObservedAt = time.Now()
+			outputsUpdated = true
 		}
+	}
+	if outputsUpdated || formats != nil {
+		n.PlaybackFormats = mist.NodePlaybackFormats(formats, n.Outputs)
+		n.PlaybackFormatsJSON = formatsJSON
 	}
 
 	if outputsRaw != "" {
@@ -1982,6 +2008,7 @@ func (sm *StreamStateManager) mergeRehydratedNode(record NodeRecord) {
 		if err := json.Unmarshal([]byte(record.OutputsJSON), &outputs); err == nil {
 			n.Outputs = outputs
 			n.OutputsRaw = record.OutputsJSON
+			n.PlaybackFormats, n.PlaybackFormatsJSON = PersistedPlaybackFormats(record.PlaybackFormatsJSON, outputs)
 			// Repository data carries no authenticated listener observation time.
 			n.OutputsObservedAt = time.Time{}
 		}
@@ -3351,14 +3378,17 @@ type EnhancedBalancerNodeSnapshot struct {
 	OperationalMode   NodeOperationalMode `json:"operational_mode"`
 
 	// Performance-critical fields
-	BinHost                    [16]byte       `json:"-"` // Binary IP for fast comparison
-	Port                       int            `json:"port"`
-	DTSCPort                   int            `json:"dtsc_port"`
-	Tags                       []string       `json:"tags"`
-	ConfigStreams              []string       `json:"config_streams"`
-	Outputs                    map[string]any `json:"outputs,omitempty"`
-	AddBandwidth               uint64         `json:"add_bandwidth"`
-	IngressReservedBytesPerSec uint64         `json:"ingress_reserved_bytes_per_sec"`
+	BinHost       [16]byte       `json:"-"` // Binary IP for fast comparison
+	Port          int            `json:"port"`
+	DTSCPort      int            `json:"dtsc_port"`
+	Tags          []string       `json:"tags"`
+	ConfigStreams []string       `json:"config_streams"`
+	Outputs       map[string]any `json:"outputs,omitempty"`
+	// PlaybackFormats is the node's catalog (NodeState.NodePlaybackFormats);
+	// shared with the node, never mutated.
+	PlaybackFormats            mist.PlaybackFormatCatalog `json:"playback_formats,omitempty"`
+	AddBandwidth               uint64                     `json:"add_bandwidth"`
+	IngressReservedBytesPerSec uint64                     `json:"ingress_reserved_bytes_per_sec"`
 
 	// Virtual Viewer Tracking
 	PendingRedirects    int    `json:"pending_redirects"`      // Redirects awaiting USER_NEW confirmation
@@ -3529,6 +3559,7 @@ func (sm *StreamStateManager) getBalancerSnapshotInternal(includeStale, includeU
 			Tags:                       append([]string(nil), n.Tags...),
 			ConfigStreams:              append([]string(nil), n.ConfigStreams...),
 			Outputs:                    cloneJSONMap(n.Outputs),
+			PlaybackFormats:            n.NodePlaybackFormats(),
 			AddBandwidth:               n.AddBandwidth,
 			IngressReservedBytesPerSec: n.IngressReservedBytesPerSec,
 
@@ -4240,7 +4271,7 @@ func (sm *StreamStateManager) ApplyNodeLifecycle(ctx context.Context, update *ip
 	sm.SetNodeMistPackageProof(update.GetNodeId(), update.GetMistPackageProof())
 	sm.SetNodeLocalWarmupCheck(update.GetNodeId(), update.GetLocalWarmupCheck())
 	sm.TouchNode(update.GetNodeId(), healthy)
-	sm.SetNodeInfo(update.GetNodeId(), update.GetBaseUrl(), healthy, latPtr, lonPtr, update.GetLocation(), update.GetOutputsJson(), nil)
+	sm.SetNodeInfoWithPlaybackFormats(update.GetNodeId(), update.GetBaseUrl(), healthy, latPtr, lonPtr, update.GetLocation(), update.GetOutputsJson(), nil, update.GetPlaybackFormats())
 	sm.SetNodeRuntimeInfo(update.GetNodeId(), update.GetDeployMode(), update.GetOs(), update.GetArch(), update.GetOnnxProfile())
 	sm.SetNodeProvisionedConfig(update.GetNodeId(), update.GetProvisionedConfig())
 	sm.SetNodeHostFacts(update.GetNodeId(), update.GetHostFacts())
@@ -4293,7 +4324,7 @@ func (sm *StreamStateManager) ApplyNodeLifecycle(ctx context.Context, update *ip
 			_, evicted := sm.evictedNodes[update.GetNodeId()]
 			sm.mu.RUnlock()
 			if !evicted {
-				if err := sm.nodeRepo.UpsertNodeOutputs(ctx, update.GetNodeId(), update.GetBaseUrl(), update.GetOutputsJson()); err != nil && stateLogger != nil {
+				if err := sm.nodeRepo.UpsertNodeOutputs(ctx, update.GetNodeId(), update.GetBaseUrl(), update.GetOutputsJson(), playbackFormatsJSON(update.GetPlaybackFormats())); err != nil && stateLogger != nil {
 					stateLogger.WithError(err).WithField("node_id", update.GetNodeId()).Warn("Failed to persist node outputs")
 				}
 			}
@@ -4572,7 +4603,10 @@ type NodeRecord struct {
 	NodeID      string
 	BaseURL     string
 	OutputsJSON string
-	LastUpdated time.Time
+	// PlaybackFormatsJSON is the node's typed playback format catalog as
+	// protojson, "" when its sidecar sent none.
+	PlaybackFormatsJSON string
+	LastUpdated         time.Time
 }
 
 type NodeMaintenanceRecord struct {
@@ -4603,7 +4637,9 @@ type NodeRepository interface {
 	ListAllNodes(ctx context.Context) ([]NodeRecord, error)
 	ListNodeMaintenance(ctx context.Context) ([]NodeMaintenanceRecord, error)
 	DeleteNodeOutputs(ctx context.Context, nodeID string) error
-	UpsertNodeOutputs(ctx context.Context, nodeID string, baseURL string, outputsJSON string) error
+	// UpsertNodeOutputs saves a node's outputs and its typed playback format
+	// catalog; an empty playbackFormatsJSON stores none.
+	UpsertNodeOutputs(ctx context.Context, nodeID string, baseURL string, outputsJSON string, playbackFormatsJSON string) error
 	UpsertNodeLifecycles(ctx context.Context, updates []*ipcpb.NodeLifecycleUpdate) error
 	UpsertNodeComponents(ctx context.Context, updates []*ipcpb.NodeLifecycleUpdate) error
 	// UpsertNodeMaintenance saves a mode over any other and returns its version.

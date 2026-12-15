@@ -1,41 +1,23 @@
 package handlers
 
 import (
-	"net/url"
-	"strings"
+	"frameworks/api_balancing/internal/playbackformat"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
 
-// A prepared primary URL can replace a catalog entry only for its own format.
-// Otherwise a missing MP4 output could redirect to HLS or an HTML player page.
-func resolvedViewerProtocolURL(endpoint *sharedpb.ViewerEndpoint, protocol string) string {
-	if endpoint == nil {
+// resolvedViewerProtocolURL is the URL a /play request for one format
+// redirects to: that format's advertised output, else the primary when it is
+// that format. It never substitutes another format, so "" means 404.
+func resolvedViewerProtocolURL(endpoint *sharedpb.ViewerEndpoint, format mist.FormatID) string {
+	if endpoint == nil || format == "" {
 		return ""
 	}
-	// Placement admits MKV through the EBML listener, whose URL is WebM, so only
-	// the catalog's native Matroska output can answer an explicit MKV request.
-	if protocol == "mkv" || protocol == "matroska" {
-		raw := endpoint.GetOutputs()["MKV"].GetUrl()
-		u, err := url.Parse(raw)
-		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || !strings.HasSuffix(u.Path, ".mkv") {
-			return ""
-		}
-		return raw
+	if output := endpoint.GetOutputs()[playbackformat.OutputKey(format)]; output.GetUrl() != "" {
+		return output.GetUrl()
 	}
-	if raw := findProtocolURL(endpoint.Outputs, protocol); raw != "" {
-		return raw
-	}
-	requested := mist.PlaybackProtocol(protocol)
-	if requested != "" {
-		for name, output := range endpoint.Outputs {
-			if output != nil && mist.PlaybackProtocol(name) == requested {
-				return output.GetUrl()
-			}
-		}
-	}
-	if strings.EqualFold(endpoint.GetProtocol(), protocol) || requested != "" && mist.PlaybackProtocol(endpoint.GetProtocol()) == requested {
+	if primary, ok := playbackformat.FormatForOutputKey(endpoint.GetProtocol()); ok && primary == format {
 		return endpoint.GetUrl()
 	}
 	return ""

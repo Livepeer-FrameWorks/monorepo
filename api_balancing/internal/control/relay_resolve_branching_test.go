@@ -426,7 +426,7 @@ func TestFillFileArtifactResolveCrossClusterPeerRelayNeverAddressesRequester(t *
 					"pending", "demo-media", "", "t1", "vod", "", false))
 			mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "edge-node-1").WillReturnError(sql.ErrNoRows)
 			mock.ExpectQuery(`FROM foghorn.node_outputs`).WithArgs("edge-node-1").
-				WillReturnRows(sqlmock.NewRows([]string{"base_url", "outputs_json"}).AddRow(tc.baseURL, "{}"))
+				WillReturnRows(sqlmock.NewRows([]string{"base_url", "outputs_json", "playback_formats_json"}).AddRow(tc.baseURL, "{}", ""))
 			mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("edge-node-1").WillReturnError(sql.ErrNoRows)
 
 			resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}

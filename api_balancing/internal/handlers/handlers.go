@@ -23,6 +23,7 @@ import (
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/federation"
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
+	"frameworks/api_balancing/internal/playbackformat"
 	"frameworks/api_balancing/internal/state"
 	"frameworks/api_balancing/internal/triggers"
 
@@ -2375,6 +2376,10 @@ func respondViewerResolveFailure(c *gin.Context, fields logging.Fields, contentT
 		respondPlaybackError(c, http.StatusServiceUnavailable, "PLAYBACK_PLACEMENT_UNAVAILABLE", "No permitted playback destination is available; retry safely", nil)
 		return
 	}
+	if errors.Is(err, control.ErrPlaybackFormatNotOffered) {
+		respondPlaybackError(c, http.StatusNotFound, "PROTOCOL_NOT_AVAILABLE", "The requested format is not available for this content", nil)
+		return
+	}
 	if contentType == "live" || errors.Is(err, control.ErrStoredMediaPlacementUnavailable) || errors.Is(err, balancer.ErrPlacementUnavailable) {
 		c.Header("Retry-After", "1")
 		respondPlaybackError(c, http.StatusServiceUnavailable, "PLAYBACK_PLACEMENT_UNAVAILABLE", "No permitted playback destination is available; retry safely", nil)
@@ -2563,25 +2568,21 @@ func HandleGenericViewerPlayback(c *gin.Context) {
 		viewerParams.Set(mist.OwnerPreviewParam, preview)
 	}
 
-	// Normalize protocol
-	protocol = normalizeProtocol(protocol)
-
-	// Build viewer endpoint request (content type is derived, not supplied)
+	// Build viewer endpoint request (content type is derived, not supplied).
+	// Every content type places with the requested format, so the node that
+	// is chosen serves it.
 	viewerIP := trustedClientIP(c)
 	req := &sharedpb.ViewerEndpointRequest{
 		ContentId: contentID,
 		ViewerIp:  proto.String(viewerIP),
 	}
-	if contentType == "live" || contentType == "dvr" {
-		req.Protocol, err = requestedViewerManifestProtocol(requestedProtocol, manifestPath)
-		if err != nil {
-			respondPlaybackError(c, http.StatusBadRequest, "INVALID_PLAYBACK_PROTOCOL", "Unsupported playback protocol", nil)
-			return
-		}
-		if req.Protocol != "" {
-			protocol = req.Protocol
-		}
+	requestedFormat, known := playbackformat.ParseRequest(requestedProtocol, manifestPath)
+	if !known {
+		respondPlaybackError(c, http.StatusBadRequest, "INVALID_PLAYBACK_PROTOCOL", "Unsupported playback protocol", nil)
+		return
 	}
+	req.Protocol = string(requestedFormat)
+	protocol = string(requestedFormat)
 	if token := viewerPlaybackTokenFromHTTPRequest(c.Request); token != "" {
 		req.ViewerToken = proto.String(token)
 	}
@@ -2731,7 +2732,7 @@ func HandleGenericViewerPlayback(c *gin.Context) {
 	// bandwidth under it.
 
 	// If no protocol or "any", return full JSON response
-	if protocol == "" || protocol == "any" {
+	if requestedFormat == "" {
 		// Record metrics
 		if metrics != nil {
 			metrics.RoutingDecisions.WithLabelValues("generic_viewer_"+contentType, response.Primary.NodeId).Inc()
@@ -2756,7 +2757,7 @@ func HandleGenericViewerPlayback(c *gin.Context) {
 
 	// Protocol specified - redirect to specific edge node
 	// Find the URL for the requested protocol from the outputs
-	redirectURL := resolvedViewerProtocolURL(response.Primary, protocol)
+	redirectURL := resolvedViewerProtocolURL(response.Primary, requestedFormat)
 
 	if redirectURL == "" {
 		respondPlaybackError(c, http.StatusNotFound, "PROTOCOL_NOT_AVAILABLE", fmt.Sprintf("Protocol '%s' not available for this stream", protocol), nil)
@@ -2844,255 +2845,6 @@ func parsePlaybackPath(fullPath string) (viewKey, protocol, manifestPath string)
 		}
 	}
 	return viewKey, protocol, manifestPath
-}
-
-// normalizeProtocol converts protocol hints to standard names
-func normalizeProtocol(proto string) string {
-	proto = strings.ToLower(proto)
-	switch proto {
-	// Adaptive streaming
-	case "m3u8", "hls":
-		return "hls"
-	case "mpd", "dash":
-		return "dash"
-	case "cmaf", "llhls", "ll-hls":
-		return "cmaf"
-	// Low latency
-	case "webrtc", "whep":
-		return "webrtc"
-	case "srt":
-		return "srt"
-	// Legacy streaming
-	case "rtmp":
-		return "rtmp"
-	case "rtsp":
-		return "rtsp"
-	// Container formats
-	case "mp4", "progressive":
-		return "mp4"
-	case "webm":
-		return "webm"
-	case "mkv", "matroska":
-		return "mkv"
-	case "ts", "mpegts", "mpeg-ts":
-		return "ts"
-	case "flv", "flash":
-		return "flv"
-	case "aac", "audio":
-		return "aac"
-	// Microsoft/Adobe
-	case "smooth", "smoothstreaming", "hss":
-		return "smoothstreaming"
-	case "hds", "f4m", "dynamic":
-		// MistServer uses /dynamic/ path for HDS
-		return "hds"
-	// Other
-	case "sdp":
-		return "sdp"
-	case "h264", "rawh264", "raw":
-		return "h264"
-	case "dtsc", "mist":
-		return "dtsc"
-	case "wsmp4":
-		return "wsmp4"
-	case "wswebrtc":
-		return "wswebrtc"
-	// Wildcards
-	case "any", "all", "":
-		return "any"
-	default:
-		return proto
-	}
-}
-
-// findProtocolURL searches for a URL matching the requested protocol in outputs
-func findProtocolURL(outputs map[string]*sharedpb.OutputEndpoint, protocol string) string {
-	// Normalize protocol for comparison
-	protocol = strings.ToLower(protocol)
-
-	// Try direct match first
-	for outputName, output := range outputs {
-		outputLower := strings.ToLower(outputName)
-		if outputLower == protocol {
-			return output.Url
-		}
-	}
-
-	// Try fuzzy matching for protocols that MistServer may report with different names
-	switch protocol {
-	case "hls":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "hls") {
-				return output.Url
-			}
-		}
-	case "hlscmaf", "cmaf":
-		// CMAF output serves LL-HLS, DASH, and Smooth Streaming based on manifest path
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "cmaf") || strings.Contains(outputLower, "ll-hls") || strings.Contains(outputLower, "llhls") || strings.Contains(outputLower, "low latency") {
-				return output.Url
-			}
-		}
-	case "dash":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "dash") {
-				return output.Url
-			}
-		}
-		// MistServer has no separate DASH output by default; the DASH manifest is
-		// served from the CMAF container (.../cmaf/<stream>/index.mpd). Fall back
-		// to a CMAF output so /play/<id>/dash/index.mpd still resolves.
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "cmaf") || strings.Contains(outputLower, "ll-hls") || strings.Contains(outputLower, "llhls") || strings.Contains(outputLower, "low latency") {
-				return output.Url
-			}
-		}
-	// WHEP and Mist's WebSocket-signalled WebRTC use different signalling. Each
-	// request prefers its own output and falls back to the other only when its own
-	// is absent, so map iteration order never decides between two present outputs.
-	case "whep", "webrtc":
-		isWHEP := func(name string) bool { return strings.Contains(strings.ToLower(name), "whep") }
-		isMistWebRTC := func(name string) bool {
-			lower := strings.ToLower(name)
-			return strings.Contains(lower, "webrtc") && !isWHEP(name)
-		}
-		preferred, fallback := isWHEP, isMistWebRTC
-		if protocol == "webrtc" {
-			preferred, fallback = isMistWebRTC, isWHEP
-		}
-		for _, match := range []func(string) bool{preferred, fallback} {
-			for outputName, output := range outputs {
-				if match(outputName) {
-					return output.Url
-				}
-			}
-		}
-	case "html", "embed":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "html") || strings.Contains(outputLower, "embed") {
-				return output.Url
-			}
-		}
-	case "ts", "mpegts", "mpeg-ts":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "ts") || strings.Contains(outputLower, "mpeg") {
-				return output.Url
-			}
-		}
-	case "mp4":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "mp4") || strings.Contains(outputLower, "progressive") {
-				return output.Url
-			}
-		}
-	case "webm":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "webm") {
-				return output.Url
-			}
-		}
-	case "mkv", "matroska":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "mkv") || strings.Contains(outputLower, "matroska") {
-				return output.Url
-			}
-		}
-	case "flv", "flash":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "flv") || strings.Contains(outputLower, "flash") {
-				return output.Url
-			}
-		}
-	case "aac":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "aac") {
-				return output.Url
-			}
-		}
-	case "rtsp":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "rtsp") {
-				return output.Url
-			}
-		}
-	case "rtmp":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "rtmp") {
-				return output.Url
-			}
-		}
-	case "srt":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "srt") {
-				return output.Url
-			}
-		}
-	case "smoothstreaming", "smooth", "hss":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "smooth") || strings.Contains(outputLower, "hss") {
-				return output.Url
-			}
-		}
-	case "hds":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "hds") || strings.Contains(outputLower, "adobe") {
-				return output.Url
-			}
-		}
-	case "sdp":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "sdp") {
-				return output.Url
-			}
-		}
-	case "h264", "raw", "rawh264":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "h264") || strings.Contains(outputLower, "raw") {
-				return output.Url
-			}
-		}
-	case "dtsc":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if strings.Contains(outputLower, "dtsc") || strings.Contains(outputLower, "mist") {
-				return output.Url
-			}
-		}
-	case "wsmp4":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if (strings.Contains(outputLower, "ws") || strings.Contains(outputLower, "websocket")) && strings.Contains(outputLower, "mp4") {
-				return output.Url
-			}
-		}
-	case "wswebrtc":
-		for outputName, output := range outputs {
-			outputLower := strings.ToLower(outputName)
-			if (strings.Contains(outputLower, "ws") || strings.Contains(outputLower, "websocket")) && strings.Contains(outputLower, "webrtc") {
-				return output.Url
-			}
-		}
-	}
-
-	return ""
 }
 
 // SetQuartermasterClient injects a Quartermaster client after initialization.

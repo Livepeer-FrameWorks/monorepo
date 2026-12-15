@@ -297,11 +297,11 @@ func expectArtifactRowArms(mock sqlmock.Sqlmock, hash string) {
 	rows := sqlmock.NewRows([]string{
 		"internal_name", "status", "duration_seconds", "size_bytes",
 		"created_at", "format", "storage_location", "sync_status",
-		"has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
+		"has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
 	}).AddRow(
 		"art", "ready", int64(120), int64(4096),
 		time.Now(), "mp4", "node", "synced",
-		false, "test-platform-cluster", "",
+		false, "test-platform-cluster", "", "",
 	)
 	mock.ExpectQuery(`FROM foghorn\.artifacts`).
 		WithArgs(hash, "vod", "tenant-vod").
@@ -399,11 +399,11 @@ func TestGenericViewerPlayback_FailedVodReturns409(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes",
 			"created_at", "format", "storage_location", "sync_status",
-			"has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
+			"has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
 		}).AddRow(
 			"failedart", "failed", nil, int64(10326548),
 			time.Now(), "mp4", "pending", "pending",
-			false, "test-platform-cluster", "",
+			false, "test-platform-cluster", "", "",
 		))
 
 	c, w := playbackCtxArms(t, "failedvodkey")
@@ -447,7 +447,7 @@ func TestGenericViewerPlayback_FinalizingChapterReturns503(t *testing.T) {
 	for _, writerHoldsFile := range []bool{true, false} {
 		if writerHoldsFile {
 			lat, lon := 52.0, 5.0
-			sm.SetNodeInfo("writer", "https://writer.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+			sm.SetNodeInfo("writer", "https://writer.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 			sm.TouchNode("writer", true)
 			sm.SetNodeArtifacts("writer", []*ipcpb.StoredArtifact{{ClipHash: hash}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 		} else {
@@ -459,11 +459,11 @@ func TestGenericViewerPlayback_FinalizingChapterReturns503(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{
 				"internal_name", "status", "duration_seconds", "size_bytes",
 				"created_at", "format", "storage_location", "sync_status",
-				"has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
+				"has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
 			}).AddRow(
 				"finalizingchapter", "finalizing", nil, nil,
 				time.Now(), "mkv", "pending", "pending",
-				false, "test-platform-cluster", "",
+				false, "test-platform-cluster", "", "",
 			))
 
 		c, w := playbackCtxArms(t, "finalizingchapterkey")

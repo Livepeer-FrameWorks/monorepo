@@ -3356,6 +3356,12 @@ func (s *FoghornGRPCServer) resolveArtifactViewerEndpoint(ctx context.Context, r
 		if errors.Is(err, control.ErrPlaybackContentFailed) {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
+		if errors.Is(err, control.ErrInvalidViewerProtocol) {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+		if errors.Is(err, control.ErrPlaybackFormatNotOffered) {
+			return nil, status.Error(codes.NotFound, err.Error())
+		}
 		if errors.Is(err, control.ErrPlaybackContentNotFound) || strings.Contains(err.Error(), "not found") {
 			return nil, status.Error(codes.NotFound, err.Error())
 		}

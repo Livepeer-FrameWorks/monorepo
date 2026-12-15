@@ -2,7 +2,9 @@
 UPDATE foghorn.artifact_nodes SET last_seen_at = NOW(), is_orphaned = false, segment_count = GREATEST(COALESCE(segment_count, 0), $3), size_bytes = GREATEST(COALESCE(size_bytes, 0), $4)
 WHERE artifact_hash = $1 AND node_id = $2;
 -- name: GetPersistedNodeOutputs :one
-SELECT COALESCE(base_url, '') AS base_url, COALESCE(outputs, '{}'::jsonb)::text AS outputs_json FROM foghorn.node_outputs WHERE node_id = $1;
+SELECT COALESCE(base_url, '') AS base_url, COALESCE(outputs, '{}'::jsonb)::text AS outputs_json,
+       COALESCE(playback_formats::text, '')::text AS playback_formats_json
+FROM foghorn.node_outputs WHERE node_id = $1;
 -- name: GetNodeComponentVersion :one
 SELECT COALESCE(current_version, '') FROM foghorn.node_components WHERE node_id = $1 AND component = $2;
 -- name: GetFreezeArtifactMetadata :one

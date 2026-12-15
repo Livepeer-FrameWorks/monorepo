@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"frameworks/api_balancing/internal/control"
+	"frameworks/api_balancing/internal/playbackformat"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
@@ -117,56 +118,6 @@ func TestParsePlaybackPath(t *testing.T) {
 	}
 }
 
-// normalizeProtocol is covered comprehensively in routing_helpers_test.go.
-
-func TestFindProtocolURL(t *testing.T) {
-	outputs := map[string]*sharedpb.OutputEndpoint{
-		"HLS":      {Url: "https://edge/view/hls/s/index.m3u8"},
-		"DASH":     {Url: "https://edge/view/dash/s/index.mpd"},
-		"HLS_CMAF": {Url: "https://edge/view/cmaf/s/"},
-		"WHEP":     {Url: "https://edge/webrtc/s"},
-	}
-	cases := map[string]string{
-		"hls":  "https://edge/view/hls/s/index.m3u8", // exact-match wins over HLS_CMAF
-		"dash": "https://edge/view/dash/s/index.mpd", // exact
-		"cmaf": "https://edge/view/cmaf/s/",          // fuzzy: contains "cmaf"
-		"whep": "https://edge/webrtc/s",              // fuzzy: contains "whep"
-	}
-	for proto, want := range cases {
-		if got := findProtocolURL(outputs, proto); got != want {
-			t.Errorf("findProtocolURL(%q) = %q, want %q", proto, got, want)
-		}
-	}
-	if got := findProtocolURL(outputs, "bogus"); got != "" {
-		t.Errorf("findProtocolURL(bogus) = %q, want empty", got)
-	}
-
-	// With no literal DASH output (Mist's default), "dash" falls back to the CMAF
-	// container, which serves the .mpd manifest.
-	cmafOnly := map[string]*sharedpb.OutputEndpoint{
-		"HLS":      {Url: "https://edge/view/hls/s/index.m3u8"},
-		"HLS_CMAF": {Url: "https://edge/view/cmaf/s/"},
-	}
-	if got := findProtocolURL(cmafOnly, "dash"); got != "https://edge/view/cmaf/s/" {
-		t.Errorf("findProtocolURL(dash, cmaf-only) = %q, want CMAF base url", got)
-	}
-
-	// WHEP and Mist WebRTC use different signalling; when both exist, map
-	// iteration order must not let one answer for the other.
-	webrtcBoth := map[string]*sharedpb.OutputEndpoint{
-		"WHEP":        {Url: "https://edge/webrtc/s"},
-		"MIST_WEBRTC": {Url: "wss://edge/webrtc/s"},
-	}
-	for range 50 {
-		if got := findProtocolURL(webrtcBoth, "webrtc"); got != "wss://edge/webrtc/s" {
-			t.Fatalf("findProtocolURL(webrtc) = %q, want Mist WebRTC", got)
-		}
-		if got := findProtocolURL(webrtcBoth, "whep"); got != "https://edge/webrtc/s" {
-			t.Fatalf("findProtocolURL(whep) = %q, want WHEP", got)
-		}
-	}
-}
-
 // matroskaPlaybackOutputs is the Helmsman catalog of an edge whose Mist EBML
 // connector declares the url_match list Mist sends; native adds "/$.mkv".
 func matroskaPlaybackOutputs(t *testing.T, base string, native bool) map[string]any {
@@ -195,46 +146,33 @@ func matroskaPlaybackOutputs(t *testing.T, base string, native bool) map[string]
 	return catalog
 }
 
-// An explicit MKV request resolves only to the catalog's native Matroska
-// output. Placement admits it through the EBML alias, whose listener URL is
-// WebM, so the prepared primary URL must not answer for MKV.
+// An explicit MKV request resolves only to the node's native Matroska output,
+// never to the EBML WebM URL, and a node without one answers no MKV.
 func TestMatroskaRedirectUsesDistinctAdvertisedOutput(t *testing.T) {
 	const base = "https://edge.example/view"
+	advertise := func(native bool) map[string]*sharedpb.OutputEndpoint {
+		return playbackformat.Advertise(mist.NodePlaybackFormats(nil, matroskaPlaybackOutputs(t, base, native)), base, "chapter", nil, false)
+	}
 	for _, primary := range []struct{ protocol, url string }{
 		{"hls", base + "/hls/chapter/index.m3u8"},
-		{"mkv", base + "/chapter.webm"},
+		{"mkv", base + "/chapter.mkv"},
 	} {
-		endpoint := &sharedpb.ViewerEndpoint{
-			Protocol: primary.protocol,
-			Url:      primary.url,
-			Outputs:  control.BuildAdvertisedPlaybackOutputs(base, matroskaPlaybackOutputs(t, base, true), "chapter", false),
-		}
+		endpoint := &sharedpb.ViewerEndpoint{Protocol: primary.protocol, Url: primary.url, Outputs: advertise(true)}
 		if output := endpoint.Outputs["MKV"]; output == nil || output.GetProtocol() != "MKV" || output.GetUrl() != base+"/chapter.mkv" {
 			t.Errorf("primary %s: native MKV output missing or mislabeled: %v", primary.protocol, output)
 		}
-		for _, protocol := range []string{"mkv", "matroska"} {
-			if got := resolvedViewerProtocolURL(endpoint, protocol); got != base+"/chapter.mkv" {
-				t.Errorf("primary %s: %s request redirected to %q", primary.protocol, protocol, got)
-			}
-		}
-		for protocol, want := range map[string]string{
-			"webm": base + "/chapter.webm", "mp4": base + "/chapter.mp4",
-			"hls": base + "/hls/chapter/index.m3u8", "html": base + "/chapter.html",
+		for format, want := range map[mist.FormatID]string{
+			mist.FormatMKV: base + "/chapter.mkv", mist.FormatWebM: base + "/chapter.webm", mist.FormatMP4: base + "/chapter.mp4",
+			mist.FormatHLS: base + "/hls/chapter/index.m3u8", mist.FormatMistHTML: base + "/chapter.html",
 		} {
-			if got := resolvedViewerProtocolURL(endpoint, protocol); got != want {
-				t.Errorf("primary %s: %s redirect = %q, want %q", primary.protocol, protocol, got, want)
+			if got := resolvedViewerProtocolURL(endpoint, format); got != want {
+				t.Errorf("primary %s: %s redirect = %q, want %q", primary.protocol, format, got, want)
 			}
 		}
-		if output := endpoint.Outputs["MKV"]; output != nil {
-			output.Url = base + "/chapter.html"
-			if got := resolvedViewerProtocolURL(endpoint, "mkv"); got != "" {
-				t.Errorf("primary %s: MKV request accepted a mislabeled player page: %q", primary.protocol, got)
-			}
-		}
-		endpoint.Outputs = control.BuildAdvertisedPlaybackOutputs(base, matroskaPlaybackOutputs(t, base, false), "chapter", false)
-		if got := resolvedViewerProtocolURL(endpoint, "mkv"); got != "" {
-			t.Errorf("primary %s: MKV request without a native output substituted %q", primary.protocol, got)
-		}
+	}
+	endpoint := &sharedpb.ViewerEndpoint{Protocol: "hls", Url: base + "/hls/chapter/index.m3u8", Outputs: advertise(false)}
+	if got := resolvedViewerProtocolURL(endpoint, mist.FormatMKV); got != "" {
+		t.Errorf("MKV request without a native output substituted %q", got)
 	}
 }
 

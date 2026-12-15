@@ -90,8 +90,8 @@ func TestResolveArtifactPlayback(t *testing.T) {
 			WithArgs("h1", "vod", "t1").
 			WillReturnRows(sqlmock.NewRows([]string{
 				"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-				"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-			}).AddRow("s1", "ready", int64(60), int64(9000), nil, "mp4", "s3", "synced", false, "revoked-peer", ""))
+				"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+			}).AddRow("s1", "ready", int64(60), int64(9000), nil, "mp4", "s3", "synced", false, "revoked-peer", "", ""))
 
 		_, err := ResolveArtifactPlayback(ctx, &PlaybackDependencies{DB: mockDB, LocalClusterID: "c1"}, "pb")
 		if err == nil {
@@ -112,7 +112,7 @@ func TestResolveArtifactPlayback_WarmNodeHappyPath(t *testing.T) {
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
-	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 	sm.TouchNode("n1", true)
 	sm.SetNodeArtifacts("n1", []*ipcpb.StoredArtifact{{ClipHash: "h1"}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 	SetLocalClusterID("c1")
@@ -128,8 +128,8 @@ func TestResolveArtifactPlayback_WarmNodeHappyPath(t *testing.T) {
 		WithArgs("h1", "vod", "t1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-		}).AddRow("s1", "ready", int64(60), int64(9000), nil, "mp4", "s3", "synced", false, "c1", ""))
+			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+		}).AddRow("s1", "ready", int64(60), int64(9000), nil, "mp4", "s3", "synced", false, "c1", "", ""))
 
 	resp, err := ResolveArtifactPlayback(ctx, &PlaybackDependencies{DB: mockDB, LocalClusterID: "c1", GeoLat: 52, GeoLon: 5}, "pb")
 	if err != nil {
@@ -157,7 +157,7 @@ func TestArtifactPlaybackSignedGrantsSeparateOriginReachabilityFromRevocation(t 
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
-	sm.SetNodeInfo("warm-node", "https://warm.example", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+	sm.SetNodeInfo("warm-node", "https://warm.example", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 	sm.TouchNode("warm-node", true)
 	sm.SetNodeArtifacts("warm-node", []*ipcpb.StoredArtifact{{ClipHash: "warm-artifact"}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 	for _, granted := range []bool{true, false} {
@@ -170,8 +170,8 @@ func TestArtifactPlaybackSignedGrantsSeparateOriginReachabilityFromRevocation(t 
 			WithArgs("warm-artifact", "vod", "tenant").
 			WillReturnRows(sqlmock.NewRows([]string{
 				"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-				"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-			}).AddRow("asset", "ready", int64(24), int64(9000), nil, "mkv", "s3", "synced", false, "disconnected-origin", ""))
+				"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+			}).AddRow("asset", "ready", int64(24), int64(9000), nil, "mkv", "s3", "synced", false, "disconnected-origin", "", ""))
 		identity := &commodorepb.ResolveArtifactPlaybackIDResponse{
 			Found: true, ArtifactHash: "warm-artifact", InternalName: "asset", TenantId: "tenant",
 			ContentType: "vod", OriginClusterId: "disconnected-origin",
@@ -203,7 +203,7 @@ func TestResolveArtifactPlaybackWithIdentity_DoesNotCallControlPlane(t *testing.
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
-	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 	sm.TouchNode("n1", true)
 	sm.SetNodeArtifacts("n1", []*ipcpb.StoredArtifact{{ClipHash: "h-local"}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 	SetLocalClusterID("c1")
@@ -216,8 +216,8 @@ func TestResolveArtifactPlaybackWithIdentity_DoesNotCallControlPlane(t *testing.
 		WithArgs("h-local", "vod", "t1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-		}).AddRow("asset-local", "ready", int64(60), int64(9000), nil, "mp4", "s3", "synced", false, "c1", ""))
+			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+		}).AddRow("asset-local", "ready", int64(60), int64(9000), nil, "mp4", "s3", "synced", false, "c1", "", ""))
 
 	var centralCalls int
 	ctx := ctxkeys.WithMediaRequestRPCObserver(context.Background(), "viewer_test", func(_, _, _ string) {
@@ -259,7 +259,7 @@ func TestResolveArtifactPlayback_CordonBlocksDBFallback(t *testing.T) {
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
-	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 	sm.TouchNode("n1", true)
 	// Node reported the artifact (ready), then a later incomplete scan cordons it — inventory retained,
 	// ArtifactInventoryReady=false. FindNodesByArtifactHash must now exclude it.
@@ -282,8 +282,8 @@ func TestResolveArtifactPlayback_CordonBlocksDBFallback(t *testing.T) {
 		WithArgs("h1", "vod", "t1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-		}).AddRow("s1", "ready", int64(60), int64(9000), nil, "mp4", "local", "pending", false, "", ""))
+			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+		}).AddRow("s1", "ready", int64(60), int64(9000), nil, "mp4", "local", "pending", false, "", "", ""))
 
 	_, err := ResolveArtifactPlayback(ctx, &PlaybackDependencies{DB: mockDB, LocalClusterID: "c1", GeoLat: 52, GeoLon: 5}, "pb")
 	if err == nil {
@@ -326,7 +326,7 @@ func TestResolveArtifactPlayback_InProductionContentIsNotReady(t *testing.T) {
 			t.Cleanup(sm.Shutdown)
 			if tc.warm {
 				lat, lon := 52.0, 5.0
-				sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+				sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 				sm.TouchNode("n1", true)
 				sm.SetNodeArtifacts("n1", []*ipcpb.StoredArtifact{{ClipHash: "h1"}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 			}
@@ -339,8 +339,8 @@ func TestResolveArtifactPlayback_InProductionContentIsNotReady(t *testing.T) {
 				WithArgs("h1", artifacts.CanonicalByteKind(tc.contentType), "t1").
 				WillReturnRows(sqlmock.NewRows([]string{
 					"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-					"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-				}).AddRow("s1", tc.status, nil, nil, nil, "mkv", tc.location, "pending", false, "c1", ""))
+					"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+				}).AddRow("s1", tc.status, nil, nil, nil, "mkv", tc.location, "pending", false, "c1", "", ""))
 
 			resp, err := ResolveArtifactPlayback(context.Background(), &PlaybackDependencies{DB: mockDB, LocalClusterID: "c1", GeoLat: 52, GeoLon: 5}, "pb")
 			if !errors.Is(err, ErrPlaybackContentNotReady) {
@@ -360,7 +360,7 @@ func TestResolveArtifactPlayback_ProcessingUploadPlaysItsStoredSource(t *testing
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
-	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HLS": "x"})
+	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 	sm.TouchNode("n1", true)
 	sm.SetNodeArtifacts("n1", []*ipcpb.StoredArtifact{{ClipHash: "h1"}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 	startFakeCommodoreServer(t, &fakeCommodoreInternal{
@@ -372,8 +372,8 @@ func TestResolveArtifactPlayback_ProcessingUploadPlaysItsStoredSource(t *testing
 		WithArgs("h1", "vod", "t1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"internal_name", "status", "duration_seconds", "size_bytes", "created_at",
-			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster",
-		}).AddRow("s1", "processing", nil, int64(9000), nil, "mp4", "s3", "synced", false, "c1", ""))
+			"format", "storage_location", "sync_status", "has_thumbnails", "authoritative_cluster", "thumbnail_serving_cluster", "tracks_json",
+		}).AddRow("s1", "processing", nil, int64(9000), nil, "mp4", "s3", "synced", false, "c1", "", ""))
 
 	resp, err := ResolveArtifactPlayback(context.Background(), &PlaybackDependencies{DB: mockDB, LocalClusterID: "c1", GeoLat: 52, GeoLon: 5}, "pb")
 	if err != nil || resp.GetPrimary().GetNodeId() != "n1" {

@@ -282,11 +282,11 @@ func TestListAllNodes(t *testing.T) {
 	_, mock := setupRepoTest(t)
 	repo := &nodeRepositoryDB{}
 	updated := time.Unix(1700000000, 0)
-	mock.ExpectQuery(`SELECT node_id, COALESCE\(base_url, ''\)::text AS base_url,\s+COALESCE\(outputs, '\{\}'::jsonb\) AS outputs,\s+COALESCE\(last_updated, 'epoch'::timestamp\) AS last_updated\s+FROM foghorn.node_outputs`).
-		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url", "outputs", "last_updated"}).
-			AddRow("node-1", "https://n1", []byte(`{"k":"v"}`), updated))
+	mock.ExpectQuery(`SELECT node_id, COALESCE\(base_url, ''\)::text AS base_url,\s+COALESCE\(outputs, '\{\}'::jsonb\) AS outputs,\s+COALESCE\(playback_formats::text, ''\)::text AS playback_formats,\s+COALESCE\(last_updated, 'epoch'::timestamp\) AS last_updated\s+FROM foghorn.node_outputs`).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url", "outputs", "playback_formats", "last_updated"}).
+			AddRow("node-1", "https://n1", []byte(`{"k":"v"}`), `{"formats":[]}`, updated))
 	out, err := repo.ListAllNodes(context.Background())
-	if err != nil || len(out) != 1 || out[0].NodeID != "node-1" || out[0].OutputsJSON != `{"k":"v"}` || !out[0].LastUpdated.Equal(updated) {
+	if err != nil || len(out) != 1 || out[0].NodeID != "node-1" || out[0].OutputsJSON != `{"k":"v"}` || out[0].PlaybackFormatsJSON != `{"formats":[]}` || !out[0].LastUpdated.Equal(updated) {
 		t.Fatalf("got (%+v,%v)", out, err)
 	}
 }
