@@ -4,13 +4,14 @@ package grpc
 
 import (
 	"context"
+	"sync"
+	"testing"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"sync"
-	"testing"
 )
 
 func TestMediaRecoveryExpiry_RealPG(t *testing.T) {
@@ -90,4 +91,3 @@ func TestMediaRecoveryExpiry_RealPG(t *testing.T) {
 		t.Fatal("expiry receipt was mutable")
 	}
 }
-func TestMediaRecoveryExpiry_RealYugabyte(t *testing.T) { TestMediaRecoveryExpiry_RealPG(t) }

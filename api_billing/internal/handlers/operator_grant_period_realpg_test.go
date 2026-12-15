@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -61,9 +60,6 @@ func monthlyRejectsChangedPhase(t *testing.T, model string) {
 
 func TestStripeWebhookPreservesClosedGrantPhase_RealPG(t *testing.T) {
 	db := startPurserUsageRealPG(t)
-	for _, tc := range tierDowngradeProviderCases() {
-		t.Run(tc.name, tc.run)
-	}
 	testMollieInvoiceUTCDayBoundary(t)
 	testClosingPricingCondition(t)
 	testEstablishedStripeRefusalMustRetry(t)
@@ -631,145 +627,14 @@ func startProviderReservationDatabase(t *testing.T) *sql.DB {
 	return startPurserUsageRealPG(t)
 }
 
-type providerReservationCase struct {
-	name string
-	run  func(*testing.T)
-}
-
-// tierDowngradeProviderCases run on both engines through the selected suites.
-func tierDowngradeProviderCases() []providerReservationCase {
-	return []providerReservationCase{
-		{"TierDowngradeReachesStripeBeforeRenewal", TestTierDowngradeReachesStripeBeforeRenewal_RealPG},
-		{"TierDowngradeReachesMollieBeforeRenewal", TestTierDowngradeReachesMollieBeforeRenewal_RealPG},
-		{"TierDowngradeRepointConvergesOnLatestTier", TestTierDowngradeRepointConvergesOnLatestTier_RealPG},
-		{"TierDowngradeProviderFailureHoldsAndRetries", TestTierDowngradeProviderFailureHoldsAndRetries_RealPG},
-		{"UnconfirmedDowngradeIsDiscoveredAndHeld", TestUnconfirmedDowngradeIsDiscoveredAndHeld_RealPG},
-		{"TenantClosureWritesOffCollectionCarry", TestTenantClosureWritesOffCollectionCarry_RealPG},
-		{"FencedStripeEventReportsTheLocalTier", TestFencedStripeEventReportsTheLocalTier_RealPG},
-		{"CancelledStageKeepsAReplacedPrice", TestCancelledStageKeepsAReplacedPrice_RealPG},
-		{"CancelledDowngradeRestoresTheOriginalPrice", TestCancelledDowngradeRestoresTheOriginalPrice_RealPG},
-		{"CancelledMollieDowngradeRestoresTheOriginalAmount", TestCancelledMollieDowngradeRestoresTheOriginalAmount_RealPG},
-		{"TierSyncRefusesANonMonthlyItem", TestTierSyncRefusesANonMonthlyItem_RealPG},
-		{"ProviderDisagreementWithoutARestoreAlerts", TestProviderDisagreementWithoutARestoreAlerts_RealPG},
-		{"TierMovedDuringTheProviderCallIsNotConfirmed", TestTierMovedDuringTheProviderCallIsNotConfirmed_RealPG},
-		{"StripeDeletedEventDuringTheStopKeepsTheSchedule", TestStripeDeletedEventDuringTheStopKeepsTheSchedule_RealPG},
-		{"SuspendedMollieSubscriptionTakesTheNewAmount", TestSuspendedMollieSubscriptionTakesTheNewAmount_RealPG},
-		{"UpgradeWaitsForAnUnfinishedProviderStep", TestUpgradeWaitsForAnUnfinishedProviderStep_RealPG},
-		{"AppliedFreeDowngradeWritesOffTheCarry", TestAppliedFreeDowngradeWritesOffTheCarry_RealPG},
-		{"AppliedPaidDowngradeKeepsTheCarry", TestAppliedPaidDowngradeKeepsTheCarry_RealPG},
-		{"RepeatDowngradeRestoresTheCurrentPrice", TestRepeatDowngradeRestoresTheCurrentPrice_RealPG},
-		{"RepeatMollieDowngradeRestoresTheCurrentAmount", TestRepeatMollieDowngradeRestoresTheCurrentAmount_RealPG},
-		{"HeldConfirmedDowngradesAreCounted", TestHeldConfirmedDowngradesAreCounted_RealPG},
-		{"HeldConfirmedDowngradesAreListed", TestHeldConfirmedDowngradesAreListed_RealPG},
-		{"HeldDowngradeRecoveryFinalizesTheHeldInvoice", TestHeldDowngradeRecoveryFinalizesTheHeldInvoice_RealPG},
-		{"HeldDowngradeRecoveryReportsAPricingRefusal", TestHeldDowngradeRecoveryReportsAPricingRefusal_RealPG},
-		{"HeldDowngradeRecoveryKeepsAnUnresolvedManualReviewHold", TestHeldDowngradeRecoveryKeepsAnUnresolvedManualReviewHold_RealPG},
-		{"HeldDowngradeRecoveryUsesTheDailyJobGates", TestHeldDowngradeRecoveryUsesTheDailyJobGates_RealPG},
-	}
-}
-
-func providerReservationCases() []providerReservationCase {
-	return append(tierDowngradeProviderCases(), []providerReservationCase{
-		{"ProviderNativeSettlementValuation", TestProviderNativeSettlementValuation_RealPG},
-		{"ProviderNativeEvidenceSurvivesMissingValuation", TestProviderNativeEvidenceSurvivesMissingValuation_RealPG},
-		{"ProviderNativeValuationConcurrentReplay", TestProviderNativeValuationConcurrentReplay_RealPG},
-		{"ProviderNativeSettlementConstraints", TestProviderNativeSettlementConstraints_RealPG},
-		{"ProviderNativeSettlementRoundingUsesUTCReferenceDate", TestProviderNativeSettlementRoundingUsesUTCReferenceDate_RealPG},
-		{"ProviderSettlementRecoveryPreservesCauseAndOwner", TestProviderSettlementRecoveryPreservesCauseAndOwner_RealPG},
-		{"PolledBlockedSettlementRemainsVisibleWithoutWebhook", TestPolledBlockedSettlementRemainsVisibleWithoutWebhook_RealPG},
-		{"ProviderSettlementConflictStaysBlockedAfterValuation", TestProviderSettlementConflictStaysBlockedAfterValuation_RealPG},
-
-		{"AdvanceActivationStartsOneCappedCalendarMonth", TestAdvanceActivationStartsOneCappedCalendarMonth_RealPG},
-		{"AdvanceSetupRefusesMidPeriodTierChange", TestAdvanceSetupRefusesMidPeriodTierChange_RealPG},
-		{"IneligibleCheckoutCompensates", TestIneligibleCheckoutCompensates_RealPG},
-		{"SwitchToPrepaidForfeitsUnusedBaseFee", TestSwitchToPrepaidForfeitsTheUnusedAdvanceBaseFee_RealPG},
-		{"AdvanceBaseFeeCreditIsCappedAndAudited", TestAdvanceBaseFeeCreditIsCappedAndAudited_RealPG},
-		{"ReplacementBaseFeeCannotBeCreditedTwice", TestReplacementBaseFeeCannotBeCreditedTwice_RealPG},
-		{"CheckoutRefundSettlementAndOperatorCredit", TestCheckoutRefundSettlementAndOperatorCredit_RealPG},
-		{"HistoricalMollieSubscriptionCheckoutSettlesWithoutRefund", TestHistoricalMollieSubscriptionCheckoutSettlesWithoutRefund_RealPG},
-		{"CheckoutWakeStartsNewRecoveryAttempt", TestCheckoutWakeStartsNewRecoveryAttempt_RealPG},
-		{"DefiniteCheckoutRejectionReleasesOnlyUnboundIntent", TestDefiniteCheckoutRejectionReleasesOnlyUnboundIntent_RealPG},
-		{"SuspensionStopRetriesAndRespectsResumption", TestSuspensionStopRetriesAndRespectsResumption_RealPG},
-		{"TenantClosureRecoversUnfulfilledClusterReceipts", TestTenantClosureRecoversUnfulfilledClusterReceipts_RealPG},
-		{"TenantClosureCancelsPendingTierUpgrade", TestTenantClosureCancelsPendingTierUpgrade_RealPG},
-		{"TenantClosureCancelsLateClusterSubscription", TestTenantClosureCancelsLateClusterSubscription_RealPG},
-		{"TenantClosureDoesNotInvoicePhaseOpenedAfterCutoff", TestTenantClosureDoesNotInvoicePhaseOpenedAfterCutoff_RealPG},
-		{"TenantClosureFencesWaitingPricingWrite", TestTenantClosureFencesWaitingPricingWrite_RealPG},
-		{"HistoricalRecoveryDoesNotReplaceEstablishedSubscription", TestHistoricalRecoveryDoesNotReplaceEstablishedSubscription_RealPG},
-		{"CheckoutRecoveryAuditTerminalResultIsImmutable", TestCheckoutRecoveryAuditTerminalResultIsImmutable_RealPG},
-		{"MollieCompletionSurvivesLateSettlement", TestMollieCompletionSurvivesLateSettlement_RealPG},
-		{"ProviderWebhookAlternatingWaitFailureAlerts", TestProviderWebhookAlternatingWaitFailureAlerts_RealPG},
-		{"CheckoutRecoveryTerminalOutcomeStable", TestCheckoutRecoveryTerminalOutcomeStable_RealPG},
-		{"ForcedRecoveryOnlyLocatesProviderObjects", TestForcedRecoveryOnlyLocatesProviderObjects_RealPG},
-		{"AsyncFailureKeepsFenceUntilCancellation", TestAsyncFailureKeepsFenceUntilCancellation_RealPG},
-		{"TenantClosureStopsBilling", TestTenantClosureStopsBilling_RealPG},
-		{"PendingCheckoutPreservesEstablishedStripeSubscription", testPendingCheckoutPreservesEstablishedStripeSubscription},
-		{"RecoverableStripeStateKeepsWaivedUsage", testRecoverableStripeStateKeepsWaivedUsage},
-		{"EstablishedStripeRefusalMustRetry", testEstablishedStripeRefusalMustRetry},
-		{"ClosingPricingCondition", testClosingPricingCondition},
-		{"MollieInvoiceUTCDayBoundary", testMollieInvoiceUTCDayBoundary},
-		{"ProviderCheckoutReservationDeadline", testProviderCheckoutReservationDeadline},
-		{"StripeDelayedSettlementKeepsReservationUntilTerminal", TestStripeDelayedSettlementKeepsReservationUntilTerminal_RealPG},
-		{"HistoricalCompletedStripeCheckoutAndUnboundRecovery", TestHistoricalCompletedStripeCheckoutAndUnboundRecovery_RealPG},
-		{"ProviderSettlementWaitBackoffAndAgeAlert", TestProviderSettlementWaitBackoffAndAgeAlert_RealPG},
-		{"CheckoutRequestJournalAndLateResponseHandoff", TestCheckoutRequestJournalAndLateResponseHandoff_RealPG},
-		{"MollieRequestJournalHasOneHourCredentialScope", TestMollieRequestJournalHasOneHourCredentialScope_RealPG},
-		{"PreparedCheckoutCanRecoverWithoutProvider", TestPreparedCheckoutCanRecoverWithoutProvider_RealPG},
-		{"ProviderCompletionBeforeDeadlineDeliveredLate", TestProviderCompletionBeforeDeadlineDeliveredLate_RealPG},
-		{"ProviderCheckoutLegacyNaturalWindow", TestProviderCheckoutLegacyNaturalWindow_RealPG},
-		{"RecoveryPreservesProviderCompletionAndOperatorCanCloseOpenCheckout", TestRecoveryPreservesProviderCompletionAndOperatorCanCloseOpenCheckout_RealPG},
-		{"ProviderCheckoutDeadlinesRecoverAbandonedAttempts", testProviderCheckoutDeadlinesRecoverAbandonedAttempts},
-		{"ProviderCheckoutLegacyRowsDoNotFence", testProviderCheckoutLegacyRowsDoNotFence},
-		{"CheckoutExpiryReleasesStagedReservation", testCheckoutExpiryReleasesStagedReservation},
-		{"CheckoutReservationsPreserveSettledReceipts", testCheckoutReservationsPreserveSettledReceipts},
-		{"CheckoutCompletionWaitsForBinding", testCheckoutCompletionWaitsForBinding},
-	}...)
-}
-
-func providerReservationShardRanges() [][2]int {
-	count := len(providerReservationCases())
-	var ranges [][2]int
-	for first := 0; first < count; first += 4 {
-		ranges = append(ranges, [2]int{first, min(first+4, count)})
-	}
-	return ranges
-}
-
-func TestProviderReservationShardsBounded(t *testing.T) {
-	ranges := providerReservationShardRanges()
-	configured, checkTargets := os.LookupEnv("PURSER_RESERVATION_CONTRACT_TARGETS")
-	targets := strings.Fields(configured)
-	if checkTargets && len(targets) != len(ranges) {
-		t.Fatalf("Makefile selects %d reservation shards, want %d", len(targets), len(ranges))
-	}
-	if len(ranges) == 0 || ranges[0][0] != 0 || ranges[len(ranges)-1][1] != len(providerReservationCases()) {
-		t.Fatal("reservation shard ranges do not cover every case")
-	}
-	for i, bounds := range ranges {
-		if i > 0 && bounds[0] != ranges[i-1][1] {
-			t.Fatalf("reservation shard %d has a gap", i)
-		}
-		if bounds[1]-bounds[0] > 4 {
-			t.Fatalf("reservation shard %02d contains %d cases, want at most 4", i+1, bounds[1]-bounds[0])
-		}
-		if checkTargets {
-			want := fmt.Sprintf("verify-yugabyte-purser-reservation-%02d", i+1)
-			if targets[i] != want {
-				t.Fatalf("Makefile reservation shard %d is %q, want %q", i+1, targets[i], want)
-			}
-		}
-	}
-}
-
+// TestProviderReservation_RealYugabyte runs the reservation contracts whose
+// outcome depends on the engine's row locking and transaction conflicts. The
+// rest of the reservation and downgrade contracts are business logic and run on
+// PostgreSQL only.
 func TestProviderReservation_RealYugabyte(t *testing.T) {
-	cases := providerReservationCases()
-	for i, bounds := range providerReservationShardRanges() {
-		t.Run(fmt.Sprintf("shard-%02d", i+1), func(t *testing.T) {
-			for _, tc := range cases[bounds[0]:bounds[1]] {
-				t.Run(tc.name, tc.run)
-			}
-		})
-	}
+	t.Run("ProviderNativeValuationConcurrentReplay", TestProviderNativeValuationConcurrentReplay_RealPG)
+	t.Run("SuspensionStopRetriesAndRespectsResumption", TestSuspensionStopRetriesAndRespectsResumption_RealPG)
+	t.Run("TenantClosureFencesWaitingPricingWrite", TestTenantClosureFencesWaitingPricingWrite_RealPG)
 }
 
 func testCheckoutCompletionWaitsForBinding(t *testing.T) {

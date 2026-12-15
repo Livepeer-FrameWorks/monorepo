@@ -119,7 +119,3 @@ func TestClosedAccountRefusesMonthlyClusterPurchase_RealPG(t *testing.T) {
 		})
 	}
 }
-
-func TestClosedAccountRefusesMonthlyClusterPurchase_RealYugabyte(t *testing.T) {
-	TestClosedAccountRefusesMonthlyClusterPurchase_RealPG(t)
-}

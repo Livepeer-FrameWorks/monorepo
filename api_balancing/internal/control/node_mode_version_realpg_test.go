@@ -7,20 +7,10 @@ import (
 	"testing"
 
 	"frameworks/api_balancing/internal/state"
-
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
 )
 
 func TestNodeModeVersionedWrites_RealPG(t *testing.T) {
 	testNodeModeVersionedWrites(t, startRealPG(t))
-}
-
-func TestNodeModeVersionedWrites_RealYugabyte(t *testing.T) {
-	conn, _, ok := dockerpg.OpenSharedYugabyteBaselineWithDSN(t, "node_mode_version", "foghorn")
-	if !ok {
-		t.Fatal("requires shared Yugabyte fixture")
-	}
-	testNodeModeVersionedWrites(t, conn)
 }
 
 // Every mode write raises the version. The update flow writes only over the

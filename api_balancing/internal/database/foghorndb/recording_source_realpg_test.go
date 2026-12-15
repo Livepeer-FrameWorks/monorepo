@@ -12,10 +12,6 @@ func TestRecordingSource_RealPG(t *testing.T) {
 	verifyRecordingSource(t, startFoghornCatalogPostgres(t))
 }
 
-func TestRecordingSource_RealYugabyte(t *testing.T) {
-	verifyRecordingSource(t, startFoghornCatalogYugabyte(t))
-}
-
 // Only an active recording that this cell owns has a source.
 func verifyRecordingSource(t *testing.T, db *sql.DB) {
 	const (

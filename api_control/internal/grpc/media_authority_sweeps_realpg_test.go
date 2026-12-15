@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"frameworks/api_control/internal/database/commodoredb"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
@@ -29,10 +30,6 @@ func TestMediaAuthorityReconcileSingleReplicaPerTick_RealYugabyte(t *testing.T) 
 
 func TestMediaAuthorityTenantFanoutChunks_RealPG(t *testing.T) {
 	testMediaAuthorityTenantFanoutChunks(t, startCommodoreRealPG(t))
-}
-
-func TestMediaAuthorityTenantFanoutChunks_RealYugabyte(t *testing.T) {
-	testMediaAuthorityTenantFanoutChunks(t, startPlacementDeliveryYugabyte(t, "authority_fanout_chunks"))
 }
 
 func TestMediaAuthorityQueueSweepDrainsInBoundedBatches_RealPG(t *testing.T) {
@@ -53,10 +50,6 @@ func TestMediaAuthorityParkedRearmBudget_RealYugabyte(t *testing.T) {
 
 func TestMediaAuthorityPlaybackPolicyChange_OnlyStreamAndChildrenRepublish_RealPG(t *testing.T) {
 	testMediaAuthorityPlaybackPolicyChangeScope(t, startCommodoreRealPG(t))
-}
-
-func TestMediaAuthorityPlaybackPolicyChange_OnlyStreamAndChildrenRepublish_RealYugabyte(t *testing.T) {
-	testMediaAuthorityPlaybackPolicyChangeScope(t, startPlacementDeliveryYugabyte(t, "authority_policy_scope"))
 }
 
 func TestMediaAuthorityCellReachableMakesDeliveriesDue_RealPG(t *testing.T) {

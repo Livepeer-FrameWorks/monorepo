@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -1138,28 +1137,5 @@ func TestHeldDowngradeRecoveryUsesTheDailyJobGates_RealPG(t *testing.T) {
 		if applies != tc.applies || inFleetDowngrades[id] != tc.applies {
 			t.Errorf("%s: downgrade due tenant=%v fleet=%v, want %v", tc.name, applies, inFleetDowngrades[id], tc.applies)
 		}
-	}
-}
-
-// The Makefile's PostgreSQL selection runs exactly the downgrade cases the
-// Yugabyte reservation matrix runs.
-func TestTierDowngradeSelectionParity(t *testing.T) {
-	selection := os.Getenv("FRAMEWORKS_TIER_DOWNGRADE_TESTS")
-	if selection == "" {
-		t.Fatal("selection parity requires the Makefile's canonical test list; run make verify-purser-tier-downgrade-test-selection")
-	}
-	selected := make(map[string]bool)
-	for _, name := range strings.Split(selection, "|") {
-		selected[name] = true
-	}
-	for _, tc := range tierDowngradeProviderCases() {
-		name := "Test" + tc.name + "_RealPG"
-		if !selected[name] {
-			t.Fatalf("Yugabyte downgrade case %s is missing from PURSER_TIER_DOWNGRADE_HANDLERS_REALPG_TESTS", name)
-		}
-		delete(selected, name)
-	}
-	if len(selected) != 0 {
-		t.Fatalf("Makefile downgrade cases are absent from tierDowngradeProviderCases: %v", selected)
 	}
 }

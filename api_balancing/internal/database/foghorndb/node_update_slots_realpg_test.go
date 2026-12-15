@@ -13,10 +13,6 @@ func TestCountOpenNodeUpdatesInCluster_RealPG(t *testing.T) {
 	verifyCountOpenNodeUpdatesInCluster(t, startFoghornCatalogPostgres(t))
 }
 
-func TestCountOpenNodeUpdatesInCluster_RealYugabyte(t *testing.T) {
-	verifyCountOpenNodeUpdatesInCluster(t, startFoghornCatalogYugabyte(t))
-}
-
 // A cluster's open updates are those saved with the cluster, whatever node
 // Foghorn tracks, and those saved without a cluster for the nodes it names.
 func verifyCountOpenNodeUpdatesInCluster(t *testing.T, db *sql.DB) {

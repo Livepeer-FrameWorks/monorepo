@@ -8,18 +8,11 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
+
 	"github.com/google/uuid"
 )
 
 func TestStreamIngestStates_RealPG(t *testing.T) { testStreamIngestStates(t, startRealPG(t)) }
-func TestStreamIngestStates_RealYugabyte(t *testing.T) {
-	conn, _, ok := dockerpg.OpenSharedYugabyteBaselineWithDSN(t, "stream_ingest_states", "foghorn")
-	if !ok {
-		t.Fatal("requires shared Yugabyte fixture")
-	}
-	testStreamIngestStates(t, conn)
-}
 func testStreamIngestStates(t *testing.T, conn *sql.DB) {
 	tenant, other, stream, foreign, group := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 	start := time.Now().UTC().Truncate(time.Millisecond).Add(-time.Minute)

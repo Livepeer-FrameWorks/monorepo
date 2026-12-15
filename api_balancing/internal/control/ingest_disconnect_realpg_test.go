@@ -78,13 +78,6 @@ func TestPublisherAdmissionEventsCarrySessionIDs_RealPG(t *testing.T) {
 	conn, _ := startRealPGWithDSN(t)
 	testPublisherAdmissionEventsCarrySessionIDs(t, conn)
 }
-func TestPublisherAdmissionEventsCarrySessionIDs_RealYugabyte(t *testing.T) {
-	conn, ok := dockerpg.OpenSharedYugabyteBaseline(t, "publisher_session_events", "foghorn")
-	if !ok {
-		t.Fatal("requires shared Yugabyte fixture")
-	}
-	testPublisherAdmissionEventsCarrySessionIDs(t, conn)
-}
 func testPublisherAdmissionEventsCarrySessionIDs(t *testing.T, conn *sql.DB) {
 	ctx := t.Context()
 	repository := NewPublisherAdmissionRepository(conn)

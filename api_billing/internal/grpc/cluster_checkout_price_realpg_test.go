@@ -95,11 +95,3 @@ func TestActiveClusterSubscriptionRefusesSecondCheckout_RealPG(t *testing.T) {
 		t.Fatalf("existing subscription changed: %s %s %v", subscription, state, err)
 	}
 }
-
-func TestClusterCheckoutUsesCurrentBasePrice_RealYugabyte(t *testing.T) {
-	TestClusterCheckoutUsesCurrentBasePrice_RealPG(t)
-}
-
-func TestActiveClusterSubscriptionRefusesSecondCheckout_RealYugabyte(t *testing.T) {
-	TestActiveClusterSubscriptionRefusesSecondCheckout_RealPG(t)
-}

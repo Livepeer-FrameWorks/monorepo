@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"frameworks/api_billing/internal/pricing"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -95,16 +96,4 @@ func TestPriceOnlyEditDoesNotDebitUSDRatesAsEUR_RealPG(t *testing.T) {
 			t.Fatalf("rule %s is rated in %s", rule.Meter, rule.Currency)
 		}
 	}
-}
-
-func TestSetClusterPricingKeepsOmittedFields_RealYugabyte(t *testing.T) {
-	TestSetClusterPricingKeepsOmittedFields_RealPG(t)
-}
-
-func TestPriceOnlyEditKeepsClusterCurrency_RealYugabyte(t *testing.T) {
-	TestPriceOnlyEditKeepsClusterCurrency_RealPG(t)
-}
-
-func TestPriceOnlyEditDoesNotDebitUSDRatesAsEUR_RealYugabyte(t *testing.T) {
-	TestPriceOnlyEditDoesNotDebitUSDRatesAsEUR_RealPG(t)
 }

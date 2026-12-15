@@ -142,10 +142,6 @@ SELECT tenant_id,'paid',999,999,NOW(),billing_period_start,billing_period_end,99
 	}
 }
 
-func TestTierUpgradeStartsFreshMonth_RealYugabyte(t *testing.T) {
-	TestTierUpgradeStartsFreshMonth_RealPG(t)
-}
-
 func TestTierUpgradeClockAfterGrantBoundary_RealPG(t *testing.T) {
 	db := startOperatorGrantDatabase(t)
 	tenant, _, target := seedGrantRace(t, db)

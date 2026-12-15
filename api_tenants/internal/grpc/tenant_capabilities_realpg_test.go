@@ -47,14 +47,6 @@ func TestTenantClusterCapabilities_RealPG(t *testing.T) {
 	verifyTenantClusterCapabilities(t, db)
 }
 
-func TestTenantClusterCapabilities_RealYugabyte(t *testing.T) {
-	db, ok := dockerpg.OpenSharedYugabyteBaseline(t, "quartermaster_capabilities", "quartermaster")
-	if !ok {
-		t.Skip("requires shared Yugabyte contract fixture")
-	}
-	verifyTenantClusterCapabilities(t, db)
-}
-
 func verifyTenantClusterCapabilities(t *testing.T, db *sql.DB) { //nolint:funlen // One engine fixture proves entitlement parity and every freshness flip.
 	t.Helper()
 

@@ -4,13 +4,14 @@ package grpc
 
 import (
 	"frameworks/api_billing/internal/database/purserdb"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
-	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
-	"github.com/google/uuid"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
+	"github.com/google/uuid"
 )
 
 func TestPrepaidPaymentGrace_RealPG(t *testing.T) {
@@ -110,5 +111,3 @@ func TestPrepaidPaymentGrace_RealPG(t *testing.T) {
 		t.Fatalf("sustained recovery failed to rearm: %+v", v)
 	}
 }
-
-func TestPrepaidPaymentGrace_RealYugabyte(t *testing.T) { TestPrepaidPaymentGrace_RealPG(t) }

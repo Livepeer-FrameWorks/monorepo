@@ -266,10 +266,6 @@ func TestBootstrapDeclaredGrantIsIdempotent_RealPG(t *testing.T) {
 	}
 }
 
-func TestBootstrapDeclaredGrantIsIdempotent_RealYugabyte(t *testing.T) {
-	TestBootstrapDeclaredGrantIsIdempotent_RealPG(t)
-}
-
 func TestBootstrapGrantWithoutAssignedTierPreservesHistory_RealPG(t *testing.T) {
 	db := startBootstrapPricingRealPG(t)
 	ctx := context.Background()

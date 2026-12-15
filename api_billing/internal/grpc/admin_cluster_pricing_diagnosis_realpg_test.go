@@ -55,7 +55,3 @@ func TestAdminDiagnoseClusterPricingCountsCurrencyChanges_RealPG(t *testing.T) {
 		t.Fatalf("saved price without a Stripe client: %+v", saved)
 	}
 }
-
-func TestAdminDiagnoseClusterPricingCountsCurrencyChanges_RealYugabyte(t *testing.T) {
-	TestAdminDiagnoseClusterPricingCountsCurrencyChanges_RealPG(t)
-}

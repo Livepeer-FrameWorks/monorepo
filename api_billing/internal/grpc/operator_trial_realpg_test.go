@@ -304,14 +304,9 @@ func startOperatorGrantDatabase(t *testing.T) *sql.DB {
 	return startPurserTransitionRealPG(t)
 }
 
-func TestOperatorTrialLifecycle_RealYugabyte(t *testing.T)  { TestOperatorTrialLifecycle_RealPG(t) }
 func TestOperatorGrantTierAtomic_RealYugabyte(t *testing.T) { TestOperatorGrantTierAtomic_RealPG(t) }
 func TestOperatorGrantExpiryReplicas_RealYugabyte(t *testing.T) {
 	TestOperatorGrantExpiryReplicas_RealPG(t)
-}
-
-func TestOperatorGrantMidPeriodPricing_RealYugabyte(t *testing.T) {
-	TestOperatorGrantMidPeriodPricing_RealPG(t)
 }
 
 func TestOperatorGrantProtectsTierChanges_RealPG(t *testing.T) {
@@ -350,10 +345,6 @@ func TestOperatorGrantProtectsTierChanges_RealPG(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestOperatorGrantProtectsTierChanges_RealYugabyte(t *testing.T) {
-	TestOperatorGrantProtectsTierChanges_RealPG(t)
 }
 
 // testRetiredFallbackRecovery exercises recovery of pre-existing invalid fallbacks,

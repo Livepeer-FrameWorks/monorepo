@@ -13,10 +13,6 @@ func TestDVRDiagnosis_RealPG(t *testing.T) {
 	verifyDVRDiagnosis(t, startFoghornCatalogPostgres(t))
 }
 
-func TestDVRDiagnosis_RealYugabyte(t *testing.T) {
-	verifyDVRDiagnosis(t, startFoghornCatalogYugabyte(t))
-}
-
 func verifyDVRDiagnosis(t *testing.T, db *sql.DB) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

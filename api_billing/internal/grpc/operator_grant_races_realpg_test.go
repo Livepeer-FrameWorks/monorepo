@@ -14,6 +14,7 @@ import (
 	"frameworks/api_billing/internal/database/purserdb"
 	"frameworks/api_billing/internal/handlers"
 	billingstripe "frameworks/api_billing/internal/stripe"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
@@ -49,10 +50,6 @@ func TestOperatorAssignmentGrantSnapshot_RealPG(t *testing.T) {
 	if err != nil || current.TierID != oldTier {
 		t.Fatalf("stale assignment changed tier: %+v,%v", current, err)
 	}
-}
-
-func TestOperatorAssignmentGrantSnapshot_RealYugabyte(t *testing.T) {
-	TestOperatorAssignmentGrantSnapshot_RealPG(t)
 }
 
 func TestOperatorGrantEndCancellationRace_RealPG(t *testing.T) {
@@ -188,8 +185,4 @@ func TestOperatorTierChangeCacheFailure_RealPG(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestOperatorTierChangeCacheFailure_RealYugabyte(t *testing.T) {
-	TestOperatorTierChangeCacheFailure_RealPG(t)
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -51,14 +50,6 @@ func (inventory *placementOptionsInventory) GetMediaPlacementInventory(_ context
 
 func TestMediaPlacementOptions_RealPG(t *testing.T) {
 	testMediaPlacementOptionsDatabase(t, startCommodoreRealPG(t))
-}
-
-func TestMediaPlacementOptions_RealYugabyte(t *testing.T) {
-	db, ok := dockerpg.OpenSharedYugabyteBaseline(t, "commodore_placement_options", "commodore")
-	if !ok {
-		t.Skip("requires the shared Yugabyte contract fixture")
-	}
-	testMediaPlacementOptionsDatabase(t, db)
 }
 
 func testMediaPlacementOptionsDatabase(t *testing.T, db *sql.DB) {

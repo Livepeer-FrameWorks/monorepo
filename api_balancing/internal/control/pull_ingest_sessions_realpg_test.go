@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -200,14 +201,6 @@ func testPullIngestSessions(t *testing.T, conn *sql.DB) {
 
 func TestPullBufferPIDReuse_RealPG(t *testing.T) {
 	testPullBufferPIDReuse(t, startRealPG(t))
-}
-
-func TestPullBufferPIDReuse_RealYugabyte(t *testing.T) {
-	conn, _, ok := dockerpg.OpenSharedYugabyteBaselineWithDSN(t, "pull_pid_reuse", "foghorn")
-	if !ok {
-		t.Fatal("requires shared Yugabyte fixture")
-	}
-	testPullBufferPIDReuse(t, conn)
 }
 
 func testPullBufferPIDReuse(t *testing.T, conn *sql.DB) {

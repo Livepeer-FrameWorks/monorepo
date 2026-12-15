@@ -8,12 +8,13 @@ import (
 	"frameworks/api_billing/internal/appconfig/appconfigtest"
 	billingpkg "frameworks/api_billing/internal/billing"
 	"frameworks/api_billing/internal/database/purserdb"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/models"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/models"
 
 	"github.com/google/uuid"
 )
@@ -345,22 +346,6 @@ func TestFundedFreeAllowanceSurvivesFundingCycle_RealPG(t *testing.T) {
 	prior, err := PriorFreeAllowanceUsage(t.Context(), db, p.id, start, "delivered_minutes")
 	if err != nil || prior.String() != "9000" {
 		t.Fatalf("prior Free usage=%s err=%v", prior, err)
-	}
-}
-
-func TestFundedFreePolicy_RealYugabyte(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"activation", TestFundedFreeActivatesCanonicalPAYG_RealPG},
-		{"protected arrangements", TestFundedFreePreservesNonEligibleAccounts_RealPG},
-		{"legacy funding", TestFundedFreeMigrationActivatesLegacyCredit_RealPG},
-		{"exhaustion", TestFundedFreeExhaustionReturnsEligibleAccount_RealPG},
-		{"ineligible fallback", TestFundedFreeExhaustionPreservesIneligibleAccounts_RealPG},
-		{"allowance conservation", TestFundedFreeAllowanceSurvivesFundingCycle_RealPG},
-	} {
-		t.Run(tc.name, tc.run)
 	}
 }
 

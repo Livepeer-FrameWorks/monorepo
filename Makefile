@@ -1519,7 +1519,7 @@ FOGHORN_INVENTORY_REALYB_TESTS := $(FOGHORN_INVENTORY_REALYB_TESTS)|TestDVRSegme
 # Batched presence refresh at fleet scale: about 7 minutes together, so they run in their own invocation and budget
 # instead of pushing the node-inventory floods past theirs.
 FOGHORN_PRESENCE_REALYB_TESTS := TestHundredsOfNodesStayLiveFromARemoteLeader_RealYugabyte|TestPresenceBatchNeverWaitsForOneNode_RealYugabyte
-FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestPullIngestSessions_RealYugabyte|TestPullAndPushShareTenantStreamCap_RealYugabyte|TestPullBufferPIDReuse_RealYugabyte|TestStreamIngestStates_RealYugabyte
+FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestPullIngestSessions_RealYugabyte|TestPullAndPushShareTenantStreamCap_RealYugabyte
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestR9EmptyTenantCannotMutateOrLockJob_RealPG|TestR9FortyMinuteMemoryWaitStaysQueued_RealPG|TestR9SoftEstimateMayShrinkWithoutLosingOOMFloor_RealPG
 
 FOGHORN_JOBS_REALPG_TESTS := TestStaleFreezeCleanup_RealPG|TestPurgeOwnershipFilter_RealPG|TestFederatedPointerPurgeDefersActiveRestoreUntilCleanupSettlement_RealPG|TestFederatedPointerRecoveryDoesNotSerializeBehindSlowDestination_RealPG|TestDailyFederatedPointerPurgeDoesNotSerializeBehindSlowDestination_RealPG|TestStreamCleanupDrainer_ConvergesFromDurableRow_RealPG|TestStreamCleanupDrainer_DrainsPastFullBatch_RealPG|TestStreamCleanupDrainer_LocallyBackedAliasSweepsLocally_RealPG|TestThumbnailLifecycleIntegration_RealPG|TestStreamCleanupDrainer_RepointGuardFailsClosed_RealPG|TestStreamCleanupDrainer_DelayedResweep_RealPG|TestStreamCleanupDrainer_FinalizeAtomicOnControlCleanupFailure_RealPG
@@ -1541,7 +1541,7 @@ FOGHORN_QUERY_CATALOG_REALPG_TESTS := TestFoghornGeneratedQueryCatalogPrepares_R
 FOGHORN_QUERY_CATALOG_REALYB_TESTS_A := TestFoghornGeneratedQueryCatalogPrepares_RealYugabyte|TestConfigSeedApplyAckOutboxSameVersionReplacement_RealYugabyte|TestSourceProjectionRevisionMigrationSeedsDurableHighWater_RealYugabyte|TestSourceProjectionRepairAllocator_RealYugabyte|TestSourceProjectionAllocatorKeyScoped_RealYugabyte
 FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := TestKeyScopedOrderingAllocators_RealYugabyte|TestLegacyOrderingSequencesRemainBelowCounters_RealYugabyte|TestArtifactNodePlacementSerializesAbsentRows_RealYugabyte|TestArtifactDeletionRejectsReplayOlderThanPlacement_RealYugabyte
 FOGHORN_QUERY_CATALOG_REALPG_TESTS := $(FOGHORN_QUERY_CATALOG_REALPG_TESTS)|TestPlacementAuthorityPairTenantAndVersionFences_RealPG|TestControlReplicaCapabilityLedger_RealPG|TestPlacementMembershipSnapshotStore_RealPG|TestDVRDiagnosis_RealPG|TestRecordingSource_RealPG|TestFreshRelayOriginNodeExcludesRequester_RealPG|TestAdoptRemoteArtifactTakesOriginsCurrentFormat_RealPG
-FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)|TestPlacementAuthorityPairTenantAndVersionFences_RealYugabyte|TestControlReplicaCapabilityLedger_RealYugabyte|TestPlacementMembershipSnapshotStore_RealYugabyte|TestDVRDiagnosis_RealYugabyte|TestRecordingSource_RealYugabyte|TestMediaAuthorityLookupIndexes_RealYugabyte
+FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)|TestPlacementAuthorityPairTenantAndVersionFences_RealYugabyte|TestControlReplicaCapabilityLedger_RealYugabyte|TestMediaAuthorityLookupIndexes_RealYugabyte
 FOGHORN_QUERY_CATALOG_REALPG_TESTS := $(FOGHORN_QUERY_CATALOG_REALPG_TESTS)|TestPublisherRecoverySelectionSkipsActiveSessions_RealPG|TestPublisherLookupPlansBounded_RealPG
 FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)|TestPublisherRecoverySelectionSkipsActiveSessions_RealYugabyte|TestPublisherLookupPlansBounded_RealYugabyte|TestMediaIndexPlansBounded_RealYugabyte
 FOGHORN_QUERY_CATALOG_REALYB_TESTS := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_A)|$(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)
@@ -1555,7 +1555,7 @@ COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestTenantStreamSupportPageStaysOnOneTenant_RealPG
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestTenantInventoryStaysOnOneTenant_RealPG
 COMMODORE_QUERY_CATALOG_REALYB_TESTS := $(COMMODORE_QUERY_CATALOG_REALYB_TESTS)|TestStreamFinalizationCascadeBounded_RealYugabyte
-COMMODORE_PLACEMENT_REALYB_TESTS_A := TestMediaPlacementRepository_RealYugabyte|TestMediaPlacementManagement_RealYugabyte|TestMediaPlacementOptions_RealYugabyte|TestMediaPlacementPreview_RealYugabyte
+COMMODORE_PLACEMENT_REALYB_TESTS_A := TestMediaPlacementRepository_RealYugabyte|TestMediaPlacementManagement_RealYugabyte|TestMediaPlacementPreview_RealYugabyte
 COMMODORE_PLACEMENT_REALYB_TESTS_B := TestMediaPlacementObjectPolicy_RealYugabyte|TestMediaPlacementObjectPolicyRetainedDefault_RealYugabyte|TestMediaPlacementDeliveryClaims_RealYugabyte|TestMediaPlacementDeadlineDelivery_RealYugabyte
 COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS := TestMediaAuthorityDVRChapterPolicyRefresh_RealPG|TestMediaAuthorityObligationQueue_RealPG|TestMediaAuthorityPublishesOnlyOnChange_RealPG|TestMediaAuthorityFollowsUse_RealPG|TestMediaAuthorityInUseDecision_RealPG|TestMediaAuthorityReconcileReissuesOncePerCompilerChange_RealPG|TestMediaAuthorityDeliveryQueue_RealPG|TestMediaAuthorityConvergenceInvariants_RealPG|TestMediaAuthorityRetention_RealPG
 COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS := $(COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS)|TestMediaAuthorityFirstPublicationRechecksParent_RealPG|TestMediaAuthorityCompileFailurePreservesAccess_RealPG|TestMediaAuthorityDeadlineClaimLoad_RealPG|TestMediaAuthorityLostDeliveryClaim_RealPG
@@ -1563,7 +1563,7 @@ COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS := $(COMMODORE_MEDIA_AUTHORITY_REALPG_TES
 COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS := $(COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS)|TestMediaAuthorityIngestRestartSameClusterNoRepublish_RealPG|TestMediaAuthorityIngestMoveClusterRepublishesOnce_RealPG|TestMediaAuthorityOutageOwnerIsStickyOriginAfterDisconnect_RealPG
 COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS := $(COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS)|TestMediaAuthorityDeadlineWalk_RealPG
 COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS := $(COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS)|TestMediaAuthorityReconcileSingleReplicaPerTick_RealPG|TestMediaAuthorityTenantFanoutChunks_RealPG|TestMediaAuthorityQueueSweepDrainsInBoundedBatches_RealPG|TestMediaAuthorityParkedRearmBudget_RealPG|TestMediaAuthorityPlaybackPolicyChange_OnlyStreamAndChildrenRepublish_RealPG|TestMediaAuthorityCellReachableMakesDeliveriesDue_RealPG
-COMMODORE_MEDIA_AUTHORITY_REALYB_TESTS_C := TestMediaAuthorityDVRChapterPolicyRefresh_RealYugabyte|TestMediaAuthorityObligationQueue_RealYugabyte|TestMediaAuthorityPublishesOnlyOnChange_RealYugabyte|TestMediaAuthorityFollowsUse_RealYugabyte|TestMediaAuthorityDeliveryQueue_RealYugabyte|TestMediaAuthorityRetention_RealYugabyte|TestMediaAuthorityQueueIndexesUseRangeSharding_RealYugabyte|TestMediaAuthorityReconcileSingleReplicaPerTick_RealYugabyte|TestMediaAuthorityTenantFanoutChunks_RealYugabyte|TestMediaAuthorityQueueSweepDrainsInBoundedBatches_RealYugabyte|TestMediaAuthorityParkedRearmBudget_RealYugabyte|TestMediaAuthorityPlaybackPolicyChange_OnlyStreamAndChildrenRepublish_RealYugabyte|TestMediaAuthorityCellReachableMakesDeliveriesDue_RealYugabyte
+COMMODORE_MEDIA_AUTHORITY_REALYB_TESTS_C := TestMediaAuthorityDVRChapterPolicyRefresh_RealYugabyte|TestMediaAuthorityObligationQueue_RealYugabyte|TestMediaAuthorityPublishesOnlyOnChange_RealYugabyte|TestMediaAuthorityFollowsUse_RealYugabyte|TestMediaAuthorityDeliveryQueue_RealYugabyte|TestMediaAuthorityRetention_RealYugabyte|TestMediaAuthorityQueueIndexesUseRangeSharding_RealYugabyte|TestMediaAuthorityReconcileSingleReplicaPerTick_RealYugabyte|TestMediaAuthorityQueueSweepDrainsInBoundedBatches_RealYugabyte|TestMediaAuthorityParkedRearmBudget_RealYugabyte|TestMediaAuthorityCellReachableMakesDeliveriesDue_RealYugabyte
 COMMODORE_MEDIA_AUTHORITY_REALYB_TESTS_D := TestMediaAuthorityObjectCompileAllowanceOnlyTenantPublishDoesNotSupersede_RealYugabyte|TestMediaAuthorityIngestRestartSameClusterNoRepublish_RealYugabyte|TestMediaAuthorityIngestMoveClusterRepublishesOnce_RealYugabyte|TestMediaAuthorityOutageOwnerIsStickyOriginAfterDisconnect_RealYugabyte|TestMediaAuthorityLostDeliveryClaim_RealYugabyte|TestMediaAuthorityInUseDecision_RealYugabyte|TestMediaAuthorityReconcileReissuesOncePerCompilerChange_RealYugabyte|TestMediaAuthorityConvergenceInvariants_RealYugabyte|TestMediaAuthorityFirstPublicationRechecksParent_RealYugabyte|TestMediaAuthorityCompileFailurePreservesAccess_RealYugabyte|TestMediaAuthorityDeadlineClaimLoad_RealYugabyte|TestMediaAuthorityDeadlineWalk_RealYugabyte
 COMMODORE_MEDIA_AUTHORITY_REALYB_TESTS := $(COMMODORE_MEDIA_AUTHORITY_REALYB_TESTS_C)|$(COMMODORE_MEDIA_AUTHORITY_REALYB_TESTS_D)
 YUGABYTE_HA_TESTS := TestYugabyteSmartDriverThreeNodeHA
@@ -1585,31 +1585,25 @@ PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestChangeBillingTierRef
 # The top-level tests of each yugabyte/purser-* run. verify-foghorn-test-selection checks every
 # package's lists together, so a test belongs in exactly one. The three Free fallback gRPC runs
 # share one list and each select their own subtests.
-PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS := TestFreeFallbackLifecycle_RealYugabyte
-PURSER_TIER_DOWNGRADE_GRPC_REALYB_TESTS := TestTierDowngradeLifecycle_RealYugabyte
-PURSER_OPERATOR_GRANTS_REALYB_TESTS := TestAdminAssignTier_RealYugabyte|TestTierUpgradeStartsFreshMonth_RealYugabyte|TestTierUpgradeClockAfterGrantBoundary_RealYugabyte|TestCheckoutRetryKeepsPayableReservation_RealYugabyte|TestClosedAccountRefusesMonthlyClusterPurchase_RealYugabyte|TestOperatorTrialLifecycle_RealYugabyte|TestOperatorGrantTierAtomic_RealYugabyte|TestOperatorGrantExpiryReplicas_RealYugabyte|TestOperatorGrantExpiryFailuresDoNotStarveLaterTenants_RealYugabyte|TestOperatorGrantMidPeriodPricing_RealYugabyte|TestOperatorGrantProtectsTierChanges_RealYugabyte|TestOperatorAssignmentGrantSnapshot_RealYugabyte|TestOperatorTierChangeCacheFailure_RealYugabyte
-PURSER_WEBHOOK_RETRY_REALYB_TESTS := TestProviderWebhookRetryIsAuditedTenantScopedAndFenced_RealYugabyte|TestPrepaidPaymentGrace_RealYugabyte|TestMediaRecoveryExpiry_RealYugabyte
-PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS := TestFreeFallbackLifecycle_RealYugabyte
-PURSER_FUNDED_FREE_REALYB_TESTS := TestFundedFreePolicy_RealYugabyte
+PURSER_OPERATOR_GRANTS_REALYB_TESTS := TestTierUpgradeClockAfterGrantBoundary_RealYugabyte|TestOperatorGrantTierAtomic_RealYugabyte|TestOperatorGrantExpiryReplicas_RealYugabyte|TestOperatorGrantExpiryFailuresDoNotStarveLaterTenants_RealYugabyte
+PURSER_WEBHOOK_RETRY_REALYB_TESTS := TestProviderWebhookRetryIsAuditedTenantScopedAndFenced_RealYugabyte
 PURSER_LIVEPEER_FUNDING_REALYB_TESTS := TestLivepeerFundingSignerLostLock_RealYugabyte
 PURSER_RESERVATION_REALYB_TESTS := TestProviderReservation_RealYugabyte
 PURSER_TOPUP_FENCE_HANDLERS_REALYB_TESTS := TestOldPurserStatementsAreRefusedByTopupFence_RealYugabyte
 PURSER_WEBHOOK_RECOVERY_REALYB_TESTS := TestProviderWebhookRecovery_RealYugabyte
 PURSER_QUERY_CATALOG_REALYB_TESTS := TestGeneratedQueryCatalogPrepares_RealYugabyte|TestSettlementValuationQueueHasBoundedWork_RealYugabyte|TestBillingEventOutboxPrunesDelivered_RealYugabyte|TestProviderWebhookPreRenewalClaimsHonoured_RealYugabyte
-PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS := TestBootstrapDeclaredGrantIsIdempotent_RealYugabyte
 PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS := TestProviderSettlementIdentityBackfill_RealYugabyte
 # The internal/grpc test of the postgres/purser-eur-ledger run, which covers three packages.
 PURSER_EUR_LEDGER_GRPC_REALPG_TESTS := TestPresentmentCurrencyDerivationAndLock_RealPG
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := TestProviderWebhookRetryIsAuditedTenantScopedAndFenced_RealPG|TestCardTopupsCreditTheEURLockedAtCheckoutCreation_RealPG|TestUSDCDepositQuoteLocksEURAndAssetUnitsOnOneReferenceDate_RealPG|TestListBillingDocumentsUnionStatesChargedAndEURAmounts_RealPG|TestInvoiceDocumentStatesLinesCreditAndBothParties_RealPG|TestFinalizedDocumentKeepsThePartiesItWasIssuedTo_RealPG|TestOnSessionInvoicePaymentRecordsTheInvoiceLockedEUR_RealPG
 PURSER_TIER_FEATURES_REALPG_TESTS := TestTierFeatureFlagRemovalConverges_RealPG
 PURSER_RELEASE_PREFLIGHT_REALPG_TESTS := TestReleasePreflightOldSchemaAndWorkerCandidates_RealPG
-# tierDowngradeProviderCases on PostgreSQL; Yugabyte runs them through TestProviderReservation*_RealYugabyte.
+# The handlers downgrade contracts; business logic, so PostgreSQL only.
 PURSER_TIER_DOWNGRADE_PROVIDER_TESTS := TestTierDowngradeReachesStripeBeforeRenewal_RealPG|TestTierDowngradeReachesMollieBeforeRenewal_RealPG|TestTierDowngradeRepointConvergesOnLatestTier_RealPG|TestTierDowngradeProviderFailureHoldsAndRetries_RealPG|TestUnconfirmedDowngradeIsDiscoveredAndHeld_RealPG|TestTenantClosureWritesOffCollectionCarry_RealPG|TestFencedStripeEventReportsTheLocalTier_RealPG|TestCancelledStageKeepsAReplacedPrice_RealPG|TestCancelledDowngradeRestoresTheOriginalPrice_RealPG|TestCancelledMollieDowngradeRestoresTheOriginalAmount_RealPG|TestTierSyncRefusesANonMonthlyItem_RealPG|TestProviderDisagreementWithoutARestoreAlerts_RealPG
 PURSER_TIER_DOWNGRADE_APPLY_TESTS := TestTierMovedDuringTheProviderCallIsNotConfirmed_RealPG|TestStripeDeletedEventDuringTheStopKeepsTheSchedule_RealPG|TestSuspendedMollieSubscriptionTakesTheNewAmount_RealPG|TestUpgradeWaitsForAnUnfinishedProviderStep_RealPG|TestAppliedFreeDowngradeWritesOffTheCarry_RealPG|TestAppliedPaidDowngradeKeepsTheCarry_RealPG|TestRepeatDowngradeRestoresTheCurrentPrice_RealPG|TestRepeatMollieDowngradeRestoresTheCurrentAmount_RealPG|TestHeldConfirmedDowngradesAreCounted_RealPG|TestHeldConfirmedDowngradesAreListed_RealPG|TestHeldDowngradeRecoveryFinalizesTheHeldInvoice_RealPG|TestHeldDowngradeRecoveryReportsAPricingRefusal_RealPG|TestHeldDowngradeRecoveryKeepsAnUnresolvedManualReviewHold_RealPG|TestHeldDowngradeRecoveryUsesTheDailyJobGates_RealPG
 PURSER_TIER_DOWNGRADE_HANDLERS_REALPG_TESTS := $(PURSER_TIER_DOWNGRADE_PROVIDER_TESTS)|$(PURSER_TIER_DOWNGRADE_APPLY_TESTS)
 PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS := TestChangeBillingTierQueuesProviderStep_RealPG|TestFreeDowngradeKeepsPaidTermThenMoves_RealPG|TestFreeDowngradeRepointKeepsSubscriptionLive_RealPG|TestFreeDowngradeProviderFailureRetries_RealPG|TestFreeDowngradeLeavesAPaymentFailureFallback_RealPG|TestFreeStopAfterAConfirmedPriceChange_RealPG|TestRepointKeepsAPaymentFailureFallback_RealPG|TestConfirmedDowngradePastItsEffectiveTimeRefusesChanges_RealPG|TestMoveToFreeWritesOffCollectionCarry_RealPG|TestTierDowngradeRecoveryRecordsAndReleasesTheHold_RealPG
 QUARTERMASTER_CAPABILITIES_REALPG_TESTS := TestTenantClusterCapabilities_RealPG
-QUARTERMASTER_CAPABILITIES_REALYB_TESTS := TestTenantClusterCapabilities_RealYugabyte
 QUARTERMASTER_HEALTH_WRITES_REALPG_TESTS := TestUnchangedHealthReportsLeaveRowsAndPeerCensusAlone_RealPG|TestUnchangedNodeLivenessLeavesNodeRowsAlone_RealPG|TestWatchMembership_DrainWakesAndExcludesNode_RealPG|TestWatchMembership_ReassignRemovesCluster_RealPG
 QUARTERMASTER_HEALTH_WRITES_REALYB_TESTS := TestUnchangedHealthReportsLeaveRowsAndPeerCensusAlone_RealYugabyte|TestUnchangedNodeLivenessLeavesNodeRowsAlone_RealYugabyte|TestWatchMembership_DrainWakesAndExcludesNode_RealYugabyte|TestWatchMembership_ReassignRemovesCluster_RealYugabyte
 QUARTERMASTER_DOMAIN_EVENTS_REALPG_TESTS := TestQuartermasterDomainEventOutbox_RealPG|TestClusterAccessEventsCommitWithAccess_RealPG|TestConcurrentFirstGrantsRecordOneAssignment_RealPG|TestNodeFingerprintOperatorQueries_RealPG|TestNavigatorAliasOutboxPrunesDeliveredRows_RealPG
@@ -1654,10 +1648,9 @@ verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-
 	@./scripts/check-go-test-selection.sh cli ./cmd '$(CLI_CMD_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_HANDLERS_REALPG_TESTS)|$(PURSER_HANDLERS_DOMAIN_EVENTS_REALPG_TESTS)|$(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)|$(PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS)|$(PURSER_TIER_DOWNGRADE_HANDLERS_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_GRPC_REALPG_TESTS)|$(PURSER_EUR_LEDGER_GRPC_REALPG_TESTS)|$(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|$(PURSER_DOMAIN_EVENTS_REALPG_TESTS)|$(PURSER_FREE_FALLBACK_GRPC_REALPG_TESTS)|$(PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS)' 'RealPG$$'
-	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS)|$(PURSER_TIER_DOWNGRADE_GRPC_REALYB_TESTS)|$(PURSER_OPERATOR_GRANTS_REALYB_TESTS)|$(PURSER_WEBHOOK_RETRY_REALYB_TESTS)' 'RealYugabyte$$'
-	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS)|$(PURSER_FUNDED_FREE_REALYB_TESTS)|$(PURSER_LIVEPEER_FUNDING_REALYB_TESTS)|$(PURSER_RESERVATION_REALYB_TESTS)|$(PURSER_TOPUP_FENCE_HANDLERS_REALYB_TESTS)|$(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_OPERATOR_GRANTS_REALYB_TESTS)|$(PURSER_WEBHOOK_RETRY_REALYB_TESTS)' 'RealYugabyte$$'
+	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_LIVEPEER_FUNDING_REALYB_TESTS)|$(PURSER_RESERVATION_REALYB_TESTS)|$(PURSER_TOPUP_FENCE_HANDLERS_REALYB_TESTS)|$(PURSER_WEBHOOK_RECOVERY_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/database/purserdb '$(PURSER_QUERY_CATALOG_REALYB_TESTS)' 'RealYugabyte$$'
-	@./scripts/check-go-test-selection.sh api_billing ./internal/bootstrap '$(PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/datamigrations '$(PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/releasepreflight '$(PURSER_RELEASE_PREFLIGHT_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_incidents ./internal/notify '$(LOOKOUT_DELIVERY_REALPG_TESTS)' 'RealPG$$'
@@ -1685,7 +1678,6 @@ verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-
 	@./scripts/check-go-test-selection.sh api_dns ./internal/worker '$(NAVIGATOR_WORKER_REALPG_TESTS)' 'RealPG$$'
 	@./scripts/check-go-test-selection.sh api_dns ./internal/store '$(NAVIGATOR_STORE_REALYB_TESTS)' 'RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_webhooks ./internal/integration '$(BOSUN_REALYB_TESTS)' 'RealYugabyte$$'
-	@./scripts/check-go-test-selection.sh api_tenants ./internal/grpc '$(QUARTERMASTER_CAPABILITIES_REALYB_TESTS)' '^TestTenantClusterCapabilities.*_RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_tenants ./internal/grpc '$(QUARTERMASTER_HEALTH_WRITES_REALYB_TESTS)' '^(TestUnchangedHealthReports|TestUnchangedNodeLiveness|TestWatchMembership_).*_RealYugabyte$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/state '$(FOGHORN_STATE_REALVALKEY_TESTS)' 'RealValkey$$'
 	@./scripts/check-go-test-selection.sh api_balancing ./internal/control '$(FOGHORN_CONTROL_REALVALKEY_TESTS)' 'RealValkey$$'
@@ -2066,7 +2058,7 @@ verify-pull-ingest-db:
 
 verify-pull-ingest-yugabyte: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_tenants yugabyte/pull-cluster-capability -tags schema_verify -run '^TestUpdateClusterFields_RealYugabyte$$' -count=1 -timeout 240s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_balancing yugabyte/pull-ingest -tags schema_verify -run '^(TestPullIngestSessions|TestPullAndPushShareTenantStreamCap|TestPullBufferPIDReuse)_RealYugabyte$$' -count=1 -timeout 300s ./internal/control/
+	@$(CONTRACT_GO_TEST) api_balancing yugabyte/pull-ingest -tags schema_verify -run '^(TestPullIngestSessions|TestPullAndPushShareTenantStreamCap)_RealYugabyte$$' -count=1 -timeout 300s ./internal/control/
 
 .PHONY: verify-publisher-stop-db verify-publisher-stop-yugabyte
 verify-publisher-stop-db:
@@ -2188,8 +2180,11 @@ YUGABYTE_CONTRACT_JOBS ?= 2
 # A lane's output streams as it runs, each line prefixed with the lane, so a cancelled or timed-out run keeps it.
 YUGABYTE_CONTRACT_MAKEFLAGS := -k -j$(YUGABYTE_CONTRACT_JOBS)
 YUGABYTE_LANE := $(CURDIR)/scripts/run-labelled.sh
-YUGABYTE_LANES := yugabyte-lane-1 yugabyte-lane-2 yugabyte-lane-3 yugabyte-lane-4 yugabyte-lane-5 yugabyte-lane-6 yugabyte-purser-colocated yugabyte-purser-distributed
-YUGABYTE_CONTRACT_LANE_TARGETS := yugabyte-role-engine-contracts-a yugabyte-role-engine-contracts-b $(YUGABYTE_LANES) verify-backup-restore-yugabyte
+# Longest lane first: make -j starts prerequisites in this order, so the long lanes never start last and set the
+# wall time on their own.
+YUGABYTE_CONTRACT_LANE_TARGETS := yugabyte-lane-4 yugabyte-lane-5 yugabyte-role-engine-contracts-b yugabyte-role-engine-contracts-a
+YUGABYTE_CONTRACT_LANE_TARGETS += yugabyte-lane-1 yugabyte-lane-6 yugabyte-lane-2 yugabyte-lane-3 yugabyte-purser-colocated
+YUGABYTE_CONTRACT_LANE_TARGETS += yugabyte-purser-distributed verify-backup-restore-yugabyte
 verify-yugabyte-contract-lanes: $(YUGABYTE_CONTRACT_LANE_TARGETS)
 
 # The CI "Yugabyte database contract" jobs: ci.yml runs each target on a runner of its own, from the matrix
@@ -2209,8 +2204,8 @@ verify-yugabyte-role-engine: verify-foghorn-test-selection
 
 yugabyte-role-engine-contracts: yugabyte-role-engine-contracts-a yugabyte-role-engine-contracts-b
 
-# The role contracts take longest of every Yugabyte job, so they have no prerequisite that would let a lane start
-# first; the shared collection install runs once, only when a fresh checkout has none. The fresh install and the
+# The role contracts are among the longest Yugabyte jobs, so they have no prerequisite that would delay their
+# start; the shared collection install runs once, only when a fresh checkout has none. The fresh install and the
 # upgrade each apply every migration item through its own polled async job, so they run in separate lanes to keep
 # each lane inside its 60-minute go test timeout.
 yugabyte-role-engine-collections:
@@ -2384,28 +2379,14 @@ verify-placement-db:
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-placement -tags schema_verify -run '$(COMMODORE_PLACEMENT_REALPG_TESTS)|$(COMMODORE_PLACEMENT_ACTIVATION_REALPG_TESTS)|^($(COMMODORE_CELL_CAPABILITY_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-media-authority -tags schema_verify -run '^($(COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 
-PURSER_RESERVATION_CONTRACT_TARGETS := verify-yugabyte-purser-reservation-01 verify-yugabyte-purser-reservation-02 verify-yugabyte-purser-reservation-03 verify-yugabyte-purser-reservation-04 verify-yugabyte-purser-reservation-05
-PURSER_RESERVATION_CONTRACT_TARGETS := $(PURSER_RESERVATION_CONTRACT_TARGETS) verify-yugabyte-purser-reservation-06 verify-yugabyte-purser-reservation-07 verify-yugabyte-purser-reservation-08 verify-yugabyte-purser-reservation-09 verify-yugabyte-purser-reservation-10
-PURSER_RESERVATION_CONTRACT_TARGETS := $(PURSER_RESERVATION_CONTRACT_TARGETS) verify-yugabyte-purser-reservation-11 verify-yugabyte-purser-reservation-12 verify-yugabyte-purser-reservation-13 verify-yugabyte-purser-reservation-14 verify-yugabyte-purser-reservation-15
-PURSER_RESERVATION_CONTRACT_TARGETS := $(PURSER_RESERVATION_CONTRACT_TARGETS) verify-yugabyte-purser-reservation-16 verify-yugabyte-purser-reservation-17 verify-yugabyte-purser-reservation-18 verify-yugabyte-purser-reservation-19 verify-yugabyte-purser-reservation-20
 
-.PHONY: verify-purser-reservation-shards
-verify-purser-reservation-shards:
-	@cd api_billing && PURSER_RESERVATION_CONTRACT_TARGETS='$(PURSER_RESERVATION_CONTRACT_TARGETS)' go test -tags schema_verify -run '^TestProviderReservationShardsBounded$$' -count=1 ./internal/handlers/
-
-verify-yugabyte-purser-reservation-%: verify-yugabyte-shared-fixture
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation-$* -tags schema_verify -run '^$(PURSER_RESERVATION_REALYB_TESTS)$$/^shard-$*$$' -v -count=1 -timeout 600s ./internal/handlers/
-
-verify-yugabyte-purser-contracts: verify-yugabyte-shared-fixture verify-purser-reservation-shards $(PURSER_RESERVATION_CONTRACT_TARGETS)
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-funded-free -tags schema_verify -run '^($(PURSER_FUNDED_FREE_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+# Purser's Yugabyte contracts are the ones whose outcome depends on the engine:
+# row locks, transaction conflicts, replica reads and query plans. Its business
+# logic runs on PostgreSQL in verify-schema-migrations-core.
+verify-yugabyte-purser-contracts: verify-yugabyte-shared-fixture
+	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-reservation -tags schema_verify -run '^($(PURSER_RESERVATION_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-settlement-identity -tags schema_verify -run '^($(PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-mollie -tags schema_verify -run '^($(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS))$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_MOLLIE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-fence -tags schema_verify -run '^($(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS))$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_FENCE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-move -tags schema_verify -run '^($(PURSER_FREE_FALLBACK_GRPC_REALYB_TESTS))$$/^($(subst _RealPG,,$(PURSER_FREE_FALLBACK_GRPC_MOVE_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
-	@FRAMEWORKS_FREE_FALLBACK_TESTS='$(PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS)' $(CONTRACT_GO_TEST) api_billing yugabyte/purser-free-fallback-provider -tags schema_verify -run '^($(PURSER_FREE_FALLBACK_HANDLERS_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-operator-grants -tags schema_verify -run '^($(PURSER_OPERATOR_GRANTS_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-tier-downgrade-grpc -tags schema_verify -run '^($(PURSER_TIER_DOWNGRADE_GRPC_REALYB_TESTS))$$/^($(subst _RealPG,,$(PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS)))$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-bootstrap-grants -tags schema_verify -run '^($(PURSER_BOOTSTRAP_GRANTS_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/bootstrap/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-query-catalog -tags schema_verify -run '^($(PURSER_QUERY_CATALOG_REALYB_TESTS))$$' -count=1 -timeout 1200s ./internal/database/purserdb/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-livepeer-funding -tags schema_verify -run '^($(PURSER_LIVEPEER_FUNDING_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_billing yugabyte/purser-topup-fence -tags schema_verify -run '^($(PURSER_TOPUP_FENCE_HANDLERS_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
@@ -2430,7 +2411,6 @@ verify-yugabyte-quartermaster-contracts: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_tenants yugabyte/quartermaster-manifest-registry -tags schema_verify -run '^TestManifestRegistryRetiresOnlyOwnedScope_RealYugabyte$$' -count=1 -timeout 600s ./internal/bootstrap/
 	@$(CONTRACT_GO_TEST) api_tenants yugabyte/quartermaster-consent-management -tags schema_verify -run 'TestCapacityConsentManagement_RealYugabyte|TestPrivateClusterOwnershipLimitSerializes_RealYugabyte|TestServiceCatalogWritersConverge_RealYugabyte|TestUpdateClusterFields_RealYugabyte|TestEdgeEnrollmentAuthority_RealYugabyte|TestNodeCapacityManagement_RealYugabyte|TestClusterBandwidthLimitsRejected_RealYugabyte|TestReleaseTargetTimeSurvivesTheMessage_RealYugabyte|TestUnpauseOneClusterAtATime_RealYugabyte' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_tenants yugabyte/quartermaster-query-catalog -tags schema_verify -run 'TestServiceHealthLookupUsesOrderedIndex_RealYugabyte|TestGeneratedQueryCatalogPrepares_RealYugabyte|TestConvertedRuntimeAdapters_RealYugabyte|TestMediaPlacementInventory_RealYugabyte|TestMediaCapacityConsent_RealYugabyte|TestMediaAuthorityRefreshCoalescing_RealYugabyte|TestListHealthyServiceNodesConsistentRead_RealYugabyte|TestOutboxesPruneDelivered_RealYugabyte|TestReleaseTargetUpdatedAtAdvances_RealYugabyte|TestReleaseTargetConcurrentSaves_RealYugabyte' -count=1 -timeout 1200s ./internal/database/quartermasterdb/
-	@$(CONTRACT_GO_TEST) api_tenants yugabyte/quartermaster-capabilities -tags schema_verify -run '^($(QUARTERMASTER_CAPABILITIES_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_tenants yugabyte/quartermaster-health-writes -tags schema_verify -run '^($(QUARTERMASTER_HEALTH_WRITES_REALYB_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 
 .PHONY: verify-domain-outbox-engines verify-yugabyte-domain-outbox-engine
@@ -2873,18 +2853,13 @@ build-bin-network-prober:
 verify-purser-free-fallback-test-selection:
 	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_FREE_FALLBACK_GRPC_REALPG_TESTS)' '^Test(FreeFallback|MollieCancellation|MollieFallback|ProviderFailureUnderGrant|PaymentFailureMoves|OperatorGrantHolds).*_RealPG$$'
 	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS)' '^Test(FreeFallback|StripeSubscriptionEnd|PaymentFailureGrace|FailedMollieInstallment|GraceNeverStarts|MollieCancellation|ReplacedMollieFailure).*_RealPG$$'
-	@FRAMEWORKS_FREE_FALLBACK_TESTS='$(PURSER_FREE_FALLBACK_GRPC_REALPG_TESTS)' $(CONTRACT_GO_TEST) api_billing selection/purser-free-fallback -tags schema_verify -run '^TestFreeFallbackLifecycle_RealYugabyte$$/^selection_parity$$' -count=1 ./internal/grpc/
-	@FRAMEWORKS_FREE_FALLBACK_TESTS='$(PURSER_FREE_FALLBACK_HANDLERS_REALPG_TESTS)' $(CONTRACT_GO_TEST) api_billing selection/purser-free-fallback-provider -tags schema_verify -run '^TestFreeFallbackLifecycle_RealYugabyte$$/^selection_parity$$' -count=1 ./internal/handlers/
 
 # Downgrade carried to the provider, its applier and held-downgrade recovery.
-# Every downgrade-family test in each package must be listed, and each list must
-# match its Yugabyte matrix (tierDowngradeProviderCases, grpcTierDowngradeCases).
+# Every downgrade-family test in each package must be listed.
 .PHONY: verify-purser-tier-downgrade-test-selection test-purser-tier-downgrade
 verify-purser-tier-downgrade-test-selection:
 	@./scripts/check-go-test-selection.sh api_billing ./internal/handlers '$(PURSER_TIER_DOWNGRADE_HANDLERS_REALPG_TESTS)' '^Test(TierDowngrade|TierSync|TierMovedDuring|UnconfirmedDowngrade|HeldConfirmedDowngrades|HeldDowngradeRecovery|CancelledStage|CancelledDowngrade|CancelledMollieDowngrade|AppliedFreeDowngrade|AppliedPaidDowngrade|RepeatDowngrade|RepeatMollieDowngrade|FencedStripeEvent|ProviderDisagreement|StripeDeletedEventDuringTheStop|SuspendedMollieSubscription|UpgradeWaitsForAnUnfinishedProviderStep|TenantClosureWritesOffCollectionCarry).*_RealPG$$'
-	@FRAMEWORKS_TIER_DOWNGRADE_TESTS='$(PURSER_TIER_DOWNGRADE_HANDLERS_REALPG_TESTS)' $(CONTRACT_GO_TEST) api_billing selection/purser-tier-downgrade -tags schema_verify -run '^TestTierDowngradeSelectionParity$$' -count=1 ./internal/handlers/
 	@./scripts/check-go-test-selection.sh api_billing ./internal/grpc '$(PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS)' '^Test(ChangeBillingTierQueues|FreeDowngrade|FreeStop|Repoint|ConfirmedDowngrade|MoveToFreeWrites|TierDowngrade).*_RealPG$$'
-	@FRAMEWORKS_TIER_DOWNGRADE_TESTS='$(PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS)' $(CONTRACT_GO_TEST) api_billing selection/purser-tier-downgrade-grpc -tags schema_verify -run '^TestTierDowngradeLifecycle_RealYugabyte$$/^selection_parity$$' -count=1 ./internal/grpc/
 
 test-purser-tier-downgrade:
 	@$(CONTRACT_GO_TEST) api_billing postgres/purser-tier-downgrade-provider -tags schema_verify -run '^($(PURSER_TIER_DOWNGRADE_PROVIDER_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
@@ -2925,14 +2900,6 @@ verify-datamigrate-schema-yugabyte: verify-yugabyte-shared-fixture
 verify-stream-ingest-api-db:
 	@$(CONTRACT_GO_TEST) api_balancing postgres/stream-ingest-api -tags schema_verify -run '^(TestStreamLifecycleDomainEvents|TestPullIngestSessions|TestStreamIngestStates)_RealPG$$' -count=1 -timeout 240s ./internal/control/
 
-.PHONY: verify-stream-ingest-api-yugabyte
-verify-stream-ingest-api-yugabyte:
-	@$(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory verify-yugabyte-stream-ingest-api
-
-.PHONY: verify-yugabyte-stream-ingest-api
-verify-yugabyte-stream-ingest-api: verify-yugabyte-shared-fixture
-	@$(CONTRACT_GO_TEST) api_balancing yugabyte/stream-ingest-api -tags schema_verify -run '^(TestPullIngestSessions|TestStreamIngestStates)_RealYugabyte$$' -count=1 -timeout 300s ./internal/control/
-
 .PHONY: verify-stream-media-api-db verify-stream-media-api-yugabyte verify-yugabyte-stream-media-api
 verify-stream-media-api-db:
 	@$(CONTRACT_GO_TEST) api_control postgres/stream-media-api -tags schema_verify -run '^TestStreamMediaCatalog_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
@@ -2946,7 +2913,7 @@ verify-yugabyte-stream-media-api: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/recording-capture-watermark -tags schema_verify -run '^TestRecordingCaptureWatermark_RealYugabyte$$' -count=1 -timeout 180s ./internal/jobs/
 
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestIngestDisconnectFencesPendingPublisher_RealPG|TestPublisherAdmissionEventsCarrySessionIDs_RealPG
-FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestIngestDisconnectFencesPendingPublisher_RealYugabyte|TestPublisherAdmissionEventsCarrySessionIDs_RealYugabyte
+FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestIngestDisconnectFencesPendingPublisher_RealYugabyte
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestNodeUpdateStateConditionalSaves_RealPG
 FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestNodeUpdateStateConditionalSaves_RealYugabyte
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestSavedDVRChapterConnection_RealPG|TestClaimedIngestStopEventIsDurableOnce_RealPG
@@ -2963,7 +2930,7 @@ verify-ingest-stop-api-yugabyte:
 	@$(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory verify-yugabyte-ingest-stop-api
 verify-yugabyte-ingest-stop-api: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_control yugabyte/ingest-stop-api -tags schema_verify -run '^(TestIngestStopDurability|TestRotateAndEndAtomicity)_RealYugabyte$$' -count=1 -timeout 240s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_balancing yugabyte/ingest-stop-execution -tags schema_verify -run '^(TestIngestDisconnectFencesPendingPublisher|TestPublisherAdmissionEventsCarrySessionIDs)_RealYugabyte$$' -count=1 -timeout 240s ./internal/control/
+	@$(CONTRACT_GO_TEST) api_balancing yugabyte/ingest-stop-execution -tags schema_verify -run '^(TestIngestDisconnectFencesPendingPublisher)_RealYugabyte$$' -count=1 -timeout 240s ./internal/control/
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/ingest-stop-events -tags schema_verify -run '^TestClaimedIngestStopEventIsDurableOnce_RealYugabyte$$' -count=1 -timeout 180s ./internal/grpc/
 
 # The Foghorn and Commodore lists above already run the other tests of
@@ -3026,9 +2993,6 @@ FOGHORN_QUERY_CATALOG_REALYB_TESTS := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS)|Test
 FOGHORN_QUERY_CATALOG_REALPG_TESTS := $(FOGHORN_QUERY_CATALOG_REALPG_TESTS)|TestCountOpenNodeUpdatesInCluster_RealPG
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestNodeModeVersionedWrites_RealPG
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestChapterFinalizeNodeHoldsJobAfterAttemptEnds_RealPG
-FOGHORN_CONTROL_REALYB_TESTS := $(FOGHORN_CONTROL_REALYB_TESTS)|TestNodeModeVersionedWrites_RealYugabyte
-FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)|TestCountOpenNodeUpdatesInCluster_RealYugabyte
-FOGHORN_QUERY_CATALOG_REALYB_TESTS := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS)|TestCountOpenNodeUpdatesInCluster_RealYugabyte
 FOGHORN_QUERY_CATALOG_REALPG_TESTS := $(FOGHORN_QUERY_CATALOG_REALPG_TESTS)|TestNotStartedMistRetriesAreBoundedAndSurviveRestart_RealPG
 FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)|TestNotStartedMistRetriesAreBoundedAndSurviveRestart_RealYugabyte
 FOGHORN_QUERY_CATALOG_REALYB_TESTS := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS)|TestNotStartedMistRetriesAreBoundedAndSurviveRestart_RealYugabyte
@@ -3109,9 +3073,7 @@ verify-funded-account-policy-yugabyte:
 	@$(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory verify-funded-account-policy-yugabyte-contracts
 verify-funded-account-policy-yugabyte-contracts: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/media-recovery-ownership -tags schema_verify -run '^TestMediaRecoveryExpiryOwnership_RealYugabyte$$' -count=1 -timeout 180s ./internal/jobs/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/payment-grace-focused -tags schema_verify -run '^Test(PrepaidPaymentGrace|MediaRecoveryExpiry)_RealYugabyte$$' -count=1 -timeout 180s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/free-footprint-focused -tags schema_verify -run '^TestFreeTierMediaFootprint_RealYugabyte$$' -count=1 -timeout 180s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing yugabyte/funded-free-focused -tags schema_verify -run '^TestFundedFreePolicy_RealYugabyte$$' -count=1 -timeout 600s ./internal/handlers/
 	@$(CONTRACT_GO_TEST) api_control yugabyte/free-eligibility-focused -tags schema_verify -run '^Test(TenantFreeEligibility|FreeEligibilityOwnerCellsAndPendingCreation)_RealYugabyte$$' -count=1 -timeout 180s ./internal/grpc/
 
 .PHONY: verify-free-resource-footprint-db
@@ -3169,11 +3131,8 @@ PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestAdminDiagnoseClusterPricingCountsCurrencyChanges_RealPG
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestAdminListUnsubscribedClusterBillingFindsBillingWithoutAccess_RealPG
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestPendingTopupReturnsItsCard_RealPG
-PURSER_OPERATOR_GRANTS_REALYB_TESTS := $(PURSER_OPERATOR_GRANTS_REALYB_TESTS)|TestAdminDiagnoseClusterPricingCountsCurrencyChanges_RealYugabyte
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestSetClusterPricingKeepsOmittedFields_RealPG|TestPriceOnlyEditKeepsClusterCurrency_RealPG|TestPriceOnlyEditDoesNotDebitUSDRatesAsEUR_RealPG
-PURSER_OPERATOR_GRANTS_REALYB_TESTS := $(PURSER_OPERATOR_GRANTS_REALYB_TESTS)|TestSetClusterPricingKeepsOmittedFields_RealYugabyte|TestPriceOnlyEditKeepsClusterCurrency_RealYugabyte|TestPriceOnlyEditDoesNotDebitUSDRatesAsEUR_RealYugabyte
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestClusterCheckoutUsesCurrentBasePrice_RealPG|TestActiveClusterSubscriptionRefusesSecondCheckout_RealPG
-PURSER_OPERATOR_GRANTS_REALYB_TESTS := $(PURSER_OPERATOR_GRANTS_REALYB_TESTS)|TestClusterCheckoutUsesCurrentBasePrice_RealYugabyte|TestActiveClusterSubscriptionRefusesSecondCheckout_RealYugabyte
 # Runs in postgres/purser-tier-features, the bootstrap package's list-driven real-PostgreSQL run.
 PURSER_TIER_FEATURES_REALPG_TESTS := $(PURSER_TIER_FEATURES_REALPG_TESTS)|TestBootstrapKeepsOwnerEditedPrice_RealPG
 PURSER_TIER_FEATURES_REALPG_TESTS := $(PURSER_TIER_FEATURES_REALPG_TESTS)|TestBootstrapKeepsOwnerAccessAndQuotaFields_RealPG

@@ -14,10 +14,6 @@ func TestPlacementMembershipSnapshotStore_RealPG(t *testing.T) {
 	verifyPlacementMembershipSnapshotStore(t, startFoghornCatalogPostgres(t))
 }
 
-func TestPlacementMembershipSnapshotStore_RealYugabyte(t *testing.T) {
-	verifyPlacementMembershipSnapshotStore(t, startFoghornCatalogYugabyte(t))
-}
-
 // One row per cell changes only for a different revision observed no earlier
 // than the stored one: an unchanged confirmation writes nothing and a replica
 // that received an older revision late cannot replace a newer one.

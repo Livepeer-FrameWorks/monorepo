@@ -5,9 +5,7 @@ package grpc
 import (
 	"context"
 	"database/sql"
-	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,59 +19,6 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
-
-// grpcTierDowngradeCases are the downgrade contracts of this package. The
-// Makefile runs them on PostgreSQL by name and on Yugabyte through
-// TestTierDowngradeLifecycle_RealYugabyte; selection parity keeps both lists equal.
-func grpcTierDowngradeCases() []struct {
-	name string
-	run  func(*testing.T)
-} {
-	return []struct {
-		name string
-		run  func(*testing.T)
-	}{
-		{"TestChangeBillingTierQueuesProviderStep", TestChangeBillingTierQueuesProviderStep_RealPG},
-		{"TestFreeDowngradeKeepsPaidTermThenMoves", TestFreeDowngradeKeepsPaidTermThenMoves_RealPG},
-		{"TestFreeDowngradeRepointKeepsSubscriptionLive", TestFreeDowngradeRepointKeepsSubscriptionLive_RealPG},
-		{"TestFreeDowngradeProviderFailureRetries", TestFreeDowngradeProviderFailureRetries_RealPG},
-		{"TestFreeDowngradeLeavesAPaymentFailureFallback", TestFreeDowngradeLeavesAPaymentFailureFallback_RealPG},
-		{"TestFreeStopAfterAConfirmedPriceChange", TestFreeStopAfterAConfirmedPriceChange_RealPG},
-		{"TestRepointKeepsAPaymentFailureFallback", TestRepointKeepsAPaymentFailureFallback_RealPG},
-		{"TestConfirmedDowngradePastItsEffectiveTimeRefusesChanges", TestConfirmedDowngradePastItsEffectiveTimeRefusesChanges_RealPG},
-		{"TestMoveToFreeWritesOffCollectionCarry", TestMoveToFreeWritesOffCollectionCarry_RealPG},
-		{"TestTierDowngradeRecoveryRecordsAndReleasesTheHold", TestTierDowngradeRecoveryRecordsAndReleasesTheHold_RealPG},
-	}
-}
-
-func TestTierDowngradeLifecycle_RealYugabyte(t *testing.T) {
-	contracts := grpcTierDowngradeCases()
-	if !t.Run("selection parity", func(t *testing.T) {
-		selection := os.Getenv("FRAMEWORKS_TIER_DOWNGRADE_TESTS")
-		if selection == "" {
-			t.Fatal("selection parity requires the Makefile's canonical test list; run make verify-purser-tier-downgrade-test-selection")
-		}
-		selected := make(map[string]bool)
-		for _, name := range strings.Split(selection, "|") {
-			selected[name] = true
-		}
-		for _, contract := range contracts {
-			name := contract.name + "_RealPG"
-			if !selected[name] {
-				t.Fatalf("Yugabyte downgrade case %s is missing from PURSER_TIER_DOWNGRADE_GRPC_REALPG_TESTS", name)
-			}
-			delete(selected, name)
-		}
-		if len(selected) != 0 {
-			t.Fatalf("Makefile downgrade cases are absent from grpcTierDowngradeCases: %v", selected)
-		}
-	}) {
-		return
-	}
-	for _, contract := range contracts {
-		t.Run(contract.name, contract.run)
-	}
-}
 
 // downgradeRecoveryReconciler is the tier reconciler the billing job manager needs.
 type downgradeRecoveryReconciler struct{ assignTierReconciler }

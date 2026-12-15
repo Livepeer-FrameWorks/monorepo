@@ -12,6 +12,7 @@ import (
 	"frameworks/api_billing/internal/database/purserdb"
 	billingstripe "frameworks/api_billing/internal/stripe"
 	"frameworks/api_billing/internal/subscriptions"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
@@ -71,8 +72,4 @@ VALUES($1,$2,'stripe','tenant_subscription_checkout','provider_open','submitted'
 	if pendingMessage != wantMessage {
 		t.Fatalf("pending checkout guidance: got %q, want %q", pendingMessage, wantMessage)
 	}
-}
-
-func TestCheckoutRetryKeepsPayableReservation_RealYugabyte(t *testing.T) {
-	TestCheckoutRetryKeepsPayableReservation_RealPG(t)
 }
