@@ -34,18 +34,10 @@ jobs:
       compose: ${{ steps.filter.outputs.compose }}
       sdk: ${{ steps.filter.outputs.sdk }}
       yugabyte_core: ${{ steps.filter.outputs.yugabyte_core }}
-      yugabyte_commodore: ${{ steps.filter.outputs.yugabyte_commodore }}
-      yugabyte_purser: ${{ steps.filter.outputs.yugabyte_purser }}
-      yugabyte_navigator: ${{ steps.filter.outputs.yugabyte_navigator }}
-      yugabyte_skipper: ${{ steps.filter.outputs.yugabyte_skipper }}
-      yugabyte_quartermaster: ${{ steps.filter.outputs.yugabyte_quartermaster }}
-      yugabyte_periscope: ${{ steps.filter.outputs.yugabyte_periscope }}
-      yugabyte_foghorn: ${{ steps.filter.outputs.yugabyte_foghorn }}
-      yugabyte_lookout: ${{ steps.filter.outputs.yugabyte_lookout }}
-      yugabyte_bosun: ${{ steps.filter.outputs.yugabyte_bosun }}
-      yugabyte_network_observer: ${{ steps.filter.outputs.yugabyte_network_observer }}
       yugabyte_matrix: ${{ steps.yugabyte_matrix.outputs.matrix }}
       migration_matrix: ${{ steps.migration_matrix.outputs.matrix }}
+      yugabyte_services: ${{ steps.yugabyte_services.outputs.matrix }}
+      yugabyte_service_count: ${{ steps.yugabyte_services.outputs.count }}
     steps:
       - uses: actions/checkout@v6
       - uses: dorny/paths-filter@v4
@@ -626,6 +618,18 @@ jobs:
       - name: List the migration release state jobs
         id: migration_matrix
         run: echo "matrix=$(make --no-print-directory -s migration-release-state-ci-matrix)" >> "$GITHUB_OUTPUT"
+      # One Yugabyte service contract job per service whose yugabyte_<service> filter matched.
+      - name: List the Yugabyte services whose contracts changed
+        id: yugabyte_services
+        env:
+          CHANGED_FILTERS: ${{ steps.filter.outputs.changes }}
+          # Each service filter and the SERVICE of make verify-yugabyte-service that its changes run.
+          YUGABYTE_SERVICE_FILTERS: '{"yugabyte_network_observer":"network-observer","yugabyte_commodore":"commodore","yugabyte_purser":"purser","yugabyte_navigator":"navigator","yugabyte_skipper":"skipper","yugabyte_quartermaster":"quartermaster","yugabyte_periscope":"periscope-metering","yugabyte_foghorn":"foghorn","yugabyte_lookout":"lookout","yugabyte_bosun":"bosun"}'
+        run: |
+          set -euo pipefail
+          services=$(jq -nc --argjson changed "${CHANGED_FILTERS:-[]}" --argjson filters "$YUGABYTE_SERVICE_FILTERS" '[$changed[] | $filters[.] // empty]')
+          echo "matrix={\"service\":${services}}" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq length <<<"$services")" >> "$GITHUB_OUTPUT"
 
   go-build:
     name: Go build
@@ -1104,75 +1108,33 @@ jobs:
           name: yugabyte-contract-coverage-${{ matrix.target }}
           fail_ci_if_error: false
 
-  # Without a shared Yugabyte path change, only the contracts of the services whose database code changed run.
+  # Without a shared Yugabyte path change, only the contracts of the services whose database code changed run, one
+  # runner per service.
   database-yugabyte-services:
-    name: Yugabyte service contracts
+    name: Yugabyte service contracts (${{ matrix.service }})
     needs: changes
-    if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.yugabyte_core != 'true' && (needs.changes.outputs.yugabyte_commodore == 'true' || needs.changes.outputs.yugabyte_purser == 'true' || needs.changes.outputs.yugabyte_navigator == 'true' || needs.changes.outputs.yugabyte_skipper == 'true' || needs.changes.outputs.yugabyte_quartermaster == 'true' || needs.changes.outputs.yugabyte_periscope == 'true' || needs.changes.outputs.yugabyte_foghorn == 'true' || needs.changes.outputs.yugabyte_lookout == 'true' || needs.changes.outputs.yugabyte_bosun == 'true' || needs.changes.outputs.yugabyte_network_observer == 'true')
+    if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.yugabyte_core != 'true' && needs.changes.outputs.yugabyte_service_count != '0'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.yugabyte_services) }}
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-go
         with:
-          cache-key: yugabyte-services
+          cache-key: yugabyte-service-${{ matrix.service }}
           fallback-key: yugabyte
-      - name: Run Network Observer Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_network_observer == 'true'
-        run: make verify-yugabyte-service SERVICE=network-observer
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Run Commodore Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_commodore == 'true'
-        run: make verify-yugabyte-service SERVICE=commodore
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Run Purser Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_purser == 'true'
-        run: make verify-yugabyte-service SERVICE=purser
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Run Navigator Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_navigator == 'true'
-        run: make verify-yugabyte-service SERVICE=navigator
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Run Skipper Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_skipper == 'true'
-        run: make verify-yugabyte-service SERVICE=skipper
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Run Quartermaster Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_quartermaster == 'true'
-        run: make verify-yugabyte-service SERVICE=quartermaster
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Run Periscope Metering Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_periscope == 'true'
-        run: make verify-yugabyte-service SERVICE=periscope-metering
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Run Foghorn Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_foghorn == 'true'
-        run: make verify-yugabyte-service SERVICE=foghorn
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Run Lookout Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_lookout == 'true'
-        run: make verify-yugabyte-service SERVICE=lookout
-        env:
-          CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
-      - name: Run Bosun Yugabyte contracts
-        if: needs.changes.outputs.yugabyte_bosun == 'true'
-        run: make verify-yugabyte-service SERVICE=bosun
+      - name: Run ${{ matrix.service }} Yugabyte contracts
+        run: make verify-yugabyte-service SERVICE=${{ matrix.service }}
         env:
           CONTRACT_COVERAGE_DIR: ${{ github.workspace }}/coverage/contracts
       - name: Upload Yugabyte contract coverage artifact
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: yugabyte-contract-coverage
+          name: yugabyte-contract-coverage-${{ matrix.service }}
           path: coverage/contracts/yugabyte/
           if-no-files-found: error
       - name: Upload Yugabyte contract coverage to Codecov
@@ -1184,7 +1146,7 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
           directory: coverage/contracts/yugabyte
           flags: yugabyte-contract
-          name: yugabyte-contract-coverage
+          name: yugabyte-contract-coverage-${{ matrix.service }}
           fail_ci_if_error: false
 
   database-explain-audit:

@@ -1,6 +1,7 @@
 package provisioner
 
 import (
+	"encoding/json"
 	"fmt"
 	"go/build"
 	"path/filepath"
@@ -238,6 +239,7 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 	workflow := readCIWorkflow(t)
 	core := ciFilterPatterns(t, workflow, "yugabyte_core")
 	targets := parseMakeTargets(readRepoFile(t, "Makefile"))
+	serviceFilters := ciYugabyteServiceFilters(t, workflow)
 	for _, service := range []struct {
 		// name is the filter's, after yugabyte_; target is the one in the Make target.
 		name, target, module string
@@ -328,16 +330,16 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 					t.Errorf("an unrelated change to %s starts the contracts", path)
 				}
 			}
-			if !strings.Contains(workflow, "        if: needs.changes.outputs."+filter+" == 'true'\n        run: make verify-yugabyte-service SERVICE="+service.target+"\n") {
-				t.Error("the Yugabyte service job has no step for this service")
-			}
-			if !strings.Contains(workflow, "      "+filter+": ${{ steps.filter.outputs."+filter+" }}\n") {
-				t.Errorf("the changes job doesn't output %s", filter)
-			}
-			if !strings.Contains(ciJobCondition(t, workflow, "database-yugabyte-services"), "needs.changes.outputs."+filter+" == 'true'") {
-				t.Error("this filter alone doesn't start the Yugabyte service job")
+			if got := serviceFilters[filter]; got != service.target {
+				t.Errorf("a %s change lists the Yugabyte service job SERVICE=%q, want %q", filter, got, service.target)
 			}
 		})
+	}
+	if len(serviceFilters) != 10 {
+		t.Errorf("the changes job maps %d service filters, want the 10 above: %v", len(serviceFilters), serviceFilters)
+	}
+	if got := ciJobCondition(t, workflow, "database-yugabyte-services"); !strings.HasSuffix(got, " && needs.changes.outputs.yugabyte_service_count != '0'") {
+		t.Errorf("a service filter alone doesn't start the Yugabyte service job: %s", got)
 	}
 
 	condition := func(job string) string { return ciJobCondition(t, workflow, job) }
@@ -346,9 +348,34 @@ func TestYugabyteCIRunsForEverythingServiceContractsBuildWith(t *testing.T) {
 	if got := condition("database-yugabyte"); got != "needs.changes.outputs.yugabyte_core == 'true' || github.event_name == 'workflow_dispatch'" {
 		t.Errorf("shared-path Yugabyte jobs run when %s", got)
 	}
-	if got := condition("database-yugabyte-services"); !strings.HasPrefix(got, "github.event_name != 'workflow_dispatch' && needs.changes.outputs.yugabyte_core != 'true' && (") {
+	if got := condition("database-yugabyte-services"); !strings.HasPrefix(got, "github.event_name != 'workflow_dispatch' && needs.changes.outputs.yugabyte_core != 'true' && ") {
 		t.Errorf("the Yugabyte service job can run beside the shared-path jobs: %s", got)
 	}
+}
+
+// ciYugabyteServiceFilters returns the changes job's map from each yugabyte_<service> paths filter to the SERVICE of
+// make verify-yugabyte-service it starts. It fails unless the service job runs one matrix job per listed service.
+func ciYugabyteServiceFilters(t *testing.T, workflow string) map[string]string {
+	t.Helper()
+	changes := ciJob(t, workflow, "changes", "go-build")
+	match := regexp.MustCompile(`(?m)^          YUGABYTE_SERVICE_FILTERS: '([^']*)'$`).FindStringSubmatch(changes)
+	if match == nil {
+		t.Fatal("changes CI job defines no YUGABYTE_SERVICE_FILTERS")
+	}
+	filters := map[string]string{}
+	if err := json.Unmarshal([]byte(match[1]), &filters); err != nil {
+		t.Fatalf("YUGABYTE_SERVICE_FILTERS: %v", err)
+	}
+	if !strings.Contains(changes, "CHANGED_FILTERS: ${{ steps.filter.outputs.changes }}") ||
+		!strings.Contains(changes, "yugabyte_services: ${{ steps.yugabyte_services.outputs.matrix }}") {
+		t.Fatal("changes CI job must list the services of the changed filters as its yugabyte_services output")
+	}
+	job := ciJob(t, workflow, "database-yugabyte-services", "database-explain-audit")
+	if !strings.Contains(job, "matrix: ${{ fromJSON(needs.changes.outputs.yugabyte_services) }}") ||
+		!strings.Contains(job, "run: make verify-yugabyte-service SERVICE=${{ matrix.service }}\n") {
+		t.Fatal("database-yugabyte-services must run one matrix job per listed service")
+	}
+	return filters
 }
 
 // ciJobCondition returns a job's own `if` expression.

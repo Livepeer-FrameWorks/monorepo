@@ -107,19 +107,13 @@ func TestYugabyteCIJobChecksOutTagHistory(t *testing.T) {
 			t.Fatalf("%s CI job must archive and upload every Yugabyte coverage profile", name)
 		}
 	}
-	for _, command := range []string{
-		"make verify-yugabyte-service SERVICE=commodore",
-		"make verify-yugabyte-service SERVICE=purser",
-		"make verify-yugabyte-service SERVICE=navigator",
-		"make verify-yugabyte-service SERVICE=skipper",
-		"make verify-yugabyte-service SERVICE=quartermaster",
-		"make verify-yugabyte-service SERVICE=periscope-metering",
-		"make verify-yugabyte-service SERVICE=foghorn",
-		"make verify-yugabyte-service SERVICE=lookout",
-		"make verify-yugabyte-service SERVICE=bosun",
-	} {
-		if !strings.Contains(servicesJob, command) {
-			t.Errorf("database-yugabyte-services CI job lacks scoped command %q", command)
+	listed := map[string]bool{}
+	for _, service := range ciYugabyteServiceFilters(t, contents) {
+		listed[service] = true
+	}
+	for _, service := range []string{"commodore", "purser", "navigator", "skipper", "quartermaster", "periscope-metering", "foghorn", "lookout", "bosun"} {
+		if !listed[service] {
+			t.Errorf("database-yugabyte-services CI job never runs SERVICE=%s", service)
 		}
 	}
 	makefile, err := os.ReadFile(filepath.Join(repoRoot, "Makefile"))
@@ -186,7 +180,6 @@ func TestYugabyteContractInventoryIsComplete(t *testing.T) {
 	makefile := readRepoFile(t, "Makefile")
 	targets := parseMakeTargets(makefile)
 	workflow := readRepoFile(t, ".github/workflows/ci.yml")
-	job := ciJob(t, workflow, "database-yugabyte-services", "codecov-notify")
 
 	serviceTarget, ok := targets["verify-yugabyte-service"]
 	if !ok || len(serviceTarget.recipe) == 0 {
@@ -216,8 +209,11 @@ func TestYugabyteContractInventoryIsComplete(t *testing.T) {
 		}
 	}
 	scopedTargets := map[string]bool{}
-	for _, match := range regexp.MustCompile(`run: make verify-yugabyte-service SERVICE=([a-z-]+)\n`).FindAllStringSubmatch(job, -1) {
-		for name := range reachableMakeTargets(t, targets, "verify-yugabyte-service", map[string]string{"SERVICE": match[1]}) {
+	var scoped []ciMakeInvocation
+	for _, service := range ciYugabyteServiceFilters(t, workflow) {
+		vars := map[string]string{"SERVICE": service}
+		scoped = append(scoped, ciMakeInvocation{target: "verify-yugabyte-service", vars: vars})
+		for name := range reachableMakeTargets(t, targets, "verify-yugabyte-service", vars) {
 			scopedTargets[name] = true
 		}
 	}
@@ -237,7 +233,7 @@ func TestYugabyteContractInventoryIsComplete(t *testing.T) {
 		}
 	}
 
-	for _, profile := range sortedKeys(ciContractProfiles(t, makefile, job)) {
+	for _, profile := range sortedKeys(makeContractProfiles(t, makefile, scoped)) {
 		if !strings.HasPrefix(profile, "yugabyte/") {
 			t.Errorf("database-yugabyte-services CI job writes non-Yugabyte profile %q", profile)
 		}

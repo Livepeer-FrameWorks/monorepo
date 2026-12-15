@@ -233,12 +233,12 @@ func pkgYugabyteRuns(t *testing.T) map[string]pkgYugabyteRun {
 		}
 	}
 	add(core, "yugabyte_core")
-	steps := regexp.MustCompile(`if: needs\.changes\.outputs\.(yugabyte_\w+) == 'true'\n\s+run: make verify-yugabyte-service SERVICE=(\S+)\n`).FindAllStringSubmatch(workflow, -1)
-	if len(steps) == 0 {
-		t.Fatal("the Yugabyte service job has no steps")
+	services := ciYugabyteServiceFilters(t, workflow)
+	if len(services) == 0 {
+		t.Fatal("the Yugabyte service job runs no service")
 	}
-	for _, step := range steps {
-		add(reachableMakeTargets(t, targets, "verify-yugabyte-"+step[2]+"-contracts", variables), step[1])
+	for filter, service := range services {
+		add(reachableMakeTargets(t, targets, "verify-yugabyte-"+service+"-contracts", variables), filter)
 	}
 	if !core["verify-datamigrate-schema-yugabyte"] {
 		t.Error("the session-lock contract wasn't followed to data-migration-schema")
