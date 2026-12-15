@@ -11,7 +11,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "application/vnd.apple.mpegurl",
-    "mist_type": "html5/application/vnd.apple.mpegurl"
+    "mist_type": "html5/application/vnd.apple.mpegurl",
+    "output_key": "HLS",
+    "graphql_values": [
+      "HLS"
+    ]
   },
   {
     "id": "llhls",
@@ -27,7 +31,12 @@
     "transport": "http",
     "kind": "media",
     "mime": "application/vnd.apple.mpegurl",
-    "mist_type": "html5/application/vnd.apple.mpegurl;version=7"
+    "mist_type": "html5/application/vnd.apple.mpegurl;version=7",
+    "output_key": "HLS_CMAF",
+    "graphql_values": [
+      "LLHLS",
+      "HLS_CMAF"
+    ]
   },
   {
     "id": "dash",
@@ -41,7 +50,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "application/dash+xml",
-    "mist_type": "dash/video/mp4"
+    "mist_type": "dash/video/mp4",
+    "output_key": "DASH",
+    "graphql_values": [
+      "DASH"
+    ]
   },
   {
     "id": "mss",
@@ -57,7 +70,12 @@
     "transport": "http",
     "kind": "media",
     "mime": "application/vnd.ms-sstr+xml",
-    "mist_type": "html5/application/vnd.ms-sstr+xml"
+    "mist_type": "html5/application/vnd.ms-sstr+xml",
+    "output_key": "SMOOTHSTREAMING",
+    "graphql_values": [
+      "MSS",
+      "SMOOTHSTREAMING"
+    ]
   },
   {
     "id": "hds",
@@ -71,7 +89,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "application/f4m+xml",
-    "mist_type": "flash/11"
+    "mist_type": "flash/11",
+    "output_key": "HDS",
+    "graphql_values": [
+      "HDS"
+    ]
   },
   {
     "id": "webrtc",
@@ -85,7 +107,11 @@
     "path_prefix": "/webrtc/$",
     "transport": "webrtc",
     "kind": "media",
-    "mist_type": "webrtc"
+    "mist_type": "webrtc",
+    "output_key": "MIST_WEBRTC",
+    "graphql_values": [
+      "WEBRTC"
+    ]
   },
   {
     "id": "whep",
@@ -96,7 +122,11 @@
     "transport": "webrtc",
     "kind": "media",
     "mime": "application/sdp",
-    "mist_type": "whep"
+    "mist_type": "whep",
+    "output_key": "WHEP",
+    "graphql_values": [
+      "WHEP"
+    ]
   },
   {
     "id": "mp4",
@@ -106,7 +136,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "video/mp4",
-    "mist_type": "html5/video/mp4"
+    "mist_type": "html5/video/mp4",
+    "output_key": "MP4",
+    "graphql_values": [
+      "MP4"
+    ]
   },
   {
     "id": "fmp4",
@@ -115,7 +149,11 @@
     "path": "/$.fmp4",
     "transport": "http",
     "kind": "media",
-    "mime": "video/mp4"
+    "mime": "video/mp4",
+    "output_key": "FMP4",
+    "graphql_values": [
+      "FMP4"
+    ]
   },
   {
     "id": "3gp",
@@ -124,7 +162,11 @@
     "path": "/$.3gp",
     "transport": "http",
     "kind": "media",
-    "mime": "video/3gpp"
+    "mime": "video/3gpp",
+    "output_key": "THREEGP",
+    "graphql_values": [
+      "THREEGP"
+    ]
   },
   {
     "id": "wsmp4",
@@ -137,7 +179,11 @@
     "transport": "ws",
     "kind": "media",
     "mime": "video/mp4",
-    "mist_type": "ws/video/mp4"
+    "mist_type": "ws/video/mp4",
+    "output_key": "MEWS",
+    "graphql_values": [
+      "MEWS"
+    ]
   },
   {
     "id": "webm",
@@ -147,7 +193,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "video/webm",
-    "mist_type": "html5/video/webm"
+    "mist_type": "html5/video/webm",
+    "output_key": "WEBM",
+    "graphql_values": [
+      "WEBM"
+    ]
   },
   {
     "id": "mkv",
@@ -159,7 +209,11 @@
     "path": "/$.mkv",
     "transport": "http",
     "kind": "media",
-    "mime": "video/x-matroska"
+    "mime": "video/x-matroska",
+    "output_key": "MKV",
+    "graphql_values": [
+      "MKV"
+    ]
   },
   {
     "id": "ts",
@@ -173,7 +227,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "video/mp2t",
-    "mist_type": "html5/video/mpeg"
+    "mist_type": "html5/video/mpeg",
+    "output_key": "TS",
+    "graphql_values": [
+      "TS"
+    ]
   },
   {
     "id": "flv",
@@ -183,7 +241,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "video/x-flv",
-    "mist_type": "flash/7"
+    "mist_type": "flash/7",
+    "output_key": "FLV",
+    "graphql_values": [
+      "FLV"
+    ]
   },
   {
     "id": "aac",
@@ -193,7 +255,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "audio/aac",
-    "mist_type": "html5/audio/aac"
+    "mist_type": "html5/audio/aac",
+    "output_key": "AAC",
+    "graphql_values": [
+      "AAC"
+    ]
   },
   {
     "id": "mp3",
@@ -203,7 +269,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "audio/mpeg",
-    "mist_type": "html5/audio/mp3"
+    "mist_type": "html5/audio/mp3",
+    "output_key": "MP3",
+    "graphql_values": [
+      "MP3"
+    ]
   },
   {
     "id": "flac",
@@ -213,7 +283,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "audio/flac",
-    "mist_type": "html5/audio/flac"
+    "mist_type": "html5/audio/flac",
+    "output_key": "FLAC",
+    "graphql_values": [
+      "FLAC"
+    ]
   },
   {
     "id": "wav",
@@ -223,7 +297,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "audio/wav",
-    "mist_type": "html5/audio/wav"
+    "mist_type": "html5/audio/wav",
+    "output_key": "WAV",
+    "graphql_values": [
+      "WAV"
+    ]
   },
   {
     "id": "ogg",
@@ -233,7 +311,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "video/ogg",
-    "mist_type": "html5/video/ogg"
+    "mist_type": "html5/video/ogg",
+    "output_key": "OGG",
+    "graphql_values": [
+      "OGG"
+    ]
   },
   {
     "id": "h264",
@@ -243,7 +325,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "video/h264",
-    "mist_type": "html5/video/h264"
+    "mist_type": "html5/video/h264",
+    "output_key": "H264",
+    "graphql_values": [
+      "H264"
+    ]
   },
   {
     "id": "h264_ws",
@@ -253,7 +339,11 @@
     "transport": "ws",
     "kind": "media",
     "mime": "video/h264",
-    "mist_type": "ws/video/h264"
+    "mist_type": "ws/video/h264",
+    "output_key": "H264_WS",
+    "graphql_values": [
+      "H264_WS"
+    ]
   },
   {
     "id": "raw_ws",
@@ -262,7 +352,11 @@
     "path": "/$.raw",
     "transport": "ws",
     "kind": "media",
-    "mist_type": "ws/video/raw"
+    "mist_type": "ws/video/raw",
+    "output_key": "RAW_WS",
+    "graphql_values": [
+      "RAW_WS"
+    ]
   },
   {
     "id": "sdp",
@@ -272,7 +366,11 @@
     "transport": "http",
     "kind": "media",
     "mime": "application/sdp",
-    "mist_type": "html5/application/sdp"
+    "mist_type": "html5/application/sdp",
+    "output_key": "SDP",
+    "graphql_values": [
+      "SDP"
+    ]
   },
   {
     "id": "jpg",
@@ -288,7 +386,11 @@
     "transport": "http",
     "kind": "image",
     "mime": "image/jpeg",
-    "mist_type": "html5/image/jpeg"
+    "mist_type": "html5/image/jpeg",
+    "output_key": "JPG",
+    "graphql_values": [
+      "JPG"
+    ]
   },
   {
     "id": "mjpg",
@@ -304,7 +406,11 @@
     "transport": "http",
     "kind": "image",
     "mime": "multipart/x-mixed-replace",
-    "mist_type": "html5/image/jpeg"
+    "mist_type": "html5/image/jpeg",
+    "output_key": "MJPG",
+    "graphql_values": [
+      "MJPG"
+    ]
   },
   {
     "id": "json",
@@ -314,7 +420,11 @@
     "transport": "http",
     "kind": "metadata",
     "mime": "application/json",
-    "mist_type": "html5/text/javascript"
+    "mist_type": "html5/text/javascript",
+    "output_key": "JSON",
+    "graphql_values": [
+      "JSON"
+    ]
   },
   {
     "id": "json_ws",
@@ -324,7 +434,11 @@
     "transport": "ws",
     "kind": "metadata",
     "mime": "application/json",
-    "mist_type": "html5/text/javascript"
+    "mist_type": "html5/text/javascript",
+    "output_key": "JSON_WS",
+    "graphql_values": [
+      "JSON_WS"
+    ]
   },
   {
     "id": "srt",
@@ -337,7 +451,11 @@
     "transport": "http",
     "kind": "subtitle",
     "mime": "application/x-subrip",
-    "mist_type": "html5/text/plain"
+    "mist_type": "html5/text/plain",
+    "output_key": "SRT_SUBTITLE",
+    "graphql_values": [
+      "SRT_SUBTITLE"
+    ]
   },
   {
     "id": "webvtt",
@@ -353,7 +471,11 @@
     "transport": "http",
     "kind": "subtitle",
     "mime": "text/vtt",
-    "mist_type": "html5/text/vtt"
+    "mist_type": "html5/text/vtt",
+    "output_key": "WEBVTT",
+    "graphql_values": [
+      "WEBVTT"
+    ]
   },
   {
     "id": "rtmp",
@@ -362,7 +484,11 @@
     "path": "/play/$",
     "transport": "direct",
     "kind": "media",
-    "mist_type": "flash/10"
+    "mist_type": "flash/10",
+    "output_key": "RTMP",
+    "graphql_values": [
+      "RTMP"
+    ]
   },
   {
     "id": "rtsp",
@@ -371,7 +497,11 @@
     "path": "/$",
     "transport": "direct",
     "kind": "media",
-    "mist_type": "rtsp"
+    "mist_type": "rtsp",
+    "output_key": "RTSP",
+    "graphql_values": [
+      "RTSP"
+    ]
   },
   {
     "id": "srt_pull",
@@ -380,7 +510,11 @@
     "path": "?streamid=$",
     "transport": "direct",
     "kind": "media",
-    "mist_type": "srt"
+    "mist_type": "srt",
+    "output_key": "SRT",
+    "graphql_values": [
+      "SRT"
+    ]
   },
   {
     "id": "dtsc",
@@ -389,7 +523,11 @@
     "path": "/$",
     "transport": "direct",
     "kind": "media",
-    "mist_type": "dtsc"
+    "mist_type": "dtsc",
+    "output_key": "DTSC",
+    "graphql_values": [
+      "DTSC"
+    ]
   },
   {
     "id": "mist_html",
@@ -402,6 +540,10 @@
     "path": "/$.html",
     "transport": "http",
     "kind": "page",
-    "mime": "text/html"
+    "mime": "text/html",
+    "output_key": "MIST_HTML",
+    "graphql_values": [
+      "MIST_HTML"
+    ]
   }
 ]

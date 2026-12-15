@@ -82,6 +82,40 @@ func TestFormatRegistryConsistency(t *testing.T) {
 	if len(Formats()) != len(formatsByID) {
 		t.Fatal("duplicate format ids")
 	}
+	apiNames := map[string]FormatID{}
+	for _, f := range Formats() {
+		if f.OutputKey == "" || f.OutputKey != strings.ToUpper(f.OutputKey) {
+			t.Errorf("%s: output key %q must be non-empty uppercase", f.ID, f.OutputKey)
+		}
+		if owner, taken := apiNames["output:"+f.OutputKey]; taken {
+			t.Errorf("output key %q names both %s and %s", f.OutputKey, owner, f.ID)
+		}
+		apiNames["output:"+f.OutputKey] = f.ID
+		if got, ok := FormatForOutputKey(f.OutputKey); !ok || got.ID != f.ID {
+			t.Errorf("FormatForOutputKey(%q) = %q, %v; want %s", f.OutputKey, got.ID, ok, f.ID)
+		}
+		if len(f.GraphQLValues) == 0 {
+			t.Errorf("%s: no MediaViewerProtocol value", f.ID)
+		}
+		for _, value := range f.GraphQLValues {
+			if value == "" || value != strings.ToUpper(value) {
+				t.Errorf("%s: MediaViewerProtocol value %q must be non-empty uppercase", f.ID, value)
+			}
+			if owner, taken := apiNames["graphql:"+value]; taken {
+				t.Errorf("MediaViewerProtocol value %q names both %s and %s", value, owner, f.ID)
+			}
+			apiNames["graphql:"+value] = f.ID
+			if got, ok := FormatForGraphQLValue(value); !ok || got.ID != f.ID {
+				t.Errorf("FormatForGraphQLValue(%q) = %q, %v; want %s", value, got.ID, ok, f.ID)
+			}
+		}
+	}
+	if f, _ := FormatForOutputKey("SRT"); f.ID != FormatSRTPull {
+		t.Fatalf("output key SRT = %q; players read it as the srt:// pull", f.ID)
+	}
+	if _, ok := FormatForOutputKey("PLAYER_JS"); ok {
+		t.Fatal("PLAYER_JS is a player asset, not a format")
+	}
 	if _, ok := ParseFormat("mews_webm"); ok {
 		t.Fatal("mews_webm must not parse: Mist's EBML output serves no WebSocket")
 	}
