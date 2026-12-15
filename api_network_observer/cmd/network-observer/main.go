@@ -73,7 +73,7 @@ func main() {
 	}}
 	catalogInterval := time.Duration(cfg.CatalogIntervalSeconds) * time.Second
 	readiness := coordinator.NewReadiness(catalogInterval, time.Now().UTC())
-	api := &coordinator.API{Store: &store.Store{DB: db, TenantID: cfg.TenantID}, Engine: engine, Secret: cfg.SharedSecret, ClusterID: cfg.ClusterID, MaxObservers: cfg.MaxObservers, Readiness: readiness}
+	api := &coordinator.API{Store: &store.Store{DB: db, TenantID: cfg.TenantID}, Engine: engine, Secret: cfg.SharedSecret, ClusterID: cfg.ClusterID, MaxObservers: cfg.MaxObservers, Readiness: readiness, Logger: logger}
 	for _, raw := range cfg.TrustedProxyCIDRs {
 		prefix, prefixErr := netip.ParsePrefix(raw)
 		if prefixErr != nil {
@@ -84,7 +84,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	consumerGroup := "network-observer-discovery-" + cfg.Environment
-	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumerGroup, cfg.KafkaClusterID, "network-observer", logger, kafka.WithAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}))
+	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumerGroup, cfg.KafkaClusterID, "network-observer", logger, kafka.WithAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}), kafka.WithBatchFlusher(api))
 	if err != nil {
 		logger.WithError(err).Fatal("Gateway discovery consumer unavailable")
 	}

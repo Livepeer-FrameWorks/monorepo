@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"frameworks/api_network_observer/internal/store"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	obs "github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/google/uuid"
@@ -29,6 +30,7 @@ type API struct {
 	TrustedProxies    []netip.Prefix
 	Definitions       map[string]obs.Observer
 	Readiness         *Readiness
+	Logger            logging.Logger
 }
 
 func (a *API) Handler() http.Handler {

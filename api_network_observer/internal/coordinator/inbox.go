@@ -13,6 +13,7 @@ import (
 
 	"frameworks/api_network_observer/internal/store"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	obs "github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -38,7 +39,75 @@ func (a *API) Gateway(ctx context.Context, message kafka.Message) error {
 		return errors.New("invalid gateway identity")
 	}
 	sum := sha256.Sum256(message.Value)
-	return a.Store.Receive(ctx, event.EventID, hex.EncodeToString(sum[:]), "gateway:"+id, "gateway", message.Value)
+	receipt := store.Receipt{ID: event.EventID, Digest: hex.EncodeToString(sum[:]), Observer: "gateway:" + id, Kind: "gateway", Payload: message.Value}
+	if batch, ok := ctx.Value(gatewayBatchKey{}).(*gatewayBatch); ok {
+		batch.add(message, receipt)
+		return nil
+	}
+	return a.Store.Receive(ctx, receipt.ID, receipt.Digest, receipt.Observer, receipt.Kind, receipt.Payload)
+}
+
+type gatewayBatchKey struct{}
+
+// gatewayBatch collects one Kafka poll batch's gateway receipts. The database
+// sits a network round trip away and a receipt transaction takes several, so
+// one transaction per record capped consumption at a few dozen records a
+// second; the batch is received in one transaction per gateway instead.
+type gatewayBatch struct {
+	order    []string
+	messages map[string][]kafka.Message
+	receipts map[string][]store.Receipt
+}
+
+func (b *gatewayBatch) add(message kafka.Message, receipt store.Receipt) {
+	if _, seen := b.receipts[receipt.Observer]; !seen {
+		b.order = append(b.order, receipt.Observer)
+	}
+	b.messages[receipt.Observer] = append(b.messages[receipt.Observer], message)
+	b.receipts[receipt.Observer] = append(b.receipts[receipt.Observer], receipt)
+}
+
+// BeginBatch implements kafka.BatchFlusher.
+func (a *API) BeginBatch(ctx context.Context) context.Context {
+	return context.WithValue(ctx, gatewayBatchKey{}, &gatewayBatch{messages: map[string][]kafka.Message{}, receipts: map[string][]store.Receipt{}})
+}
+
+// FlushBatch implements kafka.BatchFlusher. A record whose receipt was not
+// stored is returned as failed, so its partition is fetched again from it
+// after a backoff; receipts already stored deduplicate the redelivery.
+func (a *API) FlushBatch(ctx context.Context) ([]kafka.Message, error) {
+	batch, ok := ctx.Value(gatewayBatchKey{}).(*gatewayBatch)
+	if !ok {
+		return nil, nil
+	}
+	var failed []kafka.Message
+	for _, observer := range batch.order {
+		messages := batch.messages[observer]
+		codes, err := a.Store.ReceiveMany(ctx, batch.receipts[observer])
+		if err != nil {
+			failed = append(failed, messages...)
+			a.logReceiveFailure(observer, len(messages), err)
+			continue
+		}
+		conflicts := 0
+		for i, code := range codes {
+			if code != "" {
+				failed = append(failed, messages[i])
+				conflicts++
+			}
+		}
+		if conflicts > 0 {
+			a.logReceiveFailure(observer, conflicts, store.ErrConflict)
+		}
+	}
+	return failed, nil
+}
+
+func (a *API) logReceiveFailure(observer string, records int, err error) {
+	if a.Logger == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	a.Logger.WithError(err).WithFields(logging.Fields{"observer": observer, "records": records}).Error("Gateway observations not received; their partitions are fetched again from them")
 }
 
 // Process applies a fair group atomically with its outbox and final dispositions.
