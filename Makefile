@@ -1305,11 +1305,13 @@ lint: test-lint-build-tags
 test-lint-build-tags:
 	@bash scripts/test-lint-build-tags.sh
 
-# The unit-test runner and selector scripts behind make test and test-affected.
+# The unit-test runner and selector scripts behind make test and test-affected,
+# and the check that verify-schema-migrations stays a subset of verify-prepush.
 .PHONY: test-go-test-scripts
 test-go-test-scripts:
 	@bash scripts/test-go-test-module.sh
 	@bash scripts/test-affected-go-packages.sh
+	@bash scripts/test-check-make-target-covered.sh
 
 # Every explicit transaction replays through database.WithRetryablePostgresTx or documents why it cannot.
 .PHONY: verify-db-transactions
@@ -1707,6 +1709,9 @@ verify-schema: verify-foghorn-test-selection
 	@echo "Running real-engine account email outbox tests (Docker: failed SMTP send retries to delivery, only the delivered link verifies, expired requests and rejected recipients abandon)..."
 	@cd api_control && go test -tags schema_verify -run 'TestAccountEmailOutbox_RetriesUntilDelivered_RealPG|TestAccountEmailOutbox_AbandonsRejectedRecipient_RealPG' -count=1 -timeout 600s ./internal/grpc/
 
+# The standalone schema proof for iterating on schema work. verify-prepush runs all
+# of it (Migration release state and Yugabyte stages), so a gate never runs both;
+# test-go-test-scripts fails if this target gains work verify-prepush does not run.
 verify-schema-migrations: verify-foghorn-test-selection verify-schema-migrations-core verify-schema-yugabyte
 
 

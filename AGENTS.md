@@ -92,9 +92,11 @@ tag before adding migrations or version-gated behavior.
   shipped and code-only work may continue without inventing another version.
 - Run `make validate-migrations`; it checks the reachable Git tag, the one pending
   catalog version, immutable shipped migrations, and the embedded migration layout.
-- Run `make verify-schema-migrations` for schema work. It proves PostgreSQL's
+- Iterate on schema work with `make verify-schema-migrations`. It proves PostgreSQL's
   latest-tag baseline + pending migrations converges to the current baseline and
-  verifies the current Replicated ClickHouse baseline replay on real engines.
+  verifies the current Replicated ClickHouse baseline replay on real engines. It is
+  a strict subset of `make verify-prepush` (a guard keeps it one), so a gate that
+  runs `verify-prepush` never runs it as well.
   ClickHouse release upgrades are cross-host migrations into a fresh Replicated
   destination for the legacy `v0.2.95` cutover; tagged convergence is enforced
   automatically once the latest shipped baseline is already Replicated.

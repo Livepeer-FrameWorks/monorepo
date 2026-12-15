@@ -271,6 +271,10 @@ code is not part of the v0.3 lifecycle. CI checks out full tag
 history and runs the same proof as two independently gated jobs whenever release metadata,
 migrations, or baseline/provisioner schema code changes: `make verify-schema-migrations-core`
 for PostgreSQL and ClickHouse, and `make verify-schema-yugabyte` for YugabyteDB.
+`make verify-prepush` runs both (its Migration release state and Yugabyte stages), so
+`make verify-schema-migrations` is the standalone proof for iterating on schema work, never
+a second gate after `verify-prepush`. `scripts/check-make-target-covered.py` (run by
+`make verify-go-lint`) fails when the target gains work `verify-prepush` does not run.
 
 The exhaustive Yugabyte target reconstructs every supported tagged/current database, so it
 is a release and shared-harness proof, not the default inner-loop check for every Go
@@ -413,7 +417,8 @@ For an ordinary release that ships schema changes:
 3. Fold their net effect into the baseline in the same commit.
 4. Keep the floor unchanged while any supported source still needs those executable
    deltas.
-5. Keep `make validate-migrations` and `make verify-schema-migrations` green.
+5. Keep `make validate-migrations` and `make verify-schema-migrations` green; a passing
+   `make verify-prepush` already includes the latter.
 
 At a deliberate lifecycle boundary, after every supported live cluster has crossed the
 chosen stepping-stone:
