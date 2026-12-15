@@ -1258,6 +1258,26 @@ gql_waits_out_rate_limit() (
 )
 expect 'a rate-limited API call, mutation or read, waits the answer it was given and is sent again within the bound' gql_waits_out_rate_limit
 
+# What a scenario creates is recorded as its own for owner attribution
+# (owners.py); a fixture it only changes, a node it acts on, and the tenant it
+# runs as are not, and a call outside a scenario records nothing.
+ledger_records_created_ids() (
+  export STACK_STATE_DIR="$work/own-ledger" STACK_TENANT_ID=tenant-1
+  rm -rf "$STACK_STATE_DIR" && mkdir -p "$STACK_STATE_DIR"
+  local led="$STACK_STATE_DIR/sweep-ledger.jsonl" got
+  gql_answer='{"data":{"createClip":{"clipHash":"c1","playbackId":"p1","stream":{"streamId":"s1","tenantId":"tenant-1"}}}}'
+  STACK_SCENARIO=05-clip ledger_own_response "$gql_answer"
+  STACK_SCENARIO=05-clip ledger_own node edge-private-1
+  STACK_SCENARIO=_ ledger_own node helper-node
+  got=$(jq -r '"\(.scenario) \(.type) \(.id)"' "$led" | sort | tr '\n' ',')
+  [ "$got" = '05-clip clipHash c1,05-clip node edge-private-1,05-clip playbackId p1,05-clip streamId s1,' ] ||
+    { echo "    recorded: $got"; return 1; }
+  : >"$led"
+  got=$(STACK_SCENARIO=05-clip gql_fixture 'mutation($i:X!){updateStream(input:$i){id}}' 200)
+  [ ! -s "$led" ] || { echo "    a changing mutation recorded: $(cat "$led")"; return 1; }
+)
+expect 'a scenario records the ids of what it created, never a fixture it changed or the tenant it runs as' ledger_records_created_ids
+
 # Scenarios of one tenant running side by side ask for the run's webhook
 # endpoint at once; only one may be created, or the other's secret is lost and
 # its deliveries read INVALID.

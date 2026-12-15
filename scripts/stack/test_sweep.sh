@@ -455,6 +455,59 @@ PY
 }
 expect "an allowlist entry explains only its invariant, entity and detail; failures name the scenario" narrow
 
+# ---- attribution by owner (owners.py) -------------------------------------------
+# Scenarios running side by side share time windows: a finding names the
+# scenario whose ledger owns one of its ids, never merely the window it fell in.
+owner_attribution() {
+  python3 - "$here" "$work/owner-ledger.jsonl" <<'PY'
+import io, json, sys, contextlib
+sys.path.insert(0, sys.argv[1])
+import owners, sweep
+ledger = sys.argv[2]
+with open(ledger, "w") as f:
+    for e in [
+        {"t": 100, "scenario": "05-clip", "kind": "created", "id": "Stream:a", "stream_uuid": "uuid-a"},
+        {"t": 150, "scenario": "24-clip-burst", "kind": "owned", "type": "clipHash", "id": "clipb"},
+        {"t": 150, "scenario": "24-clip-burst", "kind": "owned", "type": "internal", "id": "internalb"},
+        {"t": 160, "scenario": "_", "kind": "owned", "type": "clipHash", "id": "helper"},
+        {"t": 50, "scenario": "11-republish", "kind": "owned", "type": "clipHash", "id": "earlier-run"},
+    ]:
+        f.write(json.dumps(e) + "\n")
+own = owners.load([ledger], 100)
+assert own == {"Stream:a": "05-clip", "uuid-a": "05-clip", "clipb": "24-clip-burst", "internalb": "24-clip-burst"}, own
+r = sweep.Report([], [("05-clip", 100, 300), ("24-clip-burst", 140, 260)], own)
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf):
+    r.check("artifacts", "clip clipb", ["status failed"], at=200, ids=("clipb", None, "uuid-x"))
+    r.check("analytics", "live+internalb", ["no stream_end"], at=120, ids=("live+internalb", "internalb"))
+    r.check("artifacts", "clip unowned", ["status failed"], at=200, ids=("unowned",))
+    r.check("artifacts", "clip early", ["status failed"], at=120, ids=())
+out = buf.getvalue()
+assert "clip clipb (24-clip-burst)" in out, out
+assert "live+internalb (24-clip-burst)" in out, out
+assert "clip unowned (unknown, concurrent: 05-clip, 24-clip-burst)" in out, out
+assert "clip early (05-clip)" in out, out
+PY
+}
+expect "a finding names the scenario owning its id, and every concurrent scenario when no id is owned" owner_attribution
+owner_ids_cli() {
+  [ "$(python3 "$here/owners.py" ids 24-clip-burst 100 "$work/owner-ledger.jsonl" | tr '\n' ' ')" = 'clipb internalb ' ] &&
+    python3 "$here/owners.py" map 100 "$work/owner-ledger.jsonl" | grep -qx $'uuid-a\t05-clip'
+}
+expect "owners.py lists one scenario's ids and the whole map" owner_ids_cli
+shared_id_is_nobodys() {
+  python3 - "$here" <<'PY'
+import json, sys, tempfile
+sys.path.insert(0, sys.argv[1])
+import owners
+with tempfile.NamedTemporaryFile("w", suffix=".jsonl", delete=False) as f:
+    for s in ("05-clip", "24-clip-burst"):
+        f.write(json.dumps({"t": 1, "scenario": s, "kind": "owned", "type": "streamId", "id": "shared"}) + "\n")
+assert owners.load([f.name], 0) == {}, owners.load([f.name], 0)
+PY
+}
+expect "an id two scenarios name is attributed to neither" shared_id_is_nobodys
+
 # The runner's state directory outlives a run (STACK_REUSE=1). Scenario 86
 # allowlists the edge's OOM kill it causes; a later run that does not cause one
 # must still fail a real edge OOM.
@@ -544,7 +597,7 @@ else:
 PY
 }
 expect "a recording still owed a stop at the deadline fails, naming it and its scenario" \
-  stop_obligations '[["20261127015307ed20ef08c1a7ee59", "deleted", "150"]]'
+  stop_obligations '[["20261127015307ed20ef08c1a7ee59", "deleted", "150", "live+0b5c1e"]]'
 expect "no owed stop passes" stop_obligations '[]'
 
 # ---- API reads under the rate limit -----------------------------------------

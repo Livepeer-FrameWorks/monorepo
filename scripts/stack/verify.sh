@@ -210,7 +210,11 @@ run_scenario() {
   scenario_rc=$?
   printf '%s\t%s\t%s\n' "$name" "$window_start" "$(date +%s)" >>"$sweep_windows"
   logs_ok=1
-  bash "$here/logcheck.sh" "$scenario_since" "$name" || logs_ok=0
+  # Ids each scenario created this run (owners.py), from the demo and QA
+  # tenants' ledgers: the scenario's log check counts only its own lines.
+  stack_compose exec -T stack-runner sh -c 'python3 /repo/scripts/stack/owners.py map "$1" /tmp/fw-stack/sweep-ledger.jsonl /tmp/fw-stack/qa-tenant/sweep-ledger.jsonl /tmp/fw-stack/qa-tenant-*/sweep-ledger.jsonl 2>/dev/null' _ "$run_since" \
+    >"$STACK_STATE_DIR/owners.tsv" 2>/dev/null || : >"$STACK_STATE_DIR/owners.tsv"
+  STACK_LOGCHECK_OWNERS="$STACK_STATE_DIR/owners.tsv" bash "$here/logcheck.sh" "$scenario_since" "$name" || logs_ok=0
 }
 # A scenario that failed is recorded for STACK_SCENARIOS=failed and, unless
 # STACK_RERUN_FAILED=0, runs once more after the others. Passing then marks it

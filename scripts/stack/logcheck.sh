@@ -7,6 +7,14 @@
 #   logcheck.sh [since] [scenario]   since: docker logs --since value
 #
 # Mist FAIL lines are defects unless allowlisted below with the reason.
+#
+# STACK_LOGCHECK_OWNERS=<file> ("<id>\t<scenario>" lines, owners.py map): the
+# scenario ran beside others, so its window holds their lines too. A
+# defect line counts against the scenario only when it names one of its own
+# ids; a line naming another scenario's id is that scenario's. A run-wide
+# signature line naming no owned id is left to the run's own log check (which
+# reads the whole run and fails it); a scenario signature line naming no owned
+# id still fails the scenario, since nothing else would judge it.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -218,11 +226,39 @@ gateway_health_changed="$(
     stream_names_logged_by '^quartermaster' 'Livepeer gateway healthy again on discovery probe' '"instance_id":"[^"]+"'
   } | sort -u)"
 
+# attribute <run-wide|scenario>: stdin hit lines, stdout those that count
+# against $scenario under STACK_LOGCHECK_OWNERS; the others are named on stderr.
+attribute() {
+  if [ -z "${STACK_LOGCHECK_OWNERS:-}" ] || [ -z "$scenario" ]; then
+    cat
+    return
+  fi
+  awk -v mine="$scenario" -v kind="$1" -v owners="$STACK_LOGCHECK_OWNERS" '
+    BEGIN {
+      FS = "\t"
+      while ((getline row < owners) > 0) {
+        split(row, f, "\t")
+        if (f[1] == "") continue
+        if (f[2] == mine) own[f[1]] = 1; else other[f[1]] = f[2]
+      }
+      FS = " "
+    }
+    {
+      for (id in own) if (index($0, id)) { print; next }
+      for (id in other) if (index($0, id)) {
+        printf "logcheck NOTE: %s line of %s, not %s: %s\n", kind, other[id], mine, substr($0, 1, 300) > "/dev/stderr"
+        next
+      }
+      if (kind == "scenario") { print; next }
+      printf "logcheck NOTE: run-wide line naming no owned id, left to the run log check: %s\n", substr($0, 1, 300) > "/dev/stderr"
+    }'
+}
+
 for svc in ${read_services[@]+"${read_services[@]}"}; do
-  hits="$(drop_designed_refusals <"$work/$svc.hits")"
-  scenario_hits="$(cat "$work/$svc.scenario")"
+  hits="$(drop_designed_refusals <"$work/$svc.hits" | attribute run-wide)"
+  scenario_hits="$(attribute scenario <"$work/$svc.scenario")"
   [ -n "$scenario_hits" ] && hits="${hits}${hits:+$'\n'}${scenario_hits}"
-  mist_fails="$(drop_designed_refusals <"$work/$svc.mist")"
+  mist_fails="$(drop_designed_refusals <"$work/$svc.mist" | attribute run-wide)"
   error_levels="$(cat "$work/$svc.errors")"
   if [ -n "$hits" ] || [ -n "$mist_fails" ] || [ -n "$error_levels" ]; then
     found=1

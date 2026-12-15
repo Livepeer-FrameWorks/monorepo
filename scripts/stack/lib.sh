@@ -381,6 +381,7 @@ gql() {
     waited=$((waited + wait))
   done
   rm -f "$headers"
+  [ "$code" = 200 ] && [[ "$1" =~ ^[[:space:]]*mutation[^{]*\{[[:space:]]*(create|start|import|complete)[A-Z] ]] && ledger_own_response "$out"
   printf '%s' "$out"
 }
 # bot_fields: the behavioral bot-check fields Commodore requires when no
@@ -405,8 +406,9 @@ terms_version() {
 # creates more tenants waits out each 429's Retry-After like a real client.
 # Every stack registration goes through here (test_lib.sh enforces it).
 register_account() {
-  local email=$1 password=$2 first=$3 last=$4 body=${5:-/dev/null} headers code wait attempt
+  local email=$1 password=$2 first=$3 last=$4 body=${5:-} headers code wait attempt
   headers=$(mktemp "${TMPDIR:-/tmp}/fw-register.XXXXXX")
+  [ -n "$body" ] || body="$headers.body"
   for attempt in 1 2 3 4; do
     code=$(jq -cn --arg e "$email" --arg p "$password" --arg f "$first" --arg l "$last" --arg t "$(terms_version)" --argjson b "$(bot_fields)" \
       '{email:$e,password:$p,first_name:$f,last_name:$l,terms_version:$t}+$b' |
@@ -417,6 +419,9 @@ register_account() {
     [ "$wait" -le 90 ] || break
     sleep "$wait"
   done
+  # The tenant the registration created is this scenario's (owners.py).
+  ledger_own tenant "$(jq -r '[.. | objects | .tenant_id? // empty] | first // empty' "$body" 2>/dev/null)"
+  [ "$body" != "$headers.body" ] || rm -f "$body"
   rm -f "$headers"
   printf '%s\n' "$code"
 }
@@ -490,6 +495,9 @@ create_stream() { # create_stream <name> <record:true|false> [liveVideoAbr] -> J
   r=$(gql 'mutation($i:CreateStreamInput!){createStream(input:$i){__typename ... on Stream{id streamId playbackId streamKey record dvrChapterMode} ... on ValidationError{message}}}' \
     "$(jq -cn --arg n "$1" --argjson r "$2" --arg abr "${3:-}" '{i:({name:$n,record:$r} + (if $abr=="" then {} else {liveVideoAbr:$abr} end))}')" | jq -c '.data.createStream // .')
   sweep_ledger created "$(echo "$r" | jq -r '.id // empty')" "$(echo "$r" | jq -r '.streamId // empty')"
+  # Edge and Mist log lines name the stream by its internal name.
+  [ -z "$(echo "$r" | jq -r '.streamId // empty')" ] ||
+    ledger_own internal "$(internal_name_of "$(echo "$r" | jq -r '.streamId')" 2>/dev/null)"
   printf '%s\n' "$r"
 }
 # set_fixed_chapters <stream id> <seconds>: saves clock-aligned chapters of that
@@ -571,6 +579,28 @@ sweep_ledger() {
   jq -cn --arg k "$1" --arg id "$2" --arg u "${3:-}" --arg s "$STACK_SCENARIO" --argjson t "$(date +%s)" \
     --argjson st "${stream:-null}" --argjson nd "${node:-null}" \
     '{t:$t, scenario:$s, kind:$k, id:$id, stream_uuid:$u, stream:$st, node:$nd}' \
+    >>"$STACK_STATE_DIR/sweep-ledger.jsonl" 2>/dev/null || true
+}
+# ledger_own <type> <id>: records an id the scenario created (a tenant, a
+# node, a stream's internal name), so the sweep and the log check name this
+# scenario for a finding that carries it while other scenarios run beside it
+# (owners.py). Only a scenario's own calls are recorded.
+ledger_own() {
+  [ -n "$2" ] || return 0
+  case "$STACK_SCENARIO" in [0-9]*-*) ;; *) return 0 ;; esac
+  jq -cn --arg s "$STACK_SCENARIO" --arg ty "$1" --arg id "$2" --argjson t "$(date +%s)" \
+    '{t:$t, scenario:$s, kind:"owned", type:$ty, id:$id}' >>"$STACK_STATE_DIR/sweep-ledger.jsonl" 2>/dev/null || true
+}
+# ledger_own_response <mutation response>: records the ids of what a creating
+# mutation made (streams, playback ids, VOD, clip and recording hashes). Shared
+# fixtures a scenario only changes, and the nodes it acts on, stay unowned.
+ledger_own_response() {
+  case "$STACK_SCENARIO" in [0-9]*-*) ;; *) return 0 ;; esac
+  jq -c --arg s "$STACK_SCENARIO" --argjson t "$(date +%s)" --arg tenant "${STACK_TENANT_ID:-}" '
+    [.. | objects | to_entries[]
+      | select(.key | IN("streamId","playbackId","clipHash","artifactHash","dvrHash","hash","internalName"))
+      | select((.value | type) == "string" and .value != "" and .value != $tenant)]
+    | unique_by(.value)[] | {t:$t, scenario:$s, kind:"owned", type:.key, id:.value}' <<<"$1" \
     >>"$STACK_STATE_DIR/sweep-ledger.jsonl" 2>/dev/null || true
 }
 # sweep_allow <invariant> <entity> <detail regex> <reason>: a failure state this
@@ -804,6 +834,7 @@ edge_node_domain() {
 # container carries as a network alias, and trusts the stack CA.
 start_private_edge() {
   local edge=$1 node=$2 cluster=$3 domain network image
+  ledger_own node "$node"
   domain=$(edge_node_domain "$node" "$cluster")
   network=$(docker inspect -f '{{range $name,$config := .NetworkSettings.Networks}}{{$name}}{{end}}' "$(container_of edge)") || return 1
   image=$(docker inspect -f '{{.Image}}' "$(container_of edge)") || return 1

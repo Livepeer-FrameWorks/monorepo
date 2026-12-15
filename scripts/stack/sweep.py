@@ -66,6 +66,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import owners  # noqa: E402  scripts/stack/owners.py, beside this file
+
 # ---- pure evaluators (unit-tested by scripts/stack/test_sweep.sh) ------------
 
 CUE_RE = re.compile(r"((?:\d+:)?\d{1,2}:\d{2}\.\d{1,3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}\.\d{1,3})")
@@ -567,9 +570,14 @@ def reclaimed_outside_artifact(segments):
 
 
 class Report:
-    def __init__(self, allow, windows):
+    """Result lines. A finding names the scenario that owns one of its ids in
+    the run's ledgers (owners.py); without one, the scenario whose window holds
+    its time, or every scenario whose window does when several ran at once."""
+
+    def __init__(self, allow, windows, owners=None):
         self.allow = allow
         self.windows = windows
+        self.owners = owners or {}
         self.used = set()
         self.fail = 0
         self.blocked = 0
@@ -579,11 +587,16 @@ class Report:
         if not epoch:
             return "unknown scenario"
         best = None
+        within = []
         for name, start, end in self.windows:
             if start <= epoch <= end:
-                return name
-            if start <= epoch:
+                within.append(name)
+            elif start <= epoch:
                 best = f"after {name}"
+        if len(within) == 1:
+            return within[0]
+        if within:
+            return "unknown, concurrent: " + ", ".join(sorted(set(within)))
         return best or "bring-up"
 
     def allowed(self, invariant, entity, detail):
@@ -593,8 +606,8 @@ class Report:
                 return f"{scenario}: {reason}"
         return None
 
-    def check(self, invariant, entity, problems, at=None, scenario=None):
-        scenario = scenario or self.scenario_of(at)
+    def check(self, invariant, entity, problems, at=None, scenario=None, ids=()):
+        scenario = scenario or owners.owner_of(self.owners, ids) or self.scenario_of(at)
         bad = []
         for p in problems:
             why = self.allowed(invariant, entity, p)
@@ -1156,7 +1169,7 @@ def run(args):
     env = os.environ
     src = Sources(env)
     since = args.since
-    report = Report(load_allow(args.allow, since), load_windows(args.windows))
+    report = Report(load_allow(args.allow, since), load_windows(args.windows), owners.load([args.ledger], since))
     staging = env.get("STACK_TARGET", "stack") == "staging"
     foghorn_dbs = [d for d in (env.get("FOGHORN_A_DB", "foghorn"), env.get("FOGHORN_B_DB", "foghorn_b")) if d]
     if src.pg(foghorn_dbs[0], "SELECT 1") is None:
@@ -1188,7 +1201,7 @@ def run(args):
             first_seen.setdefault(bare_name(g["name"]), g["started"])
         streams = {e["stream"] for e in data["events"]}
         for key, problems in sorted(bad.items()):
-            report.check("analytics", key, problems, at=first_seen.get(key))
+            report.check("analytics", key, problems, at=first_seen.get(key), ids=(key, bare_name(key)))
         report.note("analytics", f"{len(streams) - len(bad)}/{len(streams)} streams have their stream_end and final session row"
                     + ("" if data["sessions"] is not None else " (Foghorn sessions unreadable: ClickHouse-only check)"))
         dups = duplicate_rows(src, streams)
@@ -1212,7 +1225,7 @@ def run(args):
         else:
             bad, judged = runtime_violations(**rt)
             for stream, problems in sorted(bad.items()):
-                report.check("analytics", f"runtime {stream}", problems, at=first_seen.get(stream))
+                report.check("analytics", f"runtime {stream}", problems, at=first_seen.get(stream), ids=(stream, bare_name(stream)))
             report.note("analytics", f"{judged - len(bad)}/{judged} ended streams the runtime ledger processed hold "
                         f"their final sessions' runtime ({len({f['stream'] for f in rt['finals']})} with final sessions)")
 
@@ -1232,18 +1245,19 @@ def run(args):
         at = iso_epoch(a.get("createdAt"))
         entity = f"{a['kind'].lower()} {a['hash']}"
         state = artifact_state_problems(a)
-        report.check("artifacts", entity, state, at=at)
-        report.check("api", entity, roundtrip_problems(src, a), at=at)
+        ids = (a.get("hash"), a.get("playbackId"), a.get("streamId"))
+        report.check("artifacts", entity, state, at=at, ids=ids)
+        report.check("api", entity, roundtrip_problems(src, a), at=at, ids=ids)
         if not state:
-            report.check("artifacts", entity, thumbnail_problems(src, a, args.thumb_min) + rendition_problems(src, a, foghorn_dbs), at=at)
+            report.check("artifacts", entity, thumbnail_problems(src, a, args.thumb_min) + rendition_problems(src, a, foghorn_dbs), at=at, ids=ids)
         if a["kind"] == "DVR" and (a.get("status") or "").lower() in READY["DVR"]:
             recordings += 1
             chapters, cerr = dvr_chapters(src, a["hash"])
             if chapters is None:
-                report.check("dvr", entity, [f"dvrChapters: {cerr}"], at=at)
+                report.check("dvr", entity, [f"dvrChapters: {cerr}"], at=at, ids=ids)
             else:
-                report.check("dvr", entity, chapter_violations(recording_range(src, foghorn_dbs, a["hash"]), chapters), at=at)
-                report.check("dvr", entity, chapter_lookup_violations(dvr_chapter_lookups(src, a["hash"], chapters)), at=at)
+                report.check("dvr", entity, chapter_violations(recording_range(src, foghorn_dbs, a["hash"]), chapters), at=at, ids=ids)
+                report.check("dvr", entity, chapter_lookup_violations(dvr_chapter_lookups(src, a["hash"], chapters)), at=at, ids=ids)
     report.note("artifacts", "checked " + (", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "no artifacts"))
     report.note("dvr", f"checked the chapters of {recordings} ended recording(s)")
     deleted_artifact_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 120))
@@ -1325,15 +1339,16 @@ def deleted_artifact_checks(report, src, foghorn_dbs, since, deadline):
     until deadline for the edges to settle."""
     when = {}
     for db in foghorn_dbs:
-        rows = src.pg(db, f"""SELECT artifact_type, artifact_hash, extract(epoch FROM updated_at)::bigint
+        rows = src.pg(db, f"""SELECT artifact_type, artifact_hash, extract(epoch FROM updated_at)::bigint,
+            COALESCE(stream_internal_name, '')
             FROM foghorn.artifacts WHERE status = 'deleted' AND updated_at >= to_timestamp({int(since)})
             AND artifact_type IN ('vod', 'clip', 'chapter', 'dvr')""")
         if rows is None:
             report.block("artifacts", f"{db}: deleted artifacts unreadable")
             return
-        for kind, h, at in rows:
-            when.setdefault(h, (kind, int(at)))
-    deleted = [{"kind": kind, "hash": h} for h, (kind, _) in sorted(when.items())]
+        for kind, h, at, stream in rows:
+            when.setdefault(h, (kind, int(at), stream))
+    deleted = [{"kind": kind, "hash": h} for h, (kind, _, _) in sorted(when.items())]
     services = [os.environ.get("STACK_EDGE_A_SERVICE", "edge"), os.environ.get("STACK_EDGE_B_SERVICE", "edge-b")]
     root = os.environ.get("STACK_EDGE_STORAGE_DIR", EDGE_STORAGE)
     while True:
@@ -1351,7 +1366,8 @@ def deleted_artifact_checks(report, src, foghorn_dbs, since, deadline):
         time.sleep(10)
     for d in deleted:
         entity = f"{d['kind']} {d['hash']}"
-        report.check("artifacts", entity, left.get(entity, []), at=when[d["hash"]][1])
+        _, at, stream = when[d["hash"]]
+        report.check("artifacts", entity, left.get(entity, []), at=at, ids=(d["hash"], stream, bare_name(stream)))
     report.note("artifacts", f"{len(deleted) - len(left)}/{len(deleted)} deleted artifacts left no file on {len(edges)} edge(s)")
 
 
@@ -1361,7 +1377,8 @@ def dvr_reclaim_checks(report, src, foghorn_dbs, since):
     tenant = f" AND a.tenant_id::text = '{src.tenant}'" if re.fullmatch(r"[0-9a-f-]{36}", src.tenant or "") else ""
     sql = f"""SELECT s.artifact_hash, s.segment_name, s.sequence, s.media_start_ms, s.media_end_ms,
         COALESCE(o.state, ''), COALESCE(o.actual_media_start_ms::text, ''), COALESCE(o.actual_media_end_ms::text, ''),
-        COALESCE(o.source_max_sequence::text, ''), extract(epoch FROM a.created_at)::bigint
+        COALESCE(o.source_max_sequence::text, ''), extract(epoch FROM a.created_at)::bigint,
+        COALESCE(a.stream_internal_name, '')
         FROM foghorn.dvr_segments s JOIN foghorn.artifacts a ON a.artifact_hash = s.artifact_hash
         LEFT JOIN LATERAL (SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence
             FROM foghorn.dvr_chapters c WHERE c.artifact_hash = s.artifact_hash
@@ -1369,13 +1386,14 @@ def dvr_reclaim_checks(report, src, foghorn_dbs, since):
             ORDER BY c.start_ms DESC LIMIT 1) o ON true
         WHERE s.status = 'reclaimed' AND a.artifact_type = 'dvr'
         AND a.created_at >= to_timestamp({int(since)}){tenant}"""
-    segments, created = [], {}
+    segments, created, streams = [], {}, {}
     for db in foghorn_dbs:
         rows = src.pg(db, sql)
         if rows is None:
             report.block("dvr", f"{db}: reclaimed DVR segments unreadable")
             return
-        for h, name, seq, start, end, state, mstart, mend, maxseq, at in rows:
+        for h, name, seq, start, end, state, mstart, mend, maxseq, at, stream in rows:
+            streams[f"dvr {h}"] = (h, stream, bare_name(stream))
             opt = lambda v: int(v) if v != "" else None
             segments.append({"dvr": h, "name": name, "sequence": int(seq), "startMs": int(start), "endMs": int(end),
                              "ownerState": state, "mediaStartMs": opt(mstart), "mediaEndMs": opt(mend),
@@ -1383,7 +1401,7 @@ def dvr_reclaim_checks(report, src, foghorn_dbs, since):
             created[f"dvr {h}"] = int(at)
     bad = reclaimed_outside_artifact(segments)
     for entity, problems in sorted(bad.items()):
-        report.check("dvr", entity, problems, at=created.get(entity))
+        report.check("dvr", entity, problems, at=created.get(entity), ids=streams.get(entity, ()))
     report.note("dvr", f"{len(segments)} reclaimed segment(s) checked against their chapter artifact")
 
 
@@ -1392,7 +1410,8 @@ def dvr_stop_obligation_checks(report, src, foghorn_dbs, since, deadline, poll=1
     stop is re-sent until the edge's DVRStopped settles the recording, so one
     still owed at the deadline is a recording that never settles."""
     tenant = f" AND tenant_id::text = '{src.tenant}'" if re.fullmatch(r"[0-9a-f-]{36}", src.tenant or "") else ""
-    sql = f"""SELECT artifact_hash, COALESCE(status, ''), extract(epoch FROM created_at)::bigint
+    sql = f"""SELECT artifact_hash, COALESCE(status, ''), extract(epoch FROM created_at)::bigint,
+        COALESCE(stream_internal_name, '')
         FROM foghorn.artifacts WHERE artifact_type = 'dvr' AND dvr_start_dispatch->>'state' = 'stop_pending'
         AND created_at >= to_timestamp({int(since)}){tenant}"""
     while True:
@@ -1402,13 +1421,14 @@ def dvr_stop_obligation_checks(report, src, foghorn_dbs, since, deadline, poll=1
             if rows is None:
                 report.block("dvr", f"{db}: DVR stop obligations unreadable")
                 return
-            for h, status, at in rows:
-                owed.setdefault(h, (status, int(at)))
+            for h, status, at, stream in rows:
+                owed.setdefault(h, (status, int(at), stream))
         if not owed or time.time() >= deadline:
             break
         time.sleep(poll)
-    for h, (status, at) in sorted(owed.items()):
-        report.check("dvr", f"dvr {h}", [f"its edge is still owed a stop (status {status})"], at=at)
+    for h, (status, at, stream) in sorted(owed.items()):
+        report.check("dvr", f"dvr {h}", [f"its edge is still owed a stop (status {status})"], at=at,
+                     ids=(h, stream, bare_name(stream)))
     report.note("dvr", f"{len(owed)} recording(s) created during the run still owe their edge a stop")
 
 

@@ -272,6 +272,27 @@ expect "the staging line of a cell left without an authorizing gateway fails the
 expect "the staging line of a cell left without an authorizing gateway fails a scenario's check" \
   staging_fails_naming_no_gateway "$no_gateway" 78-vod-upload-formats
 
+# Scenarios that run side by side: a scenario's check counts a line against it
+# only when it names one of its own ids (STACK_LOGCHECK_OWNERS, owners.py map).
+printf '%s\t%s\n' abcDEF123 05-clip otherStream9 24-clip-burst >"$work/owners.tsv"
+run_owned_logcheck() { # run_owned_logcheck <fixture lines> <scenario>
+  printf '%s\n' "$1" >"$work/lines"
+  rm -f "$work/clock"
+  PATH="$work/bin:$PATH" FIXTURE_DIR="$work" STACK_SLOT=$slot STACK_TARGET=stack STACK_LOGCHECK_OWNERS="$work/owners.tsv" \
+    bash "$here/logcheck.sh" '' "$2" >"$work/out" 2>&1
+}
+owned_fails() { ! run_owned_logcheck "$@"; }
+owned_passes_naming() { run_owned_logcheck "$1" "$2" && grep -qF "$3" "$work/out"; }
+expect "a defect line naming the scenario's own stream fails its check" owned_fails "0 edge $mist_403" 05-clip
+expect "a defect line naming another scenario's stream is that scenario's" \
+  owned_passes_naming "0 edge $mist_403" 24-clip-burst 'line of 05-clip, not 24-clip-burst'
+expect "a run-wide defect line naming no owned id is left to the run's check" \
+  owned_passes_naming "0 edge ${mist_403//abcDEF123/unownedName}" 24-clip-burst 'left to the run log check'
+expect "a scenario signature line naming no owned id still fails the scenario" \
+  owned_fails '0 foghorn {"level":"warn","msg":"freeze failed"}' 05-clip
+expect "a scenario signature line naming another scenario's id is not this scenario's" \
+  owned_passes_naming '0 foghorn {"level":"warn","msg":"freeze failed","stream":"live+otherStream9"}' 05-clip 'line of 24-clip-burst'
+
 if [ "$failures" -gt 0 ]; then
   echo "logcheck checks: $failures failed"
   exit 1
