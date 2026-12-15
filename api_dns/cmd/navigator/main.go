@@ -210,7 +210,7 @@ func main() {
 	}
 
 	// === Background Workers ===
-	renewalWorker := worker.NewRenewalWorker(certStore, certManager, logger, rootDomain, acmeEmail)
+	renewalWorker := worker.NewRenewalWorker(certStore, certManager, qmClient, logger, rootDomain, acmeEmail)
 	go renewalWorker.Start(context.Background())
 	reconciler := worker.NewDNSReconciler(dnsManager, certManager, qmClient, logger, time.Duration(cfg.DNSReconcileIntervalSeconds)*time.Second, rootDomain, acmeEmail, pkgdns.ManagedServiceTypes(), staleSeconds)
 	reconciler.SetDNSRecordsEnabled(cfg.DNSRecordsEnabled)

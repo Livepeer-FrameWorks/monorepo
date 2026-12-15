@@ -1493,16 +1493,6 @@
     "read_requests": 2,
     "rows_scanned": 2
   },
-  "navigator:ListExpiringCertificates@declared": {
-    "flags": ["SEQ_SCAN_LARGE", "SORT_LARGE"],
-    "read_requests": 2,
-    "rows_scanned": 3000
-  },
-  "navigator:ListExpiringCertificates@distributed": {
-    "flags": ["SEQ_SCAN_LARGE", "SORT_LARGE"],
-    "read_requests": 2,
-    "rows_scanned": 3000
-  },
   "navigator:ListExpiringTLSBundles@declared": {
     "flags": ["SEQ_SCAN_LARGE", "SORT_LARGE"],
     "read_requests": 2,

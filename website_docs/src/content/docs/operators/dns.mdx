@@ -172,6 +172,17 @@ Certificates are issued via ACME DNS-01 challenges through the provider authorit
 
 Once issued, certificates are distributed to edge nodes via **ConfigSeed** — Foghorn pushes TLS bundles to Helmsman over the existing gRPC control stream. Edges do not need direct access to the ACME provider.
 
+Navigator's daily renewal pass renews a platform TLS bundle only while it is
+still declared: listed by Quartermaster, the cluster wildcard of an active
+cluster, or one of the platform multi-SAN bundles. Removing a cluster from
+Quartermaster removes its Quartermaster bundles, so Navigator's copy of a bundle
+for that cluster is no longer renewed. It logs that once per pass at info and
+keeps serving the copy until it expires. If Quartermaster cannot be read, the pass
+renews no platform bundle; the DNS reconciler re-ensures declared bundles on
+its next tick. Certificates fetched one at a time with
+`frameworks edge provision --fetch-cert` are not renewed in the background;
+Navigator reissues one when it is requested again within 30 days of expiry.
+
 ### Tenant URL Surface
 
 FrameWorks exposes three URL forms per service. The webapp and SDKs pick

@@ -48,12 +48,6 @@ WHERE tenant_id IS NULL AND domain = $1;
 DELETE FROM navigator.certificates
 WHERE tenant_id = $1 AND domain = $2;
 
--- name: ListExpiringCertificates :many
-SELECT id, tenant_id, domain, cert_pem, key_pem, expires_at, created_at, updated_at, issuer_ca
-FROM navigator.certificates
-WHERE expires_at < $1
-ORDER BY expires_at ASC;
-
 -- name: ListPlatformCertificates :many
 SELECT id, tenant_id, domain, cert_pem, key_pem, expires_at, created_at, updated_at, issuer_ca
 FROM navigator.certificates

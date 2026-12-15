@@ -729,7 +729,7 @@ func (m *CertManager) HasClusterWildcardCert(ctx context.Context, clusterSlug, r
 	if apex == "" || wildcard == "" {
 		return false
 	}
-	bundle, err := m.GetTLSBundle(ctx, clusterBundleID(clusterSlug))
+	bundle, err := m.GetTLSBundle(ctx, ClusterBundleID(clusterSlug))
 	if err != nil || bundle == nil || !bundle.ExpiresAt.After(time.Now()) {
 		return false
 	}
@@ -844,7 +844,9 @@ func (m *CertManager) EnsurePlatformEdgeGlobalCertificate(ctx context.Context, r
 	return m.EnsureTLSBundle(ctx, BundleIDPlatformEdgeGlobal, domains, email)
 }
 
-func clusterBundleID(clusterSlug string) string {
+// ClusterBundleID is the ID of the wildcard TLS bundle Navigator issues for a
+// cluster's own DNS scope and Foghorn distributes to that cluster's edges.
+func ClusterBundleID(clusterSlug string) string {
 	return "cluster:" + pkgdns.SanitizeLabel(clusterSlug)
 }
 
@@ -863,7 +865,7 @@ func (m *CertManager) EnsureClusterWildcardCertificate(ctx context.Context, clus
 	if apex == "" || wildcard == "" {
 		return nil, fmt.Errorf("cluster slug and root domain are required")
 	}
-	return m.EnsureTLSBundle(ctx, clusterBundleID(clusterSlug), []string{apex, wildcard}, email)
+	return m.EnsureTLSBundle(ctx, ClusterBundleID(clusterSlug), []string{apex, wildcard}, email)
 }
 
 func (m *CertManager) getOrCreateUser(ctx context.Context, tenantID, email string, ca CAProvider) (*ACMEUser, error) {

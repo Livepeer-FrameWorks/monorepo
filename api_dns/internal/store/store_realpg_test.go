@@ -63,9 +63,6 @@ func verifyNavigatorStoreQueryPack(t *testing.T, db *sql.DB) {
 	if storedKey == tenantCert.KeyPEM {
 		t.Fatal("certificate private key was stored without field encryption")
 	}
-	if certs, err := store.ListExpiringCertificates(ctx, 18*time.Hour); err != nil || len(certs) != 1 || certs[0].Domain != tenantCert.Domain {
-		t.Fatalf("expiring certificates = %#v, err = %v", certs, err)
-	}
 	if cert, err := store.GetCertificate(ctx, "", platformCert.Domain); err != nil || cert.KeyPEM != platformCert.KeyPEM {
 		t.Fatalf("platform certificate = %#v, err = %v", cert, err)
 	}

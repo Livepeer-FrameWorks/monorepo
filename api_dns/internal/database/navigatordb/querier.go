@@ -45,7 +45,6 @@ type Querier interface {
 	GetTenantCustomDomain(ctx context.Context, arg GetTenantCustomDomainParams) (NavigatorTenantCustomDomain, error)
 	GrantTenantAliasClusterAuthority(ctx context.Context, arg GrantTenantAliasClusterAuthorityParams) (bool, error)
 	InsertTenantAliasRetirement(ctx context.Context, arg InsertTenantAliasRetirementParams) error
-	ListExpiringCertificates(ctx context.Context, expiresAt time.Time) ([]NavigatorCertificate, error)
 	ListExpiringTLSBundles(ctx context.Context, expiresAt time.Time) ([]NavigatorTlsBundle, error)
 	ListPendingTenantAliases(ctx context.Context) ([]NavigatorTenantAlias, error)
 	ListPlatformCertificates(ctx context.Context) ([]NavigatorCertificate, error)

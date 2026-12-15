@@ -417,30 +417,6 @@ func (s *Store) SaveACMEAccount(ctx context.Context, tenantID string, acc *ACMEA
 	return err
 }
 
-// ListExpiringCertificates finds certs expiring within the given duration.
-// Returns all certificates (platform-wide and tenant-specific) that are expiring.
-func (s *Store) ListExpiringCertificates(ctx context.Context, threshold time.Duration) ([]Certificate, error) {
-	expiryLimit := time.Now().Add(threshold)
-	var rows []navigatordb.NavigatorCertificate
-	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
-		var queryErr error
-		rows, queryErr = s.q.ListExpiringCertificates(ctx, expiryLimit)
-		return queryErr
-	})
-	if err != nil {
-		return nil, err
-	}
-	var certs []Certificate
-	for _, row := range rows {
-		c := certificateFromDB(row)
-		if c.KeyPEM, err = s.decryptField(c.KeyPEM); err != nil {
-			return nil, fmt.Errorf("decrypt certificate key for %s: %w", c.Domain, err)
-		}
-		certs = append(certs, c)
-	}
-	return certs, nil
-}
-
 // ListCertificatesForTenant returns all certificates belonging to a specific tenant.
 func (s *Store) ListCertificatesForTenant(ctx context.Context, tenantID string) ([]Certificate, error) {
 	var rows []navigatordb.NavigatorCertificate

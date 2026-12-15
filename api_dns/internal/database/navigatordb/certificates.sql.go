@@ -87,46 +87,6 @@ func (q *Queries) GetTenantCertificate(ctx context.Context, arg GetTenantCertifi
 	return i, err
 }
 
-const listExpiringCertificates = `-- name: ListExpiringCertificates :many
-SELECT id, tenant_id, domain, cert_pem, key_pem, expires_at, created_at, updated_at, issuer_ca
-FROM navigator.certificates
-WHERE expires_at < $1
-ORDER BY expires_at ASC
-`
-
-func (q *Queries) ListExpiringCertificates(ctx context.Context, expiresAt time.Time) ([]NavigatorCertificate, error) {
-	rows, err := q.db.QueryContext(ctx, listExpiringCertificates, expiresAt)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []NavigatorCertificate{}
-	for rows.Next() {
-		var i NavigatorCertificate
-		if err := rows.Scan(
-			&i.ID,
-			&i.TenantID,
-			&i.Domain,
-			&i.CertPem,
-			&i.KeyPem,
-			&i.ExpiresAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.IssuerCa,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPlatformCertificates = `-- name: ListPlatformCertificates :many
 SELECT id, tenant_id, domain, cert_pem, key_pem, expires_at, created_at, updated_at, issuer_ca
 FROM navigator.certificates

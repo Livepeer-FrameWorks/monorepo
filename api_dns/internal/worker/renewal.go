@@ -15,6 +15,7 @@ import (
 type RenewalWorker struct {
 	store       renewalStore
 	certManager certIssuer
+	qm          tlsScopeClient
 	logger      logging.Logger
 	interval    time.Duration
 	sleep       sleepFunc
@@ -22,8 +23,10 @@ type RenewalWorker struct {
 	rootDomain  string
 }
 
+// renewalStore lists TLS bundles, never certificate rows: a certificate row
+// is the cache behind IssueCertificate, which reissues it on the next request
+// once it is within 30 days of expiry, and nothing else reads it.
 type renewalStore interface {
-	ListExpiringCertificates(ctx context.Context, threshold time.Duration) ([]store.Certificate, error)
 	ListExpiringTLSBundles(ctx context.Context, threshold time.Duration) ([]store.TLSBundle, error)
 	GetTenantAlias(ctx context.Context, tenantID string) (*store.TenantAlias, error)
 	RecordTenantCustomDomainRenewalFailure(ctx context.Context, tenantID, errMsg string) (int64, error)
@@ -31,7 +34,6 @@ type renewalStore interface {
 }
 
 type certIssuer interface {
-	IssueCertificate(ctx context.Context, tenantID, domain, email string) (certPEM, keyPEM string, expiresAt time.Time, err error)
 	EnsureTLSBundle(ctx context.Context, bundleID string, domains []string, email string) (*store.TLSBundle, error)
 	EnsureTenantWildcardCertificate(ctx context.Context, tenantID, subdomain, tenantZone, rootDomain, email string) (*store.TLSBundle, error)
 }
@@ -50,10 +52,11 @@ func defaultSleep(ctx context.Context, duration time.Duration) error {
 }
 
 // NewRenewalWorker creates a new renewal worker
-func NewRenewalWorker(s renewalStore, cm certIssuer, l logging.Logger, rootDomain, acmeEmail string) *RenewalWorker {
+func NewRenewalWorker(s renewalStore, cm certIssuer, qm tlsScopeClient, l logging.Logger, rootDomain, acmeEmail string) *RenewalWorker {
 	return &RenewalWorker{
 		store:       s,
 		certManager: cm,
+		qm:          qm,
 		logger:      l,
 		interval:    24 * time.Hour, // Check daily
 		sleep:       defaultSleep,
@@ -86,67 +89,8 @@ func (w *RenewalWorker) renewCertificates(ctx context.Context) {
 	if _, err := w.store.DeleteExpiredCertificateIssuanceLeases(ctx); err != nil {
 		w.logger.WithError(err).Warn("Failed to clean expired certificate issuance leases")
 	}
-	// Renew certs expiring in the next 30 days
+	// Renew bundles expiring in the next 30 days
 	threshold := 30 * 24 * time.Hour
-	certs, err := w.store.ListExpiringCertificates(ctx, threshold)
-	if err != nil {
-		w.logger.WithError(err).Error("Failed to list expiring certificates")
-		return
-	}
-
-	if len(certs) == 0 {
-		w.logger.Debug("No certificates need renewal")
-	} else {
-		w.logger.WithField("count", len(certs)).Info("Found certificates expiring soon")
-	}
-
-	for _, cert := range certs {
-		log := w.logger.WithField("domain", cert.Domain)
-		// Tenant TLS is served only through tenant: bundles, renewed below.
-		// A tenant-scoped certificate row has no consumer and is never renewed.
-		if cert.TenantID.Valid {
-			log.WithField("tenant_id", cert.TenantID.String).Debug("Skipping unserved tenant-scoped certificate")
-			continue
-		}
-		log.Info("Renewing certificate")
-
-		email := w.acmeEmail
-
-		var lastErr error
-		for attempt := 1; attempt <= 3; attempt++ {
-			_, _, _, issueErr := w.certManager.IssueCertificate(ctx, "", cert.Domain, email)
-			if issueErr == nil {
-				lastErr = nil
-				break
-			}
-
-			lastErr = issueErr
-			if !isRetryableACMEError(issueErr) {
-				break
-			}
-
-			backoff := time.Duration(30<<uint(attempt-1)) * time.Second
-			if sleepErr := w.sleep(ctx, backoff); sleepErr != nil {
-				log.WithError(sleepErr).Warn("Renewal interrupted")
-				return
-			}
-		}
-
-		if lastErr != nil {
-			if errors.Is(lastErr, store.ErrIssuanceInProgress) {
-				log.Info("Skipped certificate renewal because another Navigator owns the issuance lease")
-				continue
-			}
-			if errors.Is(lastErr, store.ErrAuthorityLost) {
-				log.Info("Skipped certificate renewal because tenant authority changed")
-				continue
-			}
-			log.WithError(lastErr).Error("Failed to renew certificate")
-			continue
-		}
-		log.Info("Certificate renewed successfully")
-	}
-
 	bundles, err := w.store.ListExpiringTLSBundles(ctx, threshold)
 	if err != nil {
 		w.logger.WithError(err).Error("Failed to list expiring tls bundles")
@@ -154,10 +98,15 @@ func (w *RenewalWorker) renewCertificates(ctx context.Context) {
 	}
 
 	if len(bundles) == 0 {
+		w.logger.Debug("No tls bundles need renewal")
 		return
 	}
 
 	w.logger.WithField("count", len(bundles)).Info("Found tls bundles expiring soon")
+	now := time.Now()
+	var declared declaredTLSBundles
+	var scopeErr error
+	scopeRead := false
 	for _, bundle := range bundles {
 		log := w.logger.WithField("bundle_id", bundle.BundleID).WithField("domains", bundle.Domains)
 		var tenantAlias *store.TenantAlias
@@ -176,6 +125,26 @@ func (w *RenewalWorker) renewCertificates(ctx context.Context) {
 				continue
 			}
 			tenantAlias = alias
+		} else {
+			if !scopeRead {
+				declared, scopeErr = readDeclaredTLSBundles(ctx, w.qm)
+				scopeRead = true
+				if scopeErr != nil {
+					w.logger.WithError(scopeErr).Warn(unreadableScopeMessage)
+				}
+			}
+			if scopeErr != nil {
+				continue
+			}
+			if !declared.declares(bundle.BundleID) {
+				log = log.WithField("expires_at", bundle.ExpiresAt.UTC().Format(time.RFC3339))
+				if bundle.ExpiresAt.After(now) {
+					log.Info(undeclaredBundleMessage)
+				} else {
+					log.Debug(expiredUndeclaredBundleMessage)
+				}
+				continue
+			}
 		}
 		email := w.acmeEmail
 
@@ -251,3 +220,11 @@ func isRetryableACMEError(err error) bool {
 	}
 	return false
 }
+
+// Log messages of the renewal decisions for platform bundles that are no
+// longer declared.
+const (
+	undeclaredBundleMessage        = "Not renewing TLS bundle that no active cluster or Quartermaster bundle declares; it is served until it expires"
+	expiredUndeclaredBundleMessage = "Expired TLS bundle is no longer declared"
+	unreadableScopeMessage         = "Skipping platform TLS bundle renewal because the declared bundles could not be read from Quartermaster"
+)

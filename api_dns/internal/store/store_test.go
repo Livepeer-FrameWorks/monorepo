@@ -77,69 +77,6 @@ func TestStoreGetCertificateTenantScoping(t *testing.T) {
 	})
 }
 
-func TestListExpiringCertificates(t *testing.T) {
-	now := time.Now()
-	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
-	if err != nil {
-		t.Fatalf("sqlmock: %v", err)
-	}
-	defer db.Close()
-
-	rows := sqlmock.NewRows([]string{"id", "tenant_id", "domain", "cert_pem", "key_pem", "expires_at", "created_at", "updated_at", "issuer_ca"}).
-		AddRow("cert-1", nil, "example.com", "cert", "key", now.Add(12*time.Hour), now, now, "letsencrypt").
-		AddRow("cert-2", "tenant-1", "t1.example.com", "cert2", "key2", now.Add(23*time.Hour), now, now, "letsencrypt")
-
-	mock.ExpectQuery(`FROM navigator\.certificates\s+WHERE expires_at < \$1\s+ORDER BY expires_at ASC`).
-		WithArgs(sqlmock.AnyArg()).
-		WillReturnRows(rows)
-
-	store := NewStore(db, nil)
-	certs, err := store.ListExpiringCertificates(context.Background(), 24*time.Hour)
-	if err != nil {
-		t.Fatalf("ListExpiringCertificates: %v", err)
-	}
-	if len(certs) != 2 {
-		t.Fatalf("expected 2 certificates, got %d", len(certs))
-	}
-	if certs[0].Domain != "example.com" {
-		t.Fatalf("unexpected domain: %s", certs[0].Domain)
-	}
-	if certs[1].Domain != "t1.example.com" {
-		t.Fatalf("unexpected domain: %s", certs[1].Domain)
-	}
-
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("expectations: %v", err)
-	}
-}
-
-func TestListExpiringCertificatesEmpty(t *testing.T) {
-	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
-	if err != nil {
-		t.Fatalf("sqlmock: %v", err)
-	}
-	defer db.Close()
-
-	rows := sqlmock.NewRows([]string{"id", "tenant_id", "domain", "cert_pem", "key_pem", "expires_at", "created_at", "updated_at"})
-
-	mock.ExpectQuery(`FROM navigator\.certificates\s+WHERE expires_at < \$1\s+ORDER BY expires_at ASC`).
-		WithArgs(sqlmock.AnyArg()).
-		WillReturnRows(rows)
-
-	store := NewStore(db, nil)
-	certs, err := store.ListExpiringCertificates(context.Background(), 24*time.Hour)
-	if err != nil {
-		t.Fatalf("ListExpiringCertificates: %v", err)
-	}
-	if len(certs) != 0 {
-		t.Fatalf("expected 0 certificates, got %d", len(certs))
-	}
-
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatalf("expectations: %v", err)
-	}
-}
-
 func TestListCertificatesForTenantPlatform(t *testing.T) {
 	now := time.Now()
 	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
