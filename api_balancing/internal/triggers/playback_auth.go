@@ -534,7 +534,8 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 	}
 	// userAgent is present only when the trigger reported one, so a customer
 	// can tell a viewer that sent no User-Agent from a request that carries
-	// none (PLAY_REWRITE, or an edge whose Mist predates USER_NEW line 10).
+	// none (an edge whose Mist predates USER_NEW line 10 or PLAY_REWRITE
+	// line 8, or a resolve check).
 	if userNew.UserAgent != nil {
 		payload["userAgent"] = userNew.GetUserAgent()
 	}

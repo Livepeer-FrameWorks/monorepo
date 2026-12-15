@@ -13,7 +13,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"frameworks/api_balancing/internal/control"
+	"frameworks/api_balancing/internal/federation"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
@@ -86,9 +89,9 @@ func TestPlaybackWebhookSignedBodyCarriesViewerUserAgent(t *testing.T) {
 	}
 }
 
-// A request whose User-Agent was not reported (a pre-playback check, or an
-// edge whose Mist predates the USER_NEW User-Agent line) carries no userAgent
-// key, so the customer can tell it apart from a viewer that sent none.
+// A request whose User-Agent was not reported (a resolve check, or an edge
+// whose Mist predates the User-Agent line) carries no userAgent key, so the
+// customer can tell it apart from a viewer that sent none.
 func TestPlaybackWebhookBodyOmitsUnreportedUserAgent(t *testing.T) {
 	r := newWebhookUserAgentReceiver(t, http.StatusNoContent)
 	empty := ""
@@ -127,5 +130,48 @@ func TestPlaybackWebhookDecisionIsPerUserAgent(t *testing.T) {
 	}
 	if got := r.calls.Load(); got != 4 {
 		t.Fatalf("webhook calls = %d, want 4: one per distinct User-Agent, the repeat reused", got)
+	}
+}
+
+// A PLAY_REWRITE whose request the policy decides (here a playlist of a
+// starting source) carries the User-Agent Mist reports on line 8 in the signed
+// body; one from an edge whose Mist predates that line carries no userAgent.
+func TestPlayRewriteWebhookBodyCarriesViewerUserAgent(t *testing.T) {
+	r := newWebhookUserAgentReceiver(t, http.StatusNoContent)
+	resetStateTrigHandlers(t)
+	commodoreClient, cleanup, stub := setupCommodoreClientWithStub(t, nil, nil)
+	t.Cleanup(cleanup)
+	stub.resolvePlaybackResponse = &commodorepb.ResolvePlaybackPolicyResponse{Type: "webhook", TenantId: "tenant", WebhookPolicy: r.policy}
+	r.p.commodoreClient = commodoreClient
+	r.p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", BillingModel: "postpaid", RequiresAuthKnown: true, RequiresAuth: true}, time.Minute)
+	r.p.SetViewerPlacementAdmission(func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+		return federation.PlacementAdmissionDecision{}, control.ErrLiveSourceStarting
+	})
+	ua := "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0"
+	origin := "https://site.example"
+	for _, viewer := range []struct {
+		ip    string
+		agent *string
+	}{{"203.0.113.1", &ua}, {"203.0.113.2", nil}} {
+		trigger := &ipcpb.MistTrigger{NodeId: "node", TenantId: ptrTrigHandlers("tenant"), ClusterId: ptrTrigHandlers("cluster"), TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{
+			PlayRewrite: &ipcpb.ViewerResolveTrigger{RequestedStream: "live+stream", OutputType: "HLS", ViewerHost: viewer.ip,
+				RequestUrl: "http://edge/hls/live+stream/index.m3u8", Origin: &origin, Referer: &origin, UserAgent: viewer.agent}}}
+		r.p.handlePlayRewrite(trigger)
+	}
+	if len(r.bodies) != 2 {
+		t.Fatalf("webhook calls = %d, want 2", len(r.bodies))
+	}
+	var reported, unreported map[string]any
+	if err := json.Unmarshal(r.bodies[0], &reported); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(r.bodies[1], &unreported); err != nil {
+		t.Fatal(err)
+	}
+	if got := reported["userAgent"]; got != ua {
+		t.Fatalf("PLAY_REWRITE body userAgent = %#v, want %q; body %s", got, ua, r.bodies[0])
+	}
+	if _, ok := unreported["userAgent"]; ok {
+		t.Fatalf("PLAY_REWRITE from an older Mist carries userAgent: %s", r.bodies[1])
 	}
 }

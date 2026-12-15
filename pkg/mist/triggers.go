@@ -263,6 +263,11 @@ const userNewUserAgentFields = 11
 // reports the viewer's Origin, Referer (lines 5 and 6) and session token (line 7).
 const playRewriteViewerFields = 7
 
+// playRewriteUserAgentFields is the PLAY_REWRITE field count, including the
+// empty field after Mist's terminating newline, of a build that also reports
+// the viewer's User-Agent on line 8.
+const playRewriteUserAgentFields = 9
+
 // TriggerFields splits a trigger payload into its newline-separated fields,
 // keeping empty ones. Mist joins fields with newlines, so a payload ending in
 // a newline has an empty last field (PUSH_END with no push status); trimming
@@ -325,7 +330,8 @@ func ParseTriggerToProtobufWithHeaders(triggerType TriggerType, rawPayload []byt
 		}
 		// Map to ViewerResolveTrigger (viewer-side resolve)
 		// PLAY_REWRITE params: stream_name, ip, connector, request_url, and
-		// from builds that report them origin, referer, session token.
+		// from builds that report them origin, referer, session token and
+		// User-Agent.
 		trigger := &ipcpb.ViewerResolveTrigger{
 			RequestedStream: params[0],
 			ViewerHost:      canonicalViewerHost(params[1]),
@@ -338,6 +344,13 @@ func ParseTriggerToProtobufWithHeaders(triggerType TriggerType, rawPayload []byt
 			origin, referer := params[4], params[5]
 			trigger.Origin, trigger.Referer = &origin, &referer
 			trigger.ViewerToken = params[6]
+		}
+		// Line 8 is the viewer request's User-Agent from builds that report
+		// it. The payload ends in a newline, so such a build yields 9 fields;
+		// the 8th field of an older build is that empty terminator.
+		if len(params) >= playRewriteUserAgentFields {
+			userAgent := ViewerUserAgent(params[7])
+			trigger.UserAgent = &userAgent
 		}
 		mistTrigger.TriggerPayload = &ipcpb.MistTrigger_PlayRewrite{
 			PlayRewrite: trigger,

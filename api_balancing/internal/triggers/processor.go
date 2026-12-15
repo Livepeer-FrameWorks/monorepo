@@ -3287,7 +3287,8 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 func (p *Processor) playRewritePolicyError(ctx context.Context, trigger *ipcpb.MistTrigger, playRewrite *ipcpb.ViewerResolveTrigger, internalName string, streamInfo streamContext, kind string) error {
 	viewer := &ipcpb.ViewerConnectTrigger{StreamName: internalName, Host: playRewrite.GetViewerHost(),
 		Connector: playRewrite.GetOutputType(), RequestUrl: playRewrite.GetRequestUrl(),
-		ViewerToken: playRewrite.GetViewerToken(), Origin: playRewrite.Origin, Referer: playRewrite.Referer}
+		ViewerToken: playRewrite.GetViewerToken(), Origin: playRewrite.Origin, Referer: playRewrite.Referer,
+		UserAgent: playRewrite.UserAgent}
 	policyCtx := withPlaybackWebhookDecisionReuse(WithPlaybackDenyNode(ctx, trigger.GetNodeId()))
 	decision, policyErr := p.enforcePlaybackPolicy(policyCtx, mist.ExtractInternalName(internalName), streamInfo, viewer)
 	if playbackUndecided(policyErr) {

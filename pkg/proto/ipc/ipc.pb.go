@@ -13288,7 +13288,11 @@ type ViewerResolveTrigger struct {
 	// sidecar_read marks a request Helmsman made of its own Mist (a stream
 	// boot or header generation). Helmsman sets it only when the request URL
 	// carries its per-process read marker, which it removes from request_url.
-	SidecarRead   bool `protobuf:"varint,19,opt,name=sidecar_read,json=sidecarRead,proto3" json:"sidecar_read,omitempty"`
+	SidecarRead bool `protobuf:"varint,19,opt,name=sidecar_read,json=sidecarRead,proto3" json:"sidecar_read,omitempty"`
+	// user_agent is the viewer request's User-Agent (the RTMP flashVer), from a
+	// MistServer build that reports it as PLAY_REWRITE line 8, possibly empty.
+	// Absent when the build does not.
+	UserAgent     *string `protobuf:"bytes,20,opt,name=user_agent,json=userAgent,proto3,oneof" json:"user_agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -13447,6 +13451,13 @@ func (x *ViewerResolveTrigger) GetSidecarRead() bool {
 		return x.SidecarRead
 	}
 	return false
+}
+
+func (x *ViewerResolveTrigger) GetUserAgent() string {
+	if x != nil && x.UserAgent != nil {
+		return *x.UserAgent
+	}
+	return ""
 }
 
 type StreamSourceTrigger struct {
@@ -26667,7 +26678,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x11_publisher_bucketB\x0e\n" +
 	"\f_node_bucketB\f\n" +
 	"\n" +
-	"_stream_id\"\x8d\a\n" +
+	"_stream_id\"\xc0\a\n" +
 	"\x14ViewerResolveTrigger\x12)\n" +
 	"\x10requested_stream\x18\x02 \x01(\tR\x0frequestedStream\x12\x1f\n" +
 	"\vviewer_host\x18\x03 \x01(\tR\n" +
@@ -26692,7 +26703,9 @@ const file_ipc_proto_rawDesc = "" +
 	"R\x06origin\x88\x01\x01\x12\x1d\n" +
 	"\areferer\x18\x11 \x01(\tH\vR\areferer\x88\x01\x01\x12!\n" +
 	"\fviewer_token\x18\x12 \x01(\tR\vviewerToken\x12!\n" +
-	"\fsidecar_read\x18\x13 \x01(\bR\vsidecarReadB\n" +
+	"\fsidecar_read\x18\x13 \x01(\bR\vsidecarRead\x12\"\n" +
+	"\n" +
+	"user_agent\x18\x14 \x01(\tH\fR\tuserAgent\x88\x01\x01B\n" +
 	"\n" +
 	"\b_node_idB\x0f\n" +
 	"\r_country_codeB\a\n" +
@@ -26708,7 +26721,8 @@ const file_ipc_proto_rawDesc = "" +
 	"_stream_idB\t\n" +
 	"\a_originB\n" +
 	"\n" +
-	"\b_referer\"f\n" +
+	"\b_refererB\r\n" +
+	"\v_user_agent\"f\n" +
 	"\x13StreamSourceTrigger\x12\x1f\n" +
 	"\vstream_name\x18\x01 \x01(\tR\n" +
 	"streamName\x12 \n" +

@@ -123,3 +123,67 @@ func deref(s *string) string {
 	}
 	return *s
 }
+
+// These payloads are byte for byte what MistServer's Comms::playRewritePayload
+// writes, as asserted in mistserver test/play_rewrite_payload_unit.cpp, and
+// what builds before the User-Agent line wrote for the same request.
+func TestPlayRewritePayloadsOfMistBuilds(t *testing.T) {
+	logger := logging.NewLogger()
+	cases := []struct {
+		name, payload                 string
+		origin, referer, token, agent string
+		reported, agentReported       bool
+	}{
+		{
+			name:    "with user agent",
+			payload: "pb\n203.0.113.9\nHTTP\nhttp://edge/json_pb.js?x=1\nhttps://embed.example\nhttps://embed.example/watch\ntok\nMozilla/5.0 (X11; Linux x86_64) Firefox/133.0\n",
+			origin:  "https://embed.example", referer: "https://embed.example/watch", token: "tok",
+			agent:    "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0",
+			reported: true, agentReported: true,
+		},
+		{
+			name:     "request without headers",
+			payload:  "pb\nh\nRTMP\nu\n\n\n\n\n",
+			reported: true, agentReported: true,
+		},
+		{
+			name:    "line breaks dropped from values",
+			payload: "pb\nh\nHTTP\nu\no\nr\nabc\nagentX-Injected: 1\n",
+			origin:  "o", referer: "r", token: "abc", agent: "agentX-Injected: 1",
+			reported: true, agentReported: true,
+		},
+		{
+			name:    "build before the user agent line",
+			payload: "pb\n203.0.113.9\nHTTP\nhttp://edge/json_pb.js?x=1\nhttps://embed.example\nhttps://embed.example/watch\ntok\n",
+			origin:  "https://embed.example", referer: "https://embed.example/watch", token: "tok",
+			reported: true,
+		},
+		{
+			name:    "build before the request header lines",
+			payload: "pb\n203.0.113.9\nHTTP\nhttp://edge/json_pb.js?x=1",
+		},
+		{
+			name:     "oversized user agent is bounded",
+			payload:  "pb\nh\nHTTP\nu\n\n\n\n " + strings.Repeat("a", 600) + "\x00 \n",
+			agent:    strings.Repeat("a", maxViewerHeaderBytes),
+			reported: true, agentReported: true,
+		},
+	}
+	for _, tc := range cases {
+		trigger, err := ParseTriggerToProtobuf(TriggerPlayRewrite, []byte(tc.payload), "node", logger)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		v := trigger.GetPlayRewrite()
+		if v.GetRequestedStream() != "pb" {
+			t.Fatalf("%s: fields shifted: %+v", tc.name, v)
+		}
+		if (v.Origin != nil) != tc.reported || (v.Referer != nil) != tc.reported ||
+			v.GetOrigin() != tc.origin || v.GetReferer() != tc.referer || v.GetViewerToken() != tc.token {
+			t.Fatalf("%s: origin %s, referer %s, token %q", tc.name, deref(v.Origin), deref(v.Referer), v.GetViewerToken())
+		}
+		if (v.UserAgent != nil) != tc.agentReported || v.GetUserAgent() != tc.agent {
+			t.Fatalf("%s: user agent = %s, want reported=%v %q", tc.name, deref(v.UserAgent), tc.agentReported, tc.agent)
+		}
+	}
+}

@@ -2153,6 +2153,10 @@ message ViewerResolveTrigger {
   // boot or header generation). Helmsman sets it only when the request URL
   // carries its per-process read marker, which it removes from request_url.
   bool sidecar_read = 19;
+  // user_agent is the viewer request's User-Agent (the RTMP flashVer), from a
+  // MistServer build that reports it as PLAY_REWRITE line 8, possibly empty.
+  // Absent when the build does not.
+  optional string user_agent = 20;
 }
 
 message StreamSourceTrigger {
