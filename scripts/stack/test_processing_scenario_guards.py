@@ -3,6 +3,7 @@
 from pathlib import Path
 import re
 import json
+import os
 import subprocess
 import shlex
 import tempfile
@@ -17,6 +18,125 @@ def function(scenario, name):
     return match.group(0)
 
 class ProcessingScenarioGuards(unittest.TestCase):
+    def test_setup_keeps_scenario_after_sourcing_helpers(self):
+        source = (ROOT / "verify-target.sh").read_text()
+        include = next(line for line in source.splitlines() if '. "$here/lib.sh"' in line)
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp) / "verify-target.sh"
+            probe.write_text('set -eu\nhere="$1"\n' + include + '\nledger_own_response "{}"\ntest "$STACK_SCENARIO" = verify-target\n')
+            subprocess.run(["bash", str(probe), str(ROOT)], check=True,
+                           env=dict(os.environ, STACK_TARGET="staging", STACK_ADAPTER_FILE="", STACK_STATE_DIR=tmp))
+
+    def test_json_window_includes_sparse_thumbnail_metadata(self):
+        body = function("73-progressive-playback.sh", "body_plays")
+        query = 'with_query() { printf "%s?%s" "$1" "$2"; }'
+        with tempfile.TemporaryDirectory() as tmp:
+            script = query + "\n" + body + """
+fetch_body() { printf '%s' "$1"; return 1; }
+body_plays json https://edge/live.json 1 || :
+"""
+            result = subprocess.run(["bash", "-c", script], env=dict(os.environ, STACK_STATE_DIR=tmp),
+                                    capture_output=True, text=True, check=True)
+            # A four-second range can fall entirely between two five-second updates.
+            duration = int(re.search(r'duration=(\d+)', result.stdout).group(1))
+            self.assertGreater(duration, 5)
+
+    def test_short_wsmp4_stops_at_mist_end_of_playback(self):
+        source = (ROOT / "scenarios/73-progressive-playback.sh").read_text()
+        probe = source[source.index("import asyncio, json, os, ssl, sys"):].split("\nPY\n", 1)[0]
+        setup = """
+import sys, types
+class Socket:
+    async def __aenter__(self):
+        self.frames = iter([b'fragment', '{"type":"on_stop"}'])
+        return self
+    async def __aexit__(self, *args): pass
+    async def send(self, data): pass
+    async def recv(self):
+        return next(self.frames)
+sys.modules['websockets'] = types.SimpleNamespace(connect=lambda *args, **kwargs: Socket())
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "clip.mp4"
+            result = subprocess.run(["python3", "-c", setup + probe, "wsmp4", "ws://edge/clip.mp4", str(path)],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(path.read_bytes(), b"fragment")
+
+    def test_video_matrix_encodes_webrtc_compatible_h264(self):
+        source = (ROOT / "scenarios/73-progressive-playback.sh").read_text()
+        publish = function("../lib.sh", "publish")
+        admitted = function("../lib.sh", "publish_until_admitted")
+        call = re.search(r'PUB=\$\((publish_until_admitted [^)]+)\)', source).group(1)
+        command = re.search(r'pid=\$\((publish [^)]+)\)', admitted).group(1)
+        with tempfile.TemporaryDirectory() as tmp:
+            script = """
+need() { :; }
+ffmpeg() { printf '%s\\n' "$@" > "$STACK_STATE_DIR/args"; }
+ingest=local KEY=stream
+""" + publish + "\npublish_until_admitted() { " + command + "; wait; }\n" + call
+            subprocess.run(["bash", "-ec", script], env=dict(os.environ, STACK_STATE_DIR=tmp), check=True)
+            args = (Path(tmp) / "args").read_text().splitlines()
+            self.assertIn("-bf", args)
+            self.assertEqual(args[args.index("-bf") + 1], "0")
+        self.assertIn("-bf 0", source[source.index("VOD_FILE="):].split("then", 1)[0])
+
+    def test_media_manifest_references_preserve_session(self):
+        source = (ROOT / "scenarios/73-progressive-playback.sh").read_text()
+        probe = source[source.index("import base64, re, ssl"):].split("\nPY\n", 1)[0]
+        for fmt, manifest, relative, data in [
+            ("hds", '<manifest><bootstrapInfo url="1.abst"/><media/></manifest>', "1.abst", b"\x00\x00\x00\x08abst"),
+            ("mss", '<SmoothStreamingMedia><StreamIndex Type="video" Url="Q({bitrate})/chunk_{start_time}.m4s">'
+                    '<QualityLevel Bitrate="800"/><c t="42"/></StreamIndex></SmoothStreamingMedia>',
+             "Q(800)/chunk_42.m4s", b"0000moof0000mdat"),
+        ]:
+            with self.subTest(fmt=fmt), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "manifest"
+                path.write_text(manifest)
+                Path(str(path) + ".headers").write_text("")
+                setup = f"""import urllib.request, io
+def fetch(url, timeout):
+    assert url == 'https://edge.example/view/{relative}?tkn=session', url
+    return io.BytesIO({data!r})
+urllib.request.urlopen = fetch
+"""
+                result = subprocess.run(["python3", "-c", setup + probe, fmt,
+                                         "https://edge.example/view/manifest?tkn=session", str(path)],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_deleted_stream_first_503_is_terminal(self):
+        predicate = function("96-playback-refusal-reasons.sh", "refused_with_reason")
+        result = subprocess.run(["bash", "-c", "edge_status() { echo 503; }\n" + predicate + "\nrefused_with_reason"])
+        self.assertEqual(result.returncode, 2, "eventually must fail on the first retryable response")
+
+    def test_whep_source_on_mist_webrtc_path(self):
+        source = (ROOT / "scenarios/73-progressive-playback.sh").read_text()
+        helpers = source[source.index("FORMAT_JQ='"):source.index("# expected_formats")]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sources.json"
+            path.write_text(json.dumps({"source": [
+                {"type": "whep", "url": "https://example.test/view/webrtc/live%2bname"},
+                {"type": "webrtc", "url": "wss://example.test/view/webrtc/live%2bname"}]}))
+            result = subprocess.run(["bash", "-c", helpers + '\nmist_source_formats "$1"', "_", str(path)],
+                                    env=dict(os.environ, FORMATS_JSON=str(ROOT.parent.parent / "pkg/mist/formats.json")),
+                                    capture_output=True, text=True)
+            self.assertEqual(result.stdout.splitlines(), ["whep", "webrtc"], result.stderr)
+
+    def test_chapter_clip_accepts_exponent_notation_in_millisecond_bounds(self):
+        source = (ROOT / "scenarios/114-chapter-clip.sh").read_text()
+        bounds = source[source.index("START_MS=$(jq"):source.index("# The chapter is cut")]
+        script = """
+C='{"startMs":1.79728645871E+12,"endMs":1.79728657871E+12}'
+CLIP_OFFSET=20
+CLIP=10
+fail() { printf '%s\\n' "$*" >&2; }
+finish() { exit 1; }
+""" + bounds + '\nprintf "%s %s %s\\n" "$START_MS" "$END_MS" "$CLIP_START"\n'
+        result = subprocess.run(["bash", "-eu", "-c", script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "1797286458710 1797286578710 1797286479")
+
     def test_reconnected_clip_decodes_frames_despite_misleading_playlist_duration(self):
         source = (ROOT / "scenarios/85-pinned-clip-reconnect.sh").read_text()
         predicate = re.search(r"^clip_decodes\(\) \{[^\n]*\}$|^clip_decodes\(\) \{\n.*?^\}", source, re.M | re.S)

@@ -689,17 +689,19 @@ open_generation() {
 
 # ---- media ------------------------------------------------------------------
 
-# publish <rtmp base> <stream key> <WxH> <fps> <seconds> [metadata]: background
+# publish <rtmp base> <stream key> <WxH> <fps> <seconds> [metadata|webrtc]: background
 # RTMP publisher. Prints the PID. A lavfi test pattern with a tone, 2 s GOP. By
 # default it sends no FLV metadata; "metadata" sends onMetaData as OBS and most
 # encoders do, which Mist ingests as a JSON track that carries no data.
 publish() {
   need ffmpeg || return 1
   local flvflags=no_metadata
+  local video_opts=()
   [ "${6:-}" = metadata ] && flvflags=+add_keyframe_index
+  [ "${6:-}" = webrtc ] && video_opts=(-profile:v baseline -bf 0)
   ffmpeg -hide_banner -loglevel "${7:-error}" -re \
     -f lavfi -i "testsrc2=size=$3:rate=$4" -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
-    -t "$5" -c:v libx264 -preset veryfast -g $(($4 * 2)) -pix_fmt yuv420p -c:a aac -b:a 96k \
+    -t "$5" -c:v libx264 -preset veryfast -g $(($4 * 2)) "${video_opts[@]}" -pix_fmt yuv420p -c:a aac -b:a 96k \
     -flvflags "$flvflags" -f flv "$1/$2" >"$STACK_STATE_DIR/publish-$2.log" 2>&1 &
   echo $!
 }
@@ -733,7 +735,7 @@ admitted_generation() {
       AND started_at >= to_timestamp($3) ORDER BY started_at DESC"
 }
 
-# publish_until_admitted <rtmp base> <stream key> <WxH> <fps> <seconds> [timeout]:
+# publish_until_admitted <rtmp base> <stream key> <WxH> <fps> <seconds> [timeout] [metadata|webrtc]:
 # scenario setup for a stream whose publisher must be live before a fault is
 # injected. Restarts the publisher while its push is refused (a freshly started
 # stack refuses ingest until placement authority is ready) and prints the PID
@@ -752,7 +754,7 @@ publish_until_admitted() {
     # did not exist yet, in any state, is this publish's admission.
     earlier=$(pg "$db" "SELECT id FROM foghorn.ingest_sessions WHERE tenant_id='$STACK_TENANT_ID'
         AND stream_internal_name IN ('$internal', 'live+$internal')") || return 1
-    pid=$(publish "$1" "$2" "$3" "$4" "$5") || return 1
+    pid=$(publish "$1" "$2" "$3" "$4" "$5" "${7:-}") || return 1
     # Mist's PUSH_REWRITE retries end well inside this window; a publisher
     # still unadmitted at its end is stopped and restarted.
     for _ in $(seq 30); do

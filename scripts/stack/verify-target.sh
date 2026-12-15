@@ -76,7 +76,7 @@ unset STACK_OPERATOR_PASSWORD
 # lib.sh fills in the compose stack's receiver; only an explicit one counts here.
 receiver_override=${WEBHOOK_RECEIVER_URL:-}
 # shellcheck source=scripts/stack/lib.sh
-STACK_SCENARIO=verify-target . "$here/lib.sh"
+. "$here/lib.sh"
 if ! stack_services >/dev/null; then
   echo 'BLOCKED: the stack-target service map is empty' >&2
   exit 2

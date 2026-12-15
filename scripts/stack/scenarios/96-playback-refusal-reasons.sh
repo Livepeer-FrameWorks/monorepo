@@ -35,10 +35,14 @@ edge_status() { curl -s -m 10 -o /dev/null -w '%{http_code}' "$EDGE_A_URL/hls/$P
 refused_with_reason() {
   local code
   code=$(edge_status)
-  [ "$code" != 200 ] && [ "$code" != 503 ] || return 1
+  if [ "$code" = 503 ]; then
+    echo "deleted stream returned a retryable 503" >&2
+    return 2
+  fi
+  [ "$code" = 404 ] || return 1
   [ -n "$(log_json "$DELETE_TS" 'select(.msg == "MistServer trigger refused" and .trigger_type == "PLAY_REWRITE" and ((.error // "") | tostring | contains("stream_deleted"))) | .time' "${FOGHORN_A_SERVICES[@]}")" ]
 }
 eventually 60 "a new request for the deleted stream is denied as stream_deleted" refused_with_reason
 code=$(edge_status)
-check "the edge never answers the deleted stream with a retryable 503 (got $code)" [ "$code" != 503 ]
+check "the edge keeps returning 404 for the deleted stream (got $code)" [ "$code" = 404 ]
 finish

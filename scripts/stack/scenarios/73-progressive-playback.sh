@@ -83,7 +83,9 @@ advertised_formats() {
 # "?<url>" for a source the registry does not know.
 mist_source_formats() {
   jq -r --slurpfile F "$FORMATS_JSON" "$FORMAT_JQ"'
-    .source // [] | .[] | .url // empty | classify(.) | (.id // ("?" + .url))' "$1"
+    .source // [] | .[] | select(.url != null)
+    | if .type == "whep" and (.url | test("^https?://[^/]+/(.*/)?webrtc/[^/?]+([?].*)?$"))
+      then "whep" else classify(.url) | (.id // ("?" + (.url | split("?")[0]))) end' "$1"
 }
 
 # expected_formats <listed ids...>: the listed formats plus the url_match aliases
@@ -187,7 +189,13 @@ segmented_plays() {
 # stream, SubRip or WebVTT cues, and JSON metadata.
 body_plays() {
   local id=$1 url=$2 live=$3 file query='' secs=20 live_like=$3
-  [ "$live" = 1 ] && case "$id" in srt | webvtt | json) query='startunix=-8&duration=4' ;; esac
+  if [ "$live" = 1 ]; then
+    case "$id" in
+      # The thumbnail metadata track emits one update every five seconds.
+      json) query='startunix=-16&duration=12' ;;
+      srt | webvtt) query='startunix=-8&duration=4' ;;
+    esac
+  fi
   file=$(mktemp "$STACK_STATE_DIR/format-$id.XXXXXX") || return 1
   # Motion JPEG is an endless stream for live and VoD alike; take what arrives in time.
   [ "$id" = mjpg ] && secs=6 live_like=1
@@ -214,6 +222,16 @@ def local(tag):
     return tag.rsplit("}", 1)[-1]
 
 
+def child_data(relative):
+    child = urllib.parse.urlsplit(urllib.parse.urljoin(url, relative))
+    parent = urllib.parse.urlsplit(url)
+    if (child.scheme, child.netloc) != (parent.scheme, parent.netloc):
+        bad("manifest referenced a different origin")
+    query = "&".join(q for q in (child.query, parent.query) if q)
+    with urllib.request.urlopen(child._replace(query=query).geturl(), timeout=15) as response:
+        return response.read()
+
+
 if fmt == "mss":
     root = ET.fromstring(body)
     if local(root.tag) != "SmoothStreamingMedia":
@@ -226,14 +244,10 @@ if fmt == "mss":
     chunks = [c for c in stream if local(c.tag) == "c"]
     if not levels or not chunks or chunks[0].get("t") is None:
         bad("no QualityLevel or timed chunk")
-    frag = stream.get("Url", "").replace("{bitrate}", levels[0].get("Bitrate", "")).replace("{start time}", chunks[0].get("t"))
-    # The fragment carries the manifest's query, which holds the session token.
-    frag_url = urllib.parse.urljoin(url, frag)
-    query = urllib.parse.urlsplit(url).query
-    if query:
-        frag_url += ("&" if "?" in frag_url else "?") + query
-    with urllib.request.urlopen(frag_url, timeout=15) as r:
-        data = r.read()
+    frag = stream.get("Url", "").replace("{bitrate}", levels[0].get("Bitrate", ""))
+    for placeholder in ("{start_time}", "{start time}"):
+        frag = frag.replace(placeholder, chunks[0].get("t"))
+    data = child_data(frag)
     if b"moof" not in data[:64] or b"mdat" not in data:
         bad(f"fragment {frag} is not moof+mdat ({len(data)} bytes)")
 elif fmt == "hds":
@@ -242,8 +256,10 @@ elif fmt == "hds":
     boot = [b for b in root if local(b.tag) == "bootstrapInfo"]
     if local(root.tag) != "manifest" or not media or not boot:
         bad("manifest lacks media or bootstrapInfo")
-    if b"abst" not in base64.b64decode((boot[0].text or "").strip() or "AA=="):
-        bad("bootstrapInfo is not an abst box")
+    for info in boot:
+        data = child_data(info.get("url")) if info.get("url") else base64.b64decode(info.text or "")
+        if data[4:8] != b"abst" or not 8 <= int.from_bytes(data[:4], "big") <= len(data):
+            bad("bootstrapInfo is not an abst box")
 elif fmt == "sdp":
     text = body.decode("utf-8", "replace")
     if not text.startswith("v=0") or not re.search(r"^m=(video|audio) ", text, re.M):
@@ -335,6 +351,10 @@ async def main():
                     break
             else:
                 texts += 1
+                # Short clips finish before the byte cap. Mist sends on_stop
+                # before closing. The collected MP4 must still decode below.
+                if fmt == "wsmp4" and json.loads(msg).get("type") == "on_stop":
+                    break
                 if fmt == "json_ws":
                     json.loads(msg)
                     return 0
@@ -432,6 +452,18 @@ format_plays() {
   esac
 }
 
+# A cold pull can answer with a loading state before the source publishes its tracks.
+mist_sources_ready() {
+  local url=$1 file=$2 deadline=$(($(date +%s) + 30))
+  while curl -sS -f -m 10 -A 'FrameWorks stack' -o "$file" "$url"; do
+    jq -e '.source | length > 0' "$file" >/dev/null 2>&1 && return 0
+    jq -e '.error == "Stream is waiting for data" or .error == "Stream is initializing"' "$file" >/dev/null 2>&1 || return 1
+    [ "$(date +%s)" -lt "$deadline" ] || return 1
+    sleep 1
+  done
+  return 1
+}
+
 # format_matrix <label> <foghorn> <playback id> <live 0|1>: the advertisement of
 # the node Foghorn places the viewer on equals Mist's own source list for the
 # stream, and every advertised format plays.
@@ -466,7 +498,7 @@ format_matrix() {
 
   if [ -n "$json_url" ]; then
     json_file=$(mktemp "$STACK_STATE_DIR/format-json_.XXXXXX")
-    if curl -sS -f -m 20 -A 'FrameWorks stack' -o "$json_file" "$json_url" && jq -e '.source | length > 0' "$json_file" >/dev/null 2>&1; then
+    if mist_sources_ready "$json_url" "$json_file"; then
       mapfile -t listed < <(mist_source_formats "$json_file" | grep -v '^?' | sort -u)
       mist_source_formats "$json_file" | grep '^?' | sed 's/^?/    json_ lists an unknown source: /'
       expected=$(expected_formats "${listed[@]}")
@@ -516,7 +548,8 @@ run_source_case() {
     finish
   }
   # The publisher outlives the live, DVR and clip matrices; cleanup stops it.
-  PUB=$(publish_until_admitted "$ingest" "$KEY" 320x180 10 1200) || {
+  # WHEP and WebRTC offer H.264 video. Mist excludes tracks with B-frames.
+  PUB=$(publish_until_admitted "$ingest" "$KEY" 320x180 10 1200 120 webrtc) || {
     fail "publish the progressive playback source"
     finish
   }
@@ -624,7 +657,7 @@ log "uploaded VoD whose audio starts after its video"
 VOD_FILE="$STACK_STATE_DIR/progressive-late-audio.mp4"
 if ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=640x360:rate=25' \
   -itsoffset 0.5 -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 20 \
-  -c:v libx264 -preset veryfast -g 50 -pix_fmt yuv420p -c:a aac -movflags +faststart "$VOD_FILE"; then
+  -c:v libx264 -preset veryfast -profile:v baseline -bf 0 -g 50 -pix_fmt yuv420p -c:a aac -movflags +faststart "$VOD_FILE"; then
   V=$(upload_vod "$VOD_FILE" "stack late-audio vod")
   VID=$(echo "$V" | jq -r '.id // empty')
   VPB=$(echo "$V" | jq -r '.playbackId // empty')

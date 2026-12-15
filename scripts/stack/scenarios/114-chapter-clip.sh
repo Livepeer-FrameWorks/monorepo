@@ -75,8 +75,8 @@ chapter_finalized() {
 }
 eventually 600 "the stopped chapter finalizes" chapter_finalized || finish
 CHAPTER_ID=$(jq -r '.chapterId' <<<"$C")
-START_MS=$(jq -r '.startMs' <<<"$C")
-END_MS=$(jq -r '.endMs' <<<"$C")
+START_MS=$(jq -r '.startMs | floor' <<<"$C")
+END_MS=$(jq -r '.endMs | floor' <<<"$C")
 CLIP_START=$(((START_MS + 999) / 1000 + CLIP_OFFSET))
 [ $(((CLIP_START + CLIP) * 1000)) -le "$END_MS" ] ||
   { fail "chapter media [$START_MS,$END_MS) is too short for a ${CLIP}s clip ${CLIP_OFFSET}s into it"; finish; }
