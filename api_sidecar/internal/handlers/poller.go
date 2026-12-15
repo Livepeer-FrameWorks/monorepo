@@ -1015,15 +1015,7 @@ func (pm *PrometheusMonitor) emitNodeLifecycleRuntime(runtime *mistNodeRuntime, 
 	runtime.clientMu.Lock()
 	jsonData, jsonErr := runtime.client.FetchJSONContext(runtime.ctx, "")
 	if jsonErr == nil {
-		if reported, ok := jsonData["outputs"].(map[string]any); ok {
-			catalog, indexRules, catalogErr := runtime.client.FetchOutputsAndIndexRulesContext(runtime.ctx, reported)
-			setMediaIndexRules(indexRules)
-			if catalogErr == nil {
-				jsonData["outputs"] = catalog
-			} else if monitorLogger != nil {
-				monitorLogger.WithError(catalogErr).Warn("Mist method inventory unavailable; reporting only observed metric outputs")
-			}
-		}
+		readPlaybackInventory(runtime.ctx, runtime.client, jsonData)
 	}
 	runtime.clientMu.Unlock()
 	var clients map[string]any
@@ -2126,6 +2118,9 @@ func (pm *PrometheusMonitor) connectionNodeLifecycleReport(ctx context.Context) 
 	}
 	runtime.clientMu.Lock()
 	jsonData, fetchErr := runtime.client.FetchJSONContext(ctx, "")
+	if fetchErr == nil {
+		readPlaybackInventory(ctx, runtime.client, jsonData)
+	}
 	runtime.clientMu.Unlock()
 	if fetchErr == nil && len(jsonData) == 0 {
 		fetchErr = errors.New("mist returned no metrics")
@@ -3442,6 +3437,11 @@ func (pm *PrometheusMonitor) convertNodeAPIToMistTrigger(nodeID string, jsonData
 				nodeUpdate.OutputsJson = string(outputsJSON)
 			}
 		}
+		// A snapshot without a catalog sends none, so Foghorn reads the node
+		// from outputs_json; an empty catalog means no playable format.
+		if formats, ok := jsonData[playbackFormatsKey].(mist.PlaybackFormatCatalog); ok {
+			nodeUpdate.PlaybackFormats = withSRTPullPort(formats, sidecarcfg.MistListenerPort("TSSRT")).Proto()
+		}
 	}
 	if nodeUpdate.BwLimit == 0 {
 		nodeUpdate.BwLimit = sidecarcfg.ConfiguredBandwidthLimitBytesPerSec()
@@ -3634,6 +3634,39 @@ func httpPlaybackOutputOnline(jsonData map[string]any) bool {
 	return mist.ResolvePlaybackURL(outputs, "http://localhost", "hls", "probe") != ""
 }
 
+// playbackFormatsKey holds, in a Mist metrics snapshot, the typed playback
+// format catalog (mist.PlaybackFormatCatalog) built from the same
+// capabilities read as the snapshot's outputs. It is absent when that read or
+// the catalog build failed.
+const playbackFormatsKey = "frameworks:playback_formats"
+
+// readPlaybackInventory reads Mist's capabilities for a metrics snapshot that
+// reports outputs. On success the snapshot's outputs become the playback
+// output catalog and the typed format catalog is stored under
+// playbackFormatsKey; on failure the observed outputs stay and no typed
+// catalog is stored. The caller holds the client's lock.
+func readPlaybackInventory(ctx context.Context, client *mist.Client, jsonData map[string]any) {
+	reported, ok := jsonData["outputs"].(map[string]any)
+	if !ok {
+		return
+	}
+	inventory, err := client.FetchPlaybackInventoryContext(ctx, reported)
+	setMediaIndexRules(inventory.IndexRules)
+	if err == nil {
+		jsonData["outputs"] = inventory.Outputs
+	} else if monitorLogger != nil {
+		monitorLogger.WithError(err).Warn("Mist method inventory unavailable; reporting only observed metric outputs")
+	}
+	switch {
+	case inventory.FormatsErr != nil:
+		if monitorLogger != nil {
+			monitorLogger.WithError(inventory.FormatsErr).Warn("Mist playback format catalog unavailable; reporting outputs only")
+		}
+	case inventory.Formats != nil:
+		jsonData[playbackFormatsKey] = inventory.Formats
+	}
+}
+
 // withSRTListenerPort writes the TSSRT connector's configured port into its
 // advertised SRT URL when Mist left it out. Mist omits a port that equals its
 // own scheme default (HTTP::URL::getDefaultPort), but SRT publishers have no
@@ -3659,14 +3692,44 @@ func withSRTListenerPort(outputs any, port int) any {
 		if !isString {
 			continue
 		}
-		u, err := url.Parse(template)
-		if err != nil || u.Scheme != "srt" || u.Hostname() == "" || u.Port() != "" {
-			continue
+		if patched, changed := srtTemplateWithPort(template, port); changed {
+			completed[name] = patched
 		}
-		u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(port))
-		completed[name] = u.String()
 	}
 	return completed
+}
+
+// withSRTPullPort gives the catalog's srt_pull entry the TSSRT connector's
+// configured port when Mist left it out, as withSRTListenerPort does for
+// outputs. An srt_pull entry that still has no port is dropped: SRT has no
+// default port, so viewers could not connect to it.
+func withSRTPullPort(catalog mist.PlaybackFormatCatalog, port int) mist.PlaybackFormatCatalog {
+	completed := make(mist.PlaybackFormatCatalog, 0, len(catalog))
+	for _, entry := range catalog {
+		if entry.Format == mist.FormatSRTPull {
+			if patched, changed := srtTemplateWithPort(entry.URL, port); changed {
+				entry.URL = patched
+			}
+			if u, err := url.Parse(entry.URL); err != nil || u.Port() == "" {
+				continue
+			}
+		}
+		completed = append(completed, entry)
+	}
+	return completed
+}
+
+// srtTemplateWithPort sets port on a port-less srt:// template.
+func srtTemplateWithPort(template string, port int) (string, bool) {
+	if port <= 0 {
+		return template, false
+	}
+	u, err := url.Parse(template)
+	if err != nil || u.Scheme != "srt" || u.Hostname() == "" || u.Port() != "" {
+		return template, false
+	}
+	u.Host = net.JoinHostPort(u.Hostname(), strconv.Itoa(port))
+	return u.String(), true
 }
 
 func evaluateNodeHealth(hasMistData bool, cpuPercent, memPercent, shmPercent float64) bool {
