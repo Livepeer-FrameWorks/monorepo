@@ -1,3 +1,8 @@
+import {
+  PLAYBACK_FORMATS,
+  type PlaybackFormat,
+  type PlaybackFormatId,
+} from "@livepeer-frameworks/player-core";
 import { getStreamingConfig } from "$lib/stores/streaming-config.svelte";
 import {
   GITHUB_URL,
@@ -190,15 +195,6 @@ interface IngestUrls {
   mkv: string;
 }
 
-interface DeliveryUrls {
-  hls: string;
-  webrtc: string;
-  webm: string;
-  mkv: string;
-  mp4: string;
-  embed: string;
-}
-
 export function getIngestUrls(streamKey: string): Partial<IngestUrls> {
   if (!streamKey) return {};
 
@@ -217,26 +213,6 @@ export function getIngestUrls(streamKey: string): Partial<IngestUrls> {
   };
 }
 
-export function getDeliveryUrls(playbackId: string): Partial<DeliveryUrls> {
-  if (!playbackId) return {};
-
-  const ep = resolveEndpoints();
-  if (!ep.playHostname) return {};
-
-  const proto = ep.playUseTls ? "https" : "http";
-  const portPart = config.playPort ? `:${config.playPort}` : "";
-  const playBase = `${proto}://${ep.playHostname}${portPart}`;
-
-  return {
-    hls: `${playBase}${config.hlsPath}/${playbackId}/index.m3u8`,
-    webrtc: `${playBase}${config.webrtcPath}/${playbackId}`,
-    webm: `${playBase}/${playbackId}.webm`,
-    mkv: `${playBase}/${playbackId}.mkv`,
-    mp4: `${playBase}/${playbackId}.mp4`,
-    embed: `${playBase}${config.embedPath}/${playbackId}`,
-  };
-}
-
 // =============================================================================
 // UNIFIED CONTENT DELIVERY URLs (via Foghorn /play/ path)
 // Works for all content types: live/clip/dvr/vod (playbackId)
@@ -244,61 +220,120 @@ export function getDeliveryUrls(playbackId: string): Partial<DeliveryUrls> {
 
 export type ContentType = "live" | "clip" | "dvr" | "vod";
 
-/** Primary protocols shown by default in the UI */
-export interface PrimaryProtocolUrls {
-  /** Unified play page - returns JSON with all protocols */
-  play: string;
-  /** HLS (TS segments) - best compatibility */
-  hls: string;
-  /** HLS (CMAF) - lower latency variant */
-  hlsCmaf: string;
-  /** DASH - MPEG-DASH adaptive streaming */
-  dash: string;
-  /** WebRTC (WHEP) - ultra-low latency */
-  webrtc: string;
-  /** MP4 - progressive download */
-  mp4: string;
-  /** WebM - open format (VP8/VP9) */
-  webm: string;
-  /** SRT - low-latency contribution/delivery */
-  srt: string;
+/** UI label and short description of one playback format. */
+export interface PlaybackFormatLabel {
+  label: string;
+  description: string;
 }
 
-/** Additional protocols available via expandable UI */
-export interface AdditionalProtocolUrls {
-  /** RTSP - IP cameras, VLC, ffmpeg */
-  rtsp: string;
-  /** RTMP - legacy Flash/OBS playback */
-  rtmp: string;
-  /** MPEG-TS - transport stream, DVB compatible */
-  ts: string;
-  /** FLV - legacy Flash video */
-  flv: string;
-  /** MKV - Matroska container */
-  mkv: string;
-  /** AAC - audio-only stream */
-  aac: string;
-  /** Smooth Streaming - Microsoft format */
-  smoothStreaming: string;
-  /** HDS - Adobe HTTP Dynamic Streaming */
-  hds: string;
-  /** SDP - Session Description Protocol */
-  sdp: string;
-  /** Raw H264 elementary stream */
-  rawH264: string;
-  /** MP4 over WebSocket */
-  wsmp4: string;
-  /** WebRTC over WebSocket */
-  wsWebrtc: string;
-  /** DTSC - MistServer internal protocol */
-  dtsc: string;
+/**
+ * Labels for every format of the platform's format registry. The record type
+ * makes a registry format without a label a type error.
+ */
+export const PLAYBACK_FORMAT_LABELS: Record<PlaybackFormatId, PlaybackFormatLabel> = {
+  hls: { label: "HLS", description: "HTTP Live Streaming, best compatibility" },
+  llhls: { label: "LL-HLS", description: "Low-latency HLS with CMAF segments" },
+  dash: { label: "DASH", description: "MPEG-DASH adaptive streaming" },
+  mss: { label: "Smooth Streaming", description: "Microsoft Smooth Streaming" },
+  hds: { label: "HDS", description: "Adobe HTTP Dynamic Streaming" },
+  webrtc: { label: "WebRTC (WebSocket)", description: "MistServer WebRTC signalling" },
+  whep: { label: "WHEP", description: "Standard WebRTC playback, sub-second latency" },
+  mp4: { label: "MP4", description: "Progressive download" },
+  fmp4: { label: "Fragmented MP4", description: "Progressive fragmented MP4" },
+  "3gp": { label: "3GP", description: "Progressive 3GPP" },
+  wsmp4: { label: "MP4 (WebSocket)", description: "MP4 over WebSocket" },
+  webm: { label: "WebM", description: "Open format (VP8/VP9/AV1)" },
+  mkv: { label: "MKV", description: "Matroska container" },
+  ts: { label: "MPEG-TS", description: "Transport stream" },
+  flv: { label: "FLV", description: "Flash Video" },
+  aac: { label: "AAC", description: "Audio only" },
+  mp3: { label: "MP3", description: "Audio only" },
+  flac: { label: "FLAC", description: "Lossless audio only" },
+  wav: { label: "WAV", description: "Uncompressed audio only" },
+  ogg: { label: "Ogg", description: "Ogg container, stored content only" },
+  h264: { label: "Raw H264", description: "Annex B elementary video" },
+  h264_ws: { label: "H264 (WebSocket)", description: "Annex B over WebSocket" },
+  raw_ws: { label: "Raw (WebSocket)", description: "Raw frames over WebSocket" },
+  sdp: { label: "SDP", description: "Session description for RTP" },
+  jpg: { label: "JPEG", description: "Still image" },
+  mjpg: { label: "MJPEG", description: "Motion JPEG" },
+  json: { label: "JSON", description: "Track metadata" },
+  json_ws: { label: "JSON (WebSocket)", description: "Track metadata over WebSocket" },
+  srt: { label: "SubRip", description: "SRT subtitles" },
+  webvtt: { label: "WebVTT", description: "WebVTT subtitles" },
+  rtmp: { label: "RTMP", description: "RTMP pull" },
+  rtsp: { label: "RTSP", description: "IP cameras, VLC, ffmpeg" },
+  srt_pull: { label: "SRT", description: "Secure Reliable Transport pull" },
+  dtsc: { label: "DTSC", description: "MistServer native protocol" },
+  mist_html: { label: "Player page", description: "MistServer's HTML player" },
+};
+
+/** Formats shown before the "advanced" toggle. */
+export const PRIMARY_PLAYBACK_FORMATS: readonly PlaybackFormatId[] = [
+  "hls",
+  "llhls",
+  "dash",
+  "whep",
+  "mp4",
+  "webm",
+];
+
+/** One Foghorn /play link. */
+export interface PlayLink extends PlaybackFormatLabel {
+  format: PlaybackFormatId;
+  url: string;
+  primary: boolean;
 }
 
 export interface ContentDeliveryUrls {
-  primary: PrimaryProtocolUrls;
-  additional: AdditionalProtocolUrls;
+  /** Foghorn /play URL per format served over HTTP, keyed by format id. */
+  byFormat: Partial<Record<PlaybackFormatId, string>>;
+  /** The same links in registry order, with labels. */
+  links: PlayLink[];
   embed: string;
   share: string;
+}
+
+/**
+ * The Foghorn /play path of a format whose Mist path is `/$.<ext>` or
+ * `/<dir>/$<rest>`: `/<id>.<ext>` or `/<id>/<dir><rest>`, the shapes Foghorn's
+ * /play parser reads the format from.
+ */
+export function playPathForFormat(format: PlaybackFormat, contentId: string): string {
+  const [before, after] = format.path.split("$");
+  const dir = before.replace(/^\/|\/$/g, "");
+  return dir ? `/${contentId}/${dir}${after}` : `/${contentId}${after}`;
+}
+
+/**
+ * Formats Foghorn's /play redirect can hand out: those fetched over HTTP.
+ * WebSocket and direct formats come from resolveViewerEndpoint instead.
+ */
+export function isPlayRedirectFormat(format: PlaybackFormat): boolean {
+  return format.handler === "http";
+}
+
+/** One edge URL the API returned for a format /play cannot redirect to. */
+export interface EdgePlaybackEndpoint extends PlaybackFormatLabel {
+  format: PlaybackFormatId;
+  url: string;
+}
+
+/**
+ * The WebSocket and direct formats of a `ViewerEndpoint.formats` answer, in
+ * its order, with their edge URLs as returned. Formats the registry does not
+ * know and formats /play redirects to are left out.
+ */
+export function edgePlaybackEndpoints(
+  formats: ReadonlyArray<{ format: string; url: string }>
+): EdgePlaybackEndpoint[] {
+  const endpoints: EdgePlaybackEndpoint[] = [];
+  for (const entry of formats) {
+    const format = PLAYBACK_FORMATS.find((candidate) => candidate.id === entry.format);
+    if (!format || isPlayRedirectFormat(format) || !entry.url) continue;
+    endpoints.push({ format: format.id, url: entry.url, ...PLAYBACK_FORMAT_LABELS[format.id] });
+  }
+  return endpoints;
 }
 
 /**
@@ -320,54 +355,32 @@ export function getContentDeliveryUrls(
   contentType: ContentType
 ): ContentDeliveryUrls {
   if (!contentId || contentType === "dvr") {
-    return {
-      primary: {} as PrimaryProtocolUrls,
-      additional: {} as AdditionalProtocolUrls,
-      embed: "",
-      share: "",
-    };
+    return { byFormat: {}, links: [], embed: "", share: "" };
   }
 
   const ep = resolveEndpoints();
   const playProto = ep.playUseTls ? "https" : "http";
   const playPortPart = config.playPort ? `:${config.playPort}` : "";
-  const playBase = `${playProto}://${ep.playHostname}${playPortPart}`;
+  const playBase = `${playProto}://${ep.playHostname}${playPortPart}/play`;
 
-  const wsProto = ep.edgeUseTls ? "wss" : "ws";
-
-  // Primary protocols — HTTP via Foghorn (307 redirects), non-HTTP direct to edge
-  const primary: PrimaryProtocolUrls = {
-    play: `${playBase}/play/${contentId}`,
-    hls: `${playBase}/play/${contentId}/hls/index.m3u8`,
-    hlsCmaf: `${playBase}/play/${contentId}/cmaf/index.m3u8`,
-    dash: `${playBase}/play/${contentId}/cmaf/index.mpd`,
-    webrtc: `${playBase}/play/${contentId}/webrtc`,
-    mp4: `${playBase}/play/${contentId}.mp4`,
-    webm: `${playBase}/play/${contentId}.webm`,
-    srt: `srt://${ep.edgeHostname}:${ep.srtPort}?streamid=${contentId}`,
-  };
-
-  // Additional protocols — HTTP via Foghorn, non-HTTP direct to edge
-  const additional: AdditionalProtocolUrls = {
-    rtsp: `rtsp://${ep.edgeHostname}:${config.edgePort || "554"}/play/${contentId}`,
-    rtmp: `rtmp://${ep.edgeHostname}:${ep.rtmpPort}/play/${contentId}`,
-    ts: `${playBase}/play/${contentId}.ts`,
-    flv: `${playBase}/play/${contentId}.flv`,
-    mkv: `${playBase}/play/${contentId}.mkv`,
-    aac: `${playBase}/play/${contentId}.aac`,
-    smoothStreaming: `${playBase}/play/${contentId}/cmaf/Manifest`,
-    hds: `${playBase}/play/${contentId}/dynamic/manifest.f4m`,
-    sdp: `${playBase}/play/${contentId}.sdp`,
-    rawH264: `${playBase}/play/${contentId}.h264`,
-    wsmp4: `${wsProto}://${ep.edgeHostname}:${config.edgePort || "8080"}/play/${contentId}.mp4`,
-    wsWebrtc: `${wsProto}://${ep.edgeHostname}:${config.edgePort || "8080"}/play/webrtc/${contentId}`,
-    dtsc: `dtsc://${ep.edgeHostname}:${config.edgePort || "4200"}/play/${contentId}`,
-  };
+  const byFormat: ContentDeliveryUrls["byFormat"] = {};
+  const links: PlayLink[] = [];
+  for (const format of PLAYBACK_FORMATS) {
+    if (!isPlayRedirectFormat(format)) continue;
+    const url = `${playBase}${playPathForFormat(format, contentId)}`;
+    byFormat[format.id] = url;
+    links.push({
+      format: format.id,
+      url,
+      primary: PRIMARY_PLAYBACK_FORMATS.includes(format.id),
+      ...PLAYBACK_FORMAT_LABELS[format.id],
+    });
+  }
 
   const embed = getEmbedCodeForContent(contentId, contentType);
   const share = getShareUrl(contentId);
 
-  return { primary, additional, embed, share };
+  return { byFormat, links, embed, share };
 }
 
 /**
@@ -388,146 +401,6 @@ import '@livepeer-frameworks/player-react/player.css';
 />`;
 }
 
-/** Protocol metadata for UI display */
-export interface ProtocolInfo {
-  key: keyof PrimaryProtocolUrls | keyof AdditionalProtocolUrls;
-  label: string;
-  description: string;
-  category: "primary" | "additional";
-}
-
-/** Protocol information for building UI selectors */
-export const PROTOCOL_INFO: ProtocolInfo[] = [
-  // Primary protocols
-  {
-    key: "play",
-    label: "Play Page",
-    description: "Universal endpoint - returns all protocols",
-    category: "primary",
-  },
-  {
-    key: "hls",
-    label: "HLS",
-    description: "HTTP Live Streaming - best compatibility",
-    category: "primary",
-  },
-  {
-    key: "hlsCmaf",
-    label: "HLS (CMAF)",
-    description: "Lower latency HLS variant",
-    category: "primary",
-  },
-  {
-    key: "dash",
-    label: "DASH",
-    description: "MPEG-DASH adaptive streaming",
-    category: "primary",
-  },
-  {
-    key: "webrtc",
-    label: "WebRTC",
-    description: "Ultra-low latency (~0.5s)",
-    category: "primary",
-  },
-  {
-    key: "mp4",
-    label: "MP4",
-    description: "Progressive download",
-    category: "primary",
-  },
-  {
-    key: "webm",
-    label: "WebM",
-    description: "Open format (VP8/VP9)",
-    category: "primary",
-  },
-  {
-    key: "srt",
-    label: "SRT",
-    description: "Secure Reliable Transport",
-    category: "primary",
-  },
-  // Additional protocols
-  {
-    key: "rtsp",
-    label: "RTSP",
-    description: "IP cameras, VLC, ffmpeg",
-    category: "additional",
-  },
-  {
-    key: "rtmp",
-    label: "RTMP",
-    description: "Legacy Flash/OBS playback",
-    category: "additional",
-  },
-  {
-    key: "ts",
-    label: "MPEG-TS",
-    description: "Transport stream, DVB compatible",
-    category: "additional",
-  },
-  {
-    key: "flv",
-    label: "FLV",
-    description: "Flash Video (legacy)",
-    category: "additional",
-  },
-  {
-    key: "mkv",
-    label: "MKV",
-    description: "Matroska container",
-    category: "additional",
-  },
-  {
-    key: "aac",
-    label: "AAC",
-    description: "Audio-only stream",
-    category: "additional",
-  },
-  {
-    key: "smoothStreaming",
-    label: "Smooth Streaming",
-    description: "Microsoft format",
-    category: "additional",
-  },
-  {
-    key: "hds",
-    label: "HDS",
-    description: "Adobe HTTP Dynamic Streaming",
-    category: "additional",
-  },
-  {
-    key: "sdp",
-    label: "SDP",
-    description: "Session Description Protocol",
-    category: "additional",
-  },
-  {
-    key: "rawH264",
-    label: "Raw H264",
-    description: "Elementary video stream",
-    category: "additional",
-  },
-  {
-    key: "wsmp4",
-    label: "WS/MP4",
-    description: "MP4 over WebSocket",
-    category: "additional",
-  },
-  {
-    key: "wsWebrtc",
-    label: "WS/WebRTC",
-    description: "WebRTC over WebSocket",
-    category: "additional",
-  },
-  {
-    key: "dtsc",
-    label: "DTSC",
-    description: "MistServer internal",
-    category: "additional",
-  },
-];
-
 // Convenience function to get just the RTMP server URL (without stream key)
 export function getRtmpServerUrl(): string {
   const ep = resolveEndpoints();
@@ -538,11 +411,6 @@ export function getRtmpServerUrl(): string {
 export function getIngestUrl(streamKey: string): string {
   const urls = getIngestUrls(streamKey);
   return urls.rtmp || "";
-}
-
-export function getPlaybackUrl(playbackId: string): string {
-  const urls = getDeliveryUrls(playbackId);
-  return urls.hls || "";
 }
 
 export function getEmbedCode(playbackId: string): string {

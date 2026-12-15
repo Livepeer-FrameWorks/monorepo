@@ -5669,6 +5669,27 @@ enum GQL {
   }
   """
 
+  static let ResolvePlaybackFormats = """
+  # Playback formats the selected edge serves for one piece of content, with
+  # their edge URLs. The dashboard lists the WebSocket and direct formats from
+  # here, since those cannot go through Foghorn's /play redirect.
+  query ResolvePlaybackFormats($contentId: String!) {
+    resolveViewerEndpoint(contentId: $contentId) {
+      primary {
+        nodeId
+        formats {
+          outputKey
+          protocol
+          format
+          url
+          transport
+          kind
+        }
+      }
+    }
+  }
+  """
+
   static let ResolveViewerDestination = """
   query ResolveViewerDestination($contentId: String!, $protocol: MediaViewerProtocol) {
     resolveViewerEndpoint(contentId: $contentId, protocol: $protocol) {

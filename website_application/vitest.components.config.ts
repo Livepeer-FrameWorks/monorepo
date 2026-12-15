@@ -8,6 +8,12 @@ export default defineConfig({
     conditions: ["browser", "source"],
     alias: {
       $lib: resolve(import.meta.dirname, "src/lib"),
+      // The injected copy under node_modules resolves to TypeScript sources by
+      // the "source" condition, which Node does not strip there.
+      "@livepeer-frameworks/player-core": resolve(
+        import.meta.dirname,
+        "../npm_player/packages/core/src/index.ts"
+      ),
       $houdini: resolve(import.meta.dirname, "$houdini"),
       "$app/environment": resolve(import.meta.dirname, "test/components/environment.ts"),
       "$app/navigation": resolve(import.meta.dirname, "test/components/navigation.ts"),

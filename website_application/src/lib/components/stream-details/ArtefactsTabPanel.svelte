@@ -405,7 +405,7 @@
               </div>
 
               <div class="flex items-center gap-2">
-                {#if canPlay && urls?.primary.hls}
+                {#if canPlay && urls?.byFormat.hls}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -416,7 +416,7 @@
                     Play
                   </Button>
                   <Button
-                    href={urls.primary.mp4}
+                    href={urls.byFormat.mp4}
                     target="_blank"
                     rel="noopener noreferrer"
                     variant="ghost"

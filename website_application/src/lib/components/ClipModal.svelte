@@ -11,7 +11,8 @@
   import { Input } from "$lib/components/ui/input";
   import Player from "./Player.svelte";
   import { getIconComponent } from "$lib/iconUtils";
-  import { getContentDeliveryUrls, type PrimaryProtocolUrls } from "$lib/config";
+  import type { PlaybackFormatId } from "@livepeer-frameworks/player-core";
+  import { getContentDeliveryUrls } from "$lib/config";
   import { toast } from "$lib/stores/toast";
 
   // Clip fields required by this modal.
@@ -60,7 +61,7 @@
 
   // Primary protocols to show for clips
   const clipProtocols: Array<{
-    key: keyof PrimaryProtocolUrls;
+    key: PlaybackFormatId;
     name: string;
     icon: string;
   }> = [
@@ -211,7 +212,7 @@
               <div class="border-t border-border p-4 space-y-3 bg-muted/5">
                 {#each clipProtocols as protocol (protocol.key)}
                   {@const ProtocolIcon = getIconComponent(protocol.icon)}
-                  {@const url = clipUrls.primary[protocol.key]}
+                  {@const url = clipUrls.byFormat[protocol.key]}
                   <div class="flex items-center gap-2">
                     <div class="flex items-center gap-1.5 w-16 shrink-0">
                       <ProtocolIcon class="w-3 h-3 text-muted-foreground" />
@@ -246,9 +247,9 @@
 
       <DialogFooter class="border-t border-border bg-muted/10 px-6 py-4">
         <div class="flex items-center gap-2 w-full justify-between">
-          {#if clipUrls?.primary.mp4}
+          {#if clipUrls?.byFormat.mp4}
             <Button
-              href={clipUrls.primary.mp4}
+              href={clipUrls.byFormat.mp4}
               target="_blank"
               rel="noopener noreferrer"
               variant="outline"
