@@ -190,6 +190,24 @@ expect "two lifecycles of one Mist session id are not duplicates" passes duplica
 jq '.rows += [["t1", "edge-node-1", "ccffd1ca", "466e9215", 1]]' "$work/dup-lifecycles.json" >"$work/dup-replay.json"
 expect "a lifecycle's final written twice is a duplicate" fails duplicates "$work/dup-replay.json"
 expect "  ...counting the one extra row" said 'viewer_sessions_final: 1 duplicate row\(s\) of 5'
+expect "  ...naming the duplicated key, identical rows" said 'node_id=edge-node-1, session_id=ccffd1ca, source_event_id=466e9215: 2 rows, identical'
+expect "  ...and no key written once" bash -c "! grep -q '1f795557' '$work/out'"
+# The 322dbadf97 stack run: one USER_END written by two Periscope ingest
+# replicas, each flush stamping its own projection time.
+cat >"$work/dup-replicas.json" <<'JSON'
+{"table": "viewer_sessions_final",
+ "columns": ["tenant_id", "node_id", "session_id", "source_event_id", "projection_version_ms", "ingest_id"],
+ "rows": [["t1", "edge-node-1", "ccffd1ca", "466e9215", 1765766192120, "8e0c"],
+          ["t1", "edge-node-1", "ccffd1ca", "466e9215", 1765766455031, "8e0c"]]}
+JSON
+expect "a final written by two replicas fails" fails duplicates "$work/dup-replicas.json"
+expect "  ...naming the columns that differ and their values" said 'source_event_id=466e9215: 2 rows, differing in projection_version_ms=\[1765766192120 \| 1765766455031\]$'
+jq '.rows = [range(7) as $i | ["t1", "edge-node-1", "s\($i)", "e\($i)", 1, "x"], ["t1", "edge-node-1", "s\($i)", "e\($i)", 2, "x"]]' \
+  "$work/dup-replicas.json" >"$work/dup-many.json"
+expect "many duplicated keys fail" fails duplicates "$work/dup-many.json"
+expect "  ...listing the first five keys" said 'session_id=s4, source_event_id=e4: 2 rows'
+expect "  ...and counting the rest" said '\.\.\. and 2 more duplicated key\(s\)'
+expect "  ...without listing the sixth" bash -c "! grep -q 'session_id=s5' '$work/out'"
 cat >"$work/dup-events.json" <<'JSON'
 {"table": "viewer_connection_events", "columns": ["event_id", "session_id"],
  "rows": [["e1", "s1"], ["e2", "s1"], ["e2", "s1"]]}

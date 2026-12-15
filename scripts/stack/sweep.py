@@ -1070,21 +1070,68 @@ def duplicate_count(table, columns, rows):
     return len(rows), len({tuple(row[i] for i in at) for row in rows})
 
 
+DUPLICATE_EXAMPLES = 5
+
+
+def short_value(value, width=80):
+    text = str(value)
+    return text if len(text) <= width else text[:width] + "..."
+
+
+def duplicate_details(table, columns, rows, limit=DUPLICATE_EXAMPLES):
+    """Lines naming up to limit duplicated record keys among a table's rows,
+    given as value lists in the order of columns: the key's values, how many
+    rows carry it, and every column whose values differ between those rows."""
+    key = record_key(table, columns)
+    at = [columns.index(name) for name in key]
+    groups = {}
+    for row in rows:
+        groups.setdefault(tuple(row[i] for i in at), []).append(row)
+    dups = [(k, rs) for k, rs in groups.items() if len(rs) > 1]
+    lines = []
+    for k, rs in dups[:limit]:
+        differ = []
+        for i, name in enumerate(columns):
+            values = []
+            for r in rs:
+                v = short_value(r[i])
+                if v not in values:
+                    values.append(v)
+            if len(values) > 1:
+                differ.append(f"{name}=[{' | '.join(values)}]")
+        named = ", ".join(f"{n}={short_value(v)}" for n, v in zip(key, k))
+        lines.append(f"{named}: {len(rs)} rows, " + (f"differing in {'; '.join(differ)}" if differ else "identical"))
+    if len(dups) > limit:
+        lines.append(f"... and {len(dups) - limit} more duplicated key(s)")
+    return lines
+
+
 def duplicate_rows(src, streams):
     """count() - uniqExact(record key) per analytics table over the run's
-    streams: a redelivered Kafka record written twice."""
+    streams: a redelivered Kafka record written twice. A table with
+    duplicates also gets duplicate_details of its first duplicated keys."""
     if not streams:
         return {}
     ids = ",".join(f"toUUID('{s}')" for s in sorted(streams))
     out = {}
     for table in ANALYTICS_TABLES:
-        columns = src.ch(f"SELECT name FROM system.columns WHERE database='periscope' AND table='{table}'")
-        key = record_key(table, [c[0] for c in columns or []])
+        columns = [c[0] for c in src.ch(f"SELECT name FROM system.columns WHERE database='periscope' "
+                                         f"AND table='{table}' ORDER BY position") or []]
+        key = record_key(table, columns)
         if not key:
             continue
-        rows = src.ch(f"SELECT count(), uniqExact(tuple({', '.join(key)})) FROM periscope.{table} WHERE stream_id IN ({ids})")
-        if rows:
-            out[f"{table} [{', '.join(key)}]"] = (int(rows[0][0]), int(rows[0][1]))
+        keys = ", ".join(key)
+        rows = src.ch(f"SELECT count(), uniqExact(tuple({keys})) FROM periscope.{table} WHERE stream_id IN ({ids})")
+        if not rows:
+            continue
+        count, uniq = int(rows[0][0]), int(rows[0][1])
+        details = []
+        if count != uniq:
+            dup_rows = src.ch(f"SELECT {', '.join(columns)} FROM periscope.{table} WHERE stream_id IN ({ids}) "
+                              f"AND ({keys}) IN (SELECT {keys} FROM periscope.{table} WHERE stream_id IN ({ids}) "
+                              f"GROUP BY {keys} HAVING count() > 1 ORDER BY {keys} LIMIT {DUPLICATE_EXAMPLES})")
+            details = duplicate_details(table, columns, dup_rows or [])
+        out[f"{table} [{keys}]"] = (count, uniq, details)
     return out
 
 
@@ -1136,9 +1183,11 @@ def run(args):
         report.note("analytics", f"{len(streams) - len(bad)}/{len(streams)} streams have their stream_end and final session row"
                     + ("" if data["sessions"] is not None else " (Foghorn sessions unreadable: ClickHouse-only check)"))
         dups = duplicate_rows(src, streams)
-        for table, (count, uniq) in dups.items():
-            report.check("analytics", table, [f"{count - uniq} duplicate row(s) of {count}"] if count != uniq else [],
-                         scenario="run")
+        for table, (count, uniq, details) in dups.items():
+            if not report.check("analytics", table, [f"{count - uniq} duplicate row(s) of {count}"] if count != uniq else [],
+                                scenario="run"):
+                for line in details:
+                    print(f"      {line}")
         if dups:
             report.note("analytics", f"duplicate check over {len(dups)} tables, {len(streams)} streams")
         # The runtime ledger rebuilds every five minutes behind a settlement
@@ -1599,6 +1648,7 @@ def main(argv):
         doc = json.load(open(o.file))
         count, uniq = duplicate_count(doc["table"], doc["columns"], doc["rows"])
         problems = [f"{doc['table']}: {count - uniq} duplicate row(s) of {count}"] if count != uniq else []
+        problems += [f"  {line}" for line in duplicate_details(doc["table"], doc["columns"], doc["rows"])]
     for line in problems:
         print(line)
     return 1 if problems else 0
