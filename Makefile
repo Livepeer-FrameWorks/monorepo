@@ -882,6 +882,15 @@ test: cli-embed-assets
 		exit 1; \
 	fi
 
+# The agent check before landing: unit tests of every package the change since
+# the merge base with master (plus uncommitted and untracked files) can affect,
+# across all modules. TEST_AFFECTED_BASE=<ref> diffs against another ref.
+# make test and verify-prepush stay the full gate.
+TEST_AFFECTED_BASE ?=
+.PHONY: test-affected
+test-affected: cli-embed-assets
+	@$(GO_TEST_ENV) $(CURDIR)/scripts/test-affected.sh $(TEST_AFFECTED_BASE)
+
 test-cli: cli-embed-assets
 	$(call run-go-tests,cli,$(SERVICE_DIR_cli))
 
@@ -1296,10 +1305,11 @@ lint: test-lint-build-tags
 test-lint-build-tags:
 	@bash scripts/test-lint-build-tags.sh
 
-# The unit-test runner behind make test.
+# The unit-test runner and selector scripts behind make test and test-affected.
 .PHONY: test-go-test-scripts
 test-go-test-scripts:
 	@bash scripts/test-go-test-module.sh
+	@bash scripts/test-affected-go-packages.sh
 
 # Every explicit transaction replays through database.WithRetryablePostgresTx or documents why it cannot.
 .PHONY: verify-db-transactions

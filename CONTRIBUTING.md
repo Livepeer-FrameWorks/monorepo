@@ -111,8 +111,9 @@ $effect(() => {
 ## Running Tests
 
 ```bash
+make test-affected                     # Go tests a change can affect: run before landing
 make test                              # All Go tests
-cd api_control && go test ./... -v     # Specific service
+make test-commodore                    # One service (GO_TEST_PACKAGES, GO_TEST_FLAGS narrow it)
 cd website_application && pnpm test    # Frontend
 make ci-local                          # Run core CI checks locally
 make verify                            # Pre-commit verification
@@ -120,6 +121,16 @@ make verify                            # Pre-commit verification
 ```
 
 See `docs/standards/testing.md` for testing philosophy and best practices.
+
+`make test-affected` diffs the working tree against the merge base with `master`
+(`TEST_AFFECTED_BASE=<ref>` for another base) and tests each changed package plus every
+package whose test binary depends on one, in all Go modules. A changed non-Go file selects
+the tests that name it. Unit tests use Go's test cache: an unchanged package reports
+`(cached)`. Packages whose tests start a subprocess (their test files import `os/exec`, or
+they are listed in `scripts/go-test-uncached-packages.txt`) and runs with a real-engine
+build tag always rerun, because the cache cannot see what a subprocess or engine reads.
+`GO_TEST_CACHE=0` reruns everything; `GO_TEST_COUNT=N` repeats every test N times. CI
+always runs uncached.
 
 For CPU-, memory-, or database-heavy work, use the VPN-only shared build host with an isolated task
 slot. See [Remote development](docs/development/remote-development.md); the short path is

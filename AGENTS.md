@@ -46,6 +46,7 @@
 
 - Go: Run `make lint` to see all violations, `make lint-fix` for auto-fixes
 - Frontend: Run `pnpm lint` and `pnpm format`
+- Go: Run `make test-affected` before landing a change. It runs the unit tests of every package the change since the merge base with `master` (committed, uncommitted and untracked files) can affect, including dependents in other modules, through the Go test cache. It does not replace `make test` and `make verify-prepush` below.
 
 **Before pushing (and before calling work done):**
 
@@ -69,7 +70,8 @@ Common targets:
 
 - `make build` - all services
 - `make build-bin-<service>` - single service (e.g., `make build-bin-purser`)
-- `make test` - run all tests
+- `make test` - run all tests (cached; `GO_TEST_CACHE=0` reruns all, `GO_TEST_COUNT=N` repeats)
+- `make test-affected` - unit tests of the packages the current change can affect
 - `make verify` - full verification (tidy, fmt, vet, test, build)
 
 ## Release and Migration Versions
