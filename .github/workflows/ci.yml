@@ -170,6 +170,9 @@ jobs:
               - '.github/workflows/release.yml'
               - 'website_docs/src/content/docs/operators/configuration-reference.mdx'
               - 'website_docs/src/content/docs/builders/api-schema/**'
+              - 'website_docs/src/content/docs/builders/playback.mdx'
+              - 'pkg/mist/formats.json'
+              - 'scripts/playbackformats/**'
               - 'pkg/graphql/**'
               - 'pkg/proto/events/**'
               - 'pkg/events/**'
@@ -994,6 +997,8 @@ jobs:
         with:
           cache-key: generated-contracts
       - uses: ./.github/actions/setup-node-pnpm
+      - name: Playback formats docs table matches the format registry
+        run: make verify-playback-formats-docs
       - name: Typed configuration reference and schema
         run: make verify-config-annotations
       - name: Public GraphQL schema reference

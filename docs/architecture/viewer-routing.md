@@ -26,7 +26,7 @@ For operator-level documentation, see `website_docs/.../operators/architecture.m
 
 ┌────────────────────────────────────────────────────────────────────────┐
 │ HTTP (Direct) - CLI tools, direct URL access                           │
-│ Client → Foghorn /play/{viewkey}[/hls/index.m3u8|/webrtc]             │
+│ Client → Foghorn /play/{viewkey}[/{format}[/manifest]|.{format}]      │
 │          Returns JSON or 307 redirect                                  │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -474,6 +474,74 @@ If no node has the stream:
 - Source selection mode: Return best node for pulling from origin
 - Viewer mode: Return error (stream not available)
 
+## Playback formats
+
+A format is one URL shape that a Mist output connector serves. Several formats
+can share a connector: EBML serves `webm` and `mkv`, MP4 serves `mp4`, `fmp4`,
+`3gp` and WebSocket `wsmp4`, CMAF serves `llhls`, `dash` and `mss`, and WebRTC
+serves WebSocket-signalled `webrtc` and `whep`. Mist routes a request by the
+connector's `url_match` and `url_prefix` and reports the session under the
+connector's name.
+
+**Registry.** `pkg/mist/formats.go` is the only place a format is named. Each
+entry carries the canonical id, request aliases (`m3u8`→`hls`, `mpd`→`dash`,
+`vtt`→`webvtt`, ...), the owning connector, the Mist path template or direct
+scheme, the transport (http, ws, webrtc, direct), what it carries (media,
+subtitle, metadata, image, page) and the true public MIME type, which can
+differ from the Content-Type Mist sends. `pkg/mist/formats.json` is its export
+for the player, the docs and the stack scenarios. `TestFormatRegistryExportIsCurrent`
+keeps the export equal to the registry, and `make verify-playback-formats-docs`
+keeps the public formats table in `builders/playback.mdx` equal to the export.
+
+**Node catalog.** Helmsman builds a typed format catalog from Mist's
+`{"capabilities": true}` answer (`mist.BuildPlaybackFormatCatalog`): one entry
+per registry format the node serves, with the owning connector, the URL
+template, the method's `nolive` flag and the connector's codec combinations.
+The inputs are every enabled connector's methods, including connectors that
+report their own listener, and every `url_match`/`url_prefix` path the
+registry recognises. The HTTP connector's player assets, `PUSHONLY` and
+`NODEFAULT` connectors, and paths the registry does not know are never
+formats. A WebSocket format exists only where Mist declares a `ws` method.
+Direct formats (RTMP, RTSP, TSSRT, DTSC) take their URL from the connector's
+reported listener. The catalog rides on `NodeLifecycleUpdate`, on federation
+placement receipts and in persisted node outputs, next to the legacy outputs
+map.
+
+**Resolver.** Placement, advertising, the prepared-endpoint binding and the
+`/play` redirect resolve formats through one resolver, so a prepared URL is
+always one of the advertised URLs. A format is advertised for a stream only
+when Mist would play it: the port of Mist's `wouldSelect` matches the
+connector's codec combinations against the stream's tracks, which Foghorn holds
+from stream state and artifact metadata. `nolive` formats are left out for live
+and DVR. When the tracks are unknown, every format the node serves is
+advertised. A requested format resolves by exact registry lookup of its id or
+alias. An unknown name, or a format the node does not offer for the stream,
+answers 404 and never falls back to another format's URL. Stored artifacts
+carry the requested format through placement; without one, the primary follows
+the stored artifact's format through the registry, and the player page comes
+last.
+
+**Admission.** A viewer session is admitted when the connector that reported
+it owns the requested format and the node offers that format. Viewer detection
+uses the registry's media path patterns, so `.f4m`, `/dynamic/`, `.3gp`,
+`.fmp4` and `.mjpg` requests count as viewers and player assets do not.
+
+**Version skew.** A node whose Helmsman predates the catalog sends only the
+legacy outputs map. `pkg/mist/legacy_outputs.go` converts it with the old alias
+rules, so those nodes behave as before and fail closed for formats they never
+reported. Receipts carry both fields; a coordinator uses the catalog when
+present.
+
+**Stack proof.** `scripts/stack/scenarios/73-progressive-playback.sh` requests
+every format the node advertises for live, DVR, a stored clip and an uploaded
+VoD, through both cells, and plays each one. Media formats are probed and a
+frame decoded, subtitle and metadata formats are checked for content,
+WebSocket formats are upgraded to their first frame, and direct formats are
+probed over RTMP, RTSP and SRT. It also asserts that the advertisement equals
+the source list of Mist's `json_<stream>.js` plus the `url_match` aliases of
+the listed connectors, and that VoD DASH keeps a sane timeline when the audio
+starts after the video.
+
 ## npm_player Integration
 
 The player SDK uses Gateway GraphQL to resolve endpoints from the viewer's browser:
@@ -694,12 +762,11 @@ not the configuration backup or API credentials. Disabled connectors and missing
 HTTP dependencies cannot add methods; a failed inventory read contributes only
 the flat listener report, without retaining old method capabilities.
 
-HTTP progressive MP4 and WebSocket MP4 are distinct method entries. Foghorn uses
-the same advertised catalog for placement, endpoint responses and final playback
-admission. An HTTP hostname alone does not imply MP4 support, and an explicit
-format request cannot fall back to another format's primary URL. The stack's
-progressive-playback scenario downloads and decodes live, DVR and stored-clip MP4
-through replicas in both cells, with independent HLS checks.
+HTTP progressive MP4 and WebSocket MP4 are distinct formats. Foghorn uses the
+same format catalog for placement, endpoint responses and final playback
+admission (see [Playback formats](#playback-formats)). An HTTP hostname alone
+does not imply any format, and an explicit format request cannot fall back to
+another format's URL.
 
 DTSC preserves the recording's explicit Unix clock when relaying active DVR.
 The destination uses that clock for `startunix` and `stopunix`; host boot time

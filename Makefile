@@ -531,6 +531,7 @@ verify-migration-release-state:
 
 verify-generated-contracts:
 	$(MAKE) --no-print-directory verify-vod-formats
+	$(MAKE) --no-print-directory verify-playback-formats-docs
 	$(MAKE) --no-print-directory verify-config-annotations
 	$(MAKE) --no-print-directory verify-graphql-reference
 	$(MAKE) --no-print-directory verify-release-channels
@@ -548,6 +549,15 @@ vod-formats:
 
 verify-vod-formats:
 	cd pkg && go run ../scripts/vodformats/main.go -check
+
+# The playback formats table of builders/playback.mdx, from the pkg/mist format registry export.
+PLAYBACK_FORMATS_ARGS = -registry $(CURDIR)/pkg/mist/formats.json -doc $(CURDIR)/website_docs/src/content/docs/builders/playback.mdx
+.PHONY: playback-formats-docs verify-playback-formats-docs
+playback-formats-docs:
+	cd scripts/playbackformats && go run . $(PLAYBACK_FORMATS_ARGS)
+
+verify-playback-formats-docs:
+	cd scripts/playbackformats && go run . $(PLAYBACK_FORMATS_ARGS) -check
 
 # The component-test steps of the CI "Frontend test + coverage" job. $houdini is gitignored, so the components'
 # transitive $houdini imports resolve only after gql:codegen.

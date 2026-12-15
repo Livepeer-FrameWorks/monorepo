@@ -11,7 +11,7 @@ There are two ways to get a time range out of a stream:
 
 |               | Stored clip (`createClip`)                                  | Ad-hoc cut (URL parameters)                             |
 | ------------- | ----------------------------------------------------------- | ------------------------------------------------------- |
-| What you get  | A new asset in your account with its own `playbackId`       | A one-off MP4, MKV, WebM, or TS response                |
+| What you get  | A new asset in your account with its own `playbackId`       | A one-off file in any progressive format                |
 | Stored        | Yes, until you delete it or retention expires it            | No                                                      |
 | Playable as   | Every protocol (HLS, DASH, WebRTC, MP4, ...) and the player | The single file you requested                           |
 | Access policy | Snapshot of the source's policy at creation                 | The source's policy, checked on the request             |
@@ -256,8 +256,11 @@ Clips count toward storage and follow your retention settings; see
 
 ## Ad-hoc cuts from a playback URL
 
-Any progressive playback URL (`.mp4`, `.mkv`, `.webm`, `.ts`) accepts time-range parameters. The
-edge cuts the range on the fly and returns it as a single file. Nothing is processed in advance or
+Any progressive playback URL accepts time-range parameters: the containers `.mp4`, `.fmp4`, `.3gp`,
+`.mkv`, `.webm`, `.ts`, `.flv` and `.ogg`, the audio-only `.aac`, `.mp3`, `.flac` and `.wav`, and
+the raw `.h264` video track. Each is offered when the source's codecs fit it; see the
+[playback formats table](/builders/playback#playback-formats). The edge cuts the range on the fly
+and returns it as a single file. Nothing is processed in advance or
 saved to your account.
 
 ```bash
@@ -288,8 +291,8 @@ Behavior to expect:
 - A start earlier than the available media is moved up to the oldest available point. A stop
   earlier than the available media returns an error.
 - On a live stream, a stop in the future holds the response open until that moment arrives.
-- Cuts are supported on progressive formats only. Segmented protocols (HLS, DASH) and WebRTC are
-  not a reliable way to request a range.
+- Cuts are supported on progressive formats only. Segmented formats (HLS, LL-HLS, DASH, Smooth
+  Streaming, HDS), WebSocket formats and WebRTC are not a reliable way to request a range.
 
 How far back you can reach depends on the playback ID:
 

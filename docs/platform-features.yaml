@@ -320,7 +320,7 @@ features:
   - slug: playback
     name: Playback
     area: playback
-    description: Resolve a viewer or ingest endpoint for a stream / VOD / clip. Delivery over HLS, LL-HLS (CMAF), DASH, WebRTC (WHEP), and progressive MP4.
+    description: Resolve a viewer or ingest endpoint for a stream / VOD / clip. Delivery in every format the edge's MistServer serves for the content's codecs, including HLS, LL-HLS (CMAF), DASH, WebRTC (WHEP), progressive MP4, WebM/MKV, TS and FLV, audio-only formats, WebSocket outputs, and direct RTMP, RTSP and SRT pulls.
     status: shipped
     depends_on: [viewer-routing]
     required_surfaces:

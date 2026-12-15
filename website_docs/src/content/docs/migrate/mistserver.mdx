@@ -29,10 +29,10 @@ We co-maintain MistServer. Start with the table below; for some workloads raw Mi
 
 ## TL;DR
 
-- **What stays:** RTMP, E-RTMP, SRT, WHIP, and HTTP MKV ingest; HLS, LL-HLS, DASH, WebRTC/WHEP, MP4, WebM/MKV, and WebSocket playback; MistServer as the media edge.
+- **What stays:** RTMP, E-RTMP, SRT, WHIP, and HTTP MKV ingest; every MistServer playback output, from HLS, LL-HLS, DASH and WebRTC/WHEP to progressive MP4, WebM/MKV, TS, FLV and WebSocket playback; MistServer as the media edge.
 - **What changes:** Mist JSON config and HTTP API calls become GraphQL mutations; Mist triggers become signed webhooks, GraphQL subscriptions, or platform-managed webhook policies; per-node Prometheus becomes FrameWorks telemetry; `pushStart` and automatic pushes become stream-scoped push targets.
 - **What you gain:** provider-operated cross-cluster routing and federation, managed GraphQL, sprite-sheet seek previews, `?jwt=` playback auth across protocols, Skipper diagnostics, managed registration for Mist pull sources, wallet auth, MCP, x402, and a future marketplace path for operator-owned edge capacity.
-- **What you give up:** raw config portability, custom HTTP/exec triggers, exec inputs, FLV workflows, multiview compositor management, SCTE-35 insertion, JWT-on-ingest, wildcard stream inheritance, custom variables in recording paths, and direct Mist analyser workflows.
+- **What you give up:** raw config portability, custom HTTP/exec triggers, exec inputs, FLV inputs, multiview compositor management, SCTE-35 insertion, JWT-on-ingest, wildcard stream inheritance, custom variables in recording paths, and direct Mist analyser workflows.
 
 ## Why a Mist operator might use FrameWorks
 
@@ -111,20 +111,23 @@ MistServer supports a broad input surface: push inputs over RTMP, RTSP, SRT, WHI
 | File input                       | Upload or manage VOD through FrameWorks APIs; raw local file inputs are not exposed as a managed stream source    |
 | Exec input                       | [Stay on raw MistServer](https://mistserver.com/) or ask us to scope a managed input process                      |
 | RTMP pull                        | MistServer does not generally provide RTMP pull either; convert the source to SRT, RIST, RTSP, HLS, or DTSC first |
-| FLV input / output workflows     | MistServer supports FLV paths that are not exposed on the managed FrameWorks surface                              |
+| FLV input                        | Not a managed source; convert the source to SRT, RIST, RTSP, HLS, or DTSC first. FLV playback is the `flv` format |
 
 ### Playback outputs
 
-| MistServer output                               | FrameWorks path                                                                                                          |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| HLS                                             | `/play/{playbackId}/hls/index.m3u8`                                                                                      |
-| LL-HLS                                          | `/play/{playbackId}/cmaf/index.m3u8`                                                                                     |
-| DASH                                            | `/play/{playbackId}/cmaf/index.mpd`                                                                                      |
-| WebRTC / WHEP                                   | `/play/{playbackId}/webrtc`                                                                                              |
-| MP4 progressive                                 | `/play/{playbackId}.mp4`                                                                                                 |
-| WebM/MKV, WS/MP4, and other direct Mist outputs | Available where the edge exposes them and the source codecs fit; the managed player prefers the documented playback URLs |
+| MistServer output             | FrameWorks path                                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| HLS                           | `/play/{playbackId}/hls/index.m3u8`                                                               |
+| LL-HLS                        | `/play/{playbackId}/cmaf/index.m3u8`                                                              |
+| DASH                          | `/play/{playbackId}/cmaf/index.mpd`                                                               |
+| WHEP                          | `/play/{playbackId}/whep`                                                                         |
+| WebRTC (WebSocket signalling) | `/play/{playbackId}/webrtc`                                                                       |
+| MP4 progressive               | `/play/{playbackId}.mp4`                                                                          |
+| Every other output            | `/play/{playbackId}/{format}`, offered where the edge serves the output and the source codecs fit |
 
-See [Playback](/builders/playback) and [Advanced Playback](/builders/playback-advanced) for the supported URL surface and player behavior.
+The [playback formats table](/builders/playback#playback-formats) lists every output with its
+request names and edge URL. See [Advanced Playback](/builders/playback-advanced) for player
+behavior.
 
 If you use the bundled MistServer Meta-Player today, you can keep using it against a standalone Mist node. On FrameWorks, the recommended player is `@livepeer-frameworks/player-*`: a modern refactor from the same player lineage, with React, Svelte, Web Component, and vanilla packages. The original Meta-Player remains useful for fully custom standalone Mist deployments and some legacy output paths, such as FLV, that the FrameWorks player does not prioritize.
 
@@ -300,7 +303,7 @@ Use this path when you want to stop running the media engine and accept the mana
 - Direct JSON config editing and config-file portability.
 - Custom HTTP triggers and executable triggers.
 - Exec input, where arbitrary binaries pipe media into MistServer.
-- FLV input/output workflows exposed by raw MistServer but not by the managed FrameWorks surface.
+- FLV inputs. FLV playback stays available as the `flv` format.
 - Multiview compositor configuration and live layout control.
 - SCTE-35 marker insertion through Mist metadata POSTs.
 - Custom variables in recording paths.
