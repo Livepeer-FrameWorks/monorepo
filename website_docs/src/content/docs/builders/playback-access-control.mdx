@@ -281,20 +281,29 @@ Your endpoint receives:
   "connector": "HLS",
   "origin": "https://your-site.example",
   "referer": "https://your-site.example/watch/42",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
   "context": { "courseId": "algebra-101", "tier": "premium" },
   "timestamp": "2026-05-07T08:30:00Z"
 }
 ```
 
 `origin` and `referer` are the viewer request's headers, empty when the request carried none
-(RTMP and SRT players, server-side calls). `context` is present only when the policy sets one.
+(RTMP and SRT players, server-side calls). `userAgent` is the viewer's client identifier as the
+edge reports it: the HTTP or RTSP `User-Agent` header, or the RTMP player's `flashVer`, with
+control characters removed and cut to 512 bytes. It is an empty string when the viewer sent
+none, and the key is absent when the request carries no User-Agent at all: the pre-session
+checks described below, and edges whose MistServer build does not report it yet. Treat an absent
+`userAgent` as unknown rather than as a mismatch. The `User-Agent` header of the request your
+endpoint receives is FrameWorks' own (`FrameWorks-PlaybackPolicy/1.0`), not the viewer's.
+`context` is present only when the policy sets one. New fields can be added to this body; parse
+it as JSON and ignore keys you don't use.
 
 **When FrameWorks calls your endpoint.** Every viewer media session is checked with its own
 call, carrying its `sessionId`. Before a session exists, the edge also checks requests that
 players repeat about once a second: stream info polling, JPG and ThumbVTT previews, and media
-requests while the stream's source is still starting. These calls carry an empty `sessionId`.
+requests while the stream's source is still starting. These calls carry an empty `sessionId` and no `userAgent`.
 For them, a 2xx or 403 answer is reused for 30 seconds for an identical request (same viewer
-IP, `requestUrl`, `viewerToken`, `connector`, `origin` and `referer`), so a waiting viewer
+IP, `requestUrl`, `viewerToken`, `connector`, `origin`, `referer` and `userAgent`), so a waiting viewer
 causes at most one call per 30 seconds rather than one per retry. Any other answer, a timeout
 or a network error is not reused. Changing the policy's URL, secret or `context` starts fresh.
 
@@ -584,6 +593,7 @@ mutation TestWebhook {
       playbackId: "<your playback id>"
       viewerIp: "203.0.113.42"
       connector: "hls"
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" # sent as the payload's userAgent
       fireWebhook: true # explicit opt-in; without this, returns "webhook-test-skipped"
     }
   ) {

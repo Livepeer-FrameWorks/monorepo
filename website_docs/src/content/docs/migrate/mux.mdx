@@ -107,15 +107,15 @@ API, playback policies for viewers.
 
 **Viewer-side playback access**
 
-| Mux                                                                                                        | FrameWorks                                                                                                                                                   |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `playback_policy: "public"`                                                                                | Default public playback ID                                                                                                                                   |
-| `playback_policy: "signed"`                                                                                | `setPlaybackPolicy({ streamId, policy: { type: JWT, jwt: { allowedKids } } })` — see [Playback Access Control](/builders/playback-access-control)            |
-| `POST /system/v1/signing-keys` — RSA-2048, **RS256**                                                       | `createSigningKey(input: { name })` — **ES256**, ECDSA P-256 (asymmetric, customer holds private key)                                                        |
-| JWT claims `sub` (playback ID) · `aud` (`v` / `t` / `g` / `s` / `d`) · `exp` · `kid`                       | `kid` header and `exp` claim required; `aud` only if your policy requires it; `sub` can hold a viewer ID. One signed URL covers HLS, LL-HLS, DASH, WHEP, MP4 |
-| `?token=<jwt>` query param                                                                                 | `?jwt=<token>` universally; `Authorization: Bearer` where playback paths can carry headers                                                                   |
-| Built-in playback restrictions (referrer-domain allowlist, user-agent rules) via `playback_restriction_id` | `WEBHOOK` policy: HMAC-signed POST to your URL; return 200 to allow, anything else denies. Implement referrer/UA logic in your endpoint                      |
-| DRM (Widevine + PlayReady + FairPlay)                                                                      | DRM in development — not GA                                                                                                                                  |
+| Mux                                                                                                        | FrameWorks                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `playback_policy: "public"`                                                                                | Default public playback ID                                                                                                                                                                                                                              |
+| `playback_policy: "signed"`                                                                                | `setPlaybackPolicy({ streamId, policy: { type: JWT, jwt: { allowedKids } } })` — see [Playback Access Control](/builders/playback-access-control)                                                                                                       |
+| `POST /system/v1/signing-keys` — RSA-2048, **RS256**                                                       | `createSigningKey(input: { name })` — **ES256**, ECDSA P-256 (asymmetric, customer holds private key)                                                                                                                                                   |
+| JWT claims `sub` (playback ID) · `aud` (`v` / `t` / `g` / `s` / `d`) · `exp` · `kid`                       | `kid` header and `exp` claim required; `aud` only if your policy requires it; `sub` can hold a viewer ID. One signed URL covers HLS, LL-HLS, DASH, WHEP, MP4                                                                                            |
+| `?token=<jwt>` query param                                                                                 | `?jwt=<token>` universally; `Authorization: Bearer` where playback paths can carry headers                                                                                                                                                              |
+| Built-in playback restrictions (referrer-domain allowlist, user-agent rules) via `playback_restriction_id` | `WEBHOOK` policy: HMAC-signed POST to your URL carrying the viewer's `origin`, `referer`, and `userAgent`; return 200 to allow, anything else denies. Implement referrer/UA logic in your endpoint, or use **allowed origins** for a referrer allowlist |
+| DRM (Widevine + PlayReady + FairPlay)                                                                      | DRM in development — not GA                                                                                                                                                                                                                             |
 
 <Aside type="note">
   Stream keys are ingest secrets, not viewer authorization keys. Signing keys are tenant-scoped and
@@ -302,8 +302,11 @@ referrer/UA gating, FrameWorks ships an equivalent surface — see
   DASH, WHEP, and MP4 — no per-asset-type `aud` swap. `Authorization: Bearer` works on
   playback request paths where headers are available.
 - Built-in referrer / user-agent restrictions (`playback_restriction_id` claim) → implement
-  via `WEBHOOK` policy. FrameWorks POSTs an HMAC-signed body; your endpoint inspects the
-  `Referer` and `User-Agent` headers and returns 200 to allow or 403 to deny.
+  via `WEBHOOK` policy. FrameWorks POSTs an HMAC-signed body carrying the viewer's `origin`,
+  `referer`, and `userAgent` fields (the request's own headers are FrameWorks', not the
+  viewer's); your endpoint applies its rules to those fields and returns 200 to allow or 403
+  to deny. A referrer-domain allowlist alone needs no endpoint: set `allowedOrigins` on the
+  policy. `userAgent` is absent on pre-session checks, so treat a missing value as unknown.
 
 Signing keys do not transfer between platforms — reissue on FrameWorks. Migration concierge
 available via [in-app ticket](%APP_URL%/support) if you have a large library of pre-signed

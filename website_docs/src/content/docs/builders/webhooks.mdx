@@ -14,6 +14,13 @@ Each request is signed with the [Standard Webhooks](https://www.standardwebhooks
 the official verification libraries for TypeScript, Go, Python, and other languages work without
 FrameWorks-specific code.
 
+<Aside type="note">
+  This page covers event delivery. A `WEBHOOK` playback policy is a different call: FrameWorks asks
+  your endpoint whether a viewer may play, signs the body with `X-Frameworks-Signature`, and sends
+  the viewer's IP, token, `origin`, `referer`, and `userAgent`. Its body and verification are on
+  [Playback Access Control](/builders/playback-access-control#webhook-callback-policies).
+</Aside>
+
 ## Create an endpoint
 
 Create endpoints in the dashboard under **Developer → Webhooks**, or with the API:

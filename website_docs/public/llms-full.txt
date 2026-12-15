@@ -3902,34 +3902,46 @@ An API token for programmatic access to the GraphQL API. Tokens have scoped perm
 
 **enum**
 
-Playback format required when selecting and preparing a viewer destination.
+Playback format required when selecting and preparing a viewer destination. Each value names one format of the platform&#39;s format registry; `ViewerEndpoint.formats` lists the value for every output an endpoint serves.
 
-- `WEBVTT`
-- `WEBRTC`
-- `WHEP`
-- `HLS`
-- `DASH`
-- `HLS_CMAF`
-- `MEWS`
-- `MEWS_WEBM`
-- `MP4`
-- `WEBM`
-- `MKV`
-- `TS`
-- `AAC`
-- `H264`
-- `H264_WS`
-- `RAW_WS`
-- `JSON_WS`
-- `FLV`
-- `HDS`
-- `SMOOTHSTREAMING`
-- `SDP`
-- `MIST_HTML`
-- `RTMP`
-- `RTSP`
-- `SRT`
-- `DTSC`
+- `WEBVTT` — WebVTT subtitles (`.webvtt`).
+- `WEBRTC` — MistServer WebRTC with WebSocket signalling.
+- `WHEP` — WebRTC with WHEP signalling.
+- `HLS` — HLS with MPEG-TS segments.
+- `DASH` — MPEG-DASH.
+- `HLS_CMAF` — Low-latency HLS with CMAF segments. Same format as `LLHLS`.
+- `LLHLS` — Low-latency HLS with CMAF segments.
+- `MEWS` — MP4 over WebSocket.
+- `MEWS_WEBM` — Never served: MistServer&#39;s WebM output has no WebSocket mode. A request for it is refused. **Deprecated:** No edge serves WebM over WebSocket; request MEWS or WEBM.
+- `MP4` — Progressive MP4 (`.mp4`).
+- `FMP4` — Progressive fragmented MP4 (`.fmp4`).
+- `THREEGP` — Progressive 3GPP (`.3gp`).
+- `WEBM` — Progressive WebM (`.webm`).
+- `MKV` — Progressive Matroska (`.mkv`).
+- `TS` — Progressive MPEG-TS (`.ts`).
+- `AAC` — Progressive AAC audio (`.aac`).
+- `MP3` — Progressive MP3 audio (`.mp3`).
+- `FLAC` — Progressive FLAC audio (`.flac`).
+- `WAV` — Progressive WAV audio (`.wav`).
+- `OGG` — Progressive Ogg (`.ogg`), for stored content only.
+- `H264` — Raw H.264 Annex B (`.h264`).
+- `H264_WS` — Raw H.264 Annex B over WebSocket.
+- `RAW_WS` — Raw frames over WebSocket (`.raw`).
+- `JSON` — Track metadata as JSON (`.json`).
+- `JSON_WS` — Track metadata as JSON over WebSocket.
+- `FLV` — Flash Video (`.flv`).
+- `HDS` — Adobe HTTP Dynamic Streaming.
+- `SMOOTHSTREAMING` — Microsoft Smooth Streaming. Same format as `MSS`.
+- `MSS` — Microsoft Smooth Streaming.
+- `SDP` — Session description for RTP (`.sdp`).
+- `JPG` — Still JPEG image (`.jpg`).
+- `MJPG` — Motion JPEG (`.mjpg`).
+- `SRT_SUBTITLE` — SubRip subtitles (`.srt`).
+- `MIST_HTML` — MistServer&#39;s HTML player page.
+- `RTMP` — RTMP pull.
+- `RTSP` — RTSP pull.
+- `SRT` — SRT pull (`srt://`). SubRip subtitles are `SRT_SUBTITLE`.
+- `DTSC` — DTSC, MistServer&#39;s native protocol.
 
 ### PlaybackAccessDecision
 
@@ -3946,6 +3958,29 @@ Structured result of a dry-run policy evaluation. Mirrors Foghorn&#39;s Playback
 - **webhookStatus**: `Int` — HTTP status code from the customer webhook (0 if no call was made).
 - **webhookLatencyMs**: `Int` — End-to-end RTT for the webhook call in milliseconds (0 if no call was made).
 - **resolvedInternalName**: `String` — Internal MistServer name the evaluator resolved against. Always populated when a target was found.
+
+### PlaybackFormatKind
+
+**enum**
+
+What a playback format carries.
+
+- `MEDIA` — Audio and/or video.
+- `SUBTITLE` — Subtitle cues.
+- `METADATA` — Track metadata.
+- `IMAGE` — Still or motion JPEG images.
+- `PAGE` — MistServer&#39;s HTML player page.
+
+### PlaybackFormatTransport
+
+**enum**
+
+How a playback format&#39;s media reaches the viewer.
+
+- `HTTP` — An HTTP response body or HTTP-fetched manifest.
+- `WEBSOCKET` — Media framed over a WebSocket.
+- `WEBRTC` — WebRTC, signalled over WHEP or MistServer&#39;s WebSocket.
+- `DIRECT` — A non-HTTP protocol on its own port: RTMP, RTSP, SRT or DTSC.
 
 ### PlaybackInstance
 
@@ -4137,6 +4172,7 @@ Inputs for testPlaybackAccess. Exactly one of playbackId / internalName must be 
 - **fireWebhook**: `Boolean` — Webhook policies only: when true, Foghorn will POST to the configured customer URL with an HMAC-signed payload (same path the live evaluator uses). When false, the evaluator returns reason=&#34;webhook-test-skipped&#34; without making the call so operators can inspect the resolved policy without side effects.
 - **origin**: `String` — Origin header to test the policy&#39;s allowed origins against.
 - **referer**: `String` — Referer header, used when origin is empty.
+- **userAgent**: `String` — Viewer User-Agent header, sent to a webhook policy as userAgent.
 
 ### TestPlaybackAccessResult
 
@@ -4158,6 +4194,21 @@ Inputs for testPlaybackAccess. Exactly one of playbackId / internalName must be 
 - **geoDistance**: `Float`
 - **loadScore**: `Float`
 - **outputs**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json))
+- **formats**: `[ViewerEndpointFormat!]!` ([ViewerEndpointFormat](/builders/api-schema/access/#viewerendpointformat)) — Every output in `outputs` that names a playback format, in registry order. Outputs that are not formats, such as `PLAYER_JS`, are left out.
+
+### ViewerEndpointFormat
+
+**object**
+
+One playback format a viewer endpoint serves, described by the platform&#39;s format registry.
+
+- **outputKey**: `String!` — Key of this format in the endpoint&#39;s `outputs`.
+- **protocol**: `MediaViewerProtocol!` ([MediaViewerProtocol](/builders/api-schema/access/#mediaviewerprotocol)) — The `resolveViewerEndpoint(protocol:)` value that requires this format.
+- **format**: `String!` — Canonical format id, for example `mkv`, `llhls` or `srt_pull`.
+- **url**: `String!` — Complete URL of this format on the endpoint&#39;s node.
+- **mimeType**: `String` — Public media type of the format&#39;s HTTP body; null for formats without one, such as WebSocket WebRTC and direct protocols.
+- **transport**: `PlaybackFormatTransport!` ([PlaybackFormatTransport](/builders/api-schema/access/#playbackformattransport))
+- **kind**: `PlaybackFormatKind!` ([PlaybackFormatKind](/builders/api-schema/access/#playbackformatkind))
 
 ### ViewerEndpointResponse
 
@@ -9953,7 +10004,7 @@ Generated from the public schema [`pkg/graphql/public/schema.public.graphql`](ht
 | --- | --- | --- | --- | --- |
 | [Streams](/builders/api-schema/streams/) | 6 | 10 | 0 | 28 |
 | [Media and storage](/builders/api-schema/media/) | 17 | 20 | 0 | 107 |
-| [Access and playback](/builders/api-schema/access/) | 4 | 6 | 0 | 30 |
+| [Access and playback](/builders/api-schema/access/) | 4 | 6 | 0 | 33 |
 | [Live subscriptions](/builders/api-schema/live/) | 0 | 0 | 13 | 66 |
 | [Analytics](/builders/api-schema/analytics/) | 1 | 0 | 0 | 122 |
 | [Webhooks](/builders/api-schema/webhooks/) | 5 | 9 | 0 | 24 |
@@ -17070,7 +17121,7 @@ There are two ways to get a time range out of a stream:
 
 |               | Stored clip (`createClip`)                                  | Ad-hoc cut (URL parameters)                             |
 | ------------- | ----------------------------------------------------------- | ------------------------------------------------------- |
-| What you get  | A new asset in your account with its own `playbackId`       | A one-off MP4, MKV, WebM, or TS response                |
+| What you get  | A new asset in your account with its own `playbackId`       | A one-off file in any progressive format                |
 | Stored        | Yes, until you delete it or retention expires it            | No                                                      |
 | Playable as   | Every protocol (HLS, DASH, WebRTC, MP4, ...) and the player | The single file you requested                           |
 | Access policy | Snapshot of the source's policy at creation                 | The source's policy, checked on the request             |
@@ -17315,8 +17366,11 @@ Clips count toward storage and follow your retention settings; see
 
 ## Ad-hoc cuts from a playback URL
 
-Any progressive playback URL (`.mp4`, `.mkv`, `.webm`, `.ts`) accepts time-range parameters. The
-edge cuts the range on the fly and returns it as a single file. Nothing is processed in advance or
+Any progressive playback URL accepts time-range parameters: the containers `.mp4`, `.fmp4`, `.3gp`,
+`.mkv`, `.webm`, `.ts`, `.flv` and `.ogg`, the audio-only `.aac`, `.mp3`, `.flac` and `.wav`, and
+the raw `.h264` video track. Each is offered when the source's codecs fit it; see the
+[playback formats table](/builders/playback#playback-formats). The edge cuts the range on the fly
+and returns it as a single file. Nothing is processed in advance or
 saved to your account.
 
 ```bash
@@ -17347,8 +17401,8 @@ Behavior to expect:
 - A start earlier than the available media is moved up to the oldest available point. A stop
   earlier than the available media returns an error.
 - On a live stream, a stop in the future holds the response open until that moment arrives.
-- Cuts are supported on progressive formats only. Segmented protocols (HLS, DASH) and WebRTC are
-  not a reliable way to request a range.
+- Cuts are supported on progressive formats only. Segmented formats (HLS, LL-HLS, DASH, Smooth
+  Streaming, HDS), WebSocket formats and WebRTC are not a reliable way to request a range.
 
 How far back you can reach depends on the playback ID:
 
@@ -18021,7 +18075,9 @@ Subject: `artifacts/<artifact id>`.
 
 `recording.chapter_ready` is public: each saved chapter carries its parent recording and chapter
 identity. Use `dvrRecording(id) { chapters }` to recover the full ordered chapter list after a missed
-event. Live buffer replay and saved chapters are separate playback sources.
+event. Live buffer replay and saved chapters are separate playback sources. A chapter saved with
+media missing is saved again when that media arrives later. It emits no second
+`recording.chapter_ready`: its playback ID keeps working and serves the new version.
 
 | Type                       | Fires when                                                   | Payload                                               |
 | -------------------------- | ------------------------------------------------------------ | ----------------------------------------------------- |
@@ -21265,7 +21321,9 @@ query {
 Use `reasonCode` for automation and `lastError` for sanitized operator-facing detail. The
 stable reason values are `unspecified`, `connected`, `completed`, `destination_rejected`,
 `network_error`, `process_error`, `capacity_exhausted`, `configuration_error`,
-`edge_upgrade_required`, `media_selection_failed`, and `stopped`.
+`edge_upgrade_required`, `media_selection_failed`, `blocked_destination`, and `stopped`.
+`blocked_destination` means the platform does not allow pushes to the target's host; the target
+fails each time the stream goes live until it points to another host.
 
 ### Video track choice
 
@@ -21619,13 +21677,31 @@ Your endpoint receives:
   "connector": "HLS",
   "origin": "https://your-site.example",
   "referer": "https://your-site.example/watch/42",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...",
   "context": { "courseId": "algebra-101", "tier": "premium" },
   "timestamp": "2026-05-07T08:30:00Z"
 }
 ```
 
 `origin` and `referer` are the viewer request's headers, empty when the request carried none
-(RTMP and SRT players, server-side calls). `context` is present only when the policy sets one.
+(RTMP and SRT players, server-side calls). `userAgent` is the viewer's client identifier as the
+edge reports it: the HTTP or RTSP `User-Agent` header, or the RTMP player's `flashVer`, with
+control characters removed and cut to 512 bytes. It is an empty string when the viewer sent
+none, and the key is absent when the request carries no User-Agent at all: the pre-session
+checks described below, and edges whose MistServer build does not report it yet. Treat an absent
+`userAgent` as unknown rather than as a mismatch. The `User-Agent` header of the request your
+endpoint receives is FrameWorks' own (`FrameWorks-PlaybackPolicy/1.0`), not the viewer's.
+`context` is present only when the policy sets one. New fields can be added to this body; parse
+it as JSON and ignore keys you don't use.
+
+**When FrameWorks calls your endpoint.** Every viewer media session is checked with its own
+call, carrying its `sessionId`. Before a session exists, the edge also checks requests that
+players repeat about once a second: stream info polling, JPG and ThumbVTT previews, and media
+requests while the stream's source is still starting. These calls carry an empty `sessionId` and no `userAgent`.
+For them, a 2xx or 403 answer is reused for 30 seconds for an identical request (same viewer
+IP, `requestUrl`, `viewerToken`, `connector`, `origin`, `referer` and `userAgent`), so a waiting viewer
+causes at most one call per 30 seconds rather than one per retry. Any other answer, a timeout
+or a network error is not reused. Changing the policy's URL, secret or `context` starts fresh.
 
 Headers include `X-Frameworks-Signature: sha256=<hex>`, an HMAC-SHA256 of
 the raw request body using the secret you supplied. **Verify this before
@@ -21897,6 +21973,7 @@ Common deny reasons map 1:1 with what's logged on real denies:
 | `origin-not-allowed`     | The viewer's Origin (or Referer) is not in the policy's `allowedOrigins`                                                             |
 | `origin-missing`         | The policy restricts origins and the request carried no Origin or Referer                                                            |
 | `origin-unobservable`    | The policy restricts origins and the edge cannot report the viewer's headers (an edge running a MistServer build older than v0.3.11) |
+| `referrer-blocked`       | The viewer's Referer or Origin is on a site the platform operator blocked, whatever the stream's policy                              |
 
 To test [allowed origins](#allowed-origins), pass `origin` (and optionally `referer`) in the
 `testPlaybackAccess` input. Without either, a policy that restricts origins reports
@@ -21912,6 +21989,7 @@ mutation TestWebhook {
       playbackId: "<your playback id>"
       viewerIp: "203.0.113.42"
       connector: "hls"
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" # sent as the payload's userAgent
       fireWebhook: true # explicit opt-in; without this, returns "webhook-test-skipped"
     }
   ) {
@@ -23875,7 +23953,7 @@ export class AppModule {}
 # Player playback overview
 https://logbook.frameworks.network/builders/playback
 
-Playback options: drop-in components across React, Svelte, and Web Components, or raw protocol URLs for HLS, LL-HLS, DASH, WebRTC/WHEP, Mist WebRTC, MP4, WebM/MKV, AAC, TS, H264, WebSocket outputs, and direct RTMP/RTSP/SRT/DTSC when exposed.
+Playback options: drop-in components across React, Svelte, and Web Components, or direct URLs for every [playback format](#playback-formats) the edge serves: adaptive HLS, LL-HLS and DASH, WebRTC/WHEP, progressive containers and audio, WebSocket outputs, images, subtitles, and direct RTMP/RTSP/SRT/DTSC when exposed.
 
 <Aside type="note" title="Default Gateway">
   Player SDKs use the official FrameWorks Gateway by default. Set `gatewayUrl` only for a fully
@@ -23920,17 +23998,8 @@ For the underlying engine selection and protocol scoring, see [Playback Advanced
 
 Your **Playback ID** is shown in the FrameWorks dashboard under **Playback Info**. This ID is public-safe.
 
-**Primary Protocols:**
-
-| URL Pattern                  | Protocol    | Description                                      |
-| ---------------------------- | ----------- | ------------------------------------------------ |
-| `/play/{id}/hls/index.m3u8`  | HLS (TS)    | Best compatibility — browsers, mobile, smart TVs |
-| `/play/{id}/cmaf/index.m3u8` | LL-HLS      | Lower latency HLS variant                        |
-| `/play/{id}/cmaf/index.mpd`  | DASH        | MPEG-DASH adaptive streaming                     |
-| `/play/{id}/whep`            | WHEP        | Standard WebRTC playback, sub-second latency     |
-| `/play/{id}/webrtc`          | Mist WebRTC | FrameWorks player transport; use WHEP elsewhere  |
-| `/play/{id}.mp4`             | MP4         | Progressive download                             |
-| `/play/{id}.webm`            | WebM        | Open format (VP8/VP9)                            |
+Request any [playback format](#playback-formats) through `/play` with the playback ID and the
+format's name:
 
 ```bash
 # Example URLs through Foghorn
@@ -24071,24 +24140,71 @@ camelCase, and each output URL points directly at the edge node's MistServer, no
     "baseUrl": "http://localhost:8080/",
     "outputs": {
       "HLS": {"protocol": "HLS", "url": "http://localhost:8080/hls/{stream}/index.m3u8"},
-      "WHEP": {"protocol": "WHEP", "url": "http://localhost:8080/webrtc/{stream}"}
+      "WHEP": {"protocol": "WHEP", "url": "http://localhost:8080/whep/{stream}"}
     }
   },
   "fallbacks": [...]
 }
 ```
 
-### Additional Protocols
+## Playback formats
 
-| URL Pattern                         | Protocol | Description               |
-| ----------------------------------- | -------- | ------------------------- |
-| `srt://<host>:<port>?streamid={id}` | SRT      | Secure Reliable Transport |
-| `rtsp://<host>:<port>/{id}`         | RTSP     | IP cameras, VLC, ffmpeg   |
-| `rtmp://<host>:<port>/play/{id}`    | RTMP     | Legacy Flash players      |
-| `/play/{id}.ts`                     | MPEG-TS  | Transport stream          |
-| `/play/{id}.flv`                    | FLV      | Flash Video               |
-| `/play/{id}.mkv`                    | MKV      | Matroska container        |
-| `/play/{id}.aac`                    | AAC      | Audio-only stream         |
+Each format is one URL shape on the edge's MistServer. Request a format through Foghorn as
+`/play/{id}/{name}` or `/play/{id}.{name}`, using any of its request names; Foghorn answers with a
+307 redirect to the format's edge URL. The JSON response lists the edge URL of every format the
+selected edge serves for that content.
+
+A format is offered for content only when its MistServer output can play the content's tracks:
+audio-only formats need a matching audio track, subtitle formats need a subtitle track, and WebM
+needs codecs that WebM carries. Formats that MistServer serves for stored content only are not
+offered for live streams or the live DVR window. A request for a format that is not offered answers
+`404`.
+
+In the table, `{edge}` is the edge's HTTP base URL, including any path prefix, and `{stream}` is
+the stream name in the URLs that Foghorn returns. Direct formats (`rtmp`, `rtsp`, `srt_pull`,
+`dtsc`) use their own listener on the edge host and are offered only when the edge exposes it.
+
+{/* playback-formats:start: generated by scripts/playbackformats from pkg/mist/formats.json */}
+
+| Format      | Request names                             | Edge URL                                          | Transport | Carries  | MIME type                       | Suits                                                                                                                     |
+| ----------- | ----------------------------------------- | ------------------------------------------------- | --------- | -------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `hls`       | `hls`, `m3u8`                             | `https://{edge}/hls/{stream}/index.m3u8`          | http      | media    | `application/vnd.apple.mpegurl` | The widest player and device support: hls.js in browsers, Safari and iOS natively, smart TVs. Latency of several seconds. |
+| `llhls`     | `llhls`, `ll-hls`, `cmaf`, `hls_cmaf`     | `https://{edge}/cmaf/{stream}/index.m3u8`         | http      | media    | `application/vnd.apple.mpegurl` | HLS with CMAF parts, for lower latency in players that support LL-HLS.                                                    |
+| `dash`      | `dash`, `mpd`                             | `https://{edge}/cmaf/{stream}/index.mpd`          | http      | media    | `application/dash+xml`          | MPEG-DASH players such as dash.js, Shaka Player and ExoPlayer.                                                            |
+| `mss`       | `mss`, `smoothstreaming`, `smooth`, `hss` | `https://{edge}/cmaf/{stream}/Manifest`           | http      | media    | `application/vnd.ms-sstr+xml`   | Microsoft Smooth Streaming clients.                                                                                       |
+| `hds`       | `hds`, `f4m`                              | `https://{edge}/dynamic/{stream}/manifest.f4m`    | http      | media    | `application/f4m+xml`           | Adobe HDS clients.                                                                                                        |
+| `webrtc`    | `webrtc`, `mist_webrtc`, `wswebrtc`       | `wss://{edge}/webrtc/{stream}`                    | webrtc    | media    | —                               | The FrameWorks player's WebRTC, signalled over a WebSocket. Sub-second latency.                                           |
+| `whep`      | `whep`                                    | `https://{edge}/whep/{stream}`                    | webrtc    | media    | `application/sdp`               | WebRTC playback in any WHEP client. Sub-second latency.                                                                   |
+| `mp4`       | `mp4`                                     | `https://{edge}/{stream}.mp4`                     | http      | media    | `video/mp4`                     | Progressive download and `<video>` playback. Accepts time-range cuts.                                                     |
+| `fmp4`      | `fmp4`                                    | `https://{edge}/{stream}.fmp4`                    | http      | media    | `video/mp4`                     | Fragmented MP4 in one HTTP response, for MSE-based players.                                                               |
+| `3gp`       | `3gp`                                     | `https://{edge}/{stream}.3gp`                     | http      | media    | `video/3gpp`                    | Devices that play 3GPP.                                                                                                   |
+| `wsmp4`     | `wsmp4`, `mews`                           | `wss://{edge}/{stream}.mp4`                       | ws        | media    | `video/mp4`                     | Low-latency MSE playback over a WebSocket, used by the FrameWorks player.                                                 |
+| `webm`      | `webm`                                    | `https://{edge}/{stream}.webm`                    | http      | media    | `video/webm`                    | Progressive playback in browsers when the source codecs fit WebM (VP8, VP9, AV1, Opus, Vorbis).                           |
+| `mkv`       | `mkv`, `matroska`                         | `https://{edge}/{stream}.mkv`                     | http      | media    | `video/x-matroska`              | Matroska download that keeps the source codecs, for VLC, ffmpeg and recording tools.                                      |
+| `ts`        | `ts`, `mpegts`, `mpeg-ts`                 | `https://{edge}/{stream}.ts`                      | http      | media    | `video/mp2t`                    | MPEG-TS over HTTP for set-top boxes, VLC, ffmpeg and relays.                                                              |
+| `flv`       | `flv`                                     | `https://{edge}/{stream}.flv`                     | http      | media    | `video/x-flv`                   | FLV over HTTP for flv.js and tools that read FLV.                                                                         |
+| `aac`       | `aac`                                     | `https://{edge}/{stream}.aac`                     | http      | media    | `audio/aac`                     | Audio-only playback of an AAC track.                                                                                      |
+| `mp3`       | `mp3`                                     | `https://{edge}/{stream}.mp3`                     | http      | media    | `audio/mpeg`                    | Audio-only playback of an MP3 track.                                                                                      |
+| `flac`      | `flac`                                    | `https://{edge}/{stream}.flac`                    | http      | media    | `audio/flac`                    | Audio-only playback of a FLAC track.                                                                                      |
+| `wav`       | `wav`                                     | `https://{edge}/{stream}.wav`                     | http      | media    | `audio/wav`                     | Audio-only playback of a PCM track.                                                                                       |
+| `ogg`       | `ogg`                                     | `https://{edge}/{stream}.ogg`                     | http      | media    | `video/ogg`                     | Ogg playback of Theora, Vorbis or Opus tracks.                                                                            |
+| `h264`      | `h264`                                    | `https://{edge}/{stream}.h264`                    | http      | media    | `video/h264`                    | The raw H.264 Annex B video track, for decoders and analysis tools.                                                       |
+| `h264_ws`   | `h264_ws`                                 | `wss://{edge}/{stream}.h264`                      | ws        | media    | `video/h264`                    | The raw H.264 video track over a WebSocket, for WebCodecs-based players.                                                  |
+| `raw_ws`    | `raw_ws`                                  | `wss://{edge}/{stream}.raw`                       | ws        | media    | —                               | Raw media frames over a WebSocket, for WebCodecs-based players.                                                           |
+| `sdp`       | `sdp`                                     | `https://{edge}/{stream}.sdp`                     | http      | media    | `application/sdp`               | An SDP description for RTP receivers.                                                                                     |
+| `jpg`       | `jpg`, `jpeg`                             | `https://{edge}/{stream}.jpg`, `/{stream}.jpeg`   | http      | image    | `image/jpeg`                    | A JPEG still of the current frame, for thumbnails and previews.                                                           |
+| `mjpg`      | `mjpg`, `mjpeg`                           | `https://{edge}/{stream}.mjpg`, `/{stream}.mjpeg` | http      | image    | `multipart/x-mixed-replace`     | A Motion JPEG stream for `<img>` elements and simple viewers.                                                             |
+| `json`      | `json`                                    | `https://{edge}/{stream}.json`                    | http      | metadata | `application/json`              | Metadata and subtitle tracks as JSON over HTTP.                                                                           |
+| `json_ws`   | `json_ws`                                 | `wss://{edge}/{stream}.json`                      | ws        | metadata | `application/json`              | Metadata and subtitle tracks as JSON over a WebSocket.                                                                    |
+| `srt`       | `srt`, `subrip`                           | `https://{edge}/{stream}.srt`                     | http      | subtitle | `application/x-subrip`          | A subtitle track as SubRip.                                                                                               |
+| `webvtt`    | `webvtt`, `vtt`                           | `https://{edge}/{stream}.webvtt`, `/{stream}.vtt` | http      | subtitle | `text/vtt`                      | A subtitle track as WebVTT, for `<track>` elements.                                                                       |
+| `rtmp`      | `rtmp`                                    | `rtmp://{host}:{port}/play/{stream}`              | direct    | media    | —                               | RTMP pull for ffmpeg, OBS-style tools and restreaming.                                                                    |
+| `rtsp`      | `rtsp`                                    | `rtsp://{host}:{port}/{stream}`                   | direct    | media    | —                               | RTSP pull for VLC, ffmpeg and NVR-style clients.                                                                          |
+| `srt_pull`  | `srt_pull`                                | `srt://{host}:{port}?streamid={stream}`           | direct    | media    | —                               | SRT pull in caller mode, for broadcast and contribution tools.                                                            |
+| `dtsc`      | `dtsc`                                    | `dtsc://{host}:{port}/{stream}`                   | direct    | media    | —                               | Pull into another MistServer over DTSC.                                                                                   |
+| `mist_html` | `mist_html`, `html`, `http`               | `https://{edge}/{stream}.html`                    | http      | page     | `text/html`                     | MistServer's own player page, for quick checks.                                                                           |
+
+{/* playback-formats:end */}
 
 <Aside type="tip" title="Protocol Compatibility">
   MistServer handles on-the-fly muxing between container formats. Container support depends on
@@ -26571,6 +26687,13 @@ uploads becoming ready, invoices, payments, and the rest. The payloads are the s
 Each request is signed with the [Standard Webhooks](https://www.standardwebhooks.com/) scheme, so
 the official verification libraries for TypeScript, Go, Python, and other languages work without
 FrameWorks-specific code.
+
+<Aside type="note">
+  This page covers event delivery. A `WEBHOOK` playback policy is a different call: FrameWorks asks
+  your endpoint whether a viewer may play, signs the body with `X-Frameworks-Signature`, and sends
+  the viewer's IP, token, `origin`, `referer`, and `userAgent`. Its body and verification are on
+  [Playback Access Control](/builders/playback-access-control#webhook-callback-policies).
+</Aside>
 
 ## Create an endpoint
 
@@ -30681,10 +30804,10 @@ We co-maintain MistServer. Start with the table below; for some workloads raw Mi
 
 ## TL;DR
 
-- **What stays:** RTMP, E-RTMP, SRT, WHIP, and HTTP MKV ingest; HLS, LL-HLS, DASH, WebRTC/WHEP, MP4, WebM/MKV, and WebSocket playback; MistServer as the media edge.
+- **What stays:** RTMP, E-RTMP, SRT, WHIP, and HTTP MKV ingest; every MistServer playback output, from HLS, LL-HLS, DASH and WebRTC/WHEP to progressive MP4, WebM/MKV, TS, FLV and WebSocket playback; MistServer as the media edge.
 - **What changes:** Mist JSON config and HTTP API calls become GraphQL mutations; Mist triggers become signed webhooks, GraphQL subscriptions, or platform-managed webhook policies; per-node Prometheus becomes FrameWorks telemetry; `pushStart` and automatic pushes become stream-scoped push targets.
 - **What you gain:** provider-operated cross-cluster routing and federation, managed GraphQL, sprite-sheet seek previews, `?jwt=` playback auth across protocols, Skipper diagnostics, managed registration for Mist pull sources, wallet auth, MCP, x402, and a future marketplace path for operator-owned edge capacity.
-- **What you give up:** raw config portability, custom HTTP/exec triggers, exec inputs, FLV workflows, multiview compositor management, SCTE-35 insertion, JWT-on-ingest, wildcard stream inheritance, custom variables in recording paths, and direct Mist analyser workflows.
+- **What you give up:** raw config portability, custom HTTP/exec triggers, exec inputs, FLV inputs, multiview compositor management, SCTE-35 insertion, JWT-on-ingest, wildcard stream inheritance, custom variables in recording paths, and direct Mist analyser workflows.
 
 ## Why a Mist operator might use FrameWorks
 
@@ -30763,20 +30886,23 @@ MistServer supports a broad input surface: push inputs over RTMP, RTSP, SRT, WHI
 | File input                       | Upload or manage VOD through FrameWorks APIs; raw local file inputs are not exposed as a managed stream source    |
 | Exec input                       | [Stay on raw MistServer](https://mistserver.com/) or ask us to scope a managed input process                      |
 | RTMP pull                        | MistServer does not generally provide RTMP pull either; convert the source to SRT, RIST, RTSP, HLS, or DTSC first |
-| FLV input / output workflows     | MistServer supports FLV paths that are not exposed on the managed FrameWorks surface                              |
+| FLV input                        | Not a managed source; convert the source to SRT, RIST, RTSP, HLS, or DTSC first. FLV playback is the `flv` format |
 
 ### Playback outputs
 
-| MistServer output                               | FrameWorks path                                                                                                          |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| HLS                                             | `/play/{playbackId}/hls/index.m3u8`                                                                                      |
-| LL-HLS                                          | `/play/{playbackId}/cmaf/index.m3u8`                                                                                     |
-| DASH                                            | `/play/{playbackId}/cmaf/index.mpd`                                                                                      |
-| WebRTC / WHEP                                   | `/play/{playbackId}/webrtc`                                                                                              |
-| MP4 progressive                                 | `/play/{playbackId}.mp4`                                                                                                 |
-| WebM/MKV, WS/MP4, and other direct Mist outputs | Available where the edge exposes them and the source codecs fit; the managed player prefers the documented playback URLs |
+| MistServer output             | FrameWorks path                                                                                   |
+| ----------------------------- | ------------------------------------------------------------------------------------------------- |
+| HLS                           | `/play/{playbackId}/hls/index.m3u8`                                                               |
+| LL-HLS                        | `/play/{playbackId}/cmaf/index.m3u8`                                                              |
+| DASH                          | `/play/{playbackId}/cmaf/index.mpd`                                                               |
+| WHEP                          | `/play/{playbackId}/whep`                                                                         |
+| WebRTC (WebSocket signalling) | `/play/{playbackId}/webrtc`                                                                       |
+| MP4 progressive               | `/play/{playbackId}.mp4`                                                                          |
+| Every other output            | `/play/{playbackId}/{format}`, offered where the edge serves the output and the source codecs fit |
 
-See [Playback](/builders/playback) and [Advanced Playback](/builders/playback-advanced) for the supported URL surface and player behavior.
+The [playback formats table](/builders/playback#playback-formats) lists every output with its
+request names and edge URL. See [Advanced Playback](/builders/playback-advanced) for player
+behavior.
 
 If you use the bundled MistServer Meta-Player today, you can keep using it against a standalone Mist node. On FrameWorks, the recommended player is `@livepeer-frameworks/player-*`: a modern refactor from the same player lineage, with React, Svelte, Web Component, and vanilla packages. The original Meta-Player remains useful for fully custom standalone Mist deployments and some legacy output paths, such as FLV, that the FrameWorks player does not prioritize.
 
@@ -30952,7 +31078,7 @@ Use this path when you want to stop running the media engine and accept the mana
 - Direct JSON config editing and config-file portability.
 - Custom HTTP triggers and executable triggers.
 - Exec input, where arbitrary binaries pipe media into MistServer.
-- FLV input/output workflows exposed by raw MistServer but not by the managed FrameWorks surface.
+- FLV inputs. FLV playback stays available as the `flv` format.
 - Multiview compositor configuration and live layout control.
 - SCTE-35 marker insertion through Mist metadata POSTs.
 - Custom variables in recording paths.
@@ -31102,15 +31228,15 @@ API, playback policies for viewers.
 
 **Viewer-side playback access**
 
-| Mux                                                                                                        | FrameWorks                                                                                                                                                   |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `playback_policy: "public"`                                                                                | Default public playback ID                                                                                                                                   |
-| `playback_policy: "signed"`                                                                                | `setPlaybackPolicy({ streamId, policy: { type: JWT, jwt: { allowedKids } } })` — see [Playback Access Control](/builders/playback-access-control)            |
-| `POST /system/v1/signing-keys` — RSA-2048, **RS256**                                                       | `createSigningKey(input: { name })` — **ES256**, ECDSA P-256 (asymmetric, customer holds private key)                                                        |
-| JWT claims `sub` (playback ID) · `aud` (`v` / `t` / `g` / `s` / `d`) · `exp` · `kid`                       | `kid` header and `exp` claim required; `aud` only if your policy requires it; `sub` can hold a viewer ID. One signed URL covers HLS, LL-HLS, DASH, WHEP, MP4 |
-| `?token=<jwt>` query param                                                                                 | `?jwt=<token>` universally; `Authorization: Bearer` where playback paths can carry headers                                                                   |
-| Built-in playback restrictions (referrer-domain allowlist, user-agent rules) via `playback_restriction_id` | `WEBHOOK` policy: HMAC-signed POST to your URL; return 200 to allow, anything else denies. Implement referrer/UA logic in your endpoint                      |
-| DRM (Widevine + PlayReady + FairPlay)                                                                      | DRM in development — not GA                                                                                                                                  |
+| Mux                                                                                                        | FrameWorks                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `playback_policy: "public"`                                                                                | Default public playback ID                                                                                                                                                                                                                              |
+| `playback_policy: "signed"`                                                                                | `setPlaybackPolicy({ streamId, policy: { type: JWT, jwt: { allowedKids } } })` — see [Playback Access Control](/builders/playback-access-control)                                                                                                       |
+| `POST /system/v1/signing-keys` — RSA-2048, **RS256**                                                       | `createSigningKey(input: { name })` — **ES256**, ECDSA P-256 (asymmetric, customer holds private key)                                                                                                                                                   |
+| JWT claims `sub` (playback ID) · `aud` (`v` / `t` / `g` / `s` / `d`) · `exp` · `kid`                       | `kid` header and `exp` claim required; `aud` only if your policy requires it; `sub` can hold a viewer ID. One signed URL covers HLS, LL-HLS, DASH, WHEP, MP4                                                                                            |
+| `?token=<jwt>` query param                                                                                 | `?jwt=<token>` universally; `Authorization: Bearer` where playback paths can carry headers                                                                                                                                                              |
+| Built-in playback restrictions (referrer-domain allowlist, user-agent rules) via `playback_restriction_id` | `WEBHOOK` policy: HMAC-signed POST to your URL carrying the viewer's `origin`, `referer`, and `userAgent`; return 200 to allow, anything else denies. Implement referrer/UA logic in your endpoint, or use **allowed origins** for a referrer allowlist |
+| DRM (Widevine + PlayReady + FairPlay)                                                                      | DRM in development — not GA                                                                                                                                                                                                                             |
 
 <Aside type="note">
   Stream keys are ingest secrets, not viewer authorization keys. Signing keys are tenant-scoped and
@@ -31297,8 +31423,11 @@ referrer/UA gating, FrameWorks ships an equivalent surface — see
   DASH, WHEP, and MP4 — no per-asset-type `aud` swap. `Authorization: Bearer` works on
   playback request paths where headers are available.
 - Built-in referrer / user-agent restrictions (`playback_restriction_id` claim) → implement
-  via `WEBHOOK` policy. FrameWorks POSTs an HMAC-signed body; your endpoint inspects the
-  `Referer` and `User-Agent` headers and returns 200 to allow or 403 to deny.
+  via `WEBHOOK` policy. FrameWorks POSTs an HMAC-signed body carrying the viewer's `origin`,
+  `referer`, and `userAgent` fields (the request's own headers are FrameWorks', not the
+  viewer's); your endpoint applies its rules to those fields and returns 200 to allow or 403
+  to deny. A referrer-domain allowlist alone needs no endpoint: set `allowedOrigins` on the
+  policy. `userAgent` is absent on pre-session checks, so treat a missing value as unknown.
 
 Signing keys do not transfer between platforms — reissue on FrameWorks. Migration concierge
 available via [in-app ticket](https://chartroom.frameworks.network/support) if you have a large library of pre-signed
@@ -31450,6 +31579,122 @@ shows relative order, not dates. None of the up-next items are available today.
 | **Forum**                   | Long-form Q&A, recipes, searchable community knowledge                                      | [forum.frameworks.network](https://forum.frameworks.network) |
 | **Discord**                 | Real-time chat, casual questions                                                            | [Join](https://discord.gg/9J6haUjdAq)                                        |
 | **GitHub**                  | Bugs, feature requests, deeper technical threads                                            | [Livepeer-FrameWorks/monorepo](https://github.com/livepeer-frameworks/monorepo)                 |
+
+
+---
+# Handling abuse reports
+https://logbook.frameworks.network/operators/abuse-reports
+
+Use this page when a hosting provider, rights holder or viewer reports a stream: pirated sports,
+animal cruelty, or anything else your terms forbid. A provider that receives repeated reports can
+lock your server's address, so act within minutes, then gather what you need for your reply.
+
+Every command needs a platform-operator session (`frameworks login` with a platform-operator
+account). Every action takes `--reason`, which is stored in the tenant's private operator history
+and is never shown to the tenant.
+
+## 1. Find the stream
+
+A report usually contains a playback URL. The playback ID in it is enough:
+
+```bash
+frameworks admin streams inspect <PLAYBACK_ID>
+```
+
+The output shows the tenant, whether the stream is live, current and peak viewers, the ingest
+sessions of the last 7 days with the publisher address and country, and links to the poster and
+sprite. The links open for 15 minutes, even after the thumbnails are withheld from the public, so
+you can confirm the content without watching the stream. Keep the output for your reply to the
+provider.
+
+## 2. Stop and block the stream
+
+```bash
+frameworks admin streams block <PLAYBACK_ID> --reason "Pirated football, report #1234"
+```
+
+Blocking refuses every future publish and playback of the stream on every media cell, withholds
+from the public the thumbnails of the stream and of its clips, recordings, recording chapters and
+VOD assets, and disconnects the current publisher once its cells received the
+refusal. A reconnect with the same stream key is refused. `streams unblock` lifts the block.
+
+`streams stop` only disconnects the current publisher and leaves the stream usable. Use it when
+the stream itself is fine, for example after a one-off takedown notice the tenant has resolved.
+
+Blocking a pull stream ends its running input on the edge and disconnects its viewers once the
+cells received the refusal; the next viewer is refused, so the input does not start again.
+`streams stop` does not end a pull input, because the next viewer would start it again.
+
+## 3. Suspend the account and block its identities
+
+When the account exists to abuse the platform, suspend it and block what it used:
+
+```bash
+frameworks admin tenants suspend <TENANT_UUID> --reason "Pirated football, report #1234" --block
+```
+
+Suspension refuses all of the tenant's access and withholds the thumbnails of all its streams,
+clips, recordings, recording chapters and VOD assets. Read
+[what a suspension does not end](/operators/trial-accounts/#what-a-suspension-does-not-end).
+
+`--block` adds to the platform blocklist:
+
+- the tenant's wallet addresses;
+- its users' mailboxes, so the same address with a `+tag` or extra Gmail dots is refused too;
+- every publisher address Periscope recorded for the tenant in the last 30 days;
+- every card that verified the tenant, so the same card cannot verify another free account.
+
+It prints every entry it added. A blocked card is refused at card verification, and the customer
+sees the same message as for any card that could not be used.
+
+Unsuspending does not remove these entries. Closing a tenant with `tenants deactivate` blocks
+its wallets automatically, so a closed account's wallet cannot sign up again.
+
+## 4. Block the wider pattern
+
+A determined abuser comes back with a new account. Block what they share:
+
+```bash
+# A hosting network the publisher moves within
+frameworks admin blocklist add --type publisher_cidr --value 203.0.113.0/24 --reason "Report #1234"
+
+# Sign-ups from a network, for a limited time
+frameworks admin blocklist add --type signup_cidr --value 198.51.100.0/24 --reason "Sign-up wave" --expires 7d
+
+# A throwaway mail domain
+frameworks admin blocklist add --type email_domain --value throwaway.example --reason "Sign-up wave"
+
+# The destination they restream to
+frameworks admin blocklist add --type target_host --value pirate-cdn.example --reason "Report #1234"
+
+# A site that embeds the stream
+frameworks admin blocklist add --type referrer_host --value pirate-embed.example --reason "Report #1234"
+```
+
+A blocked publisher network is refused within 15 seconds, before the stream key is read, so even
+a valid stream key on another account cannot publish from it. These refusals appear with reason
+`blocked` under "Publishes Foghorn refused" in `frameworks admin signals`. A blocked destination
+host refuses new push targets and pull sources on that host and its subdomains, and saved ones fail
+when the stream next goes live. A blocked referrer host refuses playback, on any stream, to
+viewers whose browser reports a page on that host or its subdomains.
+
+`frameworks admin signals --check` lists sign-up bursts, shared publisher addresses and repeated
+refusals; run it after a block to see whether the pattern moved.
+
+Review the list with `frameworks admin blocklist list` and remove a mistaken entry with
+`frameworks admin blocklist remove <ENTRY_UUID> --reason "..."`. See the
+[blocklist reference](/operators/cli-reference/#frameworks-admin-blocklist) for every entry type.
+
+## Limits
+
+- `referrer_host` entries match the Referer and Origin headers a browser sends. A player that
+  strips both headers is not refused.
+- Card fingerprints are checked only where Purser calls the blocklist.
+- Thumbnails are withheld within 15 seconds. A poster a CDN already cached can stay visible
+  there for up to 30 seconds more, so up to 45 seconds after the block; the platform does not
+  purge CDN caches. Sprites are revalidated and disappear with the withholding.
+- Foghorn and Chandler keep the last list they loaded while Commodore is unreachable, and take up
+  to 15 seconds to see a change.
 
 
 ---
@@ -31635,12 +31880,12 @@ The rules behind the stream alerts:
   This rule alone never alerts.
 - `viewer_spike`: a young account's stream gained 50 or more viewers within 10 minutes.
 
-| Alert                             | Severity | Meaning                                                                                                                       | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| --------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AbuseStreamCritical`             | critical | A young account draws an audience on a stream with a pirate-looking title or relay host, or a young account's audience jumped | Run `frameworks admin streams inspect <stream>` and watch the stream. If it carries content the tenant has no rights to, `frameworks admin tenants suspend <tenant> --reason "<reason>"` refuses its access and stops the streams its cells report live; check the edges as [described for suspensions](/operators/trial-accounts/#what-a-suspension-does-not-end). Then run `frameworks admin tenants inspect <tenant>` for its other streams and endpoints. |
-| `AbuseStreamSuspected`            | warning  | A young account has more than 25 viewers, or a stream uses a relay-looking host                                               | Inspect the stream the same way. A legitimate new customer needs no action; the incident resolves when the stream ends or stops matching.                                                                                                                                                                                                                                                                                                                     |
-| `AbuseBlocklistRefusal`           | warning  | Foghorn refused a blocklisted publisher address or target host                                                                | The blocklist held. Run `frameworks admin signals` to see whether the same actor is publishing from another account or network.                                                                                                                                                                                                                                                                                                                               |
-| `AbuseSuspendedPublisherRetrying` | warning  | A suspended account's encoder retried three or more times in 10 minutes                                                       | Run `frameworks admin signals` for the publisher networks in the ingest refusals. Block the address if the same encoder turns up on a new account.                                                                                                                                                                                                                                                                                                            |
+| Alert                             | Severity | Meaning                                                                                                                       | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AbuseStreamCritical`             | critical | A young account draws an audience on a stream with a pirate-looking title or relay host, or a young account's audience jumped | Run `frameworks admin streams inspect <stream>` and watch the stream. If it carries content the tenant has no rights to, `frameworks admin tenants suspend <tenant> --reason "<reason>"` refuses its access and stops the streams its cells report live; check the edges as [described for suspensions](/operators/trial-accounts/#what-a-suspension-does-not-end). Then run `frameworks admin tenants inspect <tenant>` for its other streams and endpoints. `frameworks admin streams block <stream> --reason "<reason>"` ends one stream at once, and `--block` on the suspension also blocklists the account's wallets, mailboxes, verified cards and publisher addresses; see [Handling abuse reports](/operators/abuse-reports/). |
+| `AbuseStreamSuspected`            | warning  | A young account has more than 25 viewers, or a stream uses a relay-looking host                                               | Inspect the stream the same way. A legitimate new customer needs no action; the incident resolves when the stream ends or stops matching.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `AbuseBlocklistRefusal`           | warning  | Foghorn refused a blocklisted publisher address or target host                                                                | The blocklist held. Run `frameworks admin signals` to see whether the same actor is publishing from another account or network.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `AbuseSuspendedPublisherRetrying` | warning  | A suspended account's encoder retried three or more times in 10 minutes                                                       | Run `frameworks admin signals` for the publisher networks in the ingest refusals. Block the address if the same encoder turns up on a new account.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 A publish refused because Commodore rejected the key (suspended tenant, inactive user) carries no
 tenant, so `AbuseSuspendedPublisherRetrying` and `AbuseBlocklistRefusal` may say "tenant not
@@ -35821,9 +36066,16 @@ is unavailable. The system tenant, closed tenants, and tenants with an active pl
 operator are refused. Suspending a suspended tenant changes nothing. Read what it
 [does not end](/operators/trial-accounts/#what-a-suspension-does-not-end) before you rely on it.
 
+`--block` also adds the tenant's wallet addresses, mailboxes, the cards that verified it and
+the publisher addresses Periscope recorded in the last 30 days to the
+[platform blocklist](#frameworks-admin-blocklist) and prints every entry it
+added. Unsuspending does not remove those entries. See
+[Handling abuse reports](/operators/abuse-reports/).
+
 ```bash
 frameworks admin tenants suspend <UUID> --reason "Account under review"
 frameworks admin tenants suspend <UUID> --reason "Account under review" --yes --output json
+frameworks admin tenants suspend <UUID> --reason "Restreamed pirated football" --block
 ```
 
 #### frameworks admin tenants unsuspend
@@ -35980,6 +36232,66 @@ frameworks admin signals --check
 frameworks admin signals --since 7d --top 20
 frameworks admin signals --write signals-before.json
 frameworks admin signals --diff signals-before.json --check --output json
+```
+
+---
+
+### frameworks admin blocklist
+
+Add, list and remove platform blocklist entries. Requires a platform-operator
+session. Commodore owns the list and audits every change with the operator and
+reason. An entry may expire (`--expires 72h`, `--expires 30d`); `list` hides
+expired entries unless `--include-expired` is passed.
+
+| Type               | Value                                 | Enforced by                                                                              |
+| ------------------ | ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `publisher_cidr`   | IP address or network                 | Foghorn refuses the publish before the stream key is read                                |
+| `signup_cidr`      | IP address or network                 | Commodore refuses new email and wallet accounts from the client address                  |
+| `email`            | mailbox; `+tags` and Gmail dots match | Commodore refuses sign-up and email linking                                              |
+| `email_domain`     | domain; subdomains match              | Commodore refuses sign-up and email linking                                              |
+| `wallet_address`   | EVM address                           | Commodore refuses wallet sign-in, sign-up, linking and the wallet owner's API tokens     |
+| `card_fingerprint` | card fingerprint                      | Stored; Purser can check it through the Commodore client's `IsBlocked`                   |
+| `target_host`      | host; subdomains match                | Commodore refuses push targets and pull sources; Foghorn fails saved ones before dialing |
+| `referrer_host`    | host; subdomains match                | Foghorn refuses playback to viewers whose Referer or Origin names the host               |
+
+Foghorn reloads publisher networks, destination hosts and referrer hosts every 15 seconds. A
+publish Foghorn refuses is counted with reason `blocked` in
+`frameworks admin signals`.
+
+```bash
+frameworks admin blocklist add --type publisher_cidr --value 203.0.113.0/24 --reason "Pirated football restream"
+frameworks admin blocklist add --type email_domain --value throwaway.example --reason "Abuse wave" --expires 30d
+frameworks admin blocklist list --type wallet_address
+frameworks admin blocklist remove <ENTRY_UUID> --reason "Appeal upheld"
+```
+
+### frameworks admin streams
+
+Act on any tenant's stream by stream UUID, the stream `id` the GraphQL API
+returns, or playback ID. Requires a
+platform-operator session; every action takes `--reason` and is recorded in the
+tenant's private operator history.
+
+- `stop` disconnects the current push publisher. The stream stays usable, so
+  the publisher may connect again.
+- `block` refuses every future publish and playback of the stream on every
+  media cell, withholds its thumbnails from the public, and disconnects the
+  current push publisher after its cells received the refusal.
+- `unblock` lifts the block.
+- `inspect` shows the tenant, moderation state, recent ingest sessions with the
+  publisher address and country, current and peak viewers, and poster and
+  sprite links. The links carry an operator grant valid for 15 minutes, so they
+  open while Chandler withholds the thumbnails from the public. `--since`
+  (default 7 days) sets the session window.
+
+A pull stream has no publisher to disconnect; block it, or disable its pull
+source.
+
+```bash
+frameworks admin streams inspect <PLAYBACK_ID>
+frameworks admin streams block <PLAYBACK_ID> --reason "Pirated football"
+frameworks admin streams stop <STREAM_UUID> --reason "Takedown notice"
+frameworks admin streams unblock <STREAM_UUID> --reason "Rights confirmed"
 ```
 
 ---
@@ -40409,6 +40721,8 @@ Read by `api_assets/cmd/chandler`.
 | `QUARTERMASTER_HOST` | string | `quartermaster` |  | v0.3.0 | Quartermaster host used when QUARTERMASTER_GRPC_ADDR is empty. |
 | `QUARTERMASTER_GRPC_PORT` | string | `19002` |  | v0.3.0 | Quartermaster gRPC port used when QUARTERMASTER_GRPC_ADDR is empty. |
 | `QUARTERMASTER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Quartermaster connection. Empty uses the canonical internal name. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.19 | Commodore gRPC address for the list of thumbnails withheld from the public: those of operator-blocked streams and suspended tenants. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.19 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `CHANDLER_HOST` | string | `chandler` |  | v0.3.0 | Host name this instance advertises when it registers with Quartermaster. |
 | `STORAGE_S3_BUCKET` | string |  |  | v0.3.0 | S3 bucket served without a CLUSTER_ID when CHANDLER_DEV_ALLOW_ENV_S3 is true. With a CLUSTER_ID the Quartermaster cluster row supplies the bucket. |
 | `STORAGE_S3_PREFIX` | string |  |  | v0.3.0 | Object key prefix paired with STORAGE_S3_BUCKET. With a CLUSTER_ID the Quartermaster cluster row supplies the prefix. |
@@ -42021,8 +42335,12 @@ checks are an implementation detail of the authoritative provider integration.
 Health only ever shrinks a Bunny record set, never empties it. When every
 candidate node of a cluster (or of the platform-official clusters behind a
 global entrypoint) is unhealthy, Navigator keeps the published records. It logs a
-warning with the total and healthy counts when that state begins and once an
-hour while it lasts, logs at info when a node is healthy again, and exposes the
+warning with the total and healthy counts when that state begins. While the state
+lasts it repeats the warning after one hour, then at intervals that double up to
+once a day, each with the number of reconciles since the state began (`reconciles`)
+and since the previous warning (`suppressed_reconciles`). A cluster whose only edge
+stays offline therefore warns about once a day. Navigator logs at info with the
+duration and reconcile count when a node is healthy again, and exposes the
 state as `navigator_dns_without_healthy_nodes_since_timestamp_seconds{cluster,service_type}`.
 Per-node `edge-<node>` records never include the cluster service records
 (`edge-egress`, `edge-ingest`, `edge-storage`, `edge-processing`). A member that leaves the healthy
@@ -42050,6 +42368,17 @@ Each cluster uses a wildcard certificate for its subdomain space:
 Certificates are issued via ACME DNS-01 challenges through the provider authoritative for the name. Cloudflare handles root/API/web/admin names; Bunny handles media cluster wildcards such as `*.{cluster_slug}.{base_domain}`.
 
 Once issued, certificates are distributed to edge nodes via **ConfigSeed** — Foghorn pushes TLS bundles to Helmsman over the existing gRPC control stream. Edges do not need direct access to the ACME provider.
+
+Navigator's daily renewal pass renews a platform TLS bundle only while it is
+still declared: listed by Quartermaster, the cluster wildcard of an active
+cluster, or one of the platform multi-SAN bundles. Removing a cluster from
+Quartermaster removes its Quartermaster bundles, so Navigator's copy of a bundle
+for that cluster is no longer renewed. It logs that once per pass at info and
+keeps serving the copy until it expires. If Quartermaster cannot be read, the pass
+renews no platform bundle; the DNS reconciler re-ensures declared bundles on
+its next tick. Certificates fetched one at a time with
+`frameworks edge provision --fetch-cert` are not renewed in the background;
+Navigator reissues one when it is requested again within 30 days of expiry.
 
 ### Tenant URL Surface
 
@@ -42358,11 +42687,11 @@ Defined in `api_billing/internal/bootstrap/catalog/billing_tiers.yaml` as tier e
 
 Three Foghorn-side workers run the chapter lifecycle:
 
-| Worker                          | Cadence | Job                                                                                                                 |
-| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
-| `chapter_sweeper.go`            | 60s     | Rotates chapter boundaries on active DVRs: closes the open chapter, opens the next.                                 |
-| `chapter_finalization_queue.go` | 30s     | Picks up `state='closed'` chapters and dispatches a `dvr_chapter_finalize` processing job to the recording origin.  |
-| `chapter_reclaim_sweep.go`      | 60s     | Once a chapter reaches `state='frozen'`, deletes its source TS segments locally and the recovery-bridge S3 objects. |
+| Worker                          | Cadence | Job                                                                                                                |
+| ------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------ |
+| `chapter_sweeper.go`            | 60s     | Rotates chapter boundaries on active DVRs: closes the open chapter, opens the next.                                |
+| `chapter_finalization_queue.go` | 30s     | Picks up `state='closed'` chapters and dispatches a `dvr_chapter_finalize` processing job to the recording origin. |
+| `chapter_reclaim_sweep.go`      | 60s     | Once a chapter reaches `state='frozen'`, deletes the source TS segments its artifact holds, locally and in S3.     |
 
 ### Chapter state machine
 
@@ -42452,15 +42781,15 @@ The request is recorded in Commodore's operator audit log first. Foghorn waits u
 
 3. Map the state to action:
 
-   | State                                | What to do                                                                                                                                                  |
-   | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | `open` / `closed`                    | Recording still in flight or queue hasn't picked up yet. Wait one finalization tick (30s).                                                                  |
-   | `finalizing`                         | Processing job dispatched. Check the recording origin's Helmsman logs for `chapter finalize` entries.                                                       |
-   | `finalized` / `frozen` / `reclaimed` | Chapter is playable. Use its Commodore-minted `playback_id` as the player input; the parent DVR's snapshotted policy still applies.                         |
-   | `failed_source_missing`              | Source segments lost from both local AND the recovery freeze, or the origin stayed offline past the grace. Inspect `lastFailureReason`; see below to retry. |
-   | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts) or invalid ledger input. Inspect `lastFailureReason`; see below to retry.                                  |
+   | State                                | What to do                                                                                                                                                                  |
+   | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `open` / `closed`                    | Recording still in flight or queue hasn't picked up yet. Wait one finalization tick (30s). A chapter that was playable before keeps playing while it is finalized again.    |
+   | `finalizing`                         | Processing job dispatched. Check the recording origin's Helmsman logs for `chapter finalize` entries.                                                                       |
+   | `finalized` / `frozen` / `reclaimed` | Chapter is playable. Use its Commodore-minted `playback_id` as the player input; the parent DVR's snapshotted policy still applies.                                         |
+   | `failed_source_missing`              | No segment of the chapter is in storage or still on a node that can offer it, or a segment it needs was already reclaimed. Inspect `lastFailureReason`; see below to retry. |
+   | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts) or invalid ledger input. Inspect `lastFailureReason`; see below to retry.                                                  |
 
-Every chapter that fails logs `DVR chapter failed` at Warn on Foghorn, with the chapter, its `dvr_hash`, the reason and the last attempt's error, and increments `foghorn_dvr_chapters_failed_total{state}`; the `FoghornDVRChapterFailed` alert fires on any increase. A recording gap, such as an encoder reconnect, does not fail a chapter: it finalizes with `hasGaps`.
+Every chapter that fails logs `DVR chapter failed` at Warn on Foghorn, with the chapter, its `dvr_hash`, the reason and the last attempt's error, and increments `foghorn_dvr_chapters_failed_total{state}`; the `FoghornDVRChapterFailed` alert fires on any increase. A recording gap, such as an encoder reconnect, does not fail a chapter: it finalizes with `hasGaps`. A chapter of a stopped recording whose node has not yet uploaded some of its segments does not wait for them: it finalizes from what is in storage, with `hasGaps`, and plays at once. Its missing segments stay awaited, with no time limit, for as long as their node is a member of the cluster, even while it is offline. When one of them reaches storage, Foghorn finalizes the chapter again; viewers keep the previous version until the new one is published. A segment becomes a permanent gap only when its node reports the file missing, the node is taken out of the cluster (`frameworks cluster nodes remove` marks it `retired`, `frameworks cluster nodes evict` marks it `evicted`), or the recording's retention ends. Remove or evict a node that will not come back, so its recordings settle; until then their chapters keep their source segments and are not reclaimed.
 
 ## Retrying failed chapters
 
@@ -42506,7 +42835,7 @@ s3://bucket/vod/{tenant_id}/{chapter_artifact_hash}/{chapter_artifact_hash}.mkv
 s3://bucket/vod/{tenant_id}/{chapter_artifact_hash}/{chapter_artifact_hash}.mkv.dtsh
 ```
 
-The DVR segment prefix holds the **recovery-bridge** TS segments uploaded during recording. These are NOT playback objects: viewers never read them. Chapter finalization fetches them (or recovers from local disk) to build the canonical `.mkv`. Once a chapter reaches `state='frozen'` the reclaim sweep deletes both the local TS file and the corresponding S3 segment object.
+The DVR segment prefix holds the **recovery-bridge** TS segments uploaded during recording. These are NOT playback objects: viewers never read them. Chapter finalization fetches them (or recovers from local disk) to build the canonical `.mkv`. Once a chapter reaches `state='frozen'` the reclaim sweep deletes both the local TS file and the corresponding S3 segment object of every segment the chapter's artifact holds. A segment no artifact holds, such as one that was still waiting for upload when its chapter finalized, keeps both copies until the recording expires.
 
 Chapter playback artifacts live at the normal VOD prefix. They're regular VOD artifacts whose `origin_type='dvr_chapter'`, `origin_id=chapter_id`, and source `stream_id` are registered in Commodore. `library_visible=false` keeps them out of the tenant-wide VOD library, but stream-scoped VOD artifact queries can still return them for a stream's media overview.
 
@@ -46313,27 +46642,58 @@ the wait fails its rollout: fix the dependency and rerun the command.
 instance runs, so they check `/health` for every Go service except Chandler. They move to `/ready`
 in the release that requires v0.3.11 as the minimum source.
 
-### Post-rollout staging smoke
+### Staging rollout and verification
 
-After a requested staging rollout, run the stack scenario suite against the
-deployed staging services from an operator checkout on the private network:
+A release candidate is verified by its tag CI and a staging rollout. From an
+operator checkout of the monorepo on the private network, with the GitOps
+checkout beside it (or `FRAMEWORKS_GITOPS_DIR` set), one command rolls a
+released tag onto staging and verifies it:
 
 ```bash
-STACK_TARGET=staging \
-STACK_ENDPOINTS_FILE=/private/path/staging-stack-endpoints.sh \
-STAGING_SERVICE_MAP_FILE=/private/path/staging-service-map.txt \
-make verify-stack
+scripts/staging-rollout.sh vX.Y.Z-rcN            # or: make staging-rollout TAG=vX.Y.Z-rcN
+scripts/staging-rollout.sh vX.Y.Z-rcN --dry-run  # print the stages and commands only
 ```
 
-The same scenario scripts and per-scenario log checks run on remotedev before
-the rollout. The private endpoint file supplies the test tenant, credentials,
-mailbox, webhook receiver, and deployed CLI context; the service map connects
-scenario aliases to native hosts and systemd units. A failed or blocked
-scenario is not a passing smoke. `STACK_SCENARIOS` selects an individual
-scenario for diagnosis, and `STACK_REPEAT` repeats a race check. The staging
-target neither provisions nor tears down the cluster. See
-`docs/development/remote-development.md` in the monorepo for the endpoint and
-service-map contract.
+It runs these stages in order and stops at the first that does not pass:
+
+| Stage     | What it does                                                                                                                                                                                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `release` | Confirms the tag's Release Platform run succeeded and that `releases/<tag>.yaml` on GitOps `main` names the tag's commit. An unmerged GitOps release PR stops the run with the PR's number and link; the script never merges it. A clean local `main` checkout is fast-forwarded. |
+| `cli`     | Builds the CLI from source (`make build-bin-cli`).                                                                                                                                                                                                                                |
+| `plan`    | `cluster release plan`, then `cluster release apply --dry-run`.                                                                                                                                                                                                                   |
+| `apply`   | `cluster release apply --yes`. When the release waits for data migrations, it prints the `data-migrate` commands and stops.                                                                                                                                                       |
+| `edges`   | Waits, bounded, until `cluster edges rollout status` shows every staging cluster targeting the tag and converged. Edges update through their own flow. Only for a same-version re-tag, whose edge target does not move, it first runs `edge provision` on the staging edges.      |
+| `doctor`  | `cluster doctor --deep`.                                                                                                                                                                                                                                                          |
+| `verify`  | `STACK_TARGET=staging make verify-stack`.                                                                                                                                                                                                                                         |
+| `ci`      | Waits, bounded, for the "CI passed" check of the tag's commit.                                                                                                                                                                                                                    |
+
+Every command is pinned to the `staging` CLI context and GitOps cluster, and
+GitHub is only read. A re-tag is detected from an earlier successful Release
+Platform run of the same tag on another commit; `--retag` and `--no-retag`
+override the detection. The re-tag step is:
+
+```bash
+cd ~/FrameWorks/gitops
+ANSIBLE_COLLECTIONS_ON_ANSIBLE_VERSION_MISMATCH=ignore frameworks --context staging edge provision \
+  --manifest clusters/staging/edge.yaml --cluster-manifest cluster.yaml --parallel 1
+```
+
+Each run writes its stage ledger, per-stage logs and the scenario evidence to
+`.stack/staging-rollout-<tag>-<time>/` and ends with a summary of each stage's
+result and duration. `--resume` continues the newest run of the tag and skips
+the stages that passed; `--from <stage>` and `--only <stage,...>` select
+stages. `--release-wait`, `--edge-wait` and `--ci-wait` bound the waits
+(defaults 60m, 30m, 180m). The script exits 0 when every selected stage
+passed, 1 when a stage failed, and 2 when a stage is blocked: an unmerged PR, a
+wait that ran out, or a cancelled CI run. A blocked stage is not a pass.
+
+The `verify` stage derives its target from the cluster manifest through
+`cluster stack-target`; nothing is configured by hand. Only scenarios declared
+`staging: safe` run, and the run neither provisions nor tears down the cluster.
+To rerun scenarios alone, `STACK_TARGET=staging make verify-stack` takes
+`STACK_SCENARIOS` for an individual scenario and `STACK_REPEAT` for a race
+check. See `docs/development/remote-development.md` in the monorepo for what
+the run derives and cleans up.
 
 ## When to use provision
 
@@ -47521,7 +47881,8 @@ Retry a minute later.
   issued for an API token or wallet for up to one minute. A stream key accepted just before the
   suspension can connect after the stop has run.
 - **Other accounts.** A new email address or a wallet that is not linked to the tenant can still
-  create a new tenant.
+  create a new tenant. `--block` adds the tenant's wallets, mailboxes, verified cards and
+  recent publisher addresses to the platform blocklist; see [Handling abuse reports](/operators/abuse-reports/).
 
 ### Verify a tenant
 
@@ -48180,7 +48541,7 @@ Planned items in this area are detailed on the [Roadmap](/roadmap#playback).
 
 | Capability | Availability | Surfaces | What it does |
 | --- | --- | --- | --- |
-| **Playback** | Available | API, Agents (MCP), Dashboard, Docs | Resolve a viewer or ingest endpoint for a stream / VOD / clip. Delivery over HLS, LL-HLS (CMAF), DASH, WebRTC (WHEP), and progressive MP4. |
+| **Playback** | Available | API, Agents (MCP), Dashboard, Docs | Resolve a viewer or ingest endpoint for a stream / VOD / clip. Delivery in every format the edge's MistServer serves for the content's codecs, including HLS, LL-HLS (CMAF), DASH, WebRTC (WHEP), progressive MP4, WebM/MKV, TS and FLV, audio-only formats, WebSocket outputs, and direct RTMP, RTSP and SRT pulls. |
 | ↳ Player SDKs | Available | API, Dashboard, Docs | Embeddable player packages — @livepeer-frameworks/player-&#123;core,react,svelte,wc&#125; — with theming, adaptive playback, and built-in boot/QoE telemetry. |
 | ↳ Viewer protocol selection | Available | API, Docs | resolveViewerEndpoint accepts a required playback protocol and never substitutes another format. Players check serverInfo for this slug before sending the argument. |
 | ↳ Playback access control | Available | API, Agents (MCP), Dashboard, Docs | Public / JWT / webhook playback authorization policy on streams, recordings, clips, and VOD assets, with allowed embedding origins, a per-policy webhook context object, a dry-run tester, and full agent management surface. Ended recordings keep their policy when the stream's changes; a stream change can also be applied to its existing recordings, chapters, and clips. |
@@ -48340,7 +48701,7 @@ This broader inventory includes the [product capability matrix](/platform/featur
 
 | Capability | Availability | Surfaces | Description |
 | --- | --- | --- | --- |
-| **Playback** | Available | API, Agents (MCP), Dashboard, Docs | Resolve a viewer or ingest endpoint for a stream / VOD / clip. Delivery over HLS, LL-HLS (CMAF), DASH, WebRTC (WHEP), and progressive MP4. |
+| **Playback** | Available | API, Agents (MCP), Dashboard, Docs | Resolve a viewer or ingest endpoint for a stream / VOD / clip. Delivery in every format the edge's MistServer serves for the content's codecs, including HLS, LL-HLS (CMAF), DASH, WebRTC (WHEP), progressive MP4, WebM/MKV, TS and FLV, audio-only formats, WebSocket outputs, and direct RTMP, RTSP and SRT pulls. |
 | ↳ Player SDKs | Available | API, Dashboard, Docs | Embeddable player packages — @livepeer-frameworks/player-&#123;core,react,svelte,wc&#125; — with theming, adaptive playback, and built-in boot/QoE telemetry. |
 | ↳ Viewer protocol selection | Available | API, Docs | resolveViewerEndpoint accepts a required playback protocol and never substitutes another format. Players check serverInfo for this slug before sending the argument. |
 | ↳ Playback access control | Available | API, Agents (MCP), Dashboard, Docs | Public / JWT / webhook playback authorization policy on streams, recordings, clips, and VOD assets, with allowed embedding origins, a per-policy webhook context object, a dry-run tester, and full agent management surface. Ended recordings keep their policy when the stream's changes; a stream change can also be applied to its existing recordings, chapters, and clips. |
