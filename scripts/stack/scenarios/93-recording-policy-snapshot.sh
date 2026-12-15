@@ -220,6 +220,7 @@ R=$(set_policy "$(jq -cn --arg s "$SID" --argjson p "$(jwt_policy "$KID_B")" '{s
 check "setPlaybackPolicy moves the stream to key B" json_has "$R" \
   ".errors == null and .data.setPlaybackPolicy.__typename == \"Stream\" and .data.setPlaybackPolicy.playbackPolicy.jwt.allowedKids == [\"$KID_B\"]"
 PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$STREAM_KEY" 640x360 15 900 120) || { fail "second publisher never admitted"; finish; }
+SECOND_ADMITTED_AT=$(date +%s)
 reaches_policy "the live stream refuses key A and plays with key B (the change reached the edges)" \
   "$PB" "$KEY_B" B "$KEY_A" A || finish
 holds_policy 30 "the ended recording's chapter still plays with key A and refuses key B" \
@@ -247,7 +248,9 @@ create_clip() {
   echo "    createClip: $(jq -c '.data.createClip // .errors' <<<"$R")"
   return 2
 }
-sleep 25
+# The clip asks for 20 s back from now: the second publisher's buffer must hold
+# 25 s, most of which the policy checks above already spent.
+sleep_until $((SECOND_ADMITTED_AT + 25))
 eventually 90 "clip request accepted" create_clip || finish
 CLIP_ID=$(jq -r '.data.createClip.id // empty' <<<"$R")
 CLIP_PB=$(jq -r '.data.createClip.playbackId // empty' <<<"$R")
