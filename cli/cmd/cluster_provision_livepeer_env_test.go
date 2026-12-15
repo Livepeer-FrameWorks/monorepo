@@ -651,14 +651,14 @@ func TestLivepeerGatewayAuthWebhookURLResolvesOwnCellFoghorn(t *testing.T) {
 			"foghorn-us": {Enabled: true, Deploy: "foghorn", Hosts: []string{"fw-us-1"}, Cluster: "media-us"},
 		},
 	}
-	got, err := livepeerGatewayAuthWebhookURL(manifest, "media-us", "fw-eu-1")
+	got, _, err := livepeerGatewayAuthWebhookURLs(manifest, "media-us", "fw-eu-1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != "http://fw-us-1.internal:18008/webhooks/livepeer/auth" {
 		t.Fatalf("auth URL = %q, want the US cell Foghorn", got)
 	}
-	if _, err := livepeerGatewayAuthWebhookURL(manifest, "media-ap", "fw-eu-1"); err == nil {
+	if _, _, err := livepeerGatewayAuthWebhookURLs(manifest, "media-ap", "fw-eu-1"); err == nil {
 		t.Fatal("a gateway cluster without a Foghorn must not resolve an auth URL")
 	}
 }
@@ -778,6 +778,86 @@ func TestLivepeerGatewayAuthWebhookUsesColocatedFoghornReplica(t *testing.T) {
 		if got := renderGatewayAuthWebhook(t, manifest, host); got != want {
 			t.Fatalf("gateway on %s: auth URL = %q, want its co-located Foghorn %q", host, got, want)
 		}
+	}
+}
+
+// Every other replica of the cell's Foghorn backs the chosen one, so a silent
+// replica does not stop the gateway from authorizing new streams while another
+// replica of the same cell answers. A single-replica cell has no fallbacks, and
+// an operator's own auth_webhook_url gets none the CLI did not choose.
+func TestLivepeerGatewayAuthWebhookFallsBackToTheCellsOtherReplicas(t *testing.T) {
+	foghornHosts := []string{"fw-eu-1", "fw-eu-2", "fw-eu-3"}
+	gatewayHosts := []string{"fw-eu-1", "fw-eu-2", "fw-eu-3", "gw-eu-1", "gw-eu-2"}
+	manifest := &inventory.Manifest{
+		Profile: "dev",
+		Hosts:   map[string]inventory.Host{"fw-eu-1": {}, "fw-eu-2": {}, "fw-eu-3": {}, "gw-eu-1": {}, "gw-eu-2": {}},
+		Services: map[string]inventory.ServiceConfig{
+			"foghorn-eu":          {Enabled: true, Deploy: "foghorn", Hosts: foghornHosts, Cluster: "media-eu"},
+			"livepeer-gateway-eu": {Enabled: true, Deploy: "livepeer-gateway", Hosts: gatewayHosts, Cluster: "media-eu"},
+		},
+	}
+	urlOf := func(host string) string { return "http://" + host + ".internal:18008/webhooks/livepeer/auth" }
+	render := func(host string) map[string]string {
+		t.Helper()
+		env, err := buildServiceEnvVars(&orchestrator.Task{
+			Name: "livepeer-gateway-eu@" + host, Type: "livepeer-gateway", ServiceID: "livepeer-gateway-eu", Host: host, ClusterID: "media-eu",
+		}, manifest, gatewayRuntimeData(), "", "", map[string]string{}, nil, "native")
+		if err != nil {
+			t.Fatalf("render gateway on %s: %v", host, err)
+		}
+		return env
+	}
+	for _, host := range gatewayHosts {
+		env := render(host)
+		var all []string
+		all = append(all, env["auth_webhook_url"])
+		all = append(all, strings.Split(env["auth_webhook_fallback_urls"], ",")...)
+		var want []string
+		for _, h := range foghornHosts {
+			want = append(want, urlOf(h))
+		}
+		got := slices.Clone(all)
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("gateway on %s: auth URL %q with fallbacks %q, want every replica of the cell exactly once",
+				host, env["auth_webhook_url"], env["auth_webhook_fallback_urls"])
+		}
+		if again := render(host); again["auth_webhook_fallback_urls"] != env["auth_webhook_fallback_urls"] {
+			t.Fatalf("gateway on %s: fallbacks changed between renders: %q then %q", host, env["auth_webhook_fallback_urls"], again["auth_webhook_fallback_urls"])
+		}
+	}
+
+	single := &inventory.Manifest{
+		Profile: "dev",
+		Hosts:   map[string]inventory.Host{"fw-eu-1": {}},
+		Services: map[string]inventory.ServiceConfig{
+			"foghorn-eu":          {Enabled: true, Deploy: "foghorn", Hosts: []string{"fw-eu-1"}, Cluster: "media-eu"},
+			"livepeer-gateway-eu": {Enabled: true, Deploy: "livepeer-gateway", Hosts: []string{"fw-eu-1"}, Cluster: "media-eu"},
+		},
+	}
+	env, err := buildServiceEnvVars(&orchestrator.Task{
+		Name: "livepeer-gateway-eu@fw-eu-1", Type: "livepeer-gateway", ServiceID: "livepeer-gateway-eu", Host: "fw-eu-1", ClusterID: "media-eu",
+	}, single, gatewayRuntimeData(), "", "", map[string]string{}, nil, "native")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := env["auth_webhook_fallback_urls"]; got != "" {
+		t.Fatalf("single-replica cell: fallbacks = %q, want none", got)
+	}
+
+	explicit := *manifest
+	explicit.Services = maps.Clone(manifest.Services)
+	gw := explicit.Services["livepeer-gateway-eu"]
+	gw.Config = map[string]string{"auth_webhook_url": "https://auth.example/webhooks/livepeer/auth"}
+	explicit.Services["livepeer-gateway-eu"] = gw
+	env, err = buildServiceEnvVars(&orchestrator.Task{
+		Name: "livepeer-gateway-eu@gw-eu-1", Type: "livepeer-gateway", ServiceID: "livepeer-gateway-eu", Host: "gw-eu-1", ClusterID: "media-eu",
+	}, &explicit, gatewayRuntimeData(), "", "", map[string]string{}, nil, "native")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["auth_webhook_url"] != "https://auth.example/webhooks/livepeer/auth" || env["auth_webhook_fallback_urls"] != "" {
+		t.Fatalf("explicit auth webhook: got %q with fallbacks %q, want it alone", env["auth_webhook_url"], env["auth_webhook_fallback_urls"])
 	}
 }
 

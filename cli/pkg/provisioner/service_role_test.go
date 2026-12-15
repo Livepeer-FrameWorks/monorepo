@@ -676,6 +676,7 @@ func TestLivepeerNativeSecretsStayOutOfExecStart(t *testing.T) {
 		"remote_signer_webhook_url":     "https://hook.example/auth?token=hook-token-555",
 		"remote_signer_webhook_headers": "Authorization:Bearer hook-token-666",
 		"auth_webhook_url":              "https://foghorn.example/webhooks/livepeer/auth?key=auth-key-777",
+		"auth_webhook_fallback_urls":    "https://foghorn-2.example/webhooks/livepeer/auth?key=auth-key-999",
 		"orch_webhook_url":              "https://orch.example/discover?key=orch-key-888",
 	}
 	for _, serviceName := range []string{"livepeer-gateway", "livepeer-signer"} {
@@ -701,7 +702,7 @@ func TestLivepeerNativeSecretsStayOutOfExecStart(t *testing.T) {
 				t.Fatalf("%s: env file does not carry %s:\n%s", serviceName, key, envFile)
 			}
 		}
-		for _, envKey := range []string{"LP_ETHURL=", "LP_ETHPASSWORD=", "LP_REMOTESIGNERURL=", "LP_REMOTESIGNERHEADERS=", "LP_REMOTESIGNERWEBHOOKURL=", "LP_REMOTESIGNERWEBHOOKHEADERS=", "LP_AUTHWEBHOOKURL=", "LP_ORCHWEBHOOKURL="} {
+		for _, envKey := range []string{"LP_ETHURL=", "LP_ETHPASSWORD=", "LP_REMOTESIGNERURL=", "LP_REMOTESIGNERHEADERS=", "LP_REMOTESIGNERWEBHOOKURL=", "LP_REMOTESIGNERWEBHOOKHEADERS=", "LP_AUTHWEBHOOKURL=", "LP_AUTHWEBHOOKFALLBACKURLS=", "LP_ORCHWEBHOOKURL="} {
 			if !strings.Contains(envFile, "\n"+envKey) && !strings.HasPrefix(envFile, envKey) {
 				t.Fatalf("%s: env file missing %s:\n%s", serviceName, envKey, envFile)
 			}

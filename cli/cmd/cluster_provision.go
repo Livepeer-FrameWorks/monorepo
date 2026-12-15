@@ -7753,10 +7753,13 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 		// wins; otherwise a production gateway without a resolvable cell Foghorn
 		// fails provisioning.
 		if strings.TrimSpace(env["auth_webhook_url"]) == "" && strings.TrimSpace(env["LIVEPEER_AUTH_WEBHOOK_URL"]) == "" {
-			authURL, authErr := livepeerGatewayAuthWebhookURL(manifest, task.ClusterID, task.Host)
+			authURL, fallbackURLs, authErr := livepeerGatewayAuthWebhookURLs(manifest, task.ClusterID, task.Host)
 			switch {
 			case authErr == nil:
 				env["auth_webhook_url"] = authURL
+				if len(fallbackURLs) > 0 {
+					env["auth_webhook_fallback_urls"] = strings.Join(fallbackURLs, ",")
+				}
 			case !isDevProfile(manifest):
 				return nil, authErr
 			}
@@ -9375,53 +9378,61 @@ func foghornForCluster(manifest *inventory.Manifest, clusterID string) (inventor
 	return svc, true
 }
 
-// livepeerGatewayAuthWebhookURL returns the auth webhook of the Foghorn serving
-// the gateway's own cluster, addressed by the mesh name of one Foghorn replica.
-// A gateway on a host that runs a replica uses that replica, so the gateway and
-// its webhook share one failure domain and a lost Foghorn host stops only the
-// gateway beside it. go-livepeer dials the webhook with a 2 s budget, which Go
-// spends on the first A record of a multi-record name, and Privateer service
-// names are static and span every cell, so a shared name gives no failover.
-func livepeerGatewayAuthWebhookURL(manifest *inventory.Manifest, clusterID, gatewayHost string) (string, error) {
+// livepeerGatewayAuthWebhookURLs returns the auth webhook of the Foghorn
+// serving the gateway's own cluster, addressed by the mesh name of one Foghorn
+// replica, and the cell's other replicas as the webhooks go-livepeer asks when
+// that one gives no answer. A gateway on a host that runs a replica uses that
+// replica first, so the gateway and its webhook share one failure domain. A
+// replica is addressed by its own host name because go-livepeer dials the
+// webhook with a 2 s budget, which Go spends on the first A record of a
+// multi-record name, and Privateer service names are static and span every
+// cell; the ordered list, not a shared name, carries the failover.
+func livepeerGatewayAuthWebhookURLs(manifest *inventory.Manifest, clusterID, gatewayHost string) (string, []string, error) {
 	foghornSvc, ok := foghornForCluster(manifest, clusterID)
 	if !ok {
-		return "", fmt.Errorf("service livepeer-gateway: no enabled Foghorn serves cluster %q, so its auth webhook cannot be resolved; set auth_webhook_url explicitly", clusterID)
+		return "", nil, fmt.Errorf("service livepeer-gateway: no enabled Foghorn serves cluster %q, so its auth webhook cannot be resolved; set auth_webhook_url explicitly", clusterID)
 	}
-	hostName, ok := foghornReplicaForGateway(foghornSvc, gatewayHost)
-	if !ok {
-		return "", fmt.Errorf("service livepeer-gateway: the Foghorn serving cluster %q has no host", clusterID)
-	}
-	meshHost := manifestMeshHostname(manifest, hostName)
-	if meshHost == "" {
-		return "", fmt.Errorf("service livepeer-gateway: Foghorn host %q for cluster %q is not a manifest host with a mesh name", hostName, clusterID)
+	hostNames := foghornReplicasForGateway(foghornSvc, gatewayHost)
+	if len(hostNames) == 0 {
+		return "", nil, fmt.Errorf("service livepeer-gateway: the Foghorn serving cluster %q has no host", clusterID)
 	}
 	port := foghornSvc.Port
 	if port == 0 {
 		port = defaultPort("foghorn")
 	}
-	return fmt.Sprintf("http://%s:%d/webhooks/livepeer/auth", meshHost, port), nil
+	urls := make([]string, 0, len(hostNames))
+	for _, hostName := range hostNames {
+		meshHost := manifestMeshHostname(manifest, hostName)
+		if meshHost == "" {
+			return "", nil, fmt.Errorf("service livepeer-gateway: Foghorn host %q for cluster %q is not a manifest host with a mesh name", hostName, clusterID)
+		}
+		urls = append(urls, fmt.Sprintf("http://%s:%d/webhooks/livepeer/auth", meshHost, port))
+	}
+	return urls[0], urls[1:], nil
 }
 
-// foghornReplicaForGateway picks the Foghorn host a gateway on gatewayHost
-// calls: the replica on that host when there is one, otherwise a replica chosen
-// by a hash of the gateway host, so renders are stable and gateways on
-// different hosts spread across the replicas.
-func foghornReplicaForGateway(foghornSvc inventory.ServiceConfig, gatewayHost string) (string, bool) {
+// foghornReplicasForGateway orders the Foghorn hosts a gateway on gatewayHost
+// calls: first the replica on that host when there is one, otherwise a replica
+// chosen by a hash of the gateway host, then the others in manifest order from
+// there. Renders are stable, and gateways on different hosts spread both their
+// first and their later choices across the replicas.
+func foghornReplicasForGateway(foghornSvc inventory.ServiceConfig, gatewayHost string) []string {
 	var hosts []string
 	for _, h := range serviceHosts(foghornSvc) {
-		if h != "" {
+		if h != "" && !slices.Contains(hosts, h) {
 			hosts = append(hosts, h)
 		}
 	}
 	if len(hosts) == 0 {
-		return "", false
+		return nil
 	}
-	if slices.Contains(hosts, gatewayHost) {
-		return gatewayHost, true
+	first := slices.Index(hosts, gatewayHost)
+	if first < 0 {
+		h := fnv.New32a()
+		_, _ = h.Write([]byte(gatewayHost))
+		first = int(h.Sum32() % uint32(len(hosts)))
 	}
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(gatewayHost))
-	return hosts[h.Sum32()%uint32(len(hosts))], true
+	return append(slices.Clone(hosts[first:]), hosts[:first]...)
 }
 
 // chandlerForCluster returns the Chandler service entry assigned to the

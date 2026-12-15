@@ -188,8 +188,10 @@ services:
   # wei per 1000 pixels without tickets, so the gateway charges its work at
   # that price with zero ticket credit (scenario 35). Each cell has one gateway
   # in its own container, sharing a host with no Foghorn replica, so like a
-  # production gateway without a co-located replica it calls one fixed replica
-  # of its cell; losing that replica stops the cell's transcoding.
+  # production gateway without a co-located replica it calls one replica of its
+  # cell first and the cell's other replica when that one gives no answer
+  # (LP_AUTHWEBHOOKFALLBACKURLS, as cluster provision renders it): a silent
+  # replica does not stop the cell's transcoding (scenario 115).
   livepeer-orch-a:
     image: *go-livepeer-image
     profiles: ["stack"]
@@ -235,6 +237,7 @@ services:
       FRAMEWORKS_GATEWAY_ID: stack-lp-a
       FRAMEWORKS_GATEWAY_REGION: eu-west
       FRAMEWORKS_CLUSTER_ID: central-primary
+      LP_AUTHWEBHOOKFALLBACKURLS: http://foghorn-2:18018/webhooks/livepeer/auth
     volumes:
       - internal_pki:/etc/frameworks/pki:ro
     depends_on:
@@ -307,6 +310,7 @@ services:
       FRAMEWORKS_GATEWAY_ID: stack-lp-b
       FRAMEWORKS_GATEWAY_REGION: us-east
       FRAMEWORKS_CLUSTER_ID: us-primary
+      LP_AUTHWEBHOOKFALLBACKURLS: http://foghorn-b-2:18008/webhooks/livepeer/auth
     volumes:
       - internal_pki:/etc/frameworks/pki:ro
     depends_on:

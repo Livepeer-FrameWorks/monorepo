@@ -127,14 +127,18 @@ assigned to serve, whose Foghorn its auth webhook targets, not the cluster of th
 host it runs on: a gateway on a regional or services host still serves its media
 cell. Quartermaster reports no cell for a gateway whose assignments span cells,
 so no Foghorn selects it. Missing eligible gateways retain the existing local AV fallback.
-Provisioning points each gateway's auth webhook at one replica of that cell's
-Foghorn by its host mesh name: the replica on the gateway's own host when there
-is one, so a lost Foghorn host takes out only the gateway beside it and the
-other gateways of the cell keep authorizing. A gateway on a host without a
-replica gets one chosen by a hash of its host name, so gateways on different
-hosts spread across the replicas. A shared name does not give failover:
-go-livepeer dials the webhook with a 2 s budget that Go spends on the first A
-record, and Privateer service names span every cell.
+Provisioning gives each gateway every replica of that cell's Foghorn as auth
+webhooks, each by its host mesh name, in order: first the replica on the
+gateway's own host when there is one, otherwise one chosen by a hash of its host
+name, so gateways on different hosts spread across the replicas; then the
+others (`auth_webhook_fallback_urls`). go-livepeer asks the next replica only
+when one gives no answer (unreachable, timed out, `5xx`); a refusal is final. A
+silent Foghorn replica therefore does not stop any gateway of its cell from
+authorizing new streams while another replica answers, and a replica that gave
+no answer is asked last for 30 s, so only the first stream after it went silent
+waits out its 2 s dial. A shared name does not give this failover: go-livepeer
+would spend that dial budget on the first A record, and Privateer service names
+span every cell.
 Playback may still federate independently to another cell.
 
 Accepted generations retain their processing snapshot. Deploying a corrected

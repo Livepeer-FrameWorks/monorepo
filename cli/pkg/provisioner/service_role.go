@@ -689,6 +689,7 @@ var livepeerNativeSecretFlags = []struct {
 	{"remote_signer_webhook_url", "remoteSignerWebhookUrl"},
 	{"remote_signer_webhook_headers", "remoteSignerWebhookHeaders"},
 	{"auth_webhook_url", "authWebhookUrl"},
+	{"auth_webhook_fallback_urls", "authWebhookFallbackUrls"},
 	{"orch_webhook_url", "orchWebhookUrl"},
 }
 
