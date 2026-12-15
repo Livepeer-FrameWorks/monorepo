@@ -83,8 +83,8 @@ var capabilityCatalog = map[string][]Capability{
 		{Name: "verified cluster owner scopes", Engine: EnginePostgres, Probe: "SELECT cluster_id, scope, tenant_id, verified, source_updated_at FROM lookout.cluster_scopes LIMIT 0"},
 		{Name: "incident scope and lifecycle", Engine: EnginePostgres, Probe: "SELECT id, scope, tenant_id, group_key, status, resolution FROM lookout.incidents LIMIT 0"},
 		{Name: "notification outbox leasing and retention", Engine: EnginePostgres, Probe: "SELECT channel, attempts, next_attempt_at, lease_token, last_error, delivered_at, failed_at FROM lookout.notification_outbox LIMIT 0"},
-		{Name: "operator activity outbox", Engine: EnginePostgres, Probe: "SELECT source_event_id, event_type, tenant_id, channel, attempts, next_attempt_at, lease_token, delivered_at, failed_at FROM lookout.operator_activity_outbox LIMIT 0"},
-		{Name: "public platform issue publications", Engine: EnginePostgres, Probe: "SELECT i.public_id, i.published_revision, p.delivery_state, p.discord_message_id, p.lease_token, o.request_id FROM lookout.platform_issues i LEFT JOIN lookout.platform_issue_updates p ON p.tenant_id = i.tenant_id AND p.issue_id = i.id LEFT JOIN lookout.platform_issue_operations o ON o.tenant_id = i.tenant_id AND o.issue_id = i.id LIMIT 0"},
+		{Name: "operator activity outbox", Engine: EnginePostgres, Probe: "SELECT source_event_id, event_type, tenant_id, channel, attempts, next_attempt_at, lease_token, delivered_at, failed_at FROM lookout.operator_activity_outbox LIMIT 0", IntroducedIn: "v0.3.9"},
+		{Name: "public platform issue publications", Engine: EnginePostgres, Probe: "SELECT i.public_id, i.published_revision, p.delivery_state, p.discord_message_id, p.lease_token, o.request_id FROM lookout.platform_issues i LEFT JOIN lookout.platform_issue_updates p ON p.tenant_id = i.tenant_id AND p.issue_id = i.id LEFT JOIN lookout.platform_issue_operations o ON o.tenant_id = i.tenant_id AND o.issue_id = i.id LIMIT 0", IntroducedIn: "v0.3.19"},
 	},
 	"navigator": {
 		{Name: "tenant edge apply state", Engine: EnginePostgres, Probe: "SELECT tenant_id, cluster_id, node_id, bundle_id, state, last_seed_version, last_delivery_sequence FROM navigator.tenant_edge_apply_state LIMIT 0"},
@@ -111,14 +111,14 @@ var capabilityCatalog = map[string][]Capability{
 		{Name: "subsecond viewer lifecycle", Engine: EngineClickHouse, Probe: "SELECT tenant_id, last_connected_at_ms, last_disconnected_at_ms FROM periscope.viewer_sessions_current LIMIT 0", IntroducedIn: "v0.3.14"},
 		{Name: "network public and private projection", Engine: EngineClickHouse, Probe: "SELECT n.tenant_id, n.public_data, n.private_tenant_id, n.private_data, n.accounting_version, r.samples, r.qualified_samples, toTypeName(r.latency_state), toTypeName(r.duration_ratio_state), w.service_charge_numerator, w.accepted_source_ms, g.gateway_id, g.latency_sum FROM periscope.network_observations n, periscope.network_observation_rollups r, periscope.network_work_rollups w, periscope.network_gateway_rollups g LIMIT 0", IntroducedIn: "v0.3.13"},
 		{Name: "delegated-token replay fencing", Engine: EnginePostgres, Probe: "SELECT jti, expires_at FROM periscope.delegated_jwt_replays LIMIT 0"},
-		{Name: "final viewer facts", Engine: EngineClickHouse, Probe: "SELECT tenant_id, cluster_id, session_id, source_started_at_ms, source_ended_at_ms FROM periscope.viewer_sessions_final_v LIMIT 0"},
+		{Name: "final viewer facts", Engine: EngineClickHouse, Probe: "SELECT tenant_id, cluster_id, session_id, source_started_at_ms, source_ended_at_ms FROM periscope.viewer_sessions_final_v LIMIT 0", IntroducedIn: "v0.3.13"},
 		{Name: "dimensioned API usage", Engine: EngineClickHouse, Probe: "SELECT tenant_id, auth_type, operation_type, service, llm_model, llm_provider, requests FROM periscope.api_usage_5m_v LIMIT 0"},
 	},
 	"periscope-metering": {
 		{Name: "subsecond viewer lifecycle", Engine: EngineClickHouse, Probe: "SELECT tenant_id, last_connected_at_ms, last_disconnected_at_ms FROM periscope.viewer_sessions_current LIMIT 0", IntroducedIn: "v0.3.14"},
 		{Name: "metering source cursor", Engine: EnginePostgres, Probe: "SELECT source_id, tenant_id, last_processed_at FROM periscope.billing_cursors LIMIT 0"},
 		{Name: "reservation idempotency", Engine: EnginePostgres, Probe: "SELECT source_id, tenant_id, cluster_id, last_sequence FROM periscope.metering_reservation_keys LIMIT 0"},
-		{Name: "final viewer billing facts", Engine: EngineClickHouse, Probe: "SELECT tenant_id, cluster_id, session_id, source_started_at_ms, source_ended_at_ms FROM periscope.viewer_sessions_final_v LIMIT 0"},
+		{Name: "final viewer billing facts", Engine: EngineClickHouse, Probe: "SELECT tenant_id, cluster_id, session_id, source_started_at_ms, source_ended_at_ms FROM periscope.viewer_sessions_final_v LIMIT 0", IntroducedIn: "v0.3.13"},
 		{Name: "dimensioned API billing facts", Engine: EngineClickHouse, Probe: "SELECT tenant_id, auth_type, operation_type, service, llm_model, llm_provider, requests FROM periscope.api_usage_5m_v LIMIT 0"},
 	},
 	"purser": {

@@ -55,3 +55,21 @@ func TestDoctorCapabilitiesRespectTargetRelease(t *testing.T) {
 		}
 	}
 }
+
+// Production v0.3.18 has no lookout.platform_issues; a v0.3.19 CLI's doctor
+// must not probe it there, and must once the platform runs v0.3.19.
+func TestDoctorCapabilitiesSkipLookoutPlatformIssuesBeforeV0319(t *testing.T) {
+	t.Parallel()
+
+	has := func(version string) bool {
+		return slices.ContainsFunc(doctorCapabilitiesForVersion("lookout", pkgdatabase.EnginePostgres, version), func(c pkgdatabase.Capability) bool {
+			return c.Name == "public platform issue publications"
+		})
+	}
+	if has("v0.3.18") {
+		t.Fatal("doctor probes lookout.platform_issues on a v0.3.18 platform")
+	}
+	if !has("v0.3.19") || !has("v0.3.19-rc5") {
+		t.Fatal("doctor skips lookout.platform_issues on a v0.3.19 platform")
+	}
+}
