@@ -211,6 +211,17 @@ func (b *binder) bind(text string, names []string, types []string) []paramBindin
 			out[i] = pb
 			continue
 		}
+		// The reminder sweep's first page starts its ascending keyset cursor at the
+		// lowest key, so the page reads the populated sign-up window instead of
+		// starting after a sampled row.
+		if name := nameAt(names, i); b.queryID == "purser:ListVerificationReminderPage" && (name == "after_created_at" || name == "after_tenant_id") {
+			pb.Source, pb.Value = "name "+name+" (first page)", "1970-01-01T00:00:00Z"
+			if name == "after_tenant_id" {
+				pb.Value = "00000000-0000-0000-0000-000000000000"
+			}
+			out[i] = pb
+			continue
+		}
 		if kind, ok := limits[n]; ok {
 			pb.Source = strings.ToLower(kind)
 			pb.Value = "100"
