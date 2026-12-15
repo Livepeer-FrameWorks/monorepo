@@ -67,29 +67,31 @@ const types: CompressedTypeMap<number> = {
         379,
         380,
         381,
-        392,
-        450,
-        470,
-        495,
+        384,
+        385,
+        394,
+        452,
+        472,
         497,
-        509,
-        517,
-        518,
-        523,
-        527,
+        499,
+        511,
+        519,
+        520,
+        525,
         529,
-        560,
-        561,
-        573,
-        581,
-        582,
-        610,
-        646,
-        666,
-        688,
-        689,
+        531,
+        562,
+        563,
+        575,
+        583,
+        584,
+        612,
+        648,
+        669,
         691,
-        695
+        692,
+        694,
+        698
     ],
     "types": {
         "APIUsage": {
@@ -106,7 +108,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -183,7 +185,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "authType": [
                 1
@@ -219,7 +221,7 @@ const types: CompressedTypeMap<number> = {
         "ID": {},
         "APIUsageSummary": {
             "date": [
-                610
+                612
             ],
             "authType": [
                 1
@@ -279,7 +281,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "verifiedAt": [
-                610
+                612
             ],
             "cardBrand": [
                 1
@@ -297,7 +299,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "lastRefusalAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -308,7 +310,7 @@ const types: CompressedTypeMap<number> = {
                 382,
                 {
                     "timeRange": [
-                        612
+                        614
                     ]
                 }
             ],
@@ -330,7 +332,7 @@ const types: CompressedTypeMap<number> = {
         },
         "AnalyticsHealth": {
             "streamHealthConnection": [
-                568,
+                570,
                 {
                     "page": [
                         110
@@ -339,7 +341,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -347,7 +349,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "streamHealth5mConnection": [
-                564,
+                566,
                 {
                     "page": [
                         110
@@ -357,7 +359,7 @@ const types: CompressedTypeMap<number> = {
                         "ID!"
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -365,7 +367,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "rebufferingEventsConnection": [
-                437,
+                439,
                 {
                     "page": [
                         110
@@ -377,7 +379,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -397,7 +399,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -405,13 +407,13 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "streamHealthSummary": [
-                569,
+                571,
                 {
                     "streamId": [
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -425,7 +427,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -433,7 +435,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "playerBootSummary": [
-                396,
+                398,
                 {
                     "streamId": [
                         9
@@ -442,7 +444,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -450,7 +452,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "sessionQoeSummary": [
-                478,
+                480,
                 {
                     "streamId": [
                         9
@@ -459,7 +461,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -467,14 +469,14 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "vodRetention": [
-                669,
+                672,
                 {
                     "artifactHash": [
                         1,
                         "String!"
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -482,7 +484,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "playerBootTimeSeries": [
-                397,
+                399,
                 {
                     "streamId": [
                         9
@@ -491,7 +493,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "interval": [
                         1
@@ -502,7 +504,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "sessionQoeTimeSeries": [
-                479,
+                481,
                 {
                     "streamId": [
                         9
@@ -511,7 +513,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "interval": [
                         1
@@ -522,13 +524,13 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "vodRetentionAssets": [
-                671,
+                674,
                 {
                     "page": [
                         110
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -536,10 +538,10 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "topAssets": [
-                613,
+                615,
                 {
                     "timeRange": [
-                        612
+                        614
                     ],
                     "limit": [
                         4
@@ -561,7 +563,7 @@ const types: CompressedTypeMap<number> = {
         },
         "AnalyticsInfra": {
             "routingEventsConnection": [
-                465,
+                467,
                 {
                     "page": [
                         110
@@ -570,7 +572,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "subjectTenantId": [
                         9
@@ -593,7 +595,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -607,7 +609,7 @@ const types: CompressedTypeMap<number> = {
                         110
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "nodeId": [
                         1
@@ -621,7 +623,7 @@ const types: CompressedTypeMap<number> = {
                 356,
                 {
                     "timeRange": [
-                        612
+                        614
                     ],
                     "nodeId": [
                         1
@@ -641,7 +643,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -649,7 +651,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "serviceInstancesConnection": [
-                477,
+                479,
                 {
                     "page": [
                         110
@@ -666,7 +668,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "serviceInstancesHealth": [
-                476,
+                478,
                 {
                     "serviceId": [
                         1
@@ -674,13 +676,13 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "routingEfficiency": [
-                462,
+                464,
                 {
                     "streamId": [
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -691,7 +693,7 @@ const types: CompressedTypeMap<number> = {
                 94,
                 {
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -705,7 +707,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -719,7 +721,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -733,7 +735,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -744,7 +746,7 @@ const types: CompressedTypeMap<number> = {
                 195,
                 {
                     "timeRange": [
-                        612,
+                        614,
                         "TimeRangeInput!"
                     ],
                     "first": [
@@ -762,7 +764,7 @@ const types: CompressedTypeMap<number> = {
                 196,
                 {
                     "timeRange": [
-                        612,
+                        614,
                         "TimeRangeInput!"
                     ],
                     "noCache": [
@@ -776,7 +778,7 @@ const types: CompressedTypeMap<number> = {
         },
         "AnalyticsLifecycle": {
             "recordingEventsConnection": [
-                562,
+                564,
                 {
                     "page": [
                         110
@@ -786,7 +788,7 @@ const types: CompressedTypeMap<number> = {
                         "ID!"
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -794,7 +796,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "streamEventsConnection": [
-                562,
+                564,
                 {
                     "page": [
                         110
@@ -804,7 +806,7 @@ const types: CompressedTypeMap<number> = {
                         "ID!"
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -822,7 +824,7 @@ const types: CompressedTypeMap<number> = {
                         "ID!"
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -845,7 +847,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -853,7 +855,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "storageEventsConnection": [
-                535,
+                537,
                 {
                     "page": [
                         110
@@ -865,7 +867,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -882,7 +884,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -890,7 +892,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "viewerSessionsConnection": [
-                663,
+                666,
                 {
                     "page": [
                         110
@@ -899,7 +901,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -907,7 +909,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "trackListConnection": [
-                617,
+                619,
                 {
                     "page": [
                         110
@@ -917,7 +919,7 @@ const types: CompressedTypeMap<number> = {
                         "ID!"
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -947,13 +949,13 @@ const types: CompressedTypeMap<number> = {
         },
         "AnalyticsUsage": {
             "streaming": [
-                587
+                589
             ],
             "storage": [
-                537
+                539
             ],
             "processing": [
-                401
+                403
             ],
             "api": [
                 0
@@ -973,7 +975,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "expiresAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -1047,13 +1049,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "playbackId": [
                 1
@@ -1128,7 +1130,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "playbackId": [
                 1
@@ -1146,13 +1148,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "requestedAt": [
-                610
+                612
             ],
             "startedAt": [
-                610
+                612
             ],
             "completedAt": [
-                610
+                612
             ],
             "clipStartUnix": [
                 4
@@ -1179,7 +1181,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "expiresAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -1285,7 +1287,7 @@ const types: CompressedTypeMap<number> = {
                 7
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -1330,13 +1332,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "lastActiveAt": [
-                610
+                612
             ],
             "expiresAt": [
-                610
+                612
             ],
             "current": [
                 2
@@ -1482,7 +1484,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -1567,7 +1569,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "expiresAt": [
-                610
+                612
             ],
             "fallbackTierName": [
                 1
@@ -1605,7 +1607,7 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "updatedAt": [
-                610
+                612
             ],
             "presentmentCurrency": [
                 152
@@ -1659,7 +1661,7 @@ const types: CompressedTypeMap<number> = {
                 53
             ],
             "pendingEffectiveAt": [
-                610
+                612
             ],
             "pendingReason": [
                 380
@@ -1668,10 +1670,10 @@ const types: CompressedTypeMap<number> = {
                 381
             ],
             "downgradeEffectiveAt": [
-                610
+                612
             ],
             "freeMoveFinalAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -1682,7 +1684,7 @@ const types: CompressedTypeMap<number> = {
                 53
             ],
             "subscription": [
-                604
+                606
             ],
             "billingStatus": [
                 1
@@ -1703,10 +1705,10 @@ const types: CompressedTypeMap<number> = {
                 230
             ],
             "nextBillingDate": [
-                610
+                612
             ],
             "trialEndsAt": [
-                610
+                612
             ],
             "outstandingAmount": [
                 7
@@ -1753,7 +1755,7 @@ const types: CompressedTypeMap<number> = {
                 50
             ],
             "pricingRules": [
-                400
+                402
             ],
             "entitlements": [
                 180
@@ -1845,7 +1847,7 @@ const types: CompressedTypeMap<number> = {
                 55
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -1886,16 +1888,16 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "expiresAt": [
-                610
+                612
             ],
             "usedAt": [
-                610
+                612
             ],
             "createdBy": [
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -1909,7 +1911,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "nodeId": [
                 1
@@ -1958,13 +1960,13 @@ const types: CompressedTypeMap<number> = {
         "BufferState": {},
         "Capabilities": {
             "tenant": [
-                600
+                602
             ],
             "clusters": [
                 87
             ],
             "observedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -1980,7 +1982,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "expiresAt": [
-                610
+                612
             ],
             "amountCents": [
                 4
@@ -2020,7 +2022,7 @@ const types: CompressedTypeMap<number> = {
                 53
             ],
             "effectiveAt": [
-                610
+                612
             ],
             "planChoiceVersion": [
                 4
@@ -2034,7 +2036,7 @@ const types: CompressedTypeMap<number> = {
                 68
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -2062,7 +2064,7 @@ const types: CompressedTypeMap<number> = {
                 70
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -2102,13 +2104,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "nodeId": [
                 1
@@ -2200,7 +2202,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "stream": [
-                541
+                543
             ],
             "title": [
                 1
@@ -2233,10 +2235,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "clipMode": [
                 1
@@ -2260,22 +2262,22 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "expiresAt": [
-                610
+                612
             ],
             "isExpired": [
                 2
             ],
             "playbackPolicy": [
-                390
+                392
             ],
             "thumbnailAssets": [
-                609
+                611
             ],
             "effectiveRetention": [
                 178
             ],
             "storageCost": [
-                532
+                534
             ],
             "__typename": [
                 1
@@ -2377,10 +2379,10 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "ownerTenantId": [
                 9
@@ -2563,13 +2565,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "createdAt": [
-                610
+                612
             ],
             "expiresAt": [
-                610
+                612
             ],
             "acceptedAt": [
-                610
+                612
             ],
             "invitedTenantName": [
                 1
@@ -2714,10 +2716,10 @@ const types: CompressedTypeMap<number> = {
                 235
             ],
             "requestedAt": [
-                610
+                612
             ],
             "approvedAt": [
-                610
+                612
             ],
             "approvedBy": [
                 9
@@ -2726,13 +2728,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "expiresAt": [
-                610
+                612
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "clusterName": [
                 1
@@ -2777,7 +2779,7 @@ const types: CompressedTypeMap<number> = {
                 97
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -2811,7 +2813,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "observedAt": [
-                610
+                612
             ],
             "eventCount": [
                 4
@@ -2854,7 +2856,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "parts": [
-                674
+                677
             ],
             "__typename": [
                 1
@@ -2862,10 +2864,10 @@ const types: CompressedTypeMap<number> = {
         },
         "CompleteVodUploadResult": {
             "on_VodAsset": [
-                665
+                668
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -2891,13 +2893,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "timestamp": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "sessionId": [
                 1
@@ -3016,10 +3018,10 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -3095,7 +3097,7 @@ const types: CompressedTypeMap<number> = {
         },
         "CountryTimeSeries": {
             "timestamp": [
-                610
+                612
             ],
             "countryCode": [
                 1
@@ -3182,7 +3184,7 @@ const types: CompressedTypeMap<number> = {
                 77
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -3225,7 +3227,7 @@ const types: CompressedTypeMap<number> = {
                 90
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -3259,7 +3261,7 @@ const types: CompressedTypeMap<number> = {
                 111
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -3304,10 +3306,10 @@ const types: CompressedTypeMap<number> = {
                 173
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_RateLimitError": [
-                434
+                436
             ],
             "on_AuthError": [
                 33
@@ -3352,7 +3354,7 @@ const types: CompressedTypeMap<number> = {
                 130
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -3377,7 +3379,7 @@ const types: CompressedTypeMap<number> = {
                 132
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -3408,7 +3410,7 @@ const types: CompressedTypeMap<number> = {
                 375
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -3450,10 +3452,10 @@ const types: CompressedTypeMap<number> = {
                 139
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_RateLimitError": [
-                434
+                436
             ],
             "on_AuthError": [
                 33
@@ -3467,7 +3469,7 @@ const types: CompressedTypeMap<number> = {
         },
         "CreateSigningKeySuccess": {
             "signingKey": [
-                494
+                496
             ],
             "privateKeyPem": [
                 1
@@ -3493,10 +3495,10 @@ const types: CompressedTypeMap<number> = {
                 224
             ],
             "pullSource": [
-                426
+                428
             ],
             "sourceLocation": [
-                522
+                524
             ],
             "transcodeLadder": [
                 1
@@ -3515,10 +3517,10 @@ const types: CompressedTypeMap<number> = {
         },
         "CreateStreamKeyResult": {
             "on_StreamKey": [
-                574
+                576
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -3535,10 +3537,10 @@ const types: CompressedTypeMap<number> = {
         },
         "CreateStreamResult": {
             "on_Stream": [
-                541
+                543
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -3555,10 +3557,10 @@ const types: CompressedTypeMap<number> = {
         },
         "CreateVodOriginalDownloadResult": {
             "on_VodOriginalDownload": [
-                667
+                670
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -3601,10 +3603,10 @@ const types: CompressedTypeMap<number> = {
         },
         "CreateVodUploadResult": {
             "on_VodUploadSession": [
-                676
+                679
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -3635,10 +3637,10 @@ const types: CompressedTypeMap<number> = {
         },
         "CreateWebhookEndpointResult": {
             "on_WebhookEndpointSecret": [
-                694
+                697
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -3668,7 +3670,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "expiresAt": [
-                610
+                612
             ],
             "expectedAmountBaseUnits": [
                 1
@@ -3683,7 +3685,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "quotedAt": [
-                610
+                612
             ],
             "network": [
                 1
@@ -3733,13 +3735,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "expiresAt": [
-                610
+                612
             ],
             "detectedAt": [
-                610
+                612
             ],
             "completedAt": [
-                610
+                612
             ],
             "conversion": [
                 153
@@ -3797,13 +3799,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "lastVerifiedAt": [
-                610
+                612
             ],
             "certIssuedAt": [
-                610
+                612
             ],
             "certExpiresAt": [
-                610
+                612
             ],
             "lastError": [
                 1
@@ -3965,19 +3967,19 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "stream": [
-                541
+                543
             ],
             "title": [
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "expiresAt": [
-                610
+                612
             ],
             "isExpired": [
                 2
@@ -3986,10 +3988,10 @@ const types: CompressedTypeMap<number> = {
                 178
             ],
             "storageCost": [
-                532
+                534
             ],
             "playbackPolicy": [
-                390
+                392
             ],
             "storageNodeId": [
                 1
@@ -3998,10 +4000,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "startedAt": [
-                610
+                612
             ],
             "endedAt": [
-                610
+                612
             ],
             "durationSeconds": [
                 4
@@ -4031,13 +4033,13 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "frozenAt": [
-                610
+                612
             ],
             "s3Url": [
                 1
             ],
             "thumbnailAssets": [
-                609
+                611
             ],
             "__typename": [
                 1
@@ -4082,7 +4084,7 @@ const types: CompressedTypeMap<number> = {
                 169
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -4150,7 +4152,7 @@ const types: CompressedTypeMap<number> = {
                 169
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -4199,13 +4201,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "lastUsedAt": [
-                610
+                612
             ],
             "expiresAt": [
-                610
+                612
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -4244,7 +4246,7 @@ const types: CompressedTypeMap<number> = {
                 219
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -4278,10 +4280,10 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "retentionUntil": [
-                610
+                612
             ],
             "source": [
-                450
+                452
             ],
             "__typename": [
                 1
@@ -4329,10 +4331,10 @@ const types: CompressedTypeMap<number> = {
                 364
             ],
             "on_RateLimitError": [
-                434
+                436
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "__typename": [
                 1
@@ -4376,7 +4378,7 @@ const types: CompressedTypeMap<number> = {
         "EventSuspensionReason": {},
         "FederationEvent": {
             "timestamp": [
-                610
+                612
             ],
             "eventType": [
                 1
@@ -4506,13 +4508,13 @@ const types: CompressedTypeMap<number> = {
         },
         "FreeCancellationReview": {
             "quotedAt": [
-                610
+                612
             ],
             "expiresAt": [
-                610
+                612
             ],
             "effectiveAt": [
-                610
+                612
             ],
             "fingerprint": [
                 1
@@ -4541,7 +4543,7 @@ const types: CompressedTypeMap<number> = {
                 199
             ],
             "at": [
-                610
+                612
             ],
             "stage": [
                 200
@@ -4568,13 +4570,13 @@ const types: CompressedTypeMap<number> = {
         },
         "GeographicDistribution": {
             "timeRange": [
-                611
+                613
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "topCountries": [
                 116
@@ -4620,10 +4622,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ImportVodAssetResult": {
             "on_VodAsset": [
-                665
+                668
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -4676,13 +4678,13 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "startedAt": [
-                610
+                612
             ],
             "lastAlertAt": [
-                610
+                612
             ],
             "acknowledgedAt": [
-                610
+                612
             ],
             "acknowledgedBy": [
                 9
@@ -4691,16 +4693,16 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "resolvedAt": [
-                610
+                612
             ],
             "resolvedBy": [
                 9
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -4720,10 +4722,10 @@ const types: CompressedTypeMap<number> = {
                 235
             ],
             "startsAt": [
-                610
+                612
             ],
             "endsAt": [
-                610
+                612
             ],
             "generatorUrl": [
                 1
@@ -4774,7 +4776,7 @@ const types: CompressedTypeMap<number> = {
                 205
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -4803,7 +4805,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "createdAt": [
-                610
+                612
             ],
             "note": [
                 1
@@ -4850,7 +4852,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -4923,7 +4925,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "lastHeartbeat": [
-                610
+                612
             ],
             "tags": [
                 235
@@ -4932,10 +4934,10 @@ const types: CompressedTypeMap<number> = {
                 235
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "metricsConnection": [
                 357,
@@ -4944,7 +4946,7 @@ const types: CompressedTypeMap<number> = {
                         110
                     ],
                     "timeRange": [
-                        612
+                        614
                     ]
                 }
             ],
@@ -4955,7 +4957,7 @@ const types: CompressedTypeMap<number> = {
                         110
                     ],
                     "timeRange": [
-                        612
+                        614
                     ]
                 }
             ],
@@ -4966,7 +4968,7 @@ const types: CompressedTypeMap<number> = {
                 358
             ],
             "routingImpactPreview": [
-                466
+                468
             ],
             "capacity": [
                 349
@@ -5041,7 +5043,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "streamKey": [
                 1
@@ -5099,28 +5101,28 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "finalizedAt": [
-                610
+                612
             ],
             "status": [
                 233
             ],
             "dueDate": [
-                610
+                612
             ],
             "paidAt": [
-                610
+                612
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "periodStart": [
-                610
+                612
             ],
             "periodEnd": [
-                610
+                612
             ],
             "usageDetails": [
                 235
@@ -5140,13 +5142,13 @@ const types: CompressedTypeMap<number> = {
                 187
             ],
             "periodStart": [
-                610
+                612
             ],
             "periodEnd": [
-                610
+                612
             ],
             "dueAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -5194,13 +5196,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "confirmedAt": [
-                610
+                612
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "conversion": [
                 153
@@ -5339,7 +5341,7 @@ const types: CompressedTypeMap<number> = {
                 238
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -5353,10 +5355,10 @@ const types: CompressedTypeMap<number> = {
         },
         "LinkWalletResult": {
             "on_WalletIdentity": [
-                680
+                683
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -5415,7 +5417,7 @@ const types: CompressedTypeMap<number> = {
                 235
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -5426,10 +5428,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "periodStart": [
-                610
+                612
             ],
             "periodEnd": [
-                610
+                612
             ],
             "streamHours": [
                 7
@@ -5574,7 +5576,7 @@ const types: CompressedTypeMap<number> = {
         },
         "LivepeerCohort": {
             "bucket": [
-                610
+                612
             ],
             "kind": [
                 1
@@ -5677,19 +5679,19 @@ const types: CompressedTypeMap<number> = {
                 248
             ],
             "firstSeen": [
-                610
+                612
             ],
             "dnsSeen": [
-                610
+                612
             ],
             "lastCheck": [
-                610
+                612
             ],
             "lastSuccess": [
-                610
+                612
             ],
             "nextCheck": [
-                610
+                612
             ],
             "failureStreak": [
                 4
@@ -5756,13 +5758,13 @@ const types: CompressedTypeMap<number> = {
         },
         "LivepeerNetworkHistory": {
             "generatedAt": [
-                610
+                612
             ],
             "start": [
-                610
+                612
             ],
             "end": [
-                610
+                612
             ],
             "intervalSeconds": [
                 4
@@ -5795,7 +5797,7 @@ const types: CompressedTypeMap<number> = {
         "LivepeerNetworkInterval": {},
         "LivepeerNetworkInventory": {
             "generatedAt": [
-                610
+                612
             ],
             "provider": [
                 1
@@ -5824,7 +5826,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "timestamp": [
-                610
+                612
             ],
             "region": [
                 1
@@ -5910,13 +5912,13 @@ const types: CompressedTypeMap<number> = {
                 248
             ],
             "lastSeen": [
-                610
+                612
             ],
             "collectionStatus": [
                 1
             ],
             "locationUpdatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -5939,7 +5941,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "observedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -5959,7 +5961,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "catalogSeen": [
-                610
+                612
             ],
             "economics": [
                 245
@@ -6005,10 +6007,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "start": [
-                610
+                612
             ],
             "end": [
-                610
+                612
             ],
             "intervalSeconds": [
                 4
@@ -6235,7 +6237,7 @@ const types: CompressedTypeMap<number> = {
                 305
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -6367,7 +6369,7 @@ const types: CompressedTypeMap<number> = {
                 305
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -6777,10 +6779,10 @@ const types: CompressedTypeMap<number> = {
                 315
             ],
             "observedAt": [
-                610
+                612
             ],
             "expiresAt": [
-                610
+                612
             ],
             "complete": [
                 2
@@ -6829,7 +6831,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "expiresAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -6849,7 +6851,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "authorityExpiresAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -6863,7 +6865,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "expiresAt": [
-                610
+                612
             ],
             "differences": [
                 280
@@ -6915,7 +6917,7 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -7098,7 +7100,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "updatedAt": [
-                610
+                612
             ],
             "defaultVodRetentionDays": [
                 4
@@ -7144,7 +7146,7 @@ const types: CompressedTypeMap<number> = {
                 328
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -7209,7 +7211,7 @@ const types: CompressedTypeMap<number> = {
                 331
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -7241,7 +7243,7 @@ const types: CompressedTypeMap<number> = {
                 235
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -7266,7 +7268,7 @@ const types: CompressedTypeMap<number> = {
                 334
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -7305,7 +7307,7 @@ const types: CompressedTypeMap<number> = {
         },
         "Mutation": {
             "revokeAuthSession": [
-                454,
+                456,
                 {
                     "id": [
                         9,
@@ -7314,10 +7316,10 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "revokeOtherAuthSessions": [
-                458
+                460
             ],
             "renameAuthSession": [
-                446,
+                448,
                 {
                     "id": [
                         9,
@@ -7352,14 +7354,14 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "updateStream": [
-                629,
+                631,
                 {
                     "id": [
                         9,
                         "ID!"
                     ],
                     "input": [
-                        628,
+                        630,
                         "UpdateStreamInput!"
                     ]
                 }
@@ -7374,7 +7376,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "refreshStreamKey": [
-                629,
+                631,
                 {
                     "id": [
                         9,
@@ -7413,7 +7415,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "startDVR": [
-                524,
+                526,
                 {
                     "streamId": [
                         9,
@@ -7422,7 +7424,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "stopDVR": [
-                525,
+                527,
                 {
                     "dvrHash": [
                         9,
@@ -7494,7 +7496,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "submitX402Payment": [
-                593,
+                595,
                 {
                     "payment": [
                         1,
@@ -7506,7 +7508,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "createStripeCheckout": [
-                591,
+                593,
                 {
                     "tierId": [
                         9,
@@ -7527,7 +7529,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "createStripeBillingPortal": [
-                589,
+                591,
                 {
                     "returnUrl": [
                         1,
@@ -7599,7 +7601,7 @@ const types: CompressedTypeMap<number> = {
                 48,
                 {
                     "input": [
-                        622,
+                        624,
                         "UpdateBillingDetailsInput!"
                     ]
                 }
@@ -7624,7 +7626,7 @@ const types: CompressedTypeMap<number> = {
                         "ID!"
                     ],
                     "quotedAt": [
-                        610,
+                        612,
                         "Time!"
                     ],
                     "fingerprint": [
@@ -7643,7 +7645,7 @@ const types: CompressedTypeMap<number> = {
                 38,
                 {
                     "input": [
-                        480,
+                        482,
                         "SetAutomaticTopupInput!"
                     ]
                 }
@@ -7660,10 +7662,10 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "updateTenant": [
-                631,
+                633,
                 {
                     "input": [
-                        630,
+                        632,
                         "UpdateTenantInput!"
                     ]
                 }
@@ -7720,14 +7722,14 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "updateClusterMarketplace": [
-                624,
+                626,
                 {
                     "clusterId": [
                         9,
                         "ID!"
                     ],
                     "input": [
-                        623,
+                        625,
                         "UpdateClusterMarketplaceInput!"
                     ]
                 }
@@ -7742,7 +7744,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "revokeClusterInvite": [
-                455,
+                457,
                 {
                     "inviteId": [
                         9,
@@ -7793,7 +7795,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "setPreferredCluster": [
-                489,
+                491,
                 {
                     "clusterId": [
                         9,
@@ -7811,7 +7813,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "revokeDeveloperToken": [
-                456,
+                458,
                 {
                     "id": [
                         9,
@@ -7829,14 +7831,14 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "updateWebhookEndpoint": [
-                633,
+                635,
                 {
                     "id": [
                         9,
                         "ID!"
                     ],
                     "input": [
-                        632,
+                        634,
                         "UpdateWebhookEndpointInput!"
                     ]
                 }
@@ -7851,7 +7853,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "enableWebhookEndpoint": [
-                693,
+                696,
                 {
                     "id": [
                         9,
@@ -7860,7 +7862,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "disableWebhookEndpoint": [
-                693,
+                696,
                 {
                     "id": [
                         9,
@@ -7869,7 +7871,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "rotateWebhookEndpointSecret": [
-                460,
+                462,
                 {
                     "id": [
                         9,
@@ -7881,7 +7883,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "testWebhookEndpoint": [
-                608,
+                610,
                 {
                     "id": [
                         9,
@@ -7890,7 +7892,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "replayWebhookDelivery": [
-                448,
+                450,
                 {
                     "id": [
                         9,
@@ -7899,18 +7901,18 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "replayWebhookDeliveries": [
-                447,
+                449,
                 {
                     "endpointId": [
                         9,
                         "ID!"
                     ],
                     "createdAfter": [
-                        610,
+                        612,
                         "Time!"
                     ],
                     "createdBefore": [
-                        610,
+                        612,
                         "Time!"
                     ]
                 }
@@ -7925,7 +7927,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "revokeSigningKey": [
-                459,
+                461,
                 {
                     "id": [
                         9,
@@ -7934,10 +7936,10 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "setPlaybackPolicy": [
-                488,
+                490,
                 {
                     "input": [
-                        487,
+                        489,
                         "SetPlaybackPolicyInput!"
                     ]
                 }
@@ -7969,7 +7971,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "createPushTarget": [
-                428,
+                430,
                 {
                     "streamId": [
                         9,
@@ -7982,14 +7984,14 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "updatePushTarget": [
-                428,
+                430,
                 {
                     "id": [
                         9,
                         "ID!"
                     ],
                     "input": [
-                        627,
+                        629,
                         "UpdatePushTargetInput!"
                     ]
                 }
@@ -8004,10 +8006,10 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "walletLogin": [
-                683,
+                686,
                 {
                     "input": [
-                        681,
+                        684,
                         "WalletLoginInput!"
                     ]
                 }
@@ -8016,13 +8018,13 @@ const types: CompressedTypeMap<number> = {
                 240,
                 {
                     "input": [
-                        681,
+                        684,
                         "WalletLoginInput!"
                     ]
                 }
             ],
             "unlinkWallet": [
-                621,
+                623,
                 {
                     "walletId": [
                         9,
@@ -8040,7 +8042,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "promoteToPaid": [
-                407,
+                409,
                 {
                     "tierId": [
                         9,
@@ -8073,7 +8075,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "updateSkipperConversation": [
-                504,
+                506,
                 {
                     "id": [
                         9,
@@ -8104,28 +8106,28 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "sendMessage": [
-                472,
+                474,
                 {
                     "input": [
-                        471,
+                        473,
                         "SendMessageInput!"
                     ]
                 }
             ],
             "setNodeMode": [
-                486,
+                488,
                 {
                     "input": [
-                        485,
+                        487,
                         "SetNodeModeInput!"
                     ]
                 }
             ],
             "setNodeCapacity": [
-                484,
+                486,
                 {
                     "input": [
-                        483,
+                        485,
                         "SetNodeCapacityInput!"
                     ]
                 }
@@ -8140,34 +8142,34 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "testPlaybackAccess": [
-                607,
+                609,
                 {
                     "input": [
-                        606,
+                        608,
                         "TestPlaybackAccessInput!"
                     ]
                 }
             ],
             "setMediaRetentionPolicy": [
-                482,
+                484,
                 {
                     "input": [
-                        481,
+                        483,
                         "SetMediaRetentionPolicyInput!"
                     ]
                 }
             ],
             "setTranscodeLadderPolicy": [
-                493,
+                495,
                 {
                     "input": [
-                        492,
+                        494,
                         "SetTranscodeLadderPolicyInput!"
                     ]
                 }
             ],
             "setVodOriginalPolicy": [
-                482,
+                484,
                 {
                     "keepVodOriginals": [
                         2
@@ -8254,28 +8256,28 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "updateMediaRetention": [
-                626,
+                628,
                 {
                     "input": [
-                        625,
+                        627,
                         "UpdateMediaRetentionInput!"
                     ]
                 }
             ],
             "resetMediaRetentionOverride": [
-                626,
+                628,
                 {
                     "input": [
-                        449,
+                        451,
                         "ResetMediaRetentionOverrideInput!"
                     ]
                 }
             ],
             "setStreamRetentionOverrides": [
-                491,
+                493,
                 {
                     "input": [
-                        490,
+                        492,
                         "SetStreamRetentionOverridesInput!"
                     ]
                 }
@@ -8460,7 +8462,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -8511,55 +8513,55 @@ const types: CompressedTypeMap<number> = {
                 359
             ],
             "on_ProcessingUsageRecord": [
-                404
+                406
             ],
             "on_QualityTierDaily": [
-                429
+                431
             ],
             "on_SigningKey": [
-                494
+                496
             ],
             "on_StorageEvent": [
-                533
+                535
             ],
             "on_StorageUsageRecord": [
-                540
-            ],
-            "on_Stream": [
-                541
-            ],
-            "on_StreamAnalyticsDaily": [
                 542
             ],
+            "on_Stream": [
+                543
+            ],
+            "on_StreamAnalyticsDaily": [
+                544
+            ],
             "on_StreamConnectionHourly": [
-                551
+                553
             ],
             "on_StreamEvent": [
-                558
+                560
             ],
             "on_StreamHealth5m": [
-                563
+                565
             ],
             "on_StreamHealthMetric": [
-                566
+                568
             ],
             "on_TenantDailyStat": [
-                601
+                603
             ],
             "on_TrackListEvent": [
-                615
+                617
             ],
             "on_ViewerGeoHourly": [
-                651
+                654
             ],
             "on_ViewerHoursHourly": [
-                657
+                660
             ],
             "on_ViewerSession": [
-                661
+                664
             ],
             "on_VodAsset": [
-                665
+                668
             ],
             "__typename": [
                 1
@@ -8582,7 +8584,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "updatedAt": [
-                610
+                612
             ],
             "appliedRevision": [
                 4
@@ -8607,7 +8609,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "nodeId": [
                 1
@@ -8689,7 +8691,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "nodeId": [
                 1
@@ -8817,7 +8819,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "nodeId": [
                 1
@@ -8923,7 +8925,7 @@ const types: CompressedTypeMap<number> = {
                 330
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -8946,10 +8948,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "lastSeen": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -9004,10 +9006,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "lastSeen": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -9015,7 +9017,7 @@ const types: CompressedTypeMap<number> = {
         },
         "OrchestratorPerformancePoint": {
             "timestamp": [
-                610
+                612
             ],
             "gatewayId": [
                 1
@@ -9110,7 +9112,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "geoResolvedAt": [
-                610
+                612
             ],
             "latestLatencyMs": [
                 4
@@ -9122,7 +9124,7 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "lastSeen": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -9193,7 +9195,7 @@ const types: CompressedTypeMap<number> = {
                 379
             ],
             "expiresAt": [
-                610
+                612
             ],
             "qrCode": [
                 1
@@ -9217,10 +9219,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "quotedAt": [
-                610
+                612
             ],
             "createdAt": [
-                610
+                612
             ],
             "conversion": [
                 153
@@ -9257,13 +9259,13 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "endsAt": [
-                610
+                612
             ],
             "remainingCreditCents": [
                 4
             ],
             "mediaRecoveryUntil": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -9302,7 +9304,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "timeRange": [
-                611
+                613
             ],
             "totalUploadBytes": [
                 7
@@ -9329,7 +9331,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "dailyStats": [
-                601,
+                603,
                 {
                     "days": [
                         4
@@ -9372,6 +9374,8 @@ const types: CompressedTypeMap<number> = {
                 1
             ]
         },
+        "PlaybackFormatKind": {},
+        "PlaybackFormatTransport": {},
         "PlaybackInstance": {
             "nodeId": [
                 1
@@ -9395,7 +9399,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "lastUpdate": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -9431,7 +9435,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "requiredClaimsJson": [
-                385
+                387
             ],
             "__typename": [
                 1
@@ -9445,7 +9449,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "requiredClaimsJson": [
-                386
+                388
             ],
             "__typename": [
                 1
@@ -9465,13 +9469,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "tracks": [
-                393
+                395
             ],
             "protocolHints": [
                 1
             ],
             "instances": [
-                384
+                386
             ],
             "dvrStatus": [
                 1
@@ -9501,10 +9505,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "thumbnailAssets": [
-                609
+                611
             ],
             "telemetryToken": [
                 1
@@ -9515,13 +9519,13 @@ const types: CompressedTypeMap<number> = {
         },
         "PlaybackPolicy": {
             "type": [
-                392
+                394
             ],
             "jwt": [
-                387
+                389
             ],
             "webhook": [
-                394
+                396
             ],
             "allowedOrigins": [
                 1
@@ -9532,13 +9536,13 @@ const types: CompressedTypeMap<number> = {
         },
         "PlaybackPolicyInput": {
             "type": [
-                392
+                394
             ],
             "jwt": [
-                388
+                390
             ],
             "webhook": [
-                395
+                397
             ],
             "allowedOrigins": [
                 1
@@ -9648,7 +9652,7 @@ const types: CompressedTypeMap<number> = {
         },
         "PlayerBootTimeSeriesBucket": {
             "timestamp": [
-                610
+                612
             ],
             "bootCount": [
                 4
@@ -9698,10 +9702,10 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -9761,7 +9765,7 @@ const types: CompressedTypeMap<number> = {
         },
         "ProcessingUsage": {
             "processingUsageConnection": [
-                402,
+                404,
                 {
                     "page": [
                         110
@@ -9773,7 +9777,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -9786,10 +9790,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ProcessingUsageConnection": {
             "edges": [
-                403
+                405
             ],
             "nodes": [
-                404
+                406
             ],
             "pageInfo": [
                 374
@@ -9798,7 +9802,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "summaries": [
-                405
+                407
             ],
             "__typename": [
                 1
@@ -9809,7 +9813,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                404
+                406
             ],
             "__typename": [
                 1
@@ -9820,7 +9824,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "nodeId": [
                 1
@@ -9829,7 +9833,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "processType": [
                 1
@@ -9981,7 +9985,7 @@ const types: CompressedTypeMap<number> = {
         },
         "ProcessingUsageSummary": {
             "date": [
-                610
+                612
             ],
             "livepeerSeconds": [
                 7
@@ -10063,10 +10067,10 @@ const types: CompressedTypeMap<number> = {
         },
         "PromoteToPaidResult": {
             "on_PromoteToPaidPayload": [
-                406
+                408
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -10086,13 +10090,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "time": [
-                610
+                612
             ],
             "subject": [
                 1
             ],
             "data": [
-                409
+                411
             ],
             "__typename": [
                 1
@@ -10121,7 +10125,7 @@ const types: CompressedTypeMap<number> = {
                 376
             ],
             "on_TopupCredited": [
-                614
+                616
             ],
             "on_ClipFailed": [
                 79
@@ -10142,67 +10146,67 @@ const types: CompressedTypeMap<number> = {
                 338
             ],
             "on_RecordingChapterFailed": [
-                438
-            ],
-            "on_RecordingChapterReady": [
-                439
-            ],
-            "on_RecordingFailed": [
                 440
             ],
-            "on_RecordingReady": [
+            "on_RecordingChapterReady": [
                 441
             ],
-            "on_RecordingRepaired": [
+            "on_RecordingFailed": [
                 442
             ],
-            "on_RecordingStarted": [
+            "on_RecordingReady": [
+                443
+            ],
+            "on_RecordingRepaired": [
                 444
             ],
+            "on_RecordingStarted": [
+                446
+            ],
             "on_RecordingStopped": [
-                445
+                447
             ],
             "on_StreamConnected": [
-                550
+                552
             ],
             "on_StreamCreated": [
-                554
+                556
             ],
             "on_StreamDeleted": [
-                555
-            ],
-            "on_StreamEnded": [
                 557
             ],
-            "on_StreamIdle": [
-                570
+            "on_StreamEnded": [
+                559
             ],
-            "on_StreamIngestDisconnected": [
+            "on_StreamIdle": [
                 572
             ],
-            "on_StreamKeyRotated": [
-                576
+            "on_StreamIngestDisconnected": [
+                574
             ],
-            "on_StreamLive": [
+            "on_StreamKeyRotated": [
                 578
             ],
+            "on_StreamLive": [
+                580
+            ],
             "on_StreamUpdated": [
-                584
+                586
             ],
             "on_UploadAborted": [
-                634
-            ],
-            "on_UploadCompleted": [
-                635
-            ],
-            "on_UploadCreated": [
                 636
             ],
-            "on_UploadFailed": [
+            "on_UploadCompleted": [
                 637
             ],
-            "on_UploadReady": [
+            "on_UploadCreated": [
                 638
+            ],
+            "on_UploadFailed": [
+                639
+            ],
+            "on_UploadReady": [
+                640
             ],
             "__typename": [
                 1
@@ -10255,13 +10259,13 @@ const types: CompressedTypeMap<number> = {
         },
         "PublicNetworkArtifacts": {
             "vod": [
-                412
+                414
             ],
             "clip": [
-                412
+                414
             ],
             "dvr": [
-                412
+                414
             ],
             "__typename": [
                 1
@@ -10275,10 +10279,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "live": [
-                410
+                412
             ],
             "totals": [
-                411
+                413
             ],
             "__typename": [
                 1
@@ -10338,7 +10342,7 @@ const types: CompressedTypeMap<number> = {
         },
         "PublicNetworkPoint": {
             "ts": [
-                610
+                612
             ],
             "viewerHours": [
                 7
@@ -10379,10 +10383,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "live": [
-                410
+                412
             ],
             "totals": [
-                411
+                413
             ],
             "__typename": [
                 1
@@ -10401,28 +10405,28 @@ const types: CompressedTypeMap<number> = {
         },
         "PublicNetworkSummary": {
             "generatedAt": [
-                610
+                612
             ],
             "window": [
-                421
+                423
             ],
             "live": [
-                416
-            ],
-            "totals": [
-                422
-            ],
-            "regions": [
                 418
             ],
+            "totals": [
+                424
+            ],
+            "regions": [
+                420
+            ],
             "clusters": [
-                414
+                416
             ],
             "series": [
-                417
+                419
             ],
             "countries": [
-                424
+                426
             ],
             "__typename": [
                 1
@@ -10433,10 +10437,10 @@ const types: CompressedTypeMap<number> = {
                 347
             ],
             "start": [
-                610
+                612
             ],
             "end": [
-                610
+                612
             ],
             "interval": [
                 1
@@ -10468,16 +10472,16 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "transcodeSeconds": [
-                423
+                425
             ],
             "transcodeSecondsByCodec": [
-                415
+                417
             ],
             "storage": [
-                419
+                421
             ],
             "artifacts": [
-                413
+                415
             ],
             "__typename": [
                 1
@@ -10522,7 +10526,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -10585,10 +10589,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "lastPushedAt": [
-                610
+                612
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -10599,13 +10603,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "day": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "tier2160pMinutes": [
                 4
@@ -10652,10 +10656,10 @@ const types: CompressedTypeMap<number> = {
         },
         "QualityTierDailyConnection": {
             "edges": [
-                431
+                433
             ],
             "nodes": [
-                429
+                431
             ],
             "pageInfo": [
                 374
@@ -10672,7 +10676,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                429
+                431
             ],
             "__typename": [
                 1
@@ -10732,7 +10736,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "securityActivityConnection": [
-                467,
+                469,
                 {
                     "first": [
                         4
@@ -10766,13 +10770,13 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "serverInfo": [
-                473
+                475
             ],
             "capabilities": [
                 63
             ],
             "streamsConnection": [
-                588,
+                590,
                 {
                     "page": [
                         110
@@ -10783,7 +10787,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "stream": [
-                541,
+                543,
                 {
                     "id": [
                         9,
@@ -10792,7 +10796,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "validateStreamKey": [
-                585,
+                587,
                 {
                     "streamKey": [
                         1,
@@ -10801,7 +10805,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "streamKeysConnection": [
-                577,
+                579,
                 {
                     "page": [
                         110
@@ -10877,7 +10881,7 @@ const types: CompressedTypeMap<number> = {
                 333
             ],
             "prepaidBalance": [
-                398
+                400
             ],
             "billingDetails": [
                 48
@@ -10892,34 +10896,34 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ]
                 }
             ],
             "tenantUsage": [
-                605,
+                607,
                 {
                     "timeRange": [
-                        612
+                        614
                     ]
                 }
             ],
             "usageRecordsConnection": [
-                643,
+                645,
                 {
                     "page": [
                         110
                     ],
                     "timeRange": [
-                        612
+                        614
                     ]
                 }
             ],
             "usageAggregates": [
-                639,
+                641,
                 {
                     "timeRange": [
-                        612,
+                        614,
                         "TimeRangeInput!"
                     ],
                     "granularity": [
@@ -10932,7 +10936,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "tenant": [
-                596
+                598
             ],
             "clustersConnection": [
                 104,
@@ -11021,7 +11025,7 @@ const types: CompressedTypeMap<number> = {
                         "String!"
                     ],
                     "timeRange": [
-                        612,
+                        614,
                         "TimeRangeInput!"
                     ],
                     "interval": [
@@ -11036,7 +11040,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "discoverServicesConnection": [
-                477,
+                479,
                 {
                     "page": [
                         110
@@ -11108,7 +11112,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "serviceInstancesHealth": [
-                476,
+                478,
                 {
                     "serviceId": [
                         1
@@ -11119,7 +11123,7 @@ const types: CompressedTypeMap<number> = {
                 346
             ],
             "networkSummary": [
-                420,
+                422,
                 {
                     "window": [
                         347
@@ -11133,10 +11137,10 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "start": [
-                        610
+                        612
                     ],
                     "end": [
-                        610
+                        612
                     ],
                     "includeInactive": [
                         2
@@ -11153,7 +11157,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "streamingConfig": [
-                586
+                588
             ],
             "marketplaceClusters": [
                 261,
@@ -11245,7 +11249,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "webhookEndpoint": [
-                690,
+                693,
                 {
                     "id": [
                         9,
@@ -11254,7 +11258,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "webhookEndpointsConnection": [
-                696,
+                699,
                 {
                     "page": [
                         110
@@ -11262,13 +11266,13 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "webhookDeliveriesConnection": [
-                684,
+                687,
                 {
                     "endpointId": [
                         9
                     ],
                     "statuses": [
-                        689,
+                        692,
                         "[WebhookDeliveryStatus!]"
                     ],
                     "eventType": [
@@ -11278,10 +11282,10 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "createdAfter": [
-                        610
+                        612
                     ],
                     "createdBefore": [
-                        610
+                        612
                     ],
                     "page": [
                         110
@@ -11289,7 +11293,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "webhookDelivery": [
-                685,
+                688,
                 {
                     "id": [
                         9,
@@ -11301,7 +11305,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "signingKey": [
-                494,
+                496,
                 {
                     "id": [
                         9,
@@ -11310,7 +11314,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "signingKeysConnection": [
-                498,
+                500,
                 {
                     "status": [
                         1
@@ -11380,7 +11384,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "vodAsset": [
-                665,
+                668,
                 {
                     "id": [
                         9,
@@ -11389,15 +11393,15 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "storageArtifactsConnection": [
-                530,
+                532,
                 {
                     "input": [
-                        531
+                        533
                     ]
                 }
             ],
             "vodUploadStatus": [
-                678,
+                681,
                 {
                     "uploadId": [
                         9,
@@ -11406,7 +11410,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "resolveViewerEndpoint": [
-                650,
+                653,
                 {
                     "contentId": [
                         1,
@@ -11430,7 +11434,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "skipperConversations": [
-                504,
+                506,
                 {
                     "limit": [
                         4
@@ -11441,7 +11445,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "skipperConversation": [
-                503,
+                505,
                 {
                     "id": [
                         9,
@@ -11450,7 +11454,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "skipperReports": [
-                512,
+                514,
                 {
                     "limit": [
                         4
@@ -11461,7 +11465,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "skipperReport": [
-                510,
+                512,
                 {
                     "id": [
                         9,
@@ -11505,7 +11509,7 @@ const types: CompressedTypeMap<number> = {
                 323
             ],
             "transcodeLadderPolicy": [
-                620
+                622
             ],
             "mediaPlacementPolicy": [
                 295,
@@ -11538,7 +11542,7 @@ const types: CompressedTypeMap<number> = {
                 300,
                 {
                     "input": [
-                        399,
+                        401,
                         "PreviewMediaPlacementInput!"
                     ]
                 }
@@ -11547,7 +11551,7 @@ const types: CompressedTypeMap<number> = {
                 304,
                 {
                     "input": [
-                        452,
+                        454,
                         "ReviewMediaPlacementChangeInput!"
                     ]
                 }
@@ -11578,7 +11582,7 @@ const types: CompressedTypeMap<number> = {
                 304,
                 {
                     "input": [
-                        451,
+                        453,
                         "ReviewMediaCapacityConsentInput!"
                     ]
                 }
@@ -11616,13 +11620,13 @@ const types: CompressedTypeMap<number> = {
         },
         "RebufferingEvent": {
             "timestamp": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "nodeId": [
                 1
@@ -11648,7 +11652,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                435
+                437
             ],
             "__typename": [
                 1
@@ -11656,10 +11660,10 @@ const types: CompressedTypeMap<number> = {
         },
         "RebufferingEventsConnection": {
             "edges": [
-                436
+                438
             ],
             "nodes": [
-                435
+                437
             ],
             "pageInfo": [
                 374
@@ -11776,7 +11780,7 @@ const types: CompressedTypeMap<number> = {
                 35
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -11793,10 +11797,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ReplayWebhookDeliveriesResult": {
             "on_WebhookReplayResult": [
-                697
+                700
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -11813,10 +11817,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ReplayWebhookDeliveryResult": {
             "on_WebhookDelivery": [
-                685
+                688
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -11893,10 +11897,10 @@ const types: CompressedTypeMap<number> = {
         },
         "RevokeAuthSessionResult": {
             "on_RevokeAuthSessionPayload": [
-                453
+                455
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -11955,10 +11959,10 @@ const types: CompressedTypeMap<number> = {
         },
         "RevokeOtherAuthSessionsResult": {
             "on_RevokeOtherAuthSessionsPayload": [
-                457
+                459
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -11972,7 +11976,7 @@ const types: CompressedTypeMap<number> = {
         },
         "RevokeSigningKeyResult": {
             "on_SigningKey": [
-                494
+                496
             ],
             "on_NotFoundError": [
                 364
@@ -11992,7 +11996,7 @@ const types: CompressedTypeMap<number> = {
         },
         "RotateWebhookEndpointSecretResult": {
             "on_WebhookEndpointSecret": [
-                694
+                697
             ],
             "on_NotFoundError": [
                 364
@@ -12035,7 +12039,7 @@ const types: CompressedTypeMap<number> = {
                 7
             ],
             "topCountries": [
-                461
+                463
             ],
             "__typename": [
                 1
@@ -12043,13 +12047,13 @@ const types: CompressedTypeMap<number> = {
         },
         "RoutingEvent": {
             "timestamp": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "selectedNode": [
                 1
@@ -12132,7 +12136,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                463
+                465
             ],
             "__typename": [
                 1
@@ -12140,10 +12144,10 @@ const types: CompressedTypeMap<number> = {
         },
         "RoutingEventsConnection": {
             "edges": [
-                464
+                466
             ],
             "nodes": [
-                463
+                465
             ],
             "pageInfo": [
                 374
@@ -12168,10 +12172,10 @@ const types: CompressedTypeMap<number> = {
         },
         "SecurityActivityConnection": {
             "edges": [
-                468
+                470
             ],
             "nodes": [
-                469
+                471
             ],
             "pageInfo": [
                 374
@@ -12188,7 +12192,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                469
+                471
             ],
             "__typename": [
                 1
@@ -12199,10 +12203,10 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "kind": [
-                470
+                472
             ],
             "timestamp": [
-                610
+                612
             ],
             "authMethod": [
                 34
@@ -12234,7 +12238,7 @@ const types: CompressedTypeMap<number> = {
                 326
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -12298,13 +12302,13 @@ const types: CompressedTypeMap<number> = {
                 362
             ],
             "startedAt": [
-                610
+                612
             ],
             "stoppedAt": [
-                610
+                612
             ],
             "lastHealthCheck": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -12315,7 +12319,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                474
+                476
             ],
             "__typename": [
                 1
@@ -12347,7 +12351,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "lastHealthCheck": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -12355,10 +12359,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ServiceInstancesConnection": {
             "edges": [
-                475
+                477
             ],
             "nodes": [
-                474
+                476
             ],
             "pageInfo": [
                 374
@@ -12410,7 +12414,7 @@ const types: CompressedTypeMap<number> = {
         },
         "SessionQoeTimeSeriesBucket": {
             "timestamp": [
-                610
+                612
             ],
             "sessionCount": [
                 4
@@ -12476,7 +12480,7 @@ const types: CompressedTypeMap<number> = {
                 323
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -12510,7 +12514,7 @@ const types: CompressedTypeMap<number> = {
                 218
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -12547,7 +12551,7 @@ const types: CompressedTypeMap<number> = {
                 218
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -12579,7 +12583,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "policy": [
-                391
+                393
             ],
             "applyToExistingMedia": [
                 2
@@ -12590,10 +12594,10 @@ const types: CompressedTypeMap<number> = {
         },
         "SetPlaybackPolicyResult": {
             "on_Stream": [
-                541
+                543
             ],
             "on_VodAsset": [
-                665
+                668
             ],
             "on_Clip": [
                 77
@@ -12602,7 +12606,7 @@ const types: CompressedTypeMap<number> = {
                 164
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -12625,7 +12629,7 @@ const types: CompressedTypeMap<number> = {
                 82
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -12665,10 +12669,10 @@ const types: CompressedTypeMap<number> = {
         },
         "SetStreamRetentionOverridesResult": {
             "on_StreamRetentionOverrides": [
-                580
+                582
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -12693,10 +12697,10 @@ const types: CompressedTypeMap<number> = {
         },
         "SetTranscodeLadderPolicyResult": {
             "on_TranscodeLadderPolicy": [
-                620
+                622
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -12719,22 +12723,22 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "algorithm": [
-                495
+                497
             ],
             "publicKeyPem": [
                 1
             ],
             "status": [
-                497
+                499
             ],
             "createdAt": [
-                610
+                612
             ],
             "lastUsedAt": [
-                610
+                612
             ],
             "revokedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -12746,7 +12750,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                494
+                496
             ],
             "__typename": [
                 1
@@ -12755,10 +12759,10 @@ const types: CompressedTypeMap<number> = {
         "SigningKeyStatus": {},
         "SigningKeysConnection": {
             "edges": [
-                496
+                498
             ],
             "nodes": [
-                494
+                496
             ],
             "pageInfo": [
                 374
@@ -12772,19 +12776,19 @@ const types: CompressedTypeMap<number> = {
         },
         "SkipperChatEvent": {
             "on_SkipperToken": [
-                513
-            ],
-            "on_SkipperToolStartEvent": [
-                516
-            ],
-            "on_SkipperToolEndEvent": [
                 515
             ],
+            "on_SkipperToolStartEvent": [
+                518
+            ],
+            "on_SkipperToolEndEvent": [
+                517
+            ],
             "on_SkipperMeta": [
-                508
+                510
             ],
             "on_SkipperDone": [
-                505
+                507
             ],
             "__typename": [
                 1
@@ -12801,7 +12805,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "mode": [
-                509
+                511
             ],
             "__typename": [
                 1
@@ -12826,7 +12830,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "sources": [
-                501
+                503
             ],
             "__typename": [
                 1
@@ -12840,13 +12844,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "messages": [
-                507
+                509
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -12860,10 +12864,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -12923,7 +12927,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -12934,16 +12938,16 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "citations": [
-                501
+                503
             ],
             "externalLinks": [
-                501
+                503
             ],
             "details": [
-                514
+                516
             ],
             "blocks": [
-                502
+                504
             ],
             "__typename": [
                 1
@@ -12967,13 +12971,13 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "recommendations": [
-                511
+                513
             ],
             "createdAt": [
-                610
+                612
             ],
             "readAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -12992,7 +12996,7 @@ const types: CompressedTypeMap<number> = {
         },
         "SkipperReportsConnection": {
             "nodes": [
-                510
+                512
             ],
             "totalCount": [
                 4
@@ -13046,10 +13050,10 @@ const types: CompressedTypeMap<number> = {
         "SortOrder": {},
         "SourceLocation": {
             "mode": [
-                523
+                525
             ],
             "clusters": [
-                520
+                522
             ],
             "avoidNodeIds": [
                 9
@@ -13082,10 +13086,10 @@ const types: CompressedTypeMap<number> = {
         },
         "SourceLocationInput": {
             "mode": [
-                523
+                525
             ],
             "clusters": [
-                521
+                523
             ],
             "avoidNodeIds": [
                 9
@@ -13100,7 +13104,7 @@ const types: CompressedTypeMap<number> = {
                 164
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -13143,7 +13147,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "kind": [
-                527
+                529
             ],
             "id": [
                 9
@@ -13200,19 +13204,19 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "expiresAt": [
-                610
+                612
             ],
             "effectiveRetention": [
                 178
             ],
             "storageCost": [
-                532
+                534
             ],
             "deleteId": [
                 9
@@ -13224,7 +13228,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "thumbnailAssets": [
-                609
+                611
             ],
             "durationSeconds": [
                 7
@@ -13233,7 +13237,7 @@ const types: CompressedTypeMap<number> = {
                 29
             ],
             "originalFile": [
-                668
+                671
             ],
             "__typename": [
                 1
@@ -13263,7 +13267,7 @@ const types: CompressedTypeMap<number> = {
         "StorageArtifactSortField": {},
         "StorageArtifactsConnection": {
             "nodes": [
-                526
+                528
             ],
             "totalCount": [
                 4
@@ -13281,7 +13285,7 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "kindCounts": [
-                528
+                530
             ],
             "__typename": [
                 1
@@ -13298,7 +13302,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "kinds": [
-                527
+                529
             ],
             "search": [
                 1
@@ -13310,10 +13314,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "sort": [
-                529
+                531
             ],
             "direction": [
-                517
+                519
             ],
             "__typename": [
                 1
@@ -13338,13 +13342,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "assetHash": [
                 1
@@ -13394,7 +13398,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                533
+                535
             ],
             "__typename": [
                 1
@@ -13402,10 +13406,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StorageEventsConnection": {
             "edges": [
-                534
+                536
             ],
             "nodes": [
-                533
+                535
             ],
             "pageInfo": [
                 374
@@ -13434,7 +13438,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "usage": [
-                603
+                605
             ],
             "__typename": [
                 1
@@ -13442,7 +13446,7 @@ const types: CompressedTypeMap<number> = {
         },
         "StorageUsage": {
             "storageUsageConnection": [
-                538,
+                540,
                 {
                     "page": [
                         110
@@ -13454,7 +13458,7 @@ const types: CompressedTypeMap<number> = {
                         1
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -13467,10 +13471,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StorageUsageConnection": {
             "edges": [
-                539
+                541
             ],
             "nodes": [
-                540
+                542
             ],
             "pageInfo": [
                 374
@@ -13487,7 +13491,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                540
+                542
             ],
             "__typename": [
                 1
@@ -13498,7 +13502,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "nodeId": [
                 1
@@ -13563,28 +13567,28 @@ const types: CompressedTypeMap<number> = {
                 224
             ],
             "pullSource": [
-                427
+                429
             ],
             "managedSource": [
                 260
             ],
             "sourceLocation": [
-                519
+                521
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "ingest": [
-                571
+                573
             ],
             "metrics": [
-                579
+                581
             ],
             "recordings": [
-                549,
+                551,
                 {
                     "page": [
                         110
@@ -13592,7 +13596,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "clips": [
-                549,
+                551,
                 {
                     "page": [
                         110
@@ -13600,10 +13604,10 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "pushTargets": [
-                428
+                430
             ],
             "playbackPolicy": [
-                390
+                392
             ],
             "dvrChapterMode": [
                 160
@@ -13615,7 +13619,7 @@ const types: CompressedTypeMap<number> = {
                 337
             ],
             "recentPullSourceEvents": [
-                425,
+                427,
                 {
                     "limit": [
                         4
@@ -13623,10 +13627,10 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "thumbnailAssets": [
-                609
+                611
             ],
             "retentionOverrides": [
-                580
+                582
             ],
             "transcodeLadder": [
                 1
@@ -13640,13 +13644,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "day": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "totalViews": [
                 4
@@ -13669,10 +13673,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamAnalyticsDailyConnection": {
             "edges": [
-                544
+                546
             ],
             "nodes": [
-                542
+                544
             ],
             "pageInfo": [
                 374
@@ -13689,7 +13693,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                542
+                544
             ],
             "__typename": [
                 1
@@ -13700,10 +13704,10 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "timeRange": [
-                611
+                613
             ],
             "rangeAvgViewers": [
                 7
@@ -13760,7 +13764,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "rangeQuality": [
-                432
+                434
             ],
             "rangeEgressSharePercent": [
                 7
@@ -13777,10 +13781,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamAnalyticsSummaryConnection": {
             "edges": [
-                547
+                549
             ],
             "nodes": [
-                545
+                547
             ],
             "pageInfo": [
                 374
@@ -13797,7 +13801,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                545
+                547
             ],
             "__typename": [
                 1
@@ -13808,7 +13812,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                526
+                528
             ],
             "__typename": [
                 1
@@ -13816,10 +13820,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamArtifactsConnection": {
             "edges": [
-                548
+                550
             ],
             "nodes": [
-                526
+                528
             ],
             "pageInfo": [
                 374
@@ -13853,13 +13857,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "hour": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "totalBytes": [
                 7
@@ -13876,10 +13880,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamConnectionHourlyConnection": {
             "edges": [
-                553
+                555
             ],
             "nodes": [
-                551
+                553
             ],
             "pageInfo": [
                 374
@@ -13896,7 +13900,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                551
+                553
             ],
             "__typename": [
                 1
@@ -13929,7 +13933,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                541
+                543
             ],
             "__typename": [
                 1
@@ -13963,19 +13967,19 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "nodeId": [
                 1
             ],
             "type": [
-                561
+                563
             ],
             "status": [
-                581
+                583
             ],
             "timestamp": [
-                610
+                612
             ],
             "details": [
                 1
@@ -13984,7 +13988,7 @@ const types: CompressedTypeMap<number> = {
                 235
             ],
             "source": [
-                560
+                562
             ],
             "bufferState": [
                 1
@@ -14076,7 +14080,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                558
+                560
             ],
             "__typename": [
                 1
@@ -14086,10 +14090,10 @@ const types: CompressedTypeMap<number> = {
         "StreamEventType": {},
         "StreamEventsConnection": {
             "edges": [
-                559
+                561
             ],
             "nodes": [
-                558
+                560
             ],
             "pageInfo": [
                 374
@@ -14106,7 +14110,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "nodeId": [
                 1
@@ -14147,10 +14151,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamHealth5mConnection": {
             "edges": [
-                565
+                567
             ],
             "nodes": [
-                563
+                565
             ],
             "pageInfo": [
                 374
@@ -14167,7 +14171,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                563
+                565
             ],
             "__typename": [
                 1
@@ -14178,13 +14182,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "nodeId": [
                 1
@@ -14273,7 +14277,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                566
+                568
             ],
             "__typename": [
                 1
@@ -14281,10 +14285,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamHealthMetricsConnection": {
             "edges": [
-                567
+                569
             ],
             "nodes": [
-                566
+                568
             ],
             "pageInfo": [
                 374
@@ -14344,7 +14348,7 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamIngest": {
             "state": [
-                573
+                575
             ],
             "isLive": [
                 2
@@ -14353,16 +14357,16 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "connectedAt": [
-                610
+                612
             ],
             "liveSince": [
-                610
+                612
             ],
             "endedAt": [
-                610
+                612
             ],
             "resumableUntil": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -14391,7 +14395,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "keyValue": [
                 1
@@ -14403,10 +14407,10 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "lastUsedAt": [
-                610
+                612
             ],
             "createdAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -14417,7 +14421,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                574
+                576
             ],
             "__typename": [
                 1
@@ -14433,10 +14437,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamKeysConnection": {
             "edges": [
-                575
+                577
             ],
             "nodes": [
-                574
+                576
             ],
             "pageInfo": [
                 374
@@ -14464,7 +14468,7 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamMetrics": {
             "status": [
-                581
+                583
             ],
             "isLive": [
                 2
@@ -14473,10 +14477,10 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "startedAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "nodeId": [
                 1
@@ -14612,7 +14616,7 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamValidation": {
             "status": [
-                646
+                648
             ],
             "streamKey": [
                 1
@@ -14685,7 +14689,7 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamingUsage": {
             "viewerGeographicsConnection": [
-                656,
+                659,
                 {
                     "page": [
                         110
@@ -14694,7 +14698,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ]
                 }
             ],
@@ -14705,7 +14709,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "topN": [
                         4
@@ -14713,37 +14717,37 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "streamAnalyticsSummary": [
-                545,
+                547,
                 {
                     "streamId": [
                         9,
                         "ID!"
                     ],
                     "timeRange": [
-                        612
+                        614
                     ]
                 }
             ],
             "streamAnalyticsSummariesConnection": [
-                546,
+                548,
                 {
                     "page": [
                         110
                     ],
                     "timeRange": [
-                        612,
+                        614,
                         "TimeRangeInput!"
                     ],
                     "sortBy": [
-                        582
+                        584
                     ],
                     "sortOrder": [
-                        518
+                        520
                     ]
                 }
             ],
             "viewerHoursHourlyConnection": [
-                658,
+                661,
                 {
                     "page": [
                         110
@@ -14752,7 +14756,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -14760,13 +14764,13 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "viewerGeoHourlyConnection": [
-                652,
+                655,
                 {
                     "page": [
                         110
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -14774,7 +14778,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "viewerTimeSeriesConnection": [
-                664,
+                667,
                 {
                     "page": [
                         110
@@ -14784,7 +14788,7 @@ const types: CompressedTypeMap<number> = {
                         "ID!"
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "interval": [
                         1
@@ -14792,7 +14796,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "qualityTierDailyConnection": [
-                430,
+                432,
                 {
                     "page": [
                         110
@@ -14801,7 +14805,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -14809,7 +14813,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "streamConnectionHourlyConnection": [
-                552,
+                554,
                 {
                     "page": [
                         110
@@ -14818,7 +14822,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -14826,13 +14830,13 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "tenantAnalyticsDailyConnection": [
-                598,
+                600,
                 {
                     "page": [
                         110
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -14840,7 +14844,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "streamAnalyticsDailyConnection": [
-                543,
+                545,
                 {
                     "page": [
                         110
@@ -14849,7 +14853,7 @@ const types: CompressedTypeMap<number> = {
                         9
                     ],
                     "timeRange": [
-                        612
+                        614
                     ],
                     "noCache": [
                         2
@@ -14862,10 +14866,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StreamsConnection": {
             "edges": [
-                556
+                558
             ],
             "nodes": [
-                541
+                543
             ],
             "pageInfo": [
                 374
@@ -14879,10 +14883,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StripeBillingPortalResult": {
             "on_StripeBillingPortalSession": [
-                590
+                592
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -14907,10 +14911,10 @@ const types: CompressedTypeMap<number> = {
         },
         "StripeCheckoutResult": {
             "on_StripeCheckoutSession": [
-                592
+                594
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -14938,10 +14942,10 @@ const types: CompressedTypeMap<number> = {
         },
         "SubmitX402PaymentResult": {
             "on_X402PaymentResult": [
-                699
+                702
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -14958,7 +14962,7 @@ const types: CompressedTypeMap<number> = {
         },
         "Subscription": {
             "liveStreamEvents": [
-                558,
+                560,
                 {
                     "streamId": [
                         9
@@ -14966,7 +14970,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "liveViewerMetrics": [
-                660,
+                663,
                 {
                     "streamId": [
                         9,
@@ -14983,7 +14987,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "liveTrackListUpdates": [
-                618,
+                620,
                 {
                     "streamId": [
                         9,
@@ -14992,7 +14996,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "tenantEvents": [
-                408,
+                410,
                 {
                     "types": [
                         1,
@@ -15004,7 +15008,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "liveStorageEvents": [
-                533,
+                535,
                 {
                     "streamId": [
                         9
@@ -15012,7 +15016,7 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "liveProcessingEvents": [
-                404,
+                406,
                 {
                     "streamId": [
                         9
@@ -15020,19 +15024,19 @@ const types: CompressedTypeMap<number> = {
                 }
             ],
             "liveSystemHealth": [
-                595
+                597
             ],
             "liveIncidentUpdates": [
                 216
             ],
             "liveFirehose": [
-                602
+                604
             ],
             "skipperChat": [
-                499,
+                501,
                 {
                     "input": [
-                        500,
+                        502,
                         "SkipperChatInput!"
                     ]
                 }
@@ -15096,7 +15100,7 @@ const types: CompressedTypeMap<number> = {
                 7
             ],
             "timestamp": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -15116,7 +15120,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "customDomain": [
                 1
@@ -15136,7 +15140,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "day": [
-                610
+                612
             ],
             "totalStreams": [
                 4
@@ -15156,10 +15160,10 @@ const types: CompressedTypeMap<number> = {
         },
         "TenantAnalyticsDailyConnection": {
             "edges": [
-                599
+                601
             ],
             "nodes": [
-                597
+                599
             ],
             "pageInfo": [
                 374
@@ -15176,7 +15180,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                597
+                599
             ],
             "__typename": [
                 1
@@ -15187,7 +15191,7 @@ const types: CompressedTypeMap<number> = {
                 2
             ],
             "recordingRetention": [
-                443
+                445
             ],
             "processingCustomizable": [
                 2
@@ -15207,7 +15211,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "date": [
-                610
+                612
             ],
             "egressGb": [
                 7
@@ -15236,37 +15240,37 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "timestamp": [
-                610
+                612
             ],
             "streamEvent": [
-                558
+                560
             ],
             "viewerMetrics": [
-                660
+                663
             ],
             "connectionEvent": [
                 107
             ],
             "trackListUpdate": [
-                618
+                620
             ],
             "storageEvent": [
-                533
+                535
             ],
             "storageSnapshot": [
-                536
+                538
             ],
             "processingEvent": [
-                404
+                406
             ],
             "routingEvent": [
-                463
+                465
             ],
             "systemHealthEvent": [
-                595
+                597
             ],
             "skipperInvestigation": [
-                506
+                508
             ],
             "incidentUpdated": [
                 216
@@ -15327,22 +15331,22 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "startedAt": [
-                610
+                612
             ],
             "trialEndsAt": [
-                610
+                612
             ],
             "nextBillingDate": [
-                610
+                612
             ],
             "cancelledAt": [
-                610
+                612
             ],
             "customFeatures": [
                 50
             ],
             "pricingOverrides": [
-                400
+                402
             ],
             "entitlementOverrides": [
                 180
@@ -15357,7 +15361,7 @@ const types: CompressedTypeMap<number> = {
                 53
             ],
             "pendingEffectiveAt": [
-                610
+                612
             ],
             "pendingReason": [
                 1
@@ -15369,10 +15373,10 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -15383,7 +15387,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "usage": [
-                640
+                642
             ],
             "costs": [
                 115
@@ -15447,7 +15451,7 @@ const types: CompressedTypeMap<number> = {
                 383
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -15464,13 +15468,13 @@ const types: CompressedTypeMap<number> = {
         },
         "TestWebhookEndpointResult": {
             "on_WebhookTestResult": [
-                698
+                701
             ],
             "on_NotFoundError": [
                 364
             ],
             "on_RateLimitError": [
-                434
+                436
             ],
             "on_AuthError": [
                 33
@@ -15502,10 +15506,10 @@ const types: CompressedTypeMap<number> = {
         "Time": {},
         "TimeRange": {
             "start": [
-                610
+                612
             ],
             "end": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -15513,10 +15517,10 @@ const types: CompressedTypeMap<number> = {
         },
         "TimeRangeInput": {
             "start": [
-                610
+                612
             ],
             "end": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -15527,7 +15531,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "kind": [
-                527
+                529
             ],
             "totalSessions": [
                 4
@@ -15567,7 +15571,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "nodeId": [
                 1
@@ -15579,10 +15583,10 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "timestamp": [
-                610
+                612
             ],
             "tracks": [
-                583
+                585
             ],
             "__typename": [
                 1
@@ -15593,7 +15597,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                615
+                617
             ],
             "__typename": [
                 1
@@ -15601,10 +15605,10 @@ const types: CompressedTypeMap<number> = {
         },
         "TrackListEventsConnection": {
             "edges": [
-                616
+                618
             ],
             "nodes": [
-                615
+                617
             ],
             "pageInfo": [
                 374
@@ -15621,10 +15625,10 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "tracks": [
-                583
+                585
             ],
             "totalTracks": [
                 4
@@ -15688,7 +15692,7 @@ const types: CompressedTypeMap<number> = {
         },
         "TranscodeLadderPolicy": {
             "ladders": [
-                619
+                621
             ],
             "planDefault": [
                 1
@@ -15768,7 +15772,7 @@ const types: CompressedTypeMap<number> = {
                 82
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -15797,7 +15801,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "retentionUntil": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -15808,7 +15812,7 @@ const types: CompressedTypeMap<number> = {
                 178
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -15857,10 +15861,10 @@ const types: CompressedTypeMap<number> = {
                 224
             ],
             "pullSource": [
-                426
+                428
             ],
             "sourceLocation": [
-                522
+                524
             ],
             "dvrChapterMode": [
                 160
@@ -15880,10 +15884,10 @@ const types: CompressedTypeMap<number> = {
         },
         "UpdateStreamResult": {
             "on_Stream": [
-                541
+                543
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -15920,10 +15924,10 @@ const types: CompressedTypeMap<number> = {
         },
         "UpdateTenantResult": {
             "on_Tenant": [
-                596
+                598
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_AuthError": [
                 33
@@ -15951,10 +15955,10 @@ const types: CompressedTypeMap<number> = {
         },
         "UpdateWebhookEndpointResult": {
             "on_WebhookEndpoint": [
-                690
+                693
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -16032,10 +16036,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "periodStart": [
-                610
+                612
             ],
             "periodEnd": [
-                610
+                612
             ],
             "usageValue": [
                 7
@@ -16081,13 +16085,13 @@ const types: CompressedTypeMap<number> = {
                 7
             ],
             "createdAt": [
-                610
+                612
             ],
             "periodStart": [
-                610
+                612
             ],
             "periodEnd": [
-                610
+                612
             ],
             "granularity": [
                 1
@@ -16101,7 +16105,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                641
+                643
             ],
             "__typename": [
                 1
@@ -16109,10 +16113,10 @@ const types: CompressedTypeMap<number> = {
         },
         "UsageRecordsConnection": {
             "edges": [
-                642
+                644
             ],
             "nodes": [
-                641
+                643
             ],
             "pageInfo": [
                 374
@@ -16138,10 +16142,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "wallets": [
-                680
+                683
             ],
             "__typename": [
                 1
@@ -16167,7 +16171,7 @@ const types: CompressedTypeMap<number> = {
         "ValidationStatus": {},
         "ViewerCountBucket": {
             "timestamp": [
-                610
+                612
             ],
             "viewerCount": [
                 4
@@ -16176,7 +16180,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "__typename": [
                 1
@@ -16187,7 +16191,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                647
+                649
             ],
             "__typename": [
                 1
@@ -16215,19 +16219,48 @@ const types: CompressedTypeMap<number> = {
             "outputs": [
                 235
             ],
+            "formats": [
+                652
+            ],
+            "__typename": [
+                1
+            ]
+        },
+        "ViewerEndpointFormat": {
+            "outputKey": [
+                1
+            ],
+            "protocol": [
+                325
+            ],
+            "format": [
+                1
+            ],
+            "url": [
+                1
+            ],
+            "mimeType": [
+                1
+            ],
+            "transport": [
+                385
+            ],
+            "kind": [
+                384
+            ],
             "__typename": [
                 1
             ]
         },
         "ViewerEndpointResponse": {
             "primary": [
-                649
+                651
             ],
             "fallbacks": [
-                649
+                651
             ],
             "metadata": [
-                389
+                391
             ],
             "__typename": [
                 1
@@ -16238,7 +16271,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "hour": [
-                610
+                612
             ],
             "countryCode": [
                 1
@@ -16258,10 +16291,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ViewerGeoHourlyConnection": {
             "edges": [
-                653
+                656
             ],
             "nodes": [
-                651
+                654
             ],
             "pageInfo": [
                 374
@@ -16278,7 +16311,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                651
+                654
             ],
             "__typename": [
                 1
@@ -16286,13 +16319,13 @@ const types: CompressedTypeMap<number> = {
         },
         "ViewerGeographic": {
             "timestamp": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "nodeId": [
                 1
@@ -16339,7 +16372,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                654
+                657
             ],
             "__typename": [
                 1
@@ -16347,10 +16380,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ViewerGeographicsConnection": {
             "edges": [
-                655
+                658
             ],
             "nodes": [
-                654
+                657
             ],
             "pageInfo": [
                 374
@@ -16367,13 +16400,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "hour": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "countryCode": [
                 1
@@ -16399,10 +16432,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ViewerHoursHourlyConnection": {
             "edges": [
-                659
+                662
             ],
             "nodes": [
-                657
+                660
             ],
             "pageInfo": [
                 374
@@ -16419,7 +16452,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                657
+                660
             ],
             "__typename": [
                 1
@@ -16433,7 +16466,7 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "action": [
                 1
@@ -16498,13 +16531,13 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "timestamp": [
-                610
+                612
             ],
             "streamId": [
                 9
             ],
             "stream": [
-                541
+                543
             ],
             "nodeId": [
                 1
@@ -16513,10 +16546,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "connectedAt": [
-                610
+                612
             ],
             "disconnectedAt": [
-                610
+                612
             ],
             "connector": [
                 1
@@ -16560,7 +16593,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                661
+                664
             ],
             "__typename": [
                 1
@@ -16568,10 +16601,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ViewerSessionsConnection": {
             "edges": [
-                662
+                665
             ],
             "nodes": [
-                661
+                664
             ],
             "pageInfo": [
                 374
@@ -16585,10 +16618,10 @@ const types: CompressedTypeMap<number> = {
         },
         "ViewerTimeSeriesConnection": {
             "edges": [
-                648
+                650
             ],
             "nodes": [
-                647
+                649
             ],
             "pageInfo": [
                 374
@@ -16629,7 +16662,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "status": [
-                666
+                669
             ],
             "processingWaitReason": [
                 1
@@ -16668,31 +16701,31 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "expiresAt": [
-                610
+                612
             ],
             "errorMessage": [
                 1
             ],
             "playbackPolicy": [
-                390
+                392
             ],
             "thumbnailAssets": [
-                609
+                611
             ],
             "effectiveRetention": [
                 178
             ],
             "storageCost": [
-                532
+                534
             ],
             "originalFile": [
-                668
+                671
             ],
             "__typename": [
                 1
@@ -16704,7 +16737,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "expiresAt": [
-                610
+                612
             ],
             "sizeBytes": [
                 7
@@ -16735,7 +16768,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "points": [
-                673
+                676
             ],
             "__typename": [
                 1
@@ -16752,7 +16785,7 @@ const types: CompressedTypeMap<number> = {
                 4
             ],
             "lastSeen": [
-                610
+                612
             ],
             "title": [
                 1
@@ -16766,10 +16799,10 @@ const types: CompressedTypeMap<number> = {
         },
         "VodRetentionAssetConnection": {
             "edges": [
-                672
+                675
             ],
             "nodes": [
-                670
+                673
             ],
             "pageInfo": [
                 374
@@ -16786,7 +16819,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                670
+                673
             ],
             "__typename": [
                 1
@@ -16845,10 +16878,10 @@ const types: CompressedTypeMap<number> = {
                 7
             ],
             "parts": [
-                675
+                678
             ],
             "expiresAt": [
-                610
+                612
             ],
             "keepOriginal": [
                 2
@@ -16862,16 +16895,16 @@ const types: CompressedTypeMap<number> = {
                 9
             ],
             "state": [
-                666
+                669
             ],
             "expiresAt": [
-                610
+                612
             ],
             "retentionUntil": [
-                610
+                612
             ],
             "uploadedParts": [
-                679
+                682
             ],
             "missingParts": [
                 4
@@ -16891,10 +16924,10 @@ const types: CompressedTypeMap<number> = {
         },
         "VodUploadStatusResult": {
             "on_VodUploadStatus": [
-                677
+                680
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_NotFoundError": [
                 364
@@ -16931,10 +16964,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "createdAt": [
-                610
+                612
             ],
             "lastAuthAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -16959,10 +16992,10 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "user": [
-                644
+                646
             ],
             "expiresAt": [
-                610
+                612
             ],
             "isNewAccount": [
                 2
@@ -16973,10 +17006,10 @@ const types: CompressedTypeMap<number> = {
         },
         "WalletLoginResult": {
             "on_WalletLoginPayload": [
-                682
+                685
             ],
             "on_ValidationError": [
-                645
+                647
             ],
             "on_Error": [
                 181
@@ -16987,10 +17020,10 @@ const types: CompressedTypeMap<number> = {
         },
         "WebhookDeliveriesConnection": {
             "edges": [
-                687
+                690
             ],
             "nodes": [
-                685
+                688
             ],
             "pageInfo": [
                 374
@@ -17016,16 +17049,16 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "kind": [
-                688
+                691
             ],
             "status": [
-                689
+                692
             ],
             "attempts": [
                 4
             ],
             "nextAttemptAt": [
-                610
+                612
             ],
             "lastStatusCode": [
                 4
@@ -17034,22 +17067,22 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "deliveredAt": [
-                610
+                612
             ],
             "replayCount": [
                 4
             ],
             "lastReplayedAt": [
-                610
+                612
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "attemptHistory": [
-                686
+                689
             ],
             "__typename": [
                 1
@@ -17075,7 +17108,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "attemptedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -17086,7 +17119,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                685
+                688
             ],
             "__typename": [
                 1
@@ -17111,34 +17144,34 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "status": [
-                695
+                698
             ],
             "disabledReason": [
-                691
+                694
             ],
             "disabledAt": [
-                610
+                612
             ],
             "consecutiveFailures": [
                 4
             ],
             "failingSince": [
-                610
+                612
             ],
             "lastSuccessAt": [
-                610
+                612
             ],
             "lastFailureAt": [
-                610
+                612
             ],
             "previousSecretExpiresAt": [
-                610
+                612
             ],
             "createdAt": [
-                610
+                612
             ],
             "updatedAt": [
-                610
+                612
             ],
             "__typename": [
                 1
@@ -17150,7 +17183,7 @@ const types: CompressedTypeMap<number> = {
                 1
             ],
             "node": [
-                690
+                693
             ],
             "__typename": [
                 1
@@ -17158,7 +17191,7 @@ const types: CompressedTypeMap<number> = {
         },
         "WebhookEndpointResult": {
             "on_WebhookEndpoint": [
-                690
+                693
             ],
             "on_NotFoundError": [
                 364
@@ -17175,7 +17208,7 @@ const types: CompressedTypeMap<number> = {
         },
         "WebhookEndpointSecret": {
             "endpoint": [
-                690
+                693
             ],
             "secret": [
                 1
@@ -17187,10 +17220,10 @@ const types: CompressedTypeMap<number> = {
         "WebhookEndpointStatus": {},
         "WebhookEndpointsConnection": {
             "edges": [
-                692
+                695
             ],
             "nodes": [
-                690
+                693
             ],
             "pageInfo": [
                 374
@@ -17215,10 +17248,10 @@ const types: CompressedTypeMap<number> = {
         },
         "WebhookTestResult": {
             "delivery": [
-                685
+                688
             ],
             "attempt": [
-                686
+                689
             ],
             "__typename": [
                 1

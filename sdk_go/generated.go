@@ -83886,35 +83886,87 @@ var AllMediaRetentionTarget = []MediaRetentionTarget{
 }
 
 // Playback format required when selecting and preparing a viewer destination.
+// Each value names one format of the platform's format registry; `ViewerEndpoint.formats`
+// lists the value for every output an endpoint serves.
 type MediaViewerProtocol string
 
 const (
-	MediaViewerProtocolWebvtt          MediaViewerProtocol = "WEBVTT"
-	MediaViewerProtocolWebrtc          MediaViewerProtocol = "WEBRTC"
-	MediaViewerProtocolWhep            MediaViewerProtocol = "WHEP"
-	MediaViewerProtocolHls             MediaViewerProtocol = "HLS"
-	MediaViewerProtocolDash            MediaViewerProtocol = "DASH"
-	MediaViewerProtocolHlsCmaf         MediaViewerProtocol = "HLS_CMAF"
-	MediaViewerProtocolMews            MediaViewerProtocol = "MEWS"
-	MediaViewerProtocolMewsWebm        MediaViewerProtocol = "MEWS_WEBM"
-	MediaViewerProtocolMp4             MediaViewerProtocol = "MP4"
-	MediaViewerProtocolWebm            MediaViewerProtocol = "WEBM"
-	MediaViewerProtocolMkv             MediaViewerProtocol = "MKV"
-	MediaViewerProtocolTs              MediaViewerProtocol = "TS"
-	MediaViewerProtocolAac             MediaViewerProtocol = "AAC"
-	MediaViewerProtocolH264            MediaViewerProtocol = "H264"
-	MediaViewerProtocolH264Ws          MediaViewerProtocol = "H264_WS"
-	MediaViewerProtocolRawWs           MediaViewerProtocol = "RAW_WS"
-	MediaViewerProtocolJsonWs          MediaViewerProtocol = "JSON_WS"
-	MediaViewerProtocolFlv             MediaViewerProtocol = "FLV"
-	MediaViewerProtocolHds             MediaViewerProtocol = "HDS"
+	// WebVTT subtitles (`.webvtt`).
+	MediaViewerProtocolWebvtt MediaViewerProtocol = "WEBVTT"
+	// MistServer WebRTC with WebSocket signalling.
+	MediaViewerProtocolWebrtc MediaViewerProtocol = "WEBRTC"
+	// WebRTC with WHEP signalling.
+	MediaViewerProtocolWhep MediaViewerProtocol = "WHEP"
+	// HLS with MPEG-TS segments.
+	MediaViewerProtocolHls MediaViewerProtocol = "HLS"
+	// MPEG-DASH.
+	MediaViewerProtocolDash MediaViewerProtocol = "DASH"
+	// Low-latency HLS with CMAF segments. Same format as `LLHLS`.
+	MediaViewerProtocolHlsCmaf MediaViewerProtocol = "HLS_CMAF"
+	// Low-latency HLS with CMAF segments.
+	MediaViewerProtocolLlhls MediaViewerProtocol = "LLHLS"
+	// MP4 over WebSocket.
+	MediaViewerProtocolMews MediaViewerProtocol = "MEWS"
+	// Never served: MistServer's WebM output has no WebSocket mode. A request for it is refused.
+	MediaViewerProtocolMewsWebm MediaViewerProtocol = "MEWS_WEBM"
+	// Progressive MP4 (`.mp4`).
+	MediaViewerProtocolMp4 MediaViewerProtocol = "MP4"
+	// Progressive fragmented MP4 (`.fmp4`).
+	MediaViewerProtocolFmp4 MediaViewerProtocol = "FMP4"
+	// Progressive 3GPP (`.3gp`).
+	MediaViewerProtocolThreegp MediaViewerProtocol = "THREEGP"
+	// Progressive WebM (`.webm`).
+	MediaViewerProtocolWebm MediaViewerProtocol = "WEBM"
+	// Progressive Matroska (`.mkv`).
+	MediaViewerProtocolMkv MediaViewerProtocol = "MKV"
+	// Progressive MPEG-TS (`.ts`).
+	MediaViewerProtocolTs MediaViewerProtocol = "TS"
+	// Progressive AAC audio (`.aac`).
+	MediaViewerProtocolAac MediaViewerProtocol = "AAC"
+	// Progressive MP3 audio (`.mp3`).
+	MediaViewerProtocolMp3 MediaViewerProtocol = "MP3"
+	// Progressive FLAC audio (`.flac`).
+	MediaViewerProtocolFlac MediaViewerProtocol = "FLAC"
+	// Progressive WAV audio (`.wav`).
+	MediaViewerProtocolWav MediaViewerProtocol = "WAV"
+	// Progressive Ogg (`.ogg`), for stored content only.
+	MediaViewerProtocolOgg MediaViewerProtocol = "OGG"
+	// Raw H.264 Annex B (`.h264`).
+	MediaViewerProtocolH264 MediaViewerProtocol = "H264"
+	// Raw H.264 Annex B over WebSocket.
+	MediaViewerProtocolH264Ws MediaViewerProtocol = "H264_WS"
+	// Raw frames over WebSocket (`.raw`).
+	MediaViewerProtocolRawWs MediaViewerProtocol = "RAW_WS"
+	// Track metadata as JSON (`.json`).
+	MediaViewerProtocolJson MediaViewerProtocol = "JSON"
+	// Track metadata as JSON over WebSocket.
+	MediaViewerProtocolJsonWs MediaViewerProtocol = "JSON_WS"
+	// Flash Video (`.flv`).
+	MediaViewerProtocolFlv MediaViewerProtocol = "FLV"
+	// Adobe HTTP Dynamic Streaming.
+	MediaViewerProtocolHds MediaViewerProtocol = "HDS"
+	// Microsoft Smooth Streaming. Same format as `MSS`.
 	MediaViewerProtocolSmoothstreaming MediaViewerProtocol = "SMOOTHSTREAMING"
-	MediaViewerProtocolSdp             MediaViewerProtocol = "SDP"
-	MediaViewerProtocolMistHtml        MediaViewerProtocol = "MIST_HTML"
-	MediaViewerProtocolRtmp            MediaViewerProtocol = "RTMP"
-	MediaViewerProtocolRtsp            MediaViewerProtocol = "RTSP"
-	MediaViewerProtocolSrt             MediaViewerProtocol = "SRT"
-	MediaViewerProtocolDtsc            MediaViewerProtocol = "DTSC"
+	// Microsoft Smooth Streaming.
+	MediaViewerProtocolMss MediaViewerProtocol = "MSS"
+	// Session description for RTP (`.sdp`).
+	MediaViewerProtocolSdp MediaViewerProtocol = "SDP"
+	// Still JPEG image (`.jpg`).
+	MediaViewerProtocolJpg MediaViewerProtocol = "JPG"
+	// Motion JPEG (`.mjpg`).
+	MediaViewerProtocolMjpg MediaViewerProtocol = "MJPG"
+	// SubRip subtitles (`.srt`).
+	MediaViewerProtocolSrtSubtitle MediaViewerProtocol = "SRT_SUBTITLE"
+	// MistServer's HTML player page.
+	MediaViewerProtocolMistHtml MediaViewerProtocol = "MIST_HTML"
+	// RTMP pull.
+	MediaViewerProtocolRtmp MediaViewerProtocol = "RTMP"
+	// RTSP pull.
+	MediaViewerProtocolRtsp MediaViewerProtocol = "RTSP"
+	// SRT pull (`srt://`). SubRip subtitles are `SRT_SUBTITLE`.
+	MediaViewerProtocolSrt MediaViewerProtocol = "SRT"
+	// DTSC, MistServer's native protocol.
+	MediaViewerProtocolDtsc MediaViewerProtocol = "DTSC"
 )
 
 var AllMediaViewerProtocol = []MediaViewerProtocol{
@@ -83924,21 +83976,33 @@ var AllMediaViewerProtocol = []MediaViewerProtocol{
 	MediaViewerProtocolHls,
 	MediaViewerProtocolDash,
 	MediaViewerProtocolHlsCmaf,
+	MediaViewerProtocolLlhls,
 	MediaViewerProtocolMews,
 	MediaViewerProtocolMewsWebm,
 	MediaViewerProtocolMp4,
+	MediaViewerProtocolFmp4,
+	MediaViewerProtocolThreegp,
 	MediaViewerProtocolWebm,
 	MediaViewerProtocolMkv,
 	MediaViewerProtocolTs,
 	MediaViewerProtocolAac,
+	MediaViewerProtocolMp3,
+	MediaViewerProtocolFlac,
+	MediaViewerProtocolWav,
+	MediaViewerProtocolOgg,
 	MediaViewerProtocolH264,
 	MediaViewerProtocolH264Ws,
 	MediaViewerProtocolRawWs,
+	MediaViewerProtocolJson,
 	MediaViewerProtocolJsonWs,
 	MediaViewerProtocolFlv,
 	MediaViewerProtocolHds,
 	MediaViewerProtocolSmoothstreaming,
+	MediaViewerProtocolMss,
 	MediaViewerProtocolSdp,
+	MediaViewerProtocolJpg,
+	MediaViewerProtocolMjpg,
+	MediaViewerProtocolSrtSubtitle,
 	MediaViewerProtocolMistHtml,
 	MediaViewerProtocolRtmp,
 	MediaViewerProtocolRtsp,

@@ -4081,6 +4081,22 @@ type ViewerCountBucketEdge struct {
 	Node   *periscopepb.ViewerCountBucket `json:"node"`
 }
 
+// One playback format a viewer endpoint serves, described by the platform's format registry.
+type ViewerEndpointFormat struct {
+	// Key of this format in the endpoint's `outputs`.
+	OutputKey string `json:"outputKey"`
+	// The `resolveViewerEndpoint(protocol:)` value that requires this format.
+	Protocol MediaViewerProtocol `json:"protocol"`
+	// Canonical format id, for example `mkv`, `llhls` or `srt_pull`.
+	Format string `json:"format"`
+	// Complete URL of this format on the endpoint's node.
+	URL string `json:"url"`
+	// Public media type of the format's HTTP body; null for formats without one, such as WebSocket WebRTC and direct protocols.
+	MimeType  *string                 `json:"mimeType,omitempty"`
+	Transport PlaybackFormatTransport `json:"transport"`
+	Kind      PlaybackFormatKind      `json:"kind"`
+}
+
 type ViewerGeoHourlyConnection struct {
 	Edges      []*ViewerGeoHourlyEdge         `json:"edges"`
 	Nodes      []*periscopepb.ViewerGeoHourly `json:"nodes"`
@@ -6398,35 +6414,87 @@ func (e MediaPlacementWarningSeverity) MarshalJSON() ([]byte, error) {
 }
 
 // Playback format required when selecting and preparing a viewer destination.
+// Each value names one format of the platform's format registry; `ViewerEndpoint.formats`
+// lists the value for every output an endpoint serves.
 type MediaViewerProtocol string
 
 const (
-	MediaViewerProtocolWebvtt          MediaViewerProtocol = "WEBVTT"
-	MediaViewerProtocolWebrtc          MediaViewerProtocol = "WEBRTC"
-	MediaViewerProtocolWhep            MediaViewerProtocol = "WHEP"
-	MediaViewerProtocolHls             MediaViewerProtocol = "HLS"
-	MediaViewerProtocolDash            MediaViewerProtocol = "DASH"
-	MediaViewerProtocolHlsCmaf         MediaViewerProtocol = "HLS_CMAF"
-	MediaViewerProtocolMews            MediaViewerProtocol = "MEWS"
-	MediaViewerProtocolMewsWebm        MediaViewerProtocol = "MEWS_WEBM"
-	MediaViewerProtocolMp4             MediaViewerProtocol = "MP4"
-	MediaViewerProtocolWebm            MediaViewerProtocol = "WEBM"
-	MediaViewerProtocolMkv             MediaViewerProtocol = "MKV"
-	MediaViewerProtocolTs              MediaViewerProtocol = "TS"
-	MediaViewerProtocolAac             MediaViewerProtocol = "AAC"
-	MediaViewerProtocolH264            MediaViewerProtocol = "H264"
-	MediaViewerProtocolH264Ws          MediaViewerProtocol = "H264_WS"
-	MediaViewerProtocolRawWs           MediaViewerProtocol = "RAW_WS"
-	MediaViewerProtocolJSONWs          MediaViewerProtocol = "JSON_WS"
-	MediaViewerProtocolFlv             MediaViewerProtocol = "FLV"
-	MediaViewerProtocolHds             MediaViewerProtocol = "HDS"
+	// WebVTT subtitles (`.webvtt`).
+	MediaViewerProtocolWebvtt MediaViewerProtocol = "WEBVTT"
+	// MistServer WebRTC with WebSocket signalling.
+	MediaViewerProtocolWebrtc MediaViewerProtocol = "WEBRTC"
+	// WebRTC with WHEP signalling.
+	MediaViewerProtocolWhep MediaViewerProtocol = "WHEP"
+	// HLS with MPEG-TS segments.
+	MediaViewerProtocolHls MediaViewerProtocol = "HLS"
+	// MPEG-DASH.
+	MediaViewerProtocolDash MediaViewerProtocol = "DASH"
+	// Low-latency HLS with CMAF segments. Same format as `LLHLS`.
+	MediaViewerProtocolHlsCmaf MediaViewerProtocol = "HLS_CMAF"
+	// Low-latency HLS with CMAF segments.
+	MediaViewerProtocolLlhls MediaViewerProtocol = "LLHLS"
+	// MP4 over WebSocket.
+	MediaViewerProtocolMews MediaViewerProtocol = "MEWS"
+	// Never served: MistServer's WebM output has no WebSocket mode. A request for it is refused.
+	MediaViewerProtocolMewsWebm MediaViewerProtocol = "MEWS_WEBM"
+	// Progressive MP4 (`.mp4`).
+	MediaViewerProtocolMp4 MediaViewerProtocol = "MP4"
+	// Progressive fragmented MP4 (`.fmp4`).
+	MediaViewerProtocolFmp4 MediaViewerProtocol = "FMP4"
+	// Progressive 3GPP (`.3gp`).
+	MediaViewerProtocolThreegp MediaViewerProtocol = "THREEGP"
+	// Progressive WebM (`.webm`).
+	MediaViewerProtocolWebm MediaViewerProtocol = "WEBM"
+	// Progressive Matroska (`.mkv`).
+	MediaViewerProtocolMkv MediaViewerProtocol = "MKV"
+	// Progressive MPEG-TS (`.ts`).
+	MediaViewerProtocolTs MediaViewerProtocol = "TS"
+	// Progressive AAC audio (`.aac`).
+	MediaViewerProtocolAac MediaViewerProtocol = "AAC"
+	// Progressive MP3 audio (`.mp3`).
+	MediaViewerProtocolMp3 MediaViewerProtocol = "MP3"
+	// Progressive FLAC audio (`.flac`).
+	MediaViewerProtocolFlac MediaViewerProtocol = "FLAC"
+	// Progressive WAV audio (`.wav`).
+	MediaViewerProtocolWav MediaViewerProtocol = "WAV"
+	// Progressive Ogg (`.ogg`), for stored content only.
+	MediaViewerProtocolOgg MediaViewerProtocol = "OGG"
+	// Raw H.264 Annex B (`.h264`).
+	MediaViewerProtocolH264 MediaViewerProtocol = "H264"
+	// Raw H.264 Annex B over WebSocket.
+	MediaViewerProtocolH264Ws MediaViewerProtocol = "H264_WS"
+	// Raw frames over WebSocket (`.raw`).
+	MediaViewerProtocolRawWs MediaViewerProtocol = "RAW_WS"
+	// Track metadata as JSON (`.json`).
+	MediaViewerProtocolJSON MediaViewerProtocol = "JSON"
+	// Track metadata as JSON over WebSocket.
+	MediaViewerProtocolJSONWs MediaViewerProtocol = "JSON_WS"
+	// Flash Video (`.flv`).
+	MediaViewerProtocolFlv MediaViewerProtocol = "FLV"
+	// Adobe HTTP Dynamic Streaming.
+	MediaViewerProtocolHds MediaViewerProtocol = "HDS"
+	// Microsoft Smooth Streaming. Same format as `MSS`.
 	MediaViewerProtocolSmoothstreaming MediaViewerProtocol = "SMOOTHSTREAMING"
-	MediaViewerProtocolSdp             MediaViewerProtocol = "SDP"
-	MediaViewerProtocolMistHTML        MediaViewerProtocol = "MIST_HTML"
-	MediaViewerProtocolRtmp            MediaViewerProtocol = "RTMP"
-	MediaViewerProtocolRtsp            MediaViewerProtocol = "RTSP"
-	MediaViewerProtocolSrt             MediaViewerProtocol = "SRT"
-	MediaViewerProtocolDtsc            MediaViewerProtocol = "DTSC"
+	// Microsoft Smooth Streaming.
+	MediaViewerProtocolMss MediaViewerProtocol = "MSS"
+	// Session description for RTP (`.sdp`).
+	MediaViewerProtocolSdp MediaViewerProtocol = "SDP"
+	// Still JPEG image (`.jpg`).
+	MediaViewerProtocolJpg MediaViewerProtocol = "JPG"
+	// Motion JPEG (`.mjpg`).
+	MediaViewerProtocolMjpg MediaViewerProtocol = "MJPG"
+	// SubRip subtitles (`.srt`).
+	MediaViewerProtocolSrtSubtitle MediaViewerProtocol = "SRT_SUBTITLE"
+	// MistServer's HTML player page.
+	MediaViewerProtocolMistHTML MediaViewerProtocol = "MIST_HTML"
+	// RTMP pull.
+	MediaViewerProtocolRtmp MediaViewerProtocol = "RTMP"
+	// RTSP pull.
+	MediaViewerProtocolRtsp MediaViewerProtocol = "RTSP"
+	// SRT pull (`srt://`). SubRip subtitles are `SRT_SUBTITLE`.
+	MediaViewerProtocolSrt MediaViewerProtocol = "SRT"
+	// DTSC, MistServer's native protocol.
+	MediaViewerProtocolDtsc MediaViewerProtocol = "DTSC"
 )
 
 var AllMediaViewerProtocol = []MediaViewerProtocol{
@@ -6436,21 +6504,33 @@ var AllMediaViewerProtocol = []MediaViewerProtocol{
 	MediaViewerProtocolHls,
 	MediaViewerProtocolDash,
 	MediaViewerProtocolHlsCmaf,
+	MediaViewerProtocolLlhls,
 	MediaViewerProtocolMews,
 	MediaViewerProtocolMewsWebm,
 	MediaViewerProtocolMp4,
+	MediaViewerProtocolFmp4,
+	MediaViewerProtocolThreegp,
 	MediaViewerProtocolWebm,
 	MediaViewerProtocolMkv,
 	MediaViewerProtocolTs,
 	MediaViewerProtocolAac,
+	MediaViewerProtocolMp3,
+	MediaViewerProtocolFlac,
+	MediaViewerProtocolWav,
+	MediaViewerProtocolOgg,
 	MediaViewerProtocolH264,
 	MediaViewerProtocolH264Ws,
 	MediaViewerProtocolRawWs,
+	MediaViewerProtocolJSON,
 	MediaViewerProtocolJSONWs,
 	MediaViewerProtocolFlv,
 	MediaViewerProtocolHds,
 	MediaViewerProtocolSmoothstreaming,
+	MediaViewerProtocolMss,
 	MediaViewerProtocolSdp,
+	MediaViewerProtocolJpg,
+	MediaViewerProtocolMjpg,
+	MediaViewerProtocolSrtSubtitle,
 	MediaViewerProtocolMistHTML,
 	MediaViewerProtocolRtmp,
 	MediaViewerProtocolRtsp,
@@ -6460,7 +6540,7 @@ var AllMediaViewerProtocol = []MediaViewerProtocol{
 
 func (e MediaViewerProtocol) IsValid() bool {
 	switch e {
-	case MediaViewerProtocolWebvtt, MediaViewerProtocolWebrtc, MediaViewerProtocolWhep, MediaViewerProtocolHls, MediaViewerProtocolDash, MediaViewerProtocolHlsCmaf, MediaViewerProtocolMews, MediaViewerProtocolMewsWebm, MediaViewerProtocolMp4, MediaViewerProtocolWebm, MediaViewerProtocolMkv, MediaViewerProtocolTs, MediaViewerProtocolAac, MediaViewerProtocolH264, MediaViewerProtocolH264Ws, MediaViewerProtocolRawWs, MediaViewerProtocolJSONWs, MediaViewerProtocolFlv, MediaViewerProtocolHds, MediaViewerProtocolSmoothstreaming, MediaViewerProtocolSdp, MediaViewerProtocolMistHTML, MediaViewerProtocolRtmp, MediaViewerProtocolRtsp, MediaViewerProtocolSrt, MediaViewerProtocolDtsc:
+	case MediaViewerProtocolWebvtt, MediaViewerProtocolWebrtc, MediaViewerProtocolWhep, MediaViewerProtocolHls, MediaViewerProtocolDash, MediaViewerProtocolHlsCmaf, MediaViewerProtocolLlhls, MediaViewerProtocolMews, MediaViewerProtocolMewsWebm, MediaViewerProtocolMp4, MediaViewerProtocolFmp4, MediaViewerProtocolThreegp, MediaViewerProtocolWebm, MediaViewerProtocolMkv, MediaViewerProtocolTs, MediaViewerProtocolAac, MediaViewerProtocolMp3, MediaViewerProtocolFlac, MediaViewerProtocolWav, MediaViewerProtocolOgg, MediaViewerProtocolH264, MediaViewerProtocolH264Ws, MediaViewerProtocolRawWs, MediaViewerProtocolJSON, MediaViewerProtocolJSONWs, MediaViewerProtocolFlv, MediaViewerProtocolHds, MediaViewerProtocolSmoothstreaming, MediaViewerProtocolMss, MediaViewerProtocolSdp, MediaViewerProtocolJpg, MediaViewerProtocolMjpg, MediaViewerProtocolSrtSubtitle, MediaViewerProtocolMistHTML, MediaViewerProtocolRtmp, MediaViewerProtocolRtsp, MediaViewerProtocolSrt, MediaViewerProtocolDtsc:
 		return true
 	}
 	return false
@@ -6858,6 +6938,137 @@ func (e *PendingTierState) UnmarshalJSON(b []byte) error {
 }
 
 func (e PendingTierState) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// What a playback format carries.
+type PlaybackFormatKind string
+
+const (
+	// Audio and/or video.
+	PlaybackFormatKindMedia PlaybackFormatKind = "MEDIA"
+	// Subtitle cues.
+	PlaybackFormatKindSubtitle PlaybackFormatKind = "SUBTITLE"
+	// Track metadata.
+	PlaybackFormatKindMetadata PlaybackFormatKind = "METADATA"
+	// Still or motion JPEG images.
+	PlaybackFormatKindImage PlaybackFormatKind = "IMAGE"
+	// MistServer's HTML player page.
+	PlaybackFormatKindPage PlaybackFormatKind = "PAGE"
+)
+
+var AllPlaybackFormatKind = []PlaybackFormatKind{
+	PlaybackFormatKindMedia,
+	PlaybackFormatKindSubtitle,
+	PlaybackFormatKindMetadata,
+	PlaybackFormatKindImage,
+	PlaybackFormatKindPage,
+}
+
+func (e PlaybackFormatKind) IsValid() bool {
+	switch e {
+	case PlaybackFormatKindMedia, PlaybackFormatKindSubtitle, PlaybackFormatKindMetadata, PlaybackFormatKindImage, PlaybackFormatKindPage:
+		return true
+	}
+	return false
+}
+
+func (e PlaybackFormatKind) String() string {
+	return string(e)
+}
+
+func (e *PlaybackFormatKind) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = PlaybackFormatKind(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid PlaybackFormatKind", str)
+	}
+	return nil
+}
+
+func (e PlaybackFormatKind) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *PlaybackFormatKind) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e PlaybackFormatKind) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// How a playback format's media reaches the viewer.
+type PlaybackFormatTransport string
+
+const (
+	// An HTTP response body or HTTP-fetched manifest.
+	PlaybackFormatTransportHTTP PlaybackFormatTransport = "HTTP"
+	// Media framed over a WebSocket.
+	PlaybackFormatTransportWebsocket PlaybackFormatTransport = "WEBSOCKET"
+	// WebRTC, signalled over WHEP or MistServer's WebSocket.
+	PlaybackFormatTransportWebrtc PlaybackFormatTransport = "WEBRTC"
+	// A non-HTTP protocol on its own port: RTMP, RTSP, SRT or DTSC.
+	PlaybackFormatTransportDirect PlaybackFormatTransport = "DIRECT"
+)
+
+var AllPlaybackFormatTransport = []PlaybackFormatTransport{
+	PlaybackFormatTransportHTTP,
+	PlaybackFormatTransportWebsocket,
+	PlaybackFormatTransportWebrtc,
+	PlaybackFormatTransportDirect,
+}
+
+func (e PlaybackFormatTransport) IsValid() bool {
+	switch e {
+	case PlaybackFormatTransportHTTP, PlaybackFormatTransportWebsocket, PlaybackFormatTransportWebrtc, PlaybackFormatTransportDirect:
+		return true
+	}
+	return false
+}
+
+func (e PlaybackFormatTransport) String() string {
+	return string(e)
+}
+
+func (e *PlaybackFormatTransport) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = PlaybackFormatTransport(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid PlaybackFormatTransport", str)
+	}
+	return nil
+}
+
+func (e PlaybackFormatTransport) MarshalGQL(w io.Writer) {
+	fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *PlaybackFormatTransport) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e PlaybackFormatTransport) MarshalJSON() ([]byte, error) {
 	var buf bytes.Buffer
 	e.MarshalGQL(&buf)
 	return buf.Bytes(), nil

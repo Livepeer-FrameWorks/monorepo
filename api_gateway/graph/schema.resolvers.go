@@ -6580,6 +6580,11 @@ func (r *viewerEndpointResolver) Outputs(ctx context.Context, obj *sharedpb.View
 	return outputs, nil
 }
 
+// Formats is the resolver for the formats field.
+func (r *viewerEndpointResolver) Formats(ctx context.Context, obj *sharedpb.ViewerEndpoint) ([]*model.ViewerEndpointFormat, error) {
+	return resolvers.ViewerEndpointFormats(obj), nil
+}
+
 // ID is the resolver for the id field.
 func (r *viewerGeoHourlyResolver) ID(ctx context.Context, obj *periscopepb.ViewerGeoHourly) (string, error) {
 	hourPart := encodeProtoTimestampPart(obj.Hour)

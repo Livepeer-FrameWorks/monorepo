@@ -781,33 +781,87 @@ export type MediaRetentionTarget =
   | 'VOD'
   | '%future added value';
 
-/** Playback format required when selecting and preparing a viewer destination. */
+/**
+ * Playback format required when selecting and preparing a viewer destination.
+ * Each value names one format of the platform's format registry; `ViewerEndpoint.formats`
+ * lists the value for every output an endpoint serves.
+ */
 export type MediaViewerProtocol =
+  /** Progressive AAC audio (`.aac`). */
   | 'AAC'
+  /** MPEG-DASH. */
   | 'DASH'
+  /** DTSC, MistServer's native protocol. */
   | 'DTSC'
+  /** Progressive FLAC audio (`.flac`). */
+  | 'FLAC'
+  /** Flash Video (`.flv`). */
   | 'FLV'
+  /** Progressive fragmented MP4 (`.fmp4`). */
+  | 'FMP4'
+  /** Raw H.264 Annex B (`.h264`). */
   | 'H264'
+  /** Raw H.264 Annex B over WebSocket. */
   | 'H264_WS'
+  /** Adobe HTTP Dynamic Streaming. */
   | 'HDS'
+  /** HLS with MPEG-TS segments. */
   | 'HLS'
+  /** Low-latency HLS with CMAF segments. Same format as `LLHLS`. */
   | 'HLS_CMAF'
+  /** Still JPEG image (`.jpg`). */
+  | 'JPG'
+  /** Track metadata as JSON (`.json`). */
+  | 'JSON'
+  /** Track metadata as JSON over WebSocket. */
   | 'JSON_WS'
+  /** Low-latency HLS with CMAF segments. */
+  | 'LLHLS'
+  /** MP4 over WebSocket. */
   | 'MEWS'
+  /** Never served: MistServer's WebM output has no WebSocket mode. A request for it is refused. */
   | 'MEWS_WEBM'
+  /** MistServer's HTML player page. */
   | 'MIST_HTML'
+  /** Motion JPEG (`.mjpg`). */
+  | 'MJPG'
+  /** Progressive Matroska (`.mkv`). */
   | 'MKV'
+  /** Progressive MP3 audio (`.mp3`). */
+  | 'MP3'
+  /** Progressive MP4 (`.mp4`). */
   | 'MP4'
+  /** Microsoft Smooth Streaming. */
+  | 'MSS'
+  /** Progressive Ogg (`.ogg`), for stored content only. */
+  | 'OGG'
+  /** Raw frames over WebSocket (`.raw`). */
   | 'RAW_WS'
+  /** RTMP pull. */
   | 'RTMP'
+  /** RTSP pull. */
   | 'RTSP'
+  /** Session description for RTP (`.sdp`). */
   | 'SDP'
+  /** Microsoft Smooth Streaming. Same format as `MSS`. */
   | 'SMOOTHSTREAMING'
+  /** SRT pull (`srt://`). SubRip subtitles are `SRT_SUBTITLE`. */
   | 'SRT'
+  /** SubRip subtitles (`.srt`). */
+  | 'SRT_SUBTITLE'
+  /** Progressive 3GPP (`.3gp`). */
+  | 'THREEGP'
+  /** Progressive MPEG-TS (`.ts`). */
   | 'TS'
+  /** Progressive WAV audio (`.wav`). */
+  | 'WAV'
+  /** Progressive WebM (`.webm`). */
   | 'WEBM'
+  /** MistServer WebRTC with WebSocket signalling. */
   | 'WEBRTC'
+  /** WebVTT subtitles (`.webvtt`). */
   | 'WEBVTT'
+  /** WebRTC with WHEP signalling. */
   | 'WHEP'
   | '%future added value';
 

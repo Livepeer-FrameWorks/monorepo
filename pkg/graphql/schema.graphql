@@ -8594,34 +8594,130 @@ type IngestEndpointResponse {
   metadata: IngestMetadata
 }
 
-"Playback format required when selecting and preparing a viewer destination."
+"""
+Playback format required when selecting and preparing a viewer destination.
+Each value names one format of the platform's format registry; `ViewerEndpoint.formats`
+lists the value for every output an endpoint serves.
+"""
 enum MediaViewerProtocol {
+  "WebVTT subtitles (`.webvtt`)."
   WEBVTT
+  "MistServer WebRTC with WebSocket signalling."
   WEBRTC
+  "WebRTC with WHEP signalling."
   WHEP
+  "HLS with MPEG-TS segments."
   HLS
+  "MPEG-DASH."
   DASH
+  "Low-latency HLS with CMAF segments. Same format as `LLHLS`."
   HLS_CMAF
+  "Low-latency HLS with CMAF segments."
+  LLHLS
+  "MP4 over WebSocket."
   MEWS
-  MEWS_WEBM
+  "Never served: MistServer's WebM output has no WebSocket mode. A request for it is refused."
+  MEWS_WEBM @deprecated(reason: "No edge serves WebM over WebSocket; request MEWS or WEBM.")
+  "Progressive MP4 (`.mp4`)."
   MP4
+  "Progressive fragmented MP4 (`.fmp4`)."
+  FMP4
+  "Progressive 3GPP (`.3gp`)."
+  THREEGP
+  "Progressive WebM (`.webm`)."
   WEBM
+  "Progressive Matroska (`.mkv`)."
   MKV
+  "Progressive MPEG-TS (`.ts`)."
   TS
+  "Progressive AAC audio (`.aac`)."
   AAC
+  "Progressive MP3 audio (`.mp3`)."
+  MP3
+  "Progressive FLAC audio (`.flac`)."
+  FLAC
+  "Progressive WAV audio (`.wav`)."
+  WAV
+  "Progressive Ogg (`.ogg`), for stored content only."
+  OGG
+  "Raw H.264 Annex B (`.h264`)."
   H264
+  "Raw H.264 Annex B over WebSocket."
   H264_WS
+  "Raw frames over WebSocket (`.raw`)."
   RAW_WS
+  "Track metadata as JSON (`.json`)."
+  JSON
+  "Track metadata as JSON over WebSocket."
   JSON_WS
+  "Flash Video (`.flv`)."
   FLV
+  "Adobe HTTP Dynamic Streaming."
   HDS
+  "Microsoft Smooth Streaming. Same format as `MSS`."
   SMOOTHSTREAMING
+  "Microsoft Smooth Streaming."
+  MSS
+  "Session description for RTP (`.sdp`)."
   SDP
+  "Still JPEG image (`.jpg`)."
+  JPG
+  "Motion JPEG (`.mjpg`)."
+  MJPG
+  "SubRip subtitles (`.srt`)."
+  SRT_SUBTITLE
+  "MistServer's HTML player page."
   MIST_HTML
+  "RTMP pull."
   RTMP
+  "RTSP pull."
   RTSP
+  "SRT pull (`srt://`). SubRip subtitles are `SRT_SUBTITLE`."
   SRT
+  "DTSC, MistServer's native protocol."
   DTSC
+}
+
+"How a playback format's media reaches the viewer."
+enum PlaybackFormatTransport {
+  "An HTTP response body or HTTP-fetched manifest."
+  HTTP
+  "Media framed over a WebSocket."
+  WEBSOCKET
+  "WebRTC, signalled over WHEP or MistServer's WebSocket."
+  WEBRTC
+  "A non-HTTP protocol on its own port: RTMP, RTSP, SRT or DTSC."
+  DIRECT
+}
+
+"What a playback format carries."
+enum PlaybackFormatKind {
+  "Audio and/or video."
+  MEDIA
+  "Subtitle cues."
+  SUBTITLE
+  "Track metadata."
+  METADATA
+  "Still or motion JPEG images."
+  IMAGE
+  "MistServer's HTML player page."
+  PAGE
+}
+
+"One playback format a viewer endpoint serves, described by the platform's format registry."
+type ViewerEndpointFormat {
+  "Key of this format in the endpoint's `outputs`."
+  outputKey: String!
+  "The `resolveViewerEndpoint(protocol:)` value that requires this format."
+  protocol: MediaViewerProtocol!
+  "Canonical format id, for example `mkv`, `llhls` or `srt_pull`."
+  format: String!
+  "Complete URL of this format on the endpoint's node."
+  url: String!
+  "Public media type of the format's HTTP body; null for formats without one, such as WebSocket WebRTC and direct protocols."
+  mimeType: String
+  transport: PlaybackFormatTransport!
+  kind: PlaybackFormatKind!
 }
 
 enum MediaIngestProtocol {
@@ -8684,6 +8780,8 @@ type ViewerEndpoint {
   geoDistance: Float # Distance from viewer in km
   loadScore: Float # Load balancer score
   outputs: JSON # Complete selected MistServer output catalog (map<string, OutputEndpoint> in proto)
+  "Every output in `outputs` that names a playback format, in registry order. Outputs that are not formats, such as `PLAYER_JS`, are left out."
+  formats: [ViewerEndpointFormat!]!
 }
 
 # Playback metadata for any content type (matches proto PlaybackMetadata)

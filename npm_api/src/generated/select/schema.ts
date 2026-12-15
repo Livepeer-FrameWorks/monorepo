@@ -3280,8 +3280,12 @@ export interface MediaRetentionPolicy {
 export type MediaRetentionTarget = 'DVR' | 'CLIP' | 'VOD'
 
 
-/** Playback format required when selecting and preparing a viewer destination. */
-export type MediaViewerProtocol = 'WEBVTT' | 'WEBRTC' | 'WHEP' | 'HLS' | 'DASH' | 'HLS_CMAF' | 'MEWS' | 'MEWS_WEBM' | 'MP4' | 'WEBM' | 'MKV' | 'TS' | 'AAC' | 'H264' | 'H264_WS' | 'RAW_WS' | 'JSON_WS' | 'FLV' | 'HDS' | 'SMOOTHSTREAMING' | 'SDP' | 'MIST_HTML' | 'RTMP' | 'RTSP' | 'SRT' | 'DTSC'
+/**
+ * Playback format required when selecting and preparing a viewer destination.
+ * Each value names one format of the platform's format registry; `ViewerEndpoint.formats`
+ * lists the value for every output an endpoint serves.
+ */
+export type MediaViewerProtocol = 'WEBVTT' | 'WEBRTC' | 'WHEP' | 'HLS' | 'DASH' | 'HLS_CMAF' | 'LLHLS' | 'MEWS' | 'MEWS_WEBM' | 'MP4' | 'FMP4' | 'THREEGP' | 'WEBM' | 'MKV' | 'TS' | 'AAC' | 'MP3' | 'FLAC' | 'WAV' | 'OGG' | 'H264' | 'H264_WS' | 'RAW_WS' | 'JSON' | 'JSON_WS' | 'FLV' | 'HDS' | 'SMOOTHSTREAMING' | 'MSS' | 'SDP' | 'JPG' | 'MJPG' | 'SRT_SUBTITLE' | 'MIST_HTML' | 'RTMP' | 'RTSP' | 'SRT' | 'DTSC'
 
 
 /** A message within a support conversation. */
@@ -4340,6 +4344,14 @@ export interface PlaybackAccessDecision {
     resolvedInternalName: (Scalars['String'] | null)
     __typename: 'PlaybackAccessDecision'
 }
+
+
+/** What a playback format carries. */
+export type PlaybackFormatKind = 'MEDIA' | 'SUBTITLE' | 'METADATA' | 'IMAGE' | 'PAGE'
+
+
+/** How a playback format's media reaches the viewer. */
+export type PlaybackFormatTransport = 'HTTP' | 'WEBSOCKET' | 'WEBRTC' | 'DIRECT'
 
 export interface PlaybackInstance {
     nodeId: Scalars['String']
@@ -7306,7 +7318,27 @@ export interface ViewerEndpoint {
     geoDistance: (Scalars['Float'] | null)
     loadScore: (Scalars['Float'] | null)
     outputs: (Scalars['JSON'] | null)
+    /** Every output in `outputs` that names a playback format, in registry order. Outputs that are not formats, such as `PLAYER_JS`, are left out. */
+    formats: ViewerEndpointFormat[]
     __typename: 'ViewerEndpoint'
+}
+
+
+/** One playback format a viewer endpoint serves, described by the platform's format registry. */
+export interface ViewerEndpointFormat {
+    /** Key of this format in the endpoint's `outputs`. */
+    outputKey: Scalars['String']
+    /** The `resolveViewerEndpoint(protocol:)` value that requires this format. */
+    protocol: MediaViewerProtocol
+    /** Canonical format id, for example `mkv`, `llhls` or `srt_pull`. */
+    format: Scalars['String']
+    /** Complete URL of this format on the endpoint's node. */
+    url: Scalars['String']
+    /** Public media type of the format's HTTP body; null for formats without one, such as WebSocket WebRTC and direct protocols. */
+    mimeType: (Scalars['String'] | null)
+    transport: PlaybackFormatTransport
+    kind: PlaybackFormatKind
+    __typename: 'ViewerEndpointFormat'
 }
 
 export interface ViewerEndpointResponse {
@@ -16917,6 +16949,27 @@ export interface ViewerEndpointGenqlSelection{
     geoDistance?: boolean | number
     loadScore?: boolean | number
     outputs?: boolean | number
+    /** Every output in `outputs` that names a playback format, in registry order. Outputs that are not formats, such as `PLAYER_JS`, are left out. */
+    formats?: ViewerEndpointFormatGenqlSelection
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
+
+/** One playback format a viewer endpoint serves, described by the platform's format registry. */
+export interface ViewerEndpointFormatGenqlSelection{
+    /** Key of this format in the endpoint's `outputs`. */
+    outputKey?: boolean | number
+    /** The `resolveViewerEndpoint(protocol:)` value that requires this format. */
+    protocol?: boolean | number
+    /** Canonical format id, for example `mkv`, `llhls` or `srt_pull`. */
+    format?: boolean | number
+    /** Complete URL of this format on the endpoint's node. */
+    url?: boolean | number
+    /** Public media type of the format's HTTP body; null for formats without one, such as WebSocket WebRTC and direct protocols. */
+    mimeType?: boolean | number
+    transport?: boolean | number
+    kind?: boolean | number
     __typename?: boolean | number
     __scalar?: boolean | number
 }
@@ -21628,6 +21681,14 @@ export interface X402PaymentResultGenqlSelection{
 
 
 
+    const ViewerEndpointFormat_possibleTypes: string[] = ['ViewerEndpointFormat']
+    export const isViewerEndpointFormat = (obj?: { __typename?: any } | null): obj is ViewerEndpointFormat => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isViewerEndpointFormat"')
+      return ViewerEndpointFormat_possibleTypes.includes(obj.__typename)
+    }
+
+
+
     const ViewerEndpointResponse_possibleTypes: string[] = ['ViewerEndpointResponse']
     export const isViewerEndpointResponse = (obj?: { __typename?: any } | null): obj is ViewerEndpointResponse => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isViewerEndpointResponse"')
@@ -22298,21 +22359,33 @@ export const enumMediaViewerProtocol = {
    HLS: 'HLS' as const,
    DASH: 'DASH' as const,
    HLS_CMAF: 'HLS_CMAF' as const,
+   LLHLS: 'LLHLS' as const,
    MEWS: 'MEWS' as const,
    MEWS_WEBM: 'MEWS_WEBM' as const,
    MP4: 'MP4' as const,
+   FMP4: 'FMP4' as const,
+   THREEGP: 'THREEGP' as const,
    WEBM: 'WEBM' as const,
    MKV: 'MKV' as const,
    TS: 'TS' as const,
    AAC: 'AAC' as const,
+   MP3: 'MP3' as const,
+   FLAC: 'FLAC' as const,
+   WAV: 'WAV' as const,
+   OGG: 'OGG' as const,
    H264: 'H264' as const,
    H264_WS: 'H264_WS' as const,
    RAW_WS: 'RAW_WS' as const,
+   JSON: 'JSON' as const,
    JSON_WS: 'JSON_WS' as const,
    FLV: 'FLV' as const,
    HDS: 'HDS' as const,
    SMOOTHSTREAMING: 'SMOOTHSTREAMING' as const,
+   MSS: 'MSS' as const,
    SDP: 'SDP' as const,
+   JPG: 'JPG' as const,
+   MJPG: 'MJPG' as const,
+   SRT_SUBTITLE: 'SRT_SUBTITLE' as const,
    MIST_HTML: 'MIST_HTML' as const,
    RTMP: 'RTMP' as const,
    RTSP: 'RTSP' as const,
@@ -22373,6 +22446,21 @@ export const enumPendingTierState = {
    SCHEDULED: 'SCHEDULED' as const,
    FINAL: 'FINAL' as const,
    APPLYING: 'APPLYING' as const
+}
+
+export const enumPlaybackFormatKind = {
+   MEDIA: 'MEDIA' as const,
+   SUBTITLE: 'SUBTITLE' as const,
+   METADATA: 'METADATA' as const,
+   IMAGE: 'IMAGE' as const,
+   PAGE: 'PAGE' as const
+}
+
+export const enumPlaybackFormatTransport = {
+   HTTP: 'HTTP' as const,
+   WEBSOCKET: 'WEBSOCKET' as const,
+   WEBRTC: 'WEBRTC' as const,
+   DIRECT: 'DIRECT' as const
 }
 
 export const enumPlaybackPolicyType = {

@@ -4259,6 +4259,16 @@ export const scalarFields = {
         "outputs",
         "__typename"
     ],
+    "ViewerEndpointFormat": [
+        "outputKey",
+        "protocol",
+        "format",
+        "url",
+        "mimeType",
+        "transport",
+        "kind",
+        "__typename"
+    ],
     "ViewerEndpointResponse": [
         "__typename"
     ],

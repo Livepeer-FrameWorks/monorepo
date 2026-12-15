@@ -1,21 +1,35 @@
 package resolvers
 
 import (
+	"errors"
 	"fmt"
 
+	"frameworks/api_gateway/graph/model"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
 
+// deprecatedMewsWebM is the MediaViewerProtocol value for WebM over
+// WebSocket. Mist's EBML output has no WebSocket mode, so no node serves it.
+const deprecatedMewsWebM = "MEWS_WEBM"
+
+var errViewerProtocolUnavailable = errors.New("requested viewer protocol is not available")
+
+// viewerProtocolRequirement maps a MediaViewerProtocol value to the canonical
+// format id Foghorn places by. SRT is the srt:// pull ("srt_pull"); the
+// registry id "srt" is the SubRip file.
 func viewerProtocolRequirement(requested string) (string, error) {
-	switch requested {
-	case "":
+	if requested == "" {
 		return "", nil
-	case "WEBVTT", "WEBRTC", "WHEP", "HLS", "DASH", "HLS_CMAF", "MEWS", "MEWS_WEBM", "MP4", "WEBM", "MKV", "TS", "AAC", "H264", "H264_WS", "RAW_WS", "JSON_WS", "FLV", "HDS", "SMOOTHSTREAMING", "SDP", "MIST_HTML", "RTMP", "RTSP", "SRT", "DTSC":
-		return mist.PlaybackProtocol(requested), nil
-	default:
+	}
+	if requested == deprecatedMewsWebM {
+		return "", errViewerProtocolUnavailable
+	}
+	format, ok := mist.FormatForGraphQLValue(requested)
+	if !ok {
 		return "", fmt.Errorf("unsupported viewer protocol")
 	}
+	return string(format.ID), nil
 }
 
 func viewerDemoForProtocol(response *sharedpb.ViewerEndpointResponse, protocol string) (*sharedpb.ViewerEndpointResponse, error) {
@@ -28,7 +42,7 @@ func viewerDemoForProtocol(response *sharedpb.ViewerEndpointResponse, protocol s
 			continue
 		}
 		for key, output := range endpoint.Outputs {
-			if output != nil && mist.PlaybackProtocol(key) == protocol {
+			if format, ok := mist.FormatForOutputKey(key); ok && output != nil && string(format.ID) == protocol {
 				endpoint.Protocol, endpoint.Url = protocol, output.Url
 				endpoint.Outputs = map[string]*sharedpb.OutputEndpoint{key: output}
 				matches = append(matches, endpoint)
@@ -41,4 +55,62 @@ func viewerDemoForProtocol(response *sharedpb.ViewerEndpointResponse, protocol s
 	}
 	response.Primary, response.Fallbacks = matches[0], matches[1:]
 	return response, nil
+}
+
+// ViewerEndpointFormats describes every output of an endpoint whose key names
+// a registry format, in registry order. Keys that name no format (PLAYER_JS,
+// keys of a newer Foghorn) are left out.
+func ViewerEndpointFormats(endpoint *sharedpb.ViewerEndpoint) []*model.ViewerEndpointFormat {
+	if endpoint == nil {
+		return []*model.ViewerEndpointFormat{}
+	}
+	out := []*model.ViewerEndpointFormat{}
+	for _, format := range mist.Formats() {
+		output := endpoint.GetOutputs()[format.OutputKey]
+		if output == nil || output.GetUrl() == "" {
+			continue
+		}
+		entry := &model.ViewerEndpointFormat{
+			OutputKey: format.OutputKey,
+			Protocol:  model.MediaViewerProtocol(format.GraphQLValues[0]),
+			Format:    string(format.ID),
+			URL:       output.GetUrl(),
+			Transport: playbackFormatTransport(format.Transport),
+			Kind:      playbackFormatKind(format.Kind),
+		}
+		if format.MIME != "" {
+			mime := format.MIME
+			entry.MimeType = &mime
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func playbackFormatTransport(transport mist.Transport) model.PlaybackFormatTransport {
+	switch transport {
+	case mist.TransportWebSocket:
+		return model.PlaybackFormatTransportWebsocket
+	case mist.TransportWebRTC:
+		return model.PlaybackFormatTransportWebrtc
+	case mist.TransportDirect:
+		return model.PlaybackFormatTransportDirect
+	default:
+		return model.PlaybackFormatTransportHTTP
+	}
+}
+
+func playbackFormatKind(kind mist.FormatKind) model.PlaybackFormatKind {
+	switch kind {
+	case mist.KindSubtitle:
+		return model.PlaybackFormatKindSubtitle
+	case mist.KindMetadata:
+		return model.PlaybackFormatKindMetadata
+	case mist.KindImage:
+		return model.PlaybackFormatKindImage
+	case mist.KindPage:
+		return model.PlaybackFormatKindPage
+	default:
+		return model.PlaybackFormatKindMedia
+	}
 }

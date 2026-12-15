@@ -4663,12 +4663,23 @@ type ComplexityRoot struct {
 
 	ViewerEndpoint struct {
 		BaseUrl     func(childComplexity int) int
+		Formats     func(childComplexity int) int
 		GeoDistance func(childComplexity int) int
 		LoadScore   func(childComplexity int) int
 		NodeId      func(childComplexity int) int
 		Outputs     func(childComplexity int) int
 		Protocol    func(childComplexity int) int
 		Url         func(childComplexity int) int
+	}
+
+	ViewerEndpointFormat struct {
+		Format    func(childComplexity int) int
+		Kind      func(childComplexity int) int
+		MimeType  func(childComplexity int) int
+		OutputKey func(childComplexity int) int
+		Protocol  func(childComplexity int) int
+		Transport func(childComplexity int) int
+		URL       func(childComplexity int) int
 	}
 
 	ViewerEndpointResponse struct {
@@ -6234,6 +6245,7 @@ type ViewerCountBucketResolver interface {
 }
 type ViewerEndpointResolver interface {
 	Outputs(ctx context.Context, obj *sharedpb.ViewerEndpoint) (interface{}, error)
+	Formats(ctx context.Context, obj *sharedpb.ViewerEndpoint) ([]*model.ViewerEndpointFormat, error)
 }
 type ViewerGeoHourlyResolver interface {
 	ID(ctx context.Context, obj *periscopepb.ViewerGeoHourly) (string, error)
@@ -26939,6 +26951,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ViewerEndpoint.BaseUrl(childComplexity), true
+	case "ViewerEndpoint.formats":
+		if e.ComplexityRoot.ViewerEndpoint.Formats == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEndpoint.Formats(childComplexity), true
 	case "ViewerEndpoint.geoDistance":
 		if e.ComplexityRoot.ViewerEndpoint.GeoDistance == nil {
 			break
@@ -26975,6 +26993,49 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ViewerEndpoint.Url(childComplexity), true
+
+	case "ViewerEndpointFormat.format":
+		if e.ComplexityRoot.ViewerEndpointFormat.Format == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEndpointFormat.Format(childComplexity), true
+	case "ViewerEndpointFormat.kind":
+		if e.ComplexityRoot.ViewerEndpointFormat.Kind == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEndpointFormat.Kind(childComplexity), true
+	case "ViewerEndpointFormat.mimeType":
+		if e.ComplexityRoot.ViewerEndpointFormat.MimeType == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEndpointFormat.MimeType(childComplexity), true
+	case "ViewerEndpointFormat.outputKey":
+		if e.ComplexityRoot.ViewerEndpointFormat.OutputKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEndpointFormat.OutputKey(childComplexity), true
+	case "ViewerEndpointFormat.protocol":
+		if e.ComplexityRoot.ViewerEndpointFormat.Protocol == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEndpointFormat.Protocol(childComplexity), true
+	case "ViewerEndpointFormat.transport":
+		if e.ComplexityRoot.ViewerEndpointFormat.Transport == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEndpointFormat.Transport(childComplexity), true
+	case "ViewerEndpointFormat.url":
+		if e.ComplexityRoot.ViewerEndpointFormat.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ViewerEndpointFormat.URL(childComplexity), true
 
 	case "ViewerEndpointResponse.fallbacks":
 		if e.ComplexityRoot.ViewerEndpointResponse.Fallbacks == nil {
@@ -37290,34 +37351,130 @@ type IngestEndpointResponse {
   metadata: IngestMetadata
 }
 
-"Playback format required when selecting and preparing a viewer destination."
+"""
+Playback format required when selecting and preparing a viewer destination.
+Each value names one format of the platform's format registry; ` + "`" + `ViewerEndpoint.formats` + "`" + `
+lists the value for every output an endpoint serves.
+"""
 enum MediaViewerProtocol {
+  "WebVTT subtitles (` + "`" + `.webvtt` + "`" + `)."
   WEBVTT
+  "MistServer WebRTC with WebSocket signalling."
   WEBRTC
+  "WebRTC with WHEP signalling."
   WHEP
+  "HLS with MPEG-TS segments."
   HLS
+  "MPEG-DASH."
   DASH
+  "Low-latency HLS with CMAF segments. Same format as ` + "`" + `LLHLS` + "`" + `."
   HLS_CMAF
+  "Low-latency HLS with CMAF segments."
+  LLHLS
+  "MP4 over WebSocket."
   MEWS
-  MEWS_WEBM
+  "Never served: MistServer's WebM output has no WebSocket mode. A request for it is refused."
+  MEWS_WEBM @deprecated(reason: "No edge serves WebM over WebSocket; request MEWS or WEBM.")
+  "Progressive MP4 (` + "`" + `.mp4` + "`" + `)."
   MP4
+  "Progressive fragmented MP4 (` + "`" + `.fmp4` + "`" + `)."
+  FMP4
+  "Progressive 3GPP (` + "`" + `.3gp` + "`" + `)."
+  THREEGP
+  "Progressive WebM (` + "`" + `.webm` + "`" + `)."
   WEBM
+  "Progressive Matroska (` + "`" + `.mkv` + "`" + `)."
   MKV
+  "Progressive MPEG-TS (` + "`" + `.ts` + "`" + `)."
   TS
+  "Progressive AAC audio (` + "`" + `.aac` + "`" + `)."
   AAC
+  "Progressive MP3 audio (` + "`" + `.mp3` + "`" + `)."
+  MP3
+  "Progressive FLAC audio (` + "`" + `.flac` + "`" + `)."
+  FLAC
+  "Progressive WAV audio (` + "`" + `.wav` + "`" + `)."
+  WAV
+  "Progressive Ogg (` + "`" + `.ogg` + "`" + `), for stored content only."
+  OGG
+  "Raw H.264 Annex B (` + "`" + `.h264` + "`" + `)."
   H264
+  "Raw H.264 Annex B over WebSocket."
   H264_WS
+  "Raw frames over WebSocket (` + "`" + `.raw` + "`" + `)."
   RAW_WS
+  "Track metadata as JSON (` + "`" + `.json` + "`" + `)."
+  JSON
+  "Track metadata as JSON over WebSocket."
   JSON_WS
+  "Flash Video (` + "`" + `.flv` + "`" + `)."
   FLV
+  "Adobe HTTP Dynamic Streaming."
   HDS
+  "Microsoft Smooth Streaming. Same format as ` + "`" + `MSS` + "`" + `."
   SMOOTHSTREAMING
+  "Microsoft Smooth Streaming."
+  MSS
+  "Session description for RTP (` + "`" + `.sdp` + "`" + `)."
   SDP
+  "Still JPEG image (` + "`" + `.jpg` + "`" + `)."
+  JPG
+  "Motion JPEG (` + "`" + `.mjpg` + "`" + `)."
+  MJPG
+  "SubRip subtitles (` + "`" + `.srt` + "`" + `)."
+  SRT_SUBTITLE
+  "MistServer's HTML player page."
   MIST_HTML
+  "RTMP pull."
   RTMP
+  "RTSP pull."
   RTSP
+  "SRT pull (` + "`" + `srt://` + "`" + `). SubRip subtitles are ` + "`" + `SRT_SUBTITLE` + "`" + `."
   SRT
+  "DTSC, MistServer's native protocol."
   DTSC
+}
+
+"How a playback format's media reaches the viewer."
+enum PlaybackFormatTransport {
+  "An HTTP response body or HTTP-fetched manifest."
+  HTTP
+  "Media framed over a WebSocket."
+  WEBSOCKET
+  "WebRTC, signalled over WHEP or MistServer's WebSocket."
+  WEBRTC
+  "A non-HTTP protocol on its own port: RTMP, RTSP, SRT or DTSC."
+  DIRECT
+}
+
+"What a playback format carries."
+enum PlaybackFormatKind {
+  "Audio and/or video."
+  MEDIA
+  "Subtitle cues."
+  SUBTITLE
+  "Track metadata."
+  METADATA
+  "Still or motion JPEG images."
+  IMAGE
+  "MistServer's HTML player page."
+  PAGE
+}
+
+"One playback format a viewer endpoint serves, described by the platform's format registry."
+type ViewerEndpointFormat {
+  "Key of this format in the endpoint's ` + "`" + `outputs` + "`" + `."
+  outputKey: String!
+  "The ` + "`" + `resolveViewerEndpoint(protocol:)` + "`" + ` value that requires this format."
+  protocol: MediaViewerProtocol!
+  "Canonical format id, for example ` + "`" + `mkv` + "`" + `, ` + "`" + `llhls` + "`" + ` or ` + "`" + `srt_pull` + "`" + `."
+  format: String!
+  "Complete URL of this format on the endpoint's node."
+  url: String!
+  "Public media type of the format's HTTP body; null for formats without one, such as WebSocket WebRTC and direct protocols."
+  mimeType: String
+  transport: PlaybackFormatTransport!
+  kind: PlaybackFormatKind!
 }
 
 enum MediaIngestProtocol {
@@ -37380,6 +37537,8 @@ type ViewerEndpoint {
   geoDistance: Float # Distance from viewer in km
   loadScore: Float # Load balancer score
   outputs: JSON # Complete selected MistServer output catalog (map<string, OutputEndpoint> in proto)
+  "Every output in ` + "`" + `outputs` + "`" + ` that names a playback format, in registry order. Outputs that are not formats, such as ` + "`" + `PLAYER_JS` + "`" + `, are left out."
+  formats: [ViewerEndpointFormat!]!
 }
 
 # Playback metadata for any content type (matches proto PlaybackMetadata)
@@ -151733,6 +151892,254 @@ func (ec *executionContext) fieldContext_ViewerEndpoint_outputs(_ context.Contex
 	return fc, nil
 }
 
+func (ec *executionContext) _ViewerEndpoint_formats(ctx context.Context, field graphql.CollectedField, obj *sharedpb.ViewerEndpoint) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ViewerEndpoint_formats,
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ViewerEndpoint().Formats(ctx, obj)
+		},
+		nil,
+		ec.marshalNViewerEndpointFormat2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐViewerEndpointFormatᚄ,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_ViewerEndpoint_formats(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ViewerEndpoint",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			switch field.Name {
+			case "outputKey":
+				return ec.fieldContext_ViewerEndpointFormat_outputKey(ctx, field)
+			case "protocol":
+				return ec.fieldContext_ViewerEndpointFormat_protocol(ctx, field)
+			case "format":
+				return ec.fieldContext_ViewerEndpointFormat_format(ctx, field)
+			case "url":
+				return ec.fieldContext_ViewerEndpointFormat_url(ctx, field)
+			case "mimeType":
+				return ec.fieldContext_ViewerEndpointFormat_mimeType(ctx, field)
+			case "transport":
+				return ec.fieldContext_ViewerEndpointFormat_transport(ctx, field)
+			case "kind":
+				return ec.fieldContext_ViewerEndpointFormat_kind(ctx, field)
+			}
+			return nil, fmt.Errorf("no field named %q was found under type ViewerEndpointFormat", field.Name)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ViewerEndpointFormat_outputKey(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEndpointFormat) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ViewerEndpointFormat_outputKey,
+		func(ctx context.Context) (any, error) {
+			return obj.OutputKey, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_ViewerEndpointFormat_outputKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ViewerEndpointFormat",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ViewerEndpointFormat_protocol(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEndpointFormat) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ViewerEndpointFormat_protocol,
+		func(ctx context.Context) (any, error) {
+			return obj.Protocol, nil
+		},
+		nil,
+		ec.marshalNMediaViewerProtocol2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐMediaViewerProtocol,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_ViewerEndpointFormat_protocol(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ViewerEndpointFormat",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type MediaViewerProtocol does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ViewerEndpointFormat_format(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEndpointFormat) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ViewerEndpointFormat_format,
+		func(ctx context.Context) (any, error) {
+			return obj.Format, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_ViewerEndpointFormat_format(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ViewerEndpointFormat",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ViewerEndpointFormat_url(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEndpointFormat) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ViewerEndpointFormat_url,
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_ViewerEndpointFormat_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ViewerEndpointFormat",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ViewerEndpointFormat_mimeType(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEndpointFormat) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ViewerEndpointFormat_mimeType,
+		func(ctx context.Context) (any, error) {
+			return obj.MimeType, nil
+		},
+		nil,
+		ec.marshalOString2ᚖstring,
+		true,
+		false,
+	)
+}
+
+func (ec *executionContext) fieldContext_ViewerEndpointFormat_mimeType(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ViewerEndpointFormat",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ViewerEndpointFormat_transport(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEndpointFormat) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ViewerEndpointFormat_transport,
+		func(ctx context.Context) (any, error) {
+			return obj.Transport, nil
+		},
+		nil,
+		ec.marshalNPlaybackFormatTransport2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐPlaybackFormatTransport,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_ViewerEndpointFormat_transport(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ViewerEndpointFormat",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type PlaybackFormatTransport does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ViewerEndpointFormat_kind(ctx context.Context, field graphql.CollectedField, obj *model.ViewerEndpointFormat) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_ViewerEndpointFormat_kind,
+		func(ctx context.Context) (any, error) {
+			return obj.Kind, nil
+		},
+		nil,
+		ec.marshalNPlaybackFormatKind2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐPlaybackFormatKind,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_ViewerEndpointFormat_kind(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ViewerEndpointFormat",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type PlaybackFormatKind does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _ViewerEndpointResponse_primary(ctx context.Context, field graphql.CollectedField, obj *sharedpb.ViewerEndpointResponse) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -151771,6 +152178,8 @@ func (ec *executionContext) fieldContext_ViewerEndpointResponse_primary(_ contex
 				return ec.fieldContext_ViewerEndpoint_loadScore(ctx, field)
 			case "outputs":
 				return ec.fieldContext_ViewerEndpoint_outputs(ctx, field)
+			case "formats":
+				return ec.fieldContext_ViewerEndpoint_formats(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type ViewerEndpoint", field.Name)
 		},
@@ -151816,6 +152225,8 @@ func (ec *executionContext) fieldContext_ViewerEndpointResponse_fallbacks(_ cont
 				return ec.fieldContext_ViewerEndpoint_loadScore(ctx, field)
 			case "outputs":
 				return ec.fieldContext_ViewerEndpoint_outputs(ctx, field)
+			case "formats":
+				return ec.fieldContext_ViewerEndpoint_formats(ctx, field)
 			}
 			return nil, fmt.Errorf("no field named %q was found under type ViewerEndpoint", field.Name)
 		},
@@ -218579,6 +218990,108 @@ func (ec *executionContext) _ViewerEndpoint(ctx context.Context, sel ast.Selecti
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		case "formats":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._ViewerEndpoint_formats(ctx, field, obj)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			if field.Deferrable != nil {
+				dfs, ok := deferred[field.Deferrable.Label]
+				di := 0
+				if ok {
+					dfs.AddField(field)
+					di = len(dfs.Values) - 1
+				} else {
+					dfs = graphql.NewFieldSet([]graphql.CollectedField{field})
+					deferred[field.Deferrable.Label] = dfs
+				}
+				dfs.Concurrently(di, func(ctx context.Context) graphql.Marshaler {
+					return innerFunc(ctx, dfs)
+				})
+
+				// don't run the out.Concurrently() call below
+				out.Values[i] = graphql.Null
+				continue
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
+var viewerEndpointFormatImplementors = []string{"ViewerEndpointFormat"}
+
+func (ec *executionContext) _ViewerEndpointFormat(ctx context.Context, sel ast.SelectionSet, obj *model.ViewerEndpointFormat) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, viewerEndpointFormatImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ViewerEndpointFormat")
+		case "outputKey":
+			out.Values[i] = ec._ViewerEndpointFormat_outputKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "protocol":
+			out.Values[i] = ec._ViewerEndpointFormat_protocol(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "format":
+			out.Values[i] = ec._ViewerEndpointFormat_format(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "url":
+			out.Values[i] = ec._ViewerEndpointFormat_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "mimeType":
+			out.Values[i] = ec._ViewerEndpointFormat_mimeType(ctx, field, obj)
+		case "transport":
+			out.Values[i] = ec._ViewerEndpointFormat_transport(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "kind":
+			out.Values[i] = ec._ViewerEndpointFormat_kind(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}
@@ -227114,6 +227627,16 @@ func (ec *executionContext) marshalNMediaRetentionTarget2frameworksᚋapi_gatewa
 	return v
 }
 
+func (ec *executionContext) unmarshalNMediaViewerProtocol2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐMediaViewerProtocol(ctx context.Context, v any) (model.MediaViewerProtocol, error) {
+	var res model.MediaViewerProtocol
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNMediaViewerProtocol2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐMediaViewerProtocol(ctx context.Context, sel ast.SelectionSet, v model.MediaViewerProtocol) graphql.Marshaler {
+	return v
+}
+
 func (ec *executionContext) marshalNMessage2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐMessage(ctx context.Context, sel ast.SelectionSet, v model.Message) graphql.Marshaler {
 	return ec._Message(ctx, sel, &v)
 }
@@ -228016,6 +228539,26 @@ func (ec *executionContext) marshalNPlatformTenantRow2ᚖframeworksᚋapi_gatewa
 		return graphql.Null
 	}
 	return ec._PlatformTenantRow(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNPlaybackFormatKind2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐPlaybackFormatKind(ctx context.Context, v any) (model.PlaybackFormatKind, error) {
+	var res model.PlaybackFormatKind
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNPlaybackFormatKind2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐPlaybackFormatKind(ctx context.Context, sel ast.SelectionSet, v model.PlaybackFormatKind) graphql.Marshaler {
+	return v
+}
+
+func (ec *executionContext) unmarshalNPlaybackFormatTransport2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐPlaybackFormatTransport(ctx context.Context, v any) (model.PlaybackFormatTransport, error) {
+	var res model.PlaybackFormatTransport
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNPlaybackFormatTransport2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐPlaybackFormatTransport(ctx context.Context, sel ast.SelectionSet, v model.PlaybackFormatTransport) graphql.Marshaler {
+	return v
 }
 
 func (ec *executionContext) marshalNPlaybackInstance2ᚖgithubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋsharedᚐPlaybackInstance(ctx context.Context, sel ast.SelectionSet, v *sharedpb.PlaybackInstance) graphql.Marshaler {
@@ -231354,6 +231897,32 @@ func (ec *executionContext) marshalNViewerEndpoint2ᚖgithubᚗcomᚋLivepeerᚑ
 		return graphql.Null
 	}
 	return ec._ViewerEndpoint(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNViewerEndpointFormat2ᚕᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐViewerEndpointFormatᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.ViewerEndpointFormat) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNViewerEndpointFormat2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐViewerEndpointFormat(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNViewerEndpointFormat2ᚖframeworksᚋapi_gatewayᚋgraphᚋmodelᚐViewerEndpointFormat(ctx context.Context, sel ast.SelectionSet, v *model.ViewerEndpointFormat) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._ViewerEndpointFormat(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNViewerGeoHourly2ᚕᚖgithubᚗcomᚋLivepeerᚑFrameWorksᚋmonorepoᚋpkgᚋprotoᚋperiscopeᚐViewerGeoHourlyᚄ(ctx context.Context, sel ast.SelectionSet, v []*periscopepb.ViewerGeoHourly) graphql.Marshaler {

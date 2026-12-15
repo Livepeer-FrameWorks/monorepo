@@ -319,34 +319,46 @@ An API token for programmatic access to the GraphQL API. Tokens have scoped perm
 
 **enum**
 
-Playback format required when selecting and preparing a viewer destination.
+Playback format required when selecting and preparing a viewer destination. Each value names one format of the platform&#39;s format registry; `ViewerEndpoint.formats` lists the value for every output an endpoint serves.
 
-- `WEBVTT`
-- `WEBRTC`
-- `WHEP`
-- `HLS`
-- `DASH`
-- `HLS_CMAF`
-- `MEWS`
-- `MEWS_WEBM`
-- `MP4`
-- `WEBM`
-- `MKV`
-- `TS`
-- `AAC`
-- `H264`
-- `H264_WS`
-- `RAW_WS`
-- `JSON_WS`
-- `FLV`
-- `HDS`
-- `SMOOTHSTREAMING`
-- `SDP`
-- `MIST_HTML`
-- `RTMP`
-- `RTSP`
-- `SRT`
-- `DTSC`
+- `WEBVTT` — WebVTT subtitles (`.webvtt`).
+- `WEBRTC` — MistServer WebRTC with WebSocket signalling.
+- `WHEP` — WebRTC with WHEP signalling.
+- `HLS` — HLS with MPEG-TS segments.
+- `DASH` — MPEG-DASH.
+- `HLS_CMAF` — Low-latency HLS with CMAF segments. Same format as `LLHLS`.
+- `LLHLS` — Low-latency HLS with CMAF segments.
+- `MEWS` — MP4 over WebSocket.
+- `MEWS_WEBM` — Never served: MistServer&#39;s WebM output has no WebSocket mode. A request for it is refused. **Deprecated:** No edge serves WebM over WebSocket; request MEWS or WEBM.
+- `MP4` — Progressive MP4 (`.mp4`).
+- `FMP4` — Progressive fragmented MP4 (`.fmp4`).
+- `THREEGP` — Progressive 3GPP (`.3gp`).
+- `WEBM` — Progressive WebM (`.webm`).
+- `MKV` — Progressive Matroska (`.mkv`).
+- `TS` — Progressive MPEG-TS (`.ts`).
+- `AAC` — Progressive AAC audio (`.aac`).
+- `MP3` — Progressive MP3 audio (`.mp3`).
+- `FLAC` — Progressive FLAC audio (`.flac`).
+- `WAV` — Progressive WAV audio (`.wav`).
+- `OGG` — Progressive Ogg (`.ogg`), for stored content only.
+- `H264` — Raw H.264 Annex B (`.h264`).
+- `H264_WS` — Raw H.264 Annex B over WebSocket.
+- `RAW_WS` — Raw frames over WebSocket (`.raw`).
+- `JSON` — Track metadata as JSON (`.json`).
+- `JSON_WS` — Track metadata as JSON over WebSocket.
+- `FLV` — Flash Video (`.flv`).
+- `HDS` — Adobe HTTP Dynamic Streaming.
+- `SMOOTHSTREAMING` — Microsoft Smooth Streaming. Same format as `MSS`.
+- `MSS` — Microsoft Smooth Streaming.
+- `SDP` — Session description for RTP (`.sdp`).
+- `JPG` — Still JPEG image (`.jpg`).
+- `MJPG` — Motion JPEG (`.mjpg`).
+- `SRT_SUBTITLE` — SubRip subtitles (`.srt`).
+- `MIST_HTML` — MistServer&#39;s HTML player page.
+- `RTMP` — RTMP pull.
+- `RTSP` — RTSP pull.
+- `SRT` — SRT pull (`srt://`). SubRip subtitles are `SRT_SUBTITLE`.
+- `DTSC` — DTSC, MistServer&#39;s native protocol.
 
 ### PlaybackAccessDecision
 
@@ -363,6 +375,29 @@ Structured result of a dry-run policy evaluation. Mirrors Foghorn&#39;s Playback
 - **webhookStatus**: `Int` — HTTP status code from the customer webhook (0 if no call was made).
 - **webhookLatencyMs**: `Int` — End-to-end RTT for the webhook call in milliseconds (0 if no call was made).
 - **resolvedInternalName**: `String` — Internal MistServer name the evaluator resolved against. Always populated when a target was found.
+
+### PlaybackFormatKind
+
+**enum**
+
+What a playback format carries.
+
+- `MEDIA` — Audio and/or video.
+- `SUBTITLE` — Subtitle cues.
+- `METADATA` — Track metadata.
+- `IMAGE` — Still or motion JPEG images.
+- `PAGE` — MistServer&#39;s HTML player page.
+
+### PlaybackFormatTransport
+
+**enum**
+
+How a playback format&#39;s media reaches the viewer.
+
+- `HTTP` — An HTTP response body or HTTP-fetched manifest.
+- `WEBSOCKET` — Media framed over a WebSocket.
+- `WEBRTC` — WebRTC, signalled over WHEP or MistServer&#39;s WebSocket.
+- `DIRECT` — A non-HTTP protocol on its own port: RTMP, RTSP, SRT or DTSC.
 
 ### PlaybackInstance
 
@@ -575,6 +610,21 @@ Inputs for testPlaybackAccess. Exactly one of playbackId / internalName must be 
 - **geoDistance**: `Float`
 - **loadScore**: `Float`
 - **outputs**: `JSON` ([JSON](/builders/api-schema/shared-types-a-s/#json))
+- **formats**: `[ViewerEndpointFormat!]!` ([ViewerEndpointFormat](/builders/api-schema/access/#viewerendpointformat)) — Every output in `outputs` that names a playback format, in registry order. Outputs that are not formats, such as `PLAYER_JS`, are left out.
+
+### ViewerEndpointFormat
+
+**object**
+
+One playback format a viewer endpoint serves, described by the platform&#39;s format registry.
+
+- **outputKey**: `String!` — Key of this format in the endpoint&#39;s `outputs`.
+- **protocol**: `MediaViewerProtocol!` ([MediaViewerProtocol](/builders/api-schema/access/#mediaviewerprotocol)) — The `resolveViewerEndpoint(protocol:)` value that requires this format.
+- **format**: `String!` — Canonical format id, for example `mkv`, `llhls` or `srt_pull`.
+- **url**: `String!` — Complete URL of this format on the endpoint&#39;s node.
+- **mimeType**: `String` — Public media type of the format&#39;s HTTP body; null for formats without one, such as WebSocket WebRTC and direct protocols.
+- **transport**: `PlaybackFormatTransport!` ([PlaybackFormatTransport](/builders/api-schema/access/#playbackformattransport))
+- **kind**: `PlaybackFormatKind!` ([PlaybackFormatKind](/builders/api-schema/access/#playbackformatkind))
 
 ### ViewerEndpointResponse
 
