@@ -27,6 +27,9 @@ if (( $# < 1 )); then
 fi
 
 set -f
+# Each module resolves its siblings through replace directives; a go.work above
+# the checkout would select other modules.
+export GOWORK=off
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 module_dir=$(cd "$1" && pwd)

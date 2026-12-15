@@ -86,6 +86,9 @@ def list_module(repo: str, module: str) -> list[tuple[str, str, set[str]]]:
             "./...",
         ],
         cwd=os.path.join(repo, module),
+        # Each module resolves its siblings through replace directives; a
+        # go.work above the checkout would select other modules.
+        env={**os.environ, "GOWORK": "off"},
         check=True,
         capture_output=True,
         text=True,
@@ -103,6 +106,9 @@ def list_module(repo: str, module: str) -> list[tuple[str, str, set[str]]]:
                 {strip_variant(d) for d in deps.split()},
             )
         )
+    if not entries:
+        # An empty listing would select nothing and pass silently.
+        sys.exit(f"affected-go-packages: go list found no packages in {module}")
     return entries
 
 
