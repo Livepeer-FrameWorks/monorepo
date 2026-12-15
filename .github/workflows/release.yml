@@ -612,6 +612,62 @@ jobs:
             dist/mistserver-release.json
             dist/mistserver-release-index.json
 
+  # Resolved before anything is built, so a go-livepeer release without its image fails the run in its first minutes.
+  # The manifest bakes the result.
+  resolve-golivepeer:
+    name: Resolve go-livepeer Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      tag: ${{ steps.golivepeer.outputs.tag }}
+      digest: ${{ steps.golivepeer.outputs.digest }}
+      release_tag: ${{ steps.golivepeer.outputs.release_tag }}
+      release_url: ${{ steps.golivepeer.outputs.release_url }}
+      assets: ${{ steps.golivepeer.outputs.assets }}
+    steps:
+      - name: Generate release metadata GitHub App token
+        id: release-metadata-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          repositories: go-livepeer
+      - uses: actions/checkout@v6
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Fetch go-livepeer metadata from latest release
+        id: golivepeer
+        env:
+          GH_APP_TOKEN: ${{ steps.release-metadata-token.outputs.token }}
+        run: |
+          set -euo pipefail
+
+          BODY_FILE="$(mktemp)"
+          trap 'rm -f "$BODY_FILE"' EXIT
+
+          TAG="$(GH_TOKEN="${GH_APP_TOKEN}" scripts/resolve-golivepeer-release.sh "$BODY_FILE")"
+          RELEASE="$(cat "$BODY_FILE")"
+          RELEASE_URL=$(echo "$RELEASE" | jq -re '.html_url')
+          ASSETS=$(echo "$RELEASE" | jq -c '[.assets[] | {name:.name, url:.browser_download_url, size:.size, checksum:(.digest // "")}]')
+
+          # go-livepeer docker tags match git tags (metadata-action type=ref,event=tag)
+          # Fetch digest directly from registry — no dependency on release assets
+          DIGEST="sha256:$(docker buildx imagetools inspect "ghcr.io/livepeer-frameworks/go-livepeer:${TAG}" --raw | sha256sum | cut -d' ' -f1)"
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "release_url=${RELEASE_URL}" >> "$GITHUB_OUTPUT"
+          echo "assets=${ASSETS}" >> "$GITHUB_OUTPUT"
+          echo "Fetched go-livepeer latest release: ${TAG}"
+          echo "Docker tag: ${TAG}, Digest: ${DIGEST}"
+
   # A carried-forward edge image is not rebuilt: every step below is gated on
   # the release-plan edge decision and merge-edge-image retags the baseline's
   # variants instead. The job itself still runs (and succeeds) so a skipped
@@ -2041,6 +2097,7 @@ jobs:
       - ci-gate
       - release-plan
       - resolve-mistserver
+      - resolve-golivepeer
       - merge-image-manifests
       - merge-edge-image
       - merge-webapp-manifests
@@ -2057,15 +2114,6 @@ jobs:
       packages: read # docker login to pull image digests for manifest generation
     steps:
       - uses: actions/checkout@v6
-      # MistServer metadata comes from the resolve-mistserver job's artifact;
-      # this token only covers the go-livepeer release lookup.
-      - name: Generate release metadata GitHub App token
-        id: release-metadata-token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ vars.GITOPS_APP_ID }}
-          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
-          repositories: go-livepeer
       - name: Log in to GHCR
         uses: docker/login-action@v4
         with:
@@ -2105,33 +2153,6 @@ jobs:
         with:
           name: binary-all-darwin-arm64
           path: dist/binaries-darwin-arm64
-
-      - name: Fetch go-livepeer metadata from latest release
-        id: golivepeer
-        env:
-          GH_APP_TOKEN: ${{ steps.release-metadata-token.outputs.token }}
-        run: |
-          set -euo pipefail
-
-          BODY_FILE="$(mktemp)"
-          trap 'rm -f "$BODY_FILE"' EXIT
-
-          TAG="$(GH_TOKEN="${GH_APP_TOKEN}" scripts/resolve-golivepeer-release.sh "$BODY_FILE")"
-          RELEASE="$(cat "$BODY_FILE")"
-          RELEASE_URL=$(echo "$RELEASE" | jq -re '.html_url')
-          ASSETS=$(echo "$RELEASE" | jq -c '[.assets[] | {name:.name, url:.browser_download_url, size:.size, checksum:(.digest // "")}]')
-
-          # go-livepeer docker tags match git tags (metadata-action type=ref,event=tag)
-          # Fetch digest directly from registry — no dependency on release assets
-          DIGEST="sha256:$(docker buildx imagetools inspect "ghcr.io/livepeer-frameworks/go-livepeer:${TAG}" --raw | sha256sum | cut -d' ' -f1)"
-
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
-          echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "release_url=${RELEASE_URL}" >> "$GITHUB_OUTPUT"
-          echo "assets=${ASSETS}" >> "$GITHUB_OUTPUT"
-          echo "Fetched go-livepeer latest release: ${TAG}"
-          echo "Docker tag: ${TAG}, Digest: ${DIGEST}"
 
       - name: Download MistServer release metadata
         uses: actions/download-artifact@v8
@@ -2551,13 +2572,13 @@ jobs:
 
           cat >> dist/manifest.yaml <<YAML
             - name: go-livepeer
-              image: ghcr.io/livepeer-frameworks/go-livepeer:${{ steps.golivepeer.outputs.tag }}
-              digest: "${{ steps.golivepeer.outputs.digest }}"
-              release_url: "${{ steps.golivepeer.outputs.release_url }}"
-              release_tag: "${{ steps.golivepeer.outputs.release_tag }}"
+              image: ghcr.io/livepeer-frameworks/go-livepeer:${{ needs.resolve-golivepeer.outputs.tag }}
+              digest: "${{ needs.resolve-golivepeer.outputs.digest }}"
+              release_url: "${{ needs.resolve-golivepeer.outputs.release_url }}"
+              release_tag: "${{ needs.resolve-golivepeer.outputs.release_tag }}"
           YAML
 
-          lp_assets='${{ steps.golivepeer.outputs.assets }}'
+          lp_assets='${{ needs.resolve-golivepeer.outputs.assets }}'
           if [[ -n "$lp_assets" && "$lp_assets" != "null" && "$lp_assets" != "[]" ]]; then
             echo "    binaries:" >> dist/manifest.yaml
             echo "$lp_assets" | jq -r '.[] | select(.name | test("linux|darwin")) | "      - name: \(.name)\n        url: \(.url)" + (if (.checksum // "") != "" then "\n        checksum: \(.checksum)" else "" end) + (if .size then "\n        size_bytes: \(.size)" else "" end)' >> dist/manifest.yaml
