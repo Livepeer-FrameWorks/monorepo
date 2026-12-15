@@ -11,7 +11,8 @@
 # the wait plus the run up to the failing step. Exits 78 naming each repair.
 set -uo pipefail
 
-repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# Runs in the slot checkout; a job runs a copy of this script from its job directory.
+repo=$PWD
 user_name=$(id -un)
 molecule_venv=${REMOTE_DEV_MOLECULE_VENV:-/srv/frameworks-dev/cache/$user_name/molecule-venv}
 failures=()
@@ -36,7 +37,9 @@ elif [[ -n $required_go ]]; then
   fi
 fi
 
-if ! command -v node >/dev/null 2>&1; then
+if [[ ${1:-} == pnpm && ${2:-} == runtime ]]; then
+  : # The command installs the Node runtime this check asks for.
+elif ! command -v node >/dev/null 2>&1; then
   fail "node is not on PATH; initialize it with: scripts/remote-dev.sh run <slot> pnpm runtime set node 24 -g"
 else
   node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)

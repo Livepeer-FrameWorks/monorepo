@@ -40,9 +40,32 @@ Three simultaneous `run` jobs are the enforced limit. A fourth exits with status
 retry later. Interactive shells are not counted; do not use them to bypass the limit for heavy
 work. Prefer the smallest Make target that exercises the change.
 
-Each `run` owns a private temporary directory under the developer cache and sets `TMPDIR` and
-`GOTMPDIR` to it. Completion, failure, and forwarded SSH hangup/termination stop the command's
-process group before deleting its temporary files. Background children belong to that job and
+### Durable jobs
+
+`run` submits the command as a job on the host and then attaches to it. The job runs detached in
+its own session, so a dropped SSH connection, a closed laptop or a killed agent shell ends only the
+attach; `run` reconnects by itself and resumes the output at the byte where it stopped. Stopping a
+job is explicit:
+
+```bash
+scripts/remote-dev.sh submit issue-123 make test-foghorn   # prints the job id and returns
+scripts/remote-dev.sh attach <job>                         # streams the output, exits with the job's code
+scripts/remote-dev.sh status                               # your recent jobs and their states
+scripts/remote-dev.sh status <job>                         # one job's events and last output
+scripts/remote-dev.sh cancel <job>                         # TERM to the command; its teardown runs
+```
+
+Every job keeps a directory under `/srv/frameworks-dev/cache/jobs/<user>/<job>` with its
+submission facts (`meta`), an append-only `events.log` (submitted, admitted, ended with the exit
+code), the append-only `output.log` whose attempts each start with a `=== attempt N ... ===`
+header, and an `exit` file written last. A job runs the remote-dev scripts as they were at
+submission, so a later `sync` of the slot does not change a running job. Finished jobs are kept for
+14 days. Jobs read no standard input. If the host reboots or the supervisor is killed outright, the
+job has no exit file: `attach` and `status` report it as `lost` (exit 70) instead of waiting.
+
+Each job owns a private temporary directory under the developer cache and sets `TMPDIR` and
+`GOTMPDIR` to it. Completion, failure and a cancel stop the command's process group before
+deleting its temporary files; a hangup does not. Background children belong to that job and
 stop when it ends. Keep durable diagnostics in the slot's `.stack` directory. Do not override
 temporary paths with persistent ad hoc cache directories; Go, pnpm, and Cargo caches already
 persist separately. Environment generation, compose verification and test selection honor the

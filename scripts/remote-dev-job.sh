@@ -119,12 +119,14 @@ forward() {
     signal_status=$1
     return
   fi
-  trap '' HUP INT TERM
-  # TERM reaches the existing test/stack teardown handlers on SSH disconnect.
+  trap '' INT TERM
+  # TERM reaches the existing test/stack teardown handlers on a cancel.
   stop_group
   exit "$1"
 }
-trap 'forward 129' HUP
+# A hangup is a lost SSH connection, never a request to stop: jobs outlive their
+# connection (scripts/remote-dev-jobs.sh) and stop only through a cancel.
+trap '' HUP
 trap 'forward 130' INT
 trap 'forward 143' TERM
 

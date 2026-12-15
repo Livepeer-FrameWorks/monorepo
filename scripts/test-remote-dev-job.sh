@@ -60,6 +60,24 @@ set -e
 [[ "$status" = 143 && -f "$fixture/stopped" ]] || { echo 'FAIL: cancellation did not run child teardown' >&2; exit 1; }
 assert_empty "$fixture/cancel"
 
+# A hangup is a lost connection, not a cancel: the command keeps running.
+mkdir -p "$fixture/hangup"
+bash "$runner" "$fixture/hangup" bash -c '
+  touch "$1/hangup-ready"
+  while [[ ! -e "$1/hangup-release" ]]; do sleep 0.05; done
+' bash "$fixture" &
+job=$!
+for _ in $(seq 1 100); do
+  [[ ! -f "$fixture/hangup-ready" ]] || break
+  sleep 0.05
+done
+kill -HUP "$job"
+sleep 0.3
+kill -0 "$job" 2>/dev/null || { echo 'FAIL: a hangup stopped the remote job' >&2; exit 1; }
+touch "$fixture/hangup-release"
+wait "$job" || { echo 'FAIL: a job that survived a hangup did not finish cleanly' >&2; exit 1; }
+assert_empty "$fixture/hangup"
+
 mkdir -p "$fixture/background"
 bash "$runner" "$fixture/background" bash -c '
   sleep 60 &
@@ -120,7 +138,7 @@ assert_empty "$fixture/foreign/jobs"
 # Fixture paths travel through the environment so fake SSH rewrites only
 # paths belonging to the simulated remote filesystem.
 mkdir -p "$fixture/bin" "$fixture/legacy" "$fixture/remote/workspaces/fixture/job-test/monorepo/scripts"
-cp "$runner" "$fixture/remote/workspaces/fixture/job-test/monorepo/scripts/"
+cp "$runner" "$repo/scripts/remote-dev-jobs.sh" "$fixture/remote/workspaces/fixture/job-test/monorepo/scripts/"
 cat > "$fixture/bin/ssh" <<'SSH'
 #!/usr/bin/env bash
 command=${!#}
@@ -130,6 +148,12 @@ command=${command//\/proc\/meminfo/${REMOTE_DEV_TEST_MEMINFO:-$REMOTE_DEV_TEST_R
 # Host login profiles must not replace the simulated remote filesystem's tools.
 if [[ $command == "bash -lc "* ]]; then
   command="bash -c ${command#"bash -lc "}"
+fi
+# A dropped connection: the first attach stream ends after a second as if SSH failed.
+if [[ -n ${REMOTE_DEV_TEST_DROP_ONCE:-} && ! -e $REMOTE_DEV_TEST_DROP_ONCE && $command == *"remote-dev-jobs attach "* ]]; then
+  touch "$REMOTE_DEV_TEST_DROP_ONCE"
+  timeout 1 bash -c "$command"
+  exit 255
 fi
 exec bash -c "$command"
 SSH
@@ -164,7 +188,7 @@ chmod +x "$fixture/bin/go" "$fixture/bin/node" "$fixture/bin/pnpm" "$fixture/bin
 set +e
 PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
   REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture REMOTE_DEV_TEST_NODE_MAJOR=22 REMOTE_DEV_TEST_GO_VERSION=go1.26.9 \
-  bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/stale-toolchain-started"' 2>"$fixture/preflight.err"
+  bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/stale-toolchain-started"' >"$fixture/preflight.err" 2>&1
 status=$?
 set -e
 [[ "$status" = 78 && ! -e "$fixture/stale-toolchain-started" ]] || {
@@ -183,7 +207,7 @@ fi
 set +e
 PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
   REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
-  bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/no-molecule-started"; : molecule' 2>"$fixture/preflight.err"
+  bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/no-molecule-started"; : molecule' >"$fixture/preflight.err" 2>&1
 status=$?
 set -e
 if [[ "$status" != 78 || -e "$fixture/no-molecule-started" ]] || ! grep -qF 'molecule is not on PATH' "$fixture/preflight.err"; then
@@ -211,7 +235,7 @@ PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST
 set +e
 PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
   REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture REMOTE_DEV_TEST_ANSIBLE=2.22.0 \
-  bash "$repo/scripts/remote-dev.sh" run job-test molecule test 2>"$fixture/preflight.err"
+  bash "$repo/scripts/remote-dev.sh" run job-test molecule test >"$fixture/preflight.err" 2>&1
 status=$?
 set -e
 if [[ "$status" != 78 ]] || ! grep -qF 'has ansible-core 2.22.0, CI installs 2.17.*' "$fixture/preflight.err"; then
@@ -235,6 +259,118 @@ case "$actual_tmp" in
 esac
 [[ ! -e "$actual_tmp" ]] || { echo 'FAIL: SSH job temporary directory survived completion' >&2; exit 1; }
 assert_empty "$fixture/legacy"
+
+# Durable jobs: SSH drops at 2 h 55 m and 3 h 55 m stopped whole gate runs,
+# because the job was the foreground child of its SSH session.
+remote_dev() {
+  PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
+    REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture bash "$repo/scripts/remote-dev.sh" "$@"
+}
+wait_for() {
+  local _
+  for _ in $(seq 1 200); do
+    [[ ! -e $1 ]] || return 0
+    sleep 0.05
+  done
+  echo "FAIL: $2" >&2
+  exit 1
+}
+jobs_dir="$fixture/remote/cache/jobs/$(id -un)"
+# shellcheck disable=SC2016
+setsid env PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
+  REMOTE_DEV_TEST_FIXTURE="$fixture" REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
+  bash "$repo/scripts/remote-dev.sh" run job-test bash -c '
+    echo before-drop
+    touch "$REMOTE_DEV_TEST_FIXTURE/durable-ready"
+    while [[ ! -e "$REMOTE_DEV_TEST_FIXTURE/durable-release" ]]; do sleep 0.05; done
+    echo after-drop
+    exit 7
+  ' >"$fixture/durable.out" 2>"$fixture/durable.err" &
+session=$!
+wait_for "$fixture/durable-ready" 'durable job did not start'
+job_id=$(sed -n 's/^remote-dev: job \([^ ]*\) .*/\1/p' "$fixture/durable.err")
+[[ -n $job_id ]] || { echo 'FAIL: run did not name its job' >&2; cat "$fixture/durable.err" >&2; exit 1; }
+# The SSH session and everything in it dies; the job must not.
+kill -KILL -- "-$session" 2>/dev/null || true
+wait "$session" 2>/dev/null || true
+sleep 0.3
+[[ ! -e "$jobs_dir/$job_id/exit" ]] || { echo 'FAIL: a dropped SSH session ended its job' >&2; exit 1; }
+[[ $(remote_dev status "$job_id" | sed -n 's/^state: *//p') == running ]] || {
+  echo 'FAIL: status did not report the detached job as running' >&2
+  remote_dev status "$job_id" >&2
+  exit 1
+}
+grep -qF "$job_id" <<<"$(remote_dev status)" || { echo 'FAIL: status did not list the job' >&2; exit 1; }
+touch "$fixture/durable-release"
+set +e
+remote_dev attach "$job_id" >"$fixture/attach.out" 2>&1
+status=$?
+set -e
+if [[ $status != 7 ]] || ! grep -qx before-drop "$fixture/attach.out" || ! grep -qx after-drop "$fixture/attach.out" ||
+  ! grep -q "^=== attempt 1 .* job $job_id " "$fixture/attach.out"; then
+  echo "FAIL: attach did not stream the whole job and return its exit code (status $status)" >&2
+  cat "$fixture/attach.out" >&2
+  exit 1
+fi
+[[ $(<"$jobs_dir/$job_id/exit") == 7 ]] || { echo 'FAIL: the job exit file does not hold the exit code' >&2; exit 1; }
+for entry in 'submitted slot=job-test' 'admitted slot=' 'ended rc=7'; do
+  grep -qF "$entry" "$jobs_dir/$job_id/events.log" || {
+    echo "FAIL: the job event log lacks '$entry'" >&2
+    cat "$jobs_dir/$job_id/events.log" >&2
+    exit 1
+  }
+done
+
+# A stream that drops mid-job resumes where it stopped: every line once.
+set +e
+REMOTE_DEV_TEST_DROP_ONCE="$fixture/dropped" remote_dev run job-test bash -c '
+  for line in 1 2 3; do echo "line-$line"; sleep 0.7; done
+  exit 3
+' >"$fixture/reattach.out" 2>"$fixture/reattach.err"
+status=$?
+set -e
+if [[ $status != 3 || ! -e "$fixture/dropped" ]] || ! grep -q 'reattaching' "$fixture/reattach.err" ||
+  [[ $(grep -c '^line-' "$fixture/reattach.out") != 3 || $(grep -c '^=== attempt' "$fixture/reattach.out") != 1 ]]; then
+  echo "FAIL: run did not resume a dropped stream exactly once per line (status $status)" >&2
+  cat "$fixture/reattach.out" "$fixture/reattach.err" >&2
+  exit 1
+fi
+
+# A cancel reaches the command's own teardown.
+job_id=$(remote_dev submit job-test bash -c '
+  trap "touch \"\$REMOTE_DEV_TEST_FIXTURE/cancel-teardown\"" EXIT
+  touch "$REMOTE_DEV_TEST_FIXTURE/cancel-ready"
+  sleep 60 & wait
+')
+wait_for "$fixture/cancel-ready" 'cancelled job did not start'
+remote_dev cancel "$job_id" >/dev/null
+set +e
+remote_dev attach "$job_id" >/dev/null 2>&1
+status=$?
+set -e
+[[ $status == 143 && -e "$fixture/cancel-teardown" ]] || {
+  echo "FAIL: cancel did not stop the job through its teardown (status $status)" >&2
+  exit 1
+}
+
+# A supervisor killed outright (host reboot, OOM kill) leaves no exit code; attach says so instead of waiting forever.
+# shellcheck disable=SC2016
+job_id=$(remote_dev submit job-test bash -c 'echo $$ >"$REMOTE_DEV_TEST_FIXTURE/lost-group"; touch "$REMOTE_DEV_TEST_FIXTURE/lost-ready"; sleep 60')
+wait_for "$fixture/lost-ready" 'lost job did not start'
+read -r supervisor _ <"$jobs_dir/$job_id/supervisor"
+kill -KILL "$supervisor"
+# The command's own process group still holds the job's heavy-job slot; end it.
+kill -KILL -- "-$(<"$fixture/lost-group")"
+set +e
+timeout 10 env PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 \
+  REMOTE_DEV_USER=fixture bash "$repo/scripts/remote-dev.sh" attach "$job_id" >/dev/null 2>"$fixture/lost.err"
+status=$?
+set -e
+if [[ $status != 70 ]] || ! grep -qF 'supervisor is gone' "$fixture/lost.err"; then
+  echo "FAIL: attach to a job whose supervisor died did not report it lost (status $status)" >&2
+  cat "$fixture/lost.err" >&2
+  exit 1
+fi
 
 set +e
 PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
@@ -327,7 +463,7 @@ for available_kb in 15624999 15625000; do
   PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
     REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
     REMOTE_DEV_TEST_MEMINFO="$fixture/meminfo-$available_kb" REMOTE_DEV_TEST_MARK="$fixture/memory-$available_kb" \
-    bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_MARK"' 2>"$fixture/memory.err"
+    bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_MARK"' >"$fixture/memory.err" 2>&1
   status=$?
   set -e
   if [[ "$available_kb" = 15624999 ]]; then

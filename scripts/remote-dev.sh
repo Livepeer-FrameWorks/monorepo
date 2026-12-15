@@ -3,7 +3,15 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/remote-dev.sh <doctor|sync|run|storage|shell|path|ssh-config> [slot] [command...]
+Usage: scripts/remote-dev.sh <doctor|sync|run|submit|attach|status|cancel|storage|shell|path|ssh-config> [slot] [command...]
+
+Jobs:
+  run <slot> [--] <command...>     submit, then attach; exits with the job's exit code
+  submit <slot> [--] <command...>  start a job on the host and print its id
+  attach <job>                     stream a job's output (from the start) until it ends
+  status [job]                     your recent jobs, or one job's events and last output
+  cancel <job>                     stop a job; its command's own teardown runs
+  A job runs detached on the host: a dropped SSH connection never stops it.
 
 Environment:
   FRAMEWORKS_GITOPS_DIR  GitOps checkout (default: sibling ../gitops)
@@ -125,6 +133,48 @@ initialize_slot() {
   ssh "${ssh_args[@]}" "$remote_target" "bash -lc $(printf '%q' "$init_script")"
 }
 
+# Job queries run the caller's copy of the host script, so they work from any
+# checkout and need no slot.
+host_jobs() {
+  local quoted
+  printf -v quoted '%q ' "$@"
+  # shellcheck disable=SC2029
+  ssh "${ssh_args[@]}" -o ServerAliveInterval=30 -o ServerAliveCountMax=4 "$remote_target" \
+    "REMOTE_DEV_BASE=/srv/frameworks-dev bash -c $(printf '%q' "$(cat "$repo_root/scripts/remote-dev-jobs.sh")") remote-dev-jobs $quoted"
+}
+
+# Streams a job's output until it ends and exits with its exit code. A dropped
+# connection only ends the stream: the job keeps running on the host, and the
+# stream resumes at the byte where it stopped.
+attach_job() {
+  local id=$1 capture offset=0 previous status state failures=0
+  capture=$(mktemp "${TMPDIR:-/tmp}/frameworks-remote-dev-attach.XXXXXX")
+  trap 'rm -f "$capture"' EXIT
+  while true; do
+    previous=$offset
+    set +e
+    host_jobs attach "$id" "$offset" | tee -a "$capture"
+    status=${PIPESTATUS[0]}
+    set -e
+    offset=$(wc -c <"$capture")
+    state=$(host_jobs exitcode "$id" 2>/dev/null) || state=unreachable
+    case $state in
+      "exit "*) exit "${state#exit }" ;;
+      lost)
+        printf 'remote-dev: job %s has no exit code and its supervisor is gone (host reboot or kill); see scripts/remote-dev.sh status %s\n' "$id" "$id" >&2
+        exit 70
+        ;;
+    esac
+    if (( offset > previous )); then failures=0; else failures=$((failures + 1)); fi
+    if (( failures >= 60 )); then
+      printf 'remote-dev: lost contact with job %s; it keeps running on the host: scripts/remote-dev.sh attach %s\n' "$id" "$id" >&2
+      exit 255
+    fi
+    printf 'remote-dev: the stream of job %s ended (status %s, job %s); reattaching\n' "$id" "$status" "$state" >&2
+    sleep $(( failures < 6 ? failures * 5 + 1 : 30 ))
+  done
+}
+
 action=${1:-}
 [[ -n $action ]] || {
   usage
@@ -162,73 +212,46 @@ case "$action" in
       "$repo_root/" "$remote_target:$remote_repo/"
     printf 'Synced %s to %s:%s\n' "$repo_root" "$remote_target" "$remote_repo"
     ;;
-  run)
+  run|submit)
     resolve_slot "${1:-}"
     shift || true
-    [[ $# -gt 0 ]] || die "run requires a command"
+    [[ ${1:-} != -- ]] || shift
+    [[ $# -gt 0 ]] || die "$action requires a command"
     minimum_free_gb=${REMOTE_DEV_MIN_FREE_GB:-48}
     [[ $minimum_free_gb =~ ^[1-9][0-9]{0,3}$ ]] || die "REMOTE_DEV_MIN_FREE_GB must be a positive integer below 10000"
-    # Memory each occupied heavy-job slot keeps available on the 62 GB host.
-    minimum_free_memory_gb=16
     printf -v quoted_command '%q ' "$@"
     remote_script=$(cat <<EOF
 set -e
 umask 0002
 cd $(printf '%q' "$remote_repo")
 $(remote_environment)
-bash scripts/remote-dev-preflight.sh $quoted_command || exit \$?
-exec {admission_fd}>/srv/frameworks-dev/cache/.admission.lock
-flock "\$admission_fd"
-# Containers of a job runner that no longer exists keep their memory until
-# removed (scripts/remote-dev-job.sh labels them with boot, pid and start time).
-if command -v docker >/dev/null 2>&1 && read -r boot_id </proc/sys/kernel/random/boot_id; then
-  while read -r container owner; do
-    IFS=/ read -r owner_boot owner_pid owner_start <<<"\$owner"
-    if [[ \$owner_boot == "\$boot_id" && \$owner_pid =~ ^[0-9]+$ && -r /proc/\$owner_pid/stat ]] &&
-      [[ \$(awk '{print \$22}' "/proc/\$owner_pid/stat" 2>/dev/null) == "\$owner_start" ]]; then
-      continue
-    fi
-    docker rm -fv "\$container" >/dev/null 2>&1 || true
-  done < <(docker ps -a --filter label=frameworks.remote-dev.runner --format '{{.ID}} {{.Label "frameworks.remote-dev.runner"}}' 2>/dev/null || true)
-fi
-for lock in /srv/frameworks-dev/cache/.heavy-1.lock /srv/frameworks-dev/cache/.heavy-2.lock /srv/frameworks-dev/cache/.heavy-3.lock; do
-  exec {lock_fd}>"\$lock"
-  if flock -n "\$lock_fd"; then
-    occupied_slots=1
-    for probe in /srv/frameworks-dev/cache/.heavy-1.lock /srv/frameworks-dev/cache/.heavy-2.lock /srv/frameworks-dev/cache/.heavy-3.lock; do
-      [[ \$probe != "\$lock" ]] || continue
-      exec {probe_fd}>"\$probe"
-      if ! flock -n "\$probe_fd"; then occupied_slots=\$((occupied_slots + 1)); fi
-      exec {probe_fd}>&-
-    done
-    required_gb=\$(( $minimum_free_gb * occupied_slots ))
-    available_kb=\$(df -Pk . | awk 'NR == 2 {print \$4}')
-    if [[ ! \$available_kb =~ ^[0-9]+$ ]] || (( available_kb * 1024 < required_gb * 1000000000 )); then
-      printf 'remote-dev: workspace disk is below %s GB free for %s occupied heavy-job slots; run scripts/remote-dev.sh storage %s --apply before retrying\\n' "\$required_gb" "\$occupied_slots" $(printf '%q' "$slot") >&2
-      exit 75
-    fi
-    # A job's database engines (tmpfs data) and compilers keep growing after
-    # admission, so every occupied slot keeps its own memory budget available.
-    required_memory_gb=\$(( $minimum_free_memory_gb * occupied_slots ))
-    available_memory_kb=\$(awk '\$1 == "MemAvailable:" {print \$2}' /proc/meminfo)
-    if [[ ! \$available_memory_kb =~ ^[0-9]+$ ]] || (( available_memory_kb * 1024 < required_memory_gb * 1000000000 )); then
-      printf 'remote-dev: host memory is below %s GB available for %s occupied heavy-job slots; retry after a heavy job finishes\\n' "\$required_memory_gb" "\$occupied_slots" >&2
-      exit 75
-    fi
-    flock -u "\$admission_fd"
-    exec {admission_fd}>&-
-    mkdir -p .stack
-    touch .stack/last-job
-    exec bash scripts/remote-dev-job.sh $(printf '%q' "/srv/frameworks-dev/cache/$remote_user/job-tmp") $quoted_command
-  fi
-  exec {lock_fd}>&-
-done
-printf '%s\\n' 'remote-dev: all heavy-job slots are occupied; retry after one finishes' >&2
-exit 75
+[[ -f scripts/remote-dev-jobs.sh ]] || { printf '%s\\n' 'remote-dev: this slot predates durable jobs; run scripts/remote-dev.sh sync $slot first' >&2; exit 2; }
+export REMOTE_DEV_BASE=/srv/frameworks-dev REMOTE_DEV_MEMINFO=/proc/meminfo REMOTE_DEV_MIN_FREE_GB=$minimum_free_gb
+export REMOTE_DEV_JOB_TMP=$(printf '%q' "/srv/frameworks-dev/cache/$remote_user/job-tmp")
+exec bash scripts/remote-dev-jobs.sh submit $(printf '%q' "$slot") job 0 -- $quoted_command
 EOF
 )
     # shellcheck disable=SC2029
-    ssh "${ssh_args[@]}" "$remote_target" "bash -lc $(printf '%q' "$remote_script")"
+    job_id=$(ssh "${ssh_args[@]}" "$remote_target" "bash -lc $(printf '%q' "$remote_script")") || exit $?
+    [[ -n $job_id ]] || die "the host returned no job id"
+    if [[ $action == submit ]]; then
+      printf '%s\n' "$job_id"
+      exit 0
+    fi
+    printf 'remote-dev: job %s (scripts/remote-dev.sh attach %s reconnects; cancel %s stops it)\n' "$job_id" "$job_id" "$job_id" >&2
+    attach_job "$job_id"
+    ;;
+  attach)
+    [[ $# == 1 ]] || die "attach requires a job id"
+    attach_job "$1"
+    ;;
+  status)
+    (( $# <= 1 )) || die "status takes at most one job id"
+    host_jobs status "$@"
+    ;;
+  cancel)
+    [[ $# == 1 ]] || die "cancel requires a job id"
+    host_jobs cancel "$1"
     ;;
   storage)
     resolve_slot "${1:-}"
