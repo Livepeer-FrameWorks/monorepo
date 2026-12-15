@@ -172,6 +172,50 @@ func TestIsPlaybackViewerConnector(t *testing.T) {
 	}
 }
 
+// Push outputs and ingests always reach Foghorn with an OUTPUT: or INPUT:
+// prefix (Mist aab4eaa11), so treating the bare push-only and ingest connector
+// names as viewers never refuses a multistream push or an ingest:
+//   - Output::getStatsName (src/output/output.cpp:3629-3634) prefixes INPUT:
+//     while isPushing() and OUTPUT: while the "target" option is set. Every
+//     push is started by Util::startPush (lib/stream.cpp:1145), which passes
+//     the target as that option; Forward, TS, TSRIST, TSSRT, RTMP, NDI,
+//     JSONLine and SanityCheck register it (addOption("target")).
+//   - Every ingest sets pushing through Output::allowPush or the stream-key
+//     check (src/output/output.cpp:3949, 3977), called by RTMP, RTSP, TSSRT,
+//     TSRIST, TS, WebRTC, JSONLine and JPEGReceiver. OutTS, OutJSONLine and
+//     OutJPEGReceiver::getStatsName return INPUT: while parseData is false,
+//     which JSONLine and JPEGReceiver never leave (output_ts.cpp:305,
+//     output_jsonline.cpp:120, output_jpegreceiver.cpp:165).
+//   - Inputs (MistIn*, including NDI and TS) report "INPUT:" + name
+//     (src/input/input.cpp:1019, 1321, 1540; input_ndi.cpp:199).
+//   - Prefixed sessions get an I or O session ID (lib/comms.cpp:924-929), and
+//     MistSession runs USER_NEW and USER_END only for viewer sessions
+//     (src/session.cpp:288-295, 317, 467). Pushes run with the EXT_PUSH track
+//     mask and ingests with pushing set, so neither fires PLAY_REWRITE
+//     (src/output/output.cpp:227-229, 320).
+//
+// A bare name is therefore a client reading the stream: a raw TS pull on the
+// TS port without a target, a TSRIST/NDI/Forward listener without a target,
+// or MistOutRAW on stdout. None is a format the platform offers.
+func TestPushAndIngestSessionsArriveWithMistPrefixesNeverAsViewers(t *testing.T) {
+	for _, connector := range []string{
+		"OUTPUT:Forward", "OUTPUT:TS", "OUTPUT:TSRIST", "OUTPUT:RTMP", "OUTPUT:TSSRT", "OUTPUT:HTTPTS", "OUTPUT:NDI", "OUTPUT:SanityCheck",
+		"INPUT:TS", "INPUT:JPEGReceiver", "INPUT:JSONLine", "INPUT:NDI", "INPUT:RTMP", "INPUT:TSSRT", "INPUT:TSRIST", "INPUT:WebRTC", "INPUT:RTSP",
+	} {
+		if IsPlaybackViewerRequest(connector, "") {
+			t.Errorf("%s session became a viewer and would be refused", connector)
+		}
+		if IsPlaybackViewerConnector(connector) {
+			t.Errorf("%s connector became a viewer connector", connector)
+		}
+	}
+	for _, connector := range nonPlaybackConnectors {
+		if !IsPlaybackViewerRequest(connector, "") {
+			t.Errorf("bare %s reader skipped viewer policy and admission", connector)
+		}
+	}
+}
+
 func TestIsPlaybackViewerRequest(t *testing.T) {
 	cases := []struct {
 		name       string

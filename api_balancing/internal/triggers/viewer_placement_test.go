@@ -152,6 +152,30 @@ func TestUserNewAdmitsEveryRegistryFormatThroughItsConnector(t *testing.T) {
 	}
 }
 
+// A multistream push and an ingest reach USER_NEW, should a Mist build ever
+// send them, with Mist's OUTPUT:/INPUT: prefix (see
+// mist.TestPushAndIngestSessionsArriveWithMistPrefixesNeverAsViewers for the
+// Mist code sites); they pass without viewer policy or placement admission.
+func TestUserNewPassesPushAndIngestSessions(t *testing.T) {
+	for _, connector := range []string{"OUTPUT:RTMP", "OUTPUT:TSSRT", "OUTPUT:Forward", "INPUT:TS", "INPUT:TSSRT", "INPUT:JPEGReceiver"} {
+		t.Run(connector, func(t *testing.T) {
+			resetStateTrigHandlers(t)
+			p := minimalProcessorTrigHandlers(t)
+			p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", MaxViewers: 1, RequiresAuthKnown: true, RequiresAuth: true}, time.Minute)
+			p.SetViewerPlacementAdmission(func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+				t.Fatalf("%s reached viewer placement admission", connector)
+				return federation.PlacementAdmissionDecision{}, nil
+			})
+			trigger := &ipcpb.MistTrigger{NodeId: "node", TenantId: ptrTrigHandlers("tenant"), ClusterId: ptrTrigHandlers("test-cluster"), TriggerPayload: &ipcpb.MistTrigger_ViewerConnect{
+				ViewerConnect: &ipcpb.ViewerConnectTrigger{StreamName: "live+stream", Connector: connector, Host: "203.0.113.1", SessionId: "session", RequestUrl: "rtmp://dest.example/live/key"}}}
+			decision, abort, err := p.handleUserNew(trigger)
+			if err != nil || abort || decision != "true" {
+				t.Fatalf("%s refused: %q abort=%t err=%v", connector, decision, abort, err)
+			}
+		})
+	}
+}
+
 type viewerPlacementPairReader struct{ pair localauthority.PlacementPair }
 
 func (r viewerPlacementPairReader) Placement(context.Context, string, string, string) (localauthority.PlacementPair, error) {
