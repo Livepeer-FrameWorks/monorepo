@@ -73,16 +73,22 @@ SERVICE_DIR_network-prober = api_network_observer
 SERVICE_DIR_cli = cli
 SERVICE_DIR_pkg = pkg
 
+# Unit tests use Go's test cache (scripts/go-test-module.sh); packages whose
+# tests start subprocesses always rerun. GO_TEST_COUNT=N repeats every test N
+# times; GO_TEST_CACHE=0 reruns everything once. CI (test-junit, coverage) and
+# the DB contracts always run uncached.
 define run-go-tests
 	@echo "Running unit tests for $(1)..."
-	@(cd $(2) && \
-		go mod tidy && \
-		go test $(GO_TAG_FLAGS) $(GO_TEST_FLAGS) $(GO_TEST_PACKAGES) -race -count=$(GO_TEST_COUNT))
+	@(cd $(2) && go mod tidy) && \
+		GO_TAG_FLAGS='$(GO_TAG_FLAGS)' GO_TEST_FLAGS='$(GO_TEST_FLAGS)' GO_TEST_COUNT='$(GO_TEST_COUNT)' GO_TEST_CACHE='$(GO_TEST_CACHE)' \
+		$(CURDIR)/scripts/go-test-module.sh $(2) $(GO_TEST_PACKAGES)
 endef
 
 GO_TEST_PACKAGES ?= ./...
 GO_TEST_FLAGS ?=
-GO_TEST_COUNT ?= 1
+GO_TEST_COUNT ?=
+GO_TEST_CACHE ?= 1
+GO_TEST_ENV = GO_TAG_FLAGS='$(GO_TAG_FLAGS)' GO_TEST_COUNT='$(GO_TEST_COUNT)' GO_TEST_CACHE='$(GO_TEST_CACHE)'
 
 proto:
 	cd pkg/proto && make proto
@@ -430,6 +436,7 @@ verify-ansible-lint:
 # The CI "Go lint" job, step for step.
 verify-go-lint:
 	$(MAKE) --no-print-directory test-lint-build-tags
+	$(MAKE) --no-print-directory test-go-test-scripts
 	$(MAKE) --no-print-directory verify-db-transactions
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory lint-go
@@ -865,9 +872,8 @@ test: cli-embed-assets
 	for service_dir in $(GO_SERVICES); do \
 		service_name=$$(basename $$service_dir); \
 		echo "==> $$service_name"; \
-		(cd $$service_dir && \
-			go mod tidy && \
-			go test $(GO_TAG_FLAGS) ./... -race -count=1) || failed=1; \
+		(cd $$service_dir && go mod tidy) && \
+			$(GO_TEST_ENV) $(CURDIR)/scripts/go-test-module.sh $$service_dir || failed=1; \
 	done; \
 	if [ $$failed -eq 0 ]; then \
 		echo "✓ Unit tests passed"; \
@@ -1289,6 +1295,11 @@ lint: test-lint-build-tags
 .PHONY: test-lint-build-tags
 test-lint-build-tags:
 	@bash scripts/test-lint-build-tags.sh
+
+# The unit-test runner behind make test.
+.PHONY: test-go-test-scripts
+test-go-test-scripts:
+	@bash scripts/test-go-test-module.sh
 
 # Every explicit transaction replays through database.WithRetryablePostgresTx or documents why it cannot.
 .PHONY: verify-db-transactions

@@ -1,0 +1,6 @@
+# Package directories (repository-relative) whose unit tests always run with
+# -count=1 in scripts/go-test-module.sh because they reach a subprocess through
+# the package's own code rather than through os/exec in a test file. Packages
+# whose test files import os/exec are found automatically and need no entry.
+# One directory per line; '#' starts a comment.
+tools/release-plan  # Plan tests run `go list -deps` on fixture trees
