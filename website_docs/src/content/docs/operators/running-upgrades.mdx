@@ -888,27 +888,58 @@ the wait fails its rollout: fix the dependency and rerun the command.
 instance runs, so they check `/health` for every Go service except Chandler. They move to `/ready`
 in the release that requires v0.3.11 as the minimum source.
 
-### Post-rollout staging smoke
+### Staging rollout and verification
 
-After a requested staging rollout, run the stack scenario suite against the
-deployed staging services from an operator checkout on the private network:
+A release candidate is verified by its tag CI and a staging rollout. From an
+operator checkout of the monorepo on the private network, with the GitOps
+checkout beside it (or `FRAMEWORKS_GITOPS_DIR` set), one command rolls a
+released tag onto staging and verifies it:
 
 ```bash
-STACK_TARGET=staging \
-STACK_ENDPOINTS_FILE=/private/path/staging-stack-endpoints.sh \
-STAGING_SERVICE_MAP_FILE=/private/path/staging-service-map.txt \
-make verify-stack
+scripts/staging-rollout.sh vX.Y.Z-rcN            # or: make staging-rollout TAG=vX.Y.Z-rcN
+scripts/staging-rollout.sh vX.Y.Z-rcN --dry-run  # print the stages and commands only
 ```
 
-The same scenario scripts and per-scenario log checks run on remotedev before
-the rollout. The private endpoint file supplies the test tenant, credentials,
-mailbox, webhook receiver, and deployed CLI context; the service map connects
-scenario aliases to native hosts and systemd units. A failed or blocked
-scenario is not a passing smoke. `STACK_SCENARIOS` selects an individual
-scenario for diagnosis, and `STACK_REPEAT` repeats a race check. The staging
-target neither provisions nor tears down the cluster. See
-`docs/development/remote-development.md` in the monorepo for the endpoint and
-service-map contract.
+It runs these stages in order and stops at the first that does not pass:
+
+| Stage     | What it does                                                                                                                                                                                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `release` | Confirms the tag's Release Platform run succeeded and that `releases/<tag>.yaml` on GitOps `main` names the tag's commit. An unmerged GitOps release PR stops the run with the PR's number and link; the script never merges it. A clean local `main` checkout is fast-forwarded. |
+| `cli`     | Builds the CLI from source (`make build-bin-cli`).                                                                                                                                                                                                                                |
+| `plan`    | `cluster release plan`, then `cluster release apply --dry-run`.                                                                                                                                                                                                                   |
+| `apply`   | `cluster release apply --yes`. When the release waits for data migrations, it prints the `data-migrate` commands and stops.                                                                                                                                                       |
+| `edges`   | Waits, bounded, until `cluster edges rollout status` shows every staging cluster targeting the tag and converged. Edges update through their own flow. Only for a same-version re-tag, whose edge target does not move, it first runs `edge provision` on the staging edges.      |
+| `doctor`  | `cluster doctor --deep`.                                                                                                                                                                                                                                                          |
+| `verify`  | `STACK_TARGET=staging make verify-stack`.                                                                                                                                                                                                                                         |
+| `ci`      | Waits, bounded, for the "CI passed" check of the tag's commit.                                                                                                                                                                                                                    |
+
+Every command is pinned to the `staging` CLI context and GitOps cluster, and
+GitHub is only read. A re-tag is detected from an earlier successful Release
+Platform run of the same tag on another commit; `--retag` and `--no-retag`
+override the detection. The re-tag step is:
+
+```bash
+cd ~/FrameWorks/gitops
+ANSIBLE_COLLECTIONS_ON_ANSIBLE_VERSION_MISMATCH=ignore frameworks --context staging edge provision \
+  --manifest clusters/staging/edge.yaml --cluster-manifest cluster.yaml --parallel 1
+```
+
+Each run writes its stage ledger, per-stage logs and the scenario evidence to
+`.stack/staging-rollout-<tag>-<time>/` and ends with a summary of each stage's
+result and duration. `--resume` continues the newest run of the tag and skips
+the stages that passed; `--from <stage>` and `--only <stage,...>` select
+stages. `--release-wait`, `--edge-wait` and `--ci-wait` bound the waits
+(defaults 60m, 30m, 180m). The script exits 0 when every selected stage
+passed, 1 when a stage failed, and 2 when a stage is blocked: an unmerged PR, a
+wait that ran out, or a cancelled CI run. A blocked stage is not a pass.
+
+The `verify` stage derives its target from the cluster manifest through
+`cluster stack-target`; nothing is configured by hand. Only scenarios declared
+`staging: safe` run, and the run neither provisions nor tears down the cluster.
+To rerun scenarios alone, `STACK_TARGET=staging make verify-stack` takes
+`STACK_SCENARIOS` for an individual scenario and `STACK_REPEAT` for a race
+check. See `docs/development/remote-development.md` in the monorepo for what
+the run derives and cleans up.
 
 ## When to use provision
 

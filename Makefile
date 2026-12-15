@@ -978,6 +978,14 @@ stack-up:
 stack-down:
 	@bash $(CURDIR)/scripts/stack/down.sh
 
+# Roll a released tag onto staging and verify it: release check, apply, edges,
+# doctor, STACK_TARGET=staging verify-stack, CI verdict.
+# make staging-rollout TAG=v1.2.3-rc1 [ARGS="--dry-run | --resume | --from STAGE"]
+.PHONY: staging-rollout
+staging-rollout:
+	@test -n "$(TAG)" || { echo "usage: make staging-rollout TAG=<tag> [ARGS=...]" >&2; exit 64; }
+	@bash $(CURDIR)/scripts/staging-rollout.sh $(TAG) $(ARGS)
+
 .PHONY: test-remote-dev-job test-stack-slot-ownership test-remote-dev-storage
 test-remote-dev-job: test-stack-slot-ownership test-remote-dev-storage
 	@bash $(CURDIR)/scripts/test-remote-dev-job.sh
