@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 let streamingConfig: unknown = null;
 
@@ -12,6 +12,13 @@ async function loadConfig() {
 }
 
 describe("streaming URL config", () => {
+  // player-core resolves to its TypeScript sources; transforming that module
+  // graph once here keeps its cost out of every test's timeout, and the
+  // transform cache survives the vi.resetModules() in loadConfig.
+  beforeAll(async () => {
+    await import("@livepeer-frameworks/player-core");
+  }, 60_000);
+
   beforeEach(() => {
     streamingConfig = null;
     vi.unstubAllEnvs();

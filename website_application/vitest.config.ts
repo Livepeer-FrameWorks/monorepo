@@ -14,6 +14,14 @@ export default defineConfig({
     },
     alias: {
       $lib: resolve(__dirname, "./src/lib"),
+      // Workspace packages resolve to their sources so the tests run without
+      // building them first. The injected copy under node_modules would resolve
+      // to TypeScript sources by the "source" condition, which Node does not
+      // strip there, so the alias points at the workspace source directly.
+      "@livepeer-frameworks/player-core": resolve(
+        __dirname,
+        "../npm_player/packages/core/src/index.ts"
+      ),
     },
     coverage: {
       provider: "v8",
