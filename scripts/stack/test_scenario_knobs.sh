@@ -36,9 +36,11 @@ expect "an unset knob keeps the scenario's default" bash -c '! grep -q "^HEVC_WA
 expect "the runner's own variable keeps the runner's value" bash -c '! grep -q "^STACK_LIVEPEER_GATEWAY_A=" <<<"$1"' _ "$knobs"
 expect "host paths are not handed to the runner" bash -c '! grep -qE "^(STACK_STATE_DIR|STACK_REPO)=" <<<"$1"' _ "$knobs"
 expect "lower-case scenario locals are not knobs" bash -c '! grep -q "^n=" <<<"$1"' _ "$knobs"
-# shellcheck disable=SC2016 # the literal line of verify.sh
-expect "verify.sh hands the knobs to the scenario's exec" \
-  grep -qF '< <(stack_scenario_knobs "$scenario_file" "$runner_env")' "$here/verify.sh"
+# shellcheck disable=SC2016 # the literal line of run-one.sh
+expect "run-one.sh hands the knobs to the scenario's exec" \
+  grep -qF '< <(stack_scenario_knobs "$scenario_file" "$STACK_RUNNER_ENV_FILE")' "$here/run-one.sh"
+expect "verify.sh hands run-one.sh the runner's environment" \
+  grep -qF 'STACK_RUNNER_ENV_FILE=$runner_env' "$here/verify.sh"
 
 if [ "$failures" -gt 0 ]; then
   echo "scenario knob checks: $failures failed"
