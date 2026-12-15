@@ -56,13 +56,13 @@ func TestAnsibleMoleculeRoleListsMatchScenarios(t *testing.T) {
 		t.Errorf("Makefile ANSIBLE_MOLECULE_ROLES = %v, want the roles with a molecule default scenario %v", makeRoles, want)
 	}
 
-	workflow, err := os.ReadFile(filepath.Join(root, ".github/workflows/ansible.yml"))
+	workflow, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	block := regexp.MustCompile(`(?m)^  molecule:\n(?:.*\n)*?        role:\n((?:          - [^\n]*\n)+)`).FindSubmatch(workflow)
 	if block == nil {
-		t.Fatal("ansible.yml has no molecule job role matrix")
+		t.Fatal("ci.yml has no molecule job role matrix")
 	}
 	var ciRoles []string
 	for _, item := range strings.Split(strings.TrimSpace(string(block[1])), "\n") {
@@ -70,7 +70,7 @@ func TestAnsibleMoleculeRoleListsMatchScenarios(t *testing.T) {
 	}
 	slices.Sort(ciRoles)
 	if !slices.Equal(ciRoles, want) {
-		t.Errorf("ansible.yml molecule matrix = %v, want the roles with a molecule default scenario %v", ciRoles, want)
+		t.Errorf("ci.yml molecule matrix = %v, want the roles with a molecule default scenario %v", ciRoles, want)
 	}
 }
 
@@ -164,13 +164,13 @@ func TestCIMoleculeJobSetsEveryArtifactVariable(t *testing.T) {
 		}
 	}
 
-	workflow, err := os.ReadFile(filepath.Join(root, ".github/workflows/ansible.yml"))
+	workflow, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	job := regexp.MustCompile(`(?ms)^  molecule:\n(.*?)^  [a-z-]+:\n`).FindSubmatch(workflow)
 	if job == nil {
-		t.Fatal("ansible.yml has no molecule job")
+		t.Fatal("ci.yml has no molecule job")
 	}
 	resolve := strings.Index(string(job[1]), `go run . molecule-artifacts "${{ matrix.role }}" >> "$GITHUB_ENV"`)
 	run := strings.Index(string(job[1]), "molecule test -s default")

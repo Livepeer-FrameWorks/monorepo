@@ -54,6 +54,38 @@ func TestCIPassedNeedsEveryJob(t *testing.T) {
 	}
 }
 
+// The release reads one verdict, the CI workflow's, for the tag's commit, so the Ansible lint and molecule role tests
+// and the release service image builds run in it, and CI passed waits for them.
+func TestCIVerdictCoversAnsibleAndReleaseImages(t *testing.T) {
+	workflow := readCIWorkflow(t)
+	_, source, _, _ := runtime.Caller(0)
+	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	if _, err := os.Stat(filepath.Join(root, ".github/workflows/ansible.yml")); err == nil {
+		t.Error("the Ansible checks run in a workflow of their own, whose result no release reads")
+	}
+	for _, job := range []string{"ansible-lint", "molecule", "node-tuning-cross-version", "docker-images"} {
+		if !strings.Contains(workflow, "\n  "+job+":\n") {
+			t.Errorf("ci.yml has no %s job", job)
+		}
+	}
+	images := ciJob(t, workflow, "docker-images", "ansible-lint")
+	for _, want := range []string{
+		"matrix: ${{ fromJSON(needs.changes.outputs.docker_images) }}",
+		"file: ${{ matrix.image.file }}",
+		"push: false",
+	} {
+		if !strings.Contains(images, want) {
+			t.Errorf("docker-images job lacks %q", want)
+		}
+	}
+	changes := ciJob(t, workflow, "changes", "go-build")
+	for _, want := range []string{"list-files: json", "CHANGED_FILES: ${{ steps.filter.outputs.dockerfiles_files }}", "' .github/release-components.json)"} {
+		if !strings.Contains(changes, want) {
+			t.Errorf("changes job doesn't list the release images from the changed Dockerfiles: lacks %q", want)
+		}
+	}
+}
+
 // A release tag reads the CI result of its commit, so a later master push
 // must neither cancel a running master run nor a waiting one. Only a pull
 // request's newer push replaces its earlier run.

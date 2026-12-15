@@ -38,11 +38,16 @@ jobs:
       migration_matrix: ${{ steps.migration_matrix.outputs.matrix }}
       yugabyte_services: ${{ steps.yugabyte_services.outputs.matrix }}
       yugabyte_service_count: ${{ steps.yugabyte_services.outputs.count }}
+      ansible: ${{ steps.filter.outputs.ansible }}
+      docker_images: ${{ steps.docker_images.outputs.matrix }}
+      docker_image_count: ${{ steps.docker_images.outputs.count }}
     steps:
       - uses: actions/checkout@v6
       - uses: dorny/paths-filter@v4
         id: filter
         with:
+          # The dockerfiles filter's file list picks the images the Docker image job builds.
+          list-files: json
           filters: |
             go:
               - '.github/workflows/**'
@@ -652,6 +657,21 @@ jobs:
               - 'pkg/vodupload/**'
               - 'pkg/x402/**'
               - 'pkg/ingestsession/**'
+            ansible:
+              - '.github/workflows/ci.yml'
+              - 'ansible/**'
+              - 'cli/pkg/ansiblerun/**'
+              - 'cli/pkg/provisioner/role_provisioner.go'
+              - 'cli/pkg/provisioner/service_role.go'
+              - 'cli/pkg/provisioner/*_role.go'
+              - 'cli/pkg/provisioner/seed_helpers.go'
+              - 'cli/pkg/provisioner/migrate_helpers.go'
+              - 'cli/cmd/molecule_artifacts.go'
+              - 'cli/pkg/provisioner/molecule_artifacts.go'
+              - 'cli/internal/releases/catalog.yaml'
+            dockerfiles:
+              - '**/Dockerfile'
+              - '.github/release-components.json'
       # One Yugabyte database contract job per target in the Makefile's YUGABYTE_CI_JOBS, the targets
       # verify-yugabyte-contracts runs on one machine.
       - name: List the Yugabyte contract jobs
@@ -674,6 +694,25 @@ jobs:
           services=$(jq -nc --argjson changed "${CHANGED_FILTERS:-[]}" --argjson filters "$YUGABYTE_SERVICE_FILTERS" '[$changed[] | $filters[.] // empty]')
           echo "matrix={\"service\":${services}}" >> "$GITHUB_OUTPUT"
           echo "count=$(jq length <<<"$services")" >> "$GITHUB_OUTPUT"
+      # The release's Go service images whose Dockerfile changed; every one when the release component list changed or on
+      # a manual run. The web application images take the production frontend environment from the gitops repository
+      # and the edge image the release's resolved MistServer image, so only the release builds those.
+      - name: List the release images whose Dockerfile changed
+        id: docker_images
+        env:
+          CHANGED_FILES: ${{ steps.filter.outputs.dockerfiles_files }}
+          ALL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          images=$(jq -c --argjson changed "${CHANGED_FILES:-[]}" --argjson all "$ALL" '
+            [(.services[] | select(.dockerfile != null)
+               | {name, file: .dockerfile, args: ([(if .docker_cmd then "CMD_PACKAGE=\(.docker_cmd)" else empty end),
+                                                    (if .health_port then "HEALTH_PORT=\(.health_port)" else empty end),
+                                                    "COMPONENT_NAME=\(.name)"] | join("\n"))})]
+            | map(select(.file as $file | $all or ($changed | index(".github/release-components.json")) or ($changed | index($file))))
+          ' .github/release-components.json)
+          echo "matrix={\"image\":${images}}" >> "$GITHUB_OUTPUT"
+          echo "count=$(jq length <<<"$images")" >> "$GITHUB_OUTPUT"
 
   go-build:
     name: Go build
@@ -1216,6 +1255,172 @@ jobs:
           path: .explain-audit/
           if-no-files-found: warn
 
+  # Builds each release service image whose Dockerfile changed the way the release does, without pushing it.
+  docker-images:
+    name: Docker image (${{ matrix.image.name }})
+    needs: changes
+    if: needs.changes.outputs.docker_image_count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.changes.outputs.docker_images) }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v4
+      - name: Build ${{ matrix.image.name }} (amd64, not pushed)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.image.file }}
+          platforms: linux/amd64
+          push: false
+          build-args: |
+            VERSION=ci
+            GIT_COMMIT=${{ github.sha }}
+            ${{ matrix.image.args }}
+
+  ansible-lint:
+    name: ansible-lint + yamllint
+    needs: changes
+    if: needs.changes.outputs.ansible == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          # The Python of ansible/lint.Dockerfile, which make verify-ansible-lint runs.
+          python-version: "3.12.16"
+          cache: "pip"
+          cache-dependency-path: ansible/requirements-ci-lint.txt
+      - name: Install Ansible + lint tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ansible/requirements-ci-lint.txt
+      - name: Install collections + roles
+        working-directory: ansible
+        run: |
+          mkdir -p .cache/collections .cache/roles
+          ansible-galaxy collection install -r requirements.yml -p .cache/collections
+          ansible-galaxy role install -r requirements.yml --roles-path .cache/roles
+      - name: ansible-lint (production profile)
+        working-directory: ansible
+        run: ansible-lint --profile=production collections/ansible_collections/frameworks/infra
+      - name: yamllint
+        working-directory: ansible
+        run: yamllint -s collections/ansible_collections/frameworks/infra playbooks
+
+  molecule:
+    name: "molecule: ${{ matrix.role }} on ${{ matrix.image }}"
+    needs: [changes, ansible-lint]
+    if: needs.changes.outputs.ansible == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        role:
+          - yugabyte
+          - postgres
+          - redis
+          - clickhouse
+          - kafka
+          - kafka_mirrormaker
+          - caddy
+          - nginx
+          - compose_stack
+          - node_baseline
+          - prometheus_stack
+          - privateer
+          - listmonk
+          - mistserver
+          - helmsman
+          - edge
+          - service_bootstrap
+        image:
+          - geerlingguy/docker-ubuntu2404-ansible:latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: ansible/requirements-ci-molecule.txt
+      - name: Install tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ansible/requirements-ci-molecule.txt
+      - name: Install collections + roles
+        working-directory: ansible
+        run: |
+          mkdir -p .cache/collections .cache/roles
+          ansible-galaxy collection install -r requirements.yml -p .cache/collections
+          ansible-galaxy role install -r requirements.yml --roles-path .cache/roles
+      - uses: ./.github/actions/setup-go
+        with:
+          cache-key: molecule
+          fallback-key: go-build
+      # A scenario that reads its artifacts from the environment skips its
+      # artifact cases without them. The CLI prints the released ones from the
+      # newest published release its release catalog declares; roles without
+      # artifacts get nothing.
+      - name: Export the role's released artifacts
+        working-directory: cli
+        run: |
+          set -euo pipefail
+          go run . molecule-artifacts "${{ matrix.role }}" >> "$GITHUB_ENV"
+      - name: Run molecule default scenario
+        working-directory: ansible/collections/ansible_collections/frameworks/infra/roles/${{ matrix.role }}
+        env:
+          ANSIBLE_HOME: ${{ github.workspace }}/ansible/.cache/ansible-home
+          ANSIBLE_LOCAL_TEMP: ${{ github.workspace }}/ansible/.cache/tmp
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/ansible/collections:${{ github.workspace }}/ansible/.cache/collections
+          ANSIBLE_ROLES_PATH: ${{ github.workspace }}/ansible/.cache/roles
+          MOLECULE_NO_LOG: "false"
+          MOLECULE_DOCKER_IMAGE: ${{ matrix.image }}
+        run: |
+          molecule test -s default
+
+  node-tuning-cross-version:
+    name: "molecule: node_tuning on ${{ matrix.image }}"
+    needs: [changes, ansible-lint]
+    if: needs.changes.outputs.ansible == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - geerlingguy/docker-ubuntu2204-ansible:latest
+          - geerlingguy/docker-ubuntu2404-ansible:latest
+          - geerlingguy/docker-ubuntu2604-ansible:latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: ansible/requirements-ci-molecule.txt
+      - name: Install tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r ansible/requirements-ci-molecule.txt
+      - name: Install collections + roles
+        working-directory: ansible
+        run: |
+          mkdir -p .cache/collections .cache/roles
+          ansible-galaxy collection install -r requirements.yml -p .cache/collections
+          ansible-galaxy role install -r requirements.yml --roles-path .cache/roles
+      - name: Run molecule default scenario
+        working-directory: ansible/collections/ansible_collections/frameworks/infra/roles/node_tuning
+        env:
+          ANSIBLE_HOME: ${{ github.workspace }}/ansible/.cache/ansible-home
+          ANSIBLE_LOCAL_TEMP: ${{ github.workspace }}/ansible/.cache/tmp
+          ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/ansible/collections:${{ github.workspace }}/ansible/.cache/collections
+          ANSIBLE_ROLES_PATH: ${{ github.workspace }}/ansible/.cache/roles
+          MOLECULE_NO_LOG: "false"
+          MOLECULE_DOCKER_IMAGE: ${{ matrix.image }}
+        run: |
+          molecule test -s default
+
   codecov-notify:
     name: Codecov notify
     needs:
@@ -1260,6 +1465,10 @@ jobs:
         database-yugabyte,
         database-yugabyte-services,
         database-explain-audit,
+        docker-images,
+        ansible-lint,
+        molecule,
+        node-tuning-cross-version,
       ]
     if: always()
     runs-on: ubuntu-latest

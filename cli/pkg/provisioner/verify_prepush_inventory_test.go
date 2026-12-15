@@ -28,12 +28,14 @@ var prepushStageOfCIJob = map[string]string{
 	"database-yugabyte":          "verify-yugabyte-contracts",
 	"database-yugabyte-services": "verify-yugabyte-contracts",
 	"database-explain-audit":     "verify-yugabyte-explain-audit",
+	"ansible-lint":               "verify-ansible-lint",
 }
 
 // CI jobs with no stage: the path filter, Go test (make test runs it), the job
-// that only fills the release workflow's toolchain cache and the jobs that only
-// report other jobs' results.
-var ciJobsWithoutPrepushStage = []string{"changes", "go-test", "release-toolchain-cache", "codecov-notify", "ci-passed"}
+// that only fills the release workflow's toolchain cache, the release image
+// builds, the molecule role tests (make ansible-molecule-run runs them) and the
+// jobs that only report other jobs' results.
+var ciJobsWithoutPrepushStage = []string{"changes", "go-test", "release-toolchain-cache", "docker-images", "molecule", "node-tuning-cross-version", "codecov-notify", "ci-passed"}
 
 // Every CI job has a verify-prepush stage, and a stage runs each pnpm step of
 // its job, so a push cannot fail a job that nothing local ran.
