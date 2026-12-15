@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"strings"
 	"testing"
 
 	"frameworks/api_balancing/internal/playbackformat"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
 
@@ -82,5 +84,41 @@ func TestManifestRequestsRedirectToTheirOwnManifest(t *testing.T) {
 	}
 	if _, ok := redirectFor(t, endpoint, "hls", "index.mpd"); ok {
 		t.Error("an HLS request for a DASH manifest was accepted")
+	}
+}
+
+// The dashboard links /play/<id>.<ext> for Mist paths /$.<ext> and
+// /play/<id>/<dir><rest> for /<dir>/$<rest>. Each such link redirects to the
+// format the path names, on a node that serves every format.
+func TestDashboardPlayPathsRedirectToTheirFormat(t *testing.T) {
+	outputs := map[string]*sharedpb.OutputEndpoint{}
+	for _, f := range mist.Formats() {
+		outputs[f.OutputKey] = &sharedpb.OutputEndpoint{Protocol: f.OutputKey, Url: "https://e/view/" + string(f.ID)}
+	}
+	endpoint := &sharedpb.ViewerEndpoint{Protocol: "hls", Url: outputs["HLS"].Url, Outputs: outputs}
+	for _, f := range mist.Formats() {
+		if f.Handler != "http" {
+			continue
+		}
+		var path string
+		switch {
+		case strings.HasPrefix(f.Path, "/$."):
+			path = "vid" + strings.TrimPrefix(f.Path, "/$")
+		default:
+			dir, rest, ok := strings.Cut(f.Path, "/$")
+			if !ok {
+				t.Fatalf("%s path %s has no stream placeholder", f.ID, f.Path)
+			}
+			path = "vid" + dir + rest
+		}
+		key, name, manifest := parsePlaybackPath(path)
+		if key != "vid" {
+			t.Errorf("%s: %s parsed view key %q", f.ID, path, key)
+			continue
+		}
+		got, ok := redirectFor(t, endpoint, name, manifest)
+		if !ok || got != outputs[f.OutputKey].Url {
+			t.Errorf("%s: %s (name %q manifest %q) redirected to %q (known %v)", f.ID, path, name, manifest, got, ok)
+		}
 	}
 }

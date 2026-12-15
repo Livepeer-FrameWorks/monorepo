@@ -52,12 +52,12 @@ func preparedViewer(t *testing.T, request ViewerPlacementRequest) balancer.Place
 }
 
 func TestPreparedViewerNormalizesFormatWithoutPreparingAnotherProtocol(t *testing.T) {
-	// requested name → placement wire protocol, endpoint protocol (the output key), URL suffix.
+	// requested name → placement wire protocol, endpoint protocol (the canonical id), URL suffix.
 	type want struct{ wire, protocol, suffix string }
 	for requested, expected := range map[string]want{
-		"WHEP": {"whep", "whep", "/whep/public"}, "wswebrtc": {"webrtc", "mist_webrtc", "/webrtc/public"}, "mews": {"wsmp4", "mews", "/public.mp4"},
-		"raw_ws": {"raw_ws", "raw_ws", "/public.raw"}, "hss": {"smoothstreaming", "smoothstreaming", "/Manifest"},
-		"hls_cmaf": {"cmaf", "hls_cmaf", "/cmaf/public/index.m3u8"}, "mkv": {"mkv", "mkv", "/public.mkv"},
+		"WHEP": {"whep", "whep", "/whep/public"}, "wswebrtc": {"webrtc", "webrtc", "/webrtc/public"}, "mews": {"wsmp4", "wsmp4", "/public.mp4"},
+		"raw_ws": {"raw_ws", "raw_ws", "/public.raw"}, "hss": {"smoothstreaming", "mss", "/Manifest"},
+		"hls_cmaf": {"cmaf", "llhls", "/cmaf/public/index.m3u8"}, "mkv": {"mkv", "mkv", "/public.mkv"},
 	} {
 		canonical := expected.wire
 		calls := 0
@@ -77,8 +77,8 @@ func TestPreparedViewerNormalizesFormatWithoutPreparingAnotherProtocol(t *testin
 		if len(response.Primary.Outputs) < 6 {
 			t.Errorf("format %s reduced Mist's output catalog: %v", canonical, response.Primary.Outputs)
 		}
-		if response.Primary.Outputs[strings.ToUpper(expected.protocol)] == nil {
-			t.Errorf("format %s lost player output key %s", canonical, strings.ToUpper(expected.protocol))
+		if response.Primary.Outputs[playbackformat.OutputKey(mist.FormatID(expected.protocol))].GetUrl() != response.Primary.GetUrl() {
+			t.Errorf("format %s primary URL differs from its outputs entry %s", canonical, playbackformat.OutputKey(mist.FormatID(expected.protocol)))
 		}
 	}
 }

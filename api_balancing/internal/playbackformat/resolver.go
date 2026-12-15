@@ -27,69 +27,26 @@ var autoFormats = []mist.FormatID{
 	mist.FormatLLHLS, mist.FormatMP4, mist.FormatWSMP4, mist.FormatWebM,
 }
 
-// outputKeys names each format in ViewerEndpoint.outputs. Keys that predate
-// the registry keep their names because released players and the GraphQL
-// outputs JSON read them.
-var outputKeys = map[mist.FormatID]string{
-	mist.FormatHLS:      "HLS",
-	mist.FormatLLHLS:    "HLS_CMAF",
-	mist.FormatDASH:     "DASH",
-	mist.FormatMSS:      "SMOOTHSTREAMING",
-	mist.FormatHDS:      "HDS",
-	mist.FormatWebRTC:   "MIST_WEBRTC",
-	mist.FormatWHEP:     "WHEP",
-	mist.FormatMP4:      "MP4",
-	mist.FormatFMP4:     "FMP4",
-	mist.Format3GP:      "THREEGP",
-	mist.FormatWSMP4:    "MEWS",
-	mist.FormatWebM:     "WEBM",
-	mist.FormatMKV:      "MKV",
-	mist.FormatTS:       "TS",
-	mist.FormatFLV:      "FLV",
-	mist.FormatAAC:      "AAC",
-	mist.FormatMP3:      "MP3",
-	mist.FormatFLAC:     "FLAC",
-	mist.FormatWAV:      "WAV",
-	mist.FormatOGG:      "OGG",
-	mist.FormatH264:     "H264",
-	mist.FormatH264WS:   "H264_WS",
-	mist.FormatRawWS:    "RAW_WS",
-	mist.FormatSDP:      "SDP",
-	mist.FormatJPG:      "JPG",
-	mist.FormatMJPG:     "MJPG",
-	mist.FormatJSON:     "JSON",
-	mist.FormatJSONWS:   "JSON_WS",
-	mist.FormatSRT:      "SRT_SUBTITLE",
-	mist.FormatWebVTT:   "WEBVTT",
-	mist.FormatRTMP:     "RTMP",
-	mist.FormatRTSP:     "RTSP",
-	mist.FormatSRTPull:  "SRT",
-	mist.FormatDTSC:     "DTSC",
-	mist.FormatMistHTML: "MIST_HTML",
+// OutputKey is the ViewerEndpoint.outputs key of a format, from the
+// registry; "" for an id the registry does not know.
+func OutputKey(id mist.FormatID) string {
+	f, ok := mist.LookupFormat(id)
+	if !ok {
+		return ""
+	}
+	return f.OutputKey
 }
 
-var formatsByOutputKey = func() map[string]mist.FormatID {
-	out := make(map[string]mist.FormatID, len(outputKeys))
-	for id, key := range outputKeys {
-		out[key] = id
-	}
-	return out
-}()
-
-// OutputKey is the ViewerEndpoint.outputs key of a format, "" for an id the
-// registry does not know.
-func OutputKey(id mist.FormatID) string { return outputKeys[id] }
-
-// FormatForOutputKey maps an outputs key back to its format; keys compare
-// case-insensitively.
+// FormatForOutputKey maps an outputs key back to its format. Keys compare
+// exactly: "SRT" is the srt:// pull, "SRT_SUBTITLE" the SubRip file.
 func FormatForOutputKey(key string) (mist.FormatID, bool) {
-	id, ok := formatsByOutputKey[strings.ToUpper(strings.TrimSpace(key))]
-	return id, ok
+	f, ok := mist.FormatForOutputKey(key)
+	return f.ID, ok
 }
 
 // EndpointProtocol is the ViewerEndpoint.protocol of a URL of this format:
-// its outputs key in lower case, which players map like the key itself.
-func EndpointProtocol(id mist.FormatID) string { return strings.ToLower(OutputKey(id)) }
+// its canonical format id.
+func EndpointProtocol(id mist.FormatID) string { return string(id) }
 
 // ParseProtocol maps a requested placement protocol to the format it names.
 // It accepts format ids and registry aliases, which cover the names

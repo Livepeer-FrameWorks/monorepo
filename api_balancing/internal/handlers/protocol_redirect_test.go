@@ -8,7 +8,7 @@ import (
 )
 
 func TestExplicitMP4CannotRedirectToAnotherFormat(t *testing.T) {
-	for _, format := range []string{"HLS", "html", "WEBM", ""} {
+	for _, format := range []string{"hls", "mist_html", "webm", "MP4", ""} {
 		endpoint := &sharedpb.ViewerEndpoint{Protocol: format, Url: "https://edge/other"}
 		if got := resolvedViewerProtocolURL(endpoint, mist.FormatMP4); got != "" {
 			t.Fatalf("MP4 redirected to %s: %s", format, got)
@@ -18,7 +18,7 @@ func TestExplicitMP4CannotRedirectToAnotherFormat(t *testing.T) {
 	if got := resolvedViewerProtocolURL(endpoint, mist.FormatMP4); got != "https://edge/clip.mp4" {
 		t.Fatal(got)
 	}
-	endpoint = &sharedpb.ViewerEndpoint{Protocol: "MP4", Url: "https://edge/clip.mp4"}
+	endpoint = &sharedpb.ViewerEndpoint{Protocol: "mp4", Url: "https://edge/clip.mp4"}
 	if got := resolvedViewerProtocolURL(endpoint, mist.FormatMP4); got != endpoint.Url {
 		t.Fatal(got)
 	}
