@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -507,7 +508,8 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 		decisionKey = playbackWebhookDecisionKey(playbackDenyScopeFrom(ctx).tenantID, internalName,
 			policy.GetUrl(), policy.GetSecretPt(), policy.GetContextJson(),
 			userNew.GetStreamName(), userNew.GetSessionId(), userNew.GetHost(), requestURL, viewerToken,
-			userNew.GetConnector(), userNew.GetOrigin(), userNew.GetReferer())
+			userNew.GetConnector(), userNew.GetOrigin(), userNew.GetReferer(),
+			strconv.FormatBool(userNew.UserAgent != nil), userNew.GetUserAgent())
 		if cached, ok := p.webhookDecisions.get(decisionKey); ok {
 			// WebhookLatencyMs stays 0: no call was made for this request.
 			d := &PlaybackDecision{PolicyType: "webhook", Allowed: cached.allowed, Reason: cached.reason, WebhookStatus: cached.status}
@@ -529,6 +531,12 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 		"origin":      userNew.GetOrigin(),
 		"referer":     userNew.GetReferer(),
 		"timestamp":   time.Now().UTC().Format(time.RFC3339),
+	}
+	// userAgent is present only when the trigger reported one, so a customer
+	// can tell a viewer that sent no User-Agent from a request that carries
+	// none (PLAY_REWRITE, or an edge whose Mist predates USER_NEW line 10).
+	if userNew.UserAgent != nil {
+		payload["userAgent"] = userNew.GetUserAgent()
 	}
 	// context is the tenant's own JSON object; Commodore validated it as one.
 	if contextJSON := policy.GetContextJson(); contextJSON != "" {
