@@ -9725,6 +9725,8 @@ input TestPlaybackAccessInput {
   origin: String
   "Referer header, used when origin is empty."
   referer: String
+  "Viewer User-Agent header, sent to a webhook policy as userAgent."
+  userAgent: String
 }
 
 """

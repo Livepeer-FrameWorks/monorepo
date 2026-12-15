@@ -589,6 +589,7 @@ Inputs for testPlaybackAccess. Exactly one of playbackId / internalName must be 
 - **fireWebhook**: `Boolean` — Webhook policies only: when true, Foghorn will POST to the configured customer URL with an HMAC-signed payload (same path the live evaluator uses). When false, the evaluator returns reason=&#34;webhook-test-skipped&#34; without making the call so operators can inspect the resolved policy without side effects.
 - **origin**: `String` — Origin header to test the policy&#39;s allowed origins against.
 - **referer**: `String` — Referer header, used when origin is empty.
+- **userAgent**: `String` — Viewer User-Agent header, sent to a webhook policy as userAgent.
 
 ### TestPlaybackAccessResult
 

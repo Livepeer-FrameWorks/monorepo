@@ -38482,6 +38482,8 @@ input TestPlaybackAccessInput {
   origin: String
   "Referer header, used when origin is empty."
   referer: String
+  "Viewer User-Agent header, sent to a webhook policy as userAgent."
+  userAgent: String
 }
 
 """
@@ -165014,7 +165016,7 @@ func (ec *executionContext) unmarshalInputTestPlaybackAccessInput(ctx context.Co
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"playbackId", "internalName", "viewerToken", "viewerIp", "requestUrl", "connector", "sessionId", "fireWebhook", "origin", "referer"}
+	fieldsInOrder := [...]string{"playbackId", "internalName", "viewerToken", "viewerIp", "requestUrl", "connector", "sessionId", "fireWebhook", "origin", "referer", "userAgent"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -165091,6 +165093,13 @@ func (ec *executionContext) unmarshalInputTestPlaybackAccessInput(ctx context.Co
 				return it, err
 			}
 			it.Referer = data
+		case "userAgent":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("userAgent"))
+			data, err := ec.unmarshalOString2ᚖstring(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UserAgent = data
 		}
 	}
 	return it, nil

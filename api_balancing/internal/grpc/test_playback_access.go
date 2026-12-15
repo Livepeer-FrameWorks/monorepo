@@ -5,6 +5,7 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/triggers"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"google.golang.org/grpc/codes"
@@ -58,7 +59,9 @@ func (s *FoghornGRPCServer) TestPlaybackAccess(ctx context.Context, req *foghorn
 
 	// The tester evaluates as a viewer whose headers were observed: the
 	// supplied origin/referer, or none, as a request without them would carry.
+	// Its User-Agent is cleaned and bounded as a USER_NEW one is.
 	origin, referer := req.GetOrigin(), req.GetReferer()
+	userAgent := mist.ViewerUserAgent(req.GetUserAgent())
 	userNew := &ipcpb.ViewerConnectTrigger{
 		StreamName:  resolvedInternal,
 		SessionId:   req.GetSessionId(),
@@ -68,6 +71,7 @@ func (s *FoghornGRPCServer) TestPlaybackAccess(ctx context.Context, req *foghorn
 		Connector:   req.GetConnector(),
 		Origin:      &origin,
 		Referer:     &referer,
+		UserAgent:   &userAgent,
 	}
 
 	// The origin rule runs first, as in live evaluation, so a disallowed origin

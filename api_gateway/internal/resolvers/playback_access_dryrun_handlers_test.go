@@ -32,15 +32,17 @@ func TestDoTestPlaybackAccess(t *testing.T) {
 	playback := "pb1"
 	viewer := "eyJ..."
 	fire := true
+	userAgent := "ExamplePlayer/2.1"
 	res, err := commoW2(c).DoTestPlaybackAccess(clientstest.AuthedCtx("t1"), model.TestPlaybackAccessInput{
 		PlaybackID:  &playback,
 		ViewerToken: &viewer,
 		FireWebhook: &fire,
+		UserAgent:   &userAgent,
 	})
 	if err != nil {
 		t.Fatalf("err: %v", err)
 	}
-	if got.PlaybackId != "pb1" || got.InternalName != "" || got.ViewerToken != "eyJ..." || !got.FireWebhook {
+	if got.PlaybackId != "pb1" || got.InternalName != "" || got.ViewerToken != "eyJ..." || !got.FireWebhook || got.UserAgent != userAgent {
 		t.Fatalf("request built wrong: %+v", got)
 	}
 	dec, ok := res.(*model.PlaybackAccessDecision)

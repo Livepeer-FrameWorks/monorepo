@@ -2425,8 +2425,11 @@ type TestPlaybackAccessRequest struct {
 	FireWebhook bool `protobuf:"varint,9,opt,name=fire_webhook,json=fireWebhook,proto3" json:"fire_webhook,omitempty"`
 	// origin / referer are the browser headers to evaluate allowed_origins
 	// against, as a viewer's playback request would carry them.
-	Origin        string `protobuf:"bytes,10,opt,name=origin,proto3" json:"origin,omitempty"`
-	Referer       string `protobuf:"bytes,11,opt,name=referer,proto3" json:"referer,omitempty"`
+	Origin  string `protobuf:"bytes,10,opt,name=origin,proto3" json:"origin,omitempty"`
+	Referer string `protobuf:"bytes,11,opt,name=referer,proto3" json:"referer,omitempty"`
+	// user_agent is the viewer's User-Agent header, presented to a webhook
+	// policy as its userAgent field.
+	UserAgent     string `protobuf:"bytes,12,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2534,6 +2537,13 @@ func (x *TestPlaybackAccessRequest) GetOrigin() string {
 func (x *TestPlaybackAccessRequest) GetReferer() string {
 	if x != nil {
 		return x.Referer
+	}
+	return ""
+}
+
+func (x *TestPlaybackAccessRequest) GetUserAgent() string {
+	if x != nil {
+		return x.UserAgent
 	}
 	return ""
 }
@@ -3088,7 +3098,7 @@ const file_foghorn_control_proto_rawDesc = "" +
 	"\x1eTerminateTenantStreamsResponse\x12-\n" +
 	"\x12streams_terminated\x18\x01 \x01(\x05R\x11streamsTerminated\x12/\n" +
 	"\x13sessions_terminated\x18\x02 \x01(\x05R\x12sessionsTerminated\x12!\n" +
-	"\fstream_names\x18\x03 \x03(\tR\vstreamNames\"\xf1\x02\n" +
+	"\fstream_names\x18\x03 \x03(\tR\vstreamNames\"\x90\x03\n" +
 	"\x19TestPlaybackAccessRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1f\n" +
 	"\vplayback_id\x18\x02 \x01(\tR\n" +
@@ -3104,7 +3114,9 @@ const file_foghorn_control_proto_rawDesc = "" +
 	"\ffire_webhook\x18\t \x01(\bR\vfireWebhook\x12\x16\n" +
 	"\x06origin\x18\n" +
 	" \x01(\tR\x06origin\x12\x18\n" +
-	"\areferer\x18\v \x01(\tR\areferer\"\xc5\x02\n" +
+	"\areferer\x18\v \x01(\tR\areferer\x12\x1d\n" +
+	"\n" +
+	"user_agent\x18\f \x01(\tR\tuserAgent\"\xc5\x02\n" +
 	"\x1aTestPlaybackAccessResponse\x12\x18\n" +
 	"\aallowed\x18\x01 \x01(\bR\aallowed\x12\x1f\n" +
 	"\vpolicy_type\x18\x02 \x01(\tR\n" +

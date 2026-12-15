@@ -53,6 +53,7 @@ func (r *Resolver) DoTestPlaybackAccess(ctx context.Context, input model.TestPla
 		FireWebhook:  input.FireWebhook != nil && *input.FireWebhook,
 		Origin:       deref(input.Origin),
 		Referer:      deref(input.Referer),
+		UserAgent:    deref(input.UserAgent),
 	})
 	if err != nil {
 		if vErr := mapInvalidArgument(err); vErr != nil {

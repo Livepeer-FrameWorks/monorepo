@@ -340,6 +340,9 @@ message TestPlaybackAccessRequest {
   // against, as a viewer's playback request would carry them.
   string origin = 10;
   string referer = 11;
+  // user_agent is the viewer's User-Agent header, presented to a webhook
+  // policy as its userAgent field.
+  string user_agent = 12;
 }
 
 message TestPlaybackAccessResponse {

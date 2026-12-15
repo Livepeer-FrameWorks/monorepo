@@ -48,6 +48,7 @@ type TestPlaybackAccessInput struct {
 	FireWebhook  bool   `json:"fire_webhook,omitempty" jsonschema:"Webhook policies: when true, fires a real outbound HTTPS request to the customer URL"`
 	Origin       string `json:"origin,omitempty" jsonschema:"Origin header to test the policy's allowed origins against."`
 	Referer      string `json:"referer,omitempty" jsonschema:"Referer header, used when origin is empty."`
+	UserAgent    string `json:"user_agent,omitempty" jsonschema:"Viewer User-Agent header, sent to a webhook policy as userAgent."`
 }
 
 type TestPlaybackAccessResult struct {
@@ -89,6 +90,7 @@ func handleTestPlaybackAccess(ctx context.Context, args TestPlaybackAccessInput,
 		FireWebhook:  args.FireWebhook,
 		Origin:       args.Origin,
 		Referer:      args.Referer,
+		UserAgent:    args.UserAgent,
 	})
 	if err != nil {
 		logger.WithError(err).Warn("test_playback_access failed")

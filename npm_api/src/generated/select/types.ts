@@ -15442,6 +15442,9 @@ const types: CompressedTypeMap<number> = {
             "referer": [
                 1
             ],
+            "userAgent": [
+                1
+            ],
             "__typename": [
                 1
             ]

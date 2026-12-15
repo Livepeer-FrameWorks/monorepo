@@ -4009,6 +4009,7 @@ export const scalarFields = {
         "fireWebhook",
         "origin",
         "referer",
+        "userAgent",
         "__typename"
     ],
     "TestPlaybackAccessResult": [

@@ -30,6 +30,7 @@
   let viewerIp = $state("");
   let connector = $state("hls");
   let origin = $state("");
+  let userAgent = $state("");
   let pending = $state(false);
 
   type Decision = {
@@ -62,6 +63,7 @@
           viewerIp: viewerIp.trim() || undefined,
           connector: connector.trim() || undefined,
           origin: origin.trim() || undefined,
+          userAgent: mode === "webhook" ? userAgent.trim() || undefined : undefined,
           fireWebhook,
         },
       });
@@ -163,6 +165,19 @@
             disabled={pending}
           />
         </div>
+        {#if mode === "webhook"}
+          <div class="sm:col-span-2">
+            <Label for="test-user-agent" class="text-xs">User-Agent (optional)</Label>
+            <Input
+              id="test-user-agent"
+              placeholder="Mozilla/5.0 ..."
+              bind:value={userAgent}
+              disabled={pending}
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+        {/if}
       </div>
     </div>
 

@@ -16489,7 +16489,9 @@ fireWebhook?: (Scalars['Boolean'] | null),
 /** Origin header to test the policy's allowed origins against. */
 origin?: (Scalars['String'] | null),
 /** Referer header, used when origin is empty. */
-referer?: (Scalars['String'] | null)}
+referer?: (Scalars['String'] | null),
+/** Viewer User-Agent header, sent to a webhook policy as userAgent. */
+userAgent?: (Scalars['String'] | null)}
 
 export interface TestPlaybackAccessResultGenqlSelection{
     on_PlaybackAccessDecision?:PlaybackAccessDecisionGenqlSelection,

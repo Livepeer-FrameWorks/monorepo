@@ -121740,6 +121740,8 @@ type TestPlaybackAccessInput struct {
 	Origin *string `json:"origin"`
 	// Referer header, used when origin is empty.
 	Referer *string `json:"referer"`
+	// Viewer User-Agent header, sent to a webhook policy as userAgent.
+	UserAgent *string `json:"userAgent"`
 }
 
 // GetPlaybackId returns TestPlaybackAccessInput.PlaybackId, and is useful for accessing the field via an interface.
@@ -121771,6 +121773,9 @@ func (v *TestPlaybackAccessInput) GetOrigin() *string { return v.Origin }
 
 // GetReferer returns TestPlaybackAccessInput.Referer, and is useful for accessing the field via an interface.
 func (v *TestPlaybackAccessInput) GetReferer() *string { return v.Referer }
+
+// GetUserAgent returns TestPlaybackAccessInput.UserAgent, and is useful for accessing the field via an interface.
+func (v *TestPlaybackAccessInput) GetUserAgent() *string { return v.UserAgent }
 
 // TestPlaybackAccessResponse is returned by TestPlaybackAccess on success.
 type TestPlaybackAccessResponse struct {

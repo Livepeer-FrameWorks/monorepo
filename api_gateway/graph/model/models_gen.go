@@ -3766,6 +3766,8 @@ type TestPlaybackAccessInput struct {
 	Origin *string `json:"origin,omitempty"`
 	// Referer header, used when origin is empty.
 	Referer *string `json:"referer,omitempty"`
+	// Viewer User-Agent header, sent to a webhook policy as userAgent.
+	UserAgent *string `json:"userAgent,omitempty"`
 }
 
 // Time range for filtering time-series data.

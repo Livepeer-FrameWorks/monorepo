@@ -1355,6 +1355,8 @@ export type TestPlaybackAccessInput = {
   referer?: string | null | undefined;
   requestUrl?: string | null | undefined;
   sessionId?: string | null | undefined;
+  /** Viewer User-Agent header, sent to a webhook policy as userAgent. */
+  userAgent?: string | null | undefined;
   viewerIp?: string | null | undefined;
   /** JWT to test (required for type=jwt; passed through in the webhook payload for type=webhook). */
   viewerToken?: string | null | undefined;

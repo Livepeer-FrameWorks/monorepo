@@ -979,6 +979,12 @@ class TestPlaybackAccessInput(BaseModel):
         default=None, description="Referer header, used when origin is empty."
     )
     "Referer header, used when origin is empty."
+    user_agent: Optional[str] = Field(
+        alias="userAgent",
+        default=None,
+        description="Viewer User-Agent header, sent to a webhook policy as userAgent.",
+    )
+    "Viewer User-Agent header, sent to a webhook policy as userAgent."
 
 
 class TimeRangeInput(BaseModel):
