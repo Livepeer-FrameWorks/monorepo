@@ -140,3 +140,41 @@ func TestClientTLSPresentsRenewedLeafAfterOldLeafExpires(t *testing.T) {
 		t.Fatalf("server saw leaf serial %s, want renewed serial %s", last, renewed.SerialNumber)
 	}
 }
+
+// A leaf file can be rewritten with the leaf it already holds (a bootstrap
+// reinstall, or a Privateer that writes on every sync). A rewrite that keeps
+// the leaf must not retire the connections that presented it, or every
+// internal client reconnects whenever the files are touched.
+func TestLeafBoundConnSurvivesRewriteOfTheSameLeaf(t *testing.T) {
+	dir := t.TempDir()
+	ca := newIdentityTestCA(t)
+	identity := []*url.URL{mustIdentityURI(t, "regional-us-1", "foghorn")}
+	leaf, key := ca.leafUntil(t, time.Now().Add(time.Hour), identity, x509.ExtKeyUsageClientAuth)
+	certFile, keyFile := writeIdentityPair(t, dir, "client", leaf, key)
+
+	reloader := &serverCertificateReloader{certFile: certFile, keyFile: keyFile}
+	presented, err := reloader.current()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client, server := net.Pipe()
+	t.Cleanup(func() { _ = server.Close() })
+	conn := newLeafBoundConn(client, reloader, presented, 10*time.Millisecond)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	writeIdentityPair(t, dir, "client", leaf, key)
+	later := time.Now().Add(time.Second)
+	for _, f := range []string{certFile, keyFile} {
+		if chtimesErr := os.Chtimes(f, later, later); chtimesErr != nil {
+			t.Fatal(chtimesErr)
+		}
+	}
+
+	time.Sleep(200 * time.Millisecond)
+	select {
+	case <-conn.done:
+		t.Fatal("connection closed after its leaf files were rewritten with the same leaf")
+	default:
+	}
+}

@@ -610,7 +610,7 @@ func TestWriteServiceCertificateUsesConfiguredReaderGroup(t *testing.T) {
 
 	dir := t.TempDir()
 	agent := &Agent{pkiBasePath: dir}
-	if err := agent.writeServiceCertificate("decklog", "cert", "key"); err != nil {
+	if _, err := agent.writeServiceCertificate("decklog", "cert", "key"); err != nil {
 		t.Fatalf("writeServiceCertificate: %v", err)
 	}
 
@@ -657,7 +657,10 @@ func TestWriteServiceCertificateLocksDirectoryWithoutLeavingLockFile(t *testing.
 
 	agent := &Agent{pkiBasePath: dir}
 	done := make(chan error, 1)
-	go func() { done <- agent.writeServiceCertificate("decklog", "cert", "key") }()
+	go func() {
+		_, err := agent.writeServiceCertificate("decklog", "cert", "key")
+		done <- err
+	}()
 
 	select {
 	case writeErr := <-done:

@@ -41,7 +41,12 @@ Privateer uses two distinct credentials during internal certificate renewal:
   Quartermaster and sends it in each `IssueInternalCert` request.
 
 Internal service leaves are valid for 72 hours and Privateer renews them inside
-the final 36 hours. Runtime-minted issuance tokens are valid for 30 days;
+the final 36 hours. Privateer asks Navigator on every certificate sync, and
+Navigator returns the stored leaf until 36 hours or less remain, then issues a
+new one and logs `Issued internal service certificate` with the reason.
+Privateer writes a leaf's files only when Navigator's answer differs from them
+and logs `Installed internal service certificate`, so an unchanged answer
+does not make services reload the leaf or reconnect their clients. Runtime-minted issuance tokens are valid for 30 days;
 Privateer refreshes them with seven days remaining. If Navigator rejects an
 issuance token (including an operator-provided token whose expiry is unknown),
 Privateer mints a replacement and retries that issuance once immediately. A

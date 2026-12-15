@@ -152,9 +152,16 @@ func (m *InternalCAManager) IssueInternalCert(ctx context.Context, nodeID, servi
 		return nil, err
 	}
 
+	reason := "missing"
 	if existing, lookupErr := m.store.GetInternalCertificate(ctx, nodeID, serviceType); lookupErr == nil {
-		if existing.ClusterID == clusterID && time.Until(existing.ExpiresAt) > internalLeafRenewWindow &&
-			leafCarriesServiceIdentity(existing.CertPEM, nodeID, serviceType) {
+		switch {
+		case existing.ClusterID != clusterID:
+			reason = "cluster_changed"
+		case time.Until(existing.ExpiresAt) <= internalLeafRenewWindow:
+			reason = "renewal_window"
+		case !leafCarriesServiceIdentity(existing.CertPEM, nodeID, serviceType):
+			reason = "identity_missing"
+		default:
 			return existing, nil
 		}
 	} else if !errors.Is(lookupErr, store.ErrNotFound) {
@@ -176,6 +183,15 @@ func (m *InternalCAManager) IssueInternalCert(ctx context.Context, nodeID, servi
 	}
 	if err := m.store.SaveInternalCertificate(ctx, cert); err != nil {
 		return nil, fmt.Errorf("save internal certificate: %w", err)
+	}
+	if m.logger != nil {
+		m.logger.WithFields(logging.Fields{
+			"node_id":      nodeID,
+			"cluster_id":   clusterID,
+			"service_type": serviceType,
+			"reason":       reason,
+			"not_after":    notAfter.UTC().Format(time.RFC3339),
+		}).Info("Issued internal service certificate")
 	}
 	return cert, nil
 }

@@ -1,10 +1,12 @@
 package grpcutil
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -197,6 +199,13 @@ func (r *serverCertificateReloader) current() (*tls.Certificate, error) {
 		}
 		return nil, fmt.Errorf("load server tls key pair: %w", err)
 	}
+	// A rewrite that keeps the leaf returns the same *tls.Certificate, which
+	// is how a connection tells a renewed leaf from a touched file.
+	if r.cert != nil && sameCertificateChain(r.cert.Certificate, cert.Certificate) {
+		r.certStat = certStat
+		r.keyStat = keyStat
+		return r.cert, nil
+	}
 	r.cert = &cert
 	r.certStat = certStat
 	r.keyStat = keyStat
@@ -304,4 +313,8 @@ func logInsecureAllowed(logger logging.Logger, component string) {
 		return
 	}
 	logger.WithField("component", component).Warn("TLS disabled via AllowInsecure")
+}
+
+func sameCertificateChain(a, b [][]byte) bool {
+	return slices.EqualFunc(a, b, bytes.Equal)
 }

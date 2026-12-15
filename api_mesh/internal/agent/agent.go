@@ -1,7 +1,10 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"math"
@@ -1202,11 +1205,15 @@ func (a *Agent) syncInternalCertificates() (syncErr error) {
 			}
 			continue
 		}
-		if writeErr := a.writeServiceCertificate(serviceType, resp.GetCertPem(), resp.GetKeyPem()); writeErr != nil {
+		installed, writeErr := a.writeServiceCertificate(serviceType, resp.GetCertPem(), resp.GetKeyPem())
+		if writeErr != nil {
 			wrapped := fmt.Errorf("write %s cert: %w", serviceType, writeErr)
 			a.recordCertIssueFailure(serviceType, now, wrapped)
 			syncErrs = append(syncErrs, wrapped)
 			continue
+		}
+		if installed {
+			a.logInstalledServiceCertificate(serviceType, resp.GetCertPem())
 		}
 		a.clearCertDenyLog(serviceType)
 	}
@@ -1216,6 +1223,20 @@ func (a *Agent) syncInternalCertificates() (syncErr error) {
 	}
 	a.lastCertSyncUnix.Store(now)
 	return nil
+}
+
+func (a *Agent) logInstalledServiceCertificate(serviceType, certPEM string) {
+	if a.logger == nil {
+		return
+	}
+	fields := logging.Fields{"service_type": serviceType, "node_id": a.nodeID}
+	if block, _ := pem.Decode([]byte(certPEM)); block != nil {
+		if leaf, err := x509.ParseCertificate(block.Bytes); err == nil {
+			fields["serial"] = leaf.SerialNumber.Text(16)
+			fields["not_after"] = leaf.NotAfter.UTC().Format(time.RFC3339)
+		}
+	}
+	a.logger.WithFields(fields).Info("Installed internal service certificate")
 }
 
 func (a *Agent) issueInternalCertificate(ctx context.Context, serviceType string) (*dnspb.IssueInternalCertResponse, error) {
@@ -1672,46 +1693,70 @@ func (a *Agent) touchIngressReloadTrigger() error {
 	return f.Close()
 }
 
-func (a *Agent) writeServiceCertificate(serviceType, certPEM, keyPEM string) error {
+// writeServiceCertificate installs a service's leaf pair and reports whether
+// it changed the files.
+func (a *Agent) writeServiceCertificate(serviceType, certPEM, keyPEM string) (bool, error) {
 	dir := filepath.Join(a.pkiBasePath, "services", serviceType)
 	dirMode := os.FileMode(0o750) | os.ModeSetgid
 	if err := os.MkdirAll(dir, dirMode); err != nil {
-		return err
+		return false, err
 	}
 	readerGID, hasReaderGroup, groupErr := lookupGroupID(servicePKIReaderGroup)
 	if groupErr != nil {
-		return groupErr
+		return false, groupErr
 	}
 	if hasReaderGroup {
 		if err := chgrpIfNeeded(dir, readerGID); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if err := os.Chmod(dir, dirMode); err != nil {
-		return err
+		return false, err
 	}
 	unlock, err := lockServiceCertificateDir(dir)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer unlock()
-	if err := writeAtomicFile(filepath.Join(dir, "tls.crt"), []byte(certPEM), 0644); err != nil {
-		return err
+
+	files := []struct {
+		name    string
+		content string
+		mode    os.FileMode
+	}{
+		{name: "tls.crt", content: certPEM, mode: 0644},
+		{name: "tls.key", content: keyPEM, mode: 0640},
 	}
-	if hasReaderGroup {
-		if err := chgrpIfNeeded(filepath.Join(dir, "tls.crt"), readerGID); err != nil {
-			return err
+	// Services reload their leaf when a file's mtime or size changes, and their
+	// client connections reconnect once the leaf they presented is reloaded, so
+	// a sync that returns the installed pair leaves the files untouched.
+	changed := false
+	for _, f := range files {
+		if !fileHoldsContent(filepath.Join(dir, f.name), f.content) {
+			changed = true
 		}
 	}
-	if err := writeAtomicFile(filepath.Join(dir, "tls.key"), []byte(keyPEM), 0640); err != nil {
-		return err
-	}
-	if hasReaderGroup {
-		if err := chgrpIfNeeded(filepath.Join(dir, "tls.key"), readerGID); err != nil {
-			return err
+	for _, f := range files {
+		path := filepath.Join(dir, f.name)
+		if changed {
+			if err := writeAtomicFile(path, []byte(f.content), f.mode); err != nil {
+				return false, err
+			}
+		} else if err := os.Chmod(path, f.mode); err != nil {
+			return false, err
+		}
+		if hasReaderGroup {
+			if err := chgrpIfNeeded(path, readerGID); err != nil {
+				return false, err
+			}
 		}
 	}
-	return nil
+	return changed, nil
+}
+
+func fileHoldsContent(path, content string) bool {
+	existing, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(existing, []byte(content))
 }
 
 // lockServiceCertificateDir takes an exclusive flock on the certificate
