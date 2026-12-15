@@ -22,16 +22,19 @@ import shlex
 import subprocess
 import sys
 
-VAR_REF = re.compile(r"\$[({]([A-Za-z_][A-Za-z0-9_.-]*)[)}]")
+VAR_REF = re.compile(r"\$[({]([A-Za-z_][A-Za-z0-9_./-]*)[)}]")
+ADDPREFIX = re.compile(r"\$\(addprefix ([^,$()]*),([^$()]*)\)")
 TARGET_LINE = re.compile(r"^([^\s#:=][^:=]*?):(?![:=])\s*(.*)$")
-VARIABLE_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_.-]*) [:+?]?= ?(.*)$")
+VARIABLE_LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_./-]*) [:+?]?= ?(.*)$")
 SHELL_OPERATORS = {";", "&&", "||", "|", "(", ")"}
 
 
-def make_database(makefile: str) -> str:
+def make_database(makefile: str, cwd: str | None = None) -> str:
+    if not os.path.isfile(makefile):
+        sys.exit(f"{makefile}: no such makefile")
     return subprocess.run(
-        ["make", "-pRrq", "-f", os.path.basename(makefile), "__check_target_covered__"],
-        cwd=os.path.dirname(os.path.abspath(makefile)),
+        ["make", "-pRrq", "-f", os.path.abspath(makefile), "__check_target_covered__"],
+        cwd=cwd or os.path.dirname(os.path.abspath(makefile)),
         capture_output=True,
         text=True,
     ).stdout
@@ -66,11 +69,15 @@ def parse(database: str) -> tuple[dict[str, str], dict[str, list[str]], dict[str
 
 
 def expand(text: str, variables: dict[str, str], depth: int = 0) -> str:
+    """Expands $(NAME) references and $(addprefix P,LIST); other functions stay."""
     if depth > 20:
         return text
     expanded = VAR_REF.sub(
         lambda m: variables.get(m.group(1), m.group(0)) if m.group(1) != "MAKE" else m.group(0),
         text,
+    )
+    expanded = ADDPREFIX.sub(
+        lambda m: " ".join(m.group(1) + word for word in m.group(2).split()), expanded
     )
     return expanded if expanded == text else expand(expanded, variables, depth + 1)
 
@@ -101,7 +108,8 @@ def make_calls(line: str) -> list[str] | None:
         if token in ("-C", "-f", "-j", "-l", "-o", "-W"):
             skip_next = token != "-j"
             continue
-        if token.startswith("-") or "=" in token or token.isdigit():
+        # Flags, variable assignments and make functions left unexpanded.
+        if token.startswith("-") or "=" in token or token.isdigit() or "$(" in token or "${" in token or token.endswith(")"):
             continue
         targets.append(token)
     return targets if saw_make else None

@@ -505,8 +505,6 @@ verify-frontend-lint:
 	pnpm --dir website_docs check:links
 	$(MAKE) --no-print-directory check-frontend-types
 
-# The CI "Migration release state" job, step for step (.github/workflows/ci.yml).
-# Needs Docker for the PostgreSQL, ClickHouse, and Valkey contracts.
 # The CI Migration release state job runs one matrix job per target in MIGRATION_RELEASE_STATE_CI_JOBS. Together they
 # run what verify-migration-release-state runs on one machine; TestMigrationReleaseStateCIMatrixRunsThePrepushStage
 # checks that from the targets they reach.
@@ -520,13 +518,16 @@ verify-migration-release-checks:
 	$(MAKE) --no-print-directory test-release-preflight
 	$(MAKE) --no-print-directory sqlc-check
 
+# The CI "Migration release state" job (.github/workflows/ci.yml). Needs Docker for
+# the PostgreSQL, ClickHouse, and Valkey contracts. The checks before the contracts
+# run one at a time (sqlc-check regenerates code the contracts compile); the
+# Valkey contracts and the migration contracts then share MIGRATION_CONTRACT_JOBS slots.
 verify-migration-release-state:
 	$(MAKE) --no-print-directory validate-migrations
 	$(MAKE) --no-print-directory test-release-state
 	$(MAKE) --no-print-directory test-release-preflight
 	$(MAKE) --no-print-directory sqlc-check
-	$(MAKE) --no-print-directory verify-schema-migrations-core
-	$(MAKE) --no-print-directory verify-foghorn-valkey
+	$(MAKE) --no-print-directory -k -j$(MIGRATION_CONTRACT_JOBS) verify-schema-migrations-core verify-foghorn-valkey
 
 verify-generated-contracts:
 	$(MAKE) --no-print-directory verify-vod-formats
@@ -1305,13 +1306,16 @@ lint: test-lint-build-tags
 test-lint-build-tags:
 	@bash scripts/test-lint-build-tags.sh
 
-# The unit-test runner and selector scripts behind make test and test-affected,
-# and the check that verify-schema-migrations stays a subset of verify-prepush.
+# Tests of the scripts behind make test, test-affected and the migration
+# contracts, and the checks that verify-schema-migrations stays a subset of
+# verify-prepush and that no migration contract reruns another contract's test.
 .PHONY: test-go-test-scripts
 test-go-test-scripts:
 	@bash scripts/test-go-test-module.sh
 	@bash scripts/test-affected-go-packages.sh
 	@bash scripts/test-check-make-target-covered.sh
+	@python3 scripts/check-contract-test-overlap.py verify-schema-migrations-core
+	@bash scripts/test-run-postgres-contract-fixture.sh
 
 # Every explicit transaction replays through database.WithRetryablePostgresTx or documents why it cannot.
 .PHONY: verify-db-transactions
@@ -1729,100 +1733,153 @@ verify-backup-restore-yugabyte:
 	@docker info >/dev/null 2>&1 || { echo "ERROR: verify-backup-restore-yugabyte requires a running Docker daemon"; exit 1; }
 	@env -u FRAMEWORKS_YUGABYTE_TEST_CONTAINER $(CONTRACT_GO_TEST) cli yugabyte/cli-backup-restore -tags schema_verify -run '^($(CLI_BACKUP_RESTORE_REALYB_TESTS))$$' -count=1 -timeout 900s ./pkg/provisioner/
 
-verify-schema-migrations-core: verify-foghorn-test-selection test-purser-free-fallback test-purser-tier-downgrade
+# Migration release state contracts (the CI "Migration release state" job). Every
+# contract is its own target: migration-contract/<label> runs MC_<label> (module,
+# then go test arguments) through CONTRACT_GO_TEST with <label> as its coverage
+# name, and each suite in MIGRATION_CONTRACT_SUITES is a make target. Each test
+# process starts its own containers on random ports, so the targets run
+# MIGRATION_CONTRACT_JOBS at a time; under a parent make's job server they share
+# its slots instead. MIGRATION_CONTRACTS lists the longest contracts first, so the
+# parallel run ends with short ones. A test belongs to one contract only
+# (scripts/check-contract-test-overlap.py). The contracts share one PostgreSQL
+# server (scripts/run-postgres-contract-fixture.sh) for the helpers that create a
+# database per test on it instead of a container per test.
+# MIGRATION_CONTRACTS_RUN picks a subset (CI shards it with migration-contract-shard).
+MIGRATION_CONTRACT_JOBS ?= 4
+MIGRATION_CONTRACTS = clickhouse/periscope-query-rpc clickhouse/periscope-metering-chain-ingest postgres/cli clickhouse/cli \
+	postgres/purser-handlers postgres/foghorn-control postgres/purser-grpc postgres/foghorn-federation \
+	postgres/foghorn-grpc postgres/cli-cmd postgres/commodore-ingest-claims postgres/commodore-query-catalog \
+	clickhouse/periscope-ingest-writers clickhouse/periscope-domain-events clickhouse/periscope-ingest-batching \
+	clickhouse/periscope-query clickhouse/viewer-serving-attribution clickhouse/periscope-metering-chain \
+	clickhouse/periscope-runtime-totals postgres/purser-query-catalog postgres/purser-eur-ledger \
+	postgres/purser-data-migration-dry-runs postgres/purser-presentment-grpc postgres/purser-domain-events \
+	postgres/purser-handlers-domain-events postgres/purser-presentment-handlers postgres/navigator-query-catalog \
+	postgres/navigator-store postgres/navigator-worker postgres/lookout-query-catalog postgres/lookout-incidents \
+	postgres/lookout-delivery postgres/lookout-grpc postgres/lookout-platform-issues postgres/lookout-ownership \
+	postgres/skipper-query-catalog postgres/skipper-conversations postgres/skipper-metering \
+	postgres/skipper-reports postgres/skipper-social postgres/skipper-baselines postgres/skipper-pagecache \
+	postgres/skipper-knowledge postgres/periscope-metering postgres/periscope-data-migration-dry-runs \
+	postgres/domain-event-outbox postgres/session-lock postgres/bosun postgres/commodore-bootstrap \
+	postgres/commodore-field-encryption postgres/commodore-outboxes postgres/commodore-domain-events \
+	postgres/commodore-operator-accounts postgres/commodore-stream-cleanup postgres/commodore-signing-keys \
+	postgres/commodore-playback-policy postgres/commodore-playback-authority-backfills \
+	postgres/commodore-data-migration-dry-runs postgres/commodore-artifact-intents \
+	postgres/commodore-artifact-catalog postgres/commodore-media-retention postgres/commodore-pull-source-events \
+	postgres/commodore-api-tokens postgres/commodore-native-auth postgres/commodore-auth-sessions \
+	postgres/commodore-auth-session-backfill postgres/quartermaster-bootstrap postgres/quartermaster-query-catalog \
+	postgres/quartermaster-data-migrations postgres/quartermaster-dns-entitlement-handoff \
+	postgres/quartermaster-capabilities postgres/quartermaster-health-writes postgres/quartermaster-domain-events \
+	postgres/foghorn-query-catalog postgres/foghorn-jobs postgres/foghorn-media-authority \
+	postgres/foghorn-triggers postgres/foghorn-data-migration-dry-runs postgres/purser-stripe \
+	postgres/purser-billing postgres/purser-tieraccess postgres/purser-verification postgres/purser-bootstrap \
+	postgres/purser-tier-features postgres/purser-release-preflight
+MIGRATION_CONTRACT_SUITES = verify-placement-db verify-network-observer-db verify-backup-restore-postgres verify-backup-restore-clickhouse \
+	verify-datamigrate-schema test-purser-free-fallback test-purser-tier-downgrade
+MIGRATION_CONTRACT_TARGETS = $(addprefix migration-contract/,$(MIGRATION_CONTRACTS)) $(MIGRATION_CONTRACT_SUITES)
+MIGRATION_CONTRACTS_RUN ?= $(MIGRATION_CONTRACT_TARGETS)
+MIGRATION_CONTRACT_PARALLEL = $(if $(filter --jobserver%,$(MAKEFLAGS)),,-j$(MIGRATION_CONTRACT_JOBS))
+MC_postgres/cli = cli -tags schema_verify -run '$(SCHEMA_VERIFY_COMMON_TESTS)|$(SCHEMA_VERIFY_POSTGRES_TESTS)' -count=1 -timeout 1200s ./pkg/provisioner/
+MC_postgres/cli-cmd = cli -tags schema_verify -run '^($(CLI_CMD_REALPG_TESTS))$$' -count=1 -timeout 600s ./cmd/
+MC_clickhouse/cli = cli -tags schema_verify -run '$(SCHEMA_VERIFY_CLICKHOUSE_TESTS)' -count=1 -timeout 1200s ./pkg/provisioner/
+MC_postgres/commodore-ingest-claims = api_control -tags schema_verify -run '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-query-catalog = api_control -tags schema_verify -run '$(COMMODORE_QUERY_CATALOG_REALPG_TESTS)' -count=1 -timeout 600s ./internal/database/commodoredb/
+MC_clickhouse/periscope-ingest-writers = api_analytics_ingest -tags schema_verify -run 'TestEveryTypedWriterAppendsToCurrentClickHouse' -count=1 -timeout 600s ./internal/database/periscopeingestdb/
+MC_clickhouse/periscope-metering-chain-ingest = api_analytics_ingest -tags schema_verify -run 'TestSourceFactProjectionAndLedgerReplay_RealClickHouse|TestMirroredRawTriggerProjectsOnce_RealClickHouse|TestStreamEndFromEitherProducerLandsOnce_RealClickHouse|TestStreamRuntimeLiveAndFinalShareOneSession_RealClickHouse|TestStreamRuntimeLiveBeforeStreamStartSharesOneSession_RealClickHouse|TestStreamRuntimeReconnectKeepsTheFirstSessionKey_RealClickHouse|TestStreamRuntimeFinalClearsStartKeyedLiveRows_RealClickHouse|TestStreamRuntimeRepeatedEndsConverge_RealClickHouse|TestStreamRuntimeNextSessionStartsAfterThePrevious_RealClickHouse|TestStreamRuntimeFinalClearsRowsKeyedByAReconnect_RealClickHouse|TestStreamRuntimeDelayedEndClearsLiveWindows_RealClickHouse|TestStreamRuntimeStaleFinalChunkStaysRetracted_RealClickHouse|TestStreamRuntimeSchedulerSkipsEndedSessions_RealClickHouse|TestStreamRuntimeLiveRowsOfPulledSource_RealClickHouse|TestStreamRuntimeCorrectionRestoresThePreviousSession_RealClickHouse|TestStreamRuntimeReadLimits_RealClickHouse|TestStreamRuntimeChunkReadsTheCurrentFinal_RealClickHouse|TestStreamRuntimeRetractsFromTheOldestPossibleFinal_RealClickHouse|TestStreamRuntimeKeepsRowsOfOlderFinalSharingTheKey_RealClickHouse|TestEndedLiveSessionLimits_RealClickHouse|TestStreamRuntimeReadsStayBounded_RealClickHouse|TestStreamRuntimeRollupsFollowCorrectedSession_RealClickHouse|TestEndEventIDSQLMatchesGo_RealClickHouse|TestLedgerKeepsNewerSourceStateWhenStaleChunkLandsLast_RealClickHouse|TestAPIUsageLedgerKeepsNewestSourceStateWhenStaleChunkLandsLast_RealClickHouse|TestLedgerCatchupStaysVisibleToEveryLedgerReader_RealClickHouse|TestFinalFlushedAfterTheCursorPassedItsHandlingIsStillLedgered_RealClickHouse' -count=1 -timeout 900s ./internal/handlers/
+MC_clickhouse/periscope-domain-events = api_analytics_ingest -tags schema_verify -run '$(PERISCOPE_DOMAIN_EVENTS_REALCH_TESTS)' -count=1 -timeout 600s ./internal/handlers/
+MC_clickhouse/periscope-ingest-batching = api_analytics_ingest -tags schema_verify -run 'TestIngestConsumerBatchesClickHouseInserts_RealClickHouse' -count=1 -timeout 1200s ./cmd/periscope/
+MC_clickhouse/periscope-query = api_analytics_query -tags schema_verify -run 'TestBillingCatalogExecutesAgainstCurrentClickHouse|TestRetainedViewerLifecycleStaysReservedAfterUpgrade_RealClickHouse|TestLongLivedViewerRetainsTrustedServingCluster_RealClickHouse' -count=1 -timeout 600s ./internal/database/periscopequerydb/
+MC_clickhouse/viewer-serving-attribution = api_analytics_query -tags schema_verify -run 'TestViewerServingAttributionBackfillReplaysAndPreservesConflicts_RealClickHouse' -count=1 -timeout 600s ./internal/datamigrations/
+MC_clickhouse/periscope-query-rpc = api_analytics_query -tags schema_verify -run 'TestHistoricalAndCurrentNodeMemoryHaveSameByteUnits_RealClickHouse|TestEveryRPCQuerySiteExecutesAgainstCurrentClickHouse|TestClusterWorkloadSeparatesStorageFlowStockAndScope_RealClickHouse|TestFederationSummaryPreservesOperatorHistoryWithoutDualRollupDuplicates_RealClickHouse|TestTenantDailyStatsIncludesRestreamEgressWithoutInventingViewers_RealClickHouse|TestStreamDailyAudienceUsesSessionEndDayAndExcludesEmptyGeo_RealClickHouse|TestDashboardRefreshPreservesBothPlanesAcrossOneSidedCorrections_RealClickHouse|TestStreamHealth5mUnknownHeightIsNotSD_RealClickHouse|TestRoutingEfficiencyWithoutMeasurements_RealClickHouse|TestStreamDailyAnalyticsOmitsTheZeroStream_RealClickHouse|TestRollupAveragesDoNotDependOnInsertBlocks_RealClickHouse|TestRebufferingTransitionsSpanInsertBlocks_RealClickHouse|TestRebufferingTransitionsStayOnOneNode_RealClickHouse|TestRebufferingTransitionsFollowEventOrder_RealClickHouse|TestRebufferingEndsWhenStreamEndsDry_RealClickHouse|TestRebufferingEdgeCursorsResumePaging_RealClickHouse|TestStreamRuntimeSummaryCountsLiveSessionOnce_RealClickHouse|TestStreamRuntimeSummaryIgnoresEndedSessionState_RealClickHouse|TestStreamRuntimeSummaryReadsLiveStreamsOnly_RealClickHouse|TestStreamRuntimeSummaryEndedSessionLimit_RealClickHouse|TestNetworkCapacityUsesOneFreshEligibleNodeSet_RealClickHouse|TestNetworkViewersFollowServingClusterAndFreshness_RealClickHouse|TestNetworkStreamsFollowStreamServingCluster_RealClickHouse|TestPublicNetworkSummaryAggregatesPublicClustersAcrossTenants_RealClickHouse|TestPublicNetworkSummaryDailyWindowUsesDailyRollups_RealClickHouse|TestPublicNetworkSummaryReadsOnlyItsWindow_RealClickHouse|TestPublicNetworkSummaryCountsASyncedArtifactOncePerTier_RealClickHouse|TestPublicNetworkSummaryOmitsATierWithoutAFreshSnapshot_RealClickHouse|TestPublicNetworkSummarySeriesOmitsStorageWithoutUsageRows_RealClickHouse|TestPublicNetworkSummaryCountsActiveAccounts_RealClickHouse|TestPublicNetworkSummaryCountsDailyActiveAccounts_RealClickHouse|TestPublicLiveBroadcastersCountDistinctAccounts_RealClickHouse' -count=1 -timeout 1200s ./internal/grpc/
+MC_clickhouse/periscope-metering-chain = api_analytics_query -tags schema_verify -run 'TestCrossEngineMeteringReplayLateCorrectionAndFencing_RealEngines|TestAPIOnlyTenantIsMeteredBeforeTheAPILedgerProjectsIt_RealEngines|TestNewTenantCursorStartsAtItsFirstBillableFact_RealEngines' -count=1 -timeout 600s ./internal/handlers/
+MC_clickhouse/periscope-runtime-totals = api_analytics_query -tags schema_verify -run '^($(PERISCOPE_RUNTIME_TOTALS_REALCH_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/purser-handlers = api_billing -tags schema_verify -run '^($(PURSER_HANDLERS_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
+MC_postgres/purser-grpc = api_billing -tags schema_verify -run '$(PURSER_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/purser-query-catalog = api_billing -tags schema_verify -run 'TestFinancialAuditReviewOccurrenceWindow_RealPG|TestSettlementValuationQueueHasBoundedWork_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestBillingEventOutboxPrunesDelivered_RealPG|TestFinancialAuditRetainsUndatedEvidence_RealPG|TestFinancialAuditSeeksBoundedUUIDPage_RealPG|TestFinancialAuditPaymentsHaveBoundedWork_RealPG' -count=1 -timeout 600s ./internal/database/purserdb/
+MC_postgres/purser-eur-ledger = api_billing -tags schema_verify -run 'TestFXLookupReferenceAge_RealPG|TestFXSyncerFeedSelectionAndAgeGauge_RealPG|TestEURLedgerConversionDataMigration_RealPG|TestNativeSettlementExpandDoesNotRewriteLegacyEvidence_RealPG|TestProviderSettlementIdentityBackfill_RealPG|TestPaymentTenantBackfillIsBoundedAndRequiredBeforeValidation_RealPG|TestMoneyFXAndSettlementConstraints_RealPG|$(PURSER_EUR_LEDGER_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/fx/ ./internal/datamigrations/ ./internal/grpc/
+MC_postgres/purser-data-migration-dry-runs = api_billing -tags schema_verify -run '^TestEveryPurserDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
+MC_postgres/purser-presentment-grpc = api_billing -tags schema_verify -run '$(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/purser-domain-events = api_billing -tags schema_verify -run '$(PURSER_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/purser-handlers-domain-events = api_billing -tags schema_verify -run '$(PURSER_HANDLERS_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/handlers/
+MC_postgres/purser-presentment-handlers = api_billing -tags schema_verify -run '$(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/handlers/
+MC_postgres/navigator-query-catalog = api_dns -tags schema_verify -run '$(NAVIGATOR_QUERY_CATALOG_REALPG_TESTS)' -count=1 -timeout 600s ./internal/database/navigatordb/
+MC_postgres/navigator-store = api_dns -tags schema_verify -run '$(NAVIGATOR_STORE_REALPG_TESTS)' -count=1 -timeout 600s ./internal/store/
+MC_postgres/navigator-worker = api_dns -tags schema_verify -run '$(NAVIGATOR_WORKER_REALPG_TESTS)' -count=1 -timeout 600s ./internal/worker/
+MC_postgres/lookout-query-catalog = api_incidents -tags schema_verify -run 'TestGeneratedQueryCatalogPrepares_RealPG' -count=1 -timeout 600s ./internal/database/lookoutdb/
+MC_postgres/lookout-incidents = api_incidents -tags schema_verify -run 'TestLookoutIngestStateMachine_RealPG|TestLookoutIncidentActions_RealPG|TestLookoutIncidentRescope_RealPG|TestLookoutOwnershipIngestRace_RealPG' -count=1 -timeout 600s ./internal/incidents/
+MC_postgres/lookout-delivery = api_incidents -tags schema_verify -run '$(LOOKOUT_DELIVERY_REALPG_TESTS)' -count=1 -timeout 600s ./internal/notify/
+MC_postgres/lookout-grpc = api_incidents -tags schema_verify -run 'TestLookoutGRPCAuthorization_RealPG' -count=1 -timeout 600s ./internal/grpcserver/
+MC_postgres/lookout-platform-issues = api_incidents -tags schema_verify -run 'TestPlatformIssuePublication_RealPG' -count=1 -timeout 600s ./internal/platformissues/
+MC_postgres/lookout-ownership = api_incidents -tags schema_verify -run 'TestLookoutClusterOwnershipEvent_RealPG|TestLookoutStartupOwnershipReconcile_RealPG|TestLookoutClusterCreatedOwnership_RealPG' -count=1 -timeout 600s ./internal/ownership/
+MC_postgres/skipper-query-catalog = api_consultant -tags schema_verify -run 'TestGeneratedQueryCatalogPrepares_RealPG|TestCrawlJobCatalog_RealPG' -count=1 -timeout 600s ./internal/database/skipperdb/
+MC_postgres/skipper-conversations = api_consultant -tags schema_verify -run 'TestConversationQueryPack_RealPG' -count=1 -timeout 600s ./internal/chat/
+MC_postgres/skipper-metering = api_consultant -tags schema_verify -run 'TestUsagePublicationRepository_RealPG' -count=1 -timeout 600s ./internal/metering/
+MC_postgres/skipper-reports = api_consultant -tags schema_verify -run 'TestReportRepository_RealPG' -count=1 -timeout 600s ./internal/heartbeat/
+MC_postgres/skipper-social = api_consultant -tags schema_verify -run 'TestSocialPostRepository_RealPG' -count=1 -timeout 600s ./internal/social/
+MC_postgres/skipper-baselines = api_consultant -tags schema_verify -run 'TestBaselineRepository_RealPG' -count=1 -timeout 600s ./internal/diagnostics/
+MC_postgres/skipper-pagecache = api_consultant -tags schema_verify -run 'TestPageCacheRepository_RealPG' -count=1 -timeout 600s ./internal/knowledge/
+MC_postgres/skipper-knowledge = api_consultant -tags schema_verify -run 'TestKnowledgeRepository_RealPG|TestReapAbandonedCrawlJobsUnblocksTheSitemap_RealPG|TestReapAbandonedCrawlJobsLeavesLiveCrawlsAlone_RealPG|TestReapAbandonedCrawlJobsLeavesSettledJobsAlone_RealPG' -count=1 -timeout 600s ./internal/knowledge/
+MC_postgres/periscope-metering = api_analytics_query -tags schema_verify -run 'TestGeneratedQueryCatalogPrepares_RealPG|TestMeteringStateTransitions_RealPG' -count=1 -timeout 600s ./internal/database/meteringdb/
+MC_postgres/periscope-data-migration-dry-runs = api_analytics_query -tags schema_verify -run '^TestEveryPeriscopeDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 600s ./internal/datamigrations/
+MC_postgres/domain-event-outbox = pkg -tags schema_verify -run '$(DOMAIN_EVENT_OUTBOX_REALPG_TESTS)' -count=1 -timeout 600s ./events/outbox/
+MC_postgres/session-lock = pkg -tags schema_verify -run '$(PKG_DATABASE_REALPG_TESTS)' -count=1 -timeout 600s ./database/
+MC_postgres/bosun = api_webhooks -tags schema_verify -run '$(BOSUN_REALPG_TESTS)' -count=1 -timeout 900s ./internal/...
+MC_postgres/commodore-bootstrap = api_control -tags schema_verify -run 'TestBootstrapAccountsRepository_RealPG|TestBootstrapPullStreamsRepository_RealPG|TestBootstrapMistNativeRepository_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
+MC_postgres/commodore-field-encryption = api_control -tags schema_verify -run 'TestFieldEncryptionKeysetSweepAndVerify_RealPG' -count=1 -timeout 600s ./internal/datamigrations/
+MC_postgres/commodore-outboxes = api_control -tags schema_verify -run 'TestDurableOutboxRepositories_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-domain-events = api_control -tags schema_verify -run '$(COMMODORE_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-operator-accounts = api_control -tags schema_verify -run '$(COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-stream-cleanup = api_control -tags schema_verify -run 'TestStreamCleanupOutboxLoop_DeliveryOutageConverges_RealPG|TestStreamThumbnailCleanup_DispatchesEveryOwningCell_RealPG|TestStreamThumbnailCleanup_HangingCellDoesNotStarveSiblings_RealPG|TestRecordStreamActiveCluster_ServiceOnly_DoesNotTouchServingSet_RealPG|TestRegisterStreamThumbnailServingCell_FencesOnDeletion_RealPG|TestRegisterVsDeleteStream_Linearizes_RealPG|TestStreamCleanupOutbox_ThumbnailPhaseMarkedThenSkipped_RealPG|TestDeleteStream_RoutesToEveryServingCell_RealPG|TestClaimStreamCleanupOutboxBatch_TenantFencedLease_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-signing-keys = api_control -tags schema_verify -run 'TestSigningKeyRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-playback-policy = api_control -tags schema_verify -run '^(TestPlaybackPolicyRepository_RealPG|TestRecordingPolicySnapshot_RealPG|TestRecordingPolicyConcurrentChanges_RealPG)$$' -count=1 -timeout 900s ./internal/grpc/
+MC_postgres/commodore-playback-authority-backfills = api_control -tags schema_verify -run '^(TestDVRPlaybackAuthorityBackfillKeepsReadyRecordings_RealPG|TestChapterPlaybackAuthorityBackfillKeepsOrphanedChaptersClosed_RealPG)$$' -count=1 -timeout 300s ./internal/datamigrations/
+MC_postgres/commodore-data-migration-dry-runs = api_control -tags schema_verify -run '^TestEveryCommodoreDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
+MC_postgres/commodore-artifact-intents = api_control -tags schema_verify -run 'TestArtifactCreationIntentRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-artifact-catalog = api_control -tags schema_verify -run 'TestUpdateArtifactCatalogSnapshot_ServingClusterEqualRevisionRepair_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-media-retention = api_control -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-pull-source-events = api_control -tags schema_verify -run 'TestPullSourceEventRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-api-tokens = api_control -tags schema_verify -run 'TestAPITokenRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-native-auth = api_control -tags schema_verify -run 'TestNativeAuthorizationRepository_RealPG|TestDeviceAuthorizationKeepsRequestMetadata_RealPG|TestAuthorizationCodeKeepsApprovedMetadata_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-auth-sessions = api_control -tags schema_verify -run '^TestAuthSessionLifecycle_RealPG$$|^TestPasswordLoginCannotCrossPasswordReset_RealPG$$|^TestPasswordResetDrainsOldRefreshRotation_RealPG$$|^TestPasswordChangePreservesCurrentSession_RealPG$$|^TestLinkEmailPreservesCurrentSession_RealPG$$|^TestAuthCodeRetention_RealPG$$|^TestSessionRetention_RealPG$$|^TestAuthSessionRevocationClock_RealPG$$|^TestSessionSecurityEmail_RealPG$$|^TestAuthSessionCapBatches_RealPG$$|^TestLegacySessionAdoptionEnforcesCap_RealPG$$|^TestWalletSignInAuditContainsVerifiedWalletAndCoarseIP_RealPG$$|^TestSecurityWalletListFiltersCurrentTenant_RealPG$$' -count=1 -timeout 300s ./internal/grpc/
+MC_postgres/commodore-auth-session-backfill = api_control -tags schema_verify -run '^TestAuthSessionBackfillNormalizesCaps_RealPG$$|^TestSessionCapSkipsExpiredHistoryDurably_RealPG$$|^TestAuthSessionBackfillUsesUTC_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
+MC_postgres/quartermaster-bootstrap = api_tenants -tags schema_verify -run 'TestBootstrapRepositoryReplay_RealPG|TestManifestRegistryRetiresOnlyOwnedScope_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
+MC_postgres/quartermaster-query-catalog = api_tenants -tags schema_verify -run 'TestServiceHealthLookupUsesOrderedIndex_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestPeerDiscoveryCanonicalControlCells_RealPG|TestPeerDiscoveryAddressIsStableAcrossReplicaHeartbeats_RealPG|TestManualQueryAdapters_RealPG|TestConvertedRuntimeAdapters_RealPG|TestDNSEntitlementExpandPreservesPaidAliasesUntilObservation_RealPG|TestListTenantEffectiveAccessUsesCanonicalActiveGrantPredicate_RealPG|TestMediaPlacementInventory_RealPG|TestMediaCapacityConsent_RealPG|TestMediaAuthorityRefreshCoalescing_RealPG|TestListHealthyServiceNodesConsistentRead_RealPG|TestPrivateClusterControlCellFoghorns_RealPG|TestTenantControlRecipientsCanonicalizeWithoutAdmission_RealPG|TestClusterControlCellReassignment_RealPG|TestServiceEventOutboxScopeAndLeaseToken_RealPG|TestVisibleClusterGatewayPresence_RealPG|TestOutboxesPruneDelivered_RealPG|TestFoghornControlListenerSelectedByMarker_RealPG|TestReleaseTargetConditionalSave_RealPG|TestReleaseTargetUpdatedAtAdvances_RealPG|TestReleaseTargetConcurrentSaves_RealPG|TestSelfHostedReleaseTargetDefaults_RealPG|$(QUARTERMASTER_EDGE_UPDATES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/database/quartermasterdb/
+MC_postgres/quartermaster-data-migrations = api_tenants -tags schema_verify -run 'TestTenantDNSEntitlementsRunAndVerifyRealPG|TestNodeIdentityKeyGateUsesRemediationOwnershipRealPG|TestEveryQuartermasterDataMigrationDryRunIsReadOnly_RealPG' -count=1 -timeout 600s ./internal/datamigrations/
+MC_postgres/quartermaster-dns-entitlement-handoff = api_tenants -tags schema_verify -run 'TestCompleteTenantDNSEntitlementHandoffRealPG|TestCapacityConsentManagement_RealPG|TestPrivateClusterOwnershipLimitSerializes_RealPG|TestServiceCatalogWritersConverge_RealPG|TestUpdateClusterFields_RealPG|TestPlatformOfficialChangeRefreshesAuthority_RealPG|TestEdgeEnrollmentAuthority_RealPG|TestNodeCapacityManagement_RealPG|TestClusterBandwidthLimitsRejected_RealPG|TestReleaseTargetTimeSurvivesTheMessage_RealPG|TestUnpauseOneClusterAtATime_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/quartermaster-capabilities = api_tenants -tags schema_verify -run '$(QUARTERMASTER_CAPABILITIES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/quartermaster-health-writes = api_tenants -tags schema_verify -run '$(QUARTERMASTER_HEALTH_WRITES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/quartermaster-domain-events = api_tenants -tags schema_verify -run '$(QUARTERMASTER_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/foghorn-query-catalog = api_balancing -tags schema_verify -run '$(FOGHORN_QUERY_CATALOG_REALPG_TESTS)' -count=1 -timeout 600s ./internal/database/foghorndb/
+MC_postgres/foghorn-control = api_balancing -tags schema_verify -run '$(FOGHORN_CONTROL_REALPG_TESTS)' -count=1 -timeout 600s ./internal/control/
+MC_postgres/foghorn-grpc = api_balancing -tags schema_verify -run '$(FOGHORN_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/foghorn-jobs = api_balancing -tags schema_verify -run '$(FOGHORN_JOBS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/jobs/
+MC_postgres/foghorn-federation = api_balancing -tags schema_verify -run '$(FOGHORN_FEDERATION_REALPG_TESTS)' -count=1 -timeout 600s ./internal/federation/
+MC_postgres/foghorn-media-authority = api_balancing -tags schema_verify -run '$(FOGHORN_MEDIA_AUTHORITY_REALPG_TESTS)' -count=1 -timeout 600s ./internal/mediaauthority/
+MC_postgres/foghorn-triggers = api_balancing -tags schema_verify -run '$(FOGHORN_TRIGGERS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/triggers/
+MC_postgres/foghorn-data-migration-dry-runs = api_balancing -tags schema_verify -run '^TestEveryFoghornDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
+MC_postgres/purser-stripe = api_billing -tags schema_verify -run 'TestStripeMeterEventRepository_RealPG' -count=1 -timeout 600s ./internal/stripe/
+MC_postgres/purser-billing = api_billing -tags schema_verify -run 'TestLoadEffectiveTierPartialOverrides_RealPG|TestPlacementTariffSnapshot_RealPG|TestPlacementPriceBoundaries_RealPG|TestPlacementAllowanceUsage_RealPG' -count=1 -timeout 600s ./internal/billing/ ./internal/pricing/
+MC_postgres/purser-tieraccess = api_billing -tags schema_verify -run 'TestTierAccessEligibilityQuery_RealPG|TestDNSEntitlementUpgradeCatalogAndSuspendedLookup_RealPG' -count=1 -timeout 600s ./internal/tieraccess/
+MC_postgres/purser-verification = api_billing -tags schema_verify -run '^TestVerifyByCardConcurrentSameCard_RealPG$$' -count=1 -timeout 600s ./internal/verification/
+MC_postgres/purser-bootstrap = api_billing -tags schema_verify -run 'TestBootstrapPricingRepositories_RealPG|TestBootstrapCustomerBillingRepository_RealPG|TestBootstrapFreshDerivedGrantSetsAnEdgePrimaryBeforeInvalidation_RealPG|TestBootstrapDeclaredGrantIsIdempotent_RealPG|TestBootstrapGrantWithoutAssignedTierPreservesHistory_RealPG|TestBootstrapPendingExpiryIsPerTenantAndLiveDeclarationReplacesFallback_RealPG|TestBootstrapTierCatalogRepository_RealPG|TestTierStripeSyncRepository_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
+MC_postgres/purser-tier-features = api_billing -tags schema_verify -run '$(PURSER_TIER_FEATURES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/bootstrap/
+MC_postgres/purser-release-preflight = api_billing -tags schema_verify -run '^($(PURSER_RELEASE_PREFLIGHT_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/releasepreflight/
+
+# Not .PHONY: make skips the pattern-rule search for phony targets.
+migration-contract/%:
+	@$(if $(MC_$*),,$(error no contract MC_$* for $@))$(CURDIR)/scripts/run-labelled.sh $* env FRAMEWORKS_SCHEMA_VERIFY_FROM_TAG='$(SCHEMA_VERIFY_FROM_TAG)' \
+		$(CONTRACT_GO_TEST) $(firstword $(MC_$*)) $* $(wordlist 2,$(words $(MC_$*)),$(MC_$*))
+
+# Prints shard SHARD=<i>/<n> of MIGRATION_CONTRACT_TARGETS (every n-th target from
+# the i-th), for CI jobs that each run one shard:
+#   make verify-schema-migrations-core MIGRATION_CONTRACTS_RUN="$$(make -s migration-contract-shard SHARD=1/3)"
+.PHONY: migration-contract-shard
+migration-contract-shard:
+	@printf '%s\n' $(MIGRATION_CONTRACT_TARGETS) | awk -v shard='$(SHARD)' \
+		'BEGIN { if (split(shard, s, "/") != 2 || s[1] < 1 || s[1] > s[2]) { print "SHARD must be <i>/<n>, 1 <= i <= n"; exit 2 } } (NR - 1) % s[2] == s[1] - 1'
+
+verify-schema-migrations-core: verify-foghorn-test-selection
 	@docker info >/dev/null 2>&1 || { echo "ERROR: verify-schema-migrations requires a running Docker daemon"; exit 1; }
-	@$(MAKE) --no-print-directory verify-placement-db
-	@$(MAKE) --no-print-directory verify-network-observer-db
-	@echo "Verifying PostgreSQL tagged upgrades and current baseline replay on PostgreSQL/ClickHouse (Docker)..."
-	@FRAMEWORKS_SCHEMA_VERIFY_FROM_TAG='$(SCHEMA_VERIFY_FROM_TAG)' $(CONTRACT_GO_TEST) cli postgres/cli -tags schema_verify -run '$(SCHEMA_VERIFY_COMMON_TESTS)|$(SCHEMA_VERIFY_POSTGRES_TESTS)' -count=1 -timeout 1200s ./pkg/provisioner/
-	@FRAMEWORKS_SCHEMA_VERIFY_FROM_TAG='$(SCHEMA_VERIFY_FROM_TAG)' $(CONTRACT_GO_TEST) cli postgres/cli-cmd -tags schema_verify -run '^($(CLI_CMD_REALPG_TESTS))$$' -count=1 -timeout 600s ./cmd/
-	@FRAMEWORKS_SCHEMA_VERIFY_FROM_TAG='$(SCHEMA_VERIFY_FROM_TAG)' $(CONTRACT_GO_TEST) cli clickhouse/cli -tags schema_verify -run '$(SCHEMA_VERIFY_COMMON_TESTS)|$(SCHEMA_VERIFY_CLICKHOUSE_TESTS)' -count=1 -timeout 1200s ./pkg/provisioner/
-	@$(MAKE) --no-print-directory verify-backup-restore-postgres
-	@$(MAKE) --no-print-directory verify-backup-restore-clickhouse
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-ingest-claims -tags schema_verify -run '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-query-catalog -tags schema_verify -run '$(COMMODORE_QUERY_CATALOG_REALPG_TESTS)' -count=1 -timeout 600s ./internal/database/commodoredb/
-	@$(CONTRACT_GO_TEST) api_analytics_ingest clickhouse/periscope-ingest-writers -tags schema_verify -run 'TestEveryTypedWriterAppendsToCurrentClickHouse' -count=1 -timeout 600s ./internal/database/periscopeingestdb/
-	@$(CONTRACT_GO_TEST) api_analytics_ingest clickhouse/periscope-metering-chain-ingest -tags schema_verify -run 'TestSourceFactProjectionAndLedgerReplay_RealClickHouse|TestMirroredRawTriggerProjectsOnce_RealClickHouse|TestStreamEndFromEitherProducerLandsOnce_RealClickHouse|TestStreamRuntimeLiveAndFinalShareOneSession_RealClickHouse|TestStreamRuntimeLiveBeforeStreamStartSharesOneSession_RealClickHouse|TestStreamRuntimeReconnectKeepsTheFirstSessionKey_RealClickHouse|TestStreamRuntimeFinalClearsStartKeyedLiveRows_RealClickHouse|TestStreamRuntimeRepeatedEndsConverge_RealClickHouse|TestStreamRuntimeNextSessionStartsAfterThePrevious_RealClickHouse|TestStreamRuntimeFinalClearsRowsKeyedByAReconnect_RealClickHouse|TestStreamRuntimeDelayedEndClearsLiveWindows_RealClickHouse|TestStreamRuntimeStaleFinalChunkStaysRetracted_RealClickHouse|TestStreamRuntimeSchedulerSkipsEndedSessions_RealClickHouse|TestStreamRuntimeLiveRowsOfPulledSource_RealClickHouse|TestStreamRuntimeCorrectionRestoresThePreviousSession_RealClickHouse|TestStreamRuntimeReadLimits_RealClickHouse|TestStreamRuntimeChunkReadsTheCurrentFinal_RealClickHouse|TestStreamRuntimeRetractsFromTheOldestPossibleFinal_RealClickHouse|TestStreamRuntimeKeepsRowsOfOlderFinalSharingTheKey_RealClickHouse|TestEndedLiveSessionLimits_RealClickHouse|TestStreamRuntimeReadsStayBounded_RealClickHouse|TestStreamRuntimeRollupsFollowCorrectedSession_RealClickHouse|TestEndEventIDSQLMatchesGo_RealClickHouse|TestLedgerKeepsNewerSourceStateWhenStaleChunkLandsLast_RealClickHouse|TestAPIUsageLedgerKeepsNewestSourceStateWhenStaleChunkLandsLast_RealClickHouse|TestLedgerCatchupStaysVisibleToEveryLedgerReader_RealClickHouse|TestFinalFlushedAfterTheCursorPassedItsHandlingIsStillLedgered_RealClickHouse' -count=1 -timeout 900s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_analytics_ingest clickhouse/periscope-domain-events -tags schema_verify -run '$(PERISCOPE_DOMAIN_EVENTS_REALCH_TESTS)' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_analytics_ingest clickhouse/periscope-ingest-batching -tags schema_verify -run 'TestIngestConsumerBatchesClickHouseInserts_RealClickHouse' -count=1 -timeout 1200s ./cmd/periscope/
-	@$(CONTRACT_GO_TEST) api_analytics_query clickhouse/periscope-query -tags schema_verify -run 'TestBillingCatalogExecutesAgainstCurrentClickHouse|TestRetainedViewerLifecycleStaysReservedAfterUpgrade_RealClickHouse|TestLongLivedViewerRetainsTrustedServingCluster_RealClickHouse' -count=1 -timeout 600s ./internal/database/periscopequerydb/
-	@$(CONTRACT_GO_TEST) api_analytics_query clickhouse/viewer-serving-attribution -tags schema_verify -run 'TestViewerServingAttributionBackfillReplaysAndPreservesConflicts_RealClickHouse' -count=1 -timeout 600s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_analytics_query clickhouse/periscope-query-rpc -tags schema_verify -run 'TestHistoricalAndCurrentNodeMemoryHaveSameByteUnits_RealClickHouse|TestEveryRPCQuerySiteExecutesAgainstCurrentClickHouse|TestClusterWorkloadSeparatesStorageFlowStockAndScope_RealClickHouse|TestFederationSummaryPreservesOperatorHistoryWithoutDualRollupDuplicates_RealClickHouse|TestTenantDailyStatsIncludesRestreamEgressWithoutInventingViewers_RealClickHouse|TestStreamDailyAudienceUsesSessionEndDayAndExcludesEmptyGeo_RealClickHouse|TestDashboardRefreshPreservesBothPlanesAcrossOneSidedCorrections_RealClickHouse|TestStreamHealth5mUnknownHeightIsNotSD_RealClickHouse|TestRoutingEfficiencyWithoutMeasurements_RealClickHouse|TestStreamDailyAnalyticsOmitsTheZeroStream_RealClickHouse|TestRollupAveragesDoNotDependOnInsertBlocks_RealClickHouse|TestRebufferingTransitionsSpanInsertBlocks_RealClickHouse|TestRebufferingTransitionsStayOnOneNode_RealClickHouse|TestRebufferingTransitionsFollowEventOrder_RealClickHouse|TestRebufferingEndsWhenStreamEndsDry_RealClickHouse|TestRebufferingEdgeCursorsResumePaging_RealClickHouse|TestStreamRuntimeSummaryCountsLiveSessionOnce_RealClickHouse|TestStreamRuntimeSummaryIgnoresEndedSessionState_RealClickHouse|TestStreamRuntimeSummaryReadsLiveStreamsOnly_RealClickHouse|TestStreamRuntimeSummaryEndedSessionLimit_RealClickHouse|TestNetworkCapacityUsesOneFreshEligibleNodeSet_RealClickHouse|TestNetworkViewersFollowServingClusterAndFreshness_RealClickHouse|TestNetworkStreamsFollowStreamServingCluster_RealClickHouse|TestPublicNetworkSummaryAggregatesPublicClustersAcrossTenants_RealClickHouse|TestPublicNetworkSummaryDailyWindowUsesDailyRollups_RealClickHouse|TestPublicNetworkSummaryReadsOnlyItsWindow_RealClickHouse|TestPublicNetworkSummaryCountsASyncedArtifactOncePerTier_RealClickHouse|TestPublicNetworkSummaryOmitsATierWithoutAFreshSnapshot_RealClickHouse|TestPublicNetworkSummarySeriesOmitsStorageWithoutUsageRows_RealClickHouse|TestPublicNetworkSummaryCountsActiveAccounts_RealClickHouse|TestPublicNetworkSummaryCountsDailyActiveAccounts_RealClickHouse|TestPublicLiveBroadcastersCountDistinctAccounts_RealClickHouse' -count=1 -timeout 1200s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_analytics_query clickhouse/periscope-metering-chain -tags schema_verify -run 'TestCrossEngineMeteringReplayLateCorrectionAndFencing_RealEngines|TestAPIOnlyTenantIsMeteredBeforeTheAPILedgerProjectsIt_RealEngines|TestNewTenantCursorStartsAtItsFirstBillableFact_RealEngines' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_analytics_query clickhouse/periscope-runtime-totals -tags schema_verify -run '^($(PERISCOPE_RUNTIME_TOTALS_REALCH_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-handlers -tags schema_verify -run '^($(PURSER_HANDLERS_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-grpc -tags schema_verify -run '$(PURSER_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-query-catalog -tags schema_verify -run 'TestFinancialAuditReviewOccurrenceWindow_RealPG|TestSettlementValuationQueueHasBoundedWork_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestBillingEventOutboxPrunesDelivered_RealPG|TestFinancialAuditRetainsUndatedEvidence_RealPG|TestFinancialAuditSeeksBoundedUUIDPage_RealPG|TestFinancialAuditPaymentsHaveBoundedWork_RealPG' -count=1 -timeout 600s ./internal/database/purserdb/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-eur-ledger -tags schema_verify -run 'TestFXLookupReferenceAge_RealPG|TestFXSyncerFeedSelectionAndAgeGauge_RealPG|TestEURLedgerConversionDataMigration_RealPG|TestNativeSettlementExpandDoesNotRewriteLegacyEvidence_RealPG|TestProviderSettlementIdentityBackfill_RealPG|TestPaymentTenantBackfillIsBoundedAndRequiredBeforeValidation_RealPG|TestMoneyFXAndSettlementConstraints_RealPG|$(PURSER_EUR_LEDGER_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/fx/ ./internal/datamigrations/ ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-data-migration-dry-runs -tags schema_verify -run '^TestEveryPurserDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-presentment-grpc -tags schema_verify -run '$(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-domain-events -tags schema_verify -run '$(PURSER_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-handlers-domain-events -tags schema_verify -run '$(PURSER_HANDLERS_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-presentment-handlers -tags schema_verify -run '$(PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/handlers/
-	@$(CONTRACT_GO_TEST) api_dns postgres/navigator-query-catalog -tags schema_verify -run '$(NAVIGATOR_QUERY_CATALOG_REALPG_TESTS)' -count=1 -timeout 600s ./internal/database/navigatordb/
-	@$(CONTRACT_GO_TEST) api_dns postgres/navigator-store -tags schema_verify -run '$(NAVIGATOR_STORE_REALPG_TESTS)' -count=1 -timeout 600s ./internal/store/
-	@$(CONTRACT_GO_TEST) api_dns postgres/navigator-worker -tags schema_verify -run '$(NAVIGATOR_WORKER_REALPG_TESTS)' -count=1 -timeout 600s ./internal/worker/
-	@$(CONTRACT_GO_TEST) api_incidents postgres/lookout-query-catalog -tags schema_verify -run 'TestGeneratedQueryCatalogPrepares_RealPG' -count=1 -timeout 600s ./internal/database/lookoutdb/
-	@$(CONTRACT_GO_TEST) api_incidents postgres/lookout-incidents -tags schema_verify -run 'TestLookoutIngestStateMachine_RealPG|TestLookoutIncidentActions_RealPG|TestLookoutIncidentRescope_RealPG|TestLookoutOwnershipIngestRace_RealPG' -count=1 -timeout 600s ./internal/incidents/
-	@$(CONTRACT_GO_TEST) api_incidents postgres/lookout-delivery -tags schema_verify -run '$(LOOKOUT_DELIVERY_REALPG_TESTS)' -count=1 -timeout 600s ./internal/notify/
-	@$(CONTRACT_GO_TEST) api_incidents postgres/lookout-grpc -tags schema_verify -run 'TestLookoutGRPCAuthorization_RealPG' -count=1 -timeout 600s ./internal/grpcserver/
-	@$(CONTRACT_GO_TEST) api_incidents postgres/lookout-platform-issues -tags schema_verify -run 'TestPlatformIssuePublication_RealPG' -count=1 -timeout 600s ./internal/platformissues/
-	@$(CONTRACT_GO_TEST) api_incidents postgres/lookout-ownership -tags schema_verify -run 'TestLookoutClusterOwnershipEvent_RealPG|TestLookoutStartupOwnershipReconcile_RealPG|TestLookoutClusterCreatedOwnership_RealPG' -count=1 -timeout 600s ./internal/ownership/
-	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-query-catalog -tags schema_verify -run 'TestGeneratedQueryCatalogPrepares_RealPG|TestCrawlJobCatalog_RealPG' -count=1 -timeout 600s ./internal/database/skipperdb/
-	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-conversations -tags schema_verify -run 'TestConversationQueryPack_RealPG' -count=1 -timeout 600s ./internal/chat/
-	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-metering -tags schema_verify -run 'TestUsagePublicationRepository_RealPG' -count=1 -timeout 600s ./internal/metering/
-	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-reports -tags schema_verify -run 'TestReportRepository_RealPG' -count=1 -timeout 600s ./internal/heartbeat/
-	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-social -tags schema_verify -run 'TestSocialPostRepository_RealPG' -count=1 -timeout 600s ./internal/social/
-	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-baselines -tags schema_verify -run 'TestBaselineRepository_RealPG' -count=1 -timeout 600s ./internal/diagnostics/
-	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-pagecache -tags schema_verify -run 'TestPageCacheRepository_RealPG' -count=1 -timeout 600s ./internal/knowledge/
-	@$(CONTRACT_GO_TEST) api_consultant postgres/skipper-knowledge -tags schema_verify -run 'TestKnowledgeRepository_RealPG|TestReapAbandonedCrawlJobsUnblocksTheSitemap_RealPG|TestReapAbandonedCrawlJobsLeavesLiveCrawlsAlone_RealPG|TestReapAbandonedCrawlJobsLeavesSettledJobsAlone_RealPG' -count=1 -timeout 600s ./internal/knowledge/
-	@$(CONTRACT_GO_TEST) api_analytics_query postgres/periscope-metering -tags schema_verify -run 'TestGeneratedQueryCatalogPrepares_RealPG|TestMeteringStateTransitions_RealPG' -count=1 -timeout 600s ./internal/database/meteringdb/
-	@$(CONTRACT_GO_TEST) api_analytics_query postgres/periscope-data-migration-dry-runs -tags schema_verify -run '^TestEveryPeriscopeDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 600s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) pkg postgres/domain-event-outbox -tags schema_verify -run '$(DOMAIN_EVENT_OUTBOX_REALPG_TESTS)' -count=1 -timeout 600s ./events/outbox/
-	@$(CONTRACT_GO_TEST) pkg postgres/session-lock -tags schema_verify -run '$(PKG_DATABASE_REALPG_TESTS)' -count=1 -timeout 600s ./database/
-	@$(MAKE) --no-print-directory verify-datamigrate-schema
-	@$(CONTRACT_GO_TEST) api_webhooks postgres/bosun -tags schema_verify -run '$(BOSUN_REALPG_TESTS)' -count=1 -timeout 900s ./internal/...
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-bootstrap -tags schema_verify -run 'TestBootstrapAccountsRepository_RealPG|TestBootstrapPullStreamsRepository_RealPG|TestBootstrapMistNativeRepository_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-query-catalog -tags schema_verify -run '$(COMMODORE_QUERY_CATALOG_REALPG_TESTS)' -count=1 -timeout 600s ./internal/database/commodoredb/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-field-encryption -tags schema_verify -run 'TestFieldEncryptionKeysetSweepAndVerify_RealPG' -count=1 -timeout 600s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-outboxes -tags schema_verify -run 'TestDurableOutboxRepositories_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-domain-events -tags schema_verify -run '$(COMMODORE_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-operator-accounts -tags schema_verify -run '$(COMMODORE_ACCOUNT_LIFECYCLE_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-stream-cleanup -tags schema_verify -run 'TestStreamCleanupOutboxLoop_DeliveryOutageConverges_RealPG|TestStreamThumbnailCleanup_DispatchesEveryOwningCell_RealPG|TestStreamThumbnailCleanup_HangingCellDoesNotStarveSiblings_RealPG|TestRecordStreamActiveCluster_ServiceOnly_DoesNotTouchServingSet_RealPG|TestClearStreamActiveCluster_ReleasesManagedClaimAfterSoftDelete_RealPG|TestRegisterStreamThumbnailServingCell_FencesOnDeletion_RealPG|TestRegisterVsDeleteStream_Linearizes_RealPG|TestStreamCleanupOutbox_ThumbnailPhaseMarkedThenSkipped_RealPG|TestDeleteStream_RoutesToEveryServingCell_RealPG|TestClaimStreamCleanupOutboxBatch_TenantFencedLease_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-signing-keys -tags schema_verify -run 'TestSigningKeyRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-playback-policy -tags schema_verify -run '^(TestPlaybackPolicyRepository_RealPG|TestRecordingPolicySnapshot_RealPG|TestRecordingPolicyConcurrentChanges_RealPG)$$' -count=1 -timeout 900s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-playback-authority-backfills -tags schema_verify -run '^(TestDVRPlaybackAuthorityBackfillKeepsReadyRecordings_RealPG|TestChapterPlaybackAuthorityBackfillKeepsOrphanedChaptersClosed_RealPG)$$' -count=1 -timeout 300s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-data-migration-dry-runs -tags schema_verify -run '^TestEveryCommodoreDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-artifact-intents -tags schema_verify -run 'TestArtifactCreationIntentRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-artifact-catalog -tags schema_verify -run 'TestUpdateArtifactCatalogSnapshot_ServingClusterEqualRevisionRepair_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-media-retention -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-pull-source-events -tags schema_verify -run 'TestPullSourceEventRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-api-tokens -tags schema_verify -run 'TestAPITokenRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-native-auth -tags schema_verify -run 'TestNativeAuthorizationRepository_RealPG|TestDeviceAuthorizationKeepsRequestMetadata_RealPG|TestAuthorizationCodeKeepsApprovedMetadata_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-auth-sessions -tags schema_verify -run '^TestAuthSessionLifecycle_RealPG$$|^TestPasswordLoginCannotCrossPasswordReset_RealPG$$|^TestPasswordResetDrainsOldRefreshRotation_RealPG$$|^TestPasswordChangePreservesCurrentSession_RealPG$$|^TestLinkEmailPreservesCurrentSession_RealPG$$|^TestAuthCodeRetention_RealPG$$|^TestSessionRetention_RealPG$$|^TestAuthSessionRevocationClock_RealPG$$|^TestSessionSecurityEmail_RealPG$$|^TestDeviceAuthorizationKeepsRequestMetadata_RealPG$$|^TestAuthSessionCapBatches_RealPG$$|^TestLegacySessionAdoptionEnforcesCap_RealPG$$|^TestWalletSignInAuditContainsVerifiedWalletAndCoarseIP_RealPG$$|^TestSecurityWalletListFiltersCurrentTenant_RealPG$$|^TestAuthorizationCodeKeepsApprovedMetadata_RealPG$$' -count=1 -timeout 300s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-auth-session-backfill -tags schema_verify -run '^TestAuthSessionBackfillNormalizesCaps_RealPG$$|^TestSessionCapSkipsExpiredHistoryDurably_RealPG$$|^TestAuthSessionBackfillUsesUTC_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-bootstrap -tags schema_verify -run 'TestBootstrapRepositoryReplay_RealPG|TestManifestRegistryRetiresOnlyOwnedScope_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
-	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-query-catalog -tags schema_verify -run 'TestServiceHealthLookupUsesOrderedIndex_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestPeerDiscoveryCanonicalControlCells_RealPG|TestPeerDiscoveryAddressIsStableAcrossReplicaHeartbeats_RealPG|TestManualQueryAdapters_RealPG|TestConvertedRuntimeAdapters_RealPG|TestDNSEntitlementExpandPreservesPaidAliasesUntilObservation_RealPG|TestListTenantEffectiveAccessUsesCanonicalActiveGrantPredicate_RealPG|TestMediaPlacementInventory_RealPG|TestMediaCapacityConsent_RealPG|TestMediaAuthorityRefreshCoalescing_RealPG|TestListHealthyServiceNodesConsistentRead_RealPG|TestPrivateClusterControlCellFoghorns_RealPG|TestTenantControlRecipientsCanonicalizeWithoutAdmission_RealPG|TestClusterControlCellReassignment_RealPG|TestServiceEventOutboxScopeAndLeaseToken_RealPG|TestVisibleClusterGatewayPresence_RealPG|TestOutboxesPruneDelivered_RealPG|TestFoghornControlListenerSelectedByMarker_RealPG|TestReleaseTargetConditionalSave_RealPG|TestReleaseTargetUpdatedAtAdvances_RealPG|TestReleaseTargetConcurrentSaves_RealPG|TestSelfHostedReleaseTargetDefaults_RealPG|$(QUARTERMASTER_EDGE_UPDATES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/database/quartermasterdb/
-	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-data-migrations -tags schema_verify -run 'TestTenantDNSEntitlementsRunAndVerifyRealPG|TestNodeIdentityKeyGateUsesRemediationOwnershipRealPG|TestEveryQuartermasterDataMigrationDryRunIsReadOnly_RealPG' -count=1 -timeout 600s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-dns-entitlement-handoff -tags schema_verify -run 'TestCompleteTenantDNSEntitlementHandoffRealPG|TestCapacityConsentManagement_RealPG|TestPrivateClusterOwnershipLimitSerializes_RealPG|TestServiceCatalogWritersConverge_RealPG|TestUpdateClusterFields_RealPG|TestPlatformOfficialChangeRefreshesAuthority_RealPG|TestEdgeEnrollmentAuthority_RealPG|TestNodeCapacityManagement_RealPG|TestClusterBandwidthLimitsRejected_RealPG|TestReleaseTargetTimeSurvivesTheMessage_RealPG|TestUnpauseOneClusterAtATime_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-capabilities -tags schema_verify -run '$(QUARTERMASTER_CAPABILITIES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-health-writes -tags schema_verify -run '$(QUARTERMASTER_HEALTH_WRITES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_tenants postgres/quartermaster-domain-events -tags schema_verify -run '$(QUARTERMASTER_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-query-catalog -tags schema_verify -run '$(FOGHORN_QUERY_CATALOG_REALPG_TESTS)' -count=1 -timeout 600s ./internal/database/foghorndb/
-	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-control -tags schema_verify -run '$(FOGHORN_CONTROL_REALPG_TESTS)' -count=1 -timeout 600s ./internal/control/
-	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-grpc -tags schema_verify -run '$(FOGHORN_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-jobs -tags schema_verify -run '$(FOGHORN_JOBS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/jobs/
-	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-federation -tags schema_verify -run '$(FOGHORN_FEDERATION_REALPG_TESTS)' -count=1 -timeout 600s ./internal/federation/
-	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-media-authority -tags schema_verify -run '$(FOGHORN_MEDIA_AUTHORITY_REALPG_TESTS)' -count=1 -timeout 600s ./internal/mediaauthority/
-	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-triggers -tags schema_verify -run '$(FOGHORN_TRIGGERS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/triggers/
-	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-data-migration-dry-runs -tags schema_verify -run '^TestEveryFoghornDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-stripe -tags schema_verify -run 'TestStripeMeterEventRepository_RealPG' -count=1 -timeout 600s ./internal/stripe/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-billing -tags schema_verify -run 'TestLoadEffectiveTierPartialOverrides_RealPG|TestPlacementTariffSnapshot_RealPG|TestPlacementPriceBoundaries_RealPG|TestPlacementAllowanceUsage_RealPG' -count=1 -timeout 600s ./internal/billing/ ./internal/pricing/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-tieraccess -tags schema_verify -run 'TestTierAccessEligibilityQuery_RealPG|TestDNSEntitlementUpgradeCatalogAndSuspendedLookup_RealPG' -count=1 -timeout 600s ./internal/tieraccess/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-verification -tags schema_verify -run '^TestVerifyByCardConcurrentSameCard_RealPG$$' -count=1 -timeout 600s ./internal/verification/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-bootstrap -tags schema_verify -run 'TestBootstrapPricingRepositories_RealPG|TestBootstrapCustomerBillingRepository_RealPG|TestBootstrapFreshDerivedGrantSetsAnEdgePrimaryBeforeInvalidation_RealPG|TestBootstrapDeclaredGrantIsIdempotent_RealPG|TestBootstrapGrantWithoutAssignedTierPreservesHistory_RealPG|TestBootstrapPendingExpiryIsPerTenantAndLiveDeclarationReplacesFallback_RealPG|TestBootstrapTierCatalogRepository_RealPG|TestTierStripeSyncRepository_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-tier-features -tags schema_verify -run '$(PURSER_TIER_FEATURES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/bootstrap/
-	@$(CONTRACT_GO_TEST) api_billing postgres/purser-release-preflight -tags schema_verify -run '^($(PURSER_RELEASE_PREFLIGHT_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/releasepreflight/
+	@$(CURDIR)/scripts/run-postgres-contract-fixture.sh $(MAKE) --no-print-directory -k $(MIGRATION_CONTRACT_PARALLEL) $(MIGRATION_CONTRACTS_RUN)
 
 # Granular subsets of the suite above, for iterating on one engine without the full run.
 verify-navigator-db: verify-foghorn-test-selection
@@ -2909,7 +2966,10 @@ verify-yugabyte-ingest-stop-api: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/ingest-stop-execution -tags schema_verify -run '^(TestIngestDisconnectFencesPendingPublisher|TestPublisherAdmissionEventsCarrySessionIDs)_RealYugabyte$$' -count=1 -timeout 240s ./internal/control/
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/ingest-stop-events -tags schema_verify -run '^TestClaimedIngestStopEventIsDurableOnce_RealYugabyte$$' -count=1 -timeout 180s ./internal/grpc/
 
-verify-schema-migrations-core: verify-stream-media-api-db verify-ingest-stop-api-db
+# The Foghorn and Commodore lists above already run the other tests of
+# verify-stream-media-api-db and verify-ingest-stop-api-db.
+MIGRATION_CONTRACTS += postgres/stream-media-api
+MC_postgres/stream-media-api = api_control -tags schema_verify -run '^TestStreamMediaCatalog_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
 verify-yugabyte-foghorn-contracts: verify-yugabyte-stream-media-api verify-yugabyte-ingest-stop-api
 
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestReviewPublisherDrainRetryBudgetIsTerminal_RealPG|TestReviewPublisherDrainAcknowledgementIsTenantBound_RealPG
@@ -3065,7 +3125,7 @@ PURSER_HANDLERS_REALPG_TESTS := $(PURSER_HANDLERS_REALPG_TESTS)|TestOperatorCryp
 BOSUN_REALPG_TESTS := $(BOSUN_REALPG_TESTS)|TestWebhookFleetDiagnosis_RealPG
 
 .PHONY: verify-operator-media-catalog
-verify-schema-migrations-core: verify-operator-media-catalog
+MIGRATION_CONTRACT_SUITES += verify-operator-media-catalog
 verify-operator-media-catalog:
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-operator-media-catalog -tags schema_verify -run '^Test(AdminResolveAsset|AdminListTenantMediaCatalog)_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
 

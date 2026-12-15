@@ -307,13 +307,14 @@ func TestArtifactAggregateVersionReplicaRace_RealPG(t *testing.T) {
 	}
 }
 
-// waitForLockWaiter blocks until some session waits on a row lock.
+// waitForLockWaiter blocks until some session of this test's database waits on a
+// row lock. The server can be shared with other tests' databases.
 func waitForLockWaiter(t *testing.T, conn *sql.DB) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		var waiting bool
-		if err := conn.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
+		if err := conn.QueryRow(`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		if waiting {
