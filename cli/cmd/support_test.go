@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,6 +46,9 @@ type fakeSupportSource struct {
 	runtimeEntries []string
 	playback       *foghornpb.DiagnosePlaybackResponse
 	playbackReqs   []*foghornpb.DiagnosePlaybackRequest
+	runtimeHook    func(context.Context) error
+	playbackHook   func(context.Context) error
+	mu             sync.Mutex
 }
 
 func (f *fakeSupportSource) LookupUserByEmail(_ context.Context, email string) (*commodorepb.AdminLookupUserByEmailResponse, error) {
@@ -91,8 +97,15 @@ func (f *fakeSupportSource) Manifest(context.Context) (*inventory.Manifest, erro
 	return f.manifest, nil
 }
 
-func (f *fakeSupportSource) DiagnoseStream(_ context.Context, entry string, req *foghornpb.DiagnoseStreamRequest) (*foghornpb.DiagnoseStreamResponse, error) {
+func (f *fakeSupportSource) DiagnoseStream(ctx context.Context, entry string, req *foghornpb.DiagnoseStreamRequest) (*foghornpb.DiagnoseStreamResponse, error) {
+	f.mu.Lock()
 	f.runtimeEntries = append(f.runtimeEntries, entry+"/"+req.GetInternalName())
+	f.mu.Unlock()
+	if f.runtimeHook != nil {
+		if err := f.runtimeHook(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if err := f.runtimeErr[req.GetInternalName()]; err != nil {
 		return nil, err
 	}
@@ -102,8 +115,15 @@ func (f *fakeSupportSource) DiagnoseStream(_ context.Context, entry string, req 
 	return &foghornpb.DiagnoseStreamResponse{TenantId: req.GetTenantId(), StreamId: req.GetStreamId()}, nil
 }
 
-func (f *fakeSupportSource) DiagnosePlayback(_ context.Context, _ string, req *foghornpb.DiagnosePlaybackRequest) (*foghornpb.DiagnosePlaybackResponse, error) {
+func (f *fakeSupportSource) DiagnosePlayback(ctx context.Context, _ string, req *foghornpb.DiagnosePlaybackRequest) (*foghornpb.DiagnosePlaybackResponse, error) {
+	f.mu.Lock()
 	f.playbackReqs = append(f.playbackReqs, req)
+	f.mu.Unlock()
+	if f.playbackHook != nil {
+		if err := f.playbackHook(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if f.playback == nil {
 		return &foghornpb.DiagnosePlaybackResponse{}, nil
 	}
@@ -180,7 +200,7 @@ func TestSupportTenantTextOutput(t *testing.T) {
 	if len(src.streamRequests) != 2 || src.streamRequests[1].GetAfterStreamId() != supportTestStreamB {
 		t.Fatalf("stream pages=%v", src.streamRequests)
 	}
-	if got := strings.Join(src.runtimeEntries, ","); got != "/live_a,/live_b" {
+	if got := strings.Join(slices.Sorted(slices.Values(src.runtimeEntries)), ","); got != "/live_a,/live_b" {
 		t.Fatalf("runtime reads=%s; a stream without a recorded cluster has no Foghorn ledger to read", got)
 	}
 	if len(src.playbackReqs) != 1 {
@@ -299,6 +319,104 @@ func TestSupportTenantReportsUnreadableCells(t *testing.T) {
 	want := "    state=unknown (ingest ledger unavailable: foghorn unavailable)\n    claim cluster=media-eu-1 node=edge-eu-1 renewed=2026-12-09 09:59:30 (lease observation)\n"
 	if !strings.Contains(out.String(), want) || !strings.Contains(out.String(), "live_b \"Backup\"") {
 		t.Fatalf("output did not keep the other streams and the claim:\n%s", out.String())
+	}
+}
+
+// The tenant identity is printed before the ingest ledgers are read, so an
+// operator sees output while a slow Foghorn is still being asked.
+func TestSupportTenantPrintsIdentityBeforeReadingLedgers(t *testing.T) {
+	src := supportTestSource()
+	reading := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	src.runtimeHook = func(ctx context.Context) error {
+		once.Do(func() { close(reading) })
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+		return errors.New("foghorn did not answer")
+	}
+	out := &lockedBuffer{}
+	done := make(chan error, 1)
+	go func() {
+		done <- runSupportTenant(t.Context(), out, src, supportTestJWT, supportTestTenant, supportTestOptions(false))
+	}()
+	select {
+	case <-reading:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the ingest ledger was never read")
+	}
+	printed := out.String()
+	close(release)
+	<-done
+	if !strings.HasPrefix(printed, "Tenant Acme Corp\n") || !strings.Contains(printed, "billing_tier=pro (Pro)") {
+		t.Fatalf("nothing printed while the ingest ledgers were read:\n%q", printed)
+	}
+}
+
+// Every ingest-ledger read shares one section deadline, so the section ends
+// within that deadline however many streams the tenant has.
+func TestSupportTenantLedgerReadsShareOneSectionDeadline(t *testing.T) {
+	src := supportTestSource()
+	var mu sync.Mutex
+	var deadlines []time.Time
+	src.runtimeHook = func(ctx context.Context) error {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			t.Error("ingest ledger read without a deadline")
+		}
+		mu.Lock()
+		deadlines = append(deadlines, deadline)
+		mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+		return nil
+	}
+	if err := runSupportTenant(t.Context(), &bytes.Buffer{}, src, supportTestJWT, supportTestTenant, supportTestOptions(false)); err != nil {
+		t.Fatal(err)
+	}
+	if len(deadlines) != 2 {
+		t.Fatalf("ledger reads=%d, want 2", len(deadlines))
+	}
+	if !deadlines[0].Equal(deadlines[1]) {
+		t.Fatalf("ledger reads got separate deadlines %s and %s; each stream restarted the clock", deadlines[0], deadlines[1])
+	}
+}
+
+// A Foghorn that never answers costs one section deadline per section, and
+// the report still lists every stream and names what was not read.
+func TestSupportTenantBoundsUnansweredSections(t *testing.T) {
+	src := supportTestSource()
+	var streams []*commodorepb.TenantStreamEntry
+	for i := range 40 {
+		streams = append(streams, &commodorepb.TenantStreamEntry{
+			StreamId: fmt.Sprintf("aaaaaaaa-0000-4000-8000-%012d", i+1), InternalName: fmt.Sprintf("live_%02d", i),
+			PlaybackId: fmt.Sprintf("pb-%02d", i), IngestMode: "pull", LastClusterId: "media-eu-1",
+		})
+	}
+	src.streamPages = []*commodorepb.AdminListTenantStreamsResponse{{TenantId: supportTestTenant, Streams: streams}}
+	src.runtimeHook = func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	src.playbackHook = src.runtimeHook
+	opts := supportTestOptions(false)
+	opts.SectionTimeout = 200 * time.Millisecond
+	var out bytes.Buffer
+	started := time.Now()
+	err := runSupportTenant(t.Context(), &out, src, supportTestJWT, supportTestTenant, opts)
+	if elapsed := time.Since(started); elapsed > 3*time.Second {
+		t.Fatalf("command took %s with a 200ms section deadline", elapsed)
+	}
+	if err == nil || !strings.Contains(err.Error(), "40 of 40 ingest ledgers not read") {
+		t.Fatalf("err=%v", err)
+	}
+	text := out.String()
+	if got := strings.Count(text, "state=unknown (ingest ledger unavailable: "); got != 40 {
+		t.Fatalf("unknown streams=%d, want 40:\n%s", got, text)
+	}
+	if !strings.Contains(text, "Viewer failures since") || !strings.Contains(text, "unavailable: context deadline exceeded") {
+		t.Fatalf("viewer failure section missing:\n%s", text)
 	}
 }
 

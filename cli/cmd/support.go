@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/cli/internal/controlplane"
@@ -44,7 +45,20 @@ type supportTenantOptions struct {
 	Service  string // Manifest Foghorn entry; empty selects it from each stream's recorded cluster.
 	JSON     bool
 	Now      func() time.Time
+	// SectionTimeout bounds each section as a whole: the access record, the
+	// identity, the stream listing, all ingest ledgers together, and all
+	// viewer-failure reads together. Zero means supportSectionTimeout.
+	SectionTimeout time.Duration
+	Progress       io.Writer // Receives a line before each slow section; nil prints none.
 }
+
+const (
+	supportSectionTimeout = 30 * time.Second
+	// supportLedgerReads is how many ingest ledgers are read at once, so a
+	// tenant with many streams finishes inside one section deadline without
+	// one Foghorn query per stream in flight.
+	supportLedgerReads = 4
+)
 
 type supportSession struct {
 	ID        string `json:"id"`
@@ -153,21 +167,83 @@ credentials and other users' emails are never printed.`,
 				liveStreamDiagnosisSource: &liveStreamDiagnosisSource{liveDVRDiagnosisSource: &liveDVRDiagnosisSource{ctxCfg: cfg, resolver: resolver}, resolve: c.DiagnoseStream},
 				commodore:                 c, quartermaster: qm, purser: p,
 			}
+			defer src.Close()
 			opts.JSON = output == "json"
+			opts.Progress = cmd.ErrOrStderr()
 			return runSupportTenant(cmd.Context(), cmd.OutOrStdout(), src, cfg.Auth.JWT, args[0], opts)
 		},
 	}
 	cmd.Flags().DurationVar(&opts.Since, "since", 24*time.Hour, "viewer-failure window (Foghorn keeps 24h, in memory, since its last start)")
 	cmd.Flags().IntVar(&opts.Sessions, "sessions", 5, "ended ingest sessions shown per stream (Foghorn returns up to 20)")
 	cmd.Flags().StringVar(&opts.Service, "service", "", "manifest Foghorn service entry to query (default: from each stream's recorded cluster)")
+	cmd.Flags().DurationVar(&opts.SectionTimeout, "section-timeout", supportSectionTimeout, "deadline of each section (identity, stream list, all ingest ledgers, all viewer failures); what is unread by then is reported as unknown")
 	return cmd
 }
 
+// liveSupportSource keeps one Foghorn connection per manifest entry for the
+// whole command, shared by the concurrent ledger reads. A connection that
+// cannot be made is remembered, so the remaining streams of that entry fail
+// at once instead of each waiting for its own dial.
 type liveSupportSource struct {
 	*liveStreamDiagnosisSource
 	commodore     *commodore.GRPCClient
 	quartermaster *qmclient.GRPCClient
 	purser        *purserclient.GRPCClient
+
+	mu       sync.Mutex
+	foghorns map[string]*fhclient.GRPCClient
+	dialErrs map[string]error
+}
+
+func (s *liveSupportSource) foghorn(ctx context.Context, entry string) (*fhclient.GRPCClient, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c, ok := s.foghorns[entry]; ok {
+		return c, nil
+	}
+	if err, ok := s.dialErrs[entry]; ok {
+		return nil, err
+	}
+	c, err := s.foghornClient(ctx, entry)
+	if err != nil {
+		if ctx.Err() == nil {
+			if s.dialErrs == nil {
+				s.dialErrs = map[string]error{}
+			}
+			s.dialErrs[entry] = err
+		}
+		return nil, err
+	}
+	if s.foghorns == nil {
+		s.foghorns = map[string]*fhclient.GRPCClient{}
+	}
+	s.foghorns[entry] = c
+	return c, nil
+}
+
+func (s *liveSupportSource) DiagnoseStream(ctx context.Context, entry string, req *foghornpb.DiagnoseStreamRequest) (*foghornpb.DiagnoseStreamResponse, error) {
+	fh, err := s.foghorn(ctx, entry)
+	if err != nil {
+		return nil, err
+	}
+	return fh.DiagnoseStream(ctx, req)
+}
+
+func (s *liveSupportSource) DiagnosePlayback(ctx context.Context, entry string, req *foghornpb.DiagnosePlaybackRequest) (*foghornpb.DiagnosePlaybackResponse, error) {
+	fh, err := s.foghorn(ctx, entry)
+	if err != nil {
+		return nil, err
+	}
+	return fh.DiagnosePlayback(ctx, req)
+}
+
+func (s *liveSupportSource) Close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.foghorns {
+		_ = c.Close()
+	}
+	s.foghorns = nil
 }
 
 func (s *liveSupportSource) LookupUserByEmail(ctx context.Context, email string) (*commodorepb.AdminLookupUserByEmailResponse, error) {
@@ -229,15 +305,26 @@ func runSupportTenant(ctx context.Context, w io.Writer, src supportTenantSource,
 	if opts.Sessions < 0 {
 		return fmt.Errorf("--sessions must not be negative")
 	}
+	if opts.SectionTimeout < 0 {
+		return fmt.Errorf("--section-timeout must be positive")
+	}
+	if opts.SectionTimeout == 0 {
+		opts.SectionTimeout = supportSectionTimeout
+	}
 	now := time.Now
 	if opts.Now != nil {
 		now = opts.Now
 	}
-	call := func() (context.Context, context.CancelFunc) {
-		return adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
+	section := func() (context.Context, context.CancelFunc) {
+		return adminRPCContextTimeout(ctx, jwt, opts.SectionTimeout)
+	}
+	progress := func(format string, args ...any) {
+		if opts.Progress != nil {
+			_, _ = fmt.Fprintf(opts.Progress, format+"\n", args...)
+		}
 	}
 	if email != "" {
-		cctx, cancel := call()
+		cctx, cancel := section()
 		user, lookupErr := src.LookupUserByEmail(cctx, email)
 		cancel()
 		if lookupErr != nil {
@@ -249,7 +336,7 @@ func runSupportTenant(ctx context.Context, w io.Writer, src supportTenantSource,
 		}
 		tenantID = id.String()
 	}
-	cctx, cancel := call()
+	cctx, cancel := section()
 	err = src.RecordSupportRead(cctx, tenantID)
 	cancel()
 	if err != nil {
@@ -262,29 +349,33 @@ func runSupportTenant(ctx context.Context, w io.Writer, src supportTenantSource,
 		report.Errors = append(report.Errors, msg)
 		return msg
 	}
-	readSupportTenantIdentity(call, src, report, fail)
+	cctx, cancel = section()
+	readSupportTenantIdentity(cctx, src, report, fail)
+	cancel()
+	if !opts.JSON {
+		writeSupportIdentityText(w, report)
+	}
 
-	streams, listErr := listSupportStreams(call, src, tenantID)
+	cctx, cancel = section()
+	streams, listErr := listSupportStreams(cctx, src, tenantID)
 	if listErr != nil {
 		fail("list streams: %v", listErr)
 	}
-	manifest, manifestErr := func() (*inventory.Manifest, error) {
-		mctx, mcancel := call()
-		defer mcancel()
-		return src.Manifest(mctx)
-	}()
+	manifest, manifestErr := src.Manifest(cctx)
+	cancel()
 	if manifestErr != nil {
 		fail("load manifest: %v", manifestErr)
 	}
-	for _, entry := range streams {
-		report.Streams = append(report.Streams, readSupportStream(ctx, jwt, src, manifest, manifestErr, tenantID, entry, opts, fail))
+	report.Streams = readSupportStreams(ctx, jwt, src, manifest, manifestErr, tenantID, streams, opts, progress, fail)
+	if !opts.JSON {
+		writeSupportStreamsText(w, report, listErr)
 	}
 
 	from := now().Add(-opts.Since)
 	report.ViewerFailuresFrom = from.UTC().Format(time.RFC3339)
 	var playbackLines []string
 	if len(streams) > 0 && manifestErr == nil {
-		report.ViewerFailures, playbackLines = readSupportViewerFailures(ctx, jwt, src, manifest, streams, from, opts.Service, fail)
+		report.ViewerFailures, playbackLines = readSupportViewerFailures(ctx, jwt, src, manifest, streams, from, opts, progress, fail)
 	}
 	if report.Streams == nil {
 		report.Streams = []supportStream{}
@@ -299,8 +390,8 @@ func runSupportTenant(ctx context.Context, w io.Writer, src supportTenantSource,
 		if err := enc.Encode(report); err != nil {
 			return err
 		}
-	} else {
-		writeSupportTenantText(w, report, listErr, playbackLines)
+	} else if len(report.Streams) > 0 {
+		writeSupportViewerFailuresText(w, report, playbackLines)
 	}
 	if len(report.Errors) > 0 {
 		return fmt.Errorf("support read incomplete: %s", strings.Join(report.Errors, "; "))
@@ -311,19 +402,15 @@ func runSupportTenant(ctx context.Context, w io.Writer, src supportTenantSource,
 // readSupportTenantIdentity copies only the tenant's name and tiers into the
 // report; the Quartermaster tenant and Purser subscription also hold
 // connection strings and billing contacts that are never printed.
-func readSupportTenantIdentity(call func() (context.Context, context.CancelFunc), src supportTenantSource, report *supportTenantReport, fail func(string, ...any) string) {
-	cctx, cancel := call()
-	tenant, err := src.GetTenant(cctx, report.TenantID)
-	cancel()
+func readSupportTenantIdentity(ctx context.Context, src supportTenantSource, report *supportTenantReport, fail func(string, ...any) string) {
+	tenant, err := src.GetTenant(ctx, report.TenantID)
 	if err != nil {
 		fail("read tenant: %v", err)
 	} else {
 		report.Name = tenant.GetTenant().GetName()
 		report.DeploymentTier = tenant.GetTenant().GetDeploymentTier()
 	}
-	cctx, cancel = call()
-	sub, err := src.GetSubscription(cctx, report.TenantID)
-	cancel()
+	sub, err := src.GetSubscription(ctx, report.TenantID)
 	switch {
 	case err != nil:
 		fail("read subscription: %v", err)
@@ -338,9 +425,7 @@ func readSupportTenantIdentity(call func() (context.Context, context.CancelFunc)
 	if tierID == "" {
 		return
 	}
-	cctx, cancel = call()
-	tier, err := src.GetBillingTier(cctx, tierID)
-	cancel()
+	tier, err := src.GetBillingTier(ctx, tierID)
 	if err != nil {
 		report.BillingTier = tierID
 		fail("read billing tier %s: %v", tierID, err)
@@ -351,13 +436,11 @@ func readSupportTenantIdentity(call func() (context.Context, context.CancelFunc)
 }
 
 // listSupportStreams walks every page of the tenant's streams.
-func listSupportStreams(call func() (context.Context, context.CancelFunc), src supportTenantSource, tenantID string) ([]*commodorepb.TenantStreamEntry, error) {
+func listSupportStreams(ctx context.Context, src supportTenantSource, tenantID string) ([]*commodorepb.TenantStreamEntry, error) {
 	var streams []*commodorepb.TenantStreamEntry
 	after := ""
 	for {
-		cctx, cancel := call()
-		page, err := src.ListTenantStreams(cctx, &commodorepb.AdminListTenantStreamsRequest{TenantId: tenantID, Limit: operatorListPageSize, AfterStreamId: after})
-		cancel()
+		page, err := src.ListTenantStreams(ctx, &commodorepb.AdminListTenantStreamsRequest{TenantId: tenantID, Limit: operatorListPageSize, AfterStreamId: after})
 		if err != nil {
 			return streams, err
 		}
@@ -376,10 +459,53 @@ func listSupportStreams(call func() (context.Context, context.CancelFunc), src s
 	}
 }
 
+// readSupportStreams reads every stream's ingest ledger under one section
+// deadline, a few at a time. A stream whose read had not started when the
+// deadline passed is reported as unread rather than asked.
+func readSupportStreams(ctx context.Context, jwt string, src supportTenantSource, manifest *inventory.Manifest, manifestErr error, tenantID string, streams []*commodorepb.TenantStreamEntry, opts supportTenantOptions, progress func(string, ...any), fail func(string, ...any) string) []supportStream {
+	out := make([]supportStream, len(streams))
+	if len(streams) == 0 {
+		return out
+	}
+	progress("Reading the ingest ledgers of %d stream(s), at most %s...", len(streams), opts.SectionTimeout)
+	sctx, cancel := adminRPCContextTimeout(ctx, jwt, opts.SectionTimeout)
+	defer cancel()
+	sctx = fhclient.WithOperatorBearer(sctx, jwt)
+	next := make(chan int)
+	var wg sync.WaitGroup
+	for range min(supportLedgerReads, len(streams)) {
+		wg.Go(func() {
+			for i := range next {
+				out[i] = readSupportStream(sctx, src, manifest, manifestErr, tenantID, streams[i], opts)
+			}
+		})
+	}
+	for i := range streams {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+
+	unread, first := 0, ""
+	for _, s := range out {
+		if s.Error == "" {
+			continue
+		}
+		if unread == 0 {
+			first = s.InternalName + ": " + s.Error
+		}
+		unread++
+	}
+	if unread > 0 {
+		fail("%d of %d ingest ledgers not read (first %s)", unread, len(streams), first)
+	}
+	return out
+}
+
 // readSupportStream reads the ingest-session ledger of the Foghorn cell that
 // recorded the stream's ingest. A stream with no recorded cluster never
 // ingested, so there is no ledger to read.
-func readSupportStream(ctx context.Context, jwt string, src supportTenantSource, manifest *inventory.Manifest, manifestErr error, tenantID string, entry *commodorepb.TenantStreamEntry, opts supportTenantOptions, fail func(string, ...any) string) supportStream {
+func readSupportStream(ctx context.Context, src supportTenantSource, manifest *inventory.Manifest, manifestErr error, tenantID string, entry *commodorepb.TenantStreamEntry, opts supportTenantOptions) supportStream {
 	out := supportStream{
 		StreamID: entry.GetStreamId(), InternalName: entry.GetInternalName(), Title: entry.GetTitle(),
 		PlaybackID: entry.GetPlaybackId(), IngestMode: entry.GetIngestMode(),
@@ -397,11 +523,13 @@ func readSupportStream(ctx context.Context, jwt string, src supportTenantSource,
 	unknown := func(err error) supportStream {
 		out.State = "unknown"
 		out.Error = err.Error()
-		fail("%s ingest ledger: %v", entry.GetInternalName(), err)
 		return out
 	}
 	if manifestErr != nil {
 		return unknown(manifestErr)
+	}
+	if ctx.Err() != nil {
+		return unknown(fmt.Errorf("not read: the %s ingest-ledger section deadline passed first", opts.SectionTimeout))
 	}
 	service := opts.Service
 	if manifest != nil {
@@ -411,9 +539,7 @@ func readSupportStream(ctx context.Context, jwt string, src supportTenantSource,
 		}
 		service = resolved
 	}
-	cctx, cancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-	runtime, err := src.DiagnoseStream(fhclient.WithOperatorBearer(cctx, jwt), service, &foghornpb.DiagnoseStreamRequest{TenantId: tenantID, StreamId: entry.GetStreamId(), InternalName: entry.GetInternalName()})
-	cancel()
+	runtime, err := src.DiagnoseStream(ctx, service, &foghornpb.DiagnoseStreamRequest{TenantId: tenantID, StreamId: entry.GetStreamId(), InternalName: entry.GetInternalName()})
 	if err != nil {
 		return unknown(err)
 	}
@@ -443,8 +569,9 @@ func readSupportStream(ctx context.Context, jwt string, src supportTenantSource,
 // readSupportViewerFailures asks Foghorn for the playback answers of the
 // tenant's stream names only. An empty name list would read every tenant's
 // streams, so callers skip a tenant without streams, and counts for names
-// that are not the tenant's are dropped.
-func readSupportViewerFailures(ctx context.Context, jwt string, src supportTenantSource, manifest *inventory.Manifest, streams []*commodorepb.TenantStreamEntry, from time.Time, service string, fail func(string, ...any) string) ([]supportViewerFailure, []string) {
+// that are not the tenant's are dropped. Every Foghorn entry is asked at
+// once under one section deadline.
+func readSupportViewerFailures(ctx context.Context, jwt string, src supportTenantSource, manifest *inventory.Manifest, streams []*commodorepb.TenantStreamEntry, from time.Time, opts supportTenantOptions, progress func(string, ...any), fail func(string, ...any) string) ([]supportViewerFailure, []string) {
 	var names []string
 	byName := map[string]int{}
 	for i, s := range streams {
@@ -459,26 +586,42 @@ func readSupportViewerFailures(ctx context.Context, jwt string, src supportTenan
 	}
 	entries := foghornEntries(manifest)
 	if manifest == nil {
-		entries = []string{service}
-	} else if service != "" {
-		entry, err := foghornEntryForDVR(manifest, "", service)
+		entries = []string{opts.Service}
+	} else if opts.Service != "" {
+		entry, err := foghornEntryForDVR(manifest, "", opts.Service)
 		if err != nil {
 			fail("viewer failures: %v", err)
 			return nil, []string{"unavailable: " + err.Error()}
 		}
 		entries = []string{entry}
 	}
+	progress("Reading viewer failures from %d Foghorn entr(ies), at most %s...", len(entries), opts.SectionTimeout)
+	sctx, cancel := adminRPCContextTimeout(ctx, jwt, opts.SectionTimeout)
+	defer cancel()
+	sctx = fhclient.WithOperatorBearer(sctx, jwt)
+	req := &foghornpb.DiagnosePlaybackRequest{StreamNames: names, Since: timestamppb.New(from)}
+	type answer struct {
+		resp *foghornpb.DiagnosePlaybackResponse
+		err  error
+	}
+	answers := make([]answer, len(entries))
+	var wg sync.WaitGroup
+	for i, entry := range entries {
+		wg.Go(func() {
+			resp, err := src.DiagnosePlayback(sctx, entry, req)
+			answers[i] = answer{resp, err}
+		})
+	}
+	wg.Wait()
+
 	type key struct {
 		stream                  int
 		edge, kind, reason, kid string
 	}
 	sums := map[key]*supportViewerFailure{}
 	var lines []string
-	req := &foghornpb.DiagnosePlaybackRequest{StreamNames: names, Since: timestamppb.New(from)}
-	for _, entry := range entries {
-		cctx, cancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-		resp, err := src.DiagnosePlayback(fhclient.WithOperatorBearer(cctx, jwt), entry, req)
-		cancel()
+	for i, entry := range entries {
+		resp, err := answers[i].resp, answers[i].err
 		if err != nil {
 			lines = append(lines, fmt.Sprintf("%s unavailable: %v", foghornEntryLabel(entry), err))
 			fail("viewer failures on %s: %v", foghornEntryLabel(entry), err)
@@ -523,7 +666,8 @@ func readSupportViewerFailures(ctx context.Context, jwt string, src supportTenan
 	return out, lines
 }
 
-func writeSupportTenantText(w io.Writer, r *supportTenantReport, listErr error, playbackLines []string) {
+// The text report is written one section at a time, as each is read.
+func writeSupportIdentityText(w io.Writer, r *supportTenantReport) {
 	name := r.Name
 	if name == "" {
 		name = r.TenantID
@@ -538,7 +682,9 @@ func writeSupportTenantText(w io.Writer, r *supportTenantReport, listErr error, 
 	}
 	_, _ = fmt.Fprintf(w, "\n  deployment_tier=%s billing_tier=%s subscription=%s billing_model=%s\n",
 		dashIfEmpty(r.DeploymentTier), tier, dashIfEmpty(r.SubscriptionStatus), dashIfEmpty(r.BillingModel))
+}
 
+func writeSupportStreamsText(w io.Writer, r *supportTenantReport, listErr error) {
 	_, _ = fmt.Fprintf(w, "\nStreams (%d)\n", len(r.Streams))
 	if listErr != nil {
 		_, _ = fmt.Fprintf(w, "  listing incomplete: %v\n", listErr)
@@ -573,10 +719,9 @@ func writeSupportTenantText(w io.Writer, r *supportTenantReport, listErr error, 
 			_, _ = fmt.Fprintf(w, "      ended=%s reason=%s node=%s cluster=%s session=%s\n", e.EndedAt, dashIfEmpty(e.Reason), dashIfEmpty(e.NodeID), dashIfEmpty(e.ClusterID), e.ID)
 		}
 	}
+}
 
-	if len(r.Streams) == 0 {
-		return
-	}
+func writeSupportViewerFailuresText(w io.Writer, r *supportTenantReport, playbackLines []string) {
 	_, _ = fmt.Fprintf(w, "\nViewer failures since %s (Foghorn counts in memory per replica, kept 24h)\n", r.ViewerFailuresFrom)
 	for _, line := range playbackLines {
 		_, _ = fmt.Fprintf(w, "  %s\n", line)
