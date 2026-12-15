@@ -18,7 +18,9 @@ func TestRemoteDevRunPreservesRemoteEnvironmentAndArguments(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(stub), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "bash", "scripts/remote-dev.sh", "run", "test-slot", "printf", "a b;$HOME")
+	// submit prints the job id the host returns, which the stub makes the rendered submit script; run would then
+	// attach to that job, which needs the host. The host's admission locks are tested by test-remote-dev-job.sh.
+	cmd := exec.CommandContext(t.Context(), "bash", "scripts/remote-dev.sh", "submit", "test-slot", "printf", "a b;$HOME")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "REMOTE_DEV_HOST=example.invalid", "REMOTE_DEV_PORT=22", "REMOTE_DEV_USER=tester")
 	out, err := cmd.CombinedOutput()
@@ -28,8 +30,8 @@ func TestRemoteDevRunPreservesRemoteEnvironmentAndArguments(t *testing.T) {
 	for _, want := range []string{
 		`export PATH="$PNPM_HOME/bin:$PNPM_HOME:$HOME/go/bin:$CARGO_HOME/bin:$PATH"`,
 		`mkdir -p "$GOCACHE" "$GOMODCACHE" "$PNPM_HOME/bin" "$PNPM_STORE_DIR" "$CARGO_HOME"`,
-		`exec bash scripts/remote-dev-job.sh /srv/frameworks-dev/cache/tester/job-tmp printf a\ b\;\$HOME`,
-		`flock -n "$lock_fd"`,
+		`export REMOTE_DEV_JOB_TMP=/srv/frameworks-dev/cache/tester/job-tmp`,
+		`exec bash scripts/remote-dev-jobs.sh submit test-slot auto 0 -- printf a\ b\;\$HOME`,
 	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("remote command lacks %q: %s", want, out)
