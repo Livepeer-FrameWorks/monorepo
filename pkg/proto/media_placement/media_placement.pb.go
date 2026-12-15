@@ -7,6 +7,7 @@
 package placementpb
 
 import (
+	common "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
@@ -4783,9 +4784,12 @@ type Preparation struct {
 	// SERVE: the selected node's fresh MistServer output advertisement. The
 	// control plane sanitizes and resolves this catalog for the public response;
 	// placement never reduces it to the bootstrap endpoint's protocol.
-	OutputsJson   string `protobuf:"bytes,18,opt,name=outputs_json,json=outputsJson,proto3" json:"outputs_json,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OutputsJson string `protobuf:"bytes,18,opt,name=outputs_json,json=outputsJson,proto3" json:"outputs_json,omitempty"`
+	// SERVE: the selected node's typed playback format catalog. Unset when the
+	// node's sidecar does not build one; outputs_json then describes the node.
+	PlaybackFormats *common.PlaybackFormatCatalog `protobuf:"bytes,19,opt,name=playback_formats,json=playbackFormats,proto3" json:"playback_formats,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Preparation) Reset() {
@@ -4944,11 +4948,18 @@ func (x *Preparation) GetOutputsJson() string {
 	return ""
 }
 
+func (x *Preparation) GetPlaybackFormats() *common.PlaybackFormatCatalog {
+	if x != nil {
+		return x.PlaybackFormats
+	}
+	return nil
+}
+
 var File_media_placement_proto protoreflect.FileDescriptor
 
 const file_media_placement_proto_rawDesc = "" +
 	"\n" +
-	"\x15media_placement.proto\x12\x0fmedia_placement\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa1\x01\n" +
+	"\x15media_placement.proto\x12\x0fmedia_placement\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\fcommon.proto\"\xa1\x01\n" +
 	"\x16PushSourcePreviewQuery\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12&\n" +
 	"\x0fcontrol_cell_id\x18\x02 \x01(\tR\rcontrolCellId\x12\x1d\n" +
@@ -5327,7 +5338,7 @@ const file_media_placement_proto_rawDesc = "" +
 	"\n" +
 	"attempt_id\x18\x04 \x01(\tR\tattemptId\x129\n" +
 	"\n" +
-	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\xc9\x05\n" +
+	"expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\"\x93\x06\n" +
 	"\vPreparation\x12=\n" +
 	"\aoutcome\x18\x01 \x01(\x0e2#.media_placement.PreparationOutcomeR\aoutcome\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x1b\n" +
@@ -5350,7 +5361,8 @@ const file_media_placement_proto_rawDesc = "" +
 	"\x18tenant_authority_version\x18\x0f \x01(\x03R\x16tenantAuthorityVersion\x128\n" +
 	"\x18object_authority_version\x18\x10 \x01(\x03R\x16objectAuthorityVersion\x12&\n" +
 	"\x0fpublic_base_url\x18\x11 \x01(\tR\rpublicBaseUrl\x12!\n" +
-	"\foutputs_json\x18\x12 \x01(\tR\voutputsJson*=\n" +
+	"\foutputs_json\x18\x12 \x01(\tR\voutputsJson\x12H\n" +
+	"\x10playback_formats\x18\x13 \x01(\v2\x1d.common.PlaybackFormatCatalogR\x0fplaybackFormats*=\n" +
 	"\x04Verb\x12\x14\n" +
 	"\x10VERB_UNSPECIFIED\x10\x00\x12\x0f\n" +
 	"\vVERB_INGEST\x10\x01\x12\x0e\n" +
@@ -5515,6 +5527,7 @@ var file_media_placement_proto_goTypes = []any{
 	(*Preparation)(nil),                  // 64: media_placement.Preparation
 	nil,                                  // 65: media_placement.CapacityPreviewObservation.ClusterConsentsEntry
 	(*timestamppb.Timestamp)(nil),        // 66: google.protobuf.Timestamp
+	(*common.PlaybackFormatCatalog)(nil), // 67: common.PlaybackFormatCatalog
 }
 var file_media_placement_proto_depIdxs = []int32{
 	14,  // 0: media_placement.PushSourcePreviewObservation.scope:type_name -> media_placement.PushSourcePreviewQuery
@@ -5626,12 +5639,13 @@ var file_media_placement_proto_depIdxs = []int32{
 	66,  // 106: media_placement.PreparePlacementRequest.expires_at:type_name -> google.protobuf.Timestamp
 	13,  // 107: media_placement.Preparation.outcome:type_name -> media_placement.PreparationOutcome
 	66,  // 108: media_placement.Preparation.expires_at:type_name -> google.protobuf.Timestamp
-	23,  // 109: media_placement.CapacityPreviewObservation.ClusterConsentsEntry.value:type_name -> media_placement.CapacityConsent
-	110, // [110:110] is the sub-list for method output_type
-	110, // [110:110] is the sub-list for method input_type
-	110, // [110:110] is the sub-list for extension type_name
-	110, // [110:110] is the sub-list for extension extendee
-	0,   // [0:110] is the sub-list for field type_name
+	67,  // 109: media_placement.Preparation.playback_formats:type_name -> common.PlaybackFormatCatalog
+	23,  // 110: media_placement.CapacityPreviewObservation.ClusterConsentsEntry.value:type_name -> media_placement.CapacityConsent
+	111, // [111:111] is the sub-list for method output_type
+	111, // [111:111] is the sub-list for method input_type
+	111, // [111:111] is the sub-list for extension type_name
+	111, // [111:111] is the sub-list for extension extendee
+	0,   // [0:111] is the sub-list for field type_name
 }
 
 func init() { file_media_placement_proto_init() }

@@ -5,6 +5,7 @@ package media_placement;
 option go_package = "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement;placementpb";
 
 import "google/protobuf/timestamp.proto";
+import "common.proto";
 
 enum Verb {
   VERB_UNSPECIFIED = 0;
@@ -595,4 +596,7 @@ message Preparation {
   // control plane sanitizes and resolves this catalog for the public response;
   // placement never reduces it to the bootstrap endpoint's protocol.
   string outputs_json = 18;
+  // SERVE: the selected node's typed playback format catalog. Unset when the
+  // node's sidecar does not build one; outputs_json then describes the node.
+  common.PlaybackFormatCatalog playback_formats = 19;
 }

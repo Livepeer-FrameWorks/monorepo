@@ -17152,8 +17152,11 @@ type NodeLifecycleUpdate struct {
 	LocalWarmupCheck *LocalWarmupCheck `protobuf:"bytes,68,opt,name=local_warmup_check,json=localWarmupCheck,proto3" json:"local_warmup_check,omitempty"`
 	// Helmsman's local durable delivery queues as of this lifecycle report.
 	DeliveryHealth *NodeDeliveryHealth `protobuf:"bytes,69,opt,name=delivery_health,json=deliveryHealth,proto3" json:"delivery_health,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Playback formats this node's MistServer serves. Unset from sidecars that
+	// do not build the catalog; outputs_json still describes those nodes.
+	PlaybackFormats *common.PlaybackFormatCatalog `protobuf:"bytes,70,opt,name=playback_formats,json=playbackFormats,proto3" json:"playback_formats,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *NodeLifecycleUpdate) Reset() {
@@ -17602,6 +17605,13 @@ func (x *NodeLifecycleUpdate) GetLocalWarmupCheck() *LocalWarmupCheck {
 func (x *NodeLifecycleUpdate) GetDeliveryHealth() *NodeDeliveryHealth {
 	if x != nil {
 		return x.DeliveryHealth
+	}
+	return nil
+}
+
+func (x *NodeLifecycleUpdate) GetPlaybackFormats() *common.PlaybackFormatCatalog {
+	if x != nil {
+		return x.PlaybackFormats
 	}
 	return nil
 }
@@ -27296,7 +27306,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x1cingress_budget_bytes_per_sec\x18\x02 \x01(\x04R\x18ingressBudgetBytesPerSec\x12K\n" +
 	"\regress_source\x18\x03 \x01(\x0e2&.helmsmancontrol.BandwidthBudgetSourceR\fegressSource\x12M\n" +
 	"\x0eingress_source\x18\x04 \x01(\x0e2&.helmsmancontrol.BandwidthBudgetSourceR\ringressSource\x12\x1a\n" +
-	"\brevision\x18\x05 \x01(\x04R\brevision\"\x8d\x19\n" +
+	"\brevision\x18\x05 \x01(\x04R\brevision\"\xd7\x19\n" +
 	"\x13NodeLifecycleUpdate\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1d\n" +
 	"\n" +
@@ -27365,7 +27375,8 @@ const file_ipc_proto_rawDesc = "" +
 	"host_facts\x18B \x01(\v2\x1e.helmsmancontrol.EdgeHostFactsR\thostFacts\x12O\n" +
 	"\x12mist_package_proof\x18C \x01(\v2!.helmsmancontrol.MistPackageProofR\x10mistPackageProof\x12O\n" +
 	"\x12local_warmup_check\x18D \x01(\v2!.helmsmancontrol.LocalWarmupCheckR\x10localWarmupCheck\x12L\n" +
-	"\x0fdelivery_health\x18E \x01(\v2#.helmsmancontrol.NodeDeliveryHealthR\x0edeliveryHealth\x1aW\n" +
+	"\x0fdelivery_health\x18E \x01(\v2#.helmsmancontrol.NodeDeliveryHealthR\x0edeliveryHealth\x12H\n" +
+	"\x10playback_formats\x18F \x01(\v2\x1d.common.PlaybackFormatCatalogR\x0fplaybackFormats\x1aW\n" +
 	"\fStreamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +
 	"\x05value\x18\x02 \x01(\v2\x1b.helmsmancontrol.StreamDataR\x05value:\x028\x01B\f\n" +
@@ -28918,10 +28929,11 @@ var file_ipc_proto_goTypes = []any{
 	(*structpb.Struct)(nil),                         // 228: google.protobuf.Struct
 	(capacity_values.BandwidthBudgetSource)(0),      // 229: helmsmancontrol.BandwidthBudgetSource
 	(capacity_values.ObservedSource)(0),             // 230: helmsmancontrol.ObservedSource
-	(*common.EdgeTelemetryConfig)(nil),              // 231: common.EdgeTelemetryConfig
-	(*events.DomainEventBatch)(nil),                 // 232: frameworks.events.DomainEventBatch
-	(*emptypb.Empty)(nil),                           // 233: google.protobuf.Empty
-	(*events.PublishDomainEventsResponse)(nil),      // 234: frameworks.events.PublishDomainEventsResponse
+	(*common.PlaybackFormatCatalog)(nil),            // 231: common.PlaybackFormatCatalog
+	(*common.EdgeTelemetryConfig)(nil),              // 232: common.EdgeTelemetryConfig
+	(*events.DomainEventBatch)(nil),                 // 233: frameworks.events.DomainEventBatch
+	(*emptypb.Empty)(nil),                           // 234: google.protobuf.Empty
+	(*events.PublishDomainEventsResponse)(nil),      // 235: frameworks.events.PublishDomainEventsResponse
 }
 var file_ipc_proto_depIdxs = []int32{
 	226, // 0: helmsmancontrol.ServiceEvent.timestamp:type_name -> google.protobuf.Timestamp
@@ -29150,78 +29162,79 @@ var file_ipc_proto_depIdxs = []int32{
 	38,  // 223: helmsmancontrol.NodeLifecycleUpdate.mist_package_proof:type_name -> helmsmancontrol.MistPackageProof
 	36,  // 224: helmsmancontrol.NodeLifecycleUpdate.local_warmup_check:type_name -> helmsmancontrol.LocalWarmupCheck
 	153, // 225: helmsmancontrol.NodeLifecycleUpdate.delivery_health:type_name -> helmsmancontrol.NodeDeliveryHealth
-	219, // 226: helmsmancontrol.EdgeHostFacts.mist_sandbox_env:type_name -> helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
-	24,  // 227: helmsmancontrol.LoadBalancingData.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	24,  // 228: helmsmancontrol.LoadBalancingData.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	19,  // 229: helmsmancontrol.ClipLifecycleData.stage:type_name -> helmsmancontrol.ClipLifecycleData.Stage
-	139, // 230: helmsmancontrol.ClipLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
-	20,  // 231: helmsmancontrol.DVRLifecycleData.status:type_name -> helmsmancontrol.DVRLifecycleData.Status
-	21,  // 232: helmsmancontrol.VodLifecycleData.status:type_name -> helmsmancontrol.VodLifecycleData.Status
-	139, // 233: helmsmancontrol.VodLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
-	22,  // 234: helmsmancontrol.MessageLifecycleData.event_type:type_name -> helmsmancontrol.MessageLifecycleData.EventType
-	11,  // 235: helmsmancontrol.FederationEventData.event_type:type_name -> helmsmancontrol.FederationEventType
-	220, // 236: helmsmancontrol.ProcessMeterQuantity.dimensions:type_name -> helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
-	166, // 237: helmsmancontrol.ProcessBillingEvent.meter_quantities:type_name -> helmsmancontrol.ProcessMeterQuantity
-	169, // 238: helmsmancontrol.NodeLimits.processing_classes:type_name -> helmsmancontrol.ProcessingClassCapacity
-	12,  // 239: helmsmancontrol.StoredArtifact.artifact_type:type_name -> helmsmancontrol.ArtifactEvent.ArtifactType
-	23,  // 240: helmsmancontrol.StoredArtifact.role:type_name -> helmsmancontrol.StoredArtifact.Role
-	221, // 241: helmsmancontrol.StreamProcess.extra:type_name -> helmsmancontrol.StreamProcess.ExtraEntry
-	175, // 242: helmsmancontrol.StreamDef.processes:type_name -> helmsmancontrol.StreamProcess
-	176, // 243: helmsmancontrol.StreamTemplate.def:type_name -> helmsmancontrol.StreamDef
-	177, // 244: helmsmancontrol.ConfigSeed.templates:type_name -> helmsmancontrol.StreamTemplate
-	10,  // 245: helmsmancontrol.ConfigSeed.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
-	178, // 246: helmsmancontrol.ConfigSeed.tls:type_name -> helmsmancontrol.TLSCertBundle
-	182, // 247: helmsmancontrol.ConfigSeed.site:type_name -> helmsmancontrol.SiteConfig
-	231, // 248: helmsmancontrol.ConfigSeed.telemetry:type_name -> common.EdgeTelemetryConfig
-	178, // 249: helmsmancontrol.ConfigSeed.tls_bundles:type_name -> helmsmancontrol.TLSCertBundle
-	151, // 250: helmsmancontrol.ConfigSeed.capacity:type_name -> helmsmancontrol.NodeBandwidthCapacity
-	170, // 251: helmsmancontrol.ConfigSeed.processing_memory_reservation:type_name -> helmsmancontrol.ProcessingMemoryReservation
-	226, // 252: helmsmancontrol.ConfigSeedApplyResult.applied_at:type_name -> google.protobuf.Timestamp
-	222, // 253: helmsmancontrol.ConfigSeedApplyResult.bundle_versions:type_name -> helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
-	183, // 254: helmsmancontrol.TranscodeJobRequest.profiles:type_name -> helmsmancontrol.TranscodeProfile
-	223, // 255: helmsmancontrol.ProcessingJobRequest.params:type_name -> helmsmancontrol.ProcessingJobRequest.ParamsEntry
-	188, // 256: helmsmancontrol.ProcessingJobRequest.source_segments:type_name -> helmsmancontrol.DVRChapterSegmentRef
-	224, // 257: helmsmancontrol.ProcessingJobResult.outputs:type_name -> helmsmancontrol.ProcessingJobResult.OutputsEntry
-	173, // 258: helmsmancontrol.ProcessingJobResult.tracks:type_name -> helmsmancontrol.StreamTrack
-	196, // 259: helmsmancontrol.APIRequestBatch.aggregates:type_name -> helmsmancontrol.APIRequestAggregate
-	193, // 260: helmsmancontrol.APIAuthFailureBatch.aggregates:type_name -> helmsmancontrol.APIAuthFailureAggregate
-	195, // 261: helmsmancontrol.IngestRefusalBatch.aggregates:type_name -> helmsmancontrol.IngestRefusalAggregate
-	225, // 262: helmsmancontrol.ThumbnailUploadResponse.uploads:type_name -> helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
-	226, // 263: helmsmancontrol.GatewayTelemetryEvent.timestamp:type_name -> google.protobuf.Timestamp
-	206, // 264: helmsmancontrol.GatewayTelemetryEvent.discovery:type_name -> helmsmancontrol.OrchestratorDiscoveryObserved
-	207, // 265: helmsmancontrol.GatewayTelemetryEvent.state:type_name -> helmsmancontrol.OrchestratorStateUpdate
-	209, // 266: helmsmancontrol.GatewayTelemetryEvent.transcode:type_name -> helmsmancontrol.OrchestratorTranscodeOutcome
-	212, // 267: helmsmancontrol.GatewayTelemetryEvent.ai:type_name -> helmsmancontrol.OrchestratorAIOutcome
-	213, // 268: helmsmancontrol.GatewayTelemetryEvent.decision:type_name -> helmsmancontrol.OrchestratorCandidateDecision
-	214, // 269: helmsmancontrol.GatewayTelemetryEvent.segment_result:type_name -> helmsmancontrol.OrchestratorSegmentResult
-	215, // 270: helmsmancontrol.GatewayTelemetryEvent.observer_report:type_name -> helmsmancontrol.OrchestratorObserverReport
-	226, // 271: helmsmancontrol.OrchestratorVantageGeo.geo_resolved_at:type_name -> google.protobuf.Timestamp
-	205, // 272: helmsmancontrol.OrchestratorDiscoveryObserved.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
-	205, // 273: helmsmancontrol.OrchestratorStateUpdate.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
-	208, // 274: helmsmancontrol.OrchestratorStateUpdate.capability_price_entries:type_name -> helmsmancontrol.OrchestratorCapabilityPriceEntry
-	211, // 275: helmsmancontrol.OrchestratorTranscodeOutcome.accounting:type_name -> helmsmancontrol.OrchestratorAttemptAccounting
-	210, // 276: helmsmancontrol.OrchestratorAttemptAccounting.service_charge:type_name -> helmsmancontrol.NetworkAmount
-	210, // 277: helmsmancontrol.OrchestratorAttemptAccounting.ticket_credit_sent:type_name -> helmsmancontrol.NetworkAmount
-	172, // 278: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry.value:type_name -> helmsmancontrol.StreamData
-	34,  // 279: helmsmancontrol.HelmsmanControl.Connect:input_type -> helmsmancontrol.ControlMessage
-	89,  // 280: helmsmancontrol.HelmsmanControl.ResolveClipHash:input_type -> helmsmancontrol.ClipHashRequest
-	42,  // 281: helmsmancontrol.HelmsmanControl.AdmitPublisher:input_type -> helmsmancontrol.AdmitPublisherRequest
-	83,  // 282: helmsmancontrol.DecklogService.SendEvent:input_type -> helmsmancontrol.MistTrigger
-	25,  // 283: helmsmancontrol.DecklogService.SendServiceEvent:input_type -> helmsmancontrol.ServiceEvent
-	204, // 284: helmsmancontrol.DecklogService.SendGatewayTelemetry:input_type -> helmsmancontrol.GatewayTelemetryEvent
-	232, // 285: helmsmancontrol.DecklogService.PublishDomainEvents:input_type -> frameworks.events.DomainEventBatch
-	34,  // 286: helmsmancontrol.HelmsmanControl.Connect:output_type -> helmsmancontrol.ControlMessage
-	90,  // 287: helmsmancontrol.HelmsmanControl.ResolveClipHash:output_type -> helmsmancontrol.ClipHashResponse
-	85,  // 288: helmsmancontrol.HelmsmanControl.AdmitPublisher:output_type -> helmsmancontrol.MistTriggerResponse
-	233, // 289: helmsmancontrol.DecklogService.SendEvent:output_type -> google.protobuf.Empty
-	233, // 290: helmsmancontrol.DecklogService.SendServiceEvent:output_type -> google.protobuf.Empty
-	233, // 291: helmsmancontrol.DecklogService.SendGatewayTelemetry:output_type -> google.protobuf.Empty
-	234, // 292: helmsmancontrol.DecklogService.PublishDomainEvents:output_type -> frameworks.events.PublishDomainEventsResponse
-	286, // [286:293] is the sub-list for method output_type
-	279, // [279:286] is the sub-list for method input_type
-	279, // [279:279] is the sub-list for extension type_name
-	279, // [279:279] is the sub-list for extension extendee
-	0,   // [0:279] is the sub-list for field type_name
+	231, // 226: helmsmancontrol.NodeLifecycleUpdate.playback_formats:type_name -> common.PlaybackFormatCatalog
+	219, // 227: helmsmancontrol.EdgeHostFacts.mist_sandbox_env:type_name -> helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
+	24,  // 228: helmsmancontrol.LoadBalancingData.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 229: helmsmancontrol.LoadBalancingData.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	19,  // 230: helmsmancontrol.ClipLifecycleData.stage:type_name -> helmsmancontrol.ClipLifecycleData.Stage
+	139, // 231: helmsmancontrol.ClipLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
+	20,  // 232: helmsmancontrol.DVRLifecycleData.status:type_name -> helmsmancontrol.DVRLifecycleData.Status
+	21,  // 233: helmsmancontrol.VodLifecycleData.status:type_name -> helmsmancontrol.VodLifecycleData.Status
+	139, // 234: helmsmancontrol.VodLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
+	22,  // 235: helmsmancontrol.MessageLifecycleData.event_type:type_name -> helmsmancontrol.MessageLifecycleData.EventType
+	11,  // 236: helmsmancontrol.FederationEventData.event_type:type_name -> helmsmancontrol.FederationEventType
+	220, // 237: helmsmancontrol.ProcessMeterQuantity.dimensions:type_name -> helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
+	166, // 238: helmsmancontrol.ProcessBillingEvent.meter_quantities:type_name -> helmsmancontrol.ProcessMeterQuantity
+	169, // 239: helmsmancontrol.NodeLimits.processing_classes:type_name -> helmsmancontrol.ProcessingClassCapacity
+	12,  // 240: helmsmancontrol.StoredArtifact.artifact_type:type_name -> helmsmancontrol.ArtifactEvent.ArtifactType
+	23,  // 241: helmsmancontrol.StoredArtifact.role:type_name -> helmsmancontrol.StoredArtifact.Role
+	221, // 242: helmsmancontrol.StreamProcess.extra:type_name -> helmsmancontrol.StreamProcess.ExtraEntry
+	175, // 243: helmsmancontrol.StreamDef.processes:type_name -> helmsmancontrol.StreamProcess
+	176, // 244: helmsmancontrol.StreamTemplate.def:type_name -> helmsmancontrol.StreamDef
+	177, // 245: helmsmancontrol.ConfigSeed.templates:type_name -> helmsmancontrol.StreamTemplate
+	10,  // 246: helmsmancontrol.ConfigSeed.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
+	178, // 247: helmsmancontrol.ConfigSeed.tls:type_name -> helmsmancontrol.TLSCertBundle
+	182, // 248: helmsmancontrol.ConfigSeed.site:type_name -> helmsmancontrol.SiteConfig
+	232, // 249: helmsmancontrol.ConfigSeed.telemetry:type_name -> common.EdgeTelemetryConfig
+	178, // 250: helmsmancontrol.ConfigSeed.tls_bundles:type_name -> helmsmancontrol.TLSCertBundle
+	151, // 251: helmsmancontrol.ConfigSeed.capacity:type_name -> helmsmancontrol.NodeBandwidthCapacity
+	170, // 252: helmsmancontrol.ConfigSeed.processing_memory_reservation:type_name -> helmsmancontrol.ProcessingMemoryReservation
+	226, // 253: helmsmancontrol.ConfigSeedApplyResult.applied_at:type_name -> google.protobuf.Timestamp
+	222, // 254: helmsmancontrol.ConfigSeedApplyResult.bundle_versions:type_name -> helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
+	183, // 255: helmsmancontrol.TranscodeJobRequest.profiles:type_name -> helmsmancontrol.TranscodeProfile
+	223, // 256: helmsmancontrol.ProcessingJobRequest.params:type_name -> helmsmancontrol.ProcessingJobRequest.ParamsEntry
+	188, // 257: helmsmancontrol.ProcessingJobRequest.source_segments:type_name -> helmsmancontrol.DVRChapterSegmentRef
+	224, // 258: helmsmancontrol.ProcessingJobResult.outputs:type_name -> helmsmancontrol.ProcessingJobResult.OutputsEntry
+	173, // 259: helmsmancontrol.ProcessingJobResult.tracks:type_name -> helmsmancontrol.StreamTrack
+	196, // 260: helmsmancontrol.APIRequestBatch.aggregates:type_name -> helmsmancontrol.APIRequestAggregate
+	193, // 261: helmsmancontrol.APIAuthFailureBatch.aggregates:type_name -> helmsmancontrol.APIAuthFailureAggregate
+	195, // 262: helmsmancontrol.IngestRefusalBatch.aggregates:type_name -> helmsmancontrol.IngestRefusalAggregate
+	225, // 263: helmsmancontrol.ThumbnailUploadResponse.uploads:type_name -> helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
+	226, // 264: helmsmancontrol.GatewayTelemetryEvent.timestamp:type_name -> google.protobuf.Timestamp
+	206, // 265: helmsmancontrol.GatewayTelemetryEvent.discovery:type_name -> helmsmancontrol.OrchestratorDiscoveryObserved
+	207, // 266: helmsmancontrol.GatewayTelemetryEvent.state:type_name -> helmsmancontrol.OrchestratorStateUpdate
+	209, // 267: helmsmancontrol.GatewayTelemetryEvent.transcode:type_name -> helmsmancontrol.OrchestratorTranscodeOutcome
+	212, // 268: helmsmancontrol.GatewayTelemetryEvent.ai:type_name -> helmsmancontrol.OrchestratorAIOutcome
+	213, // 269: helmsmancontrol.GatewayTelemetryEvent.decision:type_name -> helmsmancontrol.OrchestratorCandidateDecision
+	214, // 270: helmsmancontrol.GatewayTelemetryEvent.segment_result:type_name -> helmsmancontrol.OrchestratorSegmentResult
+	215, // 271: helmsmancontrol.GatewayTelemetryEvent.observer_report:type_name -> helmsmancontrol.OrchestratorObserverReport
+	226, // 272: helmsmancontrol.OrchestratorVantageGeo.geo_resolved_at:type_name -> google.protobuf.Timestamp
+	205, // 273: helmsmancontrol.OrchestratorDiscoveryObserved.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
+	205, // 274: helmsmancontrol.OrchestratorStateUpdate.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
+	208, // 275: helmsmancontrol.OrchestratorStateUpdate.capability_price_entries:type_name -> helmsmancontrol.OrchestratorCapabilityPriceEntry
+	211, // 276: helmsmancontrol.OrchestratorTranscodeOutcome.accounting:type_name -> helmsmancontrol.OrchestratorAttemptAccounting
+	210, // 277: helmsmancontrol.OrchestratorAttemptAccounting.service_charge:type_name -> helmsmancontrol.NetworkAmount
+	210, // 278: helmsmancontrol.OrchestratorAttemptAccounting.ticket_credit_sent:type_name -> helmsmancontrol.NetworkAmount
+	172, // 279: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry.value:type_name -> helmsmancontrol.StreamData
+	34,  // 280: helmsmancontrol.HelmsmanControl.Connect:input_type -> helmsmancontrol.ControlMessage
+	89,  // 281: helmsmancontrol.HelmsmanControl.ResolveClipHash:input_type -> helmsmancontrol.ClipHashRequest
+	42,  // 282: helmsmancontrol.HelmsmanControl.AdmitPublisher:input_type -> helmsmancontrol.AdmitPublisherRequest
+	83,  // 283: helmsmancontrol.DecklogService.SendEvent:input_type -> helmsmancontrol.MistTrigger
+	25,  // 284: helmsmancontrol.DecklogService.SendServiceEvent:input_type -> helmsmancontrol.ServiceEvent
+	204, // 285: helmsmancontrol.DecklogService.SendGatewayTelemetry:input_type -> helmsmancontrol.GatewayTelemetryEvent
+	233, // 286: helmsmancontrol.DecklogService.PublishDomainEvents:input_type -> frameworks.events.DomainEventBatch
+	34,  // 287: helmsmancontrol.HelmsmanControl.Connect:output_type -> helmsmancontrol.ControlMessage
+	90,  // 288: helmsmancontrol.HelmsmanControl.ResolveClipHash:output_type -> helmsmancontrol.ClipHashResponse
+	85,  // 289: helmsmancontrol.HelmsmanControl.AdmitPublisher:output_type -> helmsmancontrol.MistTriggerResponse
+	234, // 290: helmsmancontrol.DecklogService.SendEvent:output_type -> google.protobuf.Empty
+	234, // 291: helmsmancontrol.DecklogService.SendServiceEvent:output_type -> google.protobuf.Empty
+	234, // 292: helmsmancontrol.DecklogService.SendGatewayTelemetry:output_type -> google.protobuf.Empty
+	235, // 293: helmsmancontrol.DecklogService.PublishDomainEvents:output_type -> frameworks.events.PublishDomainEventsResponse
+	287, // [287:294] is the sub-list for method output_type
+	280, // [280:287] is the sub-list for method input_type
+	280, // [280:280] is the sub-list for extension type_name
+	280, // [280:280] is the sub-list for extension extendee
+	0,   // [0:280] is the sub-list for field type_name
 }
 
 func init() { file_ipc_proto_init() }

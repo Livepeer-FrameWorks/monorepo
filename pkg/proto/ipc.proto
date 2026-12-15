@@ -2920,6 +2920,9 @@ message NodeLifecycleUpdate {
   LocalWarmupCheck local_warmup_check = 68;
   // Helmsman's local durable delivery queues as of this lifecycle report.
   NodeDeliveryHealth delivery_health = 69;
+  // Playback formats this node's MistServer serves. Unset from sidecars that
+  // do not build the catalog; outputs_json still describes those nodes.
+  common.PlaybackFormatCatalog playback_formats = 70;
 }
 
 message NodeDeliveryHealth {

@@ -536,6 +536,236 @@ func (x *EdgeTelemetryConfig) GetExpiresAt() string {
 	return ""
 }
 
+// PlaybackFormatCatalog lists the playback formats one Mist node serves, built
+// by Helmsman from Mist's capabilities. Presence of the message means the
+// sender builds the catalog; an absent catalog means only the legacy outputs
+// JSON describes the node.
+type PlaybackFormatCatalog struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Formats       []*PlaybackFormat      `protobuf:"bytes,1,rep,name=formats,proto3" json:"formats,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlaybackFormatCatalog) Reset() {
+	*x = PlaybackFormatCatalog{}
+	mi := &file_common_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlaybackFormatCatalog) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlaybackFormatCatalog) ProtoMessage() {}
+
+func (x *PlaybackFormatCatalog) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlaybackFormatCatalog.ProtoReflect.Descriptor instead.
+func (*PlaybackFormatCatalog) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *PlaybackFormatCatalog) GetFormats() []*PlaybackFormat {
+	if x != nil {
+		return x.Formats
+	}
+	return nil
+}
+
+// PlaybackFormat is one format the node serves.
+type PlaybackFormat struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Canonical format id from the pkg/mist format registry ("mkv", "llhls").
+	Format string `protobuf:"bytes,1,opt,name=format,proto3" json:"format,omitempty"`
+	// Mist connector that serves the format and names its sessions ("EBML").
+	Connector string `protobuf:"bytes,2,opt,name=connector,proto3" json:"connector,omitempty"`
+	// URL template as Mist reports listeners: "HOST" for the public host and
+	// "$" for the stream name.
+	Url string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	// Mist serves the format for VoD only.
+	NoLive bool `protobuf:"varint,4,opt,name=no_live,json=noLive,proto3" json:"no_live,omitempty"`
+	// The connector's codec combinations, as Mist's capabilities declare them.
+	Codecs []*PlaybackCodecSet `protobuf:"bytes,5,rep,name=codecs,proto3" json:"codecs,omitempty"`
+	// The connector drops video tracks that carry B-frames.
+	NoBframes     bool `protobuf:"varint,6,opt,name=no_bframes,json=noBframes,proto3" json:"no_bframes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlaybackFormat) Reset() {
+	*x = PlaybackFormat{}
+	mi := &file_common_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlaybackFormat) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlaybackFormat) ProtoMessage() {}
+
+func (x *PlaybackFormat) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlaybackFormat.ProtoReflect.Descriptor instead.
+func (*PlaybackFormat) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *PlaybackFormat) GetFormat() string {
+	if x != nil {
+		return x.Format
+	}
+	return ""
+}
+
+func (x *PlaybackFormat) GetConnector() string {
+	if x != nil {
+		return x.Connector
+	}
+	return ""
+}
+
+func (x *PlaybackFormat) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *PlaybackFormat) GetNoLive() bool {
+	if x != nil {
+		return x.NoLive
+	}
+	return false
+}
+
+func (x *PlaybackFormat) GetCodecs() []*PlaybackCodecSet {
+	if x != nil {
+		return x.Codecs
+	}
+	return nil
+}
+
+func (x *PlaybackFormat) GetNoBframes() bool {
+	if x != nil {
+		return x.NoBframes
+	}
+	return false
+}
+
+// PlaybackCodecSet is one codec combination: slots of codec entries.
+type PlaybackCodecSet struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Slots         []*PlaybackCodecSlot   `protobuf:"bytes,1,rep,name=slots,proto3" json:"slots,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlaybackCodecSet) Reset() {
+	*x = PlaybackCodecSet{}
+	mi := &file_common_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlaybackCodecSet) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlaybackCodecSet) ProtoMessage() {}
+
+func (x *PlaybackCodecSet) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlaybackCodecSet.ProtoReflect.Descriptor instead.
+func (*PlaybackCodecSet) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *PlaybackCodecSet) GetSlots() []*PlaybackCodecSlot {
+	if x != nil {
+		return x.Slots
+	}
+	return nil
+}
+
+// PlaybackCodecSlot lists the codec entries one slot of a combination accepts.
+type PlaybackCodecSlot struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Codecs        []string               `protobuf:"bytes,1,rep,name=codecs,proto3" json:"codecs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PlaybackCodecSlot) Reset() {
+	*x = PlaybackCodecSlot{}
+	mi := &file_common_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PlaybackCodecSlot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PlaybackCodecSlot) ProtoMessage() {}
+
+func (x *PlaybackCodecSlot) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PlaybackCodecSlot.ProtoReflect.Descriptor instead.
+func (*PlaybackCodecSlot) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *PlaybackCodecSlot) GetCodecs() []string {
+	if x != nil {
+		return x.Codecs
+	}
+	return nil
+}
+
 var File_common_proto protoreflect.FileDescriptor
 
 const file_common_proto_rawDesc = "" +
@@ -588,7 +818,21 @@ const file_common_proto_rawDesc = "" +
 	"\twrite_url\x18\x02 \x01(\tR\bwriteUrl\x12!\n" +
 	"\fbearer_token\x18\x03 \x01(\tR\vbearerToken\x12\x1d\n" +
 	"\n" +
-	"expires_at\x18\x04 \x01(\tR\texpiresAt*P\n" +
+	"expires_at\x18\x04 \x01(\tR\texpiresAt\"I\n" +
+	"\x15PlaybackFormatCatalog\x120\n" +
+	"\aformats\x18\x01 \x03(\v2\x16.common.PlaybackFormatR\aformats\"\xc2\x01\n" +
+	"\x0ePlaybackFormat\x12\x16\n" +
+	"\x06format\x18\x01 \x01(\tR\x06format\x12\x1c\n" +
+	"\tconnector\x18\x02 \x01(\tR\tconnector\x12\x10\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x12\x17\n" +
+	"\ano_live\x18\x04 \x01(\bR\x06noLive\x120\n" +
+	"\x06codecs\x18\x05 \x03(\v2\x18.common.PlaybackCodecSetR\x06codecs\x12\x1d\n" +
+	"\n" +
+	"no_bframes\x18\x06 \x01(\bR\tnoBframes\"C\n" +
+	"\x10PlaybackCodecSet\x12/\n" +
+	"\x05slots\x18\x01 \x03(\v2\x19.common.PlaybackCodecSlotR\x05slots\"+\n" +
+	"\x11PlaybackCodecSlot\x12\x16\n" +
+	"\x06codecs\x18\x01 \x03(\tR\x06codecs*P\n" +
 	"\tSortOrder\x12\x1a\n" +
 	"\x16SORT_ORDER_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSORT_ORDER_ASC\x10\x01\x12\x13\n" +
@@ -607,7 +851,7 @@ func file_common_proto_rawDescGZIP() []byte {
 }
 
 var file_common_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_common_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_common_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_common_proto_goTypes = []any{
 	(SortOrder)(0),                   // 0: common.SortOrder
 	(*CursorPaginationRequest)(nil),  // 1: common.CursorPaginationRequest
@@ -616,16 +860,23 @@ var file_common_proto_goTypes = []any{
 	(*SignupAttribution)(nil),        // 4: common.SignupAttribution
 	(*RequestActor)(nil),             // 5: common.RequestActor
 	(*EdgeTelemetryConfig)(nil),      // 6: common.EdgeTelemetryConfig
-	(*timestamppb.Timestamp)(nil),    // 7: google.protobuf.Timestamp
+	(*PlaybackFormatCatalog)(nil),    // 7: common.PlaybackFormatCatalog
+	(*PlaybackFormat)(nil),           // 8: common.PlaybackFormat
+	(*PlaybackCodecSet)(nil),         // 9: common.PlaybackCodecSet
+	(*PlaybackCodecSlot)(nil),        // 10: common.PlaybackCodecSlot
+	(*timestamppb.Timestamp)(nil),    // 11: google.protobuf.Timestamp
 }
 var file_common_proto_depIdxs = []int32{
-	7, // 0: common.TimeRange.start:type_name -> google.protobuf.Timestamp
-	7, // 1: common.TimeRange.end:type_name -> google.protobuf.Timestamp
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	11, // 0: common.TimeRange.start:type_name -> google.protobuf.Timestamp
+	11, // 1: common.TimeRange.end:type_name -> google.protobuf.Timestamp
+	8,  // 2: common.PlaybackFormatCatalog.formats:type_name -> common.PlaybackFormat
+	9,  // 3: common.PlaybackFormat.codecs:type_name -> common.PlaybackCodecSet
+	10, // 4: common.PlaybackCodecSet.slots:type_name -> common.PlaybackCodecSlot
+	5,  // [5:5] is the sub-list for method output_type
+	5,  // [5:5] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_common_proto_init() }
@@ -641,7 +892,7 @@ func file_common_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_common_proto_rawDesc), len(file_common_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   6,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

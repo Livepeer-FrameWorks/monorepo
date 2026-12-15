@@ -101,3 +101,42 @@ message EdgeTelemetryConfig {
   string bearer_token = 3;
   string expires_at = 4; // RFC3339 timestamp
 }
+
+// ============================================================================
+// Playback Format Catalog
+// ============================================================================
+
+// PlaybackFormatCatalog lists the playback formats one Mist node serves, built
+// by Helmsman from Mist's capabilities. Presence of the message means the
+// sender builds the catalog; an absent catalog means only the legacy outputs
+// JSON describes the node.
+message PlaybackFormatCatalog {
+  repeated PlaybackFormat formats = 1;
+}
+
+// PlaybackFormat is one format the node serves.
+message PlaybackFormat {
+  // Canonical format id from the pkg/mist format registry ("mkv", "llhls").
+  string format = 1;
+  // Mist connector that serves the format and names its sessions ("EBML").
+  string connector = 2;
+  // URL template as Mist reports listeners: "HOST" for the public host and
+  // "$" for the stream name.
+  string url = 3;
+  // Mist serves the format for VoD only.
+  bool no_live = 4;
+  // The connector's codec combinations, as Mist's capabilities declare them.
+  repeated PlaybackCodecSet codecs = 5;
+  // The connector drops video tracks that carry B-frames.
+  bool no_bframes = 6;
+}
+
+// PlaybackCodecSet is one codec combination: slots of codec entries.
+message PlaybackCodecSet {
+  repeated PlaybackCodecSlot slots = 1;
+}
+
+// PlaybackCodecSlot lists the codec entries one slot of a combination accepts.
+message PlaybackCodecSlot {
+  repeated string codecs = 1;
+}
