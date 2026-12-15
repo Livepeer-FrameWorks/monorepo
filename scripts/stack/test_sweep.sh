@@ -507,6 +507,21 @@ assert owners.load([f.name], 0) == {}, owners.load([f.name], 0)
 PY
 }
 expect "an id two scenarios name is attributed to neither" shared_id_is_nobodys
+# A tenant other runs use at the same time (staging's QA customer, shared by
+# the scheduler's workers): STACK_SWEEP_SCOPE=ledger judges only the artifacts
+# its own ledger names, by hash, playback id or stream.
+ledger_scope() {
+  python3 - "$here" "$work/owner-ledger.jsonl" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import sweep
+ids = sweep.ledger_ids(sys.argv[2], 100)
+assert {"clipb", "uuid-a", "Stream:a", "helper", "internalb"} <= ids and "earlier-run" not in ids, ids
+arts = [{"hash": "clipb"}, {"hash": "x", "streamId": "uuid-a"}, {"hash": "other-worker", "streamId": "uuid-z", "playbackId": "pz"}]
+assert [a["hash"] for a in sweep.ledger_scoped(arts, ids)] == ["clipb", "x"]
+PY
+}
+expect "a ledger-scoped sweep judges only the artifacts its ledger names" ledger_scope
 
 # The runner's state directory outlives a run (STACK_REUSE=1). Scenario 86
 # allowlists the edge's OOM kill it causes; a later run that does not cause one

@@ -302,28 +302,44 @@ sweep_since=$(date +%s)
 sweep_windows="$STACK_STATE_DIR/sweep-scenarios.tsv"
 : >"$sweep_windows"
 failed=0 blocked=0 summary=()
+# schedule.py runs the "concurrency: parallel" scenarios on $workers workers,
+# then the exclusive ones alone; run-one.sh runs each as its declared tenant.
+# The workers share the cluster's QA customer and test tenant (and their
+# ledgers and webhook endpoints), and its API rate limit: gql waits out a 429.
+workers=${STACK_WORKERS:-3}
+case "$workers" in
+  1 | 2 | 3 | 4) ;;
+  *) echo 'STACK_WORKERS must be 1 to 4' >&2; exit 1 ;;
+esac
+export STACK_RUN_SINCE=$sweep_since
+export QA_TENANT_ID QA_API_TOKEN QA_TOKEN_ID QA_EMAIL QA_PASSWORD QA_BLOCKED_REASON
+export TEST_TENANT_ID TEST_API_TOKEN TEST_TOKEN_ID TEST_BLOCKED_REASON
+results="$STACK_STATE_DIR/scenario-results.tsv"
+jobs="$STACK_STATE_DIR/scenario-jobs.tsv"
+: >"$results"
 for path in "${scenarios[@]}"; do
   name="$(basename "$path" .sh)"
   for iteration in $(seq 1 "$repeat"); do
-    label="$name ($iteration/$repeat)"
-    printf '\n==== %s ====\n' "$label"
-    scenario_since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
-    window_start=$(date +%s)
-    run_scenario_as_its_tenant "$path"
-    rc=$?
-    printf '%s\t%s\t%s\n' "$name" "$window_start" "$(date +%s)" >>"$sweep_windows"
-    case "$rc" in
-      0) summary+=("PASS     $label") ;;
-      2) summary+=("BLOCKED  $label"); blocked=1 ;;
-      *) summary+=("FAIL     $label (exit $rc)"); failed=1 ;;
-    esac
-    if bash "$here/logcheck.sh" "$scenario_since" "$name"; then
-      summary+=("PASS     $label logs")
-    else
-      summary+=("FAIL     $label logs"); failed=1
-    fi
+    printf '%s (%s/%s)\t%s\n' "$name" "$iteration" "$repeat" "$path"
   done
-done
+done >"$jobs"
+python3 "$here/schedule.py" --jobs "$jobs" --workers "$workers" --durations "$repo/.stack/$cluster-scenario-durations.tsv" \
+  --phases "$STACK_STATE_DIR/scenario-phases.tsv" --logs "$STACK_STATE_DIR/scenario-logs" -- bash "$here/run-one.sh"
+while IFS=$'\t' read -r label _; do
+  row=$(awk -F'\t' -v l="$label" '$1 == l { print $3 "\t" $4 }' "$results" | tail -1)
+  rc=${row%%$'\t'*} logs=${row##*$'\t'}
+  case "$rc" in
+    0) summary+=("PASS     $label") ;;
+    2) summary+=("BLOCKED  $label"); blocked=1 ;;
+    '') summary+=("FAIL     $label (no result)"); failed=1 ;;
+    *) summary+=("FAIL     $label (exit $rc)"); failed=1 ;;
+  esac
+  if [ "$logs" = 1 ]; then
+    summary+=("PASS     $label logs")
+  else
+    summary+=("FAIL     $label logs"); failed=1
+  fi
+done <"$jobs"
 printf '\n==== logcheck ====\n'
 if bash "$here/logcheck.sh" "$run_since"; then
   summary+=("PASS     logcheck")

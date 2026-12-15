@@ -1181,7 +1181,7 @@ def run(args):
 
     # ---- analytics ----
     scope = None
-    if staging:
+    if staging or os.environ.get("STACK_SWEEP_SCOPE") == "ledger":
         scope = set(ledger_streams(args.ledger, since))
     data = None
     while True:
@@ -1238,6 +1238,8 @@ def run(args):
     if artifacts is None:
         report.block("artifacts", f"storageArtifactsConnection: {err}")
         artifacts = []
+    if os.environ.get("STACK_SWEEP_SCOPE") == "ledger":
+        artifacts = ledger_scoped(artifacts, ledger_ids(args.ledger, since))
     kinds = {}
     recordings = 0
     for a in artifacts:
@@ -1463,6 +1465,21 @@ def ledger_entries(path, since):
             if e.get("t", 0) >= since:
                 out.append(e)
     return out
+
+
+def ledger_ids(path, since):
+    """Every id the ledger names, whichever scenario or helper wrote it."""
+    ids = set()
+    for e in owners.entries([path], since):
+        ids.update(owners.owned_ids(e))
+    return ids
+
+
+def ledger_scoped(artifacts, ids):
+    """The artifacts whose hash, playback id or stream the ledger names: a
+    sweep of a tenant that other runs use at the same time
+    (STACK_SWEEP_SCOPE=ledger) judges only its own."""
+    return [a for a in artifacts if {a.get("hash"), a.get("playbackId"), a.get("streamId")} & ids]
 
 
 def ledger_streams(path, since):

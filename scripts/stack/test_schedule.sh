@@ -6,7 +6,7 @@ set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/fw-stack-schedule-test.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+trap '[ -n "${KEEP_WORK:-}" ] || rm -rf "$work"' EXIT
 failures=0
 expect() { # expect <description> <command...>
   local what=$1
@@ -162,6 +162,34 @@ for bad in ("", "parallel exclusive", "parallel lock:", "parallel heavy heavy", 
 PY
 }
 expect "concurrency declarations parse, and malformed ones are refused" declarations
+
+# A deployed target (verify-target.sh): run-one.sh runs each scheduled
+# scenario here as its declared tenant, the workers sharing the one QA
+# customer, and records its result, window and log check.
+staging_workers_share_the_qa_customer() {
+  local st="$work/staging" f
+  rm -rf "$st" && mkdir -p "$st/scenarios" "$st/state/qa-tenant"
+  for f in 01-qa-a 02-qa-b 03-alone; do
+    cat >"$st/scenarios/$f.sh" <<EOF
+#!/usr/bin/env bash
+# tenant: qa
+# concurrency: $([ "$f" = 03-alone ] && echo exclusive || echo parallel)
+printf '%s %s %s\n' "\$STACK_TENANT_ID" "\$STACK_STATE_DIR" "\${STACK_WORKER:-}" >"$st/\$(basename "\$0" .sh).env"
+sleep 0.3
+[ "$f" != 02-qa-b ]
+EOF
+  done
+  printf 'stack_services() { echo foghorn-eu; }\nstack_logs() { :; }\n' >"$st/adapter.sh"
+  for f in 01-qa-a 02-qa-b 03-alone; do printf '%s (1/1)\t%s\n' "$f" "$st/scenarios/$f.sh"; done >"$st/jobs"
+  STACK_TARGET=staging STACK_ADAPTER_FILE="$st/adapter.sh" STACK_STATE_DIR="$st/state" STACK_RUN_SINCE=0 \
+    QA_TENANT_ID=qa-tenant QA_API_TOKEN=qa-token QA_EMAIL=qa@example.test QA_PASSWORD=pw \
+    python3 "$here/schedule.py" --jobs "$st/jobs" --workers 2 --logs "$st/logs" -- bash "$here/run-one.sh" >"$st/out" 2>&1 &&
+    [ "$(cut -d' ' -f1,2 "$st/01-qa-a.env" "$st/02-qa-b.env" | sort -u)" = "qa-tenant $st/state/qa-tenant" ] &&
+    [ "$(awk -F'\t' '{ print $1, $3, $4 }' "$st/state/scenario-results.tsv" | sort | tr '\n' ',')" = '01-qa-a (1/1) 0 1,02-qa-b (1/1) 1 1,03-alone (1/1) 0 1,' ] &&
+    [ "$(cut -f1 "$st/state/sweep-scenarios.tsv" | sort | tr '\n' ' ')" = '01-qa-a 02-qa-b 03-alone ' ] &&
+    [ "$(cat "$st/state/sweep-scenarios-w1.tsv" "$st/state/sweep-scenarios-w2.tsv" | wc -l | tr -d ' ')" = 3 ]
+}
+expect "on a deployed target the workers run tenant: qa scenarios as the one QA customer and record each result" staging_workers_share_the_qa_customer
 
 if [ "$failures" -gt 0 ]; then
   echo "schedule checks: $failures failed"

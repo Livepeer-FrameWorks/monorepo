@@ -56,5 +56,5 @@ check "streaming did not change the $tier plan" [ "$(active_tier)" = "$tier" ]
 eventually 900 'both ended streams settle with exact runtime and nonzero viewer analytics' tenant_all_analytics
 for id in "${streams[@]}"; do delete_stream "$id"; done
 streams=()
-check 'the tenant passes its own analytics, runtime, API and artifact sweep' env STACK_SWEEP_DOCTOR=0 bash "$STACK_LIB_DIR/sweep.sh" "$since"
+check 'the tenant passes its own analytics, runtime, API and artifact sweep' env STACK_SWEEP_DOCTOR=0 STACK_SWEEP_SCOPE=ledger bash "$STACK_LIB_DIR/sweep.sh" "$since"
 end_scenario
