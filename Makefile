@@ -513,6 +513,7 @@ verify-generated-contracts:
 	$(MAKE) --no-print-directory verify-graphql-reference
 	$(MAKE) --no-print-directory verify-release-channels
 	$(MAKE) --no-print-directory verify-release-assets
+	$(MAKE) --no-print-directory verify-release-ci-status
 	$(MAKE) --no-print-directory test-alert-rules
 	$(MAKE) --no-print-directory verify-graphql-events
 	$(MAKE) --no-print-directory verify-swift-gql
@@ -2449,6 +2450,11 @@ verify-release-channels:
 # The release workflow publishes the GitHub release and its assets through scripts/release-assets.
 verify-release-assets:
 	@cd scripts/release-assets && go test ./... -count=1
+
+# The release workflow reads the CI verdict of the tag's commit through scripts/release-ci-status, and its tests
+# check that every publishing release job waits for the final-release gate.
+verify-release-ci-status:
+	@cd scripts/release-ci-status && go test ./... -count=1
 
 .PHONY: test-swift-gql-generation
 test-swift-gql-generation:

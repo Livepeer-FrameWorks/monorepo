@@ -121,6 +121,7 @@ jobs:
               - 'scripts/configref/**'
               - 'scripts/release-channel/**'
               - 'scripts/release-assets/**'
+              - 'scripts/release-ci-status/**'
               - 'pkg/grafana/rules/**'
               - 'scripts/test-alert-rules.sh'
               - 'config/infrastructure.yaml'
@@ -907,6 +908,8 @@ jobs:
         run: make verify-release-channels
       - name: Release asset publisher
         run: make verify-release-assets
+      - name: Release CI verdict gate
+        run: make verify-release-ci-status
       - name: Alert rule unit tests
         run: make test-alert-rules
       - name: Public event GraphQL types match the event registry
