@@ -33,7 +33,11 @@ func TestRecordedBoundedListingsReadThroughTheirIndexes(t *testing.T) {
 				t.Fatal(err)
 			}
 			if recorded.Status != "analyzed" || recorded.Metrics == nil || recorded.Metrics.StorageRowsRead == 0 {
-				t.Errorf("%s/%s did not execute on populated rows: %+v", layout, want.name, recorded.result)
+				var executed metrics
+				if recorded.Metrics != nil {
+					executed = *recorded.Metrics
+				}
+				t.Errorf("%s/%s did not execute on populated rows: %+v, metrics %+v", layout, want.name, recorded.result, executed)
 				continue
 			}
 			for _, flag := range []string{"SEQ_SCAN_LARGE", "SORT_LARGE", "SORT_FEEDS_LIMIT", "INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"} {

@@ -201,3 +201,42 @@ func TestFrontendLintRunsForEveryLintedFileType(t *testing.T) {
 		}
 	}
 }
+
+// upload-artifact leaves out hidden files and directories by default, so an upload whose path names one keeps them
+// explicitly; otherwise the artifact is silently empty.
+func TestArtifactUploadsOfHiddenPathsKeepThem(t *testing.T) {
+	_, source, _, _ := runtime.Caller(0)
+	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	workflows, err := filepath.Glob(filepath.Join(root, ".github/workflows/*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden := regexp.MustCompile(`^\s+(?:path: )?(?:\S*/)?\.[A-Za-z]`)
+	for _, file := range workflows {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(data), "\n")
+		for i, line := range lines {
+			if !strings.Contains(line, "uses: actions/upload-artifact@") {
+				continue
+			}
+			// The step's other keys are indented deeper than its leading "- ".
+			indent := len(line) - len(strings.TrimLeft(line, " -"))
+			step := []string{}
+			for _, next := range lines[i+1:] {
+				if strings.TrimSpace(next) == "" || len(next)-len(strings.TrimLeft(next, " ")) < indent {
+					break
+				}
+				step = append(step, next)
+			}
+			body := strings.Join(step, "\n")
+			for _, entry := range step {
+				if hidden.MatchString(entry) && !strings.Contains(body, "include-hidden-files: true") {
+					t.Errorf("%s:%d uploads a hidden path without include-hidden-files: true", filepath.Base(file), i+1)
+				}
+			}
+		}
+	}
+}

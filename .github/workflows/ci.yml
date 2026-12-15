@@ -1253,7 +1253,9 @@ jobs:
         with:
           name: yugabyte-explain-audit
           path: .explain-audit/
-          if-no-files-found: warn
+          # upload-artifact leaves out hidden files and directories unless told otherwise.
+          include-hidden-files: true
+          if-no-files-found: error
 
   # Builds each release service image whose Dockerfile changed the way the release does, without pushing it.
   docker-images:
