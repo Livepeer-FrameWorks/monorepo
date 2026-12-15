@@ -66,20 +66,34 @@ func ResolveNativeMatroskaPlaybackURL(outputs map[string]any, publicBase, stream
 }
 
 func resolvePlaybackTemplateURL(template, publicBase, protocol, streamName string) string {
+	handler := "http"
+	switch protocol {
+	case "webrtc", "mist_webrtc", "wswebrtc", "mews", "wsmp4", "mews_webm", "raw_ws", "h264_ws", "json_ws":
+		handler = "ws"
+	case "rtmp", "rtsp", "dtsc", "srt":
+		handler = protocol
+	}
+	return resolveTemplateURL(template, publicBase, handler, streamName)
+}
+
+// resolveTemplateURL resolves a listener template whose URL scheme follows a
+// Mist method handler: http (http/https), ws (ws/wss, also flipped from
+// http/https), or the direct handlers rtmp, rtsp, dtsc and srt.
+func resolveTemplateURL(template, publicBase, handler, streamName string) string {
 	if streamName == "" || strings.TrimSpace(streamName) != streamName || strings.IndexFunc(streamName, unicode.IsControl) >= 0 || streamName == "." || streamName == ".." {
 		return ""
 	}
-	if protocol == "srt" {
+	if handler == "srt" {
 		return resolveIngestTemplate(template, publicBase, streamName, "srt")
 	}
 	u := parseIngestTemplate(template)
 	if u == nil || u.RawQuery != "" || u.ForceQuery || strings.Count(u.Path, "$") != 1 || strings.ContainsAny(u.Host, "$\\ \t\r\n") {
 		return ""
 	}
-	websocket := protocol == "webrtc" || protocol == "mist_webrtc" || protocol == "wswebrtc" || protocol == "mews" || protocol == "wsmp4" || protocol == "mews_webm" || protocol == "raw_ws" || protocol == "h264_ws" || protocol == "json_ws"
-	direct := protocol == "rtmp" || protocol == "rtsp" || protocol == "dtsc"
+	websocket := handler == "ws"
+	direct := handler == "rtmp" || handler == "rtsp" || handler == "dtsc"
 	if direct {
-		if u.Scheme != protocol && (protocol != "rtmp" || u.Scheme != "rtmps") {
+		if u.Scheme != handler && (handler != "rtmp" || u.Scheme != "rtmps") {
 			return ""
 		}
 	} else if u.Scheme != "http" && u.Scheme != "https" && (!websocket || (u.Scheme != "ws" && u.Scheme != "wss")) {
@@ -130,7 +144,7 @@ func resolvePlaybackTemplateURL(template, publicBase, protocol, streamName strin
 	// Every DTSC URL that names the same listener must be one canonical string:
 	// the origin-pull arrangement and the placement receipt compare the stream
 	// advertisement's URL byte-for-byte against the arranged pull's URL.
-	if protocol == "dtsc" && u.Port() == "" {
+	if handler == "dtsc" && u.Port() == "" {
 		u.Host = net.JoinHostPort(u.Hostname(), "4200")
 	}
 	return strings.ReplaceAll(u.String(), "$", EncodeStreamNamePath(streamName))

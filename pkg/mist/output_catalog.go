@@ -31,24 +31,9 @@ func (c *Client) FetchOutputsAndIndexRulesContext(ctx context.Context, reported 
 // PlaybackOutputCatalog retains observed listeners and adds declared methods
 // only for enabled HTTP-dependent connectors with an observed HTTP listener.
 func PlaybackOutputCatalog(reported, inventory map[string]any) (map[string]any, error) {
-	backup, backupOK := inventory["config_backup"].(map[string]any)
-	config, configOK := backup["config"].(map[string]any)
-	protocols, ok := config["protocols"].([]any)
-	capabilities, capabilitiesOK := inventory["capabilities"].(map[string]any)
-	connectors, capsOK := capabilities["connectors"].(map[string]any)
-	if !backupOK || !configOK || !ok || !capabilitiesOK || !capsOK {
-		return nil, errors.New("mist playback inventory lacks configured protocols or connector capabilities")
-	}
-	enabled := make(map[string]bool, len(protocols))
-	for _, raw := range protocols {
-		p, valid := raw.(map[string]any)
-		if !valid {
-			continue
-		}
-		name, named := p["connector"].(string)
-		if named && name != "" && p["enabled"] != false && p["disabled"] != true {
-			enabled[strings.ToLower(name)] = true
-		}
+	enabled, connectors, err := parsePlaybackInventory(inventory)
+	if err != nil {
+		return nil, err
 	}
 	owners := make(map[string]string, len(connectors))
 	for name, raw := range connectors {
@@ -82,19 +67,7 @@ func PlaybackOutputCatalog(reported, inventory map[string]any) (map[string]any, 
 		catalog[name] = value
 	}
 
-	var httpBase *url.URL
-	for _, name := range []string{"HTTPS", "HTTP"} {
-		if !enabled[strings.ToLower(name)] {
-			continue
-		}
-		raw := ingestTemplate(catalog, name)
-		u := parseIngestTemplate(raw)
-		if u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.ForceQuery || !strings.HasSuffix(u.EscapedPath(), "/$.html") {
-			continue
-		}
-		httpBase = u
-		break
-	}
+	httpBase, _ := playbackHTTPBase(catalog, enabled)
 	if httpBase == nil {
 		return catalog, nil
 	}
@@ -147,6 +120,49 @@ func PlaybackOutputCatalog(reported, inventory map[string]any) (map[string]any, 
 		}
 	}
 	return catalog, nil
+}
+
+// parsePlaybackInventory reads the enabled connector names (lowercase) and
+// the connector capabilities from a Mist {capabilities, config_backup} reply.
+func parsePlaybackInventory(inventory map[string]any) (map[string]bool, map[string]any, error) {
+	backup, backupOK := inventory["config_backup"].(map[string]any)
+	config, configOK := backup["config"].(map[string]any)
+	protocols, ok := config["protocols"].([]any)
+	capabilities, capabilitiesOK := inventory["capabilities"].(map[string]any)
+	connectors, capsOK := capabilities["connectors"].(map[string]any)
+	if !backupOK || !configOK || !ok || !capabilitiesOK || !capsOK {
+		return nil, nil, errors.New("mist playback inventory lacks configured protocols or connector capabilities")
+	}
+	enabled := make(map[string]bool, len(protocols))
+	for _, raw := range protocols {
+		p, valid := raw.(map[string]any)
+		if !valid {
+			continue
+		}
+		name, named := p["connector"].(string)
+		if named && name != "" && p["enabled"] != false && p["disabled"] != true {
+			enabled[strings.ToLower(name)] = true
+		}
+	}
+	return enabled, connectors, nil
+}
+
+// playbackHTTPBase returns the listener template of the enabled HTTPS or
+// HTTP connector, HTTPS first, when it is an http(s) URL ending in "/$.html",
+// and the connector's name.
+func playbackHTTPBase(listeners map[string]any, enabled map[string]bool) (*url.URL, string) {
+	for _, name := range []string{"HTTPS", "HTTP"} {
+		if !enabled[strings.ToLower(name)] {
+			continue
+		}
+		raw := ingestTemplate(listeners, name)
+		u := parseIngestTemplate(raw)
+		if u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.RawQuery != "" || u.ForceQuery || !strings.HasSuffix(u.EscapedPath(), "/$.html") {
+			continue
+		}
+		return u, name
+	}
+	return nil, ""
 }
 
 func declaresURLMatch(connector map[string]any, pattern string) bool {

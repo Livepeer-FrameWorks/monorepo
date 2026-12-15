@@ -1,0 +1,1460 @@
+{
+  "mist_commit": "b6dfe876e",
+  "reported": {
+    "AAC": "http://HOST:56694/$.aac",
+    "CMAF": "http://HOST:56694/cmaf/$/",
+    "DTSC": "dtsc://HOST:56697/$",
+    "EBML": "http://HOST:56694/$.webm",
+    "FLAC": "http://HOST:56694/$.flac",
+    "FLV": "http://HOST:56694/$.flv",
+    "H264": "http://HOST:56694/$.h264",
+    "HDS": "http://HOST:56694/dynamic/$/manifest.f4m",
+    "HLS": "http://HOST:56694/hls/$/index.m3u8",
+    "HTTP": "http://HOST:56694/$.html",
+    "HTTPMinimalServer": "http://HOST:56694/static/",
+    "HTTPTS": "http://HOST:56694/$.ts",
+    "JPG": "http://HOST:56694/",
+    "MP3": "http://HOST:56694/$.mp3",
+    "OGG": "http://HOST:56694/$.ogg",
+    "RTMP": "rtmp://HOST:56695/play/$",
+    "RTSP": "rtsp://HOST:56696/$",
+    "SDP": "http://HOST:56694/$.sdp",
+    "TSSRT": "srt://HOST:50879/?streamid=$",
+    "WAV": "http://HOST:56694/$.wav",
+    "WSRaw": "http://HOST:56694/$.raw",
+    "WebRTC": "ws://HOST:56955/webrtc/$"
+  },
+  "inventory": {
+    "capabilities": {
+      "connectors": {
+        "AAC": {
+          "codecs": [[["AAC"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "AAC progressive",
+              "priority": 8,
+              "type": "html5/audio/aac"
+            }
+          ],
+          "url_match": "/$.aac",
+          "url_rel": "/$.aac"
+        },
+        "CMAF": {
+          "codecs": [
+            [
+              ["+H264"],
+              ["+HEVC"],
+              ["+AAC"],
+              ["+AC3", "+EAC-3"],
+              ["+MP3"],
+              ["+subtitle"],
+              ["+opus"],
+              ["+AV1"],
+              ["+VP8"],
+              ["+VP9"]
+            ]
+          ],
+          "deps": "HTTP",
+          "encryption": ["CTR128"],
+          "exceptions": {
+            "codec:MP3": [["blacklist", ["Mozilla/"]]]
+          },
+          "methods": [
+            {
+              "abr": true,
+              "bw": [0, 0, 12, false, 100],
+              "control": 10,
+              "cpu_server": 4,
+              "handler": "http",
+              "hrn": "DASH",
+              "latency": "frag*1.5",
+              "permissibility": 10,
+              "stability": 4,
+              "ttff": "segs",
+              "ttff_segs": 3,
+              "type": "dash/video/mp4",
+              "url_rel": "/cmaf/$/index.mpd"
+            },
+            {
+              "abr": true,
+              "bw": [0, 0, 12, false, 100],
+              "control": 10,
+              "cpu_server": 4,
+              "handler": "http",
+              "hrn": "HLS (CMAF)",
+              "latency": "frag*1.5",
+              "permissibility": 10,
+              "stability": 8,
+              "ttff": "segs",
+              "ttff_segs": 3,
+              "type": "html5/application/vnd.apple.mpegurl;version=7",
+              "url_rel": "/cmaf/$/index.m3u8"
+            },
+            {
+              "abr": true,
+              "bw": [0, 0, 12, false, 100],
+              "control": 1,
+              "cpu_server": 4,
+              "handler": "http",
+              "hrn": "MS Smooth Streaming",
+              "latency": "frag*1.5",
+              "permissibility": 10,
+              "stability": 3,
+              "ttff": "segs",
+              "ttff_segs": 3,
+              "type": "html5/application/vnd.ms-sstr+xml",
+              "url_rel": "/cmaf/$/Manifest"
+            }
+          ],
+          "url_prefix": "/cmaf/$/",
+          "url_rel": "/cmaf/$/"
+        },
+        "DTSC": {
+          "codecs": [[["+*"]]],
+          "deps": "",
+          "methods": [
+            {
+              "bw": [0, 0, 14],
+              "control": 10,
+              "cpu_server": 10,
+              "handler": "dtsc",
+              "hrn": "DTSC",
+              "latency": 0,
+              "permissibility": 7,
+              "stability": 10,
+              "type": "dtsc"
+            }
+          ],
+          "url_rel": "/$"
+        },
+        "EBML": {
+          "codecs": [
+            [
+              [
+                "H264",
+                "HEVC",
+                "VP8",
+                "VP9",
+                "theora",
+                "MPEG2",
+                "MPEG4",
+                "AV1",
+                "JPEG",
+                "YUYV",
+                "UYVY",
+                "NV12",
+                "I420",
+                "I422",
+                "I444"
+              ],
+              [
+                "AAC",
+                "FLAC",
+                "vorbis",
+                "opus",
+                "PCM",
+                "ALAW",
+                "ULAW",
+                "MP2",
+                "MP3",
+                "FLOAT",
+                "AC3",
+                "EAC-3",
+                "DTS"
+              ],
+              ["+JSON", "+subtitle"]
+            ]
+          ],
+          "deps": "HTTP",
+          "exceptions": {
+            "codec:AAC": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:AC3": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:ALAW": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:DTS": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:FLOAT": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:H264": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:HEVC": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:MP2": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:MP3": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:MPEG2": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:PCM": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:ULAW": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:theora": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ],
+            "codec:vorbis": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["Chrome", "Chromium"]],
+              ["blacklist", ["Edge", "OPR/"]],
+              ["blacklist", ["Android"]]
+            ]
+          },
+          "methods": [
+            {
+              "bw": [0, 0, 10],
+              "control": 5,
+              "cpu_server": 6,
+              "handler": "http",
+              "hrn": "MKV progressive",
+              "latency": 3000,
+              "permissibility": 10,
+              "stability": 5,
+              "ttff": "bytes_or_ms",
+              "ttff_bytes": 5242880,
+              "ttff_ms": 60000,
+              "type": "html5/video/webm"
+            }
+          ],
+          "url_match": ["/$.mkv", "/$.webm"],
+          "url_rel": "/$.webm"
+        },
+        "FLAC": {
+          "codecs": [[["FLAC"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "FLAC progressive",
+              "priority": 8,
+              "type": "html5/audio/flac"
+            }
+          ],
+          "url_match": "/$.flac",
+          "url_rel": "/$.flac"
+        },
+        "FLV": {
+          "codecs": [
+            [
+              ["H264", "H263", "VP6", "VP6Alpha", "ScreenVideo2", "ScreenVideo1", "JPEG"],
+              ["AAC", "MP3", "Speex", "Nellymoser", "PCM", "ADPCM", "ALAW", "ULAW"]
+            ]
+          ],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "bw": [0, 0, 12],
+              "control": 0,
+              "cpu_server": 10,
+              "handler": "http",
+              "hrn": "FLV progressive",
+              "latency": 3000,
+              "permissibility": 10,
+              "player_url": "/oldflashplayer.swf",
+              "stability": 3,
+              "ttff": "ms",
+              "ttff_ms": 2000,
+              "type": "flash/7"
+            }
+          ],
+          "url_match": "/$.flv",
+          "url_rel": "/$.flv"
+        },
+        "Forward": {
+          "PUSHONLY": true,
+          "codecs": [[["rawhls"]]],
+          "deps": "This output protocol can currently only be used by the pushing system."
+        },
+        "H264": {
+          "codecs": [[["H264", "HEVC"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "bw": [0, 0, 12],
+              "control": 0,
+              "cpu_server": 9,
+              "handler": "http",
+              "hrn": "Annex B progressive over HTTP",
+              "latency": 3000,
+              "permissibility": 10,
+              "stability": 1,
+              "ttff": "key",
+              "type": "html5/video/h264",
+              "url_rel": "/$.h264"
+            },
+            {
+              "bw": [0, 0, 12],
+              "control": 0,
+              "cpu_server": 9,
+              "handler": "ws",
+              "hrn": "Annex B over WebSocket",
+              "latency": 3000,
+              "permissibility": 10,
+              "stability": 1,
+              "ttff": "key",
+              "type": "ws/video/h264",
+              "url_rel": "/$.h264"
+            }
+          ],
+          "url_match": "/$.h264",
+          "url_rel": "/$.h264"
+        },
+        "HDS": {
+          "codecs": [
+            [
+              ["H264", "H263", "VP6", "VP6Alpha", "ScreenVideo2", "ScreenVideo1", "JPEG"],
+              ["AAC", "MP3", "Speex", "Nellymoser", "PCM", "ADPCM", "ALAW", "ULAW"]
+            ]
+          ],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "Flash Dynamic (HDS)",
+              "player_url": "/flashplayer.swf",
+              "priority": 6,
+              "type": "flash/11"
+            }
+          ],
+          "url_prefix": "/dynamic/$/",
+          "url_rel": "/dynamic/$/manifest.f4m"
+        },
+        "HLS": {
+          "codecs": [
+            [
+              ["+HEVC"],
+              ["+H264"],
+              ["+MPEG2"],
+              ["+AAC"],
+              ["+MP3"],
+              ["+AC3", "+EAC-3"],
+              ["+MP2"],
+              ["+subtitle"]
+            ]
+          ],
+          "deps": "HTTP",
+          "exceptions": {
+            "codec:HEVC": [["blacklist"]],
+            "codec:MP3": [
+              ["blacklist", ["Mozilla/"]],
+              ["whitelist", ["iPad", "iPhone", "iPod", "MacIntel", "Edge"]]
+            ]
+          },
+          "methods": [
+            {
+              "abr": true,
+              "bw": [4, 184, 16, true],
+              "control": 10,
+              "cpu_server": 2,
+              "handler": "http",
+              "hrn": "HLS (TS)",
+              "latency": "frag*1.5",
+              "permissibility": 10,
+              "stability": 8,
+              "ttff": "segs",
+              "ttff_segs": 3,
+              "type": "html5/application/vnd.apple.mpegurl"
+            }
+          ],
+          "url_prefix": "/hls/$/",
+          "url_rel": "/hls/$/index.m3u8"
+        },
+        "HTTP": {
+          "codecs": [null],
+          "protocol": "http://",
+          "provides": "HTTP",
+          "url_match": [
+            "/crossdomain.xml",
+            "/clientaccesspolicy.xml",
+            "/$.html",
+            "/favicon.ico",
+            "/$.smil",
+            "/info_$.js",
+            "/json_$.js",
+            "/player.js",
+            "/player.mjs",
+            "/videojs.js",
+            "/dashjs.js",
+            "/webcodecsworker.js",
+            "/flv.js",
+            "/hlsjs.js",
+            "/libde265.js",
+            "/skins/default.css",
+            "/skins/dev.css",
+            "/skins/videojs.css",
+            "/embed_$.js"
+          ],
+          "url_prefix": "/.well-known/",
+          "url_rel": "/$.html"
+        },
+        "HTTPMinimalServer": {
+          "deps": "HTTP",
+          "url_prefix": "/static/",
+          "url_rel": "/static/"
+        },
+        "HTTPS": {
+          "protocol": "https://",
+          "provides": "HTTP"
+        },
+        "HTTPTS": {
+          "codecs": [
+            [
+              ["+H264", "+HEVC", "+MPEG2", "+AV1"],
+              ["+AAC", "+MP3", "+AC3", "+EAC-3", "+MP2", "+opus"],
+              ["+JSON", "+SCTE35"]
+            ],
+            [["rawts"]]
+          ],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "bw": [4, 184, 16, true],
+              "control": 0,
+              "cpu_server": 2,
+              "handler": "http",
+              "hrn": "TS HTTP progressive",
+              "latency": 2000,
+              "permissibility": 10,
+              "stability": 5,
+              "ttff": "ms",
+              "ttff_ms": 4000,
+              "type": "html5/video/mpeg"
+            }
+          ],
+          "url_match": "/$.ts",
+          "url_rel": "/$.ts"
+        },
+        "JPG": {
+          "codecs": [[["JPEG"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "JPEG image",
+              "priority": 1,
+              "type": "html5/image/jpeg",
+              "url_rel": "/$.jpg"
+            },
+            {
+              "handler": "http",
+              "hrn": "JPEG stream",
+              "priority": 2,
+              "type": "html5/image/jpeg",
+              "url_rel": "/$.mjpg"
+            }
+          ],
+          "url_match": ["/$.jpg", "/$.jpeg", "/$.mjpg", "/$.mjpeg"],
+          "url_rel": ["/$.jpg", "/$.mjpg"]
+        },
+        "JSON": {
+          "codecs": [[["@meta", "subtitle"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "JSON progressive",
+              "priority": 0,
+              "type": "html5/text/javascript",
+              "url_rel": "/$.json"
+            },
+            {
+              "handler": "ws",
+              "hrn": "JSON WebSocket",
+              "priority": 0,
+              "type": "html5/text/javascript",
+              "url_rel": "/$.json"
+            }
+          ],
+          "url_match": "/$.json"
+        },
+        "JSONLine": {
+          "codecs": [[["JSON"]]],
+          "deps": ""
+        },
+        "MP3": {
+          "codecs": [[["MP3"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "MP3 progressive",
+              "priority": 8,
+              "type": "html5/audio/mp3"
+            }
+          ],
+          "url_match": "/$.mp3",
+          "url_rel": "/$.mp3"
+        },
+        "MP4": {
+          "codecs": [
+            [
+              ["H264", "HEVC", "AV1", "VP8", "VP9"],
+              ["AAC", "MP3", "AC3", "EAC-3", "opus"]
+            ]
+          ],
+          "deps": "HTTP",
+          "exceptions": {
+            "codec:MP3": [
+              ["blacklist", ["Windows NT 5", "Windows NT 6.0", "Windows NT 6.1"]],
+              ["whitelist_except", ["Trident"]]
+            ],
+            "live": [
+              ["blacklist", ["iPad", "iPhone", "iPod", "Safari"]],
+              ["whitelist", ["Chrome", "Chromium"]]
+            ]
+          },
+          "methods": [
+            {
+              "bw": [0, 0, 12],
+              "control": 5,
+              "cpu_server": 6,
+              "handler": "http",
+              "hrn": "MP4 progressive",
+              "latency": 2000,
+              "permissibility": 10,
+              "stability": 5,
+              "ttff": "live_ms_vod_bytes",
+              "ttff_bytes": "header",
+              "ttff_ms": 1500,
+              "type": "html5/video/mp4",
+              "url_rel": "/$.mp4"
+            },
+            {
+              "abr": true,
+              "bw": [0, 0, 120],
+              "control": 10,
+              "cpu_server": 6,
+              "handler": "ws",
+              "hrn": "MP4 WebSocket",
+              "latency": 100,
+              "permissibility": 10,
+              "stability": 6,
+              "ttff": "ms",
+              "ttff_ms": 1000,
+              "type": "ws/video/mp4",
+              "url_rel": "/$.mp4"
+            }
+          ],
+          "url_match": ["/$.mp4", "/$.3gp", "/$.fmp4"]
+        },
+        "OGG": {
+          "codecs": [[["theora"], ["vorbis", "opus"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "OGG progressive",
+              "nolive": 1,
+              "priority": 8,
+              "type": "html5/video/ogg"
+            }
+          ],
+          "url_match": "/$.ogg",
+          "url_rel": "/$.ogg"
+        },
+        "RTMP": {
+          "codecs": [
+            [
+              ["H264", "H263", "VP6", "VP6Alpha", "ScreenVideo2", "ScreenVideo1", "JPEG"],
+              ["AAC", "MP3", "Speex", "Nellymoser", "PCM", "ADPCM", "ALAW", "ULAW"],
+              ["JSON"]
+            ],
+            [
+              [
+                "H264",
+                "H263",
+                "VP6",
+                "VP6Alpha",
+                "ScreenVideo2",
+                "ScreenVideo1",
+                "JPEG",
+                "AV1",
+                "HEVC",
+                "VP8",
+                "VP9"
+              ],
+              [
+                "AAC",
+                "MP3",
+                "Speex",
+                "Nellymoser",
+                "PCM",
+                "ADPCM",
+                "ALAW",
+                "ULAW",
+                "opus",
+                "AC3",
+                "FLAC"
+              ],
+              ["JSON"]
+            ]
+          ],
+          "deps": "",
+          "methods": [
+            {
+              "bw": [0, 0, 18],
+              "control": 0,
+              "cpu_server": 10,
+              "handler": "rtmp",
+              "hrn": "RTMP",
+              "latency": 2000,
+              "permissibility": 7,
+              "player_url": "/flashplayer.swf",
+              "stability": 2,
+              "ttff": "ms",
+              "ttff_ms": 1000,
+              "type": "flash/10"
+            }
+          ],
+          "url_rel": "/play/$"
+        },
+        "RTSP": {
+          "codecs": [
+            [
+              ["+H264"],
+              ["+HEVC"],
+              ["+MPEG2"],
+              ["+VP8"],
+              ["+VP9"],
+              ["+AAC"],
+              ["+MP3"],
+              ["+AC3"],
+              ["+ALAW"],
+              ["+ULAW"],
+              ["+PCM"],
+              ["+opus"],
+              ["+MP2"],
+              ["+AV1"]
+            ]
+          ],
+          "deps": "",
+          "methods": [
+            {
+              "bw": [12, 1472],
+              "control": 0,
+              "cpu_server": 8,
+              "handler": "rtsp",
+              "hrn": "RTSP",
+              "latency": 0,
+              "permissibility": 1,
+              "stability": 4,
+              "ttff": "key",
+              "type": "rtsp"
+            }
+          ],
+          "url_rel": "/$"
+        },
+        "SDP": {
+          "codecs": [
+            [
+              ["+H264"],
+              ["+HEVC"],
+              ["+MPEG2"],
+              ["+VP8"],
+              ["+VP9"],
+              ["+AAC"],
+              ["+MP3"],
+              ["+AC3"],
+              ["+ALAW"],
+              ["+ULAW"],
+              ["+PCM"],
+              ["+opus"],
+              ["+MP2", "+AV1"]
+            ]
+          ],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "bw": [12, 1472],
+              "control": 0,
+              "cpu_server": 10,
+              "handler": "http",
+              "hrn": "RTP-based SDP",
+              "latency": 0,
+              "permissibility": 1,
+              "stability": 3,
+              "ttff": "key",
+              "type": "html5/application/sdp"
+            }
+          ],
+          "url_match": "/$.sdp",
+          "url_rel": "/$.sdp"
+        },
+        "SubRip": {
+          "codecs": [[["subtitle"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "SRT subtitle progressive",
+              "priority": 8,
+              "type": "html5/text/plain",
+              "url_rel": "/$.srt"
+            },
+            {
+              "handler": "http",
+              "hrn": "WebVTT subtitle progressive",
+              "priority": 9,
+              "type": "html5/text/vtt",
+              "url_rel": "/$.webvtt"
+            }
+          ],
+          "url_match": ["/$.srt", "/$.vtt", "/$.webvtt"]
+        },
+        "TS": {
+          "codecs": [
+            [
+              ["+HEVC", "+H264", "+MPEG2", "+AV1"],
+              ["+AAC", "+MP3", "+AC3", "+EAC-3", "+MP2", "+opus"],
+              ["+JSON"]
+            ],
+            [["rawts"]]
+          ],
+          "deps": ""
+        },
+        "TSSRT": {
+          "codecs": [
+            [
+              ["+HEVC", "+H264", "+MPEG2", "AV1"],
+              ["+AAC", "+MP3", "+AC3", "+EAC-3", "+MP2", "+opus", "+PCM"],
+              ["+JSON", "+SCTE35"]
+            ],
+            [["rawts"]]
+          ],
+          "deps": "",
+          "methods": [
+            {
+              "bw": [6, 184, 16, true],
+              "control": 0,
+              "cpu_server": 3,
+              "handler": "srt",
+              "hrn": "SRT (Secure Reliable Transport)",
+              "latency": "opt_latency",
+              "permissibility": 5,
+              "stability": 6,
+              "ttff": "key",
+              "type": "srt"
+            }
+          ],
+          "url_rel": "?streamid=$"
+        },
+        "ThumbVTT": {
+          "codecs": [[["thumbvtt", "JPEG"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "Thumbnail VTT progressive",
+              "priority": 1,
+              "type": "html5/text/vtt",
+              "url_rel": "/$.thumbvtt"
+            }
+          ],
+          "url_match": ["/$.thumbvtt"]
+        },
+        "WAV": {
+          "codecs": [[["ALAW", "ULAW", "MP3", "PCM", "FLOAT"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "handler": "http",
+              "hrn": "WAV progressive",
+              "priority": 1,
+              "type": "html5/audio/wav"
+            }
+          ],
+          "url_match": "/$.wav",
+          "url_rel": "/$.wav"
+        },
+        "WSRaw": {
+          "codecs": [[["+*"], ["+*"], ["+*"]]],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "abr": true,
+              "bw": [0, 0, 12],
+              "control": 10,
+              "cpu_server": 10,
+              "handler": "ws",
+              "hrn": "Raw WebSocket",
+              "latency": 100,
+              "permissibility": 10,
+              "stability": 6,
+              "ttff": "ms",
+              "ttff_ms": 0,
+              "type": "ws/video/raw",
+              "url_rel": "/$.raw"
+            }
+          ],
+          "url_match": "/$.raw",
+          "url_rel": "/$.raw"
+        },
+        "WebRTC": {
+          "codecs": [
+            [
+              ["H264", "VP8", "VP9", "AV1"],
+              ["opus", "ALAW", "ULAW"],
+              ["JSON", "subtitle"]
+            ]
+          ],
+          "deps": "HTTP",
+          "methods": [
+            {
+              "abr": true,
+              "bw": [22, 1322],
+              "control": 10,
+              "cpu_server": 6,
+              "handler": "ws",
+              "hrn": "WebRTC with WebSocket signalling",
+              "latency": 0,
+              "nobframes": true,
+              "permissibility": 4,
+              "stability": 6,
+              "ttff": "ms",
+              "ttff_ms": 500,
+              "type": "webrtc"
+            },
+            {
+              "abr": true,
+              "bw": [22, 1322],
+              "control": 10,
+              "cpu_server": 6,
+              "handler": "http",
+              "hrn": "WebRTC with WHEP signalling",
+              "latency": 0,
+              "nobframes": true,
+              "permissibility": 4,
+              "stability": 6,
+              "ttff": "ms",
+              "ttff_ms": 500,
+              "type": "whep"
+            }
+          ],
+          "provides_dependency": true,
+          "url_prefix": ["/webrtc/$", "/whip/$", "/whep/$"],
+          "url_rel": "/webrtc/$"
+        }
+      }
+    },
+    "config_backup": {
+      "config": {
+        "protocols": [
+          {
+            "connector": "HTTP",
+            "interface": "127.0.0.1",
+            "port": 56694
+          },
+          {
+            "connector": "WebRTC",
+            "interface": "127.0.0.1",
+            "port": 56955,
+            "pubhost": "127.0.0.1"
+          },
+          {
+            "connector": "RTMP",
+            "interface": "127.0.0.1",
+            "port": 56695
+          },
+          {
+            "connector": "RTSP",
+            "interface": "127.0.0.1",
+            "port": 56696
+          },
+          {
+            "connector": "DTSC",
+            "interface": "127.0.0.1",
+            "port": 56697
+          },
+          {
+            "connector": "TSSRT",
+            "interface": "127.0.0.1",
+            "port": 50879
+          },
+          {
+            "connector": "HTTPMinimalServer",
+            "webroot": "/srv/www"
+          },
+          {
+            "connector": "EBML"
+          },
+          {
+            "connector": "HLS"
+          },
+          {
+            "connector": "CMAF"
+          },
+          {
+            "connector": "MP4"
+          },
+          {
+            "connector": "FLV"
+          },
+          {
+            "connector": "HTTPTS"
+          },
+          {
+            "connector": "AAC"
+          },
+          {
+            "connector": "MP3"
+          },
+          {
+            "connector": "FLAC"
+          },
+          {
+            "connector": "WAV"
+          },
+          {
+            "connector": "OGG"
+          },
+          {
+            "connector": "JPG"
+          },
+          {
+            "connector": "JSON"
+          },
+          {
+            "connector": "SubRip"
+          },
+          {
+            "connector": "ThumbVTT"
+          },
+          {
+            "connector": "H264"
+          },
+          {
+            "connector": "WSRaw"
+          },
+          {
+            "connector": "SDP"
+          },
+          {
+            "connector": "HDS"
+          }
+        ]
+      }
+    }
+  },
+  "json_inclzero": {
+    "live": {
+      "live": true,
+      "tracks": [
+        {
+          "type": "audio",
+          "codec": "AAC",
+          "idx": 0,
+          "bframes": false
+        },
+        {
+          "type": "video",
+          "codec": "H264",
+          "idx": 1,
+          "bframes": false
+        }
+      ],
+      "sources": [
+        {
+          "type": "ws/video/raw",
+          "relurl": "live.raw",
+          "simul_tracks": 2
+        },
+        {
+          "type": "ws/video/mp4",
+          "relurl": "live.mp4",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/vnd.apple.mpegurl;version=7",
+          "relurl": "cmaf/live/index.m3u8",
+          "simul_tracks": 2
+        },
+        {
+          "type": "whep",
+          "relurl": "webrtc/live",
+          "simul_tracks": 1
+        },
+        {
+          "type": "webrtc",
+          "relurl": "webrtc/live",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/application/vnd.apple.mpegurl",
+          "relurl": "hls/live/index.m3u8",
+          "simul_tracks": 2
+        },
+        {
+          "type": "dash/video/mp4",
+          "relurl": "cmaf/live/index.mpd",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/video/mp4",
+          "relurl": "live.mp4",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/vnd.ms-sstr+xml",
+          "relurl": "cmaf/live/Manifest",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/sdp",
+          "relurl": "live.sdp",
+          "simul_tracks": 2
+        },
+        {
+          "type": "flash/7",
+          "relurl": "live.flv",
+          "simul_tracks": 2
+        },
+        {
+          "type": "ws/video/h264",
+          "relurl": "live.h264",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/video/h264",
+          "relurl": "live.h264",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/video/mpeg",
+          "relurl": "live.ts",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/video/webm",
+          "relurl": "live.webm",
+          "simul_tracks": 2
+        },
+        {
+          "type": "flash/11",
+          "relurl": "dynamic/live/manifest.f4m",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/audio/aac",
+          "relurl": "live.aac",
+          "simul_tracks": 1
+        }
+      ]
+    },
+    "vod": {
+      "live": false,
+      "tracks": [
+        {
+          "type": "video",
+          "codec": "H264",
+          "idx": 0,
+          "bframes": true
+        },
+        {
+          "type": "audio",
+          "codec": "AAC",
+          "idx": 1,
+          "bframes": false
+        }
+      ],
+      "sources": [
+        {
+          "type": "ws/video/raw",
+          "relurl": "vod.raw",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/vnd.apple.mpegurl;version=7",
+          "relurl": "cmaf/vod/index.m3u8",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/vnd.apple.mpegurl",
+          "relurl": "hls/vod/index.m3u8",
+          "simul_tracks": 2
+        },
+        {
+          "type": "ws/video/mp4",
+          "relurl": "vod.mp4",
+          "simul_tracks": 2
+        },
+        {
+          "type": "dash/video/mp4",
+          "relurl": "cmaf/vod/index.mpd",
+          "simul_tracks": 2
+        },
+        {
+          "type": "whep",
+          "relurl": "webrtc/vod",
+          "simul_tracks": 0
+        },
+        {
+          "type": "webrtc",
+          "relurl": "webrtc/vod",
+          "simul_tracks": 0
+        },
+        {
+          "type": "html5/video/mp4",
+          "relurl": "vod.mp4",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/vnd.ms-sstr+xml",
+          "relurl": "cmaf/vod/Manifest",
+          "simul_tracks": 2
+        },
+        {
+          "type": "flash/7",
+          "relurl": "vod.flv",
+          "simul_tracks": 2
+        },
+        {
+          "type": "ws/video/h264",
+          "relurl": "vod.h264",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/video/h264",
+          "relurl": "vod.h264",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/application/sdp",
+          "relurl": "vod.sdp",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/video/mpeg",
+          "relurl": "vod.ts",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/video/webm",
+          "relurl": "vod.webm",
+          "simul_tracks": 2
+        },
+        {
+          "type": "flash/11",
+          "relurl": "dynamic/vod/manifest.f4m",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/audio/aac",
+          "relurl": "vod.aac",
+          "simul_tracks": 1
+        }
+      ]
+    },
+    "vodsubs": {
+      "live": false,
+      "tracks": [
+        {
+          "type": "video",
+          "codec": "H264",
+          "idx": 0,
+          "bframes": true
+        },
+        {
+          "type": "audio",
+          "codec": "AAC",
+          "idx": 1,
+          "bframes": false
+        },
+        {
+          "type": "meta",
+          "codec": "subtitle",
+          "idx": 2,
+          "bframes": false
+        }
+      ],
+      "sources": [
+        {
+          "type": "ws/video/raw",
+          "relurl": "vodsubs.raw",
+          "simul_tracks": 3
+        },
+        {
+          "type": "html5/application/vnd.apple.mpegurl;version=7",
+          "relurl": "cmaf/vodsubs/index.m3u8",
+          "simul_tracks": 3
+        },
+        {
+          "type": "html5/application/vnd.apple.mpegurl",
+          "relurl": "hls/vodsubs/index.m3u8",
+          "simul_tracks": 3
+        },
+        {
+          "type": "ws/video/mp4",
+          "relurl": "vodsubs.mp4",
+          "simul_tracks": 2
+        },
+        {
+          "type": "dash/video/mp4",
+          "relurl": "cmaf/vodsubs/index.mpd",
+          "simul_tracks": 3
+        },
+        {
+          "type": "whep",
+          "relurl": "webrtc/vodsubs",
+          "simul_tracks": 1
+        },
+        {
+          "type": "webrtc",
+          "relurl": "webrtc/vodsubs",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/video/mp4",
+          "relurl": "vodsubs.mp4",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/vnd.ms-sstr+xml",
+          "relurl": "cmaf/vodsubs/Manifest",
+          "simul_tracks": 3
+        },
+        {
+          "type": "flash/7",
+          "relurl": "vodsubs.flv",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/video/mpeg",
+          "relurl": "vodsubs.ts",
+          "simul_tracks": 2
+        },
+        {
+          "type": "ws/video/h264",
+          "relurl": "vodsubs.h264",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/video/h264",
+          "relurl": "vodsubs.h264",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/application/sdp",
+          "relurl": "vodsubs.sdp",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/video/webm",
+          "relurl": "vodsubs.webm",
+          "simul_tracks": 3
+        },
+        {
+          "type": "flash/11",
+          "relurl": "dynamic/vodsubs/manifest.f4m",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/text/vtt",
+          "relurl": "vodsubs.webvtt",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/text/plain",
+          "relurl": "vodsubs.srt",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/text/javascript",
+          "relurl": "vodsubs.json",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/text/javascript",
+          "relurl": "vodsubs.json",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/audio/aac",
+          "relurl": "vodsubs.aac",
+          "simul_tracks": 1
+        }
+      ]
+    },
+    "vodwebm": {
+      "live": false,
+      "tracks": [
+        {
+          "type": "video",
+          "codec": "VP9",
+          "idx": 0,
+          "bframes": false
+        },
+        {
+          "type": "audio",
+          "codec": "opus",
+          "idx": 1,
+          "bframes": false
+        }
+      ],
+      "sources": [
+        {
+          "type": "ws/video/raw",
+          "relurl": "vodwebm.raw",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/vnd.apple.mpegurl;version=7",
+          "relurl": "cmaf/vodwebm/index.m3u8",
+          "simul_tracks": 2
+        },
+        {
+          "type": "ws/video/mp4",
+          "relurl": "vodwebm.mp4",
+          "simul_tracks": 2
+        },
+        {
+          "type": "whep",
+          "relurl": "webrtc/vodwebm",
+          "simul_tracks": 2
+        },
+        {
+          "type": "webrtc",
+          "relurl": "webrtc/vodwebm",
+          "simul_tracks": 2
+        },
+        {
+          "type": "dash/video/mp4",
+          "relurl": "cmaf/vodwebm/index.mpd",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/video/mp4",
+          "relurl": "vodwebm.mp4",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/vnd.ms-sstr+xml",
+          "relurl": "cmaf/vodwebm/Manifest",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/application/sdp",
+          "relurl": "vodwebm.sdp",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/video/mpeg",
+          "relurl": "vodwebm.ts",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/video/webm",
+          "relurl": "vodwebm.webm",
+          "simul_tracks": 2
+        },
+        {
+          "type": "html5/video/ogg",
+          "relurl": "vodwebm.ogg",
+          "simul_tracks": 1
+        }
+      ]
+    },
+    "vodmjpeg": {
+      "live": false,
+      "tracks": [
+        {
+          "type": "video",
+          "codec": "JPEG",
+          "idx": 0,
+          "bframes": false
+        }
+      ],
+      "sources": [
+        {
+          "type": "ws/video/raw",
+          "relurl": "vodmjpeg.raw",
+          "simul_tracks": 1
+        },
+        {
+          "type": "flash/7",
+          "relurl": "vodmjpeg.flv",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/video/webm",
+          "relurl": "vodmjpeg.webm",
+          "simul_tracks": 1
+        },
+        {
+          "type": "flash/11",
+          "relurl": "dynamic/vodmjpeg/manifest.f4m",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/text/vtt",
+          "relurl": "vodmjpeg.thumbvtt",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/image/jpeg",
+          "relurl": "vodmjpeg.mjpg",
+          "simul_tracks": 1
+        },
+        {
+          "type": "html5/image/jpeg",
+          "relurl": "vodmjpeg.jpg",
+          "simul_tracks": 1
+        }
+      ]
+    }
+  },
+  "note": "Captured from MistServer b6dfe876e with every buildable output enabled; connector capabilities keep only the keys format detection reads, config keeps only protocols."
+}
