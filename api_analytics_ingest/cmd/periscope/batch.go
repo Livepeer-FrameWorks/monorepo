@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"time"
 
 	"frameworks/api_analytics_ingest/internal/database/periscopeingestdb"
@@ -84,6 +85,7 @@ func (f *ingestBatchFlusher) BeginBatch(ctx context.Context) context.Context {
 				metrics.DuplicateRows.WithLabelValues(table).Add(float64(rows))
 			}
 		},
+		Fence: kafka.VerifyBatchOwnership,
 	})
 	batch := &ingestBatch{buffer: buffer}
 	ctx = periscopeingestdb.WithWriteBuffer(ctx, buffer)
@@ -92,7 +94,8 @@ func (f *ingestBatchFlusher) BeginBatch(ctx context.Context) context.Context {
 
 // FlushBatch inserts the batch's rows, retrying a transient ClickHouse failure
 // until it succeeds or ctx ends. It returns the records whose rows ClickHouse
-// rejected and the failure policy did not dead-letter.
+// rejected and the failure policy did not dead-letter, or ErrBatchFenced with
+// nothing inserted once the consumer lost the batch's partitions.
 func (f *ingestBatchFlusher) FlushBatch(ctx context.Context) ([]kafka.Message, error) {
 	batch := ingestBatchFrom(ctx)
 	if batch == nil {
@@ -103,6 +106,9 @@ func (f *ingestBatchFlusher) FlushBatch(ctx context.Context) ([]kafka.Message, e
 		err := batch.buffer.Flush(ctx)
 		if err == nil {
 			break
+		}
+		if errors.Is(err, kafka.ErrBatchFenced) {
+			return nil, err
 		}
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

@@ -16,6 +16,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
 func TestConsumerProcessRecordsBlocksPartitionOnFailure(t *testing.T) {
@@ -133,13 +134,17 @@ func (f *fakeConsumerPoller) AllowRebalance() {
 	f.rebalances++
 }
 
-// noSeek gives a fake poller the partition seek and pause calls, which its
-// tests do not exercise.
+// noSeek gives a fake poller the partition seek, pause and batch fence calls,
+// which its tests do not exercise; its fence always passes.
 type noSeek struct{}
 
 func (noSeek) SetOffsets(map[string]map[int32]kgo.EpochOffset)            {}
 func (noSeek) PauseFetchPartitions(map[string][]int32) map[string][]int32 { return nil }
 func (noSeek) ResumeFetchPartitions(map[string][]int32)                   {}
+func (noSeek) GroupMetadata() (string, int32)                             { return "", 0 }
+func (noSeek) CommitOffsetsSync(_ context.Context, _ map[string]map[int32]kgo.EpochOffset, onDone func(*kgo.Client, *kmsg.OffsetCommitRequest, *kmsg.OffsetCommitResponse, error)) {
+	onDone(nil, kmsg.NewPtrOffsetCommitRequest(), kmsg.NewPtrOffsetCommitResponse(), nil)
+}
 
 func TestConsumerStartAllowsRebalanceAndRecoversMembershipCommitError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

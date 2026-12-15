@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/sirupsen/logrus"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
 type batchKey struct{}
@@ -178,5 +180,105 @@ func TestConsumerStartStopsWithoutCommitWhenFlushFails(t *testing.T) {
 	}
 	if poller.rebalances == 0 {
 		t.Fatal("Start returned without allowing rebalance")
+	}
+}
+
+// fencePoller answers the batch fence: its group membership and the
+// coordinator's verdict on the fence commit.
+type fencePoller struct {
+	*fakeConsumerPoller
+	member     string
+	generation int32
+	commitCode int16
+	fenced     map[string]map[int32]kgo.EpochOffset
+}
+
+func (p *fencePoller) GroupMetadata() (string, int32) { return p.member, p.generation }
+
+func (p *fencePoller) CommitOffsetsSync(_ context.Context, offsets map[string]map[int32]kgo.EpochOffset, onDone func(*kgo.Client, *kmsg.OffsetCommitRequest, *kmsg.OffsetCommitResponse, error)) {
+	p.fenced = offsets
+	resp := kmsg.NewPtrOffsetCommitResponse()
+	for topic, partitions := range offsets {
+		rt := kmsg.NewOffsetCommitResponseTopic()
+		rt.Topic = topic
+		for partition := range partitions {
+			rp := kmsg.NewOffsetCommitResponseTopicPartition()
+			rp.Partition = partition
+			rp.ErrorCode = p.commitCode
+			rt.Partitions = append(rt.Partitions, rp)
+		}
+		resp.Topics = append(resp.Topics, rt)
+	}
+	onDone(nil, kmsg.NewPtrOffsetCommitRequest(), resp, nil)
+}
+
+// fencingFlusher asks the batch fence where a sink would insert.
+type fencingFlusher struct{ verdict error }
+
+func (f *fencingFlusher) BeginBatch(ctx context.Context) context.Context { return ctx }
+
+func (f *fencingFlusher) FlushBatch(ctx context.Context) ([]Message, error) {
+	f.verdict = VerifyBatchOwnership(ctx)
+	return nil, f.verdict
+}
+
+func fenceBatch() []*kgo.Record {
+	return []*kgo.Record{
+		{Topic: "events", Partition: 0, Offset: 7, LeaderEpoch: 2},
+		{Topic: "events", Partition: 0, Offset: 8, LeaderEpoch: 2},
+		{Topic: "events", Partition: 1, Offset: 3, LeaderEpoch: 2},
+	}
+}
+
+// The fence commits each partition's first batch offset under the member and
+// generation the batch was polled with, so it moves no partition past a
+// record still to handle and passes while the coordinator accepts it.
+func TestBatchFencePassesForTheMemberThatPolledTheBatch(t *testing.T) {
+	poller := &fencePoller{fakeConsumerPoller: &fakeConsumerPoller{}, member: "m-1", generation: 4}
+	flusher := &fencingFlusher{}
+	c := &Consumer{logger: logrus.New(), handlers: map[string]Handler{"events": func(context.Context, Message) error { return nil }}, flusher: flusher, poller: poller}
+	commit, failedAt, err := c.processBatchDetailed(context.Background(), fenceBatch())
+	if err != nil || flusher.verdict != nil || len(failedAt) != 0 {
+		t.Fatalf("fence of the polling member: err %v, verdict %v, failed %v", err, flusher.verdict, failedAt)
+	}
+	if got := poller.fenced["events"]; len(got) != 2 || got[0] != (kgo.EpochOffset{Epoch: 2, Offset: 7}) || got[1] != (kgo.EpochOffset{Epoch: 2, Offset: 3}) {
+		t.Fatalf("fence committed %v, want each partition's first batch offset", poller.fenced)
+	}
+	if len(commit) != 2 {
+		t.Fatalf("commit = %v, want the batch's last record of each partition", committedKeys(commit))
+	}
+}
+
+// A member the coordinator expired, or one whose group moved to another
+// generation, gets ErrBatchFenced; the consumer then commits nothing and
+// fetches every partition of the batch again from its first record.
+func TestBatchFenceDropsTheBatchOfAMemberThatLostItsPartitions(t *testing.T) {
+	for name, poller := range map[string]*fencePoller{
+		"expired member": {fakeConsumerPoller: &fakeConsumerPoller{}, member: "m-1", generation: 4, commitCode: kerr.UnknownMemberID.Code},
+		"old generation": {fakeConsumerPoller: &fakeConsumerPoller{}, member: "m-1", generation: 4, commitCode: kerr.IllegalGeneration.Code},
+	} {
+		t.Run(name, func(t *testing.T) {
+			flusher := &fencingFlusher{}
+			c := &Consumer{logger: logrus.New(), handlers: map[string]Handler{"events": func(context.Context, Message) error { return nil }}, flusher: flusher, poller: poller}
+			commit, failedAt, err := c.processBatchDetailed(context.Background(), fenceBatch())
+			if err != nil || !errors.Is(flusher.verdict, ErrBatchFenced) {
+				t.Fatalf("err %v, verdict %v, want ErrBatchFenced handled by the consumer", err, flusher.verdict)
+			}
+			if len(commit) != 0 || len(failedAt) != 2 || failedAt[topicPartition{"events", 0}] != 7 || failedAt[topicPartition{"events", 1}] != 3 {
+				t.Fatalf("commit %v, rewind %v: want no commit and every partition fetched again from its first batch record", committedKeys(commit), failedAt)
+			}
+		})
+	}
+
+	// A membership that changed since the poll is fenced without asking the
+	// coordinator.
+	poller := &fencePoller{fakeConsumerPoller: &fakeConsumerPoller{}, member: "m-1", generation: 4}
+	fence := newBatchFence(poller, fenceBatch())
+	poller.generation = 5
+	if err := fence.verify(context.Background()); !errors.Is(err, ErrBatchFenced) || poller.fenced != nil {
+		t.Fatalf("verify after a generation change = %v (commit %v), want ErrBatchFenced without a commit", err, poller.fenced)
+	}
+	if err := VerifyBatchOwnership(context.Background()); err != nil {
+		t.Fatalf("outside a poll batch VerifyBatchOwnership = %v, want nil", err)
 	}
 }

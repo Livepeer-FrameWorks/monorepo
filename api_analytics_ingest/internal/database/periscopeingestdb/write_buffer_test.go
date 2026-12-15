@@ -356,3 +356,50 @@ func TestWriteBufferDiscardOriginRestartsItsIngestIDs(t *testing.T) {
 		t.Fatal("the retried record's first row did not get the first ingest_id again")
 	}
 }
+
+// The fence runs once the duplicate lookups have read the table and before
+// any row is inserted: a writer that lost its records' partition while it
+// looked them up inserts nothing, and keeps the rows pending.
+func TestWriteBufferFenceRunsAfterTheLookupsAndBeforeTheInserts(t *testing.T) {
+	errFenced := errors.New("fenced")
+	conn := &fakeBufferConn{stored: map[uuid.UUID]bool{}}
+	var lookupsAtFence int
+	fenced := true
+	buffer := NewWriteBuffer(conn, WriteBufferOptions{Fence: func(context.Context) error {
+		lookupsAtFence = conn.queries
+		if len(conn.inserts) != 0 {
+			t.Fatal("the fence ran after an insert")
+		}
+		if fenced {
+			return errFenced
+		}
+		return nil
+	}})
+	ctx := WithWriteBuffer(context.Background(), buffer)
+	writeRows(t, ctx, insertIdentifiedRows, &recordOrigin{"rec-1"}, row(1))
+	writeRows(t, ctx, insertTestState, &recordOrigin{"rec-1"}, row(2))
+
+	if err := buffer.Flush(context.Background()); !errors.Is(err, errFenced) {
+		t.Fatalf("Flush error = %v, want the fence's", err)
+	}
+	if lookupsAtFence != 1 {
+		t.Fatalf("duplicate lookups before the fence = %d, want 1", lookupsAtFence)
+	}
+	if len(conn.inserts) != 0 || buffer.Pending() != 2 {
+		t.Fatalf("inserts = %+v, pending = %d: a fenced flush must insert nothing and keep its rows", conn.inserts, buffer.Pending())
+	}
+
+	fenced = false
+	if err := buffer.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(conn.inserts) != 2 || buffer.Pending() != 0 {
+		t.Fatalf("inserts = %+v, pending = %d after the fence passed", conn.inserts, buffer.Pending())
+	}
+
+	// A flush with nothing to insert asks no fence.
+	fenced = true
+	if err := buffer.Flush(context.Background()); err != nil {
+		t.Fatalf("empty Flush ran the fence: %v", err)
+	}
+}

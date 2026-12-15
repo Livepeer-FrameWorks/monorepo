@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -129,7 +130,7 @@ func (p consumerFailurePolicy) wrap(consumerName string, handler messageHandler,
 			ctx = periscopeingestdb.WithRowOrigin(ctx, origin)
 		}
 		err := handler(ctx, msg)
-		for attempt := 1; err != nil && isRetryableConsumerError(err); attempt++ {
+		for attempt := 1; err != nil && !errors.Is(err, kafka.ErrBatchFenced) && isRetryableConsumerError(err); attempt++ {
 			delay := retryableConsumerBackoff(attempt)
 			logger.WithError(err).WithFields(logging.Fields{
 				"topic":       msg.Topic,
@@ -176,6 +177,11 @@ func (p consumerFailurePolicy) wrap(consumerName string, handler messageHandler,
 		}
 		if err == nil {
 			return nil
+		}
+		// A fenced batch belongs to another member now; the record stays
+		// uncommitted for its partition's owner and is never dead-lettered.
+		if errors.Is(err, kafka.ErrBatchFenced) {
+			return err
 		}
 		return p.settle(consumerName, msg, err, useDLQ)
 	}

@@ -71,6 +71,14 @@ type WriteBufferOptions struct {
 	// OnDuplicate observes rows dropped because their table already holds,
 	// or this batch already carries, their ingest_id.
 	OnDuplicate func(table string, rows int)
+	// Fence, when set, runs after the duplicate lookups and before the first
+	// insert of every Flush that has rows to insert. Its error aborts the
+	// Flush with nothing inserted and the rows kept pending. The duplicate
+	// lookups and the inserts are separate statements, so they keep one
+	// record's rows single only while one writer handles that record; the
+	// fence is where a writer that lost the record's Kafka partition learns
+	// it.
+	Fence func(ctx context.Context) error
 }
 
 // RowFailure is a buffered row ClickHouse rejected permanently.
@@ -342,12 +350,13 @@ func (b *WriteBuffer) TakeFailures() []RowFailure {
 }
 
 // Flush drops rows whose ingest_id is already stored or repeated in the batch,
-// and rows whose event id another record stored or buffered, then inserts every pending statement in first-written order. A row
+// and rows whose event id another record stored or buffered, runs the Fence,
+// then inserts every pending statement in first-written order. A row
 // ClickHouse rejects permanently is recorded as a RowFailure and the rest of
-// its statement is still inserted. A transient failure returns the error;
-// statements already inserted are not resent. Cancelling ctx does not
-// interrupt a flush: a shutdown that stopped half-way would leave part of a
-// batch inserted for a redelivery cut differently.
+// its statement is still inserted. A transient failure or a Fence error
+// returns the error; statements already inserted are not resent. Cancelling
+// ctx does not interrupt a flush: a shutdown that stopped half-way would leave
+// part of a batch inserted for a redelivery cut differently.
 func (b *WriteBuffer) Flush(ctx context.Context) error {
 	ctx = context.WithoutCancel(ctx)
 	if err := b.dropStoredRows(ctx); err != nil {
@@ -355,6 +364,11 @@ func (b *WriteBuffer) Flush(ctx context.Context) error {
 	}
 	if err := b.dropStoredEvents(ctx); err != nil {
 		return err
+	}
+	if b.opts.Fence != nil && b.Pending() > 0 {
+		if err := b.opts.Fence(ctx); err != nil {
+			return err
+		}
 	}
 	b.restampArrivals()
 	for len(b.statements) > 0 {

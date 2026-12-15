@@ -15,6 +15,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
+	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
 // Message represents a generic Kafka message
@@ -40,6 +41,8 @@ type consumerPoller interface {
 	SetOffsets(offsets map[string]map[int32]kgo.EpochOffset)
 	PauseFetchPartitions(partitions map[string][]int32) map[string][]int32
 	ResumeFetchPartitions(partitions map[string][]int32)
+	GroupMetadata() (string, int32)
+	CommitOffsetsSync(ctx context.Context, offsets map[string]map[int32]kgo.EpochOffset, onDone func(*kgo.Client, *kmsg.OffsetCommitRequest, *kmsg.OffsetCommitResponse, error))
 }
 
 // Consumer implements a generic Kafka consumer that routes messages to handlers
@@ -130,9 +133,88 @@ type BatchFlusher interface {
 	BeginBatch(ctx context.Context) context.Context
 	// FlushBatch completes the batch begun with ctx. A returned record is
 	// treated as a failed handler call: its partition commits only the
-	// records before the earliest one. An error commits nothing and stops the
-	// consumer, so the batch is delivered again after a restart.
+	// records before the earliest one. An ErrBatchFenced error commits
+	// nothing and fetches the batch's partitions again from its first records;
+	// any other error commits nothing and stops the consumer, so the batch is
+	// delivered again after a restart.
 	FlushBatch(ctx context.Context) ([]Message, error)
+}
+
+// ErrBatchFenced reports that the consumer running a poll batch is no longer
+// the group member that fetched it: the coordinator expired its session or
+// the group moved to another generation, so the batch's partitions may
+// already belong to another member that handles the same records.
+var ErrBatchFenced = errors.New("kafka: poll batch fenced: the consumer no longer owns its partitions")
+
+type batchFenceKey struct{}
+
+// batchFence checks, with the group coordinator, that the member a poll batch
+// was fetched by still holds the group generation it was fetched in.
+type batchFence struct {
+	poller     consumerPoller
+	memberID   string
+	generation int32
+	// starts holds the offset of each partition's first record in the batch.
+	starts map[string]map[int32]kgo.EpochOffset
+}
+
+func newBatchFence(poller consumerPoller, records []*kgo.Record) *batchFence {
+	f := &batchFence{poller: poller, starts: make(map[string]map[int32]kgo.EpochOffset)}
+	f.memberID, f.generation = poller.GroupMetadata()
+	for _, r := range records {
+		partitions := f.starts[r.Topic]
+		if partitions == nil {
+			partitions = make(map[int32]kgo.EpochOffset)
+			f.starts[r.Topic] = partitions
+		}
+		if at, seen := partitions[r.Partition]; !seen || r.Offset < at.Offset {
+			partitions[r.Partition] = kgo.EpochOffset{Epoch: r.LeaderEpoch, Offset: r.Offset}
+		}
+	}
+	return f
+}
+
+// verify commits each partition's first batch offset under the member and
+// generation the batch was fetched with. Every record before those offsets
+// is already handled and flushed, so the commit moves no partition past a
+// record still to be handled; the coordinator refuses it once the member was
+// expired or the group rebalanced, which is the ownership check.
+func (f *batchFence) verify(ctx context.Context) error {
+	if member, generation := f.poller.GroupMetadata(); member != f.memberID || generation != f.generation {
+		return fmt.Errorf("%w: group member %q generation %d is now %q generation %d", ErrBatchFenced, f.memberID, f.generation, member, generation)
+	}
+	var commitErr error
+	f.poller.CommitOffsetsSync(ctx, f.starts, func(_ *kgo.Client, _ *kmsg.OffsetCommitRequest, resp *kmsg.OffsetCommitResponse, err error) {
+		if err != nil {
+			commitErr = err
+			return
+		}
+		for _, topic := range resp.Topics {
+			for _, partition := range topic.Partitions {
+				if err := kerr.ErrorForCode(partition.ErrorCode); err != nil {
+					commitErr = err
+					return
+				}
+			}
+		}
+	})
+	if commitErr != nil {
+		return fmt.Errorf("%w: %w", ErrBatchFenced, commitErr)
+	}
+	return nil
+}
+
+// VerifyBatchOwnership reports whether the consumer running the poll batch of
+// ctx is still the group member that fetched it, asking the group
+// coordinator. A BatchFlusher calls it right before the batch's deferred
+// writes become visible, after any duplicate check: a member the coordinator
+// expired gets ErrBatchFenced and must not write, because the partition's new
+// owner may be writing the same records. Outside a poll batch it returns nil.
+func VerifyBatchOwnership(ctx context.Context) error {
+	if f, ok := ctx.Value(batchFenceKey{}).(*batchFence); ok {
+		return f.verify(ctx)
+	}
+	return nil
 }
 
 // WithBatchFlusher runs every poll batch through f.
@@ -534,9 +616,16 @@ func (c *Consumer) processBatchDetailed(ctx context.Context, records []*kgo.Reco
 		commit, failedAt := c.handleRecords(ctx, records)
 		return commit, failedAt, nil
 	}
+	if poller := c.batchPoller(); poller != nil {
+		ctx = context.WithValue(ctx, batchFenceKey{}, newBatchFence(poller, records))
+	}
 	batchCtx := c.flusher.BeginBatch(ctx)
 	commit, failedAt := c.handleRecords(batchCtx, records)
 	failed, err := c.flusher.FlushBatch(batchCtx)
+	if errors.Is(err, ErrBatchFenced) {
+		c.logger.WithError(err).Warn("Poll batch fenced: another group member owns its partitions now; dropping it without committing")
+		return nil, batchStarts(records), nil
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -568,6 +657,30 @@ func (c *Consumer) processBatchDetailed(ctx context.Context, records []*kgo.Reco
 		}
 	}
 	return kept, failedAt, nil
+}
+
+// batchPoller is the poller Start polls with.
+func (c *Consumer) batchPoller() consumerPoller {
+	if c.poller != nil {
+		return c.poller
+	}
+	if c.client != nil {
+		return c.client
+	}
+	return nil
+}
+
+// batchStarts returns the offset of each partition's first record, the
+// offsets a dropped batch is fetched again from.
+func batchStarts(records []*kgo.Record) map[topicPartition]int64 {
+	starts := make(map[topicPartition]int64)
+	for _, r := range records {
+		tp := topicPartition{topic: r.Topic, partition: r.Partition}
+		if at, seen := starts[tp]; !seen || r.Offset < at {
+			starts[tp] = r.Offset
+		}
+	}
+	return starts
 }
 
 func (c *Consumer) processRecords(ctx context.Context, records []*kgo.Record) []*kgo.Record {
