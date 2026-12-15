@@ -260,6 +260,21 @@ Globally ordered range indexes can concentrate writes at the newest key range;
 measure leader load as queues grow and introduce explicit work partitions when
 needed rather than relying on hashing to preserve global ordering.
 
+Keyset cursors and other ordering bounds over several columns are written as
+scalars, never as a row-value comparison. On the pinned engine (2026.1), a row
+comparison such as `(created_at, id) > ($1, $2)` that becomes the lower bound of
+an index scan in index order on a colocated table returns no rows and reads no
+storage: `>` or `>=` on an ascending index or range key, `<` on a descending
+one, for index and index-only scans alike. Distributed tables, including those a
+colocated database opts out of colocation, answer it correctly, but placement
+changes with a relayout. The equivalent `created_at >= $1 AND (created_at > $1 OR
+id > $2)` (and its mirror for `<`) is answered correctly everywhere and keeps
+the same NULL handling and tie-break. `make verify-sql-row-comparisons`, part of
+`verify-go-lint` and `make lint`, rejects a row-value ordering comparison in the
+service `.sql` files and in Go SQL strings (ClickHouse code excepted), and the
+keyset page contracts of commodore, foghorn and purser walk their pages on the
+declared layout and on a database with every table colocated.
+
 Index replacement uses a new name in an `expand/*.notx.sql` migration, builds
 concurrently, and checks validity, readiness, target table and key columns in
 postdeploy. Contract drops the old index after the operator's observation window

@@ -64,16 +64,35 @@ func OpenSharedYugabyteBaseline(t testing.TB, prefix, database string) (*sql.DB,
 // that opens its own connections to the same database.
 func OpenSharedYugabyteBaselineWithDSN(t testing.TB, prefix, database string) (*sql.DB, string, bool) {
 	t.Helper()
+	return openSharedYugabyteBaseline(t, prefix, database, false)
+}
+
+// OpenSharedYugabyteColocatedBaseline is OpenSharedYugabyteBaseline for a colocated database in which every table of
+// the baseline is colocated: the rendered baseline without its colocation opt-outs. A table the layout declares
+// distributed can be moved into the parent tablet by a later layout, and a query whose answer depends on how the
+// engine scans a colocated table is proven on that table here.
+func OpenSharedYugabyteColocatedBaseline(t testing.TB, prefix, database string) (*sql.DB, bool) {
+	t.Helper()
+	db, _, ok := openSharedYugabyteBaseline(t, prefix, database, true)
+	return db, ok
+}
+
+func openSharedYugabyteBaseline(t testing.TB, prefix, database string, everyTableColocated bool) (*sql.DB, string, bool) {
+	t.Helper()
 	baseDSN := strings.TrimSpace(os.Getenv(SharedYugabyteDSNEnv))
 	if baseDSN == "" {
 		return nil, "", false
 	}
-	pool := sharedBaselinePool(database)
+	poolKey := database
+	if everyTableColocated {
+		poolKey += "/every-table-colocated"
+	}
+	pool := sharedBaselinePool(poolKey)
 	var entry *sharedBaselineDatabase
 	for entry == nil {
 		entry = pool.take()
 		if entry == nil {
-			entry = createSharedBaselineDatabase(t, baseDSN, prefix, database)
+			entry = createSharedBaselineDatabase(t, baseDSN, prefix, database, everyTableColocated)
 			break
 		}
 		if err := entry.reset(baseDSN); err != nil {
@@ -214,9 +233,19 @@ func renderedBaseline(t testing.TB, database string) (string, bool) {
 	}
 }
 
-func createSharedBaselineDatabase(t testing.TB, baseDSN, prefix, database string) *sharedBaselineDatabase {
+// colocationOptOut is the clause the layout rewrite appends to every CREATE TABLE of a distributed table
+// (cli/pkg/provisioner RewriteDDLForLayout).
+const colocationOptOut = " WITH (COLOCATION = false)"
+
+func createSharedBaselineDatabase(t testing.TB, baseDSN, prefix, database string, everyTableColocated bool) *sharedBaselineDatabase {
 	t.Helper()
 	baseline, colocated := renderedBaseline(t, database)
+	if everyTableColocated {
+		if !colocated {
+			t.Fatalf("the %s baseline is not rendered for a colocated database; its tables cannot all be colocated", database)
+		}
+		baseline = strings.ReplaceAll(baseline, colocationOptOut, "")
+	}
 	parsed, err := url.Parse(baseDSN)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		t.Fatalf("parse %s: %v", SharedYugabyteDSNEnv, err)

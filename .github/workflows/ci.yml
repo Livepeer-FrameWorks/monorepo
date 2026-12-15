@@ -61,6 +61,8 @@ jobs:
               - 'scripts/run-go-contract-test.sh'
               - 'scripts/check-go-format.sh'
               - 'scripts/verify-db-transactions.sh'
+              - 'scripts/check-sql-row-comparisons.py'
+              - 'scripts/test-check-sql-row-comparisons.sh'
               - 'scripts/edge-dev-dist.sh'
               - 'scripts/resolve-mist-release.sh'
               - 'scripts/test-network-prober-install.sh'

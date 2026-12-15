@@ -438,6 +438,7 @@ verify-go-lint:
 	$(MAKE) --no-print-directory test-lint-build-tags
 	$(MAKE) --no-print-directory test-go-test-scripts
 	$(MAKE) --no-print-directory verify-db-transactions
+	$(MAKE) --no-print-directory verify-sql-row-comparisons
 	$(MAKE) --no-print-directory fmt-check
 	$(MAKE) --no-print-directory lint-go
 
@@ -1320,6 +1321,7 @@ lint: test-lint-build-tags
 	$(MAKE) fmt-check || failed=1; \
 	$(MAKE) lint-go || failed=1; \
 	$(MAKE) verify-db-transactions || failed=1; \
+	$(MAKE) verify-sql-row-comparisons || failed=1; \
 	$(MAKE) lint-frontend || failed=1; \
 	if [ $$failed -eq 1 ]; then exit 1; fi
 
@@ -1342,6 +1344,13 @@ test-go-test-scripts:
 .PHONY: verify-db-transactions
 verify-db-transactions:
 	@$(CURDIR)/scripts/verify-db-transactions.sh
+
+# No row-value ordering comparison in PostgreSQL/Yugabyte SQL: on a colocated
+# Yugabyte database one that is an index scan's lower bound returns no rows.
+.PHONY: verify-sql-row-comparisons
+verify-sql-row-comparisons:
+	@bash scripts/test-check-sql-row-comparisons.sh
+	@python3 scripts/check-sql-row-comparisons.py
 
 # Baseline mode: reports only violations newer than .golangci-baseline (matches CI go-lint).
 lint-go:
@@ -1564,7 +1573,10 @@ FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := TestKeyScopedOrderingAllocators_RealYuga
 FOGHORN_QUERY_CATALOG_REALPG_TESTS := $(FOGHORN_QUERY_CATALOG_REALPG_TESTS)|TestPlacementAuthorityPairTenantAndVersionFences_RealPG|TestControlReplicaCapabilityLedger_RealPG|TestPlacementMembershipSnapshotStore_RealPG|TestDVRDiagnosis_RealPG|TestRecordingSource_RealPG|TestFreshRelayOriginNodeExcludesRequester_RealPG|TestAdoptRemoteArtifactTakesOriginsCurrentFormat_RealPG
 FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)|TestPlacementAuthorityPairTenantAndVersionFences_RealYugabyte|TestControlReplicaCapabilityLedger_RealYugabyte|TestMediaAuthorityLookupIndexes_RealYugabyte
 FOGHORN_QUERY_CATALOG_REALPG_TESTS := $(FOGHORN_QUERY_CATALOG_REALPG_TESTS)|TestPublisherRecoverySelectionSkipsActiveSessions_RealPG|TestPublisherLookupPlansBounded_RealPG
+FOGHORN_KEYSET_PAGE_TESTS := TestUnattributedStoragePairsWalkEveryPair|TestSavedDVRChapterPagesWalkBothWays|TestHeldMediaAuthorityPagesWalkEveryAuthority
+FOGHORN_QUERY_CATALOG_REALPG_TESTS := $(FOGHORN_QUERY_CATALOG_REALPG_TESTS)|$(subst |,_RealPG|,$(FOGHORN_KEYSET_PAGE_TESTS))_RealPG
 FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)|TestPublisherRecoverySelectionSkipsActiveSessions_RealYugabyte|TestPublisherLookupPlansBounded_RealYugabyte|TestMediaIndexPlansBounded_RealYugabyte
+FOGHORN_QUERY_CATALOG_REALYB_TESTS_B := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)|$(subst |,_RealYugabyte|,$(FOGHORN_KEYSET_PAGE_TESTS))_RealYugabyte
 FOGHORN_QUERY_CATALOG_REALYB_TESTS := $(FOGHORN_QUERY_CATALOG_REALYB_TESTS_A)|$(FOGHORN_QUERY_CATALOG_REALYB_TESTS_B)
 COMMODORE_QUERY_CATALOG_REALYB_TESTS := TestGeneratedQueryCatalogPrepares_RealYugabyte|TestArtifactCreationCommandAckLease_RealYugabyte|TestServiceEventOutboxPrunesDelivered_RealYugabyte
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestAuthSessionsSchema_RealPG|TestAuthSessionCapCandidateReadsStayBounded_RealPG
@@ -1576,6 +1588,9 @@ COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestTenantStreamSupportPageStaysOnOneTenant_RealPG
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestTenantInventoryStaysOnOneTenant_RealPG
 COMMODORE_QUERY_CATALOG_REALYB_TESTS := $(COMMODORE_QUERY_CATALOG_REALYB_TESTS)|TestStreamFinalizationCascadeBounded_RealYugabyte
+COMMODORE_KEYSET_PAGE_TESTS := TestSessionRetentionSweepsWalkEveryKey|TestAPITokenPagesWalkBothWays|TestStreamPagesWalkBothWays|TestPlacementActivationBacklogWalksEveryChange
+COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|$(subst |,_RealPG|,$(COMMODORE_KEYSET_PAGE_TESTS))_RealPG
+COMMODORE_QUERY_CATALOG_REALYB_TESTS := $(COMMODORE_QUERY_CATALOG_REALYB_TESTS)|$(subst |,_RealYugabyte|,$(COMMODORE_KEYSET_PAGE_TESTS))_RealYugabyte
 COMMODORE_PLACEMENT_REALYB_TESTS_A := TestMediaPlacementRepository_RealYugabyte|TestMediaPlacementManagement_RealYugabyte|TestMediaPlacementPreview_RealYugabyte
 COMMODORE_PLACEMENT_REALYB_TESTS_B := TestMediaPlacementObjectPolicy_RealYugabyte|TestMediaPlacementObjectPolicyRetainedDefault_RealYugabyte|TestMediaPlacementDeliveryClaims_RealYugabyte|TestMediaPlacementDeadlineDelivery_RealYugabyte
 COMMODORE_MEDIA_AUTHORITY_REALPG_TESTS := TestMediaAuthorityDVRChapterPolicyRefresh_RealPG|TestMediaAuthorityObligationQueue_RealPG|TestMediaAuthorityPublishesOnlyOnChange_RealPG|TestMediaAuthorityFollowsUse_RealPG|TestMediaAuthorityInUseDecision_RealPG|TestMediaAuthorityReconcileReissuesOncePerCompilerChange_RealPG|TestMediaAuthorityDeliveryQueue_RealPG|TestMediaAuthorityConvergenceInvariants_RealPG|TestMediaAuthorityRetention_RealPG
@@ -1612,7 +1627,7 @@ PURSER_LIVEPEER_FUNDING_REALYB_TESTS := TestLivepeerFundingSignerLostLock_RealYu
 PURSER_RESERVATION_REALYB_TESTS := TestProviderReservation_RealYugabyte
 PURSER_TOPUP_FENCE_HANDLERS_REALYB_TESTS := TestOldPurserStatementsAreRefusedByTopupFence_RealYugabyte
 PURSER_WEBHOOK_RECOVERY_REALYB_TESTS := TestProviderWebhookRecovery_RealYugabyte
-PURSER_QUERY_CATALOG_REALYB_TESTS := TestGeneratedQueryCatalogPrepares_RealYugabyte|TestVerificationReminderPageWalksTheSignUpWindow_RealYugabyte|TestSettlementValuationQueueHasBoundedWork_RealYugabyte|TestBillingEventOutboxPrunesDelivered_RealYugabyte|TestProviderWebhookPreRenewalClaimsHonoured_RealYugabyte
+PURSER_QUERY_CATALOG_REALYB_TESTS := TestGeneratedQueryCatalogPrepares_RealYugabyte|TestVerificationReminderPageWalksTheSignUpWindow_RealYugabyte|TestMarketplaceClusterPricingPagesWalkBothWays_RealYugabyte|TestSettlementValuationQueueHasBoundedWork_RealYugabyte|TestBillingEventOutboxPrunesDelivered_RealYugabyte|TestProviderWebhookPreRenewalClaimsHonoured_RealYugabyte
 PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS := TestProviderSettlementIdentityBackfill_RealYugabyte
 # The internal/grpc test of the postgres/purser-eur-ledger run, which covers three packages.
 PURSER_EUR_LEDGER_GRPC_REALPG_TESTS := TestPresentmentCurrencyDerivationAndLock_RealPG
@@ -1807,7 +1822,7 @@ MC_clickhouse/periscope-metering-chain = api_analytics_query -tags schema_verify
 MC_clickhouse/periscope-runtime-totals = api_analytics_query -tags schema_verify -run '^($(PERISCOPE_RUNTIME_TOTALS_REALCH_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
 MC_postgres/purser-handlers = api_billing -tags schema_verify -run '^($(PURSER_HANDLERS_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 MC_postgres/purser-grpc = api_billing -tags schema_verify -run '$(PURSER_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-MC_postgres/purser-query-catalog = api_billing -tags schema_verify -run 'TestFinancialAuditReviewOccurrenceWindow_RealPG|TestVerificationReminderPageWalksTheSignUpWindow_RealPG|TestSettlementValuationQueueHasBoundedWork_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestBillingEventOutboxPrunesDelivered_RealPG|TestFinancialAuditRetainsUndatedEvidence_RealPG|TestFinancialAuditSeeksBoundedUUIDPage_RealPG|TestFinancialAuditPaymentsHaveBoundedWork_RealPG' -count=1 -timeout 600s ./internal/database/purserdb/
+MC_postgres/purser-query-catalog = api_billing -tags schema_verify -run 'TestFinancialAuditReviewOccurrenceWindow_RealPG|TestVerificationReminderPageWalksTheSignUpWindow_RealPG|TestMarketplaceClusterPricingPagesWalkBothWays_RealPG|TestSettlementValuationQueueHasBoundedWork_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestBillingEventOutboxPrunesDelivered_RealPG|TestFinancialAuditRetainsUndatedEvidence_RealPG|TestFinancialAuditSeeksBoundedUUIDPage_RealPG|TestFinancialAuditPaymentsHaveBoundedWork_RealPG' -count=1 -timeout 600s ./internal/database/purserdb/
 MC_postgres/purser-eur-ledger = api_billing -tags schema_verify -run 'TestFXLookupReferenceAge_RealPG|TestFXSyncerFeedSelectionAndAgeGauge_RealPG|TestEURLedgerConversionDataMigration_RealPG|TestNativeSettlementExpandDoesNotRewriteLegacyEvidence_RealPG|TestProviderSettlementIdentityBackfill_RealPG|TestPaymentTenantBackfillIsBoundedAndRequiredBeforeValidation_RealPG|TestMoneyFXAndSettlementConstraints_RealPG|$(PURSER_EUR_LEDGER_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/fx/ ./internal/datamigrations/ ./internal/grpc/
 MC_postgres/purser-data-migration-dry-runs = api_billing -tags schema_verify -run '^TestEveryPurserDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
 MC_postgres/purser-presentment-grpc = api_billing -tags schema_verify -run '$(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
@@ -2129,7 +2144,7 @@ verify-schema-postgres: verify-foghorn-test-selection test-purser-free-fallback 
 	@FRAMEWORKS_SCHEMA_VERIFY_FROM_TAG='$(SCHEMA_VERIFY_FROM_TAG)' $(CONTRACT_GO_TEST) cli postgres/schema -tags schema_verify -run '$(SCHEMA_VERIFY_COMMON_TESTS)|$(SCHEMA_VERIFY_POSTGRES_TESTS)' -count=1 -timeout 1200s ./pkg/provisioner/
 	@cd api_billing && go test -tags schema_verify -run '^($(PURSER_HANDLERS_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/handlers/
 	@cd api_billing && go test -tags schema_verify -run '$(PURSER_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
-	@cd api_billing && go test -tags schema_verify -run 'TestFinancialAuditReviewOccurrenceWindow_RealPG|TestVerificationReminderPageWalksTheSignUpWindow_RealPG|TestSettlementValuationQueueHasBoundedWork_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestBillingEventOutboxPrunesDelivered_RealPG|TestFinancialAuditRetainsUndatedEvidence_RealPG|TestFinancialAuditSeeksBoundedUUIDPage_RealPG|TestFinancialAuditPaymentsHaveBoundedWork_RealPG' -count=1 -timeout 600s ./internal/database/purserdb/
+	@cd api_billing && go test -tags schema_verify -run 'TestFinancialAuditReviewOccurrenceWindow_RealPG|TestVerificationReminderPageWalksTheSignUpWindow_RealPG|TestMarketplaceClusterPricingPagesWalkBothWays_RealPG|TestSettlementValuationQueueHasBoundedWork_RealPG|TestGeneratedQueryCatalogPrepares_RealPG|TestBillingEventOutboxPrunesDelivered_RealPG|TestFinancialAuditRetainsUndatedEvidence_RealPG|TestFinancialAuditSeeksBoundedUUIDPage_RealPG|TestFinancialAuditPaymentsHaveBoundedWork_RealPG' -count=1 -timeout 600s ./internal/database/purserdb/
 	@cd api_billing && go test -tags schema_verify -run '$(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@cd api_billing && go test -tags schema_verify -run '$(PURSER_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@cd api_billing && go test -tags schema_verify -run '$(PURSER_HANDLERS_DOMAIN_EVENTS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/handlers/
