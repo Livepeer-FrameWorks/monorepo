@@ -42,8 +42,8 @@ func TestViewerUserAgentAsGiven(t *testing.T) {
 	}
 }
 
-// A build that reports the User-Agent on USER_NEW line 10 yields it; the
-// current nine-line payload yields none, not an empty observed value.
+// A build that reports the User-Agent on USER_NEW line 10 yields it; a
+// nine-line payload yields none, not an empty observed value.
 func TestUserNewUserAgentLine(t *testing.T) {
 	logger := logging.NewLogger()
 	nineLines := "live+s\n203.0.113.9\n\nHLS\n/hls/s/index.m3u8\nsess\nfalse\nhttps://o.example\nhttps://o.example/p\n"
@@ -62,4 +62,64 @@ func TestUserNewUserAgentLine(t *testing.T) {
 	if ua := trigger.GetViewerConnect().UserAgent; ua == nil || *ua != "VLC/3.0.20 LibVLC/3.0.20" {
 		t.Fatalf("ten-line payload user agent = %v", ua)
 	}
+}
+
+// These payloads are byte for byte what MistServer's Comms::userNewPayload
+// writes, as asserted in mistserver test/user_new_origin_unit.cpp, and what
+// builds before the User-Agent line wrote for the same request.
+func TestUserNewPayloadsOfMistBuilds(t *testing.T) {
+	logger := logging.NewLogger()
+	cases := []struct {
+		name, payload          string
+		origin, referer, agent *string
+	}{
+		{
+			name:    "with user agent",
+			payload: "live+s\n203.0.113.9\ntok\nHLS\nhttp://edge/x\nsess\nfalse\nhttps://embed.example\nhttps://embed.example/watch\nMozilla/5.0 (X11; Linux x86_64) Firefox/133.0\n",
+			origin:  ptr("https://embed.example"), referer: ptr("https://embed.example/watch"),
+			agent: ptr("Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0"),
+		},
+		{
+			name:    "request without headers",
+			payload: "live+s\nh\n\nRTMP\nu\nsess\ntrue\n\n\n\n",
+			origin:  ptr(""), referer: ptr(""), agent: ptr(""),
+		},
+		{
+			name:    "line breaks dropped from the user agent",
+			payload: "live+s\nh\n\nHLS\nu\nsess\nfalse\n\n\nagentX-Injected: 1\n",
+			origin:  ptr(""), referer: ptr(""), agent: ptr("agentX-Injected: 1"),
+		},
+		{
+			name:    "build before the user agent line",
+			payload: "live+s\n203.0.113.9\ntok\nHLS\nhttp://edge/x\nsess\nfalse\nhttps://embed.example\nhttps://embed.example/watch\n",
+			origin:  ptr("https://embed.example"), referer: ptr("https://embed.example/watch"),
+		},
+	}
+	for _, tc := range cases {
+		trigger, err := ParseTriggerToProtobuf(TriggerUserNew, []byte(tc.payload), "node", logger)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		v := trigger.GetViewerConnect()
+		if v.GetStreamName() != "live+s" || v.GetSessionId() != "sess" {
+			t.Fatalf("%s: fields shifted: %+v", tc.name, v)
+		}
+		for _, field := range []struct {
+			what      string
+			got, want *string
+		}{{"origin", v.Origin, tc.origin}, {"referer", v.Referer, tc.referer}, {"user agent", v.UserAgent, tc.agent}} {
+			if (field.got == nil) != (field.want == nil) || (field.got != nil && *field.got != *field.want) {
+				t.Fatalf("%s: %s = %v, want %v", tc.name, field.what, deref(field.got), deref(field.want))
+			}
+		}
+	}
+}
+
+func ptr(s string) *string { return &s }
+
+func deref(s *string) string {
+	if s == nil {
+		return "<absent>"
+	}
+	return *s
 }
