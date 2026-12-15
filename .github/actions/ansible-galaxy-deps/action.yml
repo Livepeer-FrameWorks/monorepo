@@ -1,0 +1,36 @@
+name: Install the Ansible collections and roles of ansible/requirements.yml
+description: >-
+  Restores ansible/.cache/collections and ansible/.cache/roles from the cache of the requirements file's hash, and
+  installs them from Galaxy only when that cache is missing. Every requirement is pinned, so one install serves every
+  job of that file: the ansible-lint job stores it and the molecule jobs that wait on it restore it, instead of each
+  resolving every collection against galaxy.ansible.com at the same moment. Galaxy answers some of those requests
+  with a body ansible-galaxy cannot read (KeyError 'results'), so a cache miss retries the install.
+
+runs:
+  using: composite
+  steps:
+    - id: cache
+      uses: actions/cache@v6
+      with:
+        path: |
+          ansible/.cache/collections
+          ansible/.cache/roles
+        key: ansible-galaxy-${{ runner.os }}-${{ hashFiles('ansible/requirements.yml') }}
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ansible
+      run: |
+        set -uo pipefail
+        mkdir -p .cache/collections .cache/roles
+        for attempt in 1 2 3; do
+          if ansible-galaxy collection install -r requirements.yml -p .cache/collections &&
+            ansible-galaxy role install -r requirements.yml --roles-path .cache/roles; then
+            exit 0
+          fi
+          echo "::warning::ansible-galaxy install attempt ${attempt} failed"
+          if [[ ${attempt} -lt 3 ]]; then
+            sleep $((attempt * 30))
+          fi
+        done
+        exit 1

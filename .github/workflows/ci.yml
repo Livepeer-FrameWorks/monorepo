@@ -664,6 +664,7 @@ jobs:
               - 'pkg/ingestsession/**'
             ansible:
               - '.github/workflows/ci.yml'
+              - '.github/actions/ansible-galaxy-deps/**'
               - 'ansible/**'
               - 'cli/pkg/ansiblerun/**'
               - 'cli/pkg/provisioner/role_provisioner.go'
@@ -1308,11 +1309,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r ansible/requirements-ci-lint.txt
       - name: Install collections + roles
-        working-directory: ansible
-        run: |
-          mkdir -p .cache/collections .cache/roles
-          ansible-galaxy collection install -r requirements.yml -p .cache/collections
-          ansible-galaxy role install -r requirements.yml --roles-path .cache/roles
+        uses: ./.github/actions/ansible-galaxy-deps
       - name: ansible-lint (production profile)
         working-directory: ansible
         run: ansible-lint --profile=production collections/ansible_collections/frameworks/infra
@@ -1360,11 +1357,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r ansible/requirements-ci-molecule.txt
       - name: Install collections + roles
-        working-directory: ansible
-        run: |
-          mkdir -p .cache/collections .cache/roles
-          ansible-galaxy collection install -r requirements.yml -p .cache/collections
-          ansible-galaxy role install -r requirements.yml --roles-path .cache/roles
+        uses: ./.github/actions/ansible-galaxy-deps
       - uses: ./.github/actions/setup-go
         with:
           cache-key: molecule
@@ -1414,11 +1407,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r ansible/requirements-ci-molecule.txt
       - name: Install collections + roles
-        working-directory: ansible
-        run: |
-          mkdir -p .cache/collections .cache/roles
-          ansible-galaxy collection install -r requirements.yml -p .cache/collections
-          ansible-galaxy role install -r requirements.yml --roles-path .cache/roles
+        uses: ./.github/actions/ansible-galaxy-deps
       - name: Run molecule default scenario
         working-directory: ansible/collections/ansible_collections/frameworks/infra/roles/node_tuning
         env:
