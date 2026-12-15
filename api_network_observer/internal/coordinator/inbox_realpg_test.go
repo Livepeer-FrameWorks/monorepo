@@ -281,7 +281,7 @@ func verifyEvidencePrune(t *testing.T, db *sql.DB) {
 	}
 	for _, id := range []string{tenant, other} {
 		exec(`INSERT INTO network_observer.ingest_receipts(tenant_id,id,digest,received_at)
-		 SELECT $1,md5($1::text||g::text)::uuid,'legacy',now()-interval '40 days' FROM generate_series(1,2105) g`, id)
+		 SELECT $1::uuid,md5($1::text||g::text)::uuid,'legacy',now()-interval '40 days' FROM generate_series(1,2105) g`, id)
 	}
 	receipt := func(age string) string {
 		id := uuid.NewString()
