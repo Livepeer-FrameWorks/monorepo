@@ -70,13 +70,16 @@ func ClientTLS(cfg ClientTLSConfig, logger logging.Logger) (grpc.DialOption, err
 }
 
 func ClientTransportCredentials(cfg ClientTLSConfig, logger logging.Logger) (credentials.TransportCredentials, error) {
-	tlsConfig, insecureAllowed, err := buildClientTLSConfig(cfg)
+	tlsConfig, reloader, insecureAllowed, err := buildClientTLS(cfg)
 	if err != nil {
 		return nil, err
 	}
 	if insecureAllowed {
 		logInsecureAllowed(logger, "gRPC client")
 		return insecure.NewCredentials(), nil
+	}
+	if reloader != nil {
+		return newRotatingClientCredentials(tlsConfig, reloader), nil
 	}
 	return credentials.NewTLS(tlsConfig), nil
 }
@@ -215,6 +218,14 @@ func statServerTLSFiles(certFile, keyFile string) (fileStamp, fileStamp, error) 
 }
 
 func buildClientTLSConfig(cfg ClientTLSConfig) (*tls.Config, bool, error) {
+	tlsConfig, _, insecureAllowed, err := buildClientTLS(cfg)
+	return tlsConfig, insecureAllowed, err
+}
+
+// buildClientTLS also returns the reloader of the client leaf, when one is
+// configured, so gRPC credentials can retire connections that presented a
+// replaced leaf.
+func buildClientTLS(cfg ClientTLSConfig) (*tls.Config, *serverCertificateReloader, bool, error) {
 	cfg.CACertFile = strings.TrimSpace(cfg.CACertFile)
 	cfg.CACertPEM = strings.TrimSpace(cfg.CACertPEM)
 	cfg.ServerName = strings.TrimSpace(cfg.ServerName)
@@ -222,14 +233,14 @@ func buildClientTLSConfig(cfg ClientTLSConfig) (*tls.Config, bool, error) {
 	cfg.CertFile = strings.TrimSpace(cfg.CertFile)
 	cfg.KeyFile = strings.TrimSpace(cfg.KeyFile)
 	if cfg.AllowInsecure && config.IsProduction() {
-		return nil, false, fmt.Errorf("client TLS cannot use AllowInsecure in production")
+		return nil, nil, false, fmt.Errorf("client TLS cannot use AllowInsecure in production")
 	}
 	if (cfg.CertFile == "") != (cfg.KeyFile == "") {
-		return nil, false, fmt.Errorf("client TLS CertFile and KeyFile are required together")
+		return nil, nil, false, fmt.Errorf("client TLS CertFile and KeyFile are required together")
 	}
 
 	if cfg.AllowInsecure && cfg.CACertFile == "" && cfg.CACertPEM == "" && cfg.ServerName == "" {
-		return nil, true, nil
+		return nil, nil, true, nil
 	}
 
 	var (
@@ -239,7 +250,7 @@ func buildClientTLSConfig(cfg ClientTLSConfig) (*tls.Config, bool, error) {
 	if cfg.CACertFile != "" || cfg.CACertPEM != "" {
 		rootCAs, err = x509.SystemCertPool()
 		if err != nil {
-			return nil, false, fmt.Errorf("load system cert pool: %w", err)
+			return nil, nil, false, fmt.Errorf("load system cert pool: %w", err)
 		}
 		if rootCAs == nil {
 			rootCAs = x509.NewCertPool()
@@ -248,27 +259,27 @@ func buildClientTLSConfig(cfg ClientTLSConfig) (*tls.Config, bool, error) {
 	if cfg.CACertFile != "" {
 		pem, readErr := os.ReadFile(cfg.CACertFile)
 		if readErr != nil {
-			return nil, false, fmt.Errorf("read CA cert %q: %w", cfg.CACertFile, readErr)
+			return nil, nil, false, fmt.Errorf("read CA cert %q: %w", cfg.CACertFile, readErr)
 		}
 		if !rootCAs.AppendCertsFromPEM(pem) {
-			return nil, false, fmt.Errorf("append CA cert %q: invalid PEM", cfg.CACertFile)
+			return nil, nil, false, fmt.Errorf("append CA cert %q: invalid PEM", cfg.CACertFile)
 		}
 	}
 	if cfg.CACertPEM != "" {
 		if !rootCAs.AppendCertsFromPEM([]byte(cfg.CACertPEM)) {
-			return nil, false, fmt.Errorf("append inline CA cert: invalid PEM")
+			return nil, nil, false, fmt.Errorf("append inline CA cert: invalid PEM")
 		}
 	}
 	if rootCAs != nil && cfg.ServerName == "" {
 		cfg.ServerName = cfg.DefaultServerName
 	}
 	if rootCAs != nil && cfg.ServerName == "" {
-		return nil, false, fmt.Errorf("client TLS with custom CA requires ServerName or DefaultServerName")
+		return nil, nil, false, fmt.Errorf("client TLS with custom CA requires ServerName or DefaultServerName")
 	}
 	if rootCAs == nil {
 		rootCAs, err = x509.SystemCertPool()
 		if err != nil {
-			return nil, false, fmt.Errorf("load system cert pool: %w", err)
+			return nil, nil, false, fmt.Errorf("load system cert pool: %w", err)
 		}
 		if rootCAs == nil {
 			rootCAs = x509.NewCertPool()
@@ -280,11 +291,12 @@ func buildClientTLSConfig(cfg ClientTLSConfig) (*tls.Config, bool, error) {
 		RootCAs:    rootCAs,
 		ServerName: cfg.ServerName,
 	}
+	var reloader *serverCertificateReloader
 	if cfg.CertFile != "" {
-		reloader := &serverCertificateReloader{certFile: cfg.CertFile, keyFile: cfg.KeyFile}
+		reloader = &serverCertificateReloader{certFile: cfg.CertFile, keyFile: cfg.KeyFile}
 		tlsConfig.GetClientCertificate = reloader.getClientCertificate
 	}
-	return tlsConfig, false, nil
+	return tlsConfig, reloader, false, nil
 }
 
 func logInsecureAllowed(logger logging.Logger, component string) {

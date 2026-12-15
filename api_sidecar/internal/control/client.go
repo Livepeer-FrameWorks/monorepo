@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -2119,31 +2117,16 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 		grpcutil.AddrIsFQDN(addr)
 	var creds credentials.TransportCredentials
 	if useTLS {
-		if cfg.GRPCTLSCertPath != "" && cfg.GRPCTLSKeyPath != "" {
-			cert, err := tls.LoadX509KeyPair(cfg.GRPCTLSCertPath, cfg.GRPCTLSKeyPath)
-			if err != nil {
-				return fmt.Errorf("failed to load TLS certificates: %w", err)
-			}
-			rootCAs, err := loadSidecarRootCAs(cfg.GRPCTLSCAPath)
-			if err != nil {
-				return err
-			}
-			creds = credentials.NewTLS(&tls.Config{
-				MinVersion:   tls.VersionTLS12,
-				RootCAs:      rootCAs,
-				Certificates: []tls.Certificate{cert},
-				ServerName:   foghornControlServerName(addr, cfg.GRPCTLSServerName),
-			})
-		} else {
-			var err error
-			creds, err = grpcutil.ClientTransportCredentials(grpcutil.ClientTLSConfig{
-				CACertFile:        cfg.GRPCTLSCAPath,
-				ServerName:        foghornControlServerName(addr, cfg.GRPCTLSServerName),
-				DefaultServerName: foghornInternalServerName,
-			}, logger)
-			if err != nil {
-				return err
-			}
+		var err error
+		creds, err = grpcutil.ClientTransportCredentials(grpcutil.ClientTLSConfig{
+			CACertFile:        cfg.GRPCTLSCAPath,
+			ServerName:        foghornControlServerName(addr, cfg.GRPCTLSServerName),
+			DefaultServerName: foghornInternalServerName,
+			CertFile:          cfg.GRPCTLSCertPath,
+			KeyFile:           cfg.GRPCTLSKeyPath,
+		}, logger)
+		if err != nil {
+			return err
 		}
 		logger.WithFields(endpointFields).Info("Connecting to Foghorn with TLS")
 	} else {
@@ -2728,36 +2711,6 @@ func prepareAndRegisterControlConnection(stream ipcpb.HelmsmanControl_ConnectCli
 		return nil, err
 	}
 	return connection, nil
-}
-
-func loadSidecarRootCAs(caPath string) (*x509.CertPool, error) {
-	if strings.TrimSpace(caPath) == "" {
-		pool, err := x509.SystemCertPool()
-		if err != nil {
-			return nil, fmt.Errorf("load system cert pool: %w", err)
-		}
-		if pool == nil {
-			pool = x509.NewCertPool()
-		}
-		return pool, nil
-	}
-
-	pool, err := x509.SystemCertPool()
-	if err != nil {
-		return nil, fmt.Errorf("load system cert pool: %w", err)
-	}
-	if pool == nil {
-		pool = x509.NewCertPool()
-	}
-
-	pemBytes, err := os.ReadFile(caPath)
-	if err != nil {
-		return nil, fmt.Errorf("read sidecar CA cert %q: %w", caPath, err)
-	}
-	if !pool.AppendCertsFromPEM(pemBytes) {
-		return nil, fmt.Errorf("append sidecar CA cert %q: invalid PEM", caPath)
-	}
-	return pool, nil
 }
 
 func foghornControlServerName(addr, override string) string {
