@@ -26,6 +26,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 )
 
@@ -447,6 +448,24 @@ func isResolveConnector(connector string) bool {
 	return connector == ResolveConnector || connector == ResolveHTTPConnector
 }
 
+// ResolveViewerTrigger returns the synthetic viewer a resolve request is
+// evaluated as by playback policy: its viewer IP, token, Origin, Referer and
+// User-Agent under connector.
+func ResolveViewerTrigger(req *sharedpb.ViewerEndpointRequest, internalName, connector string) *ipcpb.ViewerConnectTrigger {
+	viewer := &ipcpb.ViewerConnectTrigger{
+		StreamName: internalName, SessionId: "resolve:" + req.GetContentId(), Host: req.GetViewerIp(),
+		RequestUrl: "viewer://" + req.GetContentId(), ViewerToken: req.GetViewerToken(), Connector: connector,
+	}
+	viewer.Origin, viewer.Referer = ResolveViewerHeaders(req.GetViewerOrigin(), req.GetViewerReferer())
+	// A caller that did not receive the viewer's own request reports no
+	// User-Agent, and the viewer's stays unknown.
+	if req.ViewerUserAgent != nil {
+		userAgent := mist.ViewerUserAgent(req.GetViewerUserAgent())
+		viewer.UserAgent = &userAgent
+	}
+	return viewer
+}
+
 // ResolveViewerHeaders returns the Origin and Referer of a resolve request for
 // the synthetic viewer's origin fields: both nil when the request carried
 // neither (a server-side call), else both set.
@@ -535,7 +554,7 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 	// userAgent is present only when the trigger reported one, so a customer
 	// can tell a viewer that sent no User-Agent from a request that carries
 	// none (an edge whose Mist predates USER_NEW line 10 or PLAY_REWRITE
-	// line 8, or a resolve check).
+	// line 8, or a resolve whose caller did not receive the viewer's request).
 	if userNew.UserAgent != nil {
 		payload["userAgent"] = userNew.GetUserAgent()
 	}

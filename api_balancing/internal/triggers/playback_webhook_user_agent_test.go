@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,9 +18,12 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/federation"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
+	"google.golang.org/protobuf/proto"
 )
 
 const webhookUserAgentSecret = "shh"
@@ -89,8 +93,8 @@ func TestPlaybackWebhookSignedBodyCarriesViewerUserAgent(t *testing.T) {
 	}
 }
 
-// A request whose User-Agent was not reported (a resolve check, or an edge
-// whose Mist predates the User-Agent line) carries no userAgent key, so the
+// A request whose User-Agent was not reported (a resolve from a backend, or an
+// edge whose Mist predates the User-Agent line) carries no userAgent key, so the
 // customer can tell it apart from a viewer that sent none.
 func TestPlaybackWebhookBodyOmitsUnreportedUserAgent(t *testing.T) {
 	r := newWebhookUserAgentReceiver(t, http.StatusNoContent)
@@ -173,5 +177,40 @@ func TestPlayRewriteWebhookBodyCarriesViewerUserAgent(t *testing.T) {
 	}
 	if _, ok := unreported["userAgent"]; ok {
 		t.Fatalf("PLAY_REWRITE from an older Mist carries userAgent: %s", r.bodies[1])
+	}
+}
+
+// The viewer a resolve request is evaluated as carries the request's reported
+// User-Agent into the signed webhook body, cleaned and bounded like the
+// edge's; a resolve whose caller reported none carries no userAgent key.
+func TestResolveViewerUserAgentSignedIntoWebhookBody(t *testing.T) {
+	r := newWebhookUserAgentReceiver(t, http.StatusNoContent)
+	reported := " Mozilla/5.0 (X11)\x07 Player/1 " + strings.Repeat("x", 600)
+	empty := ""
+	for _, ua := range []*string{&reported, &empty, nil} {
+		req := &sharedpb.ViewerEndpointRequest{ContentId: "pid", ViewerIp: proto.String("203.0.113.9"), ViewerUserAgent: ua}
+		viewer := ResolveViewerTrigger(req, "stream", ResolveHTTPConnector)
+		if d := r.p.enforceWebhookPolicy(context.Background(), "stream", viewer, r.policy); !d.Allowed {
+			t.Fatalf("decision = %+v, want allow", d)
+		}
+	}
+	if len(r.bodies) != 3 {
+		t.Fatalf("webhook calls = %d, want 3", len(r.bodies))
+	}
+	payloads := make([]map[string]any, len(r.bodies))
+	for i, body := range r.bodies {
+		if err := json.Unmarshal(body, &payloads[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := mist.ViewerUserAgent(reported)
+	if got := payloads[0]["userAgent"]; got != want || len(want) != 512 || strings.ContainsRune(want, '\x07') {
+		t.Fatalf("resolve body userAgent = %#v, want the cleaned %q; body %s", got, want, r.bodies[0])
+	}
+	if got, ok := payloads[1]["userAgent"]; !ok || got != "" {
+		t.Fatalf("resolve with an empty reported User-Agent: userAgent = %#v (present %v), want \"\"", got, ok)
+	}
+	if _, ok := payloads[2]["userAgent"]; ok {
+		t.Fatalf("resolve without a reported User-Agent carries userAgent: %s", r.bodies[2])
 	}
 }

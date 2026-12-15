@@ -3093,15 +3093,7 @@ func (s *FoghornGRPCServer) refuseBlockedResolveReferrer(ctx context.Context, re
 
 func (s *FoghornGRPCServer) enforceResolvePlaybackPolicy(ctx context.Context, req *sharedpb.ViewerEndpointRequest, resolution *control.ContentResolution) error {
 	policyInternalName := mist.ExtractInternalName(resolution.InternalName)
-	viewer := &ipcpb.ViewerConnectTrigger{
-		StreamName:  policyInternalName,
-		SessionId:   "resolve:" + req.GetContentId(),
-		Host:        req.GetViewerIp(),
-		RequestUrl:  "viewer://" + req.GetContentId(),
-		ViewerToken: req.GetViewerToken(),
-		Connector:   triggers.ResolveConnector,
-	}
-	viewer.Origin, viewer.Referer = triggers.ResolveViewerHeaders(req.GetViewerOrigin(), req.GetViewerReferer())
+	viewer := triggers.ResolveViewerTrigger(req, policyInternalName, triggers.ResolveConnector)
 	if s.localPlaybackPolicy != nil {
 		decision, handled := s.localPlaybackPolicy.EvaluateLocalPlaybackPolicy(ctx, resolution.ContentId, policyInternalName, viewer)
 		if handled {

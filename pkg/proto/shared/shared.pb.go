@@ -2079,8 +2079,12 @@ type ViewerEndpointRequest struct {
 	// tenant's content and is stamped on the returned URLs for the media
 	// sessions they lead to.
 	OwnerPreviewToken *string `protobuf:"bytes,8,opt,name=owner_preview_token,json=ownerPreviewToken,proto3,oneof" json:"owner_preview_token,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// User-Agent header of the viewer's resolve request, for the playback
+	// policy webhook body. Set only by a caller that received the request from
+	// the viewer's browser or player; unset means unknown, never "sent none".
+	ViewerUserAgent *string `protobuf:"bytes,9,opt,name=viewer_user_agent,json=viewerUserAgent,proto3,oneof" json:"viewer_user_agent,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ViewerEndpointRequest) Reset() {
@@ -2158,6 +2162,13 @@ func (x *ViewerEndpointRequest) GetViewerReferer() string {
 func (x *ViewerEndpointRequest) GetOwnerPreviewToken() string {
 	if x != nil && x.OwnerPreviewToken != nil {
 		return *x.OwnerPreviewToken
+	}
+	return ""
+}
+
+func (x *ViewerEndpointRequest) GetViewerUserAgent() string {
+	if x != nil && x.ViewerUserAgent != nil {
+		return *x.ViewerUserAgent
 	}
 	return ""
 }
@@ -5771,7 +5782,7 @@ const file_shared_proto_rawDesc = "" +
 	"\x0f_has_local_copyB\f\n" +
 	"\n" +
 	"_is_syncedB\x0f\n" +
-	"\r_is_finalizedJ\x04\b\x1c\x10\x1d\"\x97\x03\n" +
+	"\r_is_finalizedJ\x04\b\x1c\x10\x1d\"\xde\x03\n" +
 	"\x15ViewerEndpointRequest\x12\x1d\n" +
 	"\n" +
 	"content_id\x18\x02 \x01(\tR\tcontentId\x12 \n" +
@@ -5780,13 +5791,15 @@ const file_shared_proto_rawDesc = "" +
 	"\bprotocol\x18\x05 \x01(\tR\bprotocol\x12(\n" +
 	"\rviewer_origin\x18\x06 \x01(\tH\x02R\fviewerOrigin\x88\x01\x01\x12*\n" +
 	"\x0eviewer_referer\x18\a \x01(\tH\x03R\rviewerReferer\x88\x01\x01\x123\n" +
-	"\x13owner_preview_token\x18\b \x01(\tH\x04R\x11ownerPreviewToken\x88\x01\x01B\f\n" +
+	"\x13owner_preview_token\x18\b \x01(\tH\x04R\x11ownerPreviewToken\x88\x01\x01\x12/\n" +
+	"\x11viewer_user_agent\x18\t \x01(\tH\x05R\x0fviewerUserAgent\x88\x01\x01B\f\n" +
 	"\n" +
 	"_viewer_ipB\x0f\n" +
 	"\r_viewer_tokenB\x10\n" +
 	"\x0e_viewer_originB\x11\n" +
 	"\x0f_viewer_refererB\x16\n" +
-	"\x14_owner_preview_tokenJ\x04\b\x01\x10\x02R\fcontent_type\"\xe2\x01\n" +
+	"\x14_owner_preview_tokenB\x14\n" +
+	"\x12_viewer_user_agentJ\x04\b\x01\x10\x02R\fcontent_type\"\xe2\x01\n" +
 	"\x10OutputCapability\x12#\n" +
 	"\rsupports_seek\x18\x01 \x01(\bR\fsupportsSeek\x126\n" +
 	"\x17supports_quality_switch\x18\x02 \x01(\bR\x15supportsQualitySwitch\x12\x1f\n" +

@@ -331,6 +331,10 @@ message ViewerEndpointRequest {
   // tenant's content and is stamped on the returned URLs for the media
   // sessions they lead to.
   optional string owner_preview_token = 8;
+  // User-Agent header of the viewer's resolve request, for the playback
+  // policy webhook body. Set only by a caller that received the request from
+  // the viewer's browser or player; unset means unknown, never "sent none".
+  optional string viewer_user_agent = 9;
 }
 
 // OutputCapability - capabilities of an output protocol

@@ -2075,11 +2075,7 @@ func refuseBlockedHTTPResolveReferrer(c *gin.Context, contentID, internalName, t
 }
 
 func enforceHTTPResolvePlaybackPolicy(ctx context.Context, req *sharedpb.ViewerEndpointRequest, internalName string) bool {
-	viewer := &ipcpb.ViewerConnectTrigger{
-		StreamName: internalName, SessionId: "resolve:" + req.GetContentId(), Host: req.GetViewerIp(),
-		RequestUrl: "viewer://" + req.GetContentId(), ViewerToken: req.GetViewerToken(), Connector: triggers.ResolveHTTPConnector,
-	}
-	viewer.Origin, viewer.Referer = triggers.ResolveViewerHeaders(req.GetViewerOrigin(), req.GetViewerReferer())
+	viewer := triggers.ResolveViewerTrigger(req, internalName, triggers.ResolveHTTPConnector)
 	if triggerProcessor != nil {
 		if decision, handled := triggerProcessor.EvaluateLocalPlaybackPolicy(ctx, req.GetContentId(), internalName, viewer); handled {
 			return decision == "true"
@@ -2107,9 +2103,13 @@ func enforceHTTPResolvePlaybackPolicy(ctx context.Context, req *sharedpb.ViewerE
 	}
 	viewer.StreamName = policyInternalName
 	policyCtx := triggers.WithPlaybackPolicySource(ctx, triggers.PlaybackPolicySourceCommodore, 0)
-	decision := triggers.EvaluatePlaybackPolicyWithRecorder(policyCtx, logger, policyInternalName, viewer, policy, commodoreClient)
+	decision := evaluateHTTPResolvePlaybackPolicy(policyCtx, logger, policyInternalName, viewer, policy, commodoreClient)
 	return decision == "true"
 }
+
+// evaluateHTTPResolvePlaybackPolicy is the Commodore-policy evaluation of an
+// HTTP resolve; tests replace it to see the viewer it is given.
+var evaluateHTTPResolvePlaybackPolicy = triggers.EvaluatePlaybackPolicyWithRecorder
 
 func getLatLon(c *gin.Context, query url.Values, queryKey, headerKey string) float64 {
 	if c == nil || c.Request == nil || (queryKey != "lat" && queryKey != "lon") {
@@ -2588,6 +2588,9 @@ func HandleGenericViewerPlayback(c *gin.Context) {
 	}
 	req.ViewerOrigin = proto.String(c.GetHeader("Origin"))
 	req.ViewerReferer = proto.String(c.GetHeader("Referer"))
+	// The viewer's player makes this request, so an absent header is a
+	// viewer that sent none.
+	req.ViewerUserAgent = proto.String(c.Request.UserAgent())
 	if resolution.RequiresAuth {
 		if !enforceHTTPResolvePlaybackPolicy(c.Request.Context(), req, internalName) {
 			respondPlaybackError(c, http.StatusForbidden, "PLAYBACK_ACCESS_DENIED", "Playback access denied", nil)
