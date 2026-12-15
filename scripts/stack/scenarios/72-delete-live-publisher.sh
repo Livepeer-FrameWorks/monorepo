@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, stops destination Foghorn replicas to prove durable revocation
+# concurrency: exclusive
 # Deletion closes a real encoder, including when its owning cell is temporarily
 # unreachable. The catalog identity must survive until the stop is confirmed.
 . "$(dirname "$0")/../lib.sh"

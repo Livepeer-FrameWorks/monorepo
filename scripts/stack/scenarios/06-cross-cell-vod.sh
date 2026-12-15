@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # tenant: qa
+# concurrency: parallel
 # A VOD processed in its origin cell plays through every Foghorn replica of
 # both cells, first attempt, once it is ready and synced. It is synced together
 # with its .dtsh index, so the other cell's edge reads the stored index instead

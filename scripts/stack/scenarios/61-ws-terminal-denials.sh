@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # tenant: test
+# concurrency: parallel
 # Anonymous subscription denials terminate on both transports and both replicas.
 . "$(dirname "$0")/../lib.sh"
 need python3 timeout || finish

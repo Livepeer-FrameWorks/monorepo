@@ -19,7 +19,9 @@ export STACK_REPO=${STACK_REPO:-$(cd "$here/../.." && pwd)}
 export STACK_STATE_DIR
 # shellcheck source=scripts/stack/test-tenant.sh
 . "$here/test-tenant.sh"
+# Scheduler worker N > 1 (schedule.py) runs as its own customer, stack-qa-N.
 QA_TENANT_ALIAS=stack-qa TENANT_DECLARATION_RENDERED=1
+case "${STACK_WORKER:-1}" in 1) ;; *) QA_TENANT_ALIAS=stack-qa-$STACK_WORKER ;; esac
 fixture="$here/bootstrap.yaml"
 run_env="$(qa_tenant_dir)/run.env"
 # shellcheck source=/dev/null

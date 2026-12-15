@@ -10,6 +10,7 @@
 # applies, no tenant id or stream identity appears in any window's result, and
 # an unknown window is refused.
 # tenant: qa
+# concurrency: exclusive
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 psql || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'requires an isolated stack'; finish; }

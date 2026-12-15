@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, creates a tenant and changes its billing tier through the operator CLI
+# concurrency: parallel
 # A downgrade skips a disallowed saved ladder without erasing it; an upgrade restores it.
 . "$(dirname "$0")/../lib.sh"
 # shellcheck source=scripts/stack/billing.sh

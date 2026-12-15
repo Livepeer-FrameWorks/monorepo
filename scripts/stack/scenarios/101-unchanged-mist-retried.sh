@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: unsafe, stages edge releases and updates an edge's Mist
+# concurrency: exclusive
 # A Mist update that failed before Helmsman changed anything is sent again by
 # Foghorn itself, a bounded number of times: the cluster's target becomes a
 # release of a Mist package no edge has installed, but its artifact is

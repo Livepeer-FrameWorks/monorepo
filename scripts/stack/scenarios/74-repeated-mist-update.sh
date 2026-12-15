@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: unsafe, stages edge releases and updates an edge
+# concurrency: exclusive
 # A Mist update whose package is already installed and running is not applied
 # again: the edge rolls to a release with the image's Mist package, then to a
 # second release with the same package under another version label. The

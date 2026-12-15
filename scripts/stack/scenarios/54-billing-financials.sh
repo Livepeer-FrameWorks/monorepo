@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, creates isolated billing tenants and provider payments
+# concurrency: parallel lock:mail
 # Stripe/VIES/chain use a deployed simulator; Mollie is covered by real-PostgreSQL tests, without a deployed Mollie fake.
 . "$(dirname "$0")/../lib.sh"
 # shellcheck source=scripts/stack/billing.sh

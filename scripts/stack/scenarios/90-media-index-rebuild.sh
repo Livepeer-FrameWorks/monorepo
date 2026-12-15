@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, rewrites an edge's local index and Foghorn artifact rows
 # tenant: test
+# concurrency: exclusive
 # A MistServer release can stop accepting stored indexes (.dtsh). A stored index
 # of an older version must be rebuilt and replaced in storage, both when a
 # viewer opens media that is only in storage, and in the background with nobody

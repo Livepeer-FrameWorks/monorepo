@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: unsafe, stages edge releases and updates an edge's Helmsman
+# concurrency: exclusive
 # Only the Foghorn replica that holds an edge's control connection sends its
 # updates: cell A runs two Foghorn replicas, the cluster's target becomes a
 # release of the edge image's own Helmsman under a new version label, and the

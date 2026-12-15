@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # tenant: qa
+# concurrency: parallel
 # API-token scopes as Bridge and the services behind it enforce them:
 #   1. a token with exactly billing:read reads billingStatus including
 #      liveUsage, which Periscope serves to Bridge's service identity;

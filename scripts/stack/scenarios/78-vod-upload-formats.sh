@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # tenant: qa
+# concurrency: parallel heavy
 # staging: safe
 # Requires container ingestion and complete recordings on both edges.
 . "$(dirname "$0")/../lib.sh"

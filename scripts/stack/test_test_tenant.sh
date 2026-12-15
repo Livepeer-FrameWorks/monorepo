@@ -479,6 +479,23 @@ stack_login_then_run_as_qa() {
     grep -q 'stack-slot-8-qa-' "$work/stack-mints" && grep -q 'developer:write' "$work/stack-mints"
 }
 expect "the stack runner signs in as the fixture's stack-qa customer and runs tenant: qa scenarios with its token" stack_login_then_run_as_qa
+# Scheduler workers (schedule.py) run tenant: qa scenarios side by side, each
+# as its own declared customer with its own state directory.
+stack_workers_run_as_their_own_qa() {
+  rm -rf "$work/stackstate" "$work/stack-logins"
+  stack_runner login >/dev/null 2>&1 && STACK_WORKER=2 stack_runner login >/dev/null 2>&1 &&
+    [ "$(STACK_WORKER=2 stack_runner run "$work/stack-qa.sh")" = "stack-qa-tenant|qa-secret|qa2@stack.test|stack-qa-password|$work/stackstate/qa-tenant-2" ] &&
+    [ "$(stack_runner run "$work/stack-qa.sh")" = "stack-qa-tenant|qa-secret|qa@stack.test|stack-qa-password|$work/stackstate/qa-tenant" ] &&
+    [ "$(jq -r .email "$work/stack-logins" | tr '\n' ' ')" = "qa@stack.test qa2@stack.test " ]
+}
+expect "scheduler worker 2 signs in and runs tenant: qa scenarios as stack-qa-2, apart from worker 1" stack_workers_run_as_their_own_qa
+cat >"$work/stack-run-dir.sh" <<'EOF'
+#!/usr/bin/env bash
+# tenant: qa
+printf '%s\n' "${STACK_RUN_STATE_DIR:-unset}"
+EOF
+tenant_scenario_knows_run_dir() { [ "$(STACK_WORKER=2 stack_runner run "$work/stack-run-dir.sh")" = "$work/stackstate" ]; }
+expect "a scenario run as a declared tenant gets the run's state directory (STACK_RUN_STATE_DIR)" tenant_scenario_knows_run_dir
 stack_run_without_login_blocks() {
   local out rc
   rm -rf "$work/stackstate"
@@ -535,8 +552,9 @@ keepalive_touches_tokens_while_run_lives() {
 }
 expect "the keepalive uses each run token until the run's process exits, then stops" keepalive_touches_tokens_while_run_lives
 stack_verify_uses_tenant_path() {
-  ! grep -q 'stack-runner bash "$path"' "$here/verify.sh" &&
-    grep -q 'stack-qa-tenant.sh run "$path"' "$here/verify.sh" &&
+  ! grep -q 'stack-runner bash "$path"' "$here/verify.sh" "$here/run-one.sh" &&
+    grep -q 'run-one.sh' "$here/verify.sh" &&
+    grep -q 'stack-qa-tenant.sh run "$path"' "$here/run-one.sh" &&
     grep -q 'stack-qa-tenant.sh login' "$here/verify.sh" &&
     grep -q 'stack-qa-tenant.sh sweep' "$here/verify.sh"
 }

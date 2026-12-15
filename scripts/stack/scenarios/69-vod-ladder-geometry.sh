@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # tenant: qa
+# concurrency: exclusive
 # staging: unsafe, stops the Livepeer gateway and orchestrator
 # Off-ladder and portrait uploads must retain the full requested ladder on
 # Livepeer, pure local AV, and Livepeer's local replacement path.

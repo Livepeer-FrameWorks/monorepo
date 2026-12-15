@@ -834,6 +834,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	bash scripts/stack/test_slot_ownership.sh
 	bash scripts/stack/test_scenario_knobs.sh
 	bash scripts/stack/test_list.sh
+	bash scripts/stack/test_schedule.sh
 	bash scripts/stack/test_extra_edge_cleanup.sh
 	bash scripts/stack/test_staging_adapter.sh
 	bash scripts/stack/test_sdk_prereqs.sh
@@ -1006,7 +1007,9 @@ verify-media-lifecycle:
 # runs scripts/stack/scenarios, checks every container log for defect
 # signatures and tears it down. STACK_SLOT=N runs independent slots side by side;
 # MIST_SOURCE_DIR=<checkout> builds Mist from a local fork; STACK_SCENARIOS
-# selects (default | manual | all | 01,04,...); STACK_KEEP=1 keeps the slot.
+# selects (default | manual | all | 01,04,...); STACK_KEEP=1 keeps the slot;
+# STACK_WORKERS=N (1-4, default 3) runs the "concurrency: parallel" scenarios
+# side by side before the exclusive ones run alone.
 # Run it on a remote-dev slot before a release candidate goes to staging
 # (docs/development/remote-development.md); it is not a CI job.
 # STACK_TARGET=staging runs the staging-safe scenarios against the deployed

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, changes an isolated cluster's private-source flag and runs a listener in an edge's network
+# concurrency: exclusive
 # A pull source may use only the addresses its own URL was allowed. What it
 # leads to (redirects, child playlists, segments, keys, init segments) never
 # reaches a service inside the edge or a file on it, and Mist's API asks local

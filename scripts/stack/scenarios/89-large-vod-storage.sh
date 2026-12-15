@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, removes an edge's local copy of the media
 # tenant: test
+# concurrency: exclusive
 # A processed VOD larger than one object-store request reaches storage with its
 # index, and once its edge has lost the local copy both cells still play it from
 # storage, up to its last segment.

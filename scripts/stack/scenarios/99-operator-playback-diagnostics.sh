@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, writes a stack-local operator CLI context and fake SSH for cluster doctor
+# concurrency: parallel
 # The read-only operator diagnostics an operator uses instead of SSH and log
 # reading, run with the real CLI against the real stack.
 #   A. `cluster diagnose node edge-node-1` prints the edge's host-facts block

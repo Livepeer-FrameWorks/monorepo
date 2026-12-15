@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, cuts one Periscope ingest replica off from everything but its stores
+# concurrency: exclusive
 # A half-partitioned host reaches its stores but nothing else: one Periscope
 # ingest replica keeps Postgres, Kafka and ClickHouse while its peers and
 # monitoring (here the stack-runner) cannot reach it (lib.sh

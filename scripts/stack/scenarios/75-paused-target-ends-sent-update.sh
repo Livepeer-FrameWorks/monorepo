@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: unsafe, stages edge releases and pauses a release target
+# concurrency: exclusive
 # An update that was sent ends at its deadline while its cluster's release
 # target is paused: the edge gets a Mist update whose artifact server answers
 # nothing, the target is paused while Helmsman still waits for the artifact,

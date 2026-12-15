@@ -5,6 +5,7 @@
 # replica handoffs and a Helmsman restart. Native Mist, every cell replica and
 # Periscope must agree; the origin's relay and processing reads are excluded.
 # tenant: qa
+# concurrency: exclusive
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 docker psql || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'requires an isolated stack'; finish; }

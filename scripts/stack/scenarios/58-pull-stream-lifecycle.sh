@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, changes isolated cluster capability and ends its fixture buffer
 # tenant: qa
+# concurrency: exclusive
 # A direct HTTP TS pull emits one connected/live pair, renews its placement past
 # thirty seconds, starts DVR, survives a sidecar restart and ends with idle
 # when the upstream ends. A second burst creates a new session.

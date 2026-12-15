@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, stops and restarts the isolated stack's Purser
 # tenant: qa
+# concurrency: exclusive
 # A manual start may not invent a policy when billing is unavailable. Once the
 # owner recovers, it records with explicit chapter and retention settings even
 # though the stream's auto-record switch is off.

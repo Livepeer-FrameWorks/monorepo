@@ -74,6 +74,33 @@ every_declared() {
 }
 expect "every scenario declares whether it is safe on staging" every_declared
 
+# schedule.py runs "parallel" scenarios beside each other; one that stops,
+# restarts, pauses or fault-injects a shared service must be "exclusive".
+every_concurrency_declared() {
+  python3 - "$here" <<'PY'
+import glob, os, re, sys
+sys.path.insert(0, sys.argv[1])
+from schedule import HEADER, parse_concurrency
+disruptive = re.compile(r"stack_ctl |s6-svc -[a-zA-Z]*d|netfault_(start|blackhole)|mail_fault_start|docker (stop|restart|kill|pause)|stack_compose (stop|restart|kill|pause|up)")
+bad = []
+for f in sorted(glob.glob(os.path.join(sys.argv[1], "scenarios", "[0-9]*-*.sh"))):
+    text = open(f).read()
+    decl = [m.group(1) for m in map(HEADER.match, text.split("\n")) if m]
+    name = os.path.basename(f)
+    if len(decl) != 1 or parse_concurrency(decl[0]) is None:
+        bad.append(f"{name}: needs one '# concurrency: parallel [lock:<name>] [heavy] | exclusive' line, has {decl}")
+        continue
+    exclusive = parse_concurrency(decl[0])[0]
+    hit = disruptive.search(text)
+    if not exclusive and hit:
+        bad.append(f"{name}: declared parallel but disrupts a shared service ({hit.group(0).strip()})")
+for b in bad:
+    print("      " + b)
+sys.exit(1 if bad else 0)
+PY
+}
+expect "every scenario declares its concurrency, and none declared parallel disrupts a shared service" every_concurrency_declared
+
 if [ "$failures" -gt 0 ]; then
   echo "scenario list checks: $failures failed"
   exit 1

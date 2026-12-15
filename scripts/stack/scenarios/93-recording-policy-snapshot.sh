@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # tenant: qa
+# concurrency: parallel
 # A recording keeps the playback policy it was recorded under. A stream records
 # under a JWT policy that allows key A and stops; the stream then allows only
 # key B. Once live viewers need B, the ended recording's chapter still accepts

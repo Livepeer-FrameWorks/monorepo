@@ -206,7 +206,7 @@ run_scenario_as_its_tenant() {
       fi
       dir=$(qa_tenant_dir)
       STACK_TENANT_ID=$QA_TENANT_ID STACK_API_TOKEN=$QA_API_TOKEN STACK_DEMO_EMAIL=$QA_EMAIL STACK_DEMO_PASSWORD=$QA_PASSWORD \
-        STACK_STATE_DIR="$dir" bash "$1"
+        STACK_RUN_STATE_DIR="$STACK_STATE_DIR" STACK_STATE_DIR="$dir" bash "$1"
       return
       ;;
     *)
@@ -220,7 +220,7 @@ run_scenario_as_its_tenant() {
   fi
   dir=$(test_tenant_dir)
   STACK_TENANT_ID=$TEST_TENANT_ID STACK_API_TOKEN=$TEST_API_TOKEN STACK_SESSION_JAR="$dir/session.jar" \
-    STACK_WALLET_SIGNER="$dir/walletsign" STACK_WALLET_KEY_FILE="$dir/wallet.key" STACK_STATE_DIR="$dir" bash "$1"
+    STACK_WALLET_SIGNER="$dir/walletsign" STACK_WALLET_KEY_FILE="$dir/wallet.key" STACK_RUN_STATE_DIR="$STACK_STATE_DIR" STACK_STATE_DIR="$dir" bash "$1"
 }
 
 # test_tenant_sweep <since epoch> <windows file>: the sweep's entity checks over
@@ -262,7 +262,14 @@ QA_EMAIL=${QA_EMAIL:-}
 QA_PASSWORD=${QA_PASSWORD:-}
 QA_BLOCKED_REASON=${QA_BLOCKED_REASON:-}
 
-qa_tenant_dir() { printf '%s/qa-tenant' "$STACK_STATE_DIR"; }
+# Each scheduler worker (schedule.py) signs in and keeps its QA state apart:
+# worker 1 in qa-tenant, worker N in qa-tenant-N.
+qa_tenant_dir() {
+  case "${STACK_WORKER:-1}" in
+    1) printf '%s/qa-tenant' "$STACK_STATE_DIR" ;;
+    *) printf '%s/qa-tenant-%s' "$STACK_STATE_DIR" "$STACK_WORKER" ;;
+  esac
+}
 
 # tenant_declaration <bootstrap.yaml> <alias>: the tenant's declared user email,
 # tier, operator grant base fee, usage waiver and user wallet, tab-separated.

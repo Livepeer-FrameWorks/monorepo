@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, injects WAN delay into this isolated stack's Foghorn namespaces
+# concurrency: exclusive
 # A single encoder invocation must admit and play with a ready signed pair
 # while every Foghorn -> database/Commodore packet pays 110 ms extra latency.
 . "$(dirname "$0")/../lib.sh"

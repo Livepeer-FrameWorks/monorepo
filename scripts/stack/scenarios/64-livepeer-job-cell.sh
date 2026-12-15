@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, inspects isolated cell configuration and durable session state
+# concurrency: parallel
 # Placement admits the source in B. Gateway discovery must follow that job's
 # owner, while playback is free to federate through A.
 . "$(dirname "$0")/../lib.sh"

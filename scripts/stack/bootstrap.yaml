@@ -7,6 +7,14 @@ quartermaster:
   tenants:
     - alias: stack-qa
       name: Stack QA
+    # One QA customer per scheduler worker (schedule.py, STACK_WORKERS up to 4):
+    # worker N > 1 runs its "tenant: qa" scenarios as stack-qa-N.
+    - alias: stack-qa-2
+      name: Stack QA 2
+    - alias: stack-qa-3
+      name: Stack QA 3
+    - alias: stack-qa-4
+      name: Stack QA 4
 accounts:
   - kind: system_operator
     tenant: { ref: "quartermaster.system_tenant" }
@@ -22,11 +30,56 @@ accounts:
         password: stack-qa-password
         role: owner
         wallet: "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf"
+  - kind: customer
+    tenant: { ref: "quartermaster.tenants[stack-qa-2]" }
+    users:
+      - email: qa2@stack.test
+        password: stack-qa-password
+        role: owner
+        wallet: "0x2B5AD5c4795c026514f8317c7a215E218DcCD6cF"
+  - kind: customer
+    tenant: { ref: "quartermaster.tenants[stack-qa-3]" }
+    users:
+      - email: qa3@stack.test
+        password: stack-qa-password
+        role: owner
+        wallet: "0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69"
+  - kind: customer
+    tenant: { ref: "quartermaster.tenants[stack-qa-4]" }
+    users:
+      - email: qa4@stack.test
+        password: stack-qa-password
+        role: owner
+        wallet: "0x1efF47bc3a10a45D4B230B5d10E37751FE6AA718"
 purser:
   customer_billing:
     # The same tier as staging's QA tenant (gitops clusters/staging/bootstrap.yaml), so
     # tenant: qa scenarios run with its entitlements, such as 24 s DVR segments.
     - tenant: { ref: "quartermaster.tenants[stack-qa]" }
+      model: postpaid
+      tier: enterprise
+      cluster_access: derived
+      operator_grant:
+        base_fee: "0"
+        waive_usage: true
+        reason: Stack QA account
+    - tenant: { ref: "quartermaster.tenants[stack-qa-2]" }
+      model: postpaid
+      tier: enterprise
+      cluster_access: derived
+      operator_grant:
+        base_fee: "0"
+        waive_usage: true
+        reason: Stack QA account
+    - tenant: { ref: "quartermaster.tenants[stack-qa-3]" }
+      model: postpaid
+      tier: enterprise
+      cluster_access: derived
+      operator_grant:
+        base_fee: "0"
+        waive_usage: true
+        reason: Stack QA account
+    - tenant: { ref: "quartermaster.tenants[stack-qa-4]" }
       model: postpaid
       tier: enterprise
       cluster_access: derived

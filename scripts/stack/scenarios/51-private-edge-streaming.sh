@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, creates a tenant and enrolls a disposable private edge
+# concurrency: parallel heavy
 # A fresh Free signup publishes on platform capacity and on its own newly
 # created private cluster. No seeded tenant, cluster health override, operator
 # billing grant or synthetic publisher trigger may supply admission. RTMP and

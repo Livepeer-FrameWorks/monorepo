@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, inserts disposable session fixtures and restarts Bridge replicas
+# concurrency: exclusive
 # Named revocation reaches every JWT ingress, without rejecting another device
 # of the same operator. Direct state fixtures isolate validation from issuance.
 . "$(dirname "$0")/../lib.sh"

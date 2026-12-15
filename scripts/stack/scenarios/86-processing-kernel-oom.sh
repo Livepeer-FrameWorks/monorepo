@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # tenant: qa
+# concurrency: exclusive
 # staging: unsafe, bounds edge memory and deliberately causes an owned processor's kernel OOM
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 docker || finish
@@ -85,9 +86,10 @@ fi
 pass 'kernel killed the real native processor; controller and sidecar survived'
 sweep_allow host "container $EDGE_SERVICE" '^OOM-killed$' \
   'owned native processor kernel kill recorded in kernel-oom-proof.json; controller and sidecar births unchanged'
-# The host is shared by the default and QA tenant sweeps.
-if [[ "$STACK_STATE_DIR" = */qa-tenant ]]; then
-  (STACK_STATE_DIR=${STACK_STATE_DIR%/qa-tenant};
+# The host is shared by the run's sweep and every tenant's sweep; a scenario
+# run as a declared tenant has the run's state directory in STACK_RUN_STATE_DIR.
+if [ -n "${STACK_RUN_STATE_DIR:-}" ] && [ "$STACK_RUN_STATE_DIR" != "$STACK_STATE_DIR" ]; then
+  (STACK_STATE_DIR=$STACK_RUN_STATE_DIR;
    sweep_allow host "container $EDGE_SERVICE" '^OOM-killed$' \
      'owned native processor kernel kill recorded in QA kernel-oom-proof.json; controller and sidecar births unchanged')
 fi

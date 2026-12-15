@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, uses the disposable stack's well-known wallet fixture key
 # tenant: qa
+# concurrency: parallel
 # Real SIWE headers and the MCP bearer handoff must never create sessions or
 # refresh credentials. An explicit wallet login remains refreshable.
 . "$(dirname "$0")/../lib.sh"
@@ -13,8 +14,10 @@ trap 'rm -rf "$WORK"' EXIT
 export STACK_WALLET_SIGNER="${STACK_REPO:-/repo}/bin/stack-walletsign"
 export STACK_WALLET_KEY_FILE="$WORK/wallet.key"
 [ -x "$STACK_WALLET_SIGNER" ] || { blocked 'make build-stack-walletsign is required'; finish; }
-printf '%064x' 1 >"$STACK_WALLET_KEY_FILE"
-user=$(pg commodore "SELECT id FROM commodore.users WHERE tenant_id='$STACK_TENANT_ID' AND email='qa@stack.test'")
+# Scheduler worker N runs as the QA customer whose user holds test key N
+# (scripts/stack/bootstrap.yaml).
+printf '%064x' "${STACK_WORKER:-1}" >"$STACK_WALLET_KEY_FILE"
+user=$(pg commodore "SELECT id FROM commodore.users WHERE tenant_id='$STACK_TENANT_ID' AND email='${STACK_DEMO_EMAIL:-qa@stack.test}'")
 check 'QA wallet owner exists' [ -n "$user" ] || finish
 since=$(pg commodore 'SELECT clock_timestamp()')
 

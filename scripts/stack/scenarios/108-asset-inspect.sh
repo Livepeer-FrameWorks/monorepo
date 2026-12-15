@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # tenant: qa
+# concurrency: parallel
 # staging: unsafe, uses the stack operator and uploads a test asset
 . "$(dirname "$0")/../lib.sh"
 need curl ffmpeg ffprobe jq python3 || finish

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: unsafe, pauses Foghorn and stops Commodore
+# concurrency: exclusive
 # When an edge may admit a new viewer on its saved playback grant: only when
 # the request never reached Foghorn, or Foghorn answered that it cannot decide.
 #   A. Both Foghorn replicas of cell A are paused. The control stream stays

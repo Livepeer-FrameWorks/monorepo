@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, creates tenants and changes their billing through the operator CLI
+# concurrency: parallel
 # Settled funding activates PAYG; an eligible exhausted account returns to
 # Free without losing its funding preference. Explicit Free retains credit
 # across later top-ups until the tenant enables PAYG again.

@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # tenant: qa
+# concurrency: parallel
 # Every playback format a node advertises must play, for the live stream, its
 # DVR, a stored clip and an uploaded VoD. The advertisement must equal what
 # Mist itself lists for the stream: the sources of json_<stream>.js plus the

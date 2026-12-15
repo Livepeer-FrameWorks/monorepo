@@ -2,6 +2,7 @@
 # stack-scenario: manual
 # staging: safe
 # tenant: qa
+# concurrency: parallel heavy
 # Scenario 04 with a chapter long enough for its finalize to run at the full
 # processing speed: its stream saves 1800 s fixed chapters through the public
 # API (CHAPTER_SECONDS), the staging chapter length, on any target and tenant

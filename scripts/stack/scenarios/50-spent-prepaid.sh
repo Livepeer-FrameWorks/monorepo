@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, creates a tenant and debits its prepaid balance through the operator CLI
+# concurrency: parallel
 # A prepaid tenant without a verified billing identity spends its balance while it streams. At EUR 0 the running
 # publisher and its viewer keep going, a new viewer is refused and a stopped
 # publisher cannot publish again. Below -EUR 10 the tenant is suspended and

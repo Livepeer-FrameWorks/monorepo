@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, restarts an edge's Helmsman and kills a Foghorn instance
+# concurrency: exclusive
 # Edge A's Helmsman reaches its cell the way a production edge does: over TLS,
 # by the cell's dotted control name, which resolves to every Foghorn instance of
 # the cell (FOGHORN_CONTROL_ADDR=foghorn.<cluster>.<root>:18029). Each instance's

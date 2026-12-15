@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, creates a tenant, assigns its tier through the operator CLI and writes a collection fixture
+# concurrency: parallel
 # A paid tenant schedules a downgrade to Free, sees it in billingLifecycle and
 # billingStatus, then cancels it by choosing its current tier. The operator
 # recovery surfaces report no held downgrade for it, then name a held one and

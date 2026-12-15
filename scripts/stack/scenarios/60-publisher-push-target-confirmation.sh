@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, uses the isolated stack's internal RTMP addresses
+# concurrency: parallel
 # One stream key must publish with its RTMP target disabled, enabled and disabled again.
 . "$(dirname "$0")/../lib.sh"
 

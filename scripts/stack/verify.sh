@@ -16,6 +16,13 @@
 #   STACK_RERUN_FAILED=0    do not run a failed scenario a second time; by
 #                           default it runs once more after the others, and one
 #                           that passes then is reported FLAKY: the run still fails
+#   STACK_WORKERS=N         workers for the "concurrency: parallel" scenarios
+#                           (schedule.py), 1 to 4, default 3; 1 runs every
+#                           scenario alone. Exclusive scenarios always run alone,
+#                           after the parallel ones. Each worker runs its
+#                           "tenant: qa" scenarios as its own QA customer
+#   STACK_LOAD_MAX=P        hold the next parallel start while the host CPU is
+#                           busier than P percent (default 60, Linux hosts)
 #   STACK_REPEAT=N          repeat each selected scenario N times (default 1)
 #   STACK_DVR_WINDOW_SECONDS=N  the demo tier's DVR window, the length of the
 #                           window-sized chapters scenarios record (default 120)
@@ -120,6 +127,11 @@ fi
 if grep -Eq '/57-' <<<"$(printf '%s\n' "${scenarios[@]}")"; then
   make build-stack-walletsign || exit 1
 fi
+workers=${STACK_WORKERS:-3}
+case "$workers" in
+  1 | 2 | 3 | 4) ;;
+  *) echo "STACK_WORKERS must be 1 to 4, one per QA customer bootstrap.yaml declares" >&2; exit 1 ;;
+esac
 repeat=${STACK_REPEAT:-1}
 case "$repeat" in
   '' | *[!0-9]*) echo "STACK_REPEAT must be an integer from 1 to 100" >&2; exit 1 ;;
@@ -159,9 +171,12 @@ if [ "$qa_tenant" = 1 ]; then
     tenant_declaration "$here/bootstrap.yaml" stack-qa >/dev/null; then
     echo "WARN: the stack fixture's QA declaration is unreadable; QA tenant scenarios will report BLOCKED" >&2
   fi
-  stack_compose exec -T -e STACK_BOOTSTRAPDECL="/repo/.stack/slot-$STACK_SLOT/bin/bootstrapdecl" stack-runner \
-    bash /repo/scripts/stack/stack-qa-tenant.sh login ||
-    echo 'WARN: QA tenant sign-in failed; QA tenant scenarios will report BLOCKED' >&2
+  # Each scheduler worker runs its QA scenarios as its own customer.
+  for worker in $(seq 1 "$workers"); do
+    stack_compose exec -T -e STACK_WORKER="$worker" -e STACK_BOOTSTRAPDECL="/repo/.stack/slot-$STACK_SLOT/bin/bootstrapdecl" stack-runner \
+      bash /repo/scripts/stack/stack-qa-tenant.sh login ||
+      echo "WARN: QA tenant sign-in of worker $worker failed; its QA tenant scenarios will report BLOCKED" >&2
+  done
 fi
 # The sweep checks every entity created from here on, attributes each to the
 # scenario whose window it falls in, and counts container restarts against
@@ -189,66 +204,65 @@ if [ -n "$dead" ]; then
 fi
 runner_env="$STACK_STATE_DIR/runner-env.txt"
 stack_compose exec -T stack-runner env | sed 's/=.*//' >"$runner_env"
-# run_scenario <runner path> <label>: one run of the scenario and its log
-# check, recorded in the sweep windows. Sets scenario_rc and logs_ok.
-run_scenario() {
-  local path=$1 label=$2 name scenario_since window_start scenario_file knobs knob
-  name="$(basename "$path" .sh)"
-  printf '\n==== %s ====\n' "$label"
-  scenario_since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
-  window_start=$(date +%s)
-  scenario_file="$stack_repo_root/${path#/repo/}"
-  if grep -q '^# stack-runner: host$' "$scenario_file"; then
-    # Docker ingress fixtures share host paths and compile with the host's Go cache.
-    STACK_ENDPOINTS_FILE=/dev/null STACK_REPO="$stack_repo_root" bash "$scenario_file"
+export STACK_RUN_SINCE=$run_since STACK_RUNNER_ENV_FILE=$runner_env
+results="$STACK_STATE_DIR/scenario-results.tsv"
+: >"$results"
+rm -f "$STACK_STATE_DIR"/sweep-scenarios-w*.tsv
+# summarize <label> <scenario exit status> <logs 1|0>: the scenario's summary
+# lines; a failure records its path in failed_paths.
+summarize() {
+  case "$2" in
+    0) summary+=("PASS     $1") ;;
+    2) summary+=("BLOCKED  $1"); blocked=1 ;;
+    '') summary+=("FAIL     $1 (no result)"); failed=1 ;;
+    *) summary+=("FAIL     $1 (exit $2)"); failed=1 ;;
+  esac
+  if [ "$3" = 1 ]; then
+    summary+=("PASS     $1 logs")
   else
-    knobs=()
-    while IFS= read -r knob; do knobs+=(-e "$knob"); done < <(stack_scenario_knobs "$scenario_file" "$runner_env")
-    stack_compose exec -T ${knobs[@]+"${knobs[@]}"} -e STACK_DVR_WINDOW_SECONDS="${STACK_DVR_WINDOW_SECONDS:-120}" stack-runner \
-      bash /repo/scripts/stack/stack-qa-tenant.sh run "$path"
+    summary+=("FAIL     $1 logs")
+    failed=1
   fi
-  scenario_rc=$?
-  printf '%s\t%s\t%s\n' "$name" "$window_start" "$(date +%s)" >>"$sweep_windows"
-  logs_ok=1
-  # Ids each scenario created this run (owners.py), from the demo and QA
-  # tenants' ledgers: the scenario's log check counts only its own lines.
-  stack_compose exec -T stack-runner sh -c 'python3 /repo/scripts/stack/owners.py map "$1" /tmp/fw-stack/sweep-ledger.jsonl /tmp/fw-stack/qa-tenant/sweep-ledger.jsonl /tmp/fw-stack/qa-tenant-*/sweep-ledger.jsonl 2>/dev/null' _ "$run_since" \
-    >"$STACK_STATE_DIR/owners.tsv" 2>/dev/null || : >"$STACK_STATE_DIR/owners.tsv"
-  STACK_LOGCHECK_OWNERS="$STACK_STATE_DIR/owners.tsv" bash "$here/logcheck.sh" "$scenario_since" "$name" || logs_ok=0
 }
-# A scenario that failed is recorded for STACK_SCENARIOS=failed and, unless
-# STACK_RERUN_FAILED=0, runs once more after the others. Passing then marks it
-# FLAKY, never PASS: the run still fails, and the failure stays in the record.
-failed_paths=()
+# schedule.py runs the "concurrency: parallel" scenarios on $workers workers
+# (phase A), then the exclusive ones alone (phase B); run-one.sh runs each.
+jobs="$STACK_STATE_DIR/scenario-jobs.tsv"
 for path in "${scenarios[@]}"; do
   name="$(basename "$path" .sh)"
   for iteration in $(seq 1 "$repeat"); do
-    label="$name ($iteration/$repeat)"
-    run_scenario "$path" "$label"
-    case "$scenario_rc" in
-      0) summary+=("PASS     $label") ;;
-      2) summary+=("BLOCKED  $label"); blocked=1 ;;
-      *) summary+=("FAIL     $label (exit $scenario_rc)"); failed=1 ;;
-    esac
-    if [ "$logs_ok" = 1 ]; then
-      summary+=("PASS     $label logs")
-    else
-      summary+=("FAIL     $label logs")
-      failed=1
-    fi
-    if [ "$logs_ok" = 0 ] || { [ "$scenario_rc" != 0 ] && [ "$scenario_rc" != 2 ]; }; then
-      case " ${failed_paths[*]-} " in *" $path "*) ;; *) failed_paths+=("$path") ;; esac
-    fi
+    printf '%s (%s/%s)\t%s\n' "$name" "$iteration" "$repeat" "$stack_repo_root/${path#/repo/}"
   done
-done
+done >"$jobs"
+load_max=()
+# The edges report the host's CPU (/proc/stat), and Foghorn refuses a node at
+# 100 %: phase A holds a start while the host is busier than this.
+[ -r /proc/stat ] && load_max=(--load-max "${STACK_LOAD_MAX:-60}")
+phases="$STACK_STATE_DIR/scenario-phases.tsv"
+python3 "$here/schedule.py" --jobs "$jobs" --workers "$workers" --durations "$stack_repo_root/.stack/scenario-durations.tsv" \
+  --phases "$phases" --logs "$STACK_STATE_DIR/scenario-logs" ${load_max[@]+"${load_max[@]}"} -- \
+  bash "$here/run-one.sh"
+# A scenario that failed is recorded for STACK_SCENARIOS=failed and, unless
+# STACK_RERUN_FAILED=0, runs once more alone after the others. Passing then
+# marks it FLAKY, never PASS: the run still fails, and the failure stays in
+# the record.
+failed_paths=()
+while IFS=$'\t' read -r label file; do
+  path="/repo/${file#"$stack_repo_root"/}"
+  row=$(awk -F'\t' -v l="$label" '$1 == l { print $3 "\t" $4 }' "$results" | tail -1)
+  summarize "$label" "${row%%$'\t'*}" "${row##*$'\t'}"
+  if [ "${row##*$'\t'}" != 1 ] || { [ "${row%%$'\t'*}" != 0 ] && [ "${row%%$'\t'*}" != 2 ]; }; then
+    case " ${failed_paths[*]-} " in *" $path "*) ;; *) failed_paths+=("$path") ;; esac
+  fi
+done <"$jobs"
 if [ "${STACK_RERUN_FAILED:-1}" != 0 ]; then
   for path in ${failed_paths[@]+"${failed_paths[@]}"}; do
     label="$(basename "$path" .sh) (rerun after a failure)"
-    run_scenario "$path" "$label"
-    if [ "$scenario_rc" = 0 ] && [ "$logs_ok" = 1 ]; then
+    bash "$here/run-one.sh" 1 "$label" "$path"
+    row=$(awk -F'\t' -v l="$label" '$1 == l { print $3 "\t" $4 }' "$results" | tail -1)
+    if [ "${row%%$'\t'*}" = 0 ] && [ "${row##*$'\t'}" = 1 ]; then
       summary+=("FLAKY    $label: failed, then passed; the run still fails")
     else
-      summary+=("FAIL     $label: failed again (exit $scenario_rc, logs $([ "$logs_ok" = 1 ] && echo ok || echo failed))")
+      summary+=("FAIL     $label: failed again (exit ${row%%$'\t'*}, logs $([ "${row##*$'\t'}" = 1 ] && echo ok || echo failed))")
     fi
   done
 fi
@@ -256,6 +270,24 @@ for path in ${failed_paths[@]+"${failed_paths[@]}"}; do
   name="$(basename "$path")"
   echo "${name%%-*}"
 done >"$STACK_STATE_DIR/failed-scenarios.txt"
+
+# Scenarios side by side share the host's CPU, which the edges report: a
+# placement Foghorn refused for capacity then is the gate's load, not a
+# product failure, and the run is not evidence either way.
+read -r _ phase_a_start phase_a_end phase_a_workers < <(grep '^A' "$phases" 2>/dev/null) || phase_a_workers=0
+peak_cpu=$(awk '$1 == "peak_cpu" { print $2 }' "$phases" 2>/dev/null)
+if [ "${phase_a_workers:-0}" -gt 1 ]; then
+  utc() { python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(sys.argv[1]))))' "$1"; }
+  refusals=$(for svc in $(stack_compose ps --services 2>/dev/null | grep '^foghorn'); do
+    stack_compose logs --no-color --since "$(utc "$phase_a_start")" --until "$(utc $((phase_a_end + 1)))" "$svc" 2>/dev/null
+  done | grep -iE 'capacity[_ ]exhausted' | grep -civ 'delivery capacity')
+  printf '\nphase A: %s workers, %ss, host CPU peak %s%%, %s capacity refusals\n' \
+    "$phase_a_workers" "$((phase_a_end - phase_a_start))" "${peak_cpu:-?}" "${refusals:-0}"
+  if [ "${refusals:-0}" -gt 0 ]; then
+    summary+=("FAIL     gate fault: host load ($refusals capacity_exhausted refusals while $phase_a_workers scenarios ran side by side; rerun with fewer STACK_WORKERS)")
+    failed=1
+  fi
+fi
 
 dead="$(dead_containers)"
 if [ -n "$dead" ]; then
@@ -285,18 +317,21 @@ if [ "${STACK_SWEEP:-1}" != 0 ]; then
     *) summary+=("FAIL     $label"); failed=1 ;;
   esac
   if [ "$qa_tenant" = 1 ]; then
-    printf '\n==== sweep (QA tenant) ====\n'
-    sweep_started=$(date +%s)
-    stack_compose exec -T -e STACK_SWEEP_WAIT="${STACK_SWEEP_WAIT:-240}" \
-      -e STACK_BOOTSTRAPDECL="/repo/.stack/slot-$STACK_SLOT/bin/bootstrapdecl" stack-runner \
-      bash /repo/scripts/stack/stack-qa-tenant.sh sweep "$run_since" "/repo/.stack/slot-$STACK_SLOT/sweep-scenarios.tsv"
-    rc=$?
-    label="sweep QA tenant ($(($(date +%s) - sweep_started))s)"
-    case "$rc" in
-      0) summary+=("PASS     $label") ;;
-      2) summary+=("BLOCKED  $label"); blocked=1 ;;
-      *) summary+=("FAIL     $label"); failed=1 ;;
-    esac
+    for worker in $(seq 1 "$workers"); do
+      printf '\n==== sweep (QA tenant of worker %s) ====\n' "$worker"
+      sweep_started=$(date +%s)
+      touch "$STACK_STATE_DIR/sweep-scenarios-w$worker.tsv"
+      stack_compose exec -T -e STACK_SWEEP_WAIT="${STACK_SWEEP_WAIT:-240}" -e STACK_WORKER="$worker" \
+        -e STACK_BOOTSTRAPDECL="/repo/.stack/slot-$STACK_SLOT/bin/bootstrapdecl" stack-runner \
+        bash /repo/scripts/stack/stack-qa-tenant.sh sweep "$run_since" "/repo/.stack/slot-$STACK_SLOT/sweep-scenarios-w$worker.tsv"
+      rc=$?
+      label="sweep QA tenant of worker $worker ($(($(date +%s) - sweep_started))s)"
+      case "$rc" in
+        0) summary+=("PASS     $label") ;;
+        2) summary+=("BLOCKED  $label"); blocked=1 ;;
+        *) summary+=("FAIL     $label"); failed=1 ;;
+      esac
+    done
   fi
 fi
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, creates a tenant and changes its verification as an operator
+# concurrency: parallel lock:mail
 # A fresh Free signup ingests but is unverified: its sign-up email explains
 # that, viewers are refused with STREAM_NOT_PUBLIC (reason tenant_unverified)
 # while its owner's preview plays, and restream targets and pull streams are

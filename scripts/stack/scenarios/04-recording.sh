@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # tenant: qa
+# concurrency: parallel
 # A record:true stream (created with the WINDOW_SIZED default, then saved with
 # CHAPTER_SECONDS fixed chapters through the public API, so the chapter length
 # never depends on the tenant's plan window), pushed past one whole chapter and

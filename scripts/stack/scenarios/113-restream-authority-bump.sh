@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, uses the isolated stack's internal RTMP addresses
+# concurrency: parallel
 # A target edit during a live restream re-arms the publisher's push targets.
 # The re-armed activation must address that generation's isolated runtime
 # buffer, converge on the edge, and a later target revocation must stop the push.
