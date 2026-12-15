@@ -268,6 +268,14 @@ func (r *Resolver) DoResolveViewerEndpointForProtocol(ctx context.Context, conte
 	if httpReq != nil {
 		origin, referer := httpReq.Header.Get("Origin"), httpReq.Header.Get("Referer")
 		req.ViewerOrigin, req.ViewerReferer = &origin, &referer
+		// A browser sends Origin on every GraphQL POST, and its User-Agent is
+		// the viewer's. A request without one may be a customer's backend
+		// resolving for a viewer; its User-Agent is its own HTTP client's, so
+		// none is forwarded and the viewer's stays unknown to the policy.
+		if strings.TrimSpace(origin) != "" {
+			userAgent := httpReq.UserAgent()
+			req.ViewerUserAgent = &userAgent
+		}
 	}
 	resp, err := r.Clients.Commodore.ResolveViewer(ctx, req)
 	if err != nil {

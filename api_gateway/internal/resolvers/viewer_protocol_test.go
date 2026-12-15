@@ -70,6 +70,48 @@ func TestViewerResolveForwardsBrowserOrigin(t *testing.T) {
 	}
 }
 
+// A browser's GraphQL resolve carries an Origin, and its User-Agent is the
+// viewer's, so it reaches Commodore for the webhook policy. A request without
+// an Origin may come from a customer's backend, whose User-Agent is not the
+// viewer's, so none is forwarded and the viewer's stays unknown.
+func TestViewerResolveForwardsBrowserUserAgentOnly(t *testing.T) {
+	var got *sharedpb.ViewerEndpointRequest
+	fake := &clientstest.FakeCommodore{ResolveViewerFn: func(_ context.Context, req *sharedpb.ViewerEndpointRequest) (*sharedpb.ViewerEndpointResponse, error) {
+		got = req
+		return &sharedpb.ViewerEndpointResponse{}, nil
+	}}
+	r := &Resolver{Clients: clientstest.Clients(clientstest.WithCommodore(fake))}
+	resolve := func(origin, userAgent string) *sharedpb.ViewerEndpointRequest {
+		t.Helper()
+		httpReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/graphql", nil)
+		if origin != "" {
+			httpReq.Header.Set("Origin", origin)
+		}
+		httpReq.Header.Set("User-Agent", userAgent)
+		ginCtx, _ := gin.CreateTestContext(httptest.NewRecorder())
+		ginCtx.Request = httpReq
+		got = nil
+		if _, err := r.DoResolveViewerEndpoint(context.WithValue(t.Context(), ctxkeys.KeyGinContext, ginCtx), "public", nil); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	browser := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0"
+	if req := resolve("https://embed.example", browser); req.ViewerUserAgent == nil || req.GetViewerUserAgent() != browser {
+		t.Fatalf("browser resolve forwarded User-Agent %v, want %q", req.ViewerUserAgent, browser)
+	}
+	if req := resolve("", "Go-http-client/1.1"); req.ViewerUserAgent != nil {
+		t.Fatalf("resolve without an Origin forwarded its caller's User-Agent %q as the viewer's", req.GetViewerUserAgent())
+	}
+	if _, err := r.DoResolveViewerEndpoint(t.Context(), "public", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got.ViewerUserAgent != nil {
+		t.Fatalf("a call without an HTTP request forwarded a User-Agent: %+v", got)
+	}
+}
+
 // MEWS_WEBM stays in the enum for clients that send it, but no node serves
 // WebM over WebSocket, so it is refused before Foghorn is asked.
 func TestViewerProtocolMewsWebMIsNotAvailable(t *testing.T) {
