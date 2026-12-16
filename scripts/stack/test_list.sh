@@ -94,12 +94,14 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], "scenarios", "[0-9]*-*.sh"))
     hit = disruptive.search(text)
     if not exclusive and hit:
         bad.append(f"{name}: declared parallel but disrupts a shared service ({hit.group(0).strip()})")
+    if not exclusive and name == "18-playback-grant-revocation.sh":
+        bad.append(f"{name}: other viewers can enter the edge-wide Foghorn trigger count")
 for b in bad:
     print("      " + b)
 sys.exit(1 if bad else 0)
 PY
 }
-expect "every scenario declares its concurrency, and none declared parallel disrupts a shared service" every_concurrency_declared
+expect "scenarios that disrupt shared services or count edge-wide viewer triggers run exclusively" every_concurrency_declared
 
 # STACK_SCENARIOS=affected selects by the services a scenario declares, so a
 # scenario must declare every service its text exercises (tags.py).

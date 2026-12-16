@@ -2,8 +2,10 @@
 # stack-scenario: default
 # staging: safe
 # tenant: qa
-# concurrency: parallel
+# concurrency: exclusive
 # services: bridge commodore edge foghorn
+# USER_NEW approvals log a boolean without a stream or session identifier.
+# Other scenarios opening viewers on this edge would enter the same count.
 # A revoked signing key ends exactly the viewer sessions whose token it
 # signed, on the edge, whichever Foghorn replica applied the revocation and
 # whichever replica granted the edge. Viewers watch a JWT stream with tokens
