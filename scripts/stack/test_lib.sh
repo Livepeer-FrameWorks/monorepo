@@ -1065,10 +1065,42 @@ chapter_hole_check_accepts_reclaimed() (
   local PUSH=1890
   local C='[{"chapterId":"9c4c06cf","state":"FROZEN","startMs":0,"endMs":1801666},{"chapterId":"d44668ce","state":"RECLAIMED","startMs":1801666,"endMs":1890010}]'
   check() { shift; "$@"; }
-  eval "$(sed -n '/^PLAYABLE_CHAPTER=/p' "$here/scenarios/04-recording.sh")"
   eval "$(sed -n '/^check "the chapters hold the whole/,/fabs <= 1000/p' "$here/scenarios/04-recording.sh")"
 )
 expect 'the long recording hole check takes a reclaimed chapter as playable' chapter_hole_check_accepts_reclaimed
+
+chapter_playback_checks() (
+  local row state check_fn=$1
+  eval "$(sed -n '/^tenant_dvr_finalized() {$/,/^}$/p' "$here/tenant-lifecycle.sh")"
+  eval "$(sed -n '/^ended_and_playable() {$/,/^}$/p' "$here/scenarios/93-recording-policy-snapshot.sh")"
+  eval "$(sed -n '/^gap_chapter_settled() {$/,/^}$/p' "$here/scenarios/111-dvr-reconnect-gap.sh")"
+  eval "$(sed -n '/^chapter_finalized() {$/,/^}$/p' "$here/scenarios/114-chapter-clip.sh")"
+  tenant_chapters() { printf '[%s]\n' "$row"; }
+  chapters() { printf '{"data":{"dvrRecording":{"endedAt":123,"chapters":{"nodes":[%s]}}}}\n' "$row"; }
+  gap_chapter() { echo "$row"; }
+  stopped_chapter() { echo "$row"; }
+  for state in FINALIZED FROZEN RECLAIMED FINALIZING FAILED_SOURCE_MISSING OPEN; do
+    row=$(jq -cn --arg s "$state" '{state:$s, playbackId:"pb", segmentCount:1}')
+    case "$state" in
+      FINALIZED|FROZEN|RECLAIMED) "$check_fn" >/dev/null || { echo "$check_fn rejected $state"; return 1; } ;;
+      *) if "$check_fn" >/dev/null; then echo "$check_fn accepted $state"; return 1; fi ;;
+    esac
+  done
+  if [ "$check_fn" = tenant_dvr_finalized ] || [ "$check_fn" = ended_and_playable ]; then
+    row='{"state":"RECLAIMED","segmentCount":1}'
+    if "$check_fn" >/dev/null; then return 1; fi
+    row=''
+    if "$check_fn" >/dev/null; then return 1; fi
+  fi
+  if [ "$check_fn" = tenant_dvr_finalized ]; then
+    row='{"state":"RECLAIMED","playbackId":"pb","segmentCount":0}'
+    if "$check_fn" >/dev/null; then return 1; fi
+  fi
+  return 0
+)
+for predicate in tenant_dvr_finalized ended_and_playable gap_chapter_settled chapter_finalized; do
+  expect "$predicate agrees with the DVR playback states" chapter_playback_checks "$predicate"
+done
 
 # partSize is a GraphQL Float, which the gateway writes as %g, and jq 1.7+ prints a
 # number literal as it was read.

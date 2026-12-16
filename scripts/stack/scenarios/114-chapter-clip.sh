@@ -71,7 +71,7 @@ chapter_finalized() {
   C=$(stopped_chapter)
   echo "    chapter: $(jq -c '{id:.chapterId[0:8],state,startMs,endMs,lastFailureReason}' <<<"${C:-null}")"
   json_has "$C" '.state | startswith("FAILED")' && return 2
-  json_has "$C" '.state == "FINALIZED" or .state == "FROZEN" or .state == "RECLAIMED"'
+  json_has "$C" "${PLAYABLE_CHAPTER}playable"
 }
 eventually 600 "the stopped chapter finalizes" chapter_finalized || finish
 CHAPTER_ID=$(jq -r '.chapterId' <<<"$C")

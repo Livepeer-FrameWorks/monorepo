@@ -81,6 +81,11 @@ check() { # check <description> <command...>: one strict attempt
   shift
   if "$@"; then pass "$what"; else fail "$what"; fi
 }
+
+# DVRChapterRef exposes state but lacks DVRChapter.playableNow. Reclaiming
+# the source segments leaves the frozen chapter artifact playable.
+PLAYABLE_CHAPTER='def playable: .state == "FINALIZED" or .state == "FROZEN" or .state == "RECLAIMED"; '
+
 # json_has <json> <jq filter>: empty input never matches, since jq 1.6 (the
 # runner's) exits 0 under -e when it reads nothing.
 json_has() { [ -n "${1//[[:space:]]/}" ] && printf '%s' "$1" | jq -e "$2" >/dev/null 2>&1; }

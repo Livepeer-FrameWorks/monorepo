@@ -204,8 +204,8 @@ ended_and_playable() {
   local c
   c=$(chapters)
   echo "    $(jq -c '.data.dvrRecording | {endedAt, chapters: [.chapters.nodes[]? | {id: .chapterId[0:8], state}]}' <<<"$c" 2>/dev/null)"
-  json_has "$c" '.data.dvrRecording.endedAt != null and (.data.dvrRecording.chapters.nodes | length > 0
-    and all(.state == "FINALIZED" or .state == "FROZEN") and all((.playbackId // "") != ""))' || return 1
+  json_has "$c" "${PLAYABLE_CHAPTER}"'.data.dvrRecording.endedAt != null and (.data.dvrRecording.chapters.nodes | length > 0
+    and all(playable and (.playbackId // "") != ""))' || return 1
   CHAPTER_PB=$(jq -r '.data.dvrRecording.chapters.nodes[0].playbackId' <<<"$c")
 }
 eventually 360 "the recording ended and every chapter finalized" ended_and_playable || finish

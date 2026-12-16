@@ -32,10 +32,6 @@ TAIL=90
 SEGMENT_SLACK=24
 # Finalize runs unconstrained (R4): well under real time for a CHAPTER-long chapter.
 FINALIZE_BOUND=${STACK_FINALIZE_BOUND_SECONDS:-$((CHAPTER / 2 + 90))}
-# A playable chapter (DVRChapter.playableNow): finalized, frozen, or reclaimed,
-# which the reclaim sweep makes a frozen chapter once its source segments are
-# gone; playback uses the chapter artifact in all three.
-PLAYABLE_CHAPTER='def playable: .state == "FINALIZED" or .state == "FROZEN" or .state == "RECLAIMED"; '
 
 # boundary_closed_chapter <chapters json> <interval>: a playable chapter of the
 # fixed interval that a later chapter follows, so its boundary closed it, and

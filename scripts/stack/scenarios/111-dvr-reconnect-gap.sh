@@ -94,7 +94,7 @@ gap_chapter_settled() {
   C=$(gap_chapter)
   echo "    chapter: $(jq -c '{id:.chapterId[0:8],state,hasGaps,lastFailureReason}' <<<"${C:-null}")"
   json_has "$C" '.state | startswith("FAILED")' && return 2
-  json_has "$C" '.state == "FINALIZED" or .state == "FROZEN" or .state == "RECLAIMED"'
+  json_has "$C" "${PLAYABLE_CHAPTER}playable"
 }
 eventually 600 "the chapter with the reconnect gap finalizes instead of failing" gap_chapter_settled || finish
 check "the finalized chapter reports its recording gap" json_has "$C" '.hasGaps == true'

@@ -492,7 +492,7 @@ gateway_present
 
     def test_recording_accepts_reclaimed_chapters_after_stop(self):
         source = (ROOT / "scenarios/04-recording.sh").read_text()
-        setup = re.search(r"^PLAYABLE_CHAPTER=.*$", source, re.M).group(0)
+        setup = re.search(r"^PLAYABLE_CHAPTER=.*$", (ROOT / "lib.sh").read_text(), re.M).group(0)
         checks = source[source.index("if chapters | jq -e"):source.index('eventually "$FINALIZE_BOUND"')]
         script = setup + """
 chapters() { echo "$ROWS_JSON"; }
@@ -523,8 +523,8 @@ if [ -n "$FINALIZING_PLAY_BAD" ]; then echo bad; fi
         source = (ROOT / "scenarios/04-recording.sh").read_text()
         lib = (ROOT / "lib.sh").read_text()
         json_has = re.search(r"^json_has\(\) \{.*\}$", lib, re.M).group(0)
-        setup = "\n".join(re.search(r"^" + name + r"=.*$", source, re.M).group(0)
-                          for name in ("SEGMENT_SLACK", "PLAYABLE_CHAPTER"))
+        setup = "\n".join((re.search(r"^SEGMENT_SLACK=.*$", source, re.M).group(0),
+                           re.search(r"^PLAYABLE_CHAPTER=.*$", lib, re.M).group(0)))
         predicates = function("04-recording.sh", "boundary_closed_chapter") + "\n" + \
             function("04-recording.sh", "stop_closed_tail")
 

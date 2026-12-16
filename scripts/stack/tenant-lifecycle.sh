@@ -265,7 +265,7 @@ tenant_live_artifacts() {
 tenant_dvr_finalized() {
   local chapters
   chapters=$(tenant_chapters)
-  echo "$chapters" | jq -e 'length > 0 and all((.state == "FINALIZED" or .state == "FROZEN") and .segmentCount > 0 and (.playbackId | length > 0))' >/dev/null
+  json_has "$chapters" "${PLAYABLE_CHAPTER}length > 0 and all(playable and .segmentCount > 0 and (.playbackId | length > 0))"
 }
 tenant_replay_artifacts() {
   local playback
