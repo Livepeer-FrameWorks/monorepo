@@ -490,6 +490,35 @@ gateway_present
                 result = subprocess.run(["bash", "-c", script, "fixture", state, health, str(code)], capture_output=True, text=True)
                 self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
 
+    def test_recording_accepts_reclaimed_chapters_after_stop(self):
+        source = (ROOT / "scenarios/04-recording.sh").read_text()
+        setup = re.search(r"^PLAYABLE_CHAPTER=.*$", source, re.M).group(0)
+        checks = source[source.index("if chapters | jq -e"):source.index('eventually "$FINALIZE_BOUND"')]
+        script = setup + """
+chapters() { echo "$ROWS_JSON"; }
+check() { echo early; }
+play_status() { echo "$PLAY_CODE"; }
+FOGHORN_A_URLS=replica
+FOGHORN_B_URLS=
+""" + checks + """
+if all_final >/dev/null; then echo ready; fi
+probe_finalizing_play '[{"state":"FINALIZING","playbackId":"pb"}]'
+if [ -n "$FINALIZING_PLAY_BAD" ]; then echo bad; fi
+"""
+        for states, code, expected in [
+                (["RECLAIMED"], 307, ["ready"]),
+                (["FINALIZED", "FROZEN", "RECLAIMED"], 307, ["ready"]),
+                (["FINALIZING", "RECLAIMED"], 307, ["bad"]),
+                (["FINALIZING"], 503, ["early"]),
+                (["RECLAIMED"], 500, ["ready", "bad"]),
+                ([], 307, ["early", "bad"])]:
+            with self.subTest(states=states, code=code):
+                rows = [{"state": state, "playbackId": "pb" if i == 0 else str(i)}
+                        for i, state in enumerate(states)]
+                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                        env=dict(os.environ, ROWS_JSON=json.dumps(rows), PLAY_CODE=str(code)), check=True)
+                self.assertEqual(result.stdout.splitlines(), expected, result.stderr)
+
     def test_recording_proves_a_boundary_closed_fixed_chapter_and_a_stop_closed_tail(self):
         source = (ROOT / "scenarios/04-recording.sh").read_text()
         lib = (ROOT / "lib.sh").read_text()

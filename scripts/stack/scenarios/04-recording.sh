@@ -151,7 +151,7 @@ PUSH=$((STOPPED - PUB_START))
 eventually 60 "recording.stopped webhook" saw_event "$SINCE" recording.stopped "tostring | contains(\"$UUID\")"
 # Before any chapter finalizes, recording.ready must not have fired for this
 # recording. The tail recording above stops earlier and announces its own.
-if chapters | jq -e 'all(.state != "FINALIZED" and .state != "FROZEN")' >/dev/null; then
+if chapters | jq -e "${PLAYABLE_CHAPTER}all(playable | not)" >/dev/null; then
   no_early_ready() { ! saw_event "$SINCE" recording.ready "tostring | contains(\"$UUID\")"; }
   check "no recording.ready while chapters are still finalizing" no_early_ready
 fi
@@ -169,7 +169,7 @@ probe_finalizing_play() {
       FINALIZING_PLAY_PROBES=$((FINALIZING_PLAY_PROBES + 1))
       [ "$code" = 503 ] && continue
       state=$(chapters | jq -r --arg pb "$pb" '.[] | select(.playbackId==$pb) | .state')
-      if [ "$code" = 307 ] && { [ "$state" = FINALIZED ] || [ "$state" = FROZEN ]; }; then
+      if [ "$code" = 307 ] && jq -en --arg state "$state" "${PLAYABLE_CHAPTER}"'{state: $state} | playable' >/dev/null; then
         continue
       fi
       FINALIZING_PLAY_BAD="$FINALIZING_PLAY_BAD $base:$pb:$code:$state"
@@ -181,9 +181,9 @@ all_final() {
   c=$(chapters)
   echo "    chapters: $(echo "$c" | jq -c 'map({id:.chapterId[0:8],state,segs:.segmentCount})')"
   probe_finalizing_play "$c"
-  echo "$c" | jq -e 'length > 0 and all(.state == "FINALIZED" or .state == "FROZEN")' >/dev/null
+  echo "$c" | jq -e "${PLAYABLE_CHAPTER}length > 0 and all(playable)" >/dev/null
 }
-eventually "$FINALIZE_BOUND" "every chapter FINALIZED within ${FINALIZE_BOUND}s of the stop" all_final
+eventually "$FINALIZE_BOUND" "every chapter playable within ${FINALIZE_BOUND}s of the stop" all_final
 echo "    finalized after $(($(date +%s) - STOPPED))s; /play probes of FINALIZING chapters: $FINALIZING_PLAY_PROBES"
 check "/play of a FINALIZING chapter answers 503 on every replica (bad:${FINALIZING_PLAY_BAD:- none})" [ -z "$FINALIZING_PLAY_BAD" ]
 C=$(chapters)
