@@ -61,11 +61,23 @@ case \$path in
 esac
 EOF
 
+# Use Make's real failure status even when the runner distinguishes failure from blockage.
+mkdir -p "$fixture/repo/scripts/stack"
+cp "$repo/scripts/stack/verify.sh" "$fixture/repo/scripts/stack/"
+cat >"$fixture/repo/scripts/stack/verify-target.sh" <<'EOF'
+exit "${FAKE_VERIFY_RC:-0}"
+EOF
+cat >"$fixture/repo/Makefile" <<'EOF'
+verify-stack:
+	@test "$${FAKE_FIXTURE_FAILURE:-0}" = 0
+	@bash scripts/stack/verify.sh
+EOF
+
 cat >"$fixture/stubs/make" <<EOF
 #!/usr/bin/env bash
 echo "make \$* STACK_TARGET=\${STACK_TARGET:-} FRAMEWORKS_GITOPS_DIR=\${FRAMEWORKS_GITOPS_DIR:-} STACK_STATE_DIR=\${STACK_STATE_DIR:-}" >>"$calls"
 case \$1 in
-  verify-stack) exit "\${FAKE_VERIFY_RC:-0}" ;;
+  verify-stack) exec make verify-stack ;;
 esac
 EOF
 
@@ -254,6 +266,8 @@ expect_out "apply waiting on data migrations" "^apply +blocked"
 fresh
 FAKE_VERIFY_RC=2 expect_exit 2 "blocked verify" "$tag"
 expect_out "blocked verify" "^verify +blocked"
+FAKE_FIXTURE_FAILURE=1 expect_exit 1 "resume fails before the runner starts" "$tag" --resume
+expect_out "resume fails before the runner starts" "^verify +failed"
 fresh
 FAKE_VERIFY_RC=1 expect_exit 1 "failed verify" "$tag"
 expect_out "failed verify" "^verify +failed"

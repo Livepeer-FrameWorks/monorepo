@@ -523,16 +523,23 @@ stage_doctor() {
 }
 
 stage_verify() {
-  local rc
-  (cd "$repo" && STACK_TARGET=staging FRAMEWORKS_GITOPS_DIR="$gitops" STACK_CLI_CONTEXT="$CONTEXT" \
+  local verdict="$run_dir/verify/runner.exit"
+  # A failed Make prerequisite on resume must not reuse an earlier verdict.
+  if ! mkdir -p "$run_dir/verify" || ! : >"$verdict"; then
+    stage_note="cannot prepare verification evidence: $run_dir/verify"
+    return 1
+  fi
+  if (cd "$repo" && STACK_TARGET=staging FRAMEWORKS_GITOPS_DIR="$gitops" STACK_CLI_CONTEXT="$CONTEXT" \
     STACK_RELEASE_VERSION="$tag" STACK_STATE_DIR="$run_dir/verify" \
-    run_logged "$run_dir/verify.log" "$make_bin" verify-stack)
-  rc=$?
-  case $rc in
-    0) stage_note="scenarios green: $run_dir/verify" ;;
-    2) stage_note="verify-stack blocked: $run_dir/verify.log"; return 2 ;;
-    *) stage_note="verify-stack failed: $run_dir/verify.log"; return 1 ;;
-  esac
+    run_logged "$run_dir/verify.log" "$make_bin" verify-stack); then
+    stage_note="scenarios green: $run_dir/verify"
+  elif [ "$(<"$verdict")" = 2 ]; then
+    stage_note="verify-stack blocked: $run_dir/verify.log"
+    return 2
+  else
+    stage_note="verify-stack failed: $run_dir/verify.log"
+    return 1
+  fi
 }
 
 stage_ci() {

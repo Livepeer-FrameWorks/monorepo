@@ -41,7 +41,14 @@ set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "${STACK_TARGET:-stack}" = staging ]; then
-  exec bash "$here/verify-target.sh"
+  # Make returns 2 for any failed recipe. Preserve the runner's verdict for
+  # staging-rollout when the caller provides an evidence directory.
+  bash "$here/verify-target.sh"
+  rc=$?
+  if [ -n "${STACK_STATE_DIR:-}" ] && [ -d "$STACK_STATE_DIR" ]; then
+    printf '%s\n' "$rc" >"$STACK_STATE_DIR/runner.exit" || exit 1
+  fi
+  exit "$rc"
 fi
 # shellcheck source=scripts/stack/common.sh
 . "$here/common.sh"
