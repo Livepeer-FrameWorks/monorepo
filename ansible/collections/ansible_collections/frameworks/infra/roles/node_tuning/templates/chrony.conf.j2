@@ -15,8 +15,10 @@ server {{ server }} iburst minpoll 4 maxpoll 4 maxdelay 0.1
 {% for server in node_tuning_chrony_nts_servers %}
 server {{ server }} iburst nts minpoll 4 maxpoll 4 maxdelay 0.1
 {% endfor %}
+# At 50 ppm a 1024 s poll adds 51.2 ms of uncertainty, more than the
+# doctor's 50 ms warning threshold. A 256 s poll adds 12.8 ms.
 {% for pool in node_tuning_chrony_pools %}
-pool {{ pool }} iburst maxsources 3
+pool {{ pool }} iburst maxsources 3 maxpoll 8
 {% endfor %}
 
 # The clock moves only while {{ node_tuning_chrony_minsources }} sources agree, so one falseticker
