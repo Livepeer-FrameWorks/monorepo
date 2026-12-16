@@ -131,7 +131,7 @@ func pushRun(id int64, steps []string, jobs ...job) *fakeRun {
 func TestWaitsForTheMasterRunOfTheCommitWithoutDispatching(t *testing.T) {
 	f, c, clk := newFake(t, pushRun(10, []string{"in_progress", "in_progress", "completed:success"}, job{Name: "Go test", Conclusion: "success"}, job{Name: "SDKs", Conclusion: "skipped"}))
 	var log bytes.Buffer
-	v, err := await(context.Background(), c, opts("report", false), &log, clk)
+	v, err := await(context.Background(), c, opts("gate", false), &log, clk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +157,32 @@ func TestDispatchesCIOnTheTagWhenTheCommitHasNoRun(t *testing.T) {
 	}
 	if v.Run.ID != 900 || !v.Dispatched || v.conclusion() != "success" {
 		t.Fatalf("verdict %+v", v)
+	}
+}
+
+// A release candidate's run must end once its commit has a CI run: the staging rollout waits for the Release Platform
+// run to complete and has a ci stage of its own for the verdict.
+func TestReportReturnsOnceTheCommitHasARunWithoutWaitingForIt(t *testing.T) {
+	f, c, clk := newFake(t, pushRun(10, []string{"in_progress"}))
+	v, err := await(context.Background(), c, opts("report", false), &bytes.Buffer{}, clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Run.ID != 10 || clk.slept != 0 || len(f.dispatches) != 0 {
+		t.Fatalf("verdict run %d, waited %s, dispatches %v; want run 10 at once", v.Run.ID, clk.slept, f.dispatches)
+	}
+	var log bytes.Buffer
+	if err = v.judge("report", &log); err != nil || !strings.Contains(log.String(), "::notice::CI on "+sha+" is in_progress") {
+		t.Fatalf("judge err %v, log:\n%s", err, log.String())
+	}
+
+	f, c, clk = newFake(t)
+	v, err = await(context.Background(), c, opts("report", false), &bytes.Buffer{}, clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.dispatches) != 1 || v.Run.ID != 900 || v.Run.Status == "completed" {
+		t.Fatalf("dispatches %v, verdict %+v; want the dispatched run, not yet complete", f.dispatches, v.Run)
 	}
 }
 

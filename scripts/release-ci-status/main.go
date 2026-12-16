@@ -3,7 +3,9 @@
 // It looks up the runs of the CI workflow for the commit. A release candidate takes the newest push or dispatched run;
 // a final release takes only a dispatched run, because workflow_dispatch runs every CI job while a push run skips the
 // jobs its path filters exclude. Without such a run, or when every one was cancelled, it dispatches CI on the tag and
-// follows that run. It then waits until the run completes and prints the verdict, the run and its failed jobs.
+// follows that run. In gate mode it then waits until the run completes and prints the verdict, the run and its failed
+// jobs; in report mode it stops once the commit has a run and reports its state, because the staging rollout waits for
+// the CI verdict in a stage of its own and must not wait for it behind the release run as well.
 //
 //	release-ci-status --repo owner/name --sha SHA --ref TAG --mode report|gate [--full] [--workflow ci.yml]
 //
@@ -128,6 +130,10 @@ func (v verdict) judge(mode string, log io.Writer) error {
 		fmt.Fprintf(log, "::error::CI on %s is %s: %s\n", v.Run.HeadSHA, v.conclusion(), v.Run.HTMLURL)
 		return fmt.Errorf("CI on %s is %s; a final release publishes only from a commit whose CI passed", v.Run.HeadSHA, v.conclusion())
 	}
+	if v.Run.Status != "completed" {
+		fmt.Fprintf(log, "::notice::CI on %s is %s: %s\n", v.Run.HeadSHA, v.Run.Status, v.Run.HTMLURL)
+		return nil
+	}
 	fmt.Fprintf(log, "::warning::CI on %s is %s: %s\n", v.Run.HeadSHA, v.conclusion(), v.Run.HTMLURL)
 	return nil
 }
@@ -196,7 +202,8 @@ func (realClock) Sleep(ctx context.Context, d time.Duration) error {
 // or API hiccups that the next poll outlives.
 const maxReadFailures = 10
 
-// await finds or dispatches the CI run of the commit and waits until it completes.
+// await finds or dispatches the CI run of the commit and, in gate mode or for a run that already completed, waits
+// until it completes.
 func await(ctx context.Context, c *client, opts options, log io.Writer, clk clock) (verdict, error) {
 	deadline := clk.Now().Add(opts.timeout)
 	var v verdict
@@ -244,6 +251,9 @@ func await(ctx context.Context, c *client, opts options, log io.Writer, clk cloc
 			case ok:
 				failures = 0
 				fmt.Fprintf(log, "CI run %s is %s\n", v.Run.HTMLURL, v.Run.Status)
+				if opts.mode == "report" {
+					return v, nil
+				}
 			default:
 				failures = 0
 			}

@@ -57,7 +57,8 @@ jobs:
   # The release tag's commit has its CI verdict in the CI workflow (scripts/release-ci-status). A final release moves
   # the stable image tracks, publishes the GitHub release and the gitops channels only once a dispatched CI run of every
   # job passed on that commit; the builds run in the meantime. A release candidate does not wait: it finishes this job
-  # at once, and ci-status reports its verdict.
+  # at once, and ci-status makes sure its commit has a CI run (dispatching one when there is none) and links it; the
+  # staging rollout's ci stage waits for that run's verdict.
   ci-gate:
     name: CI verdict gate (final releases)
     needs: [classify-release]
@@ -87,7 +88,7 @@ jobs:
     needs: [classify-release]
     if: needs.classify-release.outputs.channel != 'stable'
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 20
     permissions:
       actions: write # read the CI runs of the commit and dispatch one when there is none
       contents: read
@@ -99,10 +100,10 @@ jobs:
           cache: false
         env:
           GOTOOLCHAIN: local
-      - name: Report the CI verdict of the tag's commit
+      - name: Link the CI run of the tag's commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: go run -C scripts/release-ci-status . --mode report --sha "${GITHUB_SHA}" --ref "${GITHUB_REF_NAME}" --timeout 315m
+        run: go run -C scripts/release-ci-status . --mode report --sha "${GITHUB_SHA}" --ref "${GITHUB_REF_NAME}" --timeout 10m
 
   define-release-components:
     name: Define Release Components
