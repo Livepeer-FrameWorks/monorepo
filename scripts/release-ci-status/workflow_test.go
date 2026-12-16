@@ -116,3 +116,24 @@ func TestCIGateBlocksFinalReleasesAndReportsCandidates(t *testing.T) {
 		t.Error("ci-status must report the verdict for release candidates only")
 	}
 }
+
+// BuildKit's image comes from Docker Hub, whose token endpoint refuses anonymous runners (403) at times, so every job
+// signs in to Docker Hub before setup-buildx pulls it.
+func TestReleaseSignsInToDockerHubBeforeBuildx(t *testing.T) {
+	bodies, _ := releaseJobs(t)
+	var jobs int
+	for name, body := range bodies {
+		buildx := strings.Index(body, "docker/setup-buildx-action")
+		if buildx < 0 {
+			continue
+		}
+		jobs++
+		login := strings.Index(body, "secrets.DOCKERHUB_TOKEN")
+		if login < 0 || login > buildx {
+			t.Errorf("release job %s sets up Buildx before signing in to Docker Hub", name)
+		}
+	}
+	if jobs < 8 {
+		t.Errorf("found Buildx in only %d release jobs; every image build and manifest merge sets it up", jobs)
+	}
+}
