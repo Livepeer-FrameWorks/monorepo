@@ -48,6 +48,12 @@
 - Frontend: Run `pnpm lint` and `pnpm format`
 - Go: Run `make test-affected` before landing a change. It runs the unit tests of every package the change since the merge base with `master` (committed, uncommitted and untracked files) can affect, including dependents in other modules, through the Go test cache. It does not replace `make test` and `make verify-prepush` below.
 
+**Investigate the full failure set before handing off a fix**
+
+- Let independent checks finish after a failure. Collect every failure, blocker, skipped dependent check and final sweep. Investigate while the suite runs. Stop only for safety, an explicit request or a broken prerequisite that prevents useful work.
+- Group failures by cause. For each cause, trace the shared code and audit sibling callers, scenarios and lifecycle states, including concurrent runs. Check product behavior, test assumptions and runner health separately. Record the evidence and any unresolved cases.
+- Reproduce each confirmed defect with a failing test, cover the affected variants and verify the fixes together. Rerun the affected checks and the complete originally requested suite. Keep release and test-harness revisions distinct. Do not send the maintainer into another RC cycle for the first failure while other findings are still unexamined.
+
 **Before pushing (and before calling work done):**
 
 - Run `make test` and `make verify-prepush`. The latter runs every CI job except Go test (which `make test` covers), step for step, in the stages of `VERIFY_PREPUSH_STAGES` in the `Makefile`: Yugabyte database and service contracts (`verify-yugabyte-contracts`), Migration release state (`verify-migration-release-state`), Go build (`verify-go-build`), Go lint (`verify-go-lint`), SDKs (`verify-sdks`), Generated contracts (`verify-generated-contracts`), Frontend build (`verify-frontend-build`), Frontend lint (`verify-frontend-lint`), Frontend test + coverage, including the component tests (`verify-frontend-test`), compose profiles (`verify-compose-profiles`), feature registry (`verify-feature-registry`), pricing catalog (`verify-pricing-catalog`), Yugabyte query plan budgets (`verify-yugabyte-explain-audit`), Ansible lint with ansible-lint and yamllint (`verify-ansible-lint`), and Marketing browser fixtures (`verify-marketing-browser`). The Ansible molecule role tests are not in it; run `make ansible-molecule-run` on remotedev for every role a change touches. A hook-level or per-package lint is not a substitute. It needs Docker; run it on remotedev when the laptop cannot.
