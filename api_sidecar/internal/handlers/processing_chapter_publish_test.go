@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +14,80 @@ import (
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/sirupsen/logrus"
 )
+
+func TestChapterDeleteFencesLatePublication(t *testing.T) {
+	h := setupDeleteHandlers(t)
+	const hash = "abc00000000000000000000000000002"
+	ctx, release := nodeArtifactDeletions.trackWork(context.Background(), hash)
+	defer release()
+	served := filepath.Join(h.storagePath, "vod", hash+".mkv")
+	staged := chapterStagingOutputPath(filepath.Join(h.storagePath, "processing"), hash, "job")
+	for _, path := range []string{served, staged} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("media"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.DeleteVOD(hash); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(context.Cause(ctx), errArtifactDeletedOnNode) {
+		t.Fatal("in-flight work survived deletion")
+	}
+	if err := publishChapterOutput(ctx, staged, served); !errors.Is(err, errArtifactDeletedOnNode) {
+		t.Errorf("late publication after delete returned %v, want deletion", err)
+	}
+	if err := copyChapterOutputBeside(ctx, staged, served); !errors.Is(err, errArtifactDeletedOnNode) {
+		t.Errorf("cross-device publication after delete returned %v, want deletion", err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(served), "."+filepath.Base(served)+".publishing")); !os.IsNotExist(err) {
+		t.Errorf("canceled copy left its scratch file: %v", err)
+	}
+	if _, err := os.Stat(served); !os.IsNotExist(err) {
+		t.Errorf("chapter reappeared after DeleteVOD: %v", err)
+	}
+	late, releaseLate := nodeArtifactDeletions.trackWork(context.Background(), hash)
+	defer releaseLate()
+	if !errors.Is(context.Cause(late), errArtifactDeletedOnNode) {
+		t.Error("work arriving after deletion was admitted")
+	}
+
+	job := NewProcessingJobHandler(logrus.New(), "", h.storagePath, t.TempDir())
+	req := &ipcpb.ProcessingJobRequest{
+		JobId: "late-job", ArtifactHash: hash, SourceChapterId: "deleted-chapter",
+		DeadlineUnixMs: time.Now().Add(time.Minute).UnixMilli(),
+		SourceSegments: []*ipcpb.DVRChapterSegmentRef{{SegmentName: "first.ts"}},
+	}
+	var result *ipcpb.ProcessingJobResult
+	job.handleChapterFinalize(req, func(msg *ipcpb.ControlMessage) {
+		result = msg.GetProcessingJobResult()
+	})
+	if result.GetStatus() != "failed" || result.GetError() != errArtifactDeletedOnNode.Error() {
+		t.Errorf("late finalize dispatch result = %v", result)
+	}
+}
+
+func TestChapterDeleteRejectsLateThumbnail(t *testing.T) {
+	setupTriggerTest(t, "tenant-mode")
+	h := setupDeleteHandlers(t)
+	const hash = "abc00000000000000000000000000001"
+	if _, err := h.DeleteVOD(hash); err != nil {
+		t.Fatal(err)
+	}
+	for _, stream := range []string{"processing+" + hash, "processing+" + hash + "2", "live+" + hash} {
+		before := lastThumbnailUpdate(stream)
+		ctx, rec := newWebhookContext(stream + "\n/thumbs/1.jpg")
+		HandleThumbnailUpdated(ctx)
+		if rec.Code != http.StatusOK || rec.Body.String() != "OK" {
+			t.Fatalf("status=%d body=%q", rec.Code, rec.Body.String())
+		}
+		if updated := lastThumbnailUpdate(stream).After(before); updated != (stream != "processing+"+hash) {
+			t.Errorf("stream %s thumbnail updated=%t", stream, updated)
+		}
+	}
+}
 
 // A chapter finalized again must not touch the version it serves until the
 // new one is complete: an attempt that fails before its output validates
@@ -112,7 +188,7 @@ func TestPublishChapterOutputReplacesServedVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := publishChapterOutput(staged, served); err != nil {
+	if err := publishChapterOutput(context.Background(), staged, served); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(served); err != nil || string(data) != "new" {

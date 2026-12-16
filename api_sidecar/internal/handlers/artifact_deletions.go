@@ -3,25 +3,22 @@ package handlers
 import (
 	"context"
 	"errors"
+	"os"
 	"sync"
 	"time"
 )
 
-// errArtifactDeletedOnNode is the cancellation cause of a freeze upload whose artifact a Foghorn delete command
-// removed from this node while the upload ran.
 var errArtifactDeletedOnNode = errors.New("artifact deleted on this node")
 
-// artifactDeletionWindow is how long a delete command keeps a freeze of that artifact from starting and classifies
-// its missing local file as deleted rather than lost. It covers a freeze command Foghorn sent before the deletion
-// that reaches this node after it.
+// Remember deletes long enough to reject work dispatched before the command
+// that arrives after it, and distinguish deleted files from lost files.
 const artifactDeletionWindow = 30 * time.Minute
 
-// artifactDeletions records the clip/VOD delete commands this node received and the freeze uploads in flight per
-// artifact, so a deletion stops the upload of the same artifact instead of removing the file under it.
+// Deletes cancel in-flight freezes, chapter finalization and sidecar retries.
 type artifactDeletions struct {
 	mu        sync.Mutex
 	deletedAt map[string]time.Time
-	uploads   map[string]map[uint64]context.CancelCauseFunc
+	work      map[string]map[uint64]context.CancelCauseFunc
 	nextID    uint64
 }
 
@@ -30,11 +27,11 @@ var nodeArtifactDeletions = newArtifactDeletions()
 func newArtifactDeletions() *artifactDeletions {
 	return &artifactDeletions{
 		deletedAt: make(map[string]time.Time),
-		uploads:   make(map[string]map[uint64]context.CancelCauseFunc),
+		work:      make(map[string]map[uint64]context.CancelCauseFunc),
 	}
 }
 
-// noteDeleted records a delete command for hash and cancels every freeze upload of that artifact still running.
+// noteDeleted records a delete command for hash and cancels all work for that artifact.
 func (d *artifactDeletions) noteDeleted(hash string) {
 	if hash == "" {
 		return
@@ -48,7 +45,7 @@ func (d *artifactDeletions) noteDeleted(hash string) {
 		}
 	}
 	d.deletedAt[hash] = now
-	for _, cancel := range d.uploads[hash] {
+	for _, cancel := range d.work[hash] {
 		cancel(errArtifactDeletedOnNode)
 	}
 }
@@ -61,25 +58,41 @@ func (d *artifactDeletions) deletedRecently(hash string) bool {
 	return ok && time.Since(at) <= artifactDeletionWindow
 }
 
-// trackUpload returns a context that a delete command for hash cancels with errArtifactDeletedOnNode, and the
-// release func the upload calls when it ends.
-func (d *artifactDeletions) trackUpload(parent context.Context, hash string) (context.Context, func()) {
+// Register and check for a prior deletion in the same critical section.
+func (d *artifactDeletions) trackWork(parent context.Context, hash string) (context.Context, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	d.mu.Lock()
+	if at, ok := d.deletedAt[hash]; ok && time.Since(at) <= artifactDeletionWindow {
+		d.mu.Unlock()
+		cancel(errArtifactDeletedOnNode)
+		return ctx, func() {}
+	}
 	d.nextID++
 	id := d.nextID
-	if d.uploads[hash] == nil {
-		d.uploads[hash] = make(map[uint64]context.CancelCauseFunc)
+	if d.work[hash] == nil {
+		d.work[hash] = make(map[uint64]context.CancelCauseFunc)
 	}
-	d.uploads[hash][id] = cancel
+	d.work[hash][id] = cancel
 	d.mu.Unlock()
 	return ctx, func() {
 		d.mu.Lock()
-		delete(d.uploads[hash], id)
-		if len(d.uploads[hash]) == 0 {
-			delete(d.uploads, hash)
+		delete(d.work[hash], id)
+		if len(d.work[hash]) == 0 {
+			delete(d.work, hash)
 		}
 		d.mu.Unlock()
 		cancel(nil)
 	}
+}
+
+// Serialize the final rename with noteDeleted. Either the delete pass sees
+// the new file or the tracked context is canceled before it can appear.
+// Cross-device copying and fsync happen outside this lock.
+func (d *artifactDeletions) publishFile(ctx context.Context, src, dst string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
+	return os.Rename(src, dst)
 }

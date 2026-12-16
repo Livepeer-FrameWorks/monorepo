@@ -1020,13 +1020,12 @@ func (sm *StorageManager) uploadAsset(ctx context.Context, asset FreezeCandidate
 		requestID = permResp.RequestId
 	}
 
-	if nodeArtifactDeletions.deletedRecently(asset.AssetHash) {
+	ctx, releaseUpload := nodeArtifactDeletions.trackWork(ctx, asset.AssetHash)
+	defer releaseUpload()
+	if errors.Is(context.Cause(ctx), errArtifactDeletedOnNode) {
 		sm.endFreezeOfDeletedArtifact(requestID, asset, false)
 		return nil
 	}
-	// A delete command for this artifact cancels the upload, so the file is not removed under a running PUT.
-	ctx, releaseUpload := nodeArtifactDeletions.trackUpload(ctx, asset.AssetHash)
-	defer releaseUpload()
 
 	_ = sm.sendStorageLifecycle(&ipcpb.StorageLifecycleData{ //nolint:errcheck // best-effort report
 		Action:    ipcpb.StorageLifecycleData_ACTION_SYNC_STARTED,

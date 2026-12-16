@@ -503,7 +503,7 @@ func (h *Handlers) DeleteVOD(vodHash string) (uint64, error) {
 	if vodHash == "" {
 		return 0, fmt.Errorf("VOD hash is required")
 	}
-	// The command ends the VOD on this node whether its bytes go now or after a lease: a freeze upload of it stops.
+	// Stop work for this VOD even when a lease defers removing its bytes.
 	nodeArtifactDeletions.noteDeleted(vodHash)
 	if !leases.IsDestructiveCleanupAllowed() {
 		if err := enqueueDeferredDelete("vod", vodHash); err != nil {
@@ -2932,6 +2932,10 @@ func HandleThumbnailUpdated(c *gin.Context) {
 	}
 
 	streamName := strings.TrimSpace(lines[0])
+	if hash, processing := strings.CutPrefix(streamName, "processing+"); processing && nodeArtifactDeletions.deletedRecently(hash) {
+		c.String(http.StatusOK, "OK")
+		return
+	}
 	var filePaths []string
 	for _, line := range lines[1:] {
 		if p := strings.TrimSpace(line); p != "" {

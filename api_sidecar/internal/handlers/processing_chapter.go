@@ -75,6 +75,12 @@ func (h *ProcessingJobHandler) handleChapterFinalize(req *ipcpb.ProcessingJobReq
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
+	ctx, release := nodeArtifactDeletions.trackWork(ctx, req.GetArtifactHash())
+	defer release()
+	if err := context.Cause(ctx); err != nil {
+		h.sendResult(send, req.GetJobId(), "failed", err.Error(), nil, "", 0)
+		return
+	}
 
 	streamName := "processing+" + req.GetArtifactHash()
 	var doneCh chan ProcessingPushEndEvent
@@ -356,11 +362,13 @@ loop:
 				return
 			}
 		case <-ctx.Done():
-			// ctx covers the entire job (recovery fetches +
-			// admission + push). Stalls are caught above; this
-			// fires when the whole budget is gone.
-			log.Warn("Chapter finalize: deadline exceeded")
 			h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
+			if cause := context.Cause(ctx); !errors.Is(cause, context.DeadlineExceeded) {
+				log.WithError(cause).Info("Chapter finalize canceled")
+				h.sendResult(send, req.GetJobId(), "failed", cause.Error(), nil, "", 0)
+				return
+			}
+			log.Warn("Chapter finalize: deadline exceeded")
 			h.sendResult(send, req.GetJobId(), "failed",
 				fmt.Sprintf("chapter finalize timeout (%s)", deadline), nil, "", 0)
 			return
@@ -409,7 +417,11 @@ loop:
 			fmt.Sprintf("output duration %dms short of source %dms", recordingEnd.MediaDurationMs, int64(chapterSpanMs)), nil, "", 0)
 		return
 	}
-	if err := publishChapterOutput(stagedPath, outputPath); err != nil {
+	if err := publishChapterOutput(ctx, stagedPath, outputPath); err != nil {
+		if ctx.Err() != nil {
+			h.sendResult(send, req.GetJobId(), "failed", context.Cause(ctx).Error(), nil, "", 0)
+			return
+		}
 		log.WithError(err).Error("Chapter finalize: publishing the new version failed; the served version is unchanged")
 		h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("publish chapter output: %v", err), nil, "", 0)
@@ -439,6 +451,10 @@ loop:
 		outputs["chapter_media_end_ms"] = strconv.FormatInt(mediaEndMs, 10)
 	}
 	outputs, speedFields := processingSpeedTelemetry(outputs, recordingEnd, speedSampler, pushStartWallMs)
+	if errors.Is(context.Cause(ctx), errArtifactDeletedOnNode) {
+		h.sendResult(send, req.GetJobId(), "failed", errArtifactDeletedOnNode.Error(), nil, "", 0)
+		return
+	}
 	log.WithFields(speedFields).Info("Chapter finalize completed")
 	// The validated RECORDING_END's tracks are authoritative (present=true), and
 	// its measured muxed duration is the catalog duration.
@@ -461,19 +477,28 @@ loop:
 	h.background.Add(1)
 	go func() {
 		defer h.background.Done()
-		h.generateChapterDTSH("vod+"+req.GetArtifactHash(), outputPath+".dtsh", log)
+		h.generateChapterDTSH(req.GetArtifactHash(), outputPath+".dtsh", log)
 	}()
 }
 
 // generateChapterDTSH writes a finalized chapter's DTSH sidecar, then triggers
 // a storage check so the .mkv and .dtsh freeze to S3 promptly. A failed first
 // attempt is retried in the background, in this same goroutine.
-func (h *ProcessingJobHandler) generateChapterDTSH(vodStreamName, dtshPath string, log *logrus.Entry) {
+func (h *ProcessingJobHandler) generateChapterDTSH(hash, dtshPath string, log *logrus.Entry) {
+	ctx, release := nodeArtifactDeletions.trackWork(context.Background(), hash)
+	defer release()
+	if ctx.Err() != nil {
+		return
+	}
+	vodStreamName := "vod+" + hash
 	err := GenerateDTSHForPath(h.mistServerURL, vodStreamName, dtshPath, log)
+	if ctx.Err() != nil {
+		return
+	}
 	TriggerStorageCheck()
 	if err != nil {
 		log.WithError(err).Warn("Chapter finalize: DTSH generation failed, scheduling background retries")
-		h.retryChapterDTSH(vodStreamName, dtshPath, log)
+		h.retryChapterDTSH(ctx, vodStreamName, dtshPath, log)
 	}
 }
 
@@ -484,11 +509,13 @@ func (h *ProcessingJobHandler) generateChapterDTSH(vodStreamName, dtshPath strin
 // re-requesting the sidecar for finalized chapters without one
 // (ListFinalizedChaptersMissingDTSH → TriggerDtshSync), and the vod
 // incremental .dtsh sync regenerates it on demand.
-func (h *ProcessingJobHandler) retryChapterDTSH(vodStreamName, dtshPath string, log *logrus.Entry) {
+func (h *ProcessingJobHandler) retryChapterDTSH(ctx context.Context, vodStreamName, dtshPath string, log *logrus.Entry) {
 	backoffs := []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute, 60 * time.Minute}
 	for i, wait := range backoffs {
 		select {
 		case <-time.After(wait):
+		case <-ctx.Done():
+			return
 		case <-h.stopBackground:
 			return
 		}
@@ -814,12 +841,12 @@ func removeStaleChapterStagingOutputs(log *logrus.Entry, procDir, artifactHash s
 // the served path under a name no scanner treats as media. The .dtsh and .gop
 // of the previous version describe its bytes, so they are removed; the DTSH
 // boot that follows writes the new header.
-func publishChapterOutput(stagedPath, servedPath string) error {
-	if err := os.Rename(stagedPath, servedPath); err != nil {
+func publishChapterOutput(ctx context.Context, stagedPath, servedPath string) error {
+	if err := nodeArtifactDeletions.publishFile(ctx, stagedPath, servedPath); err != nil {
 		if !errors.Is(err, syscall.EXDEV) {
 			return err
 		}
-		if err := copyChapterOutputBeside(stagedPath, servedPath); err != nil {
+		if err := copyChapterOutputBeside(ctx, stagedPath, servedPath); err != nil {
 			return err
 		}
 		if err := os.Remove(stagedPath); err != nil && !os.IsNotExist(err) {
@@ -834,7 +861,7 @@ func publishChapterOutput(stagedPath, servedPath string) error {
 	return nil
 }
 
-func copyChapterOutputBeside(stagedPath, servedPath string) error {
+func copyChapterOutputBeside(ctx context.Context, stagedPath, servedPath string) error {
 	tmp := filepath.Join(filepath.Dir(servedPath), "."+filepath.Base(servedPath)+".publishing")
 	src, err := os.Open(stagedPath)
 	if err != nil {
@@ -853,7 +880,7 @@ func copyChapterOutputBeside(stagedPath, servedPath string) error {
 		copyErr = closeErr
 	}
 	if copyErr == nil {
-		copyErr = os.Rename(tmp, servedPath)
+		copyErr = nodeArtifactDeletions.publishFile(ctx, tmp, servedPath)
 	}
 	if copyErr != nil {
 		_ = os.Remove(tmp)
