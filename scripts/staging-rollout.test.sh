@@ -74,6 +74,10 @@ cat >"$fixture/stubs/cli" <<EOF
 echo "cli \$* ANSIBLE=\${ANSIBLE_COLLECTIONS_ON_ANSIBLE_VERSION_MISMATCH:-} pwd=\$PWD" >>"$calls"
 case "\$*" in
   *"rollout status"*)
+    if [ -n "\${FAKE_EDGE_REPORT:-}" ]; then
+      printf '%s\n' "\$FAKE_EDGE_REPORT"
+      exit 0
+    fi
     printf '{"converged":%s,"clusters":[{"expectation":{"cluster_id":"cell-a","target_release":"candidate:%s"},"nodes":[{"node_id":"edge-1","state":"%s"}]}]}\n' \
       "\${FAKE_EDGES_CONVERGED:-true}" "\${FAKE_EDGE_TARGET:-$tag}" "\${FAKE_EDGE_STATE:-converged}"
     [ "\${FAKE_EDGE_STATE:-converged}" != failed ]
@@ -217,6 +221,21 @@ expect_call "detected re-tag provisions edges" "^cli --context staging edge prov
 fresh
 FAKE_OTHER_RELEASE_RUNS=1 expect_exit 0 "--no-retag never provisions" "$tag" --no-retag
 expect_no_call "--no-retag never provisions" "edge provision"
+
+fresh
+empty_cluster='{"expectation":{"cluster_id":"core","target_release":""},"nodes":null}'
+media_cluster='{"expectation":{"cluster_id":"media","target_release":"candidate:'"$tag"'"},"nodes":[{"node_id":"edge-1","state":"converged"}]}'
+FAKE_EDGE_REPORT='{"converged":true,"clusters":['"$empty_cluster,$media_cluster"']}' \
+  expect_exit 0 "clusters without enrolled edges have no target" "$tag" --only edges --edge-wait 0s
+
+fresh
+FAKE_EDGE_REPORT='{"converged":true,"clusters":['"$empty_cluster"']}' \
+  expect_exit 2 "no enrolled edges cannot prove a rollout" "$tag" --only edges --edge-wait 0s
+
+fresh
+missing_target='{"expectation":{"cluster_id":"media-b","target_release":""},"nodes":[{"node_id":"edge-2","state":"converged"}]}'
+FAKE_EDGE_REPORT='{"converged":true,"clusters":['"$media_cluster,$missing_target"']}' \
+  expect_exit 2 "an enrolled edge still requires a target" "$tag" --only edges --edge-wait 0s
 
 fresh
 FAKE_EDGE_TARGET=v9.9.8 expect_exit 2 "edges on another target time out" "$tag" --edge-wait 0s

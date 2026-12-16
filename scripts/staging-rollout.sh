@@ -438,8 +438,8 @@ stage_apply() {
   stage_note="applied"
 }
 
-# Reads the rollout once into $run_dir/edges.json; 0 when every cluster targets
-# the tag and converged, 1 when a node's update failed, 3 otherwise (a read that
+# Reads the rollout once into $run_dir/edges.json; 0 when every enrolled edge
+# targets the tag and converged, 1 when a node's update failed, 3 otherwise (a read that
 # failed without a node failure is retried until the wait runs out).
 edges_read() {
   local out="$run_dir/edges.json" rc
@@ -447,7 +447,13 @@ edges_read() {
     >"$out" 2>>"$run_dir/edges.log"
   rc=$?
   cat "$out" >>"$run_dir/edges.log"
-  if jq -e --arg t ":$tag" '.converged == true and (.clusters | length > 0) and all(.clusters[]; (.expectation.target_release // "") | endswith($t))' "$out" >/dev/null 2>&1; then
+  # The CLI skips target resolution for clusters with no enrolled edges.
+  # Require at least one actual edge and a matching target for every populated cluster.
+  if [ "$rc" = 0 ] && jq -e --arg t ":$tag" '
+    .converged == true and
+    ([.clusters[] | select((.nodes | length) > 0)] |
+      length > 0 and all(.[]; (.expectation.target_release // "") | endswith($t)))
+  ' "$out" >/dev/null 2>&1; then
     return 0
   fi
   if [ "$rc" != 0 ] && jq -e 'any(.clusters[]?.nodes[]?; .state == "failed")' "$out" >/dev/null 2>&1; then

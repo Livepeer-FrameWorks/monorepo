@@ -838,6 +838,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	bash scripts/stack/test_schedule.sh
 	bash scripts/stack/test_extra_edge_cleanup.sh
 	bash scripts/stack/test_staging_adapter.sh
+	$(MAKE) --no-print-directory test-staging-rollout
 	bash scripts/stack/test_sdk_prereqs.sh
 	bash scripts/stack/test_mcp_smoke.sh
 	bash scripts/stack/test_test_tenant.sh
@@ -1030,6 +1031,10 @@ stack-up:
 
 stack-down:
 	@bash $(CURDIR)/scripts/stack/down.sh
+
+.PHONY: test-staging-rollout
+test-staging-rollout:
+	bash scripts/staging-rollout.test.sh
 
 # Roll a released tag onto staging and verify it: release check, apply, edges,
 # doctor, STACK_TARGET=staging verify-stack, CI verdict.
