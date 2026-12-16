@@ -1374,8 +1374,8 @@ def deleted_artifact_checks(report, src, foghorn_dbs, since, deadline):
 
 
 def dvr_reclaim_checks(report, src, foghorn_dbs, since):
-    """Every segment the chapter reclaim sweep deleted for a recording created
-    during the run lies in its owning chapter's finalized artifact."""
+    """Reclaimed segments of retained recordings must have a finalized owner.
+    Deleting a DVR removes its chapter rows but retains the segment history."""
     tenant = f" AND a.tenant_id::text = '{src.tenant}'" if re.fullmatch(r"[0-9a-f-]{36}", src.tenant or "") else ""
     sql = f"""SELECT s.artifact_hash, s.segment_name, s.sequence, s.media_start_ms, s.media_end_ms,
         COALESCE(o.state, ''), COALESCE(o.actual_media_start_ms::text, ''), COALESCE(o.actual_media_end_ms::text, ''),
@@ -1386,7 +1386,7 @@ def dvr_reclaim_checks(report, src, foghorn_dbs, since):
             FROM foghorn.dvr_chapters c WHERE c.artifact_hash = s.artifact_hash
             AND c.start_ms <= s.media_start_ms AND c.end_ms > s.media_start_ms
             ORDER BY c.start_ms DESC LIMIT 1) o ON true
-        WHERE s.status = 'reclaimed' AND a.artifact_type = 'dvr'
+        WHERE s.status = 'reclaimed' AND a.artifact_type = 'dvr' AND a.status <> 'deleted'
         AND a.created_at >= to_timestamp({int(since)}){tenant}"""
     segments, created, streams = [], {}, {}
     for db in foghorn_dbs:

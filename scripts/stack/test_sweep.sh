@@ -362,6 +362,29 @@ expect "a reclaimed segment recorded after the dispatch fails" fails reclaimed "
 expect "  ...naming its sequence" said 'sequence 1076 > 1075'
 jq '.segments |= [.[0]]' "$work/reclaimed.json" >"$work/reclaimed-ok.json"
 expect "reclaimed segments inside their chapter artifact pass" passes reclaimed "$work/reclaimed-ok.json"
+jq '.segments[0].ownerState = ""' "$work/reclaimed-ok.json" >"$work/reclaimed-missing.json"
+expect "a reclaimed segment of a retained DVR still requires its owning chapter" fails reclaimed "$work/reclaimed-missing.json"
+expect "  ...naming the missing chapter" said 'owning chapter is missing'
+
+reclaim_scope() {
+  python3 - "$here" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import sweep
+
+class Src:
+    tenant = "7a1f40f0-cb02-4a03-97e5-f5de1d641383"
+    def pg(self, db, sql):
+        assert self.tenant in sql and "s.status = 'reclaimed'" in sql
+        # A concurrent delete removes the chapter rows but leaves the segment history.
+        where = sql.split("WHERE s.status", 1)[1]
+        assert "a.status <> 'deleted'" in where, "deleted DVRs still require their removed chapters"
+        return []
+
+sweep.dvr_reclaim_checks(sweep.Report([], []), Src(), ["foghorn"], 100)
+PY
+}
+expect "the reclaim sweep excludes explicitly deleted parent DVRs" reclaim_scope
 
 # ---- trigger tenant conflicts ---------------------------------------------------------
 # Helmsman named its node tenant on transcode billing events, so Foghorn dropped
