@@ -1374,37 +1374,29 @@ func TestAdoptRemoteArtifactTakesOriginsCurrentFormat_RealPG(t *testing.T) {
 	defer cancel()
 	const tenantID = "10000000-0000-0000-0000-000000000001"
 	const hash = "adopt-format-follows-origin"
-	adopt := func(format string) {
+	adopt := func(format, tracks, wantFormat, wantCodec string) {
 		t.Helper()
 		rows, err := New(db).AdoptRemoteArtifact(ctx, AdoptRemoteArtifactParams{
 			ArtifactHash: hash, ArtifactType: "vod", TenantID: tenantID, InternalName: hash,
-			Format: format, OriginClusterID: "origin-cell", SyncStatus: "synced",
+			Format: format, OriginClusterID: "origin-cell", SyncStatus: "synced", TracksJson: tracks,
 		})
 		if err != nil || rows != 1 {
 			t.Fatalf("adopt format %q: rows=%d err=%v", format, rows, err)
 		}
-	}
-	format := func() string {
-		t.Helper()
-		var f sql.NullString
-		if err := db.QueryRowContext(ctx, `SELECT format FROM foghorn.artifacts WHERE artifact_hash=$1`, hash).Scan(&f); err != nil {
+		desc, err := New(db).GetFederatedArtifactDescriptor(ctx, GetFederatedArtifactDescriptorParams{
+			ArtifactHash: hash, TenantID: tenantID,
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
-		return f.String
+		if desc.Format != wantFormat || !strings.Contains(desc.TracksJson, wantCodec) {
+			t.Fatalf("after adoption of %q, got format %q tracks %q, want %q and %q", format, desc.Format, desc.TracksJson, wantFormat, wantCodec)
+		}
 	}
 
-	adopt("mp4")
-	if got := format(); got != "mp4" {
-		t.Fatalf("first adoption format = %q, want mp4", got)
-	}
-	adopt("mkv")
-	if got := format(); got != "mkv" {
-		t.Fatalf("re-adoption after the origin's processing format = %q, want the origin's mkv", got)
-	}
-	adopt("")
-	if got := format(); got != "mkv" {
-		t.Fatalf("re-adoption without a reported format = %q, want mkv kept", got)
-	}
+	adopt("mp4", `[{"type":"video","codec":"H264"}]`, "mp4", "H264")
+	adopt("mkv", `[{"type":"video","codec":"HEVC"}]`, "mkv", "HEVC")
+	adopt("", "", "mkv", "HEVC")
 }
 
 func TestFoghornGeneratedQueryCatalogPrepares_RealYugabyte(t *testing.T) {

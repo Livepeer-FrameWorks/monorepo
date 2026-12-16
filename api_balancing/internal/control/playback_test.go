@@ -198,7 +198,7 @@ func (s stubPeerResolver) GetPeerAddr(clusterID string) string { return "foghorn
 type stubFedClient struct{}
 
 func (s stubFedClient) PrepareArtifact(ctx context.Context, clusterID, addr string, req *foghornfederationpb.PrepareArtifactRequest) (*foghornfederationpb.PrepareArtifactResponse, error) {
-	return &foghornfederationpb.PrepareArtifactResponse{Ready: true, Url: "https://s3.example.com/artifact-1.mp4?sig=x", InternalName: "stream-a", StreamInternalName: "source-stream-a", Format: "mp4"}, nil
+	return &foghornfederationpb.PrepareArtifactResponse{Ready: true, Url: "https://s3.example.com/artifact-1.mp4?sig=x", InternalName: "stream-a", StreamInternalName: "source-stream-a", Format: "mp4", TracksJson: `[{"type":"video","codec":"H264"},{"type":"audio","codec":"AAC"}]`}, nil
 }
 
 func TestResolveRemoteArtifact_RejectsUnauthorizedOriginCluster(t *testing.T) {
@@ -288,7 +288,7 @@ func TestResolveRemoteArtifact_AdoptionUpsertHealsMissingOriginMetadata(t *testi
 
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO foghorn.artifacts").
-		WithArgs("artifact-1", "clip", "tenant-1", "stream-a", "source-stream-a", "mp4", "synced", "cluster-origin", sql.NullString{}).
+		WithArgs("artifact-1", "clip", "tenant-1", "stream-a", "source-stream-a", "mp4", "synced", "cluster-origin", sql.NullString{}, `[{"type":"video","codec":"H264"},{"type":"audio","codec":"AAC"}]`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("UPDATE foghorn.artifacts").
 		WithArgs("artifact-1", "tenant-1").WillReturnResult(sqlmock.NewResult(0, 1))
@@ -320,6 +320,7 @@ func (peerRelayFedClient) PrepareArtifact(ctx context.Context, clusterID, addr s
 		Ready:            true,
 		PeerRelayUrl:     "https://edge-b.example.com/internal/artifact/vod/artifact-1.mp4",
 		PeerRelayGrantId: "grant-xyz",
+		TracksJson:       `[{"type":"video","codec":"H264"}]`,
 		InternalName:     "stream-a",
 		Format:           "mp4",
 	}, nil
@@ -337,7 +338,7 @@ func TestResolveRemoteArtifact_PeerRelayAdoptsPendingNotSynced(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO foghorn.artifacts").
-		WithArgs("artifact-1", "clip", "tenant-1", "stream-a", "", "mp4", "pending", "cluster-origin", sql.NullString{}).
+		WithArgs("artifact-1", "clip", "tenant-1", "stream-a", "", "mp4", "pending", "cluster-origin", sql.NullString{}, `[{"type":"video","codec":"H264"}]`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("UPDATE foghorn.artifacts").
 		WithArgs("artifact-1", "tenant-1").WillReturnResult(sqlmock.NewResult(0, 1))
@@ -405,6 +406,7 @@ func TestResolveRemoteArtifact_RedirectPreservesOriginCluster(t *testing.T) {
 			"synced",         // origin returned an S3 URL
 			"cluster-origin", // origin_cluster_id stays original
 			sql.NullString{String: "cluster-storage", Valid: true}, // storage_cluster_id captures redirect
+			"", // storage peer omitted track metadata
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("UPDATE foghorn.artifacts").

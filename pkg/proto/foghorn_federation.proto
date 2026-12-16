@@ -235,6 +235,9 @@ message PrepareArtifactResponse {
   // Cluster of the node that peer_relay_url addresses. The requesting cell
   // only uses it when its signed authority places that cluster in this cell.
   string peer_relay_source_cluster_id = 21;
+  // Finalized MediaTrack array for the returned bytes, in catalog JSON format.
+  // Empty when the origin has no inventory or predates this field.
+  string tracks_json = 22;
   reserved 13, 15;  // retired self-signed peer_relay_token / peer_relay_dtsh_token
   reserved "peer_relay_token", "peer_relay_dtsh_token";
 }

@@ -13,11 +13,12 @@ import (
 const adoptRemoteArtifact = `-- name: AdoptRemoteArtifact :execrows
 INSERT INTO foghorn.artifacts (
     artifact_hash, artifact_type, tenant_id, internal_name, stream_internal_name, format,
-    status, storage_location, sync_status, origin_cluster_id, storage_cluster_id, federated_pointer
+    status, storage_location, sync_status, origin_cluster_id, storage_cluster_id, federated_pointer, tracks
 ) SELECT
     $1::varchar(32), $2::varchar(10), $3::uuid,
     $4::text, $5::text, $6::text,
-    'ready', 's3', $7::text, $8::text, $9, true
+    'ready', 's3', $7::text, $8::text, $9, true,
+    NULLIF($10::text, '')::jsonb
 WHERE NOT EXISTS (
     SELECT 1
     FROM foghorn.media_object_authority_projection AS authority
@@ -36,6 +37,7 @@ ON CONFLICT (artifact_hash) DO UPDATE SET
     -- (e.g. mp4) with its output (e.g. mkv), and the relay URL extension is
     -- built from this column, so the origin's current answer always wins.
     format = CASE WHEN EXCLUDED.format <> '' THEN EXCLUDED.format ELSE foghorn.artifacts.format END,
+    tracks = COALESCE(EXCLUDED.tracks, foghorn.artifacts.tracks),
     origin_cluster_id = CASE WHEN COALESCE(foghorn.artifacts.origin_cluster_id, '') = '' THEN EXCLUDED.origin_cluster_id ELSE foghorn.artifacts.origin_cluster_id END,
     storage_cluster_id = CASE WHEN COALESCE(foghorn.artifacts.storage_cluster_id, '') = '' AND EXCLUDED.storage_cluster_id IS NOT NULL THEN EXCLUDED.storage_cluster_id ELSE foghorn.artifacts.storage_cluster_id END
 WHERE foghorn.artifacts.tenant_id = EXCLUDED.tenant_id
@@ -63,6 +65,7 @@ type AdoptRemoteArtifactParams struct {
 	SyncStatus         string         `db:"sync_status" json:"sync_status"`
 	OriginClusterID    string         `db:"origin_cluster_id" json:"origin_cluster_id"`
 	StorageClusterID   sql.NullString `db:"storage_cluster_id" json:"storage_cluster_id"`
+	TracksJson         string         `db:"tracks_json" json:"tracks_json"`
 }
 
 func (q *Queries) AdoptRemoteArtifact(ctx context.Context, arg AdoptRemoteArtifactParams) (int64, error) {
@@ -76,6 +79,7 @@ func (q *Queries) AdoptRemoteArtifact(ctx context.Context, arg AdoptRemoteArtifa
 		arg.SyncStatus,
 		arg.OriginClusterID,
 		arg.StorageClusterID,
+		arg.TracksJson,
 	)
 	if err != nil {
 		return 0, err

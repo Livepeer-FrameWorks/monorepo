@@ -28,7 +28,8 @@ SELECT COALESCE(a.internal_name, '')::text AS internal_name,
        COALESCE(NULLIF(a.active_object_key, ''), NULLIF(v.s3_key, ''),
                 NULLIF(a.sync_object_key, ''), '')::text AS object_key,
        COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced,
-       COALESCE(a.active_dtsh_key, '')::text AS dtsh_key
+       COALESCE(a.active_dtsh_key, '')::text AS dtsh_key,
+       COALESCE(a.tracks::text, '')::text AS tracks_json
 FROM foghorn.artifacts a
 LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.artifact_hash = $1 AND a.tenant_id = $2 AND a.status != 'deleted';

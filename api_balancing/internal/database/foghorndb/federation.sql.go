@@ -146,7 +146,8 @@ SELECT COALESCE(a.internal_name, '')::text AS internal_name,
        COALESCE(NULLIF(a.active_object_key, ''), NULLIF(v.s3_key, ''),
                 NULLIF(a.sync_object_key, ''), '')::text AS object_key,
        COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced,
-       COALESCE(a.active_dtsh_key, '')::text AS dtsh_key
+       COALESCE(a.active_dtsh_key, '')::text AS dtsh_key,
+       COALESCE(a.tracks::text, '')::text AS tracks_json
 FROM foghorn.artifacts a
 LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.artifact_hash = $1 AND a.tenant_id = $2 AND a.status != 'deleted'
@@ -169,6 +170,7 @@ type GetFederatedArtifactDescriptorRow struct {
 	ObjectKey            string         `db:"object_key" json:"object_key"`
 	DtshSynced           bool           `db:"dtsh_synced" json:"dtsh_synced"`
 	DtshKey              string         `db:"dtsh_key" json:"dtsh_key"`
+	TracksJson           string         `db:"tracks_json" json:"tracks_json"`
 }
 
 func (q *Queries) GetFederatedArtifactDescriptor(ctx context.Context, arg GetFederatedArtifactDescriptorParams) (GetFederatedArtifactDescriptorRow, error) {
@@ -186,6 +188,7 @@ func (q *Queries) GetFederatedArtifactDescriptor(ctx context.Context, arg GetFed
 		&i.ObjectKey,
 		&i.DtshSynced,
 		&i.DtshKey,
+		&i.TracksJson,
 	)
 	return i, err
 }

@@ -1519,7 +1519,7 @@ func resolveRemoteArtifactWithMetadata(ctx context.Context, deps *PlaybackDepend
 	// resolveRemoteArtifact and loops. So a failed upsert fails closed here
 	// rather than recursing without the row. origin_cluster_id stays the
 	// producer; storage_cluster_id captures any storage redirect.
-	if adoptErr := adoptRemoteArtifactRow(ctx, deps.DB, artifactHash, contentType, tenantID, resp.GetInternalName(), resp.GetStreamInternalName(), resp.GetFormat(), originClusterID, storageClusterID, resp.GetUrl() != ""); adoptErr != nil {
+	if adoptErr := adoptRemoteArtifactRow(ctx, deps.DB, artifactHash, contentType, tenantID, resp.GetInternalName(), resp.GetStreamInternalName(), resp.GetFormat(), originClusterID, storageClusterID, resp.GetUrl() != "", resp.GetTracksJson()); adoptErr != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCrossClusterArtifactUnavailable, adoptErr)
 	}
 

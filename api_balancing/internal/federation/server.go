@@ -898,6 +898,7 @@ func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfede
 					Format:             format,
 					InternalName:       internalName,
 					StreamInternalName: streamInternalName,
+					TracksJson:         descriptor.TracksJson,
 					PeerRelayUrl:       pr.url,
 					PeerRelayDtshUrl:   pr.dtshURL,
 					PeerRelayGrantId:   pr.grantID,
@@ -980,6 +981,7 @@ func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfede
 			Format:             format,
 			InternalName:       internalName,
 			StreamInternalName: streamInternalName,
+			TracksJson:         descriptor.TracksJson,
 		}, nil
 
 	default:

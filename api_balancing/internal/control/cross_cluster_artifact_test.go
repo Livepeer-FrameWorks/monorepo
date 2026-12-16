@@ -136,7 +136,7 @@ func TestResolve_StorageRedirect_FollowsToTarget(t *testing.T) {
 	fed := &fakeCrossClusterFedClient{
 		responses: []*foghornfederationpb.PrepareArtifactResponse{
 			{RedirectClusterId: "cluster-storage"},
-			{Ready: true, Url: "https://storage/clip.mp4"},
+			{Ready: true, Url: "https://storage/clip.mp4", TracksJson: `[{"type":"video","codec":"H264"},{"type":"audio","codec":"AAC"}]`},
 		},
 	}
 	d := makeCCDeps(fed, map[string]string{
@@ -147,6 +147,9 @@ func TestResolve_StorageRedirect_FollowsToTarget(t *testing.T) {
 	got, err := d.Resolve(context.Background(), "art-1", "clip", "tenant-1", "cluster-origin", nil)
 	if err != nil {
 		t.Fatalf("expected success after redirect, got %v", err)
+	}
+	if got.TracksJSON != `[{"type":"video","codec":"H264"},{"type":"audio","codec":"AAC"}]` {
+		t.Fatalf("redirect lost tracks: %s", got.TracksJSON)
 	}
 	if got.URL != "https://storage/clip.mp4" {
 		t.Fatalf("URL = %q", got.URL)

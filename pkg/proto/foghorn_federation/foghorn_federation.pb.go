@@ -838,8 +838,11 @@ type PrepareArtifactResponse struct {
 	// Cluster of the node that peer_relay_url addresses. The requesting cell
 	// only uses it when its signed authority places that cluster in this cell.
 	PeerRelaySourceClusterId string `protobuf:"bytes,21,opt,name=peer_relay_source_cluster_id,json=peerRelaySourceClusterId,proto3" json:"peer_relay_source_cluster_id,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Finalized MediaTrack array for the returned bytes, in catalog JSON format.
+	// Empty when the origin has no inventory or predates this field.
+	TracksJson    string `protobuf:"bytes,22,opt,name=tracks_json,json=tracksJson,proto3" json:"tracks_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PrepareArtifactResponse) Reset() {
@@ -987,6 +990,13 @@ func (x *PrepareArtifactResponse) GetDvrLatestChapterPlaybackId() string {
 func (x *PrepareArtifactResponse) GetPeerRelaySourceClusterId() string {
 	if x != nil {
 		return x.PeerRelaySourceClusterId
+	}
+	return ""
+}
+
+func (x *PrepareArtifactResponse) GetTracksJson() string {
+	if x != nil {
+		return x.TracksJson
 	}
 	return ""
 }
@@ -3800,7 +3810,7 @@ const file_foghorn_federation_proto_rawDesc = "" +
 	"\x12requesting_cluster\x18\x03 \x01(\tR\x11requestingCluster\x12#\n" +
 	"\rartifact_type\x18\x04 \x01(\tR\fartifactType\x12\x1b\n" +
 	"\ttenant_id\x18\x05 \x01(\tR\btenantIdJ\x04\b\x06\x10\aJ\x04\b\a\x10\bR\fdvr_start_msR\n" +
-	"dvr_end_ms\"\x8d\a\n" +
+	"dvr_end_ms\"\xae\a\n" +
 	"\x17PrepareArtifactResponse\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1d\n" +
 	"\n" +
@@ -3821,7 +3831,9 @@ const file_foghorn_federation_proto_rawDesc = "" +
 	"\x15dvr_recording_node_id\x18\x12 \x01(\tR\x12dvrRecordingNodeId\x12\x19\n" +
 	"\bdtsh_url\x18\x13 \x01(\tR\adtshUrl\x12B\n" +
 	"\x1edvr_latest_chapter_playback_id\x18\x14 \x01(\tR\x1advrLatestChapterPlaybackId\x12>\n" +
-	"\x1cpeer_relay_source_cluster_id\x18\x15 \x01(\tR\x18peerRelaySourceClusterId\x1a>\n" +
+	"\x1cpeer_relay_source_cluster_id\x18\x15 \x01(\tR\x18peerRelaySourceClusterId\x12\x1f\n" +
+	"\vtracks_json\x18\x16 \x01(\tR\n" +
+	"tracksJson\x1a>\n" +
 	"\x10SegmentUrlsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\v\x10\fJ\x04\b\r\x10\x0eJ\x04\b\x0f\x10\x10R\x11est_ready_secondsR\fdvr_segmentsR\x10peer_relay_tokenR\x15peer_relay_dtsh_token\"\xe4\x03\n" +

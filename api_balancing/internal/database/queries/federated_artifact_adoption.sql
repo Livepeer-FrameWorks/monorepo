@@ -1,11 +1,12 @@
 -- name: AdoptRemoteArtifact :execrows
 INSERT INTO foghorn.artifacts (
     artifact_hash, artifact_type, tenant_id, internal_name, stream_internal_name, format,
-    status, storage_location, sync_status, origin_cluster_id, storage_cluster_id, federated_pointer
+    status, storage_location, sync_status, origin_cluster_id, storage_cluster_id, federated_pointer, tracks
 ) SELECT
     sqlc.arg(artifact_hash)::varchar(32), sqlc.arg(artifact_type)::varchar(10), sqlc.arg(tenant_id)::uuid,
     sqlc.arg(internal_name)::text, sqlc.arg(stream_internal_name)::text, sqlc.arg(format)::text,
-    'ready', 's3', sqlc.arg(sync_status)::text, sqlc.arg(origin_cluster_id)::text, sqlc.narg(storage_cluster_id), true
+    'ready', 's3', sqlc.arg(sync_status)::text, sqlc.arg(origin_cluster_id)::text, sqlc.narg(storage_cluster_id), true,
+    NULLIF(sqlc.arg(tracks_json)::text, '')::jsonb
 WHERE NOT EXISTS (
     SELECT 1
     FROM foghorn.media_object_authority_projection AS authority
@@ -24,6 +25,7 @@ ON CONFLICT (artifact_hash) DO UPDATE SET
     -- (e.g. mp4) with its output (e.g. mkv), and the relay URL extension is
     -- built from this column, so the origin's current answer always wins.
     format = CASE WHEN EXCLUDED.format <> '' THEN EXCLUDED.format ELSE foghorn.artifacts.format END,
+    tracks = COALESCE(EXCLUDED.tracks, foghorn.artifacts.tracks),
     origin_cluster_id = CASE WHEN COALESCE(foghorn.artifacts.origin_cluster_id, '') = '' THEN EXCLUDED.origin_cluster_id ELSE foghorn.artifacts.origin_cluster_id END,
     storage_cluster_id = CASE WHEN COALESCE(foghorn.artifacts.storage_cluster_id, '') = '' AND EXCLUDED.storage_cluster_id IS NOT NULL THEN EXCLUDED.storage_cluster_id ELSE foghorn.artifacts.storage_cluster_id END
 WHERE foghorn.artifacts.tenant_id = EXCLUDED.tenant_id

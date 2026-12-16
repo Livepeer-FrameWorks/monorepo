@@ -10,6 +10,7 @@ import (
 
 	"frameworks/api_balancing/internal/artifacts"
 	"frameworks/api_balancing/internal/database/foghorndb"
+	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	foghornfederationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
@@ -34,9 +35,22 @@ import (
 // GET for the whole resolve-cache TTL with no self-heal. The error is therefore
 // returned and the front door fails closed (callers surface a retryable
 // "unavailable" instead of handing back a relay URL that will 404).
-func adoptRemoteArtifactRow(ctx context.Context, db *sql.DB, hash, contentType, tenantID, internalName, streamInternalName, format, originClusterID, storageClusterID string, synced bool) error {
+func adoptRemoteArtifactRow(ctx context.Context, db *sql.DB, hash, contentType, tenantID, internalName, streamInternalName, format, originClusterID, storageClusterID string, synced bool, tracksJSON string) error {
 	if db == nil {
 		return fmt.Errorf("adoptRemoteArtifactRow: no db handle")
+	}
+	// Only persist the catalog fields understood by this cell. A peer with
+	// no summary leaves an existing pointer's inventory intact.
+	if tracksJSON != "" {
+		tracks, err := commodoreclient.UnmarshalMediaTracks([]byte(tracksJSON))
+		if err != nil {
+			return fmt.Errorf("decode origin media tracks: %w", err)
+		}
+		canonical, err := commodoreclient.MarshalMediaTracks(tracks)
+		if err != nil {
+			return fmt.Errorf("encode origin media tracks: %w", err)
+		}
+		tracksJSON = string(canonical)
 	}
 	syncStatus := "pending"
 	if synced {
@@ -47,7 +61,7 @@ func adoptRemoteArtifactRow(ctx context.Context, db *sql.DB, hash, contentType, 
 		affected, err := queries.AdoptRemoteArtifact(ctx, foghorndb.AdoptRemoteArtifactParams{
 			ArtifactHash: hash, ArtifactType: artifacts.CanonicalByteKind(contentType), TenantID: tenantID,
 			InternalName: internalName, StreamInternalName: streamInternalName,
-			Format: format, SyncStatus: syncStatus,
+			Format: format, SyncStatus: syncStatus, TracksJson: tracksJSON,
 			OriginClusterID:  originClusterID,
 			StorageClusterID: sql.NullString{String: storageClusterID, Valid: storageClusterID != ""},
 		})
@@ -98,7 +112,8 @@ type CrossClusterArtifactURL struct {
 	// resolution can build the local Helmsman relay URL with the
 	// right extension for cross-cluster artifacts that have no local
 	// foghorn.artifacts row yet.
-	Format string
+	Format     string
+	TracksJSON string
 	// StreamInternalName is the source stream's routing name (origin-reported).
 	// Required to build the nested clip relay route (clip/<stream>/<hash>.<ext>)
 	// for direct-edge cross-cluster clips, which have no local descriptor.
@@ -152,7 +167,7 @@ func ResolveAndAdoptRemoteArtifact(ctx context.Context, artifactHash, contentTyp
 	// Adoption is load-bearing: RelayResolve serves only the adopted row and
 	// never re-federates by hash, so a failed upsert must fail this resolution
 	// rather than return a relay URL whose byte GET will 404.
-	if adoptErr := adoptRemoteArtifactRow(ctx, db, artifactHash, contentType, tenantID, internalName, result.StreamInternalName, result.Format, originClusterID, result.StorageClusterID, result.URL != ""); adoptErr != nil {
+	if adoptErr := adoptRemoteArtifactRow(ctx, db, artifactHash, contentType, tenantID, internalName, result.StreamInternalName, result.Format, originClusterID, result.StorageClusterID, result.URL != "", result.TracksJSON); adoptErr != nil {
 		return nil, fmt.Errorf("%w: %w", ErrCrossClusterArtifactUnavailable, adoptErr)
 	}
 	return result, nil
@@ -284,6 +299,7 @@ func (d *CrossClusterArtifactDeps) Resolve(ctx context.Context, artifactHash, co
 		OriginClusterID:    originClusterID,
 		StorageClusterID:   storageClusterID,
 		Format:             resp.GetFormat(),
+		TracksJSON:         resp.GetTracksJson(),
 		StreamInternalName: resp.GetStreamInternalName(),
 		SizeBytes:          resp.GetSizeBytes(),
 		PeerRelayURL:       resp.GetPeerRelayUrl(),

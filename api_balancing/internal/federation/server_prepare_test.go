@@ -55,8 +55,8 @@ func TestPrepareArtifact_LocalState_NotReady(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("clip-b", "stream-b", "clip", "mp4", "local", "", 4096, nil, "", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("clip-b", "stream-b", "clip", "mp4", "local", "", 4096, nil, "", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	srv := NewFederationServer(FederationServerConfig{
@@ -168,8 +168,8 @@ func TestPrepareArtifact_ClipSynced_HappyPath(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("clip-c", "stream-c", "clip", "mp4", "s3", "synced", 8192, nil, "clips/tenant-a/stream-c/clip-c.mp4", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("clip-c", "stream-c", "clip", "mp4", "s3", "synced", 8192, nil, "clips/tenant-a/stream-c/clip-c.mp4", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	fake := &fakeS3Client{presignedGETResult: "https://s3.example.com/clip-c.mp4?X-Amz-Signature=abc"}
@@ -219,8 +219,8 @@ func TestPrepareArtifact_SyncedWithoutRecordedKeyFailsClosed(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("clip-nokey", "stream-nokey", "clip", "mp4", "s3", "synced", 8192, nil, "", false, "") // no recorded key
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("clip-nokey", "stream-nokey", "clip", "mp4", "s3", "synced", 8192, nil, "", false, "", "") // no recorded key
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	fake := &fakeS3Client{presignedGETResult: "https://s3.example.com/should-not-be-used"}
@@ -251,8 +251,8 @@ func TestPrepareArtifact_VodSynced_HappyPath(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("vod-x", "", "vod", "mp4", "s3", "synced", 65536, nil, "vod/tenant-a/vod-x/vod-x.mp4", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("vod-x", "", "vod", "mp4", "s3", "synced", 65536, nil, "vod/tenant-a/vod-x/vod-x.mp4", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	fake := &fakeS3Client{presignedGETResult: "https://s3.example.com/vod/hash-vod.mp4?sig=xyz"}
@@ -298,8 +298,8 @@ func TestPrepareArtifact_ChapterRequestUsesStoredVODBytes(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("chapter-hash", "source-stream", "vod", "mkv", "s3", "synced", 32768, nil, "vod/tenant-a/chapter-hash/chapter.mkv", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("chapter-hash", "source-stream", "vod", "mkv", "s3", "synced", 32768, nil, "vod/tenant-a/chapter-hash/chapter.mkv", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WithArgs("chapter-hash", "tenant-a").WillReturnRows(rows)
 
 	fake := &fakeS3Client{presignedGETResult: "https://s3.example.com/chapter.mkv?sig=chapter"}
@@ -336,8 +336,8 @@ func TestPrepareArtifact_VodSynced_PresignError(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("vod-y", "", "vod", "mkv", "s3", "synced", 4096, nil, "vod/tenant-a/vod-y/vod-y.mkv", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("vod-y", "", "vod", "mkv", "s3", "synced", 4096, nil, "vod/tenant-a/vod-y/vod-y.mkv", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	fake := &fakeS3Client{presignedGETErr: fmt.Errorf("S3 unavailable")}
@@ -368,8 +368,8 @@ func TestPrepareArtifact_DVRRequiresExplicitStateRequest(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("dvr-b", "stream-b", "dvr", "m3u8", "s3", "synced", 20480, nil, "", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("dvr-b", "stream-b", "dvr", "m3u8", "s3", "synced", 20480, nil, "", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	srv := NewFederationServer(FederationServerConfig{
@@ -403,8 +403,8 @@ func TestPrepareArtifact_DVRReturnsOwnerStateNotFileURLs(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = db.Close() })
 			mock.ExpectQuery("FROM foghorn.artifacts").WithArgs("dvr-hash", "tenant-a").
-				WillReturnRows(sqlmock.NewRows([]string{"internal", "parent", "type", "format", "location", "sync", "size", "cluster", "key", "dtsh_synced", "dtsh_key"}).
-					AddRow("recording-name", "parent-name", "dvr", "m3u8", "local", "", 0, nil, "", false, ""))
+				WillReturnRows(sqlmock.NewRows([]string{"internal", "parent", "type", "format", "location", "sync", "size", "cluster", "key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+					AddRow("recording-name", "parent-name", "dvr", "m3u8", "local", "", 0, nil, "", false, "", ""))
 			mock.ExpectQuery(`(?s)WHERE a.tenant_id = \$1 AND a.artifact_hash = \$2`).WithArgs("tenant-a", "dvr-hash").
 				WillReturnRows(sqlmock.NewRows([]string{"status", "node"}).AddRow(lifecycle, "recording-node"))
 			if lifecycle == "completed" {
@@ -441,8 +441,8 @@ func TestPrepareArtifact_FreezingState(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("clip-f", "stream-f", "clip", "mp4", "freezing", "", 4096, nil, "", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("clip-f", "stream-f", "clip", "mp4", "freezing", "", 4096, nil, "", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	srv := NewFederationServer(FederationServerConfig{
@@ -471,8 +471,8 @@ func TestPrepareArtifact_ClipHashFallback(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("clip-fallback", "stream-l", "clip", "mp4", "s3", "synced", 2048, nil, "clips/tenant-a/stream-l/clip-fallback.mp4", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("clip-fallback", "stream-l", "clip", "mp4", "s3", "synced", 2048, nil, "clips/tenant-a/stream-l/clip-fallback.mp4", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	fake := &fakeS3Client{presignedGETResult: "https://s3.example.com/fallback.mp4?sig=fallback"}
@@ -528,8 +528,8 @@ func TestPrepareArtifact_SyncingState(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("clip-s", "stream-s", "clip", "mp4", "local", "syncing", 4096, nil, "", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("clip-s", "stream-s", "clip", "mp4", "local", "syncing", 4096, nil, "", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	srv := NewFederationServer(FederationServerConfig{
@@ -558,8 +558,8 @@ func TestPrepareArtifact_UnknownArtifactType(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("unknown-a", "stream-u", "thumbnail", "png", "s3", "synced", 256, nil, "", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("unknown-a", "stream-u", "thumbnail", "png", "s3", "synced", 256, nil, "", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	srv := NewFederationServer(FederationServerConfig{
@@ -589,8 +589,8 @@ func TestPrepareArtifact_MetadataDrift(t *testing.T) {
 	defer db.Close()
 
 	// storage_location=s3 but sync_status NOT "synced" — metadata drift
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("clip-d", "stream-d", "clip", "mp4", "s3", "pending", 1024, nil, "", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("clip-d", "stream-d", "clip", "mp4", "s3", "pending", 1024, nil, "", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 
 	srv := NewFederationServer(FederationServerConfig{
@@ -622,8 +622,8 @@ func TestPrepareArtifact_FailedArtifactRefusedAsFailed(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("vod-f", "", "vod", "mp4", "pending", "pending", 10326548, nil, "", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("vod-f", "", "vod", "mp4", "pending", "pending", 10326548, nil, "", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 	mock.ExpectQuery(`SELECT status\s+FROM foghorn\.artifacts`).
 		WithArgs("hash-failed", "tenant-a").
@@ -661,8 +661,8 @@ func TestPrepareArtifact_InProductionArtifactRefusedAsNotReady(t *testing.T) {
 	}
 	defer db.Close()
 
-	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-		AddRow("chapter-f", "", "vod", "mkv", "pending", "pending", nil, nil, "", false, "")
+	rows := sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+		AddRow("chapter-f", "", "vod", "mkv", "pending", "pending", nil, nil, "", false, "", "")
 	mock.ExpectQuery("FROM foghorn.artifacts").WillReturnRows(rows)
 	mock.ExpectQuery(`SELECT status\s+FROM foghorn\.artifacts`).
 		WithArgs("hash-finalizing", "tenant-a").

@@ -38,8 +38,8 @@ func TestPrepareArtifact_ServedPrivateOriginStorage(t *testing.T) {
 				}
 				defer db.Close()
 				mock.ExpectQuery("FROM foghorn.artifacts").WithArgs("hash-private", "tenant-a").WillReturnRows(
-					sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key"}).
-						AddRow("artifact-private", "stream-private", artifact.stored, "mkv", "s3", "synced", 8192, "private-edge", "recorded/media.att-current", true, "recorded/index.att-current"))
+					sqlmock.NewRows([]string{"internal_name", "stream_internal_name", "artifact_type", "format", "storage_location", "sync_status", "size_bytes", "authoritative_cluster", "recorded_object_key", "dtsh_synced", "dtsh_key", "tracks_json"}).
+						AddRow("artifact-private", "stream-private", artifact.stored, "mkv", "s3", "synced", 8192, "private-edge", "recorded/media.att-current", true, "recorded/index.att-current", ""))
 				fake := &fakeS3Client{presignedGETResult: "https://storage-a.example/signed"}
 				cfg := FederationServerConfig{
 					AllowFederationMutations: true,
