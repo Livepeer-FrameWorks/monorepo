@@ -147,6 +147,31 @@ psql_needs_only_ssh() ( # a runner without psql still runs pg scenarios on stagi
 )
 expect "a runner without psql runs staging pg queries over ssh" psql_needs_only_ssh
 
+resource_evidence() (
+  local repo=$work gitops=$work/gitops cluster=staging STACK_CLI_CONTEXT=staging STACK_STATE_DIR=$work
+  cat >"$work/bin/cli" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "--context staging --gitops-dir "*' --cluster staging cluster diagnose resources')
+    echo 'Host: staging-broker'
+    echo '[FAIL]   Disk /: 99% used'
+    exit 1 ;;
+  *'cluster status --evidence'*|*'cluster edges rollout status --evidence') echo '{}' ;;
+  *) exit 2 ;;
+esac
+EOF
+  chmod +x "$work/bin/cli"
+  eval "$(sed -n '/^capture_deployment_evidence() {/,/^}/p' "$here/verify-target.sh")"
+  for point in before after; do
+    capture_deployment_evidence "$point" 2>"$work/$point.err" || return 1
+    jq -e '.services_exit == 0 and .edges_exit == 0 and .resources_exit == 1' "$work/evidence-$point.json" >/dev/null || return 1
+    grep -q 'Disk /: 99% used' "$work/resources-$point.log" || return 1
+    grep -q "resources-$point.log" "$work/$point.err" || return 1
+    grep -q 'staging-broker .*Disk /: 99% used' "$work/$point.err" || return 1
+  done
+)
+expect "staging reports disk failures before and after the suite without interrupting independent checks" resource_evidence
+
 if [ "$failures" -gt 0 ]; then
   echo "staging adapter checks: $failures failed"
   exit 1

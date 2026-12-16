@@ -275,7 +275,7 @@ if printf '%s\n' "${scenarios[@]}" | grep -qE '/(07|37)-'; then
 fi
 
 capture_deployment_evidence() {
-  local point=$1 service_pid edge_pid service_rc edge_rc
+  local point=$1 service_pid edge_pid resource_pid service_rc edge_rc resource_rc
   local -a cli=("$repo/bin/cli" --context "$STACK_CLI_CONTEXT" --gitops-dir "$gitops" --cluster "$cluster")
   local -a status_args=(cluster status --evidence)
   [ -z "${STACK_RELEASE_VERSION:-}" ] || status_args+=(--version "$STACK_RELEASE_VERSION")
@@ -285,11 +285,19 @@ capture_deployment_evidence() {
   "${cli[@]}" cluster edges rollout status --evidence \
     >"$STACK_STATE_DIR/edges-$point.json" 2>"$STACK_STATE_DIR/edges-$point.log" &
   edge_pid=$!
+  "${cli[@]}" cluster diagnose resources >"$STACK_STATE_DIR/resources-$point.log" 2>&1 &
+  resource_pid=$!
   wait "$service_pid"
   service_rc=$?
   wait "$edge_pid"
   edge_rc=$?
-  printf '{"services_exit":%d,"edges_exit":%d}\n' "$service_rc" "$edge_rc" >"$STACK_STATE_DIR/evidence-$point.json"
+  wait "$resource_pid"
+  resource_rc=$?
+  printf '{"services_exit":%d,"edges_exit":%d,"resources_exit":%d}\n' "$service_rc" "$edge_rc" "$resource_rc" >"$STACK_STATE_DIR/evidence-$point.json"
+  if [ "$resource_rc" -ne 0 ]; then
+    printf 'WARN: cluster diagnose resources exited %d. See %s/resources-%s.log\n' "$resource_rc" "$STACK_STATE_DIR" "$point" >&2
+    awk '/^Host: / { host=$2 } /\[FAIL\]/ { print host, $0 }' "$STACK_STATE_DIR/resources-$point.log" >&2
+  fi
   if [ "$service_rc" -ne 0 ] || [ "$edge_rc" -ne 0 ]; then
     printf 'WARN: %s deployment evidence is incomplete (services %d, edges %d). See %s\n' \
       "$point" "$service_rc" "$edge_rc" "$STACK_STATE_DIR" >&2
