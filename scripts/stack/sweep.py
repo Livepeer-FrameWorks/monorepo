@@ -824,8 +824,8 @@ ARTIFACT_FIELDS = """key kind id hash playbackId streamId status errorMessage cr
   thumbnailAssets{spriteVttUrl assetKey} tracks{type codec width height}"""
 
 
-def list_artifacts(src, since):
-    """Every storage artifact created since the run started, newest first."""
+def list_artifacts(src, since, ids=None):
+    """Filter before the settle wait so other workers' recordings cannot hold it open."""
     out, offset = [], 0
     while True:
         r = src.gql(f"query($i:StorageArtifactsInput){{storageArtifactsConnection(input:$i){{nodes{{{ARTIFACT_FIELDS}}} hasNextPage}}}}",
@@ -840,7 +840,7 @@ def list_artifacts(src, since):
                 continue
             out.append(n)
         if older or not conn.get("hasNextPage"):
-            return out, None
+            return (out if ids is None else ledger_scoped(out, ids)), None
         offset += 100
 
 
@@ -1022,10 +1022,11 @@ def collect_analytics(src, since, foghorn_dbs, scope):
     if rows is None:
         return None
     events = [{"stream": r[0], "name": r[1], "type": r[2], "ts": int(r[3])} for r in rows
-              if not scope or r[0] in scope]
+              if scope is None or r[0] in scope]
     rows = src.ch(f"SELECT toString(stream_id), source_started_at_ms, source_ended_at_ms FROM periscope.stream_sessions_final "
                   f"WHERE tenant_id = toUUID('{t}') AND source_ended_at_ms >= {since * 1000}") or []
-    finals = [{"stream": r[0], "started_ms": int(r[1]), "ended_ms": int(r[2])} for r in rows]
+    finals = [{"stream": r[0], "started_ms": int(r[1]), "ended_ms": int(r[2])} for r in rows
+              if scope is None or r[0] in scope]
     sessions = None
     for db in foghorn_dbs:
         rows = src.pg(db, f"SELECT stream_internal_name, floor(EXTRACT(EPOCH FROM started_at))::bigint, "
@@ -1034,7 +1035,7 @@ def collect_analytics(src, since, foghorn_dbs, scope):
         if rows is None:
             continue
         sessions = (sessions or []) + [{"name": r[0], "started": int(r[1]), "ended": int(r[2])} for r in rows]
-    if sessions is not None and scope:
+    if sessions is not None and scope is not None:
         names = {bare_name(e["name"]) for e in events}
         sessions = [g for g in sessions if bare_name(g["name"]) in names]
     return {"events": events, "finals": finals, "sessions": sessions}
@@ -1170,6 +1171,9 @@ def run(args):
     src = Sources(env)
     since = args.since
     report = Report(load_allow(args.allow, since), load_windows(args.windows), owners.load([args.ledger], since))
+    if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", src.tenant or ""):
+        report.block("artifacts", "sweep requires a valid tenant UUID")
+        return 2
     staging = env.get("STACK_TARGET", "stack") == "staging"
     foghorn_dbs = [d for d in (env.get("FOGHORN_A_DB", "foghorn"), env.get("FOGHORN_B_DB", "foghorn_b")) if d]
     if src.pg(foghorn_dbs[0], "SELECT 1") is None:
@@ -1180,9 +1184,15 @@ def run(args):
     lifecycle_first = [src.fetch(u)[0] for u in lifecycle_urls] if not staging else []
 
     # ---- analytics ----
+    owned = ledger_ids(args.ledger, since) if env.get("STACK_SWEEP_SCOPE") == "ledger" else None
+    if owned is not None and not owned:
+        report.block("artifacts", "ledger-scoped sweep has no owned ids")
+        return 2
     scope = None
-    if staging or os.environ.get("STACK_SWEEP_SCOPE") == "ledger":
+    if staging or owned is not None:
         scope = set(ledger_streams(args.ledger, since))
+        if not scope and owned is None:
+            scope = None
     data = None
     while True:
         data = collect_analytics(src, since, foghorn_dbs, scope)
@@ -1230,16 +1240,14 @@ def run(args):
                         f"their final sessions' runtime ({len({f['stream'] for f in rt['finals']})} with final sessions)")
 
     # ---- artifacts, api, dvr ----
-    artifacts, err = list_artifacts(src, since)
+    artifacts, err = list_artifacts(src, since, owned)
     while artifacts is not None and time.time() < deadline and any(
             (a.get("status") or "").lower() in PENDING for a in artifacts):
         time.sleep(10)
-        artifacts, err = list_artifacts(src, since)
+        artifacts, err = list_artifacts(src, since, owned)
     if artifacts is None:
         report.block("artifacts", f"storageArtifactsConnection: {err}")
         artifacts = []
-    if os.environ.get("STACK_SWEEP_SCOPE") == "ledger":
-        artifacts = ledger_scoped(artifacts, ledger_ids(args.ledger, since))
     kinds = {}
     recordings = 0
     for a in artifacts:
@@ -1262,10 +1270,10 @@ def run(args):
                 report.check("dvr", entity, chapter_lookup_violations(dvr_chapter_lookups(src, a["hash"], chapters)), at=at, ids=ids)
     report.note("artifacts", "checked " + (", ".join(f"{n} {k}" for k, n in sorted(kinds.items())) or "no artifacts"))
     report.note("dvr", f"checked the chapters of {recordings} ended recording(s)")
-    deleted_artifact_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 120))
-    dvr_reclaim_checks(report, src, foghorn_dbs, since)
+    deleted_artifact_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 120), owned)
+    dvr_reclaim_checks(report, src, foghorn_dbs, since, owned)
     # Foghorn's recovery drain re-sends an owed stop once it is two minutes old.
-    dvr_stop_obligation_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 300))
+    dvr_stop_obligation_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 300), owned=owned)
 
     # ---- streams: round-trip captured before each deletion, plus live ones ----
     entries = ledger_entries(args.ledger, since)
@@ -1335,21 +1343,27 @@ def run(args):
 EDGE_STORAGE = "/data/storage"
 
 
-def deleted_artifact_checks(report, src, foghorn_dbs, since, deadline):
+def in_artifact_scope(owned, artifact_hash, stream, stream_id):
+    return owned is None or not owned.isdisjoint((artifact_hash, stream, bare_name(stream), stream_id))
+
+
+def deleted_artifact_checks(report, src, foghorn_dbs, since, deadline, owned=None):
     """No edge keeps a file of an artifact deleted during the run. A delete an
     active read's lease defers completes when the read ends, so the check waits
     until deadline for the edges to settle."""
     when = {}
     for db in foghorn_dbs:
         rows = src.pg(db, f"""SELECT artifact_type, artifact_hash, extract(epoch FROM updated_at)::bigint,
-            COALESCE(stream_internal_name, '')
+            COALESCE(stream_internal_name, ''), COALESCE(stream_id::text, '')
             FROM foghorn.artifacts WHERE status = 'deleted' AND updated_at >= to_timestamp({int(since)})
+            AND tenant_id = '{src.tenant}'
             AND artifact_type IN ('vod', 'clip', 'chapter', 'dvr')""")
         if rows is None:
             report.block("artifacts", f"{db}: deleted artifacts unreadable")
             return
-        for kind, h, at, stream in rows:
-            when.setdefault(h, (kind, int(at), stream))
+        for kind, h, at, stream, stream_id in rows:
+            if in_artifact_scope(owned, h, stream, stream_id):
+                when.setdefault(h, (kind, int(at), stream))
     deleted = [{"kind": kind, "hash": h} for h, (kind, _, _) in sorted(when.items())]
     services = [os.environ.get("STACK_EDGE_A_SERVICE", "edge"), os.environ.get("STACK_EDGE_B_SERVICE", "edge-b")]
     root = os.environ.get("STACK_EDGE_STORAGE_DIR", EDGE_STORAGE)
@@ -1373,28 +1387,29 @@ def deleted_artifact_checks(report, src, foghorn_dbs, since, deadline):
     report.note("artifacts", f"{len(deleted) - len(left)}/{len(deleted)} deleted artifacts left no file on {len(edges)} edge(s)")
 
 
-def dvr_reclaim_checks(report, src, foghorn_dbs, since):
+def dvr_reclaim_checks(report, src, foghorn_dbs, since, owned=None):
     """Reclaimed segments of retained recordings must have a finalized owner.
     Deleting a DVR removes its chapter rows but retains the segment history."""
-    tenant = f" AND a.tenant_id::text = '{src.tenant}'" if re.fullmatch(r"[0-9a-f-]{36}", src.tenant or "") else ""
     sql = f"""SELECT s.artifact_hash, s.segment_name, s.sequence, s.media_start_ms, s.media_end_ms,
         COALESCE(o.state, ''), COALESCE(o.actual_media_start_ms::text, ''), COALESCE(o.actual_media_end_ms::text, ''),
         COALESCE(o.source_max_sequence::text, ''), extract(epoch FROM a.created_at)::bigint,
-        COALESCE(a.stream_internal_name, '')
+        COALESCE(a.stream_internal_name, ''), COALESCE(a.stream_id::text, '')
         FROM foghorn.dvr_segments s JOIN foghorn.artifacts a ON a.artifact_hash = s.artifact_hash
         LEFT JOIN LATERAL (SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence
             FROM foghorn.dvr_chapters c WHERE c.artifact_hash = s.artifact_hash
             AND c.start_ms <= s.media_start_ms AND c.end_ms > s.media_start_ms
             ORDER BY c.start_ms DESC LIMIT 1) o ON true
         WHERE s.status = 'reclaimed' AND a.artifact_type = 'dvr' AND a.status <> 'deleted'
-        AND a.created_at >= to_timestamp({int(since)}){tenant}"""
+        AND a.created_at >= to_timestamp({int(since)}) AND a.tenant_id = '{src.tenant}'"""
     segments, created, streams = [], {}, {}
     for db in foghorn_dbs:
         rows = src.pg(db, sql)
         if rows is None:
             report.block("dvr", f"{db}: reclaimed DVR segments unreadable")
             return
-        for h, name, seq, start, end, state, mstart, mend, maxseq, at, stream in rows:
+        for h, name, seq, start, end, state, mstart, mend, maxseq, at, stream, stream_id in rows:
+            if not in_artifact_scope(owned, h, stream, stream_id):
+                continue
             streams[f"dvr {h}"] = (h, stream, bare_name(stream))
             opt = lambda v: int(v) if v != "" else None
             segments.append({"dvr": h, "name": name, "sequence": int(seq), "startMs": int(start), "endMs": int(end),
@@ -1407,15 +1422,14 @@ def dvr_reclaim_checks(report, src, foghorn_dbs, since):
     report.note("dvr", f"{len(segments)} reclaimed segment(s) checked against their chapter artifact")
 
 
-def dvr_stop_obligation_checks(report, src, foghorn_dbs, since, deadline, poll=10):
+def dvr_stop_obligation_checks(report, src, foghorn_dbs, since, deadline, poll=10, owned=None):
     """Every recording created during the run ends owing its edge no stop. An owed
     stop is re-sent until the edge's DVRStopped settles the recording, so one
     still owed at the deadline is a recording that never settles."""
-    tenant = f" AND tenant_id::text = '{src.tenant}'" if re.fullmatch(r"[0-9a-f-]{36}", src.tenant or "") else ""
     sql = f"""SELECT artifact_hash, COALESCE(status, ''), extract(epoch FROM created_at)::bigint,
-        COALESCE(stream_internal_name, '')
+        COALESCE(stream_internal_name, ''), COALESCE(stream_id::text, '')
         FROM foghorn.artifacts WHERE artifact_type = 'dvr' AND dvr_start_dispatch->>'state' = 'stop_pending'
-        AND created_at >= to_timestamp({int(since)}){tenant}"""
+        AND created_at >= to_timestamp({int(since)}) AND tenant_id = '{src.tenant}'"""
     while True:
         owed = {}
         for db in foghorn_dbs:
@@ -1423,8 +1437,9 @@ def dvr_stop_obligation_checks(report, src, foghorn_dbs, since, deadline, poll=1
             if rows is None:
                 report.block("dvr", f"{db}: DVR stop obligations unreadable")
                 return
-            for h, status, at, stream in rows:
-                owed.setdefault(h, (status, int(at), stream))
+            for h, status, at, stream, stream_id in rows:
+                if in_artifact_scope(owned, h, stream, stream_id):
+                    owed.setdefault(h, (status, int(at), stream))
         if not owed or time.time() >= deadline:
             break
         time.sleep(poll)

@@ -243,6 +243,7 @@ tenant_request_clip() {
 tenant_live_artifacts() {
   local base=$1 location origin
   eventually 90 "$class DVR starts automatically" tenant_dvr_started || return 1
+  ledger_own dvrHash "$dvr_hash"
   eventually 90 "$class signed recording.started names this stream" saw_event "$since" recording.started ".artifact.streamId == \"$uuid\"" || return 1
   # Consume enough HLS to produce an actual viewer session and buffer history.
   location=$(location_at "$base" "$pb")

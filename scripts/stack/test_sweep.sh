@@ -546,6 +546,73 @@ PY
 }
 expect "a ledger-scoped sweep judges only the artifacts its ledger names" ledger_scope
 
+parallel_sweep_scope() {
+  python3 - "$here" <<'PY'
+import contextlib, io, itertools, json, os, sys, tempfile
+from types import SimpleNamespace
+sys.path.insert(0, sys.argv[1])
+import sweep
+
+class SharedTenant:
+    tenant = "7a1f40f0-cb02-4a03-97e5-f5de1d641383"
+    def __init__(self, env):
+        pass
+    def ch(self, sql):
+        if "stream_event_log" in sql:
+            return [["other-id", "other", "stream_start", "101"]]
+        if "stream_sessions_final" in sql:
+            return [["other-id", "101000", "102000"]]
+        return []
+    def pg(self, db, sql):
+        if "FROM foghorn.dvr_segments" in sql:
+            return [["reclaim", "part.ts", "1", "100", "110", "", "", "", "", "101", "live+other", ""]]
+        if "stop_pending" in sql:
+            return [["owed", "deleted", "101", "", "stream-id"]]
+        if "status = 'deleted'" in sql:
+            assert self.tenant in sql
+            return [["clip", "left", "101", "", ""]]
+        return []
+    def edge_listing(self, *args):
+        return ["/data/storage/left.mkv"]
+    def gql(self, query, variables):
+        return {"data": {"streamsConnection": {"nodes": []}, "storageArtifactsConnection": {"nodes": []}}}
+
+class Pending(SharedTenant):
+    def gql(self, query, variables):
+        return {"data": {"storageArtifactsConnection": {"nodes": [
+            {"hash":"other", "status":"recording", "createdAt":"2026-01-01T00:00:00Z"}]}}}
+
+assert sweep.list_artifacts(Pending({}), 100, {"mine"}) == ([], None)
+assert sweep.collect_analytics(SharedTenant({}), 100, [], set()) == {"events":[], "finals":[], "sessions":None}
+sweep.Sources = SharedTenant
+sweep.time.time = itertools.count(100, 600).__next__
+os.environ.update(STACK_TARGET="staging", STACK_SWEEP_SCOPE="ledger", FOGHORN_B_DB="")
+with tempfile.NamedTemporaryFile(mode="w") as ledger:
+    args = SimpleNamespace(ledger=ledger.name, since=100, allow=[], windows=None, wait=0)
+    def run():
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = sweep.run(args)
+        return rc, buf.getvalue()
+    def own(value):
+        print(json.dumps({"t":101, "kind":"owned", "scenario":"47-tenant-streaming", "id":value}), file=ledger, flush=True)
+    assert run()[0] == 2, "a missing scenario ledger must not pass"
+    own("mine")
+    print(json.dumps({"t":101, "kind":"created", "id":"mine", "stream_uuid":"my-id"}), file=ledger, flush=True)
+    rc, out = run()
+    assert rc == 0, out
+    for mode in ("", "ledger"):
+        if mode == "ledger":
+            own("other")
+            own("stream-id")
+            own("left")
+        os.environ["STACK_SWEEP_SCOPE"] = mode
+        rc, out = run()
+        assert rc == 1 and all(k in out for k in ("clip left", "dvr reclaim", "dvr owed")), out
+PY
+}
+expect "parallel sweeps isolate deletion, reclaim and stop checks while the final sweep covers all three" parallel_sweep_scope
+
 # The runner's state directory outlives a run (STACK_REUSE=1). Scenario 86
 # allowlists the edge's OOM kill it causes; a later run that does not cause one
 # must still fail a real edge OOM.
@@ -635,7 +702,7 @@ else:
 PY
 }
 expect "a recording still owed a stop at the deadline fails, naming it and its scenario" \
-  stop_obligations '[["20261127015307ed20ef08c1a7ee59", "deleted", "150", "live+0b5c1e"]]'
+  stop_obligations '[["20261127015307ed20ef08c1a7ee59", "deleted", "150", "live+0b5c1e", ""]]'
 expect "no owed stop passes" stop_obligations '[]'
 
 # ---- API reads under the rate limit -----------------------------------------
