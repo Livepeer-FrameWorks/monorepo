@@ -1953,9 +1953,10 @@ func (h *ProcessingJobHandler) waitForProcessingStreamReady(ctx context.Context,
 		}
 
 		// The stream is absent from active_streams while its input builds a
-		// missing header, which can outlast the boot request's own timeout.
-		// Booting again inside that window starts a second input for the
-		// same stream, so a boot is repeated only after the retry interval.
+		// missing header, which can take minutes for a long chapter on a busy
+		// node. Mist keeps one simulated-live source per stream: a boot
+		// request during that build waits for the loading input instead of
+		// starting a second one, so repeating the boot only re-asks.
 		if !streamActive && (lastBoot.IsZero() || time.Since(lastBoot) >= processingBootRetryInterval) {
 			lastBoot = time.Now()
 			if err := h.bootMistStream(streamName); err != nil {
@@ -3032,8 +3033,7 @@ var (
 	// failed.
 	processingBootRequestTimeout = 5 * time.Second
 	// processingBootRetryInterval is the minimum gap between boot requests for
-	// a stream that is not yet listed as active. It exceeds the time Mist
-	// needs to build a missing header before the stream appears.
+	// a stream that is not yet listed as active.
 	processingBootRetryInterval = 30 * time.Second
 )
 
