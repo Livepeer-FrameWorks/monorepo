@@ -2,6 +2,7 @@
 // public-topology clusters; a signed-in caller also sees subscribed and owned clusters, with service instances for
 // owned ones) and the gateway-observed Livepeer orchestrator vantages.
 import { associationPath } from "./network-map-model";
+import type { Endpoint } from "./network-data";
 import type { NetworkSource } from "./network-source";
 import type { NetworkSummary, SummaryCluster } from "./network-summary";
 import { value } from "./network-summary";
@@ -70,6 +71,7 @@ export type Vantage = {
   latestLatencyMs: number;
   score: number;
   dialedRecently: boolean;
+  lastSeen?: string;
 };
 
 // fetchTopology issues the status and vantage queries separately, so a failing vantage query cannot null-bubble
@@ -108,13 +110,17 @@ export function located(latitude: unknown, longitude: unknown): [number, number]
   return [longitude, latitude];
 }
 
+function instanceKey(address: string, ip: string): string {
+  return `${address.toLowerCase()}:${ip.toLowerCase()}`;
+}
+
 // dedupeVantages keeps one recently dialed vantage per orchestrator instance, preferring one with a location, then
 // the lowest latency, then the highest score.
 export function dedupeVantages(vantages: Vantage[] | undefined): Vantage[] {
   const byInstance = new Map<string, Vantage>();
   for (const vantage of vantages ?? []) {
     if (!vantage.dialedRecently) continue;
-    const key = `${vantage.orchAddr}:${vantage.resolvedIp}`;
+    const key = instanceKey(vantage.orchAddr, vantage.resolvedIp);
     const current = byInstance.get(key);
     const known = !!located(vantage.latitude, vantage.longitude);
     const currentKnown = current ? !!located(current.latitude, current.longitude) : false;
@@ -271,18 +277,30 @@ export function linkFeatures(status: NetworkStatus | undefined): GeoJSON.Feature
   });
 }
 
-export function vantageFeatures(vantages: Vantage[], colorBy: ColorBy): Point[] {
+export const GATEWAY_INSTANCE_COLOR = "#bb9af7";
+
+export function vantageFeatures(
+  vantages: Vantage[],
+  colorBy: ColorBy,
+  workers: Endpoint[] = []
+): Point[] {
+  const mapped = new Set(workers.map((p) => instanceKey(p.resource.id, p.ip)));
+  const sites = new Set(workers.map((p) => `${p.location.longitude},${p.location.latitude}`));
+  const remaining = vantages.filter((v) => !mapped.has(instanceKey(v.orchAddr, v.resolvedIp)));
   const latency = colorBy === "latency";
-  const max = Math.max(0, ...vantages.map((v) => Number(v.latestLatencyMs || 0)));
-  return vantages.flatMap((vantage) => {
+  const max = Math.max(0, ...remaining.map((v) => Number(v.latestLatencyMs || 0)));
+  // Leave a clickable rim around colocated workers, whose radius grows with work and error counts.
+  const outerRadius = colorBy === "work" || colorBy === "errors" ? 18 : 11;
+  return remaining.flatMap((vantage) => {
     const at = located(vantage.latitude, vantage.longitude);
     if (!at) return [];
     return [
       point(at, {
         id: `${vantage.orchAddr}:${vantage.resolvedIp}`,
+        radius: sites.has(at.join(",")) ? outerRadius : 4,
         color: latency
           ? sequentialColor(Number(vantage.latestLatencyMs || 0), max)
-          : STATUS_COLORS.healthy,
+          : GATEWAY_INSTANCE_COLOR,
       }),
     ];
   });

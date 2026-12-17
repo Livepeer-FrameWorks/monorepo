@@ -5,7 +5,7 @@ import {
   observationsFailure,
 } from "./network-explorer";
 import { observingRegions, orchestratorGroups, roleImage } from "./network-map-model";
-import { SEQUENTIAL, sequentialColor, type ColorBy } from "./network-topology";
+import { located, SEQUENTIAL, sequentialColor, type ColorBy } from "./network-topology";
 import { sumWork, workMinutes, workAmount, isPartialWork, type WorkSummary } from "./network-work";
 import { orchestratorChainFacts } from "./network-leaderboard";
 import type {
@@ -127,7 +127,7 @@ export type LivepeerPanel = {
   // escape closes the open directory or inspector and reports whether it did.
   escape(): boolean;
   showDirectory(): void;
-  hasInventory(): boolean;
+  mappedWorkers(): Endpoint[];
   stop(): void;
 };
 
@@ -1189,6 +1189,11 @@ export function mountLivepeerPanel(
       .map((c) => c.p95Ms);
     return values.length ? Math.min(...values) : undefined;
   }
+  function mappedWorkers() {
+    return (data?.inventory.endpoints ?? []).filter(
+      (p) => p.location.known && located(p.location.latitude, p.location.longitude)
+    );
+  }
   function updateMap() {
     // The host hands out the map only once its style has loaded; isStyleLoaded() is not checked here because it
     // stays false while any GeoJSON source on the shared map, the explorer's included, is still loading.
@@ -1352,12 +1357,7 @@ export function mountLivepeerPanel(
     const focusedIDs = new Set(focusedEndpoints.map((p) => p.id));
     const focused = !!selected || !!explorerSelection || !!directoryIDs;
     const metric = workerMetric(host.colorBy());
-    const endpoints = data.inventory.endpoints.filter(
-      (p) =>
-        p.location.known &&
-        Number.isFinite(p.location.latitude) &&
-        Number.isFinite(p.location.longitude)
-    );
+    const endpoints = mappedWorkers();
     const latencies = new Map(endpoints.map((p) => [p.id, fastestDiscovery(p)]));
     const slowest = Math.max(0, ...[...latencies.values()].map((v) => v ?? 0));
     const features = endpoints.map((p) => {
@@ -1440,6 +1440,13 @@ export function mountLivepeerPanel(
     );
     const legend = host.legend;
     legend.replaceChildren();
+    for (const [id, kind, label] of [
+      ["gateway-clusters", "gateway", "Gateways"],
+      ["prober-sites", "prober", "Probers"],
+    ] as const) {
+      if (host.layerVisible(id)) legend.append(node("span", label, `legend-key legend-${kind}`));
+    }
+    if (!host.layerVisible("livepeer-endpoints")) return;
     if (metric === "latency") {
       legend.append(node("span", "Discovery p95, fastest region:", "legend-count"));
       SEQUENTIAL.forEach((color, i) => {
@@ -1473,17 +1480,10 @@ export function mountLivepeerPanel(
               ];
     for (const [kind, label] of entries)
       legend.append(node("span", label, `legend-key legend-${kind}`));
-    for (const [id, kind, label] of [
-      ["gateway-clusters", "gateway", "Gateways"],
-      ["prober-sites", "prober", "Probers"],
-    ]) {
-      if (host.layerVisible(id as LivepeerLayer))
-        legend.append(node("span", label, `legend-key legend-${kind}`));
-    }
     legend.append(
       node(
         "span",
-        `${endpoints.length} mapped / ${data.inventory.endpoints.length} observed`,
+        `${endpoints.length} / ${data.inventory.endpoints.length} workers mapped`,
         "legend-count"
       )
     );
@@ -1671,7 +1671,7 @@ export function mountLivepeerPanel(
     },
     escape,
     showDirectory: () => showDirectory(),
-    hasInventory: () => !!data?.inventory.endpoints.length,
+    mappedWorkers,
     stop() {
       disposed = true;
       clearInterval(timer);

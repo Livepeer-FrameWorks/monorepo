@@ -65,7 +65,7 @@
 </script>
 
 <svelte:head><title>Network explorer | FrameWorks</title></svelte:head>
-<div class="p-4 md:p-6">
+<div class="h-full overflow-y-auto p-4 md:p-6">
   <header class="fw-explorer-heading">
     <h1>Network explorer</h1>
     <p>Infrastructure, compute and the paths between them.</p>

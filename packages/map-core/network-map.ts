@@ -51,6 +51,7 @@ import {
 } from "./network-summary";
 import {
   COLOR_BY,
+  GATEWAY_INSTANCE_COLOR,
   SEQUENTIAL,
   STATUS_COLORS,
   clusterFeatures,
@@ -165,7 +166,12 @@ export function explorerState(query: URLSearchParams) {
 type Selection =
   | { kind: "cluster"; id: string }
   | { kind: "node"; id: string }
-  | { kind: "vantage"; id: string };
+  | { kind: "vantage"; id: string; nearby: Set<string> };
+
+function lastSeen(vantage: Vantage) {
+  const timestamp = Date.parse(vantage.lastSeen ?? "");
+  return Number.isFinite(timestamp) ? new Date(timestamp).toLocaleString() : UNAVAILABLE;
+}
 
 // mountNetworkExplorer is the one network map shared by the marketing site and the dashboard: FrameWorks clusters,
 // nodes and their links, Livepeer workers, gateways and probers, and viewer countries on a single MapLibre map,
@@ -339,7 +345,7 @@ export function mountNetworkExplorer(
   about.append(
     node(
       "p",
-      "Clusters, nodes and totals cover the clusters FrameWorks publishes to the public network; no single stream or customer is shown. A value that is not measured reads Unavailable, never zero. Livepeer workers are network addresses seen by FrameWorks gateways and probers, not GPU counts."
+      "Clusters, nodes and totals cover the clusters FrameWorks publishes to the public network. No single stream or customer is shown. Unavailable means a value was not measured. Livepeer workers are network addresses seen by FrameWorks gateways and probers. Worker counts do not measure GPUs. A ring marks a gateway observation without a matching worker pin. Check Last seen for the observation time. Only worker pins report probe results."
     )
   );
   // A single view needs no view tabs.
@@ -476,6 +482,7 @@ export function mountNetworkExplorer(
 
   function fullscreen(enabled: boolean) {
     root.classList.toggle("is-fullscreen", enabled);
+    counters.hidden = below.hidden = about.hidden = enabled;
     maximize.setAttribute("aria-label", enabled ? "Exit fullscreen map" : "Open fullscreen map");
     maximize.title = enabled ? "Exit fullscreen map" : "Open fullscreen map";
     if (enabled) {
@@ -570,9 +577,8 @@ export function mountNetworkExplorer(
       }
     }
     if (selection?.kind === "vantage") {
-      const vantage = dedupeVantages(vantages).find(
-        (v) => `${v.orchAddr}:${v.resolvedIp}` === selection!.id
-      );
+      const { id, nearby } = selection;
+      const vantage = vantages.find((v) => `${v.orchAddr}:${v.resolvedIp}` === id);
       if (vantage) {
         const content = node("div", undefined, "inspector-content");
         content.append(
@@ -583,6 +589,7 @@ export function mountNetworkExplorer(
               "Observed by",
               `${vantage.gatewayId || "Unknown gateway"} (${vantage.gatewayRegion || "region unknown"})`,
             ],
+            ["Last seen", lastSeen(vantage)],
             ["Latest latency", `${Math.round(Number(vantage.latestLatencyMs || 0))} ms`],
             [
               "Location",
@@ -598,6 +605,21 @@ export function mountNetworkExplorer(
           ...inspectorHeader("LIVEPEER ORCHESTRATOR", vantage.resolvedIp),
           content
         );
+        if (nearby.size > 1) {
+          frameworksRail.append(node("h4", "Gateway instances here", "rail-section"));
+          for (const v of vantages) {
+            const key = `${v.orchAddr}:${v.resolvedIp}`;
+            if (!nearby.has(key)) continue;
+            const row = button(
+              "",
+              () => inspectFeature({ kind: "vantage", id: key, nearby }),
+              "hierarchy-row"
+            );
+            if (key === id) row.setAttribute("aria-current", "true");
+            row.append(node("strong", v.orchAddr), node("span", v.resolvedIp, "muted"));
+            frameworksRail.append(row);
+          }
+        }
         return;
       }
     }
@@ -719,7 +741,7 @@ export function mountNetworkExplorer(
               : `${topology.healthyNodes} / ${topology.totalNodes}`,
           ],
           ["Connected links", String(topology.peerConnections.filter((p) => p.connected).length)],
-          ["Livepeer instances", String(dedupeVantages(vantages).length)],
+          ["Livepeer instances", String(vantages.length)],
         ],
         "network-counts"
       )
@@ -765,7 +787,7 @@ export function mountNetworkExplorer(
       list.append(row);
     }
     frameworksRail.append(list);
-    const unlocated = dedupeVantages(vantages).filter((v) => !located(v.latitude, v.longitude));
+    const unlocated = vantages.filter((v) => !located(v.latitude, v.longitude));
     if (unlocated.length) {
       const entries = disclosure(
         `${unlocated.length} Livepeer instances with unknown location`,
@@ -967,53 +989,52 @@ export function mountNetworkExplorer(
       ]);
     drawVantages();
     panel?.redraw();
-    renderFrameworksLegend();
   }
-  // Gateway-observed orchestrator vantages stand in for the Livepeer workers when the observations panel has no
-  // worker inventory to draw: on the homepage teaser and on a deployment without a network observer.
+  // The two feeds arrive independently. Only a mapped worker can replace the gateway pin for the same instance.
   function drawVantages() {
     if (!map || !mapReady) return;
-    const show = (layers.get("livepeer-endpoints") ?? false) && !panel?.hasInventory();
+    const show = layers.get("livepeer-endpoints") ?? false;
+    const features = vantageFeatures(vantages, colorBy, panel?.mappedWorkers());
     put(
       "livepeer-vantages",
-      vantageFeatures(dedupeVantages(vantages), colorBy),
+      features,
       {
         type: "circle",
         paint: {
-          // A light ring sets the orchestrator pins apart from healthy FrameWorks nodes of the same green.
-          "circle-radius": 4,
+          "circle-radius": ["get", "radius"],
           "circle-color": ["get", "color"],
           "circle-opacity": 0.9,
           "circle-stroke-width": 1.5,
           "circle-stroke-color": "#c0caf5",
         },
       },
-      show,
+      show && features.length > 0,
       () =>
         hover(
           "livepeer-vantages",
           (p, count) => {
-            const v = dedupeVantages(vantages).find(
-              (x) => `${x.orchAddr}:${x.resolvedIp}` === p.id
-            );
+            const v = vantages.find((x) => `${x.orchAddr}:${x.resolvedIp}` === p.id);
             if (!v) return undefined;
             return [
               v.resolvedIp || "Livepeer orchestrator",
               [
                 v.orchAddr,
+                `Last seen ${lastSeen(v)}`,
                 `${Math.round(Number(v.latestLatencyMs || 0))} ms from ${v.gatewayRegion || "a gateway"}`,
-                count > 1 ? `${count} instances here` : "Click to inspect",
+                count > 1 ? `${count} instances here · click to choose` : "Click to inspect",
               ],
             ];
           },
           (features) => {
-            const id = String(features[0]?.id ?? "");
-            if (id) inspectFeature({ kind: "vantage", id });
+            const nearby = new Set(features.map((f) => String(f.id ?? "")).filter(Boolean));
+            const id = nearby.values().next().value;
+            if (id) inspectFeature({ kind: "vantage", id, nearby });
           }
         )
     );
+    renderFrameworksLegend(show ? features.length : 0);
   }
-  function renderFrameworksLegend() {
+  function renderFrameworksLegend(gatewayCount: number) {
     frameworksLegend.replaceChildren();
     const sequential = colorBy === "load" || colorBy === "egress";
     if (sequential) {
@@ -1051,9 +1072,13 @@ export function mountNetworkExplorer(
     }
     if (layers.get("countries"))
       frameworksLegend.append(node("span", "Viewer countries", "legend-key legend-countries"));
-    if ((layers.get("livepeer-endpoints") ?? false) && !panel?.hasInventory() && vantages.length) {
-      const entry = node("span", "Livepeer instances", "legend-key legend-scale legend-ring");
-      entry.style.setProperty("--legend-color", STATUS_COLORS.healthy);
+    if (gatewayCount) {
+      const entry = node(
+        "span",
+        `${gatewayCount} gateway-only ${gatewayCount === 1 ? "instance" : "instances"}`,
+        "legend-key legend-scale legend-ring"
+      );
+      entry.style.setProperty("--legend-color", GATEWAY_INSTANCE_COLOR);
       frameworksLegend.append(entry);
     }
   }
@@ -1304,7 +1329,7 @@ export function mountNetworkExplorer(
       if (disposed) return;
       topologyFailed = !next.status;
       if (next.status) topology = next.status;
-      if (next.vantages) vantages = next.vantages;
+      if (next.vantages) vantages = dedupeVantages(next.vantages);
       const state = topology ? overallStatus(topology.clusters) : "unknown";
       statusDot.style.setProperty("--status-color", STATUS_COLORS[state] ?? STATUS_COLORS.unknown);
       statusDot.title = `Network ${state}`;

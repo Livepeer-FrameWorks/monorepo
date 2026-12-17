@@ -306,10 +306,79 @@ describe("network explorer", () => {
     await vi.waitFor(() =>
       expect(harness.sources.get("livepeer-endpoints")?.features).toHaveLength(1)
     );
-    // With a worker inventory the vantage stand-ins stay hidden; the gateway cluster is still mapped.
-    await vi.waitFor(() => expect(harness.visibility.get("livepeer-vantages")).toBe("none"));
+    expect(harness.visibility.get("livepeer-vantages")).toBe("visible");
+    expect(harness.sources.get("livepeer-vantages")?.features).toHaveLength(1);
     expect(harness.sources.get("gateway-clusters")?.features).toHaveLength(1);
     expect(container.querySelectorAll("[role=tab]")).toHaveLength(2);
+  });
+
+  it("replaces only matching gateway pins when workers arrive and restores them on refresh", async () => {
+    const gateway = { ...vantages.data.orchestratorVantages[0], orchAddr: "0xABC" };
+    const worker = observations.inventory.endpoints[0];
+    const source = testSource();
+    source.orchestratorVantages = async () => [
+      { ...gateway, resolvedIp: worker.ip },
+      gateway,
+      { ...gateway, orchAddr: "0xdef", resolvedIp: worker.ip, latitude: 52, longitude: 5 },
+    ];
+    const pending = Promise.withResolvers<typeof observations>();
+    source.livepeerNetwork = vi
+      .fn()
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({
+        ...observations,
+        inventory: {
+          ...observations.inventory,
+          endpoints: [{ ...worker, location: { known: false } }],
+        },
+      });
+    const { container } = mount({ source });
+    const pins = () => harness.sources.get("livepeer-vantages")?.features;
+    await vi.waitFor(() => expect(pins()).toHaveLength(3));
+    pending.resolve(observations);
+    await vi.waitFor(() =>
+      expect(harness.sources.get("livepeer-endpoints")?.features).toHaveLength(1)
+    );
+    expect(pins()?.map((p) => p.properties.id)).toEqual(["0xABC:192.0.2.9", "0xdef:192.0.2.1"]);
+    // The second orchestrator shares the worker's coordinates. Its outer ring must still be clickable.
+    const workerPin = harness.sources.get("livepeer-endpoints")!.features[0];
+    expect(pins()![1].properties.radius).toBeGreaterThan(Number(workerPin.properties.radius) + 2);
+    expect(container.querySelector(".legend-ring")?.textContent).toContain("2");
+    const toggle = container.querySelector<HTMLInputElement>('[data-layer="livepeer-endpoints"]')!;
+    toggle.click();
+    expect(harness.visibility.get("livepeer-vantages")).toBe("none");
+    expect(harness.visibility.get("livepeer-endpoints")).toBe("none");
+    expect(container.querySelector(".legend-ring")).toBeNull();
+    expect(container.querySelector(".map-legend")?.textContent).not.toContain("workers mapped");
+    expect(container.querySelector(".map-legend")?.textContent).not.toContain("Reachable");
+    expect(container.querySelector(".map-legend")?.textContent).toContain("Gateways");
+    toggle.click();
+    container.querySelector<HTMLButtonElement>('[aria-label="Refresh network data"]')!.click();
+    await vi.waitFor(() => expect(pins()).toHaveLength(3));
+    expect(harness.visibility.get("livepeer-vantages")).toBe("visible");
+    expect(container.querySelector(".legend-ring")?.textContent).toContain("3");
+  });
+
+  it("keeps the worker pin when its matching gateway result arrives last", async () => {
+    const source = testSource();
+    const delayed = Promise.withResolvers<typeof vantages.data.orchestratorVantages>();
+    source.orchestratorVantages = () => delayed.promise;
+    const { container } = mount({ source }, { summary: summaryFixture(), livepeer: observations });
+    await vi.waitFor(() =>
+      expect(harness.sources.get("livepeer-endpoints")?.features).toHaveLength(1)
+    );
+    const worker = observations.inventory.endpoints[0];
+    delayed.resolve([
+      {
+        ...vantages.data.orchestratorVantages[0],
+        orchAddr: worker.resource.id,
+        resolvedIp: worker.ip,
+      },
+    ]);
+    await vi.waitFor(() => expect(harness.sources.get("fw-clusters")?.features).toHaveLength(2));
+    expect(harness.sources.get("livepeer-vantages")?.features).toHaveLength(0);
+    expect(container.querySelector(".legend-ring")).toBeNull();
+    expect(harness.visibility.get("livepeer-endpoints")).toBe("visible");
   });
 
   it("shows located orchestrator vantages when the observations API has no inventory", async () => {
@@ -318,6 +387,25 @@ describe("network explorer", () => {
       expect(harness.sources.get("livepeer-vantages")?.features).toHaveLength(1)
     );
     expect(harness.visibility.get("livepeer-vantages")).toBe("visible");
+  });
+
+  it("lets visitors inspect each overlapping gateway observation without asserting worker health", async () => {
+    const source = testSource();
+    const gateway = { ...vantages.data.orchestratorVantages[0], lastSeen: "2026-08-21T10:39:38Z" };
+    source.orchestratorVantages = async () => [gateway, { ...gateway, orchAddr: "0xabc" }];
+    const { container } = mount({ source });
+    const pins = () => harness.sources.get("livepeer-vantages")?.features;
+    await vi.waitFor(() => expect(pins()).toHaveLength(2));
+    harness.events.get("click:livepeer-vantages")!({ features: pins() });
+    const rail = container.querySelector(".frameworks-rail")!;
+    const choices = rail.querySelectorAll<HTMLButtonElement>(".hierarchy-row");
+    expect(choices).toHaveLength(2);
+    expect(choices[0].textContent).toContain(gateway.orchAddr);
+    choices[1].click();
+    expect(rail.querySelector(".map-facts")?.textContent).toContain("0xabc");
+    expect(rail.textContent).toContain("Last seen");
+    expect(rail.textContent).toContain("2026");
+    expect(pins()![0].properties.color).not.toBe("#9ece6a");
   });
 
   it("renders counters from the summary and labels omitted fields unavailable, not zero", async () => {

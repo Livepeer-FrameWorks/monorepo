@@ -118,6 +118,15 @@ afterEach(() => {
 });
 
 describe("dashboard network page", () => {
+  it("keeps the activity charts and next steps reachable inside the fixed-height dashboard", () => {
+    stubFetch();
+    const { getByRole } = render(NetworkPage);
+    const scroll = getByRole("heading", { name: "Network explorer" }).closest(
+      ".h-full.overflow-y-auto"
+    );
+    expect(scroll?.contains(getByRole("navigation", { name: "Next steps" }))).toBe(true);
+  });
+
   it("loads Livepeer orchestrator vantages for the map's Livepeer pins", async () => {
     const fetch = stubFetch();
     render(NetworkPage);

@@ -319,7 +319,12 @@ and prober measurement sites; onchain orchestrator identities contain discovered
 worker endpoints. Gateways use cyan square markers, probers amber diamonds and
 workers status-coloured circles. Region and identity selection highlights associated
 endpoints and opens contextual regional work totals or sibling-worker navigation.
-The map displays actual published measurement sites and located worker endpoints.
+Both explorers draw ringed pins for gateway observations that carry the
+`dialedRecently` flag in `orchestratorVantages`. The flag describes the last
+report, which can be old. The inspector shows its timestamp and lets visitors
+choose among overlapping instances. A located worker replaces only the pin with
+the same orchestrator address and resolved IP. Gateway observations alone do
+not establish worker reachability or contribute to worker counts.
 Unknown locations receive no fabricated coordinates. The public projection removes
 individual observer attribution, so site-to-worker traffic paths and simulated regional
 connection origins are not drawn. Regional associations remain available in the inspector.

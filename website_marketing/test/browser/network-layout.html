@@ -133,6 +133,20 @@
               `${period.width}px per control`
             );
           }
+          const fullscreen = doc.querySelector('button[aria-label="Open fullscreen map"]');
+          fullscreen.click();
+          const expanded = rect(".map-viewport");
+          check(
+            "Fullscreen keeps the map visible above the fold",
+            expanded.height >= 260 && expanded.bottom <= frame.contentWindow.innerHeight,
+            `${expanded.width} × ${expanded.height}`
+          );
+          fullscreen.click();
+          check(
+            "Leaving fullscreen restores counters and charts",
+            rect(".network-counters").height > 0 && rect(".network-insights").height > 0,
+            `${rect(".network-insights").height}px activity section`
+          );
         } else {
           const preview = rect(".media-control-preview"),
             column = rect("#media .marketing-grid-split__secondary"),
