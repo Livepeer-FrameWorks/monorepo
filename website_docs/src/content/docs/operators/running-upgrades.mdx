@@ -830,6 +830,29 @@ server, and checks that both run the new binary.
   upgrade that would change them, including on a host that has not been converged to v0.3.18
   yet: run `release apply` first.
 
+## v0.3.19 public playback and account verification
+
+Check public streams owned by the platform, including any always-on demo declared
+under `commodore.mist_native_streams` in `bootstrap.yaml`. The system tenant follows
+the same verification rules as other tenants. Postpaid billing on a free tier
+does not establish payment. Public playback can stop as soon as the new services
+enforce verification, before the classification job finishes.
+
+With the upgraded services running, confirm each stream's owner and check the
+tenant's verification history.
+
+```bash
+frameworks cluster diagnose stream <playback-id>
+frameworks admin tenants verification <tenant-id>
+```
+
+If anonymous playback returns `STREAM_NOT_PUBLIC` with `tenant_unverified`,
+review the owner and any operator hold. An authorized operator can
+[verify the tenant](/operators/trial-accounts/#verify-a-tenant). This applies
+to the entire tenant, including restreaming and pull sources. After the
+authority refresh, test the public page signed out and confirm that video
+plays. Owner preview can work while public viewers are still refused.
+
 ## Rollback behavior
 
 When a service fails its readiness check after an upgrade, `cluster upgrade` and `release apply`
