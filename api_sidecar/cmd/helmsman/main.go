@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -142,28 +141,17 @@ func main() {
 		}()
 	}
 
-	var restoreMu sync.Mutex
-	control.SetOnControlConnected(func() {
-		if cfg.StorageLocalPath == "" {
-			return
-		}
-		restoreMu.Lock()
-		defer restoreMu.Unlock()
-		idx := control.LocalSegmentIndexInstance(logger)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		if err := idx.RestoreFromDisk(ctx, cfg.StorageLocalPath); err != nil {
-			logger.WithError(err).Warn("Local segment index restore-from-disk failed")
-		}
-		// Bring the segment ledger and on-disk inventory into agreement:
-		// detect missing-pre-upload files (-> lost_local), heal reappeared
-		// lost_local segments with matching PDT timing, rebuild ledger rows
-		// for files-on-disk-no-row, and tombstone manifest-known-but-missing
-		// segments. Disk-driven; never fabricates timing.
-		if err := control.ReconcileDVRDirectoriesAtStartup(ctx, cfg.StorageLocalPath, logger); err != nil {
-			logger.WithError(err).Warn("DVR startup reconciliation failed")
-		}
-	})
+	// Bring the segment ledger and on-disk inventory into agreement on every
+	// connect and periodically while connected: detect missing-pre-upload files
+	// (-> lost_local), heal reappeared lost_local segments with matching PDT
+	// timing, rebuild ledger rows for files-on-disk-no-row, and tombstone
+	// manifest-known-but-missing segments. Disk-driven; never fabricates timing.
+	if cfg.StorageLocalPath != "" {
+		control.SetOnControlConnected(func() {
+			control.ReconcileLocalStorage(cfg.StorageLocalPath, logger)
+		})
+		go control.RunLocalStorageReconcileLoop(cfg.StorageLocalPath, logger, control.IsConnected, nil)
+	}
 
 	// Start control client to Foghorn
 	control.Start(logger, cfg)
