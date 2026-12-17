@@ -17,15 +17,6 @@
 # only on platform-managed hosts (edge_host_policy: managed), never on a
 # self-hosted operator's machine.
 
-- name: Edge DNS | validate upstreams and configure the public link
-  frameworks.infra.edge_link_dns:
-    interface: "{{ edge_dns.interface }}"
-    servers: "{{ edge_dns.servers }}"
-  when:
-    - edge_dns is defined
-    - edge_host_baseline == 'apply'
-  tags: [install, configure, edge_dns]
-
 - name: Edge host baseline | apply node_tuning to a Linux edge host
   when:
     - (ansible_facts['system'] | default('')) == 'Linux'
@@ -64,6 +55,7 @@
         apply:
           tags: [install, configure, host_baseline]
       vars:
+        node_tuning_dns_enabled: "{{ edge_host_policy == 'managed' or node_tuning_dns is defined }}"
         node_tuning_disable_multicast_resolution: "{{ not (edge_keep_local_discovery | bool) }}"
       when: ansible_facts.service_mgr == 'systemd'
       tags: [install, configure, host_baseline]

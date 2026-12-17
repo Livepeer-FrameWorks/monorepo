@@ -20,8 +20,14 @@ func NewNodeTuningProvisioner(pool *ssh.Pool) (Provisioner, error) {
 		nodeTuningRoleVars, nodeTuningRoleDetect)
 }
 
-func nodeTuningRoleVars(_ context.Context, _ inventory.Host, config ServiceConfig, _ RoleBuildHelpers) (map[string]any, error) {
+func nodeTuningRoleVars(_ context.Context, host inventory.Host, config ServiceConfig, _ RoleBuildHelpers) (map[string]any, error) {
 	vars := map[string]any{}
+	if host.DNS != nil {
+		if err := host.DNS.Validate(); err != nil {
+			return nil, err
+		}
+		vars["node_tuning_dns"] = host.DNS.Addresses()
+	}
 	if profile, ok := config.Metadata["profile"].(string); ok && profile != "" {
 		vars["node_tuning_profile"] = profile
 	}

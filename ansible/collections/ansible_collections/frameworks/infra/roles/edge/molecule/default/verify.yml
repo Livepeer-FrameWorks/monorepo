@@ -39,6 +39,16 @@
         masked: false
       loop: [apt-daily.timer, apt-daily-upgrade.timer]
 
+    - name: Read managed edge DNS policy before the self-hosted run
+      ansible.builtin.stat:
+        path: /etc/systemd/resolved.conf.d/95-frameworks-dns.conf
+      register: edge_managed_dns
+
+    - name: Check that managed provisioning applied recursive DNS
+      ansible.builtin.assert:
+        that: edge_managed_dns.stat.exists
+      when: edge_mistserver_artifact_url | length > 0
+
     - name: Apply the host baseline as a self-hosted edge
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../../../../molecule/install/tasks/run-role.yml"
       vars:
@@ -47,6 +57,11 @@
         install_run_tasks_from: host_baseline.yml
         install_run_vars:
           edge_host_policy: selfhosted
+
+    - name: Read DNS policy after the self-hosted run
+      ansible.builtin.stat:
+        path: /etc/systemd/resolved.conf.d/95-frameworks-dns.conf
+      register: edge_selfhosted_dns
 
     - name: Read the apt timers after the self-hosted run
       ansible.builtin.command:
@@ -65,6 +80,7 @@
       ansible.builtin.assert:
         that:
           - "'masked' not in edge_selfhosted_timers.stdout"
+          - (edge_managed_dns.stat.checksum | default('')) == (edge_selfhosted_dns.stat.checksum | default(''))
           - install_runs['self-hosted host baseline'].stdout is not search(edge_fleet_policy_task)
         fail_msg: >-
           timers {{ edge_selfhosted_timers.stdout_lines }};

@@ -202,12 +202,12 @@ func TestEdgeDNSProvision(t *testing.T) {
 	defer stubEdgeManifest(t)()
 	cfg := &EdgeProvisionConfig{Mode: "container", Version: "vtest", NodeID: "edge-eu-1"}
 	vars, err := edgeRoleVars(cfg, "linux", "amd64")
-	if err != nil || vars["edge_dns"] != nil {
-		t.Fatalf("unconfigured edge DNS: %v, %v", vars["edge_dns"], err)
+	if err != nil || vars["node_tuning_dns"] != nil {
+		t.Fatalf("unconfigured edge DNS: %v, %v", vars["node_tuning_dns"], err)
 	}
-	cfg.DNS = &inventory.EdgeDNS{Interface: "eth0", Servers: []string{"9.9.9.9", "1.1.1.1"}}
+	cfg.DNS = &inventory.HostDNS{Interface: "eth0", Servers: []string{"9.9.9.9", "1.1.1.1"}}
 	vars, err = edgeRoleVars(cfg, "linux", "amd64")
-	policy, ok := vars["edge_dns"].(inventory.EdgeDNS)
+	policy, ok := vars["node_tuning_dns"].(inventory.HostDNS)
 	if err != nil || !ok || policy.Interface != cfg.DNS.Interface || !slices.Equal(policy.Servers, cfg.DNS.Servers) {
 		t.Fatalf("configured edge DNS: %v, %v", policy, err)
 	}

@@ -1154,3 +1154,36 @@ func TestEdgeDNSEncryptedNetwork(t *testing.T) {
 		t.Error("conflicting policy sources accepted")
 	}
 }
+
+func TestManagedHostDNS(t *testing.T) {
+	for _, tc := range []struct {
+		policy string
+		valid  bool
+	}{
+		{"servers: [9.9.9.9, 1.1.1.1]", true},
+		{"interface: ens10f0", true},
+		{"servers: [quad9, cloudflare]", true},
+		{"servers: [google, 8.8.8.8]", false},
+		{"servers: [unknown, google]", false},
+		{"interface: wg0", false},
+		{"servers: [9.9.9.9, 127.0.0.53]", false},
+		{"servers: [9.9.9.9, 1.1.1.1], fallback_servers: [9.9.9.9]", false},
+		{"servers: [9.9.9.9, 1.1.1.1], fallback_servers: [1.0.0.1]", true},
+		{"servers: [9.9.9.9, 1.1.1.1], unknown: true", false},
+	} {
+		core := "version: v1\ntype: cluster\nhosts:\n  core: {external_ip: 192.0.2.1, dns: {" + tc.policy + "}}\n"
+		_, err := LoadFromBytes([]byte(core))
+		if (err == nil) != tc.valid {
+			t.Errorf("core %q: %v", tc.policy, err)
+		}
+		path := filepath.Join(t.TempDir(), "edge.yaml")
+		edge := "version: v1\nroot_domain: example.com\nnodes:\n  - {name: eu, ssh: root@eu, dns: {" + tc.policy + "}}\n"
+		if writeErr := os.WriteFile(path, []byte(edge), 0o600); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+		_, err = LoadEdgeWithHosts(path, "")
+		if (err == nil) != tc.valid {
+			t.Errorf("edge %q: %v", tc.policy, err)
+		}
+	}
+}

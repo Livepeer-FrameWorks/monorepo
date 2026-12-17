@@ -4,6 +4,7 @@
     name: systemd-resolved
     state: restarted
   when:
+    - node_tuning_dns_result is not defined or node_tuning_dns_result is skipped
     - "'systemd-resolved.service' in ansible_facts.services"
     - ansible_facts.services['systemd-resolved.service'].state == "running"
 

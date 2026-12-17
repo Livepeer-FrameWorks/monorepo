@@ -31,6 +31,20 @@ argument_specs:
           Tuning profile. `core` applies the general server baseline; `edge`
           additionally applies video-delivery sysctl knobs (BBR, FQ qdisc,
           tcp_notsent_lowat).
+      node_tuning_dns_enabled:
+        type: bool
+        description: Manage recursive DNS on hosts running systemd-resolved.
+      node_tuning_dns:
+        type: dict
+        description: Optional per-host resolver addresses and dedicated public interface.
+      node_tuning_dns_servers:
+        type: list
+        elements: str
+        description: Recursive servers for managed hosts.
+      node_tuning_dns_fallback_servers:
+        type: list
+        elements: str
+        description: Resolvers used when no regular DNS server is configured.
       node_tuning_disable_multicast_resolution:
         type: bool
         required: false

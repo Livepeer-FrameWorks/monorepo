@@ -69,6 +69,40 @@
         masked: false
         state: restarted
 
+    - name: Install networking tools for the split DNS fixture
+      ansible.builtin.apt:
+        name: iproute2
+        state: present
+
+    - name: Create an isolated link for the Privateer route
+      ansible.builtin.command: "{{ item }}"
+      loop:
+        - ip link add wg0 type veth peer name test-peer
+        - ip link set test-peer up
+        - ip link set wg0 up
+      changed_when: true
+
+    - name: Install a routing oneshot on the fixture link
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/frameworks-privateer-resolved.service
+        mode: "0644"
+        content: |
+          [Unit]
+          After=systemd-resolved.service
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/usr/bin/resolvectl dns wg0 127.0.0.1
+          ExecStart=/usr/bin/resolvectl domain wg0 ~internal
+          ExecStart=/usr/bin/resolvectl default-route wg0 no
+
+    - name: Activate the initial split DNS route
+      ansible.builtin.systemd_service:
+        name: frameworks-privateer-resolved.service
+        daemon_reload: true
+        state: started
+
     - name: Create the cloud-init configuration directory
       ansible.builtin.file:
         path: /etc/cloud/cloud.cfg.d

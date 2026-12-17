@@ -182,6 +182,7 @@ type ClusterConfig struct {
 
 // Host represents a target machine
 type Host struct {
+	DNS        *HostDNS          `yaml:"dns,omitempty"`
 	Name       string            `yaml:"-"` // Populated from the Hosts map key, not from YAML
 	ExternalIP string            `yaml:"external_ip"`
 	User       string            `yaml:"user"`
@@ -639,7 +640,7 @@ type EdgeManifest struct {
 
 // EdgeNode represents a single edge node in the manifest
 type EdgeNode struct {
-	DNS                  *EdgeDNS          `yaml:"-"`
+	DNS                  *HostDNS          `yaml:"dns,omitempty"`
 	Name                 string            `yaml:"name"`                              // Unique node name (e.g., edge-us-east-1)
 	SSH                  string            `yaml:"ssh"`                               // SSH target (user@host); composed by MergeEdgeHosts when loading via inventory
 	SSHKey               string            `yaml:"-"`                                 // Populated from --ssh-key flag, not from YAML

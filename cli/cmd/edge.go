@@ -84,7 +84,6 @@ func newEdgeCmd() *cobra.Command {
 	}
 	edge.AddCommand(newEdgePreflightCmd())
 	edge.AddCommand(newEdgeTuneCmd())
-	edge.AddCommand(newEdgeDNSCmd())
 	edge.AddCommand(newEdgeInitCmd())
 	edge.AddCommand(newEdgeEnrollCmd())
 	edge.AddCommand(newEdgeProvisionCmd())

@@ -376,6 +376,11 @@ func (m *Manifest) Validate() error {
 	// identity is validated explicitly by mesh/provisioning flows so local
 	// dev manifests without Privateer can still parse.
 	for name, host := range m.Hosts {
+		if host.DNS != nil {
+			if err := host.DNS.Validate(); err != nil {
+				return fmt.Errorf("host %q dns: %w", name, err)
+			}
+		}
 		if host.ExternalIP == "" {
 			return fmt.Errorf("host '%s': external_ip is required", name)
 		}
@@ -1014,6 +1019,11 @@ func (m *EdgeManifest) Validate() error {
 	}
 
 	for i, node := range m.Nodes {
+		if node.DNS != nil {
+			if err := node.DNS.Validate(); err != nil {
+				return fmt.Errorf("edge %q dns: %w", node.Name, err)
+			}
+		}
 		if node.Name == "" {
 			return fmt.Errorf("node[%d]: name is required", i)
 		}

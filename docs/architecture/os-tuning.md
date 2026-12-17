@@ -307,34 +307,43 @@ On systemd hosts, `node_tuning_disable_multicast_resolution` defaults to true.
 The role owns `resolved.conf.d/70-frameworks-unicast.conf`, setting `LLMNR=no`
 and `MulticastDNS=no`. A policy change restarts an already running
 `systemd-resolved`; it does not enable an absent or disabled resolver. Setting
-the option false removes only this managed drop-in. Normal unicast DNS remains
-configured through the host's existing resolver inputs.
+the option false removes only this managed drop-in.
 
 Edges get this policy, with the rest of the host baseline, from the edge role
 (see Edge host baseline below). `edge_keep_local_discovery: true`
 (`--keep-local-discovery`) keeps LLMNR and mDNS on an edge that needs them. A
 host without systemd-resolved gets no resolver change.
 
-## Per-link edge DNS
+## Recursive DNS
 
-The SOPS-encrypted `network.enc.yaml` beside the edge manifest can contain an
-`edge_dns` mapping from node names to `interface` and `servers`. Other network
-settings such as DHCP reservations are independent. Standalone inventories may
-use a sibling `<manifest-stem>.dns.yaml` containing the mapping directly.
-The loader rejects conflicting sources, unknown or ambiguous nodes and invalid
-or duplicate servers. The public link must have its own networkd profile. A configured but
-unresponsive DNS server prevents systemd-resolved from using `FallbackDNS`.
-The edge role probes each recursive server directly, sets the link's active DNS
-list through resolvectl, verifies an uncached lookup and atomically writes
-`95-frameworks-dns.conf` under that profile's drop-in directory. An empty
-`DNS=` clears inherited static entries before adding the selected servers.
-The role restores the prior live list on verification or write failure.
+`node_tuning` configures running systemd-resolved instances on cluster hosts
+and managed Linux edges. Self-hosted edges retain their upstreams unless their
+inventory specifies `dns`. Component updates, `edge tune` and the advisory
+`--host-baseline=check` mode leave upstreams alone.
 
-`edge dns --manifest edge.yaml --node <name>` previews the isolated `edge_dns`
-task. Add `--write` to apply it. Normal manifest provisioning runs it under
-`install` and `configure` unless `--host-baseline=check` was chosen. The role
-does not reload networkd or change private links. Host-wide `edge tune` has no
-inventory and leaves upstream selection alone.
+The role writes `/etc/systemd/resolved.conf.d/95-frameworks-dns.conf`.
+Both Cloudflare (1.1.1.1) and Google (8.8.8.8) are in `DNS=`. The secondary
+addresses 1.0.0.1 and 8.8.4.4 are in `FallbackDNS=`, which resolved uses
+only when it has no other DNS server information. The root route `~.` takes
+precedence over ordinary DHCP defaults. More specific routes such as
+Privateer's `~internal` on wg0 still win. A resolver restart replays the
+active Privateer routing unit and verifies the link, server and default-route
+setting.
+
+Use `dns` on a cluster host or edge node for exceptions. A custom `servers`
+list replaces both upstream lists. Supply `fallback_servers` explicitly if
+needed. The CLI accepts unicast addresses and the public names `cloudflare`,
+`google` and `quad9`. It validates distinct addresses after expansion.
+The optional `interface` also applies the servers to a dedicated networkd
+profile with an exact Name match. An existing managed per-link drop-in
+retains its upstreams until inventory supplies an override. Ambiguous
+profiles fail closed. The CLI still reads candidate-era edge sidecars
+and rejects conflicting sources.
+
+Check mode probes each configured upstream without writing. Apply verifies
+an uncached root NS lookup, including a link-specific query for a dedicated
+profile. If activation or verification fails, the module restores the prior
+file and resolver settings. It never reloads networkd.
 
 ## Edge host baseline
 

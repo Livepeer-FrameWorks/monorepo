@@ -30,6 +30,7 @@
   when:
     - node_tuning_disable_multicast_resolution | bool
     - "'systemd-resolved.service' in ansible_facts.services"
+  register: node_tuning_multicast_disabled
   notify: Node_tuning | restart active resolver
 
 - name: Node_tuning | release unmanaged resolver policy
@@ -37,4 +38,19 @@
     path: /etc/systemd/resolved.conf.d/70-frameworks-unicast.conf
     state: absent
   when: not (node_tuning_disable_multicast_resolution | bool)
+  register: node_tuning_multicast_released
   notify: Node_tuning | restart active resolver
+
+- name: Node_tuning | configure and verify recursive DNS
+  frameworks.infra.host_dns:
+    interface: "{{ node_tuning_dns.interface | default('') }}"
+    servers: "{{ node_tuning_dns.servers | default(node_tuning_dns_servers) }}"
+    fallback_servers: >-
+      {{ node_tuning_dns.fallback_servers | default([] if node_tuning_dns.servers is defined else node_tuning_dns_fallback_servers) }}
+    restart: "{{ node_tuning_multicast_disabled is changed or node_tuning_multicast_released is changed }}"
+    explicit: "{{ node_tuning_dns is defined }}"
+  register: node_tuning_dns_result
+  when:
+    - node_tuning_dns_enabled | bool
+    - "'systemd-resolved.service' in ansible_facts.services"
+    - ansible_facts.services['systemd-resolved.service'].state == 'running'

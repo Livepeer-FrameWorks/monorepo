@@ -855,8 +855,8 @@ plays. Owner preview can work while public viewers are still refused.
 
 ## v0.3.20 edge storage and host policy
 
-Use the v0.3.20 CLI (minimum `v0.3.20-rc1`) for the updated chrony role and
-edge DNS inventory support. There are no new schema or data migrations in
+Use the v0.3.20 CLI (minimum `v0.3.20-rc2`) for the updated chrony role and
+shared DNS policy. There are no new schema or data migrations in
 this release. Earlier release gates still apply when upgrading across versions.
 
 Keep local DVR storage intact during rollout. Helmsman checks stopped recordings
@@ -866,9 +866,13 @@ passes. Use `frameworks cluster diagnose dvr <dvr-hash>` to check segment counts
 and chapter state before considering a repair. Missing files and mismatched
 playlist timing can prevent recovery.
 
-Public DNS changes are opt-in. Use
-[`edge dns`](/operators/cli-reference/#frameworks-edge-dns) to preview or apply
-the configured link policy independently of component rollout.
+Before provisioning, check that managed hosts can reach Cloudflare and Google
+over UDP port 53. If a host needs private resolvers, set its
+[DNS override](/operators/cli-reference/#managed-host-dns) first. Both
+cluster hosts and managed Linux edges with active systemd-resolved receive
+the policy during host convergence. A change can restart systemd-resolved.
+The role restores Privateer's split DNS route when active. Component updates
+alone leave edge host settings unchanged.
 
 ## Rollback behavior
 

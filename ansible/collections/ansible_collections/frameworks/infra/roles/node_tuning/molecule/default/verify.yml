@@ -48,6 +48,21 @@
           - resolved_listeners.stdout is not regex(':(5353|5355)(\s|$)')
         fail_msg: "systemd-resolved still exposes multicast name-resolution listeners"
 
+    - name: Check the active resolver and routing domain
+      ansible.builtin.command: "resolvectl {{ item }}"
+      loop: [dns, domain, "dns wg0", "domain wg0", "default-route wg0"]
+      register: resolved_upstreams
+      changed_when: false
+
+    - name: Assert managed DNS is active after all handlers
+      ansible.builtin.assert:
+        that:
+          - "'1.1.1.1 8.8.8.8' in resolved_upstreams.results[0].stdout"
+          - "'Global: ~.' in resolved_upstreams.results[1].stdout"
+          - "'127.0.0.1' in resolved_upstreams.results[2].stdout"
+          - "'~internal' in resolved_upstreams.results[3].stdout"
+          - "resolved_upstreams.results[4].stdout.endswith(': no')"
+
     - name: Read the cloud-init network update policy
       ansible.builtin.slurp:
         src: /etc/cloud/cloud.cfg.d/99-frameworks-network-updates.cfg

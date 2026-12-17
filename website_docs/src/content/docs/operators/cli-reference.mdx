@@ -4584,38 +4584,33 @@ frameworks edge preflight --domain edge1.example.com
 
 ---
 
-### frameworks edge dns
+### Managed host DNS
 
-Check the recursive DNS servers on one Linux edge without deploying the media stack.
-For managed GitOps, store the policy under `edge_dns` in the SOPS-encrypted
-`network.enc.yaml` beside `edge.yaml`. The example shows the decrypted contents.
-Use the inventory node name and a public interface managed by a dedicated systemd-networkd
-profile with an exact `Name=` match. Choose at least two distinct recursive servers that
-can answer from that host. These example addresses are optional.
+Cluster host provisioning and managed Linux edge provisioning share the
+`node_tuning` resolver policy. Running systemd-resolved instances use
+Cloudflare and Google by default. Self-hosted edges keep their own resolvers
+unless you specify an override. Hosts without an active systemd-resolved
+keep their existing resolver.
+
+Set `dns` on a host in `cluster.yaml` or a node in `edge.yaml` when it needs
+different servers. For example, add this block to the node:
 
 ```yaml
-edge_dns:
-  edge-eu-1:
-    interface: ens10f0
-    servers: [9.9.9.9, 1.1.1.1]
+dns:
+  servers: [quad9, cloudflare]
 ```
 
-For a standalone installation, `edge.dns.yaml` can hold the same node mapping
-directly, without the outer `edge_dns` key. Choose one source per inventory.
+Choose at least two distinct servers. You can use `quad9`, `cloudflare`,
+`google` or literal IP addresses. A custom list clears the public fallback
+list unless you also set `fallback_servers`. Add `interface` only if a
+dedicated systemd-networkd profile should use those servers too. Previously
+managed link settings are adopted automatically. Use a single policy source
+per host.
 
-```bash
-frameworks edge dns --manifest edge.yaml --node edge-eu-1
-frameworks edge dns --manifest edge.yaml --node edge-eu-1 --write
-```
-
-The first command probes each server and previews changes. With `--write`, the CLI
-checks an uncached query through systemd-resolved and saves a networkd drop-in.
-It leaves the gateway, private links and media processes alone. Recheck after
-applying to confirm that the play reports `changed=0`.
-
-Manifest-based `edge provision` uses the same policy with the default host baseline.
-Omitting a node leaves its existing settings untouched, including any previously
-written drop-in. A release component update does not apply host policy.
+The role probes each server before changing DNS, checks uncached resolution
+afterwards and restores the previous settings if verification fails. For an
+edge, review the host changes with `frameworks edge provision --manifest edge.yaml
+--dry-run`. A component rollout alone leaves the host policy unchanged.
 
 ### frameworks edge tune
 
