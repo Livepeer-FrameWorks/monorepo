@@ -608,6 +608,9 @@ func TestComposeStackPullNamesKnownCauses(t *testing.T) {
 // Compose stops there before it contacts Docker or a registry.
 func TestComposeStackHidesConfigurationErrors(t *testing.T) {
 	requireDockerCompose(t)
+	// The role falls back to docker ps when Compose cannot parse the project.
+	// Keep the real Compose parser but never query the developer's daemon.
+	t.Setenv("DOCKER_HOST", "unix://"+filepath.Join(t.TempDir(), "docker.sock"))
 	for step, tasks := range map[string][]map[string]any{
 		"pull":         pullTasks(t),
 		"apply":        composeStackInstallTasks(t, "Apply compose stack"),

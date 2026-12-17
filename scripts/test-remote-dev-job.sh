@@ -205,10 +205,14 @@ if ! grep -qF 'go 1.26.9 is older than the go 1.27.0 directive' "$fixture/prefli
   exit 1
 fi
 
-# Molecule lives in a virtualenv that was never on a job's PATH (exit 127 after
-# a queue wait), and the host's own ansible is another release than CI's.
+# The outer job may itself have a working Molecule installation. Give the
+# missing-tool case only the tools needed to submit, preflight and attach.
+mkdir -p "$fixture/base-bin" "$fixture/home"
+for tool in awk bash cat cp date dirname find flock git head id mkdir mktemp mv od rm seq setsid sleep sort tail tee timeout touch tr wc; do
+  ln -s "$(type -P "$tool")" "$fixture/base-bin/$tool"
+done
 set +e
-PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
+HOME="$fixture/home" PATH="$fixture/bin:$fixture/base-bin" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
   REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
   bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/no-molecule-started"; : molecule' >"$fixture/preflight.err" 2>&1
 status=$?
