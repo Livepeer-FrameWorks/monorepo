@@ -116,7 +116,9 @@ body() { cat "$work_dir/body"; }
 # livepeerNetwork result to <out file> and prints the HTTP status, with
 # "-error" appended when the result carries GraphQL errors.
 OPERATIONS="$STACK_LIB_DIR/../../pkg/graphql/operations"
-LIVEPEER_QUERY=$(cat "$OPERATIONS/queries/GetLivepeerNetwork.gql" "$OPERATIONS"/fragments/Livepeer*Fields.gql)
+# The explorer's Houdini build removes masking directives from fragment spreads.
+LIVEPEER_QUERY=$(sed -E '/^[[:space:]]*\.\.\./s/[[:space:]]+@mask_disable([[:space:]]|$)/\1/g' \
+  "$OPERATIONS/queries/GetLivepeerNetwork.gql" "$OPERATIONS"/fragments/Livepeer*Fields.gql) || exit 1
 livepeer_public() {
   local code
   code=$(curl -s -m 30 -o "$work_dir/livepeer.response" -w '%{http_code}' "$BRIDGE_URL/graphql" -H 'Content-Type: application/json' \

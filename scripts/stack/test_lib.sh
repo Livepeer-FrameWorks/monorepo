@@ -32,6 +32,20 @@ expect() { # expect <description> <command...>
 expect 'Mist API commands carry their login and report a refused one' python3 "$here/test_mist_api.py"
 expect 'compose runs internal gRPC and Foghorn federation on the internal CA' python3 "$here/test_compose_internal_tls.py"
 
+livepeer_wire_query() (
+  local LIVEPEER_QUERY=''
+  sed -n '/^OPERATIONS=/,/^livepeer_public()/ { /^livepeer_public()/!p; }' \
+    "$here/scenarios/35-network-observations.sh" >"$work/livepeer-query.sh"
+  # shellcheck disable=SC1090
+  . "$work/livepeer-query.sh" || return 1
+  [[ $LIVEPEER_QUERY == *'query GetLivepeerNetwork('* &&
+     $LIVEPEER_QUERY == *'...LivepeerNetworkFields'* &&
+     $LIVEPEER_QUERY == *'fragment LivepeerNetworkFields on '* &&
+     $LIVEPEER_QUERY == *'fragment LivepeerResourceFields on '* &&
+     $LIVEPEER_QUERY != *'@mask_disable'* ]]
+)
+expect 'Livepeer wire query includes nested fragments without Houdini masking directives' livepeer_wire_query
+
 srt_publishing_requires_output_support() (
   ffmpeg() { printf '%s\n' 'Input:' '  srt' 'Output:' '  rtmp' '  srtp'; }
   if need_srt_publisher >"$work/no-srt.log"; then return 1; fi
