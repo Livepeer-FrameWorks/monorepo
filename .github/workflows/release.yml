@@ -733,8 +733,8 @@ jobs:
 
       # A carry-forward helmsman means the binaries job intentionally built
       # no fresh tarball; the image then bakes the carried artifact (same
-      # bytes native nodes run) at its carried service_version so the
-      # release reconciler sees converged versions.
+      # bytes native nodes run). The asset URL keeps the build tag even
+      # when several later releases carry it through different baselines.
       - name: Resolve helmsman artifact (build or carry-forward)
         if: needs.release-plan.outputs.edge_action != 'carry_forward'
         id: helmsman
@@ -754,7 +754,7 @@ jobs:
               sha512:*) echo "${sum#sha512:}  $file" | sha512sum -c - ;;
               *) echo "unsupported checksum format: $sum" >&2; exit 1 ;;
             esac
-            version=$(jq -re '.decisions.helmsman.carried_service.service_version // .decisions.helmsman.baseline_tag' dist/release-plan.json)
+            version=$(jq -er '.url | capture("/releases/download/(?<tag>v[0-9]+[.][0-9]+[.][0-9]+(-rc[0-9]+)?)/[^/]+$").tag' <<< "$art")
             echo "Using carried-forward helmsman ${version} from ${url}"
           else
             file=$(ls dist/binaries/frameworks-helmsman-*-linux-${{ matrix.arch }}.tar.gz)

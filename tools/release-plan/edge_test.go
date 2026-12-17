@@ -1,9 +1,12 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -408,6 +411,56 @@ func TestEdgeImageVariantsMatchReleaseWorkflow(t *testing.T) {
 		if !slices.Equal(got[profile], platforms) {
 			t.Fatalf("profile %s: workflow platforms %v, edgeImageVariants %v", profile, got[profile], platforms)
 		}
+	}
+}
+
+func TestEdgeImageUsesOriginalHelmsmanRelease(t *testing.T) {
+	var script string
+	for _, step := range readReleaseWorkflow(t).Jobs["build-edge-image"].Steps {
+		if step.Name == "Resolve helmsman artifact (build or carry-forward)" {
+			script = strings.ReplaceAll(step.Run, "${{ matrix.arch }}", "amd64")
+		}
+	}
+	if script == "" {
+		t.Fatal("missing Helmsman resolution step")
+	}
+	const file = "frameworks-helmsman-v0.3.20-rc1-linux-amd64.tar.gz"
+	const path = "releases/download/v0.3.20-rc1/" + file
+	const payload = "unchanged Helmsman archive"
+	root := writeFakeMonorepo(t, map[string]string{path: payload, "dist/release-plan.json": ""})
+	asset := url.URL{Scheme: "file", Path: filepath.Join(root, path)}
+	plan := PlanOutput{Decisions: map[string]Decision{
+		"helmsman": {
+			Action: ActionCarryForward, BaselineTag: "v0.3.20-rc3",
+			CarriedNativeBinary: &NativeBinary{
+				CarriedFrom: "v0.3.20-rc2",
+				Artifacts: []Artifact{{
+					Arch: "linux-amd64", File: file, URL: asset.String(),
+					Checksum: fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(payload))),
+				}},
+			},
+		},
+	}}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if writeErr := os.WriteFile(filepath.Join(root, "dist/release-plan.json"), data, 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	output := filepath.Join(root, "output")
+	cmd := exec.CommandContext(t.Context(), "bash", "-c", script)
+	cmd.Dir = root
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + root, "GITHUB_OUTPUT=" + output}
+	if log, runErr := cmd.CombinedOutput(); runErr != nil {
+		t.Fatalf("resolve Helmsman: %v\n%s", runErr, log)
+	}
+	got, err := os.ReadFile(output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "version=v0.3.20-rc1\n") {
+		t.Errorf("expected RC1 for the baked Helmsman, got %s", got)
 	}
 }
 
