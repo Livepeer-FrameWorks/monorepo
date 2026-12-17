@@ -165,6 +165,8 @@ attach_job() {
     status=${PIPESTATUS[0]}
     set -e
     offset=$(wc -c <"$capture")
+    # BSD wc pads its output. The host accepts decimal digits only.
+    offset=${offset//[[:space:]]/}
     state=$(host_jobs exitcode "$id" 2>/dev/null) || state=unreachable
     case $state in
       "exit "*) exit "${state#exit }" ;;

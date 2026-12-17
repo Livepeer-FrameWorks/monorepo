@@ -1044,8 +1044,11 @@ staging-rollout:
 	@test -n "$(TAG)" || { echo "usage: make staging-rollout TAG=<tag> [ARGS=...]" >&2; exit 64; }
 	@bash $(CURDIR)/scripts/staging-rollout.sh $(TAG) $(ARGS)
 
-.PHONY: test-remote-dev-job test-stack-slot-ownership test-remote-dev-storage
-test-remote-dev-job: test-stack-slot-ownership test-remote-dev-storage
+.PHONY: test-remote-dev-job test-stack-slot-ownership test-remote-dev-storage test-remote-dev-attach
+test-remote-dev-attach:
+	@bash $(CURDIR)/scripts/test-remote-dev-attach.sh
+
+test-remote-dev-job: test-stack-slot-ownership test-remote-dev-storage test-remote-dev-attach
 	@bash $(CURDIR)/scripts/test-remote-dev-job.sh
 	@bash $(CURDIR)/scripts/test-remote-dev-sync.sh
 
