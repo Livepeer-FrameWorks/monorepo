@@ -99,6 +99,18 @@ srt_publishing_requires_output_support() (
 )
 expect 'SRT publishing requires SRT in the FFmpeg output protocols' srt_publishing_requires_output_support
 
+srt_publishing_uses_capable_binary() (
+  local first="$work/basic" second="$work/full build"
+  mkdir -p "$first" "$second"
+  printf '%s\n' '#!/bin/sh' 'echo "Output:"' 'echo rtmp' >"$first/ffmpeg"
+  printf '%s\n' '#!/bin/sh' 'echo "Output:"' 'echo srt' >"$second/ffmpeg"
+  chmod +x "$first/ffmpeg" "$second/ffmpeg"
+  PATH="$first:$second:$PATH"
+  need_srt_publisher && [[ $(command -v ffmpeg) == "$second/ffmpeg" ]] &&
+    ffmpeg -hide_banner -protocols | grep -qx srt
+)
+expect 'SRT scenarios use the first SRT-capable FFmpeg on PATH' srt_publishing_uses_capable_binary
+
 obsolete_edge_probe_reports_only_existing_files() (
   local obsolete output
   eval "$(sed -n '/^present_obsolete() {$/,/^}$/p' "$here/scenarios/110-edge-host-baseline.sh")"

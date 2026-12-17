@@ -102,16 +102,33 @@ need() { # need <tool>...: BLOCKED when a tool is missing
   done
 }
 
-need_srt_publisher() {
-  need ffmpeg || return 1
-  if ! ffmpeg -hide_banner -protocols 2>/dev/null | awk '
+ffmpeg_can_publish_srt() {
+  "$1" -hide_banner -protocols 2>/dev/null | awk '
     $1 == "Output:" { output = 1 }
     output && $1 == "srt" { found = 1 }
     END { exit !found }
-  '; then
-    blocked "stack-runner FFmpeg at $(command -v ffmpeg) lacks SRT output support"
-    return 1
+  '
+}
+
+need_srt_publisher() {
+  local first candidate
+  need ffmpeg || return 1
+  ffmpeg_can_publish_srt ffmpeg && return 0
+  first=$(command -v ffmpeg)
+  # A minimal package can precede a full build. Pin only this scenario's
+  # ffmpeg command, leaving other tools and explicit shell overrides alone.
+  if [[ $(type -t ffmpeg) == file ]]; then
+    while IFS= read -r candidate; do
+      [[ $candidate != "$first" ]] || continue
+      if ffmpeg_can_publish_srt "$candidate"; then
+        hash -p "$candidate" ffmpeg || break
+        log "using $candidate for SRT output"
+        return 0
+      fi
+    done < <(type -ap ffmpeg)
   fi
+  blocked "stack-runner FFmpeg at $first lacks SRT output support"
+  return 1
 }
 
 # eventually <secs> <description> <command...>: a bounded wait for an eventual
