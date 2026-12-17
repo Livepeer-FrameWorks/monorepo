@@ -25,8 +25,11 @@ Every `run` first checks the host toolchain (`scripts/remote-dev-preflight.sh`),
 heavy-job slot: Git, Go at the `go` directive of `pkg/go.mod` or newer, Node 24 with pnpm, and a
 Docker daemon that answers. A command that runs Molecule also needs the Molecule virtualenv in
 `/srv/frameworks-dev/cache/<user>/molecule-venv` with the ansible-core series of
-`ansible/requirements-ci-molecule.txt`. The job environment puts that virtualenv's `molecule` and
-`ansible*` commands first on `PATH`, so Molecule does not pick up the host's own Ansible release.
+`ansible/requirements-ci-molecule.txt`. Only commands that request Molecule put
+that virtualenv's `molecule` and `ansible*` commands first on `PATH`.
+Other jobs inherit the host Ansible installation. The Yugabyte role tests
+use ansible-core 2.21 in CI. To select a dedicated installation for those
+tests, pass `FRAMEWORKS_ANSIBLE_PLAYBOOK` with its absolute executable path.
 A failed check exits 78 and names the repair.
 
 Use a distinct slot for each agent conversation or branch. The wrapper validates slot names and

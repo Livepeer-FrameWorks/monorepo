@@ -85,9 +85,11 @@ export PNPM_STORE_DIR=/srv/frameworks-dev/cache/$remote_user/pnpm-store
 export CARGO_HOME=/srv/frameworks-dev/cache/$remote_user/cargo
 export PATH="\$PNPM_HOME/bin:\$PNPM_HOME:\$HOME/go/bin:\$CARGO_HOME/bin:\$PATH"
 mkdir -p "\$GOCACHE" "\$GOMODCACHE" "\$PNPM_HOME/bin" "\$PNPM_STORE_DIR" "\$CARGO_HOME"
-# Molecule and the ansible-core release CI pins live in a virtualenv. Only its
-# Molecule and Ansible commands go first on PATH: its python3 must not replace
-# the host's for every other job.
+EOF
+  # Match remote-dev-preflight.sh. Molecule and the Yugabyte role contracts
+  # use different ansible-core series, even in the same slot.
+  [[ "$*" == *molecule* ]] || return 0
+  cat <<EOF
 molecule_venv=/srv/frameworks-dev/cache/$remote_user/molecule-venv
 if [[ -x \$molecule_venv/bin/molecule ]]; then
   mkdir -p "\$molecule_venv/../molecule-bin"
@@ -245,7 +247,7 @@ case "$action" in
 set -e
 umask 0002
 cd $(printf '%q' "$remote_repo")
-$(remote_environment)
+$(remote_environment "$@")
 [[ -f scripts/remote-dev-jobs.sh ]] || { printf '%s\\n' 'remote-dev: this slot predates durable jobs; run scripts/remote-dev.sh sync $slot first' >&2; exit 2; }
 export REMOTE_DEV_BASE=/srv/frameworks-dev REMOTE_DEV_MEMINFO=/proc/meminfo REMOTE_DEV_MIN_FREE_GB=$minimum_free_gb
 export REMOTE_DEV_JOB_TMP=$(printf '%q' "/srv/frameworks-dev/cache/$remote_user/job-tmp")

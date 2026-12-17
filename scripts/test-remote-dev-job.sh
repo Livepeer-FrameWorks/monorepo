@@ -239,6 +239,13 @@ PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST
   REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
   bash "$repo/scripts/remote-dev.sh" run job-test molecule test
 [[ -e "$fixture/molecule-ran" ]] || { echo 'FAIL: the Molecule virtualenv was not on the job PATH' >&2; exit 1; }
+PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
+  REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
+  bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'command -v ansible-playbook > "$REMOTE_DEV_TEST_FIXTURE/contract-playbook"'
+if [[ $(cat "$fixture/contract-playbook") != "$fixture/bin/ansible-playbook" ]]; then
+  echo 'FAIL: the Yugabyte contracts inherited the Molecule Ansible runtime' >&2
+  exit 1
+fi
 set +e
 PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" REMOTE_DEV_TEST_FIXTURE="$fixture" \
   REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture REMOTE_DEV_TEST_ANSIBLE=2.22.0 \
