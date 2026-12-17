@@ -90,6 +90,12 @@ the role writing the later file (Yugabyte's `99-yugabyte.conf` sets
 runs in check mode too, so a correct file whose values were never loaded shows
 up in a check-mode plan.
 
+In a container the role still verifies the complete drop-ins. Runtime
+changes exclude host-wide limits (`fs.file-max`, `vm.swappiness` and
+`kernel.pid_max` on older kernels) and socket buffers controlled by the
+container runtime. A privileged test container must leave the runner's
+kernel limits alone. VMs and physical hosts apply the full baseline.
+
 ## Sysctl baseline (core profile)
 
 | Key                                | Value                                         | Why                                                                                                                                                                                                                                              |

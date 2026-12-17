@@ -2,10 +2,12 @@ package provisioner
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
 	"frameworks/cli/pkg/inventory"
+	"gopkg.in/yaml.v3"
 )
 
 func TestNodeTuningRoleVarsRenderReservedPorts(t *testing.T) {
@@ -51,5 +53,28 @@ func TestNodeTuningHostDNSOverride(t *testing.T) {
 	got, ok := vars["node_tuning_dns"].(inventory.HostDNS)
 	if !ok || len(got.Servers) != 2 || got.Servers[0] != "9.9.9.9" || dns.Servers[0] != "quad9" || got.Servers[1] != "192.0.2.2" || got.FallbackServers != nil {
 		t.Fatalf("unexpected DNS override: %#v", got)
+	}
+}
+
+func TestNodeTuningContainerSysctlScope(t *testing.T) {
+	var defaults struct {
+		Core       map[string]any `yaml:"node_tuning_sysctl_core"`
+		Exceptions []string       `yaml:"node_tuning_container_runtime_sysctl_exceptions"`
+	}
+	if err := yaml.Unmarshal([]byte(readRepoFile(t, testRolesDir+"node_tuning/defaults/main.yml")), &defaults); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"fs.file-max", "vm.swappiness", "kernel.pid_max"} {
+		if _, ok := defaults.Core[key]; !ok {
+			t.Errorf("missing host baseline for %s", key)
+		}
+		if !slices.Contains(defaults.Exceptions, key) {
+			t.Errorf("privileged container can change the host's %s", key)
+		}
+	}
+	for _, key := range []string{"net.core.somaxconn", "net.ipv4.ip_local_port_range", "net.ipv4.tcp_max_syn_backlog"} {
+		if slices.Contains(defaults.Exceptions, key) {
+			t.Errorf("missing container runtime check for %s", key)
+		}
 	}
 }
