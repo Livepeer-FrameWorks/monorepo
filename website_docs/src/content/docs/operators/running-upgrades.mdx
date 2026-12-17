@@ -855,8 +855,10 @@ plays. Owner preview can work while public viewers are still refused.
 
 ## v0.3.20 edge storage and host policy
 
-Use the v0.3.20 CLI (minimum `v0.3.20-rc3`) for the updated chrony role and
-shared DNS policy. There are no new schema or data migrations in
+Use the v0.3.20 CLI (minimum `v0.3.20-rc4`) for the updated chrony role,
+shared DNS policy and edge release metadata. When several releases reuse a
+binary, the CLI publishes its original build version so that an unchanged
+Helmsman does not restart on each rollout. There are no new schema or data migrations in
 this release. Earlier release gates still apply when upgrading across versions.
 
 Keep local DVR storage intact during rollout. Helmsman checks stopped recordings
