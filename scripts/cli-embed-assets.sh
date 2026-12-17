@@ -32,7 +32,9 @@ for required in \
 done
 
 mkdir -p "$dest"
-stage="$(mktemp -d "${dest}/.stage.XXXXXX")"
+# Go embeds all:bundle, including hidden directories. Keep work in progress
+# outside that tree even when a different make target is compiling the CLI.
+stage="$(mktemp -d "${dest%/*}/.stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 
 mkdir -p "${stage}/ansible/collections/ansible_collections" "${stage}/skipper"
@@ -50,6 +52,26 @@ copy_tree "${src_ansible}/collections/ansible_collections" frameworks "${stage}/
 copy_tree "$src_skipper" sitemaps "${stage}/skipper"
 copy_tree "$src_skipper" faq "${stage}/skipper"
 
-rm -rf "${dest}/ansible" "${dest}/skipper"
-mv "${stage}/ansible" "${dest}/ansible"
-mv "${stage}/skipper" "${dest}/skipper"
+# Serialize publishers and leave identical trees in place for active readers.
+python3 - "$stage" "$dest" <<'PY'
+import fcntl
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+stage, dest = map(Path, sys.argv[1:])
+lock = os.open(dest, os.O_RDONLY)
+fcntl.flock(lock, fcntl.LOCK_EX)
+for name in ("ansible", "skipper"):
+    source, target = stage / name, dest / name
+    if target.exists():
+        result = subprocess.run(["diff", "-qr", source, target], stdout=subprocess.DEVNULL)
+        if result.returncode == 0:
+            continue
+        if result.returncode != 1:
+            result.check_returncode()
+        shutil.rmtree(target)
+    source.rename(target)
+PY

@@ -3,6 +3,7 @@ package runtimeassets
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -18,6 +19,63 @@ func monorepoRoot(t *testing.T) string {
 	}
 	// cli/internal/runtimeassets/runtimeassets_test.go -> repo root
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", ".."))
+}
+
+func TestConcurrentCLIAssetStaging(t *testing.T) {
+	root := t.TempDir()
+	script := filepath.Join(root, "scripts/cli-embed-assets.sh")
+	if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(monorepoRoot(t), "scripts/cli-embed-assets.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if writeErr := os.WriteFile(script, data, 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	for _, path := range []string{"ansible/ansible.cfg", "ansible/requirements.yml", "ansible/playbooks/p.yml",
+		"ansible/collections/ansible_collections/frameworks/a.yml", "config/skipper/sitemaps/a", "config/skipper/faq/b"} {
+		file := filepath.Join(root, path)
+		if mkdirErr := os.MkdirAll(filepath.Dir(file), 0o755); mkdirErr != nil {
+			t.Fatal(mkdirErr)
+		}
+		if writeErr := os.WriteFile(file, []byte("first"), 0o600); writeErr != nil {
+			t.Fatal(writeErr)
+		}
+	}
+	stage := func(t *testing.T) {
+		if log, runErr := exec.CommandContext(t.Context(), "bash", script).CombinedOutput(); runErr != nil {
+			t.Fatalf("stage runtime assets: %v\n%s", runErr, log)
+		}
+	}
+	stage(t)
+	cfg := filepath.Join(root, "cli/internal/runtimeassets/bundle/ansible/ansible.cfg")
+	original, err := os.Stat(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if linkErr := os.Link(cfg, filepath.Join(root, "original")); linkErr != nil {
+		t.Fatal(linkErr)
+	}
+	stage(t)
+	if current, statErr := os.Stat(cfg); statErr != nil || !os.SameFile(original, current) {
+		t.Error("unchanged assets replaced while another compiler can be reading the bundle")
+	}
+	if writeErr := os.WriteFile(filepath.Join(root, "ansible/ansible.cfg"), []byte("other"), 0o600); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	t.Run("writers", func(t *testing.T) {
+		for range 4 {
+			t.Run("stage", func(t *testing.T) {
+				t.Parallel()
+				stage(t)
+			})
+		}
+	})
+	if got, readErr := os.ReadFile(cfg); readErr != nil || string(got) != "other" {
+		t.Errorf("staged config = %q, err = %v", got, readErr)
+	}
 }
 
 func testResolver(t *testing.T, ansible, skipper fs.FS, ver, cwd string) *resolver {
