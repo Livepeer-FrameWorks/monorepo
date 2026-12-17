@@ -119,7 +119,7 @@ rollout_status
 check 'rollout status reports the edge failed with the mismatch' status_shows 'failed .*mist_proof=mismatch \(1 of [0-9]+ files failed, .*bin/MistController: '
 
 log "3. the image's Mist without a list ends idle as before"
-sum=$(release_pack_image_mist plain.tar.gz) || { fail "pack the image's Mist"; finish; }
+sum=$(release_pack_image_mist plain.tar.gz without-list) || { fail "pack the image's Mist without its file list"; finish; }
 plain="stack-$(date +%s)-proof-plain"
 release_target "$plain" "{\"mist\":$(release_component "$plain" "$arch" "$RELEASE_BASE/plain.tar.gz" "$sum")}" ||
   { fail 'stage the release without a list'; finish; }

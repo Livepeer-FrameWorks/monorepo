@@ -39,12 +39,18 @@ release_component() {
   printf '{"version":"%s","artifacts":{"linux/%s":{"artifact_url":"%s","checksum":"%s"}}}' "$1" "$2" "$3" "$4"
 }
 
-# release_pack_image_mist <file>: packs the edge image's Mist tree into
+# release_pack_image_mist <file> [without-list]: packs the edge image's Mist tree into
 # RELEASE_DIR as a release artifact and prints its checksum. Mist's updater
 # wants bin/MistController at the archive root and keeps no hard links.
 release_pack_image_mist() {
-  stack_exec "$RELEASE_EDGE" tar --hard-dereference -C /usr/share/frameworks/dist/mistserver -czf - . >"$RELEASE_DIR/$1" || return 1
-  echo "sha256:$(sha256sum "$RELEASE_DIR/$1" | cut -d' ' -f1)"
+  local file="$RELEASE_DIR/$1"
+  case ${2:-} in
+    '') set -- ;;
+    without-list) set -- --exclude=./share/mistserver/SHA256SUMS ;;
+    *) return 1 ;;
+  esac
+  stack_exec "$RELEASE_EDGE" tar --hard-dereference "$@" -C /usr/share/frameworks/dist/mistserver -czf - . >"$file" || return 1
+  echo "sha256:$(sha256sum "$file" | cut -d' ' -f1)"
 }
 
 # release_keep_versions <service>: keeps the edge's image-seeded version labels

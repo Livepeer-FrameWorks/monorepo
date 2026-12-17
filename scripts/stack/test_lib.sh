@@ -135,6 +135,34 @@ STUB
 )
 expect 'playback probes and decodes use a DASH and SRT capable pair in child processes' playback_tools
 
+mist_unlisted_artifact() (
+  # shellcheck source=scripts/stack/edge_release.sh
+  . "$here/edge_release.sh"
+  local tree="$work/image" list=share/mistserver/SHA256SUMS
+  mkdir -p "$tree/bin" "$tree/share/mistserver" "$RELEASE_DIR"
+  echo controller >"$tree/bin/MistController"
+  echo checksum >"$tree/$list"
+  echo other >"$tree/$list.extra"
+  stack_exec() {
+    local arg args=()
+    shift 2 # service and tar
+    for arg in "$@"; do
+      # BSD tar has no --hard-dereference. This fixture has no links.
+      [[ $arg == --hard-dereference ]] && continue
+      args+=("${arg/\/usr\/share\/frameworks\/dist\/mistserver/$tree}")
+    done
+    tar "${args[@]}"
+  }
+  release_pack_image_mist listed.tar.gz >/dev/null || return 1
+  release_pack_image_mist plain.tar.gz without-list >/dev/null || return 1
+  tar -tzf "$RELEASE_DIR/listed.tar.gz" | grep -Fx "./$list" >/dev/null || return 1
+  tar -tzf "$RELEASE_DIR/plain.tar.gz" >"$work/contents" || return 1
+  grep -Fxq ./bin/MistController "$work/contents" &&
+    grep -Fxq "./$list.extra" "$work/contents" &&
+    ! grep -Fxq "./$list" "$work/contents"
+)
+expect 'only the legacy Mist fixture omits the package file list' mist_unlisted_artifact
+
 obsolete_edge_probe_reports_only_existing_files() (
   local obsolete output
   eval "$(sed -n '/^present_obsolete() {$/,/^}$/p' "$here/scenarios/110-edge-host-baseline.sh")"
