@@ -247,6 +247,14 @@ func (m *Manifest) ValidateServiceArtifacts() error {
 			return err
 		}
 	}
+	for _, nb := range m.NativeBinaries {
+		if slices.ContainsFunc(m.Services, func(svc ServiceEntry) bool { return svc.Name == nb.Name }) {
+			continue
+		}
+		if _, err := nb.buildVersion(m.PlatformVersion); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

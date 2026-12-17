@@ -255,9 +255,9 @@ When a component carries forward, the new release manifest copies the baseline's
 
 ```yaml
 services:
-  - name: helmsman
-    service_version: v0.2.37 # preserved from baseline, NOT restamped to platform tag
-    image: ghcr.io/.../frameworks-helmsman:v0.2.37
+  - name: bridge
+    service_version: v0.2.37
+    image: ghcr.io/.../frameworks-bridge:v0.2.37
     digest: sha256:<v0.2.37 digest>
     images:
       dockerhub: { image: ..., digest: ... }
@@ -265,7 +265,7 @@ services:
     source_hash: sha256:<unchanged>
     carried_from: v0.2.37
 native_binaries:
-  - name: helmsman
+  - name: bridge
     source_hash: sha256:<unchanged>
     carried_from: v0.2.37
     artifacts:
@@ -274,7 +274,13 @@ native_binaries:
       - { arch: darwin-arm64, ... }
 ```
 
-This is the key invariant for mixed Docker/native fleets: either mode resolves to a content-addressed pointer in the new manifest without rebuilding anything. Preserving `service_version` is what keeps Foghorn's edge release reconciler from rolling every edge node for a no-op (see `docs/architecture/edge-deployment.md` for that path).
+For Helmsman and Privateer, which ship as native binaries without a corresponding
+`services` entry, `carried_from` identifies the immediately preceding manifest.
+The tag in the release asset URL identifies the build. If RC1 built Helmsman and
+RC2 and RC3 both reused it, RC3 lists RC2 as the baseline and the CLI publishes
+RC1 as the component version. All architectures must agree on that build tag.
+This keeps Foghorn from restarting an edge for an unchanged binary. See
+[edge deployment](edge-deployment.md) for the rollout checks.
 
 ### Notarization caveats (Darwin / `.pkg`)
 

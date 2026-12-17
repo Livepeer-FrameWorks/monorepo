@@ -441,6 +441,35 @@ func TestGetServiceInfoBinaryOnlyCarryForwardPreservesVersion(t *testing.T) {
 	}
 }
 
+func TestBinaryOnlyReleaseProvenance(t *testing.T) {
+	const root = "https://github.com/Livepeer-FrameWorks/monorepo/releases/download/"
+	for _, name := range []string{"privateer", "helmsman"} {
+		t.Run(name, func(t *testing.T) {
+			m := &Manifest{
+				PlatformVersion: "v0.3.20-rc3",
+				NativeBinaries: []NativeBinary{{
+					Name: name, CarriedFrom: "v0.3.20-rc2",
+					Artifacts: []Artifact{
+						{Arch: "linux-amd64", URL: root + "v0.3.20-rc1/frameworks-" + name + "-v0.3.20-rc1-linux-amd64.tar.gz"},
+						{Arch: "darwin-arm64", URL: root + "v0.3.20-rc1/frameworks-" + name + "-v0.3.20-rc1-darwin-arm64.zip"},
+					},
+				}},
+			}
+			info, err := m.GetServiceInfo(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Version != "v0.3.20-rc1" || info.CarriedFrom != "v0.3.20-rc2" || info.ReleaseVersion != "v0.3.20-rc3" {
+				t.Errorf("build=%s baseline=%s release=%s, want rc1/rc2/rc3", info.Version, info.CarriedFrom, info.ReleaseVersion)
+			}
+			m.NativeBinaries[0].Artifacts[1].URL = root + "v0.3.20-rc2/frameworks-" + name + "-v0.3.20-rc2-darwin-arm64.zip"
+			if err := m.ValidateServiceArtifacts(); err == nil {
+				t.Error("accepted mixed binary build versions across architectures")
+			}
+		})
+	}
+}
+
 func TestGetServiceInfoPrefersURLOverFile(t *testing.T) {
 	m := &Manifest{
 		Services: []ServiceEntry{

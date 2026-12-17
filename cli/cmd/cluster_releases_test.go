@@ -14,6 +14,28 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+func TestEdgeReleasePreservesHelmsmanBuildAcrossCarries(t *testing.T) {
+	const asset = "https://github.com/Livepeer-FrameWorks/monorepo/releases/download/v0.3.20-rc1/frameworks-helmsman-v0.3.20-rc1-linux-amd64.tar.gz"
+	m := &gitops.Manifest{
+		PlatformVersion: "v0.3.20",
+		NativeBinaries: []gitops.NativeBinary{{
+			Name: "helmsman", CarriedFrom: "v0.3.20-rc3",
+			Artifacts: []gitops.Artifact{{Arch: "linux-amd64", URL: asset, Checksum: "sha256:" + strings.Repeat("a", 64)}},
+		}},
+	}
+	components, err := edgeReleaseComponentsFromManifest(m, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := components["helmsman"]
+	if h.Version != "v0.3.20-rc1" {
+		t.Errorf("published Helmsman %s, want original rc1 version", h.Version)
+	}
+	if got := h.Artifacts["linux/amd64"]; got.ArtifactURL != asset || got.Checksum != m.NativeBinaries[0].Artifacts[0].Checksum {
+		t.Errorf("published Helmsman artifact changed: %+v", got)
+	}
+}
+
 func TestNormalizeReleaseTargetVersion(t *testing.T) {
 	t.Parallel()
 

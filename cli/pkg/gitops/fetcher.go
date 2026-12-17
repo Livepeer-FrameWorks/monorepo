@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -664,9 +665,9 @@ func (m *Manifest) GetServiceInfo(serviceName string) (*ServiceInfo, error) {
 	// Search in native_binaries for binary-only services (e.g., privateer)
 	for _, nb := range m.NativeBinaries {
 		if nb.Name == serviceName {
-			version := strings.TrimSpace(nb.CarriedFrom)
-			if version == "" {
-				version = strings.TrimSpace(m.PlatformVersion)
+			version, err := nb.buildVersion(m.PlatformVersion)
+			if err != nil {
+				return nil, err
 			}
 			info := &ServiceInfo{
 				Name:     nb.Name,
@@ -682,6 +683,39 @@ func (m *Manifest) GetServiceInfo(serviceName string) (*ServiceInfo, error) {
 	}
 
 	return nil, fmt.Errorf("service %s not found in manifest", serviceName)
+}
+
+// For binary-only services carried_from names the immediate baseline. The
+// release asset still belongs to the tag that built it, even after many carries.
+func (nb NativeBinary) buildVersion(platform string) (string, error) {
+	baseline := strings.TrimSpace(nb.CarriedFrom)
+	if baseline == "" {
+		return strings.TrimSpace(platform), nil
+	}
+	var build string
+	for _, artifact := range nb.Artifacts {
+		u, err := url.Parse(artifact.URL)
+		if err != nil {
+			return "", fmt.Errorf("%s: invalid %s artifact URL", nb.Name, artifact.Arch)
+		}
+		_, asset, ok := strings.Cut(u.Path, "/releases/download/")
+		if !ok {
+			continue
+		}
+		tag, file, ok := strings.Cut(asset, "/")
+		if _, err := fwversion.ChannelForTag(tag); err != nil || !ok || file == "" {
+			return "", fmt.Errorf("%s: invalid %s release asset path", nb.Name, artifact.Arch)
+		}
+		if build != "" && tag != build {
+			return "", fmt.Errorf("%s: conflicting native release tags %s and %s", nb.Name, build, tag)
+		}
+		build = tag
+	}
+	if build == "" {
+		// Older manifests and mirrors may have no release tag in the URL.
+		return baseline, nil
+	}
+	return build, nil
 }
 
 // populateBinaries fills ServiceInfo.Binaries from native_binaries, preserving
