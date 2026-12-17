@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -173,5 +174,27 @@ func TestEdgeHostBaselinePlaybookRunsOnlyTheHostBaseline(t *testing.T) {
 	}
 	if !slices.Equal(tasks, want) {
 		t.Fatalf("host_baseline tasks = %q, want %q", tasks, want)
+	}
+}
+
+func TestEdgeDNSOnly(t *testing.T) {
+	tasks := playbookTasksUnderTags(t, "playbooks/edge_host_baseline.yml", []string{"edge_dns"}, map[string]any{})
+	tasks = slices.DeleteFunc(tasks, func(name string) bool { return strings.HasPrefix(name, "play #") })
+	if len(tasks) == 0 {
+		t.Fatal("no DNS tasks selected for live edge")
+	}
+	for _, task := range tasks {
+		if !strings.Contains(task, "Edge DNS |") {
+			t.Fatalf("unrelated task selected for a DNS change: %s", task)
+		}
+	}
+}
+
+func TestEdgeDNSLinkPolicy(t *testing.T) {
+	root := repoAnsibleDir(t)
+	test := filepath.Join(root, "collections/ansible_collections/frameworks/infra/roles/edge/molecule/default/test_link_dns.py")
+	cmd := exec.CommandContext(t.Context(), "python3", "-B", test)
+	if data, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("DNS policy tests: %v\n%s", err, data)
 	}
 }

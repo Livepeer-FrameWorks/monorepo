@@ -46,6 +46,7 @@ func NewEdgeProvisioner(pool *ssh.Pool) *EdgeProvisioner {
 // EdgeProvisionConfig carries everything the edge role needs plus the Go-side
 // pipeline controls (preflight skip, HTTPS verify timeout, darwin domain).
 type EdgeProvisionConfig struct {
+	DNS  *inventory.EdgeDNS
 	Mode string // "container" | "native" ("docker" is a deprecated alias for container)
 
 	NodeName                 string

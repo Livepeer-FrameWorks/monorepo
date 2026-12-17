@@ -1,4 +1,4 @@
-// Package sopstest encrypts dotenv fixtures with a throwaway age identity so
+// Package sopstest encrypts fixtures with a throwaway age identity so
 // tests exercise the real SOPS decryption path without the sops binary.
 package sopstest
 
@@ -15,12 +15,24 @@ import (
 	"github.com/getsops/sops/v3/config"
 	"github.com/getsops/sops/v3/keyservice"
 	"github.com/getsops/sops/v3/stores/dotenv"
+	"github.com/getsops/sops/v3/stores/yaml"
 	"github.com/getsops/sops/v3/version"
 )
 
 // WriteEncryptedDotenv SOPS-encrypts plaintext (KEY=VALUE lines) to path for a
 // new age identity and returns the path of that identity's key file.
 func WriteEncryptedDotenv(t *testing.T, path, plaintext string) string {
+	t.Helper()
+	return writeEncrypted(t, path, plaintext, dotenv.NewStore(&config.DotenvStoreConfig{}))
+}
+
+// WriteEncryptedYAML writes a YAML fixture and returns the throwaway age key file.
+func WriteEncryptedYAML(t *testing.T, path, plaintext string) string {
+	t.Helper()
+	return writeEncrypted(t, path, plaintext, yaml.NewStore(&config.YAMLStoreConfig{}))
+}
+
+func writeEncrypted(t *testing.T, path, plaintext string, store sops.Store) string {
 	t.Helper()
 	identity, err := age.GenerateX25519Identity()
 	if err != nil {
@@ -34,10 +46,9 @@ func WriteEncryptedDotenv(t *testing.T, path, plaintext string) string {
 	if err != nil {
 		t.Fatalf("age master key: %v", err)
 	}
-	store := dotenv.NewStore(&config.DotenvStoreConfig{})
 	branches, err := store.LoadPlainFile([]byte(plaintext))
 	if err != nil {
-		t.Fatalf("parse dotenv fixture: %v", err)
+		t.Fatalf("parse SOPS fixture: %v", err)
 	}
 	tree := sops.Tree{
 		Branches: branches,
@@ -50,7 +61,7 @@ func WriteEncryptedDotenv(t *testing.T, path, plaintext string) string {
 	cipher := aes.NewCipher()
 	mac, err := tree.Encrypt(dataKey, cipher)
 	if err != nil {
-		t.Fatalf("encrypt dotenv fixture: %v", err)
+		t.Fatalf("encrypt SOPS fixture: %v", err)
 	}
 	tree.Metadata.LastModified = time.Now().UTC()
 	tree.Metadata.MessageAuthenticationCode, err = cipher.Encrypt(mac, dataKey, tree.Metadata.LastModified.Format(time.RFC3339))
@@ -59,10 +70,10 @@ func WriteEncryptedDotenv(t *testing.T, path, plaintext string) string {
 	}
 	encrypted, err := store.EmitEncryptedFile(tree)
 	if err != nil {
-		t.Fatalf("emit encrypted dotenv: %v", err)
+		t.Fatalf("emit encrypted fixture: %v", err)
 	}
 	if err := os.WriteFile(path, encrypted, 0o600); err != nil {
-		t.Fatalf("write encrypted dotenv: %v", err)
+		t.Fatalf("write encrypted fixture: %v", err)
 	}
 	return keyFile
 }

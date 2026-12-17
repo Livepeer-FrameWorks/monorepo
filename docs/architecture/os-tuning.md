@@ -315,6 +315,27 @@ Edges get this policy, with the rest of the host baseline, from the edge role
 (`--keep-local-discovery`) keeps LLMNR and mDNS on an edge that needs them. A
 host without systemd-resolved gets no resolver change.
 
+## Per-link edge DNS
+
+The SOPS-encrypted `network.enc.yaml` beside the edge manifest can contain an
+`edge_dns` mapping from node names to `interface` and `servers`. Other network
+settings such as DHCP reservations are independent. Standalone inventories may
+use a sibling `<manifest-stem>.dns.yaml` containing the mapping directly.
+The loader rejects conflicting sources, unknown or ambiguous nodes and invalid
+or duplicate servers. The public link must have its own networkd profile. A configured but
+unresponsive DNS server prevents systemd-resolved from using `FallbackDNS`.
+The edge role probes each recursive server directly, sets the link's active DNS
+list through resolvectl, verifies an uncached lookup and atomically writes
+`95-frameworks-dns.conf` under that profile's drop-in directory. An empty
+`DNS=` clears inherited static entries before adding the selected servers.
+The role restores the prior live list on verification or write failure.
+
+`edge dns --manifest edge.yaml --node <name>` previews the isolated `edge_dns`
+task. Add `--write` to apply it. Normal manifest provisioning runs it under
+`install` and `configure` unless `--host-baseline=check` was chosen. The role
+does not reload networkd or change private links. Host-wide `edge tune` has no
+inventory and leaves upstream selection alone.
+
 ## Edge host baseline
 
 node_tuning's defaults are the only source of the host baseline values. The

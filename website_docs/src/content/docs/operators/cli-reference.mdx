@@ -4584,6 +4584,39 @@ frameworks edge preflight --domain edge1.example.com
 
 ---
 
+### frameworks edge dns
+
+Check the recursive DNS servers on one Linux edge without deploying the media stack.
+For managed GitOps, store the policy under `edge_dns` in the SOPS-encrypted
+`network.enc.yaml` beside `edge.yaml`. The example shows the decrypted contents.
+Use the inventory node name and a public interface managed by a dedicated systemd-networkd
+profile with an exact `Name=` match. Choose at least two distinct recursive servers that
+can answer from that host. These example addresses are optional.
+
+```yaml
+edge_dns:
+  edge-eu-1:
+    interface: ens10f0
+    servers: [9.9.9.9, 1.1.1.1]
+```
+
+For a standalone installation, `edge.dns.yaml` can hold the same node mapping
+directly, without the outer `edge_dns` key. Choose one source per inventory.
+
+```bash
+frameworks edge dns --manifest edge.yaml --node edge-eu-1
+frameworks edge dns --manifest edge.yaml --node edge-eu-1 --write
+```
+
+The first command probes each server and previews changes. With `--write`, the CLI
+checks an uncached query through systemd-resolved and saves a networkd drop-in.
+It leaves the gateway, private links and media processes alone. Recheck after
+applying to confirm that the play reports `changed=0`.
+
+Manifest-based `edge provision` uses the same policy with the default host baseline.
+Omitting a node leaves its existing settings untouched, including any previously
+written drop-in. A release component update does not apply host policy.
+
 ### frameworks edge tune
 
 Show or apply the edge host baseline on this machine: the sysctl and limits

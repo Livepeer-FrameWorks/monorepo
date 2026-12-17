@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"frameworks/cli/pkg/sops/sopstest"
 )
 
 func TestManifestInternalCABundleIsARelativePath(t *testing.T) {
@@ -1091,5 +1093,64 @@ func TestEdgeManifestValidateFoghornAddrList(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "foghorn_addr") {
 			t.Errorf("foghorn_addr %q: err = %v, want a foghorn_addr error", bad, err)
 		}
+	}
+}
+
+func TestEdgeDNSPolicy(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "edge.yaml")
+	if err := os.WriteFile(path, []byte("version: v1\nroot_domain: example.com\nnodes:\n  - {name: eu, ssh: root@eu}\n  - {name: us, ssh: root@us}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		policy string
+		valid  bool
+	}{
+		{"eu: {interface: ens10f0, servers: [9.9.9.9, 1.1.1.1]}", true},
+		{"eu: {interface: ens10f0, servers: [9.9.9.9]}", false},
+		{"eu: {interface: ens10f0, servers: [9.9.9.9, 9.9.9.9]}", false},
+		{"eu: {interface: ens10f0, servers: [127.0.0.53, 1.1.1.1]}", false},
+		{"eu: {interface: ../etc, servers: [9.9.9.9, 1.1.1.1]}", false},
+		{"typo: {interface: eth0, servers: [9.9.9.9, 1.1.1.1]}", false},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "edge.dns.yaml"), []byte(tc.policy), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m, err := LoadEdgeWithHosts(path, "")
+		if err == nil && tc.valid && (m.Nodes[0].DNS == nil || m.Nodes[0].DNS.Interface != "ens10f0" || m.Nodes[1].DNS != nil) {
+			t.Fatal("expected a policy only on the EU node")
+		}
+		if (err == nil) != tc.valid {
+			t.Errorf("policy %q: error = %v, want valid=%v", tc.policy, err, tc.valid)
+		}
+	}
+}
+
+func TestEdgeDNSEncryptedNetwork(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "edge.yaml")
+	if err := os.WriteFile(path, []byte("version: v1\nroot_domain: example.com\nnodes:\n  - {name: eu, ssh: root@eu}\n  - {name: us, ssh: root@us}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	network := filepath.Join(dir, "network.enc.yaml")
+	const other = "dhcp_reservations:\n  host: {address: 192.0.2.1}\n"
+	sopstest.WriteEncryptedYAML(t, network, other)
+	if _, err := LoadEdgeManifest(path); err != nil {
+		t.Fatalf("unrelated network inventory should not require keys: %v", err)
+	}
+	const policy = "edge_dns:\n  eu: {interface: eth0, servers: [9.9.9.9, 1.1.1.1]}\n"
+	key := sopstest.WriteEncryptedYAML(t, network, other+policy)
+	m, err := LoadEdgeWithHosts(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Nodes[0].DNS == nil || m.Nodes[0].DNS.Interface != "eth0" || m.Nodes[1].DNS != nil {
+		t.Error("encrypted network inventory did not select the EU link")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "edge.dns.yaml"), []byte("eu: {interface: eth1, servers: [9.9.9.9, 1.1.1.1]}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadEdgeWithHosts(path, key); err == nil {
+		t.Error("conflicting policy sources accepted")
 	}
 }

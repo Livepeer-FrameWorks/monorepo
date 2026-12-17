@@ -8,6 +8,7 @@ import (
 	"frameworks/cli/internal/configschema"
 	"frameworks/cli/internal/templates"
 	"frameworks/cli/pkg/gitops"
+	"frameworks/cli/pkg/inventory"
 
 	fwversion "github.com/Livepeer-FrameWorks/monorepo/pkg/version"
 )
@@ -194,5 +195,20 @@ func TestEdgeRoleVarsCarryOpenVINODeviceAvailability(t *testing.T) {
 		if vars["edge_mistserver_onnx_dri_device"] != devices[0] || vars["edge_mistserver_onnx_accel_device"] != devices[1] {
 			t.Fatalf("device availability %v lost in role variables: %v", devices, vars)
 		}
+	}
+}
+
+func TestEdgeDNSProvision(t *testing.T) {
+	defer stubEdgeManifest(t)()
+	cfg := &EdgeProvisionConfig{Mode: "container", Version: "vtest", NodeID: "edge-eu-1"}
+	vars, err := edgeRoleVars(cfg, "linux", "amd64")
+	if err != nil || vars["edge_dns"] != nil {
+		t.Fatalf("unconfigured edge DNS: %v, %v", vars["edge_dns"], err)
+	}
+	cfg.DNS = &inventory.EdgeDNS{Interface: "eth0", Servers: []string{"9.9.9.9", "1.1.1.1"}}
+	vars, err = edgeRoleVars(cfg, "linux", "amd64")
+	policy, ok := vars["edge_dns"].(inventory.EdgeDNS)
+	if err != nil || !ok || policy.Interface != cfg.DNS.Interface || !slices.Equal(policy.Servers, cfg.DNS.Servers) {
+		t.Fatalf("configured edge DNS: %v, %v", policy, err)
 	}
 }

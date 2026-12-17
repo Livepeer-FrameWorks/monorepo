@@ -295,6 +295,9 @@ func LoadEdgeWithHosts(path, ageKeyFile string) (*EdgeManifest, error) {
 		return nil, fmt.Errorf("invalid edge manifest: %w", err)
 	}
 
+	if dnsErr := manifest.loadDNS(path, ageKeyFile); dnsErr != nil {
+		return nil, dnsErr
+	}
 	return &manifest, nil
 }
 
@@ -981,6 +984,9 @@ func LoadEdgeManifest(path string) (*EdgeManifest, error) {
 		return nil, fmt.Errorf("invalid edge manifest: %w", err)
 	}
 
+	if dnsErr := manifest.loadDNS(path, ""); dnsErr != nil {
+		return nil, dnsErr
+	}
 	return &manifest, nil
 }
 

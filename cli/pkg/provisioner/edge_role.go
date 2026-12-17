@@ -61,7 +61,19 @@ func runEdgeRoleWith(ctx context.Context, pool *ssh.Pool, host inventory.Host, c
 	// Darwin system-domain still need become for /etc + /Library writes.
 	become := remoteOS != "darwin" || config.DarwinDomain != DomainUser
 	vars["edge_become"] = become
+	return executeEdgePlaybook(ctx, pool, host, "edge.yml", vars, become, run)
+}
 
+func (e *EdgeProvisioner) ConfigureDNS(ctx context.Context, host inventory.Host, policy inventory.EdgeDNS, write bool) error {
+	if err := policy.Validate(); err != nil {
+		return err
+	}
+	return executeEdgePlaybook(ctx, e.sshPool, host, "edge_host_baseline.yml", map[string]any{
+		"edge_dns": policy, "edge_host_baseline": HostBaselineApply, "edge_become": true,
+	}, true, edgeRoleRun{Tags: []string{"edge_dns"}, Check: !write, Diff: true})
+}
+
+func executeEdgePlaybook(ctx context.Context, pool *ssh.Pool, host inventory.Host, playbook string, vars map[string]any, become bool, run edgeRoleRun) error {
 	root, err := FindAnsibleRoot()
 	if err != nil {
 		return fmt.Errorf("edge: locate ansible root: %w", err)
@@ -135,7 +147,7 @@ func runEdgeRoleWith(ctx context.Context, pool *ssh.Pool, host inventory.Host, c
 	}
 
 	return executor.Execute(ctx, ansiblerun.ExecuteOptions{
-		Playbook:   filepath.Join(root, "playbooks/edge.yml"),
+		Playbook:   filepath.Join(root, "playbooks", playbook),
 		Inventory:  invPath,
 		ExtraVars:  vars,
 		Tags:       run.Tags,
@@ -264,6 +276,12 @@ func edgeRoleVarsFrom(config *EdgeProvisionConfig, remoteOS, remoteArch string, 
 		"edge_mistserver_onnx_dri_device":   config.onnxDRIDevice,
 		"edge_mistserver_onnx_accel_device": config.onnxAccelDevice,
 		"edge_cli_version":                  fwversion.Version,
+	}
+	if config.DNS != nil {
+		if dnsErr := config.DNS.Validate(); dnsErr != nil {
+			return nil, dnsErr
+		}
+		vars["edge_dns"] = *config.DNS
 	}
 	// The role asserts Helmsman's env contract before it starts anything:
 	// against the image env plus rendered env files in container mode, and

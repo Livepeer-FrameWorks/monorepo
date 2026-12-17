@@ -84,6 +84,7 @@ func newEdgeCmd() *cobra.Command {
 	}
 	edge.AddCommand(newEdgePreflightCmd())
 	edge.AddCommand(newEdgeTuneCmd())
+	edge.AddCommand(newEdgeDNSCmd())
 	edge.AddCommand(newEdgeInitCmd())
 	edge.AddCommand(newEdgeEnrollCmd())
 	edge.AddCommand(newEdgeProvisionCmd())
@@ -1416,7 +1417,13 @@ func runEdgeProvisionFromManifest(cmd *cobra.Command, cliCtx fwcfg.Context, opts
 		nodeMode := modeFor(n)
 		nodeTelemetryURL := edgeManifestTelemetryWriteURL(manifest, clusterManifest, clusterID)
 		foghornAddr := edgeManifestNodeFoghornAddr(n, manifest.RootDomain, clusterID)
-		node, err := prepareManifestEdgeNode(cmd, controlCtx, n.SSH, opts.SSHKey, n.Name, nodeDomain, poolDomain, clusterID, n.Region, manifest.Email, token, n.ExternalIP, false, n.RegisterQM, opts.SkipPreflight, opts.Timeout, nodeMode, effectiveVersion, opts.ONNXProfile, foghornAddr, n.FoghornTLSServerName, controlCABundlePEM, nodeTelemetryURL, "", n.TelemetryAddress, n.ResolvedCapabilities(manifest.Capabilities), n.ResolvedBandwidthMbps(manifest.BandwidthMbps), n.ResolvedMaxTranscodes(manifest.MaxTranscodes), n.ResolvedStorageBytes(manifest.StorageBytes), dryRun, opts.ForceReenroll, opts.HostBaseline)
+		node, err := prepareManifestEdgeNode(cmd, controlCtx, n.SSH, opts.SSHKey, n.Name, nodeDomain, poolDomain, clusterID, n.Region, manifest.Email, token, n.ExternalIP, false, n.RegisterQM, opts.SkipPreflight, opts.Timeout, nodeMode, effectiveVersion, opts.ONNXProfile, foghornAddr, n.FoghornTLSServerName, controlCABundlePEM, nodeTelemetryURL, "", n.TelemetryAddress, n.ResolvedCapabilities(manifest.Capabilities), n.ResolvedBandwidthMbps(manifest.BandwidthMbps), n.ResolvedMaxTranscodes(manifest.MaxTranscodes), n.ResolvedStorageBytes(manifest.StorageBytes), dryRun, opts.ForceReenroll, func(cfg *provisioner.EdgeProvisionConfig) error {
+			cfg.DNS = n.DNS
+			if opts.HostBaseline != nil {
+				return opts.HostBaseline(cfg)
+			}
+			return nil
+		})
 		if err != nil {
 			fmt.Fprintf(cmd.OutOrStdout(), "[%s] FAILED: %v\n", n.Name, err)
 			prepareFailures = append(prepareFailures, edgeRolloutResult{Name: n.Name, Err: err})
