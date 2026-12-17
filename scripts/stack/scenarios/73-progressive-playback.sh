@@ -15,6 +15,9 @@
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg ffprobe jq curl python3 timeout || finish
+select_playback_tools
+dash_available=0
+if playback_supports_dash ffmpeg && playback_supports_dash ffprobe; then dash_available=1; fi
 FORMATS_JSON="$STACK_LIB_DIR/../../pkg/mist/formats.json"
 [ -f "$FORMATS_JSON" ] || { blocked "the format registry export $FORMATS_JSON is missing"; finish; }
 SID='' CID='' DVR_HASH='' PUB='' VID=''
@@ -180,6 +183,7 @@ progressive_plays() {
 # segmented_plays <id> <url>: ffmpeg's HLS or DASH demuxer follows the manifest
 # and decodes the first frame.
 segmented_plays() {
+  if [ "$1" = dash ] && [ "$dash_available" = 0 ]; then return 3; fi
   probe_container "$2" "$1" -rw_timeout 15000000 && decodes_first_frame "$2" -rw_timeout 15000000
 }
 
@@ -421,8 +425,7 @@ PY
     rtsp) opts=(-rtsp_transport tcp -timeout 15000000) ;;
     rtmp) opts=(-rw_timeout 15000000) ;;
     srt_pull)
-      ffmpeg -hide_banner -protocols 2>/dev/null | awk '$1 == "Input:" {i = 1} $1 == "Output:" {i = 0} i && $1 == "srt" {f = 1} END {exit !f}' ||
-        return 3
+      playback_supports_srt ffmpeg && playback_supports_srt ffprobe || return 3
       ;;
   esac
   local got
@@ -725,11 +728,15 @@ if [ -n "$VID" ] && [ -n "$VPB" ]; then
     DASH_URL=$(advertised_formats "$VOD_JSON" | awk -F '\t' '$1 == "dash" {print $2; exit}')
     if [ -n "$DASH_URL" ]; then
       check "VoD DASH timeline stays within the presentation when audio starts after video" dash_timeline_sane "$DASH_URL"
-      check "VoD DASH decodes a first video frame" decodes_first_frame "$DASH_URL" -rw_timeout 15000000
-      # shellcheck disable=SC2016
-      check "VoD DASH decodes a first audio frame" bash -c \
-        'timeout 40 ffmpeg -nostdin -hide_banner -loglevel error -xerror -rw_timeout 15000000 -i "$1" -map 0:a:0 -frames:a 1 -f framemd5 - | grep -qv "^#"' \
-        _ "$DASH_URL"
+      if [ "$dash_available" = 0 ]; then
+        blocked "VoD DASH decoding needs an FFmpeg and FFprobe build with the DASH demuxer"
+      else
+        check "VoD DASH decodes a first video frame" decodes_first_frame "$DASH_URL" -rw_timeout 15000000
+        # shellcheck disable=SC2016
+        check "VoD DASH decodes a first audio frame" bash -c \
+          'timeout 40 ffmpeg -nostdin -hide_banner -loglevel error -xerror -rw_timeout 15000000 -i "$1" -map 0:a:0 -frames:a 1 -f framemd5 - | grep -qv "^#"' \
+          _ "$DASH_URL"
+      fi
     else
       fail "VoD advertises dash through $VOD_BASE"
     fi

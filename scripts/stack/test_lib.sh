@@ -111,6 +111,30 @@ srt_publishing_uses_capable_binary() (
 )
 expect 'SRT scenarios use the first SRT-capable FFmpeg on PATH' srt_publishing_uses_capable_binary
 
+playback_tools() (
+  local root="$work/playback" dir
+  for dir in basic mixed full; do
+    mkdir -p "$root/$dir"
+    cat >"$root/$dir/ffmpeg" <<'STUB'
+#!/bin/sh
+case "$0:$2" in
+  */basic/*:*|*/mixed/ffprobe:*) echo ' D hls' ;;
+  *:-demuxers) echo ' D dash' ;;
+  *:-protocols) printf 'Input:\n  srt\nOutput:\n' ;;
+esac
+STUB
+    cp "$root/$dir/ffmpeg" "$root/$dir/ffprobe"
+    chmod +x "$root/$dir/"*
+  done
+  PATH="$root/basic:$root/mixed:$root/full:$PATH"
+  select_playback_tools || return 1
+  [[ $(bash -c 'command -v ffprobe') == "$root/full/ffprobe" &&
+     $(bash -c 'command -v ffmpeg') == "$root/full/ffmpeg" ]] || return 1
+  PATH="$root/basic:$root/mixed:/usr/bin:/bin"
+  ! playback_supports_dash "$root/mixed/ffprobe"
+)
+expect 'playback probes and decodes use a DASH and SRT capable pair in child processes' playback_tools
+
 obsolete_edge_probe_reports_only_existing_files() (
   local obsolete output
   eval "$(sed -n '/^present_obsolete() {$/,/^}$/p' "$here/scenarios/110-edge-host-baseline.sh")"

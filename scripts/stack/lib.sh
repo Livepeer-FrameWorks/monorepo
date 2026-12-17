@@ -131,6 +131,39 @@ need_srt_publisher() {
   return 1
 }
 
+playback_supports_dash() {
+  "$1" -hide_banner -demuxers 2>/dev/null | awk '$2 == "dash" {found=1} END {exit !found}'
+}
+
+playback_supports_srt() {
+  "$1" -hide_banner -protocols 2>/dev/null | awk '
+    $1 == "Input:" { input = 1 }
+    $1 == "Output:" { input = 0 }
+    input && $1 == "srt" { found = 1 }
+    END { exit !found }
+  '
+}
+
+# timeout and child shells resolve both tools from PATH. Prefer a pair that
+# can read every transport, keeping the other formats testable on lean builds.
+select_playback_tools() {
+  local candidate dir preferred=''
+  while IFS= read -r candidate; do
+    dir=${candidate%/*}
+    [[ -x $dir/ffprobe ]] || continue
+    playback_supports_dash "$candidate" && playback_supports_dash "$dir/ffprobe" || continue
+    [[ -n $preferred ]] || preferred=$dir
+    if playback_supports_srt "$candidate" && playback_supports_srt "$dir/ffprobe"; then
+      preferred=$dir
+      break
+    fi
+  done < <(type -ap ffmpeg)
+  if [[ -n $preferred ]]; then
+    export PATH="$preferred:$PATH"
+    log "using FFmpeg and FFprobe from $preferred for playback"
+  fi
+}
+
 # eventually <secs> <description> <command...>: a bounded wait for an eventual
 # state. Returns 2 from the command to stop early with a refusal. Never use it
 # for a correctness check that must hold on the first attempt.
