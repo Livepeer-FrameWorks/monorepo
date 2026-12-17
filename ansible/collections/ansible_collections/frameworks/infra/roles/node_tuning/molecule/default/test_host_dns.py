@@ -79,6 +79,7 @@ class FleetDNS(unittest.TestCase):
         self.calls = []
         self.fail_lookup = False
         self.runtime = self.servers
+        self.active_fallback = self.fallback
         self.extra_global = []
         for name, effect in [("run", self.command), ("probe", None)]:
             mock = patch.object(dns, name, side_effect=effect)
@@ -96,6 +97,9 @@ class FleetDNS(unittest.TestCase):
         if args[0] == "busctl":
             if args[-1] == "Domains":
                 return json.dumps({"data": [[3, "internal", True], [0, ".", True]]})
+            if args[-1] == "FallbackDNSEx":
+                return json.dumps({"data": [[0, 2, list(ipaddress.ip_address(a).packed), 0, ""]
+                                            for a in self.active_fallback]})
             self.assertEqual(args[-1], "DNSEx")
             data = [[1, 2, [127, 0, 0, 1], 0, ""]]
             for address in self.runtime + self.extra_global:
@@ -103,6 +107,8 @@ class FleetDNS(unittest.TestCase):
             return json.dumps({"data": data})
         if args == ("systemctl", "restart", "systemd-resolved.service"):
             self.runtime = self.servers
+            if self.path.exists() and "FallbackDNS=" in self.path.read_text():
+                self.active_fallback = self.path.read_text().split("FallbackDNS=")[-1].splitlines()[0].split()
         if args == ("resolvectl", "domain", "wg0"):
             return "Link 3 (wg0): ~internal"
         if args == ("resolvectl", "default-route", "wg0"):
@@ -113,6 +119,41 @@ class FleetDNS(unittest.TestCase):
 
     def apply(self, check=False):
         return dns.configure_global(self.path, self.servers, self.fallback, check)
+
+    def test_managed_default_preserves_lan_and_removes_previous_root_route(self):
+        self.apply()
+        self.probe.side_effect = TimeoutError("public DNS blocked")
+
+        def managed(check=False):
+            return dns.configure_host("", self.servers, self.fallback, False, check)
+
+        with patch.object(dns, "GLOBAL", self.path), patch.object(dns, "NETWORK", self.path.parent):
+            self.assertTrue(managed(True)["changed"])
+            self.assertIn("Domains=~.", self.path.read_text())
+            self.assertTrue(managed()["changed"])
+            self.assertEqual(self.path.read_text().splitlines(), [
+                "[Resolve]", "FallbackDNS=", "FallbackDNS=1.1.1.1 8.8.8.8 1.0.0.1 8.8.4.4"])
+            self.assertFalse(managed()["changed"])
+            self.active_fallback = []
+            self.assertTrue(managed()["changed"])
+            self.assertFalse(managed()["changed"])
+
+    def test_unreachable_default_route_restores_previous_policy(self):
+        self.apply()
+        previous = self.path.read_text()
+        self.fail_lookup = True
+        with patch.object(dns, "GLOBAL", self.path), patch.object(dns, "NETWORK", self.path.parent):
+            with self.assertRaisesRegex(ValueError, "lookup failed"):
+                dns.configure_host("", self.servers, self.fallback, False, False)
+        self.assertEqual(self.path.read_text(), previous)
+        self.assertEqual(self.active_fallback, self.fallback)
+
+    def test_managed_link_retains_explicit_servers(self):
+        prior = ["9.9.9.9", "1.1.1.1"]
+        with patch.object(dns, "inherited_link", return_value=("eth0", prior)), \
+                patch.object(dns, "configure_global") as apply:
+            dns.configure_host("", self.servers, self.fallback, False, True)
+            self.assertEqual(apply.call_args.args[1:5], (prior, [], True, "eth0"))
 
     def test_preview_apply_and_repeat(self):
         self.assertTrue(self.apply(True)["changed"])

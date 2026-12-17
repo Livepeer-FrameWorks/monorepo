@@ -18,14 +18,39 @@
         state: directory
         mode: "0755"
 
-    - name: Enable multicast resolution before convergence
+    - name: Install a private resolver for the host
+      ansible.builtin.apt:
+        name: dnsmasq-base
+        state: present
+
+    - name: Serve a private media name and forward public lookups
+      ansible.builtin.command: >-
+        systemd-run --unit=fixture-dns /usr/sbin/dnsmasq --keep-in-foreground
+        --no-hosts --no-resolv --bind-interfaces --listen-address=127.0.0.2
+        --address=/edge.lan.example.org/192.0.2.17 --server=1.1.1.1 --server=8.8.8.8
+      changed_when: true
+
+    - name: Enable multicast resolution and a host-owned resolver before convergence
       ansible.builtin.copy:
         dest: /etc/systemd/resolved.conf.d/10-molecule-multicast.conf
         mode: "0644"
         content: |
           [Resolve]
+          DNS=127.0.0.2
           LLMNR=yes
           MulticastDNS=yes
+
+    - name: Start with a managed root route that shadows host DNS
+      ansible.builtin.copy:
+        dest: /etc/systemd/resolved.conf.d/95-frameworks-dns.conf
+        mode: "0644"
+        content: |
+          [Resolve]
+          DNS=
+          DNS=1.1.1.1 8.8.8.8
+          FallbackDNS=
+          FallbackDNS=1.0.0.1 8.8.4.4
+          Domains=~.
 
     # The container is privileged, so a chronyd that controls the clock would
     # discipline the test host's clock. -x keeps the daemon measuring its

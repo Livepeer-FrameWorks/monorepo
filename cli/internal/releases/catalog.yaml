@@ -221,5 +221,5 @@ releases:
         introduced_in: v0.3.19
         required_before_phase: postdeploy
   - version: v0.3.20
-    # Host convergence needs the shared resolver policy and updated chrony role.
-    min_cli_version: v0.3.20-rc2
+    # Host convergence must preserve the default resolver for private DNS.
+    min_cli_version: v0.3.20-rc3

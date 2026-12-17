@@ -54,11 +54,17 @@
       register: resolved_upstreams
       changed_when: false
 
-    - name: Assert managed DNS is active after all handlers
+    - name: Resolve a name only the host's own DNS server knows
+      ansible.builtin.command: resolvectl query --cache=no --type=A edge.lan.example.org
+      register: resolved_private_name
+      changed_when: false
+
+    - name: Assert host DNS and the Privateer route survive all handlers
       ansible.builtin.assert:
         that:
-          - "'1.1.1.1 8.8.8.8' in resolved_upstreams.results[0].stdout"
-          - "'Global: ~.' in resolved_upstreams.results[1].stdout"
+          - "'192.0.2.17' in resolved_private_name.stdout"
+          - "'127.0.0.2' in resolved_upstreams.results[0].stdout"
+          - "'Global: ~.' not in resolved_upstreams.results[1].stdout"
           - "'127.0.0.1' in resolved_upstreams.results[2].stdout"
           - "'~internal' in resolved_upstreams.results[3].stdout"
           - "resolved_upstreams.results[4].stdout.endswith(': no')"

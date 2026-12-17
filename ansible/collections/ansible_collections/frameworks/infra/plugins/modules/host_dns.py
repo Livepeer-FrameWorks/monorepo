@@ -6,7 +6,7 @@ DOCUMENTATION = r"""
 module: host_dns
 short_description: Configure recursive DNS for systemd-resolved or a dedicated networkd link
 description:
-  - Probes each upstream before changing policy, then verifies uncached
+  - Probes explicit upstreams before changing policy, then verifies uncached
     resolution through systemd-resolved. Does not reload the network.
 options:
   interface:
@@ -30,7 +30,7 @@ options:
   explicit:
     type: bool
     default: false
-    description: An inventory override takes precedence over inherited link settings.
+    description: Use the specified resolvers as primary servers instead of defaults for hosts without DNS.
 author: FrameWorks Infra
 """
 EXAMPLES = r"""
@@ -178,7 +178,7 @@ def restart_resolver(privateer):
             raise ValueError("Privateer DNS route on wg0 was not restored")
 
 
-def global_active(servers):
+def global_active(servers, fallback):
     # resolvectl can print link-scoped loopback servers as "Global".
     # Only interface index zero belongs to resolved's global scope.
     def values(field):
@@ -186,24 +186,36 @@ def global_active(servers):
                    "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", field)
         return json.loads(data)["data"]
 
+    if not servers:
+        actual = [str(ipaddress.ip_address(bytes(raw)))
+                  for _, _, raw, _, _ in values("FallbackDNSEx")]
+        return actual == fallback
     actual = [str(ipaddress.ip_address(bytes(raw)))
               for index, _, raw, _, _ in values("DNSEx") if index == 0]
     return actual == servers and [0, ".", True] in values("Domains")
 
 
 def configure_global(path, servers, fallback, check, link="", restart=False):
-    addresses = validate_servers(servers, fallback)
-    probe_all(addresses)
+    if servers:
+        addresses = validate_servers(servers, fallback)
+        probe_all(addresses)
+        primary = addresses[:len(servers)]
+        fallback = addresses[len(servers):]
+    else:
+        # A LAN resolver may be the only reachable upstream. Check the
+        # active path after convergence without requiring direct public DNS.
+        primary = []
+        fallback = validate_servers(fallback, [])
     if path.is_symlink() or path.parent.is_symlink():
         raise ValueError(f"refusing symlink at {path} or its parent")
     before = path.read_text() if path.exists() else None
-    # The root route takes precedence over DHCP default resolvers, while
-    # private routing domains (notably ~internal) remain more specific.
-    after = ("[Resolve]\nDNS=\nDNS=" + " ".join(addresses[:len(servers)])
-             + "\nFallbackDNS=\nFallbackDNS=" + " ".join(addresses[len(servers):])
-             + "\nDomains=~.\n")
-    primary = addresses[:len(servers)]
-    change = restart or before != after or not global_active(primary)
+    # A global root route shadows the default link, including any private
+    # zones served by DHCP nameservers. Only explicit overrides take it over.
+    after = "[Resolve]\n"
+    if primary:
+        after += "DNS=\nDNS=" + " ".join(primary) + "\nDomains=~.\n"
+    after += "FallbackDNS=\nFallbackDNS=" + " ".join(fallback) + "\n"
+    change = restart or before != after or not global_active(primary, fallback)
     result = dict(changed=change, path=str(path),
                   diff=dict(before=before or "", after=after, before_header=str(path), after_header=str(path)))
     if change and not check:
@@ -214,8 +226,8 @@ def configure_global(path, servers, fallback, check, link="", restart=False):
         if not check:
             if change:
                 restart_resolver(privateer)
-                if not global_active(primary):
-                    raise ValueError("unexpected global DNS servers or missing root route")
+                if not global_active(primary, fallback):
+                    raise ValueError("unexpected resolver policy after restart")
             run("resolvectl", "query", "--cache=no", "--type=NS", ".")
         if link:
             dedicated = configure(link, primary, check)
@@ -262,6 +274,8 @@ def configure_host(link, servers, fallback, explicit, check, restart=False):
         link = inherited[0]
         if not explicit:
             servers, fallback = inherited[1], []
+    elif not explicit and not link:
+        servers, fallback = [], servers + fallback
     return configure_global(GLOBAL, servers, fallback, check, link, restart)
 
 

@@ -4587,8 +4587,10 @@ frameworks edge preflight --domain edge1.example.com
 ### Managed host DNS
 
 Cluster host provisioning and managed Linux edge provisioning share the
-`node_tuning` resolver policy. Running systemd-resolved instances use
-Cloudflare and Google by default. Self-hosted edges keep their own resolvers
+`node_tuning` resolver policy. By default systemd-resolved keeps existing
+servers and uses Cloudflare and Google only when no servers are configured.
+This keeps private DNS available on networks that provide it over DHCP.
+Self-hosted edges keep their own resolvers
 unless you specify an override. Hosts without an active systemd-resolved
 keep their existing resolver.
 
@@ -4607,7 +4609,7 @@ dedicated systemd-networkd profile should use those servers too. Previously
 managed link settings are adopted automatically. Use a single policy source
 per host.
 
-The role probes each server before changing DNS, checks uncached resolution
+The role probes each explicit server before changing DNS, checks uncached resolution
 afterwards and restores the previous settings if verification fails. For an
 edge, review the host changes with `frameworks edge provision --manifest edge.yaml
 --dry-run`. A component rollout alone leaves the host policy unchanged.

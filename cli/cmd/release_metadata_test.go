@@ -139,7 +139,7 @@ func TestValidateRollbackDisabledNames_RejectsUnknown(t *testing.T) {
 func TestReleaseMetadataV0320RequiresHostDNSAndClockPolicyCLI(t *testing.T) {
 	previous := fwv.Version
 	t.Cleanup(func() { fwv.Version = previous })
-	for _, target := range []string{"v0.3.20-rc2", "v0.3.20"} {
+	for _, target := range []string{"v0.3.20-rc3", "v0.3.20"} {
 		t.Run(target, func(t *testing.T) {
 			cmd := newReleaseMetadataCmd()
 			var buf bytes.Buffer
@@ -153,10 +153,10 @@ func TestReleaseMetadataV0320RequiresHostDNSAndClockPolicyCLI(t *testing.T) {
 				t.Fatal(err)
 			}
 			manifest.PlatformVersion = target
-			if manifest.MinCLIVersion != "v0.3.20-rc2" {
+			if manifest.MinCLIVersion != "v0.3.20-rc3" {
 				t.Fatalf("unexpected CLI floor %q", manifest.MinCLIVersion)
 			}
-			fwv.Version = "v0.3.20-rc1"
+			fwv.Version = "v0.3.20-rc2"
 			if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err == nil {
 				t.Fatal("accepted CLI without the updated embedded host roles")
 			}

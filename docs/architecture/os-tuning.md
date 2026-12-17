@@ -328,11 +328,16 @@ inventory specifies `dns`. Component updates, `edge tune` and the advisory
 `--host-baseline=check` mode leave upstreams alone.
 
 The role writes `/etc/systemd/resolved.conf.d/95-frameworks-dns.conf`.
-Both Cloudflare (1.1.1.1) and Google (8.8.8.8) are in `DNS=`. The secondary
-addresses 1.0.0.1 and 8.8.4.4 are in `FallbackDNS=`, which resolved uses
-only when it has no other DNS server information. The root route `~.` takes
-precedence over ordinary DHCP defaults. More specific routes such as
-Privateer's `~internal` on wg0 still win. A resolver restart replays the
+By default it sets only `FallbackDNS=` to Cloudflare and Google
+(1.1.1.1, 8.8.8.8, 1.0.0.1, 8.8.4.4). This preserves the host's default
+link and private zones served by DHCP nameservers. Staging depends on
+these names for cross-cell media pulls. Fallback servers cover a host
+without configured DNS. A configured server that times out needs a
+working replacement.
+
+An explicit upstream policy sets `DNS=` and the root route `~.`, which
+takes precedence over ordinary DHCP defaults. More specific routes such
+as Privateer's `~internal` on wg0 still win. A resolver restart replays the
 active Privateer routing unit and verifies the link, server and default-route
 setting.
 
@@ -346,7 +351,7 @@ retains its upstreams until inventory supplies an override. Ambiguous
 profiles fail closed. The CLI still reads candidate-era edge sidecars
 and rejects conflicting sources.
 
-Check mode probes each configured upstream without writing. Apply verifies
+Check mode probes each explicit upstream without writing. Apply verifies
 an uncached root NS lookup, including a link-specific query for a dedicated
 profile. If activation or verification fails, the module restores the prior
 file and resolver settings. It never reloads networkd.

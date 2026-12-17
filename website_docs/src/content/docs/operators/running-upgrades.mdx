@@ -855,7 +855,7 @@ plays. Owner preview can work while public viewers are still refused.
 
 ## v0.3.20 edge storage and host policy
 
-Use the v0.3.20 CLI (minimum `v0.3.20-rc2`) for the updated chrony role and
+Use the v0.3.20 CLI (minimum `v0.3.20-rc3`) for the updated chrony role and
 shared DNS policy. There are no new schema or data migrations in
 this release. Earlier release gates still apply when upgrading across versions.
 
@@ -866,9 +866,10 @@ passes. Use `frameworks cluster diagnose dvr <dvr-hash>` to check segment counts
 and chapter state before considering a repair. Missing files and mismatched
 playlist timing can prevent recovery.
 
-Before provisioning, check that managed hosts can reach Cloudflare and Google
-over UDP port 53. If a host needs private resolvers, set its
-[DNS override](/operators/cli-reference/#managed-host-dns) first. Both
+Managed hosts keep their configured DNS servers. Cloudflare and Google
+provide fallback DNS when a host has no servers. If a configured server
+times out, set a [DNS override](/operators/cli-reference/#managed-host-dns)
+that resolves all public and private names the host needs. Both
 cluster hosts and managed Linux edges with active systemd-resolved receive
 the policy during host convergence. A change can restart systemd-resolved.
 The role restores Privateer's split DNS route when active. Component updates

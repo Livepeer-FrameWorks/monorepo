@@ -4,8 +4,8 @@ node_tuning_profile: core
 # Server profiles use unicast DNS; multicast discovery has no public listener.
 node_tuning_disable_multicast_resolution: true
 
-# Shared by platform hosts and managed Linux edges. An explicit server list
-# replaces both lists so private resolvers never inherit public fallbacks.
+# Managed hosts use both lists as fallbacks unless a dedicated link is
+# specified. Explicit server lists never inherit public fallbacks.
 node_tuning_dns_enabled: true
 node_tuning_dns_servers: ["1.1.1.1", "8.8.8.8"]
 node_tuning_dns_fallback_servers: ["1.0.0.1", "8.8.4.4"]

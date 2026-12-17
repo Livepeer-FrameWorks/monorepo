@@ -11,7 +11,8 @@
 #      exists;
 #   3. no systemd-resolved LLMNR (5355) or mDNS (5353) listener is open;
 #   4. no boot unit the role's boot policies own (networkd wait-online,
-#      cloud-init hotplug) is failed.
+#      cloud-init hotplug) is failed;
+#   5. Mist can resolve both cells' edge names through the host resolver.
 # Catches: an edge whose drop-in is stale or was never loaded (production edges
 # ran ip_local_port_range 10000 65535 against a 32768 60999 baseline), a
 # leftover `edge tune` frameworks-edge.conf overriding the baseline at boot,
@@ -85,6 +86,11 @@ edges=$(stack_services | grep -E '^edge(-[a-z0-9]+)?$' || true)
 [ -n "$edges" ] || { blocked 'the staging service map lists no edge'; finish; }
 for edge in $edges; do
   log "$edge"
+  # A viewer redirect can succeed even when Mist cannot resolve the DTSC
+  # source in the other cell. Exercise libc's resolver on the pulling host.
+  for host in "$EDGE_A_HOST" "$EDGE_B_HOST"; do
+    check "$edge: resolve media host $host" stack_exec "$edge" sh -c 'getent ahosts "$1" >/dev/null' sh "$host"
+  done
   if ! drift=$(drifted_sysctls "$edge"); then
     fail "$edge: read the running sysctls"
   elif [ -n "$drift" ]; then
