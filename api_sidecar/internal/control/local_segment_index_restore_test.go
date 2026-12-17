@@ -2,9 +2,13 @@ package control
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
+
+	"frameworks/api_sidecar/internal/appconfig/appconfigtest"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -131,5 +135,104 @@ func TestRestoreFromDiskRebuildsIndex(t *testing.T) {
 	}
 	if _, ok := idx.testRef("dvr-1", ".hidden"); ok {
 		t.Fatal("dotfile must not be indexed")
+	}
+}
+
+func TestRestoreFromDiskWhileServing(t *testing.T) {
+	stream := connectFake(t)
+	idx := newTestSegmentIndex()
+	const hash, name, path = "dvr-1", "seg-1.ts", "/data/seg-1.ts"
+	idx.MarkUploaded(hash, name, path, 4)
+	done := make(chan error, 1)
+	go func() {
+		done <- idx.flushRestoreBatch(context.Background(), hash, []string{name},
+			map[string]string{name: path}, map[string]int64{name: 8}, false)
+	}()
+	sent := waitForControlMessage(t, stream.sendCh, "restore local segment index request")
+	req := sent.GetRestoreLocalSegmentIndexRequest()
+	if req == nil {
+		t.Fatal("expected a restore request")
+	}
+	idx.AcquireView(hash, name)
+	idx.MarkRollingWindow(hash, name, true)
+	idx.PinCachedSegment(hash, name, time.Now().Add(time.Hour))
+	before, _ := idx.testRef(hash, name)
+	pin, access := before.PinnedUntil, before.LastAccessed
+	handleRestoreLocalSegmentIndexResponse(&ipcpb.RestoreLocalSegmentIndexResponse{
+		RequestId: req.GetRequestId(),
+		DvrHash:   hash,
+		Segments:  []*ipcpb.DVRSegmentRef{{SegmentName: name, Status: "uploaded"}},
+	})
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	got, ok := idx.testRef(hash, name)
+	if !ok || !got.Uploaded || got.SizeBytes != 8 {
+		t.Fatalf("restore did not refresh disk and ledger facts: %+v", got)
+	}
+	if got.ActiveViews != 1 || !got.InRollingWindow || !got.PinnedUntil.Equal(pin) || !got.LastAccessed.Equal(access) {
+		t.Errorf("restore lost in-flight protections: %+v", got)
+	}
+	if idx.EvictionEligible(hash, name, 0) {
+		t.Error("restore made an in-use segment evictable")
+	}
+}
+
+// A lease acquired during the last batch of a large restore must survive
+// until its reader releases it, including a concurrent post-stop reclaim.
+func TestRestoreBacklogPreservesReaderUntilReclaim(t *testing.T) {
+	root := t.TempDir()
+	appconfigtest.Setenv(t, "HELMSMAN_STORAGE_LOCAL_PATH", root)
+	const hash, held = "dvr-backlog", "seg-0500.ts"
+	dir := filepath.Join(root, "dvr", "stream", hash, "segments")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i <= 500; i++ {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("seg-%04d.ts", i)), []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stream := connectFake(t)
+	logger := logging.NewLogger()
+	dm := &DVRManager{logger: logger}
+	idx := LocalSegmentIndexInstance(logger)
+	path := filepath.Join(dir, held)
+	idx.TrackCachedSegment(hash, held, path, 4, false)
+	t.Cleanup(func() {
+		for i := 0; i <= 500; i++ {
+			idx.Forget(hash, fmt.Sprintf("seg-%04d.ts", i))
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- idx.RestoreFromDisk(ctx, root) }()
+	for _, count := range []int{500, 1} {
+		req := waitForControlMessage(t, stream.sendCh, "segment batch").GetRestoreLocalSegmentIndexRequest()
+		if req.GetDvrHash() != hash || len(req.GetSegmentNames()) != count {
+			t.Fatalf("unexpected batch for %s with %d names", req.GetDvrHash(), len(req.GetSegmentNames()))
+		}
+		resp := &ipcpb.RestoreLocalSegmentIndexResponse{RequestId: req.GetRequestId(), DvrHash: hash}
+		for _, name := range req.GetSegmentNames() {
+			if name == held {
+				idx.AcquireView(hash, name)
+			}
+			resp.Segments = append(resp.Segments, &ipcpb.DVRSegmentRef{SegmentName: name, Status: "uploaded"})
+		}
+		handleRestoreLocalSegmentIndexResponse(resp)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := dm.EvictUploadedSegments(hash, []string{held}, "reclaim"); n != 0 {
+		t.Fatal("reclaim removed the segment while a viewer was using it")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+	idx.ReleaseView(hash, held)
+	if n, size := dm.EvictUploadedSegments(hash, []string{held}, "reclaim"); n != 1 || size != 4 {
+		t.Fatalf("reclaim after release removed %d files, %d bytes", n, size)
 	}
 }

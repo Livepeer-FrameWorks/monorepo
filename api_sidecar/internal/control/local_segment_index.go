@@ -227,9 +227,8 @@ func (idx *LocalSegmentIndex) EvictionEligible(dvrHash, segmentName string, cach
 //
 // Layout assumed: {basePath}/dvr/{stream_internal_name}/{dvr_artifact_id}/segments/{segment_name}
 //
-// Called once at sidecar startup, after the control stream connects. Any
-// subsequent restart goes through the same path; concurrent calls are
-// safe (the index is keyed; later writes overwrite earlier).
+// Both reconnects and periodic passes refresh disk and ledger facts while
+// local readers can acquire and release segment leases.
 func (idx *LocalSegmentIndex) RestoreFromDisk(ctx context.Context, basePath string) error {
 	if idx == nil {
 		return errors.New("local segment index not initialized")
@@ -331,7 +330,16 @@ func (idx *LocalSegmentIndex) flushRestoreBatch(
 		}
 		// Names not in the ledger response (orphans on disk) get inserted
 		// with empty LedgerStatus so the eviction sweep can reclaim them.
-		idx.entries[localSegmentKey{dvrHash, name}] = ref
+		key := localSegmentKey{dvrHash, name}
+		// The ledger knows upload state. A running sidecar owns the live playback
+		// and eviction guards, including changes made while the RPC was in flight.
+		if current := idx.entries[key]; current != nil {
+			ref.ActiveViews = current.ActiveViews
+			ref.InRollingWindow = current.InRollingWindow
+			ref.PinnedUntil = current.PinnedUntil
+			ref.LastAccessed = current.LastAccessed
+		}
+		idx.entries[key] = ref
 	}
 	return nil
 }
