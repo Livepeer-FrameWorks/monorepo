@@ -74,8 +74,9 @@ declare -A EDGE_URL
 for cell in a b; do EDGE_URL[$cell]=$(location_at "${BASE[$cell]}" "${PB[$cell]}"); done
 
 log "stop ${CENTRAL[*]}"
-stack_ctl stop "${CENTRAL[@]}" || finish
-STOPPED=1 OUTAGE_AT=$(date +%s)
+STOPPED=1
+stack_ctl_or_finish stop "${CENTRAL[@]}"
+OUTAGE_AT=$(date +%s)
 for svc in "${CENTRAL[@]}"; do eventually 30 "$svc is stopped" stopped "$svc"; done
 
 advanced() { [ -n "$1" ] && [ -n "$2" ] && [ "$2" -gt "$1" ]; }
@@ -146,7 +147,7 @@ log "five minutes into the outage"
 viewers_everywhere
 
 log "restore ${CENTRAL[*]}"
-stack_ctl start "${CENTRAL[@]}" || finish
+stack_ctl_or_finish start "${CENTRAL[@]}"
 STOPPED=0
 for svc in "${CENTRAL[@]}"; do eventually 60 "$svc is running again" running "$svc"; done
 eventually 90 "GraphQL serves streams again (Commodore)" streams_listed

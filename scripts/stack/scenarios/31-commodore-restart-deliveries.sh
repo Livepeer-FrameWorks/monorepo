@@ -37,8 +37,8 @@ deliveries() {
 in_flight() { [ "$(deliveries "'delivering'")" -ge 1 ]; }
 settled() { [ "$(deliveries "'pending','delivering'")" -eq 0 ]; }
 
-stack_ctl pause "${CELL_A_FOGHORNS[@]}" || finish
 PAUSED=1
+stack_ctl_or_finish pause "${CELL_A_FOGHORNS[@]}"
 S=$(create_stream "stack-commodore-restart-$(date +%s)" false)
 SID=$(echo "$S" | jq -r '.id // empty')
 UUID=$(echo "$S" | jq -r '.streamId // empty')
@@ -49,10 +49,10 @@ AUTHORITY="live_stream:$UUID"
 
 eventually 30 "the stream's authority delivery to cell A is in flight" in_flight || finish
 CLAIMED=$(date +%s)
-stack_ctl kill commodore commodore-2 || finish
-stack_ctl unpause "${CELL_A_FOGHORNS[@]}" || finish
+stack_ctl_or_finish kill commodore commodore-2
+stack_ctl_or_finish unpause "${CELL_A_FOGHORNS[@]}"
 PAUSED=0
-stack_ctl start commodore commodore-2 || finish
+stack_ctl_or_finish start commodore commodore-2
 eventually 90 "Commodore serves again" streams_listed || finish
 
 # The lease is about one attempt (under a minute) from the claim; the restart

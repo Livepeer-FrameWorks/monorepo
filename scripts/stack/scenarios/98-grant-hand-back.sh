@@ -56,8 +56,8 @@ eventually 30 "the publishing edge holds the stream's grant" grant_held || finis
 
 log "1. stop ${COMMODORES[*]} and look for a viewer admitted after a use-grant answer"
 STOP_TS=$(utc_now)
-stack_ctl stop "${COMMODORES[@]}" || finish
 STOPPED=1
+stack_ctl_or_finish stop "${COMMODORES[@]}"
 SESSION='' SESSION_URL=''
 use_grant_session_since() {
   log_json "$1" 'select(.msg == "USER_NEW admitted on the playback grant" and .grant_basis == "use_grant") | .session_id' "$STACK_EDGE_A_SERVICE" | tail -1
@@ -91,7 +91,7 @@ not_handed_back_since() { ! handed_back_since "$1"; }
 check "the session is not handed back while Commodore is stopped" not_handed_back_since "$HELD_TS"
 
 log "3. start ${COMMODORES[*]}; Foghorn decides the stream again"
-stack_ctl start "${COMMODORES[@]}" || { fail "start ${COMMODORES[*]}"; finish; }
+stack_ctl_or_finish start "${COMMODORES[@]}"
 STOPPED=0
 DECIDED_TS=$(utc_now)
 decided_by_foghorn() {

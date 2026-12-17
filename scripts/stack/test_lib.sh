@@ -36,7 +36,7 @@ livepeer_wire_query() (
   local LIVEPEER_QUERY=''
   sed -n '/^OPERATIONS=/,/^livepeer_public()/ { /^livepeer_public()/!p; }' \
     "$here/scenarios/35-network-observations.sh" >"$work/livepeer-query.sh"
-  # shellcheck disable=SC1090
+  # shellcheck source=/dev/null
   . "$work/livepeer-query.sh" || return 1
   [[ $LIVEPEER_QUERY == *'query GetLivepeerNetwork('* &&
      $LIVEPEER_QUERY == *'...LivepeerNetworkFields'* &&
@@ -45,6 +45,50 @@ livepeer_wire_query() (
      $LIVEPEER_QUERY != *'@mask_disable'* ]]
 )
 expect 'Livepeer wire query includes nested fragments without Houdini masking directives' livepeer_wire_query
+
+# The extracted scenario and EXIT trap use these variables and stubs.
+# shellcheck disable=SC2034,SC2329
+restore_after_fault() (
+  local scenario=$1 action=$2 flag=$3 status
+  local COMMODORES=(commodore commodore-2) FOGHORN_A_SERVICES=(foghorn foghorn-2) GATEWAY=gateway
+  local PAUSED=0 STOPPED=0 GATEWAY_STOPPED='' PUB='' SID='' FAIL=0 BLOCKED=0
+  printf -v "$flag" 1
+  sed -n -e '/^cleanup() {/,/^}/p' -e '/^trap .* EXIT$/p' \
+    -e "/^stack_ctl[^ ]* $action /{p;n;p;}" "$scenario" >"$work/restore.sh"
+  : >"$work/restore.calls"
+  stack_ctl() { echo "$*" >>"$work/restore.calls"; return 1; }
+  delete_stream() { :; }
+  # shellcheck source=/dev/null
+  ( . "$work/restore.sh"; finish ) >"$work/restore.result" 2>&1
+  status=$?
+  [[ $status == 1 && $(grep -c "^$action " "$work/restore.calls") == 2 ]] &&
+    grep -q 'FAIL=1' "$work/restore.result"
+)
+expect 'failed Commodore start stays failed and cleanup retries it' restore_after_fault "$here/scenarios/97-grant-use-boundaries.sh" start STOPPED
+expect 'failed Foghorn unpause stays failed and cleanup retries it' restore_after_fault "$here/scenarios/97-grant-use-boundaries.sh" unpause PAUSED
+expect 'failed gateway start stays failed and cleanup retries it' restore_after_fault "$here/scenarios/83-vod-rendition-retention.sh" start GATEWAY_STOPPED
+
+control_result() (
+  local result=$1 status FAIL=0 BLOCKED=0
+  # shellcheck disable=SC2329
+  stack_ctl() {
+    case $result in
+      blocked) blocked 'no Docker socket'; return 1 ;;
+      failed) return 7 ;;
+      ok) return 0 ;;
+    esac
+  }
+  ( stack_ctl_or_finish stop commodore; echo continued ) >"$work/ctl.result"
+  status=$?
+  case $result in
+    blocked) [[ $status == 2 ]] && grep -q 'FAIL=0 BLOCKED=1' "$work/ctl.result" ;;
+    failed) [[ $status == 1 ]] && grep -q 'stop commodore exited with status 7' "$work/ctl.result" ;;
+    ok) [[ $status == 0 && $(<"$work/ctl.result") == continued ]] ;;
+  esac
+)
+expect 'a missing Docker socket blocks the scenario' control_result blocked
+expect 'failed fault injection fails the scenario' control_result failed
+expect 'successful fault injection lets the scenario continue' control_result ok
 
 srt_publishing_requires_output_support() (
   ffmpeg() { printf '%s\n' 'Input:' '  srt' 'Output:' '  rtmp' '  srtp'; }

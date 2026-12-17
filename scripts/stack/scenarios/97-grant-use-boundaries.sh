@@ -54,20 +54,20 @@ admitted_on_grant_since() {
 
 log "A. pause ${FOGHORN_A_SERVICES[*]}"
 PAUSE_TS=$(utc_now)
-stack_ctl pause "${FOGHORN_A_SERVICES[@]}" || finish
 PAUSED=1
+stack_ctl_or_finish pause "${FOGHORN_A_SERVICES[@]}"
 code=$(edge_status)
 check "a new viewer asked of a paused Foghorn is answered 503 (got $code)" [ "$code" = 503 ]
 nothing_admitted_on_grant_since() { ! admitted_on_grant_since "$1"; }
 check "the edge admitted nothing on the grant while Foghorn held the request" nothing_admitted_on_grant_since "$PAUSE_TS"
-stack_ctl unpause "${FOGHORN_A_SERVICES[@]}" || fail "unpause ${FOGHORN_A_SERVICES[*]}"
+stack_ctl_or_finish unpause "${FOGHORN_A_SERVICES[@]}"
 PAUSED=0
 eventually 60 "viewers resolve again after the pause" media_at "$FOGHORN_A_URL" "$PB"
 
 log "B. stop ${COMMODORES[*]}"
 STOP_TS=$(utc_now)
-stack_ctl stop "${COMMODORES[@]}" || finish
 STOPPED=1
+stack_ctl_or_finish stop "${COMMODORES[@]}"
 admitted() { [ "$(edge_status)" = 200 ]; }
 eventually 30 "a new viewer is admitted on the edge while Commodore is stopped" admitted
 code=$(edge_status)
@@ -77,6 +77,6 @@ if admitted_on_grant_since "$STOP_TS"; then
 else
   echo "    admitted by Foghorn on the cell's signed authority"
 fi
-stack_ctl start "${COMMODORES[@]}" || fail "start ${COMMODORES[*]}"
+stack_ctl_or_finish start "${COMMODORES[@]}"
 STOPPED=0
 finish

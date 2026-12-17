@@ -177,6 +177,14 @@ stack_ctl() {
   fi
   docker compose -p "$COMPOSE_PROJECT_NAME" "$@" >/dev/null 2>&1
 }
+# Leave the cleanup trap armed if Compose only restored part of a group.
+stack_ctl_or_finish() {
+  local before=$BLOCKED status
+  stack_ctl "$@" && return 0
+  status=$?
+  if [ "$BLOCKED" = "$before" ]; then fail "$* exited with status $status"; fi
+  finish
+}
 stack_exec() { # stack_exec <service> <command...>
   command -v docker >/dev/null 2>&1 && [ -S /var/run/docker.sock ] && [ -n "${COMPOSE_PROJECT_NAME:-}" ] || {
     blocked "exec in $1 needs docker access in stack-runner"

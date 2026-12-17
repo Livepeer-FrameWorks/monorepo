@@ -169,14 +169,14 @@ run_case() { # run_case <path> <case entry>
 for entry in "${cases[@]}"; do run_case livepeer "$entry"; done
 
 # The local AV path applies the same rule when no gateway exists.
-stack_ctl stop "$GATEWAY" || { fail 'stop gateway'; finish; }
 GATEWAY_STOPPED=1
+stack_ctl_or_finish stop "$GATEWAY"
 # Positive discovery is cached for 60 seconds; health and cache must both drain.
 DISCOVERY_DRAIN_AT=$(($(date +%s) + 65))
 eventually 180 'gateway undiscoverable before local uploads' gateway_absent || finish
 run_case local "${cases[0]}"
 run_case local "${cases[1]}"
-stack_ctl start "$GATEWAY" || fail 'restart gateway'
+stack_ctl_or_finish start "$GATEWAY"
 GATEWAY_STOPPED=''
 eventually 120 'gateway healthy again' gateway_present
 finish
