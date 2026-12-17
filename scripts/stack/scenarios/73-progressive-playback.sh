@@ -460,7 +460,7 @@ mist_sources_ready() {
   local url=$1 file=$2 deadline=$(($(date +%s) + 30))
   while curl -sS -f -m 10 -A 'FrameWorks stack' -o "$file" "$url"; do
     jq -e '.source | length > 0' "$file" >/dev/null 2>&1 && return 0
-    jq -e '.error == "Stream is waiting for data" or .error == "Stream is initializing"' "$file" >/dev/null 2>&1 || return 1
+    jq -e '.error == "Stream is booting" or .error == "Stream is initializing" or .error == "Stream is waiting for data"' "$file" >/dev/null 2>&1 || return 1
     [ "$(date +%s)" -lt "$deadline" ] || return 1
     sleep 1
   done

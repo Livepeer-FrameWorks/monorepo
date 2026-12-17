@@ -163,6 +163,29 @@ mist_unlisted_artifact() (
 )
 expect 'only the legacy Mist fixture omits the package file list' mist_unlisted_artifact
 
+mist_startup_sources() (
+  local file="$work/mist-sources.json" state calls
+  eval "$(sed -n '/^mist_sources_ready() {$/,/^}$/p' "$here/scenarios/73-progressive-playback.sh")"
+  sleep() { :; }
+  curl() {
+    calls=$((calls + 1))
+    if [ "$calls" -eq 1 ]; then
+      printf '{"error":"%s","redirected":["clip","vod+asset"]}\n' "$state" >"$file"
+    else
+      printf '{"source":[{"type":"html5/video/mp4"}]}\n' >"$file"
+    fi
+  }
+  for state in 'Stream is booting' 'Stream is initializing' 'Stream is waiting for data'; do
+    calls=0
+    mist_sources_ready fixture "$file" && [ "$calls" -eq 2 ] || return 1
+  done
+  for state in 'Stream is offline' 'Stream is shutting down' 'Access denied'; do
+    calls=0
+    if mist_sources_ready fixture "$file" || [ "$calls" -ne 1 ]; then return 1; fi
+  done
+)
+expect 'Mist source discovery retries startup states but fails terminal errors immediately' mist_startup_sources
+
 obsolete_edge_probe_reports_only_existing_files() (
   local obsolete output
   eval "$(sed -n '/^present_obsolete() {$/,/^}$/p' "$here/scenarios/110-edge-host-baseline.sh")"
