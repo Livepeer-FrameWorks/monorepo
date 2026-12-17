@@ -135,3 +135,35 @@ func TestValidateRollbackDisabledNames_RejectsUnknown(t *testing.T) {
 		t.Fatal("a typo'd deploy name must be rejected")
 	}
 }
+
+func TestReleaseMetadataV0320RequiresEdgeDNSAndClockPolicyCLI(t *testing.T) {
+	previous := fwv.Version
+	t.Cleanup(func() { fwv.Version = previous })
+	for _, target := range []string{"v0.3.20-rc1", "v0.3.20"} {
+		t.Run(target, func(t *testing.T) {
+			cmd := newReleaseMetadataCmd()
+			var buf bytes.Buffer
+			cmd.SetOut(&buf)
+			cmd.SetArgs([]string{target})
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			var manifest gitops.Manifest
+			if err := yaml.Unmarshal(buf.Bytes(), &manifest); err != nil {
+				t.Fatal(err)
+			}
+			manifest.PlatformVersion = target
+			if manifest.MinCLIVersion != "v0.3.20-rc1" {
+				t.Fatalf("unexpected CLI floor %q", manifest.MinCLIVersion)
+			}
+			fwv.Version = "v0.3.19"
+			if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err == nil {
+				t.Fatal("accepted CLI without the updated embedded host roles")
+			}
+			fwv.Version = target
+			if err := validateFetchedReleaseCompatibility(io.Discard, &manifest, false); err != nil {
+				t.Fatalf("release rejects its own CLI: %v", err)
+			}
+		})
+	}
+}

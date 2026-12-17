@@ -853,6 +853,23 @@ to the entire tenant, including restreaming and pull sources. After the
 authority refresh, test the public page signed out and confirm that video
 plays. Owner preview can work while public viewers are still refused.
 
+## v0.3.20 edge storage and host policy
+
+Use the v0.3.20 CLI (minimum `v0.3.20-rc1`) for the updated chrony role and
+edge DNS inventory support. There are no new schema or data migrations in
+this release. Earlier release gates still apply when upgrading across versions.
+
+Keep local DVR storage intact during rollout. Helmsman checks stopped recordings
+on connection and every 30 minutes while connected. The segment scan can continue
+after the five-minute index restore budget. Large backlogs may take several
+passes. Use `frameworks cluster diagnose dvr <dvr-hash>` to check segment counts
+and chapter state before considering a repair. Missing files and mismatched
+playlist timing can prevent recovery.
+
+Public DNS changes are opt-in. Use
+[`edge dns`](/operators/cli-reference/#frameworks-edge-dns) to preview or apply
+the configured link policy independently of component rollout.
+
 ## Rollback behavior
 
 When a service fails its readiness check after an upgrade, `cluster upgrade` and `release apply`
