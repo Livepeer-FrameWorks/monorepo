@@ -29,6 +29,22 @@ expect() { # expect <description> <command...>
   if "$@"; then printf 'ok    %s\n' "$what"; else printf 'FAIL  %s\n' "$what"; failures=$((failures + 1)); fi
 }
 
+staging_cli_stays_fixed() (
+  local repo="$work/checkout"
+  mkdir -p "$repo/ansible" "$repo/bin" || return 1
+  cd "$repo" || return 1
+  printf '%s\n' '#!/bin/sh' 'test ! -e ansible/ansible.cfg && echo original' >bin/cli
+  chmod +x bin/cli
+  # shellcheck source=scripts/stack/staging-cli.sh
+  . "$here/staging-cli.sh" || return 1
+  pin_staging_cli "$repo/bin/cli" || return 1
+  trap 'release_staging_cli' EXIT
+  touch ansible/ansible.cfg
+  printf '%s\n' '#!/bin/sh' 'echo rebuilt' >bin/cli
+  [ "$(staging_doctor --context staging)" = original ] && [ "$PWD" -ef "$repo" ]
+)
+expect "staging doctor keeps the run's CLI and embedded roles across a rebuild" staging_cli_stays_fixed
+
 expect 'Mist API commands carry their login and report a refused one' python3 "$here/test_mist_api.py"
 expect 'compose runs internal gRPC and Foghorn federation on the internal CA' python3 "$here/test_compose_internal_tls.py"
 

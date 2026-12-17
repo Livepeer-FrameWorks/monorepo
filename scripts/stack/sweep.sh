@@ -38,8 +38,11 @@ if [ "${STACK_SWEEP_DOCTOR:-1}" = 0 ]; then
   :
 elif [ "$STACK_TARGET" = staging ]; then
   printf '\n-- sweep[doctor]\n'
-  if [ -x "${STACK_REPO:-}/bin/cli" ] && [ -f "${STACK_CLI_MANIFEST:-}" ] && [ -n "${STACK_CLI_CONTEXT:-}" ]; then
-    "$STACK_REPO/bin/cli" --context "$STACK_CLI_CONTEXT" cluster doctor --deep --manifest "$STACK_CLI_MANIFEST" \
+  # shellcheck source=scripts/stack/staging-cli.sh
+  . "$here/staging-cli.sh"
+  STACK_VERIFY_CLI=${STACK_VERIFY_CLI:-"${STACK_REPO:-}/bin/cli"}
+  if [ -x "$STACK_VERIFY_CLI" ] && [ -f "${STACK_CLI_MANIFEST:-}" ] && [ -n "${STACK_CLI_CONTEXT:-}" ]; then
+    staging_doctor --context "$STACK_CLI_CONTEXT" cluster doctor --deep --manifest "$STACK_CLI_MANIFEST" \
       --crashes-since "$since" \
       >"$STACK_STATE_DIR/sweep-doctor.log" 2>&1
     doctor_rc=$?

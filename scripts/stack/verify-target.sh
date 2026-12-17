@@ -51,8 +51,13 @@ done <<<"$selection"
 [ "${#scenarios[@]}" -gt 0 ] || { echo 'no scenarios selected' >&2; exit 1; }
 
 make build-bin-cli >"$STACK_STATE_DIR/build-cli.log" 2>&1 || { echo "CLI build failed: $STACK_STATE_DIR/build-cli.log" >&2; exit 1; }
+# shellcheck source=scripts/stack/staging-cli.sh
+. "$here/staging-cli.sh"
+pin_staging_cli "$repo/bin/cli" || { echo "Cannot pin staging CLI" >&2; exit 1; }
+readonly STACK_VERIFY_CLI
+trap 'release_staging_cli; purge_run_credentials "$STACK_STATE_DIR"' EXIT
 target="$STACK_STATE_DIR/target"
-if ! "$repo/bin/cli" --context "$STACK_CLI_CONTEXT" cluster stack-target --gitops-dir "$gitops" --cluster "$cluster" \
+if ! "$STACK_VERIFY_CLI" --context "$STACK_CLI_CONTEXT" cluster stack-target --gitops-dir "$gitops" --cluster "$cluster" \
   --out-dir "$target" >"$STACK_STATE_DIR/stack-target.log" 2>&1; then
   echo "BLOCKED: cluster stack-target failed: $STACK_STATE_DIR/stack-target.log" >&2
   exit 2
@@ -153,7 +158,7 @@ cleanup_run() {
   rm -f "$jar"
   purge_run_credentials "$STACK_STATE_DIR"
 }
-trap cleanup_run EXIT
+trap 'cleanup_run; release_staging_cli' EXIT
 
 # A run killed before its exit cleanup leaves its tokens, webhook endpoints and
 # objects behind; this run recovers them. A stack token of any of the run's
@@ -276,7 +281,7 @@ fi
 
 capture_deployment_evidence() {
   local point=$1 service_pid edge_pid resource_pid service_rc edge_rc resource_rc
-  local -a cli=("$repo/bin/cli" --context "$STACK_CLI_CONTEXT" --gitops-dir "$gitops" --cluster "$cluster")
+  local -a cli=("$STACK_VERIFY_CLI" --context "$STACK_CLI_CONTEXT" --gitops-dir "$gitops" --cluster "$cluster")
   local -a status_args=(cluster status --evidence)
   [ -z "${STACK_RELEASE_VERSION:-}" ] || status_args+=(--version "$STACK_RELEASE_VERSION")
   "${cli[@]}" "${status_args[@]}" \

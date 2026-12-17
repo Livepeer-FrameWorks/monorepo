@@ -148,7 +148,7 @@ psql_needs_only_ssh() ( # a runner without psql still runs pg scenarios on stagi
 expect "a runner without psql runs staging pg queries over ssh" psql_needs_only_ssh
 
 resource_evidence() (
-  local repo=$work gitops=$work/gitops cluster=staging STACK_CLI_CONTEXT=staging STACK_STATE_DIR=$work
+  local STACK_VERIFY_CLI=$work/bin/cli gitops=$work/gitops cluster=staging STACK_CLI_CONTEXT=staging STACK_STATE_DIR=$work
   cat >"$work/bin/cli" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
