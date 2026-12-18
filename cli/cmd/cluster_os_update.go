@@ -248,6 +248,9 @@ func runOSUpdateCheck(cmd *cobra.Command, rc *resolvedCluster, hostsCSV string, 
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "  %s %s -> %s\n", p.Name, dashIfEmpty(p.Installed), p.Candidate)
 		}
+		if result.CLibraryChange != "" {
+			fmt.Fprintf(cmd.OutOrStdout(), "  C library %s: libc-collated database indexes on this host keep the old order until rebuilt; after upgrading, REINDEX every database frameworks cluster doctor names under Postgres collation versions, then ALTER DATABASE ... REFRESH COLLATION VERSION\n", result.CLibraryChange)
+		}
 		if result.RequestError != "" {
 			fmt.Fprintln(cmd.OutOrStdout(), "  Package-only transaction: "+result.RequestError)
 		} else if result.RequestSummary != "" {
@@ -522,6 +525,7 @@ type osUpdateCheckResult struct {
 	RebootRequired     bool              `json:"reboot_required"`
 	RebootStatus       string            `json:"reboot_status"`
 	RebootRequiredPkgs []string          `json:"reboot_required_pkgs"`
+	CLibraryChange     string            `json:"c_library_change,omitempty"`
 	Pending            bool              `json:"pending"`
 }
 
@@ -622,11 +626,48 @@ func parseOSUpdateCheckOutput(stdout string, base osUpdateCheckResult) osUpdateC
 	if !complete && result.Error == "" {
 		result.Error = "package check did not produce a complete result"
 	}
+	result.CLibraryChange = osCLibraryChange(result.Packages)
 	result.Pending = len(result.Packages) > 0 ||
 		(result.Platform.PackageManager == "apt" && result.Error == "" && !strings.HasPrefix(result.UpgradeSummary, "0 upgraded")) ||
 		len(result.NeedrestartUnits) > 0 ||
 		result.RebootRequired
 	return result
+}
+
+// osCLibraryPackages are the packages that ship the GNU C library: Debian's libc6 and Arch's glibc.
+var osCLibraryPackages = map[string]bool{"libc6": true, "glibc": true}
+
+// osCLibraryChange reports a transaction that moves the GNU C library to another upstream version, as
+// "2.43 -> 2.44". PostgreSQL versions libc collations by that upstream version (gnu_get_libc_version), so package
+// releases within one upstream version do not count.
+func osCLibraryChange(packages []osPackageChange) string {
+	for _, p := range packages {
+		name, _, _ := strings.Cut(p.Name, ":")
+		if !osCLibraryPackages[name] || p.Installed == "" || p.Candidate == "(remove)" {
+			continue
+		}
+		installed, candidate := osUpstreamVersion(p.Installed), osUpstreamVersion(p.Candidate)
+		if installed != candidate {
+			return installed + " -> " + candidate
+		}
+	}
+	return ""
+}
+
+// osUpstreamVersion strips a package version's epoch, its distribution revision (Debian's after the last '-',
+// Arch's pkgrel) and the build suffix after '+' or '~': 2.39-0ubuntu8.9, 1:2.39-1 and 2.39+r5+g856c426a7534-1 all
+// give 2.39.
+func osUpstreamVersion(version string) string {
+	if _, rest, ok := strings.Cut(version, ":"); ok {
+		version = rest
+	}
+	if i := strings.LastIndex(version, "-"); i > 0 {
+		version = version[:i]
+	}
+	if i := strings.IndexAny(version, "+~"); i > 0 {
+		version = version[:i]
+	}
+	return version
 }
 
 func osUpdateCheckScript(opts osUpdateCheckOptions) string {

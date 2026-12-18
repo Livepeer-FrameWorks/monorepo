@@ -1,0 +1,31 @@
+---
+# Refuses an OS package upgrade that moves the GNU C library to another
+# upstream version. PostgreSQL records that version (gnu_get_libc_version) as
+# the version of every libc collation, and text indexes under such a collation
+# are ordered by that release's rules: after a change, lookups can miss rows and
+# unique indexes can admit duplicates until the indexes are rebuilt. Updates
+# within a distribution release keep the upstream version and pass.
+#
+# Inputs:
+#   os_update_simulated_lines: stdout lines of the apt-get --simulate run of the
+#     same upgrade
+- name: OS update | refuse a C library version change
+  ansible.builtin.assert:
+    that:
+      - os_update_libc_changes | length == 0
+    fail_msg: >-
+      The OS upgrade would move the C library to another upstream version
+      ({{ os_update_libc_changes | join('; ') }}). PostgreSQL and YugabyteDB
+      text indexes under libc collations are ordered by that version's rules.
+      Move it in a maintenance window as a distribution upgrade, then run
+      frameworks cluster doctor: its Postgres collation versions check names
+      each database to REINDEX and then ALTER DATABASE ... REFRESH COLLATION
+      VERSION.
+    quiet: true
+  vars:
+    os_update_libc_changes: >-
+      {{ os_update_simulated_lines
+         | select('match', '^Inst libc6(:\S+)? \[[^\]]+\] \(')
+         | map('regex_replace', '^Inst (\S+) \[(?:[0-9]+:)?([^\]]+?)(?:-[^\]-]*)?\] \((?:[0-9]+:)?([^\s)]+?)(?:-[^\s)-]*)?[\s)].*$', '\1 \2 -> \3')
+         | reject('match', '^\S+ (\S+) -> \1$')
+         | list }}

@@ -218,6 +218,14 @@ frameworks cluster doctor [flags]
   database-backed services can open more connections (enabled processes times
   their pool of 25) than the tservers accept together; warns when the tservers
   left after one fails cannot hold them
+- **Postgres collation versions:** Every database with a versioned default
+  collation (libc or ICU) on each tserver, the primary PostgreSQL server and
+  each named PostgreSQL instance, read over SSH on the server's host. Fails when
+  the collation library on the host reports another version than the one the
+  database recorded, because text indexes in that database may still be ordered
+  by the old version. The remediation names, per database, `REINDEX DATABASE`
+  followed by `ALTER DATABASE ... REFRESH COLLATION VERSION`. Databases with the
+  `C` collation carry no version and are not listed
 - **Edge inventory:** The edges the other edge checks leave out. Evicted and
   retired edges are not counted. An edge without a Quartermaster heartbeat for
   over seven days (or, if it never sent one, created over seven days ago) is
@@ -1173,7 +1181,10 @@ Inspect or apply pending OS updates across manifest hosts. Check mode is the
 default and exits with code `2` when updates, stale services, or a reboot are
 pending or a requested package-only transaction is blocked. Check mode reads
 cached package metadata on Debian-family and Arch hosts. Apply mode runs on
-Debian-family hosts and should run only during a maintenance window.
+Debian-family hosts and should run only during a maintenance window. Check
+mode calls out a transaction that moves the GNU C library (`libc6`, `glibc`) to
+another upstream version, and apply mode refuses such an upgrade: PostgreSQL
+versions libc collations by that upstream version.
 
 **Usage:**
 

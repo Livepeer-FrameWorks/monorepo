@@ -328,6 +328,18 @@ host-wide, so co-located services on a Redis host run with it too.
   `os_update_pinned_packages`, which also covers a host provisioned before
   the holds existed. The fix is `cluster release apply` (or `cluster
 provision` for that service), never an OS update.
+- **The C library's upstream version never moves in `cluster os update`.**
+  PostgreSQL records `gnu_get_libc_version()` as the version of every libc
+  collation, and text indexes under one are ordered by that glibc's rules; after
+  a change, lookups can miss rows and unique indexes can admit duplicates until
+  the indexes are rebuilt. The playbook refuses an upgrade whose simulation
+  moves `libc6` to another upstream version (point releases such as
+  `2.39-0ubuntu8.8 -> 2.39-0ubuntu8.9` pass), and check mode calls out such a
+  transaction on Debian and Arch hosts alike. Arch hosts are not upgraded by
+  apply mode, so a manual `pacman -Syu` there moves glibc with no guard;
+  `cluster doctor` (Postgres collation versions) names each database whose
+  recorded collation version no longer matches the host, with its `REINDEX
+DATABASE` and `ALTER DATABASE ... REFRESH COLLATION VERSION` statements.
 - **`needrestart` controls needrestart, not maintainer scripts.** Some
   packages restart their own services in `postinst`. We accept that
   limit; the primary defense is "no background upgrades", and
