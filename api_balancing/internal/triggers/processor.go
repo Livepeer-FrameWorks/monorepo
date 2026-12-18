@@ -3164,14 +3164,13 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 				}
 			}
 			placementErr = playbackPlacementError(playRewrite.GetOutputType(), placementErr)
-			// A starting source is answered as unavailable, which players retry.
-			// A request the playback policy refuses is denied instead, so a
-			// refused viewer is never told to retry nor learns the source state.
-			if errors.Is(placementErr, control.ErrLiveSourceStarting) {
-				if kind := playRewriteStartingPolicyRequest(playRewrite); kind != "" {
-					if refusal := p.playRewritePolicyError(requestCtx, trigger, playRewrite, target.InternalName, streamInfo, kind); isPlaybackRefusal(refusal) {
-						return "", true, refusal
-					}
+			// Whatever placement answered (a starting source, exhausted capacity,
+			// moved evidence, a placement denial), a request the playback policy
+			// refuses is denied by the policy, so a refused viewer is never told
+			// to retry nor learns the source or placement state.
+			if kind := playRewriteStartingPolicyRequest(playRewrite); kind != "" {
+				if refusal := p.playRewritePolicyError(requestCtx, trigger, playRewrite, target.InternalName, streamInfo, kind); isPlaybackRefusal(refusal) {
+					return "", true, refusal
 				}
 			}
 			return "", isPlaybackRefusal(placementErr), placementErr
