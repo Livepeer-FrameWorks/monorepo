@@ -81,7 +81,6 @@ func TestNodeTuningChronyNeedsAgreeingIndependentSources(t *testing.T) {
 		"maxdistance 0.1",
 		"maxclockerror 50",
 		"authselectmode ignore",
-		"makestep 0.1 3",
 		"leapsecmode slew",
 		"rtcsync",
 		"driftfile /var/lib/chrony/chrony.drift",
@@ -97,6 +96,28 @@ func TestNodeTuningChronyNeedsAgreeingIndependentSources(t *testing.T) {
 		if outside.MatchString(d) {
 			t.Errorf("chrony.conf loads sources from outside the managed file: %q", d)
 		}
+	}
+}
+
+// On 2026-12-18 a host-side pause left yuga-eu-2's clock 2.885 s behind true
+// time. chrony needed 90 s of post-jump samples to select a source again,
+// then, with `makestep 0.1 3` spent at boot, slewed for another 23 s, and
+// yb-tserver aborted 12 times on "Too big clock skew". Stepping on every
+// update past 100 ms removes the slew: a forward step cannot abort a tserver,
+// and a backward step past 500 ms happens only on a clock that already runs
+// that far ahead, where every peer that receives its hybrid time aborts
+// until the clock is back. In the clknetsim reproduction of the incident the
+// clock stays out of the 500 ms bound for 83 s on average instead of 106 s,
+// and for 94 s instead of 208 s after a 10 s jump.
+func TestNodeTuningChronyStepsOnEveryUpdate(t *testing.T) {
+	var makestep []string
+	for _, d := range chronyDirectives(renderChronyConf(t, "Hetzner")) {
+		if strings.HasPrefix(d, "makestep ") {
+			makestep = append(makestep, d)
+		}
+	}
+	if !slices.Equal(makestep, []string{"makestep 0.1 -1"}) {
+		t.Fatalf("chrony.conf makestep directives = %q, want [\"makestep 0.1 -1\"]: a clock that jumps on a running host must be stepped back to true time, not slewed at 83 ms/s", makestep)
 	}
 }
 

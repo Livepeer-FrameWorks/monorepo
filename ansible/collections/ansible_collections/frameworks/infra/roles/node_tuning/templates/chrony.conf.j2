@@ -32,10 +32,12 @@ maxclockerror 50
 # leave the clock without updates while the plain sources still agree.
 authselectmode ignore
 
-# Step only in the first three updates after chronyd starts (at boot, before
-# YugabyteDB runs); afterwards chronyd slews at up to 83ms/s. A backward step
-# beyond 500ms on a running node is exactly what aborts a tserver.
-makestep 0.1 3
+# Step whenever the clock is over 100ms off, also on a running host: a VM
+# pause can leave the clock seconds behind, and slewing that back at 83ms/s
+# keeps the tserver aborting for as long. A forward step cannot abort a
+# tserver; a backward step past 500ms happens only on a clock already that
+# far ahead, whose peers abort on its hybrid time until it is corrected.
+makestep 0.1 -1
 # Slew through a leap second the sources announce instead of letting the
 # kernel step back 1s.
 leapsecmode slew

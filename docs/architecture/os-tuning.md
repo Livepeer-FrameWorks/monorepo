@@ -232,14 +232,55 @@ where YugabyteDB is silent, chrony's documentation decides:
 | `minsources 3`                             | The clock moves only while three sources agree; one falseticker cannot steer it. With fewer, chrony holds the clock on its drift estimate. YugabyteDB asks for at least 2, more with more sources. |
 | `maxdistance 0.1`, `maxclockerror 50`      | YugabyteDB's values: reject a source whose root distance could hide an error near the skew bound.                                                                                                  |
 | `authselectmode ignore`                    | NTS and plain sources count alike. Under the default `mix`, losing every NTS-KE connection would stop all clock updates while the plain sources still agree.                                       |
-| `makestep 0.1 3`                           | Step only in the first three updates after chronyd starts (boot, before YugabyteDB); afterwards slew at up to 83 ms/s. A backward step past 500 ms on a running node is what aborts a tserver.     |
+| `makestep 0.1 -1`                          | Step whenever the clock is more than 100 ms off, on a running host too, instead of slewing at up to 83 ms/s. See "Clock jumps on a running host" below.                                            |
 | `leapsecmode slew`                         | Slew through a leap second; the kernel's default would step the clock back 1 s on every node.                                                                                                      |
 | `rtcsync`                                  | The kernel copies system time to the RTC, so a reboot starts close to true time.                                                                                                                   |
 | no `sourcedir`/`confdir`/`include`         | Distro pools, DHCP-announced servers (`/run/chrony-dhcp`) and `sources.d` files never join the selection outside these rules.                                                                      |
 
-Restarting chrony re-arms `makestep` for three updates, so a config change
-steps a running host only when its clock is already more than 100 ms off. The
-role's verify tasks assert that the file is the managed one and that
+### Clock jumps on a running host
+
+A cloud VM's clock can jump without chronyd noticing. On yuga-eu-2, a Hetzner
+Cloud vServer with the `kvm-clock` clocksource, a host-side pause at
+2026-12-18 07:48 left the guest clock 2.885 s behind true time; the
+frequency moved from -4.9 to +5.7 ppm across the pause. chronyd's own jump
+detection (`sched.c`) compares the realtime clock with its select timeout and
+sees nothing when both stood still. chrony keeps at least `minsamples` (6)
+samples per source in its regression (`regress.c`, `RGR_FindBestRegression`),
+so until six post-jump samples had arrived (6 × 16 s) every source's estimate
+mixed old and new offsets, sources disagreed with each other, all were
+marked falsetickers ("Can't synchronise: no majority"), and the first source
+was selected 90 s after the jump. With `makestep 0.1 3` used up at boot,
+chronyd then slewed at up to 83 ms/s, and the clock trailed its peers by
+more than 500 ms for another 23 s.
+The tserver aborted 12 times while its clock trailed its peers' hybrid time.
+
+`makestep 0.1 -1` steps at that selection instead. A forward step never
+aborts a tserver. `HybridClock::NowWithError` aborts when the physical clock
+reads more than `max_clock_skew_usec` below the highest hybrid time the node
+issued or received, so a backward step past 500 ms aborts the stepped node,
+but only a clock that already runs 500 ms ahead gets one, and every peer
+receiving that clock's hybrid time aborts until it is corrected; stepping
+ends that sooner than slewing does. A backward step under 500 ms is absorbed
+by the hybrid clock's logical component. In the clknetsim simulation of the
+incident (seven 16 s sources, three 256 s pool sources, `minsources 3`, 40
+seeds per case), the clock stays outside 500 ms for these durations:
+
+| Jump     | `makestep 0.1 3` (mean / max) | `makestep 0.1 -1` (mean / max) |
+| -------- | ----------------------------- | ------------------------------ |
+| −2.885 s | 106 s / 125 s                 | 83 s / 97 s                    |
+| +2.885 s | 77 s / 120 s                  | 66 s / 91 s                    |
+| ±1 s     | 26 s / 91 s                   | 22 s / 85 s                    |
+| −10 s    | 208 s / 218 s                 | 94 s / 104 s                   |
+| +10 s    | 169 s / 198 s                 | 55 s / 84 s                    |
+
+No chrony setting removes the first part. Lowering `minsamples` to 4 made
+a 0.8 s jump take twice as long to correct, and `maxsamples` of 8 or less
+doubles to quadruples the steady-state error. YugabyteDB's only alternative,
+`fail_on_out_of_range_clock_skew=false`, keeps the node serving reads at a
+time up to the jump in the past, and stays off.
+
+A restarted chronyd steps a running host only when its clock is already more
+than 100 ms off. The role's verify tasks assert that the file is the managed one and that
 `chronyc -N sources` lists the NTS servers, which proves chronyd runs it.
 
 Detection: `frameworks cluster doctor` has a **Clock Sync** section with one

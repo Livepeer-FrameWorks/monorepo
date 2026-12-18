@@ -82,9 +82,8 @@
   when: not (ansible_check_mode and node_tuning_chrony_package is changed)
 
 # Restarted here rather than from a handler so the verify tasks that follow in
-# this play read the daemon running the new file. A restart re-arms makestep
-# for three updates: a running node is stepped only when its clock is already
-# off by over 100ms.
+# this play read the daemon running the new file. The restarted chronyd steps
+# a running node only when its clock is already off by over 100ms.
 - name: Node_tuning | restart chrony on a changed configuration
   ansible.builtin.service:
     name: "{{ node_tuning_timesync.service }}"
