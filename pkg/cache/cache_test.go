@@ -156,6 +156,35 @@ func TestCacheEviction(t *testing.T) {
 	}
 }
 
+// A cache whose keys never repeat (an absolute time range in the key) must not
+// keep MaxEntries dead values alive: an entry past its stale window can never
+// be served again, so the next write releases it.
+func TestCacheWritesDropHardExpiredEntries(t *testing.T) {
+	c := New(Options{TTL: time.Millisecond, StaleWhileRevalidate: time.Millisecond, MaxEntries: 1000}, MetricsHooks{})
+	c.sweepEvery = 0
+	for i := range 100 {
+		c.SetDefault(fmt.Sprintf("range-%d", i), make([]byte, 1024))
+	}
+	time.Sleep(5 * time.Millisecond)
+	c.SetDefault("next", "value")
+
+	if got := len(c.Snapshot()); got != 1 {
+		t.Fatalf("cache holds %d entries after a write, want only the live one", got)
+	}
+	if len(c.order) != 1 || c.order[0] != "next" {
+		t.Fatalf("eviction order = %v, want [next]", c.order)
+	}
+
+	retaining := New(Options{TTL: time.Millisecond, MaxEntries: 1000, RetainHardExpired: true}, MetricsHooks{})
+	retaining.sweepEvery = 0
+	retaining.SetDefault("denied", "denied")
+	time.Sleep(5 * time.Millisecond)
+	retaining.SetDefault("next", "value")
+	if value, ok := retaining.PeekHardExpired("denied"); !ok || value != "denied" {
+		t.Fatalf("PeekHardExpired(denied) = (%v, %t), want the retained expired value", value, ok)
+	}
+}
+
 func TestCacheDeleteFencesInFlightLoad(t *testing.T) {
 	c := New(Options{TTL: time.Minute, MaxEntries: 2}, MetricsHooks{})
 	started := make(chan struct{})
@@ -278,6 +307,7 @@ func TestCacheValueLifetimeAppliesToLoadsAndSetDefault(t *testing.T) {
 		TTL:                  time.Hour,
 		StaleWhileRevalidate: time.Hour,
 		MaxEntries:           2,
+		RetainHardExpired:    true,
 		ValueLifetime: func(_ string, value interface{}) (time.Duration, time.Duration) {
 			if value == "denied" {
 				return time.Millisecond, 0

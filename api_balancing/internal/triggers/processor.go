@@ -418,6 +418,8 @@ func NewProcessor(logger logging.Logger, commodoreClient *commodore.GRPCClient, 
 		StaleWhileRevalidate: billingCacheSWR(),
 		NegativeTTL:          0,
 		MaxEntries:           10000,
+		// An expired denial still decides admission through PeekHardExpired.
+		RetainHardExpired: true,
 		ValueLifetime: func(_ string, value interface{}) (time.Duration, time.Duration) {
 			status, ok := value.(*BillingStatus)
 			if ok && status != nil && status.State == BillingStatusDenied {

@@ -28,7 +28,16 @@ type Options struct {
 	// that failure uncached so the next Get loads again. It is for errors that
 	// say nothing about the key, such as a timed-out or unreachable backend.
 	SkipNegative func(key string, err error) bool
+	// RetainHardExpired keeps entries past their stale window until MaxEntries
+	// evicts them, for callers that read them through PeekHardExpired. Without
+	// it, writes drop those entries: Get can never serve them again, and a cache
+	// whose keys rarely repeat would otherwise hold MaxEntries dead values.
+	RetainHardExpired bool
 }
+
+// hardExpiredSweepInterval bounds how often a write scans for entries past
+// their stale window, so a burst of writes costs one scan per interval.
+const hardExpiredSweepInterval = time.Second
 
 type MetricsHooks struct {
 	OnHit   func(labels map[string]string)
@@ -60,6 +69,8 @@ type Cache struct {
 	opts        Options
 	metrics     MetricsHooks
 	sf          singleflight.Group
+	sweepEvery  time.Duration
+	lastSweep   time.Time
 }
 
 // SnapshotEntry represents a point-in-time cache entry for debugging.
@@ -80,6 +91,7 @@ func New(opts Options, hooks MetricsHooks) *Cache {
 		order:       make([]string, 0, 128),
 		opts:        opts,
 		metrics:     hooks,
+		sweepEvery:  hardExpiredSweepInterval,
 	}
 }
 
@@ -311,7 +323,25 @@ func (c *Cache) removeFromOrder(key string) {
 	}
 }
 
+func (c *Cache) dropHardExpired(now time.Time) {
+	if c.opts.RetainHardExpired || now.Sub(c.lastSweep) < c.sweepEvery {
+		return
+	}
+	c.lastSweep = now
+	kept := c.order[:0]
+	for _, key := range c.order {
+		if e, ok := c.items[key]; ok && !now.Before(e.staleAt) {
+			delete(c.items, key)
+			continue
+		}
+		kept = append(kept, key)
+	}
+	clear(c.order[len(kept):])
+	c.order = kept
+}
+
 func (c *Cache) evictIfNeeded() {
+	c.dropHardExpired(time.Now())
 	if c.opts.MaxEntries <= 0 || len(c.items) <= c.opts.MaxEntries {
 		return
 	}
