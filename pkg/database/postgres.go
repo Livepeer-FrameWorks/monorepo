@@ -32,7 +32,9 @@ type Config struct {
 	URL string
 	// ServiceName selects the binary's executable schema capability contract.
 	// Empty is supported for generic tooling and tests that do not own a schema.
-	ServiceName     string
+	ServiceName string
+	// Pool names the pool in the connection-hold metrics; empty is PoolPrimary.
+	Pool            string
 	MaxOpenConns    int
 	MaxIdleConns    int
 	ConnMaxLifetime time.Duration
@@ -100,6 +102,14 @@ const (
 	inventoryPoolConns  = 3
 )
 
+// Pool names, matching the pool label of the services' connection-pool stats.
+const (
+	PoolPrimary    = "primary"
+	PoolForeground = "foreground"
+	PoolBackground = "background"
+	PoolInventory  = "inventory"
+)
+
 // BulkheadConfigs splits DefaultConfig's connection budget into three pools:
 // foreground for request paths, background for periodic jobs, outbox drains
 // and recovery loops, and inventory for node inventory persistence, whose
@@ -118,6 +128,9 @@ func BulkheadConfigs() (foreground, background, inventory Config) {
 	background.MaxIdleConns = backgroundPoolConns
 	inventory.MaxOpenConns = inventoryPoolConns
 	inventory.MaxIdleConns = inventoryPoolConns
+	foreground.Pool = PoolForeground
+	background.Pool = PoolBackground
+	inventory.Pool = PoolInventory
 	return foreground, background, inventory
 }
 
@@ -175,8 +188,12 @@ func lifetimeOptions(maxLifetime time.Duration) []stdlib.OptionOpenDB {
 // three attempts. In a burst where many requests run out of time, a waiting caller could receive three closed
 // connections in a row and fail with driver.ErrBadConn while its own deadline was far off. driver.Validator lets the
 // pool discard a closed connection when it is returned, before anyone else receives it.
+//
+// The same hooks time each hold for ConnectionHolds: database/sql opens a connection, or resets a reused one, on the
+// goroutine that takes it, and validates or closes it when that goroutine is done.
 type validatingConnector struct {
 	driver.Connector
+	holds *connectionHolds
 }
 
 func (c validatingConnector) Connect(ctx context.Context) (driver.Conn, error) {
@@ -185,7 +202,9 @@ func (c validatingConnector) Connect(ctx context.Context) (driver.Conn, error) {
 		return nil, err
 	}
 	if pgxConn, ok := conn.(*stdlib.Conn); ok {
-		return validatingConn{pgxConn}, nil
+		validating := &validatingConn{Conn: pgxConn, hold: connectionHold{holds: c.holds}}
+		validating.hold.begin()
+		return validating, nil
 	}
 	return conn, nil
 }
@@ -193,11 +212,28 @@ func (c validatingConnector) Connect(ctx context.Context) (driver.Conn, error) {
 // validatingConn is a pgx database/sql connection; embedding keeps every optional driver interface it implements.
 type validatingConn struct {
 	*stdlib.Conn
+	hold connectionHold
 }
 
-// IsValid implements driver.Validator.
-func (c validatingConn) IsValid() bool {
+// ResetSession implements driver.SessionResetter; database/sql calls it when it hands out a connection it used before.
+func (c *validatingConn) ResetSession(ctx context.Context) error {
+	if err := c.Conn.ResetSession(ctx); err != nil {
+		return err
+	}
+	c.hold.begin()
+	return nil
+}
+
+// IsValid implements driver.Validator; database/sql calls it when a connection comes back.
+func (c *validatingConn) IsValid() bool {
+	c.hold.end()
 	return !c.Conn.Conn().IsClosed()
+}
+
+// Close ends the hold of a connection the pool discards instead of validating.
+func (c *validatingConn) Close() error {
+	c.hold.end()
+	return c.Conn.Close()
 }
 
 // withPgxExecMode adds default_query_exec_mode=exec to a DSN unless already set.
@@ -317,7 +353,8 @@ func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
 	if cfg.ServiceName != "" {
 		pgxConfig.Tracer = postgresContractTracer{service: cfg.ServiceName}
 	}
-	db := sql.OpenDB(validatingConnector{stdlib.GetConnector(*pgxConfig, lifetimeOptions(cfg.ConnMaxLifetime)...)})
+	holds := newConnectionHolds(cfg.ServiceName, cfg.Pool)
+	db := sql.OpenDB(validatingConnector{Connector: stdlib.GetConnector(*pgxConfig, lifetimeOptions(cfg.ConnMaxLifetime)...), holds: holds})
 
 	// Apply pool settings before probing so the probe borrows a connection
 	// under the same limits the service will use.
@@ -350,6 +387,7 @@ func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
 			return nil, err
 		}
 	}
+	poolHolds.Store(db, holds)
 
 	logger.WithFields(logging.Fields{
 		"max_open_conns":     cfg.MaxOpenConns,

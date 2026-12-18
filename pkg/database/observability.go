@@ -22,7 +22,7 @@ var databaseFailures = prometheus.NewCounterVec(prometheus.CounterOpts{
 }, []string{"service", "engine", "failure"})
 
 func init() {
-	prometheus.MustRegister(databaseFailures)
+	prometheus.MustRegister(databaseFailures, newConnectionHoldCollector(registeredPools))
 }
 
 // ClassifyDatabaseError returns a bounded contract-failure label. Empty means

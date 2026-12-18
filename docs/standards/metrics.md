@@ -628,6 +628,21 @@ Standard names:
 | `<service>_db_wait_count_total`            | CounterFunc | `db.Stats().WaitCount`              |
 | `<service>_db_wait_duration_seconds_total` | CounterFunc | `db.Stats().WaitDuration.Seconds()` |
 
+The wait counters say that a pool ran short, not who held it. Every pool opened by `database.Connect` also
+exposes its connection holds, labelled `service`, `pool` (`database.Config.Pool`, the same names as above),
+`routine` (the function that started the goroutine, such as `jobs.(*ChapterSweeper).run`) and `caller` (the
+first function outside `database/sql`, the driver and `pkg/database` that took the connection, often the sqlc
+query):
+
+| Metric                                              | Type    | Meaning                                                   |
+| --------------------------------------------------- | ------- | --------------------------------------------------------- |
+| `frameworks_database_connection_holds_total`        | Counter | Connections handed out                                    |
+| `frameworks_database_connection_hold_seconds_total` | Counter | Time from hand-out to return, waits for the pool excluded |
+| `frameworks_database_connection_long_holds_total`   | Counter | Holds of at least one second                              |
+
+`topk(10, sum by (routine) (rate(frameworks_database_connection_hold_seconds_total{service="foghorn",pool="background"}[5m])))`
+names the work that keeps a pool busy.
+
 ### gRPC metrics interceptor placement
 
 Public node-bound source lookups expose

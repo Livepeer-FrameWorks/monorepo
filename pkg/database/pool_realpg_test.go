@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
 )
@@ -177,4 +179,73 @@ func TestPoolRetiresConnectionsAtTheirOwnLifetime_RealPG(t *testing.T) {
 	if retiredAfter < want-time.Second || retiredAfter >= maxLifetime-500*time.Millisecond {
 		t.Fatalf("connection retired after %s, want about %s, before ConnMaxLifetime %s", retiredAfter, want, maxLifetime)
 	}
+}
+
+// TestConnectionHoldsNameTheRoutineAndCaller_RealPG holds a pooled connection
+// in a transaction from a goroutine twice: once on a connection the pool opens
+// for it and once on that connection reused. Both holds are attributed to the
+// goroutine's function, past the retry helper in this package, with their
+// duration.
+func TestConnectionHoldsNameTheRoutineAndCaller_RealPG(t *testing.T) {
+	db := connectPoolRealPG(t, Config{URL: startPoolRealPG(t, "pool-holds"), MaxOpenConns: 1, MaxIdleConns: 1, ConnMaxLifetime: time.Hour})
+	// Connect's probes have returned the only connection to the pool; close it
+	// so the first hold opens a new one.
+	db.SetMaxIdleConns(0)
+	db.SetMaxIdleConns(1)
+
+	const sleep = 1200 * time.Millisecond
+	for range 2 {
+		done := make(chan error, 1)
+		go holdConnectionInTransaction(db, sleep, done)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	const site = "database.holdConnectionInTransaction"
+	var got *ConnectionHold
+	for _, hold := range ConnectionHolds(db) {
+		if hold.Routine == site && hold.Caller == site {
+			got = &hold
+		}
+	}
+	if got == nil {
+		t.Fatalf("no hold attributed to routine and caller %s; holds: %+v", site, ConnectionHolds(db))
+	}
+	if got.Holds != 2 || got.LongHolds != 2 {
+		t.Fatalf("holds = %d, long holds = %d, want 2 and 2", got.Holds, got.LongHolds)
+	}
+	if got.Seconds < 2*sleep.Seconds() || got.Seconds > 2*sleep.Seconds()+2 {
+		t.Fatalf("held for %.2f s, want about %.1f s", got.Seconds, 2*sleep.Seconds())
+	}
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exposed := false
+	for _, family := range families {
+		if family.GetName() != "frameworks_database_connection_holds_total" {
+			continue
+		}
+		for _, metric := range family.GetMetric() {
+			labels := map[string]string{}
+			for _, label := range metric.GetLabel() {
+				labels[label.GetName()] = label.GetValue()
+			}
+			if labels["routine"] == site && labels["caller"] == site && labels["pool"] == PoolPrimary {
+				exposed = metric.GetCounter().GetValue() >= 2
+			}
+		}
+	}
+	if !exposed {
+		t.Fatalf("frameworks_database_connection_holds_total does not expose the holds of %s", site)
+	}
+}
+
+func holdConnectionInTransaction(db *sql.DB, sleep time.Duration, done chan<- error) {
+	done <- WithRetryablePostgresTx(context.Background(), db, nil, func(tx *sql.Tx) error {
+		_, err := tx.Exec("SELECT pg_sleep($1)", sleep.Seconds())
+		return err
+	})
 }
