@@ -144,7 +144,7 @@ func fillGrafanaAccessFromManifest(cmd *cobra.Command, opts *grafana.SyncOptions
 		return errors.New("manifest defines no victoriametrics observability host; the metrics datasource cannot be derived")
 	}
 	vmPassword := env[credentials.VictoriaMetricsAuthPasswordKey]
-	if err := credentials.ValidateVictoriaMetricsAuth(vmPassword); err != nil {
+	if err = credentials.ValidateVictoriaMetricsAuth(vmPassword); err != nil {
 		return fmt.Errorf("the metrics datasource authenticates to VictoriaMetrics: %w", err)
 	}
 	opts.VictoriaMetricsUsername = credentials.VictoriaMetricsAuthUsername
