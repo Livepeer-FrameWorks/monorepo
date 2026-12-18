@@ -186,6 +186,10 @@ func TestSSHExecutorExec_PeerAuth(t *testing.T) {
 	if !strings.Contains(runner.lastCmd, "trap 'rm -f") {
 		t.Fatal("expected trap for cleanup")
 	}
+	// The upload is 0600 and owned by the SSH user, which psql running as postgres cannot open.
+	if strings.Contains(runner.lastCmd, "ON_ERROR_STOP=1 -f '/") || !strings.Contains(runner.lastCmd, "ON_ERROR_STOP=1 -f - < '/") {
+		t.Fatalf("peer psql must read the uploaded SQL from the SSH user's stdin, got: %s", runner.lastCmd)
+	}
 }
 
 func TestSSHExecutorExec_TCPAuth(t *testing.T) {

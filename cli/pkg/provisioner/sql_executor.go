@@ -239,8 +239,10 @@ func (s *SSHExecutor) buildCommand(conn ConnParams, remotePath, pgpassFile strin
 		binary = `"$yb_client"`
 	}
 
+	// The SQL file belongs to the SSH user with mode 0600, so psql running as another user cannot open it; the
+	// SSH user's shell opens it and hands it over on stdin.
 	if s.UsePeerAuth {
-		return fmt.Sprintf("%s; sudo -u %s %s -X -p %d -d %s -v ON_ERROR_STOP=1%s -f %s",
+		return fmt.Sprintf("%s; sudo -u %s %s -X -p %d -d %s -v ON_ERROR_STOP=1%s -f - < %s",
 			trap,
 			shellQuote(conn.User),
 			binary,
