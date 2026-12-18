@@ -79,13 +79,11 @@ def settled_findings(services, edges):
         findings.append("edges have not converged" + (": " + "; ".join(stuck) if stuck else ""))
     if release:
         for cluster in _clusters(edges):
-            expectation = cluster.get("expectation") or {}
-            target = expectation.get("target_release") or ""
+            # The CLI checks reported components against the target's pins
+            # when computing convergence. A release can carry an older build.
+            target = (cluster.get("expectation") or {}).get("target_release") or ""
             if target and _release_version(target) != release:
                 findings.append(f"edge cluster {_cluster_id(cluster)} targets {target}, platform release is {release}")
-            helmsman = (expectation.get("expected_component_versions") or {}).get("helmsman") or ""
-            if helmsman and helmsman != release:
-                findings.append(f"edge cluster {_cluster_id(cluster)} expects helmsman {helmsman}, platform release is {release}")
     return findings
 
 

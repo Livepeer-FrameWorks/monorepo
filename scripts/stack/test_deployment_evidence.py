@@ -32,17 +32,34 @@ class SettledTest(unittest.TestCase):
         self.assertIn("chandler-eu runs mixed versions (v0.3.20, v0.3.21-rc1)", text)
         self.assertIn("purser runs v0.3.20, release v0.3.21-rc1 declares v0.3.21-rc1", text)
         self.assertIn("edge cluster staging-media-eu targets stable:v0.3.20, platform release is v0.3.21-rc1", text)
-        self.assertIn("edge cluster staging-media-us expects helmsman v0.3.20, platform release is v0.3.21-rc1", text)
+        self.assertIn("edge cluster staging-media-us targets stable:v0.3.20, platform release is v0.3.21-rc1", text)
 
     def test_settled_deployment_passes(self):
         self.assertEqual(deployment_evidence.settled_findings(fixture("services-after"), fixture("edges-after")), [])
+
+    def test_stable_release_carries_helmsman_from_rc(self):
+        services, edges = fixture("services-after"), fixture("edges-after")
+        services["release_version"] = "v0.3.21"
+        for cluster in edges["clusters"]:
+            if cluster["expectation"]["target_release"]:
+                cluster["expectation"]["target_release"] = "stable:v0.3.21"
+        self.assertEqual(deployment_evidence.settled_findings(services, edges), [])
+
+        # The same binary also serves the RC, so convergence alone cannot
+        # distinguish an edge still targeting the previous release.
+        edges["clusters"][1]["expectation"]["target_release"] = "rc:v0.3.21-rc1"
+        self.assertEqual(deployment_evidence.settled_findings(services, edges), [
+            "edge cluster staging-media-eu targets rc:v0.3.21-rc1, platform release is v0.3.21",
+        ])
 
     def test_edges_on_another_release_are_refused_even_when_converged(self):
         edges = fixture("edges-before")
         self.assertTrue(edges["converged"])
         findings = deployment_evidence.settled_findings(fixture("services-after"), edges)
-        self.assertEqual(len(findings), 4, findings)
-        self.assertTrue(all(f.startswith("edge cluster staging-media-") for f in findings), findings)
+        self.assertCountEqual(findings, [
+            f"edge cluster staging-media-{region} targets stable:v0.3.20, platform release is v0.3.21-rc1"
+            for region in ("eu", "us")
+        ])
 
     def test_unconverged_edges_are_refused(self):
         edges = fixture("edges-after")
@@ -79,6 +96,17 @@ class SettledTest(unittest.TestCase):
 
 
 class ChangedTest(unittest.TestCase):
+    def test_changed_component_under_the_same_target_is_flagged(self):
+        before = fixture("edges-after")
+        after = copy.deepcopy(before)
+        cluster = after["clusters"][1]
+        cluster["expectation"]["expected_component_versions"]["helmsman"] = "v0.3.21"
+        cluster["nodes"][0]["reported_component_versions"]["helmsman"] = "v0.3.21"
+        self.assertCountEqual(deployment_evidence.change_findings(None, before, None, after), [
+            "edge cluster staging-media-eu expected helmsman: v0.3.21-rc1 -> v0.3.21",
+            "edge node fw-stg-edge-eu helmsman: v0.3.21-rc1 -> v0.3.21",
+        ])
+
     def test_rollout_during_the_run_is_flagged(self):
         findings = deployment_evidence.change_findings(
             fixture("services-before"), fixture("edges-before"), fixture("services-after"), fixture("edges-after"))

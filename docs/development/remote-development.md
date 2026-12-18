@@ -420,7 +420,9 @@ The run records `cluster status --evidence` and `cluster edges rollout status
 judges them. A run refuses to start (exit 2) while the deployment is still
 rolling out: a service runs mixed versions or another version than the release
 declares, the edges have not converged, or an edge cluster targets another
-release than the platform. A run whose deployed versions or executables differ
+release than the platform. The CLI checks each edge component against the
+version pinned by the target release. A stable release can reuse the Helmsman
+binary from a release candidate. A run whose deployed versions or executables differ
 between the two snapshots fails: its 503s, restarts and log lines belong to the
 rollout, not to either release.
 
