@@ -4,14 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"sort"
+	"strings"
 	"time"
 
+	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/metabase"
 
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 	mbspecs "github.com/Livepeer-FrameWorks/monorepo/pkg/metabase"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 
 	"github.com/spf13/cobra"
 )
@@ -29,21 +33,23 @@ func newClusterMetabaseCmd() *cobra.Command {
 		Long: `Sync the FrameWorks-managed Metabase card specs.
 
 Without --file, every embedded spec is synced to the dashboard it declares
-(collections and dashboards are created when missing; the database connection
-must already exist in Metabase). The Metabase URL is derived from the cluster
-manifest's root_domain and the API key is read from the manifest env_files
-(METABASE_API_KEY); flags and environment variables override both.`,
+(collections and dashboards are created when missing). The ClickHouse
+database connection is converged onto the manifest first: host, port, user
+frameworks_analytics, database and the CLICKHOUSE_ANALYTICS_PASSWORD from the
+manifest env_files; every other connection setting is kept. The Metabase URL
+is derived from the cluster manifest's root_domain and the API key is read
+from the manifest env_files (METABASE_API_KEY); flags and environment
+variables override both.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.BaseURL = firstNonEmpty(opts.BaseURL, os.Getenv("METABASE_URL"))
 			opts.SessionID = firstNonEmpty(opts.SessionID, os.Getenv("METABASE_SESSION_ID"))
 			opts.APIKey = firstNonEmpty(opts.APIKey, os.Getenv("METABASE_API_KEY"))
-			if opts.BaseURL == "" || (opts.APIKey == "" && opts.SessionID == "") {
-				if err := fillMetabaseAccessFromManifest(cmd, &opts); err != nil {
-					return err
-				}
-			}
 			if opts.Dashboard != "" && opts.SpecPath == "" {
 				return errors.New("--dashboard overrides a single spec's target; combine it with --file")
+			}
+			clickHouse, err := fillMetabaseFromManifest(cmd, &opts)
+			if err != nil {
+				return err
 			}
 			opts.Out = cmd.OutOrStdout()
 			ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
@@ -52,6 +58,18 @@ manifest's root_domain and the API key is read from the manifest env_files
 			specs, err := metabaseSpecSources(opts.SpecPath)
 			if err != nil {
 				return err
+			}
+			if clickHouse != nil {
+				access := metabase.Access{BaseURL: opts.BaseURL, SessionID: opts.SessionID, APIKey: opts.APIKey}
+				id, err := metabase.EnsureClickHouseDatabase(ctx, access, opts.Database, opts.DatabaseID, *clickHouse, opts.DryRun, cmd.OutOrStdout())
+				if err != nil {
+					return fmt.Errorf("converge Metabase database %q: %w", opts.Database, err)
+				}
+				if id == 0 {
+					fmt.Fprintln(cmd.OutOrStdout(), "Cards sync once the database exists.")
+					return nil
+				}
+				opts.DatabaseID = id
 			}
 			var total metabase.SyncSummary
 			for _, src := range specs {
@@ -78,7 +96,7 @@ manifest's root_domain and the API key is read from the manifest env_files
 	syncCmd.Flags().StringVar(&opts.SessionID, "session-id", "", "Metabase session id (default: $METABASE_SESSION_ID)")
 	syncCmd.Flags().StringVar(&opts.APIKey, "api-key", "", "Metabase API key (default: $METABASE_API_KEY, else METABASE_API_KEY from the manifest env_files)")
 	syncCmd.Flags().StringVar(&opts.SpecPath, "file", "", "sync a single card spec file instead of the embedded specs")
-	syncCmd.Flags().StringVar(&opts.Database, "database", "FrameWorks ClickHouse", "Metabase database name")
+	syncCmd.Flags().StringVar(&opts.Database, "database", metabaseDatabaseName, "Metabase database name")
 	syncCmd.Flags().IntVar(&opts.DatabaseID, "database-id", 0, "Metabase database id (overrides --database)")
 	syncCmd.Flags().StringVar(&opts.Collection, "collection", "FrameWorks", "Metabase collection name")
 	syncCmd.Flags().IntVar(&opts.CollectionID, "collection-id", 0, "Metabase collection id (overrides --collection)")
@@ -126,32 +144,144 @@ func metabaseSpecSources(specPath string) ([]metabaseSpecSource, error) {
 	return sources, nil
 }
 
-// fillMetabaseAccessFromManifest derives the Metabase URL from the cluster
-// manifest's root_domain and reads METABASE_API_KEY from the manifest
-// env_files, for whichever of the two flags/env did not already provide.
-func fillMetabaseAccessFromManifest(cmd *cobra.Command, opts *metabase.SyncOptions) error {
+// fillMetabaseFromManifest derives what the flags/env did not provide from
+// the cluster manifest: the Metabase URL from its root_domain and
+// METABASE_API_KEY from its env_files. It returns the ClickHouse connection
+// the database converges onto, nil when the manifest runs no ClickHouse. With
+// --url and an API key or session given, a manifest or env_files that cannot
+// be read only skips that convergence.
+func fillMetabaseFromManifest(cmd *cobra.Command, opts *metabase.SyncOptions) (*metabase.ClickHouseConnection, error) {
+	accessGiven := opts.BaseURL != "" && (opts.APIKey != "" || opts.SessionID != "")
 	rc, err := resolveClusterManifest(cmd)
 	if err != nil {
-		return fmt.Errorf("resolve cluster manifest for Metabase access (pass --url and --api-key to skip): %w", err)
+		if accessGiven {
+			fmt.Fprintf(cmd.OutOrStdout(), "No cluster manifest (%v); the ClickHouse database connection is not converged.\n", err)
+			return nil, nil
+		}
+		return nil, fmt.Errorf("resolve cluster manifest for Metabase access (pass --url and --api-key to skip): %w", err)
 	}
 	defer rc.Cleanup()
 
 	if opts.BaseURL == "" {
-		fqdn, ok := pkgdns.ServiceFQDN("metabase", rc.Manifest.RootDomain)
-		if !ok || fqdn == "" {
-			return errors.New("manifest has no root_domain to derive the Metabase URL from; pass --url or set $METABASE_URL")
+		if opts.BaseURL, err = metabaseURL(rc.Manifest); err != nil {
+			return nil, fmt.Errorf("%w; pass --url or set $METABASE_URL", err)
 		}
-		opts.BaseURL = "https://" + fqdn
+	}
+	env, err := rc.SharedEnv()
+	if err != nil {
+		if accessGiven {
+			fmt.Fprintf(cmd.OutOrStdout(), "Manifest env_files unreadable (%v); the ClickHouse database connection is not converged.\n", err)
+			return nil, nil
+		}
+		return nil, fmt.Errorf("load manifest env_files: %w", err)
 	}
 	if opts.APIKey == "" && opts.SessionID == "" {
-		env, err := rc.SharedEnv()
-		if err != nil {
-			return fmt.Errorf("load manifest env_files: %w", err)
-		}
 		opts.APIKey = env["METABASE_API_KEY"]
 		if opts.APIKey == "" {
-			return errors.New("no Metabase credentials: create an API key (Metabase → Admin settings → Authentication → API keys), store it with `scripts/sops-env.sh set secrets/<cluster>.env METABASE_API_KEY <key>` in your gitops repo, or pass --api-key / $METABASE_API_KEY")
+			return nil, errors.New("no Metabase credentials: create an API key (Metabase → Admin settings → Authentication → API keys), store it with `scripts/sops-env.sh set secrets/<cluster>.env METABASE_API_KEY <key>` in your gitops repo, or pass --api-key / $METABASE_API_KEY")
 		}
 	}
+	conn, ok, err := metabaseClickHouseConnection(rc.Manifest, env)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &conn, nil
+}
+
+// metabaseDatabaseName is the Metabase database the managed cards query.
+const metabaseDatabaseName = "FrameWorks ClickHouse"
+
+// metabaseURL is the public Metabase URL the manifest's root_domain derives.
+func metabaseURL(manifest *inventory.Manifest) (string, error) {
+	fqdn, ok := pkgdns.ServiceFQDN("metabase", manifest.RootDomain)
+	if !ok || fqdn == "" {
+		return "", errors.New("manifest has no root_domain to derive the Metabase URL from")
+	}
+	return "https://" + fqdn, nil
+}
+
+// convergeProvisionedMetabaseDatabase converges the Metabase ClickHouse
+// database onto the manifest once provisioning has validated Metabase. The
+// Metabase API key exists only after an operator finished Metabase's setup
+// and created one, so without METABASE_API_KEY it says how to connect the
+// database later and changes nothing.
+func convergeProvisionedMetabaseDatabase(ctx context.Context, out io.Writer, manifest *inventory.Manifest, env map[string]string) error {
+	apiKey := env["METABASE_API_KEY"]
+	if apiKey == "" {
+		fmt.Fprintln(out, "  Metabase: no METABASE_API_KEY in the manifest env_files, so its ClickHouse database is not converged; after creating an API key in Metabase (Admin settings → Authentication → API keys) and storing it, run `frameworks cluster metabase sync`")
+		return nil
+	}
+	conn, ok, err := metabaseClickHouseConnection(manifest, env)
+	if err != nil || !ok {
+		return err
+	}
+	baseURL, err := metabaseURL(manifest)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if _, err := metabase.EnsureClickHouseDatabase(ctx, metabase.Access{BaseURL: baseURL, APIKey: apiKey}, metabaseDatabaseName, 0, conn, false, &linePrefixWriter{w: out, prefix: "  Metabase: "}); err != nil {
+		return fmt.Errorf("converge Metabase database %q: %w", metabaseDatabaseName, err)
+	}
 	return nil
+}
+
+// metabaseClickHouseConnection is the connection the Metabase ClickHouse
+// database must hold, from the manifest and its env_files; ok is false when
+// the manifest runs no ClickHouse.
+func metabaseClickHouseConnection(manifest *inventory.Manifest, env map[string]string) (metabase.ClickHouseConnection, bool, error) {
+	conn, ok, err := metabaseClickHouseTarget(manifest)
+	if err != nil || !ok {
+		return conn, ok, err
+	}
+	conn.Password = env["CLICKHOUSE_ANALYTICS_PASSWORD"]
+	if conn.Password == "" {
+		return conn, false, errors.New("CLICKHOUSE_ANALYTICS_PASSWORD missing from manifest env_files — the Metabase ClickHouse database authenticates as frameworks_analytics; set it with `scripts/sops-env.sh set secrets/<cluster>.env CLICKHOUSE_ANALYTICS_PASSWORD <value>` in your gitops repo")
+	}
+	return conn, true, nil
+}
+
+// metabaseClickHouseTarget is metabaseClickHouseConnection without the
+// password: what a stored connection is compared against.
+func metabaseClickHouseTarget(manifest *inventory.Manifest) (metabase.ClickHouseConnection, bool, error) {
+	if manifest == nil {
+		return metabase.ClickHouseConnection{}, false, nil
+	}
+	ch := manifest.Infrastructure.ClickHouse
+	if ch == nil || !ch.Enabled {
+		return metabase.ClickHouseConnection{}, false, nil
+	}
+	host, err := clickHouseAnalyticsHost(manifest)
+	if err != nil {
+		return metabase.ClickHouseConnection{}, false, err
+	}
+	dbName := "periscope"
+	if len(ch.Databases) > 0 && strings.TrimSpace(ch.Databases[0]) != "" {
+		dbName = strings.TrimSpace(ch.Databases[0])
+	}
+	return metabase.ClickHouseConnection{
+		Host:   host,
+		Port:   servicedefs.ClickHouseHTTPPort,
+		User:   clickHouseAnalyticsUser,
+		DBName: dbName,
+	}, true, nil
+}
+
+// clickHouseAnalyticsUser is the one analytics read identity, provisioned by
+// the clickhouse role in users.d and reachable from the mesh. The role's
+// `readonly` user is localhost-only.
+const clickHouseAnalyticsUser = "frameworks_analytics"
+
+// clickHouseAnalyticsHost is the mesh hostname analytics readers (Grafana,
+// Metabase) query ClickHouse on: the read endpoint periscope-query follows,
+// else the coordinator node.
+func clickHouseAnalyticsHost(manifest *inventory.Manifest) (string, error) {
+	ch := manifest.Infrastructure.ClickHouse
+	hostName := firstNonEmpty(ch.EndpointFor("periscope-query"), ch.CoordinatorHost())
+	meshHost := manifestMeshHostname(manifest, hostName)
+	if meshHost == "" {
+		return "", fmt.Errorf("ClickHouse host %q not found in manifest hosts", hostName)
+	}
+	return meshHost, nil
 }

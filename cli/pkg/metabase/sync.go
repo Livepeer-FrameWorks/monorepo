@@ -15,7 +15,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -135,20 +134,14 @@ func ParseSpec(content []byte) (Spec, error) {
 }
 
 func Sync(ctx context.Context, opts SyncOptions) (SyncSummary, error) {
-	if strings.TrimSpace(opts.BaseURL) == "" {
-		return SyncSummary{}, errors.New("metabase URL is required")
-	}
-	if strings.TrimSpace(opts.SessionID) == "" && strings.TrimSpace(opts.APIKey) == "" {
-		return SyncSummary{}, errors.New("metabase session id or API key is required")
-	}
-	if opts.HTTPClient == nil {
-		opts.HTTPClient = &http.Client{Timeout: 30 * time.Second}
+	c, err := newClient(Access{BaseURL: opts.BaseURL, SessionID: opts.SessionID, APIKey: opts.APIKey, HTTPClient: opts.HTTPClient})
+	if err != nil {
+		return SyncSummary{}, err
 	}
 	if opts.Out == nil {
 		opts.Out = io.Discard
 	}
 	var spec Spec
-	var err error
 	if len(opts.SpecContent) > 0 {
 		spec, err = ParseSpec(opts.SpecContent)
 	} else {
@@ -161,19 +154,14 @@ func Sync(ctx context.Context, opts SyncOptions) (SyncSummary, error) {
 		opts.Dashboard = spec.Dashboard
 	}
 
-	c := client{
-		baseURL:   strings.TrimRight(opts.BaseURL, "/"),
-		sessionID: opts.SessionID,
-		apiKey:    opts.APIKey,
-		http:      opts.HTTPClient,
-	}
-	// The database connection is the only container that cannot be created
-	// here: it carries engine credentials. Collections and dashboards are
-	// plain named containers, so a missing one is created instead of failing.
+	// The database connection carries engine credentials, so card sync only
+	// resolves it; EnsureClickHouseDatabase converges it. Collections and
+	// dashboards are plain named containers, so a missing one is created
+	// instead of failing.
 	databaseID, err := c.resolveEntityID(ctx, "/api/database", opts.DatabaseID, opts.Database)
 	if err != nil {
 		if errors.Is(err, errNotFound) {
-			return SyncSummary{}, fmt.Errorf("resolve Metabase database: %w — create the connection in Metabase admin (Databases → Add database) or pass --database/--database-id", err)
+			return SyncSummary{}, fmt.Errorf("resolve Metabase database: %w — run `frameworks cluster metabase sync` with the cluster manifest to create it, or pass --database/--database-id", err)
 		}
 		return SyncSummary{}, fmt.Errorf("resolve Metabase database: %w", err)
 	}

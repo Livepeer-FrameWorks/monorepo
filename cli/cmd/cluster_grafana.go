@@ -154,14 +154,10 @@ func fillGrafanaAccessFromManifest(cmd *cobra.Command, opts *grafana.SyncOptions
 	if ch == nil || !ch.Enabled {
 		return errors.New("manifest defines no ClickHouse; the clickhouse datasource cannot be derived")
 	}
-	chHost := manifestMeshHostname(manifest, ch.CoordinatorHost())
-	if chHost == "" {
-		return fmt.Errorf("ClickHouse host %q not found in manifest hosts", ch.CoordinatorHost())
+	chHost, err := clickHouseAnalyticsHost(manifest)
+	if err != nil {
+		return err
 	}
-	// The dedicated frameworks_analytics user is the one analytics read
-	// identity (provisioned via users.d, reachable cross-host). The role's
-	// rendered `readonly` user is localhost-only and the repo users.xml
-	// `readonly_user` exists only in the dev docker image.
 	analyticsPassword := env["CLICKHOUSE_ANALYTICS_PASSWORD"]
 	if analyticsPassword == "" {
 		return errors.New("CLICKHOUSE_ANALYTICS_PASSWORD missing from manifest env_files — the clickhouse datasource authenticates as frameworks_analytics; set it with `scripts/sops-env.sh set secrets/<cluster>.env CLICKHOUSE_ANALYTICS_PASSWORD <value>` in your gitops repo")
@@ -169,7 +165,7 @@ func fillGrafanaAccessFromManifest(cmd *cobra.Command, opts *grafana.SyncOptions
 	opts.ClickHouse = &grafana.ClickHouseDatasource{
 		Server:   chHost,
 		Port:     grafanaClickHouseHTTPPort,
-		Username: "frameworks_analytics",
+		Username: clickHouseAnalyticsUser,
 		Password: analyticsPassword,
 	}
 	return nil

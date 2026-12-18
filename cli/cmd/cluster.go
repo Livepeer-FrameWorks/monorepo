@@ -1382,6 +1382,12 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 		}}}})
 	}
 
+	if ch := manifest.Infrastructure.ClickHouse; deep && ch != nil && ch.Enabled && metabaseEnabled(manifest) {
+		sections = append(sections, doctorSection{checks: []doctorCheck{{name: metabaseDatabaseCheckName, run: func(ctx context.Context) doctorOutcome {
+			return doctorMetabaseDatabase(ctx, manifest, sharedEnv)
+		}}}})
+	}
+
 	sections = append(sections, doctorSection{title: "Edge Nodes", checks: []doctorCheck{{
 		name:     "Edge inventory",
 		progress: "listing edges the edge checks leave out",

@@ -267,7 +267,10 @@ reported without failing the check.
 This is targeted binary-contract introspection, not a full physical-schema diff.
 Deep mode decrypts the shared env for authenticated service checks and ClickHouse
 credentials; Yugabyte administrative probes still use the role's localhost-only
-trust path and then `SET ROLE` to validate application access.
+trust path and then `SET ROLE` to validate application access. When the manifest
+runs Metabase, deep mode also reads the `FrameWorks ClickHouse` database through
+the Metabase API (`METABASE_API_KEY`) and fails when its host, port, user or
+database is not where the manifest places ClickHouse.
 
 The report groups infrastructure, application, interface, observability, and
 migration-ledger checks. Use `--output json` when a pipeline needs the current
@@ -849,8 +852,18 @@ declares; missing collections and dashboards are created automatically. The
 Metabase URL is derived from the cluster manifest's `root_domain`
 (`https://metabase.<root_domain>`) and the API key is read from the manifest
 env_files (`METABASE_API_KEY`); flags and environment variables override both.
-The only manual prerequisite is the Metabase database connection itself (it
-carries the ClickHouse credentials).
+
+Before the cards, the command converges the ClickHouse database the cards query
+(`--database`, default `FrameWorks ClickHouse`) onto the manifest: host
+`<clickhouse read endpoint>.internal`, HTTP port 8123, user
+`frameworks_analytics`, the first ClickHouse database of the manifest, and the
+password from `CLICKHOUSE_ANALYTICS_PASSWORD` in the manifest env_files. A
+missing database is created; a drifted one gets those fields rewritten and keeps
+every other connection setting. Metabase never returns the stored password, so
+a password-only change is written only together with another drifted field.
+Provisioning Metabase (`cluster provision`, `cluster release apply`) runs the
+same convergence once `METABASE_API_KEY` exists. With `--dry-run` the change is
+printed and nothing is written.
 
 The command creates missing cards and updates cards that still carry the
 Frameworks managed hash. Existing cards without that marker are left alone

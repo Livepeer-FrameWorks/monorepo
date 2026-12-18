@@ -6785,6 +6785,12 @@ func provisionTask(ctx context.Context, task *orchestrator.Task, host inventory.
 		probed = false
 	}
 
+	if task.Type == "metabase" {
+		if err := convergeProvisionedMetabaseDatabase(ctx, os.Stdout, manifest, sharedEnv); err != nil {
+			return nil, fmt.Errorf("%s: %w", task.Name, err)
+		}
+	}
+
 	// Infrastructure tasks: run Initialize after Provision/Validate.
 	if task.Phase == orchestrator.PhaseInfrastructure {
 		if !deferInfrastructureInitialize(task.Type) {
