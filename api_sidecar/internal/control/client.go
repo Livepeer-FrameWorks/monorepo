@@ -3553,6 +3553,11 @@ func SendRestoreLocalSegmentIndex(ctx context.Context, dvrHash string, segmentNa
 	if len(segmentNames) == 0 {
 		return &ipcpb.RestoreLocalSegmentIndexResponse{DvrHash: dvrHash}, nil
 	}
+	// Foghorn runs every lookup it receives on one of the node's two lookup
+	// slots, whether or not anyone still waits for the reply.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	requestID := uuid.New().String()
 	ch := make(chan *ipcpb.RestoreLocalSegmentIndexResponse, 1)
 
@@ -3580,6 +3585,9 @@ func SendRestoreLocalSegmentIndex(ctx context.Context, dvrHash string, segmentNa
 	select {
 	case resp := <-ch:
 		cleanup()
+		if resp.GetUnavailable() {
+			return nil, fmt.Errorf("foghorn could not read the segment ledger for %s", dvrHash)
+		}
 		return resp, nil
 	case <-ctx.Done():
 		cleanup()

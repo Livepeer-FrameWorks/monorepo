@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -234,5 +235,38 @@ func TestRestoreBacklogPreservesReaderUntilReclaim(t *testing.T) {
 	idx.ReleaseView(hash, held)
 	if n, size := dm.EvictUploadedSegments(hash, []string{held}, "reclaim"); n != 1 || size != 4 {
 		t.Fatalf("reclaim after release removed %d files, %d bytes", n, size)
+	}
+}
+
+// A restore pass that has run out of its budget stops asking Foghorn. Before,
+// every remaining DVR still sent its lookup and gave up on the reply at once,
+// so an edge with a week of recordings sent one lookup per DVR within a second
+// (edge-us-1, 2026-12-17 00:14:38: 173 lookups) and Foghorn queued them all
+// for two lookup slots.
+func TestRestoreFromDiskSendsNoLookupsAfterItsBudget(t *testing.T) {
+	base := t.TempDir()
+	for i := range 5 {
+		segDir := filepath.Join(base, "dvr", "live+stream-1", fmt.Sprintf("dvr-%d", i), "segments")
+		if err := os.MkdirAll(segDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(segDir, "seg-1.ts"), []byte("data"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stream := &fakeControlStream{sendCh: make(chan *ipcpb.ControlMessage, 16)}
+	storeConn(stream, "test-node")
+	t.Cleanup(clearConn)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	idx := &LocalSegmentIndex{entries: map[localSegmentKey]*LocalSegmentRef{}, logger: logging.NewLogger()}
+	err := idx.RestoreFromDisk(ctx, base)
+
+	if sent := len(stream.sendCh); sent != 0 {
+		t.Fatalf("restore pass sent %d lookups after its context ended, want 0", sent)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("RestoreFromDisk = %v, want context.Canceled", err)
 	}
 }

@@ -84,6 +84,9 @@ func ReconcileDVRDirectoriesAtStartup(ctx context.Context, basePath string, logg
 			if !artifactDir.IsDir() {
 				continue
 			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			dvrHash := artifactDir.Name()
 			if IsActiveDVR(dvrHash) {
 				// Active recorder owns the per-segment trigger flow.

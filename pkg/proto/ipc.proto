@@ -1722,6 +1722,9 @@ message RestoreLocalSegmentIndexResponse {
   string request_id = 1;
   string dvr_hash = 2;
   repeated DVRSegmentRef segments = 3;
+  // Foghorn could not read the ledger for this request, so segments is empty
+  // without saying that the names are untracked.
+  bool unavailable = 4;
 }
 
 // ClipDeleteRequest tells Helmsman to delete clip files from storage

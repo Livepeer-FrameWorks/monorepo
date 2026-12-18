@@ -254,6 +254,11 @@ func (idx *LocalSegmentIndex) RestoreFromDisk(ctx context.Context, basePath stri
 			if !artifactDir.IsDir() {
 				continue
 			}
+			// The index of the DVRs not reached yet stays as the running
+			// sidecar has it; the next pass restores them.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			dvrHash := artifactDir.Name()
 			segDir := filepath.Join(dvrRoot, streamDir.Name(), dvrHash, "segments")
 			segEntries, err := os.ReadDir(segDir)

@@ -756,7 +756,7 @@ func sendRecordDVRSegmentResponse(stream ipcpb.HelmsmanControl_ConnectServer, re
 
 // restoreLookupTimeout bounds one restart reconciliation lookup, including its
 // wait for a lookup slot. The sidecar waits 30 s for the reply.
-const restoreLookupTimeout = 25 * time.Second
+var restoreLookupTimeout = 25 * time.Second
 
 // restoreLookupsPerNode bounds how many reconciliation lookups of one node run
 // at once. A reconnecting edge asks for every recording's local segments
@@ -807,7 +807,8 @@ func acquireRestoreLookupSlot(ctx context.Context, nodeID string) (release func(
 // at a time, and returns one DVRSegmentRef per matching ledger row. Names not
 // in the ledger are omitted from the response (the sidecar interprets the
 // absence as "this local file isn't tracked; treat as orphan and consider for
-// cleanup"). A lookup that fails answers with no rows.
+// cleanup"). A lookup that cannot read the ledger answers unavailable, which
+// the sidecar treats as a failed call.
 func processRestoreLocalSegmentIndexRequest(
 	req *ipcpb.RestoreLocalSegmentIndexRequest,
 	nodeID string,
@@ -837,6 +838,7 @@ func processRestoreLocalSegmentIndexRequest(
 			"node_id":    nodeID,
 			"name_count": len(names),
 		}).Warn("Restart reconciliation waited past its deadline for a lookup slot")
+		resp.Unavailable = true
 		sendRestoreLocalSegmentIndexResponse(stream, resp, logger)
 		return
 	}
@@ -848,6 +850,7 @@ func processRestoreLocalSegmentIndexRequest(
 	// segments disclosed). Fail closed on the owner-lookup query error.
 	tenantID, found, ownErr := dvrOwnerTenantOn(ctx, conn, dvrHash)
 	if ownErr != nil || !found {
+		resp.Unavailable = ownErr != nil
 		sendRestoreLocalSegmentIndexResponse(stream, resp, logger)
 		return
 	}
@@ -857,6 +860,7 @@ func processRestoreLocalSegmentIndexRequest(
 			"node_id":    nodeID,
 			"name_count": len(names),
 		}).Warn("Refusing restart reconciliation: reporting node is not the dispatched recording owner (or lookup failed)")
+		resp.Unavailable = chkErr != nil
 		sendRestoreLocalSegmentIndexResponse(stream, resp, logger)
 		return
 	}
@@ -868,6 +872,7 @@ func processRestoreLocalSegmentIndexRequest(
 			"node_id":    nodeID,
 			"name_count": len(names),
 		}).Error("Failed to look up DVR segments by name for restart reconciliation")
+		resp.Unavailable = true
 		sendRestoreLocalSegmentIndexResponse(stream, resp, logger)
 		return
 	}

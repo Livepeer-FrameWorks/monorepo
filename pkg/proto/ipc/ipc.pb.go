@@ -11318,10 +11318,13 @@ func (x *RestoreLocalSegmentIndexRequest) GetNodeId() string {
 }
 
 type RestoreLocalSegmentIndexResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	DvrHash       string                 `protobuf:"bytes,2,opt,name=dvr_hash,json=dvrHash,proto3" json:"dvr_hash,omitempty"`
-	Segments      []*DVRSegmentRef       `protobuf:"bytes,3,rep,name=segments,proto3" json:"segments,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	DvrHash   string                 `protobuf:"bytes,2,opt,name=dvr_hash,json=dvrHash,proto3" json:"dvr_hash,omitempty"`
+	Segments  []*DVRSegmentRef       `protobuf:"bytes,3,rep,name=segments,proto3" json:"segments,omitempty"`
+	// Foghorn could not read the ledger for this request, so segments is empty
+	// without saying that the names are untracked.
+	Unavailable   bool `protobuf:"varint,4,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11375,6 +11378,13 @@ func (x *RestoreLocalSegmentIndexResponse) GetSegments() []*DVRSegmentRef {
 		return x.Segments
 	}
 	return nil
+}
+
+func (x *RestoreLocalSegmentIndexResponse) GetUnavailable() bool {
+	if x != nil {
+		return x.Unavailable
+	}
+	return false
 }
 
 // ClipDeleteRequest tells Helmsman to delete clip files from storage
@@ -26395,12 +26405,13 @@ const file_ipc_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x19\n" +
 	"\bdvr_hash\x18\x02 \x01(\tR\advrHash\x12#\n" +
 	"\rsegment_names\x18\x03 \x03(\tR\fsegmentNames\x12\x17\n" +
-	"\anode_id\x18\x04 \x01(\tR\x06nodeId\"\x98\x01\n" +
+	"\anode_id\x18\x04 \x01(\tR\x06nodeId\"\xba\x01\n" +
 	" RestoreLocalSegmentIndexResponse\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x19\n" +
 	"\bdvr_hash\x18\x02 \x01(\tR\advrHash\x12:\n" +
-	"\bsegments\x18\x03 \x03(\v2\x1e.helmsmancontrol.DVRSegmentRefR\bsegments\"O\n" +
+	"\bsegments\x18\x03 \x03(\v2\x1e.helmsmancontrol.DVRSegmentRefR\bsegments\x12 \n" +
+	"\vunavailable\x18\x04 \x01(\bR\vunavailable\"O\n" +
 	"\x11ClipDeleteRequest\x12\x1b\n" +
 	"\tclip_hash\x18\x01 \x01(\tR\bclipHash\x12\x1d\n" +
 	"\n" +

@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"frameworks/api_sidecar/internal/appconfig/appconfigtest"
@@ -259,5 +260,39 @@ func TestFireAndForgetDVRSendersDisconnected(t *testing.T) {
 	}
 	if err := SendFreezeProgress("r", "a", 1, 1); err == nil {
 		t.Fatal("FreezeProgress: expected error when disconnected")
+	}
+}
+
+// A lookup whose caller has already given up is not sent: Foghorn would run it
+// for nobody while it holds one of the node's lookup slots.
+func TestSendRestoreLocalSegmentIndexWithEndedContextSendsNothing(t *testing.T) {
+	stream := connectFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := SendRestoreLocalSegmentIndex(ctx, "dvr-1", []string{"seg-1"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("SendRestoreLocalSegmentIndex = %v, want context.Canceled", err)
+	}
+	select {
+	case msg := <-stream.sendCh:
+		t.Fatalf("ended lookup was sent: %T", msg.GetPayload())
+	default:
+	}
+}
+
+// Foghorn answers unavailable when it could not read the ledger; that empty
+// answer must not reach callers as "none of these names are tracked".
+func TestSendRestoreLocalSegmentIndexUnavailableIsAnError(t *testing.T) {
+	stream := connectFake(t)
+	done := make(chan struct{})
+	var err error
+	go func() {
+		defer close(done)
+		_, err = SendRestoreLocalSegmentIndex(context.Background(), "dvr-1", []string{"seg-1"})
+	}()
+	req := waitForControlMessage(t, stream.sendCh, "restore local segment index request").GetRestoreLocalSegmentIndexRequest()
+	handleRestoreLocalSegmentIndexResponse(&ipcpb.RestoreLocalSegmentIndexResponse{RequestId: req.GetRequestId(), DvrHash: "dvr-1", Unavailable: true})
+	waitForTestDone(t, done, "unavailable restore lookup")
+	if err == nil {
+		t.Fatal("an unavailable ledger answer returned no error")
 	}
 }
