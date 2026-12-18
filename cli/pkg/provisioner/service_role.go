@@ -505,6 +505,7 @@ func serviceNativeVars(ctx context.Context, cfg ServiceRoleConfig, host inventor
 		"go_service_data_migrations_marker":           dataMigrationsMarker(cfg, config),
 		"go_service_supports_sighup_reload":           servicedefs.SupportsSIGHUPReload(cfg.ServiceName),
 		"go_service_sandbox":                          cfg.ServiceName == "livepeer-gateway" || cfg.ServiceName == "livepeer-signer",
+		"go_service_memory_max":                       goServiceMemoryMax(cfg.ServiceName),
 	}
 	if probeHost := livepeerHTTPProbeHost(cfg.ServiceName, envMap); probeHost != "" {
 		vars["go_service_health_host"] = probeHost
@@ -988,6 +989,18 @@ func renderGoServiceEnvFile(env map[string]string) string {
 	return b.String()
 }
 
+// goServiceMemoryMax is the systemd MemoryMax of a go_service unit. Only
+// FrameWorks' own service binaries are capped: their measured peaks stay
+// below 300 MB outside a leak, so 40% of host memory never limits real load.
+// Managed dependencies such as go-livepeer, Metabase and Grafana grow with
+// their own workloads and run uncapped.
+func goServiceMemoryMax(serviceName string) string {
+	if servicedefs.DeliveryClassFor(serviceName) != servicedefs.DeliveryPlatformArtifact {
+		return ""
+	}
+	return "40%"
+}
+
 func renderGoServiceUnit(serviceName string, args []string, supportsReload, sandbox bool, stateDirs []string) string {
 	installDir := "/opt/frameworks/" + serviceName
 	argv := append([]string{installDir + "/" + serviceName}, args...)
@@ -1016,6 +1029,12 @@ func renderGoServiceUnit(serviceName string, args []string, supportsReload, sand
 	fmt.Fprintf(&b, "# timeout (TestPreStopDelayCoversPollersAndFitsStopBudget).\n")
 	fmt.Fprintf(&b, "TimeoutStopSec=120s\n")
 	fmt.Fprintf(&b, "LimitNOFILE=1048576\n")
+	if memoryMax := goServiceMemoryMax(serviceName); memoryMax != "" {
+		fmt.Fprintf(&b, "# A runaway service hits its own cgroup cap and is OOM-killed and restarted\n")
+		fmt.Fprintf(&b, "# alone, before it drains the page cache of the Kafka, MirrorMaker and\n")
+		fmt.Fprintf(&b, "# Valkey processes it shares the host with.\n")
+		fmt.Fprintf(&b, "MemoryMax=%s\n", memoryMax)
+	}
 	if sandbox {
 		fmt.Fprintf(&b, "NoNewPrivileges=yes\n")
 		fmt.Fprintf(&b, "ProtectSystem=strict\n")

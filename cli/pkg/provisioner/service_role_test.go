@@ -743,15 +743,18 @@ func TestLivepeerSecretRotationChangesEnvFingerprint(t *testing.T) {
 
 // The fingerprint hashes renderGoServiceUnit against the unit go_service
 // renders on the host, so every literal line of service.j2 must appear in it.
+// The sandboxed gateway and the memory-capped bridge between them reach every
+// conditional block.
 func TestRenderGoServiceUnitCoversTemplateLiterals(t *testing.T) {
 	template := readRepoFile(t, "ansible/collections/ansible_collections/frameworks/infra/roles/go_service/templates/service.j2")
 	unit := renderGoServiceUnit("livepeer-gateway", []string{"-gateway"}, true, true, []string{"/var/lib/frameworks/livepeer-gateway"})
+	capped := renderGoServiceUnit("bridge", nil, true, false, nil)
 	for _, line := range strings.Split(template, "\n") {
 		if line == "" || strings.Contains(line, "{{") || strings.Contains(line, "{%") {
 			continue
 		}
-		if !strings.Contains(unit, line+"\n") {
-			t.Fatalf("renderGoServiceUnit is missing template line %q:\n%s", line, unit)
+		if !strings.Contains(unit, line+"\n") && !strings.Contains(capped, line+"\n") {
+			t.Fatalf("renderGoServiceUnit is missing template line %q:\n%s\n%s", line, unit, capped)
 		}
 	}
 	if !strings.HasSuffix(unit, "\n[Install]\nWantedBy=multi-user.target\n") {
@@ -928,6 +931,36 @@ func TestRenderGoServiceEnvFileMatchesRoleOrderingAndQuoting(t *testing.T) {
 		"Z_LAST=plain\n"
 	if got != want {
 		t.Fatalf("renderGoServiceEnvFile mismatch:\nwant %q\ngot  %q", want, got)
+	}
+}
+
+// A FrameWorks service that outgrows its cgroup cap is killed alone by a
+// memcg OOM instead of draining the page cache of co-located Kafka and Valkey
+// into a global OOM. go-livepeer, Metabase and Grafana are sized by their
+// own workloads and keep no cap.
+func TestGoServiceUnitCapsOnlyFrameWorksServiceMemory(t *testing.T) {
+	render := func(serviceName string) (any, string) {
+		vars, err := serviceNativeVars(context.Background(), ServiceRoleConfig{ServiceName: serviceName, DefaultPort: 18000},
+			inventory.Host{Name: "regional-1"}, ServiceConfig{Mode: "native", BinaryURL: "https://example.test/" + serviceName + ".tar.gz", EnvVars: map[string]string{}, Metadata: map[string]any{}},
+			RoleBuildHelpers{})
+		if err != nil {
+			t.Fatalf("%s vars: %v", serviceName, err)
+		}
+		return vars["go_service_memory_max"], renderGoServiceUnit(serviceName, nil, false, false, nil)
+	}
+	for _, serviceName := range []string{"bridge", "foghorn", "periscope-query"} {
+		if limit, unit := render(serviceName); limit != "40%" || !strings.Contains(unit, "\nMemoryMax=40%\n") {
+			t.Fatalf("%s: go_service_memory_max=%v, unit:\n%s", serviceName, limit, unit)
+		}
+	}
+	for _, serviceName := range []string{"livepeer-gateway", "livepeer-signer", "metabase", "grafana"} {
+		if limit, unit := render(serviceName); limit != "" || strings.Contains(unit, "MemoryMax") {
+			t.Fatalf("%s must carry no memory cap: go_service_memory_max=%v, unit:\n%s", serviceName, limit, unit)
+		}
+	}
+	template := readRepoFile(t, "ansible/collections/ansible_collections/frameworks/infra/roles/go_service/templates/service.j2")
+	if !strings.Contains(template, "MemoryMax={{ go_service_memory_max }}") {
+		t.Fatalf("service.j2 does not render go_service_memory_max:\n%s", template)
 	}
 }
 

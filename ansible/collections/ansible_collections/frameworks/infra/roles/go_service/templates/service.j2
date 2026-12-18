@@ -18,6 +18,12 @@ RestartSec=5
 # timeout (TestPreStopDelayCoversPollersAndFitsStopBudget).
 TimeoutStopSec=120s
 LimitNOFILE=1048576
+{% if go_service_memory_max | default('') | length > 0 %}
+# A runaway service hits its own cgroup cap and is OOM-killed and restarted
+# alone, before it drains the page cache of the Kafka, MirrorMaker and
+# Valkey processes it shares the host with.
+MemoryMax={{ go_service_memory_max }}
+{% endif %}
 {% if go_service_sandbox | default(false) | bool %}
 NoNewPrivileges=yes
 ProtectSystem=strict
