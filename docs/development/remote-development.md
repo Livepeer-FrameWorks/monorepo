@@ -415,6 +415,15 @@ injects network or storage faults, or reconfigures a host is
 `all`) selects only the safe ones, and naming an unsafe scenario refuses the
 run before anything touches the cluster. The fault scenarios run on the stack.
 
+The run records `cluster status --evidence` and `cluster edges rollout status
+--evidence` before and after the scenarios, and `scripts/stack/deployment_evidence.py`
+judges them. A run refuses to start (exit 2) while the deployment is still
+rolling out: a service runs mixed versions or another version than the release
+declares, the edges have not converged, or an edge cluster targets another
+release than the platform. A run whose deployed versions or executables differ
+between the two snapshots fails: its 503s, restarts and log lines belong to the
+rollout, not to either release.
+
 On staging the run's whole-window log check also fails on any service line
 logged at error level, since no safe scenario causes one on purpose. The sweep
 reads the doctor (`cluster doctor --deep`, including the Kafka quorum and host

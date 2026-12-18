@@ -818,6 +818,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	python3 scripts/stack/test_replica_pin.py
 	python3 scripts/stack/test_node_audience.py
 	python3 scripts/stack/test_edge_group_lifecycle.py
+	python3 scripts/stack/test_deployment_evidence.py
 	$(MAKE) --no-print-directory test-stack-media-cpus
 	$(MAKE) --no-print-directory test-stack-processing-scenarios
 	$(MAKE) --no-print-directory test-stack-media-qualification

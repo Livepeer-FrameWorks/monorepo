@@ -1,0 +1,129 @@
+{
+  "observed_at": "2026-12-18T17:58:41.010416Z",
+  "converged": true,
+  "clusters": [
+    {
+      "expectation": {
+        "cluster_id": "staging-core",
+        "target_release": "",
+        "paused": false,
+        "expected_component_versions": null
+      },
+      "nodes": null
+    },
+    {
+      "expectation": {
+        "cluster_id": "staging-media-eu",
+        "target_release": "stable:v0.3.20",
+        "paused": false,
+        "expected_component_versions": {
+          "caddy": "2.11.9",
+          "helmsman": "v0.3.20",
+          "mist": "v0.3.61"
+        }
+      },
+      "nodes": [
+        {
+          "cluster_id": "staging-media-eu",
+          "node_id": "fw-stg-edge-eu",
+          "state": "converged",
+          "phase": "idle",
+          "deadline": "2026-12-18T10:41:17Z",
+          "connected": true,
+          "reported_component_versions": {
+            "caddy": "2.11.9",
+            "config_schema": "v0.3.10",
+            "helmsman": "v0.3.20",
+            "mist": "v0.3.61"
+          },
+          "artifacts": {
+            "status": "observed",
+            "native": {
+              "caddy": {
+                "running_executable_sha256": "a563843e11cbce39c557bd429ebb787d56f49d51d9bbb3292cd9b36b37a60cdf"
+              },
+              "helmsman": {
+                "running_executable_sha256": "9e1c4cc89171c6b1bd6b82e40ef0d5d8efc6bb275d8eb1a9bb44bee14f8e13a7"
+              },
+              "mistserver": {
+                "running_executable_sha256": "2471516c03d2a4a256a1763e50a17d10c79e5587e4c77cf54ac4c4b954c83d10"
+              }
+            }
+          },
+          "reported": true,
+          "attempt": {
+            "attempt_id": "8d98e56b368a67a0b599992903c77c5c",
+            "last_result_outcome": "matched",
+            "last_result_components": "helmsman v0.3.20 ok"
+          }
+        }
+      ]
+    },
+    {
+      "expectation": {
+        "cluster_id": "staging-media-us",
+        "target_release": "stable:v0.3.20",
+        "paused": false,
+        "expected_component_versions": {
+          "caddy": "2.11.9",
+          "helmsman": "v0.3.20",
+          "mist": "v0.3.61"
+        }
+      },
+      "nodes": [
+        {
+          "cluster_id": "staging-media-us",
+          "node_id": "fw-stg-edge-us",
+          "state": "converged",
+          "phase": "idle",
+          "deadline": "2026-12-18T10:41:08Z",
+          "connected": true,
+          "reported_component_versions": {
+            "caddy": "2.11.9",
+            "config_schema": "v0.3.10",
+            "helmsman": "v0.3.20",
+            "mist": "v0.3.61"
+          },
+          "artifacts": {
+            "status": "observed",
+            "native": {
+              "caddy": {
+                "running_executable_sha256": "a563843e11cbce39c557bd429ebb787d56f49d51d9bbb3292cd9b36b37a60cdf"
+              },
+              "helmsman": {
+                "running_executable_sha256": "9e1c4cc89171c6b1bd6b82e40ef0d5d8efc6bb275d8eb1a9bb44bee14f8e13a7"
+              },
+              "mistserver": {
+                "running_executable_sha256": "2471516c03d2a4a256a1763e50a17d10c79e5587e4c77cf54ac4c4b954c83d10"
+              }
+            }
+          },
+          "reported": true,
+          "attempt": {
+            "attempt_id": "73eedbeec86979155e88e89d20f6e3b2",
+            "last_result_outcome": "matched",
+            "last_result_components": "helmsman v0.3.20 ok"
+          }
+        }
+      ]
+    },
+    {
+      "expectation": {
+        "cluster_id": "staging-regional-eu",
+        "target_release": "",
+        "paused": false,
+        "expected_component_versions": null
+      },
+      "nodes": null
+    },
+    {
+      "expectation": {
+        "cluster_id": "staging-regional-us",
+        "target_release": "",
+        "paused": false,
+        "expected_component_versions": null
+      },
+      "nodes": null
+    }
+  ]
+}

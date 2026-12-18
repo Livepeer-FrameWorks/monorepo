@@ -1,0 +1,286 @@
+{
+  "format_version": 1,
+  "observed_from": "2026-12-18T18:27:51.743523Z",
+  "observed_until": "2026-12-18T18:28:12.447587Z",
+  "cluster": "staging",
+  "release_version": "v0.3.21-rc1",
+  "release_commit": "fcfa4ca696d400fc8e514b2e6f2e8af2a4187877",
+  "services": [
+    {
+      "name": "bosun",
+      "deployed": "v0.3.21-rc1",
+      "available": "v0.3.21-rc1",
+      "status": "up to date",
+      "mode": "native",
+      "running_replicas": 1,
+      "total_replicas": 1,
+      "replicas": [
+        {
+          "host": "fw-stg-core",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "native",
+          "native_artifact": {
+            "running_executable_sha256": "bb21e1a5679d98b07a1f741fc4c1d85a99923add52da6b50287960ff009974ae",
+            "verified_install_identity": "2a7a0d1142fe3d3e2311feae079a89f3ee8a153ee12ab711004ca140762eb898"
+          },
+          "artifact_match": "match"
+        }
+      ],
+      "artifact_component": "bosun"
+    },
+    {
+      "name": "chandler-eu",
+      "deployed": "v0.3.21-rc1",
+      "available": "v0.3.21-rc1",
+      "status": "up to date",
+      "mode": "native",
+      "running_replicas": 3,
+      "total_replicas": 3,
+      "replicas": [
+        {
+          "host": "fw-stg-eu-1",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "native",
+          "native_artifact": {
+            "running_executable_sha256": "a5857d69a3c160ddfa5599779a18065f7933a46117f4dbead6cca0bce185ea30",
+            "verified_install_identity": "86096044605f2fb0fc22eda4e94f32d528b8b018af6d4371ed2e00be53b8dec8"
+          },
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-eu-2",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "native",
+          "native_artifact": {
+            "running_executable_sha256": "a5857d69a3c160ddfa5599779a18065f7933a46117f4dbead6cca0bce185ea30",
+            "verified_install_identity": "86096044605f2fb0fc22eda4e94f32d528b8b018af6d4371ed2e00be53b8dec8"
+          },
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-eu-3",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "native",
+          "native_artifact": {
+            "running_executable_sha256": "a5857d69a3c160ddfa5599779a18065f7933a46117f4dbead6cca0bce185ea30",
+            "verified_install_identity": "86096044605f2fb0fc22eda4e94f32d528b8b018af6d4371ed2e00be53b8dec8"
+          },
+          "artifact_match": "match"
+        }
+      ],
+      "artifact_component": "chandler"
+    },
+    {
+      "name": "chandler-us",
+      "deployed": "v0.3.21-rc1",
+      "available": "v0.3.21-rc1",
+      "status": "up to date",
+      "mode": "native",
+      "running_replicas": 3,
+      "total_replicas": 3,
+      "replicas": [
+        {
+          "host": "fw-stg-us-1",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "native",
+          "native_artifact": {
+            "running_executable_sha256": "a5857d69a3c160ddfa5599779a18065f7933a46117f4dbead6cca0bce185ea30",
+            "verified_install_identity": "86096044605f2fb0fc22eda4e94f32d528b8b018af6d4371ed2e00be53b8dec8"
+          },
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-us-2",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "native",
+          "native_artifact": {
+            "running_executable_sha256": "a5857d69a3c160ddfa5599779a18065f7933a46117f4dbead6cca0bce185ea30",
+            "verified_install_identity": "86096044605f2fb0fc22eda4e94f32d528b8b018af6d4371ed2e00be53b8dec8"
+          },
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-us-3",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "native",
+          "native_artifact": {
+            "running_executable_sha256": "a5857d69a3c160ddfa5599779a18065f7933a46117f4dbead6cca0bce185ea30",
+            "verified_install_identity": "86096044605f2fb0fc22eda4e94f32d528b8b018af6d4371ed2e00be53b8dec8"
+          },
+          "artifact_match": "match"
+        }
+      ],
+      "artifact_component": "chandler"
+    },
+    {
+      "name": "metabase",
+      "deployed": "v0.60.17",
+      "available": "",
+      "status": "up to date",
+      "mode": "docker",
+      "running_replicas": 1,
+      "total_replicas": 1,
+      "replicas": [
+        {
+          "host": "fw-stg-core",
+          "deployed": "v0.60.17",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:3cec20f74e1bc26a845a51a93a463e50d4b67eb88fa6408edf2a1e10fc3ed21b",
+          "artifact_match": "match"
+        }
+      ],
+      "artifact_component": "metabase"
+    },
+    {
+      "name": "purser",
+      "deployed": "v0.3.21-rc1",
+      "available": "v0.3.21-rc1",
+      "status": "up to date",
+      "mode": "native",
+      "running_replicas": 1,
+      "total_replicas": 1,
+      "replicas": [
+        {
+          "host": "fw-stg-core",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "native",
+          "native_artifact": {
+            "running_executable_sha256": "a8dc3a1f478e6c33c087a7eb8cee8c3cb24445eabe67873269d4d397bc820894",
+            "verified_install_identity": "eb1feb06e1cb7016c7b4de5e01116096e7b7dd44a6ed23b39beb34a022588643"
+          },
+          "artifact_match": "match"
+        }
+      ],
+      "artifact_component": "purser"
+    },
+    {
+      "name": "chartroom",
+      "deployed": "v0.3.20",
+      "available": "v0.3.20",
+      "status": "up to date",
+      "mode": "docker",
+      "running_replicas": 6,
+      "total_replicas": 6,
+      "replicas": [
+        {
+          "host": "fw-stg-eu-1",
+          "deployed": "v0.3.20",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:657b33ed9f1da0103acb4b9a5dd3f1a2d4507bc5e27eca258f5ecdf8b97c77da",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-eu-2",
+          "deployed": "v0.3.20",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:657b33ed9f1da0103acb4b9a5dd3f1a2d4507bc5e27eca258f5ecdf8b97c77da",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-eu-3",
+          "deployed": "v0.3.20",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:657b33ed9f1da0103acb4b9a5dd3f1a2d4507bc5e27eca258f5ecdf8b97c77da",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-us-1",
+          "deployed": "v0.3.20",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:657b33ed9f1da0103acb4b9a5dd3f1a2d4507bc5e27eca258f5ecdf8b97c77da",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-us-2",
+          "deployed": "v0.3.20",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:657b33ed9f1da0103acb4b9a5dd3f1a2d4507bc5e27eca258f5ecdf8b97c77da",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-us-3",
+          "deployed": "v0.3.20",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:657b33ed9f1da0103acb4b9a5dd3f1a2d4507bc5e27eca258f5ecdf8b97c77da",
+          "artifact_match": "match"
+        }
+      ],
+      "artifact_component": "chartroom"
+    },
+    {
+      "name": "logbook",
+      "deployed": "v0.3.21-rc1",
+      "available": "v0.3.21-rc1",
+      "status": "up to date",
+      "mode": "docker",
+      "running_replicas": 6,
+      "total_replicas": 6,
+      "replicas": [
+        {
+          "host": "fw-stg-eu-1",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:ea3753d840a9fc2e151a4dabc5152de3fbc2a1f6111751aab3c2f3dda84aaa6a",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-eu-2",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:ea3753d840a9fc2e151a4dabc5152de3fbc2a1f6111751aab3c2f3dda84aaa6a",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-eu-3",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:ea3753d840a9fc2e151a4dabc5152de3fbc2a1f6111751aab3c2f3dda84aaa6a",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-us-1",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:ea3753d840a9fc2e151a4dabc5152de3fbc2a1f6111751aab3c2f3dda84aaa6a",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-us-2",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:ea3753d840a9fc2e151a4dabc5152de3fbc2a1f6111751aab3c2f3dda84aaa6a",
+          "artifact_match": "match"
+        },
+        {
+          "host": "fw-stg-us-3",
+          "deployed": "v0.3.21-rc1",
+          "status": "up to date",
+          "mode": "docker",
+          "artifact_digest": "sha256:ea3753d840a9fc2e151a4dabc5152de3fbc2a1f6111751aab3c2f3dda84aaa6a",
+          "artifact_match": "match"
+        }
+      ],
+      "artifact_component": "logbook"
+    }
+  ]
+}

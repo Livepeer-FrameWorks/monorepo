@@ -310,6 +310,12 @@ capture_deployment_evidence() {
 }
 
 capture_deployment_evidence before
+# Scenarios against a deployment that is still rolling out test the rollout,
+# not a release: their 503s and restarts would read as product failures.
+if ! in_flight=$(python3 "$here/deployment_evidence.py" settled --point before "$STACK_STATE_DIR"); then
+  printf 'BLOCKED: the %s deployment is not settled; rerun once the rollout has finished:\n%s\n' "$cluster" "$in_flight" >&2
+  exit 2
+fi
 run_since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
 sweep_since=$(date +%s)
 sweep_windows="$STACK_STATE_DIR/sweep-scenarios.tsv"
@@ -397,9 +403,13 @@ if [ "${STACK_SWEEP:-1}" != 0 ]; then
     esac
   fi
 fi
+capture_deployment_evidence after
+if ! changed=$(python3 "$here/deployment_evidence.py" unchanged "$STACK_STATE_DIR"); then
+  printf '\nThe %s deployment changed during the run, so its results are not evidence for either release:\n%s\n' "$cluster" "$changed" >&2
+  summary+=("FAIL     deployment unchanged during the run"); failed=1
+fi
 printf '\n==== staging summary ====\n'
 printf '%s\n' "${summary[@]}" | tee "$STACK_STATE_DIR/scenario-results.txt"
-capture_deployment_evidence after
 [ "$failed" -ne 0 ] && exit 1
 [ "$blocked" -ne 0 ] && exit 2
 exit 0
