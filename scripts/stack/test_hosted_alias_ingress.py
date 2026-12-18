@@ -53,12 +53,20 @@ class HostedIngressSelectionTest(unittest.TestCase):
     def test_named_pass_preserves_the_regex_anchor_through_make(self):
         result = self.run_wrapper("--- PASS: TestTenantAliasPrivateerDockerIngressLifecycle (0.01s)\n"
                                   "--- PASS: TestNginxRootConfigAcceptsMaximumLengthAlias (0.01s)\n"
-                                  "--- PASS: TestNginxAccessLogRedactsPublishingCredentials (0.01s)")
+                                  "--- PASS: TestNginxAccessLogRedactsPublishingCredentials (0.01s)\n"
+                                  "--- PASS: TestNginxUnknownHostsNeverReachTenantAliasCertificate (0.01s)")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.repo / "flags").read_text().strip(),
                          "-run ^TestTenantAliasPrivateerDockerIngressLifecycle$ -v -timeout 180s\n"
                          "-run ^TestNginxRootConfigAcceptsMaximumLengthAlias$ -v -timeout 180s\n"
-                         "-run ^TestNginxAccessLogRedactsPublishingCredentials$ -v -timeout 180s")
+                         "-run ^TestNginxAccessLogRedactsPublishingCredentials$ -v -timeout 180s\n"
+                         "-run ^TestNginxUnknownHostsNeverReachTenantAliasCertificate$ -v -timeout 180s")
+
+    def test_credential_redaction_cannot_hide_missing_default_servers(self):
+        result = self.run_wrapper("--- PASS: TestTenantAliasPrivateerDockerIngressLifecycle (0.01s)\n"
+                                  "--- PASS: TestNginxRootConfigAcceptsMaximumLengthAlias (0.01s)\n"
+                                  "--- PASS: TestNginxAccessLogRedactsPublishingCredentials (0.01s)")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
 
     def test_root_config_cannot_hide_missing_credential_redaction(self):
         result = self.run_wrapper("--- PASS: TestTenantAliasPrivateerDockerIngressLifecycle (0.01s)\n"
