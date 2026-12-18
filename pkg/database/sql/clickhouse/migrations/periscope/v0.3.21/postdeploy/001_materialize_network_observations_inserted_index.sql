@@ -1,0 +1,1 @@
+ALTER TABLE periscope.network_observations MATERIALIZE INDEX network_observations_inserted_minmax;

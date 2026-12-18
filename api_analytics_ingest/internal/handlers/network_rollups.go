@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"context"
-	"frameworks/api_analytics_ingest/internal/database/periscopeingestdb"
+	"fmt"
 	"time"
+
+	obs "github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 )
 
 type networkScope struct{ Tenant, Network, Environment string }
@@ -12,6 +14,8 @@ type networkScope struct{ Tenant, Network, Environment string }
 // Ownership comes from successfully ingested events, never from a caller-supplied tenant.
 func (h *AnalyticsHandler) StartNetworkRollups(ctx context.Context, lease LedgerLease) {
 	go func() {
+		// A scope's first pass in this process covers every retained row; later
+		// passes cover only rows inserted after the previous pass's cutoff.
 		cursors := map[networkScope]time.Time{}
 		ticker := time.NewTicker(5 * time.Minute)
 		defer ticker.Stop()
@@ -43,22 +47,47 @@ func (h *AnalyticsHandler) StartNetworkRollups(ctx context.Context, lease Ledger
 						h.logger.WithError(releaseErr).Warn("Network rollup lease release failed")
 					}
 				}()
-				through := time.Now().UTC()
-				since := cursors[scope]
-				if since.IsZero() {
-					since = through.Add(-30 * 24 * time.Hour)
+				cutoff, err := h.networkRollupCutoff(passCtx)
+				if err != nil {
+					h.logger.WithError(err).Warn("Network rollup cutoff unavailable; retaining cursor")
+					return true
 				}
-				// Overlap tolerates millisecond timestamp precision and in-flight inserts.
-				since = since.Add(-time.Minute)
-				for _, interval := range []int{300, 3600} {
-					if err = periscopeingestdb.RebuildNetworkRollups(passCtx, h.clickhouse, scope.Tenant, scope.Network, scope.Environment, since, through, interval); err != nil {
+				after, seen := cursors[scope]
+				if !seen {
+					after = time.Unix(0, 0).UTC()
+				}
+				for _, interval := range obs.RollupIntervals {
+					if err = obs.RebuildRollups(passCtx, h.clickhouse, scope.Tenant, scope.Network, scope.Environment, after, cutoff, interval); err != nil {
 						h.logger.WithError(err).Warn("Network rollup rebuild failed; retaining cursor")
 						return true
 					}
 				}
-				cursors[scope] = through
+				if cutoff.After(after) {
+					cursors[scope] = cutoff
+				}
 				return ctx.Err() == nil
 			})
 		}
 	}()
+}
+
+// networkRollupCutoff reads the cutoff from the ClickHouse clock, the clock
+// that stamps inserted_at, so host clock skew cannot move rows across it.
+func (h *AnalyticsHandler) networkRollupCutoff(ctx context.Context) (time.Time, error) {
+	rows, err := h.clickhouse.Query(ctx, "SELECT now64(3,'UTC')-toIntervalMillisecond(?)", obs.RollupVisibilityLag.Milliseconds())
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err = rows.Err(); err != nil {
+			return time.Time{}, err
+		}
+		return time.Time{}, fmt.Errorf("network rollup cutoff returned no row")
+	}
+	var cutoff time.Time
+	if err = rows.Scan(&cutoff); err != nil {
+		return time.Time{}, err
+	}
+	return cutoff.UTC(), rows.Err()
 }

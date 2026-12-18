@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,7 +46,7 @@ func verifyNetworkReplayAndRollups(t *testing.T, conn driver.Conn) {
 	rebuild := func() {
 		t.Helper()
 		for _, interval := range []int{300, 3600} {
-			if err := RebuildNetworkRollups(ctx, conn, tenant.String(), "42161", "staging", now.Add(-time.Minute), time.Now().Add(time.Minute), interval); err != nil {
+			if err := obs.RebuildRollups(ctx, conn, tenant.String(), "42161", "staging", now.Add(-time.Minute), time.Now().Add(time.Minute), interval); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -121,7 +122,7 @@ func verifyNetworkGatewayRollups(t *testing.T, conn driver.Conn) {
 	insert(uuid.New(), "prober", "prober-eu", "discovery", true, true, 10, 0)
 	for range 2 {
 		for _, interval := range []int{300, 3600} {
-			if err := RebuildNetworkRollups(ctx, conn, tenant.String(), "42161", "staging", now.Add(-time.Minute), time.Now().Add(time.Minute), interval); err != nil {
+			if err := obs.RebuildRollups(ctx, conn, tenant.String(), "42161", "staging", now.Add(-time.Minute), time.Now().Add(time.Minute), interval); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -206,7 +207,7 @@ func verifyNetworkWorkAccounting(t *testing.T, conn driver.Conn) {
 	rebuild := func() {
 		t.Helper()
 		for _, interval := range []int{300, 3600} {
-			if err := RebuildNetworkRollups(ctx, conn, tenant.String(), "42161", "staging", now.Add(-time.Minute), time.Now().Add(time.Minute), interval); err != nil {
+			if err := obs.RebuildRollups(ctx, conn, tenant.String(), "42161", "staging", now.Add(-time.Minute), time.Now().Add(time.Minute), interval); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -255,6 +256,106 @@ func verifyNetworkWorkAccounting(t *testing.T, conn driver.Conn) {
 		}
 		if numerator != wide.Num().String() || denominator != wide.Denom().String() || samples != 1 {
 			t.Fatalf("real ticket fraction lost or replayed at %d: %s/%s x%d", interval, numerator, denominator, samples)
+		}
+	}
+}
+
+// verifyNetworkRollupPassReadsChangedDays bounds an incremental rollup pass:
+// after rows arrive for today only, each rebuild statement reads today's rows
+// and the rows the inserted_at index cannot skip, never the retained days.
+// The snapshots still equal the raw rows afterwards.
+func verifyNetworkRollupPassReadsChangedDays(t *testing.T, conn driver.Conn) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	tenant := uuid.NewString()
+	now := time.Now().UTC().Truncate(time.Second)
+	const perDay = 40000
+	format := func(at time.Time) string { return at.UTC().Format("2006-01-02 15:04:05.000") }
+	seed := func(from time.Time, count int, step time.Duration, inserted string) {
+		t.Helper()
+		query := `INSERT INTO periscope.network_observations
+			(tenant_id,provider,network_id,environment,timestamp,event_id,producer_kind,kind,resource_id,resolved_ip,gateway_region,workload,profile_key,success,qualifying,latency_ms,source_duration_ms,inserted_at,accounting_version)
+			SELECT toUUID(?),'livepeer','42161','staging',ts,generateUUIDv4(number),'gateway',['attempt','segment','discovery'][number%3+1],concat('0xpass',toString(number%5)),'192.0.2.7','eu','transcoding','720p',number%7!=0,1,toUInt32(number%900),2000,` + inserted + `,1
+			FROM (SELECT number,toDateTime64(?,3,'UTC')+toIntervalMillisecond(number*` + fmt.Sprint(step.Milliseconds()) + `) AS ts FROM numbers(` + fmt.Sprint(count) + `))`
+		if err := conn.Exec(ctx, query, tenant, format(from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// inserted_at precedes the timestamp argument in the statement text.
+	seedWith := func(from time.Time, count int, step time.Duration, insertedAt time.Time) {
+		t.Helper()
+		query := `INSERT INTO periscope.network_observations
+			(tenant_id,provider,network_id,environment,timestamp,event_id,producer_kind,kind,resource_id,resolved_ip,gateway_region,workload,profile_key,success,qualifying,latency_ms,source_duration_ms,inserted_at,accounting_version)
+			SELECT toUUID(?),'livepeer','42161','staging',ts,generateUUIDv4(number),'gateway',['attempt','segment','discovery'][number%3+1],concat('0xpass',toString(number%5)),'192.0.2.7','eu','transcoding','720p',number%7!=0,1,toUInt32(number%900),2000,toDateTime64(?,3,'UTC'),1
+			FROM (SELECT number,toDateTime64(?,3,'UTC')+toIntervalMillisecond(number*` + fmt.Sprint(step.Milliseconds()) + `) AS ts FROM numbers(` + fmt.Sprint(count) + `))`
+		if err := conn.Exec(ctx, query, tenant, format(insertedAt), format(from)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed(now.Add(-5*24*time.Hour), 5*perDay, 24*time.Hour/perDay, "ts+toIntervalSecond(2)")
+	pass := func(after, cutoff time.Time) {
+		t.Helper()
+		for _, interval := range obs.RollupIntervals {
+			if err := obs.RebuildRollups(ctx, conn, tenant, "42161", "staging", after, cutoff, interval); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	cutoff := now
+	pass(time.Unix(0, 0), cutoff)
+	seedWith(now.Add(-2*time.Minute), 20, time.Second, cutoff.Add(time.Second))
+	// The log is filtered on the server clock, which may differ from this host's.
+	var started string
+	if err := conn.QueryRow(ctx, "SELECT toString(now64(6,'UTC'))").Scan(&started); err != nil {
+		t.Fatal(err)
+	}
+	pass(cutoff, cutoff.Add(2*time.Second))
+	if err := conn.Exec(ctx, "SYSTEM FLUSH LOGS"); err != nil {
+		t.Fatal(err)
+	}
+	var today uint64
+	if err := conn.QueryRow(ctx, "SELECT count() FROM periscope.network_observations WHERE tenant_id=? AND toDate(timestamp)=toDate(?)", tenant, now).Scan(&today); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := conn.Query(ctx, `SELECT query, read_rows FROM system.query_log
+		WHERE type='QueryFinish' AND query_kind='Insert' AND event_time_microseconds>=toDateTime64(?,6,'UTC') AND position(query,?)>0 AND query LIKE '%_rollups (%'`, started, tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statements := 0
+	for rows.Next() {
+		var query string
+		var read uint64
+		if err := rows.Scan(&query, &read); err != nil {
+			t.Fatal(err)
+		}
+		statements++
+		t.Logf("incremental rebuild read_rows=%d (today %d, retained %d): %.60s", read, today, 5*perDay, strings.Join(strings.Fields(query), " "))
+		// Today's rows are read by the rebuild of the changed buckets; the
+		// discovery reads only granules inserted after the previous cutoff.
+		if budget := 2*today + 20000; read > budget {
+			t.Errorf("incremental rebuild read %d rows, over today's %d (budget %d); retained days were scanned:\n%.300s", read, today, budget, query)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	_ = rows.Close()
+	if statements != 3*len(obs.RollupIntervals) {
+		t.Fatalf("incremental pass logged %d rebuild statements, want %d", statements, 3*len(obs.RollupIntervals))
+	}
+	var raw uint64
+	if err := conn.QueryRow(ctx, "SELECT count() FROM periscope.network_observations FINAL WHERE tenant_id=? AND timestamp>=now()-INTERVAL 29 DAY", tenant).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	for _, interval := range obs.RollupIntervals {
+		var samples uint64
+		if err := conn.QueryRow(ctx, "SELECT sum(samples) FROM periscope.network_observation_rollups FINAL WHERE tenant_id=? AND interval_seconds=?", tenant, uint32(interval)).Scan(&samples); err != nil {
+			t.Fatal(err)
+		}
+		if samples != raw {
+			t.Errorf("interval %d snapshots hold %d samples after the incremental pass, raw rows %d", interval, samples, raw)
 		}
 	}
 }

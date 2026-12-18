@@ -877,6 +877,19 @@ the policy during host convergence. A change can restart systemd-resolved.
 The role restores Privateer's split DNS route when active. Component updates
 alone leave edge host settings unchanged.
 
+## v0.3.21 Livepeer network analytics
+
+The expand phase adds an `inserted_at` skip index to
+`periscope.network_observations`. The postdeploy phase builds it for existing
+parts with a ClickHouse mutation over the 30 days of retained observations.
+Until that mutation finishes, rollup passes and network queries return the same
+results but read more rows. Check its progress in `system.mutations` for
+`periscope.network_observations`.
+
+The first rollup pass after Periscope Ingest starts rebuilds every network
+rollup from the retained observations. Later passes rebuild only the buckets
+that received rows since the previous pass.
+
 ## Rollback behavior
 
 When a service fails its readiness check after an upgrade, `cluster upgrade` and `release apply`

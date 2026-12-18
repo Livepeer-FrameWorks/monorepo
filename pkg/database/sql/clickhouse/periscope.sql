@@ -4513,7 +4513,8 @@ CREATE TABLE IF NOT EXISTS network_observations (
  accounting_version UInt32, request_dispatched UInt8, returned_pixels_known UInt8, returned_pixels UInt64,
  accepted_pixels UInt64, accepted_renditions UInt32,
  service_charge_known UInt8, service_charge_numerator Decimal256(0), service_charge_denominator String DEFAULT '1',
- ticket_credit_known UInt8, ticket_credit_numerator String DEFAULT '0', ticket_credit_denominator String DEFAULT '1', tickets_sent UInt64
+ ticket_credit_known UInt8, ticket_credit_numerator String DEFAULT '0', ticket_credit_denominator String DEFAULT '1', tickets_sent UInt64,
+ INDEX network_observations_inserted_minmax inserted_at TYPE minmax GRANULARITY 1
 ) ENGINE = ReplicatedReplacingMergeTree(inserted_at)
 PARTITION BY toYYYYMM(timestamp)
 ORDER BY (tenant_id,provider,network_id,environment,toDate(timestamp),event_id)
