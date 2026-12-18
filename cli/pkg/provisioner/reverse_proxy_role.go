@@ -389,7 +389,10 @@ func splitWWWRedirectDomains(domains []string) (main []string, wwwHosts []string
 
 func renderNginxConfig(port int, sites []proxySite, tap *tenantAliasPlayback) string {
 	var b strings.Builder
-	if len(sites) == 0 {
+	switch {
+	case tap != nil || nginxSitesServeTLS(sites):
+		writeNginxDefaultServers(&b, port)
+	case len(sites) == 0:
 		fmt.Fprintf(&b, "server {\n    listen %d default_server;\n    server_name _;\n    return 404;\n}\n", port)
 	}
 	for _, site := range sites {
@@ -417,6 +420,29 @@ func renderNginxConfig(port int, sites []proxySite, tap *tenantAliasPlayback) st
 		writeNginxTenantAliasPlayback(&b, tap)
 	}
 	return b.String()
+}
+
+func nginxSitesServeTLS(sites []proxySite) bool {
+	for _, site := range sites {
+		if len(site.Domains) > 0 && site.Upstream != "" && site.TLSMode == "files" && site.TLSCertPath != "" && site.TLSKeyPath != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// writeNginxDefaultServers renders the default servers of the public
+// listeners. nginx sends a request or handshake whose Host or SNI matches no
+// server_name to the default server of its listen socket, which is the first
+// server in the file unless one is marked default_server; the tenant-alias
+// catch-all has an empty certificate path for every name outside its map.
+// Load-balancer monitors probe the origin IP, so /health answers on the plain
+// default as on every site's plain server. A TLS handshake for an unknown or
+// missing SNI is refused with an unrecognized_name alert before any
+// certificate is loaded.
+func writeNginxDefaultServers(b *strings.Builder, port int) {
+	fmt.Fprintf(b, "server {\n    listen %d default_server;\n    server_name _;\n\n    location = /health {\n        return 204;\n    }\n\n    location / {\n        return 404;\n    }\n}\n\n", port)
+	b.WriteString("server {\n    listen 443 ssl default_server;\n    server_name _;\n    ssl_reject_handshake on;\n}\n\n")
 }
 
 // tenantAliasPlayback configures the SNI catch-all that serves

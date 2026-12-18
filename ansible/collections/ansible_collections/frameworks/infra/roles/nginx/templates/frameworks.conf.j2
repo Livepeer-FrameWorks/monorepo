@@ -138,6 +138,41 @@ server {
 }
 {% endif %}
 {% set tap = nginx_tenant_alias_playback | default({}) %}
+{% set public = namespace(listeners=tap.enabled | default(false) and (tap.root_domain | default('')) | length > 0) %}
+{% for site in nginx_sites %}
+{% if site.tls_mode | default('') == 'files' and site.tls_cert_path | default('') | length > 0 and site.tls_key_path | default('') | length > 0 %}
+{% set public.listeners = true %}
+{% endif %}
+{% endfor %}
+{% if public.listeners %}
+{# nginx sends a request or handshake whose Host or SNI matches no
+   server_name to the default server of its listen socket, which is the first
+   server in the file unless one is marked default_server. Without these
+   blocks that is the tenant-alias catch-all, whose certificate path is empty
+   for every name outside its map. Load-balancer monitors probe the origin IP,
+   so /health answers on the :80 default as on every site's :80 server. A TLS
+   handshake for an unknown or missing SNI is refused with an
+   unrecognized_name alert before any certificate is loaded. #}
+server {
+    listen {{ nginx_public_http_port }} default_server;
+    server_name _;
+
+    location = /health {
+        return 204;
+    }
+
+    location / {
+        return 404;
+    }
+}
+
+server {
+    listen {{ nginx_https_port }} ssl default_server;
+    server_name _;
+    ssl_reject_handshake on;
+}
+
+{% endif %}
 {% if tap.enabled | default(false) and (tap.root_domain | default('')) | length > 0 %}
 {% set tap_label = tap.service_label | default('foghorn') %}
 {% set tap_zone = tap.zone_label | default('cdn') %}
