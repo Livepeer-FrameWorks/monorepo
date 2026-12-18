@@ -19,8 +19,15 @@ SET status = 'ready', format = 'mkv',
     duration_ms = CASE WHEN $4::bigint > 0 THEN $4::bigint ELSE duration_ms END,
     duration_seconds = CASE WHEN $4::bigint > 0 THEN ($4::bigint / 1000)::int ELSE duration_seconds END,
     sync_status = 'pending', storage_location = 'local', updated_at = NOW(),
-    -- A chapter finalized again replaces its .mkv, so the stored .dtsh
-    -- indexes the previous version and is synced again from the new one.
+    -- A chapter finalized again replaces its .mkv while the previous
+    -- version's freeze or .dtsh sync may still run. The new version
+    -- supersedes those attempts: their completions no longer match an
+    -- outstanding attempt and change nothing, and the new version freezes
+    -- next.
+    sync_request_id = NULL, sync_node_id = NULL,
+    dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL,
+    -- The stored .dtsh indexes the previous version and is synced again
+    -- from the new one.
     dtsh_synced = CASE WHEN status = 'ready' THEN false ELSE dtsh_synced END,
     dtsh_version = CASE WHEN status = 'ready' THEN NULL ELSE dtsh_version END,
     dtsh_status = CASE WHEN status = 'ready' THEN NULL ELSE dtsh_status END,
