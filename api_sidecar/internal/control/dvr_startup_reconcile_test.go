@@ -2,8 +2,11 @@ package control
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,5 +142,85 @@ func TestReconcileSingleDVRHealsLostLocalWithLedgerPlaylistTiming(t *testing.T) 
 	waitForTestDone(t, done, "reconcile single dvr")
 	if err != nil {
 		t.Fatalf("reconcile: %v", err)
+	}
+}
+
+// A segment the reconcile pass uploads is in storage, so the local index must
+// say so: the chapter reclaim deletes only segments the index holds as
+// uploaded, and an index that still says pending keeps the file on disk and
+// the ledger row unreclaimed until the next index restore.
+func TestReconcileSingleDVRUploadMarksLocalIndexUploaded(t *testing.T) {
+	dvrDir := t.TempDir()
+	segDir := filepath.Join(dvrDir, "segments")
+	if err := os.MkdirAll(segDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(segDir, "seg-1.ts"), []byte("media"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	localSegmentIndexMu.Lock()
+	savedIdx := localSegmentIndex
+	localSegmentIndex = nil
+	localSegmentIndexMu.Unlock()
+	t.Cleanup(func() {
+		localSegmentIndexMu.Lock()
+		localSegmentIndex = savedIdx
+		localSegmentIndexMu.Unlock()
+	})
+	idx := LocalSegmentIndexInstance(logging.NewLogger())
+
+	var puts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			puts.Add(1)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	prevDM := dvrManager
+	dvrManager = &DVRManager{logger: logging.NewLogger(), jobs: make(map[string]*DVRJob), storagePath: t.TempDir()}
+	t.Cleanup(func() { dvrManager = prevDM })
+	stream := connectFake(t)
+
+	done := make(chan struct{})
+	var err error
+	go func() {
+		defer close(done)
+		err = reconcileSingleDVR(context.Background(), "dvr-1", dvrDir, logging.NewLogger())
+	}()
+
+	restore := waitForControlMessage(t, stream.sendCh, "restore local segment index request").GetRestoreLocalSegmentIndexRequest()
+	handleRestoreLocalSegmentIndexResponse(&ipcpb.RestoreLocalSegmentIndexResponse{
+		RequestId: restore.GetRequestId(),
+		DvrHash:   "dvr-1",
+		Segments: []*ipcpb.DVRSegmentRef{
+			{SegmentName: "seg-1.ts", Status: "pending", MediaStartMs: 1000, MediaEndMs: 7000, DurationMs: 6000},
+		},
+	})
+
+	record := waitForControlMessage(t, stream.sendCh, "retry RecordDVRSegment request").GetRecordDvrSegmentRequest()
+	if record == nil || record.GetSegmentName() != "seg-1.ts" {
+		t.Fatalf("expected RecordDVRSegment for pending seg-1.ts, got %+v", record)
+	}
+	handleRecordDVRSegmentResponse(&ipcpb.RecordDVRSegmentResponse{
+		RequestId: record.GetRequestId(), DvrHash: "dvr-1", SegmentName: "seg-1.ts",
+		Accepted: true, PresignedPutUrl: srv.URL + "/seg-1.ts",
+	})
+
+	mark := waitForControlMessage(t, stream.sendCh, "MarkDVRSegmentUploaded").GetMarkDvrSegmentUploaded()
+	if mark == nil || mark.GetSegmentName() != "seg-1.ts" {
+		t.Fatalf("expected MarkDVRSegmentUploaded for seg-1.ts, got %+v", mark)
+	}
+	waitForTestDone(t, done, "reconcile single dvr")
+	if err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+	if n := puts.Load(); n != 1 {
+		t.Fatalf("PUTs = %d, want 1", n)
+	}
+	if !idx.EvictionEligible("dvr-1", "seg-1.ts", 0) {
+		t.Fatal("seg-1.ts was uploaded by the reconcile pass but the local index does not hold it as uploaded; chapter reclaim cannot delete it")
 	}
 }

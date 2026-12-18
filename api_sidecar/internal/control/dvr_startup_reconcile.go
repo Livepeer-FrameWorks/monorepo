@@ -360,6 +360,19 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 	return nil
 }
 
+// markReconciledSegmentUploaded reports a segment the reconcile pass uploaded
+// and records it as uploaded in the local segment index. The chapter reclaim
+// deletes only files the index holds as uploaded, so an index entry left at
+// its restored ledger state would keep the file and its ledger row until the
+// next restore. A report that could not be sent leaves the index unchanged.
+func markReconciledSegmentUploaded(dvrHash, segmentName, localPath string, size int64, logger logging.Logger) error {
+	if err := SendMarkDVRSegmentUploaded(dvrHash, segmentName, uint64(size)); err != nil {
+		return err
+	}
+	LocalSegmentIndexInstance(logger).MarkUploaded(dvrHash, segmentName, localPath, size)
+	return nil
+}
+
 // reconcileUploadExisting drives the upload for a ledger row already in
 // pending/failed_upload. Foghorn issues a fresh presigned URL.
 func reconcileUploadExisting(ctx context.Context, dvrHash, segmentName, localPath string, size int64, lr *ipcpb.DVRSegmentRef, logger logging.Logger) {
@@ -392,7 +405,7 @@ func reconcileUploadExisting(ctx context.Context, dvrHash, segmentName, localPat
 		}).Warn("Startup reconcile: upload failed; leaving retryable")
 		return
 	}
-	if markErr := SendMarkDVRSegmentUploaded(dvrHash, segmentName, uint64(size)); markErr != nil {
+	if markErr := markReconciledSegmentUploaded(dvrHash, segmentName, localPath, size, logger); markErr != nil {
 		logger.WithError(markErr).WithFields(logging.Fields{
 			"dvr_hash": dvrHash, "segment": segmentName,
 		}).Warn("Startup reconcile: MarkDVRSegmentUploaded failed")
@@ -442,7 +455,7 @@ func reconcileHealAndUpload(ctx context.Context, dvrHash, segmentName, localPath
 		}).Warn("Startup reconcile: heal upload failed")
 		return
 	}
-	if markErr := SendMarkDVRSegmentUploaded(dvrHash, segmentName, uint64(size)); markErr != nil {
+	if markErr := markReconciledSegmentUploaded(dvrHash, segmentName, localPath, size, logger); markErr != nil {
 		logger.WithError(markErr).WithFields(logging.Fields{
 			"dvr_hash": dvrHash, "segment": segmentName,
 		}).Warn("Startup reconcile: heal MarkDVRSegmentUploaded failed")
@@ -480,7 +493,7 @@ func reconcileInsertAndUpload(ctx context.Context, dvrHash, segmentName, localPa
 		}).Warn("Startup reconcile: new-row upload failed")
 		return
 	}
-	if markErr := SendMarkDVRSegmentUploaded(dvrHash, segmentName, uint64(size)); markErr != nil {
+	if markErr := markReconciledSegmentUploaded(dvrHash, segmentName, localPath, size, logger); markErr != nil {
 		logger.WithError(markErr).WithFields(logging.Fields{
 			"dvr_hash": dvrHash, "segment": segmentName,
 		}).Warn("Startup reconcile: insert-and-upload MarkDVRSegmentUploaded failed")
