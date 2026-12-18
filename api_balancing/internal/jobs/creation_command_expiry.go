@@ -126,7 +126,7 @@ func (j *CreationCommandExpiryJob) Stop() {
 
 func (j *CreationCommandExpiryJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("creation-command-expiry", j.interval, 0)
 	defer ticker.Stop()
 
 	j.sweep()

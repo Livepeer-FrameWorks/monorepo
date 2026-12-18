@@ -80,12 +80,15 @@ func (s *ChapterSweeper) Stop() {
 	s.logger.Info("Chapter sweeper stopped")
 }
 
+// chapterSweeperFirstSweep is when the sweeper first runs after Foghorn starts.
+const chapterSweeperFirstSweep = 15 * time.Second
+
 func (s *ChapterSweeper) run() {
 	defer s.wg.Done()
-	ticker := time.NewTicker(s.interval)
+	ticker := NewJobTicker("chapter-sweeper", s.interval, chapterSweeperFirstSweep)
 	defer ticker.Stop()
 
-	firstSweep := time.NewTimer(15 * time.Second)
+	firstSweep := time.NewTimer(chapterSweeperFirstSweep)
 	defer firstSweep.Stop()
 
 	for {

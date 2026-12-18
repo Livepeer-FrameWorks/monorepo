@@ -83,13 +83,16 @@ func (j *RetentionJob) Stop() {
 	j.logger.Info("Retention job stopped")
 }
 
+// retentionFirstScan is when the retention scan first runs after Foghorn starts.
+const retentionFirstScan = 5 * time.Minute
+
 func (j *RetentionJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("retention", j.interval, retentionFirstScan)
 	defer ticker.Stop()
 
 	// Run once at startup (staggered by 5 minutes)
-	time.AfterFunc(5*time.Minute, func() {
+	time.AfterFunc(retentionFirstScan, func() {
 		j.scan()
 	})
 

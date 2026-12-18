@@ -74,7 +74,7 @@ func (j *ThumbnailBackfillJob) Stop() {
 
 func (j *ThumbnailBackfillJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(thumbnailBackfillInterval)
+	ticker := NewJobTicker("thumbnail-backfill", thumbnailBackfillInterval, 0)
 	defer ticker.Stop()
 	for {
 		select {

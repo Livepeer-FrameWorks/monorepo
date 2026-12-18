@@ -146,7 +146,7 @@ func (j *MediaIndexRebuildJob) Start() {
 	j.wg.Add(1)
 	go func() {
 		defer j.wg.Done()
-		ticker := time.NewTicker(mediaIndexRebuildInterval)
+		ticker := NewJobTicker("media-index-rebuild", mediaIndexRebuildInterval, 0)
 		defer ticker.Stop()
 		for {
 			select {

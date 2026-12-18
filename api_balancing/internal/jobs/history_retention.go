@@ -54,7 +54,7 @@ func (j *HistoryRetentionJob) Stop() {
 
 func (j *HistoryRetentionJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(historyRetentionInterval)
+	ticker := NewJobTicker("history-retention", historyRetentionInterval, 0)
 	defer ticker.Stop()
 	j.sweep()
 	for {

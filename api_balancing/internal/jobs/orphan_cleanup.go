@@ -229,7 +229,7 @@ func (j *OrphanCleanupJob) sendRelayCacheDelete(nodeID, artifactType, hash strin
 
 func (j *OrphanCleanupJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("orphan-cleanup", j.interval, 0)
 	defer ticker.Stop()
 
 	// Run once at startup

@@ -144,7 +144,7 @@ func (j *CompletingVodRecoveryJob) Stop() {
 
 func (j *CompletingVodRecoveryJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("completing-vod-recovery", j.interval, 0)
 	defer ticker.Stop()
 
 	j.reconcile()

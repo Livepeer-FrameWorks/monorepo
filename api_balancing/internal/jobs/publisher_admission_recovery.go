@@ -31,7 +31,7 @@ func (j *PublisherAdmissionRecoveryJob) Start() {
 	j.wg.Add(1)
 	go func() {
 		defer j.wg.Done()
-		tick := time.NewTicker(time.Second)
+		tick := NewJobTicker("publisher-admission-recovery", time.Second, 0)
 		defer tick.Stop()
 		for {
 			if err := j.reconcile(); err != nil && j.shouldWarn() {

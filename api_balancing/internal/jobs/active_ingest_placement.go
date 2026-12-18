@@ -174,7 +174,7 @@ func (j *ActiveIngestPlacementJob) Stop() {
 
 func (j *ActiveIngestPlacementJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("active-ingest-placement", j.interval, 0)
 	defer ticker.Stop()
 
 	j.renew()

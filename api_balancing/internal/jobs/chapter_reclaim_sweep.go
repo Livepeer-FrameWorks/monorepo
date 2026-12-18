@@ -125,12 +125,15 @@ func (s *ChapterReclaimSweep) Stop() {
 	s.logger.Info("Chapter reclaim sweep stopped")
 }
 
+// chapterReclaimFirstTick is when the sweep first runs after Foghorn starts.
+const chapterReclaimFirstTick = 45 * time.Second
+
 func (s *ChapterReclaimSweep) run() {
 	defer s.wg.Done()
-	ticker := time.NewTicker(s.interval)
+	ticker := NewJobTicker("chapter-reclaim", s.interval, chapterReclaimFirstTick)
 	defer ticker.Stop()
 
-	firstTick := time.NewTimer(45 * time.Second)
+	firstTick := time.NewTimer(chapterReclaimFirstTick)
 	defer firstTick.Stop()
 
 	for {

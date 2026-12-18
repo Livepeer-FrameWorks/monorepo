@@ -236,7 +236,7 @@ func (d *ProcessingDispatcher) Stop() {
 
 func (d *ProcessingDispatcher) run() {
 	defer d.wg.Done()
-	ticker := time.NewTicker(d.interval)
+	ticker := NewJobTicker("processing-dispatcher", d.interval, 0)
 	defer ticker.Stop()
 
 	d.dispatch()

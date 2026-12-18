@@ -79,7 +79,7 @@ func (j *StaleFreezeCleanupJob) Stop() {
 
 func (j *StaleFreezeCleanupJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("stale-freeze-cleanup", j.interval, 0)
 	defer ticker.Stop()
 
 	j.pass()

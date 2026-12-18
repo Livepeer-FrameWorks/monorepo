@@ -101,7 +101,7 @@ func (j *IngestSessionReaperJob) Stop() {
 
 func (j *IngestSessionReaperJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("ingest-session-reaper", j.interval, 0)
 	defer ticker.Stop()
 	j.reconcile()
 	for {

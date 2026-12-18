@@ -101,7 +101,7 @@ func (j *StreamCleanupJob) Stop() {
 
 func (j *StreamCleanupJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("stream-cleanup", j.interval, 0)
 	defer ticker.Stop()
 
 	j.drain()

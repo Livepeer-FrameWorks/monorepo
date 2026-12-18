@@ -110,14 +110,17 @@ func (j *PurgeDeletedJob) Stop() {
 	j.logger.Info("Purge deleted job stopped")
 }
 
+// purgeDeletedFirstRun is when the purge first runs after Foghorn starts.
+const purgeDeletedFirstRun = time.Hour
+
 func (j *PurgeDeletedJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("purge-deleted", j.interval, purgeDeletedFirstRun)
 	defer ticker.Stop()
 	// Run once at startup, staggered by 1 hour to avoid startup load.
 	// Keep the timer inside the lifecycle loop so Stop cannot leave a delayed
 	// purge callback behind.
-	firstRun := time.NewTimer(time.Hour)
+	firstRun := time.NewTimer(purgeDeletedFirstRun)
 	defer firstRun.Stop()
 
 	for {
@@ -134,7 +137,7 @@ func (j *PurgeDeletedJob) run() {
 
 func (j *PurgeDeletedJob) runFederatedPointerRecovery() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(federatedPointerRecoveryInterval)
+	ticker := NewJobTicker("federated-pointer-recovery", federatedPointerRecoveryInterval, 0)
 	defer ticker.Stop()
 	for {
 		select {

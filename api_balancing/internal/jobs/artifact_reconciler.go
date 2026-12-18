@@ -177,7 +177,7 @@ func (r *ArtifactReconciler) runLedgerSweep() {
 	if r.db == nil {
 		return
 	}
-	ticker := time.NewTicker(r.interval)
+	ticker := NewJobTicker("freeze-publication-ledger", r.interval, 0)
 	defer ticker.Stop()
 	r.reconcileFreezePublicationLedgerPass()
 	for {
@@ -223,7 +223,7 @@ func (r *ArtifactReconciler) Trigger() {
 
 func (r *ArtifactReconciler) run() {
 	defer r.wg.Done()
-	ticker := time.NewTicker(r.interval)
+	ticker := NewJobTicker("artifact-reconciler", r.interval, 0)
 	defer ticker.Stop()
 
 	// Run an initial pass at startup so the first reconcile begins immediately rather than waiting

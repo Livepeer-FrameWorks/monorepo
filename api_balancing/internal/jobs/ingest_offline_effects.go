@@ -58,7 +58,7 @@ func (j *IngestOfflineEffectsJob) Stop() {
 
 func (j *IngestOfflineEffectsJob) run() {
 	defer j.wg.Done()
-	ticker := time.NewTicker(j.interval)
+	ticker := NewJobTicker("ingest-offline-effects", j.interval, 0)
 	defer ticker.Stop()
 	ctx, cancel := untilStopped(j.stopCh)
 	defer cancel()

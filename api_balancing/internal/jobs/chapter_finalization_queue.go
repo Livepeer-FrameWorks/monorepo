@@ -107,7 +107,7 @@ func (q *ChapterFinalizationQueue) Stop() {
 
 func (q *ChapterFinalizationQueue) run() {
 	defer q.wg.Done()
-	ticker := time.NewTicker(q.interval)
+	ticker := NewJobTicker("chapter-finalization", q.interval, 0)
 	defer ticker.Stop()
 
 	q.tick()

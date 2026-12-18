@@ -2565,7 +2565,7 @@ func main() {
 	// so this is idempotent, mints no fake history for stable rows, can't resurrect an evicted
 	// copy, and is safe on every replica. Runs immediately on boot, then on a slow timer.
 	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
+		ticker := jobs.NewJobTicker("node-copy-reconcile", 5*time.Minute, 0)
 		defer ticker.Stop()
 		for {
 			if n, err := control.ReconcileNodeCopies(context.Background()); err != nil {
