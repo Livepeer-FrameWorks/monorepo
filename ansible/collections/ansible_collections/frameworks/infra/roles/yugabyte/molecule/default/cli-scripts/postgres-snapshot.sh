@@ -62,23 +62,29 @@ resolve_sql_binary() {
 SQL_BIN="$(resolve_sql_binary)"
 REQUIRED_FAILED=0
 REQUIRED_OK=0
-run_sql() {
+FAILED_SECTIONS=""
+# run_sql_client keeps the client's stderr apart: server notices such as a
+# collation version WARNING arrive on stderr even when the query succeeds.
+run_sql_client() {
   db="$1"
   sql="$2"
   shift 2
   if [ -z "$SQL_BIN" ]; then
-    echo "$BINARY not found"
+    echo "$BINARY not found" >&2
     return 127
   fi
   if [ "$PEER" = "1" ]; then
     if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
-      sudo -u "$USER_NAME" "$SQL_BIN" -X -p "$PORT" -d "$db" -A -F '	' -P pager=off "$@" -c "$sql" 2>&1
+      sudo -u "$USER_NAME" "$SQL_BIN" -X -p "$PORT" -d "$db" -A -F '	' -P pager=off "$@" -c "$sql"
     else
-      "$SQL_BIN" -X -p "$PORT" -d "$db" -A -F '	' -P pager=off "$@" -c "$sql" 2>&1
+      "$SQL_BIN" -X -p "$PORT" -d "$db" -A -F '	' -P pager=off "$@" -c "$sql"
     fi
   else
-    PGPASSWORD="$PASSWORD" "$SQL_BIN" -X -h "$(fw_ysql_host "$PORT")" -p "$PORT" -U "$USER_NAME" -d "$db" -A -F '	' -P pager=off "$@" -c "$sql" 2>&1
+    PGPASSWORD="$PASSWORD" "$SQL_BIN" -X -h "$(fw_ysql_host "$PORT")" -p "$PORT" -U "$USER_NAME" -d "$db" -A -F '	' -P pager=off "$@" -c "$sql"
   fi
+}
+run_sql() {
+  run_sql_client "$@" 2>&1
 }
 run_section() {
   title="$1"
@@ -95,6 +101,7 @@ run_section() {
     echo "(query failed)"
     if [ "$required" = "1" ]; then
       REQUIRED_FAILED=1
+      FAILED_SECTIONS="${FAILED_SECTIONS} ${db}:${title};"
     fi
   fi
 }
@@ -105,12 +112,23 @@ run_ledger() {
   ledger_columns="$4"
   ledger_order="$5"
   # The catalog quotes identifiers so service schemas need not be on search_path.
-  ledger_relations="$(run_sql "$ledger_db" "SELECT pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE c.relname='$ledger_table' AND c.relkind IN ('r','p','v') AND n.nspname NOT IN ('pg_catalog','information_schema') ORDER BY n.nspname;" -t)"
-  if [ "$?" -ne 0 ]; then
+  # Only stdout lists relations; stderr is reported but never read as a relation name.
+  ledger_stderr="$(mktemp)"
+  ledger_relations="$(run_sql_client "$ledger_db" "SELECT pg_catalog.quote_ident(n.nspname) || '.' || pg_catalog.quote_ident(c.relname) FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE c.relname='$ledger_table' AND c.relkind IN ('r','p','v') AND n.nspname NOT IN ('pg_catalog','information_schema') ORDER BY n.nspname;" -t 2>"$ledger_stderr")"
+  ledger_status=$?
+  ledger_messages="$(cat "$ledger_stderr")"
+  rm -f "$ledger_stderr"
+  if [ "$ledger_status" -ne 0 ]; then
     echo "== ${ledger_db}: ${ledger_title} discovery failed =="
-    echo "$ledger_relations"
+    [ -z "$ledger_relations" ] || echo "$ledger_relations"
+    [ -z "$ledger_messages" ] || echo "$ledger_messages"
     REQUIRED_FAILED=1
+    FAILED_SECTIONS="${FAILED_SECTIONS} ${ledger_db}:${ledger_title} discovery: $(echo "$ledger_messages" | tail -n 1);"
     return
+  fi
+  if [ -n "$ledger_messages" ]; then
+    echo "== ${ledger_db}: ${ledger_title} discovery messages =="
+    echo "$ledger_messages"
   fi
   if [ -z "$ledger_relations" ]; then
     echo "== ${ledger_db}: ${ledger_title}: ledger table not present =="
@@ -139,7 +157,12 @@ for db in $DATABASES; do
     run_section "yugabyte layout: tablets hosted by this node" "$db" "SELECT count(DISTINCT tablet_id) AS tablets, count(*) AS tablet_peers FROM yb_local_tablets WHERE namespace_name = current_database() AND state = 'TABLET_DATA_READY';" 0
   fi
 done
-if [ "$REQUIRED_OK" != "1" ] || [ "$REQUIRED_FAILED" = "1" ]; then
+if [ "$REQUIRED_OK" != "1" ]; then
+  echo "postgres snapshot: no required section succeeded:${FAILED_SECTIONS}" >&2
+  exit 1
+fi
+if [ "$REQUIRED_FAILED" = "1" ]; then
+  echo "postgres snapshot: required sections failed:${FAILED_SECTIONS}" >&2
   exit 1
 fi
 exit 0
