@@ -1224,6 +1224,9 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 				return doctorInfraOutcome("Postgres/Yugabyte", checkPostgresLocal(ctx, pool, host, pg.EffectivePort()))
 			}})
 		}
+		infra.checks = append(infra.checks, doctorCheck{name: postgresCollationCheckName, run: func(ctx context.Context) doctorOutcome {
+			return doctorResultOutcome(doctorPostgresCollations(ctx, pool, manifest, pg))
+		}})
 	}
 
 	if ch := manifest.Infrastructure.ClickHouse; ch != nil && ch.Enabled {
@@ -2187,6 +2190,11 @@ func doctorServiceRemediation(serviceName string) ux.NextStep {
 		return ux.NextStep{
 			Cmd: "frameworks cluster provision --only infrastructure",
 			Why: "The yugabyte role renders the tserver flags (read committed on); a connection shortfall needs more tservers or a higher ysql_max_connections.",
+		}
+	case n == strings.ToLower(postgresCollationCheckName):
+		return ux.NextStep{
+			Cmd: "frameworks cluster doctor",
+			Why: "A collation version that could not be read leaves a moved collation library undetected; restore SSH and SQL access to the server and rerun.",
 		}
 	case strings.HasPrefix(n, "postgres"), strings.HasPrefix(n, "yugabyte"):
 		return ux.NextStep{
