@@ -861,8 +861,11 @@ password from `CLICKHOUSE_ANALYTICS_PASSWORD` in the manifest env_files. A
 missing database is created; a drifted one gets those fields rewritten and keeps
 every other connection setting. Metabase never returns the stored password, so
 a password-only change is written only together with another drifted field.
-Provisioning Metabase (`cluster provision`, `cluster release apply`) runs the
-same convergence once `METABASE_API_KEY` exists. With `--dry-run` the change is
+Reading the stored connection needs an API key in Metabase's Administrators
+group; a key in any other group gets the database without its details, and the
+command fails naming that. Provisioning Metabase (`cluster provision`,
+`cluster release apply`) runs the same convergence once `METABASE_API_KEY`
+exists; without the key, or with a non-admin key, it warns and continues. With `--dry-run` the change is
 printed and nothing is written.
 
 The command creates missing cards and updates cards that still carry the

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -384,5 +385,55 @@ func TestDoctorNotesUncheckedMetabaseDatabaseWithoutAPIKey(t *testing.T) {
 	}
 	if outcome.counted() || !strings.Contains(outcome.note, "METABASE_API_KEY") || len(fake.apiKeys) != 0 {
 		t.Fatalf("missing API key outcome = %+v (calls %d), want an uncounted note", outcome, len(fake.apiKeys))
+	}
+}
+
+// A Metabase API key outside the Administrators group reads databases
+// without their connection details, as production's hand-made key does.
+func TestProvisionMetabaseWithNonAdminAPIKeyWarnsAndSucceeds(t *testing.T) {
+	fake := &fakeMetabaseWithDatabase{}
+	routeDefaultTransportTo(t, fake)
+
+	var out bytes.Buffer
+	err := convergeProvisionedMetabaseDatabase(context.Background(), &out, metabaseProvisionManifest(), metabaseProvisionEnv())
+	if err != nil {
+		t.Fatalf("a non-admin Metabase API key failed provisioning: %v", err)
+	}
+	if !strings.Contains(out.String(), "Administrators") || !strings.Contains(out.String(), "frameworks cluster metabase sync") {
+		t.Fatalf("warning does not say what to do:\n%s", out.String())
+	}
+	if len(fake.writes) != 0 {
+		t.Fatalf("wrote to Metabase without reading the stored connection: %v", fake.writes)
+	}
+	if _, err := runMetabaseProvisionTask(t, metabaseProvisionEnv()); err != nil {
+		t.Fatalf("provision metabase with a non-admin API key: %v", err)
+	}
+}
+
+func TestDoctorWarnsWhenMetabaseAPIKeyCannotReadConnection(t *testing.T) {
+	fake := &fakeMetabaseWithDatabase{}
+	routeDefaultTransportTo(t, fake)
+
+	outcome, found := runDoctorMetabaseDatabaseCheck(t, metabaseProvisionEnv())
+	if !found {
+		t.Fatal("cluster doctor --deep does not check where the Metabase ClickHouse database connects")
+	}
+	if outcome.counted() || outcome.passed || !strings.Contains(outcome.note, "Administrators") {
+		t.Fatalf("hidden details outcome = %+v, want an uncounted warning naming the Administrators group", outcome)
+	}
+}
+
+func TestClusterMetabaseSyncFailsWhenAPIKeyCannotReadConnection(t *testing.T) {
+	_, _, restore := withTempHomeAndCwd(t)
+	defer restore()
+	fwcfg.SetRuntimeOverrides(fwcfg.RuntimeOverrides{})
+	manifestPath, ageKey := writeMetabaseGitops(t, "CLICKHOUSE_ANALYTICS_PASSWORD=analytics-secret\n")
+	fake := &fakeMetabaseWithDatabase{}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+
+	out, err := runClusterMetabaseSync(t, "--manifest", manifestPath, "--age-key", ageKey, "--url", srv.URL)
+	if err == nil || !strings.Contains(err.Error(), "Administrators") {
+		t.Fatalf("want an error naming the Administrators group, got %v\n%s", err, out)
 	}
 }

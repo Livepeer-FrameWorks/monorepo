@@ -82,7 +82,7 @@ func TestInspectClickHouseDatabaseComparesStoredDetails(t *testing.T) {
 		{
 			name:     "details hidden from a non-admin key",
 			database: map[string]any{"id": 2, "name": "FrameWorks ClickHouse", "engine": "clickhouse"},
-			wantErr:  "needs Metabase admin access",
+			wantErr:  "not in Metabase's Administrators group",
 		},
 	}
 	for _, tt := range tests {

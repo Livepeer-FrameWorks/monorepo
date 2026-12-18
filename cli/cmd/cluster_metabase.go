@@ -178,7 +178,7 @@ func fillMetabaseFromManifest(cmd *cobra.Command, opts *metabase.SyncOptions) (*
 	if opts.APIKey == "" && opts.SessionID == "" {
 		opts.APIKey = env["METABASE_API_KEY"]
 		if opts.APIKey == "" {
-			return nil, errors.New("no Metabase credentials: create an API key (Metabase → Admin settings → Authentication → API keys), store it with `scripts/sops-env.sh set secrets/<cluster>.env METABASE_API_KEY <key>` in your gitops repo, or pass --api-key / $METABASE_API_KEY")
+			return nil, errors.New("no Metabase credentials: create an API key in the Administrators group (Metabase → Admin settings → Authentication → API keys), store it with `scripts/sops-env.sh set secrets/<cluster>.env METABASE_API_KEY <key>` in your gitops repo, or pass --api-key / $METABASE_API_KEY")
 		}
 	}
 	conn, ok, err := metabaseClickHouseConnection(rc.Manifest, env)
@@ -203,12 +203,13 @@ func metabaseURL(manifest *inventory.Manifest) (string, error) {
 // convergeProvisionedMetabaseDatabase converges the Metabase ClickHouse
 // database onto the manifest once provisioning has validated Metabase. The
 // Metabase API key exists only after an operator finished Metabase's setup
-// and created one, so without METABASE_API_KEY it says how to connect the
-// database later and changes nothing.
+// and created one, so without METABASE_API_KEY, or with a key outside the
+// Administrators group (which cannot read connections), it warns with what
+// the operator must do and changes nothing.
 func convergeProvisionedMetabaseDatabase(ctx context.Context, out io.Writer, manifest *inventory.Manifest, env map[string]string) error {
 	apiKey := env["METABASE_API_KEY"]
 	if apiKey == "" {
-		fmt.Fprintln(out, "  Metabase: no METABASE_API_KEY in the manifest env_files, so its ClickHouse database is not converged; after creating an API key in Metabase (Admin settings → Authentication → API keys) and storing it, run `frameworks cluster metabase sync`")
+		fmt.Fprintln(out, "  Metabase: no METABASE_API_KEY in the manifest env_files, so its ClickHouse database is not converged; after creating an API key in Metabase's Administrators group (Admin settings → Authentication → API keys) and storing it, run `frameworks cluster metabase sync`")
 		return nil
 	}
 	conn, ok, err := metabaseClickHouseConnection(manifest, env)
@@ -221,7 +222,12 @@ func convergeProvisionedMetabaseDatabase(ctx context.Context, out io.Writer, man
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	if _, err := metabase.EnsureClickHouseDatabase(ctx, metabase.Access{BaseURL: baseURL, APIKey: apiKey}, metabaseDatabaseName, 0, conn, false, &linePrefixWriter{w: out, prefix: "  Metabase: "}); err != nil {
+	_, err = metabase.EnsureClickHouseDatabase(ctx, metabase.Access{BaseURL: baseURL, APIKey: apiKey}, metabaseDatabaseName, 0, conn, false, &linePrefixWriter{w: out, prefix: "  Metabase: "})
+	if errors.Is(err, metabase.ErrConnectionHidden) {
+		fmt.Fprintf(out, "  Metabase: WARNING: the ClickHouse database is not converged: %v; then run `frameworks cluster metabase sync`\n", err)
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("converge Metabase database %q: %w", metabaseDatabaseName, err)
 	}
 	return nil

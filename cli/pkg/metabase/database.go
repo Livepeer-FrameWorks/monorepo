@@ -14,6 +14,11 @@ import (
 
 const clickHouseEngine = "clickhouse"
 
+// ErrConnectionHidden is returned when Metabase answers a database without its
+// connection details, which it does for an API key outside the Administrators
+// group.
+var ErrConnectionHidden = errors.New("metabase returned no connection details: the API key is not in Metabase's Administrators group (Admin settings → Authentication → API keys → edit the key → group Administrators)")
+
 // ClickHouseConnection is the connection the managed Metabase ClickHouse
 // database must hold: the fields of the clickhouse driver's details that the
 // cluster manifest and its env_files decide.
@@ -140,7 +145,7 @@ func (c client) inspectClickHouseDatabase(ctx context.Context, name string, id i
 		return DatabaseState{}, fmt.Errorf("metabase database %q (id %d) uses engine %q, not %s", db.Name, id, db.Engine, clickHouseEngine)
 	}
 	if db.Details == nil {
-		return DatabaseState{}, fmt.Errorf("metabase returned no connection details for database %q (id %d); the API key's group needs Metabase admin access", db.Name, id)
+		return DatabaseState{}, fmt.Errorf("database %q (id %d): %w", db.Name, id, ErrConnectionHidden)
 	}
 	state := DatabaseState{ID: id, Found: true, details: db.Details}
 	compare := func(field, desired string, equal func(a, b string) bool) {

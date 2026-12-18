@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -25,8 +26,8 @@ func metabaseEnabled(manifest *inventory.Manifest) bool {
 // doctorMetabaseDatabase reads the Metabase ClickHouse database through the
 // Metabase API and fails when its stored connection is not where the manifest
 // places ClickHouse: every Metabase question then fails to connect. Without
-// METABASE_API_KEY there is no way to read it, which is a warning, not a
-// failure.
+// METABASE_API_KEY, or with a key outside the Administrators group, the
+// connection cannot be read, which is a warning, not a pass or a failure.
 func doctorMetabaseDatabase(ctx context.Context, manifest *inventory.Manifest, env map[string]string) doctorOutcome {
 	result := &health.CheckResult{Name: "metabase_clickhouse_database", CheckedAt: time.Now(), Metadata: map[string]string{"check_kind": "config"}}
 	step := ux.NextStep{
@@ -53,6 +54,8 @@ func doctorMetabaseDatabase(ctx context.Context, manifest *inventory.Manifest, e
 	defer cancel()
 	state, err := metabase.InspectClickHouseDatabase(readCtx, metabase.Access{BaseURL: baseURL, APIKey: apiKey}, metabaseDatabaseName, 0, want)
 	switch {
+	case errors.Is(err, metabase.ErrConnectionHidden):
+		return doctorOutcome{note: fmt.Sprintf("%s: not checked; %v, then run `frameworks cluster metabase sync`", metabaseDatabaseCheckName, err)}
 	case err != nil:
 		result.Status = "degraded"
 		result.Error = fmt.Sprintf("could not read the Metabase database %q at %s: %v", metabaseDatabaseName, baseURL, err)
