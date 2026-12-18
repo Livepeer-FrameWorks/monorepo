@@ -299,3 +299,21 @@ func TestPublicSummariesCarryTheWindowStartAsTheirBucket(t *testing.T) {
 			got.History.Cohorts[0].Bucket, got.History.Summaries[0].Bucket, got.History.ResourceSummaries[0].Bucket, start)
 	}
 }
+
+// Every caller-chosen window is its own cache entry, and one entry carries up
+// to observationLimit observations and cohorts, about 4 MB in production.
+// Distinct windows inside one TTL must not hold more than the loads that can
+// run at once could share.
+func TestPublicCacheHoldsAtMostTwiceTheConcurrentLoads(t *testing.T) {
+	svc, _, _ := fixture()
+	end := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	for i := range 4 * maxLoads {
+		start := end.Add(-time.Duration(i+1) * time.Hour)
+		if _, err := svc.Public(context.Background(), Query{Start: &start, End: &end, Interval: "5m"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if held := len(svc.public.Snapshot()); held > 2*maxLoads {
+		t.Fatalf("public cache holds %d windows, want at most %d", held, 2*maxLoads)
+	}
+}

@@ -41,9 +41,14 @@ const (
 	// publicTTL is how long one public answer is shared by every caller.
 	publicTTL = 15 * time.Second
 	// maxLoads bounds the uncached observer and Periscope reads in flight.
-	maxLoads    = 8
-	loadTimeout = 12 * time.Second
-	maxWindow   = 730 * 24 * time.Hour
+	maxLoads = 8
+	// maxPublicEntries bounds the windows held at once, oldest evicted first.
+	// An entry carries up to observationLimit observations and as many
+	// cohorts, several MB, and only serves callers asking for the same window
+	// within publicTTL; the network dashboard asks for one window per view.
+	maxPublicEntries = 2 * maxLoads
+	loadTimeout      = 12 * time.Second
+	maxWindow        = 730 * 24 * time.Hour
 	// observationLimit caps the history rows one response carries.
 	observationLimit = 5000
 )
@@ -88,7 +93,7 @@ func New(cfg Config) *Service {
 	return &Service{
 		cfg:    cfg,
 		now:    now,
-		public: cache.New(cache.Options{TTL: publicTTL, MaxEntries: 256}, cache.MetricsHooks{}),
+		public: cache.New(cache.Options{TTL: publicTTL, MaxEntries: maxPublicEntries}, cache.MetricsHooks{}),
 	}
 }
 
