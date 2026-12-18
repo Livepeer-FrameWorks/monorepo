@@ -5,56 +5,38 @@ import (
 	"fmt"
 	"math/big"
 	"sort"
-	"strings"
 	"time"
 
 	"frameworks/api_analytics_query/internal/database/periscopequerydb"
 	obs "github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 )
 
-func (s *PeriscopeServer) networkWork(ctx context.Context, where string, args []any, start, end time.Time, rolled bool) (*obs.WorkHistory, error) {
-	// Endpoint-wide decision rows have no work and are not dimensions of work snapshots.
-	where = strings.ReplaceAll(where, "(resolved_ip=? OR (kind='decision' AND resolved_ip=''))", "resolved_ip=?")
-	work := &obs.WorkHistory{Scope: "frameworks-gateways", Start: start, End: end, Summaries: []obs.WorkSummary{}}
-	table := "periscope.network_observations"
-	columns := `countIf(kind='attempt' AND accounting_version=1),countIf(accounting_version!=1),
- countIf(kind='attempt' AND accounting_version=1 AND request_dispatched=1),
- sumIf(toUInt64(source_duration_ms),kind='attempt' AND accounting_version=1 AND request_dispatched=1),
- countIf(kind='attempt' AND accounting_version=1 AND returned_pixels_known=1),
- sumIf(returned_pixels,kind='attempt' AND accounting_version=1 AND returned_pixels_known=1),
- countIf(kind='segment' AND accounting_version=1 AND success=1),
- sumIf(toUInt64(source_duration_ms),kind='segment' AND accounting_version=1 AND success=1),
- sumIf(accepted_pixels,kind='segment' AND accounting_version=1 AND success=1),
- sumIf(toUInt64(source_duration_ms)*toUInt64(accepted_renditions),kind='segment' AND accounting_version=1 AND success=1),
- countIf(service_charge_known=1),toString(sumIf(service_charge_numerator,service_charge_known=1)),
- countIf(ticket_credit_known=1),sum(tickets_sent),
- countIf(kind='attempt' AND accounting_version=1 AND request_dispatched=1 AND source_duration_ms>0),
- countIf(kind='segment' AND accounting_version=1 AND success=1 AND source_duration_ms>0),
- countIf(kind='segment' AND accounting_version=1 AND success=1 AND accepted_renditions>0)`
-	queryArgs := append([]any(nil), args...)
+func (s *PeriscopeServer) networkWork(ctx context.Context, w networkWindow, rolled bool) (*obs.WorkHistory, error) {
+	work := &obs.WorkHistory{Scope: "frameworks-gateways", Start: w.start, End: w.end, Summaries: []obs.WorkSummary{}}
+	var source networkSource
 	if rolled {
-		table = "periscope.network_work_rollups"
 		work.IntervalSeconds = 3600
 		// Retained totals use only whole hours contained in the requested range.
-		work.Start = start.Truncate(time.Hour)
-		if work.Start.Before(start) {
-			work.Start = work.Start.Add(time.Hour)
-		}
-		work.End = end.Truncate(time.Hour)
-		queryArgs[4], queryArgs[5] = work.Start, work.End
-		where = strings.ReplaceAll(where, "timestamp", "bucket") + " AND interval_seconds=3600"
-		columns = `sum(accounted_attempts),sum(unaccounted_samples),sum(dispatched_attempts),sum(dispatched_source_ms),
- sum(returned_attempts),sum(returned_pixels),sum(accepted_segments),sum(accepted_source_ms),sum(accepted_pixels),sum(accepted_rendition_ms),
- sum(service_charge_samples),toString(sum(service_charge_numerator)),sum(ticket_credit_samples),sum(tickets_sent),
- sum(dispatched_duration_samples),sum(accepted_duration_samples),sum(accepted_output_samples)`
+		work.Start = ceilTo(w.start, 3600)
+		work.End = w.end.Truncate(time.Hour)
+		w.start, w.end = work.Start, work.End
+		source = workRollupTable.retainedSource(w)
 	} else {
-		where += " AND kind IN ('attempt','segment')"
+		var err error
+		if source, err = s.source(ctx, workRollupTable, w, 3600, 300); err != nil {
+			return nil, err
+		}
 	}
 	// Denominators remain separate until exact rational addition in Go; no rate or amount is rounded.
-	query := fmt.Sprintf(`SELECT resource_id,resolved_ip,gateway_region,profile_key,service_charge_denominator,%s
- FROM %s FINAL WHERE %s
+	query := fmt.Sprintf(`SELECT resource_id,resolved_ip,gateway_region,profile_key,service_charge_denominator,
+ sum(m_accounted_attempts),sum(m_unaccounted_samples),sum(m_dispatched_attempts),sum(m_dispatched_source_ms),
+ sum(m_returned_attempts),sum(m_returned_pixels),sum(m_accepted_segments),sum(m_accepted_source_ms),sum(m_accepted_pixels),sum(m_accepted_rendition_ms),
+ sum(m_service_charge_samples),toString(sum(m_service_charge_numerator)),sum(m_ticket_credit_samples),sum(m_tickets_sent),
+ sum(m_dispatched_duration_samples),sum(m_accepted_duration_samples),sum(m_accepted_output_samples)
+ FROM (%s)
  GROUP BY resource_id,resolved_ip,gateway_region,profile_key,service_charge_denominator
- ORDER BY resource_id,resolved_ip,gateway_region,profile_key LIMIT 10001`, columns, table, where)
+ ORDER BY resource_id,resolved_ip,gateway_region,profile_key LIMIT 10001`, source.sql)
+	queryArgs := source.args
 	rows, err := periscopequerydb.Query(ctx, s.clickhouse, query, queryArgs...)
 	if err != nil {
 		return nil, wrapClickhouseError(err, "network work unavailable")
@@ -120,14 +102,10 @@ func (s *PeriscopeServer) networkWork(ctx context.Context, where string, args []
 	}
 	// Ticket values vary independently of work cohorts. Bound their exact projection separately.
 	if len(summaries) > 0 {
-		creditSamples, creditWhere := "count()", "ticket_credit_known=1"
-		if rolled {
-			creditSamples, creditWhere = "sum(ticket_credit_samples)", "ticket_credit_samples>0"
-		}
-		creditQuery := fmt.Sprintf(`SELECT resource_id,resolved_ip,gateway_region,profile_key,ticket_credit_denominator,ticket_credit_numerator,%s
- FROM %s FINAL WHERE %s AND %s AND ticket_credit_numerator!='0'
+		creditQuery := fmt.Sprintf(`SELECT resource_id,resolved_ip,gateway_region,profile_key,ticket_credit_denominator,ticket_credit_numerator,sum(m_ticket_credit_samples)
+ FROM (%s) WHERE m_ticket_credit_samples>0 AND ticket_credit_numerator!='0'
  GROUP BY resource_id,resolved_ip,gateway_region,profile_key,ticket_credit_denominator,ticket_credit_numerator
- ORDER BY resource_id,resolved_ip,gateway_region,profile_key LIMIT 10001`, creditSamples, table, where, creditWhere)
+ ORDER BY resource_id,resolved_ip,gateway_region,profile_key LIMIT 10001`, source.sql)
 		creditRows, err := periscopequerydb.Query(ctx, s.clickhouse, creditQuery, queryArgs...)
 		if err != nil {
 			return nil, wrapClickhouseError(err, "network ticket credit unavailable")

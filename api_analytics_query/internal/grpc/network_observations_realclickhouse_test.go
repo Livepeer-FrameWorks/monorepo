@@ -51,9 +51,8 @@ func verifyNetworkWorkCreditVariety(t *testing.T, ctx context.Context, db *sql.D
 			if _, err := db.ExecContext(ctx, statement, owner, at); err != nil {
 				t.Fatal(err)
 			}
-			where := "tenant_id=? AND provider=? AND network_id=? AND environment=? AND timestamp>=? AND timestamp<?"
-			args := []any{owner, "livepeer", "42161", "staging", start, end}
-			history, err := server.networkWork(ctx, where, args, start, end, retained)
+			window := networkWindow{tenants: []string{owner}, provider: "livepeer", network: "42161", environment: "staging", start: start, end: end}
+			history, err := server.networkWork(ctx, window, retained)
 			if err != nil {
 				t.Fatal(err)
 			}

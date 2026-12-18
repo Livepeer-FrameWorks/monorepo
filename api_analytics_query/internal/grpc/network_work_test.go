@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"database/sql/driver"
 	"fmt"
 	"math/big"
 	"strings"
@@ -12,17 +13,18 @@ import (
 )
 
 func TestNetworkWorkAddsExactAmountsAcrossRateGroups(t *testing.T) {
-	server, mock := newTenantActivityServer(t)
+	server, mock := newNetworkWorkServer(t)
 	columns := workTestColumns()
 	rows := sqlmock.NewRows(columns).
 		AddRow("0xabc", "192.0.2.1", "eu", "720p", "3", 1, 0, 1, 2000, 1, 9007199254740993, 0, 0, 0, 0, 1, "1", 1, 2, 1, 0, 0).
 		AddRow("0xabc", "192.0.2.1", "eu", "720p", "6", 1, 0, 1, 2000, 1, 200, 1, 2000, 200, 4000, 1, "4", 1, 1, 1, 1, 1)
-	mock.ExpectQuery("FROM periscope.network_observations FINAL WHERE tenant_id=.*kind IN").WillReturnRows(rows)
+	expectSettledSnapshots(mock)
+	mock.ExpectQuery("FROM periscope.network_observations FINAL WHERE tenant_id IN.*kind IN").WillReturnRows(rows)
 	mock.ExpectQuery("ticket_credit_numerator!='0'").WillReturnRows(sqlmock.NewRows(creditTestColumns()).
 		AddRow("0xabc", "192.0.2.1", "eu", "720p", "2", "7", 1).
 		AddRow("0xabc", "192.0.2.1", "eu", "720p", "3", "5", 1))
 	now := time.Now().UTC()
-	history, err := server.networkWork(context.Background(), "tenant_id=? AND timestamp>=? AND timestamp<?", []any{"scope", now.Add(-time.Hour), now}, now.Add(-time.Hour), now, false)
+	history, err := server.networkWork(context.Background(), testWorkWindow(now.Add(-time.Hour), now), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func TestNetworkWorkAddsExactAmountsAcrossRateGroups(t *testing.T) {
 }
 
 func TestNetworkWorkRetainedEndpointScopeHasNoDecisionPredicate(t *testing.T) {
-	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(func(_, actual string) error {
+	db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(passThroughConverter{}), sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(func(_, actual string) error {
 		if strings.Contains(actual, "kind") {
 			return fmt.Errorf("work snapshot has no event-kind dimension: %s", actual)
 		}
@@ -56,9 +58,9 @@ func TestNetworkWorkRetainedEndpointScopeHasNoDecisionPredicate(t *testing.T) {
 	mock.ExpectQuery("work scope").WillReturnRows(sqlmock.NewRows([]string{"empty"}))
 	start := time.Date(2026, 8, 1, 12, 13, 0, 0, time.UTC)
 	end := time.Date(2026, 10, 8, 12, 47, 0, 0, time.UTC)
-	where := "tenant_id=? AND provider=? AND network_id=? AND environment=? AND timestamp>=? AND timestamp<? AND (resolved_ip=? OR (kind='decision' AND resolved_ip=''))"
-	args := []any{"scope", "livepeer", "42161", "staging", start, end, "192.0.2.1"}
-	history, err := server.networkWork(context.Background(), where, args, start, end, true)
+	window := testWorkWindow(start, end)
+	window.ip = "192.0.2.1"
+	history, err := server.networkWork(context.Background(), window, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,15 +73,16 @@ func TestNetworkWorkRetainedEndpointScopeHasNoDecisionPredicate(t *testing.T) {
 }
 
 func TestNetworkWorkCountsRepeatedExactTicketCredits(t *testing.T) {
-	server, mock := newTenantActivityServer(t)
+	server, mock := newNetworkWorkServer(t)
 	columns := workTestColumns()
 	numerator := "115792089237316195423570985008687907853269984665640564039457584007913129639934000000000000000000"
 	denominator := "115792089237316195423570985008687907853269984665640564039457584007913129639935"
 	rows := sqlmock.NewRows(columns).AddRow("0xabc", "192.0.2.1", "eu", "720p", "1", 3, 0, 3, 6000, 0, 0, 0, 0, 0, 0, 0, "0", 3, 3, 3, 0, 0)
+	expectSettledSnapshots(mock)
 	mock.ExpectQuery("FROM periscope.network_observations FINAL").WillReturnRows(rows)
 	mock.ExpectQuery("ticket_credit_numerator!='0'").WillReturnRows(sqlmock.NewRows(creditTestColumns()).AddRow("0xabc", "192.0.2.1", "eu", "720p", denominator, numerator, 3))
 	now := time.Now().UTC()
-	history, err := server.networkWork(context.Background(), "tenant_id=?", []any{"scope"}, now.Add(-time.Hour), now, false)
+	history, err := server.networkWork(context.Background(), testWorkWindow(now.Add(-time.Hour), now), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,12 +111,13 @@ func creditTestColumns() []string {
 func TestNetworkWorkDistinguishesZeroCreditFromMissingEvidence(t *testing.T) {
 	for _, known := range []uint64{0, 1} {
 		t.Run(fmt.Sprint(known), func(t *testing.T) {
-			server, mock := newTenantActivityServer(t)
+			server, mock := newNetworkWorkServer(t)
+			expectSettledSnapshots(mock)
 			mock.ExpectQuery("FROM periscope.network_observations FINAL").WillReturnRows(sqlmock.NewRows(workTestColumns()).
 				AddRow("0xabc", "192.0.2.1", "eu", "720p", "1", 1, 0, 1, 2000, 0, 0, 0, 0, 0, 0, 0, "0", known, 0, 1, 0, 0))
 			mock.ExpectQuery("ticket_credit_numerator!='0'").WillReturnRows(sqlmock.NewRows(creditTestColumns()))
 			now := time.Now().UTC()
-			history, err := server.networkWork(context.Background(), "tenant_id=?", []any{"scope"}, now.Add(-time.Hour), now, false)
+			history, err := server.networkWork(context.Background(), testWorkWindow(now.Add(-time.Hour), now), false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,4 +130,34 @@ func TestNetworkWorkDistinguishesZeroCreditFromMissingEvidence(t *testing.T) {
 			}
 		})
 	}
+}
+
+// passThroughConverter hands tenant lists to the mock unchanged, as the
+// ClickHouse driver expands them itself.
+type passThroughConverter struct{}
+
+func (passThroughConverter) ConvertValue(v any) (driver.Value, error) {
+	if values, ok := v.([]string); ok {
+		return values, nil
+	}
+	return driver.DefaultParameterConverter.ConvertValue(v)
+}
+
+func newNetworkWorkServer(t *testing.T) (*PeriscopeServer, sqlmock.Sqlmock) {
+	t.Helper()
+	db, mock, err := sqlmock.New(sqlmock.ValueConverterOption(passThroughConverter{}), sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return &PeriscopeServer{clickhouse: db}, mock
+}
+
+func testWorkWindow(start, end time.Time) networkWindow {
+	return networkWindow{tenants: []string{"scope"}, provider: "livepeer", network: "42161", environment: "staging", start: start, end: end}
+}
+
+// expectSettledSnapshots answers the snapshot-state lookup with no unsettled bucket.
+func expectSettledSnapshots(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery(`inserted_at>\(SELECT max\(snapshot_version\)`).WillReturnRows(sqlmock.NewRows([]string{"tier", "tenant", "bucket"}))
 }
