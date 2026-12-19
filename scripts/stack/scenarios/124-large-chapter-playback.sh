@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, pushes and stores more than 5 GB of live media
+# staging: unsafe, pushes and stores more than 4 GiB of live media
 # tenant: qa
 # concurrency: exclusive
 # services: bridge commodore edge foghorn livepeer
@@ -19,11 +19,14 @@
 
 need ffmpeg ffprobe jq curl python3 docker || finish
 if [ "${STACK_TARGET:-stack}" = staging ]; then
-  blocked "the scenario stores more than 5 GB of media"
+  blocked "the scenario stores more than 4 GiB of media"
   finish
 fi
-# 124 Mbit/s for 330 s is about 5.1 GB: past 4 GiB with room for a short finalize.
-PUSH=${STACK_LARGE_CHAPTER_SECONDS:-330}
+# 44 Mbit/s for 900 s is about 4.9 GB, past 4 GiB. A quarter-second GOP is
+# then 1.4 MB, the size of a 2 s GOP at 5 Mbit/s as production chapters hold,
+# so Mist pages hold as many keys as theirs and the edge's 2 GB of shared
+# memory holds minutes of them, as a production edge holds hours.
+PUSH=${STACK_LARGE_CHAPTER_SECONDS:-900}
 FOUR_GIB=4294967296
 # A daily chapter: the stop closes the one chapter the whole push recorded.
 CHAPTER=86400
@@ -37,12 +40,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-log "arrange: a 10 s constant 124 Mbit/s source, looped by the publisher"
-# Keyframes every quarter second keep each GOP near 4 MB at this bitrate. The
-# noise makes the bits picture data: filler would be dropped on the way.
+log "arrange: a 10 s constant 44 Mbit/s source, looped by the publisher"
+# The noise makes the bits picture data: filler would be dropped on the way.
 ffmpeg -nostdin -hide_banner -loglevel error -y -f lavfi -i 'testsrc2=size=576x324:rate=60,noise=alls=100:allf=t' \
   -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 10 -c:v libx264 -preset ultrafast -pix_fmt yuv420p \
-  -b:v 124M -minrate 124M -maxrate 124M -bufsize 31M -x264-params 'nal-hrd=cbr:keyint=15:min-keyint=15:scenecut=0' \
+  -b:v 44M -minrate 44M -maxrate 44M -bufsize 11M -x264-params 'nal-hrd=cbr:keyint=15:min-keyint=15:scenecut=0' \
   -c:a aac "$SEED" || { fail "render the seed"; finish; }
 
 S=$(create_stream "stack-large-chapter-$(date +%s)" true OFF)
@@ -104,15 +106,15 @@ check "the chapter MKV on the edge is larger than 4 GiB (${SIZE:-no file} bytes)
 [ "${SIZE:-0}" -gt "$FOUR_GIB" ] || finish
 
 # view <master url>: one HLS session as a player opens it: the master playlist,
-# the first variant, its first, second, middle and last segment, then its
-# opening and closing 30 segments back to back. Prints a JSON object with the
+# the first variant, its first, second, middle and last segment, then 30
+# segments back to back from the start and 30 across the file's 4 GiB mark. Prints a JSON object with the
 # playlist's total length; per sampled segment its playlist start, decoded
 # video frames, first video timestamp and fetch time; per run the segments
 # played, the slowest fetch, the fewest frames and the largest timestamp gap.
 view() {
-  python3 - "$1" "$STACK_STATE_DIR/large-chapter-segment.ts" <<'PY'
+  python3 - "$1" "$STACK_STATE_DIR/large-chapter-segment.ts" "$(awk -v a="$FOUR_GIB" -v b="$SIZE" 'BEGIN { print a / b }')" <<'PY'
 import json, subprocess, sys, time, urllib.parse, urllib.request
-master, out = sys.argv[1:]
+master, out, mark = sys.argv[1], sys.argv[2], float(sys.argv[3])
 RUN = 30
 def get(url):
     with urllib.request.urlopen(url, timeout=120) as r:
@@ -148,8 +150,9 @@ try:
         seg["frames"] = int(stream.get("nb_read_frames") or 0)
         seg["start"] = float(stream.get("start_time") or -1)
         result["segments"][name] = seg
-    # A player then reads on: the opening and the closing RUN segments back to
-    # back, the closing run across the 4 GiB mark of a chapter this size.
+    # A player then reads on: RUN segments back to back from the start, and RUN
+    # around the segment that holds the file's 4 GiB mark (at that share of
+    # the constant-bitrate chapter's length).
     def probe(data):
         open(out, "wb").write(data)
         res = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
@@ -157,7 +160,7 @@ try:
         stream = (json.loads(res.stdout or "{}").get("streams") or [{}])[0]
         return int(stream.get("nb_read_frames") or 0), float(stream.get("start_time") or -1)
     result["runs"] = {}
-    for name, first in (("opening", 0), ("closing", max(0, len(segments) - RUN))):
+    for name, first in (("opening", 0), ("past4g", max(0, min(len(segments) - RUN, int(len(segments) * mark) - RUN // 2)))):
         run = {"from": first, "played": 0, "errors": 0, "max_seconds": 0, "min_frames": None, "max_gap": 0}
         previous = None
         for index in range(first, min(first + RUN, len(segments))):
@@ -204,12 +207,15 @@ watch() {
     check "$label: the $name segment starts at its playlist time" json_has "$v" \
       ".segments.first.start >= 0 and (((.segments.$name.start - .segments.first.start) - .segments.$name.playlist_start) | if . < 0 then -. else . end) <= 1.5"
   done
-  for name in opening closing; do
-    echo "    $label $name run: $(jq -c ".runs.$name" <<<"$v")"
-    check "$label: the $name 30 segments play back to back" json_has "$v" \
+  local where
+  for name in opening past4g; do
+    where="from the start"
+    [ "$name" = opening ] || where="across the 4 GiB mark"
+    echo "    $label run $where: $(jq -c ".runs.$name" <<<"$v")"
+    check "$label: 30 segments $where play back to back" json_has "$v" \
       ".runs.$name.played == ([30, .count] | min) and .runs.$name.errors == 0 and .runs.$name.min_frames > 0"
-    check "$label: every segment of the $name run arrives within 20 s" json_has "$v" ".runs.$name.max_seconds < 20"
-    check "$label: the $name run's segments follow each other at their playlist lengths" json_has "$v" ".runs.$name.max_gap <= 0.1"
+    check "$label: every segment $where arrives within 20 s" json_has "$v" ".runs.$name.max_seconds < 20"
+    check "$label: the segments $where follow each other at their playlist lengths" json_has "$v" ".runs.$name.max_gap <= 0.1"
   done
 }
 
