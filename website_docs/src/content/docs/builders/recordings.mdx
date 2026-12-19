@@ -313,6 +313,48 @@ mutation {
 }
 ```
 
+### Download saved media
+
+Every saved chapter, clip, and processed VOD can be downloaded as the file FrameWorks stores. In the
+dashboard, use **Download** on the asset's page, on its library row, in a recording's **Saved
+chapters** list, or in a stream's recordings tab. Through the API, `createMediaDownload(id)` takes the
+artifact hash, the library catalog ID, or a chapter's `playbackId` and returns a link:
+
+```graphql
+mutation {
+  createMediaDownload(id: "chapter-playback-id") {
+    ... on MediaDownload {
+      url
+      expiresAt
+      sizeBytes
+      filename
+    }
+    ... on ValidationError {
+      message
+    }
+    ... on NotFoundError {
+      message
+    }
+  }
+}
+```
+
+- The link is a signed attachment URL valid for 15 minutes. The browser saves the file instead of
+  playing it. A chapter downloads as its `.mkv`; a clip or VOD downloads in its stored container.
+- `filename` is readable: the clip title, the stream title for a chapter, or the upload's title,
+  followed by the recorded span in UTC, for example `Friday Show 2026-12-18 2130-2330 UTC.mkv`.
+- The download is the account owner's: it needs `streams:read` and ignores the asset's
+  [playback access rules](/builders/playback-access-control), so protected media downloads the same
+  way as public media. It is not metered as viewing and does not go through edge capacity.
+- Grants share the original-download limit of 20 per minute with a burst of 5 per account.
+- Media that is still being saved to storage, has expired, or was deleted is refused with a
+  `ValidationError` that says which. Wait for `recording.chapter_ready`, `clip.ready`, or
+  `upload.ready` before downloading.
+
+A `/play/<playbackId>.mp4?dl=<name>.mp4` URL also downloads, as an MP4 cut by the media server. It
+follows the playback access rules and is metered as viewing; see
+[Ad-hoc cuts](/builders/clips#ad-hoc-cuts-from-a-playback-url).
+
 ### Retention
 
 DVR retention starts after the recording finalizes; an active 24/7 recording is not deleted while live, regardless of age. The resolved horizon is snapshotted onto the artifact at StartDVR — the tier policy in force at that moment is what applies, even if the tenant's plan changes mid-stream.
@@ -509,7 +551,8 @@ Request `originalFile { sizeBytes }` on a `VodAsset` or library `StorageArtifact
 an original is retained. **Download original** in the library, or `createVodOriginalDownload(id)`,
 returns an authenticated attachment link valid for 15 minutes. It requires `streams:read`, is
 limited to 20 grants per minute with a burst of 5 per account across all gateways, and is not metered as
-playback. **Download MP4 (processed)** downloads the rendition output.
+playback. **Download processed video**, or `createMediaDownload(id)`, returns the stored processed
+file the same way; see [Download saved media](#download-saved-media).
 
 `deleteVodOriginal(id)` removes original download access and schedules permanent storage deletion, keeping processed playback. It
 requires `streams:write`; the library asks for confirmation. Wait until processed storage sync

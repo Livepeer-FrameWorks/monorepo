@@ -733,6 +733,19 @@
       },
       "showcase": null
     },
+    "media-downloads": {
+      "id": "media-downloads",
+      "title": "Recording and clip downloads",
+      "status": "shipped",
+      "availability": "Available",
+      "maturity": null,
+      "horizon": "now",
+      "tier": "Shipping today",
+      "tag": "Shipping",
+      "note": null,
+      "roadmap": null,
+      "showcase": null
+    },
     "media-placement": {
       "id": "media-placement",
       "title": "Ingest and viewer placement policy",

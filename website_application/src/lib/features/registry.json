@@ -1078,6 +1078,7 @@
         "webapp": true
       },
       "enables": [
+        "media-downloads",
         "scheduled-recordings"
       ],
       "family_surfaces": {
@@ -1322,6 +1323,7 @@
         "webapp": true
       },
       "enables": [
+        "media-downloads",
         "scheduled-vod-streams",
         "vod-original-retention",
         "vod-upload-validation"
@@ -1447,10 +1449,84 @@
         "webapp": true
       },
       "enables": [
-        "frame-accurate-clips"
+        "frame-accurate-clips",
+        "media-downloads"
       ],
       "family_surfaces": {
         "cli": false,
+        "docs": true,
+        "graphql": true,
+        "mcp": true,
+        "webapp": true
+      }
+    },
+    {
+      "slug": "media-downloads",
+      "name": "Recording and clip downloads",
+      "area": "media-library",
+      "kind": "product",
+      "audience": "product",
+      "description": "Owner downloads of saved recording chapters, clips, and processed VODs as the stored file, through a 15-minute signed attachment link with a readable filename, independent of playback access rules and not metered as viewing.",
+      "status": "shipped",
+      "horizon": "now",
+      "required_surfaces": {
+        "docs": {
+          "required": true
+        },
+        "graphql": {
+          "required": true
+        },
+        "mcp": {
+          "required": true
+        },
+        "webapp": {
+          "required": true
+        }
+      },
+      "surfaces": {
+        "graphql": {
+          "mutations": [
+            "createMediaDownload"
+          ]
+        },
+        "mcp": {
+          "tools": [
+            "get_media_download"
+          ]
+        },
+        "cli": {
+          "commands": [
+            "asset share"
+          ]
+        },
+        "webapp": {
+          "routes": [
+            "/library",
+            "/library/:hash",
+            "/streams/:id"
+          ]
+        },
+        "docs": {
+          "pages": [
+            "builders/recordings.mdx",
+            "builders/clips.mdx",
+            "operators/cli-reference.mdx"
+          ]
+        }
+      },
+      "examples": [
+        {
+          "title": "Download a saved chapter by its playback ID",
+          "query": "mutation Download {\n  createMediaDownload(id: \"\u003cchapter-playback-id\u003e\") {\n    ... on MediaDownload { url expiresAt sizeBytes filename }\n    ... on ValidationError { message }\n    ... on NotFoundError { message }\n  }\n}\n"
+        }
+      ],
+      "depends_on": [
+        "dvr-recordings",
+        "clips",
+        "vod"
+      ],
+      "actual_surfaces": {
+        "cli": true,
         "docs": true,
         "graphql": true,
         "mcp": true,

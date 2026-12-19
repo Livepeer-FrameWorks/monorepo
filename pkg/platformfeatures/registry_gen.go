@@ -20,6 +20,7 @@ var shipped = []string{
 	"enrollment-tokens",
 	"federation-network",
 	"graphql-playground",
+	"media-downloads",
 	"media-retention",
 	"multistream-targets",
 	"node-mode",

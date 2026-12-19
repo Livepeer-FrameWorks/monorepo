@@ -170,22 +170,23 @@ event. Live buffer replay and saved chapters are separate playback sources. A ch
 media missing is saved again when that media arrives later. It emits no second
 `recording.chapter_ready`: its playback ID keeps working and serves the new version.
 
-| Type                       | Fires when                                                   | Payload                                               |
-| -------------------------- | ------------------------------------------------------------ | ----------------------------------------------------- |
-| `clip.requested`           | A clip is requested.                                         | `artifact`, `durationMs` (requested length)           |
-| `clip.ready`               | The clip is stored and playable.                             | `artifact`, `durationMs`, `sizeBytes`                 |
-| `clip.failed`              | The clip could not be produced.                              | `artifact`, `reason`                                  |
-| `recording.started`        | The recording node confirmed it is capturing the stream.     | `artifact`                                            |
-| `recording.stopped`        | Capture ended and the recording is being finalized.          | `artifact`                                            |
-| `recording.ready`          | The recording's first saved chapter is replayable.           | `artifact`, `durationMs`, `sizeBytes`                 |
-| `recording.failed`         | A DVR recording could not be finalized.                      | `artifact`, `reason`                                  |
-| `recording.chapter_failed` | One chapter of a recording could not be saved.               | `artifact`, `chapterId`, `startMs`, `endMs`, `reason` |
-| `recording.repaired`       | Media a stopped recording had lost is stored after all.      | `artifact`                                            |
-| `upload.created`           | A VOD upload session is created.                             | `artifact`, `filename`, `expectedSizeBytes`           |
-| `upload.completed`         | Every part is uploaded and the file is handed to processing. | `artifact`, `sizeBytes`                               |
-| `upload.aborted`           | The upload is aborted before completion.                     | `artifact`                                            |
-| `upload.ready`             | Processing finished and the asset is playable.               | `artifact`, `durationMs`, `sizeBytes`                 |
-| `upload.failed`            | Processing rejected or could not process the file.           | `artifact`, `reason`                                  |
+| Type                       | Fires when                                                   | Payload                                                  |
+| -------------------------- | ------------------------------------------------------------ | -------------------------------------------------------- |
+| `clip.requested`           | A clip is requested.                                         | `artifact`, `durationMs` (requested length)              |
+| `clip.ready`               | The clip is stored and playable.                             | `artifact`, `durationMs`, `sizeBytes`                    |
+| `clip.failed`              | The clip could not be produced.                              | `artifact`, `reason`                                     |
+| `recording.started`        | The recording node confirmed it is capturing the stream.     | `artifact`                                               |
+| `recording.stopped`        | Capture ended and the recording is being finalized.          | `artifact`                                               |
+| `recording.ready`          | The recording's first saved chapter is replayable.           | `artifact`, `durationMs`, `sizeBytes`                    |
+| `recording.failed`         | A DVR recording could not be finalized.                      | `artifact`, `reason`                                     |
+| `recording.chapter_ready`  | One chapter of a recording is saved and playable.            | `artifact`, `chapterId`, `startMs`, `endMs`, `sizeBytes` |
+| `recording.chapter_failed` | One chapter of a recording could not be saved.               | `artifact`, `chapterId`, `startMs`, `endMs`, `reason`    |
+| `recording.repaired`       | Media a stopped recording had lost is stored after all.      | `artifact`                                               |
+| `upload.created`           | A VOD upload session is created.                             | `artifact`, `filename`, `expectedSizeBytes`              |
+| `upload.completed`         | Every part is uploaded and the file is handed to processing. | `artifact`, `sizeBytes`                                  |
+| `upload.aborted`           | The upload is aborted before completion.                     | `artifact`                                               |
+| `upload.ready`             | Processing finished and the asset is playable.               | `artifact`, `durationMs`, `sizeBytes`                    |
+| `upload.failed`            | Processing rejected or could not process the file.           | `artifact`, `reason`                                     |
 
 A recording that captured media emits `recording.started`, then `recording.stopped` once.
 `recording.ready` fires once, when the recording's first saved chapter becomes replayable: its

@@ -2440,7 +2440,14 @@ expiry. Explicit asset deletion still applies.
 ### frameworks asset share
 
 Issue a time-limited download for the active media of a stored VOD, clip, or
-chapter. The audit records the operator, asset, and expiration.
+chapter. A platform-operator session is required. Before Foghorn signs the
+link, Commodore records the operator, the tenant and asset, the Foghorn
+service, and the requested lifetime and `--push` destination in the operator
+audit (`diagnose.asset-share`); a failed audit write issues no link. The file
+is named like the account owner's own download: title, recorded span in UTC,
+and the stored extension, for example `Friday Show 2026-12-18 2130-2330 UTC.mkv`.
+Owners download their media themselves from the dashboard or with
+`createMediaDownload`; see the builders recordings guide.
 
 ```bash
 frameworks asset share <chapter-playback-id> --expires 7d

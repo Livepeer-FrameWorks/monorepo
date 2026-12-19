@@ -757,6 +757,39 @@ features:
           webapp: { required: true }
           docs: { required: true }
 
+  - slug: media-downloads
+    name: Recording and clip downloads
+    area: media-library
+    description: Owner downloads of saved recording chapters, clips, and processed VODs as the stored file, through a 15-minute signed attachment link with a readable filename, independent of playback access rules and not metered as viewing.
+    status: shipped
+    depends_on: [dvr-recordings, clips, vod]
+    required_surfaces:
+      graphql: { required: true }
+      mcp: { required: true }
+      webapp: { required: true }
+      docs: { required: true }
+    surfaces:
+      graphql:
+        mutations: [createMediaDownload]
+      mcp:
+        tools: [get_media_download]
+      cli:
+        commands: ["asset share"]
+      webapp:
+        routes: ["/library", "/library/:hash", "/streams/:id"]
+      docs:
+        pages: [builders/recordings.mdx, builders/clips.mdx, operators/cli-reference.mdx]
+    examples:
+      - title: "Download a saved chapter by its playback ID"
+        query: |
+          mutation Download {
+            createMediaDownload(id: "<chapter-playback-id>") {
+              ... on MediaDownload { url expiresAt sizeBytes filename }
+              ... on ValidationError { message }
+              ... on NotFoundError { message }
+            }
+          }
+
   - slug: media-retention
     name: Media retention
     area: media-library

@@ -201,6 +201,14 @@ The clip's playback policy is a snapshot of the source stream's policy when the 
 Changing the stream's policy later does not change clips that already exist. See
 [playback access control](/builders/playback-access-control).
 
+### Download a clip
+
+**Download** on a clip in the library or in the stream's recordings tab saves the stored clip file.
+Through the API, `createMediaDownload(id: "<clip hash>")` returns a 15-minute attachment link named
+after the clip title and its span, such as `Goal 2026-12-18 2130-2131 UTC.mkv`. It needs
+`streams:read`, ignores the clip's playback access rules, and is not metered as viewing. See
+[Download saved media](/builders/recordings#download-saved-media).
+
 ### List and delete clips
 
 List one stream’s clips with `streams:read` using the keyset-paginated `Stream.clips` connection.
