@@ -360,17 +360,6 @@ func supersedePendingChapterJob(ctx context.Context, streamName, jobID string) (
 	}
 }
 
-// CountPendingJobs returns the number of processing jobs currently in-flight on
-// this node (VOD, clip, and DVR finalize alike, since they all register here).
-// Reported to Foghorn as the live processing-slot usage that drives load-aware
-// job routing.
-func CountPendingJobs() int {
-	pendingJobsMu.Lock()
-	n := len(pendingJobs)
-	pendingJobsMu.Unlock()
-	return n
-}
-
 // SignalProcessingComplete is called from HandlePushEnd when a processing+ push ends.
 func SignalProcessingComplete(streamName string) {
 	SignalProcessingPushEnd(ProcessingPushEndEvent{StreamName: streamName, PushStatus: "0"})
@@ -1109,6 +1098,15 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 		h.sendResult(send, req.GetJobId(), "failed", "processing timed out after 24 hours", nil, "", 0)
 		return
 	}
+
+	releaseSlot, inUse, limit, admitted := acquireProcessingSlot(processingJobReplacesActive(req))
+	if !admitted {
+		log.WithFields(logging.Fields{"slots_in_use": inUse, "slots": limit}).Warn("Processing job refused: all processing slots are taken")
+		h.sendResult(send, req.GetJobId(), "retryable", fmt.Sprintf("all %d processing slots of this node are taken", limit),
+			map[string]string{mist.ProcessingResultRetryCause: mist.ProcessingRetryCauseSlotsFull}, "", 0)
+		return
+	}
+	defer releaseSlot()
 
 	if req.GetJobType() == "dvr_chapter_finalize" {
 		log.Info("Processing job received (chapter finalize)")

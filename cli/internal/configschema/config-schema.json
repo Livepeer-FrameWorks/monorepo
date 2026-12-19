@@ -5103,7 +5103,7 @@
           "type": "string",
           "default": "0",
           "introduced": "v0.3.0",
-          "description": "Video transcode slots a processing node advertises. 0 or a value that is not an integer advertises no ceiling."
+          "description": "Processing jobs (VOD and clip transcodes, DVR chapter finalizes, thumbnails, index rebuilds) a processing node runs at once and advertises as its video transcode slots. 0 or a value that is not an integer sizes it from the node: half its CPUs, at most one job per GiB of its processing memory budget, at least one."
         },
         {
           "key": "HELMSMAN_WEBHOOK_URL",

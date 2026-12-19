@@ -3788,18 +3788,14 @@ func enrichNodeLifecycleTrigger(mistTrigger *ipcpb.MistTrigger, capIngest, capEd
 		hasLimits := false
 		// A processing-capable node always advertises its video_transcode class so
 		// Foghorn can route VOD/clip/DVR jobs to it and balance by live load.
-		// slots_total is the configured ceiling (0 = unbounded, from
-		// HELMSMAN_MAX_TRANSCODES); slots_used is the live in-flight job count.
+		// slots_total is the number of jobs the node runs at once
+		// (ProcessingSlotLimit); slots_used is the jobs holding a slot.
 		capProc := capProcessing == "" || capProcessing == "1" || strings.ToLower(capProcessing) == "true"
 		if capProc {
-			total := 0
-			if maxT := rt.MaxTranscodeSlots(); maxT > 0 {
-				total = maxT
-			}
 			limits.ProcessingClasses = []*ipcpb.ProcessingClassCapacity{{
 				Class:      mist.ProcessingClassVideoTranscode,
-				SlotsTotal: safeInt32(total),
-				SlotsUsed:  safeInt32(CountPendingJobs()),
+				SlotsTotal: safeInt32(ProcessingSlotLimit()),
+				SlotsUsed:  safeInt32(ProcessingSlotsInUse()),
 			}}
 			hasLimits = true
 		}

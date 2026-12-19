@@ -46,7 +46,7 @@ type EdgeRuntime struct {
 	CapEdge       string `env:"HELMSMAN_CAP_EDGE" default:"true" desc:"Advertises the edge playback role. Registration treats a value that is not a boolean as true; node lifecycle updates count only true or 1 as enabled." introduced:"v0.3.0"`
 	CapStorage    string `env:"HELMSMAN_CAP_STORAGE" default:"true" desc:"Advertises the storage role. Registration treats a value that is not a boolean as true; node lifecycle updates count only true or 1 as enabled." introduced:"v0.3.0"`
 	CapProcessing string `env:"HELMSMAN_CAP_PROCESSING" default:"true" desc:"Advertises the processing role. Registration treats a value that is not a boolean as true; node lifecycle updates count only true or 1 as enabled." introduced:"v0.3.0"`
-	MaxTranscodes string `env:"HELMSMAN_MAX_TRANSCODES" default:"0" desc:"Video transcode slots a processing node advertises. 0 or a value that is not an integer advertises no ceiling." introduced:"v0.3.0"`
+	MaxTranscodes string `env:"HELMSMAN_MAX_TRANSCODES" default:"0" desc:"Processing jobs (VOD and clip transcodes, DVR chapter finalizes, thumbnails, index rebuilds) a processing node runs at once and advertises as its video transcode slots. 0 or a value that is not an integer sizes it from the node: half its CPUs, at most one job per GiB of its processing memory budget, at least one." introduced:"v0.3.0"`
 
 	MistWebhookBaseURL string `env:"HELMSMAN_WEBHOOK_URL" default:"http://localhost:@port(helmsman)" desc:"Base URL of the Helmsman webhook routes that the managed MistServer trigger configuration points at." introduced:"v0.3.0"`
 	RelayBaseURL       string `env:"HELMSMAN_RELAY_BASE_URL" default:"http://127.0.0.1:@port(helmsman)" desc:"URL MistServer on this node uses to reach the Helmsman artifact relay. Set it only when MistServer reaches Helmsman through a service name." introduced:"v0.3.0"`
@@ -188,7 +188,8 @@ func (r EdgeRuntime) Capabilities() (ingest, edge, storage, processing bool) {
 }
 
 // MaxTranscodeSlots returns HELMSMAN_MAX_TRANSCODES, or 0 when it is not an
-// integer.
+// integer. 0 is not unbounded: handlers.ProcessingSlotLimit sizes it from the
+// node.
 func (r EdgeRuntime) MaxTranscodeSlots() int {
 	return intOr(r.MaxTranscodes, 0)
 }

@@ -779,7 +779,7 @@ on the `frameworks edge provision` command when an explicit key is needed.
 - `mode` (optional) - Default node mode: `container` (default; single edge image) or `native`. `docker` is a deprecated alias for `container`.
 - `capabilities` (optional) - Default enabled Helmsman capabilities: `ingest`, `edge`, `storage`, `processing`. Empty means all capabilities enabled.
 - `bandwidth_mbps` (optional) - Operator-owned budget for both egress and ingress in decimal Mbit/s. Every provision writes it through the capacity API after the node connects, including unchanged hosts. `0` restores the default 1 Gbit/s per direction.
-- `max_transcodes` (optional) - Default local transcoding concurrency limit reported by Helmsman.
+- `max_transcodes` (optional) - Default number of processing jobs (transcodes, DVR chapter finalizes, thumbnails) each node runs at once and reports as its slots. Unset or `0` sizes it from the node: half its CPUs, at most one job per GiB of its processing memory budget.
 - `storage_capacity_bytes` (optional) - Default local storage capacity reported by Helmsman.
 - `nodes` (required)
 
