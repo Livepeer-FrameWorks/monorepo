@@ -7,6 +7,8 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/sirupsen/logrus"
+	logrustest "github.com/sirupsen/logrus/hooks/test"
 )
 
 func TestProcessingTerminalCleanupFailure(t *testing.T) {
@@ -37,6 +39,38 @@ func TestProcessingTerminalCleanupFailure(t *testing.T) {
 	}
 }
 
+// The line that records a published result names the error a failed attempt
+// ended with: Foghorn keeps only the newest failure of a chapter, so the node
+// log is where every attempt's reason stays readable.
+func TestProcessingPublishedResultLogNamesItsError(t *testing.T) {
+	isolatePendingJobs(t)
+	isolateProcessingOverrideState(t)
+	nullLogger, hook := logrustest.NewNullLogger()
+	h := &ProcessingJobHandler{logger: nullLogger}
+	var reportedErr string
+	h.Handle(&ipcpb.ProcessingJobRequest{JobId: "logged-attempt", ArtifactHash: "published-result-log", TenantId: "fixture-tenant"}, func(message *ipcpb.ControlMessage) {
+		if result := message.GetProcessingJobResult(); result != nil {
+			reportedErr = result.GetError()
+		}
+	})
+	if reportedErr == "" {
+		t.Fatal("handler reported no failed result")
+	}
+	for _, entry := range hook.AllEntries() {
+		if entry.Message != "Processing job result published to Foghorn" {
+			continue
+		}
+		if entry.Data["error"] != reportedErr {
+			t.Fatalf("published-result log error = %v, want the reported error %q", entry.Data["error"], reportedErr)
+		}
+		if entry.Level != logrus.WarnLevel {
+			t.Fatalf("published failed result logged at %s, want warning", entry.Level)
+		}
+		return
+	}
+	t.Fatal("no published-result log line")
+}
+
 func TestProcessingTerminalCleanupKeepsNonterminalReportsImmediate(t *testing.T) {
 	var statuses []string
 	send, flush := deferProcessingTerminalResult(func(message *ipcpb.ControlMessage) {
@@ -54,11 +88,11 @@ func TestProcessingTerminalCleanupKeepsNonterminalReportsImmediate(t *testing.T)
 	}
 	h.sendResult(send, "job", "completed", "", nil, "", 0)
 	h.sendProgress(send, "job", 2, 2, 100)
-	if published := flush(); published != "completed" {
-		t.Fatalf("flush reported %q, want the published completed status", published)
+	if published := flush(); published.GetStatus() != "completed" {
+		t.Fatalf("flush reported %q, want the published completed status", published.GetStatus())
 	}
-	if published := flush(); published != "" {
-		t.Fatalf("a second flush reported %q after publishing nothing", published)
+	if published := flush(); published != nil {
+		t.Fatalf("a second flush reported %q after publishing nothing", published.GetStatus())
 	}
 	if len(statuses) != 3 || statuses[2] != "completed" {
 		t.Fatalf("terminal result must flush exactly once, with no later progress: %v", statuses)

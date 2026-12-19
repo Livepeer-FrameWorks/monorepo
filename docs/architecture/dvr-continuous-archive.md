@@ -198,6 +198,16 @@ in S3 (the reclaim sweep and storage-pressure eviction keep every segment under
 a chapter that is not frozen, until the recording itself expires). A chapter whose
 source segments are gone fails again as `failed_source_missing`.
 
+**Retries.** A failed or retryable attempt returns the chapter to `closed`
+with the attempt's error in `last_failure_reason`. The queue dispatches it
+again after a backoff measured from `last_finalize_ended_at`: 5 minutes after
+the first failure since the chapter's last reset, doubling per failure up to
+1 hour (`ListDVRChaptersNeedingFinalization`). A chapter that fails five
+attempts since its last reset is marked `failed_permanent` with
+`max attempts (5) exceeded; last failure: <error>`, so the stored reason keeps
+what failed. Helmsman logs each published result with its status, and a
+failed one at Warn with its error.
+
 `processing_chapter.go::handleChapterFinalize`:
 
 1. Reserve disk via `admission.Decide(IntentDVRChapterFinalization, estBytes)` — sum of source segment sizes is the floor.

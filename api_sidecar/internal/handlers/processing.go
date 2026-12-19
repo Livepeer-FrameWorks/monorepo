@@ -1061,11 +1061,18 @@ func NewProcessingJobHandler(logger logging.Logger, mistServerURL, storagePath, 
 func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func(*ipcpb.ControlMessage)) {
 	send, flushTerminal := deferProcessingTerminalResult(send)
 	defer func() {
-		if status := flushTerminal(); status != "" {
-			h.logger.WithFields(logging.Fields{
-				"job_id": req.GetJobId(), "artifact_hash": req.GetArtifactHash(), "status": status,
-			}).Info("Processing job result published to Foghorn")
+		result := flushTerminal()
+		if result == nil {
+			return
 		}
+		entry := h.logger.WithFields(logging.Fields{
+			"job_id": req.GetJobId(), "artifact_hash": req.GetArtifactHash(), "status": result.GetStatus(),
+		})
+		if result.GetError() != "" {
+			entry.WithField("error", result.GetError()).Warn("Processing job result published to Foghorn")
+			return
+		}
+		entry.Info("Processing job result published to Foghorn")
 	}()
 
 	if send != nil && req.GetTenantId() != "" {

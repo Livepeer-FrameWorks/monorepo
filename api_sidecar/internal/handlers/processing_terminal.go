@@ -9,8 +9,8 @@ import (
 
 // A terminal result lets Foghorn redispatch immediately. Publish it only after
 // the handler's resource cleanup and local ownership release have returned.
-// flush returns the status of the result it published, or "" when none.
-func deferProcessingTerminalResult(forward func(*ipcpb.ControlMessage)) (func(*ipcpb.ControlMessage), func() string) {
+// flush returns the result it published, or nil when none.
+func deferProcessingTerminalResult(forward func(*ipcpb.ControlMessage)) (func(*ipcpb.ControlMessage), func() *ipcpb.ProcessingJobResult) {
 	var mu sync.Mutex
 	var once sync.Once
 	var terminal *ipcpb.ControlMessage
@@ -31,15 +31,15 @@ func deferProcessingTerminalResult(forward func(*ipcpb.ControlMessage)) (func(*i
 			forward(message)
 		}
 	}
-	flush := func() string {
-		published := ""
+	flush := func() *ipcpb.ProcessingJobResult {
+		var published *ipcpb.ProcessingJobResult
 		once.Do(func() {
 			mu.Lock()
 			message := terminal
 			mu.Unlock()
 			if message != nil && forward != nil {
 				forward(message)
-				published = message.GetProcessingJobResult().GetStatus()
+				published = message.GetProcessingJobResult()
 			}
 		})
 		return published
