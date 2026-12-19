@@ -1,5 +1,12 @@
 # @livepeer-frameworks/streamcrafter-core
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [41a4479]
+  - @livepeer-frameworks/api@0.7.0
+
 ## 0.9.0
 
 ### Minor Changes

@@ -68,7 +68,7 @@ describe("document identity", () => {
           JSON.stringify({
             data:
               body.operationName === "ServerInfo"
-                ? { serverInfo: { version: "v0.3.16", features: [] } }
+                ? { serverInfo: { version: "v0.3.19", features: [] } }
                 : { tenant: { id: "tenant" } },
           })
         );

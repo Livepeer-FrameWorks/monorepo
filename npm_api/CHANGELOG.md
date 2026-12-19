@@ -4,7 +4,9 @@
 
 ### Minor Changes
 
-- Start the 0.6 SDK line, which needs FrameWorks v0.3.16 or later: `minServerVersion` is `v0.3.16`, and the client rejects a stable gateway below it with `ServerTooOldError`. Use the 0.5 line against older releases.
+- 41a4479: `MediaViewerProtocol` names every playback format an edge serves: `LLHLS`, `MSS`, `FMP4`, `THREEGP`, `MP3`, `FLAC`, `WAV`, `OGG`, `JPG`, `MJPG`, `JSON` and `SRT_SUBTITLE` are new; `HLS_CMAF` and `SMOOTHSTREAMING` keep working. `SRT` is the `srt://` pull and `SRT_SUBTITLE` the SubRip file. `MEWS_WEBM` is deprecated: no edge serves WebM over WebSocket, so the gateway refuses it. `ViewerEndpoint.formats` describes each output of an endpoint: its `outputs` key, `protocol` value, format id, URL, media type, transport and kind.
+
+- Start the 0.6 SDK line, which needs FrameWorks v0.3.19 or later: `minServerVersion` is `v0.3.19`, and the client rejects a stable gateway below it with `ServerTooOldError`. Use the 0.5 line against older releases.
 
   Breaking: the `CreateStreamKey`, `DeleteStreamKey` and `ListStreamKeys` operations (`createStreamKey`, `deleteStreamKey` and `listStreamKeys` on `getSdk`) and the `StreamKeyFields` fragment are removed. A stream has exactly one key. The `createStreamKey` and `deleteStreamKey` mutations and the `streamKeysConnection` query are deprecated in the schema, and the server refuses creating or deleting a key. Read the key with `GetStreamKey` and rotate it with `RefreshStreamKey`.
 

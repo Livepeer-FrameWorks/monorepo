@@ -23,7 +23,7 @@ def test_catalog_identity(op: dict[str, Any]) -> None:
 def responses() -> dict[str, list[dict[str, Any]]]:
     return {
         "ServerInfo": [
-            {"body": {"data": {"serverInfo": {"version": "v0.3.16", "features": []}}}}
+            {"body": {"data": {"serverInfo": {"version": "v0.3.19", "features": []}}}}
         ]
         * 2,
         "GetBillingLifecycle": [{"body": {"data": {"tenant": {"id": "tenant"}}}}] * 2,

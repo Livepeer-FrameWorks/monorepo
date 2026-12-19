@@ -9,9 +9,11 @@
 # docs/standards/graphql-deprecation.md is the policy these lines enforce.
 current: "0.6"
 lines:
+  # 0.6 also names every playback format an edge serves in MediaViewerProtocol
+  # and ViewerEndpoint.formats, which v0.3.19 first serves.
   - line: "0.6"
     status: live
-    min_server: v0.3.16
+    min_server: v0.3.19
   # 0.5 adds GetBillingLifecycle (served from v0.3.14; the SDKs refuse it
   # against older releases) beside every 0.4 operation. It is a line of its
   # own because the release is a 0.x minor.

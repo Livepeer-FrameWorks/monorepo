@@ -32,7 +32,7 @@ func TestSameNameCustomDocumentGate(t *testing.T) {
 	operations["GetBillingLifecycle"] = future
 	t.Cleanup(func() { operations["GetBillingLifecycle"] = original })
 	transport := newScripted(map[string][]fixtureResponse{
-		"ServerInfo":          {{Status: 200, Body: []byte(`{"data":{"serverInfo":{"version":"v0.3.16","features":[]}}}`)}, {Status: 200, Body: []byte(`{"data":{"serverInfo":{"version":"v0.3.16","features":[]}}}`)}},
+		"ServerInfo":          {{Status: 200, Body: []byte(`{"data":{"serverInfo":{"version":"v0.3.19","features":[]}}}`)}, {Status: 200, Body: []byte(`{"data":{"serverInfo":{"version":"v0.3.19","features":[]}}}`)}},
 		"GetBillingLifecycle": {{Status: 200, Body: []byte(`{"data":{"tenant":{"id":"tenant"}}}`)}},
 	})
 	client, err := NewClient(ClientOptions{URL: "https://identity-go.test/graphql", HTTPClient: &http.Client{Transport: transport}})

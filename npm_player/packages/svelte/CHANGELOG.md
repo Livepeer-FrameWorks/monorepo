@@ -1,5 +1,12 @@
 # @livepeer-frameworks/player-svelte
 
+## 0.7.4
+
+### Patch Changes
+
+- Updated dependencies [7828759]
+  - @livepeer-frameworks/player-core@0.8.0
+
 ## 0.7.3
 
 ### Patch Changes

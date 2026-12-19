@@ -1,5 +1,11 @@
 # @livepeer-frameworks/streamcrafter-wc
 
+## 0.8.3
+
+### Patch Changes
+
+- @livepeer-frameworks/streamcrafter-core@0.9.1
+
 ## 0.8.2
 
 ### Patch Changes
