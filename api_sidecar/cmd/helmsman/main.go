@@ -143,7 +143,7 @@ func main() {
 
 	// Bring the segment ledger and on-disk inventory into agreement on every
 	// connect and periodically while connected: detect missing-pre-upload files
-	// (-> lost_local), heal reappeared lost_local segments with matching PDT
+	// (-> lost_local), heal reappeared lost_local segments with their ledger
 	// timing, rebuild ledger rows for files-on-disk-no-row, and tombstone
 	// manifest-known-but-missing segments. Disk-driven; never fabricates timing.
 	if cfg.StorageLocalPath != "" {

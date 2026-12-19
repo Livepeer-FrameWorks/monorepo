@@ -32,8 +32,10 @@ import (
 //	pending             missing  DVRSegmentDropped(was_uploaded=false) -> lost_local
 //	failed_upload       present  retry upload via existing path
 //	failed_upload       missing  DVRSegmentDropped(was_uploaded=false) -> lost_local
-//	lost_local          present + matching PDT  heal via RecordDVRSegment + upload
-//	lost_local          present + no PDT match  log unreconciliable
+//	lost_local          present + ledger timing, playlist agrees or no longer lists it
+//	                             heal via RecordDVRSegment (ledger timing) + upload
+//	lost_local          present + playlist contradicts ledger / ledger untimed
+//	                             log unreconciliable
 //	lost_local          missing, loss unconfirmed  DVRSegmentDropped(was_uploaded=false):
 //	                             Foghorn presumed it lost only because its upload
 //	                             had not finished; the report proves the loss
@@ -113,8 +115,8 @@ const (
 	reconcileDeleteOrphan                          // orphan_unreachable + present: delete + Dropped(was_uploaded=true)
 	reconcileUpload                                // pending|failed_upload + present: (re)upload existing
 	reconcileDropPreUpload                         // pending|failed_upload|unconfirmed lost_local + missing: Dropped(was_uploaded=false)
-	reconcileHeal                                  // lost_local + present + matching PDT: heal + upload
-	reconcileSkipUnhealable                        // lost_local + present + (no PDT | mismatch): cannot heal
+	reconcileHeal                                  // lost_local + present + trusted ledger timing: heal + upload
+	reconcileSkipUnhealable                        // lost_local + present + (untimed ledger row | playlist mismatch): cannot heal
 	reconcileInsertUpload                          // no row + present + PDT: rebuild ledger + upload
 	reconcileInsertDrop                            // no row + missing + PDT: tombstone
 	reconcileSkipNoPDT                             // no row + no PDT: cannot fabricate a row
@@ -124,15 +126,17 @@ const (
 // Critical invariants it preserves:
 //   - uploaded/deleted_local are never transitioned (S3 authoritative; eviction
 //     is normal) regardless of on-disk presence.
-//   - lost_local heals ONLY when the playlist timing exactly matches the ledger
-//     row; otherwise it is left untouched.
+//   - lost_local heals ONLY with the timing its ledger row recorded, and only
+//     when the playlist does not contradict it; otherwise it is left untouched.
 //   - a row is fabricated (insert/tombstone) ONLY when the playlist supplies
 //     trustworthy PDT timing.
 //
 // lossUnconfirmed marks a lost_local row Foghorn recorded only because its
 // upload had not finished; Foghorn keeps awaiting it until this node reports
-// the file gone.
-func decideReconcileAction(status string, lossUnconfirmed, present, hasPDT, pdtMatches bool) reconcileAction {
+// the file gone. healTimed reports that a lost_local row carries complete
+// timing and the playlist either lists the segment with the same timing or no
+// longer lists it.
+func decideReconcileAction(status string, lossUnconfirmed, present, hasPDT, healTimed bool) reconcileAction {
 	switch status {
 	case "uploaded", "deleted_local":
 		return reconcileNoop
@@ -153,7 +157,7 @@ func decideReconcileAction(status string, lossUnconfirmed, present, hasPDT, pdtM
 			}
 			return reconcileNoop
 		}
-		if !hasPDT || !pdtMatches {
+		if !healTimed {
 			return reconcileSkipUnhealable
 		}
 		return reconcileHeal
@@ -276,12 +280,25 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		// playlist timing) so it can be exhaustively tested; the side effects
 		// below execute the chosen action.
 		hasPDT := pePresent && pe.hasPDT
-		pdtMatches := hasPDT &&
-			pe.mediaStartMs == lr.GetMediaStartMs() &&
-			pe.mediaEndMs == lr.GetMediaEndMs() &&
-			pe.durationMs == lr.GetDurationMs()
+		// A ledger row holds the timing the segment was recorded with, read
+		// from this playlist while it still listed the segment. Mist's DVR
+		// playlist is a rolling window, so an older segment drops out of it
+		// while its row keeps that timing; the row is then the only timing
+		// source. A playlist entry that still lists the segment must agree
+		// with the row, so a different file reusing the name is refused.
+		ledgerTimed := lr.GetMediaStartMs() > 0 && lr.GetDurationMs() > 0 &&
+			lr.GetMediaEndMs() == lr.GetMediaStartMs()+lr.GetDurationMs()
+		playlistAgrees := !pePresent
+		if hasPDT {
+			playlistAgrees = pe.mediaStartMs == lr.GetMediaStartMs() &&
+				pe.mediaEndMs == lr.GetMediaEndMs() &&
+				pe.durationMs == lr.GetDurationMs()
+		} else if pePresent {
+			playlistAgrees = pe.durationMs == lr.GetDurationMs()
+		}
+		healTimed := ledgerTimed && playlistAgrees
 
-		switch decideReconcileAction(status, lr.GetLossUnconfirmed(), d.present, hasPDT, pdtMatches) {
+		switch decideReconcileAction(status, lr.GetLossUnconfirmed(), d.present, hasPDT, healTimed) {
 		case reconcileNoop:
 			// uploaded: S3 is authoritative. deleted_local: Helmsman already
 			// acknowledged the delete. orphan_unreachable + missing / lost_local
@@ -321,13 +338,13 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		case reconcileHeal:
 			// RecordDVRSegment is the only sanctioned entry — InsertDVRSegment
 			// validates timing before flipping lost_local -> pending.
-			reconcileHealAndUpload(ctx, dvrHash, name, d.path, d.size, pe.mediaStartMs, pe.mediaEndMs, pe.durationMs, logger)
+			reconcileHealAndUpload(ctx, dvrHash, name, d.path, d.size, lr.GetMediaStartMs(), lr.GetMediaEndMs(), lr.GetDurationMs(), logger)
 		case reconcileSkipUnhealable:
-			if !hasPDT {
+			if !ledgerTimed {
 				logger.WithFields(logging.Fields{
 					"dvr_hash": dvrHash,
 					"segment":  name,
-				}).Warn("Cannot heal lost_local segment: no playlist PDT timing")
+				}).Warn("Cannot heal lost_local segment: ledger row carries no media timing")
 			} else {
 				logger.WithFields(logging.Fields{
 					"dvr_hash": dvrHash,
