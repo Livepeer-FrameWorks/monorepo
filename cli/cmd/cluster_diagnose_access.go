@@ -19,6 +19,15 @@ func diagnosticAccessError(kind string, err error) error {
 }
 
 func recordDiagnosticRead(ctx context.Context, kind, target, service string) error {
+	if err := recordDiagnosticAccess(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: kind, TargetId: target, Service: service}); err != nil {
+		return diagnosticAccessError(kind, err)
+	}
+	return nil
+}
+
+// recordDiagnosticAccess writes one operator audit record through a fresh
+// operator session to Commodore.
+func recordDiagnosticAccess(ctx context.Context, req *commodorepb.AdminRecordDiagnosticReadRequest) error {
 	c, cfg, cleanup, err := operatorJWTCommodoreClient(ctx)
 	if err != nil {
 		return err
@@ -27,8 +36,5 @@ func recordDiagnosticRead(ctx context.Context, kind, target, service string) err
 	defer c.Close()
 	ctx, cancel := adminRPCContext(ctx, cfg.Auth.JWT)
 	defer cancel()
-	if err := c.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: kind, TargetId: target, Service: service}); err != nil {
-		return diagnosticAccessError(kind, err)
-	}
-	return nil
+	return c.AdminRecordDiagnosticRead(ctx, req)
 }

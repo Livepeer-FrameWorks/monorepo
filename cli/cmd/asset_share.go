@@ -43,9 +43,12 @@ func newAssetShareCmd() *cobra.Command {
 				return fmt.Errorf("--credentials-file requires --push")
 			}
 			return withOperatorAssetCell(ctx, args[0], service, func(rpc context.Context, client *fhclient.GRPCClient, identity *commodorepb.AdminResolveAssetResponse) error {
-				grant, callErr := client.ShareAsset(rpc, &foghornpb.ShareAssetRequest{
-					TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(), ExpiresSeconds: int64(lifetime / time.Second),
-				})
+				grant, callErr := issueAssetShare(rpc, assetShareCalls{
+					record: func(_ context.Context, req *commodorepb.AdminRecordDiagnosticReadRequest) error {
+						return recordDiagnosticAccess(ctx, req)
+					},
+					share: client.ShareAsset,
+				}, identity, lifetime, destination, service)
 				if callErr != nil {
 					return callErr
 				}
@@ -148,4 +151,27 @@ func writeAssetShare(w io.Writer, grant *foghornpb.ShareAssetResponse, destinati
 	}
 	_, err := fmt.Fprintf(w, "%s\nExpires %s\n", grant.GetDownloadUrl(), grant.GetExpiresAt().AsTime().Format(time.RFC3339))
 	return err
+}
+
+type assetShareCalls struct {
+	record func(context.Context, *commodorepb.AdminRecordDiagnosticReadRequest) error
+	share  func(context.Context, *foghornpb.ShareAssetRequest) (*foghornpb.ShareAssetResponse, error)
+}
+
+// issueAssetShare records the operator's grant in Commodore's operator audit
+// before Foghorn signs it, so no grant exists without its record.
+func issueAssetShare(ctx context.Context, calls assetShareCalls, identity *commodorepb.AdminResolveAssetResponse, lifetime time.Duration, destination, service string) (*foghornpb.ShareAssetResponse, error) {
+	detail := "lifetime=" + lifetime.String()
+	if destination != "" {
+		detail += " push=" + destination
+	}
+	if err := calls.record(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{
+		Kind: "asset-share", TargetId: identity.GetTenantId() + "/" + identity.GetArtifactHash(), Service: service, Detail: detail,
+	}); err != nil {
+		return nil, diagnosticAccessError("asset-share", err)
+	}
+	return calls.share(ctx, &foghornpb.ShareAssetRequest{
+		TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(), ExpiresSeconds: int64(lifetime / time.Second),
+		Name: identity.GetDownloadName(),
+	})
 }
