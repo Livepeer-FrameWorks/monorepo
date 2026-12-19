@@ -706,7 +706,7 @@
       "name": "CreateMediaDownload",
       "kind": "mutation",
       "target": "mutation.createMediaDownload",
-      "since": "v0.3.21",
+      "since": "v0.3.22",
       "hash": "sha256:53cd9b89a08e77e8b1b00ec0414bb6689ad8c66ab6a82b82c9e00b9b6bab6adf",
       "identity": "sha256:be14d90ffe497252f1dfddf551dcc3b63b60fc0bed52bd678cee640a6668af10",
       "document": "mutation CreateMediaDownload ($id: ID!) {\n  createMediaDownload(id: $id) {\n    __typename\n    ... MediaDownloadDefaultFields\n    ... ValidationErrorDefaultFields\n    ... NotFoundErrorDefaultFields\n    ... AuthErrorDefaultFields\n  }\n}\nfragment AuthErrorDefaultFields on AuthError {\n  message\n  code\n}\nfragment MediaDownloadDefaultFields on MediaDownload {\n  url\n  expiresAt\n  sizeBytes\n  filename\n}\nfragment NotFoundErrorDefaultFields on NotFoundError {\n  message\n  code\n  resourceType\n  resourceId\n}\nfragment ValidationErrorDefaultFields on ValidationError {\n  message\n  code\n  field\n  constraint\n}\n",

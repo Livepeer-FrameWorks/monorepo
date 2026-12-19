@@ -148,7 +148,7 @@ exports[`public API > operation manifest 1`] = `
       "hash": "sha256:53cd9b89a08e77e8b1b00ec0414bb6689ad8c66ab6a82b82c9e00b9b6bab6adf",
       "identity": "sha256:be14d90ffe497252f1dfddf551dcc3b63b60fc0bed52bd678cee640a6668af10",
       "kind": "mutation",
-      "since": "v0.3.21",
+      "since": "v0.3.22",
     },
     "CreateMollieFirstPayment": {
       "hash": "sha256:9a515f713b6504c7b7d41052a650c8b0978a7fbee6b237230cd8ae0defee4ed3",

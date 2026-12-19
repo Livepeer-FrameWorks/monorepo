@@ -224,3 +224,4 @@ releases:
     # Edge publication must use the original build tag across repeated carries.
     min_cli_version: v0.3.20-rc4
   - version: v0.3.21
+  - version: v0.3.22

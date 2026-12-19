@@ -35,7 +35,7 @@ OPERATIONS: Final[dict[str, OperationInfo]] = {
     "CreateDeveloperToken": {"kind": "mutation", "since": "v0.3.19", "identity": "sha256:5ec8492d2e432468afc1b39845039050456743d143c110ad70e58fe22e9bea02"},
     "CreateEdgeCluster": {"kind": "mutation", "since": "v0.3.19", "identity": "sha256:db7bdfdbd17222ddd547aedb06e2ef2c5dcccc0cad4f6727219a66ff2b091e36"},
     "CreateEnrollmentToken": {"kind": "mutation", "since": "v0.3.19", "identity": "sha256:4780652981b4847ba2b847e7f331a07cc940910f1022494c994481d7f0120111"},
-    "CreateMediaDownload": {"kind": "mutation", "since": "v0.3.21", "identity": "sha256:be14d90ffe497252f1dfddf551dcc3b63b60fc0bed52bd678cee640a6668af10"},
+    "CreateMediaDownload": {"kind": "mutation", "since": "v0.3.22", "identity": "sha256:be14d90ffe497252f1dfddf551dcc3b63b60fc0bed52bd678cee640a6668af10"},
     "CreateMollieFirstPayment": {"kind": "mutation", "since": "v0.3.19", "identity": "sha256:abd1633583725a288ea35a7e3ef13846935da00356290d447f61150c953ede53"},
     "CreateMollieSubscription": {"kind": "mutation", "since": "v0.3.19", "identity": "sha256:e71d380addf43186193be4769bacd2d2e643c00d2f7015b26b872270f941f7c2"},
     "CreatePayment": {"kind": "mutation", "since": "v0.3.19", "identity": "sha256:95c254938af244b240376ce501faf553817bb0e936a8d7e4381cdb5ae3e1d876"},
