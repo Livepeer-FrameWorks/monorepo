@@ -603,7 +603,12 @@ func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job
 			"job_id":  job.JobID,
 			"node_id": nodeID,
 		}).Warn("Failed to dispatch processing job")
-		if status.Code(err) == codes.FailedPrecondition {
+		if errors.Is(err, control.ErrProcessingSlotsFull) {
+			// Another dispatcher took the node's last slot since this job was
+			// routed; it waits for a slot like a job no node could take.
+			d.deferUnroutable(ctx, job.JobID, job.TenantID, mist.ProcessingWaitSlots)
+			d.markArtifactQueued(ctx, job, "no processing node available")
+		} else if status.Code(err) == codes.FailedPrecondition {
 			d.deferUnroutable(ctx, job.JobID, job.TenantID, mist.ProcessingWaitFittingNodeUnavailable)
 		} else {
 			d.revertToQueued(ctx, job.JobID)

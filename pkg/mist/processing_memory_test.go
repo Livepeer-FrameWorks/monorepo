@@ -76,3 +76,24 @@ func TestDecodeConcurrencyFollowsSourceAcrossAllRungs(t *testing.T) {
 		}
 	}
 }
+
+// An unconfigured node runs half its CPUs' worth of processing jobs, no more
+// than its processing memory budget holds, and always at least one.
+func TestDefaultProcessingSlots(t *testing.T) {
+	const gib = uint64(1024 * 1024 * 1024)
+	for _, tc := range []struct {
+		cpus   int
+		memory uint64
+		want   int
+	}{
+		{cpus: 8, memory: 32 * gib, want: 4},
+		{cpus: 32, memory: 8 * gib, want: 6},
+		{cpus: 1, memory: 32 * gib, want: 1},
+		{cpus: 16, memory: 512 * 1024 * 1024, want: 1},
+		{cpus: 12, memory: 0, want: 6},
+	} {
+		if got := DefaultProcessingSlots(tc.cpus, tc.memory); got != tc.want {
+			t.Errorf("DefaultProcessingSlots(%d, %d) = %d, want %d", tc.cpus, tc.memory, got, tc.want)
+		}
+	}
+}

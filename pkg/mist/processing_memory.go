@@ -308,3 +308,24 @@ func ProcessingMemoryBudget(total uint64) uint64 {
 	}
 	return total - headroom
 }
+
+// ProcessingSlotMemoryBytes is the memory one processing job is assumed to
+// hold when a node derives its processing slots: a Mist input, its output push
+// and the stream's Thumbs/AV processes.
+const ProcessingSlotMemoryBytes = 1024 * processingMiB
+
+// UnreportedProcessingSlots is the processing slot count Foghorn assumes for a
+// node that advertises a processing class without a slot total.
+const UnreportedProcessingSlots = 2
+
+// DefaultProcessingSlots is the number of processing jobs a node runs at once
+// when no slot count is configured: half its CPUs, and no more jobs than its
+// processing memory budget holds at ProcessingSlotMemoryBytes each. A memory
+// total of 0 (unknown) bounds by CPU only. Every node runs at least one job.
+func DefaultProcessingSlots(cpus int, memoryTotalBytes uint64) int {
+	slots := max(1, cpus/2)
+	if memoryTotalBytes > 0 {
+		slots = min(slots, max(1, int(ProcessingMemoryBudget(memoryTotalBytes)/ProcessingSlotMemoryBytes)))
+	}
+	return slots
+}

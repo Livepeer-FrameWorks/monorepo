@@ -9239,7 +9239,7 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 	jobStatus := result.GetStatus()
 
 	capacityCause := result.GetOutputs()[mist.ProcessingResultRetryCause]
-	if jobStatus == "completed" || jobStatus == "failed" || (jobStatus == "retryable" && capacityCause != mist.ProcessingRetryCauseMemoryPressure && capacityCause != mist.ProcessingRetryCauseMemoryNodeTooSmall) {
+	if jobStatus == "completed" || jobStatus == "failed" || (jobStatus == "retryable" && capacityCause != mist.ProcessingRetryCauseMemoryPressure && capacityCause != mist.ProcessingRetryCauseMemoryNodeTooSmall && capacityCause != mist.ProcessingRetryCauseSlotsFull) {
 		defer func() {
 			if deliveryErr == nil {
 				NotifyProcessingCapacity(nodeID)
@@ -9635,7 +9635,7 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 
 	case "retryable":
 
-		if cause := result.GetOutputs()[mist.ProcessingResultRetryCause]; cause == mist.ProcessingRetryCauseMemoryPressure || cause == mist.ProcessingRetryCauseMemoryNodeTooSmall || cause == mist.ProcessingRetryCauseNodeUnavailable {
+		if cause := result.GetOutputs()[mist.ProcessingResultRetryCause]; cause == mist.ProcessingRetryCauseMemoryPressure || cause == mist.ProcessingRetryCauseMemoryNodeTooSmall || cause == mist.ProcessingRetryCauseNodeUnavailable || cause == mist.ProcessingRetryCauseSlotsFull {
 			return requeueCapacityDeferredProcessingJob(ctx, result.GetJobId(), result.GetError(), nodeID, logger, fields, result.GetOutputs())
 		}
 		if result.GetOutputs()[mist.ProcessingResultRetryCause] == mist.ProcessingRetryCauseSourceStall {
@@ -9691,7 +9691,8 @@ func requeueCapacityDeferredProcessingJob(ctx context.Context, jobID, reason, re
 		budget = &value
 	}
 
-	n, err := foghorndb.New(db).RequeueCapacityDeferredProcessingJob(ctx, foghorndb.RequeueCapacityDeferredProcessingJobParams{NodeUnavailable: outputs[mist.ProcessingResultRetryCause] == mist.ProcessingRetryCauseNodeUnavailable, NodeTooSmall: tooSmall, RequiredMemoryBytes: required, MemoryFloorBytes: floor, TenantID: strings.ToLower(strings.TrimSpace(outputs[mist.ProcessingResultTenantID])), ProcessesJson: policy, ErrorMessage: sql.NullString{String: reason, Valid: reason != ""}, JobID: jobID, NodeID: reportingNode})
+	unavailable := outputs[mist.ProcessingResultRetryCause] == mist.ProcessingRetryCauseNodeUnavailable || outputs[mist.ProcessingResultRetryCause] == mist.ProcessingRetryCauseSlotsFull
+	n, err := foghorndb.New(db).RequeueCapacityDeferredProcessingJob(ctx, foghorndb.RequeueCapacityDeferredProcessingJobParams{NodeUnavailable: unavailable, NodeTooSmall: tooSmall, RequiredMemoryBytes: required, MemoryFloorBytes: floor, TenantID: strings.ToLower(strings.TrimSpace(outputs[mist.ProcessingResultTenantID])), ProcessesJson: policy, ErrorMessage: sql.NullString{String: reason, Valid: reason != ""}, JobID: jobID, NodeID: reportingNode})
 	if err != nil {
 		return fmt.Errorf("defer processing for memory capacity: %w", err)
 	}
@@ -10161,8 +10162,24 @@ func SendLocalProcessingJob(nodeID string, req *ipcpb.ProcessingJobRequest) erro
 	return c.stream.Send(msg)
 }
 
-// SendProcessingJob sends a ProcessingJobRequest to the given node, relaying via HA if needed.
-func SendProcessingJob(nodeID string, req *ipcpb.ProcessingJobRequest) error {
+// ErrProcessingSlotsFull is returned when a processing job targets a node
+// whose processing slots are all taken. Nothing was sent: the job waits for a
+// free slot without counting as an attempt.
+var ErrProcessingSlotsFull = errors.New("node processing slots are full")
+
+// SendProcessingJob sends a ProcessingJobRequest to the given node, relaying via HA if needed. The job takes one of
+// the node's video_transcode slots until the node's next report counts it, so dispatchers that route between two
+// reports cannot send a node more jobs than it has free slots.
+func SendProcessingJob(nodeID string, req *ipcpb.ProcessingJobRequest) (err error) {
+	sm := state.DefaultManager()
+	if !sm.ReserveProcessingSlot(nodeID, mist.ProcessingClassVideoTranscode) {
+		return ErrProcessingSlotsFull
+	}
+	defer func() {
+		if err != nil {
+			sm.ReleaseProcessingSlot(nodeID, mist.ProcessingClassVideoTranscode)
+		}
+	}()
 	if req.GetJobId() == "" {
 		return sendProcessingJob(nodeID, req)
 	}

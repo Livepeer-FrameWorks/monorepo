@@ -85,7 +85,7 @@ func TestLocalProcessingCapacityExpansionWakesWaitingJobs(t *testing.T) {
 	}{
 		{"larger class", map[string]ClassCapacity{"video_transcode": {Total: 2, Used: 2}}, map[string]ClassCapacity{"video_transcode": {Total: 3, Used: 2}}},
 		{"new class", map[string]ClassCapacity{}, map[string]ClassCapacity{"cpu_heavy": {Total: 1}}},
-		{"unlimited class", map[string]ClassCapacity{"video_transcode": {Total: 2, Used: 2}}, map[string]ClassCapacity{"video_transcode": {Total: 0, Used: 2}}},
+		{"total reported after none", map[string]ClassCapacity{"video_transcode": {Total: 0, Used: 2}}, map[string]ClassCapacity{"video_transcode": {Total: 4, Used: 2}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sm := NewStreamStateManager()

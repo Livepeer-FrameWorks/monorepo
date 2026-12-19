@@ -95,8 +95,10 @@ type DVRChapterRow struct {
 	SegmentCount         int32
 	HasGaps              bool
 
-	// FinalizeAttemptsAtReset is FinalizeAttempts at the last operator reset;
-	// the finalize retry budget counts only the attempts above it.
+	// FinalizeAttemptsAtReset is the number of attempts the finalize retry
+	// budget does not count: those before the last operator reset and those a
+	// node refused for lack of a processing slot. The budget counts only the
+	// attempts above it.
 	FinalizeAttemptsAtReset int32
 
 	// Actual MKV span; null until MarkChapterFinalized. May differ from
@@ -566,6 +568,24 @@ func RetryChapterFinalize(ctx context.Context, chapterID, reason, expectedNode s
 	})
 	if err != nil {
 		return false, fmt.Errorf("retry chapter finalize: %w", err)
+	}
+	return rows == 1, nil
+}
+
+// RefuseChapterFinalizeForCapacity returns a 'finalizing' chapter to 'closed'
+// when its job was not run because the node had no free processing slot: no
+// node sent or ran it, so the attempt does not count against the chapter's
+// finalize budget. expectedAttempt and expectedNode fence it like
+// RetryChapterFinalize.
+func RefuseChapterFinalizeForCapacity(ctx context.Context, chapterID, expectedNode string, expectedAttempt int32) (bool, error) {
+	if db == nil {
+		return false, sql.ErrConnDone
+	}
+	rows, err := foghorndb.New(db).RefuseDVRChapterFinalizeForCapacity(ctx, foghorndb.RefuseDVRChapterFinalizeForCapacityParams{
+		ChapterID: chapterID, ExpectedNode: expectedNode, ExpectedAttempt: expectedAttempt,
+	})
+	if err != nil {
+		return false, fmt.Errorf("refuse chapter finalize for capacity: %w", err)
 	}
 	return rows == 1, nil
 }

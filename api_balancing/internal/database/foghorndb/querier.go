@@ -1097,6 +1097,12 @@ type Querier interface {
 	// caller writes every other reported copy through the set-based transition
 	// path, which emits GAINED/UPDATED and applies the deletion guard.
 	RefreshUnchangedReportedArtifactNodes(ctx context.Context, arg RefreshUnchangedReportedArtifactNodesParams) ([]string, error)
+	// Returns a 'finalizing' chapter whose job no node ran, because the node's
+	// processing slots were full, to 'closed' without counting the attempt: the
+	// attempt number still advanced and fences reports, but the budget offset
+	// moves with it. The last failure and its time are kept, so a retry backoff
+	// that was running goes on from the failure that started it.
+	RefuseDVRChapterFinalizeForCapacity(ctx context.Context, arg RefuseDVRChapterFinalizeForCapacityParams) (int64, error)
 	RejectArtifactCreationCommand(ctx context.Context, arg RejectArtifactCreationCommandParams) (int64, error)
 	ReleaseAdmissionEffectNotOwner(ctx context.Context, arg ReleaseAdmissionEffectNotOwnerParams) error
 	ReleaseConfigSeedApplyAckLease(ctx context.Context, arg ReleaseConfigSeedApplyAckLeaseParams) (int64, error)

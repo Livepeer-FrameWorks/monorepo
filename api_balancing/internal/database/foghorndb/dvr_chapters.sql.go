@@ -1056,6 +1056,34 @@ func (q *Queries) PropagateDVRChapterRetention(ctx context.Context, arg Propagat
 	return result.RowsAffected()
 }
 
+const refuseDVRChapterFinalizeForCapacity = `-- name: RefuseDVRChapterFinalizeForCapacity :execrows
+UPDATE foghorn.dvr_chapters
+SET state = 'closed', finalize_node_id = NULL,
+    finalize_attempts_at_reset = LEAST(finalize_attempts_at_reset + 1, finalize_attempts)
+WHERE chapter_id = $1 AND state = 'finalizing'
+  AND finalize_attempts = $2
+  AND ($3::text = '' OR finalize_node_id = $3::text)
+`
+
+type RefuseDVRChapterFinalizeForCapacityParams struct {
+	ChapterID       string `db:"chapter_id" json:"chapter_id"`
+	ExpectedAttempt int32  `db:"expected_attempt" json:"expected_attempt"`
+	ExpectedNode    string `db:"expected_node" json:"expected_node"`
+}
+
+// Returns a 'finalizing' chapter whose job no node ran, because the node's
+// processing slots were full, to 'closed' without counting the attempt: the
+// attempt number still advanced and fences reports, but the budget offset
+// moves with it. The last failure and its time are kept, so a retry backoff
+// that was running goes on from the failure that started it.
+func (q *Queries) RefuseDVRChapterFinalizeForCapacity(ctx context.Context, arg RefuseDVRChapterFinalizeForCapacityParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, refuseDVRChapterFinalizeForCapacity, arg.ChapterID, arg.ExpectedAttempt, arg.ExpectedNode)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const retryDVRChapterFinalize = `-- name: RetryDVRChapterFinalize :execrows
 UPDATE foghorn.dvr_chapters
 SET state = 'closed', last_failure_reason = $1, finalize_node_id = NULL,

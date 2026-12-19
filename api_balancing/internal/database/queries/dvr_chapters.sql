@@ -107,6 +107,19 @@ WHERE chapter_id = sqlc.arg(chapter_id) AND state = 'finalizing'
   AND finalize_attempts = sqlc.arg(expected_attempt)
   AND (sqlc.arg(expected_node)::text = '' OR finalize_node_id = sqlc.arg(expected_node)::text);
 
+-- name: RefuseDVRChapterFinalizeForCapacity :execrows
+-- Returns a 'finalizing' chapter whose job no node ran, because the node's
+-- processing slots were full, to 'closed' without counting the attempt: the
+-- attempt number still advanced and fences reports, but the budget offset
+-- moves with it. The last failure and its time are kept, so a retry backoff
+-- that was running goes on from the failure that started it.
+UPDATE foghorn.dvr_chapters
+SET state = 'closed', finalize_node_id = NULL,
+    finalize_attempts_at_reset = LEAST(finalize_attempts_at_reset + 1, finalize_attempts)
+WHERE chapter_id = sqlc.arg(chapter_id) AND state = 'finalizing'
+  AND finalize_attempts = sqlc.arg(expected_attempt)
+  AND (sqlc.arg(expected_node)::text = '' OR finalize_node_id = sqlc.arg(expected_node)::text);
+
 -- name: ListDVRChaptersNeedingFinalization :many
 -- A closed chapter whose last attempt since its reset failed waits before it
 -- is dispatched again: retry_base_secs after the first failure, doubling per

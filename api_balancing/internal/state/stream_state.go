@@ -357,23 +357,81 @@ func (v *VirtualViewer) removeMistSessionID(sessionID string) bool {
 }
 
 // ClassCapacity is a node's capacity for one processing class (mirrors
-// ipc.ProcessingClassCapacity). Total 0 means unbounded; Ready holds
-// class-specific readiness such as loaded model ids for ai_inference.
+// ipc.ProcessingClassCapacity). Total 0 is a node that reports no slot count;
+// Limit bounds it. Ready holds class-specific readiness such as loaded model
+// ids for ai_inference.
 type ClassCapacity struct {
 	Total int      `json:"total"`
 	Used  int      `json:"used"`
 	Ready []string `json:"ready,omitempty"`
 }
 
+// Limit is the number of jobs of the class the node runs at once: its reported
+// slot total, or mist.UnreportedProcessingSlots when it reports none. A node
+// that reports no total is never treated as unbounded: every job a node is
+// sent starts a Mist stream whether or not the node can carry it.
+func (c ClassCapacity) Limit() int {
+	if c.Total > 0 {
+		return c.Total
+	}
+	return mist.UnreportedProcessingSlots
+}
+
 // CanRunClass reports whether the node currently has free capacity for the
 // given processing class. A node that has not advertised the class cannot run
-// it. Total 0 means unbounded.
+// it.
 func (n *NodeState) CanRunClass(class string) bool {
 	c, ok := n.ProcessingClasses[class]
 	if !ok {
 		return false
 	}
-	return c.Total == 0 || c.Used < c.Total
+	return c.Used < c.Limit()
+}
+
+// ReserveProcessingSlot counts a job sent to the node against its class
+// capacity until the node's next report, which carries the job in its own
+// count. Jobs sent between two reports therefore cannot exceed the node's free
+// slots. It reports false when the class is advertised and full; a node or
+// class this replica has no report of is not refused, since the dispatcher
+// that routed the job had one.
+func (sm *StreamStateManager) ReserveProcessingSlot(nodeID, class string) bool {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	n := sm.nodes[nodeID]
+	if n == nil {
+		return true
+	}
+	c, ok := n.ProcessingClasses[class]
+	if !ok {
+		return true
+	}
+	if c.Used >= c.Limit() {
+		return false
+	}
+	c.Used++
+	classes := maps.Clone(n.ProcessingClasses)
+	classes[class] = c
+	n.ProcessingClasses = classes
+	return true
+}
+
+// ReleaseProcessingSlot returns a slot ReserveProcessingSlot took for a job
+// that was not delivered.
+func (sm *StreamStateManager) ReleaseProcessingSlot(nodeID, class string) {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+	n := sm.nodes[nodeID]
+	if n == nil {
+		return
+	}
+	c, ok := n.ProcessingClasses[class]
+	if !ok || c.Used == 0 {
+		return
+	}
+	c.Used--
+	classes := maps.Clone(n.ProcessingClasses)
+	classes[class] = c
+	n.ProcessingClasses = classes
 }
 
 // ClassLoad returns the node's in-flight job count for the class and whether

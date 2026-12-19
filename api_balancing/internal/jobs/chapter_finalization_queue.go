@@ -31,6 +31,10 @@ import (
 // chapter attempt CAS serializes ownership across Foghorn replicas; Helmsman's
 // per-stream pending-job reservation serializes media work on a node.
 //
+// Each finalize takes one of the target node's processing slots
+// (control.SendProcessingJob). A chapter whose recording origin has no free
+// slot stays closed and is picked up by a later tick; it uses no attempt.
+//
 // Dispatch timeout: chapter intervals can be hours; we picked
 // max(2*chapter_duration, 30 minutes) capped at 24h, which goes in the
 // ProcessingJobRequest.deadline_unix_ms. The same value drives the
@@ -40,9 +44,12 @@ import (
 const (
 	chapterFinalizationDefaultTick      = 30 * time.Second
 	chapterFinalizationDispatchBatchMax = 20
-	chapterFinalizationMaxAttempts      = 5
-	chapterFinalizationMinTimeout       = 30 * time.Minute
-	chapterFinalizationMaxTimeout       = 24 * time.Hour
+	// A tick reads up to chapterFinalizationListMax chapters so chapters of
+	// other nodes are reached past a backlog waiting for one node's slots.
+	chapterFinalizationListMax     = 200
+	chapterFinalizationMaxAttempts = 5
+	chapterFinalizationMinTimeout  = 30 * time.Minute
+	chapterFinalizationMaxTimeout  = 24 * time.Hour
 	// A chapter whose attempt failed waits chapterFinalizationRetryBackoff
 	// before its next dispatch, doubling per failure since its last reset up
 	// to chapterFinalizationRetryBackoffMax: the attempt budget then spans
@@ -170,20 +177,28 @@ func (q *ChapterFinalizationQueue) tick() {
 	var chapters []control.DVRChapterRow
 	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
 		var listErr error
-		chapters, listErr = listChaptersToFinalize(ctx, chapterFinalizationDispatchBatchMax)
+		chapters, listErr = listChaptersToFinalize(ctx, chapterFinalizationListMax)
 		return listErr
 	})
 	if err != nil {
 		q.logger.WithError(err).Warn("Chapter finalization queue: list failed")
 		return
 	}
+	dispatched := 0
 	for _, c := range chapters {
+		if dispatched >= chapterFinalizationDispatchBatchMax || ctx.Err() != nil {
+			break
+		}
 		dispatchCtx, dispatchCancel := context.WithTimeout(ctx, 2*time.Minute)
 		// Remote policy lookup, playback-ID minting, and node dispatch must
 		// never run inside a database lock transaction. ClaimDVRChapterFinalization
 		// is the durable cross-replica ownership gate before the request is sent.
-		if err := q.dispatchChapter(dispatchCtx, c); err != nil {
+		sent, err := q.dispatchChapterAttempt(dispatchCtx, c)
+		if err != nil {
 			q.logger.WithError(err).WithField("chapter_id", c.ChapterID).Warn("Chapter finalization dispatch failed")
+		}
+		if sent {
+			dispatched++
 		}
 		dispatchCancel()
 	}
@@ -217,16 +232,23 @@ func (q *ChapterFinalizationQueue) finalizeProcessesJSON(processesJSON string) s
 // failed; transient failures bounce the chapter back to 'closed' so
 // the next tick retries.
 func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c control.DVRChapterRow) error {
+	_, err := q.dispatchChapterAttempt(ctx, c)
+	return err
+}
+
+// dispatchChapterAttempt is dispatchChapter; sent reports whether a finalize
+// job was delivered to a node.
+func (q *ChapterFinalizationQueue) dispatchChapterAttempt(ctx context.Context, c control.DVRChapterRow) (sent bool, err error) {
 	// The budget counts the attempts since the last operator reset; the
 	// attempt number itself never goes back, it fences every report.
 	if c.FinalizeAttempts-c.FinalizeAttemptsAtReset >= chapterFinalizationMaxAttempts {
-		return q.markChapterFailed(ctx, c, control.ChapterStateFailedPermanent,
+		return false, q.markChapterFailed(ctx, c, control.ChapterStateFailedPermanent,
 			fmt.Sprintf("max attempts (%d) exceeded", chapterFinalizationMaxAttempts), c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}
 
 	parent, err := q.readParentDVR(ctx, c.ArtifactHash)
 	if err != nil {
-		return fmt.Errorf("read parent DVR: %w", err)
+		return false, fmt.Errorf("read parent DVR: %w", err)
 	}
 
 	// The sweeper closes a chapter at its boundary, before the segment
@@ -236,27 +258,41 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 	if parent.recordingActive {
 		settled, settleErr := chapterLedgerSettled(ctx, c, parent.startedAtMs)
 		if settleErr != nil {
-			return fmt.Errorf("check chapter ledger coverage: %w", settleErr)
+			return false, fmt.Errorf("check chapter ledger coverage: %w", settleErr)
 		}
 		if !settled {
 			q.logger.WithFields(logging.Fields{
 				"chapter_id": c.ChapterID,
 				"dvr_hash":   c.ArtifactHash,
 			}).Debug("Chapter finalize: the recording has not written past the chapter yet; awaiting its segments")
-			return nil
+			return false, nil
 		}
 	}
 
-	segments, err := control.ListDVRSegmentsOwnedByChapter(ctx, c.ArtifactHash, c.StartMs, c.EndMs)
-	if err != nil {
-		return fmt.Errorf("list source segments: %w", err)
-	}
 	// The recording origin is the preferred target: its local TS files avoid
 	// the S3 recovery fetch, and only it can read a segment not yet in
 	// storage. A stale artifact_nodes row pointing at a dead node must not
 	// let dispatch repeatedly hit a node that can't process the job, so the
-	// origin counts only while alive and processing-capable.
-	originUsable := parent.recordingNode != "" && nodeAliveAndProcessingCapable(parent.recordingNode)
+	// origin counts only while alive and processing-capable. An origin that
+	// can process but has no free slot is waited for: sending the chapter to
+	// another node would leave out its segments that are only on the origin.
+	originUsable, originFull := false, false
+	if parent.recordingNode != "" {
+		originUsable, originFull = recordingOriginProcessing(parent.recordingNode)
+	}
+	if originFull {
+		q.logger.WithFields(logging.Fields{
+			"chapter_id":     c.ChapterID,
+			"dvr_hash":       c.ArtifactHash,
+			"recording_node": parent.recordingNode,
+		}).Debug("Chapter finalize: the recording origin's processing slots are full; awaiting a free slot")
+		return false, nil
+	}
+
+	segments, err := control.ListDVRSegmentsOwnedByChapter(ctx, c.ArtifactHash, c.StartMs, c.EndMs)
+	if err != nil {
+		return false, fmt.Errorf("list source segments: %w", err)
+	}
 	// localNode is the node whose local files the job can read: the recording
 	// origin when the job goes there.
 	localNode := ""
@@ -269,11 +305,11 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 	if hasAwaitedSegment(segments, localNode) {
 		settled, settleErr := settleAwaitedSegments(ctx, q.logger, c.ArtifactHash, parent.retentionUntil)
 		if settleErr != nil {
-			return settleErr
+			return false, settleErr
 		}
 		if settled {
 			if segments, err = control.ListDVRSegmentsOwnedByChapter(ctx, c.ArtifactHash, c.StartMs, c.EndMs); err != nil {
-				return fmt.Errorf("list source segments: %w", err)
+				return false, fmt.Errorf("list source segments: %w", err)
 			}
 		}
 	}
@@ -285,7 +321,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 		if !parent.recordingActive {
 			var dropErr error
 			if dropped, dropErr = control.DropChapterPastRecordedMedia(ctx, c.ArtifactHash, c.ChapterID); dropErr != nil {
-				return dropErr
+				return false, dropErr
 			}
 		}
 		if dropped {
@@ -293,18 +329,18 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 				"chapter_id": c.ChapterID,
 				"dvr_hash":   c.ArtifactHash,
 			}).Info("Chapter finalize: dropped chapter past the recording's last segment")
-			return nil
+			return false, nil
 		}
-		return q.markChapterFailed(ctx, c,
+		return false, q.markChapterFailed(ctx, c,
 			control.ChapterStateFailedSourceMissing,
 			"chapter range has no segments", c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}
 	refs, omitted, missing, refErr := q.buildSegmentRefs(segments, localNode)
 	if refErr != nil {
-		return fmt.Errorf("build segment refs: %w", refErr)
+		return false, fmt.Errorf("build segment refs: %w", refErr)
 	}
 	if missing > 0 {
-		return q.markChapterFailed(ctx, c,
+		return false, q.markChapterFailed(ctx, c,
 			control.ChapterStateFailedSourceMissing,
 			fmt.Sprintf("%d source segments missing from both local and recovery freeze", missing), c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}
@@ -317,9 +353,9 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 				"dvr_hash":       c.ArtifactHash,
 				"recording_node": parent.recordingNode,
 			}).Debug("Chapter finalize: no segment of the chapter is in storage yet; awaiting them")
-			return nil
+			return false, nil
 		}
-		return q.markChapterFailed(ctx, c,
+		return false, q.markChapterFailed(ctx, c,
 			control.ChapterStateFailedSourceMissing,
 			"chapter range has no usable source segments", c.FinalizeNodeID.String, c.FinalizeAttempts)
 	}
@@ -353,7 +389,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 				"dvr_hash":   c.ArtifactHash,
 				"reason":     reason,
 			}).Debug("Chapter finalize: recording origin gone and no alternate processing node available; awaiting next tick")
-			return nil
+			return false, nil
 		}
 		targetNode = altNode
 		q.logger.WithFields(logging.Fields{
@@ -365,7 +401,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 
 	playbackHash := chapterPlaybackArtifactHash(c.ChapterID)
 	if allocErr := q.ensurePlaybackArtifactRow(ctx, playbackHash, c, parent); allocErr != nil {
-		return fmt.Errorf("allocate playback artifact: %w", allocErr)
+		return false, fmt.Errorf("allocate playback artifact: %w", allocErr)
 	}
 
 	// Mint (or fetch existing) Commodore-owned public playback_id and
@@ -382,7 +418,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 			"chapter_id":    c.ChapterID,
 			"artifact_hash": playbackHash,
 		}).Warn("Chapter finalization queue: mint playback_id failed; chapter stays closed for retry")
-		return fmt.Errorf("mint chapter playback_id: %w", mintErr)
+		return false, fmt.Errorf("mint chapter playback_id: %w", mintErr)
 	}
 	if cacheErr := control.SetChapterPlaybackID(ctx, c.ChapterID, playbackID); cacheErr != nil {
 		// Cache-on-chapter-row failure is recoverable on the next read
@@ -390,7 +426,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 		// directly), but the chapter shouldn't dispatch finalize
 		// against a known-stale cache state — log and retry.
 		q.logger.WithError(cacheErr).WithField("chapter_id", c.ChapterID).Warn("Chapter finalization queue: cache playback_id on dvr_chapters failed; chapter stays closed for retry")
-		return fmt.Errorf("cache playback_id on chapter row: %w", cacheErr)
+		return false, fmt.Errorf("cache playback_id on chapter row: %w", cacheErr)
 	}
 
 	// Resolve the DVR-finalization processing pipeline BEFORE marking the
@@ -399,7 +435,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 	// subset. If Commodore is unreachable or returns an error we must leave
 	// the chapter in 'closed' so the next queue tick retries.
 	if control.CommodoreClient == nil {
-		return fmt.Errorf("commodore client not configured; cannot resolve tenant processes_json")
+		return false, fmt.Errorf("commodore client not configured; cannot resolve tenant processes_json")
 	}
 	processesJSON := ""
 	{
@@ -409,7 +445,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 				"chapter_id":    c.ChapterID,
 				"artifact_hash": playbackHash,
 			}).Warn("Chapter finalization queue: tenant processes_json lookup failed; chapter stays closed for retry")
-			return fmt.Errorf("resolve tenant processes_json: %w", perr)
+			return false, fmt.Errorf("resolve tenant processes_json: %w", perr)
 		}
 		processesJSON = q.finalizeProcessesJSON(resp.GetProcessesJson())
 	}
@@ -424,12 +460,12 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 	// transaction (durable, atomic) — no separate fire-and-forget emit here.
 	attempt, ok, err := control.MarkChapterFinalizing(ctx, c.ChapterID, playbackHash, parent.tenantID, targetNode, processesJSON, refsMaxSequence(refs), omitted, chapterFinalizationDeadline(c))
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !ok {
 		// Either advanced past closed already, or another worker
 		// re-claimed this stale finalizing row within the same tick.
-		return nil
+		return false, nil
 	}
 
 	deadline := time.Now().Add(chapterFinalizationDeadline(c)).UnixMilli()
@@ -451,6 +487,14 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 		SourceSegments:           refs,
 	}
 	if err := control.SendProcessingJob(targetNode, req); err != nil {
+		if errors.Is(err, control.ErrProcessingSlotsFull) {
+			// Another dispatcher took the node's last slot since this chapter
+			// was routed. Nothing was sent, so the attempt is not counted.
+			if _, refuseErr := control.RefuseChapterFinalizeForCapacity(ctx, c.ChapterID, targetNode, attempt); refuseErr != nil {
+				q.logger.WithError(refuseErr).WithField("chapter_id", c.ChapterID).Warn("Chapter finalization queue: roll-back to closed failed")
+			}
+			return false, nil
+		}
 		changed, retryErr := control.RetryChapterFinalize(ctx, c.ChapterID, fmt.Sprintf("dispatch failed: %v", err), targetNode, attempt)
 		if retryErr != nil {
 			q.logger.WithError(retryErr).WithField("chapter_id", c.ChapterID).Warn("Chapter finalization queue: roll-back to closed failed")
@@ -461,7 +505,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 				"attempt":    attempt,
 			}).Info("Chapter finalization queue: dispatch rollback ignored after ownership changed")
 		}
-		return fmt.Errorf("dispatch processing job: %w", err)
+		return false, fmt.Errorf("dispatch processing job: %w", err)
 	}
 	q.logger.WithFields(logging.Fields{
 		"chapter_id":    c.ChapterID,
@@ -471,7 +515,7 @@ func (q *ChapterFinalizationQueue) dispatchChapter(ctx context.Context, c contro
 		"segments":      len(refs),
 		"deadline_unix": deadline,
 	}).Info("Chapter finalization dispatched")
-	return nil
+	return true, nil
 }
 
 func (q *ChapterFinalizationQueue) markChapterFailed(ctx context.Context, c control.DVRChapterRow, state, reason, expectedNode string, expectedAttempt int32) error {
@@ -710,14 +754,14 @@ func chapterInternalName(playbackHash string) string {
 	return playbackHash
 }
 
-// nodeAliveAndProcessingCapable returns true when the StreamStateManager
-// has the node in its alive set AND the node advertises processing
-// capability with available transcode slots. Mirrors routeProcessingJob's
-// filtering so the chapter queue treats the recording origin as
-// authoritative only when it could actually run the job.
-func nodeAliveAndProcessingCapable(nodeID string) bool {
+// recordingOriginProcessing reports whether the node can take the chapter's
+// finalize now (usable: alive, healthy, processing-capable and with a free
+// video_transcode slot) or could but has no free slot (full). A node that is
+// neither is gone for the chapter, which then goes to another node. Mirrors
+// routeProcessingJob's filtering.
+func recordingOriginProcessing(nodeID string) (usable, full bool) {
 	if nodeID == "" {
-		return false
+		return false, false
 	}
 	sm := state.DefaultManager()
 	for _, id := range sm.AliveNodeIDs(60 * time.Second) {
@@ -726,12 +770,15 @@ func nodeAliveAndProcessingCapable(nodeID string) bool {
 		}
 		n := sm.GetNodeState(id)
 		if n == nil || !n.IsHealthy || !n.CapProcessing {
-			return false
+			return false, false
+		}
+		if _, advertised := n.ProcessingClasses[mist.ProcessingClassVideoTranscode]; !advertised {
+			return false, false
 		}
 		if !n.CanRunClass(mist.ProcessingClassVideoTranscode) {
-			return false
+			return false, true
 		}
-		return true
+		return true, false
 	}
-	return false
+	return false, false
 }

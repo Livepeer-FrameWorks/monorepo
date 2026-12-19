@@ -15,6 +15,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -113,6 +114,17 @@ func handleChapterFinalizeResult(
 			logger.WithError(err).WithFields(fields).Warn("Chapter finalize: retry rollback failed")
 		} else if !changed {
 			logger.WithFields(fields).Info("Chapter finalize: retry result rejected by attempt/node fence")
+		}
+		return
+	}
+	if jobStatus == "retryable" && result.GetOutputs()[mist.ProcessingResultRetryCause] == mist.ProcessingRetryCauseSlotsFull {
+		// The node started nothing: its processing slots were full when the job
+		// arrived. The chapter waits for a free slot without spending an attempt.
+		changed, err := RefuseChapterFinalizeForCapacity(ctx, chapterID, nodeID, expectedAttempt)
+		if err != nil {
+			logger.WithError(err).WithFields(fields).Warn("Chapter finalize: capacity refusal rollback failed")
+		} else if !changed {
+			logger.WithFields(fields).Info("Chapter finalize: capacity refusal rejected by attempt/node fence")
 		}
 		return
 	}

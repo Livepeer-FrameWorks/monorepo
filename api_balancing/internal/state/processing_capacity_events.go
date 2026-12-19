@@ -3,7 +3,7 @@ package state
 func processingClassesFreed(before, after map[string]ClassCapacity) bool {
 	for name, next := range after {
 		previous, exists := before[name]
-		if !exists || next.Used < previous.Used || (previous.Total != 0 && (next.Total == 0 || next.Total > previous.Total)) {
+		if !exists || next.Used < previous.Used || next.Limit() > previous.Limit() {
 			return true
 		}
 	}

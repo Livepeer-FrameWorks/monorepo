@@ -36,14 +36,14 @@ func TestProcessingClassesFromLimits(t *testing.T) {
 func TestCanRunClass(t *testing.T) {
 	n := &NodeState{ProcessingClasses: map[string]ClassCapacity{
 		"video_transcode": {Total: 2, Used: 2},   // at capacity
-		"ai_inference":    {Total: 0, Used: 100}, // unbounded
+		"ai_inference":    {Total: 0, Used: 100}, // no total reported: bounded, full
 		"cpu_heavy":       {Total: 4, Used: 1},   // free
 	}}
 	if n.CanRunClass("video_transcode") {
 		t.Error("full class should not be runnable")
 	}
-	if !n.CanRunClass("ai_inference") {
-		t.Error("unbounded class should be runnable")
+	if n.CanRunClass("ai_inference") {
+		t.Error("class without a reported total should not be unbounded")
 	}
 	if !n.CanRunClass("cpu_heavy") {
 		t.Error("class with free slots should be runnable")

@@ -10,6 +10,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/sirupsen/logrus"
@@ -470,6 +471,32 @@ func TestHandleChapterFinalizeResult_RetryableResultRetries(t *testing.T) {
 
 	mock.ExpectExec(`UPDATE foghorn.dvr_chapters`).
 		WithArgs(reason, chapterID, chapterFinalizeAttempt, "node-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	handleChapterFinalizeResult(context.Background(), chapterID, "retryable", chapterFinalizeAttempt, result, "node-1", logging.NewLogger())
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("unmet sqlmock expectations: %v", err)
+	}
+}
+
+// INVARIANT: a node that refused a chapter finalize because all its processing
+// slots were taken ran nothing, so the chapter returns to 'closed' without the
+// attempt counting against its finalize budget (finalize_attempts_at_reset
+// moves with the attempt) and without restarting its retry backoff.
+func TestHandleChapterFinalizeResult_SlotsFullRefusalSpendsNoAttempt(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
+
+	const chapterID = "chap-slots-full-1"
+	result := &ipcpb.ProcessingJobResult{
+		JobId:   chapterFinalizeJobIDPrefix + chapterID,
+		Error:   "all 2 processing slots of this node are taken",
+		Outputs: map[string]string{mist.ProcessingResultRetryCause: mist.ProcessingRetryCauseSlotsFull},
+	}
+
+	mock.ExpectExec(`UPDATE foghorn.dvr_chapters\s+SET state = 'closed', finalize_node_id = NULL,\s+finalize_attempts_at_reset = LEAST\(finalize_attempts_at_reset \+ 1, finalize_attempts\)`).
+		WithArgs(chapterID, chapterFinalizeAttempt, "node-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	handleChapterFinalizeResult(context.Background(), chapterID, "retryable", chapterFinalizeAttempt, result, "node-1", logging.NewLogger())

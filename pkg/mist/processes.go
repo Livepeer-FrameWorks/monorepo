@@ -55,8 +55,11 @@ const (
 // "retryable" attempt failed. ProcessingRetryCauseSourceStall is an attempt whose
 // stream did not boot while its source read stalled in storage or upstream: a
 // condition of the infrastructure, not of the job, so it does not draw from the
-// job's retry budget.
+// job's retry budget. ProcessingRetryCauseSlotsFull is a job the node did not
+// start because all its processing slots were taken; it was never run and does
+// not count as an attempt.
 const (
+	ProcessingRetryCauseSlotsFull          = "processing_slots_full"
 	ProcessingResultRetryCause             = "retry_cause"
 	ProcessingResultTenantID               = "tenant_id"
 	ProcessingRetryCauseSourceStall        = "source_stall"

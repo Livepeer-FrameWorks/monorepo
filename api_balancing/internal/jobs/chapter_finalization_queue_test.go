@@ -257,10 +257,12 @@ func TestBuildSegmentRefs_LostSegmentsAreGaps(t *testing.T) {
 	}
 }
 
-// nodeAliveAndProcessingCapable mirrors routeProcessingJob eligibility: the
-// queue may only treat the recording origin as authoritative when that node is
-// alive, healthy, processing-capable, and has a free transcode slot.
-func TestNodeAliveAndProcessingCapable(t *testing.T) {
+// recordingOriginProcessing mirrors routeProcessingJob eligibility: the queue
+// sends a chapter to its recording origin only when that node is alive,
+// healthy, processing-capable, and has a free transcode slot. An origin that
+// could run it but has no free slot is full, and the chapter waits for it
+// instead of going to another node.
+func TestRecordingOriginProcessing(t *testing.T) {
 	// These cases seed an alive, processing-capable node into the shared
 	// default manager. Leave a fresh empty manager behind (runs last, after
 	// every subtest's own cleanup) so a leftover alive node can't leak into
@@ -269,22 +271,21 @@ func TestNodeAliveAndProcessingCapable(t *testing.T) {
 	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
 
 	tests := []struct {
-		name  string
-		setup func(sm *state.StreamStateManager)
-		query string
-		want  bool
+		name       string
+		setup      func(sm *state.StreamStateManager)
+		query      string
+		wantUsable bool
+		wantFull   bool
 	}{
 		{
 			name:  "empty node id",
 			setup: func(*state.StreamStateManager) {},
 			query: "",
-			want:  false,
 		},
 		{
 			name:  "node not present",
 			setup: func(*state.StreamStateManager) {},
 			query: "node-x",
-			want:  false,
 		},
 		{
 			name: "alive but not processing-capable",
@@ -293,7 +294,6 @@ func TestNodeAliveAndProcessingCapable(t *testing.T) {
 				setNodeProcessing(sm, "node-1", false, 4, 0)
 			},
 			query: "node-1",
-			want:  false,
 		},
 		{
 			name: "alive, capable, but no free slot",
@@ -301,8 +301,8 @@ func TestNodeAliveAndProcessingCapable(t *testing.T) {
 				sm.TouchNode("node-1", true)
 				setNodeProcessing(sm, "node-1", true, 2, 2)
 			},
-			query: "node-1",
-			want:  false,
+			query:    "node-1",
+			wantFull: true,
 		},
 		{
 			name: "unhealthy node is not alive",
@@ -311,7 +311,6 @@ func TestNodeAliveAndProcessingCapable(t *testing.T) {
 				setNodeProcessing(sm, "node-1", true, 4, 0)
 			},
 			query: "node-1",
-			want:  false,
 		},
 		{
 			name: "alive, capable, free slot",
@@ -319,17 +318,26 @@ func TestNodeAliveAndProcessingCapable(t *testing.T) {
 				sm.TouchNode("node-1", true)
 				setNodeProcessing(sm, "node-1", true, 4, 1)
 			},
-			query: "node-1",
-			want:  true,
+			query:      "node-1",
+			wantUsable: true,
 		},
 		{
-			name: "capable with unbounded slots (MaxTranscodes 0)",
+			name: "no reported slot total is bounded, not unbounded",
 			setup: func(sm *state.StreamStateManager) {
 				sm.TouchNode("node-1", true)
-				setNodeProcessing(sm, "node-1", true, 0, 99)
+				setNodeProcessing(sm, "node-1", true, 0, 85)
 			},
-			query: "node-1",
-			want:  true,
+			query:    "node-1",
+			wantFull: true,
+		},
+		{
+			name: "no reported slot total with a free slot",
+			setup: func(sm *state.StreamStateManager) {
+				sm.TouchNode("node-1", true)
+				setNodeProcessing(sm, "node-1", true, 0, 0)
+			},
+			query:      "node-1",
+			wantUsable: true,
 		},
 	}
 	for _, tt := range tests {
@@ -337,8 +345,8 @@ func TestNodeAliveAndProcessingCapable(t *testing.T) {
 			sm := state.ResetDefaultManagerForTests()
 			t.Cleanup(sm.Shutdown)
 			tt.setup(sm)
-			if got := nodeAliveAndProcessingCapable(tt.query); got != tt.want {
-				t.Errorf("nodeAliveAndProcessingCapable(%q) = %v, want %v", tt.query, got, tt.want)
+			if usable, full := recordingOriginProcessing(tt.query); usable != tt.wantUsable || full != tt.wantFull {
+				t.Errorf("recordingOriginProcessing(%q) = usable %v full %v, want usable %v full %v", tt.query, usable, full, tt.wantUsable, tt.wantFull)
 			}
 		})
 	}
@@ -371,7 +379,7 @@ func pushNodeMetrics(sm *state.StreamStateManager, nodeID string, capProcessing 
 
 func setNodeProcessing(sm *state.StreamStateManager, nodeID string, capProcessing bool, maxTranscodes, currentTranscodes int) {
 	// A processing-capable node advertises a video_transcode class with the given
-	// ceiling (0 = unbounded) and in-flight count; a non-capable node advertises
+	// ceiling (0 = none reported) and in-flight count; a non-capable node advertises
 	// no class at all.
 	var classes map[string]state.ClassCapacity
 	if capProcessing {

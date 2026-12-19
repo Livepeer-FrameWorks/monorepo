@@ -41,7 +41,7 @@ func TestRouteProcessingJob_ExcludesCrossTenantDedicatedNode(t *testing.T) {
 	// Node in a platform-shared cluster, busier.
 	sm.SetNodeConnectionInfo(ctx, "shared", "h", "", "cluster-shared", nil)
 	sm.TouchNode("shared", true)
-	setNodeProcessing(sm, "shared", true, 0, 5)
+	setNodeProcessing(sm, "shared", true, 8, 5)
 
 	if id, _ := routeProcessingJob(&processingJob{TenantID: "tenant-a", OriginCluster: "cluster-shared"}); id != "shared" {
 		t.Fatalf("tenant-a job originating on the platform-shared cluster must use the shared node; got %q", id)
@@ -147,7 +147,7 @@ func preferred(nodeID string) *processingJob {
 //     "preferred source node unavailable" rather than silently rebalancing
 //     elsewhere (the caller wants the source node or nothing);
 //   - otherwise it spreads load by picking the fewest in-flight transcodes,
-//     treating MaxTranscodes==0 as unbounded capacity.
+//     and a node that reports no slot total gets mist.UnreportedProcessingSlots.
 func TestRouteProcessingJob(t *testing.T) {
 	// Leave a fresh manager behind so a leftover alive node can't leak into
 	// other tests in this package (the dispatcher routes to alive nodes).
@@ -213,13 +213,17 @@ func TestRouteProcessingJob(t *testing.T) {
 		}
 	})
 
-	t.Run("slots_total 0 is unbounded and eligible", func(t *testing.T) {
+	t.Run("slots_total 0 is bounded, not unbounded", func(t *testing.T) {
 		sm := state.ResetDefaultManagerForTests()
 		t.Cleanup(sm.Shutdown)
-		touchInCluster(sm, "unbounded", routeTestCluster)
-		setNodeProcessing(sm, "unbounded", true, 0, 99) // 99 in-flight but no cap
-		if id, reason := routeProcessingJob(originJob()); id != "unbounded" || reason != "lowest_load:video_transcode" {
-			t.Errorf("got (%q,%q), want (\"unbounded\",\"lowest_load:video_transcode\")", id, reason)
+		touchInCluster(sm, "unreported", routeTestCluster)
+		setNodeProcessing(sm, "unreported", true, 0, 99) // reports no total, runs 99 jobs
+		if id, reason := routeProcessingJob(originJob()); id != "" {
+			t.Errorf("got (%q,%q), want no node: a node without a slot total is not unbounded", id, reason)
+		}
+		setNodeProcessing(sm, "unreported", true, 0, 0)
+		if id, reason := routeProcessingJob(originJob()); id != "unreported" || reason != "lowest_load:video_transcode" {
+			t.Errorf("got (%q,%q), want (\"unreported\",\"lowest_load:video_transcode\")", id, reason)
 		}
 	})
 
