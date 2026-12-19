@@ -358,21 +358,41 @@ func (v *VirtualViewer) removeMistSessionID(sessionID string) bool {
 
 // ClassCapacity is a node's capacity for one processing class (mirrors
 // ipc.ProcessingClassCapacity). Total 0 is a node that reports no slot count;
-// Limit bounds it. Ready holds class-specific readiness such as loaded model
-// ids for ai_inference.
+// processingHost.limit bounds it. Ready holds class-specific readiness such as
+// loaded model ids for ai_inference.
 type ClassCapacity struct {
 	Total int      `json:"total"`
 	Used  int      `json:"used"`
 	Ready []string `json:"ready,omitempty"`
 }
 
-// Limit is the number of jobs of the class the node runs at once: its reported
-// slot total, or mist.UnreportedProcessingSlots when it reports none. A node
-// that reports no total is never treated as unbounded: every job a node is
-// sent starts a Mist stream whether or not the node can carry it.
-func (c ClassCapacity) Limit() int {
+// processingHost is what Foghorn knows of a node's CPUs and memory, 0 when
+// unknown.
+type processingHost struct {
+	cpus        int
+	memoryBytes uint64
+}
+
+func newProcessingHost(cpus int, ramMax float64) processingHost {
+	return processingHost{cpus: cpus, memoryBytes: uint64(max(0, ramMax))}
+}
+
+func (n *NodeState) processingHost() processingHost {
+	return newProcessingHost(n.CPUCores, n.RAMMax)
+}
+
+// limit is the number of jobs of the class the node runs at once: its reported
+// slot total, else the count its Helmsman derives when none is configured
+// (mist.DefaultProcessingSlots) from the CPU count it registered and the
+// memory it reports, else mist.UnreportedProcessingSlots. A node that reports
+// no total is never treated as unbounded: every job a node is sent starts a
+// Mist stream whether or not the node can carry it.
+func (h processingHost) limit(c ClassCapacity) int {
 	if c.Total > 0 {
 		return c.Total
+	}
+	if h.cpus > 0 {
+		return mist.DefaultProcessingSlots(h.cpus, h.memoryBytes)
 	}
 	return mist.UnreportedProcessingSlots
 }
@@ -385,7 +405,7 @@ func (n *NodeState) CanRunClass(class string) bool {
 	if !ok {
 		return false
 	}
-	return c.Used < c.Limit()
+	return c.Used < n.processingHost().limit(c)
 }
 
 // ReserveProcessingSlot counts a job sent to the node against its class
@@ -405,7 +425,7 @@ func (sm *StreamStateManager) ReserveProcessingSlot(nodeID, class string) bool {
 	if !ok {
 		return true
 	}
-	if c.Used >= c.Limit() {
+	if c.Used >= n.processingHost().limit(c) {
 		return false
 	}
 	c.Used++
@@ -527,6 +547,7 @@ type NodeState struct {
 	// when the sidecar sent none; it is what node_outputs persists.
 	PlaybackFormatsJSON         string                       `json:"playback_formats_json,omitempty"`
 	CPU                         float64                      `json:"cpu,omitempty"`
+	CPUCores                    int                          `json:"cpu_cores,omitempty"` // registered by Helmsman; 0 when it sent none
 	RAMMax                      float64                      `json:"ram_max,omitempty"`
 	RAMCurrent                  float64                      `json:"ram_current,omitempty"`
 	ProcessingMemoryBudgetBytes *uint64                      `json:"processing_memory_budget_bytes,omitempty"`
@@ -2136,7 +2157,8 @@ func (sm *StreamStateManager) updateNodeMetrics(nodeID string, metrics NodeMetri
 		sm.nodes[nodeID] = n
 	}
 
-	capacityAvailable := (!n.CapProcessing && metrics.CapProcessing) || processingClassesFreed(n.ProcessingClasses, metrics.ProcessingClasses)
+	capacityAvailable := (!n.CapProcessing && metrics.CapProcessing) ||
+		processingClassesFreed(n.processingHost(), n.ProcessingClasses, newProcessingHost(n.CPUCores, metrics.RAMMax), metrics.ProcessingClasses)
 	if processingBudget != nil && (n.ProcessingMemoryBudgetBytes == nil || *n.ProcessingMemoryBudgetBytes != *processingBudget) {
 		capacityAvailable = capacityAvailable || n.ProcessingMemoryBudgetBytes == nil || *processingBudget > *n.ProcessingMemoryBudgetBytes
 		value := *processingBudget
@@ -4475,6 +4497,33 @@ func (sm *StreamStateManager) SetNodeHostFacts(nodeID string, facts *ipcpb.EdgeH
 		sm.nodes[nodeID] = n
 	}
 	n.HostFacts = copied
+}
+
+// SetNodeCPUCores records the CPU count the node's Helmsman registered with.
+// A registration without one keeps the recorded count.
+func (sm *StreamStateManager) SetNodeCPUCores(nodeID string, cores int) {
+	if strings.TrimSpace(nodeID) == "" || cores <= 0 {
+		return
+	}
+	sm.mu.Lock()
+	n := sm.nodes[nodeID]
+	if n == nil {
+		n = newNodeState(nodeID)
+		sm.nodes[nodeID] = n
+	}
+	if n.CPUCores == cores {
+		sm.mu.Unlock()
+		return
+	}
+	before := n.processingHost()
+	n.CPUCores = cores
+	freed := processingClassesFreed(before, n.ProcessingClasses, n.processingHost(), n.ProcessingClasses)
+	payload := marshalNodeState(n)
+	sm.mu.Unlock()
+	sm.persistNodeWriteThrough(nodeID, payload)
+	if freed {
+		sm.processingCapacityChanged(nodeID)
+	}
 }
 
 // SetNodeMistPackageProofReported records whether the node's Helmsman

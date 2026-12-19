@@ -18,7 +18,7 @@ import (
 )
 
 // nodeClassUsed / nodeClassTotal read a node's per-class processing capacity
-// for display. Total 0 means unbounded.
+// for display. Total 0 is a node that reports no slot count.
 func nodeClassUsed(node state.EnhancedBalancerNodeSnapshot, class string) int {
 	if c, ok := node.ProcessingClasses[class]; ok {
 		return c.Used

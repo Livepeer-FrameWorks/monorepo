@@ -184,6 +184,9 @@ func keepNewerNodeObservations(incoming, local *NodeState) {
 	if incoming.MediaIndexRules == nil {
 		incoming.MediaIndexRules = maps.Clone(local.MediaIndexRules)
 	}
+	if incoming.CPUCores == 0 {
+		incoming.CPUCores = local.CPUCores
+	}
 	// A replica that does not know these fields sends them zero, so the zero
 	// stamp loses too; update warm-ups rely on them.
 	if !incoming.MistPackageProofReportedAt.After(local.MistPackageProofReportedAt) {

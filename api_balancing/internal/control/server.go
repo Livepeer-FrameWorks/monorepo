@@ -2364,6 +2364,7 @@ receiveLoop:
 			// Every replica's warm-up reads them, so they live in node state.
 			state.DefaultManager().SetNodeMistPackageProofReported(canonicalNodeID, x.Register.GetMistPackageProof())
 			state.DefaultManager().SetNodeLocalWarmupCheckReported(canonicalNodeID, x.Register.GetLocalWarmupCheck())
+			state.DefaultManager().SetNodeCPUCores(canonicalNodeID, int(x.Register.GetCpuCores()))
 			state.DefaultManager().TouchNode(canonicalNodeID, true)
 			if newConn.features().RestreamAttemptFence {
 				scheduleReconnectPushTargetRearmFn(canonicalNodeID, connFence, GetInstanceID(), registry.log)
