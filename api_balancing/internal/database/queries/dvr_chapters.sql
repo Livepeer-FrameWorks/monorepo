@@ -108,16 +108,27 @@ WHERE chapter_id = sqlc.arg(chapter_id) AND state = 'finalizing'
   AND (sqlc.arg(expected_node)::text = '' OR finalize_node_id = sqlc.arg(expected_node)::text);
 
 -- name: ListDVRChaptersNeedingFinalization :many
+-- A closed chapter whose last attempt since its reset failed waits before it
+-- is dispatched again: retry_base_secs after the first failure, doubling per
+-- failure up to retry_max_secs. A reset starts the count over.
 SELECT sqlc.embed(c)
 FROM foghorn.dvr_chapters c
-WHERE (c.state = 'closed' OR (c.state = 'finalizing'
+WHERE ((c.state = 'closed'
+    AND (c.last_failure_reason IS NULL OR c.last_finalize_ended_at IS NULL
+      OR c.finalize_attempts <= c.finalize_attempts_at_reset
+      OR c.last_finalize_ended_at < NOW() - LEAST(
+        make_interval(secs => sqlc.arg(retry_base_secs)::double precision
+          * power(2, LEAST(c.finalize_attempts - c.finalize_attempts_at_reset - 1, 16))),
+        make_interval(secs => sqlc.arg(retry_max_secs)::double precision))))
+  OR (c.state = 'finalizing'
   AND COALESCE(c.finalize_started_at, c.created_at) < NOW() - LEAST(
-    GREATEST(make_interval(secs => 2 * GREATEST(c.end_ms - c.start_ms, 0) / 1000.0), make_interval(secs => $1)),
-    make_interval(secs => $2))))
+    GREATEST(make_interval(secs => 2 * GREATEST(c.end_ms - c.start_ms, 0) / 1000.0),
+      make_interval(secs => sqlc.arg(min_timeout_secs)::double precision)),
+    make_interval(secs => sqlc.arg(max_timeout_secs)::double precision))))
   AND EXISTS (SELECT 1 FROM foghorn.artifacts p
     WHERE p.artifact_hash = c.artifact_hash AND p.artifact_type = 'dvr'
       AND p.federated_pointer = false AND p.status <> 'deleted')
-ORDER BY c.created_at, c.chapter_id LIMIT $3;
+ORDER BY c.created_at, c.chapter_id LIMIT sqlc.arg(batch_limit);
 
 -- name: ListDVRChaptersNeedingReclaim :many
 SELECT sqlc.embed(c)

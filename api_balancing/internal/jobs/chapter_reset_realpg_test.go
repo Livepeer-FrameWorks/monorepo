@@ -62,7 +62,7 @@ func TestOperatorResetRequeuesFailedChapter_RealPG(t *testing.T) {
 
 	queued := func() []control.DVRChapterRow {
 		t.Helper()
-		rows, err := control.ListChaptersNeedingFinalization(ctx, 50, chapterFinalizationMinTimeout, chapterFinalizationMaxTimeout)
+		rows, err := listChaptersToFinalize(ctx, 50)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -692,28 +692,47 @@ func (q *Queries) ListDVRChaptersForArtifact(ctx context.Context, arg ListDVRCha
 const listDVRChaptersNeedingFinalization = `-- name: ListDVRChaptersNeedingFinalization :many
 SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
-WHERE (c.state = 'closed' OR (c.state = 'finalizing'
+WHERE ((c.state = 'closed'
+    AND (c.last_failure_reason IS NULL OR c.last_finalize_ended_at IS NULL
+      OR c.finalize_attempts <= c.finalize_attempts_at_reset
+      OR c.last_finalize_ended_at < NOW() - LEAST(
+        make_interval(secs => $1::double precision
+          * power(2, LEAST(c.finalize_attempts - c.finalize_attempts_at_reset - 1, 16))),
+        make_interval(secs => $2::double precision))))
+  OR (c.state = 'finalizing'
   AND COALESCE(c.finalize_started_at, c.created_at) < NOW() - LEAST(
-    GREATEST(make_interval(secs => 2 * GREATEST(c.end_ms - c.start_ms, 0) / 1000.0), make_interval(secs => $1)),
-    make_interval(secs => $2))))
+    GREATEST(make_interval(secs => 2 * GREATEST(c.end_ms - c.start_ms, 0) / 1000.0),
+      make_interval(secs => $3::double precision)),
+    make_interval(secs => $4::double precision))))
   AND EXISTS (SELECT 1 FROM foghorn.artifacts p
     WHERE p.artifact_hash = c.artifact_hash AND p.artifact_type = 'dvr'
       AND p.federated_pointer = false AND p.status <> 'deleted')
-ORDER BY c.created_at, c.chapter_id LIMIT $3
+ORDER BY c.created_at, c.chapter_id LIMIT $5
 `
 
 type ListDVRChaptersNeedingFinalizationParams struct {
-	Secs   float64 `db:"secs" json:"secs"`
-	Secs_2 float64 `db:"secs_2" json:"secs_2"`
-	Limit  int32   `db:"limit" json:"limit"`
+	RetryBaseSecs  float64 `db:"retry_base_secs" json:"retry_base_secs"`
+	RetryMaxSecs   float64 `db:"retry_max_secs" json:"retry_max_secs"`
+	MinTimeoutSecs float64 `db:"min_timeout_secs" json:"min_timeout_secs"`
+	MaxTimeoutSecs float64 `db:"max_timeout_secs" json:"max_timeout_secs"`
+	BatchLimit     int32   `db:"batch_limit" json:"batch_limit"`
 }
 
 type ListDVRChaptersNeedingFinalizationRow struct {
 	FoghornDvrChapter FoghornDvrChapter `db:"foghorn_dvr_chapter" json:"foghorn_dvr_chapter"`
 }
 
+// A closed chapter whose last attempt since its reset failed waits before it
+// is dispatched again: retry_base_secs after the first failure, doubling per
+// failure up to retry_max_secs. A reset starts the count over.
 func (q *Queries) ListDVRChaptersNeedingFinalization(ctx context.Context, arg ListDVRChaptersNeedingFinalizationParams) ([]ListDVRChaptersNeedingFinalizationRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDVRChaptersNeedingFinalization, arg.Secs, arg.Secs_2, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, listDVRChaptersNeedingFinalization,
+		arg.RetryBaseSecs,
+		arg.RetryMaxSecs,
+		arg.MinTimeoutSecs,
+		arg.MaxTimeoutSecs,
+		arg.BatchLimit,
+	)
 	if err != nil {
 		return nil, err
 	}

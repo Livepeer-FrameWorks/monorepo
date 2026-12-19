@@ -231,10 +231,14 @@ func TestLatestChapterBefore(t *testing.T) {
 // scanChapterRowFromRows; an empty result is not an error.
 func TestListChaptersNeedingFinalization(t *testing.T) {
 	mock := setupChapterTest(t)
-	mock.ExpectQuery(`FROM foghorn.dvr_chapters c\s+WHERE \(c.state = 'closed'`).
-		WithArgs(float64((10 * time.Minute).Seconds()), float64((24 * time.Hour).Seconds()), 25).
+	mock.ExpectQuery(`FROM foghorn.dvr_chapters c\s+WHERE \(\(c.state = 'closed'`).
+		WithArgs(float64((5 * time.Minute).Seconds()), float64(time.Hour.Seconds()),
+			float64((10 * time.Minute).Seconds()), float64((24 * time.Hour).Seconds()), 25).
 		WillReturnRows(sampleChapterRow())
-	out, err := ListChaptersNeedingFinalization(context.Background(), 25, 10*time.Minute, 24*time.Hour)
+	out, err := ListChaptersNeedingFinalization(context.Background(), ChapterFinalizationListing{
+		Limit: 25, MinTimeout: 10 * time.Minute, MaxTimeout: 24 * time.Hour,
+		RetryBackoff: 5 * time.Minute, RetryBackoffMax: time.Hour,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +350,7 @@ func TestChapterRepo_NilDBGuards(t *testing.T) {
 	if _, err := CurrentChapter(ctx, "a"); !errors.Is(err, sql.ErrConnDone) {
 		t.Errorf("CurrentChapter nil db = %v", err)
 	}
-	if _, err := ListChaptersNeedingFinalization(ctx, 10, time.Minute, 24*time.Hour); !errors.Is(err, sql.ErrConnDone) {
+	if _, err := ListChaptersNeedingFinalization(ctx, ChapterFinalizationListing{Limit: 10, MinTimeout: time.Minute, MaxTimeout: 24 * time.Hour}); !errors.Is(err, sql.ErrConnDone) {
 		t.Errorf("ListChaptersNeedingFinalization nil db = %v", err)
 	}
 	if DVRArtifactStillRecording(ctx, "a") {

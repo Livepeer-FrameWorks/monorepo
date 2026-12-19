@@ -627,6 +627,9 @@ type Querier interface {
 	// DVR the chapter belongs to.
 	ListDVRChapterOverlaps(ctx context.Context, arg ListDVRChapterOverlapsParams) ([]ListDVRChapterOverlapsRow, error)
 	ListDVRChaptersForArtifact(ctx context.Context, arg ListDVRChaptersForArtifactParams) ([]ListDVRChaptersForArtifactRow, error)
+	// A closed chapter whose last attempt since its reset failed waits before it
+	// is dispatched again: retry_base_secs after the first failure, doubling per
+	// failure up to retry_max_secs. A reset starts the count over.
 	ListDVRChaptersNeedingFinalization(ctx context.Context, arg ListDVRChaptersNeedingFinalizationParams) ([]ListDVRChaptersNeedingFinalizationRow, error)
 	ListDVRChaptersNeedingReclaim(ctx context.Context, arg ListDVRChaptersNeedingReclaimParams) ([]ListDVRChaptersNeedingReclaimRow, error)
 	ListDVRCoverageSegments(ctx context.Context, arg ListDVRCoverageSegmentsParams) ([]ListDVRCoverageSegmentsRow, error)

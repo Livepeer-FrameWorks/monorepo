@@ -43,7 +43,13 @@ const (
 	chapterFinalizationMaxAttempts      = 5
 	chapterFinalizationMinTimeout       = 30 * time.Minute
 	chapterFinalizationMaxTimeout       = 24 * time.Hour
-	chapterRecoveryURLTTL               = 6 * time.Hour
+	// A chapter whose attempt failed waits chapterFinalizationRetryBackoff
+	// before its next dispatch, doubling per failure since its last reset up
+	// to chapterFinalizationRetryBackoffMax: the attempt budget then spans
+	// more than an hour of a node's trouble instead of minutes.
+	chapterFinalizationRetryBackoff    = 5 * time.Minute
+	chapterFinalizationRetryBackoffMax = time.Hour
+	chapterRecoveryURLTTL              = 6 * time.Hour
 )
 
 type ChapterFinalizationQueueConfig struct {
@@ -149,6 +155,14 @@ func NotifyChapterFinalizationQueued() {
 	}
 }
 
+// listChaptersToFinalize lists the chapters the queue dispatches now.
+func listChaptersToFinalize(ctx context.Context, limit int) ([]control.DVRChapterRow, error) {
+	return control.ListChaptersNeedingFinalization(ctx, control.ChapterFinalizationListing{
+		Limit: limit, MinTimeout: chapterFinalizationMinTimeout, MaxTimeout: chapterFinalizationMaxTimeout,
+		RetryBackoff: chapterFinalizationRetryBackoff, RetryBackoffMax: chapterFinalizationRetryBackoffMax,
+	})
+}
+
 func (q *ChapterFinalizationQueue) tick() {
 	ctx, cancel := stoppable(q.stopCh, 5*time.Minute)
 	defer cancel()
@@ -156,7 +170,7 @@ func (q *ChapterFinalizationQueue) tick() {
 	var chapters []control.DVRChapterRow
 	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
 		var listErr error
-		chapters, listErr = control.ListChaptersNeedingFinalization(ctx, chapterFinalizationDispatchBatchMax, chapterFinalizationMinTimeout, chapterFinalizationMaxTimeout)
+		chapters, listErr = listChaptersToFinalize(ctx, chapterFinalizationDispatchBatchMax)
 		return listErr
 	})
 	if err != nil {

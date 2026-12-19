@@ -560,21 +560,37 @@ func RetryChapterFinalize(ctx context.Context, chapterID, reason, expectedNode s
 	return rows == 1, nil
 }
 
+// ChapterFinalizationListing bounds ListChaptersNeedingFinalization.
+// MinTimeout and MaxTimeout clamp the per-chapter dispatch deadline after
+// which a 'finalizing' chapter is recovered. RetryBackoff is how long a closed
+// chapter whose last attempt failed waits before its next dispatch; it doubles
+// per failure since the chapter's last reset, up to RetryBackoffMax.
+type ChapterFinalizationListing struct {
+	Limit           int
+	MinTimeout      time.Duration
+	MaxTimeout      time.Duration
+	RetryBackoff    time.Duration
+	RetryBackoffMax time.Duration
+}
+
 // ListChaptersNeedingFinalization returns chapters in 'closed' state (or stuck in
 // 'finalizing' past THEIR OWN dispatch deadline). The stuck-finalizing cutoff is the same
 // per-chapter deadline Helmsman was given — max(2*chapter_duration, minTimeout) capped at
 // maxTimeout — computed in SQL per row, so a chapter whose job deadline was 30m is recovered
-// after ~30m instead of being parked for the flat 24h cap. Backed by
+// after ~30m instead of being parked for the flat 24h cap. A closed chapter whose last
+// attempt failed is listed once its retry backoff has passed. Backed by
 // idx_foghorn_dvr_chapters_pending.
-func ListChaptersNeedingFinalization(ctx context.Context, limit int, minTimeout, maxTimeout time.Duration) ([]DVRChapterRow, error) {
+func ListChaptersNeedingFinalization(ctx context.Context, l ChapterFinalizationListing) ([]DVRChapterRow, error) {
 	if db == nil {
 		return nil, sql.ErrConnDone
 	}
+	limit := l.Limit
 	if limit <= 0 || limit > 1000 {
 		limit = 50
 	}
 	rows, err := foghorndb.New(db).ListDVRChaptersNeedingFinalization(ctx, foghorndb.ListDVRChaptersNeedingFinalizationParams{
-		Secs: minTimeout.Seconds(), Secs_2: maxTimeout.Seconds(), Limit: int32(limit),
+		RetryBaseSecs: l.RetryBackoff.Seconds(), RetryMaxSecs: l.RetryBackoffMax.Seconds(),
+		MinTimeoutSecs: l.MinTimeout.Seconds(), MaxTimeoutSecs: l.MaxTimeout.Seconds(), BatchLimit: int32(limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list chapters needing finalization: %w", err)

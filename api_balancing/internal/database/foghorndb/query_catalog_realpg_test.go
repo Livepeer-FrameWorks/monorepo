@@ -1289,7 +1289,7 @@ INSERT INTO foghorn.dvr_chapters (
 		t.Fatalf("federated DVR parent-status lookup err=%v, want sql.ErrNoRows", err)
 	}
 	finalizeRows, err := queries.ListDVRChaptersNeedingFinalization(ctx, ListDVRChaptersNeedingFinalizationParams{
-		Secs: 1, Secs_2: 60, Limit: 100,
+		RetryBaseSecs: 1, RetryMaxSecs: 60, MinTimeoutSecs: 1, MaxTimeoutSecs: 60, BatchLimit: 100,
 	})
 	if err != nil || len(finalizeRows) != 0 {
 		t.Fatalf("federated finalization candidates=%v err=%v, want none", finalizeRows, err)
