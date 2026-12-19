@@ -6,6 +6,7 @@
   import { Button } from "$lib/components/ui/button";
   import { getContentDeliveryUrls } from "$lib/config";
   import PlaybackProtocols from "$lib/components/PlaybackProtocols.svelte";
+  import MediaDownloadButton from "$lib/components/library/MediaDownloadButton.svelte";
 
   interface Recording {
     dvrHash: string;
@@ -163,7 +164,6 @@
     return !["deleted", "failed", "processing", "requested", "queued"].includes(s || "");
   }
 
-  const DownloadIcon = getIconComponent("Download");
   const PlayIcon = getIconComponent("Play");
   const ChevronDownIcon = getIconComponent("ChevronDown");
   const ChevronUpIcon = getIconComponent("ChevronUp");
@@ -415,16 +415,7 @@
                     <PlayIcon class="w-4 h-4" />
                     Play
                   </Button>
-                  <Button
-                    href={urls.byFormat.mp4}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    variant="ghost"
-                    size="sm"
-                    class="gap-2 border border-border/30"
-                  >
-                    <DownloadIcon class="w-4 h-4" />
-                  </Button>
+                  <MediaDownloadButton id={clip.clipHash || clip.id} title="Download clip" />
                 {:else if expired}
                   <span class="text-xs text-muted-foreground italic">Expired</span>
                 {:else if !canPlay}
@@ -517,6 +508,10 @@
                     <PlayIcon class="w-4 h-4" />
                     Play
                   </Button>
+                  <MediaDownloadButton
+                    id={vod.artifactHash}
+                    title={vod.originType === "dvr_chapter" ? "Download chapter" : "Download video"}
+                  />
                   <Button
                     variant="ghost"
                     size="sm"

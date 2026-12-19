@@ -68,7 +68,7 @@
     TableCell,
   } from "$lib/components/ui/table";
   import { getIconComponent } from "$lib/iconUtils";
-  import { getContentDeliveryUrls } from "$lib/config";
+  import MediaDownloadButton from "$lib/components/library/MediaDownloadButton.svelte";
   import SpriteThumbnail from "$lib/components/shared/SpriteThumbnail.svelte";
   import { formatBytes, formatExpiry, formatTimestamp, isExpired } from "$lib/utils/formatters.js";
   import { formatDuration } from "$lib/utils/stream-helpers";
@@ -2050,22 +2050,16 @@
                                     }}><span class="text-xs">Delete original</span></Button
                                   >
                                 {/if}
-                                {#if canPlayArtifact(artifact) && artifact.type !== "dvr" && artifact.playbackId}
-                                  {@const urls = getContentDeliveryUrls(
-                                    artifact.playbackId,
-                                    artifact.type === "clips" ? "clip" : "vod"
-                                  )}
-                                  <Button
-                                    href={urls.byFormat.mp4}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    variant="ghost"
-                                    size="sm"
-                                    class="h-7 w-7 p-0 text-muted-foreground hover:text-primary"
-                                    title="Download MP4 (processed)"
-                                  >
-                                    <DownloadIcon class="w-3.5 h-3.5" />
-                                  </Button>
+                                {#if canPlayArtifact(artifact) && artifact.type !== "dvr" && artifact.hash}
+                                  <MediaDownloadButton
+                                    id={artifact.hash}
+                                    compact
+                                    title={isChapter
+                                      ? "Download chapter"
+                                      : artifact.type === "clips"
+                                        ? "Download clip"
+                                        : "Download processed video"}
+                                  />
                                 {/if}
                                 <!-- Open + analytics are keyed on the artifact hash, not on
                                      playability, so a still-processing or failed asset is still

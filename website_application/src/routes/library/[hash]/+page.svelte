@@ -18,6 +18,7 @@
   import PlaybackProtocols from "$lib/components/PlaybackProtocols.svelte";
   import type { ContentType } from "$lib/config";
   import AssetRetentionDialog from "$lib/components/library/AssetRetentionDialog.svelte";
+  import MediaDownloadButton from "$lib/components/library/MediaDownloadButton.svelte";
   import { processingStatusLabel } from "$lib/library/processing-status";
   import { formatBytes } from "$lib/utils/formatters";
   import { formatDate } from "$lib/utils/stream-helpers";
@@ -309,15 +310,23 @@
       </div>
     </div>
     {#if artifact}
-      <Button
-        variant="ghost"
-        size="sm"
-        class="gap-2 shrink-0"
-        onclick={() => goto(resolve(`/library/${hash}/analytics`))}
-      >
-        <BarChart2Icon class="w-4 h-4" />
-        Analytics
-      </Button>
+      <div class="flex items-center gap-2 shrink-0">
+        {#if artifact.kind !== "DVR" && ["ready", "completed"].includes(artifact.status.toLowerCase())}
+          <MediaDownloadButton
+            id={artifact.hash}
+            title={artifact.kind === "VOD" ? "Download processed video" : "Download"}
+          />
+        {/if}
+        <Button
+          variant="ghost"
+          size="sm"
+          class="gap-2 shrink-0"
+          onclick={() => goto(resolve(`/library/${hash}/analytics`))}
+        >
+          <BarChart2Icon class="w-4 h-4" />
+          Analytics
+        </Button>
+      </div>
     {/if}
   </div>
 
@@ -410,11 +419,19 @@
                     >{formatDate(new Date(chapter.startMs).toISOString())} · {chapter.state.toLowerCase()}</span
                   >
                   {#if chapter.playbackId && ["FINALIZED", "FROZEN", "RECLAIMED"].includes(chapter.state)}
-                    <a
-                      class="text-primary hover:underline"
-                      href={resolve(`/view?type=vod&id=${encodeURIComponent(chapter.playbackId)}`)}
-                      >Play chapter</a
-                    >
+                    <span class="flex items-center gap-3">
+                      <a
+                        class="text-primary hover:underline"
+                        href={resolve(
+                          `/view?type=vod&id=${encodeURIComponent(chapter.playbackId)}`
+                        )}>Play chapter</a
+                      >
+                      <MediaDownloadButton
+                        id={chapter.playbackId}
+                        compact
+                        title="Download chapter"
+                      />
+                    </span>
                   {/if}
                 </div>
               {/each}
