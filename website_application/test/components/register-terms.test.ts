@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { TERMS_VERSION } from "@frameworks/site-config";
 import RegisterPage from "../../src/routes/register/+page.svelte";
@@ -7,7 +7,13 @@ const mocks = vi.hoisted(() => ({ post: vi.fn(), goto: vi.fn() }));
 vi.mock("$lib/authAPI", () => ({ authAPI: { post: mocks.post } }));
 vi.mock("$app/navigation", () => ({ goto: mocks.goto, beforeNavigate: vi.fn() }));
 
+// A Turnstile site key in a local .env would make the form wait for a captcha token.
+beforeEach(() => {
+  vi.stubEnv("VITE_TURNSTILE_AUTH_SITE_KEY", "");
+});
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   mocks.post.mockReset();
   mocks.goto.mockReset();
