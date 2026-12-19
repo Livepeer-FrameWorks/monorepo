@@ -45,6 +45,9 @@ vi.mock("$houdini", async () => {
     ResetMediaRetentionOverrideStore: class {
       mutate = vi.fn();
     },
+    CreateMediaDownloadStore: class {
+      mutate = vi.fn();
+    },
     GetStorageArtifactsConnectionStore: store((args) => mocks.artifacts(args)),
     GetRecordingChaptersStore: store((args) => mocks.chapters(args)),
     GetRecordingPlaybackPolicyStore: store((args) => mocks.parentPolicy(args)),
