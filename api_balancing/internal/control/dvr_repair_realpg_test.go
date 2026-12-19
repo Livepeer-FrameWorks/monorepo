@@ -489,3 +489,70 @@ func TestRepairFailedDVRToCompletedEmitsRepairedOnce_RealPG(t *testing.T) {
 		t.Fatalf("recording.repaired events = %d, want 1", n)
 	}
 }
+
+// A settled recording whose segments reached storage without the upload
+// report that repairs it stays repairable: the report arrived while the
+// recording was still finalizing, before Foghorn repaired on upload, or its
+// repair was lost with a restart. The settled-recording repair finds it from
+// the ledger alone: the failed recording completes and requeues its chapters,
+// the partial recording completes, and a failed recording with no stored
+// segment stays failed.
+func TestSettledRecordingWithStoredMediaIsRepairedWithoutAnUploadReport_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	SetDB(conn)
+	prevRetry := FinalizeRetrySeconds
+	FinalizeRetrySeconds = 0
+	t.Cleanup(func() {
+		waitDVRUploadFollowups(t)
+		SetDB(prev)
+		FinalizeRetrySeconds = prevRetry
+	})
+
+	start := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	const failedHash = "dvrsettledrepair0000000000000001"
+	const partialHash = "dvrsettledrepair0000000000000002"
+	const lostHash = "dvrsettledrepair0000000000000003"
+	failedChapters := failNoPlayableRecording(t, conn, failedHash, start)
+	partialChapters := partialRecording(t, conn, partialHash, start)
+	failNoPlayableRecording(t, conn, lostHash, start)
+
+	// The node stored every segment, but no upload report repaired the recordings.
+	for _, hash := range []string{failedHash, partialHash} {
+		if _, err := conn.ExecContext(t.Context(), `UPDATE foghorn.dvr_segments
+			SET status = 'uploaded', size_bytes = 1000, drop_reason = NULL WHERE artifact_hash = $1`, hash); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	repaired, err := RepairSettledDVRs(t.Context(), 10, logging.NewLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repaired != 2 {
+		t.Fatalf("settled recordings repaired = %d, want 2", repaired)
+	}
+	for _, hash := range []string{failedHash, partialHash} {
+		if status, errMsg := readRecordingStatus(t, conn, hash); status != "completed" || errMsg.Valid {
+			t.Fatalf("recording %s with all its media stored = %s (error %q), want completed", hash, status, errMsg.String)
+		}
+	}
+	if status, errMsg := readRecordingStatus(t, conn, lostHash); status != "failed" || errMsg.String != dvrNoPlayableSegmentsReason {
+		t.Fatalf("recording with no stored segment = %s (error %q), want failed with no playable segments", status, errMsg.String)
+	}
+	for _, id := range []string{failedChapters[0], partialChapters[0]} {
+		var state string
+		var reason sql.NullString
+		if err := conn.QueryRowContext(t.Context(), `SELECT state, last_failure_reason FROM foghorn.dvr_chapters WHERE chapter_id = $1`, id).Scan(&state, &reason); err != nil {
+			t.Fatal(err)
+		}
+		if state != ChapterStateClosed || reason.Valid {
+			t.Fatalf("source-missing chapter %s after the repair = %s (%q), want closed for finalization", id, state, reason.String)
+		}
+	}
+
+	again, err := RepairSettledDVRs(t.Context(), 10, logging.NewLogger())
+	if err != nil || again != 0 {
+		t.Fatalf("second repair pass = %d, %v; want nothing left to repair", again, err)
+	}
+}

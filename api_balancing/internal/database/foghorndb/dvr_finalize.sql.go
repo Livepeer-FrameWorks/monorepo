@@ -391,6 +391,69 @@ func (q *Queries) GetUniqueDVRRecordingOrigin(ctx context.Context, arg GetUnique
 	return column_1, err
 }
 
+const listRepairableSettledDVRs = `-- name: ListRepairableSettledDVRs :many
+SELECT rec.artifact_hash, rec.tenant_id::text AS tenant_id, rec.status,
+       COALESCE(rec.dvr_start_dispatch->>'node_id', '')::text AS dispatch_node
+FROM foghorn.artifacts AS rec
+WHERE rec.artifact_type = 'dvr' AND rec.tenant_id IS NOT NULL AND rec.federated_pointer = false
+  AND ((rec.status = 'failed' AND rec.error_message = $1::text
+        AND rec.ended_at IS NOT NULL
+        AND EXISTS (SELECT 1 FROM foghorn.dvr_segments s
+                    WHERE s.artifact_hash = rec.artifact_hash AND s.status IN ('uploaded', 'deleted_local')))
+    OR (rec.status = 'completed_partial'
+        AND COALESCE(rec.error_message, '') <> 'recording_source_handoff_interrupted'
+        AND NOT EXISTS (SELECT 1 FROM foghorn.dvr_segments s
+                        WHERE s.artifact_hash = rec.artifact_hash
+                          AND s.status IN ('lost_local', 'pending', 'failed_upload'))))
+ORDER BY rec.updated_at, rec.artifact_hash
+LIMIT $2
+`
+
+type ListRepairableSettledDVRsParams struct {
+	FailureReason string `db:"failure_reason" json:"failure_reason"`
+	BatchSize     int32  `db:"batch_size" json:"batch_size"`
+}
+
+type ListRepairableSettledDVRsRow struct {
+	ArtifactHash string         `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string         `db:"tenant_id" json:"tenant_id"`
+	Status       sql.NullString `db:"status" json:"status"`
+	DispatchNode string         `db:"dispatch_node" json:"dispatch_node"`
+}
+
+// Lists settled recordings whose media is in storage although their status
+// says otherwise: a recording that failed with no playable segments and now
+// holds a stored segment, and a partial recording that no longer misses any.
+// They are the recordings ReclaimRepairableFailedDVR and
+// CompleteRepairedPartialDVR accept. The oldest change comes first.
+func (q *Queries) ListRepairableSettledDVRs(ctx context.Context, arg ListRepairableSettledDVRsParams) ([]ListRepairableSettledDVRsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRepairableSettledDVRs, arg.FailureReason, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRepairableSettledDVRsRow{}
+	for rows.Next() {
+		var i ListRepairableSettledDVRsRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.Status,
+			&i.DispatchNode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDVRDispatchOwner = `-- name: LockDVRDispatchOwner :one
 SELECT COALESCE(dvr_start_dispatch->>'node_id', '')::text AS dispatch_node
 FROM foghorn.artifacts

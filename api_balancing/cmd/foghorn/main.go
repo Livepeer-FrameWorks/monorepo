@@ -2239,6 +2239,14 @@ func main() {
 	chapterSweeper.Start()
 	defer chapterSweeper.Stop()
 
+	// Settles recordings whose media reached storage without the upload
+	// report that repairs them: a recording failed with no playable segments
+	// that now holds a stored segment completes, and its chapters return to
+	// the finalization queue.
+	settledDVRRepairer := jobs.NewSettledDVRRepairer(logger, 5*time.Minute)
+	settledDVRRepairer.Start()
+	defer settledDVRRepairer.Stop()
+
 	// Dispatches the chapter finalization processing job to the recording
 	// origin Helmsman once a chapter row reaches state='closed'. The
 	// triggerProcessor doubles as the GatewayResolver and the

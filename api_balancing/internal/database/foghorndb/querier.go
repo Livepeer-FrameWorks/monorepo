@@ -763,6 +763,12 @@ type Querier interface {
 	// discovery would use: tombstone wins, active authority restores only after
 	// cleanup settlement, and an authority-free old pointer remains a stale purge.
 	ListRecoverableFederatedArtifactPointerPurges(ctx context.Context, retentionInterval string) ([]ListRecoverableFederatedArtifactPointerPurgesRow, error)
+	// Lists settled recordings whose media is in storage although their status
+	// says otherwise: a recording that failed with no playable segments and now
+	// holds a stored segment, and a partial recording that no longer misses any.
+	// They are the recordings ReclaimRepairableFailedDVR and
+	// CompleteRepairedPartialDVR accept. The oldest change comes first.
+	ListRepairableSettledDVRs(ctx context.Context, arg ListRepairableSettledDVRsParams) ([]ListRepairableSettledDVRsRow, error)
 	ListSavedDVRChaptersBackward(ctx context.Context, arg ListSavedDVRChaptersBackwardParams) ([]ListSavedDVRChaptersBackwardRow, error)
 	ListSavedDVRChaptersForward(ctx context.Context, arg ListSavedDVRChaptersForwardParams) ([]ListSavedDVRChaptersForwardRow, error)
 	ListStaleAbortingVODs(ctx context.Context, arg ListStaleAbortingVODsParams) ([]ListStaleAbortingVODsRow, error)

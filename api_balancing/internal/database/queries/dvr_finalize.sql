@@ -61,6 +61,28 @@ WHERE rec.artifact_hash = sqlc.arg(artifact_hash) AND rec.artifact_type = 'dvr'
                     AND s.status IN ('lost_local', 'pending', 'failed_upload'))
 RETURNING COALESCE(rec.stream_id::text, '')::text AS stream_id;
 
+-- name: ListRepairableSettledDVRs :many
+-- Lists settled recordings whose media is in storage although their status
+-- says otherwise: a recording that failed with no playable segments and now
+-- holds a stored segment, and a partial recording that no longer misses any.
+-- They are the recordings ReclaimRepairableFailedDVR and
+-- CompleteRepairedPartialDVR accept. The oldest change comes first.
+SELECT rec.artifact_hash, rec.tenant_id::text AS tenant_id, rec.status,
+       COALESCE(rec.dvr_start_dispatch->>'node_id', '')::text AS dispatch_node
+FROM foghorn.artifacts AS rec
+WHERE rec.artifact_type = 'dvr' AND rec.tenant_id IS NOT NULL AND rec.federated_pointer = false
+  AND ((rec.status = 'failed' AND rec.error_message = sqlc.arg(failure_reason)::text
+        AND rec.ended_at IS NOT NULL
+        AND EXISTS (SELECT 1 FROM foghorn.dvr_segments s
+                    WHERE s.artifact_hash = rec.artifact_hash AND s.status IN ('uploaded', 'deleted_local')))
+    OR (rec.status = 'completed_partial'
+        AND COALESCE(rec.error_message, '') <> 'recording_source_handoff_interrupted'
+        AND NOT EXISTS (SELECT 1 FROM foghorn.dvr_segments s
+                        WHERE s.artifact_hash = rec.artifact_hash
+                          AND s.status IN ('lost_local', 'pending', 'failed_upload'))))
+ORDER BY rec.updated_at, rec.artifact_hash
+LIMIT sqlc.arg(batch_size);
+
 -- name: RecordDVRSourceHandoffInterrupted :exec
 UPDATE foghorn.artifacts
 SET error_message = 'recording_source_handoff_interrupted'

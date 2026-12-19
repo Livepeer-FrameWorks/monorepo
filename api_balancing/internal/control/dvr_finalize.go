@@ -607,6 +607,61 @@ func RepairPartialDVR(ctx context.Context, dvrHash, tenantID, nodeID string) (Fi
 	return FinalizeResult{ArtifactStatus: "completed"}, nil
 }
 
+// settledDVRRepairTimeout bounds one recording's repair: the upload retry
+// window plus the classification, chapter and completion writes.
+func settledDVRRepairTimeout() time.Duration {
+	return time.Duration(FinalizeRetrySeconds)*time.Second + 2*time.Minute
+}
+
+// RepairSettledDVRs repairs up to batchSize settled recordings whose media is
+// stored although their status says otherwise: a recording that failed with no
+// playable segments and now holds a stored segment, and a partial recording
+// that no longer misses one. The upload report that stores a segment repairs
+// its recording at once; this pass covers a recording whose segments were
+// stored without that repair, such as a report that arrived while the
+// recording was still finalizing or a repair lost with a restart. It returns
+// how many recordings it repaired; a recording another caller repaired first
+// is not counted.
+func RepairSettledDVRs(ctx context.Context, batchSize int, logger logging.Logger) (int, error) {
+	if db == nil {
+		return 0, sql.ErrConnDone
+	}
+	if batchSize <= 0 {
+		batchSize = 1
+	}
+	rows, err := foghorndb.New(db).ListRepairableSettledDVRs(ctx, foghorndb.ListRepairableSettledDVRsParams{
+		FailureReason: dvrNoPlayableSegmentsReason, BatchSize: int32(batchSize),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("list repairable settled dvrs: %w", err)
+	}
+	repaired := 0
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			return repaired, ctx.Err()
+		}
+		repairCtx, cancel := context.WithTimeout(ctx, settledDVRRepairTimeout())
+		var result FinalizeResult
+		var repairErr error
+		if row.Status.String == "failed" {
+			result, repairErr = RepairFailedDVR(repairCtx, row.ArtifactHash, row.TenantID, row.DispatchNode)
+		} else {
+			result, repairErr = RepairPartialDVR(repairCtx, row.ArtifactHash, row.TenantID, row.DispatchNode)
+		}
+		cancel()
+		fields := logging.Fields{"dvr_hash": row.ArtifactHash, "tenant_id": row.TenantID, "previous_status": row.Status.String}
+		if repairErr != nil {
+			logger.WithError(repairErr).WithFields(fields).Warn("Repair of a settled DVR whose media is stored did not finish")
+			continue
+		}
+		if !result.NoOp {
+			repaired++
+			logger.WithFields(fields).WithField("status", result.ArtifactStatus).Info("Repaired a settled DVR whose media is stored")
+		}
+	}
+	return repaired, nil
+}
+
 // classifyFinalCounts returns (uploaded_or_deleted_local, lost_local) via
 // a single bounded aggregate query. Used by FinalizeDVR to classify the
 // terminal status without enumerating the segment list.
