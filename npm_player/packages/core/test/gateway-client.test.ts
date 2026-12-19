@@ -30,7 +30,7 @@ function makeGqlResponse(primary: Record<string, unknown> | null, fallbacks: unk
   };
 }
 
-const SUPPORTED_GATEWAY = { data: { serverInfo: { version: "v0.3.16", features: ["playback"] } } };
+const SUPPORTED_GATEWAY = { data: { serverInfo: { version: "v0.3.19", features: ["playback"] } } };
 
 function isProbe(init?: RequestInit): boolean {
   return typeof init?.body === "string" && init.body.includes("serverInfo");
@@ -728,7 +728,7 @@ describe("GatewayClient", () => {
     function gatewayAnswering(probeVersions: string[]) {
       return vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
         if (!isProbe(init)) return rejectedResolve;
-        const version = probeVersions.shift() ?? "v0.3.16";
+        const version = probeVersions.shift() ?? "v0.3.19";
         return {
           ok: true,
           json: async () => ({ data: { serverInfo: { version, features: [] } } }),
@@ -743,7 +743,7 @@ describe("GatewayClient", () => {
     }
 
     it("asks the gateway again at once and reports a gateway that is now too old", async () => {
-      globalThis.fetch = gatewayAnswering(["v0.3.16", "v0.3.10"]);
+      globalThis.fetch = gatewayAnswering(["v0.3.19", "v0.3.10"]);
       const client = new GatewayClient(makeConfig());
       const error = await client.resolve().catch((e: unknown) => e);
       expect((error as Error).name).toBe("ServerTooOldError");
@@ -753,7 +753,7 @@ describe("GatewayClient", () => {
     });
 
     it("keeps the resolve error when the fresh answer still supports the gateway", async () => {
-      globalThis.fetch = gatewayAnswering(["v0.3.16", "v0.3.16"]);
+      globalThis.fetch = gatewayAnswering(["v0.3.19", "v0.3.19"]);
       const client = new GatewayClient(makeConfig());
       const error = await client.resolve().catch((e: unknown) => e);
       expect((error as Error).name).not.toBe("ServerTooOldError");
