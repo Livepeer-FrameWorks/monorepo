@@ -104,13 +104,16 @@ check "the chapter MKV on the edge is larger than 4 GiB (${SIZE:-no file} bytes)
 [ "${SIZE:-0}" -gt "$FOUR_GIB" ] || finish
 
 # view <master url>: one HLS session as a player opens it: the master playlist,
-# the first variant, then its first, second, middle and last segment. Prints a
-# JSON object with the playlist's total length and, per sampled segment, its
-# playlist start, decoded video frames, first video timestamp and fetch time.
+# the first variant, its first, second, middle and last segment, then its
+# opening and closing 30 segments back to back. Prints a JSON object with the
+# playlist's total length; per sampled segment its playlist start, decoded
+# video frames, first video timestamp and fetch time; per run the segments
+# played, the slowest fetch, the fewest frames and the largest timestamp gap.
 view() {
   python3 - "$1" "$STACK_STATE_DIR/large-chapter-segment.ts" <<'PY'
 import json, subprocess, sys, time, urllib.parse, urllib.request
 master, out = sys.argv[1:]
+RUN = 30
 def get(url):
     with urllib.request.urlopen(url, timeout=120) as r:
         return r.read()
@@ -145,6 +148,34 @@ try:
         seg["frames"] = int(stream.get("nb_read_frames") or 0)
         seg["start"] = float(stream.get("start_time") or -1)
         result["segments"][name] = seg
+    # A player then reads on: the opening and the closing RUN segments back to
+    # back, the closing run across the 4 GiB mark of a chapter this size.
+    def probe(data):
+        open(out, "wb").write(data)
+        res = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries",
+                              "stream=nb_read_frames,start_time", "-of", "json", out], capture_output=True, text=True)
+        stream = (json.loads(res.stdout or "{}").get("streams") or [{}])[0]
+        return int(stream.get("nb_read_frames") or 0), float(stream.get("start_time") or -1)
+    result["runs"] = {}
+    for name, first in (("opening", 0), ("closing", max(0, len(segments) - RUN))):
+        run = {"from": first, "played": 0, "errors": 0, "max_seconds": 0, "min_frames": None, "max_gap": 0}
+        previous = None
+        for index in range(first, min(first + RUN, len(segments))):
+            began = time.monotonic()
+            try:
+                data = get(segments[index])
+            except Exception as exc:
+                run["errors"] += 1
+                run["error"] = "segment %d: %s" % (index, str(exc)[:160])
+                break
+            run["max_seconds"] = max(run["max_seconds"], round(time.monotonic() - began, 1))
+            frames, start = probe(data)
+            run["min_frames"] = frames if run["min_frames"] is None else min(run["min_frames"], frames)
+            if previous is not None:
+                run["max_gap"] = max(run["max_gap"], round(abs(start - previous - durations[index - 1]), 3))
+            previous = start
+            run["played"] += 1
+        result["runs"][name] = run
 except SystemExit:
     raise
 except Exception as exc:
@@ -172,6 +203,13 @@ watch() {
     # carry a constant offset, but never a different spacing than the playlist.
     check "$label: the $name segment starts at its playlist time" json_has "$v" \
       ".segments.first.start >= 0 and (((.segments.$name.start - .segments.first.start) - .segments.$name.playlist_start) | if . < 0 then -. else . end) <= 1.5"
+  done
+  for name in opening closing; do
+    echo "    $label $name run: $(jq -c ".runs.$name" <<<"$v")"
+    check "$label: the $name 30 segments play back to back" json_has "$v" \
+      ".runs.$name.played == ([30, .count] | min) and .runs.$name.errors == 0 and .runs.$name.min_frames > 0"
+    check "$label: every segment of the $name run arrives within 20 s" json_has "$v" ".runs.$name.max_seconds < 20"
+    check "$label: the $name run's segments follow each other at their playlist lengths" json_has "$v" ".runs.$name.max_gap <= 0.1"
   done
 }
 
