@@ -110,12 +110,15 @@ check "the chapter MKV on the edge is larger than 4 GiB (${SIZE:-no file} bytes)
 # segments back to back from the start and 30 across the file's 4 GiB mark. Prints a JSON object with the
 # playlist's total length; per sampled segment its playlist start, decoded
 # video frames, first video timestamp and fetch time; per run the segments
-# played, the slowest fetch, the fewest frames and the largest timestamp gap.
+# played, the slowest fetch, the fewest frames, the most frames a segment
+# lacks for its playlist length and the largest timestamp gap.
 view() {
   python3 - "$1" "$STACK_STATE_DIR/large-chapter-segment.ts" "$(awk -v a="$FOUR_GIB" -v b="$SIZE" 'BEGIN { print a / b }')" <<'PY'
 import json, subprocess, sys, time, urllib.parse, urllib.request
 master, out, mark = sys.argv[1], sys.argv[2], float(sys.argv[3])
 RUN = 30
+# The frame rate of the pushed source: a whole segment holds its length of frames.
+FPS = 60
 def get(url):
     with urllib.request.urlopen(url, timeout=120) as r:
         return r.read()
@@ -161,7 +164,7 @@ try:
         return int(stream.get("nb_read_frames") or 0), float(stream.get("start_time") or -1)
     result["runs"] = {}
     for name, first in (("opening", 0), ("past4g", max(0, min(len(segments) - RUN, int(len(segments) * mark) - RUN // 2)))):
-        run = {"from": first, "played": 0, "errors": 0, "max_seconds": 0, "min_frames": None, "max_gap": 0}
+        run = {"from": first, "played": 0, "errors": 0, "max_seconds": 0, "min_frames": None, "max_gap": 0, "max_missing": 0}
         previous = None
         for index in range(first, min(first + RUN, len(segments))):
             began = time.monotonic()
@@ -174,6 +177,7 @@ try:
             run["max_seconds"] = max(run["max_seconds"], round(time.monotonic() - began, 1))
             frames, start = probe(data)
             run["min_frames"] = frames if run["min_frames"] is None else min(run["min_frames"], frames)
+            run["max_missing"] = max(run["max_missing"], round(durations[index] * FPS) - frames)
             if previous is not None:
                 run["max_gap"] = max(run["max_gap"], round(abs(start - previous - durations[index - 1]), 3))
             previous = start
@@ -216,6 +220,7 @@ watch() {
       ".runs.$name.played == ([30, .count] | min) and .runs.$name.errors == 0 and .runs.$name.min_frames > 0"
     check "$label: every segment $where arrives within 20 s" json_has "$v" ".runs.$name.max_seconds < 20"
     check "$label: the segments $where follow each other at their playlist lengths" json_has "$v" ".runs.$name.max_gap <= 0.1"
+    check "$label: every segment $where holds all frames of its playlist length" json_has "$v" ".runs.$name.max_missing <= 1"
   done
 }
 
