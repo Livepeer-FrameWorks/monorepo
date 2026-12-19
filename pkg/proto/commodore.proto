@@ -2850,6 +2850,8 @@ service VodService {
   rpc DeleteVodAsset(shared.DeleteVodAssetRequest) returns (shared.DeleteVodAssetResponse);
   rpc CreateVodOriginalDownload(shared.CreateVodOriginalDownloadRequest) returns (shared.CreateVodOriginalDownloadResponse);
   rpc DeleteVodOriginal(shared.DeleteVodOriginalRequest) returns (shared.DeleteVodOriginalResponse);
+  // Owner download of a stored chapter, clip, or processed VOD; shares the original-download limit.
+  rpc CreateMediaDownload(shared.CreateMediaDownloadRequest) returns (shared.CreateMediaDownloadResponse);
 }
 
 service NodeManagementService {
@@ -3388,12 +3390,14 @@ message AdminResolveAssetResponse {
   string playback_id = 5;
   string dvr_hash = 6;
   string chapter_id = 7;
+  shared.MediaDownloadName download_name = 8; // Naming inputs for a clip, chapter, or VOD download.
 }
 
 message AdminRecordDiagnosticReadRequest {
-  string kind = 1; // billing, webhooks, stream, node, dvr, media-index, inventory, playback, runtime-totals, support, tenant-inspect or platform-signals.
+  string kind = 1; // A diagnostic kind Commodore accepts, such as billing, dvr, asset-inspect, or asset-share.
   string target_id = 2;
   string service = 3; // Optional manifest service entry.
+  string detail = 4; // Optional access detail recorded with the audit, such as a download grant lifetime.
 }
 
 // AdminListTenantStreamsRequest selects one page of a tenant's streams, ordered by stream UUID.

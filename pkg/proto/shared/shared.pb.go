@@ -5424,6 +5424,214 @@ func (x *CreateVodOriginalDownloadResponse) GetFilename() string {
 	return ""
 }
 
+// Naming inputs of a media download filename. Foghorn adds a chapter's recorded
+// span from its chapter ledger and the stored container's extension.
+type MediaDownloadName struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`                       // Clip title, stream title, or VOD title; empty uses the media kind.
+	StartsAt      *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=starts_at,json=startsAt,proto3" json:"starts_at,omitempty"` // Recorded span start, when the caller knows it.
+	EndsAt        *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=ends_at,json=endsAt,proto3" json:"ends_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MediaDownloadName) Reset() {
+	*x = MediaDownloadName{}
+	mi := &file_shared_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MediaDownloadName) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MediaDownloadName) ProtoMessage() {}
+
+func (x *MediaDownloadName) ProtoReflect() protoreflect.Message {
+	mi := &file_shared_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MediaDownloadName.ProtoReflect.Descriptor instead.
+func (*MediaDownloadName) Descriptor() ([]byte, []int) {
+	return file_shared_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *MediaDownloadName) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *MediaDownloadName) GetStartsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartsAt
+	}
+	return nil
+}
+
+func (x *MediaDownloadName) GetEndsAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndsAt
+	}
+	return nil
+}
+
+// A tenant-owner download of a stored chapter, clip, or processed VOD,
+// independent of playback policy and not metered as viewing.
+type CreateMediaDownloadRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	ArtifactHash  string                 `protobuf:"bytes,2,opt,name=artifact_hash,json=artifactHash,proto3" json:"artifact_hash,omitempty"` // Artifact hash, or a chapter playback ID at Commodore.
+	Actor         *common.RequestActor   `protobuf:"bytes,3,opt,name=actor,proto3" json:"actor,omitempty"`
+	Name          *MediaDownloadName     `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"` // Set by Commodore; ignored from the Gateway.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateMediaDownloadRequest) Reset() {
+	*x = CreateMediaDownloadRequest{}
+	mi := &file_shared_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateMediaDownloadRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateMediaDownloadRequest) ProtoMessage() {}
+
+func (x *CreateMediaDownloadRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_shared_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateMediaDownloadRequest.ProtoReflect.Descriptor instead.
+func (*CreateMediaDownloadRequest) Descriptor() ([]byte, []int) {
+	return file_shared_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *CreateMediaDownloadRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *CreateMediaDownloadRequest) GetArtifactHash() string {
+	if x != nil {
+		return x.ArtifactHash
+	}
+	return ""
+}
+
+func (x *CreateMediaDownloadRequest) GetActor() *common.RequestActor {
+	if x != nil {
+		return x.Actor
+	}
+	return nil
+}
+
+func (x *CreateMediaDownloadRequest) GetName() *MediaDownloadName {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+type CreateMediaDownloadResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"` // Signed attachment GET; never a public playback URL.
+	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Filename      string                 `protobuf:"bytes,4,opt,name=filename,proto3" json:"filename,omitempty"`
+	ArtifactType  string                 `protobuf:"bytes,5,opt,name=artifact_type,json=artifactType,proto3" json:"artifact_type,omitempty"` // clip, chapter, or vod.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateMediaDownloadResponse) Reset() {
+	*x = CreateMediaDownloadResponse{}
+	mi := &file_shared_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateMediaDownloadResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateMediaDownloadResponse) ProtoMessage() {}
+
+func (x *CreateMediaDownloadResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_shared_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateMediaDownloadResponse.ProtoReflect.Descriptor instead.
+func (*CreateMediaDownloadResponse) Descriptor() ([]byte, []int) {
+	return file_shared_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *CreateMediaDownloadResponse) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *CreateMediaDownloadResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *CreateMediaDownloadResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *CreateMediaDownloadResponse) GetFilename() string {
+	if x != nil {
+		return x.Filename
+	}
+	return ""
+}
+
+func (x *CreateMediaDownloadResponse) GetArtifactType() string {
+	if x != nil {
+		return x.ArtifactType
+	}
+	return ""
+}
+
 type DeleteVodOriginalRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
@@ -5435,7 +5643,7 @@ type DeleteVodOriginalRequest struct {
 
 func (x *DeleteVodOriginalRequest) Reset() {
 	*x = DeleteVodOriginalRequest{}
-	mi := &file_shared_proto_msgTypes[54]
+	mi := &file_shared_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5447,7 +5655,7 @@ func (x *DeleteVodOriginalRequest) String() string {
 func (*DeleteVodOriginalRequest) ProtoMessage() {}
 
 func (x *DeleteVodOriginalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_shared_proto_msgTypes[54]
+	mi := &file_shared_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5460,7 +5668,7 @@ func (x *DeleteVodOriginalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteVodOriginalRequest.ProtoReflect.Descriptor instead.
 func (*DeleteVodOriginalRequest) Descriptor() ([]byte, []int) {
-	return file_shared_proto_rawDescGZIP(), []int{54}
+	return file_shared_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *DeleteVodOriginalRequest) GetTenantId() string {
@@ -5493,7 +5701,7 @@ type DeleteVodOriginalResponse struct {
 
 func (x *DeleteVodOriginalResponse) Reset() {
 	*x = DeleteVodOriginalResponse{}
-	mi := &file_shared_proto_msgTypes[55]
+	mi := &file_shared_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5505,7 +5713,7 @@ func (x *DeleteVodOriginalResponse) String() string {
 func (*DeleteVodOriginalResponse) ProtoMessage() {}
 
 func (x *DeleteVodOriginalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_shared_proto_msgTypes[55]
+	mi := &file_shared_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5518,7 +5726,7 @@ func (x *DeleteVodOriginalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteVodOriginalResponse.ProtoReflect.Descriptor instead.
 func (*DeleteVodOriginalResponse) Descriptor() ([]byte, []int) {
-	return file_shared_proto_rawDescGZIP(), []int{55}
+	return file_shared_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *DeleteVodOriginalResponse) GetSuccess() bool {
@@ -6200,7 +6408,24 @@ const file_shared_proto_rawDesc = "" +
 	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x1a\n" +
-	"\bfilename\x18\x04 \x01(\tR\bfilename\"\x88\x01\n" +
+	"\bfilename\x18\x04 \x01(\tR\bfilename\"\x97\x01\n" +
+	"\x11MediaDownloadName\x12\x14\n" +
+	"\x05title\x18\x01 \x01(\tR\x05title\x127\n" +
+	"\tstarts_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\bstartsAt\x123\n" +
+	"\aends_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x06endsAt\"\xb9\x01\n" +
+	"\x1aCreateMediaDownloadRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12#\n" +
+	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x12*\n" +
+	"\x05actor\x18\x03 \x01(\v2\x14.common.RequestActorR\x05actor\x12-\n" +
+	"\x04name\x18\x04 \x01(\v2\x19.shared.MediaDownloadNameR\x04name\"\xca\x01\n" +
+	"\x1bCreateMediaDownloadResponse\x12\x10\n" +
+	"\x03url\x18\x01 \x01(\tR\x03url\x129\n" +
+	"\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x1a\n" +
+	"\bfilename\x18\x04 \x01(\tR\bfilename\x12#\n" +
+	"\rartifact_type\x18\x05 \x01(\tR\fartifactType\"\x88\x01\n" +
 	"\x18DeleteVodOriginalRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12#\n" +
 	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x12*\n" +
@@ -6257,7 +6482,7 @@ func file_shared_proto_rawDescGZIP() []byte {
 }
 
 var file_shared_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_shared_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
+var file_shared_proto_msgTypes = make([]protoimpl.MessageInfo, 61)
 var file_shared_proto_goTypes = []any{
 	(ClipMode)(0),                              // 0: shared.ClipMode
 	(IngestProtocol)(0),                        // 1: shared.IngestProtocol
@@ -6318,34 +6543,37 @@ var file_shared_proto_goTypes = []any{
 	(*AckArtifactCreationCommandResponse)(nil), // 56: shared.AckArtifactCreationCommandResponse
 	(*CreateVodOriginalDownloadRequest)(nil),   // 57: shared.CreateVodOriginalDownloadRequest
 	(*CreateVodOriginalDownloadResponse)(nil),  // 58: shared.CreateVodOriginalDownloadResponse
-	(*DeleteVodOriginalRequest)(nil),           // 59: shared.DeleteVodOriginalRequest
-	(*DeleteVodOriginalResponse)(nil),          // 60: shared.DeleteVodOriginalResponse
-	nil,                                        // 61: shared.ViewerEndpoint.OutputsEntry
-	nil,                                        // 62: shared.WebhookRequest.HeadersEntry
-	(*common.RequestActor)(nil),                // 63: common.RequestActor
-	(*timestamppb.Timestamp)(nil),              // 64: google.protobuf.Timestamp
+	(*MediaDownloadName)(nil),                  // 59: shared.MediaDownloadName
+	(*CreateMediaDownloadRequest)(nil),         // 60: shared.CreateMediaDownloadRequest
+	(*CreateMediaDownloadResponse)(nil),        // 61: shared.CreateMediaDownloadResponse
+	(*DeleteVodOriginalRequest)(nil),           // 62: shared.DeleteVodOriginalRequest
+	(*DeleteVodOriginalResponse)(nil),          // 63: shared.DeleteVodOriginalResponse
+	nil,                                        // 64: shared.ViewerEndpoint.OutputsEntry
+	nil,                                        // 65: shared.WebhookRequest.HeadersEntry
+	(*common.RequestActor)(nil),                // 66: common.RequestActor
+	(*timestamppb.Timestamp)(nil),              // 67: google.protobuf.Timestamp
 }
 var file_shared_proto_depIdxs = []int32{
 	0,  // 0: shared.CreateClipRequest.mode:type_name -> shared.ClipMode
-	63, // 1: shared.CreateClipRequest.actor:type_name -> common.RequestActor
-	64, // 2: shared.ClipInfo.created_at:type_name -> google.protobuf.Timestamp
-	64, // 3: shared.ClipInfo.updated_at:type_name -> google.protobuf.Timestamp
-	64, // 4: shared.ClipInfo.expires_at:type_name -> google.protobuf.Timestamp
+	66, // 1: shared.CreateClipRequest.actor:type_name -> common.RequestActor
+	67, // 2: shared.ClipInfo.created_at:type_name -> google.protobuf.Timestamp
+	67, // 3: shared.ClipInfo.updated_at:type_name -> google.protobuf.Timestamp
+	67, // 4: shared.ClipInfo.expires_at:type_name -> google.protobuf.Timestamp
 	28, // 5: shared.ClipInfo.thumbnail_assets:type_name -> shared.ThumbnailAssets
 	13, // 6: shared.StartDVRRequest.dvr_policy:type_name -> shared.DVRPolicy
-	64, // 7: shared.DVRInfo.started_at:type_name -> google.protobuf.Timestamp
-	64, // 8: shared.DVRInfo.ended_at:type_name -> google.protobuf.Timestamp
-	64, // 9: shared.DVRInfo.created_at:type_name -> google.protobuf.Timestamp
-	64, // 10: shared.DVRInfo.updated_at:type_name -> google.protobuf.Timestamp
-	64, // 11: shared.DVRInfo.frozen_at:type_name -> google.protobuf.Timestamp
-	64, // 12: shared.DVRInfo.expires_at:type_name -> google.protobuf.Timestamp
+	67, // 7: shared.DVRInfo.started_at:type_name -> google.protobuf.Timestamp
+	67, // 8: shared.DVRInfo.ended_at:type_name -> google.protobuf.Timestamp
+	67, // 9: shared.DVRInfo.created_at:type_name -> google.protobuf.Timestamp
+	67, // 10: shared.DVRInfo.updated_at:type_name -> google.protobuf.Timestamp
+	67, // 11: shared.DVRInfo.frozen_at:type_name -> google.protobuf.Timestamp
+	67, // 12: shared.DVRInfo.expires_at:type_name -> google.protobuf.Timestamp
 	28, // 13: shared.DVRInfo.thumbnail_assets:type_name -> shared.ThumbnailAssets
 	22, // 14: shared.OutputEndpoint.capabilities:type_name -> shared.OutputCapability
-	61, // 15: shared.ViewerEndpoint.outputs:type_name -> shared.ViewerEndpoint.OutputsEntry
-	64, // 16: shared.PlaybackInstance.last_update:type_name -> google.protobuf.Timestamp
+	64, // 15: shared.ViewerEndpoint.outputs:type_name -> shared.ViewerEndpoint.OutputsEntry
+	67, // 16: shared.PlaybackInstance.last_update:type_name -> google.protobuf.Timestamp
 	25, // 17: shared.PlaybackMetadata.tracks:type_name -> shared.PlaybackTrack
 	26, // 18: shared.PlaybackMetadata.instances:type_name -> shared.PlaybackInstance
-	64, // 19: shared.PlaybackMetadata.created_at:type_name -> google.protobuf.Timestamp
+	67, // 19: shared.PlaybackMetadata.created_at:type_name -> google.protobuf.Timestamp
 	28, // 20: shared.PlaybackMetadata.thumbnail_assets:type_name -> shared.ThumbnailAssets
 	24, // 21: shared.ViewerEndpointResponse.primary:type_name -> shared.ViewerEndpoint
 	24, // 22: shared.ViewerEndpointResponse.fallbacks:type_name -> shared.ViewerEndpoint
@@ -6355,40 +6583,45 @@ var file_shared_proto_depIdxs = []int32{
 	31, // 26: shared.IngestEndpointResponse.primary:type_name -> shared.IngestEndpoint
 	31, // 27: shared.IngestEndpointResponse.fallbacks:type_name -> shared.IngestEndpoint
 	32, // 28: shared.IngestEndpointResponse.metadata:type_name -> shared.IngestMetadata
-	63, // 29: shared.CreateVodUploadRequest.actor:type_name -> common.RequestActor
+	66, // 29: shared.CreateVodUploadRequest.actor:type_name -> common.RequestActor
 	36, // 30: shared.CreateVodUploadResponse.parts:type_name -> shared.VodUploadPart
-	64, // 31: shared.CreateVodUploadResponse.expires_at:type_name -> google.protobuf.Timestamp
-	63, // 32: shared.ImportVodAssetRequest.actor:type_name -> common.RequestActor
+	67, // 31: shared.CreateVodUploadResponse.expires_at:type_name -> google.protobuf.Timestamp
+	66, // 32: shared.ImportVodAssetRequest.actor:type_name -> common.RequestActor
 	49, // 33: shared.ImportVodAssetResponse.asset:type_name -> shared.VodAssetInfo
 	40, // 34: shared.CompleteVodUploadRequest.parts:type_name -> shared.VodCompletedPart
-	63, // 35: shared.CompleteVodUploadRequest.actor:type_name -> common.RequestActor
+	66, // 35: shared.CompleteVodUploadRequest.actor:type_name -> common.RequestActor
 	49, // 36: shared.CompleteVodUploadResponse.asset:type_name -> shared.VodAssetInfo
 	3,  // 37: shared.GetVodUploadStatusResponse.state:type_name -> shared.VodStatus
-	64, // 38: shared.GetVodUploadStatusResponse.expires_at:type_name -> google.protobuf.Timestamp
-	64, // 39: shared.GetVodUploadStatusResponse.retention_until:type_name -> google.protobuf.Timestamp
+	67, // 38: shared.GetVodUploadStatusResponse.expires_at:type_name -> google.protobuf.Timestamp
+	67, // 39: shared.GetVodUploadStatusResponse.retention_until:type_name -> google.protobuf.Timestamp
 	43, // 40: shared.GetVodUploadStatusResponse.uploaded_parts:type_name -> shared.VodUploadedPart
-	63, // 41: shared.AbortVodUploadRequest.actor:type_name -> common.RequestActor
+	66, // 41: shared.AbortVodUploadRequest.actor:type_name -> common.RequestActor
 	3,  // 42: shared.VodAssetInfo.status:type_name -> shared.VodStatus
-	64, // 43: shared.VodAssetInfo.created_at:type_name -> google.protobuf.Timestamp
-	64, // 44: shared.VodAssetInfo.updated_at:type_name -> google.protobuf.Timestamp
-	64, // 45: shared.VodAssetInfo.expires_at:type_name -> google.protobuf.Timestamp
+	67, // 43: shared.VodAssetInfo.created_at:type_name -> google.protobuf.Timestamp
+	67, // 44: shared.VodAssetInfo.updated_at:type_name -> google.protobuf.Timestamp
+	67, // 45: shared.VodAssetInfo.expires_at:type_name -> google.protobuf.Timestamp
 	28, // 46: shared.VodAssetInfo.thumbnail_assets:type_name -> shared.ThumbnailAssets
-	62, // 47: shared.WebhookRequest.headers:type_name -> shared.WebhookRequest.HeadersEntry
+	65, // 47: shared.WebhookRequest.headers:type_name -> shared.WebhookRequest.HeadersEntry
 	4,  // 48: shared.GetArtifactCreationStatusResponse.outcome:type_name -> shared.ArtifactCreationOutcome
 	4,  // 49: shared.AckArtifactCreationCommandResponse.outcome:type_name -> shared.ArtifactCreationOutcome
-	63, // 50: shared.CreateVodOriginalDownloadRequest.actor:type_name -> common.RequestActor
-	64, // 51: shared.CreateVodOriginalDownloadResponse.expires_at:type_name -> google.protobuf.Timestamp
-	63, // 52: shared.DeleteVodOriginalRequest.actor:type_name -> common.RequestActor
-	23, // 53: shared.ViewerEndpoint.OutputsEntry.value:type_name -> shared.OutputEndpoint
-	53, // 54: shared.ArtifactCreationStatusService.GetArtifactCreationStatus:input_type -> shared.GetArtifactCreationStatusRequest
-	55, // 55: shared.ArtifactCreationStatusService.AckArtifactCreationCommand:input_type -> shared.AckArtifactCreationCommandRequest
-	54, // 56: shared.ArtifactCreationStatusService.GetArtifactCreationStatus:output_type -> shared.GetArtifactCreationStatusResponse
-	56, // 57: shared.ArtifactCreationStatusService.AckArtifactCreationCommand:output_type -> shared.AckArtifactCreationCommandResponse
-	56, // [56:58] is the sub-list for method output_type
-	54, // [54:56] is the sub-list for method input_type
-	54, // [54:54] is the sub-list for extension type_name
-	54, // [54:54] is the sub-list for extension extendee
-	0,  // [0:54] is the sub-list for field type_name
+	66, // 50: shared.CreateVodOriginalDownloadRequest.actor:type_name -> common.RequestActor
+	67, // 51: shared.CreateVodOriginalDownloadResponse.expires_at:type_name -> google.protobuf.Timestamp
+	67, // 52: shared.MediaDownloadName.starts_at:type_name -> google.protobuf.Timestamp
+	67, // 53: shared.MediaDownloadName.ends_at:type_name -> google.protobuf.Timestamp
+	66, // 54: shared.CreateMediaDownloadRequest.actor:type_name -> common.RequestActor
+	59, // 55: shared.CreateMediaDownloadRequest.name:type_name -> shared.MediaDownloadName
+	67, // 56: shared.CreateMediaDownloadResponse.expires_at:type_name -> google.protobuf.Timestamp
+	66, // 57: shared.DeleteVodOriginalRequest.actor:type_name -> common.RequestActor
+	23, // 58: shared.ViewerEndpoint.OutputsEntry.value:type_name -> shared.OutputEndpoint
+	53, // 59: shared.ArtifactCreationStatusService.GetArtifactCreationStatus:input_type -> shared.GetArtifactCreationStatusRequest
+	55, // 60: shared.ArtifactCreationStatusService.AckArtifactCreationCommand:input_type -> shared.AckArtifactCreationCommandRequest
+	54, // 61: shared.ArtifactCreationStatusService.GetArtifactCreationStatus:output_type -> shared.GetArtifactCreationStatusResponse
+	56, // 62: shared.ArtifactCreationStatusService.AckArtifactCreationCommand:output_type -> shared.AckArtifactCreationCommandResponse
+	61, // [61:63] is the sub-list for method output_type
+	59, // [59:61] is the sub-list for method input_type
+	59, // [59:59] is the sub-list for extension type_name
+	59, // [59:59] is the sub-list for extension extendee
+	0,  // [0:59] is the sub-list for field type_name
 }
 
 func init() { file_shared_proto_init() }
@@ -6420,7 +6653,7 @@ func file_shared_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_shared_proto_rawDesc), len(file_shared_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   58,
+			NumMessages:   61,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -866,6 +866,31 @@ message CreateVodOriginalDownloadResponse {
   string filename = 4;
 }
 
+// Naming inputs of a media download filename. Foghorn adds a chapter's recorded
+// span from its chapter ledger and the stored container's extension.
+message MediaDownloadName {
+  string title = 1; // Clip title, stream title, or VOD title; empty uses the media kind.
+  google.protobuf.Timestamp starts_at = 2; // Recorded span start, when the caller knows it.
+  google.protobuf.Timestamp ends_at = 3;
+}
+
+// A tenant-owner download of a stored chapter, clip, or processed VOD,
+// independent of playback policy and not metered as viewing.
+message CreateMediaDownloadRequest {
+  string tenant_id = 1;
+  string artifact_hash = 2; // Artifact hash, or a chapter playback ID at Commodore.
+  common.RequestActor actor = 3;
+  MediaDownloadName name = 4; // Set by Commodore; ignored from the Gateway.
+}
+
+message CreateMediaDownloadResponse {
+  string url = 1; // Signed attachment GET; never a public playback URL.
+  google.protobuf.Timestamp expires_at = 2;
+  int64 size_bytes = 3;
+  string filename = 4;
+  string artifact_type = 5; // clip, chapter, or vod.
+}
+
 message DeleteVodOriginalRequest {
   string tenant_id = 1;
   string artifact_hash = 2;

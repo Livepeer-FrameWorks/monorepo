@@ -8,7 +8,6 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"google.golang.org/grpc/codes"
@@ -79,18 +78,8 @@ func (s *CommodoreServer) CreateVodOriginalDownload(ctx context.Context, req *sh
 	if err != nil {
 		return nil, err
 	}
-	// The database bucket is shared by every gateway and Commodore replica.
-	// Three-second spacing with twelve seconds of debt allows a burst of five.
-	grantErr := database.RetryPostgres(ctx, 5, 10*time.Millisecond, func() error {
-		_, consumeErr := commodoredb.New(s.db).ConsumeVodOriginalDownloadGrant(ctx, commodoredb.ConsumeVodOriginalDownloadGrantParams{
-			TenantID: tenantID, IntervalSeconds: 3, BurstSeconds: 12,
-		})
-		return consumeErr
-	})
-	if errors.Is(grantErr, sql.ErrNoRows) {
-		return nil, status.Error(codes.ResourceExhausted, "Too many original download requests; try again shortly")
-	} else if grantErr != nil {
-		return nil, status.Error(codes.Unavailable, "original download admission unavailable")
+	if err = s.consumeDownloadGrant(ctx, tenantID, "Too many original download requests; try again shortly"); err != nil {
+		return nil, err
 	}
 	client, err := s.resolveFoghornForArtifact(ctx, tenantID, target.originClusterID)
 	if err != nil {

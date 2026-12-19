@@ -847,6 +847,11 @@ func (c *GRPCClient) CreateVodOriginalDownload(ctx context.Context, req *sharedp
 	defer cancel()
 	return c.vod.CreateVodOriginalDownload(ctx, req)
 }
+func (c *GRPCClient) CreateMediaDownload(ctx context.Context, req *sharedpb.CreateMediaDownloadRequest) (*sharedpb.CreateMediaDownloadResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.vod.CreateMediaDownload(ctx, req)
+}
 func (c *GRPCClient) DeleteVodOriginal(ctx context.Context, req *sharedpb.DeleteVodOriginalRequest) (*sharedpb.DeleteVodOriginalResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

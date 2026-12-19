@@ -1910,6 +1910,10 @@ func (c *GRPCClient) DeleteVodOriginal(ctx context.Context, req *sharedpb.Delete
 	return c.vod.DeleteVodOriginal(ctx, req)
 }
 
+func (c *GRPCClient) CreateMediaDownload(ctx context.Context, req *sharedpb.CreateMediaDownloadRequest) (*sharedpb.CreateMediaDownloadResponse, error) {
+	return c.vod.CreateMediaDownload(ctx, req)
+}
+
 func (c *GRPCClient) GetStreamIngestStates(ctx context.Context, streamIDs []string) (*foghorncontrolpb.GetStreamIngestStatesResponse, error) {
 	return c.stream.GetStreamIngestStates(ctx, &foghorncontrolpb.GetStreamIngestStatesRequest{StreamIds: streamIDs})
 }

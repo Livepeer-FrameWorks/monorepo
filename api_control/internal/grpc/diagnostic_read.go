@@ -21,13 +21,13 @@ func (s *CommodoreServer) AdminRecordDiagnosticRead(ctx context.Context, req *co
 		return nil, err
 	}
 	switch req.GetKind() {
-	case "billing", "webhooks", "webhook-fleet", "stream", "node", "dvr", "dvr-refinalize", "dvr-chapter-reset", "media-index", "inventory", "playback", "runtime-totals", "support", "tenant-inspect", "platform-signals", "asset-inspect", "asset-probe", "tenant-export", "storage-audit", "storage-reclaim", "wallets", "x402":
+	case "billing", "webhooks", "webhook-fleet", "stream", "node", "dvr", "dvr-refinalize", "dvr-chapter-reset", "media-index", "inventory", "playback", "runtime-totals", "support", "tenant-inspect", "platform-signals", "asset-inspect", "asset-probe", "asset-share", "tenant-export", "storage-audit", "storage-reclaim", "wallets", "x402":
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown diagnostic kind")
 	}
-	target, service := strings.TrimSpace(req.GetTargetId()), strings.TrimSpace(req.GetService())
-	if target == "" || len(target) > 256 || len(service) > 128 || strings.ContainsFunc(target+service, unicode.IsControl) {
-		return nil, status.Error(codes.InvalidArgument, "invalid diagnostic target or service")
+	target, service, detail := strings.TrimSpace(req.GetTargetId()), strings.TrimSpace(req.GetService()), strings.TrimSpace(req.GetDetail())
+	if target == "" || len(target) > 256 || len(service) > 128 || len(detail) > 256 || strings.ContainsFunc(target+service+detail, unicode.IsControl) {
+		return nil, status.Error(codes.InvalidArgument, "invalid diagnostic target, service, or detail")
 	}
 	tenant, err := uuid.Parse(ctxkeys.GetTenantID(ctx))
 	if err != nil {
@@ -39,9 +39,13 @@ func (s *CommodoreServer) AdminRecordDiagnosticRead(ctx context.Context, req *co
 			return nil, status.Error(codes.InvalidArgument, "target must be a tenant UUID")
 		}
 	}
+	reason := fmt.Sprintf("CLI diagnostic access requested; service=%q", service)
+	if detail != "" {
+		reason += fmt.Sprintf("; detail=%q", detail)
+	}
 	err = commodoredb.New(s.db).RecordOperatorAccountAudit(ctx, commodoredb.RecordOperatorAccountAuditParams{
 		TenantID: tenant.String(), ActorUserID: ctxkeys.GetUserID(ctx), TargetID: target,
-		Action: "diagnose." + req.GetKind(), Reason: fmt.Sprintf("CLI diagnostic access requested; service=%q", service),
+		Action: "diagnose." + req.GetKind(), Reason: reason,
 	})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "record diagnostic access: %v", err)

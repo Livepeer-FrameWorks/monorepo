@@ -188,6 +188,7 @@ message ShareAssetRequest {
   string tenant_id = 1;
   string artifact_hash = 2;
   int64 expires_seconds = 3;
+  shared.MediaDownloadName name = 4; // From Commodore's asset identity; empty names the file by media kind.
 }
 
 message ShareAssetResponse {
@@ -486,6 +487,7 @@ service VodControlService {
   rpc DeleteVodAsset(shared.DeleteVodAssetRequest) returns (shared.DeleteVodAssetResponse);
   rpc CreateVodOriginalDownload(shared.CreateVodOriginalDownloadRequest) returns (shared.CreateVodOriginalDownloadResponse);
   rpc DeleteVodOriginal(shared.DeleteVodOriginalRequest) returns (shared.DeleteVodOriginalResponse);
+  rpc CreateMediaDownload(shared.CreateMediaDownloadRequest) returns (shared.CreateMediaDownloadResponse);
 }
 
 // EdgeProvisioningService handles pre-registration of edge nodes during CLI provisioning.

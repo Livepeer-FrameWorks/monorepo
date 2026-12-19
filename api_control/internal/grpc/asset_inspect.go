@@ -2,12 +2,15 @@ package grpc
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
 	"unicode"
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -37,8 +40,26 @@ func (s *CommodoreServer) AdminResolveAsset(ctx context.Context, req *commodorep
 		return &commodorepb.AdminResolveAssetResponse{
 			TenantId: a.TenantID, ArtifactHash: a.ArtifactHash, ArtifactType: a.ArtifactType,
 			OriginClusterId: a.OriginClusterID, PlaybackId: a.PlaybackID, DvrHash: a.DvrHash, ChapterId: a.ChapterID,
+			DownloadName: s.operatorDownloadName(ctx, a.TenantID, a.ArtifactHash, a.ArtifactType),
 		}, nil
 	default:
 		return nil, status.Error(codes.FailedPrecondition, "asset identifier matches multiple catalog entries")
 	}
+}
+
+// operatorDownloadName names an operator download the way the owner's own
+// download is named. Naming never blocks the identity lookup: a failed read
+// leaves Foghorn to name the file by media kind.
+func (s *CommodoreServer) operatorDownloadName(ctx context.Context, tenantID, hash, kind string) *sharedpb.MediaDownloadName {
+	if kind != "clip" && kind != "chapter" && kind != "vod" {
+		return nil
+	}
+	row, err := commodoredb.New(s.db).ResolveMediaDownloadTarget(ctx, commodoredb.ResolveMediaDownloadTargetParams{Identifier: hash, TenantID: tenantID})
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			s.logger.WithError(err).Warn("Resolve operator download name failed")
+		}
+		return nil
+	}
+	return mediaDownloadName(row)
 }

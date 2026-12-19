@@ -7217,6 +7217,7 @@ const (
 	VodService_DeleteVodAsset_FullMethodName            = "/commodore.VodService/DeleteVodAsset"
 	VodService_CreateVodOriginalDownload_FullMethodName = "/commodore.VodService/CreateVodOriginalDownload"
 	VodService_DeleteVodOriginal_FullMethodName         = "/commodore.VodService/DeleteVodOriginal"
+	VodService_CreateMediaDownload_FullMethodName       = "/commodore.VodService/CreateMediaDownload"
 )
 
 // VodServiceClient is the client API for VodService service.
@@ -7244,6 +7245,8 @@ type VodServiceClient interface {
 	DeleteVodAsset(ctx context.Context, in *shared.DeleteVodAssetRequest, opts ...grpc.CallOption) (*shared.DeleteVodAssetResponse, error)
 	CreateVodOriginalDownload(ctx context.Context, in *shared.CreateVodOriginalDownloadRequest, opts ...grpc.CallOption) (*shared.CreateVodOriginalDownloadResponse, error)
 	DeleteVodOriginal(ctx context.Context, in *shared.DeleteVodOriginalRequest, opts ...grpc.CallOption) (*shared.DeleteVodOriginalResponse, error)
+	// Owner download of a stored chapter, clip, or processed VOD; shares the original-download limit.
+	CreateMediaDownload(ctx context.Context, in *shared.CreateMediaDownloadRequest, opts ...grpc.CallOption) (*shared.CreateMediaDownloadResponse, error)
 }
 
 type vodServiceClient struct {
@@ -7334,6 +7337,16 @@ func (c *vodServiceClient) DeleteVodOriginal(ctx context.Context, in *shared.Del
 	return out, nil
 }
 
+func (c *vodServiceClient) CreateMediaDownload(ctx context.Context, in *shared.CreateMediaDownloadRequest, opts ...grpc.CallOption) (*shared.CreateMediaDownloadResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(shared.CreateMediaDownloadResponse)
+	err := c.cc.Invoke(ctx, VodService_CreateMediaDownload_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // VodServiceServer is the server API for VodService service.
 // All implementations must embed UnimplementedVodServiceServer
 // for forward compatibility.
@@ -7359,6 +7372,8 @@ type VodServiceServer interface {
 	DeleteVodAsset(context.Context, *shared.DeleteVodAssetRequest) (*shared.DeleteVodAssetResponse, error)
 	CreateVodOriginalDownload(context.Context, *shared.CreateVodOriginalDownloadRequest) (*shared.CreateVodOriginalDownloadResponse, error)
 	DeleteVodOriginal(context.Context, *shared.DeleteVodOriginalRequest) (*shared.DeleteVodOriginalResponse, error)
+	// Owner download of a stored chapter, clip, or processed VOD; shares the original-download limit.
+	CreateMediaDownload(context.Context, *shared.CreateMediaDownloadRequest) (*shared.CreateMediaDownloadResponse, error)
 	mustEmbedUnimplementedVodServiceServer()
 }
 
@@ -7392,6 +7407,9 @@ func (UnimplementedVodServiceServer) CreateVodOriginalDownload(context.Context, 
 }
 func (UnimplementedVodServiceServer) DeleteVodOriginal(context.Context, *shared.DeleteVodOriginalRequest) (*shared.DeleteVodOriginalResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteVodOriginal not implemented")
+}
+func (UnimplementedVodServiceServer) CreateMediaDownload(context.Context, *shared.CreateMediaDownloadRequest) (*shared.CreateMediaDownloadResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateMediaDownload not implemented")
 }
 func (UnimplementedVodServiceServer) mustEmbedUnimplementedVodServiceServer() {}
 func (UnimplementedVodServiceServer) testEmbeddedByValue()                    {}
@@ -7558,6 +7576,24 @@ func _VodService_DeleteVodOriginal_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _VodService_CreateMediaDownload_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(shared.CreateMediaDownloadRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(VodServiceServer).CreateMediaDownload(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: VodService_CreateMediaDownload_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(VodServiceServer).CreateMediaDownload(ctx, req.(*shared.CreateMediaDownloadRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // VodService_ServiceDesc is the grpc.ServiceDesc for VodService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -7596,6 +7632,10 @@ var VodService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteVodOriginal",
 			Handler:    _VodService_DeleteVodOriginal_Handler,
+		},
+		{
+			MethodName: "CreateMediaDownload",
+			Handler:    _VodService_CreateMediaDownload_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

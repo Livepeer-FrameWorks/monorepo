@@ -227,3 +227,11 @@ func (f *FakeCommodore) DisconnectIngest(ctx context.Context, id string) (*commo
 	}
 	return f.DisconnectIngestFn(ctx, id)
 }
+
+func (f *FakeCommodore) CreateMediaDownload(ctx context.Context, req *sharedpb.CreateMediaDownloadRequest) (*sharedpb.CreateMediaDownloadResponse, error) {
+	f.Calls++
+	if f.CreateMediaDownloadFn == nil {
+		panic("FakeCommodore.CreateMediaDownload not stubbed")
+	}
+	return f.CreateMediaDownloadFn(ctx, req)
+}

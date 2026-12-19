@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"strings"
 	"testing"
 )
 
@@ -69,5 +70,32 @@ func TestDiagnosticAccessHistory(t *testing.T) {
 		if _, err := s.DiagnoseStream(denied, &commodorepb.DiagnoseStreamRequest{}); status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("stream %s: %v", auth, err)
 		}
+	}
+}
+
+func TestAssetShareAuditRecordsTheGrantDetail(t *testing.T) {
+	tenant, actor, owner := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	ctx := context.WithValue(ctxAsOperator(actor, tenant, "owner"), ctxkeys.KeyAuthType, "jwt")
+	db, m, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s := &CommodoreServer{db: db}
+	target := owner + "/chapter-hash"
+	m.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, actor, target, "diagnose.asset-share",
+		`CLI diagnostic access requested; service="foghorn-eu"; detail="lifetime=168h0m0s push=s3://customer/copy.mkv"`).WillReturnResult(sqlmock.NewResult(0, 1))
+	if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{
+		Kind: "asset-share", TargetId: target, Service: "foghorn-eu", Detail: "lifetime=168h0m0s push=s3://customer/copy.mkv",
+	}); err != nil {
+		t.Fatalf("asset-share record: %v", err)
+	}
+	for _, detail := range []string{"line\nbreak", strings.Repeat("x", 257)} {
+		if _, err := s.AdminRecordDiagnosticRead(ctx, &commodorepb.AdminRecordDiagnosticReadRequest{Kind: "asset-share", TargetId: target, Detail: detail}); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("detail %q accepted: %v", detail, err)
+		}
+	}
+	if err := m.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

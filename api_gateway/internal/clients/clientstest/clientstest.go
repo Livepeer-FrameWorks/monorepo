@@ -111,6 +111,7 @@ type FakeCommodore struct {
 	SetVodOriginalPolicyFn      func(context.Context, *commodorepb.SetVodOriginalPolicyRequest) (*commodorepb.GetMediaRetentionPolicyResponse, error)
 	CreateVodOriginalDownloadFn func(context.Context, *sharedpb.CreateVodOriginalDownloadRequest) (*sharedpb.CreateVodOriginalDownloadResponse, error)
 	DeleteVodOriginalFn         func(context.Context, *sharedpb.DeleteVodOriginalRequest) (*sharedpb.DeleteVodOriginalResponse, error)
+	CreateMediaDownloadFn       func(context.Context, *sharedpb.CreateMediaDownloadRequest) (*sharedpb.CreateMediaDownloadResponse, error)
 	commodore.Interface
 	mu                           sync.Mutex
 	Calls                        int

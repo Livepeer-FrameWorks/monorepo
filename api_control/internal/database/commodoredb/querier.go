@@ -779,6 +779,9 @@ type Querier interface {
 	// Names the authority a cell asked for by playback id. object_id is the stream
 	// or artifact id the compiler takes.
 	ResolveMediaAuthorityIdentityByPlaybackID(ctx context.Context, playbackID string) (ResolveMediaAuthorityIdentityByPlaybackIDRow, error)
+	// Every branch is scoped to the tenant and reads by an indexed key: the clip or
+	// VOD hash, or the chapter playback-ID expression.
+	ResolveMediaDownloadTarget(ctx context.Context, arg ResolveMediaDownloadTargetParams) (ResolveMediaDownloadTargetRow, error)
 	// Every read is an index lookup on the identifier or on keys already matched:
 	// the VOD rows are fetched through vod_hash = ANY(...) instead of a join, which
 	// a planner may otherwise serve by scanning vod_assets.

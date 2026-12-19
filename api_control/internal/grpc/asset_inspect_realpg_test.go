@@ -43,6 +43,19 @@ func TestAdminResolveAsset_RealPG(t *testing.T) {
 			t.Fatalf("lookup %q = %v, %v", tc.id, resp, err)
 		}
 	}
+	if _, err := db.Exec(`INSERT INTO commodore.clips
+		(tenant_id,user_id,stream_id,clip_hash,internal_name,playback_id,title,start_time,duration,origin_cluster_id)
+		VALUES ($1,$2,$2,'named-clip','named-clip-internal','NamedClip','Goal',1766093400000,90000,'media-eu')`, tenant, user); err != nil {
+		t.Fatal(err)
+	}
+	clip, err := s.AdminResolveAsset(operatorJWTCtx(), &commodorepb.AdminResolveAssetRequest{Identifier: "named-clip"})
+	if err != nil || clip.GetDownloadName().GetTitle() != "Goal" || clip.GetDownloadName().GetStartsAt().AsTime().UnixMilli() != 1766093400000 ||
+		clip.GetDownloadName().GetEndsAt().AsTime().UnixMilli() != 1766093490000 {
+		t.Fatalf("clip download name = %v, %v", clip.GetDownloadName(), err)
+	}
+	if dvr, dvrErr := s.AdminResolveAsset(operatorJWTCtx(), &commodorepb.AdminResolveAssetRequest{Identifier: "test-dvr"}); dvrErr != nil || dvr.GetDownloadName() != nil {
+		t.Fatalf("a DVR is not downloadable, yet named %v (%v)", dvr.GetDownloadName(), dvrErr)
+	}
 	if _, err := s.AdminResolveAsset(operatorJWTCtx(), &commodorepb.AdminResolveAssetRequest{Identifier: "missing"}); status.Code(err) != codes.NotFound {
 		t.Fatalf("missing lookup = %v", err)
 	}

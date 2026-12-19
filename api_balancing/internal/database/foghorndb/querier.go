@@ -360,6 +360,7 @@ type Querier interface {
 	GetChapterArtifactLifecycleIdentity(ctx context.Context, chapterID string) (GetChapterArtifactLifecycleIdentityRow, error)
 	GetChapterArtifactResolution(ctx context.Context, artifactHash string) (GetChapterArtifactResolutionRow, error)
 	GetChapterArtifactRouting(ctx context.Context, artifactHash string) (GetChapterArtifactRoutingRow, error)
+	GetChapterDownloadSpan(ctx context.Context, arg GetChapterDownloadSpanParams) (GetChapterDownloadSpanRow, error)
 	GetChapterParentDVR(ctx context.Context, artifactHash string) (GetChapterParentDVRRow, error)
 	// replayable_chapters counts the recording's chapters that have been
 	// finalized, including this one once it is marked.
