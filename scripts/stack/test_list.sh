@@ -3,6 +3,9 @@
 # STACK_TARGET=staging only "staging: safe" scenarios are selected, and naming
 # an unsafe or undeclared one is refused; the stack target is unaffected.
 set -uo pipefail
+# The selection under test adds the edge scenarios for a run that builds Mist
+# from source; the expectations below are for a run that does not.
+unset MIST_SOURCE_DIR
 
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/fw-stack-list-test.XXXXXX")" && pwd)
