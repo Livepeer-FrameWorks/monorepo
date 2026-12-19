@@ -41,13 +41,34 @@ func TestHTTPPlaybackOutputOnline(t *testing.T) {
 	}
 }
 
+// Mist keeps loaded media pages in shared memory and unloads them once no
+// reader needs them, so a full page cache is load, not a node fault. Reporting
+// the node unhealthy drops it from placement, and every new viewer it is asked
+// to admit is answered "playback decision temporarily unavailable". The figures
+// are an edge's report while one HLS viewer read a 4 GiB recording back to back.
+func TestNodeReportStaysHealthyWithAFullMistPageCache(t *testing.T) {
+	pm := &PrometheusMonitor{}
+	report := pm.convertNodeAPIToMistTrigger("edge", map[string]any{
+		"cpu":       float64(25),
+		"mem_total": float64(3145728),
+		"mem_used":  float64(106496),
+		"shm_total": float64(2097152),
+		"shm_used":  float64(1897472),
+	}, logging.NewLogger()).GetNodeLifecycleUpdate()
+	if used := float64(report.GetShmUsedBytes()) / float64(report.GetShmTotalBytes()); used < 0.90 {
+		t.Fatalf("report carries shared memory %.4f full, want the observed 0.9048", used)
+	}
+	if !report.GetIsHealthy() {
+		t.Fatal("a node whose Mist page cache fills shared memory is reported unhealthy")
+	}
+}
+
 func TestEvaluateNodeHealth(t *testing.T) {
 	tests := []struct {
 		name        string
 		hasMistData bool
 		cpu         float64
 		mem         float64
-		shm         float64
 		expect      bool
 	}{
 		{
@@ -55,7 +76,6 @@ func TestEvaluateNodeHealth(t *testing.T) {
 			hasMistData: false,
 			cpu:         10,
 			mem:         10,
-			shm:         10,
 			expect:      false,
 		},
 		{
@@ -63,7 +83,6 @@ func TestEvaluateNodeHealth(t *testing.T) {
 			hasMistData: true,
 			cpu:         91,
 			mem:         10,
-			shm:         10,
 			expect:      true,
 		},
 		{
@@ -71,15 +90,6 @@ func TestEvaluateNodeHealth(t *testing.T) {
 			hasMistData: true,
 			cpu:         10,
 			mem:         95,
-			shm:         10,
-			expect:      false,
-		},
-		{
-			name:        "shm degraded",
-			hasMistData: true,
-			cpu:         10,
-			mem:         10,
-			shm:         92,
 			expect:      false,
 		},
 		{
@@ -87,14 +97,13 @@ func TestEvaluateNodeHealth(t *testing.T) {
 			hasMistData: true,
 			cpu:         90,
 			mem:         90,
-			shm:         90,
 			expect:      true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := evaluateNodeHealth(tt.hasMistData, tt.cpu, tt.mem, tt.shm)
+			got := evaluateNodeHealth(tt.hasMistData, tt.cpu, tt.mem)
 			if got != tt.expect {
 				t.Fatalf("expected %v, got %v", tt.expect, got)
 			}

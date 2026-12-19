@@ -1128,10 +1128,10 @@ func TestConvertNodeAPI_ObsoleteRAMObjectIgnored(t *testing.T) {
 // --- Utility functions ---
 
 func TestEvaluateNodeHealth_Boundary(t *testing.T) {
-	if !evaluateNodeHealth(true, 90, 90, 90) {
+	if !evaluateNodeHealth(true, 90, 90) {
 		t.Fatal("expected healthy at exactly 90%")
 	}
-	if !evaluateNodeHealth(true, 90.1, 90, 90) {
+	if !evaluateNodeHealth(true, 90.1, 90) {
 		t.Fatal("expected CPU pressure to be handled by scoring, not node health")
 	}
 }

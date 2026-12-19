@@ -3487,7 +3487,7 @@ func (pm *PrometheusMonitor) convertNodeAPIToMistTrigger(nodeID string, jsonData
 
 	hasMistData := jsonData != nil
 	mistAPIReachable := pm.mistAPI.reachable()
-	isHealthy := evaluateNodeHealth(hasMistData, cpuPercent, memPercent, shmPercent) && mistAPIReachable
+	isHealthy := evaluateNodeHealth(hasMistData, cpuPercent, memPercent) && mistAPIReachable
 	nodeUpdate.IsHealthy = isHealthy
 	nodeUpdate.MistApiReachable = &mistAPIReachable
 	httpPlayback := hasMistData && httpPlaybackOutputOnline(jsonData)
@@ -3734,11 +3734,15 @@ func srtTemplateWithPort(template string, port int) (string, bool) {
 	return u.String(), true
 }
 
-func evaluateNodeHealth(hasMistData bool, cpuPercent, memPercent, shmPercent float64) bool {
+// evaluateNodeHealth decides whether placement may use the node at all. CPU
+// pressure is left to placement scoring, and shared memory is left out: Mist
+// holds loaded media pages there and unloads them when no reader needs them,
+// so a full page cache is load on a serving node, not a fault.
+func evaluateNodeHealth(hasMistData bool, cpuPercent, memPercent float64) bool {
 	if !hasMistData {
 		return false
 	}
-	return memPercent <= 90 && shmPercent <= 90
+	return memPercent <= 90
 }
 
 // getDiskUsage returns total and used bytes for the file system containing path
