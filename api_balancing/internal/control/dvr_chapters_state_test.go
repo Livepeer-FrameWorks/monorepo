@@ -358,13 +358,15 @@ func TestMarkChapterFailed_RejectsBadTerminalState(t *testing.T) {
 func TestMarkChapterFailed_AcceptsSourceMissing(t *testing.T) {
 	mock := setupChapterTest(t)
 	// Now one transaction: transition the chapter (RETURNING its playback hash) then fail the
-	// allocated child artifact so it isn't stranded 'finalizing'.
+	// allocated child artifact so it isn't stranded 'finalizing'. Both keep the
+	// last attempt's error after the reason.
+	const storedReason = "segments unavailable; last failure: recovery fetch for \"a.ts\": http 404"
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE foghorn.dvr_chapters\s+SET state\s+= \$1,\s+last_failure_reason = \$2`).
-		WithArgs(ChapterStateFailedSourceMissing, "segments unavailable", "chap-1", int32(2), "").
+		WithArgs(ChapterStateFailedSourceMissing, storedReason, "chap-1", int32(2), "").
 		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow("chap-art-1"))
 	mock.ExpectQuery(`UPDATE foghorn.artifacts\s+SET status = 'failed'.*RETURNING tenant_id`).
-		WithArgs("chap-art-1", "segments unavailable").
+		WithArgs("chap-art-1", storedReason).
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
 	mock.ExpectExec(`INSERT INTO foghorn.artifact_event_outbox`).
 		WillReturnResult(sqlmock.NewResult(0, 1))

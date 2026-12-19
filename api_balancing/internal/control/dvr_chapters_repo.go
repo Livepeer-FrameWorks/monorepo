@@ -419,6 +419,16 @@ type ChapterFailure struct {
 	ExpectedAttempt int32
 }
 
+// storedReason is the failure reason the chapter and its playback artifact
+// keep: Reason, followed by the last attempt's error when that adds to it, so
+// a chapter whose attempt budget ran out still names what failed.
+func (f ChapterFailure) storedReason() string {
+	if f.LastError == "" || f.LastError == f.Reason || strings.Contains(f.Reason, f.LastError) {
+		return f.Reason
+	}
+	return f.Reason + "; last failure: " + f.LastError
+}
+
 // MarkChapterFailed drives a chapter to a terminal failed state and fails its
 // allocated playback artifact in one transaction. A chapter it fails is logged
 // at Warn and counted in dvr_chapters_failed_total: the chapter's media is
@@ -427,7 +437,7 @@ func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFail
 	if db == nil {
 		return false, sql.ErrConnDone
 	}
-	chapterID, terminalState, reason := f.ChapterID, f.State, f.Reason
+	chapterID, terminalState, reason := f.ChapterID, f.State, f.storedReason()
 	expectedNode, expectedAttempt := f.ExpectedNode, f.ExpectedAttempt
 	switch terminalState {
 	case ChapterStateFailedSourceMissing, ChapterStateFailedPermanent:
@@ -520,7 +530,7 @@ func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFail
 			"chapter_id": chapterID,
 			"dvr_hash":   dvrHash,
 			"state":      terminalState,
-			"reason":     reason,
+			"reason":     f.Reason,
 			"last_error": f.LastError,
 			"node_id":    expectedNode,
 			"attempt":    expectedAttempt,

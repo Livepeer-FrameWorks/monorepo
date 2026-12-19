@@ -3,6 +3,8 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +61,45 @@ func TestDispatchChapter_MaxAttemptsExceeded(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+// containsArg matches a string argument that contains want.
+type containsArg string
+
+func (c containsArg) Match(v driver.Value) bool {
+	s, ok := v.(string)
+	return ok && strings.Contains(s, string(c))
+}
+
+// The failure that ran out a chapter's attempts stays its stored failure
+// reason: an operator deciding whether a reset can help reads it from
+// last_failure_reason, and the budget message alone says nothing about what
+// failed (prod 2026-12-17: 28 chapters stored only "max attempts (5)
+// exceeded").
+func TestDispatchChapter_MaxAttemptsKeepsTheLastFailure(t *testing.T) {
+	mock := withControlDB(t)
+	const lastFailure = "chapter finalize readiness failed: processing stream did not boot"
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`UPDATE foghorn\.dvr_chapters.*RETURNING playback_artifact_hash`).
+		WithArgs(control.ChapterStateFailedPermanent, containsArg(lastFailure), "chap-maxed", int32(chapterFinalizationMaxAttempts), "").
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(nil))
+	expectChapterFailedEvent(mock, "chap-maxed", "dvrhash")
+	mock.ExpectCommit()
+
+	q := &ChapterFinalizationQueue{logger: logging.NewLogger()}
+	c := control.DVRChapterRow{
+		ChapterID:         "chap-maxed",
+		ArtifactHash:      "dvrhash",
+		FinalizeAttempts:  chapterFinalizationMaxAttempts,
+		LastFailureReason: sql.NullString{String: lastFailure, Valid: true},
+	}
+	if err := q.dispatchChapter(context.Background(), c); err != nil {
+		t.Fatalf("dispatchChapter returned error: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("stored failure reason of an exhausted chapter does not keep its last failure %q: %v", lastFailure, err)
 	}
 }
 
