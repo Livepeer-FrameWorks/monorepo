@@ -756,12 +756,20 @@ open_generation() {
 # RTMP publisher. Prints the PID. A lavfi test pattern with a tone, 2 s GOP. By
 # default it sends no FLV metadata; "metadata" sends onMetaData as OBS and most
 # encoders do, which Mist ingests as a JSON track that carries no data.
+# With PUBLISH_SOURCE=<file> it sends that file's streams unchanged instead,
+# looped in real time for <seconds>; WxH and fps are then unused.
 publish() {
   need ffmpeg || return 1
   local flvflags=no_metadata
   local video_opts=()
   [ "${6:-}" = metadata ] && flvflags=+add_keyframe_index
   [ "${6:-}" = webrtc ] && video_opts=(-profile:v baseline -bf 0)
+  if [ -n "${PUBLISH_SOURCE:-}" ]; then
+    ffmpeg -hide_banner -loglevel "${7:-error}" -re -stream_loop -1 -i "$PUBLISH_SOURCE" -t "$5" -c copy \
+      -flvflags "$flvflags" -f flv "$1/$2" >"$STACK_STATE_DIR/publish-$2.log" 2>&1 &
+    echo $!
+    return 0
+  fi
   ffmpeg -hide_banner -loglevel "${7:-error}" -re \
     -f lavfi -i "testsrc2=size=$3:rate=$4" -f lavfi -i 'sine=frequency=440:sample_rate=48000' \
     -t "$5" -c:v libx264 -preset veryfast -g $(($4 * 2)) "${video_opts[@]}" -pix_fmt yuv420p -c:a aac -b:a 96k \
