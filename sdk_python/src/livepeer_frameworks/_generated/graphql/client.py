@@ -23,6 +23,7 @@ from .create_crypto_topup import CreateCryptoTopup
 from .create_developer_token import CreateDeveloperToken
 from .create_edge_cluster import CreateEdgeCluster
 from .create_enrollment_token import CreateEnrollmentToken
+from .create_media_download import CreateMediaDownload
 from .create_mollie_first_payment import CreateMollieFirstPayment
 from .create_mollie_subscription import CreateMollieSubscription
 from .create_payment import CreatePayment
@@ -1433,6 +1434,58 @@ class GraphQLClient(BaseClient):
         )
         data = self.get_data(response)
         return CreateEnrollmentToken.model_validate(data)
+
+    def create_media_download(self, id: str, **kwargs: Any) -> CreateMediaDownload:
+        """Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD,
+        valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is
+        the stored media, independent of playback access rules and not counted as viewing. Shares the original-download
+        limit of 20 per minute, burst 5."""
+        query = gql("""
+            mutation CreateMediaDownload($id: ID!) {
+              createMediaDownload(id: $id) {
+                __typename
+                ...MediaDownloadDefaultFields
+                ...ValidationErrorDefaultFields
+                ...NotFoundErrorDefaultFields
+                ...AuthErrorDefaultFields
+              }
+            }
+
+            fragment AuthErrorDefaultFields on AuthError {
+              message
+              code
+            }
+
+            fragment MediaDownloadDefaultFields on MediaDownload {
+              url
+              expiresAt
+              sizeBytes
+              filename
+            }
+
+            fragment NotFoundErrorDefaultFields on NotFoundError {
+              message
+              code
+              resourceType
+              resourceId
+            }
+
+            fragment ValidationErrorDefaultFields on ValidationError {
+              message
+              code
+              field
+              constraint
+            }
+            """)
+        variables: dict[str, object] = {"id": id}
+        response = self.execute(
+            query=query,
+            operation_name="CreateMediaDownload",
+            variables=variables,
+            **kwargs,
+        )
+        data = self.get_data(response)
+        return CreateMediaDownload.model_validate(data)
 
     def create_mollie_first_payment(
         self, tier_id: str, method: str, redirect_url: str, **kwargs: Any

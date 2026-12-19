@@ -2371,6 +2371,13 @@ fragment MediaCapacityConsentDefaultFields on MediaCapacityConsent {
   }
 }
 
+fragment MediaDownloadDefaultFields on MediaDownload {
+  url
+  expiresAt
+  sizeBytes
+  filename
+}
+
 fragment MediaPlacementChangeDefaultFields on MediaPlacementChange {
   scope {
     kind

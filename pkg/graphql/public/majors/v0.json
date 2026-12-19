@@ -5651,6 +5651,13 @@
           "document": "mutation CreateEnrollmentToken ($clusterId: ID!, $name: String, $ttl: String) {\n  createEnrollmentToken(clusterId: $clusterId, name: $name, ttl: $ttl) {\n    __typename\n    ... CreateEnrollmentTokenResponseDefaultFields\n    ... ValidationErrorDefaultFields\n    ... AuthErrorDefaultFields\n  }\n}\nfragment AuthErrorDefaultFields on AuthError {\n  message\n  code\n}\nfragment CreateEnrollmentTokenResponseDefaultFields on CreateEnrollmentTokenResponse {\n  bootstrapToken {\n    id\n    name\n    token\n    kind\n    clusterId\n    expectedIp\n    metadata\n    usageLimit\n    usageCount\n    expiresAt\n    usedAt\n    createdBy\n    createdAt\n  }\n}\nfragment ValidationErrorDefaultFields on ValidationError {\n  message\n  code\n  field\n  constraint\n}\n"
         },
         {
+          "name": "CreateMediaDownload",
+          "kind": "mutation",
+          "since": "v0.3.21",
+          "hash": "sha256:53cd9b89a08e77e8b1b00ec0414bb6689ad8c66ab6a82b82c9e00b9b6bab6adf",
+          "document": "mutation CreateMediaDownload ($id: ID!) {\n  createMediaDownload(id: $id) {\n    __typename\n    ... MediaDownloadDefaultFields\n    ... ValidationErrorDefaultFields\n    ... NotFoundErrorDefaultFields\n    ... AuthErrorDefaultFields\n  }\n}\nfragment AuthErrorDefaultFields on AuthError {\n  message\n  code\n}\nfragment MediaDownloadDefaultFields on MediaDownload {\n  url\n  expiresAt\n  sizeBytes\n  filename\n}\nfragment NotFoundErrorDefaultFields on NotFoundError {\n  message\n  code\n  resourceType\n  resourceId\n}\nfragment ValidationErrorDefaultFields on ValidationError {\n  message\n  code\n  field\n  constraint\n}\n"
+        },
+        {
           "name": "CreateMollieFirstPayment",
           "kind": "mutation",
           "since": "v0.3.19",

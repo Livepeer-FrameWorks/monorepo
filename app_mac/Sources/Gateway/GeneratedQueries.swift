@@ -6320,6 +6320,34 @@ enum GQL {
   }
   """
 
+  static let CreateMediaDownload = """
+  mutation CreateMediaDownload($id: ID!) {
+    createMediaDownload(id: $id) {
+      ... on MediaDownload {
+        url
+        expiresAt
+        sizeBytes
+        filename
+      }
+      ... on ValidationError {
+        message
+        field
+        code
+      }
+      ... on NotFoundError {
+        message
+        code
+        resourceType
+        resourceId
+      }
+      ... on AuthError {
+        message
+        code
+      }
+    }
+  }
+  """
+
   static let CreateMollieFirstPayment = """
   mutation CreateMollieFirstPayment($tierId: ID!, $method: String!, $redirectUrl: String!) {
     createMollieFirstPayment(tierId: $tierId, method: $method, redirectUrl: $redirectUrl) {

@@ -955,6 +955,26 @@
       }
     },
     {
+      "name": "CreateMediaDownload",
+      "document": "mutation CreateMediaDownload ($id: ID!) {\n  createMediaDownload(id: $id) {\n    __typename\n    ... MediaDownloadDefaultFields\n    ... ValidationErrorDefaultFields\n    ... NotFoundErrorDefaultFields\n    ... AuthErrorDefaultFields\n  }\n}\nfragment AuthErrorDefaultFields on AuthError {\n  message\n  code\n}\nfragment MediaDownloadDefaultFields on MediaDownload {\n  url\n  expiresAt\n  sizeBytes\n  filename\n}\nfragment NotFoundErrorDefaultFields on NotFoundError {\n  message\n  code\n  resourceType\n  resourceId\n}\nfragment ValidationErrorDefaultFields on ValidationError {\n  message\n  code\n  field\n  constraint\n}\n",
+      "identity": "sha256:be14d90ffe497252f1dfddf551dcc3b63b60fc0bed52bd678cee640a6668af10",
+      "kind": "mutation",
+      "variables": {
+        "id": "id-1"
+      },
+      "response": {
+        "data": {
+          "createMediaDownload": {
+            "__typename": "MediaDownload",
+            "expiresAt": "2026-09-19T14:03:27Z",
+            "filename": "text",
+            "sizeBytes": 1.5,
+            "url": "text"
+          }
+        }
+      }
+    },
+    {
       "name": "CreateMollieFirstPayment",
       "document": "mutation CreateMollieFirstPayment ($tierId: ID!, $method: String!, $redirectUrl: String!) {\n  createMollieFirstPayment(tierId: $tierId, method: $method, redirectUrl: $redirectUrl) {\n    __typename\n    ... MollieFirstPaymentDefaultFields\n    ... ValidationErrorDefaultFields\n    ... NotFoundErrorDefaultFields\n    ... AuthErrorDefaultFields\n  }\n}\nfragment AuthErrorDefaultFields on AuthError {\n  message\n  code\n}\nfragment MollieFirstPaymentDefaultFields on MollieFirstPayment {\n  paymentId\n  customerId\n  paymentUrl\n}\nfragment NotFoundErrorDefaultFields on NotFoundError {\n  message\n  code\n  resourceType\n  resourceId\n}\nfragment ValidationErrorDefaultFields on ValidationError {\n  message\n  code\n  field\n  constraint\n}\n",
       "identity": "sha256:abd1633583725a288ea35a7e3ef13846935da00356290d447f61150c953ede53",

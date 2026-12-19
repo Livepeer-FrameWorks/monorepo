@@ -129,6 +129,13 @@ from .create_enrollment_token import (
     CreateEnrollmentTokenCreateEnrollmentTokenCreateEnrollmentTokenResponse,
     CreateEnrollmentTokenCreateEnrollmentTokenValidationError,
 )
+from .create_media_download import (
+    CreateMediaDownload,
+    CreateMediaDownloadCreateMediaDownloadAuthError,
+    CreateMediaDownloadCreateMediaDownloadMediaDownload,
+    CreateMediaDownloadCreateMediaDownloadNotFoundError,
+    CreateMediaDownloadCreateMediaDownloadValidationError,
+)
 from .create_mollie_first_payment import (
     CreateMollieFirstPayment,
     CreateMollieFirstPaymentCreateMollieFirstPaymentAuthError,
@@ -590,6 +597,7 @@ from .fragments import (
     MediaCapacityConsentDefault,
     MediaCapacityConsentDefaultRollout,
     MediaCapacityConsentDefaultRolloutPendingRecipients,
+    MediaDownloadDefault,
     MediaPlacementChangeDefault,
     MediaPlacementChangeDefaultRollout,
     MediaPlacementChangeDefaultRolloutPendingRecipients,
@@ -2733,6 +2741,11 @@ __all__ = [
     "CreateEnrollmentTokenCreateEnrollmentTokenValidationError",
     "CreateEnrollmentTokenResponseDefault",
     "CreateEnrollmentTokenResponseDefaultBootstrapToken",
+    "CreateMediaDownload",
+    "CreateMediaDownloadCreateMediaDownloadAuthError",
+    "CreateMediaDownloadCreateMediaDownloadMediaDownload",
+    "CreateMediaDownloadCreateMediaDownloadNotFoundError",
+    "CreateMediaDownloadCreateMediaDownloadValidationError",
     "CreateMollieFirstPayment",
     "CreateMollieFirstPaymentCreateMollieFirstPaymentAuthError",
     "CreateMollieFirstPaymentCreateMollieFirstPaymentMollieFirstPayment",
@@ -3643,6 +3656,7 @@ __all__ = [
     "MediaCapacityConsentDefault",
     "MediaCapacityConsentDefaultRollout",
     "MediaCapacityConsentDefaultRolloutPendingRecipients",
+    "MediaDownloadDefault",
     "MediaIngestProtocol",
     "MediaPlacementAllowInput",
     "MediaPlacementChangeDefault",

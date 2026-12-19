@@ -2690,6 +2690,11 @@ func (r *mutationResolver) CreateVodOriginalDownload(ctx context.Context, id str
 	return r.DoCreateVodOriginalDownload(ctx, id)
 }
 
+// CreateMediaDownload is the resolver for the createMediaDownload field.
+func (r *mutationResolver) CreateMediaDownload(ctx context.Context, id string) (model.CreateMediaDownloadResult, error) {
+	return r.DoCreateMediaDownload(ctx, id)
+}
+
 // DeleteVodOriginal is the resolver for the deleteVodOriginal field.
 func (r *mutationResolver) DeleteVodOriginal(ctx context.Context, id string) (model.DeleteVodOriginalResult, error) {
 	return r.DoDeleteVodOriginal(ctx, id)

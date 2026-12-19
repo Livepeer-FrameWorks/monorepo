@@ -1502,6 +1502,8 @@ export interface CreateEnrollmentTokenResponse {
 
 export type CreateEnrollmentTokenResult = (CreateEnrollmentTokenResponse | ValidationError | AuthError) & { __isUnion?: true }
 
+export type CreateMediaDownloadResult = (MediaDownload | ValidationError | NotFoundError | AuthError) & { __isUnion?: true }
+
 export type CreatePaymentResult = (Payment | ValidationError | AuthError) & { __isUnion?: true }
 
 export type CreateSigningKeyResult = (CreateSigningKeySuccess | ValidationError | RateLimitError | AuthError) & { __isUnion?: true }
@@ -2936,6 +2938,17 @@ export type MediaCapacityConsentChangeResult = (MediaCapacityConsentChange | Med
 
 export type MediaCapacityConsentResult = (MediaCapacityConsent | MediaPlacementError | AuthError | NotFoundError) & { __isUnion?: true }
 
+
+/** Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering. */
+export interface MediaDownload {
+    url: Scalars['String']
+    expiresAt: Scalars['Time']
+    sizeBytes: Scalars['Float']
+    /** Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters). */
+    filename: Scalars['String']
+    __typename: 'MediaDownload'
+}
+
 export type MediaIngestProtocol = 'WHIP' | 'RTMP' | 'SRT' | 'MKV'
 
 export interface MediaPlacementActions {
@@ -3783,6 +3796,13 @@ export interface Mutation {
     setVodOriginalPolicy: SetMediaRetentionPolicyResult
     /** Issue a free, owner-authenticated original download URL valid for 15 minutes. Limited to 20 per minute, burst 5. */
     createVodOriginalDownload: CreateVodOriginalDownloadResult
+    /**
+     * Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD,
+     * valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is
+     * the stored media, independent of playback access rules and not counted as viewing. Shares the original-download
+     * limit of 20 per minute, burst 5.
+     */
+    createMediaDownload: CreateMediaDownloadResult
     /** Remove access to the retained upload and schedule permanent storage deletion; processed playback remains available. */
     deleteVodOriginal: DeleteVodOriginalResult
     /** Atomically saves the requested verbs. Saved does not mean effective on every cell. */
@@ -9744,6 +9764,15 @@ export interface CreateEnrollmentTokenResultGenqlSelection{
     __typename?: boolean | number
 }
 
+export interface CreateMediaDownloadResultGenqlSelection{
+    on_MediaDownload?:MediaDownloadGenqlSelection,
+    on_ValidationError?:ValidationErrorGenqlSelection,
+    on_NotFoundError?:NotFoundErrorGenqlSelection,
+    on_AuthError?:AuthErrorGenqlSelection,
+    on_Error?: ErrorGenqlSelection,
+    __typename?: boolean | number
+}
+
 export interface CreatePaymentInput {invoiceId: Scalars['ID'],method: PaymentMethod,returnUrl?: (Scalars['String'] | null)}
 
 export interface CreatePaymentResultGenqlSelection{
@@ -11409,6 +11438,18 @@ export interface MediaCapacityConsentResultGenqlSelection{
     __typename?: boolean | number
 }
 
+
+/** Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering. */
+export interface MediaDownloadGenqlSelection{
+    url?: boolean | number
+    expiresAt?: boolean | number
+    sizeBytes?: boolean | number
+    /** Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters). */
+    filename?: boolean | number
+    __typename?: boolean | number
+    __scalar?: boolean | number
+}
+
 export interface MediaPlacementActionsGenqlSelection{
     canRead?: boolean | number
     canPreview?: boolean | number
@@ -12504,6 +12545,13 @@ export interface MutationGenqlSelection{
     setVodOriginalPolicy?: (SetMediaRetentionPolicyResultGenqlSelection & { __args?: {keepVodOriginals?: (Scalars['Boolean'] | null)} })
     /** Issue a free, owner-authenticated original download URL valid for 15 minutes. Limited to 20 per minute, burst 5. */
     createVodOriginalDownload?: (CreateVodOriginalDownloadResultGenqlSelection & { __args: {id: Scalars['ID']} })
+    /**
+     * Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD,
+     * valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is
+     * the stored media, independent of playback access rules and not counted as viewing. Shares the original-download
+     * limit of 20 per minute, burst 5.
+     */
+    createMediaDownload?: (CreateMediaDownloadResultGenqlSelection & { __args: {id: Scalars['ID']} })
     /** Remove access to the retained upload and schedule permanent storage deletion; processed playback remains available. */
     deleteVodOriginal?: (DeleteVodOriginalResultGenqlSelection & { __args: {id: Scalars['ID']} })
     /** Atomically saves the requested verbs. Saved does not mean effective on every cell. */
@@ -18499,6 +18547,14 @@ export interface X402PaymentResultGenqlSelection{
 
 
 
+    const CreateMediaDownloadResult_possibleTypes: string[] = ['MediaDownload','ValidationError','NotFoundError','AuthError']
+    export const isCreateMediaDownloadResult = (obj?: { __typename?: any } | null): obj is CreateMediaDownloadResult => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isCreateMediaDownloadResult"')
+      return CreateMediaDownloadResult_possibleTypes.includes(obj.__typename)
+    }
+
+
+
     const CreatePaymentResult_possibleTypes: string[] = ['Payment','ValidationError','AuthError']
     export const isCreatePaymentResult = (obj?: { __typename?: any } | null): obj is CreatePaymentResult => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isCreatePaymentResult"')
@@ -19287,6 +19343,14 @@ export interface X402PaymentResultGenqlSelection{
     export const isMediaCapacityConsentResult = (obj?: { __typename?: any } | null): obj is MediaCapacityConsentResult => {
       if (!obj?.__typename) throw new Error('__typename is missing in "isMediaCapacityConsentResult"')
       return MediaCapacityConsentResult_possibleTypes.includes(obj.__typename)
+    }
+
+
+
+    const MediaDownload_possibleTypes: string[] = ['MediaDownload']
+    export const isMediaDownload = (obj?: { __typename?: any } | null): obj is MediaDownload => {
+      if (!obj?.__typename) throw new Error('__typename is missing in "isMediaDownload"')
+      return MediaDownload_possibleTypes.includes(obj.__typename)
     }
 
 

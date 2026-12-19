@@ -877,6 +877,9 @@ export const scalarFields = {
     "CreateEnrollmentTokenResult": [
         "__typename"
     ],
+    "CreateMediaDownloadResult": [
+        "__typename"
+    ],
     "CreatePaymentInput": [
         "invoiceId",
         "method",
@@ -1782,6 +1785,13 @@ export const scalarFields = {
         "__typename"
     ],
     "MediaCapacityConsentResult": [
+        "__typename"
+    ],
+    "MediaDownload": [
+        "url",
+        "expiresAt",
+        "sizeBytes",
+        "filename",
         "__typename"
     ],
     "MediaPlacementActions": [
@@ -4625,6 +4635,7 @@ export interface PossibleTypes {
     CreateDeveloperTokenResult: 'AuthError' | 'DeveloperToken' | 'RateLimitError' | 'ValidationError'
     CreateEdgeClusterResult: 'AuthError' | 'CreateEdgeClusterResponse' | 'ValidationError'
     CreateEnrollmentTokenResult: 'AuthError' | 'CreateEnrollmentTokenResponse' | 'ValidationError'
+    CreateMediaDownloadResult: 'AuthError' | 'MediaDownload' | 'NotFoundError' | 'ValidationError'
     CreatePaymentResult: 'AuthError' | 'Payment' | 'ValidationError'
     CreateSigningKeyResult: 'AuthError' | 'CreateSigningKeySuccess' | 'RateLimitError' | 'ValidationError'
     CreateStreamKeyResult: 'AuthError' | 'NotFoundError' | 'StreamKey' | 'ValidationError'

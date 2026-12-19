@@ -8,6 +8,11 @@ import (
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"strings"
 	"testing"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func TestRecommendedActionForVodUpload(t *testing.T) {
@@ -101,5 +106,26 @@ func TestMCPUploadReportsUnavailableOriginalRetention(t *testing.T) {
 	encoded, marshalErr = json.Marshal(data)
 	if err != nil || marshalErr != nil || result == nil || result.IsError || (!strings.Contains(string(encoded), "Only the processed video will be kept") || strings.Contains(string(encoded), "temporarily unavailable")) {
 		t.Fatalf("explicit retention downgrade was not explained: %s %v %v", encoded, err, marshalErr)
+	}
+}
+
+func TestMCPMediaDownloadReturnsTheGrantOrTheRefusal(t *testing.T) {
+	backend := &clientstest.FakeCommodore{CreateMediaDownloadFn: func(_ context.Context, req *sharedpb.CreateMediaDownloadRequest) (*sharedpb.CreateMediaDownloadResponse, error) {
+		if req.GetArtifactHash() == "unsynced" {
+			return nil, status.Error(codes.FailedPrecondition, "This media is still being saved to storage; try again shortly")
+		}
+		return &sharedpb.CreateMediaDownloadResponse{Url: "https://store/chapter.mkv", ExpiresAt: timestamppb.Now(), SizeBytes: 42, Filename: "Show 2026-12-18 2130-2330 UTC.mkv"}, nil
+	}}
+	clients, _, _ := streamToolSetup(backend, clientstest.SolventPurser())
+	resolver := &resolvers.Resolver{Clients: clients, Logger: clientstest.DiscardLogger()}
+	ctx := clientstest.AuthedCtx("mcp-media-download-" + time.Now().Format(time.RFC3339Nano))
+	result, data, err := handleGetMediaDownload(ctx, GetMediaDownloadInput{ID: "ChapterPlayback"}, resolver)
+	encoded, _ := json.Marshal(data)
+	if err != nil || result.IsError || !strings.Contains(string(encoded), `"filename":"Show 2026-12-18 2130-2330 UTC.mkv"`) || !strings.Contains(string(encoded), `"size_bytes":42`) {
+		t.Fatalf("grant result %s %+v %v", encoded, result, err)
+	}
+	result, _, err = handleGetMediaDownload(ctx, GetMediaDownloadInput{ID: "unsynced"}, resolver)
+	if err != nil || !result.IsError || !strings.Contains(extractToolText(result), "still being saved") {
+		t.Fatalf("refusal result %+v %v", result, err)
 	}
 }

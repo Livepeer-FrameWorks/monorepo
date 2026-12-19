@@ -1989,6 +1989,13 @@ type ComplexityRoot struct {
 		Rollout        func(childComplexity int) int
 	}
 
+	MediaDownload struct {
+		ExpiresAt func(childComplexity int) int
+		Filename  func(childComplexity int) int
+		SizeBytes func(childComplexity int) int
+		URL       func(childComplexity int) int
+	}
+
 	MediaPlacementActions struct {
 		CanInspectPrivateCandidates func(childComplexity int) int
 		CanManage                   func(childComplexity int) int
@@ -2300,6 +2307,7 @@ type ComplexityRoot struct {
 		CreateDeveloperToken                func(childComplexity int, input model.CreateDeveloperTokenInput) int
 		CreateEdgeCluster                   func(childComplexity int, input model.CreateEdgeClusterInput) int
 		CreateEnrollmentToken               func(childComplexity int, clusterID string, name *string, ttl *string) int
+		CreateMediaDownload                 func(childComplexity int, id string) int
 		CreateMollieFirstPayment            func(childComplexity int, tierID string, method string, redirectURL string) int
 		CreateMollieSubscription            func(childComplexity int, tierID string, mandateID string, description *string) int
 		CreatePayment                       func(childComplexity int, input model.CreatePaymentInput) int
@@ -5572,6 +5580,7 @@ type MutationResolver interface {
 	SetTranscodeLadderPolicy(ctx context.Context, input model.SetTranscodeLadderPolicyInput) (model.SetTranscodeLadderPolicyResult, error)
 	SetVodOriginalPolicy(ctx context.Context, keepVodOriginals *bool) (model.SetMediaRetentionPolicyResult, error)
 	CreateVodOriginalDownload(ctx context.Context, id string) (model.CreateVodOriginalDownloadResult, error)
+	CreateMediaDownload(ctx context.Context, id string) (model.CreateMediaDownloadResult, error)
 	DeleteVodOriginal(ctx context.Context, id string) (model.DeleteVodOriginalResult, error)
 	ApplyMediaPlacementChange(ctx context.Context, input model.ApplyMediaPlacementChangeInput) (model.MediaPlacementChangeResult, error)
 	ApplyClusterMediaConsentChange(ctx context.Context, input model.ApplyMediaCapacityConsentInput) (model.MediaCapacityConsentChangeResult, error)
@@ -14388,6 +14397,31 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MediaCapacityConsentChange.Rollout(childComplexity), true
 
+	case "MediaDownload.expiresAt":
+		if e.ComplexityRoot.MediaDownload.ExpiresAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MediaDownload.ExpiresAt(childComplexity), true
+	case "MediaDownload.filename":
+		if e.ComplexityRoot.MediaDownload.Filename == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MediaDownload.Filename(childComplexity), true
+	case "MediaDownload.sizeBytes":
+		if e.ComplexityRoot.MediaDownload.SizeBytes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MediaDownload.SizeBytes(childComplexity), true
+	case "MediaDownload.url":
+		if e.ComplexityRoot.MediaDownload.URL == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MediaDownload.URL(childComplexity), true
+
 	case "MediaPlacementActions.canInspectPrivateCandidates":
 		if e.ComplexityRoot.MediaPlacementActions.CanInspectPrivateCandidates == nil {
 			break
@@ -15729,6 +15763,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.CreateEnrollmentToken(childComplexity, args["clusterId"].(string), args["name"].(*string), args["ttl"].(*string)), true
+	case "Mutation.createMediaDownload":
+		if e.ComplexityRoot.Mutation.CreateMediaDownload == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_createMediaDownload_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.CreateMediaDownload(childComplexity, args["id"].(string)), true
 	case "Mutation.createMollieFirstPayment":
 		if e.ComplexityRoot.Mutation.CreateMollieFirstPayment == nil {
 			break
@@ -31202,6 +31247,13 @@ type Mutation {
   setVodOriginalPolicy(keepVodOriginals: Boolean): SetMediaRetentionPolicyResult!
   "Issue a free, owner-authenticated original download URL valid for 15 minutes. Limited to 20 per minute, burst 5."
   createVodOriginalDownload(id: ID!): CreateVodOriginalDownloadResult!
+  """
+  Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD,
+  valid for 15 minutes. ` + "`" + `id` + "`" + ` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is
+  the stored media, independent of playback access rules and not counted as viewing. Shares the original-download
+  limit of 20 per minute, burst 5.
+  """
+  createMediaDownload(id: ID!): CreateMediaDownloadResult!
   "Remove access to the retained upload and schedule permanent storage deletion; processed playback remains available."
   deleteVodOriginal(id: ID!): DeleteVodOriginalResult!
 
@@ -31337,6 +31389,7 @@ union CreateVodOriginalDownloadResult =
   | ValidationError
   | NotFoundError
   | AuthError
+union CreateMediaDownloadResult = MediaDownload | ValidationError | NotFoundError | AuthError
 union DeleteVodOriginalResult = DeleteSuccess | ValidationError | NotFoundError | AuthError
 
 union SetMediaRetentionPolicyResult = MediaRetentionPolicy | ValidationError | AuthError
@@ -39848,6 +39901,15 @@ type VodOriginalDownload {
   filename: String!
 }
 
+"Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering."
+type MediaDownload {
+  url: String!
+  expiresAt: Time!
+  sizeBytes: Float!
+  "Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters)."
+  filename: String!
+}
+
 "A keyset-paginated collection of one stream's saved recordings or clips."
 type StreamArtifactsConnection {
   edges: [StreamArtifactEdge!]!
@@ -41292,6 +41354,17 @@ func (ec *executionContext) field_Mutation_createEnrollmentToken_args(ctx contex
 		return nil, err
 	}
 	args["ttl"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_createMediaDownload_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "id", ec.unmarshalNID2string)
+	if err != nil {
+		return nil, err
+	}
+	args["id"] = arg0
 	return args, nil
 }
 
@@ -86371,6 +86444,122 @@ func (ec *executionContext) fieldContext_MediaCapacityConsentChange_createdAt(_ 
 	return fc, nil
 }
 
+func (ec *executionContext) _MediaDownload_url(ctx context.Context, field graphql.CollectedField, obj *model.MediaDownload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_MediaDownload_url,
+		func(ctx context.Context) (any, error) {
+			return obj.URL, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_MediaDownload_url(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MediaDownload",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MediaDownload_expiresAt(ctx context.Context, field graphql.CollectedField, obj *model.MediaDownload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_MediaDownload_expiresAt,
+		func(ctx context.Context) (any, error) {
+			return obj.ExpiresAt, nil
+		},
+		nil,
+		ec.marshalNTime2timeᚐTime,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_MediaDownload_expiresAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MediaDownload",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Time does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MediaDownload_sizeBytes(ctx context.Context, field graphql.CollectedField, obj *model.MediaDownload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_MediaDownload_sizeBytes,
+		func(ctx context.Context) (any, error) {
+			return obj.SizeBytes, nil
+		},
+		nil,
+		ec.marshalNFloat2float64,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_MediaDownload_sizeBytes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MediaDownload",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Float does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _MediaDownload_filename(ctx context.Context, field graphql.CollectedField, obj *model.MediaDownload) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_MediaDownload_filename,
+		func(ctx context.Context) (any, error) {
+			return obj.Filename, nil
+		},
+		nil,
+		ec.marshalNString2string,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_MediaDownload_filename(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "MediaDownload",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type String does not have child fields")
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _MediaPlacementActions_canRead(ctx context.Context, field graphql.CollectedField, obj *model.MediaPlacementActions) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -96170,6 +96359,47 @@ func (ec *executionContext) fieldContext_Mutation_createVodOriginalDownload(ctx 
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_createVodOriginalDownload_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_createMediaDownload(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		ec.fieldContext_Mutation_createMediaDownload,
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().CreateMediaDownload(ctx, fc.Args["id"].(string))
+		},
+		nil,
+		ec.marshalNCreateMediaDownloadResult2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐCreateMediaDownloadResult,
+		true,
+		true,
+	)
+}
+
+func (ec *executionContext) fieldContext_Mutation_createMediaDownload(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type CreateMediaDownloadResult does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_createMediaDownload_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -166179,6 +166409,47 @@ func (ec *executionContext) _CreateEnrollmentTokenResult(ctx context.Context, se
 	}
 }
 
+func (ec *executionContext) _CreateMediaDownloadResult(ctx context.Context, sel ast.SelectionSet, obj model.CreateMediaDownloadResult) graphql.Marshaler {
+	switch obj := (obj).(type) {
+	case nil:
+		return graphql.Null
+	case model.ValidationError:
+		return ec._ValidationError(ctx, sel, &obj)
+	case *model.ValidationError:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._ValidationError(ctx, sel, obj)
+	case model.NotFoundError:
+		return ec._NotFoundError(ctx, sel, &obj)
+	case *model.NotFoundError:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._NotFoundError(ctx, sel, obj)
+	case model.AuthError:
+		return ec._AuthError(ctx, sel, &obj)
+	case *model.AuthError:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._AuthError(ctx, sel, obj)
+	case model.MediaDownload:
+		return ec._MediaDownload(ctx, sel, &obj)
+	case *model.MediaDownload:
+		if obj == nil {
+			return graphql.Null
+		}
+		return ec._MediaDownload(ctx, sel, obj)
+	default:
+		if typedObj, ok := obj.(graphql.Marshaler); ok {
+			return typedObj
+		} else {
+			panic(fmt.Errorf("unexpected type %T; non-generated variants of CreateMediaDownloadResult must implement graphql.Marshaler", obj))
+		}
+	}
+}
+
 func (ec *executionContext) _CreatePaymentResult(ctx context.Context, sel ast.SelectionSet, obj model.CreatePaymentResult) graphql.Marshaler {
 	switch obj := (obj).(type) {
 	case nil:
@@ -173335,7 +173606,7 @@ func (ec *executionContext) _AssetNodeCopy(ctx context.Context, sel ast.Selectio
 	return out
 }
 
-var authErrorImplementors = []string{"AuthError", "Error", "CreateStreamResult", "UpdateStreamResult", "DisconnectIngestResult", "DeleteStreamResult", "CreateClipResult", "DeleteClipResult", "CreateStreamKeyResult", "DeleteStreamKeyResult", "StartDVRResult", "StopDVRResult", "DeleteDVRResult", "CreateVodUploadResult", "ImportVodAssetResult", "CompleteVodUploadResult", "AbortVodUploadResult", "DeleteVodAssetResult", "VodUploadStatusResult", "SetTranscodeLadderPolicyResult", "CreateVodOriginalDownloadResult", "DeleteVodOriginalResult", "SetMediaRetentionPolicyResult", "UpdateMediaRetentionResult", "SetStreamRetentionOverridesResult", "SetNodeModeResult", "SetNodeCapacityResult", "OpenMistAdminSessionResult", "TestPlaybackAccessResult", "CreatePaymentResult", "SubmitX402PaymentResult", "StripeCheckoutResult", "StripeBillingPortalResult", "MollieFirstPaymentResult", "MollieSubscriptionResult", "UpdateTenantResult", "CreateDeveloperTokenResult", "RevokeDeveloperTokenResult", "CreateWebhookEndpointResult", "UpdateWebhookEndpointResult", "DeleteWebhookEndpointResult", "WebhookEndpointResult", "RotateWebhookEndpointSecretResult", "TestWebhookEndpointResult", "ReplayWebhookDeliveryResult", "ReplayWebhookDeliveriesResult", "CreateSigningKeyResult", "RevokeSigningKeyResult", "SetPlaybackPolicyResult", "CreateBootstrapTokenResult", "RevokeBootstrapTokenResult", "CreateEdgeClusterResult", "CreateEnrollmentTokenResult", "BootstrapEdgeResult", "UpdateClusterResult", "CreateClusterInviteResult", "RevokeClusterInviteResult", "ClusterSubscriptionResult", "SetPreferredClusterResult", "LinkWalletResult", "UnlinkWalletResult", "LinkEmailResult", "PromoteToPaidResult", "ChangeBillingTierResult", "CreateConversationResult", "SendMessageResult", "IncidentMutationResult", "MediaPlacementPolicyResult", "MediaPlacementOptionsResult", "MediaPlacementPreviewResult", "MediaPlacementReviewResult", "MediaPlacementChangeResult", "MediaCapacityConsentResult", "MediaCapacityConsentChangeResult", "RevokeAuthSessionResult", "RevokeOtherAuthSessionsResult", "RenameAuthSessionResult", "ChangePasswordResult"}
+var authErrorImplementors = []string{"AuthError", "Error", "CreateStreamResult", "UpdateStreamResult", "DisconnectIngestResult", "DeleteStreamResult", "CreateClipResult", "DeleteClipResult", "CreateStreamKeyResult", "DeleteStreamKeyResult", "StartDVRResult", "StopDVRResult", "DeleteDVRResult", "CreateVodUploadResult", "ImportVodAssetResult", "CompleteVodUploadResult", "AbortVodUploadResult", "DeleteVodAssetResult", "VodUploadStatusResult", "SetTranscodeLadderPolicyResult", "CreateVodOriginalDownloadResult", "CreateMediaDownloadResult", "DeleteVodOriginalResult", "SetMediaRetentionPolicyResult", "UpdateMediaRetentionResult", "SetStreamRetentionOverridesResult", "SetNodeModeResult", "SetNodeCapacityResult", "OpenMistAdminSessionResult", "TestPlaybackAccessResult", "CreatePaymentResult", "SubmitX402PaymentResult", "StripeCheckoutResult", "StripeBillingPortalResult", "MollieFirstPaymentResult", "MollieSubscriptionResult", "UpdateTenantResult", "CreateDeveloperTokenResult", "RevokeDeveloperTokenResult", "CreateWebhookEndpointResult", "UpdateWebhookEndpointResult", "DeleteWebhookEndpointResult", "WebhookEndpointResult", "RotateWebhookEndpointSecretResult", "TestWebhookEndpointResult", "ReplayWebhookDeliveryResult", "ReplayWebhookDeliveriesResult", "CreateSigningKeyResult", "RevokeSigningKeyResult", "SetPlaybackPolicyResult", "CreateBootstrapTokenResult", "RevokeBootstrapTokenResult", "CreateEdgeClusterResult", "CreateEnrollmentTokenResult", "BootstrapEdgeResult", "UpdateClusterResult", "CreateClusterInviteResult", "RevokeClusterInviteResult", "ClusterSubscriptionResult", "SetPreferredClusterResult", "LinkWalletResult", "UnlinkWalletResult", "LinkEmailResult", "PromoteToPaidResult", "ChangeBillingTierResult", "CreateConversationResult", "SendMessageResult", "IncidentMutationResult", "MediaPlacementPolicyResult", "MediaPlacementOptionsResult", "MediaPlacementPreviewResult", "MediaPlacementReviewResult", "MediaPlacementChangeResult", "MediaCapacityConsentResult", "MediaCapacityConsentChangeResult", "RevokeAuthSessionResult", "RevokeOtherAuthSessionsResult", "RenameAuthSessionResult", "ChangePasswordResult"}
 
 func (ec *executionContext) _AuthError(ctx context.Context, sel ast.SelectionSet, obj *model.AuthError) graphql.Marshaler {
 	fields := graphql.CollectFields(ec.OperationContext, sel, authErrorImplementors)
@@ -189105,6 +189376,60 @@ func (ec *executionContext) _MediaCapacityConsentChange(ctx context.Context, sel
 	return out
 }
 
+var mediaDownloadImplementors = []string{"MediaDownload", "CreateMediaDownloadResult"}
+
+func (ec *executionContext) _MediaDownload(ctx context.Context, sel ast.SelectionSet, obj *model.MediaDownload) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, mediaDownloadImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := make(map[string]*graphql.FieldSet)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("MediaDownload")
+		case "url":
+			out.Values[i] = ec._MediaDownload_url(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "expiresAt":
+			out.Values[i] = ec._MediaDownload_expiresAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "sizeBytes":
+			out.Values[i] = ec._MediaDownload_sizeBytes(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "filename":
+			out.Values[i] = ec._MediaDownload_filename(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(len(deferred)))
+
+	for label, dfs := range deferred {
+		ec.ProcessDeferredGroup(graphql.DeferredGroup{
+			Label:    label,
+			Path:     graphql.GetPath(ctx),
+			FieldSet: dfs,
+			Context:  ctx,
+		})
+	}
+
+	return out
+}
+
 var mediaPlacementActionsImplementors = []string{"MediaPlacementActions"}
 
 func (ec *executionContext) _MediaPlacementActions(ctx context.Context, sel ast.SelectionSet, obj *model.MediaPlacementActions) graphql.Marshaler {
@@ -191949,6 +192274,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "createMediaDownload":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_createMediaDownload(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "deleteVodOriginal":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_deleteVodOriginal(ctx, field)
@@ -194610,7 +194942,7 @@ func (ec *executionContext) _NodesConnection(ctx context.Context, sel ast.Select
 	return out
 }
 
-var notFoundErrorImplementors = []string{"NotFoundError", "Error", "UpdateStreamResult", "DisconnectIngestResult", "DeleteStreamResult", "CreateClipResult", "DeleteClipResult", "CreateStreamKeyResult", "DeleteStreamKeyResult", "StartDVRResult", "StopDVRResult", "DeleteDVRResult", "CompleteVodUploadResult", "AbortVodUploadResult", "DeleteVodAssetResult", "VodUploadStatusResult", "CreateVodOriginalDownloadResult", "DeleteVodOriginalResult", "UpdateMediaRetentionResult", "SetStreamRetentionOverridesResult", "SetNodeModeResult", "SetNodeCapacityResult", "OpenMistAdminSessionResult", "TestPlaybackAccessResult", "SubmitX402PaymentResult", "StripeCheckoutResult", "StripeBillingPortalResult", "MollieFirstPaymentResult", "MollieSubscriptionResult", "RevokeDeveloperTokenResult", "UpdateWebhookEndpointResult", "DeleteWebhookEndpointResult", "WebhookEndpointResult", "RotateWebhookEndpointSecretResult", "TestWebhookEndpointResult", "ReplayWebhookDeliveryResult", "ReplayWebhookDeliveriesResult", "RevokeSigningKeyResult", "SetPlaybackPolicyResult", "RevokeBootstrapTokenResult", "UpdateClusterResult", "CreateClusterInviteResult", "RevokeClusterInviteResult", "ClusterSubscriptionResult", "SetPreferredClusterResult", "UnlinkWalletResult", "SendMessageResult", "IncidentMutationResult", "MediaPlacementPolicyResult", "MediaPlacementOptionsResult", "MediaPlacementPreviewResult", "MediaPlacementReviewResult", "MediaPlacementChangeResult", "MediaCapacityConsentResult", "MediaCapacityConsentChangeResult", "RevokeAuthSessionResult", "RenameAuthSessionResult"}
+var notFoundErrorImplementors = []string{"NotFoundError", "Error", "UpdateStreamResult", "DisconnectIngestResult", "DeleteStreamResult", "CreateClipResult", "DeleteClipResult", "CreateStreamKeyResult", "DeleteStreamKeyResult", "StartDVRResult", "StopDVRResult", "DeleteDVRResult", "CompleteVodUploadResult", "AbortVodUploadResult", "DeleteVodAssetResult", "VodUploadStatusResult", "CreateVodOriginalDownloadResult", "CreateMediaDownloadResult", "DeleteVodOriginalResult", "UpdateMediaRetentionResult", "SetStreamRetentionOverridesResult", "SetNodeModeResult", "SetNodeCapacityResult", "OpenMistAdminSessionResult", "TestPlaybackAccessResult", "SubmitX402PaymentResult", "StripeCheckoutResult", "StripeBillingPortalResult", "MollieFirstPaymentResult", "MollieSubscriptionResult", "RevokeDeveloperTokenResult", "UpdateWebhookEndpointResult", "DeleteWebhookEndpointResult", "WebhookEndpointResult", "RotateWebhookEndpointSecretResult", "TestWebhookEndpointResult", "ReplayWebhookDeliveryResult", "ReplayWebhookDeliveriesResult", "RevokeSigningKeyResult", "SetPlaybackPolicyResult", "RevokeBootstrapTokenResult", "UpdateClusterResult", "CreateClusterInviteResult", "RevokeClusterInviteResult", "ClusterSubscriptionResult", "SetPreferredClusterResult", "UnlinkWalletResult", "SendMessageResult", "IncidentMutationResult", "MediaPlacementPolicyResult", "MediaPlacementOptionsResult", "MediaPlacementPreviewResult", "MediaPlacementReviewResult", "MediaPlacementChangeResult", "MediaCapacityConsentResult", "MediaCapacityConsentChangeResult", "RevokeAuthSessionResult", "RenameAuthSessionResult"}
 
 func (ec *executionContext) _NotFoundError(ctx context.Context, sel ast.SelectionSet, obj *model.NotFoundError) graphql.Marshaler {
 	fields := graphql.CollectFields(ec.OperationContext, sel, notFoundErrorImplementors)
@@ -218701,7 +219033,7 @@ func (ec *executionContext) _User(ctx context.Context, sel ast.SelectionSet, obj
 	return out
 }
 
-var validationErrorImplementors = []string{"ValidationError", "Error", "CreateStreamResult", "UpdateStreamResult", "DisconnectIngestResult", "CreateClipResult", "CreateStreamKeyResult", "DeleteStreamKeyResult", "StartDVRResult", "CreateVodUploadResult", "ImportVodAssetResult", "CompleteVodUploadResult", "VodUploadStatusResult", "SetTranscodeLadderPolicyResult", "CreateVodOriginalDownloadResult", "DeleteVodOriginalResult", "SetMediaRetentionPolicyResult", "UpdateMediaRetentionResult", "SetStreamRetentionOverridesResult", "SetNodeModeResult", "SetNodeCapacityResult", "OpenMistAdminSessionResult", "TestPlaybackAccessResult", "CreatePaymentResult", "SubmitX402PaymentResult", "StripeCheckoutResult", "StripeBillingPortalResult", "MollieFirstPaymentResult", "MollieSubscriptionResult", "UpdateTenantResult", "CreateDeveloperTokenResult", "CreateWebhookEndpointResult", "UpdateWebhookEndpointResult", "ReplayWebhookDeliveryResult", "ReplayWebhookDeliveriesResult", "CreateSigningKeyResult", "SetPlaybackPolicyResult", "CreateBootstrapTokenResult", "CreateEdgeClusterResult", "CreateEnrollmentTokenResult", "BootstrapEdgeResult", "UpdateClusterResult", "CreateClusterInviteResult", "ClusterSubscriptionResult", "SetPreferredClusterResult", "WalletLoginResult", "LinkWalletResult", "LinkEmailResult", "PromoteToPaidResult", "ChangeBillingTierResult", "CreateConversationResult", "SendMessageResult", "IncidentMutationResult", "RevokeAuthSessionResult", "RevokeOtherAuthSessionsResult", "RenameAuthSessionResult", "ChangePasswordResult"}
+var validationErrorImplementors = []string{"ValidationError", "Error", "CreateStreamResult", "UpdateStreamResult", "DisconnectIngestResult", "CreateClipResult", "CreateStreamKeyResult", "DeleteStreamKeyResult", "StartDVRResult", "CreateVodUploadResult", "ImportVodAssetResult", "CompleteVodUploadResult", "VodUploadStatusResult", "SetTranscodeLadderPolicyResult", "CreateVodOriginalDownloadResult", "CreateMediaDownloadResult", "DeleteVodOriginalResult", "SetMediaRetentionPolicyResult", "UpdateMediaRetentionResult", "SetStreamRetentionOverridesResult", "SetNodeModeResult", "SetNodeCapacityResult", "OpenMistAdminSessionResult", "TestPlaybackAccessResult", "CreatePaymentResult", "SubmitX402PaymentResult", "StripeCheckoutResult", "StripeBillingPortalResult", "MollieFirstPaymentResult", "MollieSubscriptionResult", "UpdateTenantResult", "CreateDeveloperTokenResult", "CreateWebhookEndpointResult", "UpdateWebhookEndpointResult", "ReplayWebhookDeliveryResult", "ReplayWebhookDeliveriesResult", "CreateSigningKeyResult", "SetPlaybackPolicyResult", "CreateBootstrapTokenResult", "CreateEdgeClusterResult", "CreateEnrollmentTokenResult", "BootstrapEdgeResult", "UpdateClusterResult", "CreateClusterInviteResult", "ClusterSubscriptionResult", "SetPreferredClusterResult", "WalletLoginResult", "LinkWalletResult", "LinkEmailResult", "PromoteToPaidResult", "ChangeBillingTierResult", "CreateConversationResult", "SendMessageResult", "IncidentMutationResult", "RevokeAuthSessionResult", "RevokeOtherAuthSessionsResult", "RenameAuthSessionResult", "ChangePasswordResult"}
 
 func (ec *executionContext) _ValidationError(ctx context.Context, sel ast.SelectionSet, obj *model.ValidationError) graphql.Marshaler {
 	fields := graphql.CollectFields(ec.OperationContext, sel, validationErrorImplementors)
@@ -225071,6 +225403,16 @@ func (ec *executionContext) marshalNCreateEnrollmentTokenResult2frameworksᚋapi
 		return graphql.Null
 	}
 	return ec._CreateEnrollmentTokenResult(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNCreateMediaDownloadResult2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐCreateMediaDownloadResult(ctx context.Context, sel ast.SelectionSet, v model.CreateMediaDownloadResult) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._CreateMediaDownloadResult(ctx, sel, v)
 }
 
 func (ec *executionContext) unmarshalNCreatePaymentInput2frameworksᚋapi_gatewayᚋgraphᚋmodelᚐCreatePaymentInput(ctx context.Context, v any) (model.CreatePaymentInput, error) {

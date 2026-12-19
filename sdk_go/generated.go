@@ -20582,6 +20582,533 @@ func (v *CreateEnrollmentTokenResponseDefaultFieldsBootstrapToken) GetCreatedAt(
 	return v.CreatedAt
 }
 
+// CreateMediaDownloadCreateMediaDownload includes the requested fields of the GraphQL type MediaDownload.
+// The GraphQL type's documentation follows.
+//
+// Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering.
+type CreateMediaDownloadCreateMediaDownload struct {
+	Typename                   *string `json:"__typename"`
+	MediaDownloadDefaultFields `json:"-"`
+}
+
+// GetTypename returns CreateMediaDownloadCreateMediaDownload.Typename, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownload) GetTypename() *string { return v.Typename }
+
+// GetUrl returns CreateMediaDownloadCreateMediaDownload.Url, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownload) GetUrl() string {
+	return v.MediaDownloadDefaultFields.Url
+}
+
+// GetExpiresAt returns CreateMediaDownloadCreateMediaDownload.ExpiresAt, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownload) GetExpiresAt() time.Time {
+	return v.MediaDownloadDefaultFields.ExpiresAt
+}
+
+// GetSizeBytes returns CreateMediaDownloadCreateMediaDownload.SizeBytes, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownload) GetSizeBytes() float64 {
+	return v.MediaDownloadDefaultFields.SizeBytes
+}
+
+// GetFilename returns CreateMediaDownloadCreateMediaDownload.Filename, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownload) GetFilename() string {
+	return v.MediaDownloadDefaultFields.Filename
+}
+
+func (v *CreateMediaDownloadCreateMediaDownload) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*CreateMediaDownloadCreateMediaDownload
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.CreateMediaDownloadCreateMediaDownload = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.MediaDownloadDefaultFields)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalCreateMediaDownloadCreateMediaDownload struct {
+	Typename *string `json:"__typename"`
+
+	Url string `json:"url"`
+
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	SizeBytes float64 `json:"sizeBytes"`
+
+	Filename string `json:"filename"`
+}
+
+func (v *CreateMediaDownloadCreateMediaDownload) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *CreateMediaDownloadCreateMediaDownload) __premarshalJSON() (*__premarshalCreateMediaDownloadCreateMediaDownload, error) {
+	var retval __premarshalCreateMediaDownloadCreateMediaDownload
+
+	retval.Typename = v.Typename
+	retval.Url = v.MediaDownloadDefaultFields.Url
+	retval.ExpiresAt = v.MediaDownloadDefaultFields.ExpiresAt
+	retval.SizeBytes = v.MediaDownloadDefaultFields.SizeBytes
+	retval.Filename = v.MediaDownloadDefaultFields.Filename
+	return &retval, nil
+}
+
+// CreateMediaDownloadCreateMediaDownloadAuthError includes the requested fields of the GraphQL type AuthError.
+type CreateMediaDownloadCreateMediaDownloadAuthError struct {
+	Typename               *string `json:"__typename"`
+	AuthErrorDefaultFields `json:"-"`
+}
+
+// GetTypename returns CreateMediaDownloadCreateMediaDownloadAuthError.Typename, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadAuthError) GetTypename() *string { return v.Typename }
+
+// GetMessage returns CreateMediaDownloadCreateMediaDownloadAuthError.Message, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadAuthError) GetMessage() string {
+	return v.AuthErrorDefaultFields.Message
+}
+
+// GetCode returns CreateMediaDownloadCreateMediaDownloadAuthError.Code, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadAuthError) GetCode() *string {
+	return v.AuthErrorDefaultFields.Code
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadAuthError) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*CreateMediaDownloadCreateMediaDownloadAuthError
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.CreateMediaDownloadCreateMediaDownloadAuthError = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.AuthErrorDefaultFields)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalCreateMediaDownloadCreateMediaDownloadAuthError struct {
+	Typename *string `json:"__typename"`
+
+	Message string `json:"message"`
+
+	Code *string `json:"code"`
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadAuthError) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadAuthError) __premarshalJSON() (*__premarshalCreateMediaDownloadCreateMediaDownloadAuthError, error) {
+	var retval __premarshalCreateMediaDownloadCreateMediaDownloadAuthError
+
+	retval.Typename = v.Typename
+	retval.Message = v.AuthErrorDefaultFields.Message
+	retval.Code = v.AuthErrorDefaultFields.Code
+	return &retval, nil
+}
+
+// CreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult includes the requested fields of the GraphQL interface CreateMediaDownloadResult.
+//
+// CreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult is implemented by the following types:
+// CreateMediaDownloadCreateMediaDownloadAuthError
+// CreateMediaDownloadCreateMediaDownload
+// CreateMediaDownloadCreateMediaDownloadNotFoundError
+// CreateMediaDownloadCreateMediaDownloadValidationError
+type CreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult interface {
+	implementsGraphQLInterfaceCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult()
+	// GetTypename returns the receiver's concrete GraphQL type-name (see interface doc for possible values).
+	GetTypename() *string
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadAuthError) implementsGraphQLInterfaceCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult() {
+}
+func (v *CreateMediaDownloadCreateMediaDownload) implementsGraphQLInterfaceCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult() {
+}
+func (v *CreateMediaDownloadCreateMediaDownloadNotFoundError) implementsGraphQLInterfaceCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult() {
+}
+func (v *CreateMediaDownloadCreateMediaDownloadValidationError) implementsGraphQLInterfaceCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult() {
+}
+
+func __unmarshalCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult(b []byte, v *CreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult) error {
+	if string(b) == "null" {
+		return nil
+	}
+
+	var tn struct {
+		TypeName string `json:"__typename"`
+	}
+	err := json.Unmarshal(b, &tn)
+	if err != nil {
+		return err
+	}
+
+	switch tn.TypeName {
+	case "AuthError":
+		*v = new(CreateMediaDownloadCreateMediaDownloadAuthError)
+		return json.Unmarshal(b, *v)
+	case "MediaDownload":
+		*v = new(CreateMediaDownloadCreateMediaDownload)
+		return json.Unmarshal(b, *v)
+	case "NotFoundError":
+		*v = new(CreateMediaDownloadCreateMediaDownloadNotFoundError)
+		return json.Unmarshal(b, *v)
+	case "ValidationError":
+		*v = new(CreateMediaDownloadCreateMediaDownloadValidationError)
+		return json.Unmarshal(b, *v)
+	case "":
+		return fmt.Errorf(
+			"response was missing CreateMediaDownloadResult.__typename")
+	default:
+		*v = newUnknownMember(tn.TypeName, b)
+		return nil
+	}
+}
+
+func __marshalCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult(v *CreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult) ([]byte, error) {
+
+	var typename string
+	switch v := (*v).(type) {
+	case *CreateMediaDownloadCreateMediaDownloadAuthError:
+		typename = "AuthError"
+
+		premarshaled, err := v.__premarshalJSON()
+		if err != nil {
+			return nil, err
+		}
+		result := struct {
+			TypeName string `json:"__typename"`
+			*__premarshalCreateMediaDownloadCreateMediaDownloadAuthError
+		}{typename, premarshaled}
+		return json.Marshal(result)
+	case *CreateMediaDownloadCreateMediaDownload:
+		typename = "MediaDownload"
+
+		premarshaled, err := v.__premarshalJSON()
+		if err != nil {
+			return nil, err
+		}
+		result := struct {
+			TypeName string `json:"__typename"`
+			*__premarshalCreateMediaDownloadCreateMediaDownload
+		}{typename, premarshaled}
+		return json.Marshal(result)
+	case *CreateMediaDownloadCreateMediaDownloadNotFoundError:
+		typename = "NotFoundError"
+
+		premarshaled, err := v.__premarshalJSON()
+		if err != nil {
+			return nil, err
+		}
+		result := struct {
+			TypeName string `json:"__typename"`
+			*__premarshalCreateMediaDownloadCreateMediaDownloadNotFoundError
+		}{typename, premarshaled}
+		return json.Marshal(result)
+	case *CreateMediaDownloadCreateMediaDownloadValidationError:
+		typename = "ValidationError"
+
+		premarshaled, err := v.__premarshalJSON()
+		if err != nil {
+			return nil, err
+		}
+		result := struct {
+			TypeName string `json:"__typename"`
+			*__premarshalCreateMediaDownloadCreateMediaDownloadValidationError
+		}{typename, premarshaled}
+		return json.Marshal(result)
+	case nil:
+		return []byte("null"), nil
+	case *UnknownMember:
+		return v.MarshalJSON()
+	default:
+		return nil, fmt.Errorf(
+			`unexpected concrete type for CreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult: "%T"`, v)
+	}
+}
+
+// CreateMediaDownloadCreateMediaDownloadNotFoundError includes the requested fields of the GraphQL type NotFoundError.
+type CreateMediaDownloadCreateMediaDownloadNotFoundError struct {
+	Typename                   *string `json:"__typename"`
+	NotFoundErrorDefaultFields `json:"-"`
+}
+
+// GetTypename returns CreateMediaDownloadCreateMediaDownloadNotFoundError.Typename, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadNotFoundError) GetTypename() *string {
+	return v.Typename
+}
+
+// GetMessage returns CreateMediaDownloadCreateMediaDownloadNotFoundError.Message, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadNotFoundError) GetMessage() string {
+	return v.NotFoundErrorDefaultFields.Message
+}
+
+// GetCode returns CreateMediaDownloadCreateMediaDownloadNotFoundError.Code, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadNotFoundError) GetCode() *string {
+	return v.NotFoundErrorDefaultFields.Code
+}
+
+// GetResourceType returns CreateMediaDownloadCreateMediaDownloadNotFoundError.ResourceType, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadNotFoundError) GetResourceType() string {
+	return v.NotFoundErrorDefaultFields.ResourceType
+}
+
+// GetResourceId returns CreateMediaDownloadCreateMediaDownloadNotFoundError.ResourceId, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadNotFoundError) GetResourceId() string {
+	return v.NotFoundErrorDefaultFields.ResourceId
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadNotFoundError) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*CreateMediaDownloadCreateMediaDownloadNotFoundError
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.CreateMediaDownloadCreateMediaDownloadNotFoundError = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.NotFoundErrorDefaultFields)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalCreateMediaDownloadCreateMediaDownloadNotFoundError struct {
+	Typename *string `json:"__typename"`
+
+	Message string `json:"message"`
+
+	Code *string `json:"code"`
+
+	ResourceType string `json:"resourceType"`
+
+	ResourceId string `json:"resourceId"`
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadNotFoundError) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadNotFoundError) __premarshalJSON() (*__premarshalCreateMediaDownloadCreateMediaDownloadNotFoundError, error) {
+	var retval __premarshalCreateMediaDownloadCreateMediaDownloadNotFoundError
+
+	retval.Typename = v.Typename
+	retval.Message = v.NotFoundErrorDefaultFields.Message
+	retval.Code = v.NotFoundErrorDefaultFields.Code
+	retval.ResourceType = v.NotFoundErrorDefaultFields.ResourceType
+	retval.ResourceId = v.NotFoundErrorDefaultFields.ResourceId
+	return &retval, nil
+}
+
+// CreateMediaDownloadCreateMediaDownloadValidationError includes the requested fields of the GraphQL type ValidationError.
+type CreateMediaDownloadCreateMediaDownloadValidationError struct {
+	Typename                     *string `json:"__typename"`
+	ValidationErrorDefaultFields `json:"-"`
+}
+
+// GetTypename returns CreateMediaDownloadCreateMediaDownloadValidationError.Typename, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadValidationError) GetTypename() *string {
+	return v.Typename
+}
+
+// GetMessage returns CreateMediaDownloadCreateMediaDownloadValidationError.Message, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadValidationError) GetMessage() string {
+	return v.ValidationErrorDefaultFields.Message
+}
+
+// GetCode returns CreateMediaDownloadCreateMediaDownloadValidationError.Code, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadValidationError) GetCode() *string {
+	return v.ValidationErrorDefaultFields.Code
+}
+
+// GetField returns CreateMediaDownloadCreateMediaDownloadValidationError.Field, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadValidationError) GetField() *string {
+	return v.ValidationErrorDefaultFields.Field
+}
+
+// GetConstraint returns CreateMediaDownloadCreateMediaDownloadValidationError.Constraint, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadCreateMediaDownloadValidationError) GetConstraint() *string {
+	return v.ValidationErrorDefaultFields.Constraint
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadValidationError) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*CreateMediaDownloadCreateMediaDownloadValidationError
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.CreateMediaDownloadCreateMediaDownloadValidationError = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	err = json.Unmarshal(
+		b, &v.ValidationErrorDefaultFields)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
+type __premarshalCreateMediaDownloadCreateMediaDownloadValidationError struct {
+	Typename *string `json:"__typename"`
+
+	Message string `json:"message"`
+
+	Code *string `json:"code"`
+
+	Field *string `json:"field"`
+
+	Constraint *string `json:"constraint"`
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadValidationError) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *CreateMediaDownloadCreateMediaDownloadValidationError) __premarshalJSON() (*__premarshalCreateMediaDownloadCreateMediaDownloadValidationError, error) {
+	var retval __premarshalCreateMediaDownloadCreateMediaDownloadValidationError
+
+	retval.Typename = v.Typename
+	retval.Message = v.ValidationErrorDefaultFields.Message
+	retval.Code = v.ValidationErrorDefaultFields.Code
+	retval.Field = v.ValidationErrorDefaultFields.Field
+	retval.Constraint = v.ValidationErrorDefaultFields.Constraint
+	return &retval, nil
+}
+
+// CreateMediaDownloadResponse is returned by CreateMediaDownload on success.
+type CreateMediaDownloadResponse struct {
+	// Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD,
+	// valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is
+	// the stored media, independent of playback access rules and not counted as viewing. Shares the original-download
+	// limit of 20 per minute, burst 5.
+	CreateMediaDownload CreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult `json:"-"`
+}
+
+// GetCreateMediaDownload returns CreateMediaDownloadResponse.CreateMediaDownload, and is useful for accessing the field via an interface.
+func (v *CreateMediaDownloadResponse) GetCreateMediaDownload() CreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult {
+	return v.CreateMediaDownload
+}
+
+func (v *CreateMediaDownloadResponse) UnmarshalJSON(b []byte) error {
+
+	if string(b) == "null" {
+		return nil
+	}
+
+	var firstPass struct {
+		*CreateMediaDownloadResponse
+		CreateMediaDownload json.RawMessage `json:"createMediaDownload"`
+		graphql.NoUnmarshalJSON
+	}
+	firstPass.CreateMediaDownloadResponse = v
+
+	err := json.Unmarshal(b, &firstPass)
+	if err != nil {
+		return err
+	}
+
+	{
+		dst := &v.CreateMediaDownload
+		src := firstPass.CreateMediaDownload
+		if len(src) != 0 && string(src) != "null" {
+			err = __unmarshalCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult(
+				src, dst)
+			if err != nil {
+				return fmt.Errorf(
+					"unable to unmarshal CreateMediaDownloadResponse.CreateMediaDownload: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+type __premarshalCreateMediaDownloadResponse struct {
+	CreateMediaDownload json.RawMessage `json:"createMediaDownload"`
+}
+
+func (v *CreateMediaDownloadResponse) MarshalJSON() ([]byte, error) {
+	premarshaled, err := v.__premarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(premarshaled)
+}
+
+func (v *CreateMediaDownloadResponse) __premarshalJSON() (*__premarshalCreateMediaDownloadResponse, error) {
+	var retval __premarshalCreateMediaDownloadResponse
+
+	{
+
+		dst := &retval.CreateMediaDownload
+		src := v.CreateMediaDownload
+		var err error
+		*dst, err = __marshalCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult(
+			&src)
+		if err != nil {
+			return nil, fmt.Errorf(
+				"unable to marshal CreateMediaDownloadResponse.CreateMediaDownload: %w", err)
+		}
+	}
+	return &retval, nil
+}
+
 // CreateMollieFirstPaymentCreateMollieFirstPayment includes the requested fields of the GraphQL type MollieFirstPayment.
 // The GraphQL type's documentation follows.
 //
@@ -82091,6 +82618,30 @@ func (v *MediaCapacityConsentDefaultFieldsRolloutMediaPlacementRolloutPendingRec
 	return v.AuthorityExpiresAt
 }
 
+// MediaDownloadDefaultFields includes the GraphQL fields of MediaDownload requested by the fragment MediaDownloadDefaultFields.
+// The GraphQL type's documentation follows.
+//
+// Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering.
+type MediaDownloadDefaultFields struct {
+	Url       string    `json:"url"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	SizeBytes float64   `json:"sizeBytes"`
+	// Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters).
+	Filename string `json:"filename"`
+}
+
+// GetUrl returns MediaDownloadDefaultFields.Url, and is useful for accessing the field via an interface.
+func (v *MediaDownloadDefaultFields) GetUrl() string { return v.Url }
+
+// GetExpiresAt returns MediaDownloadDefaultFields.ExpiresAt, and is useful for accessing the field via an interface.
+func (v *MediaDownloadDefaultFields) GetExpiresAt() time.Time { return v.ExpiresAt }
+
+// GetSizeBytes returns MediaDownloadDefaultFields.SizeBytes, and is useful for accessing the field via an interface.
+func (v *MediaDownloadDefaultFields) GetSizeBytes() float64 { return v.SizeBytes }
+
+// GetFilename returns MediaDownloadDefaultFields.Filename, and is useful for accessing the field via an interface.
+func (v *MediaDownloadDefaultFields) GetFilename() string { return v.Filename }
+
 type MediaIngestProtocol string
 
 const (
@@ -135760,6 +136311,14 @@ func (v *__CreateEnrollmentTokenInput) GetName() *string { return v.Name }
 // GetTtl returns __CreateEnrollmentTokenInput.Ttl, and is useful for accessing the field via an interface.
 func (v *__CreateEnrollmentTokenInput) GetTtl() *string { return v.Ttl }
 
+// __CreateMediaDownloadInput is used internally by genqlient
+type __CreateMediaDownloadInput struct {
+	Id string `json:"id"`
+}
+
+// GetId returns __CreateMediaDownloadInput.Id, and is useful for accessing the field via an interface.
+func (v *__CreateMediaDownloadInput) GetId() string { return v.Id }
+
 // __CreateMollieFirstPaymentInput is used internally by genqlient
 type __CreateMollieFirstPaymentInput struct {
 	TierId      string `json:"tierId"`
@@ -140156,6 +140715,72 @@ func CreateEnrollmentToken(
 	}
 
 	data_ = &CreateEnrollmentTokenResponse{}
+	resp_ := &graphql.Response{Data: data_}
+
+	err_ = client_.MakeRequest(
+		ctx_,
+		req_,
+		resp_,
+	)
+
+	return data_, err_
+}
+
+// The mutation executed by CreateMediaDownload.
+const CreateMediaDownload_Operation = `
+mutation CreateMediaDownload ($id: ID!) {
+	createMediaDownload(id: $id) {
+		__typename
+		... MediaDownloadDefaultFields
+		... ValidationErrorDefaultFields
+		... NotFoundErrorDefaultFields
+		... AuthErrorDefaultFields
+	}
+}
+fragment MediaDownloadDefaultFields on MediaDownload {
+	url
+	expiresAt
+	sizeBytes
+	filename
+}
+fragment ValidationErrorDefaultFields on ValidationError {
+	message
+	code
+	field
+	constraint
+}
+fragment NotFoundErrorDefaultFields on NotFoundError {
+	message
+	code
+	resourceType
+	resourceId
+}
+fragment AuthErrorDefaultFields on AuthError {
+	message
+	code
+}
+`
+
+// CreateMediaDownload executes the corresponding GraphQL operation.
+//
+// Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD,
+// valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is
+// the stored media, independent of playback access rules and not counted as viewing. Shares the original-download
+// limit of 20 per minute, burst 5.
+func CreateMediaDownload(
+	ctx_ context.Context,
+	client_ graphql.Client,
+	id string,
+) (data_ *CreateMediaDownloadResponse, err_ error) {
+	req_ := &graphql.Request{
+		OpName: "CreateMediaDownload",
+		Query:  CreateMediaDownload_Operation,
+		Variables: &__CreateMediaDownloadInput{
+			Id: id,
+		},
+	}
+
+	data_ = &CreateMediaDownloadResponse{}
 	resp_ := &graphql.Response{Data: data_}
 
 	err_ = client_.MakeRequest(
@@ -161638,6 +162263,8 @@ func (v *UnknownMember) implementsGraphQLInterfaceCreateDeveloperTokenCreateDeve
 func (v *UnknownMember) implementsGraphQLInterfaceCreateEdgeClusterCreateEdgeClusterCreateEdgeClusterResult() {
 }
 func (v *UnknownMember) implementsGraphQLInterfaceCreateEnrollmentTokenCreateEnrollmentTokenCreateEnrollmentTokenResult() {
+}
+func (v *UnknownMember) implementsGraphQLInterfaceCreateMediaDownloadCreateMediaDownloadCreateMediaDownloadResult() {
 }
 func (v *UnknownMember) implementsGraphQLInterfaceCreateMollieFirstPaymentCreateMollieFirstPaymentMollieFirstPaymentResult() {
 }

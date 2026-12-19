@@ -1166,6 +1166,8 @@ func mcpToolGraphQLOp(toolName string) string {
 		return "createVodUpload"
 	case "get_vod_original_download":
 		return "createVodOriginalDownload"
+	case "get_media_download":
+		return "createMediaDownload"
 	case "delete_vod_original":
 		return "deleteVodOriginal"
 	case "get_transcode_ladder_policy":

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/clients"
@@ -34,6 +35,9 @@ func RegisterVODTools(server *mcp.Server, clients *clients.ServiceClients, resol
 		default:
 			return toolError("Original download unavailable")
 		}
+	})
+	addTool(server, &mcp.Tool{Name: "get_media_download", Description: "Create a 15-minute attachment download of a saved recording chapter, a clip, or a processed VOD. Accepts the artifact hash, catalog ID, or a chapter's playback ID. The file is the stored media (.mkv for chapters) with a readable name; independent of playback access rules, not metered as viewing, and shares the original-download rate limit."}, func(ctx context.Context, _ *mcp.CallToolRequest, args GetMediaDownloadInput) (*mcp.CallToolResult, any, error) {
+		return handleGetMediaDownload(ctx, args, resolver)
 	})
 	addTool(server, &mcp.Tool{Name: "delete_vod_original", Description: "Remove access to a VOD's retained original and schedule its permanent storage deletion. Processed playback is kept. Cannot be undone."}, func(ctx context.Context, _ *mcp.CallToolRequest, args DeleteVodOriginalInput) (*mcp.CallToolResult, any, error) {
 		if result, meta, err := requireConfirmation(args.Confirm, "DELETE ORIGINAL"); result != nil || meta != nil || err != nil {
@@ -611,4 +615,34 @@ type VodOriginalDownloadResult struct {
 	ExpiresAt string `json:"expires_at"`
 	SizeBytes int64  `json:"size_bytes"`
 	Filename  string `json:"filename"`
+}
+
+// GetMediaDownloadInput selects a saved chapter, clip, or VOD to download.
+type GetMediaDownloadInput struct {
+	ID string `json:"id" jsonschema:"Artifact hash, catalog ID, or chapter playback ID of a recording chapter, clip, or VOD"`
+}
+
+// MediaDownloadResult is a short-lived attachment download.
+type MediaDownloadResult struct {
+	URL       string `json:"url"`
+	ExpiresAt string `json:"expires_at"`
+	SizeBytes int64  `json:"size_bytes"`
+	Filename  string `json:"filename"`
+}
+
+func handleGetMediaDownload(ctx context.Context, args GetMediaDownloadInput, resolver *resolvers.Resolver) (*mcp.CallToolResult, any, error) {
+	result, err := resolver.DoCreateMediaDownload(ctx, args.ID)
+	if err != nil {
+		return toolError(err.Error())
+	}
+	switch value := result.(type) {
+	case *model.MediaDownload:
+		return toolSuccess(MediaDownloadResult{URL: value.URL, ExpiresAt: value.ExpiresAt.Format(time.RFC3339), SizeBytes: int64(value.SizeBytes), Filename: value.Filename})
+	case *model.ValidationError:
+		return toolError(value.Message)
+	case *model.NotFoundError:
+		return toolError(value.Message)
+	default:
+		return toolError("Media download unavailable")
+	}
 }

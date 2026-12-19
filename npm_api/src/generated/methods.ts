@@ -29,6 +29,7 @@ export function getSdk(client: FrameWorksClient, options: { subscriptions?: Subs
   createDeveloperToken: (...args: OperationArguments<documents.CreateDeveloperTokenMutationVariables>) => client.request(documents.CreateDeveloperTokenDocument, ...args),
   createEdgeCluster: (...args: OperationArguments<documents.CreateEdgeClusterMutationVariables>) => client.request(documents.CreateEdgeClusterDocument, ...args),
   createEnrollmentToken: (...args: OperationArguments<documents.CreateEnrollmentTokenMutationVariables>) => client.request(documents.CreateEnrollmentTokenDocument, ...args),
+  createMediaDownload: (...args: OperationArguments<documents.CreateMediaDownloadMutationVariables>) => client.request(documents.CreateMediaDownloadDocument, ...args),
   createMollieFirstPayment: (...args: OperationArguments<documents.CreateMollieFirstPaymentMutationVariables>) => client.request(documents.CreateMollieFirstPaymentDocument, ...args),
   createMollieSubscription: (...args: OperationArguments<documents.CreateMollieSubscriptionMutationVariables>) => client.request(documents.CreateMollieSubscriptionDocument, ...args),
   createPayment: (...args: OperationArguments<documents.CreatePaymentMutationVariables>) => client.request(documents.CreatePaymentDocument, ...args),

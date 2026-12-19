@@ -74,6 +74,9 @@ var operationCalls = map[string]operationCall{
 	"CreateEnrollmentToken": {CreateEnrollmentToken_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return CreateEnrollmentToken(ctx, c, arg[string](v, "clusterId"), arg[*string](v, "name"), arg[*string](v, "ttl"))
 	}},
+	"CreateMediaDownload": {CreateMediaDownload_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
+		return CreateMediaDownload(ctx, c, arg[string](v, "id"))
+	}},
 	"CreateMollieFirstPayment": {CreateMollieFirstPayment_Operation, func(ctx context.Context, c *Client, v vars) (any, error) {
 		return CreateMollieFirstPayment(ctx, c, arg[string](v, "tierId"), arg[string](v, "method"), arg[string](v, "redirectUrl"))
 	}},

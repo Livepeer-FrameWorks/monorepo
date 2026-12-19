@@ -97,6 +97,15 @@ Input for creating a clip from a live stream&#39;s DVR buffer. Time specificatio
 - Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
 - Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
+## CreateMediaDownloadResult
+
+**union**
+
+- Member: [MediaDownload](/builders/api-schema/media-types/#mediadownload)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
+
 ## CreateVodOriginalDownloadResult
 
 **union**
@@ -247,6 +256,17 @@ Import a video from a public URL for VOD processing.
 - Member: [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror)
 - Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 - Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+
+## MediaDownload
+
+**object**
+
+Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering.
+
+- **url**: `String!`
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **sizeBytes**: `Float!`
+- **filename**: `String!` — Readable name: title, recorded span in UTC when known, and the stored container&#39;s extension (.mkv for chapters).
 
 ## MediaPlacementActions
 

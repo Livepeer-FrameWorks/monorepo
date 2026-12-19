@@ -325,6 +325,7 @@ Actions the agent can perform.
 | `get_transcode_ladder_policy`         | List allowed ladders and inherited choice                                                              | streams:read                                                                          |
 | `set_transcode_ladder_policy`         | Set the account default ladder                                                                         | streams:write                                                                         |
 | `get_vod_original_download`           | Issue a 15-minute original attachment URL; unmetered and rate limited                                  | streams:read                                                                          |
+| `get_media_download`                  | Issue a 15-minute attachment URL for a saved chapter, clip, or processed VOD; unmetered, rate limited  | streams:read                                                                          |
 | `delete_vod_original`                 | Delete only the original, keeping processed video                                                      | streams:write + Confirm; API tokens also need mcp:high-risk                           |
 | `create_vod_upload`                   | Start a VOD upload                                                                                     | Auth + Balance                                                                        |
 | `import_vod_asset`                    | Import a video from a URL as a VOD asset                                                               | Auth + Balance                                                                        |
@@ -555,6 +556,13 @@ fetches and validates the tenant's mandate before creating the subscription.
 - `artifact_hash`: VOD hash or Relay ID
 - Deletion also requires `confirm: "DELETE ORIGINAL"` and waits for processed sync
 - Download links expire after 15 minutes; originals count as storage
+
+**get_media_download**
+
+- `id`: Artifact hash, catalog ID, or a chapter's playback ID of a saved recording chapter, a clip, or a VOD
+- Returns the stored file (`.mkv` for chapters) with a readable filename; the link expires after 15 minutes
+- Refuses media that is still being saved to storage, has expired, or was deleted
+- Shares the original-download limit of 20 per minute, burst 5
 
 **get_vod_asset**
 

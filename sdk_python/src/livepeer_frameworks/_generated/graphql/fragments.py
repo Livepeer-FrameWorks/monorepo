@@ -7269,6 +7269,18 @@ class MediaCapacityConsentDefaultRolloutPendingRecipients(BaseModel):
     authority_expires_at: Optional[datetime] = Field(alias="authorityExpiresAt")
 
 
+class MediaDownloadDefault(BaseModel):
+    """Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering."""
+
+    url: str
+    expires_at: datetime = Field(alias="expiresAt")
+    size_bytes: float = Field(alias="sizeBytes")
+    filename: str = Field(
+        description="Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters)."
+    )
+    "Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters)."
+
+
 class MediaPlacementChangeDefault(BaseModel):
     scope: "MediaPlacementChangeDefaultScope"
     idempotency_key: str = Field(alias="idempotencyKey")
@@ -20841,6 +20853,7 @@ LivepeerNetworkDefault.model_rebuild()
 MarketplaceClusterDefault.model_rebuild()
 MediaCapacityConsentChangeDefault.model_rebuild()
 MediaCapacityConsentDefault.model_rebuild()
+MediaDownloadDefault.model_rebuild()
 MediaPlacementChangeDefault.model_rebuild()
 MediaPlacementErrorInMediaCapacityConsentChangeResultDefault.model_rebuild()
 MediaPlacementErrorInMediaCapacityConsentResultDefault.model_rebuild()

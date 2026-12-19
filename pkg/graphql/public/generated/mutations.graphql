@@ -200,6 +200,18 @@ mutation CreateEnrollmentToken(
   }
 }
 
+mutation CreateMediaDownload(
+  $id: ID!
+) {
+  createMediaDownload(id: $id) {
+    __typename
+    ...MediaDownloadDefaultFields
+    ...ValidationErrorDefaultFields
+    ...NotFoundErrorDefaultFields
+    ...AuthErrorDefaultFields
+  }
+}
+
 mutation CreateMollieFirstPayment(
   $tierId: ID!
   $method: String!

@@ -19,7 +19,7 @@ import (
 const originalDownloadRate = 20
 const originalDownloadBurst = 5
 
-// One limiter per gateway process; keys isolate each tenant's original download grants.
+// One limiter per gateway process; keys isolate each tenant's download grants.
 var originalDownloads struct {
 	once    sync.Once
 	limiter *middleware.RateLimiter
@@ -50,10 +50,7 @@ func (r *Resolver) DoCreateVodOriginalDownload(ctx context.Context, id string) (
 	if err != nil {
 		return &model.ValidationError{Message: "Invalid VOD ID", Field: strPtr("id")}, nil //nolint:nilerr // Validation is represented by the GraphQL result union.
 	}
-	originalDownloads.once.Do(func() {
-		originalDownloads.limiter = middleware.NewRateLimiter(middleware.RateLimitConfig{BurstIsCapacity: true})
-	})
-	if allowed, _, _ := originalDownloads.limiter.Allow("vod-original:"+ctxkeys.GetTenantID(ctx), originalDownloadRate, originalDownloadBurst); !allowed {
+	if !allowDownloadGrant(ctx) {
 		return &model.ValidationError{Message: "Too many original download requests; try again shortly"}, nil
 	}
 	if middleware.IsDemoMode(ctx) {

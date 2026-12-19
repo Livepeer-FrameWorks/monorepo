@@ -2185,6 +2185,8 @@ type CreateEnrollmentTokenResponse {
 
 union CreateEnrollmentTokenResult = CreateEnrollmentTokenResponse | ValidationError | AuthError
 
+union CreateMediaDownloadResult = MediaDownload | ValidationError | NotFoundError | AuthError
+
 input CreatePaymentInput {
   invoiceId: ID!
   method: PaymentMethod!
@@ -4334,6 +4336,19 @@ union MediaCapacityConsentChangeResult = MediaCapacityConsentChange | MediaPlace
 
 union MediaCapacityConsentResult = MediaCapacityConsent | MediaPlacementError | AuthError | NotFoundError
 
+"""
+Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering.
+"""
+type MediaDownload {
+  url: String!
+  expiresAt: Time!
+  sizeBytes: Float!
+  """
+  Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters).
+  """
+  filename: String!
+}
+
 enum MediaIngestProtocol {
   WHIP
   RTMP
@@ -6016,6 +6031,13 @@ type Mutation {
   Issue a free, owner-authenticated original download URL valid for 15 minutes. Limited to 20 per minute, burst 5.
   """
   createVodOriginalDownload(id: ID!): CreateVodOriginalDownloadResult!
+  """
+  Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD,
+  valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is
+  the stored media, independent of playback access rules and not counted as viewing. Shares the original-download
+  limit of 20 per minute, burst 5.
+  """
+  createMediaDownload(id: ID!): CreateMediaDownloadResult!
   """
   Remove access to the retained upload and schedule permanent storage deletion; processed playback remains available.
   """

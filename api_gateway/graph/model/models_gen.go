@@ -70,6 +70,10 @@ type CreateEnrollmentTokenResult interface {
 	IsCreateEnrollmentTokenResult()
 }
 
+type CreateMediaDownloadResult interface {
+	IsCreateMediaDownloadResult()
+}
+
 type CreatePaymentResult interface {
 	IsCreatePaymentResult()
 }
@@ -496,6 +500,8 @@ func (AuthError) IsVodUploadStatusResult() {}
 func (AuthError) IsSetTranscodeLadderPolicyResult() {}
 
 func (AuthError) IsCreateVodOriginalDownloadResult() {}
+
+func (AuthError) IsCreateMediaDownloadResult() {}
 
 func (AuthError) IsDeleteVodOriginalResult() {}
 
@@ -1994,6 +2000,17 @@ type MediaCapacityConsentChange struct {
 
 func (MediaCapacityConsentChange) IsMediaCapacityConsentChangeResult() {}
 
+// Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering.
+type MediaDownload struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	SizeBytes float64   `json:"sizeBytes"`
+	// Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters).
+	Filename string `json:"filename"`
+}
+
+func (MediaDownload) IsCreateMediaDownloadResult() {}
+
 type MediaPlacementActions struct {
 	CanRead                     bool `json:"canRead"`
 	CanPreview                  bool `json:"canPreview"`
@@ -2598,6 +2615,8 @@ func (NotFoundError) IsDeleteVodAssetResult() {}
 func (NotFoundError) IsVodUploadStatusResult() {}
 
 func (NotFoundError) IsCreateVodOriginalDownloadResult() {}
+
+func (NotFoundError) IsCreateMediaDownloadResult() {}
 
 func (NotFoundError) IsDeleteVodOriginalResult() {}
 
@@ -3993,6 +4012,8 @@ func (ValidationError) IsVodUploadStatusResult() {}
 func (ValidationError) IsSetTranscodeLadderPolicyResult() {}
 
 func (ValidationError) IsCreateVodOriginalDownloadResult() {}
+
+func (ValidationError) IsCreateMediaDownloadResult() {}
 
 func (ValidationError) IsDeleteVodOriginalResult() {}
 

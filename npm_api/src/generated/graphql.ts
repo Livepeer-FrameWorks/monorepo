@@ -2913,6 +2913,10 @@ export type MediaCapacityConsentChangeDefaultFieldsFragment = { clusterId: strin
 
 export type MediaCapacityConsentDefaultFieldsFragment = { clusterId: string, revision: string, allowIngest: boolean, allowServe: boolean, allowExternalSource: boolean, canManage: boolean, rollout: { status: MediaPlacementRolloutStatus, requiredRecipients: number, appliedRecipients: number, existingSessionsRetained: boolean, updatedAt: string | null, pendingRecipients: Array<{ id: string, name: string, status: MediaPlacementRolloutStatus, reason: string | null, authorityExpiresAt: string | null }> } };
 
+/** Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering. */
+export type MediaDownloadDefaultFieldsFragment = { url: string, expiresAt: string, sizeBytes: number, /** Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters). */
+filename: string };
+
 export type MediaPlacementChangeDefaultFieldsFragment = { idempotencyKey: string, revision: string, parentRevision: string, digest: string, createdAt: string, scope: { kind: MediaPlacementScopeKind, streamId: string | null }, rollout: { status: MediaPlacementRolloutStatus, requiredRecipients: number, appliedRecipients: number, existingSessionsRetained: boolean, updatedAt: string | null, pendingRecipients: Array<{ id: string, name: string, status: MediaPlacementRolloutStatus, reason: string | null, authorityExpiresAt: string | null }> } };
 
 export type MediaPlacementErrorInMediaCapacityConsentChangeResultDefaultFieldsFragment = { message: string, currentRevision: string | null, parentRevision: string | null, retryAfterSeconds: number | null, mediaPlacementErrorCode: MediaPlacementErrorCode, fields: Array<{ path: string, groupId: string | null, message: string }> };
@@ -5278,6 +5282,21 @@ expiresAt: string | null, /** When the token was last used. */
 usedAt: string | null, /** User who created the token. */
 createdBy: string | null, /** When the token was created. */
 createdAt: string } }
+    | { __typename: 'ValidationError', message: string, code: string | null, field: string | null, constraint: string | null }
+   };
+
+export type CreateMediaDownloadMutationVariables = Exact<{
+  id: string;
+}>;
+
+
+/** Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD, valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is the stored media, independent of playback access rules and not counted as viewing. Shares the original-download limit of 20 per minute, burst 5. */
+export type CreateMediaDownloadMutation = { /** Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD, valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is the stored media, independent of playback access rules and not counted as viewing. Shares the original-download limit of 20 per minute, burst 5. */
+createMediaDownload:
+    | { __typename: 'AuthError', message: string, code: string | null }
+    | { __typename: 'MediaDownload', url: string, expiresAt: string, sizeBytes: number, /** Readable name: title, recorded span in UTC when known, and the stored container's extension (.mkv for chapters). */
+filename: string }
+    | { __typename: 'NotFoundError', message: string, code: string | null, resourceType: string, resourceId: string }
     | { __typename: 'ValidationError', message: string, code: string | null, field: string | null, constraint: string | null }
    };
 
@@ -13697,6 +13716,15 @@ export const MediaCapacityConsentDefaultFieldsFragmentDoc = /*#__PURE__*/ new Ty
   }
 }
     `, {"fragmentName":"MediaCapacityConsentDefaultFields"}) as unknown as TypedDocumentString<MediaCapacityConsentDefaultFieldsFragment, unknown>;
+/** Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering. */
+export const MediaDownloadDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
+    fragment MediaDownloadDefaultFields on MediaDownload {
+  url
+  expiresAt
+  sizeBytes
+  filename
+}
+    `, {"fragmentName":"MediaDownloadDefaultFields"}) as unknown as TypedDocumentString<MediaDownloadDefaultFieldsFragment, unknown>;
 export const MediaPlacementChangeDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
     fragment MediaPlacementChangeDefaultFields on MediaPlacementChange {
   scope {
@@ -19426,6 +19454,39 @@ fragment AuthErrorDefaultFields on AuthError {
   message
   code
 }`) as unknown as TypedDocumentString<CreateEnrollmentTokenMutation, CreateEnrollmentTokenMutationVariables>;
+/** Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD, valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter's playback ID. The file is the stored media, independent of playback access rules and not counted as viewing. Shares the original-download limit of 20 per minute, burst 5. */
+export const CreateMediaDownloadDocument = /*#__PURE__*/ new TypedDocumentString(`
+    mutation CreateMediaDownload($id: ID!) {
+  createMediaDownload(id: $id) {
+    __typename
+    ...MediaDownloadDefaultFields
+    ...ValidationErrorDefaultFields
+    ...NotFoundErrorDefaultFields
+    ...AuthErrorDefaultFields
+  }
+}
+    fragment MediaDownloadDefaultFields on MediaDownload {
+  url
+  expiresAt
+  sizeBytes
+  filename
+}
+fragment NotFoundErrorDefaultFields on NotFoundError {
+  message
+  code
+  resourceType
+  resourceId
+}
+fragment ValidationErrorDefaultFields on ValidationError {
+  message
+  code
+  field
+  constraint
+}
+fragment AuthErrorDefaultFields on AuthError {
+  message
+  code
+}`) as unknown as TypedDocumentString<CreateMediaDownloadMutation, CreateMediaDownloadMutationVariables>;
 /** Create a Mollie first payment to establish a mandate. For iDEAL: User pays via bank → SEPA Direct Debit mandate is created. For card: User enters card → card mandate is created. Requires an active, non-Enterprise postpaid tier with tier_level >= 1. Existing native subscriptions use changeBillingTier. A same-tier advance collection switch preserves the paid term. After successful payment, call createMollieSubscription to start recurring billing. */
 export const CreateMollieFirstPaymentDocument = /*#__PURE__*/ new TypedDocumentString(`
     mutation CreateMollieFirstPayment($tierId: ID!, $method: String!, $redirectUrl: String!) {
