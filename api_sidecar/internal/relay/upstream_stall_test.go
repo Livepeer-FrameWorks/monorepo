@@ -561,7 +561,8 @@ func testFillOutlivesReaderThatGaveUp(t *testing.T, decision admission.CacheDeci
 		starts[start]++
 		nth := starts[start]
 		mu.Unlock()
-		if start == sent && nth == 1 {
+		// Every resume must outlast the first reader, including a fresh connection.
+		if start == sent {
 			select {
 			case <-r.Context().Done():
 				return
@@ -718,5 +719,45 @@ func TestMemoryFillsAreBounded(t *testing.T) {
 	}
 	if fill := s.claimMemoryFill(ctx, store, blockSpan{Idx: maxMemoryFills, From: 0, To: blockSize - 1}, size, src); fill != nil {
 		t.Fatalf("memory fill %d started with %d running, want none past the bound", maxMemoryFills, maxMemoryFills)
+	}
+}
+
+func TestColdRangeRecoversMissingHeaders(t *testing.T) {
+	for _, resume := range []bool{false, true} {
+		t.Run(fmt.Sprintf("resume=%t", resume), func(t *testing.T) {
+			withUpstreamBounds(t, testUpstreamBounds)
+			const size = 64 * 1024
+			const sent = 16 * 1024
+			body := patternBody(size)
+			up := newStallUpstream(t, body, func(n int, _ *http.Request) int {
+				if resume {
+					if n == 1 {
+						return sent
+					}
+					n--
+				}
+				if n == 1 {
+					return 0
+				}
+				return -1
+			})
+			s := relayFor(t, up, "headers", size, admission.CacheToDisk, size)
+			ts := mount(t, s)
+			defer ts.Close()
+			got, status, _, err := getWithin(t, ts.URL+"/internal/artifact/vod/headers.mkv", "bytes=0-65535", 2*time.Second)
+			requests := up.requests()
+			if err != nil || status != http.StatusPartialContent || !bytes.Equal(got, body) {
+				t.Fatalf("range after header stall: status=%d bytes=%d error=%v requests=%v", status, len(got), err, requests)
+			}
+			want := "bytes=0-65535"
+			n := 2
+			if resume {
+				want = "bytes=16384-65535"
+				n++
+			}
+			if len(requests) != n || requests[n-2] != want || requests[n-1] != want {
+				t.Fatalf("retried the wrong range: %v", requests)
+			}
+		})
 	}
 }

@@ -99,8 +99,35 @@ type stallBoundTransport struct {
 }
 
 func (t *stallBoundTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// A stalled S3 range can already have spent half of Mist's read budget
+	// waiting for the body. Give a headerless GET one fresh connection
+	// before that budget runs out. Keep the normal bound on the last try
+	// so a slow store can still populate the shared fill after a reader leaves.
+	if req.Method == http.MethodGet && req.Body == nil && req.Header.Get("Range") != "" && t.readStall > 0 {
+		resp, err := t.roundTrip(req, t.readStall/2)
+		if !errors.Is(err, errRangeHeadersStalled) || req.Context().Err() != nil {
+			return resp, err
+		}
+	}
+	return t.roundTrip(req, 0)
+}
+
+var errRangeHeadersStalled = errors.New("S3 range response headers stalled")
+
+func (t *stallBoundTransport) roundTrip(req *http.Request, headerBudget time.Duration) (*http.Response, error) {
 	ctx, cancel := context.WithCancelCause(req.Context())
+	var timer *time.Timer
+	if headerBudget > 0 {
+		timer = time.AfterFunc(headerBudget, func() { cancel(errRangeHeadersStalled) })
+	}
 	resp, err := t.base.RoundTrip(req.WithContext(ctx))
+	if timer != nil && !timer.Stop() {
+		cancel(errRangeHeadersStalled)
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		return nil, context.Cause(ctx)
+	}
 	if err != nil {
 		cancel(nil)
 		return nil, err
