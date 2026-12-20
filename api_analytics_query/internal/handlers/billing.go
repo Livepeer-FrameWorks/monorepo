@@ -201,6 +201,54 @@ type activeViewerReservation struct {
 	UnresolvedAgeSeconds float64
 }
 
+type reservationSnapshot struct {
+	current                 map[string]activeViewerReservation
+	blockedTenants          map[string]bool
+	oldestUnresolvedSeconds float64
+	freshMissing            bool
+}
+
+func (bs *BillingSummarizer) readReservationSnapshot(ctx context.Context, query periscopequerydb.Statement) (*reservationSnapshot, error) {
+	rows, err := query.Query(ctx, bs.clickhouse)
+	if err != nil {
+		return nil, fmt.Errorf("query active viewer reservations: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	current := map[string]activeViewerReservation{}
+	blockedTenants := map[string]bool{}
+	var oldestUnresolvedSeconds float64
+	var freshMissing bool
+	for rows.Next() {
+		var reservation activeViewerReservation
+		if scanErr := rows.Scan(&reservation.TenantID, &reservation.ClusterID, &reservation.DeliveredMinute, &reservation.EgressGB, &reservation.UnresolvedAgeSeconds); scanErr != nil {
+			return nil, fmt.Errorf("scan active viewer reservation: %w", scanErr)
+		}
+		if strings.TrimSpace(reservation.ClusterID) == "" {
+			blockedTenants[reservation.TenantID] = true
+			age := sanitizeFloat(reservation.UnresolvedAgeSeconds)
+			oldestUnresolvedSeconds = max(oldestUnresolvedSeconds, age)
+			freshMissing = freshMissing || age < 5
+			continue
+		}
+		reservation.DeliveredMinute = sanitizeFloat(reservation.DeliveredMinute)
+		reservation.EgressGB = sanitizeFloat(reservation.EgressGB)
+		current[reservation.TenantID+"\x00"+reservation.ClusterID] = reservation
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return nil, fmt.Errorf("iterate active viewer reservations: %w", rowsErr)
+	}
+	if closeErr := rows.Close(); closeErr != nil {
+		return nil, fmt.Errorf("close active viewer reservation snapshot: %w", closeErr)
+	}
+	return &reservationSnapshot{
+		current:                 current,
+		blockedTenants:          blockedTenants,
+		oldestUnresolvedSeconds: oldestUnresolvedSeconds,
+		freshMissing:            freshMissing,
+	}, nil
+}
+
 // PublishUsageReservations emits replaceable, absolute holds for open viewer
 // sessions. USER_END remains the final rated fact; these values only make
 // prepaid admission responsive while a long connection is still in flight.
@@ -215,42 +263,39 @@ func (bs *BillingSummarizer) PublishUsageReservations(ctx context.Context) error
 			query = periscopequerydb.ActiveViewerReservationsDurable
 		}
 	}
-	rows, err := query.Query(ctx, bs.clickhouse)
+	snapshot, err := bs.readReservationSnapshot(ctx, query)
 	if err != nil {
-		return fmt.Errorf("query active viewer reservations: %w", err)
+		return err
 	}
-	defer func() { _ = rows.Close() }()
-
-	current := map[string]activeViewerReservation{}
-	blockedTenants := map[string]bool{}
-	var oldestUnresolvedSeconds float64
-	for rows.Next() {
-		var reservation activeViewerReservation
-		if scanErr := rows.Scan(&reservation.TenantID, &reservation.ClusterID, &reservation.DeliveredMinute, &reservation.EgressGB, &reservation.UnresolvedAgeSeconds); scanErr != nil {
-			return fmt.Errorf("scan active viewer reservation: %w", scanErr)
+	// The current-session and serving-attribution views can become visible
+	// at different times. Recheck a fresh miss once before publishing any
+	// holds. Never combine amounts or cluster evidence across snapshots.
+	if snapshot.freshMissing {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
 		}
-		if strings.TrimSpace(reservation.ClusterID) == "" {
-			blockedTenants[reservation.TenantID] = true
-			oldestUnresolvedSeconds = max(oldestUnresolvedSeconds, sanitizeFloat(reservation.UnresolvedAgeSeconds))
-			continue
+		recheckCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		next, readErr := bs.readReservationSnapshot(recheckCtx, query)
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		reservation.DeliveredMinute = sanitizeFloat(reservation.DeliveredMinute)
-		reservation.EgressGB = sanitizeFloat(reservation.EgressGB)
-		current[reservation.TenantID+"\x00"+reservation.ClusterID] = reservation
+		if readErr == nil {
+			snapshot = next
+		} else {
+			bs.logger.WithError(readErr).Warn("Serving attribution recheck failed, retaining the initial reservation snapshot")
+		}
 	}
-	if rowsErr := rows.Err(); rowsErr != nil {
-		return fmt.Errorf("iterate active viewer reservations: %w", rowsErr)
-	}
-	if closeErr := rows.Close(); closeErr != nil {
-		return fmt.Errorf("close active viewer reservation snapshot: %w", closeErr)
-	}
+	current, blockedTenants := snapshot.current, snapshot.blockedTenants
 
 	if bs.metrics != nil {
 		if bs.metrics.UnresolvedServingTenants != nil {
 			bs.metrics.UnresolvedServingTenants.WithLabelValues().Set(float64(len(blockedTenants)))
 		}
 		if bs.metrics.UnresolvedServingOldestAge != nil {
-			bs.metrics.UnresolvedServingOldestAge.WithLabelValues().Set(oldestUnresolvedSeconds)
+			bs.metrics.UnresolvedServingOldestAge.WithLabelValues().Set(snapshot.oldestUnresolvedSeconds)
 		}
 	}
 

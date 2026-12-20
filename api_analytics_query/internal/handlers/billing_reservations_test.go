@@ -100,3 +100,65 @@ func TestReservationQueryFailureDoesNotReleasePreviousHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReservationRechecksFreshMissingAttributionBeforePublishing(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		resolved, unavailable bool
+	}{
+		{name: "caught up", resolved: true},
+		{name: "still missing"},
+		{name: "recheck failed", unavailable: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resolved := tc.resolved
+			ch, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ch.Close()
+			pg, pgMock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer pg.Close()
+			producer := &reservationTestProducer{}
+			bs := &BillingSummarizer{postgresQueries: meteringdb.New(pg), clickhouse: ch, usageProducer: producer, logger: logging.NewLogger(), sourceID: "reservation-test"}
+			snapshot := func(cluster string) *sqlmock.Rows {
+				return sqlmock.NewRows([]string{"tenant", "cluster", "minutes", "egress", "unresolved_age"}).AddRow("fresh", cluster, 1.0, 0.0, 1.0).AddRow("healthy", "cell-b", 1.0, 0.0, 0.0)
+			}
+			mock.ExpectQuery("WITH viewer_current").WillReturnRows(snapshot("")).RowsWillBeClosed()
+			cluster := ""
+			if resolved {
+				cluster = "cell-a"
+			}
+			if tc.unavailable {
+				mock.ExpectQuery("WITH viewer_current").WillReturnError(errors.New("recheck failed"))
+			} else {
+				mock.ExpectQuery("WITH viewer_current").WillReturnRows(snapshot(cluster)).RowsWillBeClosed()
+			}
+			pgMock.ExpectQuery("ListReservationKeys").WithArgs("reservation-test").WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "cluster_id"}).AddRow("fresh", "cell-a"))
+			if resolved {
+				pgMock.ExpectExec("UpsertReservationKey").WithArgs("reservation-test", "fresh", "cell-a", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+			}
+			pgMock.ExpectExec("UpsertReservationKey").WithArgs("reservation-test", "healthy", "cell-b", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
+			err = bs.PublishUsageReservations(context.Background())
+			if (err == nil) != resolved {
+				t.Fatalf("resolved=%t, err=%v", resolved, err)
+			}
+			if err = mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+			if err = pgMock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+			want := 1
+			if resolved {
+				want = 2
+			}
+			if len(producer.reports) != want || producer.reports[want-1].TenantID != "healthy" {
+				t.Fatalf("unexpected reports: %+v", producer.reports)
+			}
+		})
+	}
+}
