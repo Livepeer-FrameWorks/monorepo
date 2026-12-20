@@ -5219,27 +5219,17 @@ func uploadThumbnailFile(logger logging.Logger, thumbnailKey string, upload *ipc
 
 	ctx, cancel := context.WithTimeout(storage.WithUploadKind(context.Background(), storage.UploadKindThumbnail), thumbnailUploadFileDeadline)
 	defer cancel()
-	waitStarted := time.Now()
-	select {
-	case thumbnailUploadSlots <- struct{}{}:
-	case <-ctx.Done():
-		log.WithField("waited_ms", time.Since(waitStarted).Milliseconds()).
-			Warn("Thumbnail upload not started: no upload slot freed before the file deadline")
-		return false
-	}
-	defer func() { <-thumbnailUploadSlots }()
-
 	started := time.Now()
 	attemptTimeout := thumbnailAttemptTimeout(len(data))
 	if err := sharedThumbnailPresignedClient(logger).UploadBytesWithPolicy(ctx, upload.GetPresignedUrl(), data, storage.UploadAttemptPolicy{
 		MaxAttempts:    thumbnailUploadMaxAttempts,
 		AttemptTimeout: attemptTimeout,
+		Slots:          thumbnailUploadSlots,
 	}, nil); err != nil {
 		log.WithFields(logging.Fields{
 			"artifact_kind":      string(storage.UploadKindThumbnail),
 			"size":               len(data),
 			"attempt_timeout_ms": attemptTimeout.Milliseconds(),
-			"queued_ms":          started.Sub(waitStarted).Milliseconds(),
 			"elapsed_ms":         time.Since(started).Milliseconds(),
 			"error":              err,
 		}).Warn("Failed to upload thumbnail to S3")

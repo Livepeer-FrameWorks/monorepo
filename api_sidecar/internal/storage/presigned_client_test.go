@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -182,4 +183,51 @@ func TestUploadBytesWithPolicyAbandonsStalledAttempt(t *testing.T) {
 	if got := attempts.Load(); got != 1 {
 		t.Fatalf("attempts after caller cancellation = %d, want 1", got)
 	}
+}
+
+type delayedThumbnailStore struct {
+	busyUntil time.Time
+	calls     int
+}
+
+func (s *delayedThumbnailStore) RoundTrip(req *http.Request) (*http.Response, error) {
+	defer req.Body.Close()
+	s.calls++
+	if time.Now().Before(s.busyUntil) {
+		<-req.Context().Done()
+		return nil, req.Context().Err()
+	}
+	return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+}
+
+func TestThumbnailRetriesOutlastBusyKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// A store may serialize subsequent writes behind the first PUT
+		// even after its caller has stopped waiting for the response.
+		store := &delayedThumbnailStore{busyUntil: time.Now().Add(25 * time.Second)}
+		client := NewPresignedClient(logging.NewLogger())
+		client.httpClient.Transport = store
+		ctx, cancel := context.WithTimeout(WithUploadKind(context.Background(), UploadKindThumbnail), 3*time.Minute)
+		defer cancel()
+		err := client.UploadBytesWithPolicy(ctx, "https://store.invalid/poster", []byte("poster"), UploadAttemptPolicy{MaxAttempts: 4, AttemptTimeout: 5 * time.Second}, nil)
+		if err != nil || store.calls > 4 {
+			t.Fatalf("busy key exhausted %d PUTs: %v", store.calls, err)
+		}
+	})
+}
+
+func TestThumbnailSlotWaitUsesCallerDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &delayedThumbnailStore{}
+		client := NewPresignedClient(logging.NewLogger())
+		client.httpClient.Transport = store
+		slots := make(chan struct{}, 1)
+		slots <- struct{}{}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		err := client.UploadBytesWithPolicy(ctx, "https://store.invalid/poster", []byte("poster"), UploadAttemptPolicy{Slots: slots, AttemptTimeout: 100 * time.Millisecond}, nil)
+		if !errors.Is(err, context.DeadlineExceeded) || store.calls != 0 || len(slots) != 1 {
+			t.Fatalf("queue wait touched another upload: err=%v, calls=%d, slots=%d", err, store.calls, len(slots))
+		}
+	})
 }

@@ -78,3 +78,51 @@ func TestHandleThumbnailUploadResponseSurvivesStalledObjectStorePUTs(t *testing.
 		t.Fatalf("ThumbnailUploaded = %+v, want all three staged keys for attempt a1", sent)
 	}
 }
+
+func TestThumbnailRetryYieldsSlotToFreshUpload(t *testing.T) {
+	// Leave just one slot. A healthy key must be able to use it while
+	// the failed key backs off, even when the latter eventually succeeds.
+	for i := 1; i < cap(thumbnailUploadSlots); i++ {
+		thumbnailUploadSlots <- struct{}{}
+		defer func() { <-thumbnailUploadSlots }()
+	}
+	var mu sync.Mutex
+	var order []string
+	started := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		mu.Lock()
+		defer mu.Unlock()
+		order = append(order, r.URL.Path)
+		if len(order) == 1 {
+			close(started)
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "poster.jpg")
+	if err := os.WriteFile(path, []byte("poster"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put := func(key string) bool {
+		return uploadThumbnailFile(logging.NewLogger(), key, &ipcpb.ThumbnailUploadResponse_PresignedUpload{
+			FileName: "poster.jpg", LocalPath: path, PresignedUrl: server.URL + "/" + key, S3Key: key,
+		})
+	}
+	done := make(chan bool, 1)
+	go func() { done <- put("retry") }()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("first PUT never started")
+	}
+	fresh := put("fresh")
+	retried := <-done
+	mu.Lock()
+	defer mu.Unlock()
+	if !fresh || !retried || len(order) != 3 || order[1] != "/fresh" {
+		t.Fatalf("fresh upload waited behind retry: %v", order)
+	}
+}

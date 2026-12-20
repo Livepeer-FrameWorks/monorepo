@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"os"
@@ -39,6 +40,9 @@ type UploadAttemptPolicy struct {
 	// AttemptTimeout bounds one PUT from connect to response headers and body. An attempt the object store does not
 	// answer in time is abandoned and retried; zero leaves attempts bounded only by the caller's context.
 	AttemptTimeout time.Duration
+	// Slots, when set, limits concurrent PUTs. Queue time counts only
+	// against the caller's deadline. A sleeping retry holds no slot.
+	Slots chan struct{}
 }
 
 // errAttemptTimedOut marks a PUT abandoned at its UploadAttemptPolicy.AttemptTimeout.
@@ -177,13 +181,27 @@ func (c *PresignedClient) uploadReplayable(ctx context.Context, presignedURL str
 	var lastErr error
 	attempts := 0
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		queued := time.Now()
+		if policy.Slots != nil {
+			select {
+			case policy.Slots <- struct{}{}:
+			case <-ctx.Done():
+				return fmt.Errorf("waiting for upload slot: %w", ctx.Err())
+			}
+		}
 		attempts = attempt
+		started := time.Now()
 		body, err := openBody()
 		if err != nil {
+			if policy.Slots != nil {
+				<-policy.Slots
+			}
 			return err
 		}
-		started := time.Now()
 		err = c.uploadAttempt(ctx, presignedURL, body, size, policy.AttemptTimeout, onProgress)
+		if policy.Slots != nil {
+			<-policy.Slots
+		}
 		closeErr := body.Close()
 		if err == nil && closeErr != nil {
 			err = closeErr
@@ -200,6 +218,7 @@ func (c *PresignedClient) uploadReplayable(ctx context.Context, presignedURL str
 			"max_attempts":  maxAttempts,
 			"outcome":       outcome,
 			"size":          size,
+			"queued_ms":     started.Sub(queued).Milliseconds(),
 			"elapsed_ms":    time.Since(started).Milliseconds(),
 			"error":         err,
 		}
@@ -208,7 +227,14 @@ func (c *PresignedClient) uploadReplayable(ctx context.Context, presignedURL str
 			break
 		}
 		c.logger.WithFields(fields).Warn("Presigned upload attempt failed; retrying")
-		if waitErr := waitPresignedRetry(ctx, attempt); waitErr != nil {
+		delay := time.Duration(attempt) * 200 * time.Millisecond
+		if errors.Is(err, errAttemptTimedOut) {
+			// A store may serialize same-key writes behind a timed-out PUT
+			// that is still running. Spread retries over the file budget.
+			window := min(time.Duration(attempt)*policy.AttemptTimeout, 20*time.Second)
+			delay = max(delay, window/2+rand.N(max(window/2, time.Nanosecond)))
+		}
+		if waitErr := waitPresignedRetry(ctx, delay); waitErr != nil {
 			return waitErr
 		}
 	}
@@ -242,8 +268,8 @@ func shouldRetryPresignedUpload(err error) bool {
 	return true
 }
 
-func waitPresignedRetry(ctx context.Context, attempt int) error {
-	timer := time.NewTimer(time.Duration(attempt) * 200 * time.Millisecond)
+func waitPresignedRetry(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
