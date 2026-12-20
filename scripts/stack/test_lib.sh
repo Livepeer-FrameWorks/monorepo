@@ -1394,6 +1394,27 @@ registration_waits_out_rate_limit() (
 )
 expect 'a rate-limited registration waits its Retry-After and is admitted once' registration_waits_out_rate_limit
 
+gql_transport_failure() (
+  local got rc http_status
+  BRIDGE_URL=https://bridge.test STACK_API_TOKEN=fixture
+  curl() {
+    echo called >>"$work/gql-calls"
+    printf 'private-partial-response\n%s' "$http_status"
+    return 28
+  }
+  sleep() { :; }
+  for http_status in 000 200 429; do
+    : >"$work/gql-calls"
+    rc=0
+    got=$(gql 'mutation{completeVodUpload(input:{}){__typename}}' '{}' 2>"$work/gql-error") || rc=$?
+    [ "$rc" = 28 ] && [ -z "$got" ] || { echo "    HTTP $http_status returned exit $rc or a partial response"; return 1; }
+    grep -q "curl exit 28.*HTTP $http_status" "$work/gql-error" || return 1
+    ! grep -q 'private-partial-response' "$work/gql-error" || return 1
+    [ "$(cat "$work/gql-calls")" = called ] || return 1
+  done
+)
+expect 'gql reports the transport failure and discards a partial mutation response without replaying it' gql_transport_failure
+
 # gql_fixture <query> <answer...>: Bridge answers each POST /graphql with the
 # next "<status>[:<Retry-After>][:<retry_after in the body>]"; prints what gql
 # returned, the request count and the waits it slept.

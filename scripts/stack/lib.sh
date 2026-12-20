@@ -425,12 +425,21 @@ netfault_stop() { # netfault_stop <service>: removes the rules, their chains and
 # STACK_GQL_RATE_WAIT seconds in all (default 120). Scenarios of one tenant
 # running side by side share its limit.
 gql() {
-  local data headers out code wait waited=0 attempt
+  local data headers out code wait waited=0 attempt rc
   data=$(jq -cn --arg q "$1" --argjson v "${2:-{\}}" '{query:$q, variables:$v}')
   headers=$(mktemp "${TMPDIR:-/tmp}/fw-gql.XXXXXX")
   for attempt in 1 2 3 4 5 6 7 8; do
     out=$(curl -s -m 30 -D "$headers" -w '\n%{http_code}' "$BRIDGE_URL/graphql" -H "Authorization: Bearer ${3:-$STACK_API_TOKEN}" \
-      -H 'Content-Type: application/json' --data "$data")
+      -H 'Content-Type: application/json' --data "$data") || {
+      rc=$?
+      # A partial response can contain signed URLs. The mutation may have
+      # committed, so neither expose the body nor replay the request.
+      code=${out##*$'\n'}
+      case "$code" in [0-9][0-9][0-9]) ;; *) code=unknown ;; esac
+      printf 'gql: curl exit %d (HTTP %s, attempt %d)\n' "$rc" "$code" "$attempt" >&2
+      rm -f "$headers"
+      return "$rc"
+    }
     code=${out##*$'\n'}
     out=${out%$'\n'*}
     [ "$code" = 429 ] && [ "$attempt" -lt 8 ] || break
