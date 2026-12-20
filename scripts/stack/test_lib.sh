@@ -1406,7 +1406,7 @@ gql_transport_failure() (
   for http_status in 000 200 429; do
     : >"$work/gql-calls"
     rc=0
-    got=$(gql 'mutation{completeVodUpload(input:{}){__typename}}' '{}' 2>"$work/gql-error") || rc=$?
+    got=$(gql 'mutation{completeVodUpload(input:{uploadId:"fixture",parts:[{partNumber:1,etag:"part-1"}]}){__typename}}' '{}' 2>"$work/gql-error") || rc=$?
     [ "$rc" = 28 ] && [ -z "$got" ] || { echo "    HTTP $http_status returned exit $rc or a partial response"; return 1; }
     grep -q "curl exit 28.*HTTP $http_status" "$work/gql-error" || return 1
     ! grep -q 'private-partial-response' "$work/gql-error" || return 1
