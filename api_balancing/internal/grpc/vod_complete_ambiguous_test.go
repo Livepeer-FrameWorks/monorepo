@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/storage"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -42,14 +43,57 @@ func TestCompleteVodUploadPolicyChangeKeepsTheFirstContract(t *testing.T) {
 
 func testCompleteVodUploadConverges(t *testing.T, savedPolicy, retryPolicy string) {
 	t.Helper()
+	checkCompletionConverges(t, savedPolicy, retryPolicy, false, true)
+}
+
+type stalledCompletion struct {
+	*completeVodS3Stub
+	calls    int
+	retryErr error
+}
+
+func (s *stalledCompletion) CompleteMultipartUpload(ctx context.Context, key, uploadID string, parts []storage.CompletedPart) error {
+	s.calls++
+	if key != "vod/t1/hash-1/video.mp4" || uploadID != "up-1" || len(parts) != 1 || parts[0].ETag != "et-1" || parts[0].PartNumber != 1 {
+		return errors.New("wrong completion contract")
+	}
+	if s.calls == 1 {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return s.retryErr
+}
+
+func (s *stalledCompletion) Exists(ctx context.Context, key string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	return s.completeVodS3Stub.Exists(ctx, key)
+}
+
+func TestCompleteVodUploadReservesTimeToReconcile(t *testing.T) {
+	t.Run("stored", func(t *testing.T) { checkCompletionConverges(t, "", "", true, true) })
+	t.Run("not yet stored", func(t *testing.T) { checkCompletionConverges(t, "", "", true, false) })
+}
+
+func checkCompletionConverges(t *testing.T, savedPolicy, retryPolicy string, stall, present bool) {
+	t.Helper()
 	s3 := &completeVodS3Stub{
 		completeErr:  errors.New("operation error S3: CompleteMultipartUpload, read tcp 10.0.0.1: connection reset by peer"),
-		existsResult: true,
+		existsResult: present,
 		s3URL:        "s3://bucket/vod/t1/hash-1/video.mp4",
 		objectSize:   2048,
 	}
 	srv, mock, cleanup := newCompleteVodServer(t, s3)
 	defer cleanup()
+	ctx := context.Background()
+	stalled := &stalledCompletion{completeVodS3Stub: s3}
+	if stall {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 1200*time.Millisecond)
+		defer cancel()
+		srv.s3Client = stalled
+	}
 
 	// Prior attempt already claimed 'completing' AND persisted spec+descriptor atomically; this retry
 	// finds it 'completing', so neither the claim nor the persist runs again.
@@ -99,7 +143,7 @@ func testCompleteVodUploadConverges(t *testing.T, savedPolicy, retryPolicy strin
 			"up-1", "vod/t1/hash-1/video.mp4", nil,
 		))
 
-	resp, err := srv.CompleteVodUpload(context.Background(), &sharedpb.CompleteVodUploadRequest{
+	resp, err := srv.CompleteVodUpload(ctx, &sharedpb.CompleteVodUploadRequest{
 		TenantId:      mockTenantUUID,
 		UploadId:      "up-1",
 		Parts:         []*sharedpb.VodCompletedPart{{PartNumber: 1, Etag: "et-1"}},
@@ -111,11 +155,54 @@ func testCompleteVodUploadConverges(t *testing.T, savedPolicy, retryPolicy strin
 	if resp.GetAsset().GetStatus() != sharedpb.VodStatus_VOD_STATUS_PROCESSING {
 		t.Fatalf("expected PROCESSING after convergence, got %v", resp.GetAsset().GetStatus())
 	}
+	if stall && ((present && stalled.calls != 1) || (!present && stalled.calls != 2)) {
+		t.Fatalf("unexpected completion calls: %d", stalled.calls)
+	}
 	if s3.existsCalls != 1 {
 		t.Fatalf("expected exactly one Exists probe, got %d", s3.existsCalls)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet SQL expectations: %v", err)
+	}
+}
+
+func TestCompleteVodUploadMissingUploadNeverLoops(t *testing.T) {
+	for _, stall := range []bool{false, true} {
+		t.Run(map[bool]string{true: "after timeout", false: "initial"}[stall], func(t *testing.T) {
+			s3 := &completeVodS3Stub{completeErr: &types.NoSuchUpload{}, objectMissing: true}
+			srv, mock, cleanup := newCompleteVodServer(t, s3)
+			defer cleanup()
+			if stall {
+				srv.s3Client = &stalledCompletion{completeVodS3Stub: s3, retryErr: s3.completeErr}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 600*time.Millisecond)
+			defer cancel()
+			mock.ExpectQuery(`SELECT v\.artifact_hash, v\.s3_key, a\.size_bytes, a\.user_id, a\.status`).
+				WithArgs("up-1", mockTenantUUID).
+				WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "s3_key", "size_bytes", "user_id", "status"}).
+					AddRow("hash-1", "vod/t1/hash-1/video.mp4", int64(2048), "user-1", "completing"))
+			// An already-'completing' retry loads the persisted contract before completing.
+			expectVodCompletionContractLoad(mock, "hash-1", `{"s3_key":"vod/t1/hash-1/video.mp4","upload_id":"up-1","parts":[{"part_number":1,"etag":"et-1"}]}`)
+			// No UPDATE to 'failed' and no processing transition: the row stays 'completing'. sqlmock has no
+			// further expectations, so any stray write would fail the test.
+
+			_, err := srv.CompleteVodUpload(ctx, &sharedpb.CompleteVodUploadRequest{
+				TenantId: mockTenantUUID,
+				UploadId: "up-1",
+				Parts:    []*sharedpb.VodCompletedPart{{PartNumber: 1, Etag: "et-1"}},
+			})
+
+			want := 1
+			if stall {
+				want = 2
+			}
+			if err == nil || ctx.Err() != nil || s3.existsCalls != want {
+				t.Fatalf("missing object: err=%v, probes=%d, want %d", err, s3.existsCalls, want)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

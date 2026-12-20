@@ -4299,14 +4299,37 @@ func (s *FoghornGRPCServer) CompleteVodUpload(ctx context.Context, req *sharedpb
 	// For BOTH we probe Exists before deciding, so we never record 'failed' for an object that landed:
 	//   * object present               -> converge to 'processing' (idempotent, no re-completion)
 	//   * object absent + definite fail -> mark 'failed'
-	//   * object absent + ambiguous, or the Exists probe itself errors -> leave the row 'completing'
-	//     for later reconciliation (client retry OR the CompletingVodRecoveryJob), never 'failed'.
-	completeErr := s.s3Client.CompleteMultipartUpload(ctx, s3Key, contract.UploadID, storageParts)
-	if completeErr != nil {
+	//   * object absent + local attempt timeout -> retry the persisted contract once
+	//   * unresolved completion -> leave 'completing' for recovery, never 'failed'.
+	// Reserve part of the RPC for HEAD and the guarded database transition.
+	budget := 30 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline))
+	}
+	for attempt := 1; ; attempt++ {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, status.FromContextError(ctxErr).Err()
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, budget/3)
+		completeErr := s.s3Client.CompleteMultipartUpload(attemptCtx, s3Key, contract.UploadID, storageParts)
+		timedOut := errors.Is(attemptCtx.Err(), context.DeadlineExceeded)
+		cancel()
+		if completeErr == nil {
+			break
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, status.FromContextError(ctxErr).Err()
+		}
 		completionClass := classifyS3CompletionError(completeErr)
-		genuineFailure := completionClass == s3CompletionDefiniteFailure
-		if completionClass == s3CompletionMaybeCompleted || completionClass == s3CompletionAmbiguous {
-			exists, existsErr := s.s3Client.Exists(ctx, s3Key)
+		// Once a completion timed out even a subsequent NoSuchUpload may
+		// mean the first write won but the object is not yet visible.
+		if timedOut || attempt > 1 {
+			completionClass = s3CompletionAmbiguous
+		}
+		if completionClass != s3CompletionDefiniteFailure {
+			probeCtx, cancelProbe := context.WithTimeout(ctx, budget/10)
+			exists, existsErr := s.s3Client.Exists(probeCtx, s3Key)
+			cancelProbe()
 			if existsErr != nil {
 				// Can't determine whether the object landed; leave the row 'completing' for a later
 				// retry rather than recording a false failure OR a false success.
@@ -4321,69 +4344,74 @@ func (s *FoghornGRPCServer) CompleteVodUpload(ctx context.Context, req *sharedpb
 			if exists {
 				// The final object is present (a prior attempt completed it, or an ambiguous transport
 				// error masked a server-side success). Do NOT re-complete — converge idempotently.
-				genuineFailure = false
 				s.logger.WithFields(logging.Fields{
 					"artifact_hash":    artifactHash,
 					"upload_id":        req.UploadId,
 					"s3_key":           s3Key,
 					"completion_class": completionClass,
 				}).Info("VOD object present despite completion error; converging to processing")
-			} else if completionClass == s3CompletionAmbiguous {
-				// Object absent AND the error was ambiguous: S3 may still be finalizing, or the write
-				// never landed. Do NOT mark 'failed' — leave 'completing' for the recovery scan to
-				// converge (if the object appears) or fail after a grace period.
-				s.logger.WithError(completeErr).WithFields(logging.Fields{
-					"artifact_hash": artifactHash,
-					"upload_id":     req.UploadId,
-					"s3_key":        s3Key,
-				}).Error("Ambiguous VOD completion error and object absent; leaving 'completing' for reconciliation")
-				return nil, status.Errorf(codes.Internal, "ambiguous upload completion; left for reconciliation: %v", completeErr)
+				break
 			}
-			// Otherwise: NoSuchUpload + object absent -> the multipart was aborted and nothing landed;
-			// genuineFailure stays true and we mark 'failed' below.
+			if completionClass == s3CompletionMaybeCompleted {
+				// A missing multipart ID cannot be replayed. The size check
+				// below keeps an absent object pending for reconciliation.
+				break
+			}
+			if timedOut && attempt == 1 {
+				s.logger.WithError(completeErr).WithField("artifact_hash", artifactHash).
+					Warn("VOD completion timed out and object is absent; retrying the persisted multipart contract")
+				continue
+			}
+			// Object absent AND the error was ambiguous: S3 may still be finalizing, or the write
+			// never landed. Do NOT mark 'failed' — leave 'completing' for the recovery scan to
+			// converge (if the object appears) or fail after a grace period.
+			s.logger.WithError(completeErr).WithFields(logging.Fields{
+				"artifact_hash": artifactHash,
+				"upload_id":     req.UploadId,
+				"s3_key":        s3Key,
+			}).Error("Ambiguous VOD completion error and object absent; leaving 'completing' for reconciliation")
+			return nil, status.Errorf(codes.Internal, "ambiguous upload completion; left for reconciliation: %v", completeErr)
 		}
-		if genuineFailure {
-			s.logger.WithError(completeErr).Error("Failed to complete S3 multipart upload")
-			// Commit the FAILED status and its lifecycle event in ONE transaction (durable outbox), so
-			// the failure history can't be lost by a nil client, a crash, or a fire-and-forget enqueue.
-			errMsg := fmt.Sprintf("S3 upload failed: %v", completeErr)
-			vodData := &ipcpb.VodLifecycleData{
-				Status:      ipcpb.VodLifecycleData_STATUS_FAILED,
-				VodHash:     artifactHash,
-				UploadId:    &req.UploadId,
-				Error:       &errMsg,
-				TenantId:    &req.TenantId,
-				CompletedAt: proto.Int64(time.Now().Unix()),
-			}
-			if userID.Valid && userID.String != "" {
-				vodData.UserId = &userID.String
-			}
-			if sizeBytes.Valid && sizeBytes.Int64 > 0 {
-				vodData.SizeBytes = proto.Uint64(uint64(sizeBytes.Int64))
-			}
-			if txErr := s.withArtifactLifecycleTx(ctx, func(tx *sql.Tx) error {
-				// Tenant-scoped + guarded: only a still-in-flight upload (uploading/completing)
-				// transitions to failed. A concurrent abort/delete (status='deleted'), a completion
-				// that already won (ready), or an already-advanced 'processing' row must NOT be flipped
-				// back to failed, and no FAILED event is emitted if no row moved.
-				affected, execErr := foghorndb.New(tx).FailVodCompletion(ctx, foghorndb.FailVodCompletionParams{
-					ErrorMessage: sql.NullString{String: errMsg, Valid: true}, ArtifactHash: artifactHash, TenantID: req.TenantId,
-				})
-				if execErr != nil {
-					return execErr
-				}
-				if affected == 0 {
-					return nil // no valid transition — don't emit a false FAILED
-				}
-				return artifactoutbox.EnqueueVodTransitionTx(ctx, tx, vodData, &publicv1.UploadFailed{
-					Artifact: artifactoutbox.UploadArtifact(artifactHash),
-					Reason:   publicv1.MediaFailureReason_MEDIA_FAILURE_REASON_STORAGE_FAILED,
-				})
-			}); txErr != nil {
-				s.logger.WithError(txErr).WithField("artifact_hash", artifactHash).Error("Failed to commit VOD upload failure state+event")
-			}
-			return nil, status.Errorf(codes.Internal, "failed to complete upload: %v", completeErr)
+		s.logger.WithError(completeErr).Error("Failed to complete S3 multipart upload")
+		// Commit the FAILED status and its lifecycle event in ONE transaction (durable outbox), so
+		// the failure history can't be lost by a nil client, a crash, or a fire-and-forget enqueue.
+		errMsg := fmt.Sprintf("S3 upload failed: %v", completeErr)
+		vodData := &ipcpb.VodLifecycleData{
+			Status:      ipcpb.VodLifecycleData_STATUS_FAILED,
+			VodHash:     artifactHash,
+			UploadId:    &req.UploadId,
+			Error:       &errMsg,
+			TenantId:    &req.TenantId,
+			CompletedAt: proto.Int64(time.Now().Unix()),
 		}
+		if userID.Valid && userID.String != "" {
+			vodData.UserId = &userID.String
+		}
+		if sizeBytes.Valid && sizeBytes.Int64 > 0 {
+			vodData.SizeBytes = proto.Uint64(uint64(sizeBytes.Int64))
+		}
+		if txErr := s.withArtifactLifecycleTx(ctx, func(tx *sql.Tx) error {
+			// Tenant-scoped + guarded: only a still-in-flight upload (uploading/completing)
+			// transitions to failed. A concurrent abort/delete (status='deleted'), a completion
+			// that already won (ready), or an already-advanced 'processing' row must NOT be flipped
+			// back to failed, and no FAILED event is emitted if no row moved.
+			affected, execErr := foghorndb.New(tx).FailVodCompletion(ctx, foghorndb.FailVodCompletionParams{
+				ErrorMessage: sql.NullString{String: errMsg, Valid: true}, ArtifactHash: artifactHash, TenantID: req.TenantId,
+			})
+			if execErr != nil {
+				return execErr
+			}
+			if affected == 0 {
+				return nil // no valid transition — don't emit a false FAILED
+			}
+			return artifactoutbox.EnqueueVodTransitionTx(ctx, tx, vodData, &publicv1.UploadFailed{
+				Artifact: artifactoutbox.UploadArtifact(artifactHash),
+				Reason:   publicv1.MediaFailureReason_MEDIA_FAILURE_REASON_STORAGE_FAILED,
+			})
+		}); txErr != nil {
+			s.logger.WithError(txErr).WithField("artifact_hash", artifactHash).Error("Failed to commit VOD upload failure state+event")
+		}
+		return nil, status.Errorf(codes.Internal, "failed to complete upload: %v", completeErr)
 	}
 
 	// The assembled object must be the size the upload declared. Part ETags only prove each part arrived
