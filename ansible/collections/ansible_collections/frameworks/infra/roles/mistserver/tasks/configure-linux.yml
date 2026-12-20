@@ -111,9 +111,9 @@
   notify: mistserver restart pending
 
 # The reloaded MistController inherits the old process's environment, not the
-# unit's, so a changed Environment=/EnvironmentFile= line (such as the
-# LD_LIBRARY_PATH that resolves the bundled ONNX libraries) can break a later
-# binary swap if it waits; it restarts MistServer instead. Other directives
+# unit's, so a changed Environment=/EnvironmentFile= line (such as the sandbox
+# policy of configured commands) would not reach a later binary swap if it
+# waited; it restarts MistServer instead. Other directives
 # (ExecStart and friends) only matter at the next start.
 - name: Report MistServer unit environment change
   ansible.builtin.debug:

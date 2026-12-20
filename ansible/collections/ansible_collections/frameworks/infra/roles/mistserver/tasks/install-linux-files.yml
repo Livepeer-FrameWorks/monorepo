@@ -154,15 +154,6 @@
   args:
     executable: /bin/bash
   register: mistserver_ldd_missing
-  environment:
-    LD_LIBRARY_PATH: >-
-      {{ [
-          mistserver_install_dir ~ '/opt/mist-onnx/lib',
-          mistserver_install_dir ~ '/lib',
-          mistserver_install_dir ~ '/lib/x86_64-linux-gnu',
-          mistserver_install_dir ~ '/lib/aarch64-linux-gnu',
-          '/opt/mist-onnx/lib'
-        ] | join(':') }}
   changed_when: false
   failed_when: false
   when: not ansible_check_mode

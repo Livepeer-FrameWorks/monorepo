@@ -65,8 +65,8 @@ func environmentChanged(re *regexp.Regexp, installed, rendered string) bool {
 // environ (mistserver src/controller/controller.cpp: execvp(myFile, argv)),
 // not the unit's. A unit change confined to ExecStart and other directives
 // waits for the next start; a changed Environment=/EnvironmentFile= line,
-// such as the LD_LIBRARY_PATH the bundled ONNX libraries resolve through,
-// restarts MistServer so a later binary swap does not run without it.
+// such as the sandbox policy of configured commands, restarts MistServer so a
+// later binary swap does not run without it.
 func TestMistserverUnitEnvironmentChangesRestart(t *testing.T) {
 	render := roleTaskByName(t, mistserverRoleDir+"tasks/configure-linux.yml", "Render systemd unit")
 	if !slices.Equal(notifyTopics(render), []string{"mistserver restart pending"}) {
@@ -77,16 +77,16 @@ func TestMistserverUnitEnvironmentChangesRestart(t *testing.T) {
 
 	unit := readRepoFile(t, mistserverRoleDir+"templates/mistserver.service.j2")
 	execStart := regexp.MustCompile(`(?m)^ExecStart=.*$`)
-	if !execStart.MatchString(unit) || !strings.Contains(unit, "\nEnvironment=LD_LIBRARY_PATH=") {
-		t.Fatal("mistserver.service.j2 no longer has the ExecStart and LD_LIBRARY_PATH lines this test edits")
+	if !execStart.MatchString(unit) || !strings.Contains(unit, "\nEnvironment=MIST_CONFIGURED_NET=") {
+		t.Fatal("mistserver.service.j2 no longer has the ExecStart and MIST_CONFIGURED_NET lines this test edits")
 	}
 	execOnly := execStart.ReplaceAllString(unit, "ExecStart=/opt/frameworks/mistserver/bin/MistController -c /etc/mistserver.conf -n")
 	if environmentChanged(re, unit, execOnly) {
 		t.Fatal("an ExecStart-only unit change classifies as an environment change; it must wait for the next start")
 	}
-	ldPath := strings.Replace(unit, "\nEnvironment=LD_LIBRARY_PATH=", "\nEnvironment=LD_LIBRARY_PATH=/opt/other/lib:", 1)
-	if !environmentChanged(re, unit, ldPath) {
-		t.Fatal("an LD_LIBRARY_PATH change does not classify as an environment change; it must restart")
+	sandbox := strings.Replace(unit, "\nEnvironment=MIST_CONFIGURED_NET=", "\nEnvironment=MIST_CONFIGURED_NET=host,", 1)
+	if !environmentChanged(re, unit, sandbox) {
+		t.Fatal("a sandbox policy change does not classify as an environment change; it must restart")
 	}
 	envFile := strings.Replace(unit, "\nEnvironmentFile=", "\nEnvironmentFile=/etc/other.env\n#", 1)
 	if !environmentChanged(re, unit, envFile) {
@@ -133,5 +133,25 @@ func TestMistserverEnvFileAndPlistEnvironmentChangesRestart(t *testing.T) {
 		if task := roleTaskByName(t, mistserverRoleDir+"tasks/configure-darwin.yml", name); !slices.Equal(notifyTopics(task), []string{"mistserver restart pending"}) {
 			t.Fatalf("%s notifies %v, want only the pending restart", name, notifyTopics(task))
 		}
+	}
+}
+
+// Mist's binaries find their bundled libraries through their DT_RPATH. A loader path into
+// the bundle in Mist's environment reaches every command Mist starts (ts-exec sources such
+// as the demo loop, exec pushes, triggers), and a system binary then loads the bundle's
+// libraries in place of its own: the system ffmpeg dies at load on the bundled libva.
+func TestMistserverEnvironmentHasNoLoaderPathIntoTheBundle(t *testing.T) {
+	loader := regexp.MustCompile(`(?m)^\s*(Environment=|export\s+)(LD_LIBRARY_PATH|DYLD_LIBRARY_PATH|DYLD_FALLBACK_LIBRARY_PATH)=`)
+	for _, path := range []string{
+		mistserverRoleDir + "templates/mistserver.service.j2",
+		"edge/rootfs/etc/s6-overlay/s6-rc.d/mistserver/run",
+	} {
+		if m := loader.FindString(readRepoFile(t, path)); m != "" {
+			t.Errorf("%s sets %q for MistController; the commands it starts inherit it", path, strings.TrimSpace(m))
+		}
+	}
+	preflight := roleTaskByName(t, mistserverRoleDir+"tasks/install-linux-files.yml", "Preflight MistServer native binary shared libraries")
+	if _, ok := preflight["environment"]; ok {
+		t.Error("the shared-library preflight sets an environment; it must resolve the binaries as MistController runs them, through their RPATH")
 	}
 }

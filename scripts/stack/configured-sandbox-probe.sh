@@ -18,6 +18,14 @@ done
 echo "helper=$([ -x "$helper" ] && echo yes || echo no)"
 echo "mist_no_new_privs=$(awk '/^NoNewPrivs:/ {print $2}' "/proc/$mist/status")"
 echo "source_no_new_privs=$(awk '/^NoNewPrivs:/ {print $2}' "/proc/${source:-none}/status" 2>/dev/null)"
+# A loader path into Mist's bundle would make a system binary the source runs load
+# the bundle's libraries in place of its own.
+bundle_loader=no
+if [ -n "$source" ] && /command/s6-setuidgid frameworks cat "/proc/$source/environ" 2>/dev/null | tr '\0' '\n' |
+  grep -E '^(LD_LIBRARY_PATH|DYLD_LIBRARY_PATH|DYLD_FALLBACK_LIBRARY_PATH)=' | grep -qE '(=|:)(/opt/frameworks/mistserver|/opt/mist-onnx)'; then
+  bundle_loader=yes
+fi
+echo "source_bundle_loader_path=$([ -n "$source" ] && echo "$bundle_loader" || echo unknown)"
 # Only Mist's account may read its environment: root in the container lacks
 # CAP_SYS_PTRACE, which reading another account's environ takes.
 policy=$(/command/s6-setuidgid frameworks cat "/proc/$mist/environ" | tr '\0' '\n' | grep -E '^(MIST_CONFIGURED_[A-Z_]+|PATH|LD_LIBRARY_PATH)=')

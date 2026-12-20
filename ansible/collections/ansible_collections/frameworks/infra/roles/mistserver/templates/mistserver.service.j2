@@ -10,7 +10,9 @@ Group={{ mistserver_group }}
 WorkingDirectory={{ mistserver_install_dir }}/bin
 EnvironmentFile={{ mistserver_env_file }}
 Environment=MIST_LOG_SYSTEMD=1
-Environment=LD_LIBRARY_PATH={{ mistserver_install_dir }}/opt/mist-onnx/lib:{{ mistserver_install_dir }}/lib:{{ mistserver_install_dir }}/lib/x86_64-linux-gnu:{{ mistserver_install_dir }}/lib/aarch64-linux-gnu:/opt/mist-onnx/lib
+# No loader path: Mist's binaries find their bundled libraries through their
+# RPATH, and the commands Mist starts load the system's libraries, not the
+# bundle's (the system ffmpeg fails on the bundled libva).
 # Mist starts every command from its configuration (ts-exec sources such as
 # the demo loop, the FFMPEG process, executable triggers) through
 # MistUtilSandbox, which confines it with Landlock: it may read the system,

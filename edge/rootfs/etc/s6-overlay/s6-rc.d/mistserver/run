@@ -2,7 +2,8 @@
 # Parity with the native unit's ExecStartPre: stale shared-memory pages from
 # a previous MistController would wedge the new one.
 rm -f /dev/shm/Mst* /dev/shm/sem.MstSemStat 2>/dev/null || true
-export LD_LIBRARY_PATH=/opt/frameworks/mistserver/opt/mist-onnx/lib:/opt/frameworks/mistserver/lib:/opt/frameworks/mistserver/lib/x86_64-linux-gnu:/opt/frameworks/mistserver/lib/aarch64-linux-gnu:/opt/mist-onnx/lib
+# No loader path: Mist's binaries find their bundled libraries through their
+# RPATH, and the commands Mist starts load the system's libraries.
 # The sandbox of commands from Mist's configuration, as the native unit sets
 # it: read the system, TLS, font, name-service and GPU driver configuration and
 # the demo media folder, write nothing, no network, the helper's default
