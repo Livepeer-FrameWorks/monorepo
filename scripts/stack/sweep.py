@@ -16,7 +16,9 @@ properties of every entity the run created, whichever scenario created it:
              sidecars, relay caches under vod/, clips/, upload/, DVR trees)
   dvr        each recording's chapters cover the recorded range contiguously
              and none failed; every segment the reclaim sweep deleted lies in
-             the finalized artifact of the chapter that owns it
+             the finalized artifact of the chapter that owns it; every ended
+             recording's status agrees with the media its segment ledger and
+             chapters hold, and no segment stays unstored on a connected node
   doctor     the operator CLI's cluster doctor reports no unexplained FAIL; when
              a Kafka controller restarted inside the doctor's quorum window,
              every Kafka KRaft quorum check ran and passed
@@ -44,6 +46,7 @@ Subcommands:
   edge-privileges <container>  the same, read from a running stack edge container
   leftovers <file> edge files of deleted artifacts in {"deleted":[...],"edges":{...}}
   reclaimed <file> reclaimed segments outside their chapter artifact in {"segments":[...]}
+  recordings <file> status/media disagreements of {"nowMs":N,"recordings":[...]}
   lifecycle <file> lifecycle alerts of {"first":[exposition...],"last":[exposition...]}
   lifecycle-rules <file>  LIFECYCLE_ALERTS against the alert rule file
 
@@ -564,6 +567,98 @@ def reclaimed_outside_artifact(segments):
             out.setdefault(f"dvr {seg['dvr']}", []).append(
                 f"segment {seg['name']} [{fmt_ms(seg['startMs'])}..{fmt_ms(seg['endMs'])}) was reclaimed but {why}")
     return out
+
+
+# Segment statuses whose media the recording holds: an object in S3 (uploaded,
+# deleted_local, orphan_unreachable) or, once reclaimed, the finalized chapter
+# that owns the segment.
+STORED_SEGMENT = ("uploaded", "deleted_local", "orphan_unreachable", "reclaimed")
+# Segment statuses that keep a recording partial (CompleteRepairedPartialDVR's guard).
+MISSING_SEGMENT = ("lost_local", "pending", "failed_upload")
+DVR_CHAPTER_OK = ("finalized", "frozen", "reclaimed")
+DVR_CHAPTER_FAILED = ("failed_source_missing", "failed_permanent")
+DVR_HANDOFF_INTERRUPTED = "recording_source_handoff_interrupted"
+# An ended recording's node offers its unstored segments again every 10 s with
+# the sync backoff (at most 60 s); one still awaited this long after the end
+# while its node reports in is never uploaded.
+DVR_AWAIT_BOUND_MS = 300_000
+
+
+def awaited(status, drop_reason):
+    """A segment that has not reached storage and may still: lost_local with
+    upload_unfinished is FinalizeDVR's presumption, every other loss is proof."""
+    return status in ("pending", "failed_upload") or (status == "lost_local" and drop_reason == "upload_unfinished")
+
+
+def recording_status_violations(recordings, now_ms, await_ms=DVR_AWAIT_BOUND_MS):
+    """Ended recordings whose status disagrees with the media they hold, per
+    "dvr <hash>" entity, and the notes of failed chapters that only report a
+    loss. Each recording carries dvr, status (completed | completed_partial |
+    failed), error, endedMs, segments ({status: count}), awaited
+    ([{status, dropReason, node, connected, count}]) and chapters
+    ([{chapterId, state, reason, startMs, endMs, playback, stored}], where
+    playback is the playback artifact's status and stored counts the segments
+    the chapter owns whose object is in S3).
+
+    failed             no stored segment and no chapter with a ready playback
+    completed          stored media, every chapter finalized/frozen/reclaimed,
+                       no lost_local, pending or failed_upload segment
+    completed_partial  stored media and a lost_local, pending or failed_upload
+                       segment, or the writer handoff was interrupted
+    any                a failed chapter names its reason, and owns no segment in
+                       S3 unless the recording is completed (then it fails too);
+                       no segment is awaited await_ms after the end while the
+                       node holding it reports in
+    """
+    out, notes = {}, {}
+    for rec in recordings:
+        entity = f"dvr {rec['dvr']}"
+        status, segs, chapters = rec["status"], rec.get("segments") or {}, rec.get("chapters") or []
+        problems = out.setdefault(entity, [])
+        stored = {s: segs[s] for s in STORED_SEGMENT if segs.get(s)}
+        missing = {s: segs[s] for s in MISSING_SEGMENT if segs.get(s)}
+        playable = [c for c in chapters if c.get("playback") == "ready"]
+        tally = ", ".join(f"{n} {s}" for s, n in sorted(segs.items()) if n) or "no segments"
+        if status == "failed":
+            if stored or playable:
+                held = ", ".join(f"{n} {s}" for s, n in stored.items())
+                if playable:
+                    held += (", " if held else "") + f"{len(playable)} chapter(s) with a ready playback"
+                problems.append(f"is failed ({rec.get('error') or 'no reason'}) but holds stored media: {held}")
+        elif not stored and not playable:
+            problems.append(f"is {status} but holds no stored media ({tally})")
+        if status == "completed":
+            if missing:
+                problems.append("is completed but misses segments: " + ", ".join(f"{n} {s}" for s, n in missing.items()))
+            for c in chapters:
+                if c["state"] not in DVR_CHAPTER_OK and c["state"] not in DVR_CHAPTER_FAILED:
+                    problems.append(f"is completed but chapter {c['chapterId'][:12]} [{fmt_ms(c.get('startMs'))}..{fmt_ms(c.get('endMs'))}) is still {c['state']}")
+        if status == "completed_partial" and not missing and rec.get("error") != DVR_HANDOFF_INTERRUPTED:
+            problems.append(f"is completed_partial but misses no segment ({tally})")
+        for c in chapters:
+            if c["state"] not in DVR_CHAPTER_FAILED:
+                continue
+            where = f"chapter {c['chapterId'][:12]} [{fmt_ms(c.get('startMs'))}..{fmt_ms(c.get('endMs'))}) {c['state']}"
+            reason = c.get("reason") or ""
+            if not reason:
+                problems.append(f"{where} records no failure reason")
+            elif status == "completed":
+                problems.append(f"{where} in a completed recording: {reason}")
+            elif c.get("stored"):
+                problems.append(f"{where} owns {c['stored']} segment(s) in S3: {reason}")
+            else:
+                notes.setdefault(entity, []).append(f"{where}: {reason}")
+        ended = rec.get("endedMs") or 0
+        for a in rec.get("awaited") or []:
+            if not awaited(a["status"], a.get("dropReason") or ""):
+                continue
+            if ended and a.get("connected") and now_ms - ended >= await_ms:
+                kind = a["status"] + (f" ({a['dropReason']})" if a.get("dropReason") else "")
+                problems.append(f"{a['count']} {kind} segment(s) on connected node {a.get('node') or '?'} "
+                                f"still unstored {(now_ms - ended) // 1000}s after the recording ended")
+        if not problems:
+            del out[entity]
+    return out, notes
 
 
 # ---- allowlist, scenario attribution, result lines ---------------------------
@@ -1272,6 +1367,7 @@ def run(args):
     report.note("dvr", f"checked the chapters of {recordings} ended recording(s)")
     deleted_artifact_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 120), owned)
     dvr_reclaim_checks(report, src, foghorn_dbs, since, owned)
+    dvr_status_checks(report, src, foghorn_dbs, since, deadline, owned=owned)
     # Foghorn's recovery drain re-sends an owed stop once it is two minutes old.
     dvr_stop_obligation_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 300), owned=owned)
 
@@ -1420,6 +1516,93 @@ def dvr_reclaim_checks(report, src, foghorn_dbs, since, owned=None):
     for entity, problems in sorted(bad.items()):
         report.check("dvr", entity, problems, at=created.get(entity), ids=streams.get(entity, ()))
     report.note("dvr", f"{len(segments)} reclaimed segment(s) checked against their chapter artifact")
+
+
+# Background repair settles a recording within one SettledDVRRepairer pass
+# (5 minutes) plus FinalizeDVR's upload window (about a minute).
+DVR_SETTLE_MS = 420_000
+
+
+def collect_recording_media(src, foghorn_dbs, since, owned=None):
+    """The ended recordings created since the run started, with their segment
+    tally, awaited segments and chapters (recording_status_violations), keyed
+    by hash; None when a Foghorn database is unreadable."""
+    t, s = src.tenant, int(since)
+    scope = f"""a.artifact_type = 'dvr' AND a.status IN ('completed', 'completed_partial', 'failed')
+        AND NOT a.federated_pointer AND a.tenant_id = '{t}' AND a.created_at >= to_timestamp({s})"""
+    recs = {}
+    for db in foghorn_dbs:
+        # Free text (error, failure reason) is the last column: it may hold the separator.
+        rows = src.pg(db, f"""SELECT a.artifact_hash, a.status,
+            COALESCE(floor(EXTRACT(EPOCH FROM a.ended_at) * 1000)::bigint, 0), extract(epoch FROM a.created_at)::bigint,
+            COALESCE(a.stream_internal_name, ''), COALESCE(a.stream_id::text, ''),
+            COALESCE((SELECT string_agg(g.status || '=' || g.n, ',') FROM (SELECT status, count(*) AS n
+                FROM foghorn.dvr_segments WHERE artifact_hash = a.artifact_hash GROUP BY status) g), ''),
+            COALESCE(a.error_message, '')
+            FROM foghorn.artifacts a WHERE {scope}""")
+        awaited_rows = src.pg(db, f"""SELECT s.artifact_hash, s.status, COALESCE(s.drop_reason, ''), COALESCE(s.node_id, ''),
+            EXISTS (SELECT 1 FROM foghorn.node_lifecycle l WHERE l.node_id = s.node_id
+                AND l.last_updated > LOCALTIMESTAMP - interval '120 seconds'), count(*)
+            FROM foghorn.dvr_segments s JOIN foghorn.artifacts a ON a.artifact_hash = s.artifact_hash
+            WHERE {scope} AND s.status IN ('pending', 'failed_upload', 'lost_local')
+            GROUP BY 1, 2, 3, 4, 5""")
+        chapter_rows = src.pg(db, f"""SELECT c.artifact_hash, c.chapter_id, c.state, c.start_ms, c.end_ms, COALESCE(p.status, ''),
+            (SELECT count(*) FROM foghorn.dvr_segments s WHERE s.artifact_hash = c.artifact_hash
+                AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+                AND s.status IN ('uploaded', 'deleted_local', 'orphan_unreachable')),
+            COALESCE(c.last_failure_reason, '')
+            FROM foghorn.dvr_chapters c JOIN foghorn.artifacts a ON a.artifact_hash = c.artifact_hash
+            LEFT JOIN foghorn.artifacts p ON p.artifact_hash = c.playback_artifact_hash
+            WHERE {scope}""")
+        if rows is None or awaited_rows is None or chapter_rows is None:
+            return None
+        for h, status, ended, created, stream, stream_id, tally, *err in rows:
+            err = "|".join(err)
+            if not in_artifact_scope(owned, h, stream, stream_id):
+                continue
+            segs = {}
+            for part in filter(None, tally.split(",")):
+                k, _, n = part.partition("=")
+                segs[k] = int(n)
+            recs[h] = {"dvr": h, "status": status, "error": err, "endedMs": int(ended), "segments": segs,
+                       "awaited": [], "chapters": [], "createdAt": int(created),
+                       "ids": (h, stream, bare_name(stream), stream_id)}
+        for h, status, reason, node, connected, n in awaited_rows:
+            if h in recs:
+                recs[h]["awaited"].append({"status": status, "dropReason": reason, "node": node,
+                                           "connected": connected == "t", "count": int(n)})
+        for h, cid, state, start, end, playback, stored, *reason in chapter_rows:
+            reason = "|".join(reason)
+            if h in recs:
+                recs[h]["chapters"].append({"chapterId": cid, "state": state, "reason": reason, "startMs": int(start),
+                                            "endMs": int(end), "playback": playback, "stored": int(stored)})
+    return recs
+
+
+def dvr_status_checks(report, src, foghorn_dbs, since, deadline, poll=10, owned=None):
+    """Every ended recording's status agrees with the media it holds
+    (recording_status_violations). Background jobs (settled repair, chapter
+    finalize, reclaim) may still be converging when the run ends, so a
+    violation is judged once the recording ended DVR_SETTLE_MS ago, or at
+    deadline if that is later."""
+    while True:
+        recs = collect_recording_media(src, foghorn_dbs, since, owned)
+        if recs is None:
+            report.block("dvr", "recording status, segment ledger or chapters unreadable")
+            return
+        now_ms = int(time.time() * 1000)
+        bad, notes = recording_status_violations(list(recs.values()), now_ms)
+        wait_until = max([deadline] + [(recs[e[4:]]["endedMs"] + DVR_SETTLE_MS) / 1000 for e in bad])
+        if not bad or time.time() >= wait_until:
+            break
+        time.sleep(poll)
+    for entity, lines in sorted(notes.items()):
+        for line in lines:
+            report.note("dvr", f"{entity}: {line}")
+    for entity, problems in sorted(bad.items()):
+        rec = recs[entity[4:]]
+        report.check("dvr", entity, problems, at=rec["createdAt"], ids=rec["ids"])
+    report.note("dvr", f"{len(recs) - len(bad)}/{len(recs)} ended recording(s) hold the media their status says")
 
 
 def dvr_stop_obligation_checks(report, src, foghorn_dbs, since, deadline, poll=10, owned=None):
@@ -1666,6 +1849,8 @@ def main(argv):
     ep.add_argument("container")
     rc = sub.add_parser("reclaimed")
     rc.add_argument("file")
+    rs = sub.add_parser("recordings")
+    rs.add_argument("file")
     lo = sub.add_parser("leftovers")
     lo.add_argument("file")
     lc = sub.add_parser("lifecycle")
@@ -1733,6 +1918,13 @@ def main(argv):
     elif o.cmd == "reclaimed":
         doc = json.load(open(o.file))
         problems = [f"{k}: {p}" for k, ps in sorted(reclaimed_outside_artifact(doc["segments"]).items()) for p in ps]
+    elif o.cmd == "recordings":
+        doc = json.load(open(o.file))
+        bad, notes = recording_status_violations(doc["recordings"], doc["nowMs"])
+        for k, lines in sorted(notes.items()):
+            for line in lines:
+                print(f"NOTE  {k}: {line}")
+        problems = [f"{k}: {p}" for k, ps in sorted(bad.items()) for p in ps]
     elif o.cmd == "leftovers":
         doc = json.load(open(o.file))
         problems = [f"{k}: {p}" for k, ps in sorted(deleted_leftovers(doc["deleted"], doc["edges"]).items()) for p in ps]

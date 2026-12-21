@@ -366,6 +366,92 @@ jq '.segments[0].ownerState = ""' "$work/reclaimed-ok.json" >"$work/reclaimed-mi
 expect "a reclaimed segment of a retained DVR still requires its owning chapter" fails reclaimed "$work/reclaimed-missing.json"
 expect "  ...naming the missing chapter" said 'owning chapter is missing'
 
+# ---- recording status agrees with its media -----------------------------------
+# rec <status> <error> <segments json> <chapters json> [awaited json]: one ended
+# recording, ended 10 minutes before nowMs.
+NOW=1766300000000
+rec() {
+  jq -n --arg s "$1" --arg e "$2" --argjson g "$3" --argjson c "$4" --argjson a "${5:-[]}" --argjson now "$NOW" \
+    '{nowMs: $now, recordings: [{dvr: "20261221dvrstatusfixture000001", status: $s, error: $e, endedMs: ($now - 600000),
+      segments: $g, chapters: $c, awaited: $a}]}'
+}
+ch() { # ch <state> <playback status> <stored> [reason]
+  jq -nc --arg s "$1" --arg p "$2" --argjson n "$3" --arg r "${4:-}" \
+    '{chapterId: "c0ffee0000000001", state: $s, reason: $r, startMs: 1766299000000, endMs: 1766299400000, playback: $p, stored: $n}'
+}
+recording() { rec "$@" >"$work/recording.json"; sweep recordings "$work/recording.json"; }
+rec_passes() { recording "$@"; }
+rec_fails() { ! recording "$@"; }
+
+# Production 2026-12-21: a recording failed with no playable segments while its
+# segments were pending; they then uploaded, its chapter finalized, froze and was
+# reclaimed, and the settled repair skipped it because no segment was 'uploaded'.
+expect "a failed recording whose segments were reclaimed into a ready chapter fails" \
+  rec_fails failed "no playable segments" '{"reclaimed":3}' "[$(ch reclaimed ready 0)]"
+expect "  ...naming its stored media" said 'is failed \(no playable segments\) but holds stored media: 3 reclaimed, 1 chapter'
+expect "a failed recording with only a ready chapter fails" \
+  rec_fails failed "no playable segments" '{}' "[$(ch frozen ready 0)]"
+expect "a failed recording with an uploaded segment fails" \
+  rec_fails failed "no playable segments" '{"uploaded":1,"lost_local":4}' '[]'
+expect "a failed recording without segments, its chapter failed for that, passes" \
+  rec_passes failed "no playable segments" '{}' "[$(ch failed_source_missing '' 0 'no segments in range')]"
+expect "  ...reporting the failed chapter's reason" said 'NOTE .*failed_source_missing: no segments in range'
+expect "a failed recording whose segments were all lost passes" \
+  rec_passes failed "no playable segments" '{"lost_local":5}' '[]'
+
+expect "a completed recording of uploaded and reclaimed segments passes" \
+  rec_passes completed "" '{"uploaded":2,"reclaimed":8}' "[$(ch reclaimed ready 0),$(ch frozen ready 2)]"
+expect "a completed recording whose segments were all reclaimed passes" \
+  rec_passes completed "" '{"reclaimed":10}' "[$(ch reclaimed ready 0)]"
+expect "a completed recording with a lost segment fails" \
+  rec_fails completed "" '{"uploaded":9,"lost_local":1}' "[$(ch frozen ready 9)]"
+expect "  ...naming the missing segment" said 'is completed but misses segments: 1 lost_local'
+expect "a completed recording with a pending segment fails" \
+  rec_fails completed "" '{"uploaded":9,"pending":1}' "[$(ch frozen ready 9)]"
+expect "a completed recording with a chapter still finalizing fails" \
+  rec_fails completed "" '{"uploaded":9}' "[$(ch finalizing finalizing 9)]"
+expect "  ...naming the chapter state" said 'is still finalizing'
+expect "a completed recording with a failed chapter fails" \
+  rec_fails completed "" '{"uploaded":9}' "[$(ch failed_permanent failed 9 'remux verification failed')]"
+expect "  ...naming the reason" said 'failed_permanent in a completed recording: remux verification failed'
+expect "a completed recording without stored media fails" \
+  rec_fails completed "" '{"lost_local":3}' '[]'
+expect "  ...naming its ledger" said 'is completed but holds no stored media \(3 lost_local\)'
+
+expect "a partial recording with a lost segment and a failed empty chapter passes" \
+  rec_passes completed_partial "" '{"uploaded":6,"lost_local":3}' \
+  "[$(ch frozen ready 6),$(ch failed_source_missing '' 0 'segments missing from local and S3')]"
+expect "a partial recording that misses no segment fails" \
+  rec_fails completed_partial "" '{"uploaded":6,"reclaimed":3}' "[$(ch frozen ready 6)]"
+expect "  ...naming its ledger" said 'is completed_partial but misses no segment \(3 reclaimed, 6 uploaded\)'
+expect "a partial recording left so for an interrupted writer handoff passes" \
+  rec_passes completed_partial recording_source_handoff_interrupted '{"uploaded":6}' "[$(ch frozen ready 6)]"
+expect "a failed chapter that owns segments in S3 fails" \
+  rec_fails completed_partial "" '{"uploaded":6,"lost_local":1}' "[$(ch failed_source_missing '' 4 'segment 7 missing')]"
+expect "  ...naming them" said 'owns 4 segment\(s\) in S3: segment 7 missing'
+expect "a failed chapter without a reason fails" \
+  rec_fails completed_partial "" '{"uploaded":6,"lost_local":1}' "[$(ch failed_source_missing '' 0)]"
+expect "  ...saying so" said 'records no failure reason'
+
+aw() { # aw <status> <drop reason> <connected>
+  jq -nc --arg s "$1" --arg d "$2" --argjson c "$3" '[{status: $s, dropReason: $d, node: "edge-node-1", connected: $c, count: 2}]'
+}
+expect "a pending segment on a connected node 10 minutes after the end fails" \
+  rec_fails completed_partial "" '{"uploaded":6,"pending":2}' "[$(ch frozen ready 6)]" "$(aw pending '' true)"
+expect "  ...naming the node" said '2 pending segment\(s\) on connected node edge-node-1 still unstored 600s'
+expect "a presumed-lost segment on a connected node fails" \
+  rec_fails completed_partial "" '{"uploaded":6,"lost_local":2}' "[$(ch frozen ready 6)]" "$(aw lost_local upload_unfinished true)"
+expect "a pending segment on a disconnected node passes" \
+  rec_passes completed_partial "" '{"uploaded":6,"pending":2}' "[$(ch frozen ready 6)]" "$(aw pending '' false)"
+expect "a segment the node proved lost passes" \
+  rec_passes completed_partial "" '{"uploaded":6,"lost_local":2}' "[$(ch frozen ready 6)]" "$(aw lost_local disk_pressure true)"
+recent() {
+  rec completed_partial "" '{"uploaded":6,"pending":2}' "[$(ch frozen ready 6)]" "$(aw pending '' true)" |
+    jq '.recordings[0].endedMs = (.nowMs - 60000)' >"$work/recording.json"
+  sweep recordings "$work/recording.json"
+}
+expect "a pending segment a minute after the end passes" recent
+
 reclaim_scope() {
   python3 - "$here" <<'PY'
 import sys
@@ -564,6 +650,11 @@ class SharedTenant:
             return [["other-id", "101000", "102000"]]
         return []
     def pg(self, db, sql):
+        if "string_agg" in sql:
+            assert self.tenant in sql
+            return [["badrec", "failed", "100000", "101", "live+other", "", "reclaimed=3", "no playable segments"]]
+        if "node_lifecycle" in sql or "playback_artifact_hash" in sql:
+            return []
         if "FROM foghorn.dvr_segments" in sql:
             return [["reclaim", "part.ts", "1", "100", "110", "", "", "", "", "101", "live+other", ""]]
         if "stop_pending" in sql:
@@ -608,10 +699,10 @@ with tempfile.NamedTemporaryFile(mode="w") as ledger:
             own("left")
         os.environ["STACK_SWEEP_SCOPE"] = mode
         rc, out = run()
-        assert rc == 1 and all(k in out for k in ("clip left", "dvr reclaim", "dvr owed")), out
+        assert rc == 1 and all(k in out for k in ("clip left", "dvr reclaim", "dvr owed", "dvr badrec")), out
 PY
 }
-expect "parallel sweeps isolate deletion, reclaim and stop checks while the final sweep covers all three" parallel_sweep_scope
+expect "parallel sweeps isolate deletion, reclaim, stop and recording status checks while the final sweep covers all four" parallel_sweep_scope
 
 # The runner's state directory outlives a run (STACK_REUSE=1). Scenario 86
 # allowlists the edge's OOM kill it causes; a later run that does not cause one
