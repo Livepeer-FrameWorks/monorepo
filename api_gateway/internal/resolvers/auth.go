@@ -144,7 +144,7 @@ func (r *Resolver) DoWalletLogin(ctx context.Context, input model.WalletLoginInp
 				Code:    ptrString(grpcutil.SignupRateLimitedReason),
 			}, nil
 		}
-		message := gatewayerrors.SanitizeGRPCError(err, "wallet authentication failed", []string{"signature", "expired", "new accounts cannot be created from this network"})
+		message := gatewayerrors.SanitizeGRPCError(err, "wallet authentication failed", []string{"signature", "expired", "new accounts cannot be created from this network", "new accounts are temporarily paused"})
 		return &model.ValidationError{
 			Message: message,
 			Code:    ptrString("WALLET_AUTH_FAILED"),

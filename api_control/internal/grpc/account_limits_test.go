@@ -154,6 +154,7 @@ func TestNewWalletRefusedWhenItsNetworkSpentItsBudget(t *testing.T) {
 	defer done()
 	expectWalletNotBlocked(mock)
 	mock.ExpectQuery("FROM commodore.wallet_identities").WillReturnError(sql.ErrNoRows)
+	expectSignupsPaused(mock, "wallet", false)
 	expectNoBlockedValues(mock, "signup_cidr")
 	expectSignupNetwork(mock, "2001:db8:1:2:3::5", "")
 	expectWalletSignupTaken(mock, "2001:db8:1:2::/64", 0)
@@ -177,6 +178,7 @@ func TestFailedWalletSignupReturnsItsBudget(t *testing.T) {
 	defer done()
 	expectWalletNotBlocked(mock)
 	mock.ExpectQuery("FROM commodore.wallet_identities").WillReturnError(sql.ErrNoRows)
+	expectSignupsPaused(mock, "wallet", false)
 	expectWalletSignupTaken(mock, "unknown", 1)
 	mock.ExpectExec("ReturnWalletSignup").WithArgs(int64(walletSignupRefill/time.Second), "unknown").WillReturnResult(sqlmock.NewResult(0, 1))
 	_, err := s.GetOrCreateWalletUser(context.Background(), newWalletRequest())
@@ -191,9 +193,13 @@ func TestNewWalletFailsClosedWhenItsBudgetIsUnreadable(t *testing.T) {
 	defer done()
 	expectWalletNotBlocked(mock)
 	mock.ExpectQuery("FROM commodore.wallet_identities").WillReturnError(sql.ErrNoRows)
+	expectSignupsPaused(mock, "wallet", false)
 	mock.ExpectExec("TakeWalletSignup").WillReturnError(context.DeadlineExceeded)
 	_, err := s.GetOrCreateWalletUser(context.Background(), newWalletRequest())
 	wantCode(t, err, codes.Unavailable)
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestWalletSignupNetwork(t *testing.T) {

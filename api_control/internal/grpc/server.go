@@ -4909,7 +4909,7 @@ func (s *CommodoreServer) getOrCreateWalletUser(ctx context.Context, req *commod
 	}
 
 	// Wallet not found - create new tenant, user, and wallet identity
-	if blockedErr := s.refuseBlockedSignupAddress(ctx, requestClientIP(ctx)); blockedErr != nil {
+	if blockedErr := s.refuseNewAccount(ctx, signupMethodWallet, requestClientIP(ctx)); blockedErr != nil {
 		return nil, blockedErr
 	}
 	network := walletSignupNetwork(requestClientIP(ctx))
@@ -5235,12 +5235,12 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 	}
 	blockedErr := s.refuseBlockedSignupEmail(ctx, email)
 	if blockedErr == nil {
-		blockedErr = s.refuseBlockedSignupAddress(ctx, requestClientIP(ctx))
+		blockedErr = s.refuseNewAccount(ctx, signupMethodEmail, requestClientIP(ctx))
 	}
 	if errors.Is(blockedErr, errBlockedSignup) {
 		return &commodorepb.RegisterResponse{Success: false, Message: "registration is not available"}, nil
 	}
-	if errors.Is(blockedErr, errBlockedSignupNetwork) {
+	if errors.Is(blockedErr, errBlockedSignupNetwork) || errors.Is(blockedErr, errSignupsPaused) {
 		return &commodorepb.RegisterResponse{Success: false, Message: status.Convert(blockedErr).Message()}, nil
 	}
 	if blockedErr != nil {

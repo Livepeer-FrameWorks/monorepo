@@ -114,6 +114,7 @@ func TestRegister(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		expectEmailNotBlocked(mock)
+		expectSignupsPaused(mock, "email", false)
 		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("a@b.com").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
@@ -151,6 +152,7 @@ func TestRegister(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		expectEmailNotBlocked(mock)
+		expectSignupsPaused(mock, "email", false)
 		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("first.last+promo@gmail.com").
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
@@ -172,6 +174,7 @@ func TestRegister(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		expectEmailNotBlocked(mock)
+		expectSignupsPaused(mock, "email", false)
 		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("new@example.com").
 			WillReturnError(sql.ErrNoRows)
@@ -202,6 +205,7 @@ func TestRegister(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		expectEmailNotBlocked(mock)
+		expectSignupsPaused(mock, "email", false)
 		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
 			WithArgs("new@example.com").
 			WillReturnError(sql.ErrNoRows)
@@ -521,6 +525,7 @@ func TestGetOrCreateWalletUser(t *testing.T) {
 		mock.ExpectQuery("FROM commodore.wallet_identities").
 			WithArgs(string(auth.ChainEthereum), sqlmock.AnyArg()).
 			WillReturnError(sql.ErrNoRows)
+		expectSignupsPaused(mock, "wallet", false)
 		expectWalletSignupTaken(mock, "unknown", 1)
 		mock.ExpectExec("ReturnWalletSignup").WillReturnResult(sqlmock.NewResult(0, 1))
 		_, err := s.GetOrCreateWalletUser(context.Background(), &commodorepb.GetOrCreateWalletUserRequest{

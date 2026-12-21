@@ -84,6 +84,7 @@ func TestRegisterRefusesBlockedIdentifiers(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		expectEmailNotBlocked(mock)
+		expectSignupsPaused(mock, "email", false)
 		expectBlockedValue(mock, "signup_cidr", "203.0.113.0/24")
 		ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-client-ip", "203.0.113.77"))
 		resp, err := s.Register(ctx, registerRequest("new@example.com"))
@@ -126,6 +127,7 @@ func TestWalletPathsRefuseBlockedWallet(t *testing.T) {
 		defer done()
 		expectWalletNotBlocked(mock)
 		mock.ExpectQuery("FROM commodore.wallet_identities").WillReturnError(sql.ErrNoRows)
+		expectSignupsPaused(mock, "wallet", false)
 		expectBlockedValue(mock, "signup_cidr", "2001:db8::/32")
 		ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-client-ip", "2001:db8::5"))
 		_, err := s.GetOrCreateWalletUser(ctx, &commodorepb.GetOrCreateWalletUserRequest{

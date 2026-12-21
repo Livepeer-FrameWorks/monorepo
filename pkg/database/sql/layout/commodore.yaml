@@ -31,6 +31,10 @@ colocated_tables:
   # Operator blocklist entries and per-stream operator blocks; operator-sized row counts.
   - commodore.platform_blocklist
   - commodore.stream_operator_blocks
+  # Operator network lists, sign-up pauses and watched tenants; operator-sized row counts.
+  - commodore.signup_network_lists
+  - commodore.signup_pauses
+  - commodore.tenant_watches
   - public._schema_baseline
 distributed_tables:
   # Every original-download request updates its tenant's shared admission bucket.

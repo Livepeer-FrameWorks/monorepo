@@ -555,6 +555,9 @@ type Querier interface {
 	ListParkedMediaAuthorityObligationCounts(ctx context.Context) ([]ListParkedMediaAuthorityObligationCountsRow, error)
 	ListPullSourceEventsByInternalName(ctx context.Context, arg ListPullSourceEventsByInternalNameParams) ([]ListPullSourceEventsByInternalNameRow, error)
 	ListPullSourceEventsByStream(ctx context.Context, arg ListPullSourceEventsByStreamParams) ([]ListPullSourceEventsByStreamRow, error)
+	// One page of every push target. The URI is encrypted, so the host can only be
+	// compared after decryption.
+	ListPushTargetHostPage(ctx context.Context, arg ListPushTargetHostPageParams) ([]ListPushTargetHostPageRow, error)
 	ListPushTargetSiblingsForOwner(ctx context.Context, arg ListPushTargetSiblingsForOwnerParams) ([]ListPushTargetSiblingsForOwnerRow, error)
 	ListPushTargets(ctx context.Context, arg ListPushTargetsParams) ([]ListPushTargetsRow, error)
 	// The statements below find rows by key in materialized steps and filter by
@@ -574,6 +577,7 @@ type Querier interface {
 	ListSigningKeysByStatusAfter(ctx context.Context, arg ListSigningKeysByStatusAfterParams) ([]ListSigningKeysByStatusAfterRow, error)
 	// Expired lists are included, so an operator sees that one needs a refresh.
 	ListSignupNetworkLists(ctx context.Context) ([]ListSignupNetworkListsRow, error)
+	ListSignupPauses(ctx context.Context) ([]ListSignupPausesRow, error)
 	// Foghorn's abuse evaluator reads the streams of one tenant at a time; a stream
 	// of another tenant matches nothing.
 	ListStreamAbuseContexts(ctx context.Context, arg ListStreamAbuseContextsParams) ([]ListStreamAbuseContextsRow, error)
@@ -600,6 +604,7 @@ type Querier interface {
 	// A target of a deleted stream cannot push.
 	ListTenantEnabledPushTargetPage(ctx context.Context, arg ListTenantEnabledPushTargetPageParams) ([]ListTenantEnabledPushTargetPageRow, error)
 	ListTenantLiveStreamMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantLiveStreamMediaAuthoritySourcesRow, error)
+	ListTenantMailboxes(ctx context.Context, arg ListTenantMailboxesParams) ([]ListTenantMailboxesRow, error)
 	// The tenant's objects that some cell may still hold a valid copy of: any
 	// version of the object is valid, and the current one is not a tombstone. The
 	// current version alone does not decide it: a shorter-lived replacement can run
@@ -627,9 +632,18 @@ type Querier interface {
 	ListTenantPullSourcesForInventory(ctx context.Context, arg ListTenantPullSourcesForInventoryParams) ([]ListTenantPullSourcesForInventoryRow, error)
 	// Operator inventory read; the encrypted URI is reduced to scheme and host by the caller.
 	ListTenantPushTargetsForInventory(ctx context.Context, arg ListTenantPushTargetsForInventoryParams) ([]ListTenantPushTargetsForInventoryRow, error)
+	// The shared-fact and preview reads span tenants by design: they answer a
+	// platform operator which other tenants hold the same fact.
+	// The addresses the tenant's retained sessions were created from, newest first.
+	ListTenantSignInAddresses(ctx context.Context, arg ListTenantSignInAddressesParams) ([]string, error)
 	// Operator support read of one tenant's streams; selects no credential columns.
 	ListTenantStreamSupportPage(ctx context.Context, arg ListTenantStreamSupportPageParams) ([]ListTenantStreamSupportPageRow, error)
 	ListTenantWalletAddresses(ctx context.Context, tenantID string) ([]string, error)
+	ListTenantsSharingMailDomains(ctx context.Context, arg ListTenantsSharingMailDomainsParams) ([]ListTenantsSharingMailDomainsRow, error)
+	ListTenantsSharingMailboxes(ctx context.Context, arg ListTenantsSharingMailboxesParams) ([]ListTenantsSharingMailboxesRow, error)
+	ListTenantsSharingSignInAddresses(ctx context.Context, arg ListTenantsSharingSignInAddressesParams) ([]ListTenantsSharingSignInAddressesRow, error)
+	// One address may be linked by a different tenant on each chain.
+	ListTenantsSharingWallets(ctx context.Context, arg ListTenantsSharingWalletsParams) ([]ListTenantsSharingWalletsRow, error)
 	// Platform-wide discovery only; settlement metadata is retained for 30 days.
 	ListTerminalAccountEmailKeys(ctx context.Context, limit int32) ([]ListTerminalAccountEmailKeysRow, error)
 	ListUnassignedRefreshRetentionKeys(ctx context.Context, arg ListUnassignedRefreshRetentionKeysParams) ([]ListUnassignedRefreshRetentionKeysRow, error)
@@ -642,6 +656,7 @@ type Querier interface {
 	// Tenants whose authority is still being renewed. Reconciliation covers these;
 	// a tenant nobody uses is compiled when it is next used.
 	ListWarmTenantIDs(ctx context.Context) ([]string, error)
+	ListWatchedTenants(ctx context.Context, arg ListWatchedTenantsParams) ([]ListWatchedTenantsRow, error)
 	// Thumbnail asset keys Chandler must not serve publicly: every stream an
 	// operator blocked with the clips, DVR recordings, DVR chapters and VOD assets
 	// made from it, and the streams and every asset of every suspended tenant.
@@ -736,6 +751,12 @@ type Querier interface {
 	NormalizeArtifactPlaybackID(ctx context.Context, clipHash string) (string, error)
 	NoteArtifactCreationIntentAttempt(ctx context.Context, arg NoteArtifactCreationIntentAttemptParams) error
 	ParkMediaAuthorityObligation(ctx context.Context, arg ParkMediaAuthorityObligationParams) (int64, error)
+	PauseSignups(ctx context.Context, arg PauseSignupsParams) (PauseSignupsRow, error)
+	PreviewEmailBlock(ctx context.Context, arg PreviewEmailBlockParams) (PreviewEmailBlockRow, error)
+	// The domain and its subdomains: '.' and '/' are adjacent bytes, so the range
+	// holds exactly the reversed names that continue with a dot.
+	PreviewEmailDomainBlock(ctx context.Context, arg PreviewEmailDomainBlockParams) (PreviewEmailDomainBlockRow, error)
+	PreviewWalletBlock(ctx context.Context, arg PreviewWalletBlockParams) (PreviewWalletBlockRow, error)
 	PublisherLeaseAbandoned(ctx context.Context, arg PublisherLeaseAbandonedParams) (bool, error)
 	PurgeCompletedIngestStops(ctx context.Context) (int64, error)
 	PurgeCompletedServiceEventOutbox(ctx context.Context, arg PurgeCompletedServiceEventOutboxParams) (int64, error)
@@ -831,6 +852,7 @@ type Querier interface {
 	ResolveVODByInternalName(ctx context.Context, internalName string) (ResolveVODByInternalNameRow, error)
 	ResolveVODByPlaybackID(ctx context.Context, dollar_1 string) (ResolveVODByPlaybackIDRow, error)
 	ResolveVODTenantArtifact(ctx context.Context, arg ResolveVODTenantArtifactParams) (ResolveVODTenantArtifactRow, error)
+	ResumeSignups(ctx context.Context, method string) (ResumeSignupsRow, error)
 	RetainDeletedStreamMediaPlacementPolicy(ctx context.Context, arg RetainDeletedStreamMediaPlacementPolicyParams) (int64, error)
 	// Freeze the horizon on departure, including unacknowledged and restored
 	// copies. Subsequent corrections cannot extend this cell's retention.
@@ -889,6 +911,7 @@ type Querier interface {
 	// say and would only be refused. It leaves the queue.
 	SettleExpiredMediaAuthorityDeliveries(ctx context.Context, batchSize int32) (int64, error)
 	SettleStreamCleanupForFinalization(ctx context.Context, arg SettleStreamCleanupForFinalizationParams) (string, error)
+	SignupsPaused(ctx context.Context, method string) (bool, error)
 	SoftDeleteStream(ctx context.Context, arg SoftDeleteStreamParams) error
 	StampResolvedPullStreamPlacement(ctx context.Context, arg StampResolvedPullStreamPlacementParams) error
 	StreamExistsForPushTargetManager(ctx context.Context, arg StreamExistsForPushTargetManagerParams) (bool, error)
@@ -918,6 +941,7 @@ type Querier interface {
 	TouchUserLastLogin(ctx context.Context, arg TouchUserLastLoginParams) error
 	TouchWalletIdentityAuth(ctx context.Context, arg TouchWalletIdentityAuthParams) error
 	UnsuspendTenantAccount(ctx context.Context, tenantID string) error
+	UnwatchTenant(ctx context.Context, tenantID string) (UnwatchTenantRow, error)
 	// Re-adding an existing entry replaces its reason and expiry and keeps its
 	// source tenant unless a new one is named.
 	UpdateBlocklistEntry(ctx context.Context, arg UpdateBlocklistEntryParams) (UpdateBlocklistEntryRow, error)
@@ -964,6 +988,10 @@ type Querier interface {
 	// IsVerificationTokenOfVerifiedUser). GetVerificationUser only matches
 	// unverified rows, so the kept hash never verifies anything again.
 	VerifyUserEmail(ctx context.Context, arg VerifyUserEmailParams) (int64, error)
+	// An unexpired watch keeps its start, so activity since it was added stays
+	// comparable. NOW() is fixed within the transaction, so created is true only
+	// for a watch this statement started.
+	WatchTenant(ctx context.Context, arg WatchTenantParams) (WatchTenantRow, error)
 	// The revision moves, so a worker that lost its lease cannot settle the row.
 	WithdrawTenantIngestStop(ctx context.Context, arg WithdrawTenantIngestStopParams) error
 }

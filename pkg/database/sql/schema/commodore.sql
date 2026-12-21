@@ -99,6 +99,10 @@ CREATE TABLE IF NOT EXISTS commodore.auth_sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_owner_created
     ON commodore.auth_sessions (tenant_id, user_id, created_at DESC, id DESC);
+-- Operator lookups of tenants that signed in from the same address.
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_created_ip
+    ON commodore.auth_sessions (created_ip ASC, tenant_id ASC)
+    WHERE created_ip <> '';
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_idle_expires_range
     ON commodore.auth_sessions (idle_expires_at ASC);
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_absolute_expires_range
@@ -211,6 +215,11 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
 $$;
 CREATE INDEX IF NOT EXISTS idx_commodore_users_canonical_email
     ON commodore.users((commodore.canonical_email(email::text)))
+    WHERE email IS NOT NULL;
+-- The mail domain with its characters reversed, so a domain and its subdomains
+-- are one index range.
+CREATE INDEX IF NOT EXISTS idx_commodore_users_email_domain
+    ON commodore.users((reverse(lower(split_part(email::text, '@', 2))) COLLATE "C") ASC, tenant_id ASC)
     WHERE email IS NOT NULL;
 
 -- ============================================================================
@@ -2665,6 +2674,27 @@ CREATE TABLE IF NOT EXISTS commodore.wallet_signup_budgets (
     full_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_wallet_signup_budgets_full_at ON commodore.wallet_signup_budgets (full_at);
+
+-- An operator's pause of new accounts, one row per sign-up method. A pause
+-- always expires. Sign-in, linking, API access and playback never read it.
+CREATE TABLE IF NOT EXISTS commodore.signup_pauses (
+    id UUID NOT NULL DEFAULT gen_random_uuid(),
+    method TEXT PRIMARY KEY CONSTRAINT ck_signup_pauses_method CHECK (method IN ('wallet', 'email')),
+    reason TEXT NOT NULL CONSTRAINT ck_signup_pauses_reason CHECK (length(btrim(reason)) BETWEEN 1 AND 1024),
+    paused_by TEXT NOT NULL,
+    paused_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL
+);
+
+-- Tenants an operator observes. Nothing enforces or shows a watch to the
+-- tenant; every change is audited in operator_account_audit.
+CREATE TABLE IF NOT EXISTS commodore.tenant_watches (
+    tenant_id UUID PRIMARY KEY,
+    reason TEXT NOT NULL CONSTRAINT ck_tenant_watches_reason CHECK (length(btrim(reason)) BETWEEN 1 AND 1024),
+    added_by TEXT NOT NULL,
+    added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL
+);
 
 -- A stream an operator refused without suspending its tenant. The stream's
 -- signed authority is compiled inactive while a row exists, so ingest and

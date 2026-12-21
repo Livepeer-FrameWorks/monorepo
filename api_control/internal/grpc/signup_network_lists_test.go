@@ -33,6 +33,7 @@ func TestRegisterRefusesAListedNetwork(t *testing.T) {
 	s, mock, done := newMockServer(t)
 	defer done()
 	expectEmailNotBlocked(mock)
+	expectSignupsPaused(mock, "email", false)
 	expectNoBlockedValues(mock, "signup_cidr")
 	expectSignupNetwork(mock, "192.0.2.9", "shared-exits")
 	resp, err := s.Register(clientAt("::ffff:192.0.2.9"), registerRequest("new@example.com"))
@@ -49,6 +50,7 @@ func TestNewWalletRefusedFromAListedNetwork(t *testing.T) {
 	defer done()
 	expectWalletNotBlocked(mock)
 	mock.ExpectQuery("FROM commodore.wallet_identities").WillReturnError(sql.ErrNoRows)
+	expectSignupsPaused(mock, "wallet", false)
 	expectNoBlockedValues(mock, "signup_cidr")
 	expectSignupNetwork(mock, "2001:db8::5", "shared-exits")
 	_, err := s.GetOrCreateWalletUser(clientAt("2001:db8::5"), &commodorepb.GetOrCreateWalletUserRequest{
