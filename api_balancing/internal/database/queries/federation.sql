@@ -34,16 +34,6 @@ FROM foghorn.artifacts a
 LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.artifact_hash = $1 AND a.tenant_id = $2 AND a.status != 'deleted';
 
--- name: LatestLiveOriginNode :one
-SELECT an.node_id, COALESCE(NULLIF(an.base_url, ''), no.base_url, '')::text AS base_url
-FROM foghorn.artifact_nodes an
-LEFT JOIN foghorn.node_outputs no ON no.node_id = an.node_id
-WHERE an.artifact_hash = $1
-  AND an.role = 'origin' AND an.is_complete = true AND an.is_orphaned = false
-  AND an.last_seen_at > NOW() - INTERVAL '90 seconds'
-ORDER BY an.last_seen_at DESC
-LIMIT 1;
-
 -- name: LocalArtifactTenant :one
 SELECT tenant_id FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id IS NOT NULL;
 

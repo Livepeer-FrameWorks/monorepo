@@ -291,6 +291,9 @@ SELECT $2 || '-node-' || lpad(n::text, 3, '0'), $3, 1000 FROM generate_series(0,
 		})
 	}
 
+	for i := range nodeCount {
+		registerPlatformNodes(t, fmt.Sprintf("%s-node-%03d", prefix, i))
+	}
 	sm := state.NewStreamStateManager()
 	sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 	defer sm.Shutdown()

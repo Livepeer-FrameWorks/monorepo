@@ -26,6 +26,7 @@ func setupRepoTest(t *testing.T) (*artifactRepositoryDB, sqlmock.Sqlmock) {
 		db = prevDB
 		mockDB.Close()
 	})
+	registerNodesOnClusters(t, map[string]string{"node-1": "platform-eu"}, nil)
 	return &artifactRepositoryDB{}, mock
 }
 

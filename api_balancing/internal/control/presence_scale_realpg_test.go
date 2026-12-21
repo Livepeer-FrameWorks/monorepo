@@ -133,6 +133,9 @@ FROM generate_series(1, $2::int) AS a, generate_series(0, $1::int - 1) AS n`, no
 		}
 	}
 	t.Cleanup(func() { presenceAttemptObserved = previousObserved })
+	for i := range nodeCount {
+		registerPlatformNodes(t, nodeID(i))
+	}
 	sm := state.NewStreamStateManager()
 	sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 	t.Cleanup(sm.Shutdown)

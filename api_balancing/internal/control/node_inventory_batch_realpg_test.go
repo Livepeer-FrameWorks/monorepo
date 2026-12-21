@@ -66,6 +66,7 @@ func TestNodeInventoryBatchKeepsTransitionsAndAtomicity_RealPG(t *testing.T) {
 BEGIN IF NEW.artifact_id = 'batch-left' THEN RAISE EXCEPTION 'injected outbox failure'; END IF; RETURN NEW; END $$`)
 	exec(`CREATE TRIGGER reject_batch_event BEFORE INSERT ON foghorn.artifact_event_outbox FOR EACH ROW EXECUTE FUNCTION foghorn.reject_batch_event()`)
 
+	registerPlatformNodes(t, nodeID)
 	repo := NewArtifactRepository()
 	if _, err := repo.WriteNodeInventory(ctx, nodeID, records); err == nil {
 		t.Fatal("the write succeeded although the sweep's LOST event could not be recorded")

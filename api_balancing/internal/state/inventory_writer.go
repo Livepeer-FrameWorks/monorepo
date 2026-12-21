@@ -663,7 +663,7 @@ func (w *inventoryWriter) refreshPresence(entries []*presenceEntry, started time
 			e.result = NodePresenceResult{Err: context.Canceled}
 		}
 		if !e.warm && e.result.Err == nil && !e.result.Stale && e.raiseStats {
-			stats = append(stats, e.latest.records...)
+			stats = append(stats, e.records...)
 		} else {
 			e.raiseStats = false
 		}

@@ -106,12 +106,12 @@ WHERE artifact_hash = md5('artifact-pool-1') AND node_id = $1`, nodeID, seededSe
 			artifacts = append(artifacts, &ipcpb.StoredArtifact{
 				ClipHash: hash, StreamName: fmt.Sprintf("stream-%d", i+1), FilePath: "/data/vod/" + hash + ".mp4",
 				SizeBytes: 1048576, Format: "mp4", AccessCount: uint64(seq), ArtifactType: ipcpb.ArtifactEvent_ARTIFACT_TYPE_VOD,
-				Role: ipcpb.StoredArtifact_ROLE_ORIGIN, IsComplete: true,
 			})
 		}
 		return artifacts, state.ArtifactReportOrder{Fence: connectionFence, Seq: seq, ReportedAtMs: seq * nodeClockInterval}
 	}
 
+	registerPlatformNodes(t, nodeID)
 	sm := state.NewStreamStateManager()
 	sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 
@@ -438,6 +438,7 @@ FROM generate_series(0, $2::int - 1) AS i`, tenantID, recordingNodes, prefix); e
 		reporters.Wait()
 	}
 
+	registerPlatformNodes(t, nodes...)
 	sm = state.NewStreamStateManager()
 	sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 

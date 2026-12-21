@@ -673,7 +673,7 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 		// request.
 		location := strings.ToLower(strings.TrimSpace(storageLocation))
 		sync := strings.ToLower(strings.TrimSpace(syncStatus))
-		if sync == "synced" || location == "s3" || localOriginRelayable(ctx, deps, artifactResp.ArtifactHash, originClusterID) {
+		if sync == "synced" || location == "s3" || localOriginRelayable(ctx, deps, tenantID, artifactResp.ArtifactHash, originClusterID) {
 			lbctx := context.WithValue(ctx, ctxkeys.KeyCapability, "edge,storage")
 			if tenantID != "" {
 				lbctx = context.WithValue(lbctx, ctxkeys.KeyClusterServeScope, NewClusterServeScope(tenantID, deps.OfficialClusterID, allowedClusters, allowPlatformShared))
@@ -1544,12 +1544,12 @@ func isRemoteOriginCluster(originClusterID string, deps *PlaybackDependencies) b
 // holder replica by up to one artifact report, so the relay, which reads the
 // durable origin row with its own completeness and freshness gates, carries the
 // viewer instead of failing.
-func localOriginRelayable(ctx context.Context, deps *PlaybackDependencies, artifactHash, originClusterID string) bool {
+func localOriginRelayable(ctx context.Context, deps *PlaybackDependencies, tenantID, artifactHash, originClusterID string) bool {
 	if deps.DB == nil || isRemoteOriginCluster(originClusterID, deps) {
 		return false
 	}
-	_, err := foghorndb.New(deps.DB).GetFreshRelayOriginNode(ctx, foghorndb.GetFreshRelayOriginNodeParams{ArtifactHash: artifactHash})
-	return err == nil
+	_, found, err := FreshRelayOrigin(ctx, deps.DB, tenantID, artifactHash, "")
+	return err == nil && found
 }
 
 // The primary reserves the playback; a fallback reserves only if the player connects to it.

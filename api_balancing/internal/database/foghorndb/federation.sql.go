@@ -291,29 +291,6 @@ func (q *Queries) InsertMintArtifactShell(ctx context.Context, arg InsertMintArt
 	return err
 }
 
-const latestLiveOriginNode = `-- name: LatestLiveOriginNode :one
-SELECT an.node_id, COALESCE(NULLIF(an.base_url, ''), no.base_url, '')::text AS base_url
-FROM foghorn.artifact_nodes an
-LEFT JOIN foghorn.node_outputs no ON no.node_id = an.node_id
-WHERE an.artifact_hash = $1
-  AND an.role = 'origin' AND an.is_complete = true AND an.is_orphaned = false
-  AND an.last_seen_at > NOW() - INTERVAL '90 seconds'
-ORDER BY an.last_seen_at DESC
-LIMIT 1
-`
-
-type LatestLiveOriginNodeRow struct {
-	NodeID  string `db:"node_id" json:"node_id"`
-	BaseUrl string `db:"base_url" json:"base_url"`
-}
-
-func (q *Queries) LatestLiveOriginNode(ctx context.Context, artifactHash string) (LatestLiveOriginNodeRow, error) {
-	row := q.db.QueryRowContext(ctx, latestLiveOriginNode, artifactHash)
-	var i LatestLiveOriginNodeRow
-	err := row.Scan(&i.NodeID, &i.BaseUrl)
-	return i, err
-}
-
 const listFederatedTenantArtifacts = `-- name: ListFederatedTenantArtifacts :many
 SELECT artifact_hash, artifact_type, COALESCE(internal_name, '')::text AS internal_name,
        COALESCE(format, '')::text AS format,

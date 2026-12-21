@@ -242,6 +242,9 @@ FROM unnest($1::text[]) WITH ORDINALITY AS u(h, ord)`, hashes, nodeID(n), dir, o
 		}
 	})
 
+	for n := range nodeCount {
+		registerPlatformNodes(t, nodeID(n))
+	}
 	sm := state.NewStreamStateManager()
 	sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 	shutdown := sync.OnceFunc(sm.Shutdown)

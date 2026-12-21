@@ -420,11 +420,6 @@ type Querier interface {
 	GetFreezeMultipartUpload(ctx context.Context, arg GetFreezeMultipartUploadParams) (GetFreezeMultipartUploadRow, error)
 	GetFreezePublicationLedgerCursor(ctx context.Context) (string, error)
 	GetFreezeSourceSize(ctx context.Context, arg GetFreezeSourceSizeParams) (int64, error)
-	// The requesting node is never its own peer; an empty requesting_node_id excludes no node.
-	// Only a copy of the artifact's current size is its current version: a node that
-	// still holds the previous version of a chapter finalized again would serve
-	// those bytes and the .dtsh index that describes them.
-	GetFreshRelayOriginNode(ctx context.Context, arg GetFreshRelayOriginNodeParams) (GetFreshRelayOriginNodeRow, error)
 	// An existing import of this hash, for an idempotent retry of ImportVodAsset.
 	GetImportedVodForTenant(ctx context.Context, arg GetImportedVodForTenantParams) (GetImportedVodForTenantRow, error)
 	// The published asset of a node's own completed index job.
@@ -577,7 +572,6 @@ type Querier interface {
 	LatestArtifactNodeID(ctx context.Context, artifactHash string) (string, error)
 	LatestArtifactNodeWithSize(ctx context.Context, artifactHash string) (LatestArtifactNodeWithSizeRow, error)
 	LatestEndedNodeIngestSession(ctx context.Context, arg LatestEndedNodeIngestSessionParams) (LatestEndedNodeIngestSessionRow, error)
-	LatestLiveOriginNode(ctx context.Context, artifactHash string) (LatestLiveOriginNodeRow, error)
 	// A chapter being finalized again keeps serving its previous version, whose
 	// playback artifact stays 'ready'.
 	LatestPlayableDVRChapterID(ctx context.Context, artifactHash string) (sql.NullString, error)
@@ -688,6 +682,13 @@ type Querier interface {
 	// A node copy of another size is a previous version of the chapter, whose
 	// index describes other bytes; it is never asked for the index.
 	ListFinalizedChaptersMissingDTSH(ctx context.Context) ([]ListFinalizedChaptersMissingDTSHRow, error)
+	// Every node that can be asked for the artifact now, most recently seen first.
+	// The caller picks the first one whose cluster may hold the tenant's media.
+	// The requesting node is never its own peer; an empty requesting_node_id excludes no node.
+	// Only a copy of the artifact's current size is its current version: a node that
+	// still holds the previous version of a chapter finalized again would serve
+	// those bytes and the .dtsh index that describes them.
+	ListFreshRelayOriginNodes(ctx context.Context, arg ListFreshRelayOriginNodesParams) ([]ListFreshRelayOriginNodesRow, error)
 	ListHeldMediaAuthorityPage(ctx context.Context, arg ListHeldMediaAuthorityPageParams) ([]ListHeldMediaAuthorityPageRow, error)
 	// What this cell holds as valid at as_of, to tell the control plane whether it
 	// has anything to repeat.

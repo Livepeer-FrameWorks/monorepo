@@ -96,6 +96,7 @@ SELECT md5($3 || i), 'vod', $1::uuid, 'ready', 'stream-' || i FROM generate_seri
 		t.Logf("%s write %s after %.1fs", kind, result, seconds)
 	}})
 	t.Cleanup(func() { state.SetInventoryWriterMetrics(state.InventoryWriterMetrics{}) })
+	registerPlatformNodes(t, f.nodeID)
 	f.sm = state.NewStreamStateManager()
 	f.sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 	t.Cleanup(f.sm.Shutdown)

@@ -140,6 +140,7 @@ FROM generate_series(0, $4::int - 1) i`, []any{tag, nodeID, restored, restored +
 		}
 	}
 
+	registerPlatformNodes(t, nodeID)
 	sm := state.NewStreamStateManager()
 	sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 	shutdown := sync.OnceFunc(sm.Shutdown)

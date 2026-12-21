@@ -135,6 +135,9 @@ FROM generate_series(1, $2::int) AS i`, tenantID, recordingCount, prefix); err !
 		t.Fatal(err)
 	}
 
+	for n := range nodeCount {
+		registerPlatformNodes(t, fmt.Sprintf("%s-node-%d", prefix, n))
+	}
 	sm := state.NewStreamStateManager()
 	sm.ConfigurePolicies(state.PoliciesConfig{ArtifactRepo: NewArtifactRepository()})
 	t.Cleanup(sm.Shutdown)

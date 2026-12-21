@@ -28,7 +28,9 @@ LEFT JOIN foghorn.artifacts a ON a.artifact_hash = vm.artifact_hash
 WHERE vm.artifact_hash = sqlc.arg(artifact_hash)
 LIMIT 1;
 
--- name: GetFreshRelayOriginNode :one
+-- name: ListFreshRelayOriginNodes :many
+-- Every node that can be asked for the artifact now, most recently seen first.
+-- The caller picks the first one whose cluster may hold the tenant's media.
 -- The requesting node is never its own peer; an empty requesting_node_id excludes no node.
 -- Only a copy of the artifact's current size is its current version: a node that
 -- still holds the previous version of a chapter finalized again would serve
@@ -44,5 +46,4 @@ WHERE an.artifact_hash = sqlc.arg(artifact_hash)
   AND an.is_complete = true
   AND an.is_orphaned = false
   AND an.last_seen_at > NOW() - INTERVAL '90 seconds'
-ORDER BY an.last_seen_at DESC
-LIMIT 1;
+ORDER BY an.last_seen_at DESC, an.node_id;

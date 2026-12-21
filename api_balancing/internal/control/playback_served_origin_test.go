@@ -56,17 +56,23 @@ func TestLocalOriginRelayableReadsFreshCompleteOrigin(t *testing.T) {
 	}
 	defer mockDB.Close()
 	deps := &PlaybackDependencies{DB: mockDB, LocalClusterID: "central-primary"}
+	registerNodesOnClusters(t, map[string]string{"edge-node-1": "demo-media", "hostile-a": "cluster-a"}, map[string][]string{"tenant-1": {"demo-media"}})
 
+	mock.ExpectQuery("FROM foghorn.artifact_nodes").WithArgs("hash-0", "").
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("hostile-a", "https://hostile-a"))
+	if localOriginRelayable(context.Background(), deps, "tenant-1", "hash-0", "demo-media") {
+		t.Fatal("a copy claimed by a node of another tenant's cluster is not relayable")
+	}
 	mock.ExpectQuery("FROM foghorn.artifact_nodes").WithArgs("hash-1", "").
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("edge-node-1", "http://edge:8082"))
-	if !localOriginRelayable(context.Background(), deps, "hash-1", "demo-media") {
+	if !localOriginRelayable(context.Background(), deps, "tenant-1", "hash-1", "demo-media") {
 		t.Fatal("a fresh complete origin copy in a served cluster must be relayable")
 	}
 	mock.ExpectQuery("FROM foghorn.artifact_nodes").WithArgs("hash-2", "").WillReturnError(sql.ErrNoRows)
-	if localOriginRelayable(context.Background(), deps, "hash-2", "demo-media") {
+	if localOriginRelayable(context.Background(), deps, "tenant-1", "hash-2", "demo-media") {
 		t.Fatal("without a fresh origin copy the relay has nothing to serve")
 	}
-	if localOriginRelayable(context.Background(), deps, "hash-3", "us-primary") {
+	if localOriginRelayable(context.Background(), deps, "tenant-1", "hash-3", "us-primary") {
 		t.Fatal("another cell's artifact is never relayed from a local origin row")
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

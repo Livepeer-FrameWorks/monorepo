@@ -891,7 +891,7 @@ func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfede
 			// opaquely into its own RelayResolveResponse. Recursion
 			// invariant: this is local-only; we never return another
 			// peer's peer URL.
-			if pr, ok := s.maybePeerRelay(ctx, hash, format, artifactType, streamInternalName, req.GetRequestingCluster(), log); ok {
+			if pr, ok := s.maybePeerRelay(ctx, tenantID, hash, format, artifactType, streamInternalName, req.GetRequestingCluster(), log); ok {
 				log.Info("PrepareArtifact: returning peer-relay URL for hot-but-unsynced artifact")
 				resp := &foghornfederationpb.PrepareArtifactResponse{
 					Ready:              true,
@@ -997,7 +997,7 @@ func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfede
 //
 // Returns ok=false when:
 //   - no local artifact_nodes row qualifies (role='origin',
-//     is_complete=true, not orphaned);
+//     is_complete=true, not orphaned, on a cluster that may serve the tenant);
 //   - the origin node has no base_url to address.
 //
 // The grant is minted + stored on THIS (origin) cluster's Foghorn, which is
@@ -1016,7 +1016,7 @@ type peerRelayResult struct {
 	clusterID string
 }
 
-func (s *FederationServer) maybePeerRelay(ctx context.Context, artifactHash, format, artifactType, streamInternalName, requestingCluster string, log logrus.FieldLogger) (peerRelayResult, bool) {
+func (s *FederationServer) maybePeerRelay(ctx context.Context, tenantID, artifactHash, format, artifactType, streamInternalName, requestingCluster string, log logrus.FieldLogger) (peerRelayResult, bool) {
 	if s.db == nil {
 		return peerRelayResult{}, false
 	}
@@ -1026,15 +1026,15 @@ func (s *FederationServer) maybePeerRelay(ctx context.Context, artifactHash, for
 	// canonical per-node URL store updated by NodeLifecycle. Without
 	// the JOIN, processed VOD output + DVR chapter VOD rows would
 	// have empty base_url here and silently fall through to S3.
-	originRow, err := foghorndb.New(s.db).LatestLiveOriginNode(ctx, artifactHash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return peerRelayResult{}, false
-	}
-	originNodeID, baseURL := originRow.NodeID, originRow.BaseUrl
+	originRow, found, err := control.FreshRelayOrigin(ctx, s.db, tenantID, artifactHash, "")
 	if err != nil {
 		warnUnlessCallerCancelled(ctx, log.WithError(err), err, "PrepareArtifact peer-relay lookup failed")
 		return peerRelayResult{}, false
 	}
+	if !found {
+		return peerRelayResult{}, false
+	}
+	originNodeID, baseURL := originRow.NodeID, originRow.BaseUrl
 	path := peerRelayArtifactPath(artifactType, artifactHash, format, streamInternalName)
 	if path == "" {
 		return peerRelayResult{}, false

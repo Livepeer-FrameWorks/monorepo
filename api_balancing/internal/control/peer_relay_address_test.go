@@ -34,6 +34,7 @@ func TestPeerRelayDecision(t *testing.T) {
 			t.Cleanup(sm.Shutdown)
 			sm.SetNodeConnectionInfo(t.Context(), "requester", "", "", "dest-cluster", nil)
 			sm.SetNodeConnectionInfo(t.Context(), "origin", "", "", "source-cluster", nil)
+			t.Cleanup(SetupTestClusterEntitlements(map[string][]string{"tenant": {"source-cluster", "dest-cluster"}}))
 			t.Cleanup(SetupTestRegistry("requester", &dvrSourceStream{}, test.protocol))
 			t.Cleanup(SetupTestRelayAddresses(func(string) *mediaauthoritypb.TenantAuthority {
 				return &mediaauthoritypb.TenantAuthority{EffectiveClusterGrants: []*mediaauthoritypb.TenantClusterGrant{

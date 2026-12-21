@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/state"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -86,19 +87,20 @@ func TestMaybePeerRelayMintsGrantForOriginRelay(t *testing.T) {
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	sm.SetNodeConnectionInfo(t.Context(), "node-origin", "", "", "media-origin", nil)
+	t.Cleanup(control.SetupTestClusterEntitlements(map[string][]string{"tenant-b": {"media-origin"}}))
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	defer db.Close()
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT an.node_id")).
-		WithArgs("art-1").
+		WithArgs("art-1", "").
 		WillReturnRows(originRows("node-origin", "https://edge-1.example.com/view"))
 	mock.ExpectQuery(regexp.QuoteMeta("FROM foghorn.node_config_seeds")).
 		WithArgs("node-origin").WillReturnError(sql.ErrNoRows)
 
 	srv := NewFederationServer(FederationServerConfig{Logger: testLogger(), ClusterID: "cluster-a", DB: db})
-	got, ok := srv.maybePeerRelay(context.Background(), "art-1", "mp4", "vod", "", "cluster-b", relayTestLogger())
+	got, ok := srv.maybePeerRelay(context.Background(), "tenant-b", "art-1", "mp4", "vod", "", "cluster-b", relayTestLogger())
 	if !ok {
 		t.Fatal("origin row with a usable base URL did not produce a relay")
 	}
@@ -138,14 +140,14 @@ func TestMaybePeerRelayRefusalsMintNothing(t *testing.T) {
 			name: "no live origin row", hash: "art-none", format: "mp4", artType: "vod",
 			arrange: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(regexp.QuoteMeta("SELECT an.node_id")).
-					WithArgs("art-none").WillReturnError(sql.ErrNoRows)
+					WithArgs("art-none", "").WillReturnError(sql.ErrNoRows)
 			},
 		},
 		{
 			name: "origin has no addressable base url", hash: "art-nourl", format: "mp4", artType: "vod",
 			arrange: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(regexp.QuoteMeta("SELECT an.node_id")).
-					WithArgs("art-nourl").WillReturnRows(originRows("node-origin", ""))
+					WithArgs("art-nourl", "").WillReturnRows(originRows("node-origin", ""))
 				mock.ExpectQuery(regexp.QuoteMeta("FROM foghorn.node_config_seeds")).
 					WithArgs("node-origin").WillReturnError(sql.ErrNoRows)
 			},
@@ -154,7 +156,7 @@ func TestMaybePeerRelayRefusalsMintNothing(t *testing.T) {
 			name: "base url is not a usable origin", hash: "art-badurl", format: "mp4", artType: "vod",
 			arrange: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(regexp.QuoteMeta("SELECT an.node_id")).
-					WithArgs("art-badurl").WillReturnRows(originRows("node-origin", "edge-1.example.com/view"))
+					WithArgs("art-badurl", "").WillReturnRows(originRows("node-origin", "edge-1.example.com/view"))
 				mock.ExpectQuery(regexp.QuoteMeta("FROM foghorn.node_config_seeds")).
 					WithArgs("node-origin").WillReturnError(sql.ErrNoRows)
 			},
@@ -171,7 +173,7 @@ func TestMaybePeerRelayRefusalsMintNothing(t *testing.T) {
 			name: "origin seed lookup failed", hash: "art-seederr", format: "mp4", artType: "vod",
 			arrange: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(regexp.QuoteMeta("SELECT an.node_id")).
-					WithArgs("art-seederr").WillReturnRows(originRows("node-origin", "https://edge-1.example.com/view"))
+					WithArgs("art-seederr", "").WillReturnRows(originRows("node-origin", "https://edge-1.example.com/view"))
 				mock.ExpectQuery(regexp.QuoteMeta("FROM foghorn.node_config_seeds")).
 					WithArgs("node-origin").WillReturnError(sql.ErrConnDone)
 			},
@@ -180,10 +182,14 @@ func TestMaybePeerRelayRefusalsMintNothing(t *testing.T) {
 			name: "lookup failed", hash: "art-err", format: "mp4", artType: "vod",
 			arrange: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(regexp.QuoteMeta("SELECT an.node_id")).
-					WithArgs("art-err").WillReturnError(sql.ErrConnDone)
+					WithArgs("art-err", "").WillReturnError(sql.ErrConnDone)
 			},
 		},
 	}
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	sm.SetNodeConnectionInfo(t.Context(), "node-origin", "", "", "media-origin", nil)
+	t.Cleanup(control.SetupTestClusterEntitlements(map[string][]string{"tenant-b": {"media-origin"}}))
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			db, mock, err := sqlmock.New()
@@ -193,7 +199,7 @@ func TestMaybePeerRelayRefusalsMintNothing(t *testing.T) {
 			defer db.Close()
 			tc.arrange(mock)
 			srv := NewFederationServer(FederationServerConfig{Logger: testLogger(), ClusterID: "cluster-a", DB: db})
-			got, ok := srv.maybePeerRelay(context.Background(), tc.hash, tc.format, tc.artType, tc.stream, "cluster-b", relayTestLogger())
+			got, ok := srv.maybePeerRelay(context.Background(), "tenant-b", tc.hash, tc.format, tc.artType, tc.stream, "cluster-b", relayTestLogger())
 			if ok {
 				t.Fatalf("refusal case produced a relay: %+v", got)
 			}
@@ -211,7 +217,7 @@ func TestMaybePeerRelayRefusalsMintNothing(t *testing.T) {
 // through to S3 rather than receive an unusable relay.
 func TestMaybePeerRelayWithoutDatabase(t *testing.T) {
 	srv := NewFederationServer(FederationServerConfig{Logger: testLogger(), ClusterID: "cluster-a"})
-	if _, ok := srv.maybePeerRelay(context.Background(), "art-1", "mp4", "vod", "", "cluster-b", relayTestLogger()); ok {
+	if _, ok := srv.maybePeerRelay(context.Background(), "tenant-b", "art-1", "mp4", "vod", "", "cluster-b", relayTestLogger()); ok {
 		t.Fatal("relay returned without a database")
 	}
 }
@@ -226,6 +232,10 @@ func TestMaybePeerRelayAddressesSeededEdgeDomain(t *testing.T) {
 		t.Fatalf("sqlmock: %v", err)
 	}
 	defer db.Close()
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	sm.SetNodeConnectionInfo(t.Context(), "fw-stg-edge-eu", "", "", "staging-media-eu", nil)
+	t.Cleanup(control.SetupTestClusterEntitlements(map[string][]string{"tenant-b": {"staging-media-eu"}}))
 	edgeDomain := pkgdns.EdgeNodeFQDN("fw-stg-edge-eu", "staging-media-eu", "example.com")
 	seed := &ipcpb.ConfigSeed{
 		NodeId:      "fw-stg-edge-eu",
@@ -237,19 +247,58 @@ func TestMaybePeerRelayAddressesSeededEdgeDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT an.node_id")).
-		WithArgs("art-1").
+		WithArgs("art-1", "").
 		WillReturnRows(originRows("fw-stg-edge-eu", "https://edge-eu.staging-media-eu.example.com/view"))
 	mock.ExpectQuery(regexp.QuoteMeta("FROM foghorn.node_config_seeds")).
 		WithArgs("fw-stg-edge-eu").
 		WillReturnRows(sqlmock.NewRows([]string{"seed_version", "seed_payload"}).AddRow(int64(4), payload))
 
 	srv := NewFederationServer(FederationServerConfig{Logger: testLogger(), ClusterID: "cluster-a", DB: db})
-	got, ok := srv.maybePeerRelay(context.Background(), "art-1", "mp4", "vod", "", "cluster-b", relayTestLogger())
+	got, ok := srv.maybePeerRelay(context.Background(), "tenant-b", "art-1", "mp4", "vod", "", "cluster-b", relayTestLogger())
 	if !ok {
 		t.Fatal("seeded origin did not produce a relay")
 	}
 	want := "https://" + edgeDomain + "/internal/artifact/vod/art-1.mp4"
 	if got.url != want || got.dtshURL != want+".dtsh" {
 		t.Fatalf("relay URLs = %q, %q; want %q and its .dtsh", got.url, got.dtshURL, want)
+	}
+}
+
+// Another cell is never sent to tenant A's node for tenant B's artifact.
+func TestMaybePeerRelaySkipsOriginsNotEntitledToTheTenant(t *testing.T) {
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	sm.SetNodeConnectionInfo(t.Context(), "hostile-a", "", "", "cluster-of-a", nil)
+	sm.SetNodeConnectionInfo(t.Context(), "origin-b", "", "", "cluster-of-b", nil)
+	t.Cleanup(control.SetupTestClusterEntitlements(map[string][]string{"tenant-a": {"cluster-of-a"}, "tenant-b": {"cluster-of-b"}}))
+	for _, tc := range []struct {
+		name    string
+		origins []string
+		want    string
+	}{
+		{name: "hostile node alone", origins: []string{"hostile-a"}},
+		{name: "real origin behind a hostile one", origins: []string{"hostile-a", "origin-b"}, want: "https://origin-b.example.com/internal/artifact/vod/art-1.mp4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("sqlmock: %v", err)
+			}
+			defer db.Close()
+			rows := sqlmock.NewRows([]string{"node_id", "base_url"})
+			for _, origin := range tc.origins {
+				rows.AddRow(origin, "https://"+origin+".example.com/view")
+			}
+			mock.ExpectQuery(regexp.QuoteMeta("SELECT an.node_id")).WithArgs("art-1", "").WillReturnRows(rows)
+			mock.ExpectQuery(regexp.QuoteMeta("FROM foghorn.node_config_seeds")).WillReturnError(sql.ErrNoRows)
+			srv := NewFederationServer(FederationServerConfig{Logger: testLogger(), ClusterID: "cluster-a", DB: db})
+			got, ok := srv.maybePeerRelay(context.Background(), "tenant-b", "art-1", "mp4", "vod", "", "cluster-b", relayTestLogger())
+			if ok != (tc.want != "") || got.url != tc.want {
+				t.Fatalf("relay = %v %q, want %q", ok, got.url, tc.want)
+			}
+			if !ok && got.grantID != "" {
+				t.Fatal("a refused source still received a grant")
+			}
+		})
 	}
 }

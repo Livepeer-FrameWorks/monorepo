@@ -165,6 +165,7 @@ func TestFillPeerRelayFromLocalOrigin(t *testing.T) {
 
 	t.Run("origin with blank base url returns false", func(t *testing.T) {
 		mock, _, _ := setupArtifactTestDeps(t)
+		entitlePlatformNode(t, "node1")
 		mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "requester").
 			WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("node1", ""))
 		mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("node1").WillReturnError(sql.ErrNoRows)
@@ -178,6 +179,7 @@ func TestFillPeerRelayFromLocalOrigin(t *testing.T) {
 	t.Run("fresh complete origin yields peer relay grant", func(t *testing.T) {
 		mock, _, _ := setupArtifactTestDeps(t)
 		t.Cleanup(SetupTestRegistry("requester", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
+		entitlePlatformNode(t, "node1")
 		mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "requester").
 			WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).
 				AddRow("node1", "https://edge.example.com/view"))
@@ -298,6 +300,7 @@ func TestFillPeerRelayFromLocalOriginAddressesSeededEdgeDomain(t *testing.T) {
 	log := logging.NewLogger()
 	mock, _, _ := setupArtifactTestDeps(t)
 	t.Cleanup(SetupTestRegistry("requester", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
+	entitlePlatformNode(t, "fw-stg-edge-eu")
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "requester").
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).
 			AddRow("fw-stg-edge-eu", "https://edge-eu.staging-media-eu.frameworks.network/view"))
@@ -329,7 +332,7 @@ func TestFillFileArtifactResolvePeerRelayExcludesRequester(t *testing.T) {
 	log := logging.NewLogger()
 	mock, _, _ := setupArtifactTestDeps(t)
 	t.Cleanup(SetupTestRegistry("node-1", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
-	entitlePlatformNode(t, "node-1")
+	registerNodesOnClusters(t, map[string]string{"node-1": "platform-eu", "node-2": "platform-eu"}, nil)
 	mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 		WillReturnRows(fileArtifactRows().AddRow(
 			"s3://bucket/key.mp4", int64(1234), "mp4", false, "stream1",
@@ -355,6 +358,7 @@ func TestPeerRelayRefusesPlainHTTPOrigin(t *testing.T) {
 	log := logging.NewLogger()
 	mock, _, _ := setupArtifactTestDeps(t)
 	t.Cleanup(SetupTestRegistry("requester", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
+	entitlePlatformNode(t, "node-2")
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "requester").
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("node-2", "http://edge-b:8082/view"))
 	mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("node-2").WillReturnError(sql.ErrNoRows)

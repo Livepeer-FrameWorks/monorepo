@@ -37,6 +37,7 @@ VALUES ('dvr-handoff', $1, '/data/dvr/s/dvr-handoff', 10, false, false, 'origin'
 		t.Fatal(err)
 	}
 
+	registerPlatformNodes(t, nodeID)
 	repo := NewArtifactRepository()
 	records := []state.ArtifactRecord{
 		{ArtifactHash: "dvr-handoff", ArtifactType: "dvr", FilePath: "/data/dvr/s/dvr-handoff", SizeBytes: 10, ReportConnectionFence: 9, ReportSeq: 1, ReportedAtMs: time.Now().UnixMilli()},

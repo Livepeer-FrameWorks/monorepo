@@ -2695,38 +2695,6 @@ func (sm *StreamStateManager) FindNodeByArtifactHash(hash string) (string, *ipcp
 	return best.Host, best.Artifact
 }
 
-// FindNodeByArtifactInternalName searches for a node hosting an artifact by its routing name.
-// StoredArtifact.StreamName is "vod+{internal_name}" — this matches the suffix after "+".
-func (sm *StreamStateManager) FindNodeByArtifactInternalName(internalName string) (string, *ipcpb.StoredArtifact) {
-	snapshot := sm.GetBalancerSnapshotAtomic()
-	if snapshot == nil || internalName == "" {
-		return "", nil
-	}
-
-	var bestHost string
-	var bestArtifact *ipcpb.StoredArtifact
-	bestScore := int64(-1)
-
-	for _, node := range snapshot.Nodes {
-		if !node.IsActive {
-			continue
-		}
-		for _, artifact := range node.Artifacts {
-			if _, after, found := strings.Cut(artifact.GetStreamName(), "+"); found && after == internalName {
-				score := int64(node.CPUScore + node.RAMScore)
-				if score > bestScore {
-					bestScore = score
-					bestHost = node.Host
-					bestArtifact = artifact
-				}
-				break
-			}
-		}
-	}
-
-	return bestHost, bestArtifact
-}
-
 // ArtifactReportOrder is the ordering identity of a whole-node artifact report: the ownership fence
 // Foghorn issued to the delivering control connection, plus the sidecar's per-connection sequence.
 type ArtifactReportOrder struct {
@@ -3165,6 +3133,9 @@ func (sm *StreamStateManager) SetNodeArtifacts(nodeID string, artifacts []*ipcpb
 	// node's latest snapshot pending and runs the .dtsh follow-up after a full write.
 	if artifactRepo != nil {
 		if len(artifacts) > 0 {
+			// A report says which files the node has, never what they are worth: whatever role or
+			// completeness it carries, the copy is recorded as an incomplete cache. Only Foghorn's own
+			// finalizers make a copy the origin that other nodes read from.
 			records := make([]ArtifactRecord, 0, len(artifacts))
 			for _, a := range artifacts {
 				artifactType := artifactTypeToString(a.GetArtifactType())
@@ -3181,8 +3152,7 @@ func (sm *StreamStateManager) SetNodeArtifacts(nodeID string, artifacts []*ipcpb
 					HasDtsh:               a.GetHasDtsh(),
 					AccessCount:           int64(a.GetAccessCount()),
 					LastAccessed:          a.GetLastAccessed(),
-					Role:                  storedArtifactRoleToString(a.GetRole()),
-					IsComplete:            a.GetIsComplete(),
+					Role:                  "cache",
 					ReportedAtMs:          reportedAtMs,
 					ReportConnectionFence: reportOrder.Fence,
 					ReportSeq:             reportOrder.Seq,
@@ -3288,16 +3258,6 @@ func artifactTypeFromString(s string) ipcpb.ArtifactEvent_ArtifactType {
 	default:
 		return ipcpb.ArtifactEvent_ARTIFACT_TYPE_UNSPECIFIED
 	}
-}
-
-// storedArtifactRoleToString maps the heartbeat proto enum to the DB
-// role token. Polling-reported rows default to "cache"; ORIGIN is only
-// stamped by sidecar finalizer RPCs.
-func storedArtifactRoleToString(role ipcpb.StoredArtifact_Role) string {
-	if role == ipcpb.StoredArtifact_ROLE_ORIGIN {
-		return "origin"
-	}
-	return "cache"
 }
 
 // DtshSyncNeed is one reported artifact whose index a node should upload.

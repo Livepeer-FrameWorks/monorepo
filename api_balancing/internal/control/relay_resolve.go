@@ -117,6 +117,27 @@ func nodeMayServeTenant(nodeID, artifactTenant string) bool {
 	return ClusterServeAccessibleForTenant(ns.ClusterID, artifactTenant)
 }
 
+// FreshRelayOrigin returns the most recently seen node that holds the complete
+// origin copy of the tenant's artifact and that other nodes may read it from.
+// The reader stores and serves those bytes as the tenant's, so a node whose
+// registered cluster may not serve the tenant is never a source, whatever its
+// row says. requestingNodeID, when set, is never its own source.
+func FreshRelayOrigin(ctx context.Context, conn foghorndb.DBTX, tenantID, artifactHash, requestingNodeID string) (foghorndb.ListFreshRelayOriginNodesRow, bool, error) {
+	origins, err := foghorndb.New(conn).ListFreshRelayOriginNodes(ctx, foghorndb.ListFreshRelayOriginNodesParams{
+		ArtifactHash:     artifactHash,
+		RequestingNodeID: requestingNodeID,
+	})
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return foghorndb.ListFreshRelayOriginNodesRow{}, false, err
+	}
+	for _, origin := range origins {
+		if nodeMayServeTenant(origin.NodeID, tenantID) {
+			return origin, true, nil
+		}
+	}
+	return foghorndb.ListFreshRelayOriginNodesRow{}, false, nil
+}
+
 func fillFileArtifactResolve(ctx context.Context, req *ipcpb.RelayResolveRequest, resp *ipcpb.RelayResolveResponse, nodeID string, logger logging.Logger) {
 	if db == nil {
 		resp.Error = "foghorn not configured for relay resolve"
@@ -407,19 +428,15 @@ func fillPeerRelayFromLocalOrigin(
 	// produces a brief false negative; viewer falls back to S3 (synced)
 	// or 503 (unsynced), and the next attempt recovers as soon as the
 	// heartbeat resumes.
-	row, err := foghorndb.New(db).GetFreshRelayOriginNode(ctx, foghorndb.GetFreshRelayOriginNodeParams{
-		ArtifactHash:     req.GetAssetHash(),
-		RequestingNodeID: requestingNodeID,
-	})
-	originNodeID, baseURL = row.NodeID, row.BaseUrl
-	if errors.Is(err, sql.ErrNoRows) {
-		return false
-	}
+	row, found, err := FreshRelayOrigin(ctx, db, tenantID, req.GetAssetHash(), requestingNodeID)
 	if err != nil {
 		logger.WithError(err).WithField("asset_hash", req.GetAssetHash()).Warn("RelayResolve peer-relay lookup failed")
 		return false
 	}
-	baseURL = strings.TrimSpace(baseURL)
+	if !found {
+		return false
+	}
+	originNodeID, baseURL = row.NodeID, strings.TrimSpace(row.BaseUrl)
 	if baseURL == "" {
 		return false
 	}

@@ -10,43 +10,6 @@ import (
 	"database/sql"
 )
 
-const getFreshRelayOriginNode = `-- name: GetFreshRelayOriginNode :one
-SELECT an.node_id, COALESCE(NULLIF(an.base_url, ''), no.base_url, '')::text AS base_url
-FROM foghorn.artifact_nodes an
-JOIN foghorn.artifacts a ON a.artifact_hash = an.artifact_hash
-LEFT JOIN foghorn.node_outputs no ON no.node_id = an.node_id
-WHERE an.artifact_hash = $1
-  AND (a.size_bytes IS NULL OR an.size_bytes = a.size_bytes)
-  AND an.node_id <> $2::text
-  AND an.role = 'origin'
-  AND an.is_complete = true
-  AND an.is_orphaned = false
-  AND an.last_seen_at > NOW() - INTERVAL '90 seconds'
-ORDER BY an.last_seen_at DESC
-LIMIT 1
-`
-
-type GetFreshRelayOriginNodeParams struct {
-	ArtifactHash     string `db:"artifact_hash" json:"artifact_hash"`
-	RequestingNodeID string `db:"requesting_node_id" json:"requesting_node_id"`
-}
-
-type GetFreshRelayOriginNodeRow struct {
-	NodeID  string `db:"node_id" json:"node_id"`
-	BaseUrl string `db:"base_url" json:"base_url"`
-}
-
-// The requesting node is never its own peer; an empty requesting_node_id excludes no node.
-// Only a copy of the artifact's current size is its current version: a node that
-// still holds the previous version of a chapter finalized again would serve
-// those bytes and the .dtsh index that describes them.
-func (q *Queries) GetFreshRelayOriginNode(ctx context.Context, arg GetFreshRelayOriginNodeParams) (GetFreshRelayOriginNodeRow, error) {
-	row := q.db.QueryRowContext(ctx, getFreshRelayOriginNode, arg.ArtifactHash, arg.RequestingNodeID)
-	var i GetFreshRelayOriginNodeRow
-	err := row.Scan(&i.NodeID, &i.BaseUrl)
-	return i, err
-}
-
 const getRecordingSource = `-- name: GetRecordingSource :one
 SELECT tenant_id::text AS tenant_id,
        COALESCE(dvr_start_dispatch->>'node_id', '')::text AS node_id,
@@ -153,4 +116,58 @@ func (q *Queries) GetRelayVodMetadata(ctx context.Context, artifactHash string) 
 		&i.TenantID,
 	)
 	return i, err
+}
+
+const listFreshRelayOriginNodes = `-- name: ListFreshRelayOriginNodes :many
+SELECT an.node_id, COALESCE(NULLIF(an.base_url, ''), no.base_url, '')::text AS base_url
+FROM foghorn.artifact_nodes an
+JOIN foghorn.artifacts a ON a.artifact_hash = an.artifact_hash
+LEFT JOIN foghorn.node_outputs no ON no.node_id = an.node_id
+WHERE an.artifact_hash = $1
+  AND (a.size_bytes IS NULL OR an.size_bytes = a.size_bytes)
+  AND an.node_id <> $2::text
+  AND an.role = 'origin'
+  AND an.is_complete = true
+  AND an.is_orphaned = false
+  AND an.last_seen_at > NOW() - INTERVAL '90 seconds'
+ORDER BY an.last_seen_at DESC, an.node_id
+`
+
+type ListFreshRelayOriginNodesParams struct {
+	ArtifactHash     string `db:"artifact_hash" json:"artifact_hash"`
+	RequestingNodeID string `db:"requesting_node_id" json:"requesting_node_id"`
+}
+
+type ListFreshRelayOriginNodesRow struct {
+	NodeID  string `db:"node_id" json:"node_id"`
+	BaseUrl string `db:"base_url" json:"base_url"`
+}
+
+// Every node that can be asked for the artifact now, most recently seen first.
+// The caller picks the first one whose cluster may hold the tenant's media.
+// The requesting node is never its own peer; an empty requesting_node_id excludes no node.
+// Only a copy of the artifact's current size is its current version: a node that
+// still holds the previous version of a chapter finalized again would serve
+// those bytes and the .dtsh index that describes them.
+func (q *Queries) ListFreshRelayOriginNodes(ctx context.Context, arg ListFreshRelayOriginNodesParams) ([]ListFreshRelayOriginNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listFreshRelayOriginNodes, arg.ArtifactHash, arg.RequestingNodeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFreshRelayOriginNodesRow{}
+	for rows.Next() {
+		var i ListFreshRelayOriginNodesRow
+		if err := rows.Scan(&i.NodeID, &i.BaseUrl); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

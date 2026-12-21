@@ -476,7 +476,17 @@ func (r *artifactRepositoryDB) WriteNodeInventory(ctx context.Context, nodeID st
 	if err != nil || result.Stale {
 		return result, err
 	}
-	raiseArtifactReportStats(ctx, nodeID, records)
+	// Only a copy the node was allowed to place says anything about its artifact.
+	if len(result.Missing) > 0 {
+		unplaced := make(map[string]bool, len(result.Missing))
+		for _, hash := range result.Missing {
+			unplaced[hash] = true
+		}
+		records = slices.DeleteFunc(records, func(a state.ArtifactRecord) bool { return unplaced[a.ArtifactHash] })
+	}
+	if len(records) > 0 {
+		raiseArtifactReportStats(ctx, nodeID, records)
+	}
 	return result, nil
 }
 
@@ -632,7 +642,11 @@ func AllocateNodeControlFence(ctx context.Context, nodeID string) (int64, error)
 
 func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (state.NodeInventoryWrite, error) {
 	var result state.NodeInventoryWrite
-	err := withInventoryTx(ctx, nodeID, inventoryDB(), func(tx *sql.Tx) error {
+	refused, err := refusedReportedArtifacts(ctx, nodeID, artifacts)
+	if err != nil {
+		return result, err
+	}
+	err = withInventoryTx(ctx, nodeID, inventoryDB(), func(tx *sql.Tx) error {
 		result = state.NodeInventoryWrite{}
 		qtx := foghorndb.New(tx)
 
@@ -681,7 +695,7 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 			}
 			changed = append(changed, a)
 		}
-		present, missing, werr := writeReportedCopies(ctx, tx, nodeID, reportedAtMs, changed)
+		present, missing, werr := writeReportedCopies(ctx, tx, nodeID, reportedAtMs, changed, refused)
 		if werr != nil {
 			return werr
 		}
@@ -704,12 +718,46 @@ func (r *artifactRepositoryDB) upsertArtifacts(ctx context.Context, nodeID strin
 	return result, nil
 }
 
+// refusedReportedArtifacts returns the reported artifacts whose tenant may not use the node's registered cluster, so
+// a report cannot place another tenant's artifact on a self-hosted node and enter that artifact's storage, recording
+// and deletion decisions. Platform nodes hold media of every tenant and are not checked. An entitlement that cannot
+// be read refuses as well; the inventory writer offers a refused artifact again, and copies the node already has
+// placed are not affected.
+func refusedReportedArtifacts(ctx context.Context, nodeID string, artifacts []state.ArtifactRecord) (map[string]bool, error) {
+	clusterID := registeredCluster(nodeID)
+	if IsPlatformSharedCluster(clusterID) || len(artifacts) == 0 {
+		return nil, nil
+	}
+	hashes := make([]string, 0, len(artifacts))
+	for _, a := range artifacts {
+		hashes = append(hashes, a.ArtifactHash)
+	}
+	owners, err := foghorndb.New(inventoryDB()).ListArtifactPlacementTenants(ctx, hashes)
+	if err != nil {
+		return nil, err
+	}
+	refused := make(map[string]bool)
+	entitled := make(map[string]bool)
+	for _, owner := range owners {
+		allowed, checked := entitled[owner.TenantID]
+		if !checked {
+			allowed = ClusterAccessibleForTenantContext(ctx, clusterID, owner.TenantID)
+			entitled[owner.TenantID] = allowed
+		}
+		if !allowed {
+			refused[owner.ArtifactHash] = true
+		}
+	}
+	return refused, nil
+}
+
 // writeReportedCopies makes the records' copies present and emits their transitions, in a fixed number of
 // statements: it locks the artifact parents, drops copies a newer node-clock deletion fences, locks and reads the
 // prior copies, writes them, and enqueues a GAINED or UPDATED for each one that changed. Locks are taken in
-// artifact_hash order. missing lists the records without an artifact row or behind a deletion. Each artifact may
-// appear once, and every record carries the report's capture time, reportedAtMs.
-func writeReportedCopies(ctx context.Context, tx *sql.Tx, nodeID string, reportedAtMs int64, records []state.ArtifactRecord) (present int, missing []string, err error) {
+// artifact_hash order. missing lists the records without an artifact row or behind a deletion, and those in refused
+// that the node had no copy of before. Each artifact may appear once, and every record carries the report's capture
+// time, reportedAtMs.
+func writeReportedCopies(ctx context.Context, tx *sql.Tx, nodeID string, reportedAtMs int64, records []state.ArtifactRecord, refused map[string]bool) (present int, missing []string, err error) {
 	if len(records) == 0 {
 		return 0, nil, nil
 	}
@@ -739,11 +787,32 @@ func writeReportedCopies(ctx context.Context, tx *sql.Tx, nodeID string, reporte
 		}
 	}
 
+	candidates := make([]string, 0, len(records))
+	for _, hash := range hashes {
+		if _, known := tenants[hash]; known && !deleted[hash] {
+			candidates = append(candidates, hash)
+		}
+	}
+	prior := make(map[string]foghorndb.LockArtifactNodeStatesRow, len(candidates))
+	if len(candidates) > 0 {
+		priorRows, perr := qtx.LockArtifactNodeStates(ctx, foghorndb.LockArtifactNodeStatesParams{
+			NodeID: nodeID, ArtifactHashes: candidates,
+		})
+		if perr != nil {
+			return 0, nil, perr
+		}
+		for _, row := range priorRows {
+			prior[row.ArtifactHash] = row
+		}
+	}
+
 	params := foghorndb.UpsertReportedArtifactNodesParams{NodeID: nodeID, ReportedAtMs: reportedAtMs}
 	sizes := make(map[string]int64, len(records))
 	for _, a := range records {
 		// Inventory can include files whose authoritative artifact row is absent.
-		if _, known := tenants[a.ArtifactHash]; !known || deleted[a.ArtifactHash] {
+		_, known := tenants[a.ArtifactHash]
+		_, held := prior[a.ArtifactHash]
+		if !known || deleted[a.ArtifactHash] || (refused[a.ArtifactHash] && !held) {
 			missing = append(missing, a.ArtifactHash)
 			continue
 		}
@@ -764,16 +833,6 @@ func writeReportedCopies(ctx context.Context, tx *sql.Tx, nodeID string, reporte
 		return 0, missing, nil
 	}
 
-	priorRows, err := qtx.LockArtifactNodeStates(ctx, foghorndb.LockArtifactNodeStatesParams{
-		NodeID: nodeID, ArtifactHashes: params.ArtifactHashes,
-	})
-	if err != nil {
-		return 0, nil, err
-	}
-	prior := make(map[string]foghorndb.LockArtifactNodeStatesRow, len(priorRows))
-	for _, row := range priorRows {
-		prior[row.ArtifactHash] = row
-	}
 	upserted, err := qtx.UpsertReportedArtifactNodes(ctx, params)
 	if err != nil {
 		return 0, nil, err
