@@ -94,6 +94,7 @@ func TestBootstrapServiceRefusesTerminalNode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			srv, _, mock := newMockQuartermasterServer(t)
 			mock.ExpectQuery(`SELECT is_active`).WithArgs("cluster-1").WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+			expectSuspension(mock, false)
 			mock.ExpectBegin()
 			mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
 			mock.ExpectQuery(`FROM quartermaster\.services`).WillReturnRows(sqlmock.NewRows([]string{"service_id"}).AddRow("bridge"))
@@ -134,6 +135,7 @@ func TestBootstrapInfrastructureNodeRefusesTerminalNode(t *testing.T) {
 		"same node id": {
 			expect: func(mock sqlmock.Sqlmock) {
 				token(mock)
+				expectSuspension(mock, false)
 				mock.ExpectQuery(`(?s)FROM quartermaster\.infrastructure_nodes WHERE node_id = \$1\s+FOR SHARE`).WithArgs("node-1").
 					WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "wireguard_listen_port", "status"}).
 						AddRow("cluster-1", "10.88.0.2", int32(51820), "evicted"))
@@ -143,7 +145,7 @@ func TestBootstrapInfrastructureNodeRefusesTerminalNode(t *testing.T) {
 		"replayed enrollment": {
 			expect: func(mock sqlmock.Sqlmock) {
 				mock.ExpectQuery(`FROM quartermaster\.bootstrap_tokens`).
-					WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "expires_at", "expected_ip"}).AddRow("cluster-1", time.Now().Add(time.Hour), nil))
+					WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "cluster_id", "expires_at", "expected_ip"}).AddRow("tenant-1", "cluster-1", time.Now().Add(time.Hour), nil))
 				mock.ExpectQuery(`(?s)SELECT n\.cluster_id, n\.wireguard_public_key.*WHERE n\.node_id = \$1\s+FOR SHARE OF n`).WithArgs("node-1").
 					WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_public_key", "wireguard_ip", "wireguard_listen_port", "owner_tenant_id", "status"}).
 						AddRow("cluster-1", "pub-1", "10.88.0.2", int32(51820), nil, "retired"))
@@ -153,6 +155,7 @@ func TestBootstrapInfrastructureNodeRefusesTerminalNode(t *testing.T) {
 		"new node id with the same mesh key": {
 			expect: func(mock sqlmock.Sqlmock) {
 				token(mock)
+				expectSuspension(mock, false)
 				mock.ExpectQuery(`FROM quartermaster\.infrastructure_nodes WHERE node_id = \$1`).WillReturnError(sql.ErrNoRows)
 				mock.ExpectQuery(`(?s)SELECT EXISTS.*wireguard_public_key = \$1.*status IN \('retired', 'evicted'\)`).WithArgs("pub-1").
 					WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))

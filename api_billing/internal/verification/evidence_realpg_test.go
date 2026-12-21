@@ -254,7 +254,7 @@ ON CONFLICT (tenant_id) DO NOTHING`, tenant.id)
 	if limited := review(1); len(limited) != 1 || limited[0].Total != 2 {
 		t.Fatalf("limited review = %+v, want one of two", limited)
 	}
-	if _, err := New(db).SetByOperator(context.Background(), first.id, true, "operator", "known customer"); err != nil {
+	if _, err := New(db, cardBlocklist{}).SetByOperator(context.Background(), first.id, true, "operator", "known customer"); err != nil {
 		t.Fatal(err)
 	}
 	if rows = review(10); len(rows) != 1 || rows[0].TenantID != second.id {

@@ -56,7 +56,7 @@ func verifyTenantSuspension(t *testing.T, f *edgeEnrollmentFixture) {
 		f.enroll(t, other, otherNode)
 		f.exec(t, `UPDATE quartermaster.infrastructure_clusters SET cluster_class = 'tenant_private', visibility = 'private' WHERE cluster_id = $1`, scope.cluster)
 		f.exec(t, `INSERT INTO quartermaster.cluster_invites (cluster_id, invited_tenant_id, invite_token, created_by) VALUES
-			($1, $2::uuid, $1 || '-issued', $3::uuid), ($4, $3::uuid, $4 || '-received', $2::uuid)`, scope.cluster, other.tenant, scope.tenant, other.cluster)
+			($1::text, $2::uuid, $1::text || '-issued', $3::uuid), ($4::text, $3::uuid, $4::text || '-received', $2::uuid)`, scope.cluster, other.tenant, scope.tenant, other.cluster)
 
 		resp := set(t, scope.tenant, true, 1)
 		if !resp.GetApplied() || resp.GetRevokedEnrollmentTokens() != 1 || resp.GetRevokedInvites() != 2 {

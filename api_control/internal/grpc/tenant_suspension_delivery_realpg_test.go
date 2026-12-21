@@ -30,7 +30,7 @@ func TestTenantSuspensionDelivery_RealPG(t *testing.T) {
 	}
 
 	// A suspension recorded without a delivery is due as it is.
-	f.exec(`INSERT INTO commodore.tenant_account_states(tenant_id, suspended_at, suspended_by, suspension_reason) VALUES($1, NOW(), 'operator', 'abuse')`, f.tenant)
+	f.exec(`UPDATE commodore.tenant_account_states SET suspended_at = NOW(), suspended_by = 'operator', suspension_reason = 'abuse' WHERE tenant_id = $1`, f.tenant)
 	if got := sync(); got != suspensionSyncPending {
 		t.Errorf("undelivered suspension reported as %q", got)
 	}

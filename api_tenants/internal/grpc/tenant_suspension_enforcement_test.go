@@ -73,7 +73,7 @@ func TestSuspendedTenantIsRefused(t *testing.T) {
 			mock.ExpectQuery(`FROM quartermaster\.bootstrap_tokens WHERE token_hash = \$1 AND kind = 'infrastructure_node'`).
 				WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "cluster_id", "expires_at", "expected_ip"}).AddRow(suspendedMember, "cluster-1", expires, nil))
 			mock.ExpectQuery(`JOIN quartermaster\.infrastructure_clusters c ON c\.cluster_id = n\.cluster_id\s+WHERE n\.node_id = \$1`).
-				WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "public_key", "wireguard_ip", "port", "tenant_id"}).AddRow("cluster-1", "key", "10.0.0.2", int32(51820), suspendedOwner))
+				WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "public_key", "wireguard_ip", "port", "tenant_id", "status"}).AddRow("cluster-1", "key", "10.0.0.2", int32(51820), suspendedOwner, "active"))
 		}, func(s *QuartermasterServer) error {
 			_, err := s.BootstrapInfrastructureNode(context.Background(), &quartermasterpb.BootstrapInfrastructureNodeRequest{Token: "t", NodeType: "edge", NodeId: ptr("node-1"), WireguardPublicKey: ptr("key")})
 			return err

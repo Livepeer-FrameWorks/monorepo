@@ -16,7 +16,7 @@ func TestUnsuspendKeepsContainment_RealPG(t *testing.T) {
 	f := newSuspensionFixture(t, db, suspensionWalletKeyA)
 	op, stream := f.operator(), uuid.NewString()
 	token, key, target := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	f.exec(`INSERT INTO commodore.streams(id,tenant_id,user_id,internal_name,playback_id,title) VALUES($1,$2,$3,$4,$5,'contained')`, stream, f.tenant, f.owner, "contained-"+stream, "contained-"+stream[:8])
+	f.exec(`INSERT INTO commodore.streams(id,tenant_id,user_id,internal_name,stream_key,playback_id,title) VALUES($1,$2,$3,$4::text,$4::text,$5,'contained')`, stream, f.tenant, f.owner, "contained-"+stream, "contained-"+stream[:8])
 	f.exec(`INSERT INTO commodore.api_tokens(id,tenant_id,user_id,token_value,token_name) VALUES($1,$2,$3,$4,'contained')`, token, f.tenant, f.owner, token)
 	f.exec(`INSERT INTO commodore.signing_keys(id,tenant_id,kid,name,public_key_pem) VALUES($1,$2,$3,'contained','pem')`, key, f.tenant, key)
 	f.exec(`INSERT INTO commodore.push_targets(id,tenant_id,stream_id,platform,name,target_uri) VALUES($1,$2,$3,'custom','contained','unreadable')`, target, f.tenant, stream)
