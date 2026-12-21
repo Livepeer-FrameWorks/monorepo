@@ -143,6 +143,30 @@ answers 404 with `Cache-Control: no-store`.
 service token, bound to the asset key and valid for 15 minutes. Chandler
 serves a withheld asset with a valid grant as `private, no-store`.
 
+## Tenant containment
+
+`frameworks admin tenants contain` takes away what one tenant can still use. The CLI only
+orchestrates: each service reads and changes its own part through operator RPCs that need a
+platform-operator JWT and a reason.
+
+| Service       | Reads                                                                  | Changes                                                                                               |
+| ------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Commodore     | `AdminGetTenantContainment`, streams, API tokens, enabled push targets | suspension, sessions, API tokens, signing keys, stream blocks, push targets                           |
+| Bosun         | `DiagnoseWebhooks`                                                     | `AdminDisableTenantWebhookEndpoint`                                                                   |
+| Quartermaster | `AdminGetTenantInfrastructure`                                         | enrollment tokens, invites, clusters; `AdminAuthorizeTenantNodeEviction` before the CLI evicts a node |
+
+- A change runs the same transaction as the tenant's own revocation, so it emits the same events
+  and cache invalidations. The operator's reason is written in that transaction to a private audit
+  table (`operator_account_audit`, `operator_tenant_audit`) and never to an event.
+- Commodore refuses the system tenant and a tenant with an active platform operator, and
+  Quartermaster refuses the system tenant and platform-owned clusters. Bosun knows neither, so the
+  CLI does not start without Commodore's answer and stops when the suspension is refused.
+- Quartermaster deletes a revoked enrollment token. Its metadata, without the hash, stays in the
+  audit row.
+- An evicted node is terminal also when its cluster is already inactive, because deactivating a
+  cluster leaves the credentials of its nodes in place.
+- Unsuspending writes only the suspension, so it restores none of this.
+
 ## Key Files
 
 - `pkg/blocklist/` - types, normalization, matching, snapshot

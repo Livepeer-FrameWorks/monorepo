@@ -2884,7 +2884,10 @@ The report contains:
 - **Usage**: ingest and viewer hours, egress, unique viewers and API totals in
   the window, and clip, DVR and VOD counts, storage size and how many were
   created in the window.
-- **History**: the first page of private operator account history.
+- **History**: the first page of private operator account history, with the changes operators
+  made to the tenant's infrastructure and webhook endpoints.
+- **Still usable**: what [`tenants contain`](#frameworks-admin-tenants-contain) would act on,
+  and the tenant's cluster subscriptions and grants.
 
 `--check` adds findings from a fixed rule table: hosts on private, loopback,
 link-local, CGNAT or internal names (`private-host`), public tunnel services
@@ -2938,12 +2941,60 @@ frameworks admin tenants suspend <UUID> --reason "Account under review" --yes --
 frameworks admin tenants suspend <UUID> --reason "Restreamed pirated football" --block
 ```
 
+#### frameworks admin tenants contain
+
+Take away everything an abusive tenant can still use, across Commodore, Bosun and Quartermaster.
+Requires a platform-operator session and a private audit reason. Without `--apply` it changes
+nothing: it lists each thing that is still usable by service, its state and what would be done.
+
+`--apply` needs an explicit scope, `--all` or one or more of these flags. On a preview the same
+flags narrow the list.
+
+| Flag                  | What it does                                                                     |
+| --------------------- | -------------------------------------------------------------------------------- |
+| `--suspension`        | Suspends the tenant, as `tenants suspend` does                                   |
+| `--sessions`          | Revokes the sessions and refresh tokens of its users                             |
+| `--api-tokens`        | Revokes its developer API tokens                                                 |
+| `--signing-keys`      | Revokes its playback signing keys and invalidates them on every cell             |
+| `--streams`           | Blocks ingest and playback of its streams                                        |
+| `--push-targets`      | Disables its push targets                                                        |
+| `--webhooks`          | Disables its webhook endpoints and withdraws their queued deliveries             |
+| `--invites`           | Revokes pending cluster invites it sent or received                              |
+| `--enrollment-tokens` | Revokes enrollment tokens issued to it or for its clusters                       |
+| `--nodes`             | Evicts the self-hosted nodes it owns; needs a platform context                   |
+| `--clusters`          | Deactivates the private clusters it owns, also for other tenants that use them   |
+| `--block-wallets`     | Adds its wallet addresses to the platform blocklist. `--all` does not include it |
+
+Cluster subscriptions and grants are listed but not changed. Media, evidence and node
+fingerprints are kept, the account is not closed, and no network is blocked. Platform-owned
+clusters and nodes are never touched. The system tenant and a tenant with an active platform
+operator are refused.
+
+Type the tenant name to confirm, or pass `--yes`. The command suspends first, reads the inventory
+again and then handles one item at a time; an item that fails does not stop the others. It then
+reads everything again and lists what is still usable. The exit status is non-zero until nothing
+in the selected scope is, including signing-key invalidations that a cell has not confirmed. Run
+the same command again to finish: what is already done is left alone.
+
+`tenants unsuspend` restores access only and brings back nothing the containment took away. After
+an unsuspend the tenant can create new credentials, and can enable its own push targets and
+webhook endpoints again. `--output json` prints one report with the items, the result of each and
+what remains; with `--apply` the plan and the prompt go to stderr.
+
+```bash
+frameworks admin tenants contain <UUID> --reason "Probing the platform"
+frameworks admin tenants contain <UUID> --reason "Probing the platform" --apply --all
+frameworks admin tenants contain <UUID> --reason "Leaked credentials" --apply --api-tokens --signing-keys
+frameworks admin tenants contain <UUID> --reason "Probing the platform" --apply --all --block-wallets --yes --output json
+```
+
 #### frameworks admin tenants unsuspend
 
 End a suspension. Every user returns to the state they had, so users who were
 already inactive stay inactive. Sessions from before the suspension stay signed out.
 The command is refused while a session stop is being delivered to a cell; retry it a
-minute later. See [Suspend a tenant](/operators/trial-accounts/#suspend-a-tenant).
+minute later. Nothing that `tenants contain` revoked, disabled, blocked, evicted or deactivated
+comes back. See [Suspend a tenant](/operators/trial-accounts/#suspend-a-tenant).
 
 ```bash
 frameworks admin tenants unsuspend <UUID> --reason "Review finished"

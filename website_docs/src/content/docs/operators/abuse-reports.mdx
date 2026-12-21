@@ -68,6 +68,23 @@ sees the same message as for any card that could not be used.
 Unsuspending does not remove these entries. Closing a tenant with `tenants deactivate` blocks
 its wallets automatically, so a closed account's wallet cannot sign up again.
 
+### Contain the whole account
+
+A suspension keeps the account's API tokens, signing keys, webhook endpoints, clusters and nodes
+as they are, so they work again when it ends. For an account that attacks the platform, or whose
+owner runs its own nodes, take those away as well. Look first, then apply:
+
+```bash
+frameworks admin tenants contain <TENANT_UUID> --reason "Report #1234"
+frameworks admin tenants contain <TENANT_UUID> --reason "Report #1234" --apply --all
+```
+
+The first command changes nothing and lists what the account can still use. The second one asks for
+the tenant name, suspends the account if it is not suspended yet, and works through the list. If it
+reports that something is still usable, run it again. Ending the suspension later restores none of
+it. Each capability also has its own flag; see the
+[command reference](/operators/cli-reference/#frameworks-admin-tenants-contain).
+
 ## 4. Block the wider pattern
 
 A determined abuser comes back with a new account. Block what they share:

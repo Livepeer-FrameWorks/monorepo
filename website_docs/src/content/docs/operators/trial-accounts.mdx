@@ -167,7 +167,9 @@ Retry a minute later.
   refusal reaches the cell.
 - **The tenant's own clusters and edges.** They follow the same signed authority, but the
   suspension does not remove them, drain them or log in to them. Whoever controls a host also
-  controls the processes on it.
+  controls the processes on it. `frameworks admin tenants contain` can evict those nodes and
+  deactivate the clusters; see
+  [Contain the whole account](/operators/abuse-reports/#contain-the-whole-account).
 - **A disconnected cell.** A cell that cannot receive the refusal can keep using the tenant
   authority it already holds until that expires, at most 24 hours after it was issued. Its
   session stop stays pending.

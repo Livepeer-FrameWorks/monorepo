@@ -76,9 +76,7 @@ not-found DNS answer and an empty one.
 | `webhook_delivery_attempts`   | Status code, error class, latency, response excerpt (at most 1,024 bytes)                 |
 | `webhook_notification_outbox` | Auto-disable emails to the billing contact                                                |
 | `domain_event_outbox`         | Bosun's own internal audit events (`webhook.endpoint_auto_disabled`), relayed to Decklog  |
-
-The database is created from the baseline in the release that introduced it, so it has no
-migrations of its own yet.
+| `operator_tenant_audit`       | Private reason of each operator change to a tenant's endpoints                            |
 
 ## Consume and fan out
 
@@ -188,6 +186,10 @@ over 15 minutes), `BosunDomainEventConsumerLag` (over 1,000 records on a topic),
 - MCP: read tools `list_webhook_endpoints`, `get_webhook_endpoint`, `list_webhook_deliveries`,
   `get_webhook_delivery`, `list_webhook_event_types`; write tools that require a confirmation
   string for create, update, delete, enable, disable, secret rotation, test, and both replays.
+- Operators: `DiagnoseWebhooks`, `DiagnoseWebhookFleet` and `AdminDisableTenantWebhookEndpoint`
+  accept only a platform-operator JWT. The last one disables an endpoint through the same
+  transaction as the tenant's own disable, skips its pending deliveries and records the reason;
+  `frameworks admin tenants contain` calls it.
 - Webapp: `/developer/webhooks` and `/developer/webhooks/[id]`.
 - Tenant docs: `website_docs/src/content/docs/builders/webhooks.mdx`.
 
