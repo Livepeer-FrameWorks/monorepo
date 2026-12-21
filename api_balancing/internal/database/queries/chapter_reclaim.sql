@@ -54,11 +54,15 @@ WHERE s.artifact_hash = sqlc.arg(artifact_hash)
 ORDER BY s.media_start_ms, s.sequence;
 
 -- name: MarkDVRSegmentsReclaimed :exec
+-- Only rows still in a status Phase B lists are reclaimed: a lost_local row a
+-- re-offer healed meanwhile has a local file again, which Phase A deletes on
+-- a later pass before the row is reclaimed.
 UPDATE foghorn.dvr_segments
 SET status = 'reclaimed',
     deleted_local_at = COALESCE(deleted_local_at, NOW())
 WHERE artifact_hash = sqlc.arg(artifact_hash)
-  AND segment_name = ANY(sqlc.arg(segment_names)::text[]);
+  AND segment_name = ANY(sqlc.arg(segment_names)::text[])
+  AND status IN ('deleted_local', 'orphan_unreachable', 'lost_local');
 
 -- name: MarkDVRSegmentOrphanUnreachable :exec
 UPDATE foghorn.dvr_segments

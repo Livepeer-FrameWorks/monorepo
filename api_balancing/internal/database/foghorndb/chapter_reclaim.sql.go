@@ -195,6 +195,7 @@ SET status = 'reclaimed',
     deleted_local_at = COALESCE(deleted_local_at, NOW())
 WHERE artifact_hash = $1
   AND segment_name = ANY($2::text[])
+  AND status IN ('deleted_local', 'orphan_unreachable', 'lost_local')
 `
 
 type MarkDVRSegmentsReclaimedParams struct {
@@ -202,6 +203,9 @@ type MarkDVRSegmentsReclaimedParams struct {
 	SegmentNames []string `db:"segment_names" json:"segment_names"`
 }
 
+// Only rows still in a status Phase B lists are reclaimed: a lost_local row a
+// re-offer healed meanwhile has a local file again, which Phase A deletes on
+// a later pass before the row is reclaimed.
 func (q *Queries) MarkDVRSegmentsReclaimed(ctx context.Context, arg MarkDVRSegmentsReclaimedParams) error {
 	_, err := q.db.ExecContext(ctx, markDVRSegmentsReclaimed, arg.ArtifactHash, pq.Array(arg.SegmentNames))
 	return err

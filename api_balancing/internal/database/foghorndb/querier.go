@@ -919,6 +919,9 @@ type Querier interface {
 	MarkFailedArtifactsDeleted(ctx context.Context, retentionInterval string) (int64, error)
 	MarkIngestDisconnectRequested(ctx context.Context, arg MarkIngestDisconnectRequestedParams) (int64, error)
 	MarkIngestDisconnected(ctx context.Context, arg MarkIngestDisconnectedParams) (int64, error)
+	// Only rows still in a status Phase B lists are reclaimed: a lost_local row a
+	// re-offer healed meanwhile has a local file again, which Phase A deletes on
+	// a later pass before the row is reclaimed.
 	// First playable buffer of the active session, from the session's own node only.
 	// The playable_at IS NULL guard makes a repeated or replayed buffer trigger match
 	// nothing; the start fence keeps a delayed trigger of an earlier session on the
