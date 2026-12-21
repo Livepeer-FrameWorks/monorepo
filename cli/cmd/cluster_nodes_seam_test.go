@@ -109,14 +109,14 @@ func TestRunSetNodeMode_OKStatuses(t *testing.T) {
 		}
 	}
 
-	// A non-success status renders as failure.
-	failFake := &fakeNodeModeClient{resp: &foghorncontrolpb.SetNodeModeResponse{Status: foghorncontrolpb.SetNodeModeStatus_SET_NODE_MODE_STATUS_NOT_FOUND, Mode: "active"}}
+	// Any other status renders as failure and is an error.
+	failFake := &fakeNodeModeClient{resp: &foghorncontrolpb.SetNodeModeResponse{Mode: "active"}}
 	var fbuf bytes.Buffer
-	if err := runSetNodeMode(context.Background(), &fbuf, failFake, fwcfg.Context{}, "n-1", "active"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if err := runSetNodeMode(context.Background(), &fbuf, failFake, fwcfg.Context{}, "n-1", "active"); err == nil {
+		t.Fatal("mode that was not set returned no error")
 	}
 	if !strings.Contains(fbuf.String(), "[FAIL]") {
-		t.Errorf("NOT_FOUND should render as failure: %q", fbuf.String())
+		t.Errorf("unset mode should render as failure: %q", fbuf.String())
 	}
 }
 
@@ -157,13 +157,13 @@ func TestRunUpdateNodeStatus(t *testing.T) {
 		t.Errorf("expected OK render, got %q", out)
 	}
 
-	// Registry status differs from requested → rendered as not-OK.
+	// Registry status differs from requested → rendered as not-OK and an error.
 	mismatch := &fakeNodeStatusClient{resp: &quartermasterpb.NodeResponse{
 		Node: &quartermasterpb.InfrastructureNode{NodeId: "n-1", Status: "retired"},
 	}}
 	var mbuf bytes.Buffer
-	if err := runUpdateNodeStatus(context.Background(), &mbuf, mismatch, fwcfg.Context{}, "n-1", "c-1", "evicted"); err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if err := runUpdateNodeStatus(context.Background(), &mbuf, mismatch, fwcfg.Context{}, "n-1", "c-1", "evicted"); err == nil {
+		t.Fatal("status mismatch returned no error")
 	}
 	if !strings.Contains(mbuf.String(), "[FAIL]") {
 		t.Errorf("status mismatch should render as failure: %q", mbuf.String())

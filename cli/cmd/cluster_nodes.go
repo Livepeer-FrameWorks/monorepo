@@ -890,15 +890,14 @@ func resolveClusterNode(cmd *cobra.Command, clusterID, selector string) (*quarte
 
 	cctx, cancel := clusterNodesRPCContext(cmd.Context(), ctxCfg, 15*time.Second)
 	defer cancel()
-	resp, err := qm.ListNodes(cctx, clusterID, "edge", "", nil)
-	if err != nil {
-		return nil, "", err
-	}
-	nodes := resp.GetNodes()
 	selector = strings.TrimSpace(selector)
 	if selector == "" {
 		if !isatty.IsTerminal(os.Stdin.Fd()) {
 			return nil, "", fmt.Errorf("--node is required when interactive selection is unavailable")
+		}
+		nodes, listErr := listClusterEdges(cctx, qm, clusterID)
+		if listErr != nil {
+			return nil, "", listErr
 		}
 		selected, selectErr := promptSelectNode(cmd, nodes)
 		if selectErr != nil {
@@ -907,9 +906,9 @@ func resolveClusterNode(cmd *cobra.Command, clusterID, selector string) (*quarte
 		return selected, clusterID, nil
 	}
 
-	selected, matchErr := matchClusterNode(nodes, selector, clusterID)
-	if matchErr != nil {
-		return nil, "", matchErr
+	selected, err := findClusterNode(cctx, qm, clusterID, selector)
+	if err != nil {
+		return nil, "", err
 	}
 	return selected, clusterID, nil
 }
@@ -939,7 +938,7 @@ func matchClusterNode(nodes []*quartermasterpb.InfrastructureNode, selector, clu
 		sort.Strings(names)
 		return nil, fmt.Errorf("node selector %q matched multiple nodes: %s", selector, strings.Join(names, ", "))
 	}
-	return nil, fmt.Errorf("node %q not found in cluster %s", selector, clusterID)
+	return nil, fmt.Errorf("node %q %w %s", selector, errClusterNodeNotFound, clusterID)
 }
 
 func resolveClusterIDForLifecycle(cmd *cobra.Command, ctxCfg fwcfg.Context, explicit string) (string, error) {
@@ -1016,6 +1015,9 @@ func newClusterNodesModeCmd(name, mode, short string) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if refusal := refuseTerminalNodeMode(node, name); refusal != nil {
+				return refusal
+			}
 			display := nodeDisplayName(node)
 			if mode == "normal" && !promptConfirm(fmt.Sprintf("Return node %s to normal routing?", display), yes) {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Cancelled")
@@ -1066,26 +1068,20 @@ func newClusterNodesFenceCmd(name, short string) *cobra.Command {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Cancelled")
 				return nil
 			}
-			mode := "maintenance"
-			if name == "remove" {
-				mode = "draining"
-			}
 			nodeClusterID := firstNonEmpty(node.GetClusterId(), selectedClusterID)
-			if err := setClusterNodeMode(cmd, nodeClusterID, node.GetNodeId(), mode); err != nil {
-				return err
+			fence := nodeFence{
+				action: name, currentStatus: node.GetStatus(), wait: wait, poll: nodeDrainPollInterval,
+				setMode: func(mode string) error {
+					return setClusterNodeMode(cmd, nodeClusterID, node.GetNodeId(), mode)
+				},
+				health: func() (*foghorncontrolpb.GetNodeHealthResponse, error) {
+					return readClusterNodeHealth(cmd, nodeClusterID, node.GetNodeId())
+				},
+				setStatus: func(next string) error {
+					return updateQuartermasterNodeStatus(cmd, node.GetNodeId(), selectedClusterID, next)
+				},
 			}
-			if name == "remove" {
-				if wait <= 0 {
-					return fmt.Errorf("remove requires a positive --wait deadline; use cluster nodes evict for immediate fencing")
-				}
-				if err := waitForNodeStreams(cmd, nodeClusterID, node.GetNodeId(), wait); err != nil {
-					return err
-				}
-				if err := setClusterNodeMode(cmd, nodeClusterID, node.GetNodeId(), "maintenance"); err != nil {
-					return err
-				}
-			}
-			if err := updateQuartermasterNodeStatus(cmd, node.GetNodeId(), selectedClusterID, terminalNodeStatus(name)); err != nil {
+			if err := fence.run(cmd.Context(), cmd.OutOrStdout()); err != nil {
 				return err
 			}
 			if uninstallSSH != "" {
@@ -1131,42 +1127,35 @@ func runSetNodeMode(ctx context.Context, w io.Writer, fh nodeModeClient, ctxCfg 
 		Mode:   mode,
 		SetBy:  "frameworks-cli",
 	})
+	if status.Code(err) == codes.NotFound || resp.GetStatus() == foghorncontrolpb.SetNodeModeStatus_SET_NODE_MODE_STATUS_NOT_FOUND {
+		return errNodeNotConnected
+	}
 	if err != nil {
 		return err
 	}
 	// "already in mode" is treated as success — the desired end-state holds.
-	ux.Result(w, []ux.ResultField{{
-		Key:    "mode",
-		OK:     resp.GetStatus() == foghorncontrolpb.SetNodeModeStatus_SET_NODE_MODE_STATUS_SUCCESS || resp.GetStatus() == foghorncontrolpb.SetNodeModeStatus_SET_NODE_MODE_STATUS_ALREADY_IN_MODE,
-		Detail: fmt.Sprintf("%s: %s", resp.GetMode(), resp.GetMessage()),
-	}})
+	ok := resp.GetStatus() == foghorncontrolpb.SetNodeModeStatus_SET_NODE_MODE_STATUS_SUCCESS || resp.GetStatus() == foghorncontrolpb.SetNodeModeStatus_SET_NODE_MODE_STATUS_ALREADY_IN_MODE
+	ux.Result(w, []ux.ResultField{{Key: "mode", OK: ok, Detail: fmt.Sprintf("%s: %s", resp.GetMode(), resp.GetMessage())}})
+	if !ok {
+		return fmt.Errorf("node %s was not set to %s: %s", nodeID, mode, resp.GetStatus())
+	}
 	return nil
 }
 
-func waitForNodeStreams(cmd *cobra.Command, clusterID, nodeID string, timeout time.Duration) error {
+func readClusterNodeHealth(cmd *cobra.Command, clusterID, nodeID string) (*foghorncontrolpb.GetNodeHealthResponse, error) {
 	fh, ctxCfg, cleanup, err := clusterNodesFoghornClientFor(cmd, clusterID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer cleanup()
 	defer func() { _ = fh.Close() }()
-	deadline := time.Now().Add(timeout)
-	for {
-		cctx, cancel := clusterNodesRPCContext(cmd.Context(), ctxCfg, 5*time.Second)
-		resp, _, err := fh.GetNodeHealth(cctx, &foghorncontrolpb.GetNodeHealthRequest{NodeId: nodeID})
-		cancel()
-		if err != nil {
-			return err
-		}
-		if resp.GetActiveStreams() == 0 {
-			ux.Result(cmd.OutOrStdout(), []ux.ResultField{{Key: "drain", OK: true, Detail: "active streams reached zero"}})
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("drain deadline reached with %d active streams", resp.GetActiveStreams())
-		}
-		time.Sleep(15 * time.Second)
+	cctx, cancel := clusterNodesRPCContext(cmd.Context(), ctxCfg, 5*time.Second)
+	defer cancel()
+	resp, _, err := fh.GetNodeHealth(cctx, &foghorncontrolpb.GetNodeHealthRequest{NodeId: nodeID})
+	if status.Code(err) == codes.NotFound {
+		return nil, errNodeNotConnected
 	}
+	return resp, err
 }
 
 // nodeStatusClient is the narrow Quartermaster surface runUpdateNodeStatus needs.
@@ -1196,11 +1185,15 @@ func runUpdateNodeStatus(ctx context.Context, w io.Writer, qm nodeStatusClient, 
 		return err
 	}
 	// OK iff the registry now reflects the requested status.
+	saved := resp.GetNode().GetStatus()
 	ux.Result(w, []ux.ResultField{{
 		Key:    "registry",
-		OK:     resp.GetNode().GetStatus() == statusValue,
-		Detail: fmt.Sprintf("%s status=%s", resp.GetNode().GetNodeId(), resp.GetNode().GetStatus()),
+		OK:     saved == statusValue,
+		Detail: fmt.Sprintf("%s status=%s", resp.GetNode().GetNodeId(), saved),
 	}})
+	if saved != statusValue {
+		return fmt.Errorf("registry status of node %s is %q, want %q", nodeID, saved, statusValue)
+	}
 	return nil
 }
 
