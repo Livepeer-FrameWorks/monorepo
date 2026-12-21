@@ -70,6 +70,44 @@ refreshes stops refusing. The refusal names the reason and a way out, because ma
 such networks. A list holds up to 20,000 networks, none wider than `/16` (IPv4) or `/32` (IPv6);
 the audit records its name and size.
 
+## Sign-up pauses
+
+`commodore.signup_pauses` holds at most one row per sign-up method, `wallet` or `email`. While a row
+is unexpired, `refuseNewAccount` refuses every new account of that method before it looks at any
+network. Only `Register` and wallet sign-up call it, after they found no existing account, so
+existing accounts sign in, link identities, publish and play. A read failure refuses the new
+account with `Unavailable`. A pause lasts at most 24 hours and is set and lifted with
+`frameworks admin signups`; each change writes a `platform_blocklist_audit` row of type
+`signup_pause` in the same transaction. The refusal says that new accounts are temporarily paused.
+
+## Shared facts and previews
+
+`frameworks admin tenants related` compares one tenant with all others. Each service answers for
+the facts it stores, over platform-operator RPCs, and returns the number of other tenants per fact:
+
+| Fact                                      | Source                                                                             |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| `signup_network`                          | Periscope: address prefix of the earliest sign-up, wallet link or sign-in recorded |
+| `publisher_address`                       | Periscope: publisher host of stream starts, up to 90 days back                     |
+| `sign_in_address`                         | Commodore: address that created a stored session                                   |
+| `wallet`, `email_mailbox`, `email_domain` | Commodore: wallet identities and users                                             |
+| `restream_host`                           | Commodore: host of the decrypted push target; path, key and user info are dropped  |
+
+The RPCs return facts and counts, never a judgement of the tenant. The CLI records each read in the
+operator audit.
+
+`admin blocklist preview` and `admin blocklist signup-list preview` count existing tenants before a
+block is added. Commodore matches mailboxes, mail domains and wallets, Periscope matches sign-up
+networks, and Purser tells which of the matches ever completed a payment. A tier or a verification
+is not a payment. Because only the /24 or /48 of a sign-up is recorded, a narrower network yields
+tenants that may match, counted apart from those that do.
+
+## Watched tenants
+
+`commodore.tenant_watches` holds the tenants an operator observes, with a reason and an expiry of at
+most 90 days. No admission, authority or billing path reads it and no tenant API returns it. Every
+change writes the private operator history.
+
 ## Enforcement rules
 
 - **Fail closed in Commodore.** A blocklist read failure refuses the request
@@ -172,13 +210,19 @@ platform-operator JWT and a reason.
 - `pkg/blocklist/` - types, normalization, matching, snapshot
 - `pkg/assetview/` - operator view grants for withheld thumbnails
 - `api_control/internal/grpc/platform_blocklist.go` - store, admin RPCs, Commodore checks
+- `api_control/internal/grpc/signup_pauses.go` - pauses and the check every new account passes
+- `api_control/internal/grpc/shared_account_facts.go` - account facts and account block previews
+- `api_control/internal/grpc/tenant_watches.go` - watched tenants
+- `api_analytics_query/internal/grpc/shared_address_facts.go` - address facts and network previews
+- `api_billing/internal/grpc/paid_tenants.go` - which tenants ever paid
 - `api_control/internal/grpc/stream_moderation.go` - stop, block, unblock, inspect, withheld keys
 - `api_control/internal/grpc/ingest_stop_api.go` - the durable ingest stop, including a blocked pull input
 - `api_balancing/internal/triggers/playback_auth.go` - referrer host refusal at playback admission
 - `api_balancing/internal/blocklistcache/` - Foghorn's cached copy
 - `api_balancing/internal/triggers/processor.go` - publisher, push target and pull source checks
 - `api_assets/internal/withheld/` and `api_assets/internal/handlers/assets.go` - Chandler withholding
-- `cli/cmd/admin_abuse.go` - operator commands
+- `cli/cmd/admin_abuse.go`, `admin_signup_networks.go`, `admin_blocklist_preview.go`, `admin_signups.go`,
+  `admin_tenants_related.go`, `admin_tenants_watch.go` - operator commands
 
 ## Gotchas
 

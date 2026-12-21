@@ -3004,6 +3004,43 @@ comes back. See [Suspend a tenant](/operators/trial-accounts/#suspend-a-tenant).
 frameworks admin tenants unsuspend <UUID> --reason "Review finished"
 ```
 
+#### frameworks admin tenants related
+
+List the facts a tenant shares with other tenants, and those tenants: sign-up network, sign-in
+address, publisher address, linked wallet, mailbox, mail domain and restream destination host. Each
+fact shows how many other tenants share it, rarest first. A fact that many tenants share, such as a
+public mail provider or a large streaming platform, says little about any of them. Restream hosts
+are shown without their path or key.
+
+Publisher addresses cover the last 90 days, or less with `--since`. `--kind` limits the facts, and
+`--limit` (default 20, at most 500) the tenant IDs per fact; a cut list is marked `truncated`. Page
+through one fact with `--kind`, `--value` and `--after`. The read is audited. If one service cannot
+answer, the other facts are printed and the command exits non-zero. Requires a platform-operator
+session.
+
+```bash
+frameworks admin tenants related <UUID>
+frameworks admin tenants related <UUID> --kind wallet --kind restream_host --output json
+frameworks admin tenants related <UUID> --kind email_domain --value throwaway.example --limit 500 --after <LAST_TENANT_UUID>
+```
+
+#### frameworks admin tenants watch
+
+Put a tenant under observation. A watch has no effect on the tenant and is never shown to it.
+`--reason` and `--expires` (at most 90 days) are required, and every change is audited. Watching a
+tenant again replaces the reason and expiry.
+
+`watched` lists the tenants under observation with their live streams, ingest and viewer hours,
+egress and API requests since the UTC day the watch was added. It hides expired watches unless
+`--include-expired` is passed, lists 50 tenants (`--limit`, at most 200) and pages with `--after`.
+`unwatch` ends the observation.
+
+```bash
+frameworks admin tenants watch <UUID> --reason "New account under review" --expires 14d
+frameworks admin tenants watched
+frameworks admin tenants unwatch <UUID> --reason "Review finished"
+```
+
 #### frameworks admin tenants verify
 
 Verify a tenant by hand: public playback, restreaming, pull sources and the full free tier
@@ -3202,6 +3239,31 @@ list lasts at most 7 days, so refresh it to keep it active; `list` shows expired
 frameworks admin blocklist signup-list set shared-exits --file exits.txt --expires 24h --reason "Abuse wave"
 frameworks admin blocklist signup-list list
 frameworks admin blocklist signup-list remove shared-exits --reason "Wave ended"
+```
+
+`preview` shows how many existing tenants an entry or a list matches, and how many of them ever paid,
+before you add it. It changes nothing. It supports `signup_cidr`, `email`, `email_domain` and
+`wallet_address` entries. Only the /24 (IPv4) or /48 (IPv6) of a sign-up is recorded, so tenants that
+may match a narrower network are counted apart. Payments are read for up to 5,000 matches; beyond
+that the paid count is a lower bound marked `truncated`.
+
+```bash
+frameworks admin blocklist preview --type email_domain --value throwaway.example
+frameworks admin blocklist preview --type signup_cidr --value 198.51.100.0/24 --output json
+frameworks admin blocklist signup-list preview --file exits.txt
+```
+
+### frameworks admin signups
+
+Pause new accounts on every network in an emergency. `--method` is `wallet`, `email` or `both`;
+`--reason` and `--expires` (at most 24 hours) are required to pause. Existing accounts keep signing
+in, linking identities, publishing and playing. New sign-ups see that new accounts are temporarily
+paused. Every change is audited. Requires a platform-operator session.
+
+```bash
+frameworks admin signups pause --method wallet --reason "Sign-up wave" --expires 2h
+frameworks admin signups status
+frameworks admin signups resume --method wallet --reason "Wave ended"
 ```
 
 ### frameworks admin streams

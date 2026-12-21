@@ -87,7 +87,24 @@ it. Each capability also has its own flag; see the
 
 ## 4. Block the wider pattern
 
-A determined abuser comes back with a new account. Block what they share:
+A determined abuser comes back with a new account. List the accounts that share an address, wallet,
+mailbox or restream host with the one you suspended:
+
+```bash
+frameworks admin tenants related <TENANT_UUID>
+```
+
+Each shared fact shows how many other tenants have it. A fact many tenants share is weak evidence, so
+check each account before you act on it. To follow an account without affecting it, use
+`frameworks admin tenants watch`.
+
+Before you block a sign-up network, mail domain or wallet, see how many existing customers it matches:
+
+```bash
+frameworks admin blocklist preview --type email_domain --value throwaway.example
+```
+
+Then block what the accounts share:
 
 ```bash
 # A hosting network the publisher moves within
@@ -112,6 +129,13 @@ a valid stream key on another account cannot publish from it. These refusals app
 host refuses new push targets and pull sources on that host and its subdomains, and saved ones fail
 when the stream next goes live. A blocked referrer host refuses playback, on any stream, to
 viewers whose browser reports a page on that host or its subdomains.
+
+If a sign-up wave moves faster than you can block networks, pause new accounts for a short time.
+Existing accounts are unaffected:
+
+```bash
+frameworks admin signups pause --method wallet --reason "Sign-up wave" --expires 2h
+```
 
 `frameworks admin signals --check` lists sign-up bursts, shared publisher addresses and repeated
 refusals; run it after a block to see whether the pattern moved.
