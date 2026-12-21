@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/webhooksig"
@@ -221,11 +222,8 @@ func (s *Store) DisableEndpoint(ctx context.Context, tenantID, endpointID string
 	}
 	var ep Endpoint
 	txErr := s.inTx(ctx, func(tx *sql.Tx) error {
-		var status string
-		if err := tx.QueryRowContext(ctx, `SELECT status FROM bosun.webhook_endpoints WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID, endpointID).Scan(&status); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrNotFound
-			}
+		status, err := lockEndpointStatusTx(ctx, tx, tenantID, endpointID)
+		if err != nil {
 			return err
 		}
 		if status == StatusEnabled {
@@ -240,9 +238,110 @@ func (s *Store) DisableEndpoint(ctx context.Context, tenantID, endpointID string
 	return ep, txErr
 }
 
+// OperatorDisable reports what DisableEndpointByOperator did.
+type OperatorDisable struct {
+	Changed bool
+	Skipped int
+}
+
+// DisableEndpointByOperator disables an endpoint as DisableEndpoint does and
+// records the operator's reason with it. It also skips deliveries still pending
+// for an endpoint that is already disabled.
+func (s *Store) DisableEndpointByOperator(ctx context.Context, tenantID, endpointID, actorUserID, reason string) (OperatorDisable, error) {
+	if _, err := uuid.Parse(endpointID); err != nil {
+		return OperatorDisable{}, ErrNotFound
+	}
+	var out OperatorDisable
+	err := s.inTx(ctx, func(tx *sql.Tx) error {
+		out = OperatorDisable{}
+		status, err := lockEndpointStatusTx(ctx, tx, tenantID, endpointID)
+		if err != nil {
+			return err
+		}
+		if status == StatusEnabled {
+			out.Skipped, err = disableTx(ctx, tx, tenantID, endpointID, DisabledByUser)
+		} else {
+			out.Skipped, err = skipPendingTx(ctx, tx, tenantID, endpointID)
+		}
+		if err != nil {
+			return err
+		}
+		if out.Changed = status == StatusEnabled || out.Skipped > 0; !out.Changed {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO bosun.operator_tenant_audit (tenant_id, actor_user_id, target_id, action, reason, detail)
+			VALUES ($1, $2, $3, 'webhook_endpoint_disabled', $4, jsonb_build_object('skipped_deliveries', $5::integer))`,
+			tenantID, actorUserID, endpointID, reason, out.Skipped)
+		return err
+	})
+	return out, err
+}
+
+// OperatorAuditEntry is one operator change to a tenant's endpoints.
+type OperatorAuditEntry struct {
+	ID, ActorUserID, EndpointID, Action, Reason string
+	CreatedAt                                   time.Time
+}
+
+// OperatorHistory lists the newest operator changes to the tenant's endpoints,
+// at most 100.
+func (s *Store) OperatorHistory(ctx context.Context, tenantID string) ([]OperatorAuditEntry, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT id, actor_user_id, target_id, action, reason, created_at
+		FROM bosun.operator_tenant_audit WHERE tenant_id = $1
+		ORDER BY created_at DESC, id DESC LIMIT 100`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []OperatorAuditEntry
+	for rows.Next() {
+		var entry OperatorAuditEntry
+		if err := rows.Scan(&entry.ID, &entry.ActorUserID, &entry.EndpointID, &entry.Action, &entry.Reason, &entry.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, entry)
+	}
+	return out, rows.Err()
+}
+
+// PendingDeliveries counts the tenant's deliveries that wait for an attempt, by
+// endpoint.
+func (s *Store) PendingDeliveries(ctx context.Context, tenantID string) (map[string]int, error) {
+	rows, err := s.DB.QueryContext(ctx, `
+		SELECT endpoint_id, COUNT(*) FROM bosun.webhook_deliveries
+		WHERE tenant_id = $1 AND status = 'pending' GROUP BY endpoint_id`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var (
+			endpointID string
+			pending    int
+		)
+		if err := rows.Scan(&endpointID, &pending); err != nil {
+			return nil, err
+		}
+		out[endpointID] = pending
+	}
+	return out, rows.Err()
+}
+
+// lockEndpointStatusTx returns the endpoint's status and locks its row.
+func lockEndpointStatusTx(ctx context.Context, tx *sql.Tx, tenantID, endpointID string) (string, error) {
+	var status string
+	err := tx.QueryRowContext(ctx, `SELECT status FROM bosun.webhook_endpoints WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, tenantID, endpointID).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return status, err
+}
+
 // disableTx disables the endpoint and skips its pending deliveries, returning
-// how many were skipped. A skipped delivery's lease is cleared, so a worker
-// still sending it cannot settle it.
+// how many were skipped.
 func disableTx(ctx context.Context, tx *sql.Tx, tenantID, endpointID, reason string) (int, error) {
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE bosun.webhook_endpoints
@@ -250,6 +349,13 @@ func disableTx(ctx context.Context, tx *sql.Tx, tenantID, endpointID, reason str
 		WHERE tenant_id = $1 AND id = $2`, tenantID, endpointID, reason); err != nil {
 		return 0, err
 	}
+	return skipPendingTx(ctx, tx, tenantID, endpointID)
+}
+
+// skipPendingTx skips the endpoint's pending deliveries and returns how many.
+// A skipped delivery's lease is cleared, so a worker still sending it cannot
+// settle it.
+func skipPendingTx(ctx context.Context, tx *sql.Tx, tenantID, endpointID string) (int, error) {
 	res, err := tx.ExecContext(ctx, `
 		UPDATE bosun.webhook_deliveries
 		SET status = 'skipped', finished_at = now(), lease_token = NULL, leased_until = NULL, updated_at = now()

@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func (s *Server) DiagnoseWebhookFleet(ctx context.Context, req *bosunpb.DiagnoseWebhookFleetRequest) (*bosunpb.DiagnoseWebhookFleetResponse, error) {
@@ -46,7 +47,21 @@ func (s *Server) DiagnoseWebhooks(ctx context.Context, req *bosunpb.DiagnoseWebh
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "read webhook endpoints: %v", err)
 	}
+	pending, err := s.Store.PendingDeliveries(ctx, tenant.String())
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "count pending webhook deliveries: %v", err)
+	}
+	history, err := s.Store.OperatorHistory(ctx, tenant.String())
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "read webhook operator history: %v", err)
+	}
 	out := &bosunpb.DiagnoseWebhooksResponse{TenantId: tenant.String()}
+	for _, entry := range history {
+		out.OperatorHistory = append(out.OperatorHistory, &bosunpb.WebhookOperatorAuditEntry{
+			Id: entry.ID, ActorUserId: entry.ActorUserID, EndpointId: entry.EndpointID, Action: entry.Action, Reason: entry.Reason,
+			CreatedAt: timestamppb.New(entry.CreatedAt),
+		})
+	}
 	for _, ep := range endpoints {
 		deliveries, total, err := s.Store.ListDeliveries(ctx, tenant.String(), ledger.DeliveryFilter{EndpointID: ep.ID, Limit: 20})
 		if err != nil {
@@ -59,13 +74,40 @@ func (s *Server) DiagnoseWebhooks(ctx context.Context, req *bosunpb.DiagnoseWebh
 		// Endpoint URLs can contain signing tokens unrelated to Bosun's own secret.
 		endpoint.Url = diagnosticEndpointURL(endpoint.Url)
 		endpoint.Description = ""
-		item := &bosunpb.WebhookEndpointDiagnosis{Endpoint: endpoint, DeliveryCount: int32(total)}
+		item := &bosunpb.WebhookEndpointDiagnosis{Endpoint: endpoint, DeliveryCount: int32(total), PendingDeliveries: int32(pending[ep.ID])}
 		for _, d := range deliveries {
 			item.Deliveries = append(item.Deliveries, deliveryProto(d))
 		}
 		out.Endpoints = append(out.Endpoints, item)
 	}
 	return out, nil
+}
+
+// AdminDisableTenantWebhookEndpoint disables one endpoint of the named tenant,
+// so none of its queued deliveries is sent.
+func (s *Server) AdminDisableTenantWebhookEndpoint(ctx context.Context, req *bosunpb.AdminDisableTenantWebhookEndpointRequest) (*bosunpb.AdminDisableTenantWebhookEndpointResponse, error) {
+	if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {
+		return nil, err
+	}
+	tenant, err := uuid.Parse(strings.TrimSpace(req.GetTenantId()))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
+	}
+	endpoint, err := uuid.Parse(strings.TrimSpace(req.GetEndpointId()))
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "endpoint_id must be a UUID")
+	}
+	reason := strings.TrimSpace(req.GetReason())
+	if reason == "" {
+		return nil, status.Error(codes.InvalidArgument, "reason is required")
+	}
+	result, err := s.Store.DisableEndpointByOperator(ctx, tenant.String(), endpoint.String(), middleware.GetUserID(ctx), reason)
+	if err != nil {
+		return nil, s.toStatus(err)
+	}
+	return &bosunpb.AdminDisableTenantWebhookEndpointResponse{
+		TenantId: tenant.String(), EndpointId: endpoint.String(), Changed: result.Changed, SkippedDeliveries: int32(result.Skipped),
+	}, nil
 }
 
 func diagnosticEndpointURL(raw string) string {
