@@ -92,7 +92,7 @@
       destination_rejected: "Destination rejected",
       network_error: "Network interruption",
       process_error: "Delivery process error",
-      capacity_exhausted: "Viewer capacity exhausted",
+      capacity_exhausted: "Delivery capacity exhausted",
       configuration_error: "Configuration error",
       edge_upgrade_required: "Edge upgrade required",
       media_selection_failed: "No compatible media tracks",

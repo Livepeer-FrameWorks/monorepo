@@ -52,6 +52,7 @@ import (
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/resourcelimits"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
@@ -6058,6 +6059,43 @@ func (p *Processor) retireBlockedPushTargets(effect control.AdmissionEffect, act
 	return retireErr
 }
 
+// retireExcessPushTargets keeps the first RestreamTargetsPerStream targets by
+// ID and fails the others, whatever the tenant's viewer limit. Commodore bounds
+// what a stream can store; this bounds the connections of a set stored without
+// that bound. The order is by ID so a repeated activation keeps the same ones.
+func (p *Processor) retireExcessPushTargets(effect control.AdmissionEffect, activation *ipcpb.ActivatePushTargets) error {
+	const limit = resourcelimits.RestreamTargetsPerStream
+	if len(activation.GetTargets()) <= limit {
+		return nil
+	}
+	sort.Slice(activation.Targets, func(i, j int) bool {
+		return activation.Targets[i].GetTargetId() < activation.Targets[j].GetTargetId()
+	})
+	excess := activation.Targets[limit:]
+	activation.Targets = activation.Targets[:limit]
+	p.logger.WithFields(logging.Fields{
+		"tenant_id": effect.TenantID, "stream_name": activation.GetStreamName(), "refused": len(excess), "limit": limit,
+	}).Warn("Refused restream targets above the per-stream limit")
+	message := fmt.Sprintf("this stream already has %d active restream destinations", limit)
+	var retireErr error
+	for _, target := range excess {
+		targetErr := errors.Join(p.releaseRestreamCapacity(pushTargetInfo{
+			TargetID: target.GetTargetId(), TenantID: effect.TenantID, NodeID: effect.NodeID,
+			SourceGeneration: effect.SourceGeneration, TargetRevision: activation.GetTargetRevision(),
+			MaxViewers: activation.GetMaxViewers(),
+		}), p.updatePushTargetStatusByID(
+			target.GetTargetId(), effect.TenantID, activation.GetStreamName(), "failed",
+			pushstatusoutbox.ReasonCapacityExhausted, &message, time.Now().UnixMilli(),
+		))
+		if targetErr == nil {
+			retirePushTargetID(activation.GetStreamName(), target.GetTargetId(), effect.SourceGeneration,
+				activation.GetTargetRevision(), activation.GetActivationAttempt())
+		}
+		retireErr = errors.Join(retireErr, targetErr)
+	}
+	return retireErr
+}
+
 func (p *Processor) ApplyAdmissionEffect(ctx context.Context, effect control.AdmissionEffect) (control.AdmissionEffectLegResults, error) {
 	var legs control.AdmissionEffectLegResults
 	var effectErr error
@@ -6131,6 +6169,9 @@ func (p *Processor) ApplyAdmissionEffect(ctx context.Context, effect control.Adm
 				// here instead of being pushed to.
 				if blockedErr := p.retireBlockedPushTargets(effect, &activation); blockedErr != nil {
 					effectErr = errors.Join(effectErr, blockedErr)
+				}
+				if excessErr := p.retireExcessPushTargets(effect, &activation); excessErr != nil {
+					effectErr = errors.Join(effectErr, excessErr)
 				}
 				attemptSupport := control.CheckLocalRestreamAttemptSupport
 				policySupport := control.CheckLocalRestreamTrackPolicySupport
