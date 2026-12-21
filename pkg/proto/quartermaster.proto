@@ -1794,6 +1794,8 @@ message NodeOwnerResponse {
   optional string owner_tenant_id = 4;  // json:"owner_tenant_id,omitempty"
   optional string tenant_name = 5;      // json:"tenant_name,omitempty"
   optional string foghorn_grpc_addr = 6; // Foghorn gRPC address for the node's cluster
+  string node_status = 7;               // Registry status; retired and evicted are terminal
+  bool cluster_is_active = 8;           // False while the node's cluster is disabled
 }
 
 // ============================================================================

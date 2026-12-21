@@ -19,6 +19,9 @@ FROM quartermaster.infrastructure_clusters
 WHERE cluster_id = sqlc.arg(cluster_id);
 
 -- name: GetInfrastructureNode :one
+-- node_id is the logical node ID or the registry UUID. A logical ID that spells
+-- another node's UUID wins, as in nodeOwnerRecord, so an ownership check and the
+-- read it guards resolve the same node.
 SELECT n.id, n.node_id, n.cluster_id, n.node_name, n.node_type, n.internal_ip, n.external_ip,
        n.wireguard_ip, n.wireguard_public_key, n.wireguard_listen_port, n.region, n.availability_zone,
        n.latitude, n.longitude, n.cpu_cores, n.memory_gb, n.disk_gb,
@@ -30,7 +33,9 @@ SELECT n.id, n.node_id, n.cluster_id, n.node_name, n.node_type, n.internal_ip, n
        b.revision AS capacity_revision, b.updated_by AS capacity_updated_by, b.updated_at AS capacity_updated_at
 FROM quartermaster.infrastructure_nodes n
 LEFT JOIN quartermaster.infrastructure_node_capacity b ON b.node_id = n.node_id
-WHERE n.node_id = sqlc.arg(node_id) OR n.id::text = sqlc.arg(node_id);
+WHERE n.node_id = sqlc.arg(node_id) OR n.id::text = sqlc.arg(node_id)
+ORDER BY (n.node_id = sqlc.arg(node_id)) DESC
+LIMIT 1;
 
 -- name: ListTakenMeshIPs :many
 SELECT host(wireguard_ip)::text

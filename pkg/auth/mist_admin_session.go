@@ -39,7 +39,29 @@ type MistAdminSessionClaims struct {
 	UserID    string `json:"user_id"`
 	TenantID  string `json:"tenant_id"`
 	Role      string `json:"role"`
+	// PlatformOperator records that the operator grant authorized the mint. A
+	// session without it never gains cross-tenant access from its user.
+	PlatformOperator bool `json:"platform_operator,omitempty"`
+	// The credential that minted the session: a login session, an API token or
+	// a wallet. Ending the credential ends the session.
+	SessionID     string `json:"sid,omitempty"`
+	APITokenID    string `json:"token_id,omitempty"`
+	WalletAddress string `json:"wallet_address,omitempty"`
 	jwt.RegisteredClaims
+}
+
+// MistAdminSessionGrant is what a mint authorized, for whom, and with which
+// credential.
+type MistAdminSessionGrant struct {
+	UserID           string
+	TenantID         string
+	Role             string
+	PlatformOperator bool
+	NodeID           string
+	ClusterID        string
+	SessionID        string
+	APITokenID       string
+	WalletAddress    string
 }
 
 var (
@@ -63,8 +85,8 @@ func CanAdminMistNode(ctx context.Context, ownerTenantID, callerTenantID, caller
 
 // GenerateMistAdminSessionJWT mints a session token bound to one edge
 // node. ttl=0 falls back to DefaultMistAdminSessionTTL.
-func GenerateMistAdminSessionJWT(userID, tenantID, role, nodeID, clusterID string, ttl time.Duration, secret []byte) (string, time.Time, error) {
-	if nodeID == "" {
+func GenerateMistAdminSessionJWT(grant MistAdminSessionGrant, ttl time.Duration, secret []byte) (string, time.Time, error) {
+	if grant.NodeID == "" {
 		return "", time.Time{}, fmt.Errorf("node_id is required")
 	}
 	if len(secret) == 0 {
@@ -79,12 +101,16 @@ func GenerateMistAdminSessionJWT(userID, tenantID, role, nodeID, clusterID strin
 	}
 	exp := time.Now().Add(ttl)
 	claims := &MistAdminSessionClaims{
-		Purpose:   MistAdminSessionPurpose,
-		NodeID:    nodeID,
-		ClusterID: clusterID,
-		UserID:    userID,
-		TenantID:  tenantID,
-		Role:      role,
+		Purpose:          MistAdminSessionPurpose,
+		NodeID:           grant.NodeID,
+		ClusterID:        grant.ClusterID,
+		UserID:           grant.UserID,
+		TenantID:         grant.TenantID,
+		Role:             grant.Role,
+		PlatformOperator: grant.PlatformOperator,
+		SessionID:        grant.SessionID,
+		APITokenID:       grant.APITokenID,
+		WalletAddress:    grant.WalletAddress,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Audience:  jwt.ClaimStrings{MistAdminSessionAudience},
 			ID:        jti,

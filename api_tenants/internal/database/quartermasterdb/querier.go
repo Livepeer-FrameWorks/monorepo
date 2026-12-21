@@ -98,10 +98,14 @@ type Querier interface {
 	GetHealthyFoghornAddressForCluster(ctx context.Context, clusterID string) (GetHealthyFoghornAddressForClusterRow, error)
 	GetInfrastructureCluster(ctx context.Context, clusterID string) (GetInfrastructureClusterRow, error)
 	GetInfrastructureClusterType(ctx context.Context, clusterID string) (string, error)
+	// node_id is the logical node ID or the registry UUID. A logical ID that spells
+	// another node's UUID wins, as in nodeOwnerRecord, so an ownership check and the
+	// read it guards resolve the same node.
 	GetInfrastructureNode(ctx context.Context, nodeID string) (GetInfrastructureNodeRow, error)
 	GetMediaAuthorityRefreshOutboxStats(ctx context.Context) (GetMediaAuthorityRefreshOutboxStatsRow, error)
 	GetMediaPlacementInventory(ctx context.Context, arg GetMediaPlacementInventoryParams) ([]GetMediaPlacementInventoryRow, error)
 	GetNodeCapacity(ctx context.Context, arg GetNodeCapacityParams) (GetNodeCapacityRow, error)
+	GetNodeIDByRegistryID(ctx context.Context, registryID string) (string, error)
 	GetNodeOwnerRecord(ctx context.Context, nodeID string) (GetNodeOwnerRecordRow, error)
 	GetOwnedMediaCapacityConsent(ctx context.Context, arg GetOwnedMediaCapacityConsentParams) (GetOwnedMediaCapacityConsentRow, error)
 	GetOwnedMediaCapacityConsentChange(ctx context.Context, arg GetOwnedMediaCapacityConsentChangeParams) (QuartermasterMediaCapacityConsentChange, error)

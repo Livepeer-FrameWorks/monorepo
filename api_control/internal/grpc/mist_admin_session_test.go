@@ -108,12 +108,12 @@ func TestMintMistAdminSession_AuditFailureWithholdsToken(t *testing.T) {
 }
 
 func platformOfficialOwner(node, cluster string) *quartermasterpb.NodeOwnerResponse {
-	return &quartermasterpb.NodeOwnerResponse{NodeId: node, ClusterId: cluster, ClusterName: cluster}
+	return &quartermasterpb.NodeOwnerResponse{NodeId: node, ClusterId: cluster, ClusterName: cluster, NodeStatus: quartermasterpb.NodeStatusActive, ClusterIsActive: true}
 }
 
 func tenantOwnedOwner(node, cluster, ownerTenant string) *quartermasterpb.NodeOwnerResponse {
 	t := ownerTenant
-	return &quartermasterpb.NodeOwnerResponse{NodeId: node, ClusterId: cluster, ClusterName: cluster, OwnerTenantId: &t}
+	return &quartermasterpb.NodeOwnerResponse{NodeId: node, ClusterId: cluster, ClusterName: cluster, OwnerTenantId: &t, NodeStatus: quartermasterpb.NodeStatusActive, ClusterIsActive: true}
 }
 
 func clusterResp(id string, isPlatformOfficial bool) *quartermasterpb.ClusterResponse {
@@ -158,7 +158,7 @@ func TestMintMistAdminSession_PlatformOperatorBreakGlassAllowed(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			mock.ExpectQuery("IsTenantSuspended").WithArgs("tenant-ops").WillReturnRows(sqlmock.NewRows([]string{"suspended"}).AddRow(false))
+			mock.ExpectQuery("GetMistAdminPrincipal").WithArgs("", "", "", "platform-user", "tenant-ops").WillReturnRows(sqlmock.NewRows(mistPrincipalColumns).AddRow(role, true, true, nil, true))
 			validator := &CommodoreServer{db: db, logger: srv.logger, runtimeSettings: srv.runtimeSettings}
 			vresp, err := validator.ValidateMistAdminSession(ctx, &commodorepb.ValidateMistAdminSessionRequest{
 				Token:          resp.GetToken(),
@@ -242,6 +242,7 @@ func TestMintMistAdminSession_AllowsWriteScopedOwnerAPIToken(t *testing.T) {
 	)
 	ctx := context.WithValue(ctxAs("acme-user", "tenant-acme", "owner"), ctxkeys.KeyAuthType, "api_token")
 	ctx = context.WithValue(ctx, ctxkeys.KeyPermissions, []string{"infrastructure:write"})
+	ctx = context.WithValue(ctx, ctxkeys.KeyAPITokenID, "token-1")
 
 	resp, err := srv.MintMistAdminSession(ctx, &commodorepb.MintMistAdminSessionRequest{NodeId: "edge-acme-1"})
 	if err != nil || resp.GetToken() == "" {

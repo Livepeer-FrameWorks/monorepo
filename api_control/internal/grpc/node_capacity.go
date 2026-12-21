@@ -2,7 +2,6 @@ package grpc
 
 import (
 	"context"
-	"strings"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -19,10 +18,10 @@ func (s *CommodoreServer) SetNodeCapacity(ctx context.Context, req *quartermaste
 		return nil, err
 	}
 	forwarded := &quartermasterpb.SetNodeCapacityRequest{
-		NodeId: req.GetNodeId(), EgressBudgetBytesPerSec: req.EgressBudgetBytesPerSec,
+		EgressBudgetBytesPerSec:  req.EgressBudgetBytesPerSec,
 		IngressBudgetBytesPerSec: req.IngressBudgetBytesPerSec, ExpectedRevision: req.GetExpectedRevision(),
 	}
-	forwarded.NodeId = strings.TrimSpace(req.GetNodeId())
+	forwarded.NodeId = owner.GetNodeId()
 	forwarded.Actor = s.requestActor(ctx)
 	expectedOwner := owner.GetOwnerTenantId()
 	forwarded.ExpectedOwnerTenantId = &expectedOwner
@@ -48,5 +47,5 @@ func (s *CommodoreServer) GetNodeCapacity(ctx context.Context, req *quartermaste
 	if err != nil {
 		return nil, err
 	}
-	return s.quartermasterClient.GetNodeCapacityForOwner(ctx, strings.TrimSpace(req.GetNodeId()), owner.GetOwnerTenantId())
+	return s.quartermasterClient.GetNodeCapacityForOwner(ctx, owner.GetNodeId(), owner.GetOwnerTenantId())
 }

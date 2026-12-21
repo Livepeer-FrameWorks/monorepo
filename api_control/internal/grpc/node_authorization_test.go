@@ -35,19 +35,28 @@ type nodeManagementFake struct {
 	owner *quartermasterpb.NodeOwnerResponse
 	err   error
 	calls atomic.Int32
+	// foreignIDs counts forwarded requests that do not name the resolved node.
+	foreignIDs atomic.Int32
+}
+
+func (f *nodeManagementFake) called(nodeID string) {
+	f.calls.Add(1)
+	if nodeID != f.owner.GetNodeId() {
+		f.foreignIDs.Add(1)
+	}
 }
 
 func (f *nodeManagementFake) GetNodeOwner(context.Context, *quartermasterpb.GetNodeOwnerRequest) (*quartermasterpb.NodeOwnerResponse, error) {
 	return f.owner, f.err
 }
 
-func (f *nodeManagementFake) SetNodeOperationalMode(context.Context, *foghorncontrolpb.SetNodeModeRequest) (*foghorncontrolpb.SetNodeModeResponse, error) {
-	f.calls.Add(1)
+func (f *nodeManagementFake) SetNodeOperationalMode(_ context.Context, req *foghorncontrolpb.SetNodeModeRequest) (*foghorncontrolpb.SetNodeModeResponse, error) {
+	f.called(req.GetNodeId())
 	return &foghorncontrolpb.SetNodeModeResponse{}, nil
 }
 
-func (f *nodeManagementFake) GetNodeHealth(context.Context, *foghorncontrolpb.GetNodeHealthRequest) (*foghorncontrolpb.GetNodeHealthResponse, error) {
-	f.calls.Add(1)
+func (f *nodeManagementFake) GetNodeHealth(_ context.Context, req *foghorncontrolpb.GetNodeHealthRequest) (*foghorncontrolpb.GetNodeHealthResponse, error) {
+	f.called(req.GetNodeId())
 	return &foghorncontrolpb.GetNodeHealthResponse{}, nil
 }
 
@@ -79,6 +88,7 @@ func newNodeManagementServer(t *testing.T, owner *quartermasterpb.NodeOwnerRespo
 }
 
 func TestNodeManagementAuthorizesActualOwner(t *testing.T) {
+	const registryID = "5b1f0e6e-6a86-4a42-9d3c-0d4b3f1f7a10"
 	operator := context.WithValue(nodeActorContext("jwt", "member"), ctxkeys.KeyPlatformOperator, true)
 	tests := []struct {
 		name  string
@@ -97,9 +107,9 @@ func TestNodeManagementAuthorizesActualOwner(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			server, fake := newNodeManagementServer(t, &quartermasterpb.NodeOwnerResponse{ClusterId: "cluster-1", OwnerTenantId: test.owner}, nil)
-			_, modeErr := server.SetNodeOperationalMode(test.ctx, &foghorncontrolpb.SetNodeModeRequest{NodeId: "node-1", Mode: "draining"})
-			_, healthErr := server.GetNodeHealth(test.ctx, &foghorncontrolpb.GetNodeHealthRequest{NodeId: "node-1"})
+			server, fake := newNodeManagementServer(t, &quartermasterpb.NodeOwnerResponse{NodeId: "node-1", ClusterId: "cluster-1", OwnerTenantId: test.owner}, nil)
+			_, modeErr := server.SetNodeOperationalMode(test.ctx, &foghorncontrolpb.SetNodeModeRequest{NodeId: registryID, Mode: "draining"})
+			_, healthErr := server.GetNodeHealth(test.ctx, &foghorncontrolpb.GetNodeHealthRequest{NodeId: registryID})
 			if status.Code(modeErr) != test.want || status.Code(healthErr) != test.want {
 				t.Errorf("mode=%v health=%v, want %v", modeErr, healthErr, test.want)
 			}
@@ -109,6 +119,9 @@ func TestNodeManagementAuthorizesActualOwner(t *testing.T) {
 			}
 			if fake.calls.Load() != wantCalls {
 				t.Fatalf("Foghorn calls = %d, want %d", fake.calls.Load(), wantCalls)
+			}
+			if fake.foreignIDs.Load() != 0 {
+				t.Fatal("Foghorn was asked about an ID other than the authorized node's")
 			}
 		})
 	}

@@ -10950,6 +10950,8 @@ type NodeOwnerResponse struct {
 	OwnerTenantId   *string                `protobuf:"bytes,4,opt,name=owner_tenant_id,json=ownerTenantId,proto3,oneof" json:"owner_tenant_id,omitempty"`       // json:"owner_tenant_id,omitempty"
 	TenantName      *string                `protobuf:"bytes,5,opt,name=tenant_name,json=tenantName,proto3,oneof" json:"tenant_name,omitempty"`                  // json:"tenant_name,omitempty"
 	FoghornGrpcAddr *string                `protobuf:"bytes,6,opt,name=foghorn_grpc_addr,json=foghornGrpcAddr,proto3,oneof" json:"foghorn_grpc_addr,omitempty"` // Foghorn gRPC address for the node's cluster
+	NodeStatus      string                 `protobuf:"bytes,7,opt,name=node_status,json=nodeStatus,proto3" json:"node_status,omitempty"`                        // Registry status; retired and evicted are terminal
+	ClusterIsActive bool                   `protobuf:"varint,8,opt,name=cluster_is_active,json=clusterIsActive,proto3" json:"cluster_is_active,omitempty"`      // False while the node's cluster is disabled
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -11024,6 +11026,20 @@ func (x *NodeOwnerResponse) GetFoghornGrpcAddr() string {
 		return *x.FoghornGrpcAddr
 	}
 	return ""
+}
+
+func (x *NodeOwnerResponse) GetNodeStatus() string {
+	if x != nil {
+		return x.NodeStatus
+	}
+	return ""
+}
+
+func (x *NodeOwnerResponse) GetClusterIsActive() bool {
+	if x != nil {
+		return x.ClusterIsActive
+	}
+	return false
 }
 
 // Matches pkg/api/quartermaster/types.go:BootstrapEdgeNodeRequest (lines 235-245)
@@ -18188,7 +18204,7 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\astorage\x18\x03 \x01(\bR\astorage\x12\x1e\n" +
 	"\n" +
 	"processing\x18\x04 \x01(\bR\n" +
-	"processing\"\xac\x02\n" +
+	"processing\"\xf9\x02\n" +
 	"\x11NodeOwnerResponse\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1d\n" +
 	"\n" +
@@ -18197,7 +18213,10 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x0fowner_tenant_id\x18\x04 \x01(\tH\x00R\rownerTenantId\x88\x01\x01\x12$\n" +
 	"\vtenant_name\x18\x05 \x01(\tH\x01R\n" +
 	"tenantName\x88\x01\x01\x12/\n" +
-	"\x11foghorn_grpc_addr\x18\x06 \x01(\tH\x02R\x0ffoghornGrpcAddr\x88\x01\x01B\x12\n" +
+	"\x11foghorn_grpc_addr\x18\x06 \x01(\tH\x02R\x0ffoghornGrpcAddr\x88\x01\x01\x12\x1f\n" +
+	"\vnode_status\x18\a \x01(\tR\n" +
+	"nodeStatus\x12*\n" +
+	"\x11cluster_is_active\x18\b \x01(\bR\x0fclusterIsActiveB\x12\n" +
 	"\x10_owner_tenant_idB\x0e\n" +
 	"\f_tenant_nameB\x14\n" +
 	"\x12_foghorn_grpc_addr\"\xb9\x04\n" +

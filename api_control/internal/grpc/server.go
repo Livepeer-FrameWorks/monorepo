@@ -3646,188 +3646,6 @@ func (s *CommodoreServer) ListRecentSessionRevocations(ctx context.Context, req 
 	return resp, nil
 }
 
-// Quartermaster lookup functions are package variables so tests can exercise
-// the ownership policy without a real Quartermaster gRPC server.
-var (
-	mistAdminGetNodeOwner = func(s *CommodoreServer, ctx context.Context, nodeID string) (*quartermasterpb.NodeOwnerResponse, error) {
-		if s.quartermasterClient == nil {
-			return nil, fmt.Errorf("quartermaster client unavailable")
-		}
-		return s.quartermasterClient.GetNodeOwner(ctx, nodeID)
-	}
-	mistAdminGetCluster = func(s *CommodoreServer, ctx context.Context, clusterID string) (*quartermasterpb.ClusterResponse, error) {
-		if s.quartermasterClient == nil {
-			return nil, fmt.Errorf("quartermaster client unavailable")
-		}
-		return s.quartermasterClient.GetCluster(ctx, clusterID)
-	}
-)
-
-// MintMistAdminSession returns a short-TTL JWT authorizing the caller to
-// open the Mist admin UI on the named edge node.
-//
-// The Gateway resolver is the primary policy enforcer; this RPC is the
-// second wall. Mist admin can read local files and run processes, so
-// cluster ownership is the gate — not just a role string. Two
-// non-negotiables here:
-//
-//  1. Identity comes from TRUSTED gRPC context (set by the gateway auth
-//     middleware), not from the request body. The proto carries only the
-//     target node_id; user_id / tenant_id / role are extracted server-
-//     side. Callers cannot lift privileges by claiming a different
-//     tenant in the request.
-//
-//  2. Ownership is verified against Quartermaster. The caller must be an
-//     owner/admin in the cluster's owner tenant; holders of the
-//     platform_operator grant are allowed as break-glass.
-func (s *CommodoreServer) MintMistAdminSession(ctx context.Context, req *commodorepb.MintMistAdminSessionRequest) (*commodorepb.MintMistAdminSessionResponse, error) {
-	nodeID := strings.TrimSpace(req.GetNodeId())
-	if nodeID == "" {
-		return nil, status.Error(codes.InvalidArgument, "node_id is required")
-	}
-
-	trustedUserID, trustedTenantID, err := extractUserContext(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if authErr := requireNodeAction(ctx, trustedTenantID, "infrastructure:write", authz.ActionAdminMistNode); authErr != nil {
-		return nil, authErr
-	}
-	trustedRole := strings.TrimSpace(ctxkeys.GetRole(ctx))
-	// The platform-operator grant rides the JWT that this service's gRPC
-	// interceptor validated itself (same trust basis as role/tenant), so the
-	// break-glass arm reads it from the verified claims, not a forwarded bool.
-	trustedPlatformOperator := ctxkeys.IsPlatformOperator(ctx)
-
-	ownerResp, err := mistAdminGetNodeOwner(s, ctx, nodeID)
-	if err != nil {
-		s.logger.WithError(err).WithField("node_id", nodeID).Warn("MintMistAdminSession: GetNodeOwner failed")
-		if status.Code(err) == codes.NotFound {
-			if !trustedPlatformOperator {
-				return nil, status.Error(codes.PermissionDenied, "node admin access denied")
-			}
-			return nil, status.Error(codes.NotFound, "node not found")
-		}
-		return nil, status.Errorf(codes.Internal, "resolve node owner: %v", err)
-	}
-	clusterID := strings.TrimSpace(ownerResp.GetClusterId())
-	if clusterID == "" {
-		if !trustedPlatformOperator {
-			return nil, status.Error(codes.PermissionDenied, "node admin access denied")
-		}
-		return nil, status.Error(codes.NotFound, "node has no cluster")
-	}
-	ownerTenantID := strings.TrimSpace(ownerResp.GetOwnerTenantId())
-	if !auth.CanAdminMistNode(ctx, ownerTenantID, trustedTenantID, trustedRole, trustedPlatformOperator) {
-		s.logger.WithFields(logging.Fields{
-			"node_id":           nodeID,
-			"cluster_id":        clusterID,
-			"trusted_user_id":   trustedUserID,
-			"trusted_tenant_id": trustedTenantID,
-			"trusted_role":      trustedRole,
-		}).Warn("MintMistAdminSession denied: caller does not own node")
-		return nil, status.Error(codes.PermissionDenied, "node admin access denied")
-	}
-	clusterResp, err := mistAdminGetCluster(s, ctx, clusterID)
-	if err != nil || clusterResp == nil || clusterResp.GetCluster() == nil {
-		s.logger.WithError(err).WithField("cluster_id", clusterID).Warn("MintMistAdminSession: GetCluster failed")
-		return nil, status.Errorf(codes.Internal, "resolve cluster: %v", err)
-	}
-	isPlatformOfficial := clusterResp.GetCluster().GetIsPlatformOfficial()
-
-	settings := s.settings()
-	secret := settings.JWTSecret
-	token, exp, err := auth.GenerateMistAdminSessionJWT(
-		trustedUserID,
-		trustedTenantID,
-		trustedRole,
-		nodeID,
-		clusterID,
-		0, // default 5min TTL
-		secret,
-	)
-	if err != nil {
-		s.logger.WithError(err).Warn("MintMistAdminSession failed")
-		return nil, status.Errorf(codes.Internal, "mint session: %v", err)
-	}
-
-	// Compose the public edge FQDN the same way Foghorn does, so the
-	// gateway/webapp don't reinvent the string format. cluster_slug is
-	// derived from cluster_id via SanitizeLabel — single source of truth
-	// is pkg/dns.
-	edgeDomain := pkgdns.EdgeNodeFQDN(
-		nodeID,
-		pkgdns.SanitizeLabel(clusterID),
-		mistAdminRootDomain(settings),
-	)
-
-	s.logger.WithFields(logging.Fields{
-		"user_id":              trustedUserID,
-		"tenant_id":            trustedTenantID,
-		"role":                 trustedRole,
-		"node_id":              nodeID,
-		"cluster_id":           clusterID,
-		"is_platform_official": isPlatformOfficial,
-		"edge_domain":          edgeDomain,
-		"expires_at":           exp.Unix(),
-	}).Info("Minted mist admin session token")
-	// The audit event is the mint's only durable record, so the token is
-	// returned only once the event has committed.
-	if err := s.enqueueEventOwnTx(ctx, s.buildMistAdminSessionMintedEvent(trustedUserID, trustedTenantID, nodeID, clusterID), nil); err != nil {
-		s.logger.WithError(err).WithField("node_id", nodeID).Error("MintMistAdminSession: audit event not recorded")
-		return nil, status.Error(codes.Internal, "failed to record admin session")
-	}
-	return &commodorepb.MintMistAdminSessionResponse{
-		Token:      token,
-		ExpiresAt:  exp.Unix(),
-		EdgeDomain: edgeDomain,
-	}, nil
-}
-
-// mistAdminRootDomain resolves the platform root domain with the same
-// precedence populateTieredDomains uses, defaulting to frameworks.network.
-func mistAdminRootDomain(settings RuntimeSettings) string {
-	rootDomain := settings.rootDomain()
-	if rootDomain == "" {
-		rootDomain = "frameworks.network"
-	}
-	return rootDomain
-}
-
-// ValidateMistAdminSession verifies a session token against the node the
-// caller (Foghorn) says is the connected Helmsman's nodeID. Bound-node
-// enforcement lives in pkg/auth so every validation path uses the same
-// node-binding rule.
-func (s *CommodoreServer) ValidateMistAdminSession(ctx context.Context, req *commodorepb.ValidateMistAdminSessionRequest) (*commodorepb.ValidateMistAdminSessionResponse, error) {
-	if req.GetToken() == "" || req.GetExpectedNodeId() == "" {
-		return &commodorepb.ValidateMistAdminSessionResponse{Valid: false}, nil
-	}
-	secret := s.settings().JWTSecret
-	claims, err := auth.ValidateMistAdminSessionJWT(req.GetToken(), secret, req.GetExpectedNodeId())
-	if err != nil {
-		s.logger.WithError(err).WithField("expected_node_id", req.GetExpectedNodeId()).
-			Debug("mist admin session validation rejected")
-		return &commodorepb.ValidateMistAdminSessionResponse{Valid: false}, nil
-	}
-	suspended, err := commodoredb.New(s.db).IsTenantSuspended(ctx, claims.TenantID)
-	if err != nil {
-		s.logger.WithError(err).WithField("tenant_id", claims.TenantID).Error("Failed to read tenant suspension for a mist admin session")
-		return nil, status.Error(codes.Unavailable, "tenant state unavailable")
-	}
-	if suspended {
-		return &commodorepb.ValidateMistAdminSessionResponse{Valid: false}, nil
-	}
-	return &commodorepb.ValidateMistAdminSessionResponse{
-		Valid:     true,
-		UserId:    claims.UserID,
-		TenantId:  claims.TenantID,
-		Role:      claims.Role,
-		NodeId:    claims.NodeID,
-		ClusterId: claims.ClusterID,
-		ExpiresAt: claims.ExpiresAt.Unix(),
-	}, nil
-}
-
 // StartDVR initiates DVR recording for a stream (Gateway → Commodore → Foghorn).
 func (s *CommodoreServer) StartDVR(ctx context.Context, req *sharedpb.StartDVRRequest) (*sharedpb.StartDVRResponse, error) {
 	// Get user and tenant context from gateway metadata.
@@ -10332,6 +10150,8 @@ func (s *CommodoreServer) SetNodeOperationalMode(ctx context.Context, req *fogho
 		return nil, err
 	}
 
+	// The caller may name the node by its registry UUID; Foghorn knows the logical ID.
+	req.NodeId = owner.GetNodeId()
 	resp, trailers, err := foghornClient.SetNodeMode(ctx, req)
 	if err != nil {
 		return nil, grpcutil.PropagateError(ctx, err, trailers)
@@ -10355,6 +10175,7 @@ func (s *CommodoreServer) GetNodeHealth(ctx context.Context, req *foghorncontrol
 		return nil, err
 	}
 
+	req.NodeId = owner.GetNodeId()
 	resp, trailers, err := foghornClient.GetNodeHealth(ctx, req)
 	if err != nil {
 		return nil, grpcutil.PropagateError(ctx, err, trailers)

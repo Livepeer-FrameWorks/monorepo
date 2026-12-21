@@ -291,6 +291,10 @@ type Querier interface {
 	GetMediaPlacementChange(ctx context.Context, arg GetMediaPlacementChangeParams) (CommodoreMediaPlacementChange, error)
 	GetMediaPlacementPolicy(ctx context.Context, arg GetMediaPlacementPolicyParams) (CommodoreMediaPlacementPolicy, error)
 	GetMediaPlacementRevision(ctx context.Context, arg GetMediaPlacementRevisionParams) (CommodoreMediaPlacementChange, error)
+	// The current authority of the user that minted a Mist admin session, and
+	// whether the login session, API token or wallet it was minted with still
+	// holds. An empty credential argument is one the session was not minted with.
+	GetMistAdminPrincipal(ctx context.Context, arg GetMistAdminPrincipalParams) (GetMistAdminPrincipalRow, error)
 	GetNativeMediaAuthoritySecret(ctx context.Context, streamID string) (GetNativeMediaAuthoritySecretRow, error)
 	GetNewsletterUser(ctx context.Context, arg GetNewsletterUserParams) (GetNewsletterUserRow, error)
 	// Operator read of any tenant's stream; platform-operator callers only.

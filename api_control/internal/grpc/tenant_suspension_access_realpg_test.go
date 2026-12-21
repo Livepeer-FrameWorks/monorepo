@@ -305,7 +305,8 @@ func TestTenantSuspensionRefusesAccess_RealPG(t *testing.T) {
 			return err
 		}},
 		{"Mist admin session", func(f *suspensionFixture) error {
-			token, _, err := auth.GenerateMistAdminSessionJWT(f.owner, f.tenant, "owner", "edge-1", "cluster-1", 0, f.cfg.JWTSecret)
+			stubOwnership(f.t, tenantOwnedOwner("edge-1", "cluster-1", f.tenant), nil, nil, nil)
+			token, _, err := auth.GenerateMistAdminSessionJWT(auth.MistAdminSessionGrant{UserID: f.owner, TenantID: f.tenant, Role: "owner", NodeID: "edge-1", ClusterID: "cluster-1"}, 0, f.cfg.JWTSecret)
 			if err != nil {
 				return err
 			}

@@ -1266,6 +1266,25 @@ func (s *QuartermasterServer) BootstrapService(ctx context.Context, req *quarter
 	return resp, nil
 }
 
+// nodeOwnerRecord resolves a node by its logical ID, or by its registry UUID
+// when no logical ID matches. Its NodeID is the logical one.
+func (s *QuartermasterServer) nodeOwnerRecord(ctx context.Context, nodeID string) (quartermasterdb.GetNodeOwnerRecordRow, error) {
+	queries := quartermasterdb.New(s.db)
+	row, err := queries.GetNodeOwnerRecord(ctx, nodeID)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return row, err
+	}
+	registryID, parseErr := uuid.Parse(nodeID)
+	if parseErr != nil {
+		return row, err
+	}
+	logicalID, err := queries.GetNodeIDByRegistryID(ctx, registryID.String())
+	if err != nil {
+		return row, err
+	}
+	return queries.GetNodeOwnerRecord(ctx, logicalID)
+}
+
 // GetNodeOwner returns the owner tenant for a node
 func (s *QuartermasterServer) GetNodeOwner(ctx context.Context, req *quartermasterpb.GetNodeOwnerRequest) (*quartermasterpb.NodeOwnerResponse, error) {
 	nodeID := req.GetNodeId()
@@ -1273,7 +1292,7 @@ func (s *QuartermasterServer) GetNodeOwner(ctx context.Context, req *quartermast
 		return nil, status.Error(codes.InvalidArgument, "node_id required")
 	}
 
-	row, err := quartermasterdb.New(s.db).GetNodeOwnerRecord(ctx, nodeID)
+	row, err := s.nodeOwnerRecord(ctx, nodeID)
 
 	if errors.Is(err, sql.ErrNoRows) {
 		if ctxkeys.GetAuthType(ctx) != "service" && !ctxkeys.IsPlatformOperator(ctx) {
@@ -1294,6 +1313,7 @@ func (s *QuartermasterServer) GetNodeOwner(ctx context.Context, req *quartermast
 	}
 	resp := quartermasterpb.NodeOwnerResponse{
 		NodeId: row.NodeID, ClusterId: row.ClusterID, ClusterName: row.ClusterName,
+		NodeStatus: row.NodeStatus, ClusterIsActive: row.ClusterIsActive,
 	}
 
 	if row.OwnerTenantID.Valid {
@@ -10884,7 +10904,7 @@ func (s *QuartermasterServer) requireOwnedNodeActor(ctx context.Context, nodeID 
 	if ctxkeys.GetAuthType(ctx) == "service" || ctxkeys.IsPlatformOperator(ctx) {
 		return nil
 	}
-	row, err := quartermasterdb.New(s.db).GetNodeOwnerRecord(ctx, nodeID)
+	row, err := s.nodeOwnerRecord(ctx, nodeID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return status.Error(codes.PermissionDenied, privateInfrastructureDenied)
 	}

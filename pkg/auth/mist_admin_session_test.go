@@ -12,7 +12,7 @@ import (
 var testSecret = []byte("test-secret-please-do-not-use-in-prod")
 
 func TestMistAdminSessionRoundTrip(t *testing.T) {
-	tok, exp, err := GenerateMistAdminSessionJWT("u1", "t1", "owner", "edge-us-1", "media-us-1", 0, testSecret)
+	tok, exp, err := GenerateMistAdminSessionJWT(MistAdminSessionGrant{UserID: "u1", TenantID: "t1", Role: "owner", NodeID: "edge-us-1", ClusterID: "media-us-1"}, 0, testSecret)
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
@@ -45,7 +45,7 @@ func TestMistAdminSessionRoundTrip(t *testing.T) {
 }
 
 func TestMistAdminSessionRejectsWrongNode(t *testing.T) {
-	tok, _, err := GenerateMistAdminSessionJWT("u1", "t1", "owner", "edge-us-1", "c1", 0, testSecret)
+	tok, _, err := GenerateMistAdminSessionJWT(MistAdminSessionGrant{UserID: "u1", TenantID: "t1", Role: "owner", NodeID: "edge-us-1", ClusterID: "c1"}, 0, testSecret)
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestMistAdminSessionRejectsWrongNode(t *testing.T) {
 }
 
 func TestMistAdminSessionRejectsEmptyExpectedNode(t *testing.T) {
-	tok, _, _ := GenerateMistAdminSessionJWT("u1", "t1", "owner", "edge-us-1", "c1", 0, testSecret)
+	tok, _, _ := GenerateMistAdminSessionJWT(MistAdminSessionGrant{UserID: "u1", TenantID: "t1", Role: "owner", NodeID: "edge-us-1", ClusterID: "c1"}, 0, testSecret)
 	_, err := ValidateMistAdminSessionJWT(tok, testSecret, "")
 	if !errors.Is(err, ErrWrongMistAdminSessionNode) {
 		t.Errorf("empty expectedNodeID must not match any token; got %v", err)
@@ -85,7 +85,7 @@ func TestMistAdminSessionRejectsExpired(t *testing.T) {
 }
 
 func TestMistAdminSessionRejectsWrongSecret(t *testing.T) {
-	tok, _, _ := GenerateMistAdminSessionJWT("u1", "t1", "owner", "edge-us-1", "c1", 0, testSecret)
+	tok, _, _ := GenerateMistAdminSessionJWT(MistAdminSessionGrant{UserID: "u1", TenantID: "t1", Role: "owner", NodeID: "edge-us-1", ClusterID: "c1"}, 0, testSecret)
 	_, err := ValidateMistAdminSessionJWT(tok, []byte("other-secret"), "edge-us-1")
 	if !errors.Is(err, ErrInvalidMistAdminSession) {
 		t.Errorf("expected ErrInvalidMistAdminSession; got %v", err)
@@ -169,15 +169,15 @@ func TestMistAdminSessionRejectsLoginJWT(t *testing.T) {
 }
 
 func TestMistAdminSessionRequiresNodeID(t *testing.T) {
-	_, _, err := GenerateMistAdminSessionJWT("u1", "t1", "owner", "", "c1", 0, testSecret)
+	_, _, err := GenerateMistAdminSessionJWT(MistAdminSessionGrant{UserID: "u1", TenantID: "t1", Role: "owner", NodeID: "", ClusterID: "c1"}, 0, testSecret)
 	if err == nil {
 		t.Error("expected error when node_id is empty")
 	}
 }
 
 func TestMistAdminSessionUniqueJTI(t *testing.T) {
-	a, _, _ := GenerateMistAdminSessionJWT("u1", "t1", "owner", "edge-us-1", "c1", 0, testSecret)
-	b, _, _ := GenerateMistAdminSessionJWT("u1", "t1", "owner", "edge-us-1", "c1", 0, testSecret)
+	a, _, _ := GenerateMistAdminSessionJWT(MistAdminSessionGrant{UserID: "u1", TenantID: "t1", Role: "owner", NodeID: "edge-us-1", ClusterID: "c1"}, 0, testSecret)
+	b, _, _ := GenerateMistAdminSessionJWT(MistAdminSessionGrant{UserID: "u1", TenantID: "t1", Role: "owner", NodeID: "edge-us-1", ClusterID: "c1"}, 0, testSecret)
 	if a == b {
 		t.Error("two sequentially-minted tokens must differ (jti uniqueness)")
 	}

@@ -172,7 +172,7 @@ func TestGRPCAuthInterceptorRejectsJWTForServiceOnlyMethod(t *testing.T) {
 
 func TestGRPCAuthInterceptorRejectsAudienceWithoutAPITokenType(t *testing.T) {
 	secret := []byte("secret")
-	token, _, err := auth.GenerateMistAdminSessionJWT("user-a", "tenant-a", "owner", "edge-a", "cluster-a", 0, secret)
+	token, _, err := auth.GenerateMistAdminSessionJWT(auth.MistAdminSessionGrant{UserID: "user-a", TenantID: "tenant-a", Role: "owner", NodeID: "edge-a", ClusterID: "cluster-a"}, 0, secret)
 	if err != nil {
 		t.Fatal(err)
 	}

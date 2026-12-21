@@ -146,17 +146,19 @@ operator browser
   │ 1. openMistAdminSession(input: {nodeId}) GraphQL mutation
   ▼
 api_gateway resolver (DoOpenMistAdminSession)
-  │ ← first wall: Quartermaster.GetNodeOwner + GetCluster
-  │   policy: caller role in {owner, admin} AND
-  │           caller tenant == cluster.owner_tenant_id;
-  │           system tenant owner/admin is platform break-glass
+  │ ← first wall: the infrastructure:write scope and an owner/admin role,
+  │   or the platform_operator grant (break-glass)
   │ 2. Commodore.MintMistAdminSession(node_id)
   ▼
 api_control (Commodore)
-  │ ← second wall: same policy on trusted gRPC metadata identity
+  │ ← second wall: Quartermaster.GetNodeOwner, on the verified identity:
+  │   caller role in {owner, admin} AND caller tenant owns the cluster AND
+  │   the cluster is active; the platform_operator grant replaces these three.
+  │   A retired or evicted node is refused for everyone.
   │ 3. signs JWT { aud: edge-mist-admin, purpose: edge_mist_admin,
-  │              node_id, cluster_id, tenant_id, user_id, role, jti,
-  │              exp ~5min }
+  │              node_id, cluster_id, tenant_id, user_id, role,
+  │              platform_operator, sid | token_id | wallet_address,
+  │              jti, exp ~5min }
   │ returns { token, expires_at, edge_domain }
   ▼
 resolver returns MistAdminSession { postUrl, sessionToken, expiresAt }
@@ -176,6 +178,7 @@ api_sidecar (Helmsman)
   │   - Foghorn relays to Commodore.ValidateMistAdminSession injecting the
   │     CONNECTED node's nodeID as expected_node_id (so a token minted for
   │     one node fails on every other)
+  │   - Commodore decides again from current state (invariant 10)
   │   - on valid: sets fw_mist_admin cookie (HttpOnly, Secure, SameSite=Lax,
   │     Path=/_mist, Max-Age aligned with JWT exp), 302 → /_mist/
   │
@@ -199,6 +202,7 @@ MistServer controller LSP UI
 7. **Minting is audited** through the `mist_admin_session_minted` service event; the event records user, tenant, node, and cluster metadata, never the session token.
 8. **Caddy uses `handle`, not `handle_path`** for `/_mist` so the prefix survives to Helmsman, which is the only place that strips it. The LSP frontend derives its API base from `location.pathname`, so a mid-route strip breaks the UI's relative paths.
 9. **The admin matcher is host-matched** (`host {edge_domain}`) inside the shared Caddy snippet — never bare-path — so tenant/customer hosts that import the same snippet cannot inherit the admin surface.
+10. **A session is worth what its user and node are worth when it is used, not when it was minted.** Every validation reads the user's account state and role, the tenant's suspension and closure, session revocations, and the login session, API token or wallet that the token was minted with, from Commodore's database; and the node's owner, cluster, cluster state and status from Quartermaster. A node that moved to another cluster ends its sessions. The operator grant counts only if it authorized the mint and still holds. Anything that cannot be read refuses the request. Helmsman caches a valid answer for 10 seconds per token and shares concurrent checks, and checks an open request again every 10 seconds: a WebSocket or media response ends with its session, within about 20 seconds of a revocation and at the latest when the token expires.
 
 ### Files
 
@@ -207,7 +211,7 @@ MistServer controller LSP UI
 | `pkg/auth/mist_admin_session.go`                                           | JWT mint/validate primitives with node-binding enforcement                        |
 | `pkg/proto/commodore.proto`                                                | `Mint`/`ValidateMistAdminSession` RPCs                                            |
 | `pkg/proto/ipc.proto`                                                      | `EdgeMistAdminSession{Request,Response}` over the Helmsman control stream         |
-| `api_control/internal/grpc/server.go` (`MintMistAdminSession`)             | Second-wall ownership enforcement; trusted-context identity                       |
+| `api_control/internal/grpc/mist_admin_session.go`                          | Second-wall ownership enforcement; current-authority check of every validation    |
 | `api_balancing/internal/control/server.go` (`processEdgeMistAdminSession`) | Relay; injects connected node's `expected_node_id`                                |
 | `api_sidecar/internal/handlers/mist_admin_proxy.go`                        | Reverse proxy + `RequireMistAdmin` + `/_mist-session`                             |
 | `api_sidecar/internal/config/caddyfile.go`                                 | Host-matched `@mist_admin` matcher in the production Caddy snippet                |

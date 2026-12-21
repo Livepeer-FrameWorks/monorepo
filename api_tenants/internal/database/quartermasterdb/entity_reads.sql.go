@@ -123,6 +123,8 @@ SELECT n.id, n.node_id, n.cluster_id, n.node_name, n.node_type, n.internal_ip, n
 FROM quartermaster.infrastructure_nodes n
 LEFT JOIN quartermaster.infrastructure_node_capacity b ON b.node_id = n.node_id
 WHERE n.node_id = $1 OR n.id::text = $1
+ORDER BY (n.node_id = $1) DESC
+LIMIT 1
 `
 
 type GetInfrastructureNodeRow struct {
@@ -164,6 +166,9 @@ type GetInfrastructureNodeRow struct {
 	CapacityUpdatedAt        sql.NullTime    `db:"capacity_updated_at" json:"capacity_updated_at"`
 }
 
+// node_id is the logical node ID or the registry UUID. A logical ID that spells
+// another node's UUID wins, as in nodeOwnerRecord, so an ownership check and the
+// read it guards resolve the same node.
 func (q *Queries) GetInfrastructureNode(ctx context.Context, nodeID string) (GetInfrastructureNodeRow, error) {
 	row := q.db.QueryRowContext(ctx, getInfrastructureNode, nodeID)
 	var i GetInfrastructureNodeRow

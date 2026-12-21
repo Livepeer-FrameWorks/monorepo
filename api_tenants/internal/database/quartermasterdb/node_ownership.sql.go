@@ -10,8 +10,21 @@ import (
 	"database/sql"
 )
 
+const getNodeIDByRegistryID = `-- name: GetNodeIDByRegistryID :one
+SELECT node_id FROM quartermaster.infrastructure_nodes WHERE id = $1::uuid
+`
+
+func (q *Queries) GetNodeIDByRegistryID(ctx context.Context, registryID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getNodeIDByRegistryID, registryID)
+	var node_id string
+	err := row.Scan(&node_id)
+	return node_id, err
+}
+
 const getNodeOwnerRecord = `-- name: GetNodeOwnerRecord :one
 SELECT n.node_id, n.cluster_id, c.cluster_name, c.owner_tenant_id, t.name,
+    COALESCE(n.status, '')::text AS node_status,
+    COALESCE(c.is_active, false)::boolean AS cluster_is_active,
     (SELECT si.advertise_host
      FROM quartermaster.service_cluster_assignments sca
      JOIN quartermaster.service_instances si ON si.id = sca.service_instance_id
@@ -39,13 +52,15 @@ WHERE n.node_id = $1
 `
 
 type GetNodeOwnerRecordRow struct {
-	NodeID        string         `db:"node_id" json:"node_id"`
-	ClusterID     string         `db:"cluster_id" json:"cluster_id"`
-	ClusterName   string         `db:"cluster_name" json:"cluster_name"`
-	OwnerTenantID sql.NullString `db:"owner_tenant_id" json:"owner_tenant_id"`
-	Name          sql.NullString `db:"name" json:"name"`
-	FoghornHost   sql.NullString `db:"foghorn_host" json:"foghorn_host"`
-	FoghornPort   sql.NullInt32  `db:"foghorn_port" json:"foghorn_port"`
+	NodeID          string         `db:"node_id" json:"node_id"`
+	ClusterID       string         `db:"cluster_id" json:"cluster_id"`
+	ClusterName     string         `db:"cluster_name" json:"cluster_name"`
+	OwnerTenantID   sql.NullString `db:"owner_tenant_id" json:"owner_tenant_id"`
+	Name            sql.NullString `db:"name" json:"name"`
+	NodeStatus      string         `db:"node_status" json:"node_status"`
+	ClusterIsActive bool           `db:"cluster_is_active" json:"cluster_is_active"`
+	FoghornHost     sql.NullString `db:"foghorn_host" json:"foghorn_host"`
+	FoghornPort     sql.NullInt32  `db:"foghorn_port" json:"foghorn_port"`
 }
 
 func (q *Queries) GetNodeOwnerRecord(ctx context.Context, nodeID string) (GetNodeOwnerRecordRow, error) {
@@ -57,6 +72,8 @@ func (q *Queries) GetNodeOwnerRecord(ctx context.Context, nodeID string) (GetNod
 		&i.ClusterName,
 		&i.OwnerTenantID,
 		&i.Name,
+		&i.NodeStatus,
+		&i.ClusterIsActive,
 		&i.FoghornHost,
 		&i.FoghornPort,
 	)

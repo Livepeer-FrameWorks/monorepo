@@ -99,7 +99,7 @@ func TestValidateInteractiveJWTRejectsDelegatedAPIToken(t *testing.T) {
 
 func TestValidateInteractiveJWTRejectsMistAdminSession(t *testing.T) {
 	secret := []byte("s3cr3t")
-	token, _, err := GenerateMistAdminSessionJWT("user1", "tenant1", "owner", "edge-1", "cluster-1", 0, secret)
+	token, _, err := GenerateMistAdminSessionJWT(MistAdminSessionGrant{UserID: "user1", TenantID: "tenant1", Role: "owner", NodeID: "edge-1", ClusterID: "cluster-1"}, 0, secret)
 	if err != nil {
 		t.Fatal(err)
 	}
