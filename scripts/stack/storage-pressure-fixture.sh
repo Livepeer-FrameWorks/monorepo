@@ -13,7 +13,8 @@ age_synced_pressure_fixture_cache() {
     [ -n "$hash" ] || continue
     case "$hash" in *[!a-zA-Z0-9_-]*) echo 'unsafe fixture artifact hash' >&2; return 1 ;; esac
     # docker compose exec would read the remaining hashes from this loop's stdin.
-    as_helmsman "find $STORE/vod $STORE/clips $STORE/dvr -type f \\( -name '$hash.*' -o -path '*/$hash/*' \\) -exec touch -d @$OLD {} +" </dev/null || return 1
+    # A media tree exists only once something of its kind was stored here.
+    as_helmsman "set -e; for d in $STORE/vod $STORE/clips $STORE/dvr; do [ ! -d \"\$d\" ] || find \"\$d\" -type f \\( -name '$hash.*' -o -path '*/$hash/*' \\) -exec touch -d @$OLD {} +; done" </dev/null || return 1
   done <<<"$hashes"
 }
 
