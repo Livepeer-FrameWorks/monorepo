@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -596,19 +595,19 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 		// "customer misconfigured a private-IP webhook" from "their server
 		// timed out."
 		reason := "webhook-network"
-		if errors.Is(err, restream.ErrDialBlocked) {
+		switch restream.RequestErrorClass(err) {
+		case restream.RequestErrorBlocked:
 			reason = "webhook-blocked-ssrf"
-		} else {
-			var netErr net.Error
-			if errors.As(err, &netErr) && netErr.Timeout() {
-				reason = "webhook-timeout"
-			}
+		case restream.RequestErrorTimeout:
+			reason = "webhook-timeout"
 		}
+		// The log keeps the error; the tenant's access tester gets the
+		// description, which names no address the platform dialed.
 		p.logPlaybackDeny(ctx, internalName, userNew, reason, err.Error())
 		return &PlaybackDecision{
 			PolicyType:       "webhook",
 			Reason:           reason,
-			Detail:           err.Error(),
+			Detail:           restream.RequestErrorText(err),
 			WebhookLatencyMs: latencyMs,
 		}
 	}
@@ -755,17 +754,5 @@ func playbackWebhookDestinationPolicy() restream.DestinationPolicy {
 // call resolves and dials afresh), and redirects are returned rather than
 // followed, because a redirect target is a new destination.
 func newPlaybackWebhookClient(timeout time.Duration, policy restream.DestinationPolicy) *http.Client {
-	dialer := &net.Dialer{Timeout: timeout, Control: policy.DialControl()}
-	transport := &http.Transport{
-		Proxy:             nil,
-		DialContext:       dialer.DialContext,
-		DisableKeepAlives: true,
-	}
-	return &http.Client{
-		Transport: transport,
-		Timeout:   timeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	return policy.HTTPClient(restream.ClientOptions{Timeout: timeout})
 }

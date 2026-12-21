@@ -2,6 +2,9 @@ package grpc
 
 import (
 	"context"
+	"fmt"
+	"sync"
+	"time"
 
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/triggers"
@@ -11,6 +14,43 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+// A tenant may have the tester call its webhook this many times per window.
+const (
+	playbackWebhookTestsPerHour = 60
+	playbackWebhookTestWindow   = time.Hour
+)
+
+// localPlaybackWebhookTests counts tester calls per tenant in this process.
+type localPlaybackWebhookTests struct {
+	mu      sync.Mutex
+	started time.Time
+	calls   map[string]int64
+}
+
+func (l *localPlaybackWebhookTests) count(tenantID string, now time.Time) int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.calls == nil || now.Sub(l.started) >= playbackWebhookTestWindow {
+		l.started, l.calls = now, make(map[string]int64)
+	}
+	l.calls[tenantID]++
+	return l.calls[tenantID]
+}
+
+// playbackWebhookTestAllowed counts one tester call and reports whether the
+// tenant may make it. Without a readable count no request is made.
+func (s *FoghornGRPCServer) playbackWebhookTestAllowed(ctx context.Context, tenantID string) bool {
+	if s.redisStore == nil {
+		return s.playbackWebhookTests.count(tenantID, time.Now()) <= playbackWebhookTestsPerHour
+	}
+	calls, err := s.redisStore.CountPlaybackWebhookTest(ctx, tenantID, playbackWebhookTestWindow)
+	if err != nil {
+		s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Playback webhook test refused: its rate limit could not be read")
+		return false
+	}
+	return calls <= playbackWebhookTestsPerHour
+}
 
 // TestPlaybackAccess runs the same evaluator that USER_NEW uses, but against
 // a caller-supplied JWT (or webhook test request) and without registering a
@@ -25,7 +65,8 @@ import (
 // real outbound HTTPS request to the customer URL, through the same webhook
 // client as the live USER_NEW path (triggers/playback_auth.go
 // newPlaybackWebhookClient): the shared webhook destination policy refuses a
-// connection to any non-public address at dial time.
+// connection to any non-public address at dial time. Each tenant has
+// playbackWebhookTestsPerHour of these calls.
 //
 // fire_webhook=false on a webhook policy returns "webhook-test-skipped"
 // without making the call so an operator can inspect the policy shape
@@ -94,6 +135,15 @@ func (s *FoghornGRPCServer) TestPlaybackAccess(ctx context.Context, req *foghorn
 			PolicyType:           "webhook",
 			Reason:               "webhook-test-skipped",
 			Detail:               "set fire_webhook=true to actually call the customer endpoint",
+			ResolvedInternalName: resolvedInternal,
+		}, nil
+	}
+
+	if policy.GetType() == "webhook" && !s.playbackWebhookTestAllowed(ctx, req.GetTenantId()) {
+		return &foghorncontrolpb.TestPlaybackAccessResponse{
+			PolicyType:           "webhook",
+			Reason:               "webhook-test-rate-limited",
+			Detail:               fmt.Sprintf("the webhook was not called; a tenant can test webhooks %d times per hour", playbackWebhookTestsPerHour),
 			ResolvedInternalName: resolvedInternal,
 		}, nil
 	}

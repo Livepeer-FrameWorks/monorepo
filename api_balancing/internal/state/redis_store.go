@@ -57,6 +57,12 @@ else
 end
 `)
 
+var countInWindowScript = goredis.NewScript(`
+local n = redis.call('incr', KEYS[1])
+if n == 1 then redis.call('pexpire', KEYS[1], ARGV[1]) end
+return n
+`)
+
 type StateEntity string
 
 type StateOperation string
@@ -234,6 +240,13 @@ func (r *RedisStateStore) ReleaseLease(ctx context.Context, role, owner string) 
 		return nil
 	}
 	return releaseLeaseScript.Run(ctx, r.client, []string{r.keyLease(role)}, owner).Err()
+}
+
+// CountPlaybackWebhookTest counts one webhook call of the playback access
+// tester for the tenant and returns the calls counted since the window's first.
+func (r *RedisStateStore) CountPlaybackWebhookTest(ctx context.Context, tenantID string, window time.Duration) (int64, error) {
+	key := fmt.Sprintf("{%s}:playback_webhook_tests:%s", r.clusterID, tenantID)
+	return countInWindowScript.Run(ctx, r.client, []string{key}, window.Milliseconds()).Int64()
 }
 
 func (r *RedisStateStore) SetNode(nodeID string, state *NodeState) error {

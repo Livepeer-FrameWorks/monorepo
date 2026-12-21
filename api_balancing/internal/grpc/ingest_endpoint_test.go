@@ -57,7 +57,7 @@ func (f *commodoreIngestFake) ValidateStreamKey(ctx context.Context, req *commod
 	return &commodorepb.ValidateStreamKeyResponse{Valid: true}, nil
 }
 
-func startCommodoreIngestFake(t *testing.T, fake *commodoreIngestFake) {
+func startCommodoreIngestFake(t *testing.T, fake commodorepb.InternalServiceServer) {
 	t.Helper()
 	lis, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {

@@ -605,6 +605,7 @@ mutation TestWebhook {
       allowed
       policyType
       reason # "webhook-deny-403" | "webhook-timeout" | "webhook-blocked-ssrf" | ...
+      detail # why the call failed, such as "the TLS handshake failed"
       webhookStatus # HTTP status returned by your endpoint
       webhookLatencyMs # end-to-end RTT
     }
@@ -612,7 +613,12 @@ mutation TestWebhook {
 }
 ```
 
-`fireWebhook: false` makes no request and returns `allowed: false`, `policyType: "webhook"`, and `reason: "webhook-test-skipped"`. It confirms that a webhook policy is in effect; it does not return the configured URL. `fireWebhook: true` makes the same SSRF-hardened request the live evaluator uses — private/loopback/CGNAT IPs are blocked at dial time.
+`fireWebhook: false` makes no request and returns `allowed: false`, `policyType: "webhook"`, and `reason: "webhook-test-skipped"`. It confirms that a webhook policy is in effect; it does not return the configured URL. `fireWebhook: true` makes the same SSRF-hardened request the live evaluator uses — private/loopback/CGNAT IPs are blocked at dial time. When the call fails, `detail` says how: the
+destination was refused, the host name did not resolve, the TLS handshake failed, the connection
+failed, or no response came in time.
+
+A tenant can fire 60 of these tests per hour. Over that, no request is made and `reason` is
+`webhook-test-rate-limited`.
 
 The webapp exposes both flows under the **Playback Auth** tab on a stream's detail page.
 

@@ -149,6 +149,8 @@ type FoghornGRPCServer struct {
 	clusterID        string
 	instanceID       string
 	redisStore       *state.RedisStateStore
+	// playbackWebhookTests limits the access tester when there is no redisStore.
+	playbackWebhookTests localPlaybackWebhookTests
 	// inventoryPools and inventoryNodes report this replica's database pools and node inventory state for
 	// DiagnoseInventory; a nil inventoryNodes reads the default state manager.
 	inventoryPools          func() []state.DatabasePoolStats
