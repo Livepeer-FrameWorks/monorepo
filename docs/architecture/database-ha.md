@@ -426,15 +426,15 @@ cluster for tables that hold a few hundred rows.
 
 | Database         | Layout      | Colocated tables   | Distributed tables |
 | ---------------- | ----------- | ------------------ | ------------------ |
-| quartermaster    | colocated   | 25                 | 7                  |
+| quartermaster    | colocated   | 26                 | 7                  |
 | navigator        | colocated   | 11                 | 2                  |
 | periscope        | colocated   | 6                  | 1                  |
-| commodore        | colocated   | 22, plus 1 retired | 39                 |
+| commodore        | colocated   | 26, plus 1 retired | 39                 |
 | foghorn          | colocated   | 24                 | 37, plus 1 retired |
 | purser           | colocated   | 31                 | 67                 |
 | skipper          | distributed | 0                  | 10                 |
 | lookout          | distributed | 0                  | 10                 |
-| bosun            | distributed | 0                  | 9                  |
+| bosun            | distributed | 0                  | 10                 |
 | network_observer | distributed | 0                  | 11                 |
 
 The counts come from each layout file, with its schema-tracking table, and for a

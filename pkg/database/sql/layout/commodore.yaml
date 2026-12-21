@@ -35,6 +35,8 @@ colocated_tables:
   - commodore.signup_network_lists
   - commodore.signup_pauses
   - commodore.tenant_watches
+  # One small row per client network that recently created wallet accounts; pruned once refilled.
+  - commodore.wallet_signup_budgets
   - public._schema_baseline
 distributed_tables:
   # Every original-download request updates its tenant's shared admission bucket.
