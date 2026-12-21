@@ -50,6 +50,7 @@ type loginMist struct {
 	noTokens   bool
 	received   []mistRequest
 	serveMedia func(w http.ResponseWriter, r *http.Request, media mistMediaRequest)
+	holdWS     bool // keep a control WebSocket open instead of closing it
 }
 
 // mistRequest is a request as it arrives at Mist.
@@ -104,6 +105,12 @@ func (m *loginMist) serve(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, "Please login first or provide a valid token authentication.")
 			return
 		}
+	}
+	if r.URL.Path == "/ws" && m.holdWS {
+		m.mu.Unlock()
+		serveIdleWebSocket(w, r)
+		m.mu.Lock()
+		return
 	}
 	if r.URL.Path == "/ws" {
 		// Like Mist, this does not check the Origin.

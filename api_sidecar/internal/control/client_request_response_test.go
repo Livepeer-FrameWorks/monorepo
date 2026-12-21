@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -208,6 +209,51 @@ func TestValidateMistAdminSessionRoundTripAndCache(t *testing.T) {
 	}
 	if !cached.GetValid() || cached.GetTenantId() != "tenant-x" {
 		t.Fatalf("cache did not return the validated session: %+v", cached)
+	}
+}
+
+// Concurrent requests of one session share a round trip, and a valid answer is
+// trusted for seconds only, so an ended session stops soon.
+func TestValidateMistAdminSessionBoundsLoadAndStaleness(t *testing.T) {
+	const token = "tok-coalesced-unique"
+	t.Cleanup(func() { mistAdminSessionCache.Delete(token) })
+	stream := connectFake(t)
+
+	const callers = 8
+	results := make(chan error, callers)
+	ask := func() {
+		resp, err := ValidateMistAdminSession(context.Background(), token)
+		if err == nil && !resp.GetValid() {
+			err = errors.New("session refused")
+		}
+		results <- err
+	}
+	go ask()
+	sent := waitForControlMessage(t, stream.sendCh, "mist admin session request")
+	for range callers - 1 {
+		go ask()
+	}
+	select {
+	case <-stream.sendCh:
+		t.Fatal("concurrent requests of one session were validated separately")
+	case <-time.After(100 * time.Millisecond):
+	}
+	handleEdgeMistAdminSessionResponse(sent.GetRequestId(), &ipcpb.EdgeMistAdminSessionResponse{
+		Valid: true, ExpiresAt: time.Now().Add(time.Hour).Unix(),
+	})
+	for range callers {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cached, ok := mistAdminSessionCache.Load(token)
+	if !ok {
+		t.Fatal("valid session was not cached")
+	}
+	entry, ok := cached.(*mistAdminSessionResult)
+	if !ok || time.Until(entry.expiresAt) > 10*time.Second {
+		t.Fatalf("valid session is trusted for %s", time.Until(entry.expiresAt))
 	}
 }
 

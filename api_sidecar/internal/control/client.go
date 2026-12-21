@@ -33,6 +33,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
 
 	"github.com/google/uuid"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/protobuf/proto"
@@ -4968,7 +4969,11 @@ var (
 	pendingMistAdminSessions = make(map[string]chan *ipcpb.EdgeMistAdminSessionResponse)
 	pendingMistAdminMutex    = make(chan struct{}, 1)
 	mistAdminSessionCache    sync.Map // token string -> *mistAdminSessionResult
-	mistAdminSessionCacheTTL = 1 * time.Minute
+	mistAdminSessionChecks   singleflight.Group
+	// mistAdminSessionCacheTTL is how long a revoked session, or one whose node
+	// changed owner, can still be served, and bounds the validations that one
+	// session causes upstream.
+	mistAdminSessionCacheTTL = 10 * time.Second
 )
 
 func handleEdgeMistAdminSessionResponse(requestID string, resp *ipcpb.EdgeMistAdminSessionResponse) {
@@ -4985,8 +4990,9 @@ func handleEdgeMistAdminSessionResponse(requestID string, resp *ipcpb.EdgeMistAd
 
 // ValidateMistAdminSession asks Foghorn to validate a session token; the
 // connected nodeID is injected at the Foghorn relay so this client side
-// passes only the token. Result cached briefly (well below the JWT exp)
-// so a flurry of LSP asset requests does not round-trip per file.
+// passes only the token. A valid answer is cached for mistAdminSessionCacheTTL
+// and concurrent callers share one round trip, so a flurry of LSP asset
+// requests does not validate per file.
 func ValidateMistAdminSession(ctx context.Context, token string) (*ipcpb.EdgeMistAdminSessionResponse, error) {
 	if cached, ok := mistAdminSessionCache.Load(token); ok {
 		entry, ok := cached.(*mistAdminSessionResult)
@@ -4995,7 +5001,27 @@ func ValidateMistAdminSession(ctx context.Context, token string) (*ipcpb.EdgeMis
 		}
 		mistAdminSessionCache.Delete(token)
 	}
+	check := mistAdminSessionChecks.DoChan(token, func() (any, error) {
+		return requestMistAdminSessionValidation(token)
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-check:
+		if result.Err != nil {
+			return nil, result.Err
+		}
+		resp, ok := result.Val.(*ipcpb.EdgeMistAdminSessionResponse)
+		if !ok {
+			return nil, errors.New("unexpected mist admin session response")
+		}
+		return resp, nil
+	}
+}
 
+// requestMistAdminSessionValidation is one round trip to Foghorn. It serves
+// every caller that waits for the token, so no single caller's context ends it.
+func requestMistAdminSessionValidation(token string) (*ipcpb.EdgeMistAdminSessionResponse, error) {
 	stream := getStream()
 	if stream == nil {
 		return nil, fmt.Errorf("gRPC control stream not connected")
@@ -5007,6 +5033,11 @@ func ValidateMistAdminSession(ctx context.Context, token string) (*ipcpb.EdgeMis
 	pendingMistAdminMutex <- struct{}{}
 	pendingMistAdminSessions[requestID] = responseCh
 	<-pendingMistAdminMutex
+	defer func() {
+		pendingMistAdminMutex <- struct{}{}
+		delete(pendingMistAdminSessions, requestID)
+		<-pendingMistAdminMutex
+	}()
 
 	msg := &ipcpb.ControlMessage{
 		RequestId: requestID,
@@ -5015,45 +5046,41 @@ func ValidateMistAdminSession(ctx context.Context, token string) (*ipcpb.EdgeMis
 			EdgeMistAdminSessionRequest: &ipcpb.EdgeMistAdminSessionRequest{Token: token},
 		},
 	}
+	asked := time.Now()
 	if err := stream.Send(msg); err != nil {
-		pendingMistAdminMutex <- struct{}{}
-		delete(pendingMistAdminSessions, requestID)
-		<-pendingMistAdminMutex
 		return nil, fmt.Errorf("send mist admin session validation: %w", err)
 	}
 
 	select {
 	case resp := <-responseCh:
-		pendingMistAdminMutex <- struct{}{}
-		delete(pendingMistAdminSessions, requestID)
-		<-pendingMistAdminMutex
 		if resp.GetValid() {
-			now := time.Now()
-			cacheUntil := now.Add(mistAdminSessionCacheTTL)
-			if exp := resp.GetExpiresAt(); exp > 0 {
-				tokenExp := time.Unix(exp, 0)
-				if tokenExp.Before(cacheUntil) {
-					cacheUntil = tokenExp
-				}
-			}
-			if cacheUntil.After(now) {
-				mistAdminSessionCache.Store(token, &mistAdminSessionResult{
-					resp:      resp,
-					expiresAt: cacheUntil,
-				})
-			}
+			cacheMistAdminSession(token, resp, asked)
 		}
 		return resp, nil
-	case <-ctx.Done():
-		pendingMistAdminMutex <- struct{}{}
-		delete(pendingMistAdminSessions, requestID)
-		<-pendingMistAdminMutex
-		return nil, ctx.Err()
 	case <-time.After(5 * time.Second):
-		pendingMistAdminMutex <- struct{}{}
-		delete(pendingMistAdminSessions, requestID)
-		<-pendingMistAdminMutex
 		return nil, fmt.Errorf("timeout waiting for mist admin session response")
+	}
+}
+
+// cacheMistAdminSession keeps a valid answer for mistAdminSessionCacheTTL from
+// the moment it was asked for, at most until the token expires, and drops the
+// entries that ended before.
+func cacheMistAdminSession(token string, resp *ipcpb.EdgeMistAdminSessionResponse, asked time.Time) {
+	cacheUntil := asked.Add(mistAdminSessionCacheTTL)
+	if exp := resp.GetExpiresAt(); exp > 0 {
+		if tokenExp := time.Unix(exp, 0); tokenExp.Before(cacheUntil) {
+			cacheUntil = tokenExp
+		}
+	}
+	now := time.Now()
+	mistAdminSessionCache.Range(func(key, value any) bool {
+		if entry, ok := value.(*mistAdminSessionResult); !ok || !now.Before(entry.expiresAt) {
+			mistAdminSessionCache.Delete(key)
+		}
+		return true
+	})
+	if cacheUntil.After(now) {
+		mistAdminSessionCache.Store(token, &mistAdminSessionResult{resp: resp, expiresAt: cacheUntil})
 	}
 }
 

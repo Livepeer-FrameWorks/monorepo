@@ -20,6 +20,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/gin-gonic/gin"
 )
 
@@ -41,6 +42,11 @@ const MistAdminCookiePath = "/_mist"
 var (
 	validateMistAdminSession = control.ValidateMistAdminSession
 )
+
+// mistAdminRecheckInterval is how often the session of an open request is
+// validated again. Together with the validator's own cache it bounds how long a
+// WebSocket or a media response survives the end of its session.
+var mistAdminRecheckInterval = 10 * time.Second
 
 // MistAdminProxy returns a gin handler that reverse-proxies the request to
 // the local Mist controller.
@@ -370,11 +376,13 @@ func isLoopbackHost(host string) bool {
 // Commodore-minted cookie from /_mist-session; direct bearer/API tokens
 // are intentionally not accepted because they are not bound to this node.
 func RequireMistAdmin(logger logging.Logger) gin.HandlerFunc {
+	recheck := mistAdminRecheckInterval
 	return func(c *gin.Context) {
 		if cookie, err := c.Cookie(MistAdminCookieName); err == nil && cookie != "" {
 			ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 			defer cancel()
-			resp, err := validateMistAdminSession(ctx, cookie)
+			validate := validateMistAdminSession
+			resp, err := validate(ctx, cookie)
 			if err != nil {
 				logger.WithError(err).Info("mist admin cookie validation unavailable")
 				c.String(http.StatusServiceUnavailable, "session validation unavailable")
@@ -385,6 +393,14 @@ func RequireMistAdmin(logger logging.Logger) gin.HandlerFunc {
 				c.Set("mist_admin_user_id", resp.GetUserId())
 				c.Set("mist_admin_tenant_id", resp.GetTenantId())
 				c.Set("mist_admin_role", resp.GetRole())
+				requestCtx, end := context.WithCancel(c.Request.Context())
+				defer end()
+				c.Request = c.Request.WithContext(requestCtx)
+				go func() {
+					defer end()
+					watchMistAdminSession(requestCtx, resp.GetExpiresAt(), recheck, logger,
+						func(ctx context.Context) (*ipcpb.EdgeMistAdminSessionResponse, error) { return validate(ctx, cookie) })
+				}()
 				c.Next()
 				return
 			}
@@ -393,6 +409,35 @@ func RequireMistAdmin(logger logging.Logger) gin.HandlerFunc {
 
 		c.String(http.StatusUnauthorized, "unauthorized")
 		c.Abort()
+	}
+}
+
+// watchMistAdminSession returns once the session of a request expires, is refused
+// or cannot be validated, or the request ends by itself.
+func watchMistAdminSession(ctx context.Context, expiresAt int64, recheck time.Duration, logger logging.Logger,
+	validate func(context.Context) (*ipcpb.EdgeMistAdminSessionResponse, error)) {
+	for {
+		wait := min(recheck, time.Until(time.Unix(expiresAt, 0)))
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		resp, err := validate(checkCtx)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			logger.WithError(err).Info("mist admin connection closed: session validation unavailable")
+			return
+		}
+		if !resp.GetValid() || resp.GetExpiresAt() <= time.Now().Unix() {
+			logger.Info("mist admin connection closed: session ended")
+			return
+		}
+		expiresAt = resp.GetExpiresAt()
 	}
 }
 
