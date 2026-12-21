@@ -10,6 +10,8 @@ import (
 	"frameworks/api_webhooks/internal/metrics"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/webhooksig"
 
 	"github.com/google/uuid"
 )
@@ -29,9 +31,22 @@ const (
 	claimTimeout = 5 * time.Second
 )
 
+// Store is the delivery ledger a Worker reads and settles.
+type Store interface {
+	Claim(ctx context.Context, limit int) ([]ledger.Claim, error)
+	SigningKeys(ctx context.Context, tenantID, endpointID string) ([]webhooksig.Key, error)
+	Settle(ctx context.Context, c ledger.Claim, out ledger.Outcome, jitter func() float64) (ledger.SettleResult, error)
+	SettleInternal(ctx context.Context, c ledger.Claim, errorClass string, permanent bool, jitter func() float64) (ledger.SettleResult, error)
+	SkipSuspendedTenant(ctx context.Context, c ledger.Claim) (int, error)
+	RecordTestDelivery(ctx context.Context, tenantID, endpointID, deliveryID string, out ledger.Outcome) (ledger.Delivery, ledger.Attempt, error)
+}
+
 // Worker claims due deliveries and sends them.
 type Worker struct {
-	Store        *ledger.Store
+	Store Store
+	// Tenants tells which tenants an operator suspended. Without it no
+	// delivery is sent.
+	Tenants      *tenantstate.Guard
 	Sender       *Sender
 	Metrics      *metrics.Metrics
 	Logger       logging.Logger
@@ -132,14 +147,17 @@ func (w *Worker) claim(ctx context.Context, free int) ([]ledger.Claim, error) {
 // Process sends one claimed delivery and settles it. leaseEnd is the local
 // time by which the lease ends; a send that could not finish AttemptTimeout
 // plus a margin before it is not started, and the delivery is left to be
-// reclaimed, so a reclaimed lease never has two senders. A delivery whose
-// endpoint was disabled or deleted since the claim is not sent, and one whose
-// URL changed goes to the new URL. A failure on Bosun's side is settled by
+// reclaimed, so a reclaimed lease never has two senders. Nothing is sent for a
+// suspended tenant or to an endpoint that was disabled or deleted since the
+// claim, and a changed URL is used. A failure on Bosun's side is settled by
 // settleInternal.
 func (w *Worker) Process(c ledger.Claim, leaseEnd time.Time) {
 	sendBy := leaseEnd.Add(-AttemptTimeout - leaseMargin)
 	if w.now().After(sendBy) {
 		w.Metrics.Internal("lease_expired_before_send")
+		return
+	}
+	if !w.tenantMaySend(c, sendBy) {
 		return
 	}
 	lookupCtx, cancelLookup := context.WithDeadline(context.Background(), sendBy)
@@ -174,6 +192,35 @@ func (w *Worker) Process(c ledger.Claim, leaseEnd time.Time) {
 	cancelSend()
 	w.Metrics.Attempt(ledger.KindEvent, out.Success, out.ErrorClass, out.Latency.Seconds())
 	w.settle(c, out)
+}
+
+// tenantMaySend reports whether c may go out. A suspended tenant's backlog is
+// skipped. While the tenant's state cannot be read and no recent answer is
+// known, the delivery is kept for a later attempt.
+func (w *Worker) tenantMaySend(c ledger.Claim, sendBy time.Time) bool {
+	ctx, cancel := context.WithDeadline(context.Background(), sendBy)
+	defer cancel()
+	suspended, err := w.Tenants.SuspendedLastKnown(ctx, c.TenantID)
+	if err != nil {
+		w.settleInternal("tenant_state", c, err, false)
+		return false
+	}
+	if !suspended {
+		return true
+	}
+	skipped, err := w.Store.SkipSuspendedTenant(ctx, c)
+	if err != nil {
+		w.internal("skip_suspended", c, err)
+		return false
+	}
+	for range skipped {
+		w.Metrics.Finished(ledger.DeliverySkipped)
+	}
+	if w.Logger != nil {
+		w.Logger.WithFields(logging.Fields{"tenant_id": c.TenantID, "skipped_deliveries": skipped}).
+			Info("Skipped the webhook deliveries of a suspended tenant")
+	}
+	return false
 }
 
 func (w *Worker) settle(c ledger.Claim, out ledger.Outcome) {

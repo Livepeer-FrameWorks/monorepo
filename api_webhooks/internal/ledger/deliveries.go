@@ -461,6 +461,35 @@ func (s *Store) SettleInternal(ctx context.Context, c Claim, errorClass string, 
 	return result, txErr
 }
 
+// SkipSuspendedTenant skips the claimed delivery of a suspended tenant and the
+// tenant's other pending deliveries, and returns how many it skipped. The
+// backlog therefore does not go out when the tenant is unsuspended; the tenant
+// can replay it. A delivery another worker holds a lease on is left to that
+// worker, so the outcome of a send in flight is still recorded.
+func (s *Store) SkipSuspendedTenant(ctx context.Context, c Claim) (int, error) {
+	skipped := 0
+	txErr := s.inTx(ctx, func(tx *sql.Tx) error {
+		skipped = 0
+		if _, err := tx.ExecContext(ctx, `
+			SELECT id FROM bosun.webhook_endpoints WHERE tenant_id = $1 ORDER BY id FOR UPDATE`, c.TenantID); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `
+			UPDATE bosun.webhook_deliveries
+			SET status = 'skipped', finished_at = now(), lease_token = NULL, leased_until = NULL, updated_at = now()
+			WHERE tenant_id = $1 AND status = 'pending'
+			  AND (leased_until IS NULL OR leased_until <= now() OR (id = $2 AND lease_token = $3))`,
+			c.TenantID, c.DeliveryID, c.LeaseToken)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		skipped = int(n)
+		return err
+	})
+	return skipped, txErr
+}
+
 func insertAttempt(ctx context.Context, tx *sql.Tx, tenantID, deliveryID string, out Outcome) error {
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO bosun.webhook_delivery_attempts

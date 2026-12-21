@@ -28,6 +28,8 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
 
 	"github.com/google/uuid"
@@ -142,6 +144,9 @@ func newStore(t *testing.T, db *sql.DB) *ledger.Store {
 	}
 	return &ledger.Store{DB: db, Cipher: ring}
 }
+
+// activeTenants is a guard under which no tenant is suspended.
+func activeTenants() *tenantstate.Guard { return new(tenantstatetest.Reader).Guard() }
 
 func newTenant() string { return uuid.NewString() }
 

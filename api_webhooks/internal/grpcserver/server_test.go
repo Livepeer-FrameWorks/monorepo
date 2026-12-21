@@ -2,15 +2,19 @@ package grpcserver
 
 import (
 	"context"
+	"errors"
 	"net"
 	"strings"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	bosunpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/bosun"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -46,7 +50,7 @@ func TestWebhookWriteAuthorization(t *testing.T) {
 			ctx = context.WithValue(ctx, ctxkeys.KeyRole, tc.role)
 			ctx = context.WithValue(ctx, ctxkeys.KeyPermissions, tc.permissions)
 			ctx = context.WithValue(ctx, ctxkeys.KeyPlatformOperator, tc.operator)
-			got, err := tenantForWrite(ctx)
+			got, err := (&Server{Tenants: new(tenantstatetest.Reader).Guard()}).tenantForWrite(ctx)
 			if tc.allow {
 				if err != nil || got != tenant {
 					t.Fatalf("got %q, %v", got, err)
@@ -55,6 +59,31 @@ func TestWebhookWriteAuthorization(t *testing.T) {
 				t.Fatalf("got %v, want PermissionDenied", err)
 			}
 		})
+	}
+}
+
+// Service calls act for a tenant too: the gateway forwards developer API
+// tokens that way.
+func TestSuspendedTenantCannotWriteWebhooks(t *testing.T) {
+	const tenant = "9dd90a31-eef1-4a0c-919c-606142491c92"
+	for _, tc := range []struct {
+		name    string
+		tenants *tenantstate.Guard
+		refused func(error) bool
+	}{
+		{name: "suspended", tenants: new(tenantstatetest.Reader).Suspend(tenant).Guard(), refused: grpcutil.IsAccountSuspended},
+		{name: "state unreadable", tenants: new(tenantstatetest.Reader).Fail(errors.New("down")).Guard(), refused: func(err error) bool { return status.Code(err) == codes.Unavailable }},
+	} {
+		for _, authType := range []string{"jwt", "service"} {
+			t.Run(tc.name+"/"+authType, func(t *testing.T) {
+				ctx := context.WithValue(context.Background(), ctxkeys.KeyTenantID, tenant)
+				ctx = context.WithValue(ctx, ctxkeys.KeyAuthType, authType)
+				ctx = context.WithValue(ctx, ctxkeys.KeyRole, "owner")
+				if _, err := (&Server{Tenants: tc.tenants}).tenantForWrite(ctx); !tc.refused(err) {
+					t.Fatalf("webhook write = %v, want refused", err)
+				}
+			})
+		}
 	}
 }
 
@@ -183,7 +212,7 @@ func TestEndpointHostResolutionOutcomes(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &Server{Policy: restream.DestinationPolicy{AllowPrivate: true, LookupIP: tc.lookup}}
+			s := &Server{Tenants: new(tenantstatetest.Reader).Guard(), Policy: restream.DestinationPolicy{AllowPrivate: true, LookupIP: tc.lookup}}
 			raw := "http://foo.local/hook"
 			for call, err := range map[string]error{
 				"create": errOf(s.CreateWebhookEndpoint(ctx, &bosunpb.CreateWebhookEndpointRequest{Url: raw, EventTypes: []string{"*"}})),

@@ -56,7 +56,7 @@ func runInternalFailureSettles(t *testing.T, db *sql.DB) {
 	ctx := context.Background()
 	recv := newReceiver(t)
 	handler := &consumer.Handler{Recorder: store}
-	worker := &delivery.Worker{Store: store, Sender: &delivery.Sender{HTTP: recv.testClient(t)}, Jitter: fixedJitter}
+	worker := &delivery.Worker{Store: store, Tenants: activeTenants(), Sender: &delivery.Sender{HTTP: recv.testClient(t)}, Jitter: fixedJitter}
 
 	claimOne := func(t *testing.T, tenant string) ledger.Claim {
 		t.Helper()

@@ -128,7 +128,7 @@ func TestBosunTenantIsolation_RealPG(t *testing.T) {
 		t.Fatalf("tenant A's endpoint has %d deliveries, want only its own tenant's event", n)
 	}
 
-	srv := &grpcserver.Server{Store: store, Tester: &delivery.Worker{Store: store}}
+	srv := &grpcserver.Server{Store: store, Tenants: activeTenants(), Tester: &delivery.Worker{Store: store, Tenants: activeTenants()}}
 	asB := context.WithValue(context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service"), ctxkeys.KeyTenantID, tenantB)
 	notFound := func(name string, err error) {
 		t.Helper()
@@ -234,7 +234,7 @@ func runLeaseReclaimNoDoubleDelivery(t *testing.T, db *sql.DB) {
 		t.Fatalf("worker B reclaim = %+v, %v; want the same delivery under a new token", claimsB, err)
 	}
 
-	workerA := &delivery.Worker{Store: store, Sender: &delivery.Sender{HTTP: recv.testClient(t)}}
+	workerA := &delivery.Worker{Store: store, Tenants: activeTenants(), Sender: &delivery.Sender{HTTP: recv.testClient(t)}}
 	workerA.Process(claimsA[0], time.Now().Add(-time.Second))
 	if recv.hits.Load() != 0 {
 		t.Fatal("worker A sent after its lease ended")
@@ -243,7 +243,7 @@ func runLeaseReclaimNoDoubleDelivery(t *testing.T, db *sql.DB) {
 		t.Fatalf("worker A's stale settlement = %+v, %v; want refused", res, err)
 	}
 
-	workerB := &delivery.Worker{Store: store, Sender: &delivery.Sender{HTTP: recv.testClient(t)}}
+	workerB := &delivery.Worker{Store: store, Tenants: activeTenants(), Sender: &delivery.Sender{HTTP: recv.testClient(t)}}
 	workerB.Process(claimsB[0], time.Now().Add(ledger.Lease))
 	if hits := recv.hits.Load(); hits != 1 {
 		t.Fatalf("receiver got %d requests, want exactly 1", hits)
@@ -333,7 +333,7 @@ func runBackoffAndAutoDisable(t *testing.T, db *sql.DB) {
 	if err := handler.Handle(ctx, msg); err != nil {
 		t.Fatal(err)
 	}
-	worker := &delivery.Worker{Store: store, Sender: &delivery.Sender{HTTP: recv.testClient(t)}, Jitter: fixedJitter}
+	worker := &delivery.Worker{Store: store, Tenants: activeTenants(), Sender: &delivery.Sender{HTTP: recv.testClient(t)}, Jitter: fixedJitter}
 	var deliveryID string
 	for attempt := 1; attempt <= ledger.MaxAttempts; attempt++ {
 		claims, err := store.Claim(ctx, 10)
@@ -477,7 +477,7 @@ func TestBosunPolicyRefusalCountsTowardAutoDisable_RealPG(t *testing.T) {
 	ep := createEndpoint(t, store, tenant, recv.server.URL+"/hook")
 	backdateEndpoints(t, db)
 	handler := &consumer.Handler{Recorder: store}
-	worker := &delivery.Worker{Store: store, Sender: &delivery.Sender{HTTP: recv.productionClient(t)}, Jitter: fixedJitter}
+	worker := &delivery.Worker{Store: store, Tenants: activeTenants(), Sender: &delivery.Sender{HTTP: recv.productionClient(t)}, Jitter: fixedJitter}
 	refuse := func() {
 		t.Helper()
 		_, m := streamLiveRecord(t, tenant, topology.TopicDomainEvents)
@@ -564,7 +564,7 @@ func runReplayKeepsID(t *testing.T, db *sql.DB) {
 	if _, err := db.Exec(`UPDATE bosun.webhook_deliveries SET attempts = $1 WHERE event_id = $2`, ledger.MaxAttempts-1, ev.ID); err != nil {
 		t.Fatal(err)
 	}
-	worker := &delivery.Worker{Store: store, Sender: &delivery.Sender{HTTP: recv.testClient(t)}, Jitter: fixedJitter}
+	worker := &delivery.Worker{Store: store, Tenants: activeTenants(), Sender: &delivery.Sender{HTTP: recv.testClient(t)}, Jitter: fixedJitter}
 	claims, err := store.Claim(ctx, 10)
 	if err != nil || len(claims) != 1 {
 		t.Fatalf("claim = %d, %v", len(claims), err)

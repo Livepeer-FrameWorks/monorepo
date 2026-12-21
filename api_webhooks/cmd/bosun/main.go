@@ -35,6 +35,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/sessionrevocations"
 	revocationkafka "github.com/Livepeer-FrameWorks/monorepo/pkg/sessionrevocations/kafkasource"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -197,8 +198,10 @@ func main() {
 		logger.Warn("BOSUN_ALLOW_PRIVATE_DESTINATIONS is set: webhook endpoints may target private addresses and plain http")
 	}
 	httpClient := delivery.NewHTTPClient(delivery.ClientOptions{Policy: destinationPolicy})
+	tenants := tenantstate.New(qmClient)
 	worker := &delivery.Worker{
 		Store:   store,
+		Tenants: tenants,
 		Sender:  &delivery.Sender{HTTP: httpClient},
 		Metrics: domainMetrics,
 		Logger:  logger,
@@ -271,6 +274,7 @@ func main() {
 	api := &grpcserver.Server{
 		Store:   store,
 		Tester:  worker,
+		Tenants: tenants,
 		Policy:  destinationPolicy,
 		Metrics: domainMetrics,
 		Logger:  logger,

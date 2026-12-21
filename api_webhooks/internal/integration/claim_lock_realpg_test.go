@@ -99,7 +99,7 @@ func TestBosunWorkerClaimRunsOneRetryLayer_RealPG(t *testing.T) {
 	}
 
 	runCtx, stop := context.WithCancel(ctx)
-	worker := &delivery.Worker{Store: store, Sender: &delivery.Sender{HTTP: recv.testClient(t)}, PollInterval: time.Hour}
+	worker := &delivery.Worker{Store: store, Tenants: activeTenants(), Sender: &delivery.Sender{HTTP: recv.testClient(t)}, PollInterval: time.Hour}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

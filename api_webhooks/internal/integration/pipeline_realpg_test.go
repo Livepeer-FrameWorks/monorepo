@@ -166,7 +166,7 @@ func TestBosunDeliveryAgainstTLSReceiver_RealPG(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	production := &delivery.Worker{Store: store, Sender: &delivery.Sender{HTTP: recv.productionClient(t)}, Jitter: fixedJitter}
+	production := &delivery.Worker{Store: store, Tenants: activeTenants(), Sender: &delivery.Sender{HTTP: recv.productionClient(t)}, Jitter: fixedJitter}
 	claims, err := store.Claim(ctx, 10)
 	if err != nil || len(claims) != 1 {
 		t.Fatalf("claim = %d, %v", len(claims), err)
@@ -187,7 +187,7 @@ func TestBosunDeliveryAgainstTLSReceiver_RealPG(t *testing.T) {
 	if _, err := store.ReplayDelivery(ctx, tenant, d.ID); err != nil {
 		t.Fatal(err)
 	}
-	test := &delivery.Worker{Store: store, Sender: &delivery.Sender{HTTP: recv.testClient(t)}, Jitter: fixedJitter}
+	test := &delivery.Worker{Store: store, Tenants: activeTenants(), Sender: &delivery.Sender{HTTP: recv.testClient(t)}, Jitter: fixedJitter}
 	claims, err = store.Claim(ctx, 10)
 	if err != nil || len(claims) != 1 {
 		t.Fatalf("claim = %d, %v", len(claims), err)

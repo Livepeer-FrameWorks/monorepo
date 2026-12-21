@@ -20,6 +20,7 @@ import (
 	bosunpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/bosun"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -35,8 +36,11 @@ type Tester interface {
 // Server implements bosunpb.BosunServiceServer.
 type Server struct {
 	bosunpb.UnimplementedBosunServiceServer
-	Store   *ledger.Store
-	Tester  Tester
+	Store  *ledger.Store
+	Tester Tester
+	// Tenants refuses the writes of a suspended tenant, and every write while
+	// the tenant's state cannot be read.
+	Tenants *tenantstate.Guard
 	Policy  restream.DestinationPolicy
 	Metrics *metrics.Metrics
 	Logger  logging.Logger
@@ -55,9 +59,23 @@ func tenantFromContext(ctx context.Context) (string, error) {
 	return tenantID, nil
 }
 
-// tenantForWrite enforces the same scope and owner/admin policy as the gateway.
+// tenantForWrite returns the tenant whose webhooks the call may change. It
+// refuses a suspended tenant for every caller, services included: a service
+// call acts for the tenant it names.
+func (s *Server) tenantForWrite(ctx context.Context) (string, error) {
+	tenantID, err := authorizedTenantForWrite(ctx)
+	if err != nil {
+		return "", err
+	}
+	if err := s.Tenants.Require(ctx, tenantID); err != nil {
+		return "", err
+	}
+	return tenantID, nil
+}
+
+// authorizedTenantForWrite enforces the same scope and owner/admin policy as the gateway.
 // Validated service calls are trusted internal callers; metadata alone is not authority.
-func tenantForWrite(ctx context.Context) (string, error) {
+func authorizedTenantForWrite(ctx context.Context) (string, error) {
 	tenantID, err := tenantFromContext(ctx)
 	if err != nil {
 		return "", err
@@ -156,7 +174,7 @@ func (s *Server) GetWebhookEndpoint(ctx context.Context, req *bosunpb.GetWebhook
 
 // CreateWebhookEndpoint validates and creates an endpoint.
 func (s *Server) CreateWebhookEndpoint(ctx context.Context, req *bosunpb.CreateWebhookEndpointRequest) (*bosunpb.WebhookEndpointWithSecret, error) {
-	tenantID, err := tenantForWrite(ctx)
+	tenantID, err := s.tenantForWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +237,7 @@ func (s *Server) validateUpdate(ctx context.Context, req *bosunpb.UpdateWebhookE
 
 // UpdateWebhookEndpoint validates and applies the given fields.
 func (s *Server) UpdateWebhookEndpoint(ctx context.Context, req *bosunpb.UpdateWebhookEndpointRequest) (*bosunpb.WebhookEndpoint, error) {
-	tenantID, err := tenantForWrite(ctx)
+	tenantID, err := s.tenantForWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +254,7 @@ func (s *Server) UpdateWebhookEndpoint(ctx context.Context, req *bosunpb.UpdateW
 
 // DeleteWebhookEndpoint deletes an endpoint.
 func (s *Server) DeleteWebhookEndpoint(ctx context.Context, req *bosunpb.DeleteWebhookEndpointRequest) (*bosunpb.DeleteWebhookEndpointResponse, error) {
-	tenantID, err := tenantForWrite(ctx)
+	tenantID, err := s.tenantForWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +266,7 @@ func (s *Server) DeleteWebhookEndpoint(ctx context.Context, req *bosunpb.DeleteW
 
 // EnableWebhookEndpoint re-enables an endpoint.
 func (s *Server) EnableWebhookEndpoint(ctx context.Context, req *bosunpb.EnableWebhookEndpointRequest) (*bosunpb.WebhookEndpoint, error) {
-	tenantID, err := tenantForWrite(ctx)
+	tenantID, err := s.tenantForWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +279,7 @@ func (s *Server) EnableWebhookEndpoint(ctx context.Context, req *bosunpb.EnableW
 
 // DisableWebhookEndpoint disables an endpoint.
 func (s *Server) DisableWebhookEndpoint(ctx context.Context, req *bosunpb.DisableWebhookEndpointRequest) (*bosunpb.WebhookEndpoint, error) {
-	tenantID, err := tenantForWrite(ctx)
+	tenantID, err := s.tenantForWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +292,7 @@ func (s *Server) DisableWebhookEndpoint(ctx context.Context, req *bosunpb.Disabl
 
 // RotateWebhookEndpointSecret replaces the signing secret.
 func (s *Server) RotateWebhookEndpointSecret(ctx context.Context, req *bosunpb.RotateWebhookEndpointSecretRequest) (*bosunpb.WebhookEndpointWithSecret, error) {
-	tenantID, err := tenantForWrite(ctx)
+	tenantID, err := s.tenantForWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +306,7 @@ func (s *Server) RotateWebhookEndpointSecret(ctx context.Context, req *bosunpb.R
 // TestWebhookEndpoint sends a test event, at most once per endpoint per 10
 // seconds across all replicas.
 func (s *Server) TestWebhookEndpoint(ctx context.Context, req *bosunpb.TestWebhookEndpointRequest) (*bosunpb.TestWebhookEndpointResponse, error) {
-	tenantID, err := tenantForWrite(ctx)
+	tenantID, err := s.tenantForWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +433,7 @@ func (s *Server) ListAttemptsForDeliveries(ctx context.Context, req *bosunpb.Lis
 
 // ReplayWebhookDelivery replays one delivery.
 func (s *Server) ReplayWebhookDelivery(ctx context.Context, req *bosunpb.ReplayWebhookDeliveryRequest) (*bosunpb.WebhookDelivery, error) {
-	tenantID, err := tenantForWrite(ctx)
+	tenantID, err := s.tenantForWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +447,7 @@ func (s *Server) ReplayWebhookDelivery(ctx context.Context, req *bosunpb.ReplayW
 
 // ReplayWebhookDeliveries replays failed and skipped deliveries in a range.
 func (s *Server) ReplayWebhookDeliveries(ctx context.Context, req *bosunpb.ReplayWebhookDeliveriesRequest) (*bosunpb.ReplayWebhookDeliveriesResponse, error) {
-	tenantID, err := tenantForWrite(ctx)
+	tenantID, err := s.tenantForWrite(ctx)
 	if err != nil {
 		return nil, err
 	}
