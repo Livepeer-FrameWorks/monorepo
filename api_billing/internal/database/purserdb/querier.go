@@ -869,6 +869,10 @@ type Querier interface {
 	ListOperatorPayouts(ctx context.Context, arg ListOperatorPayoutsParams) ([]ListOperatorPayoutsRow, error)
 	ListOperatorPendingNativeDeposits(ctx context.Context) ([]ListOperatorPendingNativeDepositsRow, error)
 	ListOperatorX402Payments(ctx context.Context, sinceAt time.Time) ([]ListOperatorX402PaymentsRow, error)
+	// The given tenants that ever completed a payment: a credited top-up or a
+	// confirmed invoice payment. A refund does not undo it, and neither a tier nor
+	// a verification counts.
+	ListPaidTenants(ctx context.Context, tenantIds []uuid.UUID) ([]string, error)
 	ListPayableInvoices(ctx context.Context, tenantID string) ([]ListPayableInvoicesRow, error)
 	// Platform listing across tenants, or one tenant's rows when tenant_id is set.
 	ListPaymentReversalsNeedingReview(ctx context.Context, arg ListPaymentReversalsNeedingReviewParams) ([]ListPaymentReversalsNeedingReviewRow, error)

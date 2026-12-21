@@ -3187,6 +3187,7 @@ PURSER_PRESENTMENT_HANDLERS_REALPG_TESTS := $(PURSER_PRESENTMENT_HANDLERS_REALPG
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestAdminDiagnoseClusterPricingCountsCurrencyChanges_RealPG
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestAdminListUnsubscribedClusterBillingFindsBillingWithoutAccess_RealPG
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestPendingTopupReturnsItsCard_RealPG
+PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestAdminListPaidTenants_RealPG
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestSetClusterPricingKeepsOmittedFields_RealPG|TestPriceOnlyEditKeepsClusterCurrency_RealPG|TestPriceOnlyEditDoesNotDebitUSDRatesAsEUR_RealPG
 PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestClusterCheckoutUsesCurrentBasePrice_RealPG|TestActiveClusterSubscriptionRefusesSecondCheckout_RealPG
 # Runs in postgres/purser-tier-features, the bootstrap package's list-driven real-PostgreSQL run.
