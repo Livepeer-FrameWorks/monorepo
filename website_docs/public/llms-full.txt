@@ -282,9 +282,9 @@ Actions the agent can perform.
 | `get_cluster_media_consent_change`    | Recover an owner-consent change                                                                        | Auth + placement:read + cluster ownership                                             |
 | `request_wallet_challenge`            | Request a single-use EIP-191 login/link challenge                                                      | None                                                                                  |
 | `list_linked_wallets`                 | List wallets linked to the authenticated user                                                          | Auth                                                                                  |
-| `link_wallet`                         | Link a wallet using a fresh signed challenge                                                           | Auth + security:write; API tokens also need mcp:high-risk                             |
-| `unlink_wallet`                       | Unlink a wallet while retaining a sign-in method                                                       | Auth + security:write; API tokens also need mcp:high-risk                             |
-| `link_email`                          | Add email/password and send verification                                                               | Auth                                                                                  |
+| `link_wallet`                         | Link a wallet using a fresh signed challenge                                                           | Signed-in user or wallet; API tokens are refused                                      |
+| `unlink_wallet`                       | Unlink a wallet while retaining a sign-in method                                                       | Signed-in user or wallet; API tokens are refused                                      |
+| `link_email`                          | Add email/password and send verification                                                               | Signed-in user or wallet; API tokens are refused                                      |
 | `activate_free_tier`                  | Activate Free after email verification                                                                 | Owner/Admin + billing:write                                                           |
 | `get_tenant_settings`                 | Read tenant identity and routing settings                                                              | Auth                                                                                  |
 | `update_tenant_settings`              | Update tenant name, primary cluster, or model                                                          | Owner/Admin                                                                           |
@@ -325,6 +325,7 @@ Actions the agent can perform.
 | `get_transcode_ladder_policy`         | List allowed ladders and inherited choice                                                              | streams:read                                                                          |
 | `set_transcode_ladder_policy`         | Set the account default ladder                                                                         | streams:write                                                                         |
 | `get_vod_original_download`           | Issue a 15-minute original attachment URL; unmetered and rate limited                                  | streams:read                                                                          |
+| `get_media_download`                  | Issue a 15-minute attachment URL for a saved chapter, clip, or processed VOD; unmetered, rate limited  | streams:read                                                                          |
 | `delete_vod_original`                 | Delete only the original, keeping processed video                                                      | streams:write + Confirm; API tokens also need mcp:high-risk                           |
 | `create_vod_upload`                   | Start a VOD upload                                                                                     | Auth + Balance                                                                        |
 | `import_vod_asset`                    | Import a video from a URL as a VOD asset                                                               | Auth + Balance                                                                        |
@@ -340,7 +341,7 @@ Actions the agent can perform.
 | `revoke_signing_key`                  | Revoke a playback signing key                                                                          | Auth + Confirm; API tokens also need mcp:high-risk                                    |
 | `set_playback_policy`                 | Set JWT or webhook playback policy                                                                     | Auth + Confirm; API tokens also need mcp:high-risk                                    |
 | `clear_playback_policy`               | Clear playback policy                                                                                  | Auth + Confirm; API tokens also need mcp:high-risk                                    |
-| `test_playback_access`                | Test JWT/webhook playback policy behavior                                                              | Auth                                                                                  |
+| `test_playback_access`                | Test JWT/webhook playback policy behavior                                                              | Auth + streams:write                                                                  |
 | `diagnose_rebuffering`                | Analyze rebuffering events                                                                             | Auth                                                                                  |
 | `diagnose_buffer_health`              | Analyze buffer health and dry events                                                                   | Auth                                                                                  |
 | `diagnose_packet_loss`                | Analyze packet loss (protocol-aware)                                                                   | Auth                                                                                  |
@@ -555,6 +556,13 @@ fetches and validates the tenant's mandate before creating the subscription.
 - `artifact_hash`: VOD hash or Relay ID
 - Deletion also requires `confirm: "DELETE ORIGINAL"` and waits for processed sync
 - Download links expire after 15 minutes; originals count as storage
+
+**get_media_download**
+
+- `id`: Artifact hash, catalog ID, or a chapter's playback ID of a saved recording chapter, a clip, or a VOD
+- Returns the stored file (`.mkv` for chapters) with a readable filename; the link expires after 15 minutes
+- Refuses media that is still being saved to storage, has expired, or was deleted
+- Shares the original-download limit of 20 per minute, burst 5
 
 **get_vod_asset**
 
@@ -2969,7 +2977,7 @@ fields it selects, not only from its root field:
 | `placement:read`       | Media placement policies, topology, options, and previews.                                                                                                                                                           |
 | `placement:write`      | Media placement consent and policy changes.                                                                                                                                                                          |
 | `security:read`        | Account security settings and identities; session and password management require interactive sign-in.                                                                                                               |
-| `security:write`       | Account security changes.                                                                                                                                                                                            |
+| `security:write`       | Account security changes. API tokens cannot link or unlink wallets, or set an email and password.                                                                                                                    |
 | `settings:write`       | Tenant settings and preferred cluster changes, subject to owner/admin authorization.                                                                                                                                 |
 | `support:read`         | Support conversation and history reads.                                                                                                                                                                              |
 | `support:write`        | Create support conversations and send messages. Includes `support:read`.                                                                                                                                             |
@@ -3310,7 +3318,9 @@ often `message` and `code`, and no `errors` array:
 | 429    | Rate limited. `Retry-After` gives the seconds to wait. `code: AUTH_THROTTLED` means your network sent too many credentials that did not authenticate; fix the credential before retrying. |
 | 5xx    | The gateway or a service behind it failed. Queries are safe to retry.                                                                                                                     |
 
-A GraphQL document may hold at most 15,000 tokens; a longer one fails validation before it runs.
+A GraphQL document may hold at most 15,000 tokens, and at most 60,000 selections once its fragments are expanded; a larger one fails before it runs.
+
+A document spends one request from your rate limit, plus one for each further mutation in it and each time it repeats a root query field under another alias.
 
 **While GraphQL runs**, errors come in the `errors` array with `extensions.code`:
 
@@ -10003,7 +10013,7 @@ Generated from the public schema [`pkg/graphql/public/schema.public.graphql`](ht
 | Domain | Queries | Mutations | Subscriptions | Types |
 | --- | --- | --- | --- | --- |
 | [Streams](/builders/api-schema/streams/) | 6 | 10 | 0 | 28 |
-| [Media and storage](/builders/api-schema/media/) | 17 | 20 | 0 | 107 |
+| [Media and storage](/builders/api-schema/media/) | 17 | 21 | 0 | 109 |
 | [Access and playback](/builders/api-schema/access/) | 4 | 6 | 0 | 33 |
 | [Live subscriptions](/builders/api-schema/live/) | 0 | 0 | 13 | 66 |
 | [Analytics](/builders/api-schema/analytics/) | 1 | 0 | 0 | 122 |
@@ -11129,6 +11139,15 @@ Input for creating a clip from a live stream&#39;s DVR buffer. Time specificatio
 - Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
 - Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 
+## CreateMediaDownloadResult
+
+**union**
+
+- Member: [MediaDownload](/builders/api-schema/media-types/#mediadownload)
+- Member: [ValidationError](/builders/api-schema/shared-types-t-v/#validationerror)
+- Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+- Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
+
 ## CreateVodOriginalDownloadResult
 
 **union**
@@ -11279,6 +11298,17 @@ Import a video from a public URL for VOD processing.
 - Member: [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror)
 - Member: [AuthError](/builders/api-schema/shared-types-a-s/#autherror)
 - Member: [NotFoundError](/builders/api-schema/shared-types-a-s/#notfounderror)
+
+## MediaDownload
+
+**object**
+
+Short-lived attachment download of a stored chapter, clip, or processed VOD, without playback metering.
+
+- **url**: `String!`
+- **expiresAt**: `Time!` ([Time](/builders/api-schema/shared-types-t-v/#time))
+- **sizeBytes**: `Float!`
+- **filename**: `String!` — Readable name: title, recorded span in UTC when known, and the stored container&#39;s extension (.mkv for chapters).
 
 ## MediaPlacementActions
 
@@ -12587,6 +12617,28 @@ createClip(
 | --- | --- | --- | --- |
 | CreateClip | `CreateClipDocument` | `CreateClip` | `create_clip` |
 
+### Mutation.createMediaDownload
+
+Issue a free, owner-authenticated download URL for a saved recording chapter, a clip, or a processed VOD, valid for 15 minutes. `id` is the artifact hash, its catalog global ID, or a chapter&#39;s playback ID. The file is the stored media, independent of playback access rules and not counted as viewing. Shares the original-download limit of 20 per minute, burst 5.
+
+```graphql
+createMediaDownload(
+  id: ID!
+): CreateMediaDownloadResult!
+```
+
+**Returns:** `CreateMediaDownloadResult!` ([CreateMediaDownloadResult](/builders/api-schema/media-types/#createmediadownloadresult))
+
+**Arguments**
+
+- `id`: `ID!`
+
+**SDK**
+
+| Operation | TypeScript | Go | Python |
+| --- | --- | --- | --- |
+| CreateMediaDownload | `CreateMediaDownloadDocument` | `CreateMediaDownload` | `create_media_download` |
+
 ### Mutation.createVodOriginalDownload
 
 Issue a free, owner-authenticated original download URL valid for 15 minutes. Limited to 20 per minute, burst 5.
@@ -12919,7 +12971,7 @@ updateMediaRetention(
 
 ## Types
 
-- [Media and storage types](/builders/api-schema/media-types/): [AbortVodUploadResult](/builders/api-schema/media-types/#abortvoduploadresult), [ApplyMediaCapacityConsentInput](/builders/api-schema/media-types/#applymediacapacityconsentinput), [ApplyMediaPlacementChangeInput](/builders/api-schema/media-types/#applymediaplacementchangeinput), [ClipCreationMode](/builders/api-schema/media-types/#clipcreationmode), [CompleteVodUploadInput](/builders/api-schema/media-types/#completevoduploadinput), [CompleteVodUploadResult](/builders/api-schema/media-types/#completevoduploadresult), [CreateClipInput](/builders/api-schema/media-types/#createclipinput), [CreateClipResult](/builders/api-schema/media-types/#createclipresult), [CreateVodOriginalDownloadResult](/builders/api-schema/media-types/#createvodoriginaldownloadresult), [CreateVodUploadInput](/builders/api-schema/media-types/#createvoduploadinput), [CreateVodUploadResult](/builders/api-schema/media-types/#createvoduploadresult), [DVRChapter](/builders/api-schema/media-types/#dvrchapter), [DVRChaptersPage](/builders/api-schema/media-types/#dvrchapterspage), [DeleteClipResult](/builders/api-schema/media-types/#deleteclipresult), [DeleteDVRResult](/builders/api-schema/media-types/#deletedvrresult), [DeleteVodAssetResult](/builders/api-schema/media-types/#deletevodassetresult), [DeleteVodOriginalResult](/builders/api-schema/media-types/#deletevodoriginalresult), [ImportVodAssetInput](/builders/api-schema/media-types/#importvodassetinput), [ImportVodAssetResult](/builders/api-schema/media-types/#importvodassetresult), [MediaCapacityConsent](/builders/api-schema/media-types/#mediacapacityconsent), [MediaCapacityConsentChange](/builders/api-schema/media-types/#mediacapacityconsentchange), [MediaCapacityConsentChangeResult](/builders/api-schema/media-types/#mediacapacityconsentchangeresult), [MediaCapacityConsentResult](/builders/api-schema/media-types/#mediacapacityconsentresult), [MediaPlacementActions](/builders/api-schema/media-types/#mediaplacementactions), [MediaPlacementAllow](/builders/api-schema/media-types/#mediaplacementallow), [MediaPlacementAllowInput](/builders/api-schema/media-types/#mediaplacementallowinput), [MediaPlacementCandidateExplanation](/builders/api-schema/media-types/#mediaplacementcandidateexplanation), [MediaPlacementChange](/builders/api-schema/media-types/#mediaplacementchange), [MediaPlacementChangeResult](/builders/api-schema/media-types/#mediaplacementchangeresult), [MediaPlacementCharging](/builders/api-schema/media-types/#mediaplacementcharging), [MediaPlacementClass](/builders/api-schema/media-types/#mediaplacementclass), [MediaPlacementConstraints](/builders/api-schema/media-types/#mediaplacementconstraints), [MediaPlacementConstraintsInput](/builders/api-schema/media-types/#mediaplacementconstraintsinput), [MediaPlacementCoordinatesInput](/builders/api-schema/media-types/#mediaplacementcoordinatesinput), [MediaPlacementDifference](/builders/api-schema/media-types/#mediaplacementdifference), [MediaPlacementEffectivePolicy](/builders/api-schema/media-types/#mediaplacementeffectivepolicy), [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror), [MediaPlacementErrorCode](/builders/api-schema/media-types/#mediaplacementerrorcode), [MediaPlacementFeatures](/builders/api-schema/media-types/#mediaplacementfeatures), [MediaPlacementFieldError](/builders/api-schema/media-types/#mediaplacementfielderror), [MediaPlacementGroup](/builders/api-schema/media-types/#mediaplacementgroup), [MediaPlacementGroupInput](/builders/api-schema/media-types/#mediaplacementgroupinput), [MediaPlacementImpact](/builders/api-schema/media-types/#mediaplacementimpact), [MediaPlacementOption](/builders/api-schema/media-types/#mediaplacementoption), [MediaPlacementOptionKind](/builders/api-schema/media-types/#mediaplacementoptionkind), [MediaPlacementOptionsConnection](/builders/api-schema/media-types/#mediaplacementoptionsconnection), [MediaPlacementOptionsFilter](/builders/api-schema/media-types/#mediaplacementoptionsfilter), [MediaPlacementOptionsResult](/builders/api-schema/media-types/#mediaplacementoptionsresult), [MediaPlacementOrder](/builders/api-schema/media-types/#mediaplacementorder), [MediaPlacementPolicyResult](/builders/api-schema/media-types/#mediaplacementpolicyresult), [MediaPlacementPolicyState](/builders/api-schema/media-types/#mediaplacementpolicystate), [MediaPlacementPreferences](/builders/api-schema/media-types/#mediaplacementpreferences), [MediaPlacementPreferencesInput](/builders/api-schema/media-types/#mediaplacementpreferencesinput), [MediaPlacementPreview](/builders/api-schema/media-types/#mediaplacementpreview), [MediaPlacementPreviewResult](/builders/api-schema/media-types/#mediaplacementpreviewresult), [MediaPlacementPrice](/builders/api-schema/media-types/#mediaplacementprice), [MediaPlacementRecipient](/builders/api-schema/media-types/#mediaplacementrecipient), [MediaPlacementReview](/builders/api-schema/media-types/#mediaplacementreview), [MediaPlacementReviewResult](/builders/api-schema/media-types/#mediaplacementreviewresult), [MediaPlacementRollout](/builders/api-schema/media-types/#mediaplacementrollout), [MediaPlacementRolloutStatus](/builders/api-schema/media-types/#mediaplacementrolloutstatus), [MediaPlacementRules](/builders/api-schema/media-types/#mediaplacementrules), [MediaPlacementRulesInput](/builders/api-schema/media-types/#mediaplacementrulesinput), [MediaPlacementScope](/builders/api-schema/media-types/#mediaplacementscope), [MediaPlacementScopeInput](/builders/api-schema/media-types/#mediaplacementscopeinput), [MediaPlacementScopeKind](/builders/api-schema/media-types/#mediaplacementscopekind), [MediaPlacementSelector](/builders/api-schema/media-types/#mediaplacementselector), [MediaPlacementSelectorInput](/builders/api-schema/media-types/#mediaplacementselectorinput), [MediaPlacementSpillover](/builders/api-schema/media-types/#mediaplacementspillover), [MediaPlacementTransition](/builders/api-schema/media-types/#mediaplacementtransition), [MediaPlacementUpdateKind](/builders/api-schema/media-types/#mediaplacementupdatekind), [MediaPlacementVerb](/builders/api-schema/media-types/#mediaplacementverb), [MediaPlacementVerbPolicy](/builders/api-schema/media-types/#mediaplacementverbpolicy), [MediaPlacementVerbUpdateInput](/builders/api-schema/media-types/#mediaplacementverbupdateinput), [MediaPlacementWarning](/builders/api-schema/media-types/#mediaplacementwarning), [MediaPlacementWarningSeverity](/builders/api-schema/media-types/#mediaplacementwarningseverity), [MediaRetentionBounds](/builders/api-schema/media-types/#mediaretentionbounds), [MediaRetentionPolicy](/builders/api-schema/media-types/#mediaretentionpolicy), [MediaRetentionTarget](/builders/api-schema/media-types/#mediaretentiontarget), [PreviewMediaPlacementInput](/builders/api-schema/media-types/#previewmediaplacementinput), [ResetMediaRetentionOverrideInput](/builders/api-schema/media-types/#resetmediaretentionoverrideinput), [ReviewMediaCapacityConsentInput](/builders/api-schema/media-types/#reviewmediacapacityconsentinput), [ReviewMediaPlacementChangeInput](/builders/api-schema/media-types/#reviewmediaplacementchangeinput), [SetMediaRetentionPolicyInput](/builders/api-schema/media-types/#setmediaretentionpolicyinput), [SetMediaRetentionPolicyResult](/builders/api-schema/media-types/#setmediaretentionpolicyresult), [SetStreamRetentionOverridesInput](/builders/api-schema/media-types/#setstreamretentionoverridesinput), [SetStreamRetentionOverridesResult](/builders/api-schema/media-types/#setstreamretentionoverridesresult), [SetTranscodeLadderPolicyInput](/builders/api-schema/media-types/#settranscodeladderpolicyinput), [SetTranscodeLadderPolicyResult](/builders/api-schema/media-types/#settranscodeladderpolicyresult), [SortDirection](/builders/api-schema/media-types/#sortdirection), [StartDVRResult](/builders/api-schema/media-types/#startdvrresult), [StopDVRResult](/builders/api-schema/media-types/#stopdvrresult), [StorageArtifactKindCounts](/builders/api-schema/media-types/#storageartifactkindcounts), [StorageArtifactSortField](/builders/api-schema/media-types/#storageartifactsortfield), [StorageArtifactsConnection](/builders/api-schema/media-types/#storageartifactsconnection), [StorageArtifactsInput](/builders/api-schema/media-types/#storageartifactsinput), [TranscodeLadder](/builders/api-schema/media-types/#transcodeladder), [TranscodeLadderPolicy](/builders/api-schema/media-types/#transcodeladderpolicy), [UpdateMediaRetentionInput](/builders/api-schema/media-types/#updatemediaretentioninput), [UpdateMediaRetentionResult](/builders/api-schema/media-types/#updatemediaretentionresult), [VodOriginalDownload](/builders/api-schema/media-types/#vodoriginaldownload), [VodUploadCompletedPart](/builders/api-schema/media-types/#voduploadcompletedpart), [VodUploadPart](/builders/api-schema/media-types/#voduploadpart), [VodUploadSession](/builders/api-schema/media-types/#voduploadsession), [VodUploadStatus](/builders/api-schema/media-types/#voduploadstatus), [VodUploadStatusResult](/builders/api-schema/media-types/#voduploadstatusresult), [VodUploadedPart](/builders/api-schema/media-types/#voduploadedpart)
+- [Media and storage types](/builders/api-schema/media-types/): [AbortVodUploadResult](/builders/api-schema/media-types/#abortvoduploadresult), [ApplyMediaCapacityConsentInput](/builders/api-schema/media-types/#applymediacapacityconsentinput), [ApplyMediaPlacementChangeInput](/builders/api-schema/media-types/#applymediaplacementchangeinput), [ClipCreationMode](/builders/api-schema/media-types/#clipcreationmode), [CompleteVodUploadInput](/builders/api-schema/media-types/#completevoduploadinput), [CompleteVodUploadResult](/builders/api-schema/media-types/#completevoduploadresult), [CreateClipInput](/builders/api-schema/media-types/#createclipinput), [CreateClipResult](/builders/api-schema/media-types/#createclipresult), [CreateMediaDownloadResult](/builders/api-schema/media-types/#createmediadownloadresult), [CreateVodOriginalDownloadResult](/builders/api-schema/media-types/#createvodoriginaldownloadresult), [CreateVodUploadInput](/builders/api-schema/media-types/#createvoduploadinput), [CreateVodUploadResult](/builders/api-schema/media-types/#createvoduploadresult), [DVRChapter](/builders/api-schema/media-types/#dvrchapter), [DVRChaptersPage](/builders/api-schema/media-types/#dvrchapterspage), [DeleteClipResult](/builders/api-schema/media-types/#deleteclipresult), [DeleteDVRResult](/builders/api-schema/media-types/#deletedvrresult), [DeleteVodAssetResult](/builders/api-schema/media-types/#deletevodassetresult), [DeleteVodOriginalResult](/builders/api-schema/media-types/#deletevodoriginalresult), [ImportVodAssetInput](/builders/api-schema/media-types/#importvodassetinput), [ImportVodAssetResult](/builders/api-schema/media-types/#importvodassetresult), [MediaCapacityConsent](/builders/api-schema/media-types/#mediacapacityconsent), [MediaCapacityConsentChange](/builders/api-schema/media-types/#mediacapacityconsentchange), [MediaCapacityConsentChangeResult](/builders/api-schema/media-types/#mediacapacityconsentchangeresult), [MediaCapacityConsentResult](/builders/api-schema/media-types/#mediacapacityconsentresult), [MediaDownload](/builders/api-schema/media-types/#mediadownload), [MediaPlacementActions](/builders/api-schema/media-types/#mediaplacementactions), [MediaPlacementAllow](/builders/api-schema/media-types/#mediaplacementallow), [MediaPlacementAllowInput](/builders/api-schema/media-types/#mediaplacementallowinput), [MediaPlacementCandidateExplanation](/builders/api-schema/media-types/#mediaplacementcandidateexplanation), [MediaPlacementChange](/builders/api-schema/media-types/#mediaplacementchange), [MediaPlacementChangeResult](/builders/api-schema/media-types/#mediaplacementchangeresult), [MediaPlacementCharging](/builders/api-schema/media-types/#mediaplacementcharging), [MediaPlacementClass](/builders/api-schema/media-types/#mediaplacementclass), [MediaPlacementConstraints](/builders/api-schema/media-types/#mediaplacementconstraints), [MediaPlacementConstraintsInput](/builders/api-schema/media-types/#mediaplacementconstraintsinput), [MediaPlacementCoordinatesInput](/builders/api-schema/media-types/#mediaplacementcoordinatesinput), [MediaPlacementDifference](/builders/api-schema/media-types/#mediaplacementdifference), [MediaPlacementEffectivePolicy](/builders/api-schema/media-types/#mediaplacementeffectivepolicy), [MediaPlacementError](/builders/api-schema/media-types/#mediaplacementerror), [MediaPlacementErrorCode](/builders/api-schema/media-types/#mediaplacementerrorcode), [MediaPlacementFeatures](/builders/api-schema/media-types/#mediaplacementfeatures), [MediaPlacementFieldError](/builders/api-schema/media-types/#mediaplacementfielderror), [MediaPlacementGroup](/builders/api-schema/media-types/#mediaplacementgroup), [MediaPlacementGroupInput](/builders/api-schema/media-types/#mediaplacementgroupinput), [MediaPlacementImpact](/builders/api-schema/media-types/#mediaplacementimpact), [MediaPlacementOption](/builders/api-schema/media-types/#mediaplacementoption), [MediaPlacementOptionKind](/builders/api-schema/media-types/#mediaplacementoptionkind), [MediaPlacementOptionsConnection](/builders/api-schema/media-types/#mediaplacementoptionsconnection), [MediaPlacementOptionsFilter](/builders/api-schema/media-types/#mediaplacementoptionsfilter), [MediaPlacementOptionsResult](/builders/api-schema/media-types/#mediaplacementoptionsresult), [MediaPlacementOrder](/builders/api-schema/media-types/#mediaplacementorder), [MediaPlacementPolicyResult](/builders/api-schema/media-types/#mediaplacementpolicyresult), [MediaPlacementPolicyState](/builders/api-schema/media-types/#mediaplacementpolicystate), [MediaPlacementPreferences](/builders/api-schema/media-types/#mediaplacementpreferences), [MediaPlacementPreferencesInput](/builders/api-schema/media-types/#mediaplacementpreferencesinput), [MediaPlacementPreview](/builders/api-schema/media-types/#mediaplacementpreview), [MediaPlacementPreviewResult](/builders/api-schema/media-types/#mediaplacementpreviewresult), [MediaPlacementPrice](/builders/api-schema/media-types/#mediaplacementprice), [MediaPlacementRecipient](/builders/api-schema/media-types/#mediaplacementrecipient), [MediaPlacementReview](/builders/api-schema/media-types/#mediaplacementreview), [MediaPlacementReviewResult](/builders/api-schema/media-types/#mediaplacementreviewresult), [MediaPlacementRollout](/builders/api-schema/media-types/#mediaplacementrollout), [MediaPlacementRolloutStatus](/builders/api-schema/media-types/#mediaplacementrolloutstatus), [MediaPlacementRules](/builders/api-schema/media-types/#mediaplacementrules), [MediaPlacementRulesInput](/builders/api-schema/media-types/#mediaplacementrulesinput), [MediaPlacementScope](/builders/api-schema/media-types/#mediaplacementscope), [MediaPlacementScopeInput](/builders/api-schema/media-types/#mediaplacementscopeinput), [MediaPlacementScopeKind](/builders/api-schema/media-types/#mediaplacementscopekind), [MediaPlacementSelector](/builders/api-schema/media-types/#mediaplacementselector), [MediaPlacementSelectorInput](/builders/api-schema/media-types/#mediaplacementselectorinput), [MediaPlacementSpillover](/builders/api-schema/media-types/#mediaplacementspillover), [MediaPlacementTransition](/builders/api-schema/media-types/#mediaplacementtransition), [MediaPlacementUpdateKind](/builders/api-schema/media-types/#mediaplacementupdatekind), [MediaPlacementVerb](/builders/api-schema/media-types/#mediaplacementverb), [MediaPlacementVerbPolicy](/builders/api-schema/media-types/#mediaplacementverbpolicy), [MediaPlacementVerbUpdateInput](/builders/api-schema/media-types/#mediaplacementverbupdateinput), [MediaPlacementWarning](/builders/api-schema/media-types/#mediaplacementwarning), [MediaPlacementWarningSeverity](/builders/api-schema/media-types/#mediaplacementwarningseverity), [MediaRetentionBounds](/builders/api-schema/media-types/#mediaretentionbounds), [MediaRetentionPolicy](/builders/api-schema/media-types/#mediaretentionpolicy), [MediaRetentionTarget](/builders/api-schema/media-types/#mediaretentiontarget), [PreviewMediaPlacementInput](/builders/api-schema/media-types/#previewmediaplacementinput), [ResetMediaRetentionOverrideInput](/builders/api-schema/media-types/#resetmediaretentionoverrideinput), [ReviewMediaCapacityConsentInput](/builders/api-schema/media-types/#reviewmediacapacityconsentinput), [ReviewMediaPlacementChangeInput](/builders/api-schema/media-types/#reviewmediaplacementchangeinput), [SetMediaRetentionPolicyInput](/builders/api-schema/media-types/#setmediaretentionpolicyinput), [SetMediaRetentionPolicyResult](/builders/api-schema/media-types/#setmediaretentionpolicyresult), [SetStreamRetentionOverridesInput](/builders/api-schema/media-types/#setstreamretentionoverridesinput), [SetStreamRetentionOverridesResult](/builders/api-schema/media-types/#setstreamretentionoverridesresult), [SetTranscodeLadderPolicyInput](/builders/api-schema/media-types/#settranscodeladderpolicyinput), [SetTranscodeLadderPolicyResult](/builders/api-schema/media-types/#settranscodeladderpolicyresult), [SortDirection](/builders/api-schema/media-types/#sortdirection), [StartDVRResult](/builders/api-schema/media-types/#startdvrresult), [StopDVRResult](/builders/api-schema/media-types/#stopdvrresult), [StorageArtifactKindCounts](/builders/api-schema/media-types/#storageartifactkindcounts), [StorageArtifactSortField](/builders/api-schema/media-types/#storageartifactsortfield), [StorageArtifactsConnection](/builders/api-schema/media-types/#storageartifactsconnection), [StorageArtifactsInput](/builders/api-schema/media-types/#storageartifactsinput), [TranscodeLadder](/builders/api-schema/media-types/#transcodeladder), [TranscodeLadderPolicy](/builders/api-schema/media-types/#transcodeladderpolicy), [UpdateMediaRetentionInput](/builders/api-schema/media-types/#updatemediaretentioninput), [UpdateMediaRetentionResult](/builders/api-schema/media-types/#updatemediaretentionresult), [VodOriginalDownload](/builders/api-schema/media-types/#vodoriginaldownload), [VodUploadCompletedPart](/builders/api-schema/media-types/#voduploadcompletedpart), [VodUploadPart](/builders/api-schema/media-types/#voduploadpart), [VodUploadSession](/builders/api-schema/media-types/#voduploadsession), [VodUploadStatus](/builders/api-schema/media-types/#voduploadstatus), [VodUploadStatusResult](/builders/api-schema/media-types/#voduploadstatusresult), [VodUploadedPart](/builders/api-schema/media-types/#voduploadedpart)
 
 
 ---
@@ -17311,6 +17363,14 @@ The clip's playback policy is a snapshot of the source stream's policy when the 
 Changing the stream's policy later does not change clips that already exist. See
 [playback access control](/builders/playback-access-control).
 
+### Download a clip
+
+**Download** on a clip in the library or in the stream's recordings tab saves the stored clip file.
+Through the API, `createMediaDownload(id: "<clip hash>")` returns a 15-minute attachment link named
+after the clip title and its span, such as `Goal 2026-12-18 2130-2131 UTC.mkv`. It needs
+`streams:read`, ignores the clip's playback access rules, and is not metered as viewing. See
+[Download saved media](/builders/recordings#download-saved-media).
+
 ### List and delete clips
 
 List one stream’s clips with `streams:read` using the keyset-paginated `Stream.clips` connection.
@@ -18079,22 +18139,23 @@ event. Live buffer replay and saved chapters are separate playback sources. A ch
 media missing is saved again when that media arrives later. It emits no second
 `recording.chapter_ready`: its playback ID keeps working and serves the new version.
 
-| Type                       | Fires when                                                   | Payload                                               |
-| -------------------------- | ------------------------------------------------------------ | ----------------------------------------------------- |
-| `clip.requested`           | A clip is requested.                                         | `artifact`, `durationMs` (requested length)           |
-| `clip.ready`               | The clip is stored and playable.                             | `artifact`, `durationMs`, `sizeBytes`                 |
-| `clip.failed`              | The clip could not be produced.                              | `artifact`, `reason`                                  |
-| `recording.started`        | The recording node confirmed it is capturing the stream.     | `artifact`                                            |
-| `recording.stopped`        | Capture ended and the recording is being finalized.          | `artifact`                                            |
-| `recording.ready`          | The recording's first saved chapter is replayable.           | `artifact`, `durationMs`, `sizeBytes`                 |
-| `recording.failed`         | A DVR recording could not be finalized.                      | `artifact`, `reason`                                  |
-| `recording.chapter_failed` | One chapter of a recording could not be saved.               | `artifact`, `chapterId`, `startMs`, `endMs`, `reason` |
-| `recording.repaired`       | Media a stopped recording had lost is stored after all.      | `artifact`                                            |
-| `upload.created`           | A VOD upload session is created.                             | `artifact`, `filename`, `expectedSizeBytes`           |
-| `upload.completed`         | Every part is uploaded and the file is handed to processing. | `artifact`, `sizeBytes`                               |
-| `upload.aborted`           | The upload is aborted before completion.                     | `artifact`                                            |
-| `upload.ready`             | Processing finished and the asset is playable.               | `artifact`, `durationMs`, `sizeBytes`                 |
-| `upload.failed`            | Processing rejected or could not process the file.           | `artifact`, `reason`                                  |
+| Type                       | Fires when                                                   | Payload                                                  |
+| -------------------------- | ------------------------------------------------------------ | -------------------------------------------------------- |
+| `clip.requested`           | A clip is requested.                                         | `artifact`, `durationMs` (requested length)              |
+| `clip.ready`               | The clip is stored and playable.                             | `artifact`, `durationMs`, `sizeBytes`                    |
+| `clip.failed`              | The clip could not be produced.                              | `artifact`, `reason`                                     |
+| `recording.started`        | The recording node confirmed it is capturing the stream.     | `artifact`                                               |
+| `recording.stopped`        | Capture ended and the recording is being finalized.          | `artifact`                                               |
+| `recording.ready`          | The recording's first saved chapter is replayable.           | `artifact`, `durationMs`, `sizeBytes`                    |
+| `recording.failed`         | A DVR recording could not be finalized.                      | `artifact`, `reason`                                     |
+| `recording.chapter_ready`  | One chapter of a recording is saved and playable.            | `artifact`, `chapterId`, `startMs`, `endMs`, `sizeBytes` |
+| `recording.chapter_failed` | One chapter of a recording could not be saved.               | `artifact`, `chapterId`, `startMs`, `endMs`, `reason`    |
+| `recording.repaired`       | Media a stopped recording had lost is stored after all.      | `artifact`                                               |
+| `upload.created`           | A VOD upload session is created.                             | `artifact`, `filename`, `expectedSizeBytes`              |
+| `upload.completed`         | Every part is uploaded and the file is handed to processing. | `artifact`, `sizeBytes`                                  |
+| `upload.aborted`           | The upload is aborted before completion.                     | `artifact`                                               |
+| `upload.ready`             | Processing finished and the asset is playable.               | `artifact`, `durationMs`, `sizeBytes`                    |
+| `upload.failed`            | Processing rejected or could not process the file.           | `artifact`, `reason`                                     |
 
 A recording that captured media emits `recording.started`, then `recording.stopped` once.
 `recording.ready` fires once, when the recording's first saved chapter becomes replayable: its
@@ -21687,8 +21748,12 @@ Your endpoint receives:
 (RTMP and SRT players, server-side calls). `userAgent` is the viewer's client identifier as the
 edge reports it: the HTTP or RTSP `User-Agent` header, or the RTMP player's `flashVer`, with
 control characters removed and cut to 512 bytes. It is an empty string when the viewer sent
-none, and the key is absent when the request carries no User-Agent at all: the pre-session
-checks described below, and edges whose MistServer build does not report it yet. Treat an absent
+none. On the endpoint resolution check, which is made before the player reaches an edge, it is
+the `User-Agent` of the resolve request: a player resolving through Foghorn's `/play` URL sends
+its own, and a browser calling `resolveViewerEndpoint` sends one with its `Origin`. The key is
+absent when the resolve request has no `Origin` (a `resolveViewerEndpoint` call from your own
+backend or another server, whose `User-Agent` is its HTTP client's, not the viewer's) and on
+calls from edges whose MistServer build does not report the User-Agent yet. Treat an absent
 `userAgent` as unknown rather than as a mismatch. The `User-Agent` header of the request your
 endpoint receives is FrameWorks' own (`FrameWorks-PlaybackPolicy/1.0`), not the viewer's.
 `context` is present only when the policy sets one. New fields can be added to this body; parse
@@ -21697,7 +21762,7 @@ it as JSON and ignore keys you don't use.
 **When FrameWorks calls your endpoint.** Every viewer media session is checked with its own
 call, carrying its `sessionId`. Before a session exists, the edge also checks requests that
 players repeat about once a second: stream info polling, JPG and ThumbVTT previews, and media
-requests while the stream's source is still starting. These calls carry an empty `sessionId` and no `userAgent`.
+requests while the stream's source is still starting. These calls carry an empty `sessionId`.
 For them, a 2xx or 403 answer is reused for 30 seconds for an identical request (same viewer
 IP, `requestUrl`, `viewerToken`, `connector`, `origin`, `referer` and `userAgent`), so a waiting viewer
 causes at most one call per 30 seconds rather than one per retry. Any other answer, a timeout
@@ -25022,6 +25087,48 @@ mutation {
 }
 ```
 
+### Download saved media
+
+Every saved chapter, clip, and processed VOD can be downloaded as the file FrameWorks stores. In the
+dashboard, use **Download** on the asset's page, on its library row, in a recording's **Saved
+chapters** list, or in a stream's recordings tab. Through the API, `createMediaDownload(id)` takes the
+artifact hash, the library catalog ID, or a chapter's `playbackId` and returns a link:
+
+```graphql
+mutation {
+  createMediaDownload(id: "chapter-playback-id") {
+    ... on MediaDownload {
+      url
+      expiresAt
+      sizeBytes
+      filename
+    }
+    ... on ValidationError {
+      message
+    }
+    ... on NotFoundError {
+      message
+    }
+  }
+}
+```
+
+- The link is a signed attachment URL valid for 15 minutes. The browser saves the file instead of
+  playing it. A chapter downloads as its `.mkv`; a clip or VOD downloads in its stored container.
+- `filename` is readable: the clip title, the stream title for a chapter, or the upload's title,
+  followed by the recorded span in UTC, for example `Friday Show 2026-12-18 2130-2330 UTC.mkv`.
+- The download is the account owner's: it needs `streams:read` and ignores the asset's
+  [playback access rules](/builders/playback-access-control), so protected media downloads the same
+  way as public media. It is not metered as viewing and does not go through edge capacity.
+- Grants share the original-download limit of 20 per minute with a burst of 5 per account.
+- Media that is still being saved to storage, has expired, or was deleted is refused with a
+  `ValidationError` that says which. Wait for `recording.chapter_ready`, `clip.ready`, or
+  `upload.ready` before downloading.
+
+A `/play/<playbackId>.mp4?dl=<name>.mp4` URL also downloads, as an MP4 cut by the media server. It
+follows the playback access rules and is metered as viewing; see
+[Ad-hoc cuts](/builders/clips#ad-hoc-cuts-from-a-playback-url).
+
 ### Retention
 
 DVR retention starts after the recording finalizes; an active 24/7 recording is not deleted while live, regardless of age. The resolved horizon is snapshotted onto the artifact at StartDVR — the tier policy in force at that moment is what applies, even if the tenant's plan changes mid-stream.
@@ -25218,7 +25325,8 @@ Request `originalFile { sizeBytes }` on a `VodAsset` or library `StorageArtifact
 an original is retained. **Download original** in the library, or `createVodOriginalDownload(id)`,
 returns an authenticated attachment link valid for 15 minutes. It requires `streams:read`, is
 limited to 20 grants per minute with a burst of 5 per account across all gateways, and is not metered as
-playback. **Download MP4 (processed)** downloads the rendition output.
+playback. **Download processed video**, or `createMediaDownload(id)`, returns the stored processed
+file the same way; see [Download saved media](#download-saved-media).
 
 `deleteVodOriginal(id)` removes original download access and schedules permanent storage deletion, keeping processed playback. It
 requires `streams:write`; the library asks for confirmation. Wait until processed storage sync
@@ -31427,7 +31535,9 @@ referrer/UA gating, FrameWorks ships an equivalent surface — see
   `referer`, and `userAgent` fields (the request's own headers are FrameWorks', not the
   viewer's); your endpoint applies its rules to those fields and returns 200 to allow or 403
   to deny. A referrer-domain allowlist alone needs no endpoint: set `allowedOrigins` on the
-  policy. `userAgent` is absent on pre-session checks, so treat a missing value as unknown.
+  policy. `userAgent` is absent on a `resolveViewerEndpoint` call without an `Origin` (one made
+  from your backend, whose `User-Agent` is not the viewer's) and on edges whose MistServer build
+  does not report it yet, so treat a missing value as unknown.
 
 Signing keys do not transfer between platforms — reissue on FrameWorks. Migration concierge
 available via [in-app ticket](https://chartroom.frameworks.network/support) if you have a large library of pre-signed
@@ -33392,6 +33502,14 @@ frameworks cluster doctor [flags]
   database-backed services can open more connections (enabled processes times
   their pool of 25) than the tservers accept together; warns when the tservers
   left after one fails cannot hold them
+- **Postgres collation versions:** Every database with a versioned default
+  collation (libc or ICU) on each tserver, the primary PostgreSQL server and
+  each named PostgreSQL instance, read over SSH on the server's host. Fails when
+  the collation library on the host reports another version than the one the
+  database recorded, because text indexes in that database may still be ordered
+  by the old version. The remediation names, per database, `REINDEX DATABASE`
+  followed by `ALTER DATABASE ... REFRESH COLLATION VERSION`. Databases with the
+  `C` collation carry no version and are not listed
 - **Edge inventory:** The edges the other edge checks leave out. Evicted and
   retired edges are not counted. An edge without a Quartermaster heartbeat for
   over seven days (or, if it never sent one, created over seven days ago) is
@@ -33433,7 +33551,10 @@ reported without failing the check.
 This is targeted binary-contract introspection, not a full physical-schema diff.
 Deep mode decrypts the shared env for authenticated service checks and ClickHouse
 credentials; Yugabyte administrative probes still use the role's localhost-only
-trust path and then `SET ROLE` to validate application access.
+trust path and then `SET ROLE` to validate application access. When the manifest
+runs Metabase, deep mode also reads the `FrameWorks ClickHouse` database through
+the Metabase API (`METABASE_API_KEY`) and fails when its host, port, user or
+database is not where the manifest places ClickHouse.
 
 The report groups infrastructure, application, interface, observability, and
 migration-ledger checks. Use `--output json` when a pipeline needs the current
@@ -34015,8 +34136,21 @@ declares; missing collections and dashboards are created automatically. The
 Metabase URL is derived from the cluster manifest's `root_domain`
 (`https://metabase.<root_domain>`) and the API key is read from the manifest
 env_files (`METABASE_API_KEY`); flags and environment variables override both.
-The only manual prerequisite is the Metabase database connection itself (it
-carries the ClickHouse credentials).
+
+Before the cards, the command converges the ClickHouse database the cards query
+(`--database`, default `FrameWorks ClickHouse`) onto the manifest: host
+`<clickhouse read endpoint>.internal`, HTTP port 8123, user
+`frameworks_analytics`, the first ClickHouse database of the manifest, and the
+password from `CLICKHOUSE_ANALYTICS_PASSWORD` in the manifest env_files. A
+missing database is created; a drifted one gets those fields rewritten and keeps
+every other connection setting. Metabase never returns the stored password, so
+a password-only change is written only together with another drifted field.
+Reading the stored connection needs an API key in Metabase's Administrators
+group; a key in any other group gets the database without its details, and the
+command fails naming that. Provisioning Metabase (`cluster provision`,
+`cluster release apply`) runs the same convergence once `METABASE_API_KEY`
+exists; without the key, or with a non-admin key, it warns and continues. With `--dry-run` the change is
+printed and nothing is written.
 
 The command creates missing cards and updates cards that still carry the
 Frameworks managed hash. Existing cards without that marker are left alone
@@ -34347,7 +34481,10 @@ Inspect or apply pending OS updates across manifest hosts. Check mode is the
 default and exits with code `2` when updates, stale services, or a reboot are
 pending or a requested package-only transaction is blocked. Check mode reads
 cached package metadata on Debian-family and Arch hosts. Apply mode runs on
-Debian-family hosts and should run only during a maintenance window.
+Debian-family hosts and should run only during a maintenance window. Check
+mode calls out a transaction that moves the GNU C library (`libc6`, `glibc`) to
+another upstream version, and apply mode refuses such an upgrade: PostgreSQL
+versions libc collations by that upstream version.
 
 **Usage:**
 
@@ -35587,7 +35724,14 @@ expiry. Explicit asset deletion still applies.
 ### frameworks asset share
 
 Issue a time-limited download for the active media of a stored VOD, clip, or
-chapter. The audit records the operator, asset, and expiration.
+chapter. A platform-operator session is required. Before Foghorn signs the
+link, Commodore records the operator, the tenant and asset, the Foghorn
+service, and the requested lifetime and `--push` destination in the operator
+audit (`diagnose.asset-share`); a failed audit write issues no link. The file
+is named like the account owner's own download: title, recorded span in UTC,
+and the stored extension, for example `Friday Show 2026-12-18 2130-2330 UTC.mkv`.
+Owners download their media themselves from the dashboard or with
+`createMediaDownload`; see the builders recordings guide.
 
 ```bash
 frameworks asset share <chapter-playback-id> --expires 7d
@@ -36232,6 +36376,52 @@ frameworks admin signals --check
 frameworks admin signals --since 7d --top 20
 frameworks admin signals --write signals-before.json
 frameworks admin signals --diff signals-before.json --check --output json
+```
+
+---
+
+### frameworks admin signals denials
+
+List the authenticated API operations that Bridge or an owning service refused,
+across every tenant, oldest first. Requires a platform-operator session. Every
+call is appended to the operator account's private history before anything is
+read; nothing is changed.
+
+There is one record per GraphQL root field or MCP call, also when the refusal
+was a typed error in an HTTP 200 response. A record has:
+
+- `event_id`, `time` and `tenant_id` (the caller's tenant)
+- `principal_type`: `user_session`, `wallet`, `api_token`, `platform_operator`
+  or `service`
+- `action`: the GraphQL root field, `mcp:tools/call:<tool>` or
+  `mcp:resources/read:<resource>`, resolved by the server and never the
+  client's operation name
+- `result`: `denied` or `not_found`
+- `target_class`: whose resource was named: `own`, `other_tenant`, `platform`
+  (also a resource without an owner), `unknown` (it does not exist) or `none`
+  (none was named, or its owner is not looked up)
+- `target_ref` and `principal_ref`: keyed hashes, the same for every call that
+  names the same resource or comes from the same caller. They change when the
+  platform's JWT secret is rotated.
+
+Callers never see the class: a foreign and a missing resource are answered
+alike. Arguments, IDs, addresses and credentials are not recorded. Records are
+kept 90 days.
+
+One call prints one page of up to `--limit` records (default 1000, at most
+5000). `--since` takes a duration (default `24h`, at most `90d`) or an RFC 3339
+time, `--until` an RFC 3339 time (default 5 minutes ago). `--cursor` takes the
+`next_cursor` of the previous page and replaces the other three. `complete` is
+`true` on the last page of a window that lacks nothing. It stays `false` when
+Bridge refused more operations of one tenant in 30 seconds than it records
+(`dropped` counts them) or when the window ended less than five minutes ago
+(`settling`).
+
+```bash
+frameworks admin signals denials
+frameworks admin signals denials --since 6h --output json
+frameworks admin signals denials --since 2026-12-01T00:00:00Z --until 2026-12-02T00:00:00Z --limit 5000 --output json
+frameworks admin signals denials --cursor <CURSOR> --output json
 ```
 
 ---
@@ -37757,6 +37947,36 @@ frameworks edge preflight --domain edge1.example.com
 - `--domain` - Edge domain to validate DNS for
 
 ---
+
+### Managed host DNS
+
+Cluster host provisioning and managed Linux edge provisioning share the
+`node_tuning` resolver policy. By default systemd-resolved keeps existing
+servers and uses Cloudflare and Google only when no servers are configured.
+This keeps private DNS available on networks that provide it over DHCP.
+Self-hosted edges keep their own resolvers
+unless you specify an override. Hosts without an active systemd-resolved
+keep their existing resolver.
+
+Set `dns` on a host in `cluster.yaml` or a node in `edge.yaml` when it needs
+different servers. For example, add this block to the node:
+
+```yaml
+dns:
+  servers: [quad9, cloudflare]
+```
+
+Choose at least two distinct servers. You can use `quad9`, `cloudflare`,
+`google` or literal IP addresses. A custom list clears the public fallback
+list unless you also set `fallback_servers`. Add `interface` only if a
+dedicated systemd-networkd profile should use those servers too. Previously
+managed link settings are adopted automatically. Use a single policy source
+per host.
+
+The role probes each explicit server before changing DNS, checks uncached resolution
+afterwards and restores the previous settings if verification fails. For an
+edge, review the host changes with `frameworks edge provision --manifest edge.yaml
+--dry-run`. A component rollout alone leaves the host policy unchanged.
 
 ### frameworks edge tune
 
@@ -39877,7 +40097,7 @@ on the `frameworks edge provision` command when an explicit key is needed.
 - `mode` (optional) - Default node mode: `container` (default; single edge image) or `native`. `docker` is a deprecated alias for `container`.
 - `capabilities` (optional) - Default enabled Helmsman capabilities: `ingest`, `edge`, `storage`, `processing`. Empty means all capabilities enabled.
 - `bandwidth_mbps` (optional) - Operator-owned budget for both egress and ingress in decimal Mbit/s. Every provision writes it through the capacity API after the node connects, including unchanged hosts. `0` restores the default 1 Gbit/s per direction.
-- `max_transcodes` (optional) - Default local transcoding concurrency limit reported by Helmsman.
+- `max_transcodes` (optional) - Default number of processing jobs (transcodes, DVR chapter finalizes, thumbnails) each node runs at once and reports as its slots. Unset or `0` sizes it from the node: half its CPUs, at most one job per GiB of its processing memory budget.
 - `storage_capacity_bytes` (optional) - Default local storage capacity reported by Helmsman.
 - `nodes` (required)
 
@@ -40877,7 +41097,7 @@ Read by `api_sidecar/cmd/helmsman`.
 | `HELMSMAN_CAP_EDGE` | string | `true` |  | v0.3.0 | Advertises the edge playback role. Registration treats a value that is not a boolean as true; node lifecycle updates count only true or 1 as enabled. |
 | `HELMSMAN_CAP_STORAGE` | string | `true` |  | v0.3.0 | Advertises the storage role. Registration treats a value that is not a boolean as true; node lifecycle updates count only true or 1 as enabled. |
 | `HELMSMAN_CAP_PROCESSING` | string | `true` |  | v0.3.0 | Advertises the processing role. Registration treats a value that is not a boolean as true; node lifecycle updates count only true or 1 as enabled. |
-| `HELMSMAN_MAX_TRANSCODES` | string | `0` |  | v0.3.0 | Video transcode slots a processing node advertises. 0 or a value that is not an integer advertises no ceiling. |
+| `HELMSMAN_MAX_TRANSCODES` | string | `0` |  | v0.3.0 | Processing jobs (VOD and clip transcodes, DVR chapter finalizes, thumbnails, index rebuilds) a processing node runs at once and advertises as its video transcode slots. 0 or a value that is not an integer sizes it from the node: half its CPUs, at most one job per GiB of its processing memory budget, at least one. |
 | `HELMSMAN_WEBHOOK_URL` | string | `http://localhost:18007` |  | v0.3.0 | Base URL of the Helmsman webhook routes that the managed MistServer trigger configuration points at. |
 | `HELMSMAN_RELAY_BASE_URL` | string | `http://127.0.0.1:18007` |  | v0.3.0 | URL MistServer on this node uses to reach the Helmsman artifact relay. Set it only when MistServer reaches Helmsman through a service name. |
 | `GRPC_TLS_CA_PATH` | string |  |  | v0.3.0 | CA bundle that verifies Foghorn on the control connection and where Helmsman writes the CA bundle delivered in the config seed. Empty uses the system roots for the connection and /etc/frameworks/pki/ca.crt for the written bundle. |
@@ -42763,9 +42983,9 @@ Cross-reference with disk-pressure metrics on the recording sidecar (`storage_no
 
 ## Triage: a `failed` recording whose segments uploaded later
 
-A recording fails with `no playable segments` when none of its segments reached S3 by the end of finalization, for example because its node lost its connection to Foghorn while recording. When the node reconnects, Helmsman uploads the segments still on its disk. Foghorn then finalizes the recording again on its own: it completes (`completed`, or `completed_partial` if some segments stay lost), and its chapters that failed for missing source but now have uploaded segments go back to the finalize queue. The tenant gets `recording.ready` once the first chapter is saved.
+A recording fails with `no playable segments` when none of its segments reached S3 by the end of finalization, for example because its node lost its connection to Foghorn while recording. When the node reconnects, Helmsman uploads the segments still on its disk. Foghorn then finalizes the recording again on its own: it completes (`completed`, or `completed_partial` if some segments stay lost), and its chapters that failed for missing source but now have uploaded segments go back to the finalize queue. Foghorn also checks every 5 minutes for failed recordings that hold stored segments and repairs them the same way, so a recording whose upload did not start the repair is settled too. A `reclaimed` segment counts as stored: its media is in the saved chapter that owns it. A failed recording whose segments all show `reclaimed` and whose chapter is `reclaimed` therefore becomes `completed` with the next check; a failed recording with no segments stays `failed`. The tenant gets `recording.ready` once the first chapter is saved.
 
-If the report shows `status=failed error="no playable segments"` with `uploaded` segments in the segment summary, run the same repair by hand:
+If the report shows `status=failed error="no playable segments"` with `uploaded` or `reclaimed` segments in the segment summary, run the same repair by hand:
 
 ```bash
 frameworks cluster diagnose dvr <dvr_hash> --refinalize
@@ -42781,13 +43001,13 @@ The request is recorded in Commodore's operator audit log first. Foghorn waits u
 
 3. Map the state to action:
 
-   | State                                | What to do                                                                                                                                                                  |
-   | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-   | `open` / `closed`                    | Recording still in flight or queue hasn't picked up yet. Wait one finalization tick (30s). A chapter that was playable before keeps playing while it is finalized again.    |
-   | `finalizing`                         | Processing job dispatched. Check the recording origin's Helmsman logs for `chapter finalize` entries.                                                                       |
-   | `finalized` / `frozen` / `reclaimed` | Chapter is playable. Use its Commodore-minted `playback_id` as the player input; the parent DVR's snapshotted policy still applies.                                         |
-   | `failed_source_missing`              | No segment of the chapter is in storage or still on a node that can offer it, or a segment it needs was already reclaimed. Inspect `lastFailureReason`; see below to retry. |
-   | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts) or invalid ledger input. Inspect `lastFailureReason`; see below to retry.                                                  |
+   | State                                | What to do                                                                                                                                                                      |
+   | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `open` / `closed`                    | Recording still in flight or queue hasn't picked up yet. Wait one finalization tick (30s). A chapter that was playable before keeps playing while it is finalized again.        |
+   | `finalizing`                         | Processing job dispatched. Check the recording origin's Helmsman logs for `chapter finalize` entries.                                                                           |
+   | `finalized` / `frozen` / `reclaimed` | Chapter is playable. Use its Commodore-minted `playback_id` as the player input; the parent DVR's snapshotted policy still applies.                                             |
+   | `failed_source_missing`              | No segment of the chapter is in storage or still on a node that can offer it, or a segment it needs was already reclaimed. Inspect `lastFailureReason`; see below to retry.     |
+   | `failed_permanent`                   | Repeated retries exhausted (5 finalize attempts, spaced 5 to 60 minutes apart) or invalid ledger input. `lastFailureReason` names the last attempt's error; see below to retry. |
 
 Every chapter that fails logs `DVR chapter failed` at Warn on Foghorn, with the chapter, its `dvr_hash`, the reason and the last attempt's error, and increments `foghorn_dvr_chapters_failed_total{state}`; the `FoghornDVRChapterFailed` alert fires on any increase. A recording gap, such as an encoder reconnect, does not fail a chapter: it finalizes with `hasGaps`. A chapter of a stopped recording whose node has not yet uploaded some of its segments does not wait for them: it finalizes from what is in storage, with `hasGaps`, and plays at once. Its missing segments stay awaited, with no time limit, for as long as their node is a member of the cluster, even while it is offline. When one of them reaches storage, Foghorn finalizes the chapter again; viewers keep the previous version until the new one is published. A segment becomes a permanent gap only when its node reports the file missing, the node is taken out of the cluster (`frameworks cluster nodes remove` marks it `retired`, `frameworks cluster nodes evict` marks it `evicted`), or the recording's retention ends. Remove or evict a node that will not come back, so its recordings settle; until then their chapters keep their source segments and are not reclaimed.
 
@@ -42888,7 +43108,7 @@ During `frameworks cluster provision`, the CLI also provisions database users:
 
 - **Postgres/YugabyteDB**: Creates a per-database owner/migration role using `DATABASE_PASSWORD` plus a least-privilege runtime role (by default `<owner>_runtime`) using the independent `DATABASE_RUNTIME_PASSWORD`. Runtime password precedence is the per-database override, owner alias, named Postgres instance override, matching cluster default, then shared default; provisioning and service DSNs use the same resolver. Provisioning rejects equal owner/runtime credentials. The runtime role can connect and perform application DML in its service schema, but cannot create schema objects or own them. Add `runtime_role` to the database manifest entry only after provisioning and `frameworks cluster doctor --deep` succeed; omitting it keeps services on the owner role.
 - **ClickHouse**: Deploys `users.xml` with a `frameworks` user (password from `CLICKHOUSE_PASSWORD`) and a `readonly` user restricted to localhost connections (password from `CLICKHOUSE_READONLY_PASSWORD`). Remote analytics readers use the `frameworks_analytics` user described below.
-- **Operator analytics (optional)**: When `ANALYTICS_RO_PASSWORD` and `CLICKHOUSE_ANALYTICS_PASSWORD` are both set, provisioning additionally creates the read-only `frameworks_analytics_ro` Postgres role (quartermaster/commodore/purser grants, applied by `cluster seed`), the ClickHouse named collections that reach it, and a dedicated `frameworks_analytics` ClickHouse user. Use `frameworks_analytics` as the Metabase datasource credential for the tenant-activity cards (synced by `frameworks cluster metabase sync`) — the runtime `frameworks` user is deliberately denied the Postgres reach-through.
+- **Operator analytics (optional)**: When `ANALYTICS_RO_PASSWORD` and `CLICKHOUSE_ANALYTICS_PASSWORD` are both set, provisioning additionally creates the read-only `frameworks_analytics_ro` Postgres role (quartermaster/commodore/purser grants, applied by `cluster seed`), the ClickHouse named collections that reach it, and a dedicated `frameworks_analytics` ClickHouse user. `frameworks cluster metabase sync` (and provisioning Metabase once `METABASE_API_KEY` is set) points the Metabase `FrameWorks ClickHouse` database at the manifest's ClickHouse as `frameworks_analytics` — the runtime `frameworks` user is deliberately denied the Postgres reach-through.
 
 This ensures runtime services can connect with the same credentials the CLI provisioned.
 
@@ -46584,6 +46804,66 @@ server, and checks that both run the new binary.
   upgrade that would change them, including on a host that has not been converged to v0.3.18
   yet: run `release apply` first.
 
+## v0.3.19 public playback and account verification
+
+Check public streams owned by the platform, including any always-on demo declared
+under `commodore.mist_native_streams` in `bootstrap.yaml`. The system tenant follows
+the same verification rules as other tenants. Postpaid billing on a free tier
+does not establish payment. Public playback can stop as soon as the new services
+enforce verification, before the classification job finishes.
+
+With the upgraded services running, confirm each stream's owner and check the
+tenant's verification history.
+
+```bash
+frameworks cluster diagnose stream <playback-id>
+frameworks admin tenants verification <tenant-id>
+```
+
+If anonymous playback returns `STREAM_NOT_PUBLIC` with `tenant_unverified`,
+review the owner and any operator hold. An authorized operator can
+[verify the tenant](/operators/trial-accounts/#verify-a-tenant). This applies
+to the entire tenant, including restreaming and pull sources. After the
+authority refresh, test the public page signed out and confirm that video
+plays. Owner preview can work while public viewers are still refused.
+
+## v0.3.20 edge storage and host policy
+
+Use the v0.3.20 CLI (minimum `v0.3.20-rc4`) for the updated chrony role,
+shared DNS policy and edge release metadata. When several releases reuse a
+binary, the CLI publishes its original build version so that an unchanged
+Helmsman does not restart on each rollout. There are no new schema or data migrations in
+this release. Earlier release gates still apply when upgrading across versions.
+
+Keep local DVR storage intact during rollout. Helmsman checks stopped recordings
+on connection and every 30 minutes while connected. The segment scan can continue
+after the five-minute index restore budget. Large backlogs may take several
+passes. Use `frameworks cluster diagnose dvr <dvr-hash>` to check segment counts
+and chapter state before considering a repair. Missing files and mismatched
+playlist timing can prevent recovery.
+
+Managed hosts keep their configured DNS servers. Cloudflare and Google
+provide fallback DNS when a host has no servers. If a configured server
+times out, set a [DNS override](/operators/cli-reference/#managed-host-dns)
+that resolves all public and private names the host needs. Both
+cluster hosts and managed Linux edges with active systemd-resolved receive
+the policy during host convergence. A change can restart systemd-resolved.
+The role restores Privateer's split DNS route when active. Component updates
+alone leave edge host settings unchanged.
+
+## v0.3.21 Livepeer network analytics
+
+The expand phase adds an `inserted_at` skip index to
+`periscope.network_observations`. The postdeploy phase builds it for existing
+parts with a ClickHouse mutation over the 30 days of retained observations.
+Until that mutation finishes, rollup passes and network queries return the same
+results but read more rows. Check its progress in `system.mutations` for
+`periscope.network_observations`.
+
+The first rollup pass after Periscope Ingest starts rebuilds every network
+rollup from the retained observations. Later passes rebuild only the buckets
+that received rows since the previous pass.
+
 ## Rollback behavior
 
 When a service fails its readiness check after an upgrade, `cluster upgrade` and `release apply`
@@ -48564,6 +48844,7 @@ Planned items in this area are detailed on the [Roadmap](/roadmap#media-library)
 | ↳ Original upload retention | Available | API, Agents (MCP), Dashboard, Docs | Keep a byte-identical original alongside processed video by default, with account and upload opt-outs, attachment download, and original-only deletion. *Originals count toward normal storage usage and the plan cap. URL imports and failed uploads retain no original.* |
 | **Clips** | Available | API, Agents (MCP), Dashboard, Docs | Time-range clips from live streams, DVR windows, and finalized chapters — stored as their own playable assets via createClip, or cut on the fly as a single MP4/MKV/WebM/TS download by adding time-range parameters to a playback URL. |
 | ↳ Frame-accurate clip trimming | [Planned](/roadmap#frame-accurate-clip-trimming) | — | An optional clip flag that re-encodes the clip's first and last GOP so it starts and ends on the requested frame. |
+| **Recording and clip downloads** | Available | API, Agents (MCP), CLI, Dashboard, Docs | Owner downloads of saved recording chapters, clips, and processed VODs as the stored file, through a 15-minute signed attachment link with a readable filename, independent of playback access rules and not metered as viewing. |
 | **Media retention** | Available | API, Agents (MCP), Dashboard, Docs | Tenant-controlled storage policy for 24/7 DVR archives, clips, and VOD assets, with per-asset overrides and entitlement bounds. |
 | **Thumbnails and sprite previews** | Expanding | API, Agents (MCP), Dashboard, Docs | Auto-generated poster frames and sprite-tile preview strips for live streams, clips, VOD, and DVR playback. *Generation status and regenerating a thumbnail are not available yet.* |
 
@@ -48722,6 +49003,7 @@ This broader inventory includes the [product capability matrix](/platform/featur
 | ↳ Original upload retention | Available | API, Agents (MCP), Dashboard, Docs | Keep a byte-identical original alongside processed video by default, with account and upload opt-outs, attachment download, and original-only deletion. *Originals count toward normal storage usage and the plan cap. URL imports and failed uploads retain no original.* |
 | **Clips** | Available | API, Agents (MCP), Dashboard, Docs | Time-range clips from live streams, DVR windows, and finalized chapters — stored as their own playable assets via createClip, or cut on the fly as a single MP4/MKV/WebM/TS download by adding time-range parameters to a playback URL. |
 | ↳ Frame-accurate clip trimming | [Planned](/roadmap#frame-accurate-clip-trimming) | — | An optional clip flag that re-encodes the clip's first and last GOP so it starts and ends on the requested frame. |
+| **Recording and clip downloads** | Available | API, Agents (MCP), CLI, Dashboard, Docs | Owner downloads of saved recording chapters, clips, and processed VODs as the stored file, through a 15-minute signed attachment link with a readable filename, independent of playback access rules and not metered as viewing. |
 | **Media retention** | Available | API, Agents (MCP), Dashboard, Docs | Tenant-controlled storage policy for 24/7 DVR archives, clips, and VOD assets, with per-asset overrides and entitlement bounds. |
 | **Thumbnails and sprite previews** | Expanding | API, Agents (MCP), Dashboard, Docs | Auto-generated poster frames and sprite-tile preview strips for live streams, clips, VOD, and DVR playback. *Generation status and regenerating a thumbnail are not available yet.* |
 
