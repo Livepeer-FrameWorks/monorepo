@@ -1971,7 +1971,7 @@ func startFoghornCatalogEngine(t *testing.T, name, image, containerPort, user, d
 
 // A node resolving a peer relay must never be handed a URL to itself: the
 // fresh-origin lookup skips the requesting node and falls to the next fresh
-// origin, or to no row when the requester is the only one.
+// origins, or to no row when the requester is the only one.
 func TestFreshRelayOriginNodeExcludesRequester_RealPG(t *testing.T) {
 	db := startFoghornCatalogPostgres(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -1992,14 +1992,22 @@ VALUES ($1, 'requester', 'origin', true, 'https://requester.example/view', NOW()
 		t.Fatal(err)
 	}
 	q := New(db)
-	row, err := q.GetFreshRelayOriginNode(ctx, GetFreshRelayOriginNodeParams{ArtifactHash: twoOrigins, RequestingNodeID: "requester"})
+	rows, err := q.ListFreshRelayOriginNodes(ctx, ListFreshRelayOriginNodesParams{ArtifactHash: twoOrigins, RequestingNodeID: "requester"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.NodeID != "other-origin" {
-		t.Fatalf("fresh origin for the requester = %q, want the other origin", row.NodeID)
+	if len(rows) != 1 || rows[0].NodeID != "other-origin" {
+		t.Fatalf("fresh origins for the requester = %+v, want only the other origin", rows)
 	}
-	if _, err := q.GetFreshRelayOriginNode(ctx, GetFreshRelayOriginNodeParams{ArtifactHash: soleOrigin, RequestingNodeID: "requester"}); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("requester as the only origin: err = %v, want sql.ErrNoRows", err)
+	rows, err = q.ListFreshRelayOriginNodes(ctx, ListFreshRelayOriginNodesParams{ArtifactHash: twoOrigins})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].NodeID != "requester" || rows[1].NodeID != "other-origin" {
+		t.Fatalf("fresh origins without a requester = %+v, want both, most recently seen first", rows)
+	}
+	rows, err = q.ListFreshRelayOriginNodes(ctx, ListFreshRelayOriginNodesParams{ArtifactHash: soleOrigin, RequestingNodeID: "requester"})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("requester as the only origin: origins = %+v, err = %v, want none", rows, err)
 	}
 }
