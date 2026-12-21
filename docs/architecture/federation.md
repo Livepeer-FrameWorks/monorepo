@@ -274,7 +274,8 @@ Viewer requests clip/VOD on Cluster A, artifact lives on Cluster B:
    signed into that URL
 5. Else if storage_location is local/freezing and a local origin node has
    the canonical full file on disk (foghorn.artifact_nodes row with
-   role='origin', is_complete=true, not orphaned, last_seen < 90s):
+   role='origin', is_complete=true, not orphaned, last_seen < 90s) and its
+   registered cluster may serve the artifact's tenant:
    Foghorn B mints a short-lived opaque
    capability grant (5min TTL, stored in B's Redis, bound to {origin node
    id, artifact_hash, allowed media + .dtsh paths}) and returns
@@ -310,6 +311,19 @@ hot-but-unsynced artifacts serve viewers immediately across the federation.
 The origin's answer also names the cluster its node is registered in. The
 requesting Foghorn uses it to decide which addresses its edge may use. See
 [Addresses between media nodes](#addresses-between-media-nodes).
+
+**Who can be a source**: the reading node stores the bytes and serves them as
+the tenant's, so a node's own word never makes it a source. Only Foghorn's
+finalizers record an origin copy. A node's inventory report always records an
+incomplete cache copy, whatever role it claims, and from a node outside the
+platform-shared clusters it places only artifacts of tenants with access to
+that node's cluster. Same-cell and cross-cell resolution both skip an origin
+whose registered cluster may not serve the tenant (`control.FreshRelayOrigin`).
+
+**What a peer can cost**: a `.dtsh` read stops at a size bound, and a clip cut
+read from another node's Mist stops at the bytes its length can hold. On the
+serving side one caller address may have 32 grant questions open at once; more
+get `503` with `Retry-After`, so unknown grants cannot fill the control stream.
 
 **Recursion invariant**: the peer-relay fallback only ever points at a
 _local_ origin node. A cluster never returns another peer's relay URL, so
