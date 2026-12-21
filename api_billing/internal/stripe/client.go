@@ -80,11 +80,13 @@ func (c *Client) CreateOrGetCustomer(ctx context.Context, info CustomerInfo) (*s
 
 	// Create new customer
 	createParams := &stripe.CustomerParams{
-		Email: stripe.String(info.Email),
-		Name:  stripe.String(info.Name),
+		Name: stripe.String(info.Name),
 		Metadata: map[string]string{
 			"tenant_id": info.TenantID,
 		},
+	}
+	if info.Email != "" {
+		createParams.Email = stripe.String(info.Email)
 	}
 	maps.Copy(createParams.Metadata, info.Metadata)
 	idempotencyKey := info.IdempotencyKey

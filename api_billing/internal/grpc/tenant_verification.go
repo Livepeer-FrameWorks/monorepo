@@ -85,16 +85,18 @@ func (s *PurserServer) StartCardVerification(ctx context.Context, req *purserpb.
 	if err != nil {
 		return nil, status.Error(codes.FailedPrecondition, err.Error())
 	}
+	// Commodore answers NotFound for an account whose users have no email: a
+	// wallet account. Its Stripe customer is named after the tenant instead.
 	owner, err := s.commodoreClient.GetTenantPrimaryUser(ctx, tenantID)
-	if err != nil {
-		if status.Code(err) == codes.NotFound {
-			return nil, status.Error(codes.FailedPrecondition, "no account owner email on file")
-		}
+	if err != nil && status.Code(err) != codes.NotFound {
 		return nil, status.Error(codes.Unavailable, "account owner lookup unavailable")
 	}
 	name := owner.GetName()
 	if name == "" {
 		name = owner.GetEmail()
+	}
+	if name == "" {
+		name = "Tenant " + tenantID[:8]
 	}
 	customer, err := client.CreateOrGetCustomer(ctx, stripe.CustomerInfo{
 		TenantID: tenantID, Email: owner.GetEmail(), Name: name, IdempotencyKey: "stripe-customer:" + tenantID,

@@ -4,10 +4,15 @@ import (
 	"context"
 	"testing"
 
+	"frameworks/api_billing/internal/appconfig/appconfigtest"
+	"frameworks/api_billing/internal/stripe"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
+	stripelib "github.com/stripe/stripe-go/v85"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -89,5 +94,49 @@ func TestAdminListTenantCardFingerprints(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type walletOwnerCommodore struct{ *recordingCommodoreCache }
+
+func (walletOwnerCommodore) GetTenantPrimaryUser(context.Context, string) (*commodorepb.GetTenantPrimaryUserResponse, error) {
+	return nil, status.Error(codes.NotFound, "no users found for tenant")
+}
+
+type cardVerificationStripe struct {
+	clusterPriceStripeClient
+	customer stripe.CustomerInfo
+}
+
+func (c *cardVerificationStripe) CreateOrGetCustomer(_ context.Context, info stripe.CustomerInfo) (*stripelib.Customer, error) {
+	c.customer = info
+	return &stripelib.Customer{ID: "cus_wallet"}, nil
+}
+
+func (*cardVerificationStripe) CreateVerificationCheckoutSession(context.Context, stripe.VerificationCheckoutParams) (*stripelib.CheckoutSession, error) {
+	return &stripelib.CheckoutSession{ID: "cs_wallet", URL: "https://checkout.example/cs_wallet"}, nil
+}
+
+// A wallet account has no user with an email. It verifies by card like any
+// other account: Stripe gets a customer named after the tenant, without one.
+func TestStartCardVerificationForWalletOwnerWithoutEmail(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	appconfigtest.Set(t, "WEBAPP_PUBLIC_URL", "https://app.example.test")
+	const tenantID = "7b6f2d2e-3c1a-4f55-9f0e-8a1d2b3c4d5e"
+	client := &cardVerificationStripe{}
+	server := &PurserServer{db: db, logger: logging.NewLogger(), stripeClient: client, commodoreClient: walletOwnerCommodore{}}
+	mock.ExpectQuery(`GetTenantVerification`).WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}))
+	mock.ExpectQuery(`GetTenantVerificationEvidence`).WillReturnRows(sqlmock.NewRows([]string{"method"}).AddRow(""))
+
+	response, err := server.StartCardVerification(context.Background(), &purserpb.StartCardVerificationRequest{TenantId: tenantID})
+	if err != nil {
+		t.Fatalf("StartCardVerification = %v, want a checkout for a wallet owner without email", err)
+	}
+	if response.GetCheckoutUrl() == "" || client.customer.TenantID != tenantID || client.customer.Email != "" || client.customer.Name == "" {
+		t.Fatalf("checkout %q for customer %+v", response.GetCheckoutUrl(), client.customer)
 	}
 }
