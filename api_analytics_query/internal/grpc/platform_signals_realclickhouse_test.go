@@ -15,9 +15,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-// Every section reads the current schema: usage comes from the hourly
-// rollups inside the window and error classes from the api_requests
-// aggregates, a publisher address counts once it served two tenants, and
+// Every section reads the current schema: media usage comes from the hourly
+// rollups inside the window and API usage from the api_requests aggregates, a publisher address counts once it served two tenants, and
 // sign-in failures, Bridge's rejected API calls and Foghorn's refused
 // publishes count each event or aggregate ID once.
 func TestGetPlatformSignals_RealClickHouse(t *testing.T) {
@@ -47,16 +46,14 @@ func TestGetPlatformSignals_RealClickHouse(t *testing.T) {
 			VALUES (?, ?, 'media-a', 60, 10, 2048, now64(3))`, at, tenantA)
 		exec("processing", `INSERT INTO periscope.processing_hourly_store (hour, tenant_id, cluster_id, process_type, output_codec, track_type, media_seconds, segment_count, refresh_version_ms)
 			VALUES (?, ?, 'media-a', 'Livepeer', 'h264', 'video', 30, 3, now64(3)), (?, ?, 'media-a', 'AV', 'opus', 'audio', 10, 1, now64(3))`, at, tenantA, at, tenantA)
-		exec("api usage", `INSERT INTO periscope.api_usage_hourly_store (hour, tenant_id, auth_type, operation_type, operation_name, requests, errors, duration_ms, complexity, refresh_version_ms)
-			VALUES (?, ?, 'api_token', 'query', 'Streams', 100, 40, 9000, 500, now64(3))`, at, tenantB)
-		exec("api requests", `INSERT INTO periscope.api_requests (timestamp, tenant_id, source_event_id, operation_type, request_count, error_count,
+		exec("api requests", `INSERT INTO periscope.api_requests (timestamp, tenant_id, source_event_id, operation_type, request_count, error_count, total_duration_ms, total_complexity,
 				not_found_count, forbidden_count, invalid_argument_count, unauthenticated_count, ingest_id)
-			VALUES (?, ?, ?, 'query', 100, 40, 30, 6, 3, 1, generateUUIDv4())`, at, tenantB, "api-batch-"+at.Format(time.RFC3339)+":0")
+			VALUES (?, ?, ?, 'query', 100, 40, 9000, 500, 30, 6, 3, 1, generateUUIDv4())`, at, tenantB, "api-batch-"+at.Format(time.RFC3339)+":0")
 	}
 	// A mirrored copy of an aggregate shares its source_event_id.
-	exec("api requests copy", `INSERT INTO periscope.api_requests (timestamp, tenant_id, source_event_id, operation_type, request_count, error_count,
+	exec("api requests copy", `INSERT INTO periscope.api_requests (timestamp, tenant_id, source_event_id, operation_type, request_count, error_count, total_duration_ms, total_complexity,
 			not_found_count, forbidden_count, invalid_argument_count, unauthenticated_count, ingest_id)
-		VALUES (?, ?, ?, 'query', 100, 40, 30, 6, 3, 1, generateUUIDv4())`, inWindow, tenantB, "api-batch-"+inWindow.Format(time.RFC3339)+":0")
+		VALUES (?, ?, ?, 'query', 100, 40, 9000, 500, 30, 6, 3, 1, generateUUIDv4())`, inWindow, tenantB, "api-batch-"+inWindow.Format(time.RFC3339)+":0")
 	for _, at := range []time.Time{inWindow, inWindow.Add(time.Minute), before} {
 		exec("dvr failure", `INSERT INTO periscope.artifact_events (timestamp, tenant_id, stream_id, internal_name, request_id, stage, content_type, event_id)
 			VALUES (?, ?, ?, 'live-a', 'dvr-hash-1', 'failed', 'dvr', generateUUIDv4())`, at, tenantA, streamA)

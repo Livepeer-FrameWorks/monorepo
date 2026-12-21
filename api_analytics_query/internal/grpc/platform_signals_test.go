@@ -69,10 +69,9 @@ func TestGetPlatformSignalsMergesTenantReadsAndSplitsLists(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"t", "b"}).AddRow(tenantA, uint64(1<<30)))
 	mock.ExpectQuery("FROM periscope.processing_hourly").WithArgs(since, until).
 		WillReturnRows(sqlmock.NewRows([]string{"t", "l", "o"}).AddRow(tenantB, 90.5, 12.0))
-	mock.ExpectQuery("FROM periscope.api_usage_hourly").WithArgs(since, until).
-		WillReturnRows(sqlmock.NewRows([]string{"t", "r", "e", "d", "c"}).AddRow(tenantA, uint64(100), uint64(60), uint64(5000), uint64(900)))
 	mock.ExpectQuery("FROM periscope.api_requests").WithArgs(since, until).
-		WillReturnRows(sqlmock.NewRows([]string{"t", "nf", "fb", "ia", "ua"}).AddRow(tenantA, uint64(45), uint64(8), uint64(3), uint64(1)))
+		WillReturnRows(sqlmock.NewRows([]string{"t", "r", "e", "d", "c", "nf", "fb", "ia", "ua"}).
+			AddRow(tenantA, uint64(100), uint64(60), uint64(5000), uint64(900), uint64(45), uint64(8), uint64(3), uint64(1)))
 	mock.ExpectQuery("FROM periscope.artifact_events").WithArgs(since, until).
 		WillReturnRows(sqlmock.NewRows([]string{"t", "f"}).AddRow(tenantB, uint64(2)))
 	mock.ExpectQuery("FROM periscope.stream_sessions_anomalous").WithArgs(since.UnixMilli(), until.UnixMilli()).

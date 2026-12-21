@@ -169,42 +169,31 @@ func (s *PeriscopeServer) platformTenantSignals(ctx context.Context, resp *pb.Ge
 			t.LivepeerSeconds, t.LocalTranscodeSeconds = sanitizeFloat64(livepeer), sanitizeFloat64(local)
 			return nil
 		}, false},
+		// Read from the api_requests aggregates, not the hourly rollup: the
+		// rollup keeps no error class and lags by its ledger rebuild and
+		// refresh intervals, which would show an account minutes old without
+		// a single call. A mirrored copy of an aggregate shares its
+		// source_event_id and counts once.
 		{"API usage", `
-			SELECT toString(tenant_id), toUInt64(sum(requests)), toUInt64(sum(errors)),
-				toUInt64(sum(duration_ms)), toUInt64(sum(complexity))
-			FROM periscope.api_usage_hourly
-			WHERE hour >= toStartOfHour(?) AND hour < ?
-			GROUP BY tenant_id`, func(rows *periscopequerydb.Rows) error {
-			var id string
-			var requests, errs, duration, complexity uint64
-			if err := rows.Scan(&id, &requests, &errs, &duration, &complexity); err != nil {
-				return err
-			}
-			t := get(id)
-			t.ApiRequests, t.ApiErrors, t.ApiDurationMs, t.ApiComplexity = requests, errs, duration, complexity
-			return nil
-		}, false},
-		// The rollups keep no error class, so the classes are read from the
-		// api_requests aggregates over the same whole hours; a mirrored copy
-		// of an aggregate shares its source_event_id and counts once.
-		{"API error classes", `
-			SELECT toString(tenant_id), toUInt64(sum(nf)), toUInt64(sum(fb)), toUInt64(sum(ia)), toUInt64(sum(ua))
+			SELECT toString(tenant_id), toUInt64(sum(rq)), toUInt64(sum(er)), toUInt64(sum(ms)), toUInt64(sum(cx)),
+				toUInt64(sum(nf)), toUInt64(sum(fb)), toUInt64(sum(ia)), toUInt64(sum(ua))
 			FROM (
 				SELECT tenant_id, source_event_id,
+					any(request_count) AS rq, any(error_count) AS er, any(total_duration_ms) AS ms, any(total_complexity) AS cx,
 					any(not_found_count) AS nf, any(forbidden_count) AS fb,
 					any(invalid_argument_count) AS ia, any(unauthenticated_count) AS ua
 				FROM periscope.api_requests
 				WHERE timestamp >= toStartOfHour(?) AND timestamp < ?
 				GROUP BY tenant_id, source_event_id
 			)
-			GROUP BY tenant_id
-			HAVING sum(nf) + sum(fb) + sum(ia) + sum(ua) > 0`, func(rows *periscopequerydb.Rows) error {
+			GROUP BY tenant_id`, func(rows *periscopequerydb.Rows) error {
 			var id string
-			var notFound, forbidden, invalid, unauthenticated uint64
-			if err := rows.Scan(&id, &notFound, &forbidden, &invalid, &unauthenticated); err != nil {
+			var requests, errs, duration, complexity, notFound, forbidden, invalid, unauthenticated uint64
+			if err := rows.Scan(&id, &requests, &errs, &duration, &complexity, &notFound, &forbidden, &invalid, &unauthenticated); err != nil {
 				return err
 			}
 			t := get(id)
+			t.ApiRequests, t.ApiErrors, t.ApiDurationMs, t.ApiComplexity = requests, errs, duration, complexity
 			t.ApiNotFound, t.ApiForbidden, t.ApiInvalidArgument, t.ApiUnauthenticated = notFound, forbidden, invalid, unauthenticated
 			return nil
 		}, false},

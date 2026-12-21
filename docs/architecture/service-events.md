@@ -93,7 +93,9 @@ Event types are string constants emitted by services. The list below reflects cu
   `extensions.code` is `NOT_FOUND`, `FORBIDDEN`, `VALIDATION_ERROR` or `UNAUTHORIZED` (an MCP tool call by its gRPC
   status; a request with no GraphQL response by its HTTP 404, 403, 400 or 401). One request probing many IDs adds one
   per probe, so a class can exceed `request_count`. Periscope writes them to the same-named `api_requests` columns;
-  `frameworks admin signals` reads them per tenant to flag ID enumeration.
+  `frameworks admin signals` reads them per tenant to flag ID enumeration, with the request totals from the same
+  rows, so an account shows its calls after one flush instead of after the hourly rollup. A query or mutation sent
+  over `/graphql/ws` counts like an HTTP request, and a subscription counts once, when it ends.
 
 - `api_auth_failure_batch`: per flush window, the public API calls Bridge rejected, counted per coarse client
   network, route and reason. It is platform-scoped: no envelope `tenant_id`, since a rejected caller has no
