@@ -1,0 +1,173 @@
+package restream
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// maxClientResponseHeaderBytes bounds the response headers of a
+// tenant-controlled server.
+const maxClientResponseHeaderBytes = 64 << 10
+
+// ClientOptions configures DestinationPolicy.HTTPClient. A zero timeout is no
+// limit of its own.
+type ClientOptions struct {
+	// Timeout bounds a whole request, including reading the response body.
+	Timeout time.Duration
+	// DialTimeout, TLSHandshakeTimeout and ResponseHeaderTimeout bound the
+	// phases of a request whose body may take long to transfer.
+	DialTimeout           time.Duration
+	TLSHandshakeTimeout   time.Duration
+	ResponseHeaderTimeout time.Duration
+	// MaxRedirects is how many redirects are followed. 0 returns a redirect as
+	// the response.
+	MaxRedirects int
+	// HTTP2 offers HTTP/2.
+	HTTP2 bool
+	// KeepAlive reuses connections. Without it every request resolves and
+	// dials afresh, so the policy sees the current DNS answer.
+	KeepAlive bool
+	// RootCAs replaces the system roots; nil uses the system roots.
+	RootCAs *x509.CertPool
+	// OnlyAddress, when set, refuses every connection to another ip:port in
+	// addition to the policy. Tests pin their client to one local receiver
+	// with it; production leaves it empty.
+	OnlyAddress string
+}
+
+// HTTPClient returns the client for requests to a URL a tenant controls. The
+// policy is applied to the address of every connection after DNS resolution,
+// redirects included. It never uses the proxy settings of the environment: a
+// proxy would connect in its place, to an address the policy never sees. The
+// request keeps the host name for TLS.
+func (p DestinationPolicy) HTTPClient(opts ClientOptions) *http.Client {
+	dialer := &net.Dialer{Timeout: opts.DialTimeout, KeepAlive: 30 * time.Second, Control: p.dialControlFor(opts.OnlyAddress)}
+	return &http.Client{
+		Transport: &http.Transport{
+			Proxy:                  nil,
+			DialContext:            dialer.DialContext,
+			DisableKeepAlives:      !opts.KeepAlive,
+			MaxIdleConns:           100,
+			IdleConnTimeout:        90 * time.Second,
+			ForceAttemptHTTP2:      opts.HTTP2,
+			TLSHandshakeTimeout:    opts.TLSHandshakeTimeout,
+			ResponseHeaderTimeout:  opts.ResponseHeaderTimeout,
+			MaxResponseHeaderBytes: maxClientResponseHeaderBytes,
+			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: opts.RootCAs},
+		},
+		Timeout:       opts.Timeout,
+		CheckRedirect: p.checkRedirect(opts.MaxRedirects),
+	}
+}
+
+func (p DestinationPolicy) dialControlFor(onlyAddress string) func(network, address string, c syscall.RawConn) error {
+	control := p.DialControl()
+	if onlyAddress == "" {
+		return control
+	}
+	return func(network, address string, c syscall.RawConn) error {
+		if address != onlyAddress {
+			return &DialBlockedError{Reason: fmt.Errorf("%s is not the pinned address", address)}
+		}
+		return control(network, address, c)
+	}
+}
+
+// checkRedirect limits and checks each redirect before it is dialed. The
+// Referer is dropped because it would carry the query of the previous URL,
+// which can be a credential such as a presigned link. Headers set for the
+// original server, other than those that describe the request itself, do not
+// follow a redirect to another host or from https to http.
+func (p DestinationPolicy) checkRedirect(limit int) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if limit <= 0 {
+			return http.ErrUseLastResponse
+		}
+		if len(via) > limit {
+			return errors.New("too many redirects")
+		}
+		if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+			return fmt.Errorf("redirect to %q scheme refused", req.URL.Scheme)
+		}
+		if err := p.ValidateHost(req.URL.Hostname()); err != nil {
+			return &DialBlockedError{Reason: err}
+		}
+		req.Header.Del("Referer")
+		first := via[0].URL
+		if req.URL.Host == first.Host && (req.URL.Scheme == "https" || first.Scheme == "http") {
+			return nil
+		}
+		for name := range req.Header {
+			switch name {
+			case "Accept", "Accept-Encoding", "Content-Type", "Range", "User-Agent":
+			default:
+				req.Header.Del(name)
+			}
+		}
+		return nil
+	}
+}
+
+// Request error classes, as RequestErrorClass returns them.
+const (
+	RequestErrorBlocked    = "blocked_destination"
+	RequestErrorDNS        = "dns"
+	RequestErrorTLS        = "tls"
+	RequestErrorTimeout    = "timeout"
+	RequestErrorConnection = "connection"
+)
+
+// RequestErrorClass maps the error of a request made by HTTPClient to a class
+// that is safe to show the tenant. The error's own text is not: it names the
+// address that was dialed and the platform's DNS resolver.
+func RequestErrorClass(err error) string {
+	var dnsErr *net.DNSError
+	var certErr *tls.CertificateVerificationError
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostnameErr x509.HostnameError
+	var recordErr tls.RecordHeaderError
+	var netErr net.Error
+	switch {
+	case errors.Is(err, ErrDialBlocked):
+		return RequestErrorBlocked
+	case errors.As(err, &dnsErr):
+		return RequestErrorDNS
+	case errors.As(err, &certErr), errors.As(err, &unknownAuthority), errors.As(err, &hostnameErr), errors.As(err, &recordErr),
+		errors.Is(err, http.ErrSchemeMismatch):
+		return RequestErrorTLS
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+		return RequestErrorTimeout
+	case strings.Contains(err.Error(), "tls:"):
+		return RequestErrorTLS
+	default:
+		return RequestErrorConnection
+	}
+}
+
+// RequestErrorText describes the error of a request made by HTTPClient for the
+// tenant that owns the URL. Like the class it names no address or resolver.
+func RequestErrorText(err error) string {
+	switch RequestErrorClass(err) {
+	case RequestErrorBlocked:
+		if blocked := (*DialBlockedError)(nil); errors.As(err, &blocked) {
+			return "refused by the destination policy: " + blocked.Reason.Error()
+		}
+		return "refused by the destination policy"
+	case RequestErrorDNS:
+		return "the host name could not be resolved"
+	case RequestErrorTLS:
+		return "the TLS handshake failed"
+	case RequestErrorTimeout:
+		return "no response in time"
+	default:
+		return "the connection failed"
+	}
+}

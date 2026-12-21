@@ -17,8 +17,6 @@
 package relay
 
 import (
-	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"path"
@@ -211,36 +209,31 @@ const (
 	tenantSourceTLSDialTimeout = 10 * time.Second
 )
 
+// tenantSourceReadStall ends the read of a source that sends no byte for this
+// long. A source is slower than the platform's own storage, so it gets more
+// time than relayUpstreamBounds.
+var tenantSourceReadStall = 30 * time.Second
+
 // tenantSourcePolicy is the destination policy for VOD import sources, which
 // this node fetches itself.
 func tenantSourcePolicy() restream.DestinationPolicy {
 	return restream.TenantFetchDestinationPolicy()
 }
 
-// newTenantSourceClient returns the client for VOD import sources. The
-// destination policy runs in the dialer's Control hook on every address
-// actually connected to, so a redirect or a name that now resolves to a
-// private, loopback, or metadata address is refused. It uses no proxy and
-// follows at most tenantSourceMaxRedirects http(s) redirects.
+// newTenantSourceClient returns the client for VOD import sources. The policy
+// is applied to every address connected to, so a redirect or a name that now
+// resolves to a private, loopback, or metadata address is refused. It uses no
+// proxy and follows at most tenantSourceMaxRedirects http(s) redirects.
 func newTenantSourceClient(policy restream.DestinationPolicy) *http.Client {
-	dialer := &net.Dialer{Timeout: tenantSourceDialTimeout, Control: policy.DialControl()}
-	return &http.Client{
-		Transport: &http.Transport{
-			Proxy:                 nil,
-			DialContext:           dialer.DialContext,
-			TLSHandshakeTimeout:   tenantSourceTLSDialTimeout,
-			ResponseHeaderTimeout: tenantSourceHeaderTimeout,
-		},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= tenantSourceMaxRedirects {
-				return errors.New("import source: too many redirects")
-			}
-			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
-				return fmt.Errorf("import source: redirect to %q scheme refused", req.URL.Scheme)
-			}
-			return nil
-		},
-	}
+	client := policy.HTTPClient(restream.ClientOptions{
+		DialTimeout:           tenantSourceDialTimeout,
+		TLSHandshakeTimeout:   tenantSourceTLSDialTimeout,
+		ResponseHeaderTimeout: tenantSourceHeaderTimeout,
+		MaxRedirects:          tenantSourceMaxRedirects,
+		KeepAlive:             true,
+	})
+	client.Transport = &stallBoundTransport{base: client.Transport, readStall: tenantSourceReadStall, singleTry: true}
+	return client
 }
 
 // upstreamClient returns the client for res.UpstreamURL(). It follows that

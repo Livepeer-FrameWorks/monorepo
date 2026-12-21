@@ -367,7 +367,7 @@ fetch in the middle of a long ranged response; Mist never receives the store's a
 refusal that survives the re-resolve is answered 502. S3 and peer-relay fetches use a bounded client
 (`api_sidecar/internal/relay/upstream.go`): 10 s dial and TLS handshake, 30 s to response headers (a peer
 answers only once its own cold fetch has a first byte), and a body read that waits 2.5 s for a byte, half
-of Mist's 5 s source read budget, ends the fetch. A cold block that lands on disk is copied by one block
+of Mist's 5 s source read budget, ends the fetch. An import source gets 30 s for that wait. A cold block that lands on disk is copied by one block
 fill per (asset, block) (`api_sidecar/internal/relay/blockfetch.go`) that belongs to no reader: every reader
 of the block, the one that started it, concurrent ones and retries alike, reads the block's tmp file as the
 fill extends it, so the first byte reaches Mist as it arrives from the upstream, and Mist abandoning a read

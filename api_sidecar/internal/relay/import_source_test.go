@@ -2,6 +2,7 @@ package relay
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -251,5 +252,81 @@ func TestTenantSourceClientRefusesNonHTTPRedirect(t *testing.T) {
 	if err == nil {
 		_ = resp.Body.Close()
 		t.Fatal("a redirect to a file: URL must be refused")
+	}
+}
+
+// A source that sends headers and then nothing may not hold the read, and the
+// goroutine and connection behind it, for as long as it likes.
+func TestTenantSourceClientEndsSilentBody(t *testing.T) {
+	previous := tenantSourceReadStall
+	tenantSourceReadStall = 200 * time.Millisecond
+	t.Cleanup(func() { tenantSourceReadStall = previous })
+	release := make(chan struct{})
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1000")
+		_, _ = w.Write([]byte("x"))
+		_ = http.NewResponseController(w).Flush()
+		<-release
+	}))
+	defer up.Close()
+	defer close(release)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, up.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := newTenantSourceClient(loopbackPolicy()).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, readErr := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if !errors.Is(readErr, errUpstreamStalled) {
+		t.Fatalf("read error = %v, want errUpstreamStalled", readErr)
+	}
+}
+
+// A source answers a range request only after its headers are ready; waiting
+// for them is bounded by the header timeout alone and is not retried.
+func TestTenantSourceClientSendsOneRangeRequest(t *testing.T) {
+	previous := tenantSourceReadStall
+	tenantSourceReadStall = 200 * time.Millisecond
+	t.Cleanup(func() { tenantSourceReadStall = previous })
+	up, hits := slowMissingSource(t, 500*time.Millisecond)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, up.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-9")
+	resp, err := newTenantSourceClient(loopbackPolicy()).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound || hits.Load() != 1 {
+		t.Fatalf("status %d after %d requests, want 404 after 1", resp.StatusCode, hits.Load())
+	}
+}
+
+// The import URL can be a presigned link; the host it redirects to does not
+// get to see it.
+func TestTenantSourceRedirectHidesSourceURL(t *testing.T) {
+	var referer atomic.Value
+	target := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { referer.Store(r.Referer()) }))
+	defer target.Close()
+	up := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
+	defer up.Close()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, up.URL+"/v.mp4?signature=secret", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := newTenantSourceClient(loopbackPolicy()).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if got := referer.Load(); got != "" {
+		t.Fatalf("the redirect target received Referer %q", got)
 	}
 }

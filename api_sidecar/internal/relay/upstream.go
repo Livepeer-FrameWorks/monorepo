@@ -96,6 +96,9 @@ func newRelayUpstreamClient(b upstreamBounds) *http.Client {
 type stallBoundTransport struct {
 	base      http.RoundTripper
 	readStall time.Duration
+	// singleTry leaves waiting for the headers of a range request to the base
+	// transport's own bound.
+	singleTry bool
 }
 
 func (t *stallBoundTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -103,7 +106,7 @@ func (t *stallBoundTransport) RoundTrip(req *http.Request) (*http.Response, erro
 	// waiting for the body. Give a headerless GET one fresh connection
 	// before that budget runs out. Keep the normal bound on the last try
 	// so a slow store can still populate the shared fill after a reader leaves.
-	if req.Method == http.MethodGet && req.Body == nil && req.Header.Get("Range") != "" && t.readStall > 0 {
+	if !t.singleTry && req.Method == http.MethodGet && req.Body == nil && req.Header.Get("Range") != "" && t.readStall > 0 {
 		resp, err := t.roundTrip(req, t.readStall/2)
 		if !errors.Is(err, errRangeHeadersStalled) || req.Context().Err() != nil {
 			return resp, err
