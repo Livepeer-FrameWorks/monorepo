@@ -34,7 +34,7 @@ A list refuses new email and wallet accounts from its networks. Existing
 accounts keep signing in, and API access, publishing and playback are
 unaffected. Every list expires after at most 7 days unless it is set again.`,
 	}
-	cmd.AddCommand(newSignupListSetCmd(), newSignupListListCmd(), newSignupListRemoveCmd())
+	cmd.AddCommand(newSignupListSetCmd(), newSignupListListCmd(), newSignupListRemoveCmd(), newSignupListPreviewCmd())
 	return cmd
 }
 
@@ -46,18 +46,11 @@ func newSignupListSetCmd() *cobra.Command {
 		Long:  "Replace a list with the networks in a file: one address or CIDR network per line, # starts a comment.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if file == "" {
-				return fmt.Errorf("--file is required; use - for standard input")
+			in, closeFile, err := openInputFile(cmd, file)
+			if err != nil {
+				return err
 			}
-			in := cmd.InOrStdin()
-			if file != "-" {
-				opened, err := os.Open(file)
-				if err != nil {
-					return err
-				}
-				defer opened.Close()
-				in = opened
-			}
+			defer closeFile()
 			request, err := signupListRequest(args[0], in, reason, expires, time.Now())
 			if err != nil {
 				return err
@@ -83,18 +76,57 @@ func signupListRequest(name string, in io.Reader, reason, expires string, now ti
 	if strings.TrimSpace(reason) == "" {
 		return nil, fmt.Errorf("--reason is required")
 	}
+	expiresAt, err := requiredExpiry(expires, "7d", now)
+	if err != nil {
+		return nil, err
+	}
+	networks, err := readNetworks(in)
+	if err != nil {
+		return nil, err
+	}
+	return &commodorepb.AdminSetSignupNetworkListRequest{Name: name, Reason: reason, ExpiresAt: expiresAt, Networks: networks}, nil
+}
+
+// requiredExpiry reads a mandatory --expires duration of at most longest.
+func requiredExpiry(expires, longest string, now time.Time) (*timestamppb.Timestamp, error) {
 	if strings.TrimSpace(expires) == "" {
 		return nil, fmt.Errorf("--expires is required")
 	}
-	duration, err := normalizeDuration(strings.TrimSpace(expires))
+	parse := func(value string) (time.Duration, error) {
+		duration, err := normalizeDuration(value)
+		if err != nil {
+			return 0, err
+		}
+		return time.ParseDuration(duration)
+	}
+	limit, err := parse(longest)
 	if err != nil {
-		return nil, fmt.Errorf("--expires: %w", err)
+		return nil, err
 	}
-	lifetime, err := time.ParseDuration(duration)
-	if err != nil || lifetime <= 0 || lifetime > 7*24*time.Hour {
-		return nil, fmt.Errorf("--expires must be a positive duration of at most 7d")
+	lifetime, err := parse(strings.TrimSpace(expires))
+	if err != nil || lifetime <= 0 || lifetime > limit {
+		return nil, fmt.Errorf("--expires must be a positive duration of at most %s", longest)
 	}
-	request := &commodorepb.AdminSetSignupNetworkListRequest{Name: name, Reason: reason, ExpiresAt: timestamppb.New(now.Add(lifetime))}
+	return timestamppb.New(now.Add(lifetime)), nil
+}
+
+// openInputFile opens --file, or standard input for "-".
+func openInputFile(cmd *cobra.Command, file string) (io.Reader, func(), error) {
+	switch file {
+	case "":
+		return nil, nil, fmt.Errorf("--file is required; use - for standard input")
+	case "-":
+		return cmd.InOrStdin(), func() {}, nil
+	}
+	opened, err := os.Open(file)
+	if err != nil {
+		return nil, nil, err
+	}
+	return opened, func() { _ = opened.Close() }, nil
+}
+
+func readNetworks(in io.Reader) ([]string, error) {
+	var networks []string
 	scanner := bufio.NewScanner(in)
 	for line := 1; scanner.Scan(); line++ {
 		value, _, _ := strings.Cut(scanner.Text(), "#")
@@ -105,15 +137,15 @@ func signupListRequest(name string, in io.Reader, reason, expires string, now ti
 		if parseErr != nil {
 			return nil, fmt.Errorf("line %d: %w", line, parseErr)
 		}
-		request.Networks = append(request.Networks, prefix.String())
+		networks = append(networks, prefix.String())
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, err
 	}
-	if len(request.Networks) == 0 {
+	if len(networks) == 0 {
 		return nil, fmt.Errorf("the file has no networks")
 	}
-	return request, nil
+	return networks, nil
 }
 
 func runSignupListSet(ctx context.Context, w io.Writer, client signupNetworkListClient, jwt string, request *commodorepb.AdminSetSignupNetworkListRequest, jsonOutput bool) error {

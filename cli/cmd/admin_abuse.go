@@ -50,7 +50,7 @@ Entry types and where they are enforced:
 
 Changes reach Foghorn within 15 seconds. Every change is audited.`,
 	}
-	cmd.AddCommand(newAdminBlocklistAddCmd(), newAdminBlocklistListCmd(), newAdminBlocklistRemoveCmd(), newAdminSignupListCmd())
+	cmd.AddCommand(newAdminBlocklistAddCmd(), newAdminBlocklistListCmd(), newAdminBlocklistRemoveCmd(), newAdminBlocklistPreviewCmd(), newAdminSignupListCmd())
 	return cmd
 }
 

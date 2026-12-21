@@ -292,6 +292,7 @@ func newAdminCmd() *cobra.Command {
 	adm.AddCommand(newAdminBillingCmd())
 	adm.AddCommand(newAdminUsersCmd())
 	adm.AddCommand(newAdminSignalsCmd())
+	adm.AddCommand(newAdminSignupsCmd())
 	adm.AddCommand(newAdminBlocklistCmd())
 	adm.AddCommand(newAdminStreamsCmd())
 	return adm
@@ -976,6 +977,7 @@ func newAdminTenantsCmd() *cobra.Command {
 	cmd.AddCommand(newAdminTenantsActivityCmd(), newAdminTenantsDeactivateCmd(), newAdminTenantsGetCmd(), newAdminTenantsHistoryCmd(), newAdminTenantsInspectCmd())
 	cmd.AddCommand(newAdminTenantsSuspendCmd(), newAdminTenantsUnsuspendCmd(), newAdminTenantsUsersCmd(), newAdminTenantsContainCmd())
 	cmd.AddCommand(newAdminTenantsVerifyCmd(), newAdminTenantsUnverifyCmd(), newAdminTenantsVerificationCmd(), newAdminTenantsVerificationReviewCmd())
+	cmd.AddCommand(newAdminTenantsRelatedCmd(), newAdminTenantsWatchCmd(), newAdminTenantsWatchedCmd(), newAdminTenantsUnwatchCmd())
 	return cmd
 }
 
