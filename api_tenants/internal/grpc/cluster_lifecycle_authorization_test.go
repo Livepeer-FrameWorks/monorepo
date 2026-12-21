@@ -230,3 +230,32 @@ func TestOwnedClusterMutationsRejectMemberBeforeWrite(t *testing.T) {
 		})
 	}
 }
+
+// A subscription request without an invite answers the same for a private
+// cluster as for a cluster ID that does not exist.
+func TestSubscriptionRequestDoesNotRevealPrivateCluster(t *testing.T) {
+	ctx := tenantCtx("tenant-1", "owner")
+	call := func(rows *sqlmock.Rows, queryErr error) error {
+		server, _, mock := newMockQuartermasterServer(t)
+		expectation := mock.ExpectQuery(`name: GetActiveClusterSubscriptionPolicy`).WithArgs("edge-secret")
+		if queryErr != nil {
+			expectation.WillReturnError(queryErr)
+		} else {
+			expectation.WillReturnRows(rows)
+		}
+		_, err := server.RequestClusterSubscription(ctx, &quartermasterpb.RequestClusterSubscriptionRequest{
+			TenantId: "tenant-1", ClusterId: "edge-secret",
+		})
+		if expectationErr := mock.ExpectationsWereMet(); expectationErr != nil {
+			t.Fatal(expectationErr)
+		}
+		return err
+	}
+
+	private := call(sqlmock.NewRows([]string{"visibility", "pricing_model", "requires_approval", "owner_tenant_id", "cluster_class", "is_platform_official"}).
+		AddRow("private", "free_unmetered", true, "tenant-2", "tenant_private", false), nil)
+	missing := call(nil, sql.ErrNoRows)
+	if status.Code(private) != codes.PermissionDenied || private.Error() != missing.Error() {
+		t.Fatalf("private = %v, missing = %v, want one denial", private, missing)
+	}
+}

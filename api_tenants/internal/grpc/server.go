@@ -10999,9 +10999,10 @@ func (s *QuartermasterServer) RequestClusterSubscription(ctx context.Context, re
 
 	switch policy.Visibility.String {
 	case "private":
-		// Private clusters require an invite
+		// Private clusters require an invite. The refusal matches an unknown
+		// cluster's, so cluster IDs cannot be probed.
 		if inviteToken == nil || *inviteToken == "" {
-			return nil, status.Error(codes.PermissionDenied, "private cluster requires invite token")
+			return nil, status.Error(codes.PermissionDenied, privateInfrastructureDenied)
 		}
 	case "public", "unlisted":
 		// Marketplace visibility is a discovery property, not an authority
