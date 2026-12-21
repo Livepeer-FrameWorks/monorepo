@@ -975,7 +975,7 @@ func newAdminTenantsCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "tenants", Short: "Manage tenants"}
 	cmd.AddCommand(newAdminTenantsListCmd())
 	cmd.AddCommand(newAdminTenantsActivityCmd(), newAdminTenantsDeactivateCmd(), newAdminTenantsGetCmd(), newAdminTenantsHistoryCmd(), newAdminTenantsInspectCmd())
-	cmd.AddCommand(newAdminTenantsSuspendCmd(), newAdminTenantsUnsuspendCmd(), newAdminTenantsUsersCmd(), newAdminTenantsContainCmd())
+	cmd.AddCommand(newAdminTenantsSuspendCmd(), newAdminTenantsUnsuspendCmd(), newAdminTenantsUsersCmd(), newAdminTenantsContainCmd(), newAdminTenantsContainManyCmd())
 	cmd.AddCommand(newAdminTenantsVerifyCmd(), newAdminTenantsUnverifyCmd(), newAdminTenantsVerificationCmd(), newAdminTenantsVerificationReviewCmd())
 	cmd.AddCommand(newAdminTenantsRelatedCmd(), newAdminTenantsWatchCmd(), newAdminTenantsWatchedCmd(), newAdminTenantsUnwatchCmd())
 	return cmd

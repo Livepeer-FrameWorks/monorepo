@@ -2990,6 +2990,22 @@ frameworks admin tenants contain <UUID> --reason "Leaked credentials" --apply --
 frameworks admin tenants contain <UUID> --reason "Probing the platform" --apply --all --block-wallets --yes --output json
 ```
 
+#### frameworks admin tenants contain-many
+
+Contain an explicit list of tenants in one run. Name each tenant by its ID, as arguments, in
+`--file` (one per line, `#` starts a comment), or both; at most 100. The command never selects a
+tenant by itself. Each one is handled as `tenants contain` handles it, with the same scope flags.
+
+Without `--apply` it prints every plan and changes nothing. With `--apply` it prints every plan, then
+asks you to type `contain <N> tenants`, or pass `--yes`. A tenant that is refused or left incomplete
+does not stop the others. The result of each tenant is printed, and the exit status is non-zero unless
+every tenant is contained. Run the same command again to finish.
+
+```bash
+frameworks admin tenants contain-many <UUID> <UUID> --reason "Same operator, report #1234"
+frameworks admin tenants contain-many --file tenants.txt --reason "Same operator, report #1234" --apply --all
+```
+
 #### frameworks admin tenants unsuspend
 
 End a suspension. Every user returns to the state they had, so users who were
