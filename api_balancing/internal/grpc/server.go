@@ -2932,7 +2932,10 @@ func (s *FoghornGRPCServer) resolveViewerEndpoint(ctx context.Context, req *shar
 	x402Processed := false
 	clientIP := req.GetViewerIp()
 
-	if !x402Processed && paymentHeader != "" && s.purserClient != nil && resolution.TenantId != "" {
+	if paymentHeader != "" && s.purserClient != nil && resolution.TenantId != "" {
+		if errOwner := s.refusePaymentForInactiveOwner(ctx, resolution, localAuthority, localUsed); errOwner != nil {
+			return nil, errOwner
+		}
 		paid, errPay := s.handleX402ViewerPayment(ctx, resolution.TenantId, resourcePath, paymentHeader, clientIP)
 		if errPay != nil {
 			return nil, errPay
@@ -3063,6 +3066,29 @@ func (s *FoghornGRPCServer) resolveViewerEndpoint(ctx context.Context, req *shar
 // normal and post-payment admission. Settlement may change billing state, so it
 // invalidates that projection before the one allowed fresh read; it must never
 // replace tenant-active authority with a billing-only Purser response.
+// refusePaymentForInactiveOwner refuses a viewer's payment before it is settled
+// when no payment could make the owner's content playable: the owner is not
+// active, or their state cannot be read.
+func (s *FoghornGRPCServer) refusePaymentForInactiveOwner(ctx context.Context, resolution *control.ContentResolution, local localViewerAuthority, localUsed bool) error {
+	if localUsed {
+		if paymentRequired, denied := localTenantDenial(local.tenant.Authority); denied && !paymentRequired {
+			return status.Error(codes.PermissionDenied, "content owner is not active")
+		}
+		return nil
+	}
+	if s.cacheInvalidator == nil {
+		return nil
+	}
+	billing := s.viewerBillingStatus(ctx, resolution.InternalName, resolution.TenantId, false)
+	if billing == nil || billing.State == triggers.BillingStatusUnavailable {
+		return status.Error(codes.Unavailable, "billing authority unavailable")
+	}
+	if billing.DeniedReason != "" {
+		return status.Error(codes.PermissionDenied, "content owner is not active")
+	}
+	return nil
+}
+
 func (s *FoghornGRPCServer) viewerBillingStatus(ctx context.Context, internalName, tenantID string, paymentProcessed bool) *triggers.BillingStatus {
 	if s.cacheInvalidator == nil || tenantID == "" {
 		return nil

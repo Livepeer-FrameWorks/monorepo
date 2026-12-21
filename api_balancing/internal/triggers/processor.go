@@ -828,6 +828,10 @@ type BillingStatus struct {
 	AccountUnverified bool
 }
 
+// tenantInactiveReason is the denial of a tenant that is closed or suspended by
+// a platform operator, in Quartermaster's answer and in the signed authority.
+const tenantInactiveReason = "tenant_inactive"
+
 // viewerBillingRefusal is the refusal of a viewer that the owner's billing
 // status calls for, or nil when the owner may be watched.
 func viewerBillingRefusal(billing BillingStatus) error {
@@ -1018,7 +1022,7 @@ func (p *Processor) loadBillingStatus(ctx context.Context, tenantID string) (*Bi
 	status := &BillingStatus{TenantID: tenantID, BillingModel: resp.BillingModel, IsSuspended: resp.IsSuspended, IsBalanceNegative: resp.IsBalanceNegative, AccountUnverified: resp.GetAccountUnverified()}
 	if !resp.Valid || !resp.IsActive {
 		status.State = BillingStatusDenied
-		status.DeniedReason = "tenant_inactive"
+		status.DeniedReason = tenantInactiveReason
 	} else {
 		status.State = billingState(resp.BillingModel, resp.IsSuspended, resp.IsBalanceNegative)
 	}
@@ -5120,6 +5124,15 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 		// whose token the resolved URLs carry. A billing read that cannot
 		// answer carries the remembered trust level, or unverified.
 		if billing := p.GetBillingStatus(requestCtx, internalName, info.TenantID); billing != nil {
+			if billing.DeniedReason == tenantInactiveReason {
+				p.logger.WithFields(logging.Fields{
+					"session_id":    userNew.GetSessionId(),
+					"internal_name": internalName,
+					"tenant_id":     info.TenantID,
+					"reason":        billing.DeniedReason,
+				}).Info("Rejecting viewer: stream owner is not active")
+				return "false", false, nil
+			}
 			if refusal := control.UnverifiedPlaybackRefusal(billing.AccountUnverified, info.TenantID, mist.OwnerPreviewToken(userNew.GetRequestUrl())); refusal != nil {
 				p.logger.WithFields(logging.Fields{
 					"session_id":    userNew.GetSessionId(),
