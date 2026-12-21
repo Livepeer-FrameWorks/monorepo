@@ -494,6 +494,10 @@ message ValidateTenantResponse {
   google.protobuf.Timestamp billing_read_at = 19;
   // Purser's account_unverified: the tenant's public playback is refused.
   bool account_unverified = 20;
+  // True while a platform operator has suspended the tenant. valid and
+  // is_active are then false. Independent of is_suspended (billing) and of
+  // tenants.is_active, which records closure.
+  bool operator_suspended = 21;
 }
 
 // Matches pkg/api/quartermaster/types.go:TenantInfo (lines 29-35)
