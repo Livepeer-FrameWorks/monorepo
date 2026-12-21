@@ -758,6 +758,10 @@ type StreamStateManager struct {
 	// streamObservers are told the internal name of every stream whose state
 	// or per-node instance changed, locally or from a peer replica's changelog.
 	streamObservers streamChangeObservers
+
+	// superseded names the node copies that are a previous version of their
+	// artifact; artifact routing never picks one.
+	superseded supersededCopies
 }
 
 // NewStreamStateManager creates a new stream state manager
@@ -804,7 +808,7 @@ func NewStreamStateManager() *StreamStateManager {
 		sm.mu.RLock()
 		defer sm.mu.RUnlock()
 		return sm.repos.Artifacts
-	}, sm.checkAndTriggerDtshSync)
+	}, sm.afterInventoryWrite)
 
 	// Start staleness detection background goroutine
 	go sm.runStalenessChecker()
@@ -2634,7 +2638,8 @@ type ArtifactNodeInfo struct {
 }
 
 // FindNodesByArtifactHash searches for ALL nodes hosting the specified artifact (Clip/DVR).
-// Returns a slice of nodes with their scores for load balancing.
+// Returns a slice of nodes with their scores for load balancing. A copy recorded as a previous
+// version of the artifact (a chapter finalized again elsewhere) does not count.
 func (sm *StreamStateManager) FindNodesByArtifactHash(hash string) []ArtifactNodeInfo {
 	snapshot := sm.GetBalancerSnapshotAtomic()
 	if snapshot == nil {
@@ -2657,6 +2662,9 @@ func (sm *StreamStateManager) FindNodesByArtifactHash(hash string) []ArtifactNod
 		}
 		for _, artifact := range node.Artifacts {
 			if artifact.GetClipHash() == hash {
+				if sm.isSupersededCopy(node.NodeID, artifact) {
+					break
+				}
 				// Combine CPU and RAM scores for load balancing (higher is better)
 				combinedScore := int64(node.CPUScore + node.RAMScore)
 				nodes = append(nodes, ArtifactNodeInfo{

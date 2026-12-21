@@ -825,6 +825,14 @@ type Querier interface {
 	// Open sessions of (tenant, node, stream) left by the STREAM_END reaper, so the refusal is logged.
 	ListStreamEndSparedIngestSessions(ctx context.Context, arg ListStreamEndSparedIngestSessionsParams) ([]ListStreamEndSparedIngestSessionsRow, error)
 	ListStuckIncompleteThumbnailAttemptIDs(ctx context.Context, arg ListStuckIncompleteThumbnailAttemptIDsParams) ([]string, error)
+	// The chapter copies a node reports whose size is not the size of the
+	// chapter's current version. A chapter finalized again on another node
+	// replaces its media under the same hash; a node that missed that replacement
+	// still holds the previous version. The node that produced the current
+	// version is never named: its scan can report the replaced file's size for a
+	// moment after the new file took its place. A chapter that is being finalized
+	// again still serves its current version and names no copy.
+	ListSupersededChapterCopies(ctx context.Context, arg ListSupersededChapterCopiesParams) ([]ListSupersededChapterCopiesRow, error)
 	ListSupersededThumbnailAttemptIDs(ctx context.Context, arg ListSupersededThumbnailAttemptIDsParams) ([]string, error)
 	ListTenantArtifactNodes(ctx context.Context, arg ListTenantArtifactNodesParams) ([]string, error)
 	ListTenantArtifactSessionNames(ctx context.Context, tenantID string) ([]sql.NullString, error)

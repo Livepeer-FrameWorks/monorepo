@@ -1645,6 +1645,7 @@ func main() {
 
 	// Set artifact repository for control server handlers (dual-storage sync)
 	control.SetArtifactRepository(control.NewArtifactRepository())
+	state.DefaultManager().SetSupersededCopyReconciler(control.ReconcileSupersededChapterCopies)
 
 	// Create Foghorn control plane gRPC server (for Commodore: clips, DVR, viewer resolution, VOD uploads)
 	foghornServer := foghorngrpc.NewFoghornGRPCServer(db, logger, lb, geoipReader, geoipCache, decklogClient, s3ForGRPC, purserClient)

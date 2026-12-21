@@ -264,6 +264,9 @@ func handleChapterFinalizeResult(
 		NotifyArtifactMapUpdated(nodeID)
 	}
 	if refinalized {
+		// A node the delete below misses keeps the previous version until its next report
+		// names it; until then routing must not pick that copy.
+		state.DefaultManager().MarkArtifactVersionReplaced(resolvedHash, nodeID, uint64(sizeBytes))
 		for failedNode, sendErr := range SendReplacedChapterToClusterNodes(resolvedHash, nodeID) {
 			logger.WithError(sendErr).WithFields(fields).WithField("target_node_id", failedNode).
 				Warn("Chapter finalize: could not tell a node to drop the chapter's previous version")
