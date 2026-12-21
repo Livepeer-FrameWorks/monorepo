@@ -206,18 +206,20 @@ func newLiveContainmentServices(cmd *cobra.Command) (containmentServices, string
 	return containmentServices{commodore: c, quartermaster: qm, bosun: b, evictNode: containedNodeEviction(cmd)}, cfg.Auth.JWT, cleanup, nil
 }
 
-// containedNodeEviction evicts a node through the same two steps as 'cluster
-// nodes evict'. Their progress goes to stderr, because stdout carries the report.
+// containedNodeEviction evicts a node as 'cluster nodes evict' does, also when
+// the node is not connected. Its progress goes to stderr, because stdout carries
+// the report.
 func containedNodeEviction(cmd *cobra.Command) func(context.Context, string, string) error {
-	return func(_ context.Context, clusterID, nodeID string) error {
+	return func(ctx context.Context, clusterID, nodeID string) error {
 		step := &cobra.Command{}
 		step.SetContext(cmd.Context())
 		step.SetOut(cmd.ErrOrStderr())
 		step.SetErr(cmd.ErrOrStderr())
-		if err := setClusterNodeMode(step, clusterID, nodeID, "maintenance"); err != nil {
-			return fmt.Errorf("fence node: %w", err)
-		}
-		return updateQuartermasterNodeStatus(step, nodeID, clusterID, terminalNodeStatus("evict"))
+		return nodeFence{
+			action:    "evict",
+			setMode:   func(mode string) error { return setClusterNodeMode(step, clusterID, nodeID, mode) },
+			setStatus: func(next string) error { return updateQuartermasterNodeStatus(step, nodeID, clusterID, next) },
+		}.run(ctx, step.OutOrStdout())
 	}
 }
 
