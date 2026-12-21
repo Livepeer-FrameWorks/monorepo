@@ -4828,7 +4828,7 @@ func (s *CommodoreServer) GetOrCreateWalletUser(ctx context.Context, req *commod
 		return nil, status.Error(codes.Internal, "failed to read tenant state")
 	}
 	if suspended {
-		return nil, status.Error(codes.Unauthenticated, "account deactivated")
+		return nil, grpcutil.AccountDeactivatedError()
 	}
 	return response, nil
 }
@@ -5122,7 +5122,7 @@ func (s *CommodoreServer) Login(ctx context.Context, req *commodorepb.LoginReque
 		if recordErr := s.recordLoginFailed(ctx, user.ID, user.TenantID, "password", sharedauthority.ReasonAccountInactive); recordErr != nil {
 			return nil, recordErr
 		}
-		return nil, status.Error(codes.Unauthenticated, "account deactivated")
+		return nil, grpcutil.AccountDeactivatedError()
 	}
 	if !user.IsVerified {
 		if recordErr := s.recordLoginFailed(ctx, user.ID, user.TenantID, "password", "email_not_verified"); recordErr != nil {
@@ -6601,7 +6601,7 @@ func (s *CommodoreServer) VerifyWalletAuth(ctx context.Context, req *commodorepb
 		return nil, err
 	}
 	if !profile.IsActive {
-		return nil, status.Error(codes.Unauthenticated, "account deactivated")
+		return nil, grpcutil.AccountDeactivatedError()
 	}
 	return &commodorepb.WalletAuthResponse{User: profile.toProtoUser(profile.ID, profile.TenantID), WalletAddress: address}, nil
 }
@@ -6632,7 +6632,7 @@ func (s *CommodoreServer) WalletLogin(ctx context.Context, req *commodorepb.Wall
 		if recordErr := s.recordLoginFailed(ctx, userID, tenantID, "wallet", sharedauthority.ReasonAccountInactive); recordErr != nil {
 			return nil, recordErr
 		}
-		return nil, status.Error(codes.Unauthenticated, "account deactivated")
+		return nil, grpcutil.AccountDeactivatedError()
 	}
 	var response *commodorepb.AuthResponse
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {

@@ -140,3 +140,13 @@ func TestSanitizeErrorKeepsAccountSuspended(t *testing.T) {
 		t.Fatal("an untyped refusal became a suspension")
 	}
 }
+
+func TestSanitizeErrorKeepsAccountDeactivated(t *testing.T) {
+	err := SanitizeError(fmt.Errorf("login: %w", AccountDeactivatedError()))
+	if !IsAccountDeactivated(err) || status.Convert(err).Message() != AccountDeactivatedMessage {
+		t.Fatalf("sanitized deactivation = %v, want its typed reason and message kept", err)
+	}
+	if IsAccountDeactivated(status.Error(codes.Unauthenticated, AccountDeactivatedMessage)) {
+		t.Fatal("an untyped refusal became a deactivation")
+	}
+}

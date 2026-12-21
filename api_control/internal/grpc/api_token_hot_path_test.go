@@ -7,6 +7,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	"github.com/sirupsen/logrus"
@@ -116,8 +117,8 @@ func TestDelegatedCallsShareASuspensionReadUntilInvalidated(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	service := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
 	_, _ = server.InvalidateTenantCache(service, &foghorncontrolpb.InvalidateTenantCacheRequest{TenantId: hotPathTenant, Reason: "test"})
-	if err := runDelegated(t, server, ctx); status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("delegated call after invalidation = %v, want PermissionDenied", err)
+	if err := runDelegated(t, server, ctx); !grpcutil.IsAccountSuspended(grpcutil.SanitizeError(err)) {
+		t.Fatalf("delegated call after invalidation = %v, want ACCOUNT_SUSPENDED", err)
 	}
 }
 

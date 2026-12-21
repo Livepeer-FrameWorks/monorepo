@@ -10,6 +10,7 @@ import (
 	"frameworks/api_control/internal/database/commodoredb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -278,7 +279,7 @@ func (s *CommodoreServer) refuseSuspendedDelegation(ctx context.Context, req any
 			"Failed to read tenant suspension for a delegated call", status.Error(codes.Unavailable, "tenant state unavailable"))
 	}
 	if suspended {
-		return nil, status.Error(codes.PermissionDenied, "tenant account is suspended")
+		return nil, grpcutil.AccountSuspendedError()
 	}
 	return handler(ctx, req)
 }

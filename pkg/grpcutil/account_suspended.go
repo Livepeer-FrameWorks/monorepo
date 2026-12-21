@@ -13,6 +13,9 @@ const (
 	// AccountSuspendedMessage is the public text of the refusal. Payment does
 	// not lift an operator suspension, so it names no payment.
 	AccountSuspendedMessage = "This account is suspended. Contact support."
+	// AccountDeactivatedMessage is the text of a refused sign-in or credential
+	// whose user or tenant is not active.
+	AccountDeactivatedMessage = "account deactivated"
 )
 
 // AccountSuspendedError refuses an action because a platform operator
@@ -40,4 +43,22 @@ func IsAccountSuspended(err error) bool {
 		}
 	}
 	return false
+}
+
+// AccountDeactivatedError refuses a proven credential whose user or tenant is
+// not active. It is returned only after the credential was checked.
+func AccountDeactivatedError() error {
+	st := status.New(codes.Unauthenticated, AccountDeactivatedMessage)
+	detailed, err := st.WithDetails(&errdetails.ErrorInfo{Domain: botCheckErrorDomain, Reason: AccountSuspendedReason})
+	if err != nil {
+		return st.Err()
+	}
+	return detailed.Err()
+}
+
+// IsAccountDeactivated reports whether err is AccountDeactivatedError, before
+// or after SanitizeError.
+func IsAccountDeactivated(err error) bool {
+	st, valid := statusFromError(err)
+	return valid && hasAuthReason(st.Err(), codes.Unauthenticated, AccountSuspendedReason)
 }

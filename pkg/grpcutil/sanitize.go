@@ -103,6 +103,9 @@ func SanitizeError(err error) error {
 			return withDetails.Err()
 		}
 	}
+	if IsAccountDeactivated(st.Err()) {
+		return AccountDeactivatedError()
+	}
 	if IsAccountSuspended(st.Err()) {
 		return AccountSuspendedError()
 	}
