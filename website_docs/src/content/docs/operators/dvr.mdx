@@ -116,9 +116,9 @@ Cross-reference with disk-pressure metrics on the recording sidecar (`storage_no
 
 ## Triage: a `failed` recording whose segments uploaded later
 
-A recording fails with `no playable segments` when none of its segments reached S3 by the end of finalization, for example because its node lost its connection to Foghorn while recording. When the node reconnects, Helmsman uploads the segments still on its disk. Foghorn then finalizes the recording again on its own: it completes (`completed`, or `completed_partial` if some segments stay lost), and its chapters that failed for missing source but now have uploaded segments go back to the finalize queue. Foghorn also checks every 5 minutes for failed recordings that hold uploaded segments and repairs them the same way, so a recording whose upload did not start the repair is settled too. The tenant gets `recording.ready` once the first chapter is saved.
+A recording fails with `no playable segments` when none of its segments reached S3 by the end of finalization, for example because its node lost its connection to Foghorn while recording. When the node reconnects, Helmsman uploads the segments still on its disk. Foghorn then finalizes the recording again on its own: it completes (`completed`, or `completed_partial` if some segments stay lost), and its chapters that failed for missing source but now have uploaded segments go back to the finalize queue. Foghorn also checks every 5 minutes for failed recordings that hold stored segments and repairs them the same way, so a recording whose upload did not start the repair is settled too. A `reclaimed` segment counts as stored: its media is in the saved chapter that owns it. A failed recording whose segments all show `reclaimed` and whose chapter is `reclaimed` therefore becomes `completed` with the next check; a failed recording with no segments stays `failed`. The tenant gets `recording.ready` once the first chapter is saved.
 
-If the report shows `status=failed error="no playable segments"` with `uploaded` segments in the segment summary, run the same repair by hand:
+If the report shows `status=failed error="no playable segments"` with `uploaded` or `reclaimed` segments in the segment summary, run the same repair by hand:
 
 ```bash
 frameworks cluster diagnose dvr <dvr_hash> --refinalize

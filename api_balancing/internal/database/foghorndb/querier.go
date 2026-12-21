@@ -145,9 +145,11 @@ type Querier interface {
 	// Clip, thumbnail, index and chapter handlers have no later memory-admission report;
 	// dispatch ends their wait and releases their fairness protection.
 	CommitDispatchedProcessingJob(ctx context.Context, arg CommitDispatchedProcessingJobParams) (int64, error)
-	// Settles the parent's durable state from the segment counts: any uploaded
-	// segment makes the recording 'synced' in this cell's S3 under the DVR prefix
-	// (s3_url); none leaves it 'lost_local'.
+	// Settles the parent's durable state from the segment counts: any stored
+	// segment (uploaded_segments counts the reclaimed ones too) makes the
+	// recording 'synced' in this cell's S3 under the DVR prefix (s3_url), as a
+	// completed recording stays once its segments are reclaimed; none leaves it
+	// 'lost_local'.
 	CompleteDVRFinalization(ctx context.Context, arg CompleteDVRFinalizationParams) (int64, error)
 	CompleteIncrementalDtshSync(ctx context.Context, arg CompleteIncrementalDtshSyncParams) (int64, error)
 	CompleteMainArtifactSync(ctx context.Context, arg CompleteMainArtifactSyncParams) (int64, error)
@@ -171,6 +173,9 @@ type Querier interface {
 	CountActivePullStreamSessions(ctx context.Context, arg CountActivePullStreamSessionsParams) (int32, error)
 	CountActiveTenantIngestSessions(ctx context.Context, tenantID string) (int32, error)
 	CountActiveThumbnailJobs(ctx context.Context) (int64, error)
+	// uploaded_count is the segments whose objects are in S3. reclaimed_count is
+	// the segments freed after the finalized chapter that owns them took their
+	// media: stored, though no longer as segment objects.
 	CountDVRFinalSegments(ctx context.Context, artifactHash string) (CountDVRFinalSegmentsRow, error)
 	// Counts the rows the next BackfillFederatedArtifactLifecycleBatch would
 	// select, without locking them, for a dry run's read-only transaction.
@@ -769,7 +774,8 @@ type Querier interface {
 	ListRecoverableFederatedArtifactPointerPurges(ctx context.Context, retentionInterval string) ([]ListRecoverableFederatedArtifactPointerPurgesRow, error)
 	// Lists settled recordings whose media is in storage although their status
 	// says otherwise: a recording that failed with no playable segments and now
-	// holds a stored segment, and a partial recording that no longer misses any.
+	// holds a stored segment (uploaded, deleted_local, or reclaimed into its
+	// finalized chapter), and a partial recording that no longer misses any.
 	// They are the recordings ReclaimRepairableFailedDVR and
 	// CompleteRepairedPartialDVR accept. The oldest change comes first.
 	ListRepairableSettledDVRs(ctx context.Context, arg ListRepairableSettledDVRsParams) ([]ListRepairableSettledDVRsRow, error)
@@ -1038,10 +1044,11 @@ type Querier interface {
 	RecallTenantTrust(ctx context.Context, tenantID string) (bool, error)
 	// Moves a recording that failed for having no uploaded segment back to
 	// 'finalizing' once its ledger holds a stored segment again, so finalization
-	// can settle it from the ledger. The status guard is the fence: concurrent
-	// callers serialize on the row and only the first sees 'failed'. An
-	// outstanding stop obligation stays with the row and is reported so the
-	// finalizer keeps it.
+	// can settle it from the ledger. A stored segment is one in S3 (uploaded,
+	// deleted_local) or one reclaimed after the finalized chapter that owns it
+	// took its media. The status guard is the fence: concurrent callers
+	// serialize on the row and only the first sees 'failed'. An outstanding stop
+	// obligation stays with the row and is reported so the finalizer keeps it.
 	ReclaimRepairableFailedDVR(ctx context.Context, arg ReclaimRepairableFailedDVRParams) (ReclaimRepairableFailedDVRRow, error)
 	ReconstructThumbnailAttemptObjectKeys(ctx context.Context, attemptID string) ([]ReconstructThumbnailAttemptObjectKeysRow, error)
 	RecordAdmissionPushTargetDispatch(ctx context.Context, arg RecordAdmissionPushTargetDispatchParams) (int64, error)

@@ -14,8 +14,8 @@ import (
 
 // canDeleteForSyncedDVR runs a CanDelete for a finalized, synced DVR whose
 // catalog s3_url is the recording prefix, with the segment ledger reporting
-// uploadedSegments and S3 holding the given object keys.
-func canDeleteForSyncedDVR(t *testing.T, uploadedSegments int, s3Keys []string) *ipcpb.CanDeleteResponse {
+// uploadedSegments and reclaimedSegments and S3 holding the given object keys.
+func canDeleteForSyncedDVR(t *testing.T, uploadedSegments, reclaimedSegments int, s3Keys []string) *ipcpb.CanDeleteResponse {
 	t.Helper()
 	const prefix = "dvr/tenant-1/live+stream/dvrhash0123456789"
 	prevRepo, prevS3, prevDB := artifactRepo, s3Client, db
@@ -47,7 +47,7 @@ func canDeleteForSyncedDVR(t *testing.T, uploadedSegments int, s3Keys []string) 
 	}
 	mock.ExpectQuery(`FROM foghorn.dvr_segments`).
 		WithArgs("dvrhash0123456789").
-		WillReturnRows(sqlmock.NewRows([]string{"uploaded_count", "lost_count"}).AddRow(uploadedSegments, 0))
+		WillReturnRows(sqlmock.NewRows([]string{"uploaded_count", "reclaimed_count", "lost_count"}).AddRow(uploadedSegments, reclaimedSegments, 0))
 	db = mockDB
 	t.Cleanup(func() {
 		artifactRepo, s3Client, db = prevRepo, prevS3, prevDB
@@ -63,7 +63,7 @@ func canDeleteForSyncedDVR(t *testing.T, uploadedSegments int, s3Keys []string) 
 // prefix; no object equals the prefix itself. CanDelete must approve the local
 // copy once S3 holds every uploaded ledger segment.
 func TestProcessCanDelete_DVRPrefixVerifiedBySegmentObjects(t *testing.T) {
-	resp := canDeleteForSyncedDVR(t, 2, []string{
+	resp := canDeleteForSyncedDVR(t, 2, 0, []string{
 		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0001.ts",
 		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0002.ts",
 	})
@@ -73,7 +73,7 @@ func TestProcessCanDelete_DVRPrefixVerifiedBySegmentObjects(t *testing.T) {
 }
 
 func TestProcessCanDelete_DVRRejectedWhenUploadedSegmentMissingFromS3(t *testing.T) {
-	resp := canDeleteForSyncedDVR(t, 3, []string{
+	resp := canDeleteForSyncedDVR(t, 3, 0, []string{
 		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0001.ts",
 		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0002.ts",
 		// A sibling recording whose hash shares the prefix must not count.
@@ -81,5 +81,17 @@ func TestProcessCanDelete_DVRRejectedWhenUploadedSegmentMissingFromS3(t *testing
 	})
 	if resp == nil || resp.GetSafeToDelete() || resp.GetReason() != "s3_object_missing" {
 		t.Fatalf("response=%+v, want unsafe s3_object_missing", resp)
+	}
+}
+
+// A reclaimed segment's object left S3 when the finalized chapter that owns it
+// took its media, so the durable copy needs objects only for the segments
+// still uploaded.
+func TestProcessCanDelete_DVRReclaimedSegmentsNeedNoObjects(t *testing.T) {
+	resp := canDeleteForSyncedDVR(t, 1, 5, []string{
+		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0006.ts",
+	})
+	if resp == nil || !resp.GetSafeToDelete() || resp.GetReason() != "synced_verified" {
+		t.Fatalf("response=%+v, want safe synced_verified", resp)
 	}
 }

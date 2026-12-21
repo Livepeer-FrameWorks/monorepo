@@ -10631,7 +10631,8 @@ func verifyDurableArtifactCopy(ctx context.Context, info *state.ArtifactSyncInfo
 // both the count and S3, so a fully reclaimed recording needs no objects; the
 // chapter VOD artifacts own its content then.
 func verifyDurableDVRCopy(ctx context.Context, info *state.ArtifactSyncInfo, prefix string, logger logging.Logger) (bool, string) {
-	uploaded, _, err := classifyFinalCounts(ctx, info.ArtifactHash)
+	counts, err := classifyFinalCounts(ctx, info.ArtifactHash)
+	uploaded := counts.Uploaded
 	if err != nil {
 		if logger != nil {
 			logger.WithError(err).WithField("asset_hash", info.ArtifactHash).Warn("Failed to read DVR segment ledger for durability check")

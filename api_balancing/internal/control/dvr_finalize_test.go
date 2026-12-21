@@ -10,9 +10,10 @@ import (
 )
 
 // TestClassifyFinalCounts pins the segment-tally that drives DVR finalize's
-// success/partial/failed decision: 'uploaded' and 'deleted_local' both count as
-// durably-stored, while 'lost_local' counts as lost. Miscategorizing either
-// bucket flips a complete recording to "failed" or hides real data loss. A nil
+// success/partial/failed decision: 'uploaded' and 'deleted_local' count as in
+// S3, 'reclaimed' as stored in its finalized chapter, and 'lost_local' as
+// lost. Miscategorizing a bucket flips a complete recording to "failed" or
+// hides real data loss. A nil
 // querier short-circuits to ErrConnDone so the sweep doesn't treat a missing DB
 // as zero segments.
 func TestClassifyFinalCounts(t *testing.T) {
@@ -21,27 +22,31 @@ func TestClassifyFinalCounts(t *testing.T) {
 		db = nil
 		t.Cleanup(func() { db = prev })
 
-		up, lost, err := classifyFinalCounts(context.Background(), "art")
+		counts, err := classifyFinalCounts(context.Background(), "art")
 		if !errors.Is(err, sql.ErrConnDone) {
 			t.Fatalf("err = %v, want sql.ErrConnDone", err)
 		}
-		if up != 0 || lost != 0 {
-			t.Fatalf("got (%d,%d), want (0,0)", up, lost)
+		if counts != (dvrFinalCounts{}) {
+			t.Fatalf("got %+v, want zero counts", counts)
 		}
 	})
 
-	t.Run("splits uploaded/deleted_local from lost_local", func(t *testing.T) {
+	t.Run("splits uploaded/deleted_local, reclaimed and lost_local", func(t *testing.T) {
 		mock := setupChapterTest(t)
-		mock.ExpectQuery(`COUNT\(\*\) FILTER \(WHERE status IN \('uploaded', 'deleted_local'\)\)`).
+		mock.ExpectQuery(`COUNT\(\*\) FILTER \(WHERE status IN \('uploaded', 'deleted_local'\)\)[\s\S]*COUNT\(\*\) FILTER \(WHERE status = 'reclaimed'\)`).
 			WithArgs("art").
-			WillReturnRows(sqlmock.NewRows([]string{"uploaded", "lost"}).AddRow(5, 2))
+			WillReturnRows(sqlmock.NewRows([]string{"uploaded", "reclaimed", "lost"}).AddRow(5, 3, 2))
 
-		up, lost, err := classifyFinalCounts(context.Background(), "art")
+		counts, err := classifyFinalCounts(context.Background(), "art")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if up != 5 || lost != 2 {
-			t.Fatalf("got (uploaded=%d, lost=%d), want (5, 2)", up, lost)
+		if counts.Uploaded != 5 || counts.Reclaimed != 3 || counts.Lost != 2 {
+			t.Fatalf("got %+v, want uploaded=5 reclaimed=3 lost=2", counts)
+		}
+		// A reclaimed segment's media is in its finalized chapter: stored.
+		if counts.Stored() != 8 {
+			t.Fatalf("stored = %d, want 8", counts.Stored())
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatal(err)

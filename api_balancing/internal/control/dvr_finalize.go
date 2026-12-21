@@ -83,7 +83,7 @@ type FinalizeOptions struct {
 type FinalizeResult struct {
 	ArtifactStatus string // completed | completed_partial | failed
 	ManifestPath   string // always empty; archive playback is chapter-only
-	UploadedCount  int
+	UploadedCount  int    // segments whose media is stored: in S3 or reclaimed into a finalized chapter
 	LostCount      int
 	NoOp           bool // true when another caller already finalized this DVR
 }
@@ -282,11 +282,13 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 	// the full segment list. For unbounded artifact lifetimes (months-
 	// long 24/7 streams) the whole-table scan would explode; the chapter
 	// generator already operates on bounded ranges per chapter. Final
-	// status is derived from counts:
-	//   uploaded > 0 AND lost == 0: completed
-	//   uploaded > 0 AND lost > 0:  completed_partial
-	//   uploaded == 0:              failed
-	uploadedCount, lostCount, err := classifyFinalCounts(ctx, dvrHash)
+	// status is derived from counts, where stored is the uploaded segments
+	// plus those reclaimed into a finalized chapter:
+	//   stored > 0 AND lost == 0: completed
+	//   stored > 0 AND lost > 0:  completed_partial
+	//   stored == 0:              failed
+	counts, err := classifyFinalCounts(ctx, dvrHash)
+	storedCount, lostCount := counts.Stored(), counts.Lost
 	if err != nil {
 		failApplied, failErr := setArtifactFailed(ctx, dvrHash, fmt.Sprintf("classification failed: %v", err), retentionUntilArg, endedAt, claimTenant, opts.RetainStopObligation)
 		if failErr != nil {
@@ -305,7 +307,7 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 		}
 		return FinalizeResult{ArtifactStatus: status, NoOp: !failApplied}, fmt.Errorf("classify final counts: %w", err)
 	}
-	if uploadedCount == 0 {
+	if storedCount == 0 {
 		failApplied, failErr := setArtifactFailed(ctx, dvrHash, dvrNoPlayableSegmentsReason, retentionUntilArg, endedAt, claimTenant, opts.RetainStopObligation)
 		if failErr != nil {
 			logger.WithError(failErr).WithField("dvr_hash", dvrHash).Warn("setArtifactFailed after no-playable also failed")
@@ -373,7 +375,7 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 			return fmt.Errorf("resolve dvr storage prefix: %w", urlErr)
 		}
 		n, finErr := qfin.CompleteDVRFinalization(ctx, foghorndb.CompleteDVRFinalizationParams{
-			FinalStatus: finalStatus, UploadedSegments: int32(uploadedCount), S3Url: s3URL,
+			FinalStatus: finalStatus, UploadedSegments: int32(storedCount), S3Url: s3URL,
 			StorageClusterID: localClusterID, BackendID: localBackendFingerprint(),
 			SizeBytes: int64(opts.SizeBytes), DurationSeconds: opts.DurationSeconds,
 			RetentionUntil: retentionNullTime(retentionUntilArg), EndedAt: sql.NullTime{Time: endedAt, Valid: true},
@@ -463,7 +465,7 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 		}
 		return nil
 	}); finErr != nil && !errors.Is(finErr, errTxRollbackNoop) {
-		return FinalizeResult{ArtifactStatus: finalStatus, UploadedCount: uploadedCount, LostCount: lostCount}, finErr
+		return FinalizeResult{ArtifactStatus: finalStatus, UploadedCount: storedCount, LostCount: lostCount}, finErr
 	}
 	if lostFinalizeRace {
 		current, curErr := readArtifactStatus(ctx, dvrHash)
@@ -472,7 +474,7 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 		}
 		logger.WithFields(logging.Fields{"dvr_hash": dvrHash, "current_status": current}).
 			Warn("FinalizeDVR: row left 'finalizing' during work (deleted/re-claimed); skipping terminal transition")
-		return FinalizeResult{ArtifactStatus: current, UploadedCount: uploadedCount, LostCount: lostCount, NoOp: true}, nil
+		return FinalizeResult{ArtifactStatus: current, UploadedCount: storedCount, LostCount: lostCount, NoOp: true}, nil
 	}
 	if rearmedChapters {
 		NotifyChapterMutationCommitted()
@@ -481,15 +483,16 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 	// DVR duration onto the catalog (single writer), so no immediate duration RPC here.
 
 	logger.WithFields(logging.Fields{
-		"final_status":      finalStatus,
-		"segments_uploaded": uploadedCount,
-		"segments_lost":     lostCount,
-		"retention_days":    retentionDays,
+		"final_status":       finalStatus,
+		"segments_uploaded":  counts.Uploaded,
+		"segments_reclaimed": counts.Reclaimed,
+		"segments_lost":      lostCount,
+		"retention_days":     retentionDays,
 	}).Info("DVR finalized")
 
 	result := FinalizeResult{
 		ArtifactStatus: finalStatus,
-		UploadedCount:  uploadedCount,
+		UploadedCount:  storedCount,
 		LostCount:      lostCount,
 	}
 	if backfillErr := backfillDVRRetention(ctx, dvrHash, retentionUntilArg); backfillErr != nil {
@@ -662,18 +665,32 @@ func RepairSettledDVRs(ctx context.Context, batchSize int, logger logging.Logger
 	return repaired, nil
 }
 
-// classifyFinalCounts returns (uploaded_or_deleted_local, lost_local) via
-// a single bounded aggregate query. Used by FinalizeDVR to classify the
-// terminal status without enumerating the segment list.
-func classifyFinalCounts(ctx context.Context, dvrHash string) (int, int, error) {
+// dvrFinalCounts tallies a recording's ledger for its terminal status.
+// Uploaded counts the segments whose objects are in S3 (uploaded,
+// deleted_local); Reclaimed counts the segments freed after the finalized
+// chapter that owns them took their media.
+type dvrFinalCounts struct {
+	Uploaded, Reclaimed, Lost int
+}
+
+// Stored is the number of segments whose media the recording still holds, in
+// S3 or in a finalized chapter.
+func (c dvrFinalCounts) Stored() int {
+	return c.Uploaded + c.Reclaimed
+}
+
+// classifyFinalCounts tallies the ledger with a single bounded aggregate
+// query, so FinalizeDVR classifies the terminal status without enumerating
+// the segment list.
+func classifyFinalCounts(ctx context.Context, dvrHash string) (dvrFinalCounts, error) {
 	if db == nil {
-		return 0, 0, sql.ErrConnDone
+		return dvrFinalCounts{}, sql.ErrConnDone
 	}
 	row, err := foghorndb.New(db).CountDVRFinalSegments(ctx, dvrHash)
 	if err != nil {
-		return 0, 0, err
+		return dvrFinalCounts{}, err
 	}
-	return int(row.UploadedCount), int(row.LostCount), nil
+	return dvrFinalCounts{Uploaded: int(row.UploadedCount), Reclaimed: int(row.ReclaimedCount), Lost: int(row.LostCount)}, nil
 }
 
 // readPersistedRetentionDays reads the snapshot taken at DVR start.

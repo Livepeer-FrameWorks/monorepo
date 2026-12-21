@@ -556,3 +556,169 @@ func TestSettledRecordingWithStoredMediaIsRepairedWithoutAnUploadReport_RealPG(t
 		t.Fatalf("second repair pass = %d, %v; want nothing left to repair", again, err)
 	}
 }
+
+// reclaimChapterOf marks the recording's segments reclaimed and the chapter
+// that starts at the recording's start reclaimed with a ready playback
+// artifact: the chapter finalized from the segments, froze, and the reclaim
+// sweep then freed their S3 objects and local files.
+func reclaimChapterOf(t *testing.T, conn *sql.DB, hash, tenant string, segments []string) string {
+	t.Helper()
+	policy, ok, err := ReadDVRChapterPolicy(t.Context(), hash)
+	if err != nil || !ok {
+		t.Fatalf("chapter policy: %v, %v", ok, err)
+	}
+	interval := policy.EffectiveIntervalSeconds()
+	from := policy.StartedAtMs
+	id, err := OpenChapterAtBoundary(t.Context(), hash, policy.Mode, interval, from, from+int64(interval)*1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pb := chapterPlaybackHashForTest(hash)
+	if _, err := conn.ExecContext(t.Context(), `INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id, library_visible)
+		VALUES ($1, 'vod', $2::uuid, 'ready', 'dvr_chapter', $3, false)`, pb, tenant, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), `UPDATE foghorn.dvr_chapters
+		SET state = 'reclaimed', finalize_attempts = 2, playback_artifact_hash = $2,
+		    last_failure_reason = 'dispatch failed: node not connected' WHERE chapter_id = $1`, id, pb); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(t.Context(), `UPDATE foghorn.dvr_segments
+		SET status = 'reclaimed', drop_reason = NULL, deleted_local_at = NOW()
+		WHERE artifact_hash = $1 AND segment_name = ANY($2)`, hash, pq.Array(segments)); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func readRecordingStorage(t *testing.T, conn *sql.DB, hash string) (syncStatus, storage string) {
+	t.Helper()
+	if err := conn.QueryRowContext(t.Context(), `SELECT COALESCE(sync_status, ''), COALESCE(storage_location, '')
+		FROM foghorn.artifacts WHERE artifact_hash = $1`, hash).Scan(&syncStatus, &storage); err != nil {
+		t.Fatal(err)
+	}
+	return syncStatus, storage
+}
+
+// A recording whose segments were finalized into a chapter and then reclaimed
+// holds its media in that chapter's playback artifact, so it is a stored
+// recording. A recording that failed with no playable segments and whose
+// segments reached a chapter and were reclaimed before any repair ran (the
+// chapter sweeper materializes the terminal chapters of a failed recording) is
+// completed by the settled-recording repair, like one whose segments are still
+// uploaded. A failed recording with no segment stays failed, and another
+// tenant cannot repair the recording.
+func TestFailedRecordingWhoseSegmentsWereReclaimedIsRepaired_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	SetDB(conn)
+	prevRetry := FinalizeRetrySeconds
+	FinalizeRetrySeconds = 0
+	t.Cleanup(func() {
+		waitDVRUploadFollowups(t)
+		SetDB(prev)
+		FinalizeRetrySeconds = prevRetry
+	})
+
+	start := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	window := sql.NullString{String: ChapterModeWindowSized, Valid: true}
+	const (
+		reclaimedHash = "dvrreclaimedrepair00000000000001"
+		emptyHash     = "dvrreclaimedrepair00000000000002"
+		otherTenant   = "7a1e0000-0000-4000-8000-0000000000fe"
+	)
+	insertReplayRecording(t, conn, replayRecording{hash: reclaimedHash, status: "recording", mode: window, start: start, end: start.Add(50 * time.Second)})
+	segments := []string{"a.ts", "b.ts", "c.ts"}
+	for i, name := range segments {
+		insertReplaySegment(t, conn, reclaimedHash, name, int64(i+1), start.Add(time.Duration(i)*6*time.Second), "pending")
+	}
+	insertReplayRecording(t, conn, replayRecording{hash: emptyHash, status: "recording", mode: window, start: start, end: start.Add(50 * time.Second)})
+	for _, hash := range []string{reclaimedHash, emptyHash} {
+		if res, err := FinalizeDVR(t.Context(), hash, FinalizeOptions{}); err != nil || res.ArtifactStatus != "failed" {
+			t.Fatalf("finalize %s with no uploaded segment = %+v, %v; want failed", hash, res, err)
+		}
+	}
+	chapter := reclaimChapterOf(t, conn, reclaimedHash, domainTenant, segments)
+
+	if res, err := RepairFailedDVR(t.Context(), reclaimedHash, otherTenant, "owner"); err != nil || !res.NoOp || res.ArtifactStatus != "failed" {
+		t.Fatalf("repair under another tenant = %+v, %v; want a failed NoOp", res, err)
+	}
+
+	repaired, err := RepairSettledDVRs(t.Context(), 10, logging.NewLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repaired != 1 {
+		t.Fatalf("settled recordings repaired = %d, want 1", repaired)
+	}
+	if status, errMsg := readRecordingStatus(t, conn, reclaimedHash); status != "completed" || errMsg.Valid {
+		t.Fatalf("failed recording whose segments were reclaimed into a chapter = %s (error %q), want completed", status, errMsg.String)
+	}
+	if syncStatus, storage := readRecordingStorage(t, conn, reclaimedHash); syncStatus != "synced" || storage != "s3" {
+		t.Fatalf("repaired recording storage = sync %q location %q, want synced in s3", syncStatus, storage)
+	}
+	if n := repairedEvents(t, conn, reclaimedHash); n != 1 {
+		t.Fatalf("recording.repaired events = %d, want 1", n)
+	}
+	var state string
+	if err = conn.QueryRowContext(t.Context(), `SELECT state FROM foghorn.dvr_chapters WHERE chapter_id = $1`, chapter).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != ChapterStateReclaimed {
+		t.Fatalf("reclaimed chapter after the repair = %s, want it left reclaimed", state)
+	}
+	if status, _ := readRecordingStatus(t, conn, chapterPlaybackHashForTest(reclaimedHash)); status != "ready" {
+		t.Fatalf("chapter playback artifact after the repair = %s, want ready", status)
+	}
+	if status, errMsg := readRecordingStatus(t, conn, emptyHash); status != "failed" || errMsg.String != dvrNoPlayableSegmentsReason {
+		t.Fatalf("recording with no segment = %s (error %q), want failed with no playable segments", status, errMsg.String)
+	}
+
+	again, err := RepairSettledDVRs(t.Context(), 10, logging.NewLogger())
+	if err != nil || again != 0 {
+		t.Fatalf("second repair pass = %d, %v; want nothing left to repair", again, err)
+	}
+}
+
+// Finalization counts a reclaimed segment as stored: its media is in the
+// finalized chapter that owns it. A recording whose every segment was
+// reclaimed before it stopped completes, and one that also lost a segment is
+// partial, instead of failing with no playable segments.
+func TestRecordingWhoseSegmentsWereReclaimedBeforeStopIsStored_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	SetDB(conn)
+	prevRetry := FinalizeRetrySeconds
+	FinalizeRetrySeconds = 0
+	t.Cleanup(func() {
+		SetDB(prev)
+		FinalizeRetrySeconds = prevRetry
+	})
+
+	start := time.Now().UTC().Add(-10 * time.Minute).Truncate(time.Second)
+	window := sql.NullString{String: ChapterModeWindowSized, Valid: true}
+	const (
+		reclaimedHash = "dvrreclaimedstop0000000000000001"
+		partialHash   = "dvrreclaimedstop0000000000000002"
+	)
+	for _, hash := range []string{reclaimedHash, partialHash} {
+		insertReplayRecording(t, conn, replayRecording{hash: hash, status: "recording", mode: window, start: start, end: start.Add(50 * time.Second)})
+		insertReplaySegment(t, conn, hash, "a.ts", 1, start, "uploaded")
+		insertReplaySegment(t, conn, hash, "b.ts", 2, start.Add(6*time.Second), "uploaded")
+		reclaimChapterOf(t, conn, hash, domainTenant, []string{"a.ts", "b.ts"})
+	}
+	insertReplaySegment(t, conn, partialHash, "c.ts", 3, start.Add(12*time.Second), "lost_local")
+
+	for hash, want := range map[string]string{reclaimedHash: "completed", partialHash: "completed_partial"} {
+		res, err := FinalizeDVR(t.Context(), hash, FinalizeOptions{})
+		if err != nil || res.ArtifactStatus != want {
+			t.Fatalf("finalize %s with reclaimed segments = %+v, %v; want %s", hash, res, err, want)
+		}
+		if status, errMsg := readRecordingStatus(t, conn, hash); status != want || errMsg.Valid {
+			t.Fatalf("recording %s = %s (error %q), want %s", hash, status, errMsg.String, want)
+		}
+		if syncStatus, storage := readRecordingStorage(t, conn, hash); syncStatus != "synced" || storage != "s3" {
+			t.Fatalf("recording %s storage = sync %q location %q, want synced in s3", hash, syncStatus, storage)
+		}
+	}
+}

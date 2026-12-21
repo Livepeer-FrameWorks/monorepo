@@ -126,9 +126,11 @@ type CompleteDVRFinalizationParams struct {
 	TenantID             string       `db:"tenant_id" json:"tenant_id"`
 }
 
-// Settles the parent's durable state from the segment counts: any uploaded
-// segment makes the recording 'synced' in this cell's S3 under the DVR prefix
-// (s3_url); none leaves it 'lost_local'.
+// Settles the parent's durable state from the segment counts: any stored
+// segment (uploaded_segments counts the reclaimed ones too) makes the
+// recording 'synced' in this cell's S3 under the DVR prefix (s3_url), as a
+// completed recording stays once its segments are reclaimed; none leaves it
+// 'lost_local'.
 func (q *Queries) CompleteDVRFinalization(ctx context.Context, arg CompleteDVRFinalizationParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, completeDVRFinalization,
 		arg.FinalStatus,
@@ -183,20 +185,25 @@ func (q *Queries) CompleteRepairedPartialDVR(ctx context.Context, arg CompleteRe
 
 const countDVRFinalSegments = `-- name: CountDVRFinalSegments :one
 SELECT COUNT(*) FILTER (WHERE status IN ('uploaded', 'deleted_local'))::integer AS uploaded_count,
+       COUNT(*) FILTER (WHERE status = 'reclaimed')::integer AS reclaimed_count,
        COUNT(*) FILTER (WHERE status = 'lost_local')::integer AS lost_count
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1
 `
 
 type CountDVRFinalSegmentsRow struct {
-	UploadedCount int32 `db:"uploaded_count" json:"uploaded_count"`
-	LostCount     int32 `db:"lost_count" json:"lost_count"`
+	UploadedCount  int32 `db:"uploaded_count" json:"uploaded_count"`
+	ReclaimedCount int32 `db:"reclaimed_count" json:"reclaimed_count"`
+	LostCount      int32 `db:"lost_count" json:"lost_count"`
 }
 
+// uploaded_count is the segments whose objects are in S3. reclaimed_count is
+// the segments freed after the finalized chapter that owns them took their
+// media: stored, though no longer as segment objects.
 func (q *Queries) CountDVRFinalSegments(ctx context.Context, artifactHash string) (CountDVRFinalSegmentsRow, error) {
 	row := q.db.QueryRowContext(ctx, countDVRFinalSegments, artifactHash)
 	var i CountDVRFinalSegmentsRow
-	err := row.Scan(&i.UploadedCount, &i.LostCount)
+	err := row.Scan(&i.UploadedCount, &i.ReclaimedCount, &i.LostCount)
 	return i, err
 }
 
@@ -399,7 +406,7 @@ WHERE rec.artifact_type = 'dvr' AND rec.tenant_id IS NOT NULL AND rec.federated_
   AND ((rec.status = 'failed' AND rec.error_message = $1::text
         AND rec.ended_at IS NOT NULL
         AND EXISTS (SELECT 1 FROM foghorn.dvr_segments s
-                    WHERE s.artifact_hash = rec.artifact_hash AND s.status IN ('uploaded', 'deleted_local')))
+                    WHERE s.artifact_hash = rec.artifact_hash AND s.status IN ('uploaded', 'deleted_local', 'reclaimed')))
     OR (rec.status = 'completed_partial'
         AND COALESCE(rec.error_message, '') <> 'recording_source_handoff_interrupted'
         AND NOT EXISTS (SELECT 1 FROM foghorn.dvr_segments s
@@ -423,7 +430,8 @@ type ListRepairableSettledDVRsRow struct {
 
 // Lists settled recordings whose media is in storage although their status
 // says otherwise: a recording that failed with no playable segments and now
-// holds a stored segment, and a partial recording that no longer misses any.
+// holds a stored segment (uploaded, deleted_local, or reclaimed into its
+// finalized chapter), and a partial recording that no longer misses any.
 // They are the recordings ReclaimRepairableFailedDVR and
 // CompleteRepairedPartialDVR accept. The oldest change comes first.
 func (q *Queries) ListRepairableSettledDVRs(ctx context.Context, arg ListRepairableSettledDVRsParams) ([]ListRepairableSettledDVRsRow, error) {
@@ -522,7 +530,9 @@ WHERE rec.artifact_hash = $1 AND rec.artifact_type = 'dvr'
   AND (EXISTS (SELECT 1 FROM foghorn.dvr_segments s
                WHERE s.artifact_hash = rec.artifact_hash AND s.status = 'uploaded')
        OR EXISTS (SELECT 1 FROM foghorn.dvr_segments s
-               WHERE s.artifact_hash = rec.artifact_hash AND s.status = 'deleted_local'))
+               WHERE s.artifact_hash = rec.artifact_hash AND s.status = 'deleted_local')
+       OR EXISTS (SELECT 1 FROM foghorn.dvr_segments s
+               WHERE s.artifact_hash = rec.artifact_hash AND s.status = 'reclaimed'))
 RETURNING rec.tenant_id::text AS tenant_id,
           COALESCE(FLOOR(EXTRACT(EPOCH FROM rec.ended_at) * 1000), 0)::bigint AS ended_at_ms,
           COALESCE(rec.dvr_start_dispatch ? 'state', false)::boolean AS retain_stop_obligation
@@ -542,10 +552,11 @@ type ReclaimRepairableFailedDVRRow struct {
 
 // Moves a recording that failed for having no uploaded segment back to
 // 'finalizing' once its ledger holds a stored segment again, so finalization
-// can settle it from the ledger. The status guard is the fence: concurrent
-// callers serialize on the row and only the first sees 'failed'. An
-// outstanding stop obligation stays with the row and is reported so the
-// finalizer keeps it.
+// can settle it from the ledger. A stored segment is one in S3 (uploaded,
+// deleted_local) or one reclaimed after the finalized chapter that owns it
+// took its media. The status guard is the fence: concurrent callers
+// serialize on the row and only the first sees 'failed'. An outstanding stop
+// obligation stays with the row and is reported so the finalizer keeps it.
 func (q *Queries) ReclaimRepairableFailedDVR(ctx context.Context, arg ReclaimRepairableFailedDVRParams) (ReclaimRepairableFailedDVRRow, error) {
 	row := q.db.QueryRowContext(ctx, reclaimRepairableFailedDVR, arg.ArtifactHash, arg.TenantID, arg.FailureReason)
 	var i ReclaimRepairableFailedDVRRow
