@@ -49,7 +49,8 @@ SELECT s.id::text AS id, s.internal_name::text AS internal_name, s.title::text A
   s.created_at,
   COALESCE(s.is_recording_enabled, false)::boolean AS recording_enabled,
   COALESCE(s.dvr_chapter_mode, '')::text AS dvr_chapter_mode,
-  s.always_on
+  s.always_on,
+  EXISTS (SELECT 1 FROM commodore.stream_operator_blocks b WHERE b.stream_id = s.id)::boolean AS operator_blocked
 FROM commodore.streams s
 WHERE s.tenant_id = sqlc.arg(tenant_id)::uuid
   AND s.deleted_at IS NULL

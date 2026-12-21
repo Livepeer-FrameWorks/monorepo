@@ -8398,20 +8398,8 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 	var row commodoredb.UpdatePushTargetFieldsRow
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
 		var updateErr error
-		row, updateErr = commodoredb.New(tx).UpdatePushTargetFields(ctx, params)
-		if updateErr != nil {
-			return updateErr
-		}
-		if row.VideoChoice != "AUTO" {
-			plainURI, decryptErr := s.fieldEncryptor.Decrypt(row.TargetUri)
-			if decryptErr != nil {
-				return decryptErr
-			}
-			if strings.HasPrefix(strings.ToLower(plainURI), "srt://") {
-				return status.Error(codes.InvalidArgument, "video_choice is available for RTMP targets only")
-			}
-		}
-		return s.enqueueStreamUpdatedTx(ctx, tx, tenantID, userID, row.StreamID, []string{"push_targets"})
+		row, updateErr = s.updatePushTargetTx(ctx, tx, params)
+		return updateErr
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "push target not found")
@@ -8432,6 +8420,26 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 	}
 
 	return target, nil
+}
+
+// updatePushTargetTx writes the selected fields and records the stream change.
+// params.UserID is the caller. A change to neither the URI nor the video choice
+// needs no decryption, so a target whose URI cannot be read can be disabled.
+func (s *CommodoreServer) updatePushTargetTx(ctx context.Context, tx *sql.Tx, params commodoredb.UpdatePushTargetFieldsParams) (commodoredb.UpdatePushTargetFieldsRow, error) {
+	row, err := commodoredb.New(tx).UpdatePushTargetFields(ctx, params)
+	if err != nil {
+		return row, err
+	}
+	if row.VideoChoice != "AUTO" && (params.ApplyTargetUri || params.ApplyVideoChoice) {
+		plainURI, decryptErr := s.fieldEncryptor.Decrypt(row.TargetUri)
+		if decryptErr != nil {
+			return row, decryptErr
+		}
+		if strings.HasPrefix(strings.ToLower(plainURI), "srt://") {
+			return row, status.Error(codes.InvalidArgument, "video_choice is available for RTMP targets only")
+		}
+	}
+	return row, s.enqueueStreamUpdatedTx(ctx, tx, params.TenantID, params.UserID, row.StreamID, []string{"push_targets"})
 }
 
 func (s *CommodoreServer) DeletePushTarget(ctx context.Context, req *commodorepb.DeletePushTargetRequest) (*commodorepb.DeletePushTargetResponse, error) {
@@ -8922,18 +8930,10 @@ func (s *CommodoreServer) RevokeAPIToken(ctx context.Context, req *commodorepb.R
 	var revoked commodoredb.RevokeAPITokenRow
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
 		var revokeErr error
-		revoked, revokeErr = commodoredb.New(tx).RevokeAPIToken(ctx, commodoredb.RevokeAPITokenParams{
+		revoked, revokeErr = s.revokeAPITokenTx(ctx, tx, commodoredb.RevokeAPITokenParams{
 			TokenID: req.GetTokenId(), UserID: userID, TenantID: tenantID, TenantManager: tenantManager,
 		})
-		if revokeErr != nil {
-			return revokeErr
-		}
-		// Revoking an already inactive token changes nothing and records nothing.
-		if !revoked.WasActive.Bool {
-			return nil
-		}
-		return s.enqueueEventTx(ctx, tx, s.buildAuthEvent(ctx, eventTokenRevoked, userID, tenantID, "api_token", "", req.GetTokenId(), ""),
-			&domainEvent{msg: &publicv1.ApiTokenRevoked{TokenId: req.GetTokenId()}, aggregateID: req.GetTokenId()})
+		return revokeErr
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "token not found")
@@ -8948,6 +8948,18 @@ func (s *CommodoreServer) RevokeAPIToken(ctx context.Context, req *commodorepb.R
 		TokenName: revoked.TokenName,
 		RevokedAt: timestamppb.Now(),
 	}, nil
+}
+
+// revokeAPITokenTx deactivates a token and records its revocation events.
+// params.UserID is the caller. Revoking an already inactive token changes
+// nothing and records nothing.
+func (s *CommodoreServer) revokeAPITokenTx(ctx context.Context, tx *sql.Tx, params commodoredb.RevokeAPITokenParams) (commodoredb.RevokeAPITokenRow, error) {
+	revoked, err := commodoredb.New(tx).RevokeAPIToken(ctx, params)
+	if err != nil || !revoked.WasActive.Bool {
+		return revoked, err
+	}
+	return revoked, s.enqueueEventTx(ctx, tx, s.buildAuthEvent(ctx, eventTokenRevoked, params.UserID, params.TenantID, "api_token", "", params.TokenID, ""),
+		&domainEvent{msg: &publicv1.ApiTokenRevoked{TokenId: params.TokenID}, aggregateID: params.TokenID})
 }
 
 // ============================================================================

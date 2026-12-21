@@ -14,7 +14,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-var tenantStreamSupportColumns = []string{"id", "internal_name", "title", "playback_id", "ingest_mode", "active_cluster_id", "last_cluster_id", "node_id", "claim_updated_at", "created_at", "recording_enabled", "dvr_chapter_mode", "always_on"}
+var tenantStreamSupportColumns = []string{"id", "internal_name", "title", "playback_id", "ingest_mode", "active_cluster_id", "last_cluster_id", "node_id", "claim_updated_at", "created_at", "recording_enabled", "dvr_chapter_mode", "always_on", "operator_blocked"}
 
 func TestAdminListTenantStreamsPagesOneTenantWithoutCredentials(t *testing.T) {
 	tenant, actor := uuid.NewString(), uuid.NewString()
@@ -28,9 +28,9 @@ func TestAdminListTenantStreamsPagesOneTenantWithoutCredentials(t *testing.T) {
 	first, second, third := "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002", "00000000-0000-0000-0000-000000000003"
 	created := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	rows := sqlmock.NewRows(tenantStreamSupportColumns).
-		AddRow(first, "live_a", "Main", "pb-a", "push", "media-eu-1", "media-eu-1", "edge-eu-1", "2026-12-09 10:00:00", created, true, "window_sized_chapters", false).
-		AddRow(second, "live_b", "Backup", "pb-b", "pull", "", "media-us-1", "", "", created, false, "", true).
-		AddRow(third, "live_c", "Spare", "pb-c", "push", "", "", "", "", created, false, "", false)
+		AddRow(first, "live_a", "Main", "pb-a", "push", "media-eu-1", "media-eu-1", "edge-eu-1", "2026-12-09 10:00:00", created, true, "window_sized_chapters", false, true).
+		AddRow(second, "live_b", "Backup", "pb-b", "pull", "", "media-us-1", "", "", created, false, "", true, false).
+		AddRow(third, "live_c", "Spare", "pb-c", "push", "", "", "", "", created, false, "", false, false)
 	m.ExpectQuery("ListTenantStreamSupportPage").WithArgs(tenant, "", int32(3)).WillReturnRows(rows)
 	page, err := s.AdminListTenantStreams(op, &commodorepb.AdminListTenantStreamsRequest{TenantId: tenant, Limit: 2})
 	if err != nil {
@@ -42,7 +42,7 @@ func TestAdminListTenantStreamsPagesOneTenantWithoutCredentials(t *testing.T) {
 	got := page.GetStreams()[0]
 	if got.GetStreamId() != first || got.GetInternalName() != "live_a" || got.GetTitle() != "Main" || got.GetPlaybackId() != "pb-a" ||
 		got.GetActiveClusterId() != "media-eu-1" || got.GetNodeId() != "edge-eu-1" || got.GetClaimUpdatedAt() != "2026-12-09 10:00:00" ||
-		!got.GetCreatedAt().AsTime().Equal(created) || !got.GetRecordingEnabled() || got.GetDvrChapterMode() != "window_sized_chapters" || got.GetAlwaysOn() {
+		!got.GetCreatedAt().AsTime().Equal(created) || !got.GetRecordingEnabled() || got.GetDvrChapterMode() != "window_sized_chapters" || got.GetAlwaysOn() || !got.GetOperatorBlocked() {
 		t.Fatalf("first stream=%v", got)
 	}
 	if b := page.GetStreams()[1]; b.GetIngestMode() != "pull" || b.GetActiveClusterId() != "" || b.GetLastClusterId() != "media-us-1" || !b.GetAlwaysOn() || b.GetRecordingEnabled() {

@@ -197,6 +197,19 @@ func (s *CommodoreServer) RevokeSigningKey(ctx context.Context, req *commodorepb
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
 
+	sk, err := s.revokeSigningKey(ctx, id, tenantID, userID, nil)
+	if errors.Is(err, errSigningKeyNotActive) {
+		return nil, status.Error(codes.NotFound, "signing key not found or already revoked")
+	}
+	return sk, err
+}
+
+// errSigningKeyNotActive reports a key that does not exist or was revoked before.
+var errSigningKeyNotActive = errors.New("signing key is not active")
+
+// revokeSigningKey revokes an active key for actorID. record, when set, writes
+// further rows in the revoking transaction.
+func (s *CommodoreServer) revokeSigningKey(ctx context.Context, id, tenantID, actorID string, record func(*sql.Tx) error) (*commodorepb.SigningKey, error) {
 	var (
 		sk       *commodorepb.SigningKey
 		outboxID string
@@ -213,7 +226,7 @@ func (s *CommodoreServer) RevokeSigningKey(ctx context.Context, req *commodorepb
 		func(tx *sql.Tx) error {
 			revoked, revokeErr := commodoredb.New(tx).RevokeSigningKey(ctx, commodoredb.RevokeSigningKeyParams{ID: id, TenantID: tenantID})
 			if errors.Is(revokeErr, sql.ErrNoRows) {
-				return status.Error(codes.NotFound, "signing key not found or already revoked")
+				return errSigningKeyNotActive
 			}
 			if revokeErr != nil {
 				s.logger.WithError(revokeErr).Error("revoke signing key failed")
@@ -236,8 +249,13 @@ func (s *CommodoreServer) RevokeSigningKey(ctx context.Context, req *commodorepb
 				return txStatus(status.Errorf(codes.Internal, "database error"), enqueueErr)
 			}
 
-			if auditErr := s.writeSigningKeyAudit(ctx, tx, tenantID, sk.GetKid(), "revoke", userID, sk.GetName()); auditErr != nil {
+			if auditErr := s.writeSigningKeyAudit(ctx, tx, tenantID, sk.GetKid(), "revoke", actorID, sk.GetName()); auditErr != nil {
 				return txStatus(status.Errorf(codes.Internal, "database error"), auditErr)
+			}
+			if record != nil {
+				if recordErr := record(tx); recordErr != nil {
+					return txStatus(status.Errorf(codes.Internal, "database error"), recordErr)
+				}
 			}
 			return nil
 		})

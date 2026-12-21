@@ -117,10 +117,13 @@ type Querier interface {
 	CountAuthSessions(ctx context.Context, arg CountAuthSessionsParams) (int32, error)
 	CountAuthSessionsForIssuance(ctx context.Context, arg CountAuthSessionsForIssuanceParams) (CountAuthSessionsForIssuanceRow, error)
 	CountFailedTenantAccountClosures(ctx context.Context) (int64, error)
+	CountPendingKeyInvalidations(ctx context.Context, tenantID string) (int64, error)
 	// Platform-wide recovery metric; a single failed call may recover after backoff.
 	CountRepeatedTenantAccountClosureFailures(ctx context.Context) (int64, error)
 	CountStreamsForUser(ctx context.Context, arg CountStreamsForUserParams) (int32, error)
 	CountStreamsForUserSearch(ctx context.Context, arg CountStreamsForUserSearchParams) (int32, error)
+	// Legacy refresh timestamps store UTC without a time zone.
+	CountTenantLiveSessions(ctx context.Context, tenantID string) (CountTenantLiveSessionsRow, error)
 	CountUserWallets(ctx context.Context, arg CountUserWalletsParams) (int32, error)
 	CountUsersForTenant(ctx context.Context, tenantID string) (int32, error)
 	CreateBootstrapMistNativeStream(ctx context.Context, arg CreateBootstrapMistNativeStreamParams) (string, error)
@@ -576,6 +579,9 @@ type Querier interface {
 	ListTenantArtifactMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantArtifactMediaAuthoritySourcesRow, error)
 	// A tenant's wallet addresses and mailboxes, for blocking with its suspension.
 	ListTenantBlockableIdentifiers(ctx context.Context, tenantID string) ([]ListTenantBlockableIdentifiersRow, error)
+	// Operator read; the encrypted URI is reduced to scheme and host by the caller.
+	// A target of a deleted stream cannot push.
+	ListTenantEnabledPushTargetPage(ctx context.Context, arg ListTenantEnabledPushTargetPageParams) ([]ListTenantEnabledPushTargetPageRow, error)
 	ListTenantLiveStreamMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantLiveStreamMediaAuthoritySourcesRow, error)
 	// The tenant's objects that some cell may still hold a valid copy of: any
 	// version of the object is valid, and the current one is not a tombstone. The
@@ -676,6 +682,7 @@ type Querier interface {
 	// Reports whether a worker holds the tenant's stop. The row lock keeps it from
 	// being claimed until the caller commits.
 	LockTenantIngestStop(ctx context.Context, arg LockTenantIngestStopParams) (bool, error)
+	LockTenantPushTargetEnabled(ctx context.Context, arg LockTenantPushTargetEnabledParams) (bool, error)
 	LockUserAuthenticationMethods(ctx context.Context, arg LockUserAuthenticationMethodsParams) (sql.NullBool, error)
 	LockUserRefreshTokensForRevocation(ctx context.Context, arg LockUserRefreshTokensForRevocationParams) ([]string, error)
 	LookupClipPolicyByInternalName(ctx context.Context, internalName string) (LookupClipPolicyByInternalNameRow, error)

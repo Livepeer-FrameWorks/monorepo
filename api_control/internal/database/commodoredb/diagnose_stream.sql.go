@@ -69,7 +69,8 @@ SELECT s.id::text AS id, s.internal_name::text AS internal_name, s.title::text A
   s.created_at,
   COALESCE(s.is_recording_enabled, false)::boolean AS recording_enabled,
   COALESCE(s.dvr_chapter_mode, '')::text AS dvr_chapter_mode,
-  s.always_on
+  s.always_on,
+  EXISTS (SELECT 1 FROM commodore.stream_operator_blocks b WHERE b.stream_id = s.id)::boolean AS operator_blocked
 FROM commodore.streams s
 WHERE s.tenant_id = $1::uuid
   AND s.deleted_at IS NULL
@@ -98,6 +99,7 @@ type ListTenantStreamSupportPageRow struct {
 	RecordingEnabled bool         `db:"recording_enabled" json:"recording_enabled"`
 	DvrChapterMode   string       `db:"dvr_chapter_mode" json:"dvr_chapter_mode"`
 	AlwaysOn         bool         `db:"always_on" json:"always_on"`
+	OperatorBlocked  bool         `db:"operator_blocked" json:"operator_blocked"`
 }
 
 // Operator support read of one tenant's streams; selects no credential columns.
@@ -124,6 +126,7 @@ func (q *Queries) ListTenantStreamSupportPage(ctx context.Context, arg ListTenan
 			&i.RecordingEnabled,
 			&i.DvrChapterMode,
 			&i.AlwaysOn,
+			&i.OperatorBlocked,
 		); err != nil {
 			return nil, err
 		}
