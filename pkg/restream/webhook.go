@@ -23,7 +23,7 @@ var ErrInvalidWebhookURL = errors.New("invalid webhook url")
 // live on its own network. It never opens the platform itself: loopback,
 // link-local, cloud metadata, this host's own addresses, and private
 // addresses routed into the service mesh (IsPlatformAddress) stay blocked
-// either way, as do platform host names (isPlatformHostName).
+// either way, as do platform host names (IsPlatformHostName).
 func WebhookDestinationPolicy(allowPrivate bool) DestinationPolicy {
 	policy := TenantFetchDestinationPolicy()
 	policy.AllowPrivate = allowPrivate
@@ -42,21 +42,14 @@ func TenantFetchDestinationPolicy() DestinationPolicy {
 	return policy
 }
 
-// isPlatformHostName reports host names that only ever name the platform:
+// IsPlatformHostName reports host names that only ever name the platform:
 // the operator domain, the Privateer mesh namespace (*.internal, where every
 // platform service is registered), and the local host. They are refused
 // whether or not private destinations are allowed, because a customer
 // receiver on an isolated network is never addressed through them.
-func isPlatformHostName(host string) bool {
-	switch {
-	case host == "frameworks.network", strings.HasSuffix(host, ".frameworks.network"):
-		return true
-	case host == "internal", strings.HasSuffix(host, ".internal"):
-		return true
-	case host == "localhost", strings.HasSuffix(host, ".localhost"):
-		return true
-	}
-	return false
+func IsPlatformHostName(host string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	return inDomain(host, "frameworks.network") || inDomain(host, "internal") || isLoopbackHostName(host)
 }
 
 func invalidWebhookURL(format string, args ...any) error {
@@ -98,7 +91,7 @@ func ValidateWebhookURL(ctx context.Context, policy DestinationPolicy, raw strin
 	if host == "" {
 		return "", invalidWebhookURL("url must name a host")
 	}
-	if isPlatformHostName(host) {
+	if IsPlatformHostName(host) {
 		return "", invalidWebhookURL("url host is operator-internal")
 	}
 	if port := parsed.Port(); port != "" {

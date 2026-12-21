@@ -164,6 +164,14 @@ func TestDestinationPolicyRejectsTranslatedAndReservedIPv6(t *testing.T) {
 		"240.0.0.1",              // reserved
 		"::ffff:10.1.2.3",        // IPv4-mapped private
 		"::ffff:169.254.169.254", // IPv4-mapped metadata
+		"::ffff:0:127.0.0.1",     // IPv4-translated (SIIT) loopback
+		"::ffff:0:10.1.2.3",      // IPv4-translated private
+		"2001:10::1",             // ORCHID
+		"4000::1",                // outside the assigned global unicast space
+		"5f00::1",                // segment routing
+		"192.88.99.1",            // 6to4 relay anycast
+		"168.63.129.16",          // Azure host endpoint
+		"64:ff9b::168.63.129.16", // NAT64 embedding the Azure host endpoint
 	} {
 		if err := policy.ValidateHost(raw); err == nil {
 			t.Errorf("ValidateHost(%q) succeeded, want rejection", raw)
@@ -255,6 +263,58 @@ func TestPublicDestinationPolicy(t *testing.T) {
 	parsed, _ := url.Parse("https://93.184.216.34/x")
 	if err := policy.ValidateURI(context.Background(), parsed); err != nil {
 		t.Fatalf("public literal rejected: %v", err)
+	}
+}
+
+// Provider metadata endpoints stay refused when private destinations and a
+// range around them are allowed.
+func TestMetadataEndpointsHaveNoException(t *testing.T) {
+	_, ula, _ := net.ParseCIDR("fc00::/7")
+	_, azure, _ := net.ParseCIDR("168.63.0.0/16")
+	policy := DestinationPolicy{AllowPrivate: true, AllowedCIDRs: []*net.IPNet{ula, azure}}
+	for _, raw := range []string{"fd00:ec2::254", "fd20:ce::254", "168.63.129.16"} {
+		if err := policy.ValidateHost(raw); err == nil {
+			t.Errorf("ValidateHost(%q) succeeded, want rejection", raw)
+		}
+	}
+	for _, raw := range []string{"fd20:ce::1", "168.63.0.1", "10.0.0.8"} {
+		if err := policy.ValidateHost(raw); err != nil {
+			t.Errorf("ValidateHost(%q) = %v, want accepted", raw, err)
+		}
+	}
+}
+
+// Names no public resolver answers are refused before DNS, so also when a
+// target is saved. A private exception admits the private-use ones, which can
+// be a customer's; loopback names need a range that covers loopback.
+func TestValidateHostSpecialUseNames(t *testing.T) {
+	cidr := func(raw string) []*net.IPNet {
+		_, network, err := net.ParseCIDR(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return []*net.IPNet{network}
+	}
+	loopback := []string{"localhost", "localhost.", "LOCALHOST", "a.localhost", "a.localhost."}
+	private := []string{"internal", "db.internal", "db.internal.", "printer.local", "Printer.Local.", "nas.home.arpa", "home.arpa."}
+	public := []string{"receiver.example", "localhost.example", "mylocalhost.example", "notlocal.example", "local.example", "internal.example", "arpa.example"}
+	for name, tc := range map[string]struct {
+		policy                    DestinationPolicy
+		privateNames, loopbackToo bool
+	}{
+		"public":         {DestinationPolicy{}, false, false},
+		"private":        {DestinationPolicy{AllowPrivate: true}, true, false},
+		"named range":    {DestinationPolicy{AllowedCIDRs: cidr("10.0.0.0/8")}, true, false},
+		"named loopback": {DestinationPolicy{AllowedCIDRs: cidr("127.0.0.0/8")}, true, true},
+		"IPv6 loopback":  {DestinationPolicy{AllowedCIDRs: cidr("::1/128")}, true, true},
+	} {
+		for hosts, want := range map[*[]string]bool{&loopback: tc.loopbackToo, &private: tc.privateNames, &public: true} {
+			for _, host := range *hosts {
+				if err := tc.policy.ValidateHost(host); (err == nil) != want {
+					t.Errorf("%s: ValidateHost(%q) = %v, want accepted=%v", name, host, err, want)
+				}
+			}
+		}
 	}
 }
 

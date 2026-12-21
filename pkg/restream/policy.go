@@ -114,8 +114,10 @@ func parseCIDRs(raw, envName string) ([]*net.IPNet, error) {
 }
 
 // ValidateHost applies checks that do not require DNS. It is suitable for the
-// API boundary and rejects literal forbidden addresses and well-known metadata
-// hostnames before configuration is stored.
+// API boundary and rejects literal forbidden addresses, well-known metadata
+// hostnames, and names no public resolver answers before configuration is
+// stored. The policy's private exceptions admit private names, and loopback
+// names only when a named range covers loopback.
 func (p DestinationPolicy) ValidateHost(host string) error {
 	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	if host == "" {
@@ -132,10 +134,35 @@ func (p DestinationPolicy) ValidateHost(host string) error {
 	if ip, literal := hostAddress(host); literal {
 		return p.validateIP(ip)
 	}
+	// Refused without a lookup, whose result would show the tenant whether the
+	// name exists on the resolving host's network.
+	if isLoopbackHostName(host) && !p.allowedByCIDR(net.IPv4(127, 0, 0, 1)) && !p.allowedByCIDR(net.IPv6loopback) {
+		return errors.New("loopback host names are not allowed")
+	}
+	if IsPrivateHostName(host) && !p.AllowPrivate && len(p.AllowedCIDRs) == 0 {
+		return errors.New("private host names require an explicit operator policy")
+	}
 	if NumericHostName(host) {
 		return errors.New("destination host must be a complete IP address or a DNS name")
 	}
 	return nil
+}
+
+// IsPrivateHostName reports names reserved for a private network: mDNS
+// (.local), private-use DNS (.internal), and home networks (.home.arpa).
+func IsPrivateHostName(host string) bool {
+	return inDomain(host, "local") || inDomain(host, "internal") || inDomain(host, "home.arpa")
+}
+
+// isLoopbackHostName reports localhost and the names under it, which name the
+// resolving host itself.
+func isLoopbackHostName(host string) bool {
+	return inDomain(host, "localhost")
+}
+
+func inDomain(host, domain string) bool {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
 // hostAddress returns the address a host literal names, with any IPv6 zone
@@ -227,7 +254,7 @@ func (p DestinationPolicy) validateIP(ip net.IP) error {
 	if ip.IsPrivate() && p.AllowPrivate {
 		return nil
 	}
-	if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || !ip.IsGlobalUnicast() || containsIP(nonPublicRanges, ip) {
+	if ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || !ip.IsGlobalUnicast() || inNonPublicRange(ip) {
 		return errors.New("private or non-public destinations require an explicit operator policy")
 	}
 	return nil
@@ -236,18 +263,16 @@ func (p DestinationPolicy) validateIP(ip net.IP) error {
 // nonPublicRanges are ranges Go classifies as global unicast that are not
 // reachable public destinations. IPv4: "this network", carrier-grade NAT
 // shared address space (which overlay and VPN meshes use), IETF protocol
-// assignments, documentation, benchmarking, and the reserved 240.0.0.0/4.
-// IPv6: IPv4-compatible addresses (::a.b.c.d), the local-use NAT64 prefix,
-// whose IPv4 position depends on a prefix length the address does not carry,
-// deprecated site-local, Teredo, benchmarking, documentation, and discard-only.
-// An operator CIDR exception still applies to them.
+// assignments, documentation, 6to4 relay anycast, benchmarking, and the
+// reserved 240.0.0.0/4. IPv6: IETF protocol assignments, which include Teredo,
+// ORCHID and benchmarking, and documentation. An operator CIDR exception still
+// applies to them.
 var nonPublicRanges = func() []*net.IPNet {
 	var out []*net.IPNet
 	for _, cidr := range []string{
-		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15",
+		"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.18.0.0/15",
 		"198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"::/96", "64:ff9b:1::/48", "fec0::/10", "2001::/32", "2001:2::/48", "2001:db8::/32",
-		"3fff::/20", "100::/64",
+		"2001::/23", "2001:db8::/32", "3fff::/20",
 	} {
 		_, network, err := net.ParseCIDR(cidr)
 		if err != nil {
@@ -257,6 +282,18 @@ var nonPublicRanges = func() []*net.IPNet {
 	}
 	return out
 }()
+
+// publicIPv6 is the only IPv6 space assigned for public unicast. Everything
+// outside it is refused as a whole, because it holds further ways to write an
+// IPv4 address (::a.b.c.d, the SIIT form ::ffff:0:a.b.c.d, the local-use NAT64
+// prefix 64:ff9b:1::/48) that a translator in the network may honor.
+var publicIPv6 = mustCIDR("2000::/3")
+
+// inNonPublicRange reports an address outside public unicast space that Go's
+// own classification does not catch.
+func inNonPublicRange(ip net.IP) bool {
+	return containsIP(nonPublicRanges, ip) || (ip.To4() == nil && !publicIPv6.Contains(ip))
+}
 
 var (
 	nat64WellKnown = mustCIDR("64:ff9b::/96")
@@ -363,7 +400,9 @@ func IsMetadataIP(ip net.IP) bool {
 		"169.254.169.254", // AWS, Azure, Google Cloud, and OpenStack instance metadata.
 		"169.254.170.2",   // AWS ECS task credentials.
 		"100.100.100.200", // Alibaba Cloud instance metadata.
+		"168.63.129.16",   // Azure host endpoint, reachable from Azure machines only.
 		"fd00:ec2::254",   // AWS IPv6 instance metadata.
+		"fd20:ce::254",    // Google Cloud IPv6 instance metadata.
 	} {
 		if ip.Equal(net.ParseIP(raw)) {
 			return true

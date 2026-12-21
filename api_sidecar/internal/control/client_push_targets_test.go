@@ -1251,3 +1251,42 @@ func TestActivatePushTargetsRemovesStalePushAfterGenerationChangesDuringMistIO(t
 		t.Fatalf("stale cleanup lost final-fact attribution before PushStop: ok=%v report=%+v", ok, resolved)
 	}
 }
+
+// The edge connects to push targets itself, so its own addresses are refused
+// before a push starts, also when private destinations are allowed. A range
+// the operator named stays allowed, and so does any public address.
+func TestRestreamDestinationPolicyRefusesThisEdge(t *testing.T) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var own *net.IPNet
+	for _, addr := range addrs {
+		if prefix, ok := addr.(*net.IPNet); ok && prefix.IP.IsPrivate() {
+			own = prefix
+			break
+		}
+	}
+	if own == nil {
+		t.Skip("host has no private address")
+	}
+	for _, tc := range []struct {
+		name, allowPrivate, allowed string
+		admitted                    bool
+	}{
+		{"public only", "false", "", false},
+		{"private allowed", "true", "", false},
+		{"named range", "false", own.IP.String(), true},
+	} {
+		policy, err := restreamDestinationPolicy(tc.allowPrivate, tc.allowed, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := policy.ValidateIP(own.IP); (err == nil) != tc.admitted {
+			t.Errorf("%s: this host's address = %v, want admitted=%v", tc.name, err, tc.admitted)
+		}
+		if err := policy.ValidateIP(net.ParseIP("1.1.1.1")); err != nil {
+			t.Errorf("%s: public address refused: %v", tc.name, err)
+		}
+	}
+}

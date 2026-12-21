@@ -162,7 +162,8 @@ Recommendation:
 ### Restream destination and encryption-migration controls
 
 - `RESTREAM_ALLOW_PRIVATE_DESTINATIONS`, `RESTREAM_ALLOWED_PRIVATE_CIDRS`, and
-  `RESTREAM_DENIED_CIDRS` define Helmsman's outbound destination policy. Denials
+  `RESTREAM_DENIED_CIDRS` define the restream destination policy, which Commodore
+  applies when a target is saved and Helmsman when a push starts; set them the same on both. Denials
   win over allowances, and metadata, loopback, link-local, unspecified, and
   multicast destinations remain blocked. These are non-secret deployment
   settings and belong in `base.env`.

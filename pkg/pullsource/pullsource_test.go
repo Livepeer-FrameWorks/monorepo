@@ -64,6 +64,25 @@ func TestClassify_Private(t *testing.T) {
 	}
 }
 
+// .home.arpa names live on a home network, so they need a cluster that takes
+// private sources.
+func TestClassifyHomeNetworkName(t *testing.T) {
+	for _, raw := range []string{"rtsp://camera.home.arpa/live", "https://camera.HOME.ARPA./live.m3u8"} {
+		if class, err := Classify(raw); err != nil || class != ClassPrivate {
+			t.Errorf("Classify(%q) = %s, %v; want private", raw, class, err)
+		}
+	}
+}
+
+// Only the operator domain itself is internal, not every name ending in the
+// same letters.
+func TestClassifyOtherDomainEndingLikeTheOperatorDomain(t *testing.T) {
+	class, err := Classify("https://otherframeworks.network/live.m3u8")
+	if err != nil || class != ClassPublic {
+		t.Fatalf("Classify = %s, %v; want public", class, err)
+	}
+}
+
 func TestClassify_Blocked(t *testing.T) {
 	cases := []struct {
 		uri     string
@@ -86,6 +105,9 @@ func TestClassify_Blocked(t *testing.T) {
 		{"https://169.254.169.254/latest/meta-data/live.m3u8", "cloud metadata"},
 		{"https://something.frameworks.network/live.m3u8", "operator-internal"},
 		{"https://something.internal/live.m3u8", "operator-internal"},
+		{"https://frameworks.network./live.m3u8", "operator-internal, fully qualified"},
+		{"https://db.internal./live.m3u8", "operator-internal, fully qualified"},
+		{"https://[::ffff:0:127.0.0.1]/live.m3u8", "IPv4-translated loopback"},
 		{"tsudp://127.0.0.1:9000", "loopback on tsudp"},
 		{"tsudp://224.0.0.1:9000", "link-local multicast"},
 		{"https://224.0.0.1/live.m3u8", "multicast on non-tsudp"},

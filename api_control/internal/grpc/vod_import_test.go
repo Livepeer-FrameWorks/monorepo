@@ -64,7 +64,7 @@ func TestValidatePublicDestinationHostForImport(t *testing.T) {
 	policy := restream.PublicDestinationPolicy()
 	policy.LookupIP = func(_ context.Context, host string) ([]net.IP, error) {
 		switch host {
-		case "public.example":
+		case "public.example", "otherframeworks.network", "tools.localhost":
 			return []net.IP{net.ParseIP("93.184.216.34")}, nil
 		case "mixed.example":
 			return []net.IP{net.ParseIP("93.184.216.34"), net.ParseIP("10.0.0.5")}, nil
@@ -82,6 +82,8 @@ func TestValidatePublicDestinationHostForImport(t *testing.T) {
 		{"http://169.254.169.254/latest/meta-data", false},
 		{"https://foghorn.frameworks.network/v.mp4", false},
 		{"https://db.internal/v.mp4", false},
+		{"https://tools.localhost/v.mp4", false},
+		{"https://otherframeworks.network/v.mp4", true},
 		{"https://unknown.example/v.mp4", false},
 	} {
 		source, err := url.Parse(tc.raw)

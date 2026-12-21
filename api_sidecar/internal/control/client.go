@@ -4121,7 +4121,14 @@ func handleDrainStream(logger logging.Logger, req *ipcpb.DrainStreamRequest, sen
 // SIGHUP env-file reload applies to the next activation.
 var restreamDestinationPolicyFromEnvironment = func() (restream.DestinationPolicy, error) {
 	rt := appconfig.Runtime()
-	return restream.DestinationPolicyFromValues(rt.RestreamAllowPrivateDestinations, rt.RestreamAllowedPrivateCIDRs, rt.RestreamDeniedCIDRs)
+	return restreamDestinationPolicy(rt.RestreamAllowPrivateDestinations, rt.RestreamAllowedPrivateCIDRs, rt.RestreamDeniedCIDRs)
+}
+
+// restreamDestinationPolicy is the operator's policy for this edge, which is
+// the host that connects to the targets.
+func restreamDestinationPolicy(allowPrivate, allowedCIDRs, deniedCIDRs string) (restream.DestinationPolicy, error) {
+	policy, err := restream.DestinationPolicyFromValues(allowPrivate, allowedCIDRs, deniedCIDRs)
+	return policy.RefusePlatformAddresses(), err
 }
 
 const restreamReconcileLaneCount = 256

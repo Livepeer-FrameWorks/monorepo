@@ -195,6 +195,28 @@ func TestValidatePushTargetURI_Valid(t *testing.T) {
 	}
 }
 
+// Names that lead to the edge itself or its network are refused when the
+// target is saved, on every port; a public server may use any port.
+func TestValidatePushTargetURI_HostNames(t *testing.T) {
+	for uri, ok := range map[string]bool{
+		"rtmp://receiver.example.com:80/app/key":   true,
+		"rtmp://receiver.example.com:4242/app/key": true,
+		"rtmp://localhost:4242/app/key":            false,
+		"rtmp://localhost./app/key":                false,
+		"rtmp://a.localhost/app/key":               false,
+		"rtmp://service.internal:80/app/key":       false,
+		"srt://box.local:9000":                     false,
+		"rtmps://nas.home.arpa/app/key":            false,
+	} {
+		if err := validatePushTargetURI(uri); (err == nil) != ok {
+			t.Errorf("%s: err = %v, want accepted=%v", uri, err, ok)
+		}
+	}
+	if err := validatePushTargetURIWithPolicy("rtmp://service.internal/app/key", restream.DestinationPolicy{AllowPrivate: true}); err != nil {
+		t.Errorf("a private name with private destinations allowed: %v", err)
+	}
+}
+
 func TestValidatePushTargetURI_InvalidScheme(t *testing.T) {
 	for _, uri := range []string{
 		"http://example.com/stream",

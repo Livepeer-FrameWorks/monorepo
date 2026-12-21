@@ -893,8 +893,7 @@ func validatePublicDestinationHost(ctx context.Context, policy restream.Destinat
 	if host == "" {
 		return errors.New("host required")
 	}
-	hostLower := strings.TrimSuffix(strings.ToLower(host), ".")
-	if strings.HasSuffix(hostLower, "frameworks.network") || strings.HasSuffix(hostLower, ".internal") {
+	if restream.IsPlatformHostName(host) {
 		return errors.New("host is operator-internal")
 	}
 	if err := policy.ValidateURI(ctx, u); err != nil {

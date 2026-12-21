@@ -36,10 +36,10 @@ const (
 //     multicast literals, and RIST URLs with a path, fragment or user part.
 //   - ClassPrivate: usable only on a media cluster where PrivateSourceAllowed
 //     holds for the stream's tenant. Every other non-public literal (RFC1918,
-//     ULA, shared address space, documentation and benchmarking ranges), plus
-//     every other source that may open a port on the edge: all tsudp
-//     (including wider-scope multicast), SRT that is not a plain caller, and
-//     listening RIST.
+//     ULA, shared address space, documentation and benchmarking ranges) and
+//     .home.arpa names, plus every other source that may open a port on the
+//     edge: all tsudp (including wider-scope multicast), SRT that is not a
+//     plain caller, and listening RIST.
 //   - ClassPublic: usable on any media cluster. Other sources with a public IP
 //     literal or a hostname. Hostnames are not resolved here; on the pull
 //     template, MistServer lets a source hostname lead to a non-public address
@@ -102,11 +102,7 @@ func Classify(raw string) (Class, error) {
 	}
 
 	// Always-blocked hostnames. These apply regardless of cluster policy.
-	if host == "localhost" ||
-		strings.HasSuffix(host, ".localhost") ||
-		strings.HasSuffix(host, ".local") ||
-		strings.HasSuffix(host, ".internal") ||
-		strings.HasSuffix(host, "frameworks.network") {
+	if restream.IsPlatformHostName(host) || strings.HasSuffix(host, ".local") {
 		return ClassBlocked, fmt.Errorf("source_uri host %q is operator-internal or unreachable", host)
 	}
 
@@ -129,7 +125,8 @@ func Classify(raw string) (Class, error) {
 	if portErr != nil {
 		return ClassBlocked, portErr
 	}
-	if opensPort {
+	// Other private names are refused above.
+	if opensPort || restream.IsPrivateHostName(host) {
 		return ClassPrivate, nil
 	}
 	return class, nil
@@ -166,11 +163,13 @@ func ristListens(raw string) (bool, error) {
 }
 
 // blockedRanges are never a pull source: "this network", which reaches the
-// host itself, the reserved range with broadcast, and IPv4-compatible IPv6.
+// host itself, the reserved range with broadcast, and the IPv4-compatible and
+// IPv4-translated forms of IPv6.
 var blockedRanges = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("240.0.0.0/4"),
 	netip.MustParsePrefix("::/96"),
+	netip.MustParsePrefix("::ffff:0:0:0/96"),
 }
 
 // publicIPv6 is the only IPv6 range assigned for public unicast.
