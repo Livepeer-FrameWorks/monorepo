@@ -7996,6 +7996,18 @@
                 "uid": "victoriametrics"
               },
               "editorMode": "code",
+              "expr": "max(commodore_tenant_suspension_sync_repeatedly_failed_items{region=~\"$region\", cluster=~\"$cluster\"})",
+              "format": "time_series",
+              "legendFormat": "tenant suspension",
+              "range": true,
+              "refId": "M"
+            },
+            {
+              "datasource": {
+                "type": "victoriametrics-metrics-datasource",
+                "uid": "victoriametrics"
+              },
+              "editorMode": "code",
               "expr": "sum(increase(purser_free_fallback_read_failures_total{region=~\"$region\", cluster=~\"$cluster\"}[$__rate_interval]))",
               "format": "time_series",
               "legendFormat": "read failures: move to Free",
@@ -8037,6 +8049,18 @@
               "legendFormat": "read failures: tenant closure",
               "range": true,
               "refId": "I"
+            },
+            {
+              "datasource": {
+                "type": "victoriametrics-metrics-datasource",
+                "uid": "victoriametrics"
+              },
+              "editorMode": "code",
+              "expr": "sum(increase(commodore_tenant_suspension_sync_read_failures_total{region=~\"$region\", cluster=~\"$cluster\"}[$__rate_interval]))",
+              "format": "time_series",
+              "legendFormat": "read failures: tenant suspension",
+              "range": true,
+              "refId": "N"
             },
             {
               "datasource": {

@@ -25,6 +25,7 @@ type Querier interface {
 	// folded into obligations. Leased rows belong to a replica still draining the
 	// inbox and are left alone.
 	AdoptLegacyMediaAuthorityRefreshInbox(ctx context.Context, batchSize int32) ([]AdoptLegacyMediaAuthorityRefreshInboxRow, error)
+	AdvanceTenantSuspensionRevision(ctx context.Context, arg AdvanceTenantSuspensionRevisionParams) error
 	AllocateMediaAuthorityVersion(ctx context.Context, arg AllocateMediaAuthorityVersionParams) (int64, error)
 	ApplyClipCatalogSnapshot(ctx context.Context, arg ApplyClipCatalogSnapshotParams) (ApplyClipCatalogSnapshotRow, error)
 	ApplyClipRetentionState(ctx context.Context, arg ApplyClipRetentionStateParams) error
@@ -93,6 +94,9 @@ type Querier interface {
 	// Platform-wide recovery queue. Claim one call with a five-minute lease, so a slow
 	// batch cannot outlive leases for tenants it has not attempted.
 	ClaimPendingTenantAccountClosures(ctx context.Context) ([]ClaimPendingTenantAccountClosuresRow, error)
+	// Platform-wide delivery queue. Claims one change for a minute, longer than its
+	// call can take, so a slow batch cannot outlive leases it has not used.
+	ClaimPendingTenantSuspensions(ctx context.Context) ([]ClaimPendingTenantSuspensionsRow, error)
 	ClaimServiceEventOutboxBatch(ctx context.Context, arg ClaimServiceEventOutboxBatchParams) ([]ClaimServiceEventOutboxBatchRow, error)
 	ClaimStreamCleanupBatch(ctx context.Context, batchSize int32) ([]ClaimStreamCleanupBatchRow, error)
 	ClearArtifactCatalogTombstone(ctx context.Context, arg ClearArtifactCatalogTombstoneParams) error
@@ -107,6 +111,8 @@ type Querier interface {
 	CompleteMediaAuthorityObligation(ctx context.Context, arg CompleteMediaAuthorityObligationParams) (int64, error)
 	CompleteServiceEventOutbox(ctx context.Context, arg CompleteServiceEventOutboxParams) error
 	CompleteTenantAccountClosure(ctx context.Context, tenantID string) error
+	// Changes nothing when the tenant's suspension changed again meanwhile.
+	ConfirmTenantSuspension(ctx context.Context, arg ConfirmTenantSuspensionParams) (int64, error)
 	ConsumeAuthorizationCode(ctx context.Context, id string) error
 	ConsumeVodOriginalDownloadGrant(ctx context.Context, arg ConsumeVodOriginalDownloadGrantParams) (string, error)
 	ConsumeWalletChallenge(ctx context.Context, arg ConsumeWalletChallengeParams) (string, error)
@@ -117,6 +123,8 @@ type Querier interface {
 	CountAuthSessions(ctx context.Context, arg CountAuthSessionsParams) (int32, error)
 	CountAuthSessionsForIssuance(ctx context.Context, arg CountAuthSessionsForIssuanceParams) (CountAuthSessionsForIssuanceRow, error)
 	CountFailedTenantAccountClosures(ctx context.Context) (int64, error)
+	// Platform-wide delivery metric; a single failed call may recover after backoff.
+	CountFailedTenantSuspensions(ctx context.Context) (CountFailedTenantSuspensionsRow, error)
 	CountPendingKeyInvalidations(ctx context.Context, tenantID string) (int64, error)
 	// Platform-wide recovery metric; a single failed call may recover after backoff.
 	CountRepeatedTenantAccountClosureFailures(ctx context.Context) (int64, error)
@@ -350,6 +358,7 @@ type Querier interface {
 	GetTenantMediaRetentionPolicy(ctx context.Context, tenantID string) (GetTenantMediaRetentionPolicyRow, error)
 	GetTenantPrimaryUser(ctx context.Context, tenantID string) (GetTenantPrimaryUserRow, error)
 	GetTenantProcessingOverrides(ctx context.Context, tenantID string) (GetTenantProcessingOverridesRow, error)
+	GetTenantSuspensionDelivery(ctx context.Context, tenantID string) (GetTenantSuspensionDeliveryRow, error)
 	GetTenantTranscodeLadder(ctx context.Context, tenantID string) (sql.NullString, error)
 	GetTenantUserCounts(ctx context.Context, tenantID string) (GetTenantUserCountsRow, error)
 	GetUserEmail(ctx context.Context, arg GetUserEmailParams) (sql.NullString, error)
@@ -746,6 +755,9 @@ type Querier interface {
 	RecordPublisherLeaseAbandonment(ctx context.Context, arg RecordPublisherLeaseAbandonmentParams) error
 	RecordSigningKeyUse(ctx context.Context, arg RecordSigningKeyUseParams) error
 	RecordTenantAccountClosureFailure(ctx context.Context, arg RecordTenantAccountClosureFailureParams) error
+	// Retries after 10 seconds, doubling up to five minutes. The change can have
+	// been given a later number by this same delivery.
+	RecordTenantSuspensionFailure(ctx context.Context, arg RecordTenantSuspensionFailureParams) error
 	RefreshPrimaryStreamKey(ctx context.Context, arg RefreshPrimaryStreamKeyParams) (int64, error)
 	RegisterStreamThumbnailServingCell(ctx context.Context, arg RegisterStreamThumbnailServingCellParams) (int64, error)
 	// Execution identity resolves its tenant at the global owner. Only that exact

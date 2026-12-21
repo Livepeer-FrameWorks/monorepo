@@ -82,14 +82,71 @@ SELECT (EXISTS(SELECT 1 FROM commodore.users WHERE users.tenant_id = sqlc.arg(te
 
 -- name: SuspendTenantAccount :one
 UPDATE commodore.tenant_account_states
-SET suspended_at = NOW(), suspended_by = sqlc.arg(suspended_by)::text, suspension_reason = sqlc.arg(reason)::text
+SET suspended_at = NOW(), suspended_by = sqlc.arg(suspended_by)::text, suspension_reason = sqlc.arg(reason)::text,
+    suspension_revision = suspension_revision + 1, suspension_sync_retry_after = NULL,
+    suspension_sync_failures = 0, suspension_sync_error = NULL
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid
 RETURNING suspended_at;
 
 -- name: UnsuspendTenantAccount :exec
 UPDATE commodore.tenant_account_states
-SET suspended_at = NULL, suspended_by = NULL, suspension_reason = NULL
+SET suspended_at = NULL, suspended_by = NULL, suspension_reason = NULL,
+    suspension_revision = suspension_revision + 1, suspension_sync_retry_after = NULL,
+    suspension_sync_failures = 0, suspension_sync_error = NULL
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
+
+-- name: GetTenantSuspensionDelivery :one
+SELECT (suspended_at IS NOT NULL)::boolean AS suspended, suspension_revision,
+    (quartermaster_suspension_revision < suspension_revision
+     AND (suspended_at IS NOT NULL OR suspension_revision > 1))::boolean AS pending
+FROM commodore.tenant_account_states
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
+
+-- name: ClaimPendingTenantSuspensions :many
+-- Platform-wide delivery queue. Claims one change for a minute, longer than its
+-- call can take, so a slow batch cannot outlive leases it has not used.
+WITH pending AS (
+    SELECT tenant_id FROM commodore.tenant_account_states
+    WHERE quartermaster_suspension_revision < suspension_revision
+    AND (suspended_at IS NOT NULL OR suspension_revision > 1)
+    AND (suspension_sync_retry_after IS NULL OR suspension_sync_retry_after <= NOW())
+    ORDER BY suspension_sync_attempted_at ASC NULLS FIRST, tenant_id
+    LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE commodore.tenant_account_states account
+SET suspension_sync_attempted_at = NOW(), suspension_sync_retry_after = NOW()+INTERVAL '1 minute'
+FROM pending WHERE account.tenant_id = pending.tenant_id
+RETURNING account.tenant_id::text AS tenant_id, (account.suspended_at IS NOT NULL)::boolean AS suspended, account.suspension_revision;
+
+-- name: ConfirmTenantSuspension :execrows
+-- Changes nothing when the tenant's suspension changed again meanwhile.
+UPDATE commodore.tenant_account_states
+SET quartermaster_suspension_revision = suspension_revision, suspension_sync_retry_after = NULL,
+    suspension_sync_failures = 0, suspension_sync_error = NULL
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND suspension_revision = sqlc.arg(revision)::bigint;
+
+-- name: AdvanceTenantSuspensionRevision :exec
+UPDATE commodore.tenant_account_states
+SET suspension_revision = sqlc.arg(next_revision)::bigint
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND suspension_revision = sqlc.arg(revision)::bigint
+    AND suspension_revision < sqlc.arg(next_revision)::bigint;
+
+-- name: RecordTenantSuspensionFailure :exec
+-- Retries after 10 seconds, doubling up to five minutes. The change can have
+-- been given a later number by this same delivery.
+UPDATE commodore.tenant_account_states
+SET suspension_sync_error = sqlc.arg(failure)::text, suspension_sync_failures = suspension_sync_failures+1,
+    suspension_sync_attempted_at = NOW(),
+    suspension_sync_retry_after = NOW() + LEAST(INTERVAL '10 seconds' * power(2, LEAST(suspension_sync_failures, 5)), INTERVAL '5 minutes')
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND suspension_revision >= sqlc.arg(revision)::bigint
+    AND quartermaster_suspension_revision < suspension_revision;
+
+-- name: CountFailedTenantSuspensions :one
+-- Platform-wide delivery metric; a single failed call may recover after backoff.
+SELECT COUNT(*) AS failed, COUNT(*) FILTER (WHERE suspension_sync_failures > 1) AS repeated
+FROM commodore.tenant_account_states
+WHERE quartermaster_suspension_revision < suspension_revision
+    AND (suspended_at IS NOT NULL OR suspension_revision > 1) AND suspension_sync_error IS NOT NULL;
 
 -- name: LockTenantIngestStop :one
 -- Reports whether a worker holds the tenant's stop. The row lock keeps it from

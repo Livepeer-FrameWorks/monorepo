@@ -251,6 +251,9 @@ func main() {
 		TenantAccountClosureReadFailures:     metricsCollector.NewCounter("tenant_account_closure_read_failures_total", "Failed reads of the outstanding tenant closure count", nil),
 		TenantAccountClosureFailures:         metricsCollector.NewGauge("tenant_account_closure_failed_items", "Tenant closures awaiting Quartermaster synchronization", []string{}),
 		TenantAccountClosureRepeatedFailures: metricsCollector.NewGauge("tenant_account_closure_repeatedly_failed_items", "Tenant synchronizations with more than one failed attempt", nil),
+		TenantSuspensionSyncReadFailures:     metricsCollector.NewCounter("tenant_suspension_sync_read_failures_total", "Failed reads of the undelivered tenant suspension count", nil),
+		TenantSuspensionSyncFailures:         metricsCollector.NewGauge("tenant_suspension_sync_failed_items", "Tenant suspension changes awaiting Quartermaster after a failed delivery", nil),
+		TenantSuspensionSyncRepeatedFailures: metricsCollector.NewGauge("tenant_suspension_sync_repeatedly_failed_items", "Tenant suspension changes with more than one failed delivery", nil),
 		FieldDecryptFailures: metricsCollector.NewCounter(
 			"field_decrypt_failures_total",
 			"Application-field decryption failures by bounded purpose and ciphertext format",
@@ -268,6 +271,7 @@ func main() {
 		}
 	}
 	serverMetrics.TenantAccountClosureReadFailures.WithLabelValues().Add(0)
+	serverMetrics.TenantSuspensionSyncReadFailures.WithLabelValues().Add(0)
 
 	for _, kind := range []string{"tenant", "media_object"} {
 		for _, cause := range []string{"content", "targets", "validity", "renewal"} {

@@ -250,6 +250,15 @@ groups:
           summary: "Tenant closure is awaiting synchronization"
           description: 'A closed tenant''s Quartermaster teardown has failed more than once, or Commodore cannot read its closure queue from its database. Commodore retries every minute and logs each failure as "Finish tenant closure" with tenant_id and the Quartermaster error. frameworks cluster doctor --deep names the affected tenants; frameworks admin tenants get <tenant> shows the Quartermaster synchronization as failing, with its attempts and that error. Restore Commodore''s connection to Quartermaster, or Commodore''s database for read failures; the closure completes on the next retry. Access is already revoked locally, so users stay closed while this fires.'
 
+      - alert: CommodoreTenantSuspensionSyncStuck
+        expr: max(commodore_tenant_suspension_sync_repeatedly_failed_items) > 0 or max(increase(commodore_tenant_suspension_sync_read_failures_total[2m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Tenant suspension is awaiting Quartermaster"
+          description: 'Quartermaster has not confirmed a tenant suspension or unsuspension after more than one attempt, or Commodore cannot read its delivery queue from its database. Until Quartermaster has a suspension, the tenant''s nodes can still enroll and reconnect; until it has an unsuspension, they stay refused. Commodore retries with up to five minutes between attempts and logs each failure as "Deliver tenant suspension" with tenant_id and the Quartermaster error; frameworks admin tenants get <tenant> shows the attempts and that error. Restore Commodore''s connection to Quartermaster, upgrade Quartermaster if the error is Unimplemented, or restore Commodore''s database for read failures. The next retry delivers the state.'
+
       - alert: PurserFXReferenceRatesStale
         expr: max by (currency) (purser_fx_rate_reference_age_seconds) > 496800 or absent(purser_fx_rate_reference_age_seconds{currency="USD"}) or absent(purser_fx_rate_reference_age_seconds{currency="GBP"})
         for: 1h

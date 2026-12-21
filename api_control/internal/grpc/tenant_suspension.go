@@ -118,6 +118,7 @@ func (s *CommodoreServer) AdminSuspendTenant(ctx context.Context, req *commodore
 	if err != nil {
 		return nil, tenantSuspensionError("suspend tenant", err)
 	}
+	response.QuartermasterConfirmed = s.deliverTenantSuspensionNow(ctx, tenantID)
 	return response, nil
 }
 
@@ -172,6 +173,7 @@ func (s *CommodoreServer) AdminUnsuspendTenant(ctx context.Context, req *commodo
 	if err != nil {
 		return nil, tenantSuspensionError("unsuspend tenant", err)
 	}
+	response.QuartermasterConfirmed = s.deliverTenantSuspensionNow(ctx, tenantID)
 	return response, nil
 }
 

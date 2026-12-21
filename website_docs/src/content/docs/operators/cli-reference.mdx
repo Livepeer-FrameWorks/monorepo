@@ -2926,7 +2926,9 @@ Reversibly refuse all of a tenant's access without changing its users, wallets, 
 tokens or billing. Requires a platform-operator session and a private audit reason.
 Type the tenant name to confirm, or pass `--yes`, which also works while Quartermaster
 is unavailable. The system tenant, closed tenants, and tenants with an active platform
-operator are refused. Suspending a suspended tenant changes nothing. Read what it
+operator are refused. Suspending a suspended tenant changes nothing. The output says whether
+Quartermaster, which refuses the tenant's nodes, confirmed the suspension
+(`quartermaster_confirmed` in JSON); if not, Commodore keeps retrying. Read what it
 [does not end](/operators/trial-accounts/#what-a-suspension-does-not-end) before you rely on it.
 
 `--block` also adds the tenant's wallet addresses, mailboxes, the cards that verified it and
@@ -2991,7 +2993,9 @@ frameworks admin tenants contain <UUID> --reason "Probing the platform" --apply 
 #### frameworks admin tenants unsuspend
 
 End a suspension. Every user returns to the state they had, so users who were
-already inactive stay inactive. Sessions from before the suspension stay signed out.
+already inactive stay inactive. Sessions from before the suspension stay signed out, and
+enrollment tokens and invites it revoked stay revoked. The output says whether Quartermaster
+confirmed the change.
 The command is refused while a session stop is being delivered to a cell; retry it a
 minute later. Nothing that `tenants contain` revoked, disabled, blocked, evicted or deactivated
 comes back. See [Suspend a tenant](/operators/trial-accounts/#suspend-a-tenant).
@@ -3058,7 +3062,8 @@ frameworks admin tenants users <UUID> --limit 500 --after <USER_UUID> --output j
 
 Read a tenant directly by UUID, without paging through the tenant list. The
 output adds Commodore's account state: when and by whom the tenant was suspended, if it
-is suspended, and `open`, or for a closed account whether
+is suspended, whether Quartermaster has the latest suspension change
+(`suspension_sync`, with the attempts and last error while it retries), and `open`, or for a closed account whether
 Quartermaster synchronization is `pending`, `retrying` (with the last error and
 next attempt) or `synchronized`, and every session stop still owed to a cell with
 its cells, retired cells and last error. JSON output keeps the Quartermaster

@@ -69,6 +69,7 @@ func retryingAccountState(tenantID string) *commodorepb.TenantAccountState {
 	return &commodorepb.TenantAccountState{
 		TenantId: tenantID, ClosureSync: "retrying", ClosedAt: at, ClosedBy: "operator", ClosureAttemptedAt: at, ClosureRetryAfter: at,
 		ClosureError: "quartermaster unavailable", ClosureFailures: 3, SuspendedAt: at, SuspendedBy: "suspending-operator",
+		SuspensionSync: "retrying", SuspensionSyncError: "quartermaster down", SuspensionSyncFailures: 2,
 		PendingIngestStops: []*commodorepb.PendingIngestStop{{TargetKind: "tenant", TargetId: tenantID, Status: "pending", Attempts: 3, PendingSince: at, NextAttemptAt: at, LastError: "stop ingest on cell removed-cell: unavailable", Cells: []string{"live-cell", "removed-cell"}, RetiredCells: []string{"removed-cell"}}},
 	}
 }
@@ -87,7 +88,7 @@ func (s *trialCommandServer) AdminSuspendTenant(ctx context.Context, req *commod
 	if s.failure {
 		return nil, status.Error(codes.FailedPrecondition, "tenant account is permanently closed")
 	}
-	return &commodorepb.AdminTenantSuspensionResponse{TenantId: req.GetTenantId(), Suspended: true, Changed: !s.unchanged, SuspendedBy: "operator", SuspendedAt: timestamppb.New(time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC))}, nil
+	return &commodorepb.AdminTenantSuspensionResponse{TenantId: req.GetTenantId(), Suspended: true, Changed: !s.unchanged, QuartermasterConfirmed: !s.unchanged, SuspendedBy: "operator", SuspendedAt: timestamppb.New(time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC))}, nil
 }
 
 func (s *trialCommandServer) AdminUnsuspendTenant(ctx context.Context, req *commodorepb.AdminUnsuspendTenantRequest) (*commodorepb.AdminTenantSuspensionResponse, error) {
@@ -281,11 +282,13 @@ func TestTrialAccountCommandsUseRealRPCs(t *testing.T) {
 		{"suspend mismatched confirmation", []string{"admin", "tenants", "suspend", id, "--reason", "account review"}, "nothing was suspended", true},
 		{"suspend interactive", []string{"admin", "tenants", "suspend", id, "--reason", "account review"}, "Tenant suspended", false},
 		{"suspend", []string{"admin", "tenants", "suspend", id, "--reason", "account review", "--yes"}, "Tenant suspended", false},
+		{"suspend confirmed by Quartermaster", []string{"admin", "tenants", "suspend", id, "--reason", "account review", "--yes"}, "Quartermaster confirmed this state", false},
 		{"suspend unchanged", []string{"admin", "tenants", "suspend", id, "--reason", "account review", "--yes"}, "already suspended since 2026-11-02T09:00:00Z by operator; nothing changed", false},
 		{"suspend json", []string{"--output", "json", "admin", "tenants", "suspend", id, "--reason", "account review", "--yes"}, `"suspended": true`, false},
 		{"suspend error", []string{"admin", "tenants", "suspend", id, "--reason", "account review", "--yes"}, "permanently closed", true},
 		{"unsuspend missing reason", []string{"admin", "tenants", "unsuspend", id}, "--reason is required", true},
 		{"unsuspend", []string{"admin", "tenants", "unsuspend", id, "--reason", "review finished"}, "Tenant unsuspended", false},
+		{"unsuspend not confirmed by Quartermaster", []string{"admin", "tenants", "unsuspend", id, "--reason", "review finished"}, "has not confirmed the unsuspension", false},
 		{"unsuspend unchanged", []string{"admin", "tenants", "unsuspend", id, "--reason", "review finished"}, "not suspended; nothing changed", false},
 		{"unsuspend json", []string{"--output", "json", "admin", "tenants", "unsuspend", id, "--reason", "review finished"}, `"changed": true`, false},
 		{"unsuspend error", []string{"admin", "tenants", "unsuspend", id, "--reason", "review finished"}, "being delivered", true},
@@ -295,6 +298,7 @@ func TestTrialAccountCommandsUseRealRPCs(t *testing.T) {
 		{"users json", []string{"--output", "json", "admin", "tenants", "users", id}, `"address": "0x0000000000000000000000000000000000000001"`, false},
 		{"users error", []string{"admin", "tenants", "users", id}, "users unavailable", true},
 		{"lookup suspension text", []string{"admin", "tenants", "get", id}, "Suspended: 2026-11-01T09:00:00Z by suspending-operator", false},
+		{"lookup suspension delivery", []string{"admin", "tenants", "get", id}, `Quartermaster delivery failing (2 attempts): "quartermaster down"`, false},
 		{"history json", []string{"--output", "json", "admin", "tenants", "history", id}, `"actor_user_id": "operator"`, false},
 		{"recovery text", []string{"admin", "billing", "recovery", "list", "--limit", "7"}, "provider offline", false},
 		{"recovery json", []string{"--output", "json", "admin", "billing", "recovery", "list"}, `"reservation_id": "reservation"`, false},

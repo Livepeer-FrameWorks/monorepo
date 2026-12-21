@@ -154,6 +154,9 @@ type ServerMetrics struct {
 	TenantAccountClosureReadFailures      *prometheus.CounterVec
 	TenantAccountClosureFailures          *prometheus.GaugeVec
 	TenantAccountClosureRepeatedFailures  *prometheus.GaugeVec
+	TenantSuspensionSyncReadFailures      *prometheus.CounterVec
+	TenantSuspensionSyncFailures          *prometheus.GaugeVec
+	TenantSuspensionSyncRepeatedFailures  *prometheus.GaugeVec
 	// BlocklistRefusals counts requests refused by a platform blocklist
 	// entry, by entry type and enforcement point.
 	BlocklistRefusals *prometheus.CounterVec
@@ -181,6 +184,7 @@ type CommodoreServer struct {
 	logger                    logging.Logger
 	foghornPool               *foghornclient.FoghornPool
 	quartermasterClient       *qmclient.GRPCClient
+	suspensionReceiver        tenantSuspensionReceiver // nil selects quartermasterClient
 	freeTierResources         tenantFreeResourceSource
 	controlRecipientLookup    func(context.Context, *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error)
 	navigatorClient           *navigator.Client
@@ -10502,6 +10506,9 @@ func (s *CommodoreServer) startWorkers(ctx context.Context, workers *fwserver.Wo
 
 	// Retry tenant closures whose Quartermaster teardown has not completed.
 	workers.Go(func(context.Context) { s.runTenantAccountClosures(ctx) })
+
+	// Deliver suspension changes Quartermaster has not confirmed.
+	workers.Go(func(context.Context) { s.runTenantSuspensionDeliveries(ctx) })
 
 	// Compile and deliver signed authorities to each target Foghorn control cell.
 	workers.Go(s.runMediaAuthorityWorkers)

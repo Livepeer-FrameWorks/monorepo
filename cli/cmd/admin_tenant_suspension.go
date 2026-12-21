@@ -36,6 +36,11 @@ live. A settled stop does not prove that a pull input already running has
 ended, so check the edges for running inputs. A cell that cannot receive the
 refusal can keep using the authority it already holds for up to 24 hours.
 
+Quartermaster receives the suspension too. It then refuses the tenant's nodes,
+revokes its unused enrollment tokens and withdraws the cluster invites it sent
+or received. The command says whether Quartermaster confirmed; if it did not,
+Commodore keeps retrying.
+
 --block also adds the tenant's wallet addresses, mailboxes and the publisher
 addresses Periscope recorded in the last 30 days to the platform blocklist,
 so the same identities cannot sign up or publish again, and prints every
@@ -140,7 +145,12 @@ Every user returns to the state they had, so users who were already inactive
 stay inactive. Users must sign in again. The command is refused while a session
 stop is being delivered to a cell; retry it a minute later.
 
-It undoes nothing that 'frameworks admin tenants contain' did: revoked
+Enrollment tokens and cluster invites revoked by the suspension stay revoked.
+The command says whether Quartermaster confirmed that the tenant's nodes may
+connect again; if it did not, Commodore keeps retrying.
+
+
+The command undoes nothing that 'frameworks admin tenants contain' did: revoked
 sessions, API tokens, signing keys, invites and enrollment tokens, disabled push
 targets and webhook endpoints, stream blocks, evicted nodes and deactivated
 clusters stay as they are.`,
@@ -172,9 +182,10 @@ clusters stay as they are.`,
 }
 
 func writeTenantSuspension(w io.Writer, response *commodorepb.AdminTenantSuspensionResponse, jsonOutput bool) error {
-	switch {
-	case jsonOutput:
+	if jsonOutput {
 		return writeProtoJSON(w, response)
+	}
+	switch {
 	case response.GetSuspended() && !response.GetChanged():
 		ux.Warn(w, fmt.Sprintf("Tenant was already suspended since %s by %s; nothing changed", formatAccountTime(response.GetSuspendedAt()), response.GetSuspendedBy()))
 	case !response.GetChanged():
@@ -184,6 +195,14 @@ func writeTenantSuspension(w io.Writer, response *commodorepb.AdminTenantSuspens
 	default:
 		ux.Success(w, "Tenant unsuspended; users must sign in again")
 		fmt.Fprintln(w, containmentStaysNote)
+	}
+	switch {
+	case response.GetQuartermasterConfirmed():
+		ux.Success(w, "Quartermaster confirmed this state")
+	case response.GetSuspended():
+		ux.Warn(w, "Quartermaster has not confirmed the suspension, so the tenant's nodes can still enroll and reconnect. Commodore keeps retrying; 'frameworks admin tenants get' shows the delivery")
+	default:
+		ux.Warn(w, "Quartermaster has not confirmed the unsuspension, so the tenant's nodes are still refused. Commodore keeps retrying; 'frameworks admin tenants get' shows the delivery")
 	}
 	return nil
 }

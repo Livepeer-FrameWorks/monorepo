@@ -204,16 +204,23 @@ type TenantAccountClosureState struct {
 	ClosureFailures       int32
 	SuspendedAt           sql.NullTime
 	SuspendedBy           string
+	// SuspensionRevision numbers the suspension changes;
+	// QuartermasterSuspensionRevision is the last one Quartermaster confirmed.
+	SuspensionRevision, QuartermasterSuspensionRevision int64
+	SuspensionSyncError                                 string
+	SuspensionSyncFailures                              int32
 }
 
 const getTenantAccountClosureState = `SELECT closed_at, closed_by, quartermaster_closed_at, closure_attempted_at,
-       closure_retry_after, COALESCE(closure_error, ''), closure_failures, suspended_at, COALESCE(suspended_by, '')
+       closure_retry_after, COALESCE(closure_error, ''), closure_failures, suspended_at, COALESCE(suspended_by, ''),
+       suspension_revision, quartermaster_suspension_revision, COALESCE(suspension_sync_error, ''), suspension_sync_failures
 FROM commodore.tenant_account_states WHERE tenant_id = $1::uuid`
 
 // GetTenantAccountClosureState returns sql.ErrNoRows for a tenant that never
 // had a lifecycle change.
 func (q *Queries) GetTenantAccountClosureState(ctx context.Context, tenantID string) (TenantAccountClosureState, error) {
 	var state TenantAccountClosureState
-	err := q.db.QueryRowContext(ctx, getTenantAccountClosureState, tenantID).Scan(&state.ClosedAt, &state.ClosedBy, &state.QuartermasterClosedAt, &state.ClosureAttemptedAt, &state.ClosureRetryAfter, &state.ClosureError, &state.ClosureFailures, &state.SuspendedAt, &state.SuspendedBy)
+	err := q.db.QueryRowContext(ctx, getTenantAccountClosureState, tenantID).Scan(&state.ClosedAt, &state.ClosedBy, &state.QuartermasterClosedAt, &state.ClosureAttemptedAt, &state.ClosureRetryAfter, &state.ClosureError, &state.ClosureFailures, &state.SuspendedAt, &state.SuspendedBy,
+		&state.SuspensionRevision, &state.QuartermasterSuspensionRevision, &state.SuspensionSyncError, &state.SuspensionSyncFailures)
 	return state, err
 }

@@ -543,6 +543,8 @@ PROM
 cat >"$work/commodore-quiet.prom" <<'PROM'
 commodore_tenant_account_closure_repeatedly_failed_items 0
 commodore_tenant_account_closure_read_failures_total 0
+commodore_tenant_suspension_sync_repeatedly_failed_items 0
+commodore_tenant_suspension_sync_read_failures_total 0
 PROM
 lifecycle "$work/lifecycle-quiet.json" "$work/purser-quiet.prom" "$work/commodore-quiet.prom" "$work/purser-quiet.prom" "$work/commodore-quiet.prom"
 expect "a quiet Purser and Commodore pass, earlier read failures included" passes lifecycle "$work/lifecycle-quiet.json"

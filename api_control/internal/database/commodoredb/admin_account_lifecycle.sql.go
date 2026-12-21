@@ -13,6 +13,24 @@ import (
 	"github.com/lib/pq"
 )
 
+const advanceTenantSuspensionRevision = `-- name: AdvanceTenantSuspensionRevision :exec
+UPDATE commodore.tenant_account_states
+SET suspension_revision = $1::bigint
+WHERE tenant_id = $2::uuid AND suspension_revision = $3::bigint
+    AND suspension_revision < $1::bigint
+`
+
+type AdvanceTenantSuspensionRevisionParams struct {
+	NextRevision int64  `db:"next_revision" json:"next_revision"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	Revision     int64  `db:"revision" json:"revision"`
+}
+
+func (q *Queries) AdvanceTenantSuspensionRevision(ctx context.Context, arg AdvanceTenantSuspensionRevisionParams) error {
+	_, err := q.db.ExecContext(ctx, advanceTenantSuspensionRevision, arg.NextRevision, arg.TenantID, arg.Revision)
+	return err
+}
+
 const claimPendingTenantAccountClosures = `-- name: ClaimPendingTenantAccountClosures :many
 WITH pending AS (
     SELECT tenant_id FROM commodore.tenant_account_states
@@ -58,6 +76,52 @@ func (q *Queries) ClaimPendingTenantAccountClosures(ctx context.Context) ([]Clai
 	return items, nil
 }
 
+const claimPendingTenantSuspensions = `-- name: ClaimPendingTenantSuspensions :many
+WITH pending AS (
+    SELECT tenant_id FROM commodore.tenant_account_states
+    WHERE quartermaster_suspension_revision < suspension_revision
+    AND (suspended_at IS NOT NULL OR suspension_revision > 1)
+    AND (suspension_sync_retry_after IS NULL OR suspension_sync_retry_after <= NOW())
+    ORDER BY suspension_sync_attempted_at ASC NULLS FIRST, tenant_id
+    LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE commodore.tenant_account_states account
+SET suspension_sync_attempted_at = NOW(), suspension_sync_retry_after = NOW()+INTERVAL '1 minute'
+FROM pending WHERE account.tenant_id = pending.tenant_id
+RETURNING account.tenant_id::text AS tenant_id, (account.suspended_at IS NOT NULL)::boolean AS suspended, account.suspension_revision
+`
+
+type ClaimPendingTenantSuspensionsRow struct {
+	TenantID           string `db:"tenant_id" json:"tenant_id"`
+	Suspended          bool   `db:"suspended" json:"suspended"`
+	SuspensionRevision int64  `db:"suspension_revision" json:"suspension_revision"`
+}
+
+// Platform-wide delivery queue. Claims one change for a minute, longer than its
+// call can take, so a slow batch cannot outlive leases it has not used.
+func (q *Queries) ClaimPendingTenantSuspensions(ctx context.Context) ([]ClaimPendingTenantSuspensionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, claimPendingTenantSuspensions)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimPendingTenantSuspensionsRow{}
+	for rows.Next() {
+		var i ClaimPendingTenantSuspensionsRow
+		if err := rows.Scan(&i.TenantID, &i.Suspended, &i.SuspensionRevision); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const closeTenantAccount = `-- name: CloseTenantAccount :exec
 UPDATE commodore.tenant_account_states
 SET closed_at = COALESCE(closed_at, NOW()),
@@ -88,6 +152,27 @@ func (q *Queries) CompleteTenantAccountClosure(ctx context.Context, tenantID str
 	return err
 }
 
+const confirmTenantSuspension = `-- name: ConfirmTenantSuspension :execrows
+UPDATE commodore.tenant_account_states
+SET quartermaster_suspension_revision = suspension_revision, suspension_sync_retry_after = NULL,
+    suspension_sync_failures = 0, suspension_sync_error = NULL
+WHERE tenant_id = $1::uuid AND suspension_revision = $2::bigint
+`
+
+type ConfirmTenantSuspensionParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	Revision int64  `db:"revision" json:"revision"`
+}
+
+// Changes nothing when the tenant's suspension changed again meanwhile.
+func (q *Queries) ConfirmTenantSuspension(ctx context.Context, arg ConfirmTenantSuspensionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, confirmTenantSuspension, arg.TenantID, arg.Revision)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countActivePlatformOperators = `-- name: CountActivePlatformOperators :one
 SELECT COUNT(*) FROM commodore.users WHERE tenant_id = $1::uuid AND is_active AND platform_operator
 `
@@ -110,6 +195,26 @@ func (q *Queries) CountFailedTenantAccountClosures(ctx context.Context) (int64, 
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countFailedTenantSuspensions = `-- name: CountFailedTenantSuspensions :one
+SELECT COUNT(*) AS failed, COUNT(*) FILTER (WHERE suspension_sync_failures > 1) AS repeated
+FROM commodore.tenant_account_states
+WHERE quartermaster_suspension_revision < suspension_revision
+    AND (suspended_at IS NOT NULL OR suspension_revision > 1) AND suspension_sync_error IS NOT NULL
+`
+
+type CountFailedTenantSuspensionsRow struct {
+	Failed   int64 `db:"failed" json:"failed"`
+	Repeated int64 `db:"repeated" json:"repeated"`
+}
+
+// Platform-wide delivery metric; a single failed call may recover after backoff.
+func (q *Queries) CountFailedTenantSuspensions(ctx context.Context) (CountFailedTenantSuspensionsRow, error) {
+	row := q.db.QueryRowContext(ctx, countFailedTenantSuspensions)
+	var i CountFailedTenantSuspensionsRow
+	err := row.Scan(&i.Failed, &i.Repeated)
+	return i, err
 }
 
 const countRepeatedTenantAccountClosureFailures = `-- name: CountRepeatedTenantAccountClosureFailures :one
@@ -225,6 +330,27 @@ func (q *Queries) GetTenantAccountRefusal(ctx context.Context, tenantID string) 
 	row := q.db.QueryRowContext(ctx, getTenantAccountRefusal, tenantID)
 	var i GetTenantAccountRefusalRow
 	err := row.Scan(&i.Closed, &i.Suspended)
+	return i, err
+}
+
+const getTenantSuspensionDelivery = `-- name: GetTenantSuspensionDelivery :one
+SELECT (suspended_at IS NOT NULL)::boolean AS suspended, suspension_revision,
+    (quartermaster_suspension_revision < suspension_revision
+     AND (suspended_at IS NOT NULL OR suspension_revision > 1))::boolean AS pending
+FROM commodore.tenant_account_states
+WHERE tenant_id = $1::uuid
+`
+
+type GetTenantSuspensionDeliveryRow struct {
+	Suspended          bool  `db:"suspended" json:"suspended"`
+	SuspensionRevision int64 `db:"suspension_revision" json:"suspension_revision"`
+	Pending            bool  `db:"pending" json:"pending"`
+}
+
+func (q *Queries) GetTenantSuspensionDelivery(ctx context.Context, tenantID string) (GetTenantSuspensionDeliveryRow, error) {
+	row := q.db.QueryRowContext(ctx, getTenantSuspensionDelivery, tenantID)
+	var i GetTenantSuspensionDeliveryRow
+	err := row.Scan(&i.Suspended, &i.SuspensionRevision, &i.Pending)
 	return i, err
 }
 
@@ -632,6 +758,28 @@ func (q *Queries) RecordTenantAccountClosureFailure(ctx context.Context, arg Rec
 	return err
 }
 
+const recordTenantSuspensionFailure = `-- name: RecordTenantSuspensionFailure :exec
+UPDATE commodore.tenant_account_states
+SET suspension_sync_error = $1::text, suspension_sync_failures = suspension_sync_failures+1,
+    suspension_sync_attempted_at = NOW(),
+    suspension_sync_retry_after = NOW() + LEAST(INTERVAL '10 seconds' * power(2, LEAST(suspension_sync_failures, 5)), INTERVAL '5 minutes')
+WHERE tenant_id = $2::uuid AND suspension_revision >= $3::bigint
+    AND quartermaster_suspension_revision < suspension_revision
+`
+
+type RecordTenantSuspensionFailureParams struct {
+	Failure  string `db:"failure" json:"failure"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	Revision int64  `db:"revision" json:"revision"`
+}
+
+// Retries after 10 seconds, doubling up to five minutes. The change can have
+// been given a later number by this same delivery.
+func (q *Queries) RecordTenantSuspensionFailure(ctx context.Context, arg RecordTenantSuspensionFailureParams) error {
+	_, err := q.db.ExecContext(ctx, recordTenantSuspensionFailure, arg.Failure, arg.TenantID, arg.Revision)
+	return err
+}
+
 const setAccountUserActive = `-- name: SetAccountUserActive :one
 UPDATE commodore.users SET is_active = $1::boolean, updated_at = NOW()
 WHERE tenant_id = $2::uuid
@@ -671,7 +819,9 @@ func (q *Queries) SetAccountUserActive(ctx context.Context, arg SetAccountUserAc
 
 const suspendTenantAccount = `-- name: SuspendTenantAccount :one
 UPDATE commodore.tenant_account_states
-SET suspended_at = NOW(), suspended_by = $1::text, suspension_reason = $2::text
+SET suspended_at = NOW(), suspended_by = $1::text, suspension_reason = $2::text,
+    suspension_revision = suspension_revision + 1, suspension_sync_retry_after = NULL,
+    suspension_sync_failures = 0, suspension_sync_error = NULL
 WHERE tenant_id = $3::uuid
 RETURNING suspended_at
 `
@@ -703,7 +853,9 @@ func (q *Queries) TenantHasLocalAccount(ctx context.Context, tenantID string) (b
 
 const unsuspendTenantAccount = `-- name: UnsuspendTenantAccount :exec
 UPDATE commodore.tenant_account_states
-SET suspended_at = NULL, suspended_by = NULL, suspension_reason = NULL
+SET suspended_at = NULL, suspended_by = NULL, suspension_reason = NULL,
+    suspension_revision = suspension_revision + 1, suspension_sync_retry_after = NULL,
+    suspension_sync_failures = 0, suspension_sync_error = NULL
 WHERE tenant_id = $1::uuid
 `
 

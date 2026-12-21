@@ -2376,7 +2376,16 @@ CREATE TABLE IF NOT EXISTS commodore.tenant_account_states (
     closure_failures INTEGER NOT NULL DEFAULT 0,
     suspended_at TIMESTAMPTZ,
     suspended_by TEXT,
-    suspension_reason TEXT
+    suspension_reason TEXT,
+    -- suspension_revision numbers the changes of suspended_at. Quartermaster has
+    -- the current state once quartermaster_suspension_revision equals it, so a
+    -- suspension recorded without a delivery is pending.
+    suspension_revision BIGINT NOT NULL DEFAULT 1,
+    quartermaster_suspension_revision BIGINT NOT NULL DEFAULT 0,
+    suspension_sync_attempted_at TIMESTAMPTZ,
+    suspension_sync_retry_after TIMESTAMPTZ,
+    suspension_sync_failures INTEGER NOT NULL DEFAULT 0,
+    suspension_sync_error TEXT
 );
 CREATE OR REPLACE FUNCTION commodore.guard_active_tenant_user()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -2404,6 +2413,11 @@ WHERE closed_at IS NOT NULL AND quartermaster_closed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_tenant_account_states_closure_failures
 ON commodore.tenant_account_states(closure_failures ASC, tenant_id ASC)
 WHERE quartermaster_closed_at IS NULL AND closure_error IS NOT NULL;
+
+-- Holds the suspension changes Quartermaster has not confirmed.
+CREATE INDEX IF NOT EXISTS idx_tenant_account_states_suspension_pending
+    ON commodore.tenant_account_states(suspension_sync_attempted_at ASC NULLS FIRST, tenant_id ASC)
+    WHERE quartermaster_suspension_revision < suspension_revision AND (suspended_at IS NOT NULL OR suspension_revision > 1);
 
 -- Cells an operator recorded as permanently removed. A session stop that cannot
 -- reach a retired cell counts as delivered there; a retired cell that answers

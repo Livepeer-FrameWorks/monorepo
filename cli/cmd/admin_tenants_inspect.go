@@ -107,6 +107,7 @@ type inspectAccount struct {
 	Balances           []inspectBalance `json:"balances"`
 	SuspendedAt        string           `json:"suspended_at,omitempty"`
 	SuspendedBy        string           `json:"suspended_by,omitempty"`
+	SuspensionSync     string           `json:"suspension_sync,omitempty"`
 	ClosedAt           string           `json:"closed_at,omitempty"`
 	ClosureSync        string           `json:"closure_sync,omitempty"`
 }
@@ -801,6 +802,7 @@ func collectInspectHistory(operator rpcContext, src tenantInspectSource, r *tena
 	if state := resp.GetAccountState(); state != nil {
 		r.Account.SuspendedAt = inspectTime(state.GetSuspendedAt())
 		r.Account.SuspendedBy = state.GetSuspendedBy()
+		r.Account.SuspensionSync = state.GetSuspensionSync()
 		r.Account.ClosedAt = inspectTime(state.GetClosedAt())
 		r.Account.ClosureSync = state.GetClosureSync()
 	}
@@ -869,6 +871,9 @@ func writeTenantInspectText(w io.Writer, r *tenantInspectReport, checked bool) {
 	_, _ = fmt.Fprintln(w)
 	if a.SuspendedAt != "" {
 		_, _ = fmt.Fprintf(w, "  suspended=%s by=%s\n", a.SuspendedAt, dashIfEmpty(a.SuspendedBy))
+	}
+	if a.SuspensionSync != "" {
+		_, _ = fmt.Fprintf(w, "  suspension_sync=%s\n", a.SuspensionSync)
 	}
 	if a.ClosedAt != "" {
 		_, _ = fmt.Fprintf(w, "  closed=%s closure_sync=%s\n", a.ClosedAt, dashIfEmpty(a.ClosureSync))

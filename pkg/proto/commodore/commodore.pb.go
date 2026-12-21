@@ -19876,8 +19876,14 @@ type TenantAccountState struct {
 	PendingIngestStopsTruncated bool                   `protobuf:"varint,11,opt,name=pending_ingest_stops_truncated,json=pendingIngestStopsTruncated,proto3" json:"pending_ingest_stops_truncated,omitempty"`
 	SuspendedAt                 *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=suspended_at,json=suspendedAt,proto3" json:"suspended_at,omitempty"` // Unset while the tenant is not suspended.
 	SuspendedBy                 string                 `protobuf:"bytes,13,opt,name=suspended_by,json=suspendedBy,proto3" json:"suspended_by,omitempty"` // Platform operator user UUID that suspended the tenant.
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	// Delivery of the latest suspension or unsuspension to Quartermaster: empty
+	// (never suspended), pending, retrying (the last delivery failed), or
+	// synchronized.
+	SuspensionSync         string `protobuf:"bytes,14,opt,name=suspension_sync,json=suspensionSync,proto3" json:"suspension_sync,omitempty"`
+	SuspensionSyncError    string `protobuf:"bytes,15,opt,name=suspension_sync_error,json=suspensionSyncError,proto3" json:"suspension_sync_error,omitempty"`           // Latest delivery failure; set while retrying.
+	SuspensionSyncFailures int32  `protobuf:"varint,16,opt,name=suspension_sync_failures,json=suspensionSyncFailures,proto3" json:"suspension_sync_failures,omitempty"` // Failed deliveries; set while retrying.
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *TenantAccountState) Reset() {
@@ -20001,6 +20007,27 @@ func (x *TenantAccountState) GetSuspendedBy() string {
 	return ""
 }
 
+func (x *TenantAccountState) GetSuspensionSync() string {
+	if x != nil {
+		return x.SuspensionSync
+	}
+	return ""
+}
+
+func (x *TenantAccountState) GetSuspensionSyncError() string {
+	if x != nil {
+		return x.SuspensionSyncError
+	}
+	return ""
+}
+
+func (x *TenantAccountState) GetSuspensionSyncFailures() int32 {
+	if x != nil {
+		return x.SuspensionSyncFailures
+	}
+	return 0
+}
+
 type AdminSuspendTenantRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"` // Tenant UUID; the system tenant cannot be suspended.
@@ -20107,14 +20134,17 @@ func (x *AdminUnsuspendTenantRequest) GetReason() string {
 
 // AdminTenantSuspensionResponse is a tenant's suspension state after the call.
 type AdminTenantSuspensionResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	Suspended     bool                   `protobuf:"varint,2,opt,name=suspended,proto3" json:"suspended,omitempty"`
-	SuspendedAt   *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=suspended_at,json=suspendedAt,proto3" json:"suspended_at,omitempty"` // Unset while the tenant is not suspended.
-	SuspendedBy   string                 `protobuf:"bytes,4,opt,name=suspended_by,json=suspendedBy,proto3" json:"suspended_by,omitempty"` // Platform operator user UUID that suspended the tenant.
-	Changed       bool                   `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`                           // False when the tenant was already in the requested state; nothing was audited.
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	TenantId    string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Suspended   bool                   `protobuf:"varint,2,opt,name=suspended,proto3" json:"suspended,omitempty"`
+	SuspendedAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=suspended_at,json=suspendedAt,proto3" json:"suspended_at,omitempty"` // Unset while the tenant is not suspended.
+	SuspendedBy string                 `protobuf:"bytes,4,opt,name=suspended_by,json=suspendedBy,proto3" json:"suspended_by,omitempty"` // Platform operator user UUID that suspended the tenant.
+	Changed     bool                   `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"`                           // False when the tenant was already in the requested state; nothing was audited.
+	// True once Quartermaster holds the returned state. Until then Commodore
+	// retries, and node enrollment and reconnects still follow the earlier state.
+	QuartermasterConfirmed bool `protobuf:"varint,6,opt,name=quartermaster_confirmed,json=quartermasterConfirmed,proto3" json:"quartermaster_confirmed,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *AdminTenantSuspensionResponse) Reset() {
@@ -20178,6 +20208,13 @@ func (x *AdminTenantSuspensionResponse) GetSuspendedBy() string {
 func (x *AdminTenantSuspensionResponse) GetChanged() bool {
 	if x != nil {
 		return x.Changed
+	}
+	return false
+}
+
+func (x *AdminTenantSuspensionResponse) GetQuartermasterConfirmed() bool {
+	if x != nil {
+		return x.QuartermasterConfirmed
 	}
 	return false
 }
@@ -24577,7 +24614,7 @@ const file_commodore_proto_rawDesc = "" +
 	"nextCursor\x12B\n" +
 	"\raccount_state\x18\x04 \x01(\v2\x1d.commodore.TenantAccountStateR\faccountState\"@\n" +
 	"!AdminGetTenantAccountStateRequest\x12\x1b\n" +
-	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\xdf\x05\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\xf6\x06\n" +
 	"\x12TenantAccountState\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12!\n" +
 	"\fclosure_sync\x18\x02 \x01(\tR\vclosureSync\x127\n" +
@@ -24592,19 +24629,23 @@ const file_commodore_proto_rawDesc = "" +
 	" \x03(\v2\x1c.commodore.PendingIngestStopR\x12pendingIngestStops\x12C\n" +
 	"\x1epending_ingest_stops_truncated\x18\v \x01(\bR\x1bpendingIngestStopsTruncated\x12=\n" +
 	"\fsuspended_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vsuspendedAt\x12!\n" +
-	"\fsuspended_by\x18\r \x01(\tR\vsuspendedBy\"P\n" +
+	"\fsuspended_by\x18\r \x01(\tR\vsuspendedBy\x12'\n" +
+	"\x0fsuspension_sync\x18\x0e \x01(\tR\x0esuspensionSync\x122\n" +
+	"\x15suspension_sync_error\x18\x0f \x01(\tR\x13suspensionSyncError\x128\n" +
+	"\x18suspension_sync_failures\x18\x10 \x01(\x05R\x16suspensionSyncFailures\"P\n" +
 	"\x19AdminSuspendTenantRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"R\n" +
 	"\x1bAdminUnsuspendTenantRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xd6\x01\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\x8f\x02\n" +
 	"\x1dAdminTenantSuspensionResponse\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1c\n" +
 	"\tsuspended\x18\x02 \x01(\bR\tsuspended\x12=\n" +
 	"\fsuspended_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\vsuspendedAt\x12!\n" +
 	"\fsuspended_by\x18\x04 \x01(\tR\vsuspendedBy\x12\x18\n" +
-	"\achanged\x18\x05 \x01(\bR\achanged\"t\n" +
+	"\achanged\x18\x05 \x01(\bR\achanged\x127\n" +
+	"\x17quartermaster_confirmed\x18\x06 \x01(\bR\x16quartermasterConfirmed\"t\n" +
 	"\x1bAdminListTenantUsersRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x14\n" +
 	"\x05limit\x18\x02 \x01(\x05R\x05limit\x12\"\n" +

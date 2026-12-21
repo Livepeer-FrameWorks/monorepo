@@ -218,15 +218,16 @@ ending or ended emails that keep failing or were abandoned. It also notes how ma
 end within seven days. All commands need a platform-operator session. The procedures behind them are in
 [Test and trial accounts](/operators/trial-accounts/#recovery-and-internals).
 
-| Alert                                   | Identify the tenant                                                              | Resolve                                                                                                       |
-| --------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `PurserProviderWebhookInboxStuck`       | `frameworks admin billing recovery list`                                         | `recovery checkout`, `recovery upgrade`, or repair the provider or metering it names                          |
-| `PurserTierDowngradeHeld`               | `frameworks admin billing recovery list` (held section)                          | `frameworks admin billing recovery downgrade --tenant-id <tenant> --reason <reason>`                          |
-| `PurserFreeFallbackStuck`               | `frameworks admin billing recovery list`                                         | restore provider access or metering, `recovery notice`, or cancel with `set-tier`                             |
-| `PurserOperatorGrantExpiryStuck`        | `frameworks admin billing grant list --include-expired`                          | correct the billing or pricing error; retries run every five minutes                                          |
-| `PurserOperatorGrantNoticeStuck`        | `frameworks cluster doctor --deep`, then `frameworks cluster logs purser`        | fix the tenant's `billing_email` or the mail service, or requeue an abandoned email with `grant notice`       |
-| `CommodoreTenantAccountClosureStuck`    | `frameworks cluster doctor --deep`, then `frameworks admin tenants get <tenant>` | restore Commodore's connection to Quartermaster, or to its database for read failures                         |
-| `CommodoreAccountIngestRevocationStuck` | `frameworks cluster doctor --deep`, then `frameworks admin tenants get <tenant>` | restore the cell named in the `cell` label, upgrade its Foghorn, or `frameworks admin clusters retire <cell>` |
+| Alert                                   | Identify the tenant                                                              | Resolve                                                                                                                   |
+| --------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `PurserProviderWebhookInboxStuck`       | `frameworks admin billing recovery list`                                         | `recovery checkout`, `recovery upgrade`, or repair the provider or metering it names                                      |
+| `PurserTierDowngradeHeld`               | `frameworks admin billing recovery list` (held section)                          | `frameworks admin billing recovery downgrade --tenant-id <tenant> --reason <reason>`                                      |
+| `PurserFreeFallbackStuck`               | `frameworks admin billing recovery list`                                         | restore provider access or metering, `recovery notice`, or cancel with `set-tier`                                         |
+| `PurserOperatorGrantExpiryStuck`        | `frameworks admin billing grant list --include-expired`                          | correct the billing or pricing error; retries run every five minutes                                                      |
+| `PurserOperatorGrantNoticeStuck`        | `frameworks cluster doctor --deep`, then `frameworks cluster logs purser`        | fix the tenant's `billing_email` or the mail service, or requeue an abandoned email with `grant notice`                   |
+| `CommodoreTenantAccountClosureStuck`    | `frameworks cluster doctor --deep`, then `frameworks admin tenants get <tenant>` | restore Commodore's connection to Quartermaster, or to its database for read failures                                     |
+| `CommodoreTenantSuspensionSyncStuck`    | `frameworks admin tenants get <tenant>`                                          | restore Commodore's connection to Quartermaster, upgrade Quartermaster, or restore Commodore's database for read failures |
+| `CommodoreAccountIngestRevocationStuck` | `frameworks cluster doctor --deep`, then `frameworks admin tenants get <tenant>` | restore the cell named in the `cell` label, upgrade its Foghorn, or `frameworks admin clusters retire <cell>`             |
 
 ### Provider recovery
 
@@ -295,6 +296,15 @@ names those tenants. `tenants get <tenant>` shows the Quartermaster synchronizat
 the attempt count, next attempt and last error (`closure_sync: retrying` in JSON). Commodore also
 logs each failure as `Finish tenant closure` with `tenant_id`. Restore Commodore's connection to
 Quartermaster; Commodore retries every minute.
+
+### Tenant suspension delivery
+
+`CommodoreTenantSuspensionSyncStuck` fires when Quartermaster did not confirm a tenant's suspension
+or unsuspension after more than one attempt. Until it has a suspension, the tenant's nodes can still
+enroll and connect; until it has an unsuspension, they stay refused. Commodore logs each failure as
+`Deliver tenant suspension` with `tenant_id`, and `tenants get <tenant>` shows the attempts and the
+last error. Restore Commodore's connection to Quartermaster, or upgrade Quartermaster when the error
+is `Unimplemented`. Commodore retries with up to five minutes between attempts.
 
 ### Account session stops
 

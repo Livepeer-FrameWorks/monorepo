@@ -174,6 +174,13 @@ func writeTenantAccountState(w io.Writer, state *commodorepb.TenantAccountState)
 	if state.GetSuspendedAt() != nil {
 		fmt.Fprintf(w, "Suspended: %s by %s\n", formatAccountTime(state.GetSuspendedAt()), state.GetSuspendedBy())
 	}
+	switch state.GetSuspensionSync() {
+	case "":
+	case "retrying":
+		fmt.Fprintf(w, "Suspension state: Quartermaster delivery failing (%d attempts): %s\n", state.GetSuspensionSyncFailures(), strconv.Quote(state.GetSuspensionSyncError()))
+	default:
+		fmt.Fprintf(w, "Suspension state: Quartermaster %s\n", state.GetSuspensionSync())
+	}
 	stops := state.GetPendingIngestStops()
 	if len(stops) == 0 {
 		fmt.Fprintln(w, "Pending session stops: none")

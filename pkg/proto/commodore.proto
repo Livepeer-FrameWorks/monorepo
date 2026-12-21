@@ -3373,6 +3373,12 @@ message TenantAccountState {
   bool pending_ingest_stops_truncated = 11;
   google.protobuf.Timestamp suspended_at = 12; // Unset while the tenant is not suspended.
   string suspended_by = 13; // Platform operator user UUID that suspended the tenant.
+  // Delivery of the latest suspension or unsuspension to Quartermaster: empty
+  // (never suspended), pending, retrying (the last delivery failed), or
+  // synchronized.
+  string suspension_sync = 14;
+  string suspension_sync_error = 15; // Latest delivery failure; set while retrying.
+  int32 suspension_sync_failures = 16; // Failed deliveries; set while retrying.
 }
 
 message AdminSuspendTenantRequest {
@@ -3392,6 +3398,9 @@ message AdminTenantSuspensionResponse {
   google.protobuf.Timestamp suspended_at = 3; // Unset while the tenant is not suspended.
   string suspended_by = 4; // Platform operator user UUID that suspended the tenant.
   bool changed = 5; // False when the tenant was already in the requested state; nothing was audited.
+  // True once Quartermaster holds the returned state. Until then Commodore
+  // retries, and node enrollment and reconnects still follow the earlier state.
+  bool quartermaster_confirmed = 6;
 }
 
 message AdminListTenantUsersRequest {

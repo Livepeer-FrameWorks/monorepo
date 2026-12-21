@@ -223,3 +223,27 @@ tests:
         groupname: frameworks.rules
         alertname: PurserOperatorGrantExpiryStuck
         exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: commodore_tenant_suspension_sync_repeatedly_failed_items{instance="a"}
+        values: "0 1x7 0x4"
+      - series: commodore_tenant_suspension_sync_repeatedly_failed_items{instance="b"}
+        values: "0 1x7 0x4"
+    alert_rule_test:
+      - eval_time: 4m
+        groupname: frameworks.rules
+        alertname: CommodoreTenantSuspensionSyncStuck
+        exp_alerts: []
+      - eval_time: 7m
+        groupname: frameworks.rules
+        alertname: CommodoreTenantSuspensionSyncStuck
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Tenant suspension is awaiting Quartermaster
+              description: 'Quartermaster has not confirmed a tenant suspension or unsuspension after more than one attempt, or Commodore cannot read its delivery queue from its database. Until Quartermaster has a suspension, the tenant''s nodes can still enroll and reconnect; until it has an unsuspension, they stay refused. Commodore retries with up to five minutes between attempts and logs each failure as "Deliver tenant suspension" with tenant_id and the Quartermaster error; frameworks admin tenants get <tenant> shows the attempts and that error. Restore Commodore''s connection to Quartermaster, upgrade Quartermaster if the error is Unimplemented, or restore Commodore''s database for read failures. The next retry delivers the state.'
+      - eval_time: 10m
+        groupname: frameworks.rules
+        alertname: CommodoreTenantSuspensionSyncStuck
+        exp_alerts: []
