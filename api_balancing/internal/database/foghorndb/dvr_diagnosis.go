@@ -191,14 +191,25 @@ type DVRDiagnosisChapter struct {
 	PlaybackArtifactHash string
 	ActualMediaStartMs   sql.NullInt64
 	ActualMediaEndMs     sql.NullInt64
+	// The chapter's playback artifact: its stored media and .dtsh index. A
+	// recording has no media file or index of its own.
+	PlaybackSyncStatus  string
+	PlaybackDtshSynced  bool
+	PlaybackDtshVersion sql.NullInt64
+	PlaybackDtshStatus  string
 }
 
 const dvrDiagnosisChapterColumns = `
-	chapter_id, mode, state, start_ms, end_ms, is_current, finalize_attempts,
-	COALESCE(last_failure_reason, ''), COALESCE(finalize_node_id, ''),
-	finalize_started_at, frozen_at, reclaim_started_at, created_at,
-	segment_count, has_gaps, COALESCE(playback_artifact_hash, ''),
-	actual_media_start_ms, actual_media_end_ms`
+	c.chapter_id, c.mode, c.state, c.start_ms, c.end_ms, c.is_current, c.finalize_attempts,
+	COALESCE(c.last_failure_reason, ''), COALESCE(c.finalize_node_id, ''),
+	c.finalize_started_at, c.frozen_at, c.reclaim_started_at, c.created_at,
+	c.segment_count, c.has_gaps, COALESCE(c.playback_artifact_hash, ''),
+	c.actual_media_start_ms, c.actual_media_end_ms,
+	COALESCE(pa.sync_status, ''), COALESCE(pa.dtsh_synced, false), pa.dtsh_version, COALESCE(pa.dtsh_status, '')`
+
+const dvrDiagnosisChapterSource = `
+	foghorn.dvr_chapters c
+	LEFT JOIN foghorn.artifacts pa ON pa.artifact_hash = c.playback_artifact_hash`
 
 // ListDVRDiagnosisChapters returns the latest limit chapters of a recording,
 // ordered by start_ms.
@@ -206,9 +217,9 @@ func (q *Queries) ListDVRDiagnosisChapters(ctx context.Context, dvrHash string, 
 	return q.listDVRDiagnosisChapters(ctx, `
 		SELECT * FROM (
 			SELECT `+dvrDiagnosisChapterColumns+`
-			FROM foghorn.dvr_chapters
-			WHERE artifact_hash = $1
-			ORDER BY start_ms DESC, chapter_id DESC
+			FROM `+dvrDiagnosisChapterSource+`
+			WHERE c.artifact_hash = $1
+			ORDER BY c.start_ms DESC, c.chapter_id DESC
 			LIMIT $2
 		) latest
 		ORDER BY start_ms, chapter_id
@@ -220,9 +231,9 @@ func (q *Queries) ListDVRDiagnosisChapters(ctx context.Context, dvrHash string, 
 func (q *Queries) ListDVRDiagnosisPendingFinalize(ctx context.Context, dvrHash string, limit int32) ([]DVRDiagnosisChapter, error) {
 	return q.listDVRDiagnosisChapters(ctx, `
 		SELECT `+dvrDiagnosisChapterColumns+`
-		FROM foghorn.dvr_chapters
-		WHERE artifact_hash = $1 AND state IN ('closed', 'finalizing')
-		ORDER BY created_at, chapter_id
+		FROM `+dvrDiagnosisChapterSource+`
+		WHERE c.artifact_hash = $1 AND c.state IN ('closed', 'finalizing')
+		ORDER BY c.created_at, c.chapter_id
 		LIMIT $2
 	`, dvrHash, limit)
 }
@@ -242,6 +253,7 @@ func (q *Queries) listDVRDiagnosisChapters(ctx context.Context, query, dvrHash s
 			&c.FinalizeStartedAt, &c.FrozenAt, &c.ReclaimStartedAt, &c.CreatedAt,
 			&c.SegmentCount, &c.HasGaps, &c.PlaybackArtifactHash,
 			&c.ActualMediaStartMs, &c.ActualMediaEndMs,
+			&c.PlaybackSyncStatus, &c.PlaybackDtshSynced, &c.PlaybackDtshVersion, &c.PlaybackDtshStatus,
 		); err != nil {
 			return nil, err
 		}

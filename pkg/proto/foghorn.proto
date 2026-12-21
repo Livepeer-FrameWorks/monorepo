@@ -384,6 +384,8 @@ message DVRRecordingDiagnosis {
   optional google.protobuf.Timestamp last_sync_attempt = 13;
   string sync_node_id = 14;
   int32 sync_failure_count = 15;
+  // A recording has no media file or .dtsh index of its own: these stay
+  // false/empty. Each chapter's index is in DVRChapterDiagnosis.
   bool dtsh_synced = 16;
   string dtsh_status = 17;
   int32 dtsh_failure_count = 18;
@@ -448,6 +450,12 @@ message DVRChapterDiagnosis {
   string playback_artifact_hash = 17;
   optional int64 actual_media_start_ms = 18;
   optional int64 actual_media_end_ms = 19;
+  // The playback artifact's stored media and .dtsh index; empty/false before
+  // the chapter has one.
+  string playback_sync_status = 20;
+  bool playback_dtsh_synced = 21;
+  optional int64 playback_dtsh_version = 22;
+  string playback_dtsh_status = 23;
 }
 
 message DVRPendingFinalize {

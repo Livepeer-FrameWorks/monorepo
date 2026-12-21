@@ -281,6 +281,22 @@ func foghornEntryForDVR(manifest *inventory.Manifest, originClusterID, service s
 	}
 }
 
+// chapterIndexState renders whether a chapter's .dtsh index is stored, with
+// its format version when known, and the state of its last sync attempt.
+func chapterIndexState(c *foghornpb.DVRChapterDiagnosis) string {
+	state := "missing"
+	if c.GetPlaybackDtshSynced() {
+		state = "stored"
+		if c.PlaybackDtshVersion != nil {
+			state += fmt.Sprintf("(v%d)", c.GetPlaybackDtshVersion())
+		}
+	}
+	if c.GetPlaybackDtshStatus() != "" {
+		state += "/" + c.GetPlaybackDtshStatus()
+	}
+	return state
+}
+
 func foghornEntryLabel(entry string) string {
 	if entry == "" {
 		return "foghorn"
@@ -309,7 +325,9 @@ func renderDVRDiagnosis(w io.Writer, resolved *commodorepb.ResolveDVRHashRespons
 		_, _ = fmt.Fprintf(w, " sync_error=%q", rec.GetSyncError())
 	}
 	_, _ = fmt.Fprintln(w)
-	_, _ = fmt.Fprintf(w, "  dtsh_synced=%t dtsh_status=%s dtsh_failures=%d frozen=%s size=%d\n", rec.GetDtshSynced(), dashIfEmpty(rec.GetDtshStatus()), rec.GetDtshFailureCount(), formatOptionalTime(rec.GetFrozenAt()), rec.GetSizeBytes())
+	// A recording has no media file or .dtsh index of its own; each chapter's
+	// index state is listed with the chapter.
+	_, _ = fmt.Fprintf(w, "  frozen=%s size=%d\n", formatOptionalTime(rec.GetFrozenAt()), rec.GetSizeBytes())
 	_, _ = fmt.Fprintf(w, "  retention_until=%s chapter_mode=%s interval=%ds backfill_complete=%t", formatOptionalTime(rec.GetRetentionUntil()), dashIfEmpty(rec.GetChapterMode()), rec.GetChapterIntervalSeconds(), rec.GetChapterBackfillComplete())
 	if rec.GetStartDispatchState() != "" {
 		_, _ = fmt.Fprintf(w, " start_dispatch=%s", rec.GetStartDispatchState())
@@ -349,6 +367,9 @@ func renderDVRDiagnosis(w io.Writer, resolved *commodorepb.ResolveDVRHashRespons
 		}
 		if c.GetLastFailureReason() != "" {
 			_, _ = fmt.Fprintf(w, " last_failure=%q", c.GetLastFailureReason())
+		}
+		if c.GetPlaybackArtifactHash() != "" {
+			_, _ = fmt.Fprintf(w, " artifact=%s sync=%s index=%s", c.GetPlaybackArtifactHash(), dashIfEmpty(c.GetPlaybackSyncStatus()), chapterIndexState(c))
 		}
 		_, _ = fmt.Fprintln(w)
 	}

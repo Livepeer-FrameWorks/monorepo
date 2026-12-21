@@ -2317,22 +2317,24 @@ func (x *DiagnoseDVRResponse) GetPendingFinalize() []*DVRPendingFinalize {
 }
 
 type DVRRecordingDiagnosis struct {
-	state                   protoimpl.MessageState `protogen:"open.v1"`
-	DvrHash                 string                 `protobuf:"bytes,1,opt,name=dvr_hash,json=dvrHash,proto3" json:"dvr_hash,omitempty"`
-	TenantId                string                 `protobuf:"bytes,2,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	StreamInternalName      string                 `protobuf:"bytes,3,opt,name=stream_internal_name,json=streamInternalName,proto3" json:"stream_internal_name,omitempty"`
-	InternalName            string                 `protobuf:"bytes,4,opt,name=internal_name,json=internalName,proto3" json:"internal_name,omitempty"`
-	Status                  string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
-	ErrorMessage            string                 `protobuf:"bytes,6,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
-	OriginClusterId         string                 `protobuf:"bytes,7,opt,name=origin_cluster_id,json=originClusterId,proto3" json:"origin_cluster_id,omitempty"`
-	StorageClusterId        string                 `protobuf:"bytes,8,opt,name=storage_cluster_id,json=storageClusterId,proto3" json:"storage_cluster_id,omitempty"`
-	FederatedPointer        bool                   `protobuf:"varint,9,opt,name=federated_pointer,json=federatedPointer,proto3" json:"federated_pointer,omitempty"`
-	StorageLocation         string                 `protobuf:"bytes,10,opt,name=storage_location,json=storageLocation,proto3" json:"storage_location,omitempty"`
-	SyncStatus              string                 `protobuf:"bytes,11,opt,name=sync_status,json=syncStatus,proto3" json:"sync_status,omitempty"`
-	SyncError               string                 `protobuf:"bytes,12,opt,name=sync_error,json=syncError,proto3" json:"sync_error,omitempty"`
-	LastSyncAttempt         *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_sync_attempt,json=lastSyncAttempt,proto3,oneof" json:"last_sync_attempt,omitempty"`
-	SyncNodeId              string                 `protobuf:"bytes,14,opt,name=sync_node_id,json=syncNodeId,proto3" json:"sync_node_id,omitempty"`
-	SyncFailureCount        int32                  `protobuf:"varint,15,opt,name=sync_failure_count,json=syncFailureCount,proto3" json:"sync_failure_count,omitempty"`
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	DvrHash            string                 `protobuf:"bytes,1,opt,name=dvr_hash,json=dvrHash,proto3" json:"dvr_hash,omitempty"`
+	TenantId           string                 `protobuf:"bytes,2,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	StreamInternalName string                 `protobuf:"bytes,3,opt,name=stream_internal_name,json=streamInternalName,proto3" json:"stream_internal_name,omitempty"`
+	InternalName       string                 `protobuf:"bytes,4,opt,name=internal_name,json=internalName,proto3" json:"internal_name,omitempty"`
+	Status             string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	ErrorMessage       string                 `protobuf:"bytes,6,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	OriginClusterId    string                 `protobuf:"bytes,7,opt,name=origin_cluster_id,json=originClusterId,proto3" json:"origin_cluster_id,omitempty"`
+	StorageClusterId   string                 `protobuf:"bytes,8,opt,name=storage_cluster_id,json=storageClusterId,proto3" json:"storage_cluster_id,omitempty"`
+	FederatedPointer   bool                   `protobuf:"varint,9,opt,name=federated_pointer,json=federatedPointer,proto3" json:"federated_pointer,omitempty"`
+	StorageLocation    string                 `protobuf:"bytes,10,opt,name=storage_location,json=storageLocation,proto3" json:"storage_location,omitempty"`
+	SyncStatus         string                 `protobuf:"bytes,11,opt,name=sync_status,json=syncStatus,proto3" json:"sync_status,omitempty"`
+	SyncError          string                 `protobuf:"bytes,12,opt,name=sync_error,json=syncError,proto3" json:"sync_error,omitempty"`
+	LastSyncAttempt    *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_sync_attempt,json=lastSyncAttempt,proto3,oneof" json:"last_sync_attempt,omitempty"`
+	SyncNodeId         string                 `protobuf:"bytes,14,opt,name=sync_node_id,json=syncNodeId,proto3" json:"sync_node_id,omitempty"`
+	SyncFailureCount   int32                  `protobuf:"varint,15,opt,name=sync_failure_count,json=syncFailureCount,proto3" json:"sync_failure_count,omitempty"`
+	// A recording has no media file or .dtsh index of its own: these stay
+	// false/empty. Each chapter's index is in DVRChapterDiagnosis.
 	DtshSynced              bool                   `protobuf:"varint,16,opt,name=dtsh_synced,json=dtshSynced,proto3" json:"dtsh_synced,omitempty"`
 	DtshStatus              string                 `protobuf:"bytes,17,opt,name=dtsh_status,json=dtshStatus,proto3" json:"dtsh_status,omitempty"`
 	DtshFailureCount        int32                  `protobuf:"varint,18,opt,name=dtsh_failure_count,json=dtshFailureCount,proto3" json:"dtsh_failure_count,omitempty"`
@@ -2823,8 +2825,14 @@ type DVRChapterDiagnosis struct {
 	PlaybackArtifactHash string                 `protobuf:"bytes,17,opt,name=playback_artifact_hash,json=playbackArtifactHash,proto3" json:"playback_artifact_hash,omitempty"`
 	ActualMediaStartMs   *int64                 `protobuf:"varint,18,opt,name=actual_media_start_ms,json=actualMediaStartMs,proto3,oneof" json:"actual_media_start_ms,omitempty"`
 	ActualMediaEndMs     *int64                 `protobuf:"varint,19,opt,name=actual_media_end_ms,json=actualMediaEndMs,proto3,oneof" json:"actual_media_end_ms,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// The playback artifact's stored media and .dtsh index; empty/false before
+	// the chapter has one.
+	PlaybackSyncStatus  string `protobuf:"bytes,20,opt,name=playback_sync_status,json=playbackSyncStatus,proto3" json:"playback_sync_status,omitempty"`
+	PlaybackDtshSynced  bool   `protobuf:"varint,21,opt,name=playback_dtsh_synced,json=playbackDtshSynced,proto3" json:"playback_dtsh_synced,omitempty"`
+	PlaybackDtshVersion *int64 `protobuf:"varint,22,opt,name=playback_dtsh_version,json=playbackDtshVersion,proto3,oneof" json:"playback_dtsh_version,omitempty"`
+	PlaybackDtshStatus  string `protobuf:"bytes,23,opt,name=playback_dtsh_status,json=playbackDtshStatus,proto3" json:"playback_dtsh_status,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *DVRChapterDiagnosis) Reset() {
@@ -2988,6 +2996,34 @@ func (x *DVRChapterDiagnosis) GetActualMediaEndMs() int64 {
 		return *x.ActualMediaEndMs
 	}
 	return 0
+}
+
+func (x *DVRChapterDiagnosis) GetPlaybackSyncStatus() string {
+	if x != nil {
+		return x.PlaybackSyncStatus
+	}
+	return ""
+}
+
+func (x *DVRChapterDiagnosis) GetPlaybackDtshSynced() bool {
+	if x != nil {
+		return x.PlaybackDtshSynced
+	}
+	return false
+}
+
+func (x *DVRChapterDiagnosis) GetPlaybackDtshVersion() int64 {
+	if x != nil && x.PlaybackDtshVersion != nil {
+		return *x.PlaybackDtshVersion
+	}
+	return 0
+}
+
+func (x *DVRChapterDiagnosis) GetPlaybackDtshStatus() string {
+	if x != nil {
+		return x.PlaybackDtshStatus
+	}
+	return ""
 }
 
 type DVRPendingFinalize struct {
@@ -5818,7 +5854,7 @@ const file_foghorn_proto_rawDesc = "" +
 	"\x10total_size_bytes\x18\x05 \x01(\x03R\x0etotalSizeBytes\x12;\n" +
 	"\tby_status\x18\x06 \x03(\v2\x1e.foghorn.DVRSegmentStatusCountR\bbyStatus\x12*\n" +
 	"\x04gaps\x18\a \x03(\v2\x16.foghorn.DVRSegmentGapR\x04gaps\x12\x1b\n" +
-	"\tgap_count\x18\b \x01(\x03R\bgapCount\"\xc8\a\n" +
+	"\tgap_count\x18\b \x01(\x03R\bgapCount\"\xb1\t\n" +
 	"\x13DVRChapterDiagnosis\x12\x1d\n" +
 	"\n" +
 	"chapter_id\x18\x01 \x01(\tR\tchapterId\x12\x12\n" +
@@ -5842,13 +5878,18 @@ const file_foghorn_proto_rawDesc = "" +
 	"\bhas_gaps\x18\x10 \x01(\bR\ahasGaps\x124\n" +
 	"\x16playback_artifact_hash\x18\x11 \x01(\tR\x14playbackArtifactHash\x126\n" +
 	"\x15actual_media_start_ms\x18\x12 \x01(\x03H\x03R\x12actualMediaStartMs\x88\x01\x01\x122\n" +
-	"\x13actual_media_end_ms\x18\x13 \x01(\x03H\x04R\x10actualMediaEndMs\x88\x01\x01B\x16\n" +
+	"\x13actual_media_end_ms\x18\x13 \x01(\x03H\x04R\x10actualMediaEndMs\x88\x01\x01\x120\n" +
+	"\x14playback_sync_status\x18\x14 \x01(\tR\x12playbackSyncStatus\x120\n" +
+	"\x14playback_dtsh_synced\x18\x15 \x01(\bR\x12playbackDtshSynced\x127\n" +
+	"\x15playback_dtsh_version\x18\x16 \x01(\x03H\x05R\x13playbackDtshVersion\x88\x01\x01\x120\n" +
+	"\x14playback_dtsh_status\x18\x17 \x01(\tR\x12playbackDtshStatusB\x16\n" +
 	"\x14_finalize_started_atB\f\n" +
 	"\n" +
 	"_frozen_atB\x15\n" +
 	"\x13_reclaim_started_atB\x18\n" +
 	"\x16_actual_media_start_msB\x16\n" +
-	"\x14_actual_media_end_ms\"\x9a\x03\n" +
+	"\x14_actual_media_end_msB\x18\n" +
+	"\x16_playback_dtsh_version\"\x9a\x03\n" +
 	"\x12DVRPendingFinalize\x12\x1d\n" +
 	"\n" +
 	"chapter_id\x18\x01 \x01(\tR\tchapterId\x12\x14\n" +

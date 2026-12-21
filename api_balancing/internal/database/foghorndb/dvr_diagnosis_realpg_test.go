@@ -41,8 +41,11 @@ func verifyDVRDiagnosis(t *testing.T, db *sql.DB) {
 	}
 	exec(`INSERT INTO foghorn.dvr_chapters (chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts, last_failure_reason, created_at)
 		VALUES ('diag-ch-1', $1, 'fixed_interval', 3600, 0, 3600000, 'failed_permanent', 4, 'source missing', NOW() - INTERVAL '3 hours')`, hash)
-	exec(`INSERT INTO foghorn.dvr_chapters (chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts, finalize_node_id, finalize_started_at, created_at)
-		VALUES ('diag-ch-2', $1, 'fixed_interval', 3600, 3600000, 7200000, 'finalizing', 2, 'node-1', NOW(), NOW() - INTERVAL '2 hours')`, hash)
+	// A chapter finalized again keeps serving its frozen version, whose index is stored.
+	exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, sync_status, dtsh_synced, dtsh_version, dtsh_status, origin_type)
+		VALUES ('diagchpb000000000000000000000002', 'vod', '00000000-0000-0000-0000-00000000000b', 'ready', 'synced', true, 3, 'synced', 'dvr_chapter')`)
+	exec(`INSERT INTO foghorn.dvr_chapters (chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts, finalize_node_id, finalize_started_at, created_at, playback_artifact_hash)
+		VALUES ('diag-ch-2', $1, 'fixed_interval', 3600, 3600000, 7200000, 'finalizing', 2, 'node-1', NOW(), NOW() - INTERVAL '2 hours', 'diagchpb000000000000000000000002')`, hash)
 	exec(`INSERT INTO foghorn.dvr_chapters (chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, created_at)
 		VALUES ('diag-ch-3', $1, 'fixed_interval', 3600, 7200000, 10800000, 'closed', NOW() - INTERVAL '1 hour')`, hash)
 	exec(`INSERT INTO foghorn.dvr_chapters (chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, is_current, created_at)
@@ -98,6 +101,12 @@ func verifyDVRDiagnosis(t *testing.T, db *sql.DB) {
 	}
 	if len(chapters) != 3 || chapters[0].ChapterID != "diag-ch-2" || chapters[2].ChapterID != "diag-ch-4" || !chapters[2].IsCurrent {
 		t.Fatalf("chapters (latest 3, ascending) = %+v", chapters)
+	}
+	if c := chapters[0]; c.PlaybackSyncStatus != "synced" || !c.PlaybackDtshSynced || !c.PlaybackDtshVersion.Valid || c.PlaybackDtshVersion.Int64 != 3 || c.PlaybackDtshStatus != "synced" {
+		t.Fatalf("finalized chapter's index state = %+v", c)
+	}
+	if c := chapters[1]; c.PlaybackSyncStatus != "" || c.PlaybackDtshSynced || c.PlaybackDtshVersion.Valid {
+		t.Fatalf("chapter without an artifact reports index state %+v", c)
 	}
 	pending, err := q.ListDVRDiagnosisPendingFinalize(ctx, hash, 100)
 	if err != nil {

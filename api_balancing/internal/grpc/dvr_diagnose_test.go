@@ -101,15 +101,17 @@ func TestDiagnoseDVROperatorReadsEveryPart(t *testing.T) {
 		sqlmock.NewRows([]string{"status", "count"}).AddRow("uploaded", int64(2)).AddRow("lost_local", int64(1)))
 	mock.ExpectQuery("prior_end").WithArgs("dvr-1", int32(dvrDiagnosisGapLimit)).WillReturnRows(
 		sqlmock.NewRows([]string{"s", "e", "q", "t"}).AddRow(int64(4000), int64(5000), int64(3), int64(1)))
-	chapterCols := make([]string, 18)
+	chapterCols := make([]string, 22)
 	mock.ExpectQuery("FROM foghorn.dvr_chapters").WithArgs("dvr-1", int32(1000)).WillReturnRows(
 		sqlmock.NewRows(chapterCols).AddRow(
 			"ch-1", "fixed_interval", "failed_permanent", int64(0), int64(3600000), false, int32(4),
-			"source missing", "", now, nil, nil, now, int32(0), false, "", nil, int64(3600000)))
+			"source missing", "", now, nil, nil, now, int32(0), false, "chpb-1", nil, int64(3600000),
+			"synced", true, int64(3), "synced"))
 	mock.ExpectQuery("state IN \\('closed', 'finalizing'\\)").WithArgs("dvr-1", int32(1000)).WillReturnRows(
 		sqlmock.NewRows(chapterCols).AddRow(
 			"ch-2", "fixed_interval", "closed", int64(3600000), int64(7200000), false, int32(0),
-			"", "", nil, nil, nil, now, int32(0), false, "", nil, nil))
+			"", "", nil, nil, nil, now, int32(0), false, "", nil, nil,
+			"", false, nil, ""))
 
 	server := NewFoghornGRPCServer(db, logging.NewLogger(), nil, nil, nil, nil, nil, nil)
 	resp, err := server.DiagnoseDVR(diagnoseCtx("jwt", "user-op", true), &foghornpb.DiagnoseDVRRequest{DvrHash: "dvr-1"})
@@ -129,7 +131,8 @@ func TestDiagnoseDVROperatorReadsEveryPart(t *testing.T) {
 	}
 	ch := resp.GetChapters()
 	if len(ch) != 1 || ch[0].GetFinalizeJobId() != "chapter-finalize-v2-4-ch-1" || ch[0].GetLastFailureReason() != "source missing" ||
-		ch[0].ActualMediaStartMs != nil || ch[0].GetActualMediaEndMs() != 3600000 {
+		ch[0].ActualMediaStartMs != nil || ch[0].GetActualMediaEndMs() != 3600000 ||
+		ch[0].GetPlaybackSyncStatus() != "synced" || !ch[0].GetPlaybackDtshSynced() || ch[0].GetPlaybackDtshVersion() != 3 || ch[0].GetPlaybackDtshStatus() != "synced" {
 		t.Fatalf("chapters = %+v", ch)
 	}
 	pending := resp.GetPendingFinalize()

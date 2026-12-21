@@ -127,6 +127,12 @@ func (s *FoghornGRPCServer) DiagnoseDVR(ctx context.Context, req *foghornpb.Diag
 			SegmentCount:         c.SegmentCount,
 			HasGaps:              c.HasGaps,
 			PlaybackArtifactHash: c.PlaybackArtifactHash,
+			PlaybackSyncStatus:   c.PlaybackSyncStatus,
+			PlaybackDtshSynced:   c.PlaybackDtshSynced,
+			PlaybackDtshStatus:   c.PlaybackDtshStatus,
+		}
+		if c.PlaybackDtshVersion.Valid {
+			ch.PlaybackDtshVersion = &c.PlaybackDtshVersion.Int64
 		}
 		if c.ActualMediaStartMs.Valid {
 			ch.ActualMediaStartMs = &c.ActualMediaStartMs.Int64

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"google.golang.org/protobuf/proto"
 	"strings"
 	"testing"
 
@@ -83,6 +84,8 @@ func sampleDVRDiagnosis() *foghornpb.DiagnoseDVRResponse {
 		},
 		Chapters: []*foghornpb.DVRChapterDiagnosis{
 			{ChapterId: "ch-1", State: "finalizing", StartMs: 0, EndMs: 3600000, FinalizeAttempts: 2, FinalizeJobId: "chapter-finalize-v2-2-ch-1", FinalizeNodeId: "edge-1", LastFailureReason: "source missing"},
+			{ChapterId: "ch-0", State: "frozen", PlaybackArtifactHash: "chpb0", PlaybackSyncStatus: "synced", PlaybackDtshSynced: true, PlaybackDtshVersion: proto.Int64(4), PlaybackDtshStatus: "synced"},
+			{ChapterId: "ch-2", State: "finalized", PlaybackArtifactHash: "chpb2", PlaybackSyncStatus: "pending"},
 		},
 		PendingFinalize: []*foghornpb.DVRPendingFinalize{{ChapterId: "ch-1", State: "finalizing", FinalizeAttempts: 2, FinalizeJobId: "chapter-finalize-v2-2-ch-1"}},
 	}
@@ -117,10 +120,16 @@ func TestRunDVRDiagnoseRoutesToOriginCellEntry(t *testing.T) {
 		"ch-1 state=finalizing [0,3600000) attempts=2 job=chapter-finalize-v2-2-ch-1 node=edge-1",
 		`last_failure="source missing"`,
 		"Finalize queue (1)",
+		"ch-0 state=frozen [0,0) attempts=0 artifact=chpb0 sync=synced index=stored(v4)/synced",
+		"ch-2 state=finalized [0,0) attempts=0 artifact=chpb2 sync=pending index=missing",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
+	}
+	// A recording has no index of its own; its row's index columns are never set.
+	if strings.Contains(out, "dtsh_synced=") {
+		t.Errorf("recording reports an index state of its own:\n%s", out)
 	}
 }
 
