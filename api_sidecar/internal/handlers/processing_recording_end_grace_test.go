@@ -107,7 +107,9 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 				RouteProcessExit(ProcessExitEvent{StreamName: hx.streamName, ProcessType: "Livepeer", ExitCode: 2, BootCount: 1, Status: "unrecoverable", Reason: "fixture gateway refused source"})
 			}
 		}
-		if strings.Contains(request, "nuke_stream") {
+		// Publishing a chapter also stops its vod+ input; only a nuke of the
+		// job's processing stream tears the job's stream down.
+		if strings.Contains(r.URL.Query().Get("command")+string(body), `"nuke_stream":"`+hx.streamName+`"`) {
 			hx.nuked.Store(true)
 			hx.nukeCount.Add(1)
 			booted.Store(false)

@@ -417,7 +417,16 @@ loop:
 			fmt.Sprintf("output duration %dms short of source %dms", recordingEnd.MediaDurationMs, int64(chapterSpanMs)), nil, "", 0)
 		return
 	}
-	if err := publishChapterOutput(ctx, stagedPath, outputPath); err != nil {
+	stopPreviousIndexers := func() {
+		vodStream := "vod+" + req.GetArtifactHash()
+		if err := mistClient.NukeStream(vodStream); err != nil {
+			log.WithError(err).Debug("Chapter finalize: stopping the previous version's vod input returned an error; confirming it stopped")
+		}
+		if err := drainProcessingGeneration(log, mistClient, vodStream); err != nil {
+			log.WithError(err).Error("Chapter finalize: the previous version's vod input did not stop; an index it writes later would describe the previous bytes")
+		}
+	}
+	if err := publishChapterOutput(ctx, stagedPath, outputPath, stopPreviousIndexers); err != nil {
 		if ctx.Err() != nil {
 			h.sendResult(send, req.GetJobId(), "failed", context.Cause(ctx).Error(), nil, "", 0)
 			return
@@ -844,8 +853,12 @@ func removeStaleChapterStagingOutputs(log *logrus.Entry, procDir, artifactHash s
 // processing dir is on another filesystem the output is first copied next to
 // the served path under a name no scanner treats as media. The .dtsh and .gop
 // of the previous version describe its bytes, so they are removed; the DTSH
-// boot that follows writes the new header.
-func publishChapterOutput(ctx context.Context, stagedPath, servedPath string) error {
+// boot that follows writes the new header. A vod+ input that opened the
+// previous version can still write its index after the rename, so
+// stopIndexers stops it before the sidecars are removed: anything it wrote
+// before it stopped goes with them, and no input of the previous version is
+// left to write one later.
+func publishChapterOutput(ctx context.Context, stagedPath, servedPath string, stopIndexers func()) error {
 	if err := nodeArtifactDeletions.publishFile(ctx, stagedPath, servedPath); err != nil {
 		if !errors.Is(err, syscall.EXDEV) {
 			return err
@@ -856,6 +869,9 @@ func publishChapterOutput(ctx context.Context, stagedPath, servedPath string) er
 		if err := os.Remove(stagedPath); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+	}
+	if stopIndexers != nil {
+		stopIndexers()
 	}
 	for _, sidecar := range []string{servedPath + ".dtsh", servedPath + ".gop"} {
 		if err := os.Remove(sidecar); err != nil && !os.IsNotExist(err) {

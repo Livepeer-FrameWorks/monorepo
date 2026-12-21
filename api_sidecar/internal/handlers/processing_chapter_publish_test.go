@@ -36,7 +36,7 @@ func TestChapterDeleteFencesLatePublication(t *testing.T) {
 	if !errors.Is(context.Cause(ctx), errArtifactDeletedOnNode) {
 		t.Fatal("in-flight work survived deletion")
 	}
-	if err := publishChapterOutput(ctx, staged, served); !errors.Is(err, errArtifactDeletedOnNode) {
+	if err := publishChapterOutput(ctx, staged, served, nil); !errors.Is(err, errArtifactDeletedOnNode) {
 		t.Errorf("late publication after delete returned %v, want deletion", err)
 	}
 	if err := copyChapterOutputBeside(ctx, staged, served); !errors.Is(err, errArtifactDeletedOnNode) {
@@ -188,7 +188,7 @@ func TestPublishChapterOutputReplacesServedVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := publishChapterOutput(context.Background(), staged, served); err != nil {
+	if err := publishChapterOutput(context.Background(), staged, served, nil); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(served); err != nil || string(data) != "new" {
@@ -221,5 +221,40 @@ func TestRemoveStaleChapterStagingOutputs(t *testing.T) {
 		if _, err := os.Stat(kept); err != nil {
 			t.Fatalf("%s was removed: %v", kept, err)
 		}
+	}
+}
+
+// A vod+ input that opened the previous version may still be writing its index
+// when the new version is swapped in, and its index would then sit next to the
+// new bytes. Publishing stops that input after the swap and only then drops
+// the index, so whatever it wrote before it stopped is removed too.
+func TestPublishChapterOutputStopsIndexersOfThePreviousVersion(t *testing.T) {
+	storage := t.TempDir()
+	served := filepath.Join(storage, "a.mkv")
+	staged := filepath.Join(storage, "a.job.mkv")
+	for path, data := range map[string]string{served: "old", staged: "new"} {
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stopped := false
+	stop := func() {
+		if data, _ := os.ReadFile(served); string(data) != "new" {
+			t.Errorf("indexers stopped before the new version was served (served=%q)", data)
+		}
+		// The previous version's input finished its index just before it stopped.
+		if err := os.WriteFile(served+".dtsh", []byte("previous version header"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		stopped = true
+	}
+	if err := publishChapterOutput(context.Background(), staged, served, stop); err != nil {
+		t.Fatal(err)
+	}
+	if !stopped {
+		t.Fatal("publishing did not stop the inputs reading the previous version")
+	}
+	if _, err := os.Stat(served + ".dtsh"); !os.IsNotExist(err) {
+		t.Fatalf("the previous version's index survived the publish: %v", err)
 	}
 }
