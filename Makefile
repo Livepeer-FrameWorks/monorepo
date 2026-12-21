@@ -2252,8 +2252,8 @@ yugabyte-ci-matrix:
 
 # The yugabyte Ansible role's init, schema and migrate task files applied by ansible-playbook to the pinned engine:
 # every baseline, a fresh install and an upgrade through every migration, and statement-level rerun and retry.
-# Needs ansible-playbook and the pinned collections (make ansible-galaxy-install); the engine installs the role's
-# psycopg2 prerequisite from the network once per test.
+# Needs ansible-playbook and the pinned collections (make ansible-galaxy-install); the engine containers run without
+# a network, from an image built once per host with the role's psycopg2 prerequisite.
 verify-yugabyte-role-engine: verify-foghorn-test-selection
 	@docker info >/dev/null 2>&1 || { echo "ERROR: verify-yugabyte-role-engine requires a running Docker daemon"; exit 1; }
 	@$(MAKE) --no-print-directory yugabyte-role-engine-contracts

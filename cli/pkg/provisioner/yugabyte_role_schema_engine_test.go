@@ -5,6 +5,8 @@ package provisioner
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,8 +29,8 @@ import (
 // renders for it, as `cluster provision` and a release that adds a database do. The engine container is laid out as
 // a role-managed host: the selected release is reachable through /opt/yugabyte/current.
 //
-// Needs Docker, ansible-playbook, and the pinned collections (make ansible-galaxy-install). The target needs network
-// access once, for the role's psycopg2 prerequisite.
+// Needs Docker, ansible-playbook, and the pinned collections (make ansible-galaxy-install). The engine containers run
+// without a network; only building the engine image, once per host, fetches the role's psycopg2 prerequisite.
 func TestYugabyteRoleAppliesEveryServiceBaseline(t *testing.T) {
 	repo := ybRoleRepo(t)
 	container := fmt.Sprintf("fw-yb-role-schema-%d-%d", os.Getpid(), time.Now().UnixNano())
@@ -925,13 +928,17 @@ func ybRoleStartEngine(t *testing.T, repo, container string) {
 	if image == "" {
 		t.Fatal("config/schema-contract-engines.yaml pins no yugabyte image")
 	}
+	image = ybRoleEngineImage(t, image)
 	t.Cleanup(func() {
 		if out, rmErr := exec.Command("docker", "rm", "-f", container).CombinedOutput(); rmErr != nil {
 			t.Logf("remove %s: %v: %s", container, rmErr, out)
 		}
 	})
+	// Ansible reaches the container through docker exec and the role connects to YSQL on its loopback, so the engine
+	// runs without a network: a role task or fixture step that fetches packages fails at once instead of waiting on
+	// a package mirror.
 	if out, runErr := exec.Command("docker", "run", "-d", "--name", container, "--hostname", container,
-		"--tmpfs", "/var/lib/frameworks-yugabyte-role-data", image, "bash", "-c",
+		"--network", "none", "--tmpfs", "/var/lib/frameworks-yugabyte-role-data", image, "bash", "-c",
 		"exec bin/yugabyted start --background=false --ui=false --callhome=false --base_dir=/var/lib/frameworks-yugabyte-role-data --advertise_address=127.0.0.1 --tserver_flags=yb_enable_read_committed_isolation=true",
 	).CombinedOutput(); runErr != nil {
 		t.Fatalf("start %s: %v: %s", container, runErr, out)
@@ -947,18 +954,50 @@ func ybRoleStartEngine(t *testing.T, repo, container string) {
 		}
 		time.Sleep(2 * time.Second)
 	}
-	// Ansible 2.21 requires Python 3.9 or newer before gathering facts; AlmaLinux 8's
-	// default Python is 3.6. Bootstrap the same interpreter used by the role's psycopg2 package.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	if out, installErr := exec.CommandContext(ctx, "docker", "exec", "--user", "0", container,
-		"dnf", "-qy", "install", "python3.11").CombinedOutput(); installErr != nil {
-		t.Fatalf("bootstrap Ansible Python in %s: %v: %s", container, installErr, out)
-	}
 	if out, linkErr := exec.Command("docker", "exec", container, "sh", "-c",
 		"mkdir -p /opt/yugabyte && ln -sfn /home/yugabyte /opt/yugabyte/current").CombinedOutput(); linkErr != nil {
 		t.Fatalf("link the selected release in %s: %v: %s", container, linkErr, out)
 	}
+}
+
+var ybRoleEngineImageOnce struct {
+	sync.Once
+	ref string
+	err error
+}
+
+// ybRoleEngineImage returns the image the role contracts run the engine from: the pinned engine image with the
+// role's psycopg2 prerequisite installed and the package metadata it was installed from kept as never expiring. The
+// pinned image already ships python3.11, the interpreter Ansible runs modules with, so the role's package task finds
+// its packages installed and resolves them without a mirror. The image is built once per test binary, and not at
+// all while a host still has the tag, which names the Dockerfile's content; only that build fetches packages.
+func ybRoleEngineImage(t *testing.T, pinned string) string {
+	t.Helper()
+	ybRoleEngineImageOnce.Do(func() {
+		dockerfile := "FROM " + pinned + "\n" +
+			"RUN dnf -y --setopt=install_weak_deps=False install python3.11-psycopg2 \\\n" +
+			" && sed -i '/^metadata_expire=/d' /etc/yum.repos.d/*.repo \\\n" +
+			" && echo 'metadata_expire=-1' >> /etc/dnf/dnf.conf\n"
+		sum := sha256.Sum256([]byte(dockerfile))
+		ref := "frameworks-yugabyte-role-engine:" + hex.EncodeToString(sum[:8])
+		if exec.Command("docker", "image", "inspect", ref).Run() == nil {
+			ybRoleEngineImageOnce.ref = ref
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		build := exec.CommandContext(ctx, "docker", "build", "--progress=plain", "-t", ref, "-")
+		build.Stdin = strings.NewReader(dockerfile)
+		if out, err := build.CombinedOutput(); err != nil {
+			ybRoleEngineImageOnce.err = fmt.Errorf("build %s: %w: %s", ref, err, ybRoleTail(string(out), 4000))
+			return
+		}
+		ybRoleEngineImageOnce.ref = ref
+	})
+	if ybRoleEngineImageOnce.err != nil {
+		t.Fatal(ybRoleEngineImageOnce.err)
+	}
+	return ybRoleEngineImageOnce.ref
 }
 
 func ybRoleQuery(t *testing.T, container, database, sql string) string {
