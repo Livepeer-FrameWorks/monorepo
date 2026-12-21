@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -65,5 +66,42 @@ func TestDtshSyncBoundsReplacementsPerReport(t *testing.T) {
 	}
 	if _, asked := repo.reported["no-index"]; asked || len(repo.reported) != 6*maxDtshReplacementsPerReport {
 		t.Fatalf("asked about %d artifacts (without an index: %t)", len(repo.reported), asked)
+	}
+}
+
+// A node copy of another size than the stored media is another version of it
+// (the previous version of a chapter finalized again), so its index describes
+// other bytes and is never uploaded as the stored media's index.
+func TestDtshSyncSkipsCopiesOfAnotherVersion(t *testing.T) {
+	sm := ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	repo := &dtshNeedsRepo{needs: []DtshSyncNeed{
+		{ArtifactHash: "current", ArtifactType: "vod", MediaSizeBytes: 2000},
+		{ArtifactHash: "previous", ArtifactType: "vod", MediaSizeBytes: 2000},
+		{ArtifactHash: "unknown-size", ArtifactType: "vod"},
+	}}
+	sm.mu.Lock()
+	sm.repos.Artifacts = repo
+	sm.mu.Unlock()
+
+	var mu sync.Mutex
+	var started []string
+	SetDtshSyncHandler(func(_, hash, _, _ string, _ *int64) {
+		mu.Lock()
+		defer mu.Unlock()
+		started = append(started, hash)
+	})
+	t.Cleanup(func() { SetDtshSyncHandler(nil) })
+
+	sm.checkAndTriggerDtshSync(t.Context(), "node-1", []*ipcpb.StoredArtifact{
+		{ClipHash: "current", FilePath: "/vod/current.mkv", HasDtsh: true, SizeBytes: 2000},
+		{ClipHash: "previous", FilePath: "/vod/previous.mkv", HasDtsh: true, SizeBytes: 1000},
+		{ClipHash: "unknown-size", FilePath: "/vod/unknown-size.mkv", HasDtsh: true, SizeBytes: 1000},
+	})
+	time.Sleep(200 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if len(started) != 2 || slices.Contains(started, "previous") {
+		t.Fatalf("index uploads started for %v, want current and unknown-size only", started)
 	}
 }

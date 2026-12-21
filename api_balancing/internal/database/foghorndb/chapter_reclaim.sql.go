@@ -20,6 +20,7 @@ JOIN foghorn.artifacts AS a ON a.artifact_hash = c.playback_artifact_hash
 LEFT JOIN foghorn.artifact_nodes AS an
   ON an.artifact_hash = c.playback_artifact_hash
  AND an.is_orphaned = false
+ AND (a.size_bytes IS NULL OR an.size_bytes = a.size_bytes)
 WHERE c.state = 'finalized'
   AND c.finalize_started_at IS NOT NULL
   AND c.finalize_started_at < NOW() - INTERVAL '5 minutes'
@@ -33,6 +34,8 @@ type ListFinalizedChaptersMissingDTSHRow struct {
 	NodeID               string         `db:"node_id" json:"node_id"`
 }
 
+// A node copy of another size is a previous version of the chapter, whose
+// index describes other bytes; it is never asked for the index.
 func (q *Queries) ListFinalizedChaptersMissingDTSH(ctx context.Context) ([]ListFinalizedChaptersMissingDTSHRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFinalizedChaptersMissingDTSH)
 	if err != nil {

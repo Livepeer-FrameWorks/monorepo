@@ -236,7 +236,8 @@ WHERE a.artifact_hash = locked.artifact_hash
 -- index is older than newest_version, the highest version the node reported.
 -- The caller compares each one with the version of its own index.
 SELECT artifact_hash, artifact_type::text AS artifact_type,
-       COALESCE(dtsh_synced, false)::boolean AS dtsh_synced, dtsh_version
+       COALESCE(dtsh_synced, false)::boolean AS dtsh_synced, dtsh_version,
+       COALESCE(size_bytes, 0)::bigint AS size_bytes
 FROM foghorn.artifacts
 WHERE artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
   AND artifact_type IN ('clip', 'vod')

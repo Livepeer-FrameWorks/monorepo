@@ -419,6 +419,9 @@ type Querier interface {
 	GetFreezePublicationLedgerCursor(ctx context.Context) (string, error)
 	GetFreezeSourceSize(ctx context.Context, arg GetFreezeSourceSizeParams) (int64, error)
 	// The requesting node is never its own peer; an empty requesting_node_id excludes no node.
+	// Only a copy of the artifact's current size is its current version: a node that
+	// still holds the previous version of a chapter finalized again would serve
+	// those bytes and the .dtsh index that describes them.
 	GetFreshRelayOriginNode(ctx context.Context, arg GetFreshRelayOriginNodeParams) (GetFreshRelayOriginNodeRow, error)
 	// An existing import of this hash, for an idempotent retry of ImportVodAsset.
 	GetImportedVodForTenant(ctx context.Context, arg GetImportedVodForTenantParams) (GetImportedVodForTenantRow, error)
@@ -680,6 +683,8 @@ type Querier interface {
 	ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error)
 	ListFailedArtifactsForFreezeRetry(ctx context.Context, limit int32) ([]ListFailedArtifactsForFreezeRetryRow, error)
 	ListFederatedTenantArtifacts(ctx context.Context, tenantID string) ([]ListFederatedTenantArtifactsRow, error)
+	// A node copy of another size is a previous version of the chapter, whose
+	// index describes other bytes; it is never asked for the index.
 	ListFinalizedChaptersMissingDTSH(ctx context.Context) ([]ListFinalizedChaptersMissingDTSHRow, error)
 	ListHeldMediaAuthorityPage(ctx context.Context, arg ListHeldMediaAuthorityPageParams) ([]ListHeldMediaAuthorityPageRow, error)
 	// What this cell holds as valid at as_of, to tell the control plane whether it

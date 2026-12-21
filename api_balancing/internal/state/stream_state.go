@@ -3305,6 +3305,8 @@ type DtshSyncNeed struct {
 	ArtifactHash string
 	ArtifactType string
 	Replaces     bool // an older index is stored and stays in use until this one is published
+	// MediaSizeBytes is the size of the stored media the index must describe; 0 when unknown.
+	MediaSizeBytes int64
 }
 
 // maxDtshReplacementsPerReport bounds the index replacements one report starts. The reports that
@@ -3324,6 +3326,7 @@ func (sm *StreamStateManager) checkAndTriggerDtshSync(ctx context.Context, nodeI
 	}
 
 	paths := make(map[string]string)
+	sizes := make(map[string]uint64)
 	reported := make(map[string]*int64)
 	for _, artifact := range artifacts {
 		if !artifact.GetHasDtsh() {
@@ -3331,6 +3334,7 @@ func (sm *StreamStateManager) checkAndTriggerDtshSync(ctx context.Context, nodeI
 		}
 		hash := artifact.GetClipHash()
 		paths[hash] = artifact.GetFilePath()
+		sizes[hash] = artifact.GetSizeBytes()
 		reported[hash] = artifact.IndexVersion
 	}
 	if len(reported) == 0 {
@@ -3345,6 +3349,10 @@ func (sm *StreamStateManager) checkAndTriggerDtshSync(ctx context.Context, nodeI
 	}
 	replacements := 0
 	for _, need := range needing {
+		if need.MediaSizeBytes > 0 && sizes[need.ArtifactHash] != uint64(need.MediaSizeBytes) {
+			// The node holds another version of the media; its index describes those bytes.
+			continue
+		}
 		if need.Replaces {
 			if replacements == maxDtshReplacementsPerReport {
 				continue

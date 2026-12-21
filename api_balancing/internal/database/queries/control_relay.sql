@@ -30,10 +30,15 @@ LIMIT 1;
 
 -- name: GetFreshRelayOriginNode :one
 -- The requesting node is never its own peer; an empty requesting_node_id excludes no node.
+-- Only a copy of the artifact's current size is its current version: a node that
+-- still holds the previous version of a chapter finalized again would serve
+-- those bytes and the .dtsh index that describes them.
 SELECT an.node_id, COALESCE(NULLIF(an.base_url, ''), no.base_url, '')::text AS base_url
 FROM foghorn.artifact_nodes an
+JOIN foghorn.artifacts a ON a.artifact_hash = an.artifact_hash
 LEFT JOIN foghorn.node_outputs no ON no.node_id = an.node_id
 WHERE an.artifact_hash = sqlc.arg(artifact_hash)
+  AND (a.size_bytes IS NULL OR an.size_bytes = a.size_bytes)
   AND an.node_id <> sqlc.arg(requesting_node_id)::text
   AND an.role = 'origin'
   AND an.is_complete = true
