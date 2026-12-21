@@ -12,6 +12,7 @@ import (
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/state"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornrelaypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_relay"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -94,6 +95,11 @@ func processRecordDVRSegment(
 	dvrHash := req.GetDvrHash()
 	if dvrHash == "" || req.GetSegmentName() == "" {
 		refuseRecordDVRSegment(dvrRecordReport{req: req, stream: stream}, "missing_dvr_hash_or_segment_name", logger)
+		return
+	}
+	if !dvrpolicy.ValidSegmentName(req.GetSegmentName()) {
+		logRefusedSegmentName("record", dvrHash, req.GetSegmentName(), nodeID, logger)
+		refuseRecordDVRSegment(dvrRecordReport{req: req, stream: stream}, "invalid_segment_name", logger)
 		return
 	}
 	done := make(chan struct{})
@@ -312,6 +318,15 @@ func applyDVRRecordBatch(ctx context.Context, batch *dvrRecordBatch, logger logg
 	}
 }
 
+// logRefusedSegmentName records a segment report whose name could address
+// something other than a file in the recording's segments directory. Refusing
+// it is final: the same report can never become valid.
+func logRefusedSegmentName(report, dvrHash, segmentName, nodeID string, logger logging.Logger) {
+	logger.WithFields(logging.Fields{
+		"report": report, "dvr_hash": dvrHash, "node_id": nodeID, "segment_name": fmt.Sprintf("%.200q", segmentName),
+	}).Warn("Refusing DVR segment report: segment name is not a plain file name")
+}
+
 // refuseRecordDVRSegment answers one record with accepted=false and reason.
 func refuseRecordDVRSegment(r dvrRecordReport, reason string, logger logging.Logger) {
 	sendRecordDVRSegmentResponse(r.stream, &ipcpb.RecordDVRSegmentResponse{
@@ -370,6 +385,10 @@ func processMarkDVRSegmentUploaded(req *ipcpb.MarkDVRSegmentUploaded, nodeID str
 	dvrHash := req.GetDvrHash()
 	segmentName := req.GetSegmentName()
 	if dvrHash == "" || segmentName == "" {
+		return nil
+	}
+	if !dvrpolicy.ValidSegmentName(segmentName) {
+		logRefusedSegmentName("uploaded", dvrHash, segmentName, nodeID, logger)
 		return nil
 	}
 	done := make(chan error, 1)
@@ -604,6 +623,10 @@ func repairPartialDVRAfterUpload(dvrHash, tenantID, nodeID string, logger loggin
 // report must be delivered again.
 func processDVRSegmentDropped(req *ipcpb.DVRSegmentDropped, nodeID string, logger logging.Logger) error {
 	if req.GetDvrHash() == "" || req.GetSegmentName() == "" {
+		return nil
+	}
+	if !dvrpolicy.ValidSegmentName(req.GetSegmentName()) {
+		logRefusedSegmentName("dropped", req.GetDvrHash(), req.GetSegmentName(), nodeID, logger)
 		return nil
 	}
 	reason := req.GetReason()

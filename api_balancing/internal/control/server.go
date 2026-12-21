@@ -9299,6 +9299,10 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 		artifactHash := result.GetOutputs()["artifact_hash"]
 		processesJSON := result.GetOutputs()["processes_json"]
 		if artifactHash != "" && processesJSON != "" {
+			if err := mist.CheckProcessesConfig(processesJSON); err != nil {
+				logger.WithError(err).WithFields(fields).Warn("Refusing a process config reported by a processing node")
+				return nil
+			}
 			// Bind to the EXACT reported job owned by the reporting node: full (job_id, artifact, node, active)
 			// identity. Keying on (artifact_hash, node) alone would rewrite every sibling active job for the
 			// same artifact on that node (active jobs are not unique by artifact); a foreign node, or a job not
@@ -9680,6 +9684,11 @@ func requeueCapacityDeferredProcessingJob(ctx context.Context, jobID, reason, re
 		}
 	}
 	policy := outputs[mist.ProcessingMemoryPolicy]
+	if err := mist.CheckProcessesConfig(policy); err != nil {
+		// The job keeps its stored config; the next node must not run this one.
+		logger.WithError(err).WithFields(fields).Warn("Refusing a process config reported by a processing node")
+		policy = ""
+	}
 	if policy != "" {
 		if _, parseErr := mist.ProcessingMemoryDefaults(policy, 1); parseErr != nil {
 			return fmt.Errorf("invalid processing memory policy: %w", parseErr)

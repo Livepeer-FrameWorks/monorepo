@@ -18,6 +18,7 @@ import (
 	"frameworks/api_sidecar/internal/appconfig"
 	sidecarcfg "frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/storage"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/hls"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -642,6 +643,10 @@ func (dm *DVRManager) EvictUploadedSegments(dvrHash string, candidates []string,
 	}
 	idx := localSegmentIndex
 	for _, name := range candidates {
+		if !dvrpolicy.ValidSegmentName(name) {
+			logger.WithField("segment", fmt.Sprintf("%.200q", name)).Warn("Not evicting a segment whose name is not a plain file name")
+			continue
+		}
 		// Rolling-manifest pin is only meaningful while the DVR is
 		// recording. After stop the manifest is closed and every
 		// segment is eligible.
@@ -760,6 +765,9 @@ func (dm *DVRManager) DropUnsyncedSegment(dvrHash, segmentName, reason string) e
 	job, ok := LookupActiveDVR(dvrHash)
 	if !ok {
 		return fmt.Errorf("dvr %s not active", dvrHash)
+	}
+	if !dvrpolicy.ValidSegmentName(segmentName) {
+		return fmt.Errorf("segment name %.200q is not a plain file name", segmentName)
 	}
 	if DropLeaseChecker != nil && DropLeaseChecker(dvrHash, segmentName) {
 		switch reason {

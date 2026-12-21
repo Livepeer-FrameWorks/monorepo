@@ -1099,6 +1099,12 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 		return
 	}
 
+	if err := mist.CheckProcessesConfig(req.GetProcessesJson()); err != nil {
+		log.WithError(err).Warn("Refusing a processing job whose process config is not allowed")
+		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("process config refused: %v", err), nil, "", 0)
+		return
+	}
+
 	releaseSlot, inUse, limit, admitted := acquireProcessingSlot(processingJobReplacesActive(req))
 	if !admitted {
 		log.WithFields(logging.Fields{"slots_in_use": inUse, "slots": limit}).Warn("Processing job refused: all processing slots are taken")

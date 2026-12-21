@@ -23,6 +23,7 @@ import (
 	"frameworks/api_sidecar/internal/relay"
 	"frameworks/api_sidecar/internal/storage"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvr"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
@@ -238,7 +239,9 @@ func InitStorageManager(logger logging.Logger, basePath, nodeID string, threshol
 		}
 		for _, ref := range refs {
 			name := ref.GetSegmentName()
-			if name == "" {
+			// The upload sends the named file, so a name must not address
+			// one outside the recording.
+			if !dvrpolicy.ValidSegmentName(name) {
 				continue
 			}
 			segPath := resolveRetryDVRSegmentPath(basePath, dvrHash, name, outputDir, logger)

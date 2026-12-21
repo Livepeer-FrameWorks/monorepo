@@ -723,14 +723,18 @@ type chapterGap struct {
 // recording gaps between them. A space up to dvrpolicy.SegmentGapToleranceMs
 // is timing drift. An overlap is a segment Mist re-stamped after a
 // clock-offset shift; the manifest starts it where the previous one ended.
-// A non-empty detail rejects a ledger that lists one segment twice: its
-// media would be remuxed twice.
+// A non-empty detail rejects a ledger that lists one segment twice, whose
+// media would be remuxed twice, or that names a segment by anything but a
+// plain file name, which would address a file outside the recording.
 func chapterLedgerGaps(ordered []*ipcpb.DVRChapterSegmentRef) ([]chapterGap, string) {
 	var gaps []chapterGap
 	seen := make(map[string]bool, len(ordered))
 	var covered int64
 	for i, seg := range ordered {
 		name := seg.GetSegmentName()
+		if !dvrpolicy.ValidSegmentName(name) {
+			return nil, fmt.Sprintf("segment name %.200q is not a plain file name", name)
+		}
 		if seen[name] {
 			return nil, fmt.Sprintf("segment %s listed twice", name)
 		}
