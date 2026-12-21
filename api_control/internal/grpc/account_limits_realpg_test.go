@@ -35,7 +35,7 @@ func newAccountLimitFixture(t *testing.T, db *sql.DB) *accountLimitFixture {
 		t.Fatal(err)
 	}
 	for range 3 {
-		f.replicas = append(f.replicas, &CommodoreServer{db: db, logger: logrus.New(), fieldEncryptor: keys, streamAdmissionBilling: trustBilling{}})
+		f.replicas = append(f.replicas, &CommodoreServer{db: db, logger: logrus.New(), tokenHasher: testTokenHasher(t), fieldEncryptor: keys, streamAdmissionBilling: trustBilling{}})
 	}
 	f.exec(t, `INSERT INTO commodore.users (id, tenant_id, email, role) VALUES ($1::uuid, $2::uuid, $3, 'owner')`, f.userID, f.tenant, f.userID+"@example.com")
 	return f
