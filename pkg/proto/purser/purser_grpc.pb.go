@@ -2461,52 +2461,53 @@ var ClusterPricingService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	PrepaidService_EnablePrepaidUsage_FullMethodName              = "/purser.PrepaidService/EnablePrepaidUsage"
-	PrepaidService_GetPrepaidBalance_FullMethodName               = "/purser.PrepaidService/GetPrepaidBalance"
-	PrepaidService_TopupBalance_FullMethodName                    = "/purser.PrepaidService/TopupBalance"
-	PrepaidService_DeductBalance_FullMethodName                   = "/purser.PrepaidService/DeductBalance"
-	PrepaidService_AdjustBalance_FullMethodName                   = "/purser.PrepaidService/AdjustBalance"
-	PrepaidService_ListBalanceTransactions_FullMethodName         = "/purser.PrepaidService/ListBalanceTransactions"
-	PrepaidService_InitializePrepaidBalance_FullMethodName        = "/purser.PrepaidService/InitializePrepaidBalance"
-	PrepaidService_InitializePrepaidAccount_FullMethodName        = "/purser.PrepaidService/InitializePrepaidAccount"
-	PrepaidService_InitializePostpaidAccount_FullMethodName       = "/purser.PrepaidService/InitializePostpaidAccount"
-	PrepaidService_EnsureFreeAccount_FullMethodName               = "/purser.PrepaidService/EnsureFreeAccount"
-	PrepaidService_CreateCardTopup_FullMethodName                 = "/purser.PrepaidService/CreateCardTopup"
-	PrepaidService_GetPendingTopup_FullMethodName                 = "/purser.PrepaidService/GetPendingTopup"
-	PrepaidService_ListPendingTopups_FullMethodName               = "/purser.PrepaidService/ListPendingTopups"
-	PrepaidService_CreateCryptoTopup_FullMethodName               = "/purser.PrepaidService/CreateCryptoTopup"
-	PrepaidService_GetCryptoTopup_FullMethodName                  = "/purser.PrepaidService/GetCryptoTopup"
-	PrepaidService_PromoteToPaid_FullMethodName                   = "/purser.PrepaidService/PromoteToPaid"
-	PrepaidService_ChangeBillingTier_FullMethodName               = "/purser.PrepaidService/ChangeBillingTier"
-	PrepaidService_PreviewFreeCancellation_FullMethodName         = "/purser.PrepaidService/PreviewFreeCancellation"
-	PrepaidService_ConfirmFreeCancellation_FullMethodName         = "/purser.PrepaidService/ConfirmFreeCancellation"
-	PrepaidService_AdminAssignTier_FullMethodName                 = "/purser.PrepaidService/AdminAssignTier"
-	PrepaidService_GetAutomaticTopup_FullMethodName               = "/purser.PrepaidService/GetAutomaticTopup"
-	PrepaidService_SetAutomaticTopup_FullMethodName               = "/purser.PrepaidService/SetAutomaticTopup"
-	PrepaidService_AdminDisableAutomaticTopup_FullMethodName      = "/purser.PrepaidService/AdminDisableAutomaticTopup"
-	PrepaidService_AdminResolveAutomaticTopup_FullMethodName      = "/purser.PrepaidService/AdminResolveAutomaticTopup"
-	PrepaidService_AdminGetInvoiceRefund_FullMethodName           = "/purser.PrepaidService/AdminGetInvoiceRefund"
-	PrepaidService_AdminRefundInvoice_FullMethodName              = "/purser.PrepaidService/AdminRefundInvoice"
-	PrepaidService_PreviewAdminAssignTier_FullMethodName          = "/purser.PrepaidService/PreviewAdminAssignTier"
-	PrepaidService_AdminAssignTierWithReview_FullMethodName       = "/purser.PrepaidService/AdminAssignTierWithReview"
-	PrepaidService_AdminListCheckoutRecovery_FullMethodName       = "/purser.PrepaidService/AdminListCheckoutRecovery"
-	PrepaidService_AdminRetryProviderWebhook_FullMethodName       = "/purser.PrepaidService/AdminRetryProviderWebhook"
-	PrepaidService_AdminRecoverCheckout_FullMethodName            = "/purser.PrepaidService/AdminRecoverCheckout"
-	PrepaidService_AdminRetainDeliveredCheckout_FullMethodName    = "/purser.PrepaidService/AdminRetainDeliveredCheckout"
-	PrepaidService_AdminRecoverTierUpgrade_FullMethodName         = "/purser.PrepaidService/AdminRecoverTierUpgrade"
-	PrepaidService_AdminRecoverTierDowngrade_FullMethodName       = "/purser.PrepaidService/AdminRecoverTierDowngrade"
-	PrepaidService_AdminResendFreeFallbackNotice_FullMethodName   = "/purser.PrepaidService/AdminResendFreeFallbackNotice"
-	PrepaidService_AdminResendOperatorGrantNotice_FullMethodName  = "/purser.PrepaidService/AdminResendOperatorGrantNotice"
-	PrepaidService_AdminSetBillingGrant_FullMethodName            = "/purser.PrepaidService/AdminSetBillingGrant"
-	PrepaidService_AdminGetBillingGrant_FullMethodName            = "/purser.PrepaidService/AdminGetBillingGrant"
-	PrepaidService_AdminListBillingGrants_FullMethodName          = "/purser.PrepaidService/AdminListBillingGrants"
-	PrepaidService_AdminRevokeBillingGrant_FullMethodName         = "/purser.PrepaidService/AdminRevokeBillingGrant"
-	PrepaidService_AdminRecordInvoicePayment_FullMethodName       = "/purser.PrepaidService/AdminRecordInvoicePayment"
-	PrepaidService_AdminListPrepaidDoubleCharges_FullMethodName   = "/purser.PrepaidService/AdminListPrepaidDoubleCharges"
-	PrepaidService_GetTenantVerification_FullMethodName           = "/purser.PrepaidService/GetTenantVerification"
-	PrepaidService_StartCardVerification_FullMethodName           = "/purser.PrepaidService/StartCardVerification"
-	PrepaidService_AdminSetTenantVerification_FullMethodName      = "/purser.PrepaidService/AdminSetTenantVerification"
-	PrepaidService_AdminListTenantCardFingerprints_FullMethodName = "/purser.PrepaidService/AdminListTenantCardFingerprints"
+	PrepaidService_EnablePrepaidUsage_FullMethodName                          = "/purser.PrepaidService/EnablePrepaidUsage"
+	PrepaidService_GetPrepaidBalance_FullMethodName                           = "/purser.PrepaidService/GetPrepaidBalance"
+	PrepaidService_TopupBalance_FullMethodName                                = "/purser.PrepaidService/TopupBalance"
+	PrepaidService_DeductBalance_FullMethodName                               = "/purser.PrepaidService/DeductBalance"
+	PrepaidService_AdjustBalance_FullMethodName                               = "/purser.PrepaidService/AdjustBalance"
+	PrepaidService_ListBalanceTransactions_FullMethodName                     = "/purser.PrepaidService/ListBalanceTransactions"
+	PrepaidService_InitializePrepaidBalance_FullMethodName                    = "/purser.PrepaidService/InitializePrepaidBalance"
+	PrepaidService_InitializePrepaidAccount_FullMethodName                    = "/purser.PrepaidService/InitializePrepaidAccount"
+	PrepaidService_InitializePostpaidAccount_FullMethodName                   = "/purser.PrepaidService/InitializePostpaidAccount"
+	PrepaidService_EnsureFreeAccount_FullMethodName                           = "/purser.PrepaidService/EnsureFreeAccount"
+	PrepaidService_CreateCardTopup_FullMethodName                             = "/purser.PrepaidService/CreateCardTopup"
+	PrepaidService_GetPendingTopup_FullMethodName                             = "/purser.PrepaidService/GetPendingTopup"
+	PrepaidService_ListPendingTopups_FullMethodName                           = "/purser.PrepaidService/ListPendingTopups"
+	PrepaidService_CreateCryptoTopup_FullMethodName                           = "/purser.PrepaidService/CreateCryptoTopup"
+	PrepaidService_GetCryptoTopup_FullMethodName                              = "/purser.PrepaidService/GetCryptoTopup"
+	PrepaidService_PromoteToPaid_FullMethodName                               = "/purser.PrepaidService/PromoteToPaid"
+	PrepaidService_ChangeBillingTier_FullMethodName                           = "/purser.PrepaidService/ChangeBillingTier"
+	PrepaidService_PreviewFreeCancellation_FullMethodName                     = "/purser.PrepaidService/PreviewFreeCancellation"
+	PrepaidService_ConfirmFreeCancellation_FullMethodName                     = "/purser.PrepaidService/ConfirmFreeCancellation"
+	PrepaidService_AdminAssignTier_FullMethodName                             = "/purser.PrepaidService/AdminAssignTier"
+	PrepaidService_GetAutomaticTopup_FullMethodName                           = "/purser.PrepaidService/GetAutomaticTopup"
+	PrepaidService_SetAutomaticTopup_FullMethodName                           = "/purser.PrepaidService/SetAutomaticTopup"
+	PrepaidService_AdminDisableAutomaticTopup_FullMethodName                  = "/purser.PrepaidService/AdminDisableAutomaticTopup"
+	PrepaidService_AdminResolveAutomaticTopup_FullMethodName                  = "/purser.PrepaidService/AdminResolveAutomaticTopup"
+	PrepaidService_AdminGetInvoiceRefund_FullMethodName                       = "/purser.PrepaidService/AdminGetInvoiceRefund"
+	PrepaidService_AdminRefundInvoice_FullMethodName                          = "/purser.PrepaidService/AdminRefundInvoice"
+	PrepaidService_PreviewAdminAssignTier_FullMethodName                      = "/purser.PrepaidService/PreviewAdminAssignTier"
+	PrepaidService_AdminAssignTierWithReview_FullMethodName                   = "/purser.PrepaidService/AdminAssignTierWithReview"
+	PrepaidService_AdminListCheckoutRecovery_FullMethodName                   = "/purser.PrepaidService/AdminListCheckoutRecovery"
+	PrepaidService_AdminRetryProviderWebhook_FullMethodName                   = "/purser.PrepaidService/AdminRetryProviderWebhook"
+	PrepaidService_AdminRecoverCheckout_FullMethodName                        = "/purser.PrepaidService/AdminRecoverCheckout"
+	PrepaidService_AdminRetainDeliveredCheckout_FullMethodName                = "/purser.PrepaidService/AdminRetainDeliveredCheckout"
+	PrepaidService_AdminRecoverTierUpgrade_FullMethodName                     = "/purser.PrepaidService/AdminRecoverTierUpgrade"
+	PrepaidService_AdminRecoverTierDowngrade_FullMethodName                   = "/purser.PrepaidService/AdminRecoverTierDowngrade"
+	PrepaidService_AdminResendFreeFallbackNotice_FullMethodName               = "/purser.PrepaidService/AdminResendFreeFallbackNotice"
+	PrepaidService_AdminResendOperatorGrantNotice_FullMethodName              = "/purser.PrepaidService/AdminResendOperatorGrantNotice"
+	PrepaidService_AdminSetBillingGrant_FullMethodName                        = "/purser.PrepaidService/AdminSetBillingGrant"
+	PrepaidService_AdminGetBillingGrant_FullMethodName                        = "/purser.PrepaidService/AdminGetBillingGrant"
+	PrepaidService_AdminListBillingGrants_FullMethodName                      = "/purser.PrepaidService/AdminListBillingGrants"
+	PrepaidService_AdminRevokeBillingGrant_FullMethodName                     = "/purser.PrepaidService/AdminRevokeBillingGrant"
+	PrepaidService_AdminRecordInvoicePayment_FullMethodName                   = "/purser.PrepaidService/AdminRecordInvoicePayment"
+	PrepaidService_AdminListPrepaidDoubleCharges_FullMethodName               = "/purser.PrepaidService/AdminListPrepaidDoubleCharges"
+	PrepaidService_GetTenantVerification_FullMethodName                       = "/purser.PrepaidService/GetTenantVerification"
+	PrepaidService_StartCardVerification_FullMethodName                       = "/purser.PrepaidService/StartCardVerification"
+	PrepaidService_AdminSetTenantVerification_FullMethodName                  = "/purser.PrepaidService/AdminSetTenantVerification"
+	PrepaidService_AdminListTenantCardFingerprints_FullMethodName             = "/purser.PrepaidService/AdminListTenantCardFingerprints"
+	PrepaidService_AdminListTenantVerificationsWithoutEvidence_FullMethodName = "/purser.PrepaidService/AdminListTenantVerificationsWithoutEvidence"
 )
 
 // PrepaidServiceClient is the client API for PrepaidService service.
@@ -2632,6 +2633,10 @@ type PrepaidServiceClient interface {
 	// an operator blocking the tenant's identifiers. Platform operators and
 	// services only; never returned to tenants.
 	AdminListTenantCardFingerprints(ctx context.Context, in *AdminListTenantCardFingerprintsRequest, opts ...grpc.CallOption) (*AdminListTenantCardFingerprintsResponse, error)
+	// Lists the tenants recorded as verified by a paid tier without a payment, a
+	// committed tier or an operator grant behind it. Read only. Platform
+	// operators only.
+	AdminListTenantVerificationsWithoutEvidence(ctx context.Context, in *AdminListTenantVerificationsWithoutEvidenceRequest, opts ...grpc.CallOption) (*AdminListTenantVerificationsWithoutEvidenceResponse, error)
 }
 
 type prepaidServiceClient struct {
@@ -3102,6 +3107,16 @@ func (c *prepaidServiceClient) AdminListTenantCardFingerprints(ctx context.Conte
 	return out, nil
 }
 
+func (c *prepaidServiceClient) AdminListTenantVerificationsWithoutEvidence(ctx context.Context, in *AdminListTenantVerificationsWithoutEvidenceRequest, opts ...grpc.CallOption) (*AdminListTenantVerificationsWithoutEvidenceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListTenantVerificationsWithoutEvidenceResponse)
+	err := c.cc.Invoke(ctx, PrepaidService_AdminListTenantVerificationsWithoutEvidence_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PrepaidServiceServer is the server API for PrepaidService service.
 // All implementations must embed UnimplementedPrepaidServiceServer
 // for forward compatibility.
@@ -3225,6 +3240,10 @@ type PrepaidServiceServer interface {
 	// an operator blocking the tenant's identifiers. Platform operators and
 	// services only; never returned to tenants.
 	AdminListTenantCardFingerprints(context.Context, *AdminListTenantCardFingerprintsRequest) (*AdminListTenantCardFingerprintsResponse, error)
+	// Lists the tenants recorded as verified by a paid tier without a payment, a
+	// committed tier or an operator grant behind it. Read only. Platform
+	// operators only.
+	AdminListTenantVerificationsWithoutEvidence(context.Context, *AdminListTenantVerificationsWithoutEvidenceRequest) (*AdminListTenantVerificationsWithoutEvidenceResponse, error)
 	mustEmbedUnimplementedPrepaidServiceServer()
 }
 
@@ -3372,6 +3391,9 @@ func (UnimplementedPrepaidServiceServer) AdminSetTenantVerification(context.Cont
 }
 func (UnimplementedPrepaidServiceServer) AdminListTenantCardFingerprints(context.Context, *AdminListTenantCardFingerprintsRequest) (*AdminListTenantCardFingerprintsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminListTenantCardFingerprints not implemented")
+}
+func (UnimplementedPrepaidServiceServer) AdminListTenantVerificationsWithoutEvidence(context.Context, *AdminListTenantVerificationsWithoutEvidenceRequest) (*AdminListTenantVerificationsWithoutEvidenceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListTenantVerificationsWithoutEvidence not implemented")
 }
 func (UnimplementedPrepaidServiceServer) mustEmbedUnimplementedPrepaidServiceServer() {}
 func (UnimplementedPrepaidServiceServer) testEmbeddedByValue()                        {}
@@ -4222,6 +4244,24 @@ func _PrepaidService_AdminListTenantCardFingerprints_Handler(srv interface{}, ct
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PrepaidService_AdminListTenantVerificationsWithoutEvidence_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListTenantVerificationsWithoutEvidenceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PrepaidServiceServer).AdminListTenantVerificationsWithoutEvidence(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PrepaidService_AdminListTenantVerificationsWithoutEvidence_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PrepaidServiceServer).AdminListTenantVerificationsWithoutEvidence(ctx, req.(*AdminListTenantVerificationsWithoutEvidenceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PrepaidService_ServiceDesc is the grpc.ServiceDesc for PrepaidService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -4412,6 +4452,10 @@ var PrepaidService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminListTenantCardFingerprints",
 			Handler:    _PrepaidService_AdminListTenantCardFingerprints_Handler,
+		},
+		{
+			MethodName: "AdminListTenantVerificationsWithoutEvidence",
+			Handler:    _PrepaidService_AdminListTenantVerificationsWithoutEvidence_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

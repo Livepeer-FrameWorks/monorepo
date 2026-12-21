@@ -226,3 +226,42 @@ func (s *PurserServer) AdminListTenantCardFingerprints(ctx context.Context, req 
 	}
 	return &purserpb.AdminListTenantCardFingerprintsResponse{CardFingerprints: fingerprints}, nil
 }
+
+const defaultVerificationReviewLimit = 500
+
+// AdminListTenantVerificationsWithoutEvidence lists the tenants recorded as
+// verified by a paid tier that nobody paid for and no operator granted. It only
+// reads; an operator decides with AdminSetTenantVerification.
+func (s *PurserServer) AdminListTenantVerificationsWithoutEvidence(ctx context.Context, req *purserpb.AdminListTenantVerificationsWithoutEvidenceRequest) (*purserpb.AdminListTenantVerificationsWithoutEvidenceResponse, error) {
+	if err := requireAssignmentOperator(ctx); err != nil {
+		return nil, err
+	}
+	limit := req.GetLimit()
+	if limit < 0 {
+		return nil, status.Error(codes.InvalidArgument, "limit must not be negative")
+	}
+	if limit == 0 {
+		limit = defaultVerificationReviewLimit
+	}
+	rows, err := purserdb.New(s.db).ListTenantVerificationsWithoutEvidence(ctx, limit)
+	if err != nil {
+		s.logger.WithError(err).Error("Listing tenant verifications without evidence failed")
+		return nil, status.Error(codes.Internal, "tenant verifications could not be listed")
+	}
+	resp := &purserpb.AdminListTenantVerificationsWithoutEvidenceResponse{}
+	for _, row := range rows {
+		resp.Total = row.Total
+		tenant := &purserpb.TenantVerificationWithoutEvidence{
+			TenantId: row.TenantID, TierName: row.TierName, BillingModel: row.BillingModel,
+			SubscriptionStatus: row.SubscriptionStatus, BalanceCents: row.BalanceCents, Closed: row.Closed,
+		}
+		if row.VerifiedAt.Valid {
+			tenant.VerifiedAt = timestamppb.New(row.VerifiedAt.Time)
+		}
+		resp.Tenants = append(resp.Tenants, tenant)
+	}
+	s.logger.WithFields(logging.Fields{
+		"operator": middleware.GetUserID(ctx), "tenants": resp.GetTotal(),
+	}).Info("Listed tenant verifications without evidence")
+	return resp, nil
+}

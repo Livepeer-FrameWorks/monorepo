@@ -3029,6 +3029,18 @@ frameworks admin tenants verification <UUID>
 frameworks admin tenants verification <UUID> --output json
 ```
 
+#### frameworks admin tenants verification-review
+
+Count and list the tenants recorded as verified by a paid tier that have no settled payment, no tier
+with a price or contract, and no operator grant, such as a wallet account verified by zero-balance
+pay as you go, also after it moved to Free. Read-only: the listed tenants stay verified until you run `verify`, which confirms a tenant and
+takes it off the list, or `unverify`. `--limit` defaults to 500; the count covers every tenant.
+
+```bash
+frameworks admin tenants verification-review
+frameworks admin tenants verification-review --limit 2000 --output json
+```
+
 #### frameworks admin tenants users
 
 List a tenant's users with their role, access state and full wallet addresses, ordered

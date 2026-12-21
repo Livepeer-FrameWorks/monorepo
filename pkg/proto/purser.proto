@@ -1519,6 +1519,10 @@ service PrepaidService {
   // an operator blocking the tenant's identifiers. Platform operators and
   // services only; never returned to tenants.
   rpc AdminListTenantCardFingerprints(AdminListTenantCardFingerprintsRequest) returns (AdminListTenantCardFingerprintsResponse);
+  // Lists the tenants recorded as verified by a paid tier without a payment, a
+  // committed tier or an operator grant behind it. Read only. Platform
+  // operators only.
+  rpc AdminListTenantVerificationsWithoutEvidence(AdminListTenantVerificationsWithoutEvidenceRequest) returns (AdminListTenantVerificationsWithoutEvidenceResponse);
 }
 
 message GetTenantVerificationRequest {
@@ -1576,6 +1580,31 @@ message AdminListTenantCardFingerprintsRequest {
 
 message AdminListTenantCardFingerprintsResponse {
   repeated string card_fingerprints = 1;
+}
+
+message AdminListTenantVerificationsWithoutEvidenceRequest {
+  // At most this many tenants; 0 means 500.
+  int32 limit = 1;
+}
+
+message TenantVerificationWithoutEvidence {
+  string tenant_id = 1;
+  google.protobuf.Timestamp verified_at = 2;
+  // The subscription the tenant holds now; empty without one.
+  string tier_name = 3;
+  string billing_model = 4;
+  string subscription_status = 5;
+  // Prepaid balance in EUR cents.
+  int64 balance_cents = 6;
+  // The billing account is closed.
+  bool closed = 7;
+}
+
+message AdminListTenantVerificationsWithoutEvidenceResponse {
+  // In the order the tenants were verified.
+  repeated TenantVerificationWithoutEvidence tenants = 1;
+  // All tenants without evidence, also those past the limit.
+  int64 total = 2;
 }
 
 // ============================================================================

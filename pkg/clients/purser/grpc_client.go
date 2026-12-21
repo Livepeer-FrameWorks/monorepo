@@ -961,6 +961,12 @@ func (c *GRPCClient) AdminListTenantCardFingerprints(ctx context.Context, req *p
 	return c.prepaid.AdminListTenantCardFingerprints(ctx, req)
 }
 
+// AdminListTenantVerificationsWithoutEvidence lists the tenants verified by a
+// paid tier without accepted evidence, for an operator's review.
+func (c *GRPCClient) AdminListTenantVerificationsWithoutEvidence(ctx context.Context, req *purserpb.AdminListTenantVerificationsWithoutEvidenceRequest) (*purserpb.AdminListTenantVerificationsWithoutEvidenceResponse, error) {
+	return c.prepaid.AdminListTenantVerificationsWithoutEvidence(ctx, req)
+}
+
 func (c *GRPCClient) PreviewFreeCancellation(ctx context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.FreeCancellationQuote, error) {
 	return c.prepaid.PreviewFreeCancellation(ctx, req)
 }

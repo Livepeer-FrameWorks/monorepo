@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"testing"
+	"time"
 
 	"frameworks/api_billing/internal/appconfig/appconfigtest"
 	"frameworks/api_billing/internal/stripe"
@@ -138,5 +139,31 @@ func TestStartCardVerificationForWalletOwnerWithoutEmail(t *testing.T) {
 	}
 	if response.GetCheckoutUrl() == "" || client.customer.TenantID != tenantID || client.customer.Email != "" || client.customer.Name == "" {
 		t.Fatalf("checkout %q for customer %+v", response.GetCheckoutUrl(), client.customer)
+	}
+}
+
+// The review of verifications without evidence is for operators, and its total
+// also counts the tenants past the limit.
+func TestAdminListTenantVerificationsWithoutEvidence(t *testing.T) {
+	server, mock := newReadServer(t, true)
+	const tenantID = "7b6f2d2e-3c1a-4f55-9f0e-8a1d2b3c4d5e"
+	req := &purserpb.AdminListTenantVerificationsWithoutEvidenceRequest{Limit: 1}
+	tenantCtx := context.WithValue(context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyTenantID, tenantID)
+	if _, denied := server.AdminListTenantVerificationsWithoutEvidence(tenantCtx, req); status.Code(denied) != codes.PermissionDenied {
+		t.Fatalf("tenant call = %v, want PermissionDenied", denied)
+	}
+	operator := context.WithValue(context.WithValue(context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyUserID, "operator"), ctxkeys.KeyPlatformOperator, true)
+	if _, err := server.AdminListTenantVerificationsWithoutEvidence(operator, &purserpb.AdminListTenantVerificationsWithoutEvidenceRequest{Limit: -1}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("negative limit = %v, want InvalidArgument", err)
+	}
+	mock.ExpectQuery(`ListTenantVerificationsWithoutEvidence`).WithArgs(int32(1)).
+		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "verified_at", "tier_name", "billing_model", "subscription_status", "balance_cents", "closed", "total"}).
+			AddRow(tenantID, time.Unix(1700000000, 0), "payg", "prepaid", "active", int64(0), false, int64(4)))
+	resp, err := server.AdminListTenantVerificationsWithoutEvidence(operator, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.GetTotal() != 4 || len(resp.GetTenants()) != 1 || resp.GetTenants()[0].GetTenantId() != tenantID || resp.GetTenants()[0].GetTierName() != "payg" {
+		t.Fatalf("review = %+v", resp)
 	}
 }

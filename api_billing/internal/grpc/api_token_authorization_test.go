@@ -83,6 +83,7 @@ func TestBillingMutationAuthorizationProtectsEveryPrivilegedRPC(t *testing.T) {
 	interceptor := billingMutationAuthorizationInterceptor()
 	methods := []string{
 		"/purser.SubscriptionService/CreateSubscription",
+		"/purser.PrepaidService/AdminListTenantVerificationsWithoutEvidence",
 		"/purser.PrepaidService/TopupBalance",
 		"/purser.PrepaidService/DeductBalance",
 		"/purser.PrepaidService/AdjustBalance",
