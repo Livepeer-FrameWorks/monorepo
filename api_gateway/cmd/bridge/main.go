@@ -236,6 +236,8 @@ func main() {
 	gqlHandler.AroundOperations(middleware.GraphQLOperationAuth())
 	gqlHandler.AroundOperations(middleware.GraphQLOperationAccess(tenantCache))
 	gqlHandler.AroundOperations(middleware.GraphQLOperationRateLimit(rateLimiter, tenantCache.GetLimitsFunc()))
+	gqlHandler.AroundOperations(middleware.GraphQLRefusalScope())
+	gqlHandler.AroundFields(middleware.GraphQLFieldRefusals(rateLimiter))
 
 	gqlHandler.AroundResponses(func(ctx context.Context, next graphql.ResponseHandler) *graphql.Response {
 		resp := next(ctx)

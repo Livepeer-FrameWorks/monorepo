@@ -347,6 +347,9 @@ func (h *AuthHandlers) WalletLogin() gin.HandlerFunc {
 		}))
 		if err != nil {
 			h.logger.WithError(err).Debug("Wallet login failed")
+			if middleware.WriteSignupRateLimited(c.Writer, err) {
+				return
+			}
 			if isAuthServiceUnavailable(err) {
 				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "authentication service temporarily unavailable"})
 				return

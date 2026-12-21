@@ -198,6 +198,10 @@ func PublicOrJWTAuth(secret []byte, serviceClients *clients.ServiceClients) gin.
 			c.AbortWithStatusJSON(http.StatusForbidden, AccountSuspendedBody())
 			return
 		}
+		if WriteSignupRateLimited(c.Writer, err) {
+			c.Abort()
+			return
+		}
 		if err != nil {
 			if lapsedCredential(err) {
 				MarkAuthFailure(c, AuthFailureNoCredential)

@@ -3,12 +3,14 @@ package resolvers
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"frameworks/api_gateway/graph/model"
 	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 )
 
@@ -135,6 +137,12 @@ func (r *Resolver) DoWalletLogin(ctx context.Context, input model.WalletLoginInp
 		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Wallet login failed")
 		if r.Metrics != nil {
 			r.Metrics.Operations.WithLabelValues("walletLogin", "error").Inc()
+		}
+		if retryAfter, limited := grpcutil.SignupRateLimited(err); limited {
+			return &model.ValidationError{
+				Message: fmt.Sprintf("%s (retry in %ds)", grpcutil.SignupRateLimitedMessage, int(math.Ceil(retryAfter.Seconds()))),
+				Code:    ptrString(grpcutil.SignupRateLimitedReason),
+			}, nil
 		}
 		message := gatewayerrors.SanitizeGRPCError(err, "wallet authentication failed", []string{"signature", "expired", "new accounts cannot be created from this network"})
 		return &model.ValidationError{

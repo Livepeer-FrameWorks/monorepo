@@ -185,7 +185,7 @@ func handleCreateStream(ctx context.Context, args CreateStreamInput, clients *cl
 	})
 	if err != nil {
 		logger.WithError(err).Warn("Failed to create stream")
-		return toolError(fmt.Sprintf("Failed to create stream: %v", err))
+		return toolRPCError(err, "Failed to create stream")
 	}
 
 	message := fmt.Sprintf("Push stream '%s' created. Use stream key to start broadcasting.", resp.Title)

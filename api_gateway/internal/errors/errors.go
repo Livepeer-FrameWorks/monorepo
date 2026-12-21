@@ -255,6 +255,9 @@ func PublicGRPCError(err error) (string, map[string]any, bool) {
 	if used, additional, limit, storageLimit := grpcutil.StorageLimitState(err); storageLimit {
 		return "storage limit reached", map[string]any{"code": grpcutil.StorageLimitReachedReason, "used_bytes": used, "limit_bytes": limit, "additional_bytes": additional}, true
 	}
+	if message, resource, limit, limited := grpcutil.ResourceLimitState(err); limited {
+		return message, map[string]any{"code": grpcutil.ResourceLimitReachedReason, "resource": string(resource), "limit": limit}, true
+	}
 	for _, detail := range st.Details() {
 		info, isErrorInfo := detail.(*errdetails.ErrorInfo)
 		if !isErrorInfo || info.GetDomain() != "billing.frameworks.network" {

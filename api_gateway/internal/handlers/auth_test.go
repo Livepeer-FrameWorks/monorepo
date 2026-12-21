@@ -767,3 +767,20 @@ func TestRefreshTokenCancelledByClientIsNotAnOutage(t *testing.T) {
 		})
 	}
 }
+
+func TestWalletLoginReportsSignupLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	h := &AuthHandlers{logger: logging.NewLogger(), commodore: &clientstest.FakeCommodore{
+		WalletLoginFn: func(context.Context, string, string, string, *commonpb.SignupAttribution) (*commodorepb.AuthResponse, error) {
+			return nil, grpcutil.SignupRateLimitedError(2 * time.Minute)
+		},
+	}}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/auth/wallet-login", strings.NewReader(`{"address":"0xabc","message":"m","signature":"0xsig"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	h.WalletLogin()(c)
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "120" || !strings.Contains(w.Body.String(), "SIGNUP_RATE_LIMITED") {
+		t.Fatalf("limited wallet login = %d Retry-After %q %s", w.Code, w.Header().Get("Retry-After"), w.Body)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
 	"github.com/99designs/gqlgen/graphql"
@@ -305,7 +306,7 @@ func GraphQLWebsocketInit(serviceClients *clients.ServiceClients, jwtSecret []by
 			if result, err := authenticateWallet(ctx, req, serviceClients, jwtSecret, logger); err == nil {
 				id := bearerIdentity(result.JWTToken, result)
 				ctx = withWebsocketIdentity(ApplyAuthToContext(ctx, result), id)
-			} else if !errors.Is(err, ErrAuthBackendUnavailable) {
+			} else if _, limited := grpcutil.SignupRateLimited(err); !limited && !errors.Is(err, ErrAuthBackendUnavailable) {
 				reportAuthFailure(ctx, AuthFailureInvalidCredential)
 			}
 		}

@@ -9,7 +9,7 @@ import { Aside, LinkCard, CardGrid } from "@astrojs/starlight/components";
 
 Multistreaming lets you push a single live broadcast to multiple external platforms at once. When your stream goes live, FrameWorks automatically pushes to every enabled target — no third-party restreaming service required.
 
-Each enabled live destination uses one slot from your existing viewer-capacity limit. There is no separate restream quota. Restream runtime and bytes are reported as delivered minutes and egress, while audience analytics continue to count human playback sessions only.
+Each enabled live destination uses one slot from your existing viewer-capacity limit. A stream can have up to 20 destinations and an account up to 1,000, on every plan; adding another returns `RESOURCE_LIMIT_REACHED`. Restream runtime and bytes are reported as delivered minutes and egress, while audience analytics continue to count human playback sessions only.
 
 Playback policy, DVR, and analytics stay on the single ingest; only distribution fans out.
 

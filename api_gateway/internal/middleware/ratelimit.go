@@ -677,7 +677,7 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 		} else if getLimits != nil {
 			limit, burst = getLimits(rlTenant)
 		}
-		resolution := req.OperationName == "resolveViewerEndpoint" || req.OperationName == "resolveIngestEndpoint"
+		resolution := isResolution(req.OperationName)
 		if resolution {
 			limit, burst = 12000, 2000
 		}
@@ -724,6 +724,11 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 	// A suspended tenant is refused before a payment could be settled for it.
 	if !isPublic && callerOwnsTenant(req) && operatorSuspended(billingChecker, tenantIDStr) {
 		return AccessDecision{Status: http.StatusForbidden, Body: AccountSuspendedBody(), Headers: headers}
+	}
+	if !isResolution(req.OperationName) {
+		if denied := rl.RefusalDecision(ctx); denied != nil {
+			return *denied
+		}
 	}
 
 	if req.XPayment != "" && x402Settler != nil {

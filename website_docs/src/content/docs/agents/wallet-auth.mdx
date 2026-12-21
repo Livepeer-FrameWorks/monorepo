@@ -161,4 +161,5 @@ either top up prepaid credit or link/verify email and activate Free.
 - Wallet signatures are verified server-side using `ecrecover` (EIP-191).
 - The server stores only a challenge hash and rejects expired or replayed challenges.
 - REST and MCP challenge/login calls share the public per-IP abuse limit; throttling returns 429, never 402.
+- Creating accounts for new wallets has its own, stricter limit per client network. It returns 429 with `SIGNUP_RATE_LIMITED` and `Retry-After`; the GraphQL `walletLogin` mutation returns a `ValidationError` with that code. Signing in with a wallet that already has an account is never subject to it, so keep one wallet per agent instead of creating a new one per run.
 - x402 payments are not login credentials and never mint a session.

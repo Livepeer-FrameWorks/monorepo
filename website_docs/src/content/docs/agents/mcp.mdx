@@ -107,6 +107,10 @@ IPv4 address or IPv6 /64) and 200 for an authenticated tenant; more return `429`
 When the server's session table is full, the least recently used anonymous session is closed to make
 room, so reuse one `Mcp-Session-Id` instead of reconnecting for every call.
 
+A caller whose tool calls keep being refused as invalid or not permitted gets the rate-limit error
+(`-32029`, with `retry_after` in its data) for a short time. Correct the arguments or the token's
+permissions instead of repeating the call. Failures on our side never count.
+
 ### Text written by other tenants
 
 Some results contain text that another tenant wrote: cluster names, marketplace descriptions, owner

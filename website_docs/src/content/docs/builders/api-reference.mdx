@@ -400,13 +400,13 @@ A request can fail in three places, and each has its own shape.
 **Before GraphQL runs**, the gateway answers with an HTTP status and a JSON body that has `error`,
 often `message` and `code`, and no `errors` array:
 
-| Status | Meaning                                                                                                                                                                                   |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 401    | The token is invalid, expired, or revoked, or a payment header arrived without a credential.                                                                                              |
-| 402    | No credential on a non-public operation (with its x402 challenge), or the tenant needs credit or a payment method.                                                                        |
-| 413    | The request body is over 2 MiB.                                                                                                                                                           |
-| 429    | Rate limited. `Retry-After` gives the seconds to wait. `code: AUTH_THROTTLED` means your network sent too many credentials that did not authenticate; fix the credential before retrying. |
-| 5xx    | The gateway or a service behind it failed. Queries are safe to retry.                                                                                                                     |
+| Status | Meaning                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 401    | The token is invalid, expired, or revoked, or a payment header arrived without a credential.                                                                                                                                                                                                                                                                                                                      |
+| 402    | No credential on a non-public operation (with its x402 challenge), or the tenant needs credit or a payment method.                                                                                                                                                                                                                                                                                                |
+| 413    | The request body is over 2 MiB.                                                                                                                                                                                                                                                                                                                                                                                   |
+| 429    | Rate limited. `Retry-After` gives the seconds to wait. `code: AUTH_THROTTLED` means your network sent too many credentials that did not authenticate; fix the credential before retrying. `code: RATE_LIMITED` means too many of your recent requests were invalid or not permitted; correct them before retrying. `code: SIGNUP_RATE_LIMITED` means too many new wallet accounts were created from your network. |
+| 5xx    | The gateway or a service behind it failed. Queries are safe to retry.                                                                                                                                                                                                                                                                                                                                             |
 
 A GraphQL document may hold at most 15,000 tokens; a longer one fails validation before it runs.
 
@@ -436,6 +436,7 @@ A GraphQL document may hold at most 15,000 tokens; a longer one fails validation
 | `CONFLICT`                                          | The resource already exists, or a concurrent change won.         |
 | `FAILED_PRECONDITION`                               | The resource is not in a state that allows the operation.        |
 | `RATE_LIMITED`                                      | A service-side limit was reached.                                |
+| `RESOURCE_LIMIT_REACHED`                            | The account or stream holds the most items it may; delete one.   |
 | `UNAVAILABLE`                                       | A service behind the gateway is unavailable or timed out; retry. |
 | `INTERNAL_ERROR`                                    | An unexpected failure.                                           |
 | `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED` | The document does not match this server's schema (HTTP 422).     |
@@ -444,6 +445,14 @@ A `FORBIDDEN` error refused because the API token lacks a scope names that scope
 `extensions.required_scope`, for example `"analytics:read"`. Grant it to the token, or create a token
 that has it, and retry. A `FORBIDDEN` error without `required_scope` was refused for another reason,
 such as the caller's role.
+
+Requests refused as invalid or not permitted count against the API token or user that sent them, also
+when the error arrives with HTTP 200. A client that keeps sending them gets 429 for a short time.
+Successful requests and failures on our side never count. Stop on the first `VALIDATION_ERROR` or
+`FORBIDDEN` instead of retrying the same request.
+
+`RESOURCE_LIMIT_REACHED` names the `resource` and its `limit` in `extensions`. An account can keep up
+to 2,000 streams and 1,000 restream destinations, and one stream up to 20 destinations.
 
 Some errors carry a more specific code, for example `BILLING_PROFILE_REQUIRED` with the missing
 fields in `extensions.required_fields`. Errors without a code are resolver messages, such as a

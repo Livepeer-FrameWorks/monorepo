@@ -47,6 +47,9 @@ func GraphQLOperationRateLimit(rl *RateLimiter, tenantLimits func(string) (int, 
 		if rl == nil || !graphql.HasOperationContext(ctx) {
 			return next(ctx)
 		}
+		if retryAfter, throttled := rl.refusalThrottled(ctx); throttled {
+			return TerminalGraphQLError(ctx, refusalMessage(retryAfter), refusalThrottledCode)
+		}
 		bucket := RateLimitBucketKey(ctxkeys.GetTenantID(ctx), ctxkeys.GetClientIP(ctx))
 		limit, burst := RateLimitsForBucket(rl, bucket, tenantLimits)
 		if allowed, _, resetSeconds := rl.Allow(bucket, limit, burst); !allowed {

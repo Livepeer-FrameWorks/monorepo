@@ -3,12 +3,14 @@ package resolvers
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/clients/clientstest"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -288,5 +290,18 @@ func TestDoLinkEmail(t *testing.T) {
 	res, _ = failing.DoLinkEmail(authCtx, in)
 	if ve, ok := res.(*model.ValidationError); !ok || ve.Code == nil || *ve.Code != "EMAIL_LINK_FAILED" {
 		t.Fatalf("DoLinkEmail error union = %#v", res)
+	}
+}
+
+func TestDoWalletLoginReportsSignupLimit(t *testing.T) {
+	commo := &clientstest.FakeCommodore{
+		WalletLoginFn: func(context.Context, string, string, string, *commonpb.SignupAttribution) (*commodorepb.AuthResponse, error) {
+			return nil, grpcutil.SignupRateLimitedError(2 * time.Minute)
+		},
+	}
+	res, err := commoB3(commo).DoWalletLogin(clientstest.AuthedCtx("t1"), model.WalletLoginInput{Address: "0xabc", Message: "msg", Signature: "0xsig"})
+	refusal, ok := res.(*model.ValidationError)
+	if err != nil || !ok || refusal.Code == nil || *refusal.Code != "SIGNUP_RATE_LIMITED" || !strings.Contains(refusal.Message, "120s") {
+		t.Fatalf("limited wallet login = %+v %v", res, err)
 	}
 }

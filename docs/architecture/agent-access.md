@@ -202,6 +202,18 @@ When a new wallet authenticates:
 3. Prepaid balance initialized at $0
 4. Wallet identity record links wallet → user → tenant
 
+Commodore decides this, so the REST login, the GraphQL mutation and wallet
+headers on GraphQL or MCP all meet the same checks. Creating an account spends
+one unit of a budget kept per client network (`commodore.wallet_signup_budgets`,
+one IPv4 address or one IPv6 /64), which refills over time and allows a burst for
+offices and hosts that share an address. The budget is a database row, so it
+holds across replicas. An existing wallet is found before the budget is read, so
+signing in is never limited by it. Creations whose client address is unknown
+share one budget, and an unreadable budget refuses the creation as
+`Unavailable`. A creation that fails afterwards is given back. The refusal is
+`ResourceExhausted` with the reason `SIGNUP_RATE_LIMITED` and a retry delay, which
+Gateway answers as 429 with `Retry-After`.
+
 ### Trust Model
 
 | Account Type            | Billing Model         | Trust Level                     |
@@ -573,6 +585,16 @@ interpolated into server-written messages or summaries. This applies to
 cluster invite and subscription tools; the shared
 helper is `api_gateway/internal/mcp/untrusted`. A new tool or resource that
 returns another tenant's free text must use it.
+
+A signed-in caller whose requests are repeatedly refused as invalid or not
+permitted is slowed for a short time. GraphQL (HTTP and WebSocket) and MCP share
+the count, kept per API token or user in each Gateway process
+(`api_gateway/internal/middleware/refusals.go`). Mutations that answer with a
+typed error inside `data` count by the status their service calls returned.
+Nothing counts when a service call failed as Internal, Unavailable, Unknown or
+past its deadline. Not-found, conflict, precondition and limit answers never
+count either, and playback and ingest resolution are never slowed. The caller
+gets 429 with `Retry-After`, or the MCP rate-limit error.
 
 A playback resolve bills the content owner's tenant and throttles the caller.
 The tool handler and every service call it makes still run as the caller's own

@@ -16,6 +16,9 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type AuthResult struct {
@@ -105,6 +108,12 @@ func authenticateWallet(ctx context.Context, r *http.Request, clients *clients.S
 		}
 		if grpcutil.IsAccountDeactivated(err) {
 			return nil, ErrAccountDeactivated
+		}
+		if _, limited := grpcutil.SignupRateLimited(err); limited {
+			return nil, err
+		}
+		if code := status.Code(err); code == codes.Unavailable || code == codes.DeadlineExceeded {
+			return nil, fmt.Errorf("%w: %w", ErrAuthBackendUnavailable, err)
 		}
 		return nil, fmt.Errorf("wallet auth failed")
 	}

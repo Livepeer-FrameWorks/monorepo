@@ -24,7 +24,9 @@ import (
 	"frameworks/api_gateway/internal/resolvers"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/accesspolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
+	sharedclients "github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenants"
@@ -288,8 +290,11 @@ func (s *Server) HTTPHandler() http.Handler {
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, maxMCPRequestBytes)
 		}
-		ctx, err := s.extractAuthContext(r)
-		if err != nil {
+		ctx, authErr := s.extractAuthContext(r)
+		if middleware.WriteSignupRateLimited(w, authErr) {
+			return
+		}
+		if authErr != nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
 			if encodeErr := json.NewEncoder(w).Encode(middleware.AccountSuspendedBody()); encodeErr != nil {
@@ -399,7 +404,9 @@ func (c requestIdentityContext) Value(key any) any {
 // 2. Wallet signature via X-Wallet-* headers
 //
 // A credential that does not authenticate leaves the caller anonymous. The
-// credential of a suspended account returns middleware.ErrAccountDeactivated.
+// error is non-nil only for the credential of a suspended account, which is
+// middleware.ErrAccountDeactivated, and for a new wallet refused by the sign-up
+// rate limit.
 func (s *Server) extractAuthContext(r *http.Request) (context.Context, error) {
 	ctx := r.Context()
 
@@ -409,6 +416,9 @@ func (s *Server) extractAuthContext(r *http.Request) (context.Context, error) {
 	}, s.logger)
 	if errors.Is(err, middleware.ErrAccountDeactivated) {
 		return nil, err
+	}
+	if _, limited := grpcutil.SignupRateLimited(err); limited {
+		return ctx, err
 	}
 	if err != nil {
 		s.logger.WithError(err).Warn("MCP auth failed")
@@ -532,12 +542,12 @@ func (s *Server) registerAccessMiddleware() {
 					} else {
 						mcpToolDenialsTotal.WithLabelValues("unknown", "unknown_tool").Inc()
 					}
-					return nil, err
+					return nil, s.refusedMCPCall(ctx, err)
 				}
 			}
 			if method == "resources/read" {
 				if err := authorizeMCPResource(ctx, mcpReadResourceURI(req.GetParams())); err != nil {
-					return nil, err
+					return nil, s.refusedMCPCall(ctx, err)
 				}
 			}
 			if xPayment != "" && method == "tools/call" {
@@ -580,10 +590,14 @@ func (s *Server) registerAccessMiddleware() {
 
 			var result mcp.Result
 			var err error
+			ctx, outcomes := sharedclients.WithCallOutcomes(ctx)
 			if decision.X402Settled && method == "tools/call" && isSideEffectingMCPCall(opName) {
 				result, err = s.executePaidMCPMutation(ctx, method, opName, tenantID, xPayment, req, next)
 			} else {
 				result, err = next(ctx, method, req)
+			}
+			if mcpCallRefused(result, err, outcomes) {
+				s.rateLimiter.ChargeRefusal(ctx)
 			}
 			if err == nil {
 				result = filterMCPDiscovery(ctx, method, result, s.skipperClient)
@@ -1053,6 +1067,27 @@ func requiredMCPScopes(ctx context.Context, policy tools.ToolPolicy) []string {
 		scopes = append(scopes, "mcp:high-risk")
 	}
 	return scopes
+}
+
+// refusedMCPCall counts a call refused before it ran and returns refusal, or
+// the 429 once the caller has spent its refusals.
+func (s *Server) refusedMCPCall(ctx context.Context, refusal error) error {
+	if decision := s.rateLimiter.RefusalDecision(ctx); decision != nil {
+		return accessDecisionError(*decision)
+	}
+	s.rateLimiter.ChargeRefusal(ctx)
+	return refusal
+}
+
+// mcpCallRefused reports whether an MCP call was refused as invalid or not
+// permitted, as a protocol error or as a tool error result.
+func mcpCallRefused(result mcp.Result, err error, outcomes *sharedclients.CallOutcomes) bool {
+	var protocolErr *jsonrpc.Error
+	if errors.As(err, &protocolErr) && protocolErr.Code == jsonrpc.CodeInvalidParams && !outcomes.Faulted() {
+		return true
+	}
+	toolResult, ok := result.(*mcp.CallToolResult)
+	return middleware.CallRefused(err, ok && toolResult != nil && toolResult.IsError, outcomes)
 }
 
 func accessDecisionError(decision middleware.AccessDecision) error {
