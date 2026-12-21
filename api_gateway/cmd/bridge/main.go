@@ -243,26 +243,7 @@ func main() {
 
 	gqlHandler.AroundFields(middleware.AuthorizationDenialFields(usageTracker))
 
-	gqlHandler.AroundResponses(func(ctx context.Context, next graphql.ResponseHandler) *graphql.Response {
-		resp := next(ctx)
-		if resp != nil {
-			if ginCtx, ok := ctx.Value(ctxkeys.KeyGinContext).(*gin.Context); ok && ginCtx != nil {
-				ginCtx.Set(string(ctxkeys.KeyGraphQLErrorCount), len(resp.Errors))
-				ginCtx.Set(string(ctxkeys.KeyGraphQLErrorClasses), gatewayerrors.ErrorClasses(resp.Errors))
-				if graphql.HasOperationContext(ctx) {
-					if opCtx := graphql.GetOperationContext(ctx); opCtx.Operation != nil {
-						ginCtx.Set(string(ctxkeys.KeyGraphQLOperationType), string(opCtx.Operation.Operation))
-						ginCtx.Set(string(ctxkeys.KeyGraphQLOperationName), opCtx.Operation.Name)
-						ginCtx.Set(string(ctxkeys.KeyGraphQLRootFields), middleware.GraphQLRootFields(ctx))
-					}
-				}
-				if stats := extension.GetComplexityStats(ctx); stats != nil {
-					ginCtx.Set(string(ctxkeys.KeyGraphQLComplexity), stats.Complexity)
-				}
-			}
-		}
-		return resp
-	})
+	gqlHandler.AroundResponses(observeGraphQLResponse(usageTracker))
 
 	gqlHandler.AroundOperations(func(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
 		if !graphql.HasOperationContext(ctx) {
@@ -783,6 +764,58 @@ func resolverConfig(live *config.Live[appconfig.Bridge]) resolvers.ResolverConfi
 			}
 		},
 	}
+}
+
+// observeGraphQLResponse hands an HTTP operation's outcome to the usage
+// middleware through the gin context. A query or mutation sent over a
+// WebSocket has no gin context, so it is recorded here; subscriptions are
+// recorded when they end.
+func observeGraphQLResponse(tracker *middleware.UsageTracker) graphql.ResponseMiddleware {
+	return func(ctx context.Context, next graphql.ResponseHandler) *graphql.Response {
+		start := time.Now()
+		resp := next(ctx)
+		if resp != nil {
+			if ginCtx, ok := ctx.Value(ctxkeys.KeyGinContext).(*gin.Context); ok && ginCtx != nil {
+				ginCtx.Set(string(ctxkeys.KeyGraphQLErrorCount), len(resp.Errors))
+				ginCtx.Set(string(ctxkeys.KeyGraphQLErrorClasses), gatewayerrors.ErrorClasses(resp.Errors))
+				if graphql.HasOperationContext(ctx) {
+					if opCtx := graphql.GetOperationContext(ctx); opCtx.Operation != nil {
+						ginCtx.Set(string(ctxkeys.KeyGraphQLOperationType), string(opCtx.Operation.Operation))
+						ginCtx.Set(string(ctxkeys.KeyGraphQLOperationName), opCtx.Operation.Name)
+						ginCtx.Set(string(ctxkeys.KeyGraphQLRootFields), middleware.GraphQLRootFields(ctx))
+					}
+				}
+				if stats := extension.GetComplexityStats(ctx); stats != nil {
+					ginCtx.Set(string(ctxkeys.KeyGraphQLComplexity), stats.Complexity)
+				}
+			} else {
+				recordWebsocketOperation(ctx, tracker, start, resp)
+			}
+		}
+		return resp
+	}
+}
+
+func recordWebsocketOperation(ctx context.Context, tracker *middleware.UsageTracker, start time.Time, resp *graphql.Response) {
+	if tracker == nil || middleware.IsDemoMode(ctx) {
+		return
+	}
+	opType, opName := "unknown", ""
+	if graphql.HasOperationContext(ctx) {
+		if opCtx := graphql.GetOperationContext(ctx); opCtx.Operation != nil {
+			if opCtx.Operation.Operation == ast.Subscription {
+				return
+			}
+			opType, opName = string(opCtx.Operation.Operation), opCtx.Operation.Name
+		}
+	}
+	var complexity uint32
+	if stats := extension.GetComplexityStats(ctx); stats != nil {
+		complexity = uint32(stats.Complexity)
+	}
+	tenantID, authType, userID, tokenHash := extractUsageContext(ctx)
+	tracker.Record(start, tenantID, authType, opType, opName, middleware.GraphQLRootFields(ctx), userID, tokenHash,
+		uint64(time.Since(start).Milliseconds()), complexity, false, uint32(len(resp.Errors)), gatewayerrors.ErrorClasses(resp.Errors))
 }
 
 func extractUsageContext(ctx context.Context) (tenantID, authType, userID string, tokenHash uint64) {
