@@ -10,6 +10,7 @@ import (
 	"frameworks/api_gateway/internal/demo"
 	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/middleware"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -20,10 +21,22 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// requireDeveloperTokenManager admits a signed-in user or wallet. An API token
+// cannot manage API tokens, or it could mint one with broader scopes.
+func requireDeveloperTokenManager(ctx context.Context) error {
+	if ctxkeys.GetAuthType(ctx) == "api_token" {
+		return middleware.Forbidden("API tokens cannot manage API tokens")
+	}
+	if !middleware.IsDemoMode(ctx) && ctxkeys.GetTenantID(ctx) == "" {
+		return auth.ErrUnauthenticated
+	}
+	return nil
+}
+
 // DoCreateDeveloperToken creates a new developer token
 func (r *Resolver) DoCreateDeveloperToken(ctx context.Context, input model.CreateDeveloperTokenInput) (model.CreateDeveloperTokenResult, error) {
-	if ctxkeys.GetAuthType(ctx) == "api_token" {
-		return nil, middleware.Forbidden("API tokens cannot manage API tokens")
+	if err := requireDeveloperTokenManager(ctx); err != nil {
+		return nil, err
 	}
 	if middleware.IsDemoMode(ctx) {
 		r.Logger.Debug("Returning demo developer token creation")
@@ -93,8 +106,8 @@ func (r *Resolver) DoCreateDeveloperToken(ctx context.Context, input model.Creat
 
 // DoRevokeDeveloperToken revokes a developer token
 func (r *Resolver) DoRevokeDeveloperToken(ctx context.Context, id string) (model.RevokeDeveloperTokenResult, error) {
-	if ctxkeys.GetAuthType(ctx) == "api_token" {
-		return nil, middleware.Forbidden("API tokens cannot manage API tokens")
+	if err := requireDeveloperTokenManager(ctx); err != nil {
+		return nil, err
 	}
 	if middleware.IsDemoMode(ctx) {
 		r.Logger.Debug("Returning demo developer token revocation")
@@ -126,8 +139,8 @@ func (r *Resolver) DoRevokeDeveloperToken(ctx context.Context, id string) (model
 
 // DoGetDeveloperTokens retrieves all developer tokens for the authenticated user
 func (r *Resolver) DoGetDeveloperTokens(ctx context.Context) ([]*commodorepb.APITokenInfo, error) {
-	if ctxkeys.GetAuthType(ctx) == "api_token" {
-		return nil, middleware.Forbidden("API tokens cannot manage API tokens")
+	if err := requireDeveloperTokenManager(ctx); err != nil {
+		return nil, err
 	}
 	if middleware.IsDemoMode(ctx) {
 		r.Logger.Debug("Returning demo developer tokens")
@@ -145,8 +158,8 @@ func (r *Resolver) DoGetDeveloperTokens(ctx context.Context) ([]*commodorepb.API
 
 // DoGetDeveloperTokensConnection returns a Relay-style connection for developer tokens
 func (r *Resolver) DoGetDeveloperTokensConnection(ctx context.Context, first *int, after *string, last *int, before *string) (*model.DeveloperTokensConnection, error) {
-	if ctxkeys.GetAuthType(ctx) == "api_token" {
-		return nil, middleware.Forbidden("API tokens cannot manage API tokens")
+	if err := requireDeveloperTokenManager(ctx); err != nil {
+		return nil, err
 	}
 	if middleware.IsDemoMode(ctx) {
 		r.Logger.Debug("Returning demo developer tokens connection")
