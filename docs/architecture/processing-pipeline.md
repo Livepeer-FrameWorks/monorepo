@@ -640,9 +640,10 @@ cannot clear. Deferral has no separate timeout
 and spends no failure retries. Every processing job has a 24-hour deadline. The initial
 VOD transcode uses upload creation time; clips, DVR, chapters, thumbnails and other
 follow-up jobs use their own creation time. A new thumbnail job on an older ready VOD
-gets its own deadline. Chapter finalization retains a one-hour runtime cap within
-that job deadline. A live-source clip or DVR job pinned to a node known to be gone
-fails with a "source unavailable" reason. An unannounced control disconnect allows
+gets its own deadline. A chapter finalization runs until the deadline Foghorn
+gives it: twice the chapter's length, between 30 minutes and 24 hours. A live-source
+clip or DVR job pinned to a node known to be gone fails with a "source unavailable"
+reason. An unannounced control disconnect allows
 one minute for the source node to reconnect before it is considered gone; announced
 restarts retain their declared reconnect window. Node metadata updates do not extend
 the disconnect window.

@@ -225,15 +225,17 @@ func TestChapterFinalizeDeadlineRejectsExpiredDispatch(t *testing.T) {
 	}
 }
 
-func TestChapterFinalizeDeadlineCapsRuntime(t *testing.T) {
-	for _, remaining := range []time.Duration{24 * time.Hour, 5 * time.Minute} {
+// Foghorn sizes the deadline to the chapter (twice its length, 30 min to
+// 24 h); a six-hour chapter refetched from S3 and rewritten takes well over
+// an hour, so the node runs it for the whole deadline Foghorn gave it.
+func TestChapterFinalizeDeadlineIsTheDispatchDeadline(t *testing.T) {
+	for _, remaining := range []time.Duration{24 * time.Hour, 12 * time.Hour, 90 * time.Minute, 5 * time.Minute} {
 		t.Run(remaining.String(), func(t *testing.T) {
 			budget, ok := chapterFinalizeDeadline(&ipcpb.ProcessingJobRequest{
 				DeadlineUnixMs: time.Now().Add(remaining).UnixMilli(),
 			})
-			limit := min(remaining, time.Hour)
-			if !ok || budget > limit || budget < limit-time.Second {
-				t.Fatalf("chapter runtime budget = %s, valid=%v; want at most %s within dispatch deadline", budget, ok, limit)
+			if !ok || budget > remaining || budget < remaining-time.Second {
+				t.Fatalf("chapter runtime budget = %s, valid=%v; want the dispatch deadline %s", budget, ok, remaining)
 			}
 		})
 	}

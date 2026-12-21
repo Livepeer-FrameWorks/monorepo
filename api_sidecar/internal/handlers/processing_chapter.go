@@ -789,11 +789,15 @@ func fetchToFile(ctx context.Context, url, dest string) error {
 	return os.Rename(tmp, dest)
 }
 
+// chapterFinalizeDeadline is the dispatch deadline Foghorn sized to the
+// chapter (twice its length, 30 min to 24 h); the same value drives Foghorn's
+// stuck-finalizing recovery, so the node runs the job for all of it. A
+// request without one gets an hour.
 func chapterFinalizeDeadline(req *ipcpb.ProcessingJobRequest) (time.Duration, bool) {
 	if dl := req.GetDeadlineUnixMs(); dl > 0 {
 		remaining := time.Until(time.UnixMilli(dl))
 		if remaining > 0 {
-			return min(remaining, time.Hour), true
+			return remaining, true
 		}
 		return 0, false
 	}
