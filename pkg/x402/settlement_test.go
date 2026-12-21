@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	x402pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/x402"
@@ -1201,6 +1202,27 @@ func TestSettleX402Payment_VerifyTimeout(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// The paying tenant learns that its account is suspended; a viewer paying for
+// someone else's content does not learn the state of the owner's account.
+func TestSettleX402PaymentNamesOwnSuspension(t *testing.T) {
+	purser := &mockPurser{
+		verifyFn: func(context.Context, string, *x402pb.X402PaymentPayload, string) (*purserpb.VerifyX402PaymentResponse, error) {
+			return nil, grpcutil.AccountSuspendedError()
+		},
+	}
+	_, err := SettleX402Payment(t.Context(), SettlementOptions{Purser: purser, Payload: paymentPayload("10"), AuthTenantID: "tenant-1"})
+	if err == nil || err.MachineCode() != grpcutil.AccountSuspendedReason || err.Message != grpcutil.AccountSuspendedMessage {
+		t.Fatalf("own payment = %+v, want ACCOUNT_SUSPENDED", err)
+	}
+	_, err = SettleX402Payment(t.Context(), SettlementOptions{
+		Purser: purser, Payload: paymentPayload("10"), Resource: "viewer://content",
+		Resolution: &ResourceResolution{Resource: "viewer://content", Kind: ResourceKindViewer, TenantID: "owner", Resolved: true},
+	})
+	if err == nil || err.MachineCode() != "X402_VERIFICATION_FAILED" {
+		t.Fatalf("viewer payment = %+v, want a plain verification failure", err)
 	}
 }
 

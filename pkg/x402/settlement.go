@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
@@ -152,6 +153,16 @@ func IsAuthOnlyPayment(payload *x402pb.X402PaymentPayload) bool {
 	return amount.Sign() == 0
 }
 
+// purserRefusal maps a failed Purser call. Only a tenant paying for itself is
+// told that its account is suspended; a viewer pays into the content owner's
+// account and gets the plain failure.
+func purserRefusal(err error, kind, code, message string) *SettlementError {
+	if kind != ResourceKindViewer && grpcutil.IsAccountSuspended(err) {
+		return &SettlementError{Code: code, PublicCode: grpcutil.AccountSuspendedReason, Message: grpcutil.AccountSuspendedMessage}
+	}
+	return &SettlementError{Code: code, Message: message}
+}
+
 func SettleX402Payment(ctx context.Context, opts SettlementOptions) (*SettlementResult, *SettlementError) {
 	if opts.Purser == nil {
 		return nil, &SettlementError{Code: ErrSettlementFailed, Message: "x402 settlement unavailable"}
@@ -238,7 +249,7 @@ func SettleX402Payment(ctx context.Context, opts SettlementOptions) (*Settlement
 		if opts.Logger != nil {
 			opts.Logger.WithError(err).Warn("x402 payment verification failed")
 		}
-		return nil, &SettlementError{Code: ErrVerificationFailed, Message: "payment verification failed"}
+		return nil, purserRefusal(err, kind, ErrVerificationFailed, "payment verification failed")
 	}
 	if verifyResp == nil || !verifyResp.Valid {
 		msg := "payment verification failed"
@@ -264,7 +275,7 @@ func SettleX402Payment(ctx context.Context, opts SettlementOptions) (*Settlement
 		if opts.Logger != nil {
 			opts.Logger.WithError(err).Warn("x402 payment settlement failed")
 		}
-		return nil, &SettlementError{Code: ErrSettlementFailed, Message: "payment settlement failed"}
+		return nil, purserRefusal(err, kind, ErrSettlementFailed, "payment settlement failed")
 	}
 	if settleResp == nil || !settleResp.Success {
 		msg := "payment settlement failed"
