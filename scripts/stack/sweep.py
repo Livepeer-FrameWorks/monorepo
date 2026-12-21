@@ -546,6 +546,52 @@ def deleted_leftovers(deleted, edges):
     return out
 
 
+# A synced clip or VOD whose .dtsh index has not reached storage this long
+# after its last change makes every cold node index the whole file itself. The
+# freeze carries the index with the media and the index sync follows a node's
+# next report (inventory every 30-60 s); 15 minutes covers the retried attempts.
+INDEX_SETTLE_S = 900
+INDEX_SIDECARS = (".dtsh", ".gop", ".partial", ".blocks", ".tmp")
+
+
+def media_index_violations(artifacts, edges, now, settle_s=INDEX_SETTLE_S):
+    """Media whose .dtsh index is missing from storage or does not describe the
+    bytes beside it, per "<kind> <hash>" entity. artifacts is [{kind, hash,
+    sizeBytes, syncStatus, indexStored, changedAt}] for ready clips and VODs;
+    edges maps an edge to its files [{path, size, mtime}]. Mist reads every
+    media file through the relay, so its own header-age check never runs: an
+    index older than its media file, or a media file of another size than the
+    artifact (the previous version of a chapter finalized again), would hand
+    Mist a header for other bytes."""
+    out = {}
+    by_hash = {a["hash"]: a for a in artifacts}
+    for a in artifacts:
+        if a.get("syncStatus") == "synced" and not a.get("indexStored") and now - a.get("changedAt", now) > settle_s:
+            out.setdefault(f"{a['kind']} {a['hash']}", []).append(
+                f"media stored {int(now - a['changedAt'])}s ago without its .dtsh index; every cold node indexes it again")
+    for edge, files in sorted(edges.items()):
+        mtimes = {f["path"]: f["mtime"] for f in files}
+        for f in files:
+            name = os.path.basename(f["path"])
+            stem, dot, ext = name.partition(".")
+            a = by_hash.get(stem)
+            if a is None or not dot or "." in ext or any(name.endswith(x) for x in INDEX_SIDECARS):
+                continue
+            # upload/ holds the uploaded source a VOD is processed from, not its media.
+            if "/vod/" not in f["path"] and "/clips/" not in f["path"]:
+                continue
+            entity = f"{a['kind']} {a['hash']}"
+            want = a.get("sizeBytes") or 0
+            if want and f["size"] != want:
+                out.setdefault(entity, []).append(
+                    f"{edge} holds {f['path']} of {f['size']} bytes, the artifact is {want} bytes (another version)")
+            index = mtimes.get(f["path"] + ".dtsh")
+            if index is not None and index < f["mtime"]:
+                out.setdefault(entity, []).append(
+                    f"{edge} keeps {f['path']}.dtsh written {f['mtime'] - index:.0f}s before its media")
+    return out
+
+
 def reclaimed_outside_artifact(segments):
     """Reclaimed segments, per "dvr <hash>" entity, that the finalized artifact
     of their owning chapter does not hold: reclaim deleted their local file and
@@ -886,6 +932,26 @@ class Sources:
             return []
         listing = docker("exec", cid, "find", root, "-maxdepth", "3")
         return None if listing is None else listing.split()
+
+    def edge_files(self, service, root):
+        """Files under an edge's storage root as [{path, size, mtime}], or None
+        when unreadable."""
+        if self.access_script:
+            text = self.access("edge-stat", service, root, "3")
+        else:
+            project = self.env.get("COMPOSE_PROJECT_NAME", "")
+            cid = (docker("compose", "-p", project, "ps", "-q", service) or "").strip()
+            if not cid:
+                return []
+            text = docker("exec", cid, "find", root, "-maxdepth", "3", "-type", "f", "-printf", "%p\\t%s\\t%T@\\n")
+        if text is None:
+            return None
+        files = []
+        for line in text.splitlines():
+            parts = line.split("\t")
+            if len(parts) == 3:
+                files.append({"path": parts[0], "size": int(parts[1]), "mtime": float(parts[2])})
+        return files
 
     def fetch(self, url):
         candidates = [url]
@@ -1367,6 +1433,7 @@ def run(args):
     report.note("dvr", f"checked the chapters of {recordings} ended recording(s)")
     deleted_artifact_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 120), owned)
     dvr_reclaim_checks(report, src, foghorn_dbs, since, owned)
+    media_index_checks(report, src, foghorn_dbs, since, owned)
     dvr_status_checks(report, src, foghorn_dbs, since, deadline, owned=owned)
     # Foghorn's recovery drain re-sends an owed stop once it is two minutes old.
     dvr_stop_obligation_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 300), owned=owned)
@@ -1481,6 +1548,41 @@ def deleted_artifact_checks(report, src, foghorn_dbs, since, deadline, owned=Non
         _, at, stream = when[d["hash"]]
         report.check("artifacts", entity, left.get(entity, []), at=at, ids=(d["hash"], stream, bare_name(stream)))
     report.note("artifacts", f"{len(deleted) - len(left)}/{len(deleted)} deleted artifacts left no file on {len(edges)} edge(s)")
+
+
+def media_index_checks(report, src, foghorn_dbs, since, owned=None):
+    """Every ready clip and VOD of the run has its .dtsh index in storage once
+    settled, and every edge copy of its media is the stored version with an
+    index no older than the media (media_index_violations)."""
+    artifacts = []
+    for db in foghorn_dbs:
+        rows = src.pg(db, f"""SELECT artifact_type, artifact_hash, COALESCE(size_bytes, 0), COALESCE(sync_status, ''),
+            (COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> '')::text,
+            extract(epoch FROM updated_at)::bigint, COALESCE(stream_internal_name, ''), COALESCE(stream_id::text, '')
+            FROM foghorn.artifacts WHERE status = 'ready' AND artifact_type IN ('vod', 'clip')
+            AND created_at >= to_timestamp({int(since)}) AND tenant_id = '{src.tenant}'""")
+        if rows is None:
+            report.block("media-index", f"{db}: artifacts unreadable")
+            return
+        for kind, h, size, sync, stored, at, stream, stream_id in rows:
+            if in_artifact_scope(owned, h, stream, stream_id):
+                artifacts.append({"kind": kind, "hash": h, "sizeBytes": int(size), "syncStatus": sync,
+                                  "indexStored": stored == "true", "changedAt": int(at)})
+    services = [os.environ.get("STACK_EDGE_A_SERVICE", "edge"), os.environ.get("STACK_EDGE_B_SERVICE", "edge-b")]
+    root = os.environ.get("STACK_EDGE_STORAGE_DIR", EDGE_STORAGE)
+    edges = {}
+    for svc in services:
+        files = src.edge_files(svc, root)
+        if files is None:
+            report.block("media-index", f"edge {svc}: storage listing failed")
+            return
+        if files:
+            edges[svc] = files
+    bad = media_index_violations(artifacts, edges, time.time())
+    for a in artifacts:
+        entity = f"{a['kind']} {a['hash']}"
+        report.check("media-index", entity, bad.get(entity, []), at=a["changedAt"], ids=(a["hash"],))
+    report.note("media-index", f"{len(artifacts) - len(bad)}/{len(artifacts)} ready clips and VODs have a stored index matching their edge copies")
 
 
 def dvr_reclaim_checks(report, src, foghorn_dbs, since, owned=None):
@@ -1853,6 +1955,8 @@ def main(argv):
     rs.add_argument("file")
     lo = sub.add_parser("leftovers")
     lo.add_argument("file")
+    mi = sub.add_parser("media-index")
+    mi.add_argument("file")
     lc = sub.add_parser("lifecycle")
     lc.add_argument("file")
     lr = sub.add_parser("lifecycle-rules")
@@ -1928,6 +2032,10 @@ def main(argv):
     elif o.cmd == "leftovers":
         doc = json.load(open(o.file))
         problems = [f"{k}: {p}" for k, ps in sorted(deleted_leftovers(doc["deleted"], doc["edges"]).items()) for p in ps]
+    elif o.cmd == "media-index":
+        doc = json.load(open(o.file))
+        bad = media_index_violations(doc["artifacts"], doc["edges"], doc["now"])
+        problems = [f"{k}: {p}" for k, ps in sorted(bad.items()) for p in ps]
     elif o.cmd == "lifecycle":
         doc = json.load(open(o.file))
         problems = [f"{k}: {p}" for k, ps in sorted(lifecycle_alert_problems(doc["first"], doc["last"]).items()) for p in ps]

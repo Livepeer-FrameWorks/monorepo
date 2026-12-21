@@ -7,6 +7,7 @@
 #   staging-access.sh pg <db>                          SQL on stdin, psql -At rows
 #   staging-access.sh ch                               SQL on stdin, ClickHouse body
 #   staging-access.sh edge-ls <service> <dir> [depth]  paths under an edge's dir
+#   staging-access.sh edge-stat <service> <dir> [depth] files under it: path, size, mtime (tab-separated)
 set -uo pipefail
 
 ssh_run() { ssh -o BatchMode=yes -o ConnectTimeout=10 "$@"; }
@@ -43,8 +44,16 @@ case "${1:-}" in
     host=$(cut -d '|' -f 2 <<<"$row")
     ssh_run -n "$host" "find '$dir' -maxdepth ${4:-3}"
     ;;
+  edge-stat)
+    service=${2:?usage: staging-access.sh edge-stat <service> <dir> [depth]}
+    dir=${3:?usage: staging-access.sh edge-stat <service> <dir> [depth]}
+    row=$(map_row "${STAGING_SERVICE_MAP_FILE:-}" "\$1 == \"$service\"") || exit 2
+    [ -n "$row" ] || { echo "staging access: no host for $service in the service map" >&2; exit 2; }
+    host=$(cut -d '|' -f 2 <<<"$row")
+    ssh_run -n "$host" "find '$dir' -maxdepth ${4:-3} -type f -printf '%p\\t%s\\t%T@\\n'"
+    ;;
   *)
-    echo "usage: staging-access.sh pg <db> | ch | edge-ls <service> <dir> [depth]" >&2
+    echo "usage: staging-access.sh pg <db> | ch | edge-ls|edge-stat <service> <dir> [depth]" >&2
     exit 2
     ;;
 esac

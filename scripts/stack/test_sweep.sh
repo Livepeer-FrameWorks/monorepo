@@ -343,6 +343,41 @@ cat >"$work/leftovers-dvr.json" <<JSON
 JSON
 expect "a deleted recording's tree left on an edge fails" fails leftovers "$work/leftovers-dvr.json"
 
+# ---- media and its .dtsh index ----------------------------------------------------
+# A chapter finalized again: an edge that missed the previous version's drop
+# keeps that version's .mkv (1000 bytes, the artifact is now 2000) and an edge
+# whose file was swapped keeps the index written before the swap. A synced VOD
+# never got its index into storage. Mist reads media through the relay, so its
+# own header-age check never catches either pair.
+C=20261221120000c4a97e01
+V=20261221120500b7d31f02
+cat >"$work/index.json" <<JSON
+{"now": 1797900000,
+ "artifacts": [
+  {"kind": "vod", "hash": "$C", "sizeBytes": 2000, "syncStatus": "synced", "indexStored": true, "changedAt": 1797890000},
+  {"kind": "vod", "hash": "$V", "sizeBytes": 500, "syncStatus": "synced", "indexStored": false, "changedAt": 1797890000}],
+ "edges": {
+  "edge": [{"path": "/data/storage/vod/$C.mkv", "size": 1000, "mtime": 1797880000.0},
+           {"path": "/data/storage/vod/$C.mkv.dtsh", "size": 300, "mtime": 1797880010.0}],
+  "edge-b": [{"path": "/data/storage/vod/$C.mkv", "size": 2000, "mtime": 1797890000.0},
+             {"path": "/data/storage/vod/$C.mkv.dtsh", "size": 300, "mtime": 1797880010.0},
+             {"path": "/data/storage/vod/$C.mkv.blocks/meta.json", "size": 90, "mtime": 1797880000.0}]}}
+JSON
+expect "a previous version's copy, a stale index and a stored media without index fail" fails media-index "$work/index.json"
+expect "  ...naming the other version on edge" said "edge holds /data/storage/vod/$C.mkv of 1000 bytes, the artifact is 2000 bytes"
+expect "  ...naming the index older than its media on edge-b" said "edge-b keeps /data/storage/vod/$C.mkv.dtsh written 9990s before its media"
+expect "  ...naming the VOD stored without its index" said "vod $V: media stored 10000s ago without its .dtsh index"
+expect "  ...and nothing about the matching pair or sidecar files" bash -c "[ \"\$(wc -l <'$work/out')\" -le 4 ] && ! grep -q 'meta.json' '$work/out'"
+jq '.artifacts[1].indexStored = true
+    | .edges.edge = [{"path": "/data/storage/vod/'"$C"'.mkv", "size": 2000, "mtime": 1797890000.0},
+                     {"path": "/data/storage/vod/'"$C"'.mkv.dtsh", "size": 300, "mtime": 1797890005.0}]
+    | .edges["edge-b"][1].mtime = 1797890005.0' "$work/index.json" >"$work/index-ok.json"
+expect "stored indexes and edge copies of the current version with newer indexes pass" passes media-index "$work/index-ok.json"
+jq '.edges.edge += [{"path": "/data/storage/upload/'"$C"'.mp4", "size": 7000, "mtime": 1797870000.0}]' "$work/index-ok.json" >"$work/index-upload.json"
+expect "the uploaded source a VOD was processed from is not a version of its media" passes media-index "$work/index-upload.json"
+jq '.artifacts[1].changedAt = 1797899500' "$work/index.json" | jq '.edges = {}' >"$work/index-settling.json"
+expect "an index still within its settle window passes" passes media-index "$work/index-settling.json"
+
 # ---- reclaimed DVR segments ---------------------------------------------------------
 # Production 2026-12-05: a recording's one chapter finalized with the segments
 # uploaded by then (media 15:02:29-16:51:08); reclaim then deleted all 2,035
@@ -665,6 +700,8 @@ class SharedTenant:
         return []
     def edge_listing(self, *args):
         return ["/data/storage/left.mkv"]
+    def edge_files(self, *args):
+        return []
     def gql(self, query, variables):
         return {"data": {"streamsConnection": {"nodes": []}, "storageArtifactsConnection": {"nodes": []}}}
 
