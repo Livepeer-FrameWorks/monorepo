@@ -3,8 +3,6 @@ package control
 import (
 	"testing"
 
-	"frameworks/api_balancing/internal/state"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -37,7 +35,7 @@ func TestDVRSourceRequestAnswersOnlyTheWriter(t *testing.T) {
 		"ended or not found": {node: "storage", runtime: runtime, owner: "owner", missing: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			sm.SetNodeConnectionInfo(t.Context(), "source", "http://10.1.2.3:8080", "", "source-cluster", nil)
 			sm.SetNodeInfo("source", "http://10.1.2.3:8080", true, nil, nil, "", "", map[string]any{"DTSC": "dtsc://HOST:4200/$"})

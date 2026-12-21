@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 )
@@ -21,7 +19,7 @@ func TestWarmupNeverConnectsToThisHost(t *testing.T) {
 	var hits atomic.Int32
 	target := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
 	defer target.Close()
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	sm.SetNodeInfo("edge", target.URL, true, nil, nil, "", "", nil)
 	sm.TouchNode("edge", true)
@@ -84,7 +82,7 @@ func TestWarmupPrivateAddressesNeedTheSameOwner(t *testing.T) {
 				}
 				return nil, errors.New("unavailable")
 			}
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			sm.SetNodeConnectionInfo(t.Context(), "node", "", "", "edge", nil)
 			var got bool

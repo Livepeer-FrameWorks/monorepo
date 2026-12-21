@@ -17,7 +17,7 @@ import (
 func TestSendProcessingJobHoldsANodeToItsFreeSlots(t *testing.T) {
 	ensureRegistry(t)
 	setCommandRelay(t, nil)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	sm.SetNodeInfo("edge-eu-1", "https://edge.test", true, nil, nil, "", "", nil)
 	sm.UpdateNodeMetrics("edge-eu-1", state.NodeMetrics{CapProcessing: true, ProcessingClasses: map[string]state.ClassCapacity{
@@ -60,7 +60,7 @@ func TestSendProcessingJobHoldsANodeToItsFreeSlots(t *testing.T) {
 func TestFailedProcessingSendReturnsItsSlot(t *testing.T) {
 	ensureRegistry(t)
 	setCommandRelay(t, nil)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	sm.SetNodeInfo("worker", "https://edge.test", true, nil, nil, "", "", nil)
 	sm.UpdateNodeMetrics("worker", state.NodeMetrics{CapProcessing: true, ProcessingClasses: map[string]state.ClassCapacity{

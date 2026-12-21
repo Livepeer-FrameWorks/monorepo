@@ -5,12 +5,10 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"frameworks/api_balancing/internal/state"
 )
 
 func TestGetStreamSourceDoesNotPromoteReplicaThroughBufferFallback(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	previousDB := db
 	db = nil
@@ -38,7 +36,7 @@ func TestGetStreamSourceDoesNotPromoteReplicaThroughBufferFallback(t *testing.T)
 // stream. A DVR start picks its recording source from these reports; it must
 // only pick a node in a cluster the stream's tenant may run on.
 func TestGetStreamSourceForTenantIgnoresNodesOutsideTenantClusters(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	previousDB := db
 	db = nil
@@ -74,7 +72,7 @@ func TestGetStreamSourceForTenantIgnoresNodesOutsideTenantClusters(t *testing.T)
 // each node. A failed entitlement lookup and a cluster outside the tenant's set
 // must read differently there.
 func TestDescribeStreamSourceCandidatesNamesTheRefusingGate(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	previousDB := db
 	db = nil

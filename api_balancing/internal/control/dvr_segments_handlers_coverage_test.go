@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -994,8 +993,7 @@ func TestProcessRelayResolveRequest_VODSyncedPlayable(t *testing.T) {
 	mock, s3, _ := setupArtifactTestDeps(t)
 	cs := &captureStream{}
 	// Platform/shared edge: no tenant, on a cluster THIS Foghorn operates → entitled to serve tenant-1's artifact.
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	sm.SetNodeInfo("node-1", "n", true, nil, nil, "", "", nil)
 	sm.SetNodeConnectionInfo(context.Background(), "node-1", "n", "", "platform-eu", nil)
 	AddPlatformSharedCluster("platform-eu")

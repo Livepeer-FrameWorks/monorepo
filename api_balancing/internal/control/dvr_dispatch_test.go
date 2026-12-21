@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/DATA-DOG/go-sqlmock"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -135,7 +134,7 @@ func TestIsActiveDVRStatus(t *testing.T) {
 // dvr_manager.go: targetURI uses `<outputDir>/<dvr_hash>.m3u8` with
 // outputDir = storage/dvr/<stream_id>/<dvr_hash>/).
 func TestLocalRollingDVRManifestPath(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	defer sm.Shutdown()
 	const nodeID = "node-recording-1"
 	const storageRoot = "/srv/frameworks/storage"

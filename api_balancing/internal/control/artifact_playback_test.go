@@ -109,7 +109,7 @@ func TestResolveArtifactPlayback_WarmNodeHappyPath(t *testing.T) {
 	ctx := context.Background()
 	previousLocalCluster := GetLocalClusterID()
 	t.Cleanup(func() { SetLocalClusterID(previousLocalCluster) })
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
 	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
@@ -154,7 +154,7 @@ func TestArtifactPlaybackSignedGrantsSeparateOriginReachabilityFromRevocation(t 
 	t.Cleanup(func() { SetLocalClusterID(previousLocalCluster) })
 	SetLocalClusterID("warm-cell")
 	AddPlatformSharedCluster("warm-cell")
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
 	sm.SetNodeInfo("warm-node", "https://warm.example", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
@@ -200,7 +200,7 @@ func TestArtifactPlaybackSignedGrantsSeparateOriginReachabilityFromRevocation(t 
 func TestResolveArtifactPlaybackWithIdentity_DoesNotCallControlPlane(t *testing.T) {
 	previousLocalCluster := GetLocalClusterID()
 	t.Cleanup(func() { SetLocalClusterID(previousLocalCluster) })
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
 	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
@@ -256,7 +256,7 @@ func TestResolveArtifactPlaybackWithIdentity_DoesNotCallControlPlane(t *testing.
 // query; if the removed artifact_nodes fallback ran, sqlmock would flag its unexpected query.
 func TestResolveArtifactPlayback_CordonBlocksDBFallback(t *testing.T) {
 	ctx := context.Background()
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
 	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
@@ -322,7 +322,7 @@ func TestResolveArtifactPlayback_InProductionContentIsNotReady(t *testing.T) {
 			t.Cleanup(func() { SetLocalClusterID(previousLocalCluster) })
 			SetLocalClusterID("c1")
 			AddPlatformSharedCluster("c1")
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			if tc.warm {
 				lat, lon := 52.0, 5.0
@@ -357,7 +357,7 @@ func TestResolveArtifactPlayback_ProcessingUploadPlaysItsStoredSource(t *testing
 	t.Cleanup(func() { SetLocalClusterID(previousLocalCluster) })
 	SetLocalClusterID("c1")
 	AddPlatformSharedCluster("c1")
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
 	sm.SetNodeInfo("n1", "https://n1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})

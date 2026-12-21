@@ -71,8 +71,7 @@ func mistWarmup(phase string) SavedNodeUpdate {
 // watcher completed, leaving the node in maintenance forever. Only the newest
 // watcher may act.
 func TestUpdateWarmupSupersededAttemptNeverFences(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	mock, rec := installUpdateWarmupDoubles(t)
 	updateWarmupTimeout, updateWarmupTick = 0, time.Millisecond
@@ -120,8 +119,7 @@ func TestCompleteUpdateWarmupLiftsOnlyOrchestratorFence(t *testing.T) {
 		{"operator", false},
 	} {
 		t.Run(tc.setBy, func(t *testing.T) {
-			sm := state.ResetDefaultManagerForTests()
-			t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			mock, rec := installUpdateWarmupDoubles(t)
 
@@ -158,8 +156,7 @@ func TestCompleteUpdateWarmupLiftsOnlyOrchestratorFence(t *testing.T) {
 // node into maintenance, taking the whole cluster offline. The failure is
 // recorded, but the last routable node returns to normal mode.
 func TestUpdateWarmupFailureKeepsClusterLastRoutableNodeNormal(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	mock, rec := installUpdateWarmupDoubles(t)
 	updateWarmupTimeout, updateWarmupTick = 0, time.Millisecond
@@ -196,8 +193,7 @@ func TestUpdateWarmupFailureKeepsClusterLastRoutableNodeNormal(t *testing.T) {
 // Recording that result as idle declared the node updated even when the new
 // Helmsman never came back; it must wait for the reconnect instead.
 func TestHelmsmanSelfUpdateResultWaitsForReconnect(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	mock, rec := installUpdateWarmupDoubles(t)
 
@@ -227,8 +223,7 @@ func TestHelmsmanSelfUpdateResultWaitsForReconnect(t *testing.T) {
 // A warm-up watcher acts only on the warm-up it was started for. Another
 // attempt saved since then is neither failed nor fenced by it.
 func TestUpdateWarmupWatcherLeavesANewerAttemptAlone(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	mock, rec := installUpdateWarmupDoubles(t)
 	updateWarmupTimeout, updateWarmupTick = 0, time.Millisecond

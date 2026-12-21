@@ -18,6 +18,8 @@ import (
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/alicebob/miniredis/v2"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -231,7 +233,7 @@ func TestConnectRejectsWhenTakeoverMarkerSuperseded(t *testing.T) {
 
 	// The Connect handler's RecordNodeArtifactFence publishes through the state DefaultManager's Redis
 	// tier: wire it to the SAME miniredis so the marker CAS sees the seeded higher watermark.
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	if err := sm.EnableRedisSync(context.Background(), store, "inst-self", logging.NewLogger()); err != nil {
 		t.Fatalf("EnableRedisSync: %v", err)
 	}
@@ -295,8 +297,7 @@ func TestConnectRejectsWhenTakeoverMarkerSuperseded(t *testing.T) {
 // otherwise it could cordon/steal a live node by naming it. Ownership is acquired only post-resolution.
 func TestConnectRejectedRegistrationDoesNotStealAssertedNodeOwnership(t *testing.T) {
 	ensureRegistry(t)
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	// Fingerprint does NOT resolve (no match) and no enrollment token is provided → rejected before ownership.
 	prevFP := resolveNodeFingerprintFn
 	resolveNodeFingerprintFn = func(_ context.Context, _ *quartermasterpb.ResolveNodeFingerprintRequest) (*quartermasterpb.ResolveNodeFingerprintResponse, error) {
@@ -354,6 +355,7 @@ func TestConnectRejectedRegistrationDoesNotStealAssertedNodeOwnership(t *testing
 // does not own must be published ONLY under A — it must NOT retire/replace node B's live registry connection or
 // mutate B's state. Only the canonical id is fenced; the raw asserted id is unverified.
 func TestConnectAssertingForeignRawIDDoesNotHijackVictim(t *testing.T) {
+	isolateSeedVersions(t)
 	ensureRegistry(t)
 	// The attacker's fingerprint resolves to its OWN canonical id, while it asserts the victim's raw id.
 	stubFingerprintResolves(t, "attacker-A", "tenant-a")
@@ -365,7 +367,7 @@ func TestConnectAssertingForeignRawIDDoesNotHijackVictim(t *testing.T) {
 
 	store, _ := newTestStore(t)
 	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{}))
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	if err := sm.EnableRedisSync(context.Background(), store, "inst-self", logging.NewLogger()); err != nil {
 		t.Fatalf("EnableRedisSync: %v", err)
 	}
@@ -426,12 +428,13 @@ func TestConnectAssertingForeignRawIDDoesNotHijackVictim(t *testing.T) {
 // bound to the AUTHENTICATED canonical session id, not the node-asserted payload node_id — otherwise a
 // connection could evict a peer's placement by naming it.
 func TestArtifactDeletedCallbackUsesAuthenticatedNodeID(t *testing.T) {
+	isolateSeedVersions(t)
 	ensureRegistry(t)
 	stubFingerprintResolves(t, "node-real", "tenant-a")
 
 	store, _ := newTestStore(t)
 	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{}))
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	if err := sm.EnableRedisSync(context.Background(), store, "inst-self", logging.NewLogger()); err != nil {
 		t.Fatalf("EnableRedisSync: %v", err)
 	}
@@ -515,6 +518,7 @@ func TestArtifactDeletedCallbackUsesAuthenticatedNodeID(t *testing.T) {
 }
 
 func TestActivatePushTargetsResultThroughConnectFencesRetiredConnection(t *testing.T) {
+	isolateSeedVersions(t)
 	for _, test := range []struct {
 		name  string
 		stale bool
@@ -529,10 +533,21 @@ func TestActivatePushTargetsResultThroughConnectFencesRetiredConnection(t *testi
 				nodeID = "node-activation-result-stale"
 			}
 			stubFingerprintResolves(t, nodeID, "tenant-a")
+			// Connect hands the result to a goroutine it does not wait for. Its
+			// outcome metric is the last thing that goroutine does, so the test
+			// waits for that metric before it returns.
+			reconciled := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "test_restream_reconcile_total", Help: "test"}, []string{"operation", "outcome"})
+			previousMetrics := controlMetrics
+			controlMetrics = &ControlMetrics{RestreamReconcile: reconciled}
+			t.Cleanup(func() { controlMetrics = previousMetrics })
+			outcome := "converged"
+			if test.stale {
+				outcome = "stale_result"
+			}
 
 			store, _ := newTestStore(t)
 			setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{}))
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			if err := sm.EnableRedisSync(context.Background(), store, "inst-self", logging.NewLogger()); err != nil {
 				t.Fatalf("EnableRedisSync: %v", err)
 			}
@@ -624,18 +639,26 @@ func TestActivatePushTargetsResultThroughConnectFencesRetiredConnection(t *testi
 			if err := mock.ExpectationsWereMet(); err != nil {
 				t.Fatal(err)
 			}
+			outcomeDeadline := time.Now().Add(2 * time.Second)
+			for testutil.ToFloat64(reconciled.WithLabelValues("activate", outcome)) != 1 {
+				if time.Now().After(outcomeDeadline) {
+					t.Fatalf("activation result did not end with outcome %q", outcome)
+				}
+				time.Sleep(time.Millisecond)
+			}
 		})
 	}
 }
 
 func TestConnectTerminatesWhenConfigSeedApplyResultCannotBePersisted(t *testing.T) {
+	isolateSeedVersions(t)
 	ensureRegistry(t)
 	const nodeID = "node-configseed-persist-fail"
 	stubFingerprintResolves(t, nodeID, "tenant-a")
 
 	store, _ := newTestStore(t)
 	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{}))
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	if err := sm.EnableRedisSync(context.Background(), store, "inst-self", logging.NewLogger()); err != nil {
 		t.Fatalf("EnableRedisSync: %v", err)
 	}
@@ -773,7 +796,7 @@ func TestRegistrationCrossingShutdownIsHandedOff(t *testing.T) {
 
 	store, _ := newTestStore(t)
 	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{}))
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	if err := sm.EnableRedisSync(context.Background(), store, "inst-self", logging.NewLogger()); err != nil {
 		t.Fatalf("EnableRedisSync: %v", err)
 	}
@@ -836,6 +859,9 @@ type liveControlStream struct {
 	mu         sync.Mutex
 	registered bool
 	sent       []*ipcpb.ControlMessage
+	// handled, when set, closes once Connect asks for the message after the
+	// Register: Connect has then finished handling the registration.
+	handled chan struct{}
 }
 
 func (s *liveControlStream) Recv() (*ipcpb.ControlMessage, error) {
@@ -851,6 +877,12 @@ func (s *liveControlStream) Recv() (*ipcpb.ControlMessage, error) {
 		}
 		return &ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_Register{Register: s.register}}, nil
 	}
+	s.mu.Lock()
+	if s.handled != nil {
+		close(s.handled)
+		s.handled = nil
+	}
+	s.mu.Unlock()
 	<-s.ctx.Done()
 	return nil, io.EOF
 }
@@ -879,11 +911,13 @@ func (s *liveControlStream) credentials() (sessions, seeds int) {
 }
 
 // startLiveControlStream runs Connect until the test ends and waits for the node to be registered
-// at the given fence.
+// at the given fence. Connect publishes the connection before it records the Register's
+// capabilities in node state, so the wait also lasts until Connect asks for the next message.
 func startLiveControlStream(t *testing.T, register *ipcpb.Register, canonical string, fence int64) (*liveControlStream, <-chan error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	stream := &liveControlStream{ctx: ctx, register: register}
+	handled := make(chan struct{})
+	stream := &liveControlStream{ctx: ctx, register: register, handled: handled}
 	done, exited := make(chan error, 1), make(chan struct{})
 	go func() {
 		defer close(exited)
@@ -897,19 +931,17 @@ func startLiveControlStream(t *testing.T, register *ipcpb.Register, canonical st
 			t.Error("Connect did not exit with its stream")
 		}
 	})
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if session, ok := currentNodeSession(canonical); ok && session.Fence == fence {
-			return stream, done
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("Connect ended before registration: %v", err)
-		case <-time.After(5 * time.Millisecond):
-		}
+	select {
+	case <-handled:
+	case err := <-done:
+		t.Fatalf("Connect ended before registration: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("Connect did not finish handling the registration")
 	}
-	t.Fatal("node was not registered")
-	return nil, nil
+	if session, ok := currentNodeSession(canonical); !ok || session.Fence != fence {
+		t.Fatalf("registered session = %+v (found=%v), want fence %d", session, ok, fence)
+	}
+	return stream, done
 }
 
 // prepareLiveControlStreams wires shared ownership and a database that only issues fences, so each
@@ -917,8 +949,7 @@ func startLiveControlStream(t *testing.T, register *ipcpb.Register, canonical st
 func prepareLiveControlStreams(t *testing.T, nodeID string, fences ...int64) (*state.RedisStateStore, *miniredis.Miniredis, sqlmock.Sqlmock) {
 	t.Helper()
 	ensureRegistry(t)
-	state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	freshStateManager(t)
 	store, redis := newTestStore(t)
 	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{}))
 	mockDB, mock, err := sqlmock.New()

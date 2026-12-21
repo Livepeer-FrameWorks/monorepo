@@ -150,7 +150,7 @@ func TestResolveChapterArtifactContent(t *testing.T) {
 func TestResolveArtifactPlayback_ChapterPath(t *testing.T) {
 	ctx := context.Background()
 	authorizeDeepPlaybackCluster(t)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
 	sm.SetNodeInfo("cn1", "https://cn1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
@@ -214,7 +214,7 @@ func TestResolveArtifactPlayback_ChapterPath(t *testing.T) {
 func TestResolveArtifactPlayback_ClipArm(t *testing.T) {
 	ctx := context.Background()
 	authorizeDeepPlaybackCluster(t)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
 	sm.SetNodeInfo("clipn", "https://clipn.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
@@ -271,7 +271,7 @@ func TestResolveArtifactPlayback_ClipArm(t *testing.T) {
 func TestResolveArtifactPlayback_DvrArmIsLive(t *testing.T) {
 	ctx := context.Background()
 	authorizeDeepPlaybackCluster(t)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	lat, lon := 52.0, 5.0
 	sm.SetNodeInfo("dvrn", "https://dvrn.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})

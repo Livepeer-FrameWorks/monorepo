@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"frameworks/api_balancing/internal/state"
 )
 
 func TestActivationProbe(t *testing.T) {
@@ -50,7 +48,7 @@ func TestActivationProbe(t *testing.T) {
 				}
 				return pool, nil
 			}
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			sm.SetNodeConnectionInfo(t.Context(), "edge", "", "", "cluster", nil)
 			sm.SetProbeVerified("edge", false)

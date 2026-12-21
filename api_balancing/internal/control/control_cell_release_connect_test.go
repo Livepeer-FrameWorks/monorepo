@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -15,13 +14,14 @@ import (
 )
 
 func TestConnectReleasesAndRefusesEdgesOfClusterMovedToAnotherCell(t *testing.T) {
+	isolateSeedVersions(t)
 	ensureRegistry(t)
 	const nodeID = "node-control-cell-release"
 	stubFingerprintResolves(t, nodeID, "tenant-a")
 
 	store, _ := newTestStore(t)
 	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{}))
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	if err := sm.EnableRedisSync(context.Background(), store, "inst-self", logging.NewLogger()); err != nil {
 		t.Fatalf("EnableRedisSync: %v", err)
 	}

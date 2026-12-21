@@ -6,7 +6,6 @@ import (
 	"sync"
 	"testing"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -34,13 +33,12 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 			mock.ExpectQuery("name: GetReportedMediaIndex").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(
 				sqlmock.NewRows([]string{"tenant_id", "artifact_type", "format", "origin_cluster_id", "dtsh_synced", "dtsh_version", "node_has_media"}).
 					AddRow("tenant-1", "vod", "mkv", "eu", true, version, tc.media))
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			freshClusterAccessCache(t)
 			previousShared, previousRouting := platformSharedConfig.Load(), tenantStorageRoutingFn
 			t.Cleanup(func() {
 				platformSharedConfig.Store(previousShared)
 				tenantStorageRoutingFn = previousRouting
-				state.ResetDefaultManagerForTests()
 			})
 			platformSharedConfig.Store(&sync.Map{})
 			AddPlatformSharedCluster("shared")

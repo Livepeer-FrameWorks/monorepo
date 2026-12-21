@@ -20,8 +20,7 @@ import (
 )
 
 func TestLivePlaybackCatalogUsesObservedTrackCompatibility(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	catalog := mist.PlaybackFormatCatalog{
 		{Format: mist.FormatWHEP, URL: "http://HOST/whep/$", NoBFrames: true, Codecs: mist.CodecSets{{{"H264"}, {"opus"}}}},
 		{Format: mist.FormatWAV, URL: "http://HOST/$.wav", Codecs: mist.CodecSets{{{"PCM"}}}},

@@ -5,12 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
 )
 
 func TestBeginNodeRuntimeRejectsDelayedRelayPreparation(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	const internal, node, tenant = "handoff", "edge", "tenant"
 	publisher, err := streamident.BoundRuntimeName(internal, streamident.RuntimePublisher, "84ed1d31-13d2-468d-b7b5-ef132d4e3ee9")

@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"testing"
 
-	"frameworks/api_balancing/internal/state"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornfederationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
@@ -32,7 +30,7 @@ func TestPeerRelayDecision(t *testing.T) {
 	} {
 		setup := func(t *testing.T) sqlmock.Sqlmock {
 			mock, _, _ := setupArtifactTestDeps(t)
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			sm.SetNodeConnectionInfo(t.Context(), "requester", "", "", "dest-cluster", nil)
 			sm.SetNodeConnectionInfo(t.Context(), "origin", "", "", "source-cluster", nil)

@@ -64,8 +64,7 @@ func TestServedClustersRefreshFromPeerNodeIdentity(t *testing.T) {
 
 	redis := miniredis.RunT(t)
 	holder := state.NewStreamStateManager()
-	sibling := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sibling := freshStateManager(t)
 	for id, manager := range map[string]*state.StreamStateManager{"holder-a": holder, "sibling-a": sibling} {
 		redisClient := goredis.NewClient(&goredis.Options{Addr: redis.Addr()})
 		t.Cleanup(func() { _ = redisClient.Close() })

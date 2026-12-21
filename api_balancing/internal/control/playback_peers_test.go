@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
-
-	"frameworks/api_balancing/internal/state"
 )
 
 // A replica that holds no node connection now may still keep counts from when
@@ -15,7 +13,7 @@ import (
 func TestPlaybackPeersIncludeReplicasWithoutNodeConnections(t *testing.T) {
 	store, mr := newTestStore(t)
 	setCommandRelay(t, buildRelay(t, store, "foghorn-1", "foghorn-1:18019", nil))
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 
 	publish := func(replica, addr string, at time.Time) {
@@ -47,7 +45,7 @@ func TestPlaybackPeersIncludeReplicasWithoutNodeConnections(t *testing.T) {
 func TestPlaybackPeersKeepConnectionOwnersWithoutReport(t *testing.T) {
 	store, _ := newTestStore(t)
 	setCommandRelay(t, buildRelay(t, store, "foghorn-1", "foghorn-1:18019", nil))
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	sm.SetNodeInfo("edge", "https://edge.example", true, nil, nil, "", "", nil)
 	sm.TouchNode("edge", true)

@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -72,7 +70,7 @@ func TestDVRSourceRequestAfterAFailedRead(t *testing.T) {
 				dvrSourceTimeout = test.limit
 				t.Cleanup(func() { dvrSourceTimeout = previousLimit })
 			}
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			sm.SetNodeConnectionInfo(t.Context(), "source", "http://"+host+":8080", "", "source-cluster", nil)
 			sm.SetNodeInfo("source", "http://"+host+":8080", true, nil, nil, "", "", map[string]any{"DTSC": "dtsc://HOST:4200/$"})

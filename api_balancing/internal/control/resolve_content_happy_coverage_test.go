@@ -27,7 +27,7 @@ func TestResolveContent_ArtifactPlacementRouting(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("warm local node pins FixedNode (local routing)", func(t *testing.T) {
-		sm := state.ResetDefaultManagerForTests()
+		sm := freshStateManager(t)
 		t.Cleanup(sm.Shutdown)
 		lat, lon := 52.0, 5.0
 		sm.SetNodeInfo("warm1", "https://warm1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
@@ -67,7 +67,7 @@ func TestResolveContent_ArtifactPlacementRouting(t *testing.T) {
 	})
 
 	t.Run("no warm node leaves FixedNode empty (serve picks any edge)", func(t *testing.T) {
-		sm := state.ResetDefaultManagerForTests()
+		sm := freshStateManager(t)
 		t.Cleanup(sm.Shutdown)
 		// No node holds "coldhash".
 
@@ -105,7 +105,7 @@ func TestResolveContent_DVRRegistryHashArm(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("hash resolves to dvr playback id with inherited auth", func(t *testing.T) {
-		sm := state.ResetDefaultManagerForTests()
+		sm := freshStateManager(t)
 		t.Cleanup(sm.Shutdown)
 
 		startFakeCommodoreServer(t, &fakeCommodoreInternal{
@@ -155,7 +155,7 @@ func TestResolveContent_DVRRegistryHashArm(t *testing.T) {
 	})
 
 	t.Run("hash with no public playback id falls back to the input hash", func(t *testing.T) {
-		sm := state.ResetDefaultManagerForTests()
+		sm := freshStateManager(t)
 		t.Cleanup(sm.Shutdown)
 
 		startFakeCommodoreServer(t, &fakeCommodoreInternal{
@@ -192,7 +192,7 @@ func TestResolveContent_DVRRegistryHashArm(t *testing.T) {
 // mode and cluster context.
 func TestResolveContent_LiveIngestModeRouting(t *testing.T) {
 	ctx := context.Background()
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 
 	peers := []*clusterpeerpb.TenantClusterPeer{{ClusterId: "peer-a"}, {ClusterId: "peer-b"}}

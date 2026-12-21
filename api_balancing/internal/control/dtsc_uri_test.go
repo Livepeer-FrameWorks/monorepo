@@ -3,7 +3,6 @@ package control
 import (
 	"testing"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
@@ -16,7 +15,7 @@ import (
 //  2. Return "" when the node has no DTSC output advertised — callers
 //     fall back / abort rather than handing Mist a half-built URL.
 func TestBuildDTSCURI(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	defer sm.Shutdown()
 
 	const nodeID = "node-dtsc-1"

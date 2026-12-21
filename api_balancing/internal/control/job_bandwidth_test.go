@@ -2,14 +2,13 @@ package control
 
 import (
 	"errors"
-	"frameworks/api_balancing/internal/state"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"testing"
 )
 
 func TestDVRDispatchReservesBothLinkDirections(t *testing.T) {
 	ensureRegistry(t)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	defer sm.Shutdown()
 	for _, node := range []string{"source", "storage", "worker"} {
 		sm.SetNodeInfo(node, "https://edge.test", true, nil, nil, "", "", nil)
@@ -32,7 +31,7 @@ func TestDVRDispatchReservesBothLinkDirections(t *testing.T) {
 
 func TestProcessingDispatchReservesSourceAndWorker(t *testing.T) {
 	ensureRegistry(t)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	defer sm.Shutdown()
 	for _, node := range []string{"source", "storage", "worker"} {
 		sm.SetNodeInfo(node, "https://edge.test", true, nil, nil, "", "", nil)
@@ -53,7 +52,7 @@ func TestProcessingDispatchReservesSourceAndWorker(t *testing.T) {
 
 func TestReviewSameNodeRecordingDoesNotReserveNICBandwidth(t *testing.T) {
 	ensureRegistry(t)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	defer sm.Shutdown()
 	for _, node := range []string{"source", "storage", "worker"} {
 		sm.SetNodeInfo(node, "https://edge.test", true, nil, nil, "", "", nil)
@@ -78,7 +77,7 @@ func TestReviewSameNodeRecordingDoesNotReserveNICBandwidth(t *testing.T) {
 
 func TestReviewRound2FailedRecordingSendReleasesBandwidth(t *testing.T) {
 	ensureRegistry(t)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	for _, node := range []string{"source", "storage"} {
 		sm.SetNodeInfo(node, "https://edge.test", true, nil, nil, "", "", nil)
@@ -107,7 +106,7 @@ func TestProcessingSendFailureReleasesPendingBandwidth(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ensureRegistry(t)
 			setCommandRelay(t, nil)
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			for _, node := range []string{"source", "worker"} {
 				sm.SetNodeInfo(node, "https://edge.test", true, nil, nil, "", "", nil)
@@ -134,7 +133,7 @@ func TestProcessingSendFailureReleasesPendingBandwidth(t *testing.T) {
 func TestFailedProcessingRetryPreservesActiveBandwidth(t *testing.T) {
 	ensureRegistry(t)
 	setCommandRelay(t, nil)
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	for _, node := range []string{"source", "worker"} {
 		sm.SetNodeInfo(node, "https://edge.test", true, nil, nil, "", "", nil)

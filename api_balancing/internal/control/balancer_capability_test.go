@@ -15,8 +15,7 @@ func TestBalancerCapabilityBindsNodeClusterAndExpiry(t *testing.T) {
 	settings := &appconfig.Foghorn{BalancerCapabilitySecret: "capability-test-secret"}
 	settings.PublicBaseURL = "https://foghorn.example"
 	useFoghornConfig(t, settings)
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	sm.SetNodeConnectionInfo(context.Background(), "edge-1", "edge.example", "tenant-1", "cluster-1", nil)
 
 	raw := FoghornBalancerBaseForNode("cluster-1", "edge-1")

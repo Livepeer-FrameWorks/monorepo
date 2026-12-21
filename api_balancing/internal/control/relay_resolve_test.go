@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -18,8 +17,7 @@ import (
 // tenants Quartermaster entitles it to (its owner + granted peers). node.TenantID is no longer the authority;
 // an empty/unentitled/unresolved cluster fails closed.
 func TestNodeMayServeTenant_AuthorityModel(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	ctx := context.Background()
 
 	freshClusterAccessCache(t)
@@ -135,8 +133,7 @@ func TestPlatformSharedClusters_RefreshFilterRevokeExpire(t *testing.T) {
 func TestFillUploadResolveIncludesExpectedSize(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	// Platform/shared edge: no tenant, on a cluster THIS Foghorn operates → entitled to serve the VOD's tenant.
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	sm.SetNodeInfo("node-1", "n", true, nil, nil, "", "", nil)
 	sm.SetNodeConnectionInfo(context.Background(), "node-1", "n", "", "platform-eu", nil)
 	AddPlatformSharedCluster("platform-eu")
@@ -175,8 +172,7 @@ func TestFillUploadResolveIncludesExpectedSize(t *testing.T) {
 // source URL, not an S3 presign, and only a node entitled to the tenant gets it.
 func TestFillUploadResolveAnswersImportWithTenantSource(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	sm.SetNodeInfo("node-1", "n", true, nil, nil, "", "", nil)
 	sm.SetNodeConnectionInfo(context.Background(), "node-1", "n", "", "platform-eu", nil)
 	AddPlatformSharedCluster("platform-eu")

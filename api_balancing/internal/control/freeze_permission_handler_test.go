@@ -12,7 +12,6 @@ import (
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 
 	"frameworks/api_balancing/internal/identity"
-	"frameworks/api_balancing/internal/state"
 	"frameworks/api_balancing/internal/storage"
 )
 
@@ -56,8 +55,7 @@ func setupFreezePermTest(t *testing.T, artifactTenant, origin, nodeCluster, loca
 	SetLocalClusterID(localCluster)
 	t.Cleanup(func() { SetLocalClusterID(prevLocal) })
 
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	sm.SetNodeInfo("node-1", "node-1.local", true, nil, nil, "", "", nil)
 	sm.SetNodeConnectionInfo(context.Background(), "node-1", "node-1.local", "", nodeCluster, nil)
 
@@ -266,8 +264,7 @@ func TestPrepareLocalFreezeAssignment(t *testing.T) {
 			canMintOriginLocallyFn = prevMint
 			SetLocalClusterID(prevLocal)
 		})
-		sm := state.ResetDefaultManagerForTests()
-		t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+		sm := freshStateManager(t)
 		sm.SetNodeInfo("node-1", "n", true, nil, nil, "", "", nil)
 		sm.SetNodeConnectionInfo(context.Background(), "node-1", "n", "", nodeCluster, nil)
 		return mock
@@ -383,8 +380,7 @@ func TestPrepareLocalFreezeAssignment_ResolverUsesOrigin(t *testing.T) {
 		SetStorageResolverFactory(prevFactory)
 		SetLocalClusterID(prevLocal)
 	})
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	sm.SetNodeInfo("node-eu", "n", true, nil, nil, "", "", nil)
 	sm.SetNodeConnectionInfo(context.Background(), "node-eu", "n", "", "platform-eu", nil)
 	sm.SetNodeInfo("node-us", "n", true, nil, nil, "", "", nil)

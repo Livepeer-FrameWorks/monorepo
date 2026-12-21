@@ -53,6 +53,7 @@ func TestProcessingProtocolUsesFencedRemoteOwner(t *testing.T) {
 
 func TestProcessingRelayProtocolRefusalKeepsConnectionOwner(t *testing.T) {
 	ensureRegistry(t)
+	freshStateManager(t)
 	store, _ := newTestStore(t)
 	ctx := t.Context()
 	ok, err := store.AcquireConnOwnerFenced(ctx, "edge", "peer", "peer:9090", 1, state.ConnProtocol{ProtocolVersion: 12})

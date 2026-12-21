@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
-
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -68,6 +66,7 @@ func awaitAcks(t *testing.T, acks <-chan *ipcpb.DurableDeliveryAck, n int) map[s
 // durable delivery with its handler's outcome: a delivery whose effect did
 // not commit is refused so Helmsman sends it again.
 func TestConnectAcknowledgesDurableDeliveriesWithHandlerOutcome(t *testing.T) {
+	isolateSeedVersions(t)
 	ensureRegistry(t)
 	durableDeliveries = newDurableDeliveryTracker()
 	t.Cleanup(func() { durableDeliveries = newDurableDeliveryTracker() })
@@ -75,7 +74,7 @@ func TestConnectAcknowledgesDurableDeliveriesWithHandlerOutcome(t *testing.T) {
 
 	store, _ := newTestStore(t)
 	setCommandRelay(t, buildRelay(t, store, "inst-self", "10.0.0.1:9090", &mockRelayPool{}))
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	if err := sm.EnableRedisSync(context.Background(), store, "inst-self", logging.NewLogger()); err != nil {
 		t.Fatalf("EnableRedisSync: %v", err)
 	}

@@ -256,7 +256,7 @@ func admittedCtx(tenantID string) *commodorepb.ResolveStreamContextResponse {
 }
 
 func TestIngestAddressForNodePreservesAdvertisedAuthority(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNode(t, sm, "edge-1", "http://edge-1.example.com:18090/view", 0, 0, ingestOutputs("wrong.example.com:443"))
 
 	got, ok := ingestAddressForNode("edge-1", ingestOutputs("wrong.example.com:443"))
@@ -558,7 +558,7 @@ func TestResolveIngestEndpoints_NilLoadBalancerErrors(t *testing.T) {
 // no authority envelope, so it must be refused before candidates from the
 // shared pool are considered.
 func TestResolveIngestEndpoints_MissingTenantFailsClosed(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNode(t, sm, "ingest-shared", "http://n:18090", 52.0, 4.0, ingestOutputs("n.example.com:18090"))
 
 	if _, err := resolveIngestForTest(context.Background(), 52.0, 4.0, "", admittedCtx(""), "sk"); err == nil {
@@ -570,7 +570,7 @@ func TestResolveIngestEndpoints_MissingTenantFailsClosed(t *testing.T) {
 // so the resolver must look past unusable top-ranked nodes instead of
 // reporting that no ingest capacity exists.
 func TestResolveIngestEndpoints_LooksPastUnusableTopNodes(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	// Six higher-scoring nodes with no resolvable host would exhaust a
 	// five-node fetch before the usable one is ever considered.
 	for _, id := range []string{"bad-1", "bad-2", "bad-3", "bad-4", "bad-5", "bad-6"} {
@@ -590,7 +590,7 @@ func TestResolveIngestEndpoints_LooksPastUnusableTopNodes(t *testing.T) {
 // Happy path: an ingest-capable node with resolvable outputs becomes the
 // primary, and metadata is carried through from the stream context.
 func TestResolveIngestEndpoints_PicksIngestCapableNode(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNode(t, sm, "ingest-node-1", "http://ingest-node-1:18090", 52.0, 4.0, ingestOutputs("ingest-1.example.com:18090"))
 
 	resp, err := resolveIngestForTest(context.Background(), 52.0, 4.0, "", admittedCtx("t1"), "sk-abc")
@@ -610,7 +610,7 @@ func TestResolveIngestEndpoints_PicksIngestCapableNode(t *testing.T) {
 }
 
 func TestResolveIngestEndpoints_RequiresProtocolReport(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNode(t, sm, "ingest-node-1", "http://ingest.example.com:18090/view", 52.0, 4.0, nil)
 
 	if resp, err := resolveIngestForTest(context.Background(), 52.0, 4.0, "", admittedCtx("t1"), "sk"); err == nil || resp != nil {
@@ -619,7 +619,7 @@ func TestResolveIngestEndpoints_RequiresProtocolReport(t *testing.T) {
 }
 
 func TestResolveIngestEndpointsFiltersProtocolBeforeCandidateLimit(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	for i := range 6 {
 		seedIngestNode(t, sm, fmt.Sprintf("rtmp-%d", i), "https://near.example", 52, 4, map[string]any{"RTMP": "rtmp://HOST:2935/play/$"})
 	}
@@ -650,7 +650,7 @@ func TestIngestOutputFreshnessCannotBeRenewedByHeartbeat(t *testing.T) {
 // Edge-only nodes must never be handed to a publisher: the capability filter is
 // what keeps ingest off nodes that only serve viewers.
 func TestResolveIngestEndpoints_SkipsNonIngestNodes(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedLiveEdgeNode(t, sm, "edge-only-1", "http://edge-only-1:18090", 52.0, 4.0, ingestOutputs("edge-only-1.example.com:18090"))
 
 	if _, err := resolveIngestForTest(context.Background(), 52.0, 4.0, "", admittedCtx("t1"), "sk"); err == nil {
@@ -661,7 +661,7 @@ func TestResolveIngestEndpoints_SkipsNonIngestNodes(t *testing.T) {
 // A node with no resolvable public host cannot produce a usable URL, so it is
 // skipped rather than emitted with a malformed authority.
 func TestResolveIngestEndpoints_SkipsNodesWithoutResolvableHost(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNode(t, sm, "ingest-node-nohost", "", 52.0, 4.0, map[string]any{})
 
 	if _, err := resolveIngestForTest(context.Background(), 52.0, 4.0, "", admittedCtx("t1"), "sk"); err == nil {
@@ -671,7 +671,7 @@ func TestResolveIngestEndpoints_SkipsNodesWithoutResolvableHost(t *testing.T) {
 
 // A node in the resolving cluster is still returned, carrying that cluster.
 func TestResolveIngestEndpoints_ReturnsLocalClusterNode(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNode(t, sm, "local-node", "http://n:18090", 52.0, 4.0, ingestOutputs("n.example.com:18090"))
 	sm.SetNodeConnectionInfo(context.Background(), "local-node", "n.example.com:18090", "", "cluster-a", nil)
 
@@ -688,7 +688,7 @@ func TestResolveIngestEndpoints_ReturnsLocalClusterNode(t *testing.T) {
 }
 
 func TestResolveIngestEndpoints_RejectsUnentitledPooledCluster(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 
 	seedIngestNode(t, sm, "foreign-node", "https://foreign.example.com", 52.0, 4.0, ingestOutputs("foreign.example.com"))
 	sm.SetNodeConnectionInfo(context.Background(), "foreign-node", "foreign.example.com", "", "foreign-cluster", nil)
@@ -702,7 +702,7 @@ func TestResolveIngestEndpoints_RejectsUnentitledPooledCluster(t *testing.T) {
 // is already anomalous — but it must still not be offered, or the publisher is
 // sent somewhere PUSH_REWRITE refuses. Unknown health fails closed too.
 func TestResolveIngestEndpoints_RejectsUnhealthyPeerInEnvelope(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 
 	seedIngestNode(t, sm, "peer-node", "https://peer.example.com", 52.0, 4.0, ingestOutputs("peer.example.com"))
 	sm.SetNodeConnectionInfo(context.Background(), "peer-node", "peer.example.com", "", "peer-cluster", nil)
@@ -719,7 +719,7 @@ func TestResolveIngestEndpoints_RejectsUnhealthyPeerInEnvelope(t *testing.T) {
 }
 
 func TestResolveIngestEndpoints_RejectsControlPlaneClusterInEnvelope(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNodeInCluster(t, sm, "central-node", "https://central.example.com", 52.0, 4.0, ingestOutputs("central.example.com"), "central-cluster")
 	streamCtx := admittedCtx("tenant-a")
 	streamCtx.ClusterPeers = []*clusterpeerpb.TenantClusterPeer{{
@@ -735,7 +735,7 @@ func TestResolveIngestEndpoints_RejectsControlPlaneClusterInEnvelope(t *testing.
 // entitlement against, so it is refused rather than assumed to be in the
 // resolving Foghorn's own cluster.
 func TestResolveIngestEndpoints_RefusesClusterlessNode(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNodeInCluster(t, sm, "clusterless-node", "http://n:18090", 52.0, 4.0, ingestOutputs("n.example.com:18090"), "")
 
 	if _, err := resolveIngestForTest(context.Background(), 52.0, 4.0, "", admittedCtx("t1"), "sk"); err == nil {
@@ -751,7 +751,7 @@ func TestResolveIngestEndpoints_RefusesClusterlessNode(t *testing.T) {
 // breadth of the candidate pool shows as each entitled cluster being selectable
 // on its own evidence while neither is this Foghorn's own cluster.
 func TestResolveIngestEndpoints_RanksAcrossEveryEntitledCluster(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNode(t, sm, "edge-demo", "http://a:18090", 52.0, 4.0, ingestOutputs("a.example.com:18090"))
 	sm.SetNodeConnectionInfo(context.Background(), "edge-demo", "a.example.com:18090", "", "demo-media", nil)
 	seedIngestNode(t, sm, "edge-eu", "http://b:18090", 52.0, 4.0, ingestOutputs("b.example.com:18090"))
@@ -778,7 +778,7 @@ func TestResolveIngestEndpoints_RanksAcrossEveryEntitledCluster(t *testing.T) {
 // well-scored its nodes are. Entitlement is Quartermaster's cluster↔tenant
 // grant, evaluated over the node's authenticated cluster.
 func TestResolveIngestEndpoints_ExcludesUnentitledClusters(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNode(t, sm, "edge-other", "http://o:18090", 52.0, 4.0, ingestOutputs("o.example.com:18090"))
 	sm.SetNodeConnectionInfo(context.Background(), "edge-other", "o.example.com:18090", "", "someone-elses-media", nil)
 
@@ -794,7 +794,7 @@ func TestResolveIngestEndpoints_ExcludesUnentitledClusters(t *testing.T) {
 // already ingesting: anywhere else, PUSH_REWRITE refuses it as a duplicate.
 // The live claim therefore collapses the entitled set to one cluster.
 func TestResolveIngestEndpoints_LiveClaimPinsToClaimingCluster(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNode(t, sm, "edge-demo", "http://a:18090", 52.0, 4.0, ingestOutputs("a.example.com:18090"))
 	sm.SetNodeConnectionInfo(context.Background(), "edge-demo", "a.example.com:18090", "", "demo-media", nil)
 	seedIngestNode(t, sm, "edge-eu", "http://b:18090", 52.0, 4.0, ingestOutputs("b.example.com:18090"))
@@ -834,7 +834,7 @@ func TestIngestClusterAllowed_PinnedClusterSurvivesHealthEnvelopeFiltering(t *te
 // route and is always populated, so treating it as placement would silently
 // bind every unclaimed publish to one cluster.
 func TestResolveIngestEndpoints_OriginAloneDoesNotPin(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	stubClusterEntitlements(t, map[string][]string{"t1": {"demo-media", "eu-media"}})
 
 	seedIngestNode(t, sm, "edge-eu", "http://b:18090", 52.0, 4.0, ingestOutputs("b.example.com:18090"))
@@ -859,7 +859,7 @@ func TestResolveIngestEndpoints_OriginAloneDoesNotPin(t *testing.T) {
 // selection ranks whatever is left — the asymmetry that gating one resolved
 // cluster would have gotten wrong.
 func TestResolveIngestEndpoints_UsesHealthyClusterWhenDefaultIsDegraded(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNodeInCluster(t, sm, "edge-degraded", "http://a:18090", 52.0, 4.0, ingestOutputs("a.example.com:18090"), "degraded-media")
 	seedIngestNodeInCluster(t, sm, "edge-healthy", "http://b:18090", 52.0, 4.0, ingestOutputs("b.example.com:18090"), "healthy-media")
 
@@ -883,7 +883,7 @@ func TestResolveIngestEndpoints_UsesHealthyClusterWhenDefaultIsDegraded(t *testi
 // envelope and must not be offered. Re-deriving entitlement from raw grants
 // would have offered it, and PUSH_REWRITE would then have refused the publish.
 func TestResolveIngestEndpoints_ExcludesClusterMissingFromEnvelope(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	seedIngestNodeInCluster(t, sm, "edge-granted", "http://a:18090", 52.0, 4.0, ingestOutputs("a.example.com:18090"), "plan-excluded-media")
 	// Raw grant exists — and is deliberately not consulted.
 	stubClusterEntitlements(t, map[string][]string{"t1": {"plan-excluded-media"}})

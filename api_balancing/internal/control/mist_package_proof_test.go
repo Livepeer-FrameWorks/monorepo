@@ -73,8 +73,7 @@ func TestMistWarmupCompletesOnlyWithAPassingProofOfItsAttempt(t *testing.T) {
 		"unknown state from a later node": {reported: true, proof: &ipcpb.MistPackageProof{State: "partial", RequestId: "attempt-1"}, wantErr: "partial"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			sm := state.ResetDefaultManagerForTests()
-			t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			mock, _ := installUpdateWarmupDoubles(t)
 			ensureRegistry(t)

@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -18,7 +17,7 @@ import (
 // redial lands straight back here), and a stream that is still open after the
 // drain window is ended rather than left to the hard stop.
 func TestBeginShutdownHandsNodesOffWithoutMarkingThemUnhealthy(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	t.Cleanup(func() { shuttingDown.Store(false) })
 

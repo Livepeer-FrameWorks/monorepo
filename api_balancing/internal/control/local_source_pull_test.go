@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/appconfig"
-	"frameworks/api_balancing/internal/state"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -22,7 +21,7 @@ const localPullStream = "60546679b497415db2338cd5cae54992"
 func localPullFixture(t *testing.T) *StreamRegistry {
 	t.Helper()
 	useFoghornConfig(t, &appconfig.Foghorn{BalancerCapabilitySecret: "local-source-pull-secret"})
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	sm.SetNodeConnectionInfo(t.Context(), "source", "http://10.1.2.3:8080", "", "source-cluster", nil)
 	sm.SetNodeInfo("source", "http://10.1.2.3:8080", true, nil, nil, "", "", map[string]any{"DTSC": "dtsc://HOST:4200/$"})

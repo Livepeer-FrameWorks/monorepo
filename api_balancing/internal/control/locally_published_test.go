@@ -86,8 +86,7 @@ func mustLocallyPublishedStreams(t *testing.T) []LocallyPublishedStream {
 // The owning node is what renewal needs: placement was claimed under the
 // cluster resolved for that node, and the caller re-resolves it the same way.
 func TestLocallyPublishedStreams_ReportsPublishingNode(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	registryWithLivePublisher(t, "edge-node-1")
 	installSessionClaim(t, "demo-media", seededTriggerUUID)
 	sm.SetNodeConnectionInfo(context.Background(), "edge-node-1", "edge-node-1:18090", "", "demo-media", nil)
@@ -115,8 +114,7 @@ func TestLocallyPublishedStreams_ReportsPublishingNode(t *testing.T) {
 // it must leave the claim to the one that does, or every replica renews the
 // whole fleet and no per-replica budget bounds anything.
 func TestLocallyPublishedStreams_ExcludesNodesConnectedToAnotherReplica(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	registryWithLivePublisher(t, "edge-node-1")
 	installSessionClaim(t, "demo-media", seededTriggerUUID)
 	sm.SetNodeConnectionInfo(context.Background(), "edge-node-1", "edge-node-1:18090", "", "demo-media", nil)
@@ -139,8 +137,7 @@ func TestLocallyPublishedStreams_ExcludesNodesConnectedToAnotherReplica(t *testi
 // Registry source state is a projection and can transiently flip or disappear
 // before the durable session finalizer runs. Renewal follows the open session.
 func TestLocallyPublishedStreams_RenewsOpenSessionDespiteRegistryClose(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	r := registryWithLivePublisher(t, "edge-node-1")
 	installSessionClaim(t, "demo-media", seededTriggerUUID)
 	sm.SetNodeConnectionInfo(context.Background(), "edge-node-1", "edge-node-1:18090", "", "demo-media", nil)
@@ -158,8 +155,7 @@ func TestLocallyPublishedStreams_RenewsOpenSessionDespiteRegistryClose(t *testin
 // A local control connection plus a local durable session is sufficient even
 // when the runtime node projection is cold.
 func TestLocallyPublishedStreams_RenewsWithColdNodeProjection(t *testing.T) {
-	state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	freshStateManager(t)
 	registryWithLivePublisher(t, "peer-node-9")
 	installSessionClaimForNode(t, "peer-node-9", "demo-media", seededTriggerUUID)
 
@@ -186,8 +182,7 @@ func TestLocallyPublishedStreams_IgnoresVolatileNodeHealth(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sm := state.ResetDefaultManagerForTests()
-			t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+			sm := freshStateManager(t)
 			registryWithLivePublisher(t, "edge-node-1")
 			installSessionClaim(t, "demo-media", seededTriggerUUID)
 			sm.SetNodeConnectionInfo(context.Background(), "edge-node-1", "edge-node-1:18090", "", "demo-media", nil)
@@ -211,8 +206,7 @@ func TestLocallyPublishedStreams_IgnoresVolatileNodeHealth(t *testing.T) {
 // session was admitted into, and asserting a different one would leave the
 // original to lapse under a publisher that is still connected.
 func TestLocallyPublishedStreams_ReplaysAdmittedClusterAcrossReassignment(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	registryWithLivePublisher(t, "edge-node-1")
 	installSessionClaim(t, "demo-media", seededTriggerUUID)
 	// The node now reports a different cluster than the session was admitted into.
@@ -232,8 +226,7 @@ func TestLocallyPublishedStreams_ReplaysAdmittedClusterAcrossReassignment(t *tes
 // re-assert. Guessing a cluster for it is exactly the defect the session
 // binding replaced.
 func TestLocallyPublishedStreams_SkipsStreamsWithoutASessionClaim(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	registryWithLivePublisher(t, "edge-node-1")
 	installSessionClaim(t, "", "")
 	sm.SetNodeConnectionInfo(context.Background(), "edge-node-1", "edge-node-1:18090", "", "demo-media", nil)
@@ -249,8 +242,7 @@ func TestLocallyPublishedStreams_SkipsStreamsWithoutASessionClaim(t *testing.T) 
 // so would keep an unrelated publisher's placement alive for as long as the
 // drifted node stayed healthy.
 func TestLocallyPublishedStreams_RequiresTheClaimToBelongToTheOwningNode(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	// The registry says edge-node-1 owns the source...
 	registryWithLivePublisher(t, "edge-node-1")
 	// ...while the only open session for this stream belongs to another node.

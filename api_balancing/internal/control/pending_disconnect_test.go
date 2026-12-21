@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
@@ -12,7 +11,7 @@ import (
 // canonical identifier — disconnect cleanup checks the window per
 // identifier, and fingerprint resolution can rewrite the id.
 func TestArmRestartWindowCoversCanonicalID(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 
 	stream := &captureStream{}
@@ -35,7 +34,7 @@ func TestArmRestartWindowCoversCanonicalID(t *testing.T) {
 // An announced restart defers the unhealthy flip: the disconnect removes the
 // conn but holds node health until the window finalizes.
 func TestCleanupControlDisconnectDefersForAnnouncedRestart(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 
 	stream := &captureStream{}
@@ -62,7 +61,7 @@ func TestCleanupControlDisconnectDefersForAnnouncedRestart(t *testing.T) {
 // Without an announce (crash, SIGKILL) the disconnect must mark the node
 // unhealthy immediately.
 func TestCleanupControlDisconnectImmediateWithoutAnnounce(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 
 	stream := &captureStream{}
@@ -83,7 +82,7 @@ func TestCleanupControlDisconnectImmediateWithoutAnnounce(t *testing.T) {
 // pre-restart process keeps heartbeating through its post-announce drain);
 // the stale timer must then no-op.
 func TestFinalizePendingDisconnectNoopAfterReconnect(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 
 	stream := &captureStream{}

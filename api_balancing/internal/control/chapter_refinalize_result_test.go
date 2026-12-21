@@ -6,7 +6,6 @@ import (
 	"errors"
 	"testing"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 
@@ -61,7 +60,6 @@ func refinalizeResult(chapterID string) *ipcpb.ProcessingJobResult {
 func TestHandleChapterFinalizeResult_RefinalizeEmitsNoSecondChapterReady(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
 	const chapterID = "chap-refin-1"
 	const tenant = "5eed517e-ba5e-da7a-517e-ba5eda7a0001"
 	expectRefinalizeResultTx(mock, chapterID, tenant)
@@ -96,7 +94,6 @@ func stubChapterFanOut(t *testing.T) *[]string {
 func TestHandleChapterFinalizeResult_RefinalizeDropsThePreviousVersionOnOtherNodes(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
 	const chapterID = "chap-refin-2"
 	const tenant = "5eed517e-ba5e-da7a-517e-ba5eda7a0001"
 	expectRefinalizeResultTx(mock, chapterID, tenant)

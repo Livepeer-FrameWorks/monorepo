@@ -50,6 +50,17 @@ func ensureRegistry(t *testing.T) {
 	t.Cleanup(func() { registry = prev })
 }
 
+// freshStateManager gives the test an empty default state manager and leaves
+// another empty one behind. A manager the test wired to its miniredis would
+// otherwise outlive that server, and the next test's Redis-backed calls on the
+// default manager would wait on a dead address until their deadline.
+func freshStateManager(t *testing.T) *state.StreamStateManager {
+	t.Helper()
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	return sm
+}
+
 func newTestStore(t *testing.T) (*state.RedisStateStore, *miniredis.Miniredis) {
 	t.Helper()
 	mr := miniredis.RunT(t)

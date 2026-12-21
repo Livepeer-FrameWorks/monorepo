@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/capacity"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -65,7 +64,7 @@ func TestPushNodeCapacityWithoutReconnect(t *testing.T) {
 	previousQM, previousOwner, previousDB := quartermasterClient, getNodeOwnerFn, db
 	quartermasterClient, getNodeOwnerFn, db = client, nil, nil
 	t.Cleanup(func() { quartermasterClient, getNodeOwnerFn, db = previousQM, previousOwner, previousDB })
-	manager := state.ResetDefaultManagerForTests()
+	manager := freshStateManager(t)
 	t.Cleanup(manager.Shutdown)
 	stream := &mockStream{}
 	t.Cleanup(SetupTestRegistry("capacity-edge", stream))

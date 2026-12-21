@@ -6,7 +6,6 @@ import (
 	"errors"
 	"testing"
 
-	"frameworks/api_balancing/internal/state"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -71,8 +70,7 @@ func TestFillFileArtifactResolve(t *testing.T) {
 	t.Run("synced row serves presigned media", func(t *testing.T) {
 		mock, _, _ := setupArtifactTestDeps(t)
 		// The requesting node is a platform/shared edge: no tenant, on a cluster THIS Foghorn operates → entitled.
-		sm := state.ResetDefaultManagerForTests()
-		t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+		sm := freshStateManager(t)
 		sm.SetNodeInfo("node-1", "n", true, nil, nil, "", "", nil)
 		sm.SetNodeConnectionInfo(context.Background(), "node-1", "127.0.0.1", "", "platform-eu", nil)
 		AddPlatformSharedCluster("platform-eu")
@@ -96,8 +94,7 @@ func TestFillFileArtifactResolve(t *testing.T) {
 	t.Run("dedicated node is denied another tenant's artifact (no presigned URL leak)", func(t *testing.T) {
 		mock, _, _ := setupArtifactTestDeps(t)
 		// The requesting node is DEDICATED to tenant-a; the artifact belongs to tenant-b.
-		sm := state.ResetDefaultManagerForTests()
-		t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+		sm := freshStateManager(t)
 		sm.SetNodeInfo("byoc-a-node", "n", true, nil, nil, "", "", nil)
 		sm.SetNodeConnectionInfo(context.Background(), "byoc-a-node", "127.0.0.1", "tenant-a", "", nil)
 		mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
@@ -243,8 +240,7 @@ func TestFillCrossClusterArtifactFromCommodore(t *testing.T) {
 	})
 
 	t.Run("unauthorized origin cluster is refused", func(t *testing.T) {
-		sm := state.ResetDefaultManagerForTests()
-		t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+		sm := freshStateManager(t)
 		// Platform/shared edge on a served cluster: passes tenant binding so the ORIGIN-cluster gate is exercised.
 		sm.SetNodeInfo("node-1", "n", true, nil, nil, "", "", nil)
 		sm.SetNodeConnectionInfo(context.Background(), "node-1", "127.0.0.1", "", "platform-eu", nil)
@@ -263,8 +259,7 @@ func TestFillCrossClusterArtifactFromCommodore(t *testing.T) {
 	})
 
 	t.Run("node dedicated to another tenant is denied before federation", func(t *testing.T) {
-		sm := state.ResetDefaultManagerForTests()
-		t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+		sm := freshStateManager(t)
 		sm.SetNodeInfo("byoc-a-node", "n", true, nil, nil, "", "", nil)
 		sm.SetNodeConnectionInfo(context.Background(), "byoc-a-node", "127.0.0.1", "tenant-a", "", nil)
 		startFakeCommodoreServer(t, &fakeCommodoreInternal{
@@ -381,8 +376,7 @@ func TestPeerRelayRefusesPlainHTTPOrigin(t *testing.T) {
 // this Foghorn operates, so the relay tenant gate admits every tenant.
 func entitlePlatformNode(t *testing.T, nodeID string) {
 	t.Helper()
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	sm.SetNodeInfo(nodeID, "n", true, nil, nil, "", "", nil)
 	sm.SetNodeConnectionInfo(context.Background(), nodeID, "127.0.0.1", "", "platform-eu", nil)
 	AddPlatformSharedCluster("platform-eu")

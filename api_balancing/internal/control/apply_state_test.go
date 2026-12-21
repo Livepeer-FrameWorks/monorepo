@@ -12,6 +12,23 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// isolateSeedVersions gives the test an empty process-wide ConfigSeed version
+// floor. Any test that allocated a seed for the same node id earlier would
+// otherwise make prepareAndPersistConfigSeed issue a floor-restore statement
+// the test's sqlmock does not expect.
+func isolateSeedVersions(t *testing.T) {
+	t.Helper()
+	seedVersions.mu.Lock()
+	previous := seedVersions.cur
+	seedVersions.cur = make(map[string]uint64)
+	seedVersions.mu.Unlock()
+	t.Cleanup(func() {
+		seedVersions.mu.Lock()
+		seedVersions.cur = previous
+		seedVersions.mu.Unlock()
+	})
+}
+
 func TestSeedVersionMonotonicPerNode(t *testing.T) {
 	c := newSeedVersionCounter()
 	if v := c.next("a"); v != 1 {
@@ -29,6 +46,7 @@ func TestSeedVersionMonotonicPerNode(t *testing.T) {
 }
 
 func TestAllocateAndPersistConfigSeedUsesOneTransaction(t *testing.T) {
+	isolateSeedVersions(t)
 	testDB, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +78,7 @@ func TestAllocateAndPersistConfigSeedUsesOneTransaction(t *testing.T) {
 }
 
 func TestAllocateAndPersistConfigSeedRetainsMonotonicFloorWhenPayloadWriteFails(t *testing.T) {
+	isolateSeedVersions(t)
 	testDB, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +113,7 @@ func TestAllocateAndPersistConfigSeedRetainsMonotonicFloorWhenPayloadWriteFails(
 }
 
 func TestPrepareAndPersistConfigSeedMutatesLatestPayloadUnderVersionLock(t *testing.T) {
+	isolateSeedVersions(t)
 	testDB, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)

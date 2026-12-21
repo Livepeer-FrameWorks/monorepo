@@ -488,7 +488,7 @@ func setupArtifactTestDeps(t *testing.T) (sqlmock.Sqlmock, *mockS3Client, *mockA
 		},
 	}))
 
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 
 	t.Cleanup(func() {
 		waitDVRUploadFollowups(t)
@@ -526,7 +526,7 @@ func setupArtifactTestDepsWithDB(t *testing.T) (*sql.DB, sqlmock.Sqlmock, *mockS
 	s3Client = s3Mock
 	artifactRepo = repoMock
 
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 
 	t.Cleanup(func() {
 		waitDVRUploadFollowups(t)

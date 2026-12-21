@@ -60,8 +60,7 @@ func TestRefusedWarmupEndsOnHelmsmansLocalCheckOfItsAttempt(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			hits.Store(0)
-			sm := state.ResetDefaultManagerForTests()
-			t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			mock, _ := installUpdateWarmupDoubles(t)
 			ensureRegistry(t)
@@ -123,8 +122,7 @@ func TestAnsweredWarmupProbeIsNotReplacedByTheLocalCheck(t *testing.T) {
 	t.Cleanup(SetupTestWarmupProbe(func(*http.Request, bool) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
 	}))
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	mock, _ := installUpdateWarmupDoubles(t)
 	ensureRegistry(t)
@@ -160,8 +158,7 @@ func TestPlainHTTPWarmupEndsOnHelmsmansLocalCheck(t *testing.T) {
 	var hits atomic.Int32
 	edge := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
 	t.Cleanup(edge.Close)
-	sm := state.ResetDefaultManagerForTests()
-	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	mock, _ := installUpdateWarmupDoubles(t)
 	ensureRegistry(t)

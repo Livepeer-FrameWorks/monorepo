@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"frameworks/api_balancing/internal/state"
-
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/noderelay"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -65,7 +63,7 @@ func TestDecideRelay(t *testing.T) {
 		"unregistered destination": {remote, relayTestGrant("source", "owner", private, "there"), relayTestGrant("dest", "owner", private, "here"), nil, false, true, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			sm := state.ResetDefaultManagerForTests()
+			sm := freshStateManager(t)
 			t.Cleanup(sm.Shutdown)
 			if !test.unregistered {
 				sm.SetNodeConnectionInfo(t.Context(), "edge", "", "", "dest", nil)
@@ -98,7 +96,7 @@ func TestDecideRelay(t *testing.T) {
 
 // The decision must not outlive the facts behind it.
 func TestRelayDecisionEndsWithItsFacts(t *testing.T) {
-	sm := state.ResetDefaultManagerForTests()
+	sm := freshStateManager(t)
 	t.Cleanup(sm.Shutdown)
 	sm.SetNodeConnectionInfo(t.Context(), "edge", "", "", "dest", nil)
 	soon := time.Now().Add(time.Minute)
