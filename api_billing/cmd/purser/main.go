@@ -37,6 +37,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/sessionrevocations"
 	revocationkafka "github.com/Livepeer-FrameWorks/monorepo/pkg/sessionrevocations/kafkasource"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
 
 	"github.com/shopspring/decimal"
@@ -335,6 +336,8 @@ func main() {
 	// package-global handlers.Init).
 	billingSvc := handlers.NewService(db, logger, handlerMetrics, qmGRPCClient, mollieClient, stripeClient, decklogClient)
 	billingSvc.SetCardBlocklist(commodoreClient)
+	tenantStates := tenantstate.New(qmGRPCClient)
+	billingSvc.SetTenantStates(tenantStates)
 
 	// Shared tier reconciler — used by PurserServer.ChangeBillingTier and
 	// by JobManager's downgrade applier so both apply the same grant/suspend
@@ -425,6 +428,7 @@ func main() {
 		StripeClient:         stripeClient,
 		MollieClient:         mollieClient,
 		QuartermasterClient:  qmGRPCClient,
+		TenantStates:         tenantStates,
 		CommodoreClient:      commodoreClient,
 		ValidateSession:      sessionFeed.CheckSession,
 		DecklogClient:        decklogClient,

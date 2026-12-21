@@ -14,6 +14,7 @@ import (
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 )
 
 // PurserMetrics holds all Prometheus metrics for Purser. DB connection-pool
@@ -76,6 +77,15 @@ type Service struct {
 	recoverHeldDowngrade func(context.Context, string) error
 	// verification records card verifications from completed Checkout sessions.
 	verification *verification.Service
+	// tenants tells whether an operator suspended a tenant. Without it no
+	// automatic top-up starts.
+	tenants *tenantstate.Guard
+}
+
+// SetTenantStates wires the operator-suspension check of automatic top-ups.
+// It is set during startup before background jobs run.
+func (s *Service) SetTenantStates(tenants *tenantstate.Guard) {
+	s.tenants = tenants
 }
 
 // SetTenantEntitlementConverger wires the post-commit repair used by webhook

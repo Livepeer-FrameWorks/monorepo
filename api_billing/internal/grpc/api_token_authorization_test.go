@@ -11,6 +11,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
 	grpcpkg "google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -178,6 +179,7 @@ func TestSetClusterPricingAuthorizationOverWire(t *testing.T) {
 	cfg := GRPCServerConfig{
 		Logger: logging.NewLogger(), JWTSecret: secret, ServiceToken: "service-secret", AllowInsecure: true,
 		ValidateSession: func(context.Context, string) error { return nil },
+		TenantStates:    new(tenantstatetest.Reader).Guard(),
 	}
 	server := grpcpkg.NewServer(grpcpkg.ChainUnaryInterceptor(purserUnaryInterceptors(cfg)...))
 	stub := &clusterPricingAuthorizationStub{server: authority}

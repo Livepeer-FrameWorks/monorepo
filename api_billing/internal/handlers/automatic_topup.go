@@ -13,6 +13,7 @@ import (
 	"frameworks/api_billing/internal/subscriptions"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/google/uuid"
 	"strings"
 	"time"
@@ -245,8 +246,17 @@ func (jm *JobManager) automaticTopupTick(ctx context.Context) {
 	}
 }
 
+// reserveAutomaticTopup starts one automatic charge for a tenant below its
+// threshold. A suspended tenant is passed over; its attempt time still moves,
+// because discovery takes the least recently attempted tenants first.
 func (s *Service) reserveAutomaticTopup(ctx context.Context, tenant string) error {
 	q := purserdb.New(s.db)
+	if err := s.tenants.Require(ctx, tenant); err != nil {
+		if grpcutil.IsAccountSuspended(err) {
+			return q.TouchAutomaticTopup(ctx, tenant)
+		}
+		return err
+	}
 	settings, err := q.GetAutomaticTopupSettings(ctx, tenant)
 	if err != nil {
 		return err
@@ -329,6 +339,8 @@ func (s *Service) processAutomaticTopup(ctx context.Context, tenant, attempt str
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var row purserdb.GetAutomaticTopupAttemptRow
+	stateErr := s.tenants.Require(ctx, tenant)
+	suspended := grpcutil.IsAccountSuspended(stateErr)
 	skip, withdrawn := false, false
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		// A replay decides again from what it reads; a rolled-back attempt's decision must not suppress the charge.
@@ -349,12 +361,16 @@ func (s *Service) processAutomaticTopup(ctx context.Context, tenant, attempt str
 			skip = true
 			return nil
 		}
+		// Without a provider payment this run would start a charge.
+		if row.ProviderPaymentID == "" && stateErr != nil && !suspended {
+			return stateErr
+		}
 		if row.Status == "reserved" {
 			source, err := readAutomaticTopupContext(ctx, q, tenant)
 			if err != nil {
 				return err
 			}
-			if !settings.Enabled || settings.Revision != row.SettingsRevision || !source.Eligible || !bytes.Equal(source.Profile, row.ProfileSnapshot) {
+			if suspended || !settings.Enabled || settings.Revision != row.SettingsRevision || !source.Eligible || !bytes.Equal(source.Profile, row.ProfileSnapshot) {
 				skip = true
 				if err := q.CancelAutomaticTopupPendingFunding(ctx, purserdb.CancelAutomaticTopupPendingFundingParams{TenantID: tenant, TopupID: row.TopupID}); err != nil {
 					return err
@@ -367,8 +383,8 @@ func (s *Service) processAutomaticTopup(ctx context.Context, tenant, attempt str
 			return q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: attempt, Status: "submitted"})
 		}
 		// A submitted attempt without a provider payment may or may not have reached Stripe. Once the consent it was
-		// made under is gone, it is held before any provider call, so no replica charges it again.
-		if row.ProviderPaymentID == "" && (!settings.Enabled || settings.Revision != row.SettingsRevision) {
+		// made under is gone, or an operator suspended the tenant, it is held before any provider call, so no replica charges it again.
+		if row.ProviderPaymentID == "" && (suspended || !settings.Enabled || settings.Revision != row.SettingsRevision) {
 			withdrawn = true
 			return q.UpdateAutomaticTopupAttempt(ctx, purserdb.UpdateAutomaticTopupAttemptParams{TenantID: tenant, AttemptID: attempt, Status: "needs_review"})
 		}

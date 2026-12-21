@@ -26,6 +26,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -81,6 +82,7 @@ type X402Handler struct {
 	facilitatorMu         sync.Mutex
 	facilitatorReadyUntil time.Time
 	facilitatorKinds      map[string]bool
+	tenants               *tenantstate.Guard
 
 	// Supplier info for invoicing (required)
 	supplierName         string
@@ -95,6 +97,17 @@ type X402Handler struct {
 
 	// Commodore client for cache invalidation after balance changes
 	commodoreClient CommodoreClient
+}
+
+// ErrTenantMayNotSettle marks a settlement that was not started because an
+// operator suspended the tenant or its state could not be read. The wrapped
+// gRPC status says which.
+var ErrTenantMayNotSettle = errors.New("x402 settlement not started")
+
+// SetTenantStates wires the operator-suspension check of new settlements.
+// Without it SettlePayment starts none.
+func (h *X402Handler) SetTenantStates(tenants *tenantstate.Guard) {
+	h.tenants = tenants
 }
 
 // NewX402Handler creates a new x402 payment handler
@@ -549,6 +562,9 @@ func (h *X402Handler) SettlePayment(ctx context.Context, tenantID string, payloa
 	}
 	if existing != nil {
 		return h.buildIdempotentSettleResult(ctx, tenantID, existing, clientIP)
+	}
+	if err := h.tenants.Require(ctx, tenantID); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrTenantMayNotSettle, err)
 	}
 
 	// First verify

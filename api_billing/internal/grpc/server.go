@@ -52,6 +52,7 @@ import (
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	tenantlimitspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/tenant_limits"
 	fwserver "github.com/Livepeer-FrameWorks/monorepo/pkg/server"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 	sharedx402 "github.com/Livepeer-FrameWorks/monorepo/pkg/x402"
 	mollielib "github.com/VictorAvelar/mollie-api-go/v4/mollie"
 	"github.com/google/uuid"
@@ -4651,14 +4652,17 @@ type GRPCServerConfig struct {
 	StripeClient         *stripe.Client
 	MollieClient         *mollie.Client
 	QuartermasterClient  *qmclient.GRPCClient
-	CommodoreClient      handlers.CommodoreClient
-	DecklogClient        *decklogclient.BatchedClient
-	Billing              *handlers.Service
-	WalletDiagnosis      func(context.Context) (*purserpb.DiagnoseWalletsResponse, error)
-	TokenHasher          *events.TokenHasher
-	CertFile             string
-	KeyFile              string
-	AllowInsecure        bool
+	// TenantStates tells which tenants an operator suspended. Without it every
+	// suspension-guarded method is refused.
+	TenantStates    *tenantstate.Guard
+	CommodoreClient handlers.CommodoreClient
+	DecklogClient   *decklogclient.BatchedClient
+	Billing         *handlers.Service
+	WalletDiagnosis func(context.Context) (*purserpb.DiagnoseWalletsResponse, error)
+	TokenHasher     *events.TokenHasher
+	CertFile        string
+	KeyFile         string
+	AllowInsecure   bool
 	// Workers runs the server's background workers; the process stops them before it closes DB. Nil gives the
 	// server a set of its own that nothing stops.
 	Workers *fwserver.Workers
@@ -4709,6 +4713,7 @@ func purserUnaryInterceptors(cfg GRPCServerConfig) []grpc.UnaryServerInterceptor
 		authInterceptor,
 		apiTokenAuthorizationInterceptor(),
 		billingMutationAuthorizationInterceptor(),
+		tenantSuspensionInterceptor(cfg.TenantStates),
 		middleware.DelegatedJWTReplayInterceptor(cfg.DB, "purser"),
 	}
 }
@@ -4751,6 +4756,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	purserServer := NewPurserServer(cfg.DB, cfg.Logger, cfg.Metrics, cfg.StripeClient, cfg.MollieClient, cfg.QuartermasterClient, cfg.CommodoreClient, cfg.DecklogClient, cfg.Billing, cfg.GeoIPReader)
 	purserServer.tokenHasher = cfg.TokenHasher
 	purserServer.walletDiagnosis = cfg.WalletDiagnosis
+	purserServer.x402handler.SetTenantStates(cfg.TenantStates)
 
 	workers := cfg.Workers
 	if workers == nil {
@@ -8478,6 +8484,9 @@ func (s *PurserServer) SettleX402Payment(ctx context.Context, req *purserpb.Sett
 	}
 
 	result, err := s.x402handler.SettlePayment(ctx, tenantID, handlerPayload, req.GetClientIp())
+	if errors.Is(err, handlers.ErrTenantMayNotSettle) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "settlement failed: %v", err)
 	}

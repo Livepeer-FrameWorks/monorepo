@@ -18,6 +18,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/models"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 )
@@ -94,7 +95,7 @@ func newPhaseTenant(t *testing.T, db *sql.DB, model string, periodStart, periodE
 	}
 	seedContractBillingIdentity(t, db, tenantID)
 	logger := logging.NewLogger()
-	svc := &Service{db: db, logger: logger, qmClient: phaseQuartermaster{}}
+	svc := &Service{db: db, logger: logger, qmClient: phaseQuartermaster{}, tenants: new(tenantstatetest.Reader).Guard()}
 	return &phaseTenant{
 		db: db, jobs: &JobManager{db: db, logger: logger, billing: svc}, svc: svc, id: tenantID,
 		paygID: paygID, supporterID: supporterID, periodStart: periodStart, periodEnd: periodEnd,
