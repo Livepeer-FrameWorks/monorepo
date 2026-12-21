@@ -39,6 +39,11 @@ type UsageTrackerConfig struct {
 	SourceNode string
 	// ServiceTenantID is the owning tenant for this service's cluster
 	ServiceTenantID string
+	// DenialRefKey keys the pseudonyms of authorization denial records.
+	DenialRefKey []byte
+	// TargetOwners classifies the targets of refused operations. Without it
+	// no record names an owner class.
+	TargetOwners *DenialTargetOwners
 }
 
 // UsageTracker aggregates API request metrics and periodically flushes to Decklog
@@ -53,6 +58,8 @@ type UsageTracker struct {
 
 	authFailuresMu sync.Mutex
 	authFailures   map[authFailureKey]*authFailureAggregate
+
+	denials authorizationDenials
 }
 
 // authFailureKey is one row of api_auth_failure_batch: a coarse client
@@ -252,6 +259,8 @@ func (ut *UsageTracker) flush() {
 
 	ut.retryFailedBatches()
 	ut.flushAuthFailures()
+	// Last, so owner lookups never delay the usage batch.
+	defer ut.flushAuthorizationDenials(tenantID)
 
 	// Collect all aggregates
 	var aggregates []*ipcpb.APIRequestAggregate

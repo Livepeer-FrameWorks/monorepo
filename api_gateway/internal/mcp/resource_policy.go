@@ -35,6 +35,55 @@ var mcpResourcePrefixes = []struct {
 }
 
 func resourcePolicyForURI(uri string) (mcpResourcePolicy, bool) {
+	if policy, ok := fixedResourcePolicy(uri); ok {
+		return policy, true
+	}
+	for _, candidate := range mcpResourcePrefixes {
+		if strings.HasPrefix(uri, candidate.Prefix) && len(uri) > len(candidate.Prefix) {
+			return mcpResourcePolicy{Scope: candidate.Scope, AccessClass: accesspolicy.Read}, true
+		}
+	}
+	return mcpResourcePolicy{}, false
+}
+
+// mcpResourceTarget splits a resource URI into the name of its registered
+// resource, and the kind and ID of the object it reads. An unregistered URI
+// has no name.
+func mcpResourceTarget(uri string) (name, kind, id string) {
+	if _, ok := fixedResourcePolicy(uri); ok {
+		return uri, "", ""
+	}
+	for _, candidate := range mcpResourcePrefixes {
+		rest, ok := strings.CutPrefix(uri, candidate.Prefix)
+		if !ok || rest == "" {
+			continue
+		}
+		id, _, _ = strings.Cut(rest, "/")
+		switch candidate.Prefix {
+		case "nodes://":
+			kind = "node"
+		case "clusters://":
+			kind = "cluster"
+		case "streams://", "vod://":
+			kind = "media"
+		case "analytics://":
+			return candidate.Prefix, "", ""
+		case "billing://documents/":
+			// The path is the document's kind, then its ID.
+			kind, id = "other", rest[strings.LastIndex(rest, "/")+1:]
+		default:
+			kind = "other"
+		}
+		if id == "list" {
+			return candidate.Prefix, "", ""
+		}
+		return candidate.Prefix, kind, id
+	}
+	return "", "", ""
+}
+
+// fixedResourcePolicy is the policy of a resource whose URI names no object.
+func fixedResourcePolicy(uri string) (mcpResourcePolicy, bool) {
 	switch uri {
 	case "account://status":
 		return mcpResourcePolicy{Scope: "account:read", AccessClass: accesspolicy.Read, Public: true}, true
@@ -55,13 +104,6 @@ func resourcePolicyForURI(uri string) (mcpResourcePolicy, bool) {
 	case "support://conversations":
 		return mcpResourcePolicy{Scope: "support:read", AccessClass: accesspolicy.Read}, true
 	}
-
-	for _, candidate := range mcpResourcePrefixes {
-		if strings.HasPrefix(uri, candidate.Prefix) && len(uri) > len(candidate.Prefix) {
-			return mcpResourcePolicy{Scope: candidate.Scope, AccessClass: accesspolicy.Read}, true
-		}
-	}
-
 	return mcpResourcePolicy{}, false
 }
 

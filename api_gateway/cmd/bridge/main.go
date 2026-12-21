@@ -132,9 +132,11 @@ func main() {
 
 	// Initialize usage tracker for API request analytics
 	usageTracker := middleware.NewUsageTracker(middleware.UsageTrackerConfig{
-		Decklog:    serviceClients.Decklog,
-		Logger:     logger,
-		SourceNode: cfg.SourceNode,
+		Decklog:      serviceClients.Decklog,
+		Logger:       logger,
+		SourceNode:   cfg.SourceNode,
+		DenialRefKey: []byte(jwtSecret),
+		TargetOwners: &middleware.DenialTargetOwners{Clients: serviceClients},
 	})
 	defer usageTracker.Stop()
 
@@ -238,6 +240,8 @@ func main() {
 	gqlHandler.AroundOperations(middleware.GraphQLOperationRateLimit(rateLimiter, tenantCache.GetLimitsFunc()))
 	gqlHandler.AroundOperations(middleware.GraphQLRefusalScope())
 	gqlHandler.AroundFields(middleware.GraphQLFieldRefusals(rateLimiter))
+
+	gqlHandler.AroundFields(middleware.AuthorizationDenialFields(usageTracker))
 
 	gqlHandler.AroundResponses(func(ctx context.Context, next graphql.ResponseHandler) *graphql.Response {
 		resp := next(ctx)

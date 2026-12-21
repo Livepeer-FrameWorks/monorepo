@@ -538,6 +538,7 @@ func (s *Server) registerAccessMiddleware() {
 				if err := authorizeMCPTool(ctx, toolName); err != nil {
 					// The name is caller input; only registered tools become a label value.
 					if _, known := tools.ToolPolicyForName(toolName); known {
+						s.recordMCPDenial(ctx, method, opName, req.GetParams(), middleware.Refusal{Result: middleware.RefusalDenied})
 						mcpToolDenialsTotal.WithLabelValues(toolName, "scope").Inc()
 					} else {
 						mcpToolDenialsTotal.WithLabelValues("unknown", "unknown_tool").Inc()
@@ -547,6 +548,7 @@ func (s *Server) registerAccessMiddleware() {
 			}
 			if method == "resources/read" {
 				if err := authorizeMCPResource(ctx, mcpReadResourceURI(req.GetParams())); err != nil {
+					s.recordMCPDenial(ctx, method, opName, req.GetParams(), middleware.Refusal{Result: middleware.RefusalDenied})
 					return nil, s.refusedMCPCall(ctx, err)
 				}
 			}
@@ -591,6 +593,7 @@ func (s *Server) registerAccessMiddleware() {
 			var result mcp.Result
 			var err error
 			ctx, outcomes := sharedclients.WithCallOutcomes(ctx)
+			ctx, refusals := sharedclients.WithRefusalObserver(ctx)
 			if decision.X402Settled && method == "tools/call" && isSideEffectingMCPCall(opName) {
 				result, err = s.executePaidMCPMutation(ctx, method, opName, tenantID, xPayment, req, next)
 			} else {
@@ -598,6 +601,9 @@ func (s *Server) registerAccessMiddleware() {
 			}
 			if mcpCallRefused(result, err, outcomes) {
 				s.rateLimiter.ChargeRefusal(ctx)
+			}
+			if toolResult, ok := result.(*mcp.CallToolResult); err != nil || (ok && toolResult != nil && toolResult.IsError) {
+				s.recordMCPDenial(ctx, method, opName, req.GetParams(), middleware.ClassifyRefusal(err, "", refusals.Code()))
 			}
 			if err == nil {
 				result = filterMCPDiscovery(ctx, method, result, s.skipperClient)
@@ -656,6 +662,35 @@ func (s *Server) registerAccessMiddleware() {
 			return result, err
 		}
 	})
+}
+
+// recordMCPDenial records one refused tool call or resource read under a name
+// the server knows; the arguments and the resource URI are not recorded.
+func (s *Server) recordMCPDenial(ctx context.Context, method, opName string, params mcp.Params, refusal middleware.Refusal) {
+	switch method {
+	case "tools/call":
+		if _, known := tools.ToolPolicyForName(strings.TrimPrefix(opName, "mcp:tools/call:")); !known {
+			return
+		}
+		var args map[string]any
+		if call, ok := params.(*mcp.CallToolParamsRaw); ok && call != nil && len(call.Arguments) > 0 {
+			if err := json.Unmarshal(call.Arguments, &args); err != nil {
+				args = nil
+			}
+		}
+		s.usageTracker.RecordAuthorizationDenial(ctx, opName, isSideEffectingMCPCall(opName), refusal, middleware.DenialTargetFromArguments(opName, args))
+	case "resources/read":
+		name, kind, id := mcpResourceTarget(mcpReadResourceURI(params))
+		if name == "" {
+			return
+		}
+		action := "mcp:resources/read:" + name
+		target := middleware.DenialTarget{}
+		if id != "" {
+			target = middleware.NewDenialTarget(action, kind, id)
+		}
+		s.usageTracker.RecordAuthorizationDenial(ctx, action, false, refusal, target)
+	}
 }
 
 type durableMCPMutationResult struct {
