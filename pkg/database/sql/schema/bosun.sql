@@ -10,10 +10,14 @@ CREATE SCHEMA IF NOT EXISTS bosun;
 -- One row per tenant that has created an endpoint. endpoint_count is changed
 -- in the transaction that creates or deletes an endpoint; the row lock
 -- serializes concurrent creates and the check caps a tenant at 10 endpoints.
+-- test_window_started_at and test_window_count limit the tenant's test
+-- deliveries over all its endpoints, including deleted ones.
 CREATE TABLE IF NOT EXISTS bosun.webhook_tenants (
     tenant_id UUID PRIMARY KEY,
     endpoint_count INTEGER NOT NULL DEFAULT 0,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    test_window_started_at TIMESTAMPTZ,
+    test_window_count INTEGER NOT NULL DEFAULT 0,
     CONSTRAINT chk_webhook_tenants_endpoint_count CHECK (endpoint_count BETWEEN 0 AND 10)
 );
 

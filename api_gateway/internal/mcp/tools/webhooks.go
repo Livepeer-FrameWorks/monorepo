@@ -211,7 +211,7 @@ func RegisterWebhookTools(server *mcp.Server, resolver *resolvers.Resolver) {
 	addTool(server,
 		&mcp.Tool{
 			Name:        "test_webhook_endpoint",
-			Description: "Send a signed webhook.test event to the endpoint's URL and return the HTTP attempt. At most one test per endpoint every 10 seconds. Requires confirm=\"" + confirmTestWebhookEndpoint + "\".",
+			Description: "Send a signed webhook.test event to the endpoint's URL and return the HTTP attempt. At most one test per endpoint every 10 seconds and 60 per tenant per hour. Requires confirm=\"" + confirmTestWebhookEndpoint + "\".",
 		},
 		func(ctx context.Context, _ *mcp.CallToolRequest, args ConfirmedWebhookEndpointInput) (*mcp.CallToolResult, any, error) {
 			if result, meta, err := requireConfirmation(args.Confirm, confirmTestWebhookEndpoint); result != nil || meta != nil || err != nil {

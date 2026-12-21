@@ -106,6 +106,21 @@ func (s *Store) Claim(ctx context.Context, limit int) ([]Claim, error) {
 	return claims, txErr
 }
 
+// ClaimedURL returns the endpoint's current URL while the claim still owns its
+// delivery and the endpoint is enabled. live is false after a disable, a
+// delete, or a reclaim of the expired lease.
+func (s *Store) ClaimedURL(ctx context.Context, c Claim) (url string, live bool, err error) {
+	err = s.DB.QueryRowContext(ctx, `
+		SELECT e.url FROM bosun.webhook_deliveries d
+		JOIN bosun.webhook_endpoints e ON e.tenant_id = d.tenant_id AND e.id = d.endpoint_id
+		WHERE d.tenant_id = $1 AND d.id = $2 AND d.lease_token = $3 AND d.status = 'pending' AND e.status = 'enabled'`,
+		c.TenantID, c.DeliveryID, c.LeaseToken).Scan(&url)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return url, err == nil, err
+}
+
 // leaseEndpointDeliveries leases up to n due unleased deliveries of one
 // endpoint under token, skipping rows another claimer holds.
 func leaseEndpointDeliveries(ctx context.Context, tx *sql.Tx, endpointID string, ep lockedEndpoint, n int, token string) ([]Claim, error) {

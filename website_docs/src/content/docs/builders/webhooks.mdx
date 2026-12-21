@@ -482,7 +482,8 @@ with `data` naming the endpoint:
 ```
 
 A test is sent once, without retries, and works on a disabled endpoint too. Each endpoint can be
-tested once every 10 seconds; a sooner call returns a `RateLimitError`. Test deliveries appear in
+tested once every 10 seconds, and a tenant can send 60 tests per hour over all its endpoints; a call
+over either limit returns a `RateLimitError`. Test deliveries appear in
 the log with kind `TEST`.
 
 ## Rotate the secret

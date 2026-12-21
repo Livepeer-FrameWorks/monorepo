@@ -95,7 +95,7 @@ func (s *Server) toStatus(err error) error {
 		return status.Error(codes.NotFound, "not found")
 	case errors.Is(err, ledger.ErrEndpointLimit):
 		return status.Error(codes.FailedPrecondition, err.Error())
-	case errors.Is(err, ledger.ErrTestRateLimited):
+	case errors.Is(err, ledger.ErrTestRateLimited), errors.Is(err, ledger.ErrTenantTestRateLimited):
 		return status.Error(codes.ResourceExhausted, err.Error())
 	case errors.Is(err, ledger.ErrPrecondition):
 		return status.Error(codes.FailedPrecondition, err.Error())

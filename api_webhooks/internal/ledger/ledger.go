@@ -37,6 +37,10 @@ const (
 	// TestInterval is the minimum time between test deliveries of an
 	// endpoint.
 	TestInterval = 10 * time.Second
+	// TenantTestLimit is how many test deliveries a tenant can send, over all
+	// its endpoints, in the TenantTestWindow that starts with the first one.
+	TenantTestLimit  = 60
+	TenantTestWindow = time.Hour
 	// ReplayRangeLimit is the most deliveries one range replay returns to
 	// pending.
 	ReplayRangeLimit = 1000
@@ -111,6 +115,8 @@ var (
 	ErrEndpointLimit = fmt.Errorf("a tenant can have at most %d webhook endpoints", MaxEndpointsPerTenant)
 	// ErrTestRateLimited means the endpoint was tested within TestInterval.
 	ErrTestRateLimited = errors.New("the endpoint was tested less than 10 seconds ago")
+	// ErrTenantTestRateLimited means the tenant used up TenantTestLimit.
+	ErrTenantTestRateLimited = fmt.Errorf("a tenant can send at most %d webhook tests per hour", TenantTestLimit)
 	// ErrPrecondition means the object is not in a state that allows the
 	// operation; the wrapped message says why.
 	ErrPrecondition = errors.New("precondition failed")

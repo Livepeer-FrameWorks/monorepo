@@ -58,7 +58,8 @@ gRPC codes that Bridge maps to GraphQL unions: `INVALID_ARGUMENT` (input validat
 endpoint host the resolver reports as nonexistent or that has no addresses) and
 `FAILED_PRECONDITION` (the 10-endpoint limit, replaying a pending or test delivery, replaying on a
 disabled endpoint, a resolver failure that may clear, such as SERVFAIL or a timeout) become
-`ValidationError`; `RESOURCE_EXHAUSTED` (a test within 10 seconds of the previous one) becomes
+`ValidationError`; `RESOURCE_EXHAUSTED` (a test within 10 seconds of the
+endpoint's previous one, or over the tenant's hourly limit) becomes
 `RateLimitError`; `NOT_FOUND` becomes `NotFoundError`. A resolver failure is logged at warning, so
 Bosun's own resolver failing for every host shows in its logs without reaching the tenant as an
 outage. The split comes from `restream.ErrDestinationNotFound`, which `ValidateURI` sets for a
@@ -68,7 +69,7 @@ not-found DNS answer and an empty one.
 
 | Table                         | Holds                                                                                     |
 | ----------------------------- | ----------------------------------------------------------------------------------------- |
-| `webhook_tenants`             | Per-tenant endpoint count, `CHECK (endpoint_count BETWEEN 0 AND 10)`                      |
+| `webhook_tenants`             | Per-tenant endpoint count (`CHECK` 0 to 10) and the count of tests in the current hour    |
 | `webhook_endpoints`           | URL, event types (`*` for all), pinned `api_version` (`v1`), status, failure streak       |
 | `webhook_endpoint_secrets`    | Field-encrypted keys; one `active`, at most one unexpired `previous`                      |
 | `webhook_events`              | Public payload bytes and schema name, `UNIQUE (event_id)` (the emitter's `ce_id`)         |
@@ -77,6 +78,8 @@ not-found DNS answer and an empty one.
 | `webhook_notification_outbox` | Auto-disable emails to the billing contact                                                |
 | `domain_event_outbox`         | Bosun's own internal audit events (`webhook.endpoint_auto_disabled`), relayed to Decklog  |
 | `operator_tenant_audit`       | Private reason of each operator change to a tenant's endpoints                            |
+
+Migrations are in `pkg/database/sql/migrations/bosun`.
 
 ## Consume and fan out
 
@@ -108,9 +111,13 @@ not-found DNS answer and an empty one.
 - **Render:** `{id, type, api_version, created_at, data}` with `data` rendered by protojson
   (`EmitUnpopulated`, lowerCamelCase names, 64-bit integers as strings). `id` and `webhook-id` are
   the event ID, identical across endpoints, retries, and replays.
+- **Recheck:** right before the request the worker reads the endpoint again. A delivery whose
+  endpoint was disabled or deleted since the claim, or whose lease another worker took over, is not
+  sent; a changed URL is used at once, also by retries.
 - **Sign:** `pkg/webhooksig`, the Standard Webhooks scheme: `v1,<base64 HMAC-SHA256>` over
   `<id>.<unix seconds>.<body>`, one signature per live secret.
-- **Send:** a client with no proxy, no redirects, no connection reuse, TLS 1.2 or later, a
+- **Send:** the shared client for tenant URLs (`restream.DestinationPolicy.HTTPClient`, also used
+  for playback-auth webhooks and VOD import sources) with no proxy, no redirects, no connection reuse, TLS 1.2 or later, a
   10-second limit for the whole attempt, and at most 4 KiB of the response read. The destination
   policy (`pkg/restream.WebhookDestinationPolicy`) and the URL rules
   (`restream.ValidateWebhookURL`, shared with playback-auth webhooks in Commodore and Foghorn)
@@ -149,8 +156,9 @@ not-found DNS answer and an empty one.
 - **Replay:** a single finished event delivery, or up to 1,000 failed or skipped event deliveries
   of one endpoint in a creation-time range, return to pending with the retry schedule restarted.
   The endpoint must be enabled.
-- **Test:** a synchronous `webhook.test` delivery, at most once per endpoint per 10 seconds across
-  replicas, recorded as a finished delivery of kind `test`.
+- **Test:** a synchronous `webhook.test` delivery, at most once per endpoint per 10 seconds and 60 times
+  per tenant per hour across replicas, recorded as a finished delivery of kind `test`. The tenant's count is kept in
+  `webhook_tenants`, which outlives its endpoints, so recreating an endpoint does not reset it.
 - **Secrets:** 32 random bytes, returned as `whsec_<base64>` only by create and rotate. Rotation
   keeps the previous secret signing for 24 hours unless it is revoked immediately.
 
@@ -201,5 +209,5 @@ over 15 minutes), `BosunDomainEventConsumerLag` (over 1,000 records on a topic),
   tenant isolation, lease reclaim without double delivery, backoff and auto-disable, auto-disable
   after destination-policy refusals, replay ID,
   pruning, prune racing a replay, permanent and transient Bosun-side failures, the endpoint limit
-  and secrets, offsets committed after the transaction (franz-go
+  and secrets, the tenant's test limit, a claim whose endpoint changes before the send, offsets committed after the transaction (franz-go
   `kfake`), and delivery to a local TLS receiver through a client pinned to that address.

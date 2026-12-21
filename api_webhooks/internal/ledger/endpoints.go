@@ -456,22 +456,49 @@ func (s *Store) SigningKeys(ctx context.Context, tenantID, endpointID string) ([
 	return keys, nil
 }
 
-// ClaimTestSlot records a test of the endpoint now, or fails with
-// ErrTestRateLimited when one ran within TestInterval.
+// ClaimTestSlot records a test of the endpoint now. It fails with
+// ErrTestRateLimited when one ran within TestInterval, and with
+// ErrTenantTestRateLimited when the tenant used up TenantTestLimit.
 func (s *Store) ClaimTestSlot(ctx context.Context, tenantID, endpointID string) (Endpoint, error) {
 	if _, err := uuid.Parse(endpointID); err != nil {
 		return Endpoint{}, ErrNotFound
 	}
-	ep, err := scanEndpoint(s.DB.QueryRowContext(ctx, `
-		UPDATE bosun.webhook_endpoints AS e SET last_test_at = now()
-		WHERE e.tenant_id = $1 AND e.id = $2
-		  AND (e.last_test_at IS NULL OR e.last_test_at <= now() - make_interval(secs => $3))
-		RETURNING `+endpointColumns, tenantID, endpointID, TestInterval.Seconds()))
-	if errors.Is(err, ErrNotFound) {
+	var ep Endpoint
+	txErr := s.inTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		ep, err = scanEndpoint(tx.QueryRowContext(ctx, `
+			UPDATE bosun.webhook_endpoints AS e SET last_test_at = now()
+			WHERE e.tenant_id = $1 AND e.id = $2
+			  AND (e.last_test_at IS NULL OR e.last_test_at <= now() - make_interval(secs => $3))
+			RETURNING `+endpointColumns, tenantID, endpointID, TestInterval.Seconds()))
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `
+			UPDATE bosun.webhook_tenants
+			SET test_window_started_at = CASE WHEN test_window_started_at > now() - make_interval(secs => $3) THEN test_window_started_at ELSE now() END,
+			    test_window_count = CASE WHEN test_window_started_at > now() - make_interval(secs => $3) THEN test_window_count + 1 ELSE 1 END,
+			    updated_at = now()
+			WHERE tenant_id = $1
+			  AND (test_window_started_at IS NULL OR test_window_started_at <= now() - make_interval(secs => $3) OR test_window_count < $2)`,
+			tenantID, TenantTestLimit, TenantTestWindow.Seconds())
+		if err != nil {
+			return err
+		}
+		counted, err := res.RowsAffected()
+		if err == nil && counted == 0 {
+			err = ErrTenantTestRateLimited
+		}
+		return err
+	})
+	if errors.Is(txErr, ErrNotFound) {
 		if _, getErr := s.GetEndpoint(ctx, tenantID, endpointID); getErr != nil {
 			return Endpoint{}, getErr
 		}
 		return Endpoint{}, ErrTestRateLimited
 	}
-	return ep, err
+	if txErr != nil {
+		return Endpoint{}, txErr
+	}
+	return ep, nil
 }

@@ -132,8 +132,10 @@ func (w *Worker) claim(ctx context.Context, free int) ([]ledger.Claim, error) {
 // Process sends one claimed delivery and settles it. leaseEnd is the local
 // time by which the lease ends; a send that could not finish AttemptTimeout
 // plus a margin before it is not started, and the delivery is left to be
-// reclaimed, so a reclaimed lease never has two senders. A signing-key or
-// render failure is settled by settleInternal.
+// reclaimed, so a reclaimed lease never has two senders. A delivery whose
+// endpoint was disabled or deleted since the claim is not sent, and one whose
+// URL changed goes to the new URL. A failure on Bosun's side is settled by
+// settleInternal.
 func (w *Worker) Process(c ledger.Claim, leaseEnd time.Time) {
 	sendBy := leaseEnd.Add(-AttemptTimeout - leaseMargin)
 	if w.now().After(sendBy) {
@@ -142,14 +144,25 @@ func (w *Worker) Process(c ledger.Claim, leaseEnd time.Time) {
 	}
 	lookupCtx, cancelLookup := context.WithDeadline(context.Background(), sendBy)
 	keys, err := w.Store.SigningKeys(lookupCtx, c.TenantID, c.EndpointID)
-	cancelLookup()
 	if err != nil {
+		cancelLookup()
 		w.settleInternal("signing_key", c, err, errors.Is(err, ledger.ErrSigningKeyUnusable))
 		return
 	}
 	payload, err := Render(c.Event, c.APIVersion)
 	if err != nil {
+		cancelLookup()
 		w.settleInternal("render", c, err, !RenderFailureRetryable(err))
+		return
+	}
+	// Read last, so a change the tenant made since the claim is seen.
+	url, live, err := w.Store.ClaimedURL(lookupCtx, c)
+	cancelLookup()
+	if err != nil {
+		w.settleInternal("endpoint", c, err, false)
+		return
+	}
+	if !live {
 		return
 	}
 	if w.now().After(sendBy) {
@@ -157,7 +170,7 @@ func (w *Worker) Process(c ledger.Claim, leaseEnd time.Time) {
 		return
 	}
 	sendCtx, cancelSend := context.WithTimeout(context.Background(), AttemptTimeout)
-	out := w.Sender.Send(sendCtx, c.EndpointURL, c.Event.ID, payload, keys)
+	out := w.Sender.Send(sendCtx, url, c.Event.ID, payload, keys)
 	cancelSend()
 	w.Metrics.Attempt(ledger.KindEvent, out.Success, out.ErrorClass, out.Latency.Seconds())
 	w.settle(c, out)

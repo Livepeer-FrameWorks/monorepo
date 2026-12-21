@@ -803,6 +803,90 @@ func TestBosunEndpointLimitAndSecrets_RealPG(t *testing.T) {
 	}
 }
 
+// TestBosunTenantTestLimit_RealPG tests one endpoint after another, deleting
+// each, up to the tenant's limit: the limit holds for a new endpoint, leaves
+// that endpoint's own slot unused and other tenants alone, and ends with its
+// window.
+func TestBosunTenantTestLimit_RealPG(t *testing.T) {
+	db := startPostgres(t)
+	store := newStore(t, db)
+	ctx := context.Background()
+	tenant, other := newTenant(), newTenant()
+	for i := range ledger.TenantTestLimit {
+		ep := createEndpoint(t, store, tenant, "https://limit.example/hook")
+		if _, err := store.ClaimTestSlot(ctx, tenant, ep.ID); err != nil {
+			t.Fatalf("test %d: %v", i+1, err)
+		}
+		if err := store.DeleteEndpoint(ctx, tenant, ep.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ep := createEndpoint(t, store, tenant, "https://limit.example/hook")
+	if _, err := store.ClaimTestSlot(ctx, tenant, ep.ID); !errors.Is(err, ledger.ErrTenantTestRateLimited) {
+		t.Fatalf("test over the limit = %v, want ErrTenantTestRateLimited", err)
+	}
+	otherEp := createEndpoint(t, store, other, "https://limit.example/hook")
+	if _, err := store.ClaimTestSlot(ctx, other, otherEp.ID); err != nil {
+		t.Fatalf("another tenant's test: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE bosun.webhook_tenants SET test_window_started_at = now() - interval '61 minutes' WHERE tenant_id = $1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ClaimTestSlot(ctx, tenant, ep.ID); err != nil {
+		t.Fatalf("test in the next window, right after the refused one: %v", err)
+	}
+	if n := countRows(t, db, `SELECT test_window_count FROM bosun.webhook_tenants WHERE tenant_id = $1`, tenant); n != 1 {
+		t.Fatalf("tests counted in the new window = %d, want 1", n)
+	}
+}
+
+// TestBosunClaimedURL_RealPG follows one claim through the changes a tenant
+// can make before it is sent.
+func TestBosunClaimedURL_RealPG(t *testing.T) {
+	db := startPostgres(t)
+	store := newStore(t, db)
+	ctx := context.Background()
+	for _, change := range []string{"disable", "delete"} {
+		tenant := newTenant()
+		ep := createEndpoint(t, store, tenant, "https://claimed.example/old")
+		backdateEndpoints(t, db)
+		_, msg := streamLiveRecord(t, tenant, topology.TopicDomainEvents)
+		if err := (&consumer.Handler{Recorder: store}).Handle(ctx, msg); err != nil {
+			t.Fatal(err)
+		}
+		claims, err := store.Claim(ctx, 10)
+		if err != nil || len(claims) != 1 {
+			t.Fatalf("claim = %d, %v", len(claims), err)
+		}
+		if url, live, err := store.ClaimedURL(ctx, claims[0]); err != nil || !live || url != ep.URL {
+			t.Fatalf("fresh claim = %q, %v, %v", url, live, err)
+		}
+		changed := "https://claimed.example/new"
+		if _, err := store.UpdateEndpoint(ctx, tenant, ep.ID, ledger.EndpointUpdate{URL: &changed}); err != nil {
+			t.Fatal(err)
+		}
+		if url, live, err := store.ClaimedURL(ctx, claims[0]); err != nil || !live || url != changed {
+			t.Fatalf("after a URL change = %q, %v, %v", url, live, err)
+		}
+		stale := claims[0]
+		stale.LeaseToken = "0190aaaa-0000-7000-8000-000000000001"
+		if _, live, err := store.ClaimedURL(ctx, stale); err != nil || live {
+			t.Fatalf("another lease = %v, %v; want not live", live, err)
+		}
+		if change == "disable" {
+			_, err = store.DisableEndpoint(ctx, tenant, ep.ID)
+		} else {
+			err = store.DeleteEndpoint(ctx, tenant, ep.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, live, err := store.ClaimedURL(ctx, claims[0]); err != nil || live {
+			t.Fatalf("after %s = %v, %v; want not live", change, live, err)
+		}
+	}
+}
+
 func TestBosunNotificationLeaseRenewal_RealPG(t *testing.T) {
 	runNotificationLeaseRenewal(t, startPostgres(t))
 }
