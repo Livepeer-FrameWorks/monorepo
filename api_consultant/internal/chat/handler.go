@@ -14,8 +14,10 @@ import (
 
 	"frameworks/api_consultant/internal/skipper"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/llm"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 
 	"github.com/gin-gonic/gin"
 )
@@ -30,6 +32,8 @@ type ChatHandler struct {
 	Logger             logging.Logger
 	MaxHistoryMessages int
 	PromptTokenBudget  int
+	// Tenants refuses a chat of a suspended tenant.
+	Tenants *tenantstate.Guard
 
 	// conversationLocks serializes concurrent requests to the same conversation.
 	// For horizontal scaling, replace with pg_advisory_xact_lock.
@@ -135,6 +139,14 @@ func (h *ChatHandler) HandleChat(c *gin.Context) {
 	}
 	if err := requireUserOrService(c.Request.Context()); err != nil {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+		return
+	}
+	if err := h.Tenants.Require(c.Request.Context(), tenantID); err != nil {
+		if grpcutil.IsAccountSuspended(err) {
+			c.JSON(http.StatusForbidden, gin.H{"error": grpcutil.AccountSuspendedMessage, "code": grpcutil.AccountSuspendedReason})
+			return
+		}
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "account state is temporarily unavailable; try again"})
 		return
 	}
 	userID := skipper.GetUserID(c.Request.Context())

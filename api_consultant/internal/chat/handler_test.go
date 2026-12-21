@@ -11,6 +11,7 @@ import (
 
 	"frameworks/api_consultant/internal/skipper"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
@@ -124,6 +125,7 @@ func TestHandleChat_WithTenantIDPassesValidation(t *testing.T) {
 	store := NewConversationStore(db)
 	handler := &ChatHandler{
 		Conversations: store,
+		Tenants:       (&tenantstatetest.Reader{}).Guard(),
 		Orchestrator:  stubOrchestrator(),
 	}
 	handler.HandleChat(c)
@@ -355,6 +357,7 @@ func TestHandleChat_UsageLoggerCapturesTokens(t *testing.T) {
 	})
 	handler := &ChatHandler{
 		Conversations: store,
+		Tenants:       (&tenantstatetest.Reader{}).Guard(),
 		Orchestrator:  orchestrator,
 		UsageLogger:   usageLogger,
 	}
@@ -800,6 +803,7 @@ func TestHandleChat_OrchestratorErrorSendsErrorBeforeDone(t *testing.T) {
 	store := NewConversationStore(db)
 	handler := &ChatHandler{
 		Conversations: store,
+		Tenants:       (&tenantstatetest.Reader{}).Guard(),
 		Orchestrator:  &Orchestrator{},
 		Logger:        logging.NewLogger(),
 	}

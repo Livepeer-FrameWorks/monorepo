@@ -15,6 +15,7 @@ import (
 	lookoutpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/lookout"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/topology"
 
 	"google.golang.org/grpc/codes"
@@ -93,6 +94,7 @@ func newLookoutTestAgent(orchestrator Orchestrator, store ReportStore) *Agent {
 		}}},
 		Decklog:  fakeHeartbeatDecklog{},
 		Reporter: &Reporter{Store: store},
+		Tenants:  (&tenantstatetest.Reader{}).Guard(),
 		Logger:   testLogger(),
 	})
 }

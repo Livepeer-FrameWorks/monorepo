@@ -47,6 +47,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/sessionrevocations"
 	revocationkafka "github.com/Livepeer-FrameWorks/monorepo/pkg/sessionrevocations/kafkasource"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/topology"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
 
@@ -223,7 +224,9 @@ func main() {
 	usageTracker.Start()
 	defer usageTracker.Stop()
 
-	// Create Quartermaster gRPC client for tenant listings
+	// Create Quartermaster gRPC client for tenant listings and suspension
+	// reads. Without it no tenant's state is known and every chat is refused.
+	var tenantStates *tenantstate.Guard
 	qmClient, err := qmclient.NewGRPCClient(qmclient.GRPCConfig{
 		GRPCAddr:      appCfg.QuartermasterGRPCAddr,
 		Timeout:       10 * time.Second,
@@ -238,6 +241,7 @@ func main() {
 		qmClient = nil
 	} else {
 		defer func() { _ = qmClient.Close() }()
+		tenantStates = tenantstate.New(qmClient)
 	}
 
 	llmProvider, err := llm.NewProvider(llm.Config{
@@ -417,6 +421,7 @@ func main() {
 	chatHandler.MaxHistoryMessages = cfg.MaxHistoryMessages
 	chatHandler.LLMProvider = llmProvider
 	chatHandler.PromptTokenBudget = promptTokenBudget
+	chatHandler.Tenants = tenantStates
 
 	heartbeatDuration, err := appCfg.HeartbeatDuration()
 	if err != nil {
@@ -480,6 +485,7 @@ func main() {
 		Diagnostics:       baselineEvaluator,
 		Logger:            logger,
 		RequiredTierLevel: cfg.RequiredTierLevel,
+		Tenants:           tenantStates,
 		InfraMonitor: &heartbeat.InfraMonitorConfig{
 			Nodes:            periscopeClient,
 			Clusters:         qmClient,
@@ -637,6 +643,7 @@ func main() {
 		MaxHistoryMessages: cfg.MaxHistoryMessages,
 		PromptTokenBudget:  promptTokenBudget,
 		Reports:            &reportStoreAdapter{store: reportStore},
+		Tenants:            tenantStates,
 	})
 	grpcAuthCfg := middleware.GRPCAuthConfig{
 		ServiceToken:         serviceToken,

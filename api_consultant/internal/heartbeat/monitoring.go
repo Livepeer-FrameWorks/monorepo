@@ -78,13 +78,20 @@ func (tm tenantMonitoring) coversAll() bool {
 
 // resolveTenantMonitoring composes tier entitlement (Purser), the tenant-wide
 // switch (passed in from the Quartermaster listing), and per-stream toggles
-// (Commodore) into a tenantMonitoring decision.
+// (Commodore) into a tenantMonitoring decision. A suspended tenant, or one
+// whose state was never read, monitors nothing.
 func (a *Agent) resolveTenantMonitoring(ctx context.Context, tenantID string, tenantWideEnabled bool) tenantMonitoring {
 	tm := tenantMonitoring{
 		TenantID:          tenantID,
 		TenantWideEnabled: tenantWideEnabled,
 	}
 	if !tenantWideEnabled {
+		return tm
+	}
+	if suspended, err := a.tenants.SuspendedLastKnown(ctx, tenantID); err != nil || suspended {
+		if err != nil && a.logger != nil {
+			a.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Tenant state unavailable; skipping Skipper stream monitoring")
+		}
 		return tm
 	}
 	tm.TierEntitled = a.tierEntitled(ctx, tenantID)

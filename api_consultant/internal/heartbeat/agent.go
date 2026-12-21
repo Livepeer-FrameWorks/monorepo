@@ -19,6 +19,7 @@ import (
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -67,6 +68,8 @@ type AgentConfig struct {
 	Logger            logging.Logger
 	RequiredTierLevel int
 	InfraMonitor      *InfraMonitorConfig
+	// Tenants keeps investigations from running for a suspended tenant.
+	Tenants *tenantstate.Guard
 }
 
 type Agent struct {
@@ -85,6 +88,7 @@ type Agent struct {
 	requiredTierLevel int
 	thresholdTrigger  *ThresholdTrigger
 	infraMonitor      *InfraMonitor
+	tenants           *tenantstate.Guard
 }
 
 type healthSnapshot struct {
@@ -155,6 +159,7 @@ func NewAgent(cfg AgentConfig) *Agent {
 		logger:            cfg.Logger,
 		requiredTierLevel: cfg.RequiredTierLevel,
 		infraMonitor:      NewInfraMonitor(cfg.InfraMonitor),
+		tenants:           cfg.Tenants,
 	}
 	agent.thresholdTrigger = NewThresholdTrigger(agent)
 	return agent

@@ -11,6 +11,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	skipperpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/skipper"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -55,6 +56,8 @@ type GRPCServerConfig struct {
 	MaxHistoryMessages int
 	PromptTokenBudget  int
 	Reports            ReportQuerier
+	// Tenants refuses a chat of a suspended tenant.
+	Tenants *tenantstate.Guard
 }
 
 // GRPCServer implements pb.SkipperChatServiceServer.
@@ -67,6 +70,7 @@ type GRPCServer struct {
 	maxHistoryMessages int
 	promptTokenBudget  int
 	reports            ReportQuerier
+	tenants            *tenantstate.Guard
 }
 
 // NewGRPCServer creates a new gRPC server for the Skipper chat service.
@@ -83,6 +87,7 @@ func NewGRPCServer(cfg GRPCServerConfig) *GRPCServer {
 		maxHistoryMessages: maxHistory,
 		promptTokenBudget:  normalizePromptTokenBudget(cfg.PromptTokenBudget),
 		reports:            cfg.Reports,
+		tenants:            cfg.Tenants,
 	}
 }
 
@@ -97,6 +102,9 @@ func (s *GRPCServer) Chat(req *skipperpb.SkipperChatRequest, stream grpc.ServerS
 	}
 	if err := requireUserOrService(ctx); err != nil {
 		return status.Error(codes.Unauthenticated, err.Error())
+	}
+	if err := s.tenants.Require(ctx, tenantID); err != nil {
+		return err
 	}
 	userID := skipper.GetUserID(ctx)
 

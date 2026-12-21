@@ -7,6 +7,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
 )
 
 // TestMonitoredTruthTable exhaustively checks the layered decision across all
@@ -152,6 +153,7 @@ func TestResolveTenantMonitoringScopedSet(t *testing.T) {
 		Logger:            testLogger(),
 		Purser:            &fakeBillingClient{tierLevel: 1},
 		RequiredTierLevel: 3,
+		Tenants:           (&tenantstatetest.Reader{}).Guard(),
 		Commodore: &fakeCommodoreClient{resp: &commodorepb.ListStreamMonitoringResponse{
 			Streams: []*commodorepb.StreamMonitoringRow{
 				monRow("demo", commodorepb.MonitoringToggle_MONITORING_TOGGLE_ON),
@@ -181,6 +183,7 @@ func TestResolveTenantMonitoringScopedSet(t *testing.T) {
 func TestResolveTenantMonitoringSkipsOnCommodoreError(t *testing.T) {
 	agent := NewAgent(AgentConfig{
 		Logger:    testLogger(),
+		Tenants:   (&tenantstatetest.Reader{}).Guard(),
 		Commodore: &fakeCommodoreClient{err: context.DeadlineExceeded},
 	})
 	tm := agent.resolveTenantMonitoring(context.Background(), "tenant-a", true)
