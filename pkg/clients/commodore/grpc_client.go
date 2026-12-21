@@ -1785,6 +1785,36 @@ func (c *GRPCClient) AdminStopStream(ctx context.Context, req *commodorepb.Admin
 	return c.user.AdminStopStream(ctx, req)
 }
 
+// AdminGetTenantContainment reads which credentials of a tenant still work. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminGetTenantContainment(ctx context.Context, req *commodorepb.AdminGetTenantContainmentRequest) (*commodorepb.AdminGetTenantContainmentResponse, error) {
+	return c.user.AdminGetTenantContainment(ctx, req)
+}
+
+// AdminListTenantEnabledPushTargets pages a tenant's enabled push targets without credentials. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListTenantEnabledPushTargets(ctx context.Context, req *commodorepb.AdminListTenantEnabledPushTargetsRequest) (*commodorepb.AdminListTenantEnabledPushTargetsResponse, error) {
+	return c.user.AdminListTenantEnabledPushTargets(ctx, req)
+}
+
+// AdminRevokeTenantSessions revokes the sessions and refresh tokens of a tenant's users. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminRevokeTenantSessions(ctx context.Context, req *commodorepb.AdminRevokeTenantSessionsRequest) (*commodorepb.AdminTenantContainmentResult, error) {
+	return c.user.AdminRevokeTenantSessions(ctx, req)
+}
+
+// AdminRevokeTenantAPIToken revokes one API token of a tenant. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminRevokeTenantAPIToken(ctx context.Context, req *commodorepb.AdminTenantContainmentRequest) (*commodorepb.AdminTenantContainmentResult, error) {
+	return c.user.AdminRevokeTenantAPIToken(ctx, req)
+}
+
+// AdminRevokeTenantSigningKey revokes one playback signing key of a tenant. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminRevokeTenantSigningKey(ctx context.Context, req *commodorepb.AdminTenantContainmentRequest) (*commodorepb.AdminTenantContainmentResult, error) {
+	return c.user.AdminRevokeTenantSigningKey(ctx, req)
+}
+
+// AdminDisableTenantPushTarget disables one push target of a tenant. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminDisableTenantPushTarget(ctx context.Context, req *commodorepb.AdminTenantContainmentRequest) (*commodorepb.AdminTenantContainmentResult, error) {
+	return c.user.AdminDisableTenantPushTarget(ctx, req)
+}
+
 // AdminBlockStream refuses a stream's ingest and playback. Requires a platform-operator JWT.
 func (c *GRPCClient) AdminBlockStream(ctx context.Context, req *commodorepb.AdminStreamModerationRequest) (*commodorepb.AdminStreamModerationResponse, error) {
 	return c.user.AdminBlockStream(ctx, req)

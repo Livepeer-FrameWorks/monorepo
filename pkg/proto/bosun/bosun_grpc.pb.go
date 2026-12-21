@@ -19,22 +19,23 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	BosunService_DiagnoseWebhooks_FullMethodName            = "/bosun.BosunService/DiagnoseWebhooks"
-	BosunService_DiagnoseWebhookFleet_FullMethodName        = "/bosun.BosunService/DiagnoseWebhookFleet"
-	BosunService_ListWebhookEndpoints_FullMethodName        = "/bosun.BosunService/ListWebhookEndpoints"
-	BosunService_GetWebhookEndpoint_FullMethodName          = "/bosun.BosunService/GetWebhookEndpoint"
-	BosunService_CreateWebhookEndpoint_FullMethodName       = "/bosun.BosunService/CreateWebhookEndpoint"
-	BosunService_UpdateWebhookEndpoint_FullMethodName       = "/bosun.BosunService/UpdateWebhookEndpoint"
-	BosunService_DeleteWebhookEndpoint_FullMethodName       = "/bosun.BosunService/DeleteWebhookEndpoint"
-	BosunService_EnableWebhookEndpoint_FullMethodName       = "/bosun.BosunService/EnableWebhookEndpoint"
-	BosunService_DisableWebhookEndpoint_FullMethodName      = "/bosun.BosunService/DisableWebhookEndpoint"
-	BosunService_RotateWebhookEndpointSecret_FullMethodName = "/bosun.BosunService/RotateWebhookEndpointSecret"
-	BosunService_TestWebhookEndpoint_FullMethodName         = "/bosun.BosunService/TestWebhookEndpoint"
-	BosunService_ListWebhookDeliveries_FullMethodName       = "/bosun.BosunService/ListWebhookDeliveries"
-	BosunService_GetWebhookDelivery_FullMethodName          = "/bosun.BosunService/GetWebhookDelivery"
-	BosunService_ListAttemptsForDeliveries_FullMethodName   = "/bosun.BosunService/ListAttemptsForDeliveries"
-	BosunService_ReplayWebhookDelivery_FullMethodName       = "/bosun.BosunService/ReplayWebhookDelivery"
-	BosunService_ReplayWebhookDeliveries_FullMethodName     = "/bosun.BosunService/ReplayWebhookDeliveries"
+	BosunService_DiagnoseWebhooks_FullMethodName                  = "/bosun.BosunService/DiagnoseWebhooks"
+	BosunService_DiagnoseWebhookFleet_FullMethodName              = "/bosun.BosunService/DiagnoseWebhookFleet"
+	BosunService_AdminDisableTenantWebhookEndpoint_FullMethodName = "/bosun.BosunService/AdminDisableTenantWebhookEndpoint"
+	BosunService_ListWebhookEndpoints_FullMethodName              = "/bosun.BosunService/ListWebhookEndpoints"
+	BosunService_GetWebhookEndpoint_FullMethodName                = "/bosun.BosunService/GetWebhookEndpoint"
+	BosunService_CreateWebhookEndpoint_FullMethodName             = "/bosun.BosunService/CreateWebhookEndpoint"
+	BosunService_UpdateWebhookEndpoint_FullMethodName             = "/bosun.BosunService/UpdateWebhookEndpoint"
+	BosunService_DeleteWebhookEndpoint_FullMethodName             = "/bosun.BosunService/DeleteWebhookEndpoint"
+	BosunService_EnableWebhookEndpoint_FullMethodName             = "/bosun.BosunService/EnableWebhookEndpoint"
+	BosunService_DisableWebhookEndpoint_FullMethodName            = "/bosun.BosunService/DisableWebhookEndpoint"
+	BosunService_RotateWebhookEndpointSecret_FullMethodName       = "/bosun.BosunService/RotateWebhookEndpointSecret"
+	BosunService_TestWebhookEndpoint_FullMethodName               = "/bosun.BosunService/TestWebhookEndpoint"
+	BosunService_ListWebhookDeliveries_FullMethodName             = "/bosun.BosunService/ListWebhookDeliveries"
+	BosunService_GetWebhookDelivery_FullMethodName                = "/bosun.BosunService/GetWebhookDelivery"
+	BosunService_ListAttemptsForDeliveries_FullMethodName         = "/bosun.BosunService/ListAttemptsForDeliveries"
+	BosunService_ReplayWebhookDelivery_FullMethodName             = "/bosun.BosunService/ReplayWebhookDelivery"
+	BosunService_ReplayWebhookDeliveries_FullMethodName           = "/bosun.BosunService/ReplayWebhookDeliveries"
 )
 
 // BosunServiceClient is the client API for BosunService service.
@@ -45,14 +46,18 @@ const (
 // secrets, the delivery ledger, and replay.
 //
 // Authorization: every call acts on the tenant of the caller's auth context (a
-// user JWT, or the service token with x-tenant-id metadata). No request names a
-// tenant, and an ID of another tenant's endpoint or delivery is NOT_FOUND. A
+// user JWT, or the service token with x-tenant-id metadata). Only the
+// platform-operator calls name a tenant in their request, and an ID of another tenant's endpoint or delivery is NOT_FOUND. A
 // call without a tenant context is PERMISSION_DENIED.
 type BosunServiceClient interface {
 	// Explicit cross-tenant support read; requires a platform-operator JWT.
 	DiagnoseWebhooks(ctx context.Context, in *DiagnoseWebhooksRequest, opts ...grpc.CallOption) (*DiagnoseWebhooksResponse, error)
 	// Aggregate delivery health; requires a platform-operator JWT.
 	DiagnoseWebhookFleet(ctx context.Context, in *DiagnoseWebhookFleetRequest, opts ...grpc.CallOption) (*DiagnoseWebhookFleetResponse, error)
+	// Disables one endpoint of the named tenant and skips its pending
+	// deliveries, as DisableWebhookEndpoint does, and records a private operator
+	// audit entry. Requires a platform-operator JWT.
+	AdminDisableTenantWebhookEndpoint(ctx context.Context, in *AdminDisableTenantWebhookEndpointRequest, opts ...grpc.CallOption) (*AdminDisableTenantWebhookEndpointResponse, error)
 	ListWebhookEndpoints(ctx context.Context, in *ListWebhookEndpointsRequest, opts ...grpc.CallOption) (*ListWebhookEndpointsResponse, error)
 	GetWebhookEndpoint(ctx context.Context, in *GetWebhookEndpointRequest, opts ...grpc.CallOption) (*WebhookEndpoint, error)
 	// Returns the endpoint and its signing secret. The secret is returned only
@@ -110,6 +115,16 @@ func (c *bosunServiceClient) DiagnoseWebhookFleet(ctx context.Context, in *Diagn
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DiagnoseWebhookFleetResponse)
 	err := c.cc.Invoke(ctx, BosunService_DiagnoseWebhookFleet_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *bosunServiceClient) AdminDisableTenantWebhookEndpoint(ctx context.Context, in *AdminDisableTenantWebhookEndpointRequest, opts ...grpc.CallOption) (*AdminDisableTenantWebhookEndpointResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminDisableTenantWebhookEndpointResponse)
+	err := c.cc.Invoke(ctx, BosunService_AdminDisableTenantWebhookEndpoint_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -264,14 +279,18 @@ func (c *bosunServiceClient) ReplayWebhookDeliveries(ctx context.Context, in *Re
 // secrets, the delivery ledger, and replay.
 //
 // Authorization: every call acts on the tenant of the caller's auth context (a
-// user JWT, or the service token with x-tenant-id metadata). No request names a
-// tenant, and an ID of another tenant's endpoint or delivery is NOT_FOUND. A
+// user JWT, or the service token with x-tenant-id metadata). Only the
+// platform-operator calls name a tenant in their request, and an ID of another tenant's endpoint or delivery is NOT_FOUND. A
 // call without a tenant context is PERMISSION_DENIED.
 type BosunServiceServer interface {
 	// Explicit cross-tenant support read; requires a platform-operator JWT.
 	DiagnoseWebhooks(context.Context, *DiagnoseWebhooksRequest) (*DiagnoseWebhooksResponse, error)
 	// Aggregate delivery health; requires a platform-operator JWT.
 	DiagnoseWebhookFleet(context.Context, *DiagnoseWebhookFleetRequest) (*DiagnoseWebhookFleetResponse, error)
+	// Disables one endpoint of the named tenant and skips its pending
+	// deliveries, as DisableWebhookEndpoint does, and records a private operator
+	// audit entry. Requires a platform-operator JWT.
+	AdminDisableTenantWebhookEndpoint(context.Context, *AdminDisableTenantWebhookEndpointRequest) (*AdminDisableTenantWebhookEndpointResponse, error)
 	ListWebhookEndpoints(context.Context, *ListWebhookEndpointsRequest) (*ListWebhookEndpointsResponse, error)
 	GetWebhookEndpoint(context.Context, *GetWebhookEndpointRequest) (*WebhookEndpoint, error)
 	// Returns the endpoint and its signing secret. The secret is returned only
@@ -320,6 +339,9 @@ func (UnimplementedBosunServiceServer) DiagnoseWebhooks(context.Context, *Diagno
 }
 func (UnimplementedBosunServiceServer) DiagnoseWebhookFleet(context.Context, *DiagnoseWebhookFleetRequest) (*DiagnoseWebhookFleetResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DiagnoseWebhookFleet not implemented")
+}
+func (UnimplementedBosunServiceServer) AdminDisableTenantWebhookEndpoint(context.Context, *AdminDisableTenantWebhookEndpointRequest) (*AdminDisableTenantWebhookEndpointResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminDisableTenantWebhookEndpoint not implemented")
 }
 func (UnimplementedBosunServiceServer) ListWebhookEndpoints(context.Context, *ListWebhookEndpointsRequest) (*ListWebhookEndpointsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListWebhookEndpoints not implemented")
@@ -416,6 +438,24 @@ func _BosunService_DiagnoseWebhookFleet_Handler(srv interface{}, ctx context.Con
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(BosunServiceServer).DiagnoseWebhookFleet(ctx, req.(*DiagnoseWebhookFleetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BosunService_AdminDisableTenantWebhookEndpoint_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminDisableTenantWebhookEndpointRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BosunServiceServer).AdminDisableTenantWebhookEndpoint(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BosunService_AdminDisableTenantWebhookEndpoint_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BosunServiceServer).AdminDisableTenantWebhookEndpoint(ctx, req.(*AdminDisableTenantWebhookEndpointRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -686,6 +726,10 @@ var BosunService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiagnoseWebhookFleet",
 			Handler:    _BosunService_DiagnoseWebhookFleet_Handler,
+		},
+		{
+			MethodName: "AdminDisableTenantWebhookEndpoint",
+			Handler:    _BosunService_AdminDisableTenantWebhookEndpoint_Handler,
 		},
 		{
 			MethodName: "ListWebhookEndpoints",

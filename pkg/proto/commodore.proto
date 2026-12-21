@@ -1849,6 +1849,23 @@ service UserService {
   // Lists a tenant's users with their wallet addresses. Requires a platform-operator JWT.
   rpc AdminListTenantUsers(AdminListTenantUsersRequest) returns (AdminListTenantUsersResponse);
 
+  // Containment of one tenant by an operator. Each requires a platform-operator
+  // JWT, refuses the system tenant and a tenant with an active platform
+  // operator, and records a private audit entry for every change. A repeated
+  // call changes nothing. Unsuspending the tenant restores none of it.
+  // Reads what the tenant can still use; it changes nothing.
+  rpc AdminGetTenantContainment(AdminGetTenantContainmentRequest) returns (AdminGetTenantContainmentResponse);
+  // Pages the tenant's enabled push targets with their scheme and host.
+  rpc AdminListTenantEnabledPushTargets(AdminListTenantEnabledPushTargetsRequest) returns (AdminListTenantEnabledPushTargetsResponse);
+  // Revokes every session and refresh token of the tenant's users.
+  rpc AdminRevokeTenantSessions(AdminRevokeTenantSessionsRequest) returns (AdminTenantContainmentResult);
+  // Revokes one API token of the tenant, as the tenant's own revocation does.
+  rpc AdminRevokeTenantAPIToken(AdminTenantContainmentRequest) returns (AdminTenantContainmentResult);
+  // Revokes one playback signing key and queues its invalidation on every cell.
+  rpc AdminRevokeTenantSigningKey(AdminTenantContainmentRequest) returns (AdminTenantContainmentResult);
+  // Disables one push target; its configuration is kept.
+  rpc AdminDisableTenantPushTarget(AdminTenantContainmentRequest) returns (AdminTenantContainmentResult);
+
   // Platform blocklist. Every change is audited. Each requires a platform-operator JWT.
   rpc AdminAddBlocklistEntry(AdminAddBlocklistEntryRequest) returns (AdminAddBlocklistEntryResponse);
   rpc AdminListBlocklistEntries(AdminListBlocklistEntriesRequest) returns (AdminListBlocklistEntriesResponse);
@@ -1872,6 +1889,65 @@ service UserService {
   rpc AdminUnblockStream(AdminStreamModerationRequest) returns (AdminStreamModerationResponse);
   // The stream's owner, state and operator-signed thumbnail links.
   rpc AdminInspectStream(AdminInspectStreamRequest) returns (AdminInspectStreamResponse);
+}
+
+message AdminGetTenantContainmentRequest {
+  string tenant_id = 1; // Tenant UUID.
+}
+
+// TenantSigningKeyEntry names a playback signing key without its key material.
+message TenantSigningKeyEntry {
+  string id = 1;
+  string kid = 2;
+  string name = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp last_used_at = 5;
+}
+
+message AdminGetTenantContainmentResponse {
+  string tenant_id = 1;
+  // Why the tenant must not be contained: system_tenant or
+  // active_platform_operator. Empty when it may be.
+  string protected_reason = 2;
+  bool suspended = 3;
+  bool closed = 4;
+  int64 live_sessions = 5; // Sessions that are neither revoked nor expired.
+  int64 live_refresh_tokens = 6; // Refresh tokens that are neither revoked nor expired.
+  repeated TenantSigningKeyEntry active_signing_keys = 7;
+  // Signing-key invalidations not yet confirmed by every cell. The worker
+  // retries them until they are.
+  int64 pending_key_invalidations = 8;
+  // False when Commodore holds no user or stream of the tenant.
+  bool has_account = 9;
+}
+
+message AdminListTenantEnabledPushTargetsRequest {
+  string tenant_id = 1; // Tenant UUID.
+  int32 limit = 2; // Page size, 1..500; zero selects the default of 100.
+  string after_id = 3; // Last push target UUID of the preceding page.
+}
+
+message AdminListTenantEnabledPushTargetsResponse {
+  string tenant_id = 1;
+  repeated TenantEndpoint push_targets = 2; // Ordered by id.
+  bool has_more = 3; // Pass the last id as after_id to read the next page.
+}
+
+message AdminRevokeTenantSessionsRequest {
+  string tenant_id = 1; // Tenant UUID.
+  string reason = 2; // Required.
+}
+
+message AdminTenantContainmentRequest {
+  string tenant_id = 1; // Tenant UUID.
+  string target_id = 2; // UUID of the tenant's object to revoke or disable.
+  string reason = 3; // Required.
+}
+
+message AdminTenantContainmentResult {
+  string tenant_id = 1;
+  string target_id = 2; // The tenant UUID for sessions.
+  bool changed = 3; // False when the object was already revoked or disabled.
 }
 
 message AdminAddBlocklistEntryRequest {
@@ -3464,6 +3540,7 @@ message TenantStreamEntry {
   bool recording_enabled = 11; // DVR recording of the live stream.
   string dvr_chapter_mode = 12; // Empty when the recording keeps no chapters.
   bool always_on = 13; // The input runs without viewer demand.
+  bool operator_blocked = 14; // An operator blocked its ingest and playback.
 }
 
 message AdminListTenantStreamsResponse {

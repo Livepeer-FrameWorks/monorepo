@@ -917,6 +917,11 @@ const (
 	ClusterService_ReassignClusterControlCell_FullMethodName        = "/quartermaster.ClusterService/ReassignClusterControlCell"
 	ClusterService_GetClusterControlCellReassignment_FullMethodName = "/quartermaster.ClusterService/GetClusterControlCellReassignment"
 	ClusterService_HoldClusterEdgeUpdates_FullMethodName            = "/quartermaster.ClusterService/HoldClusterEdgeUpdates"
+	ClusterService_AdminGetTenantInfrastructure_FullMethodName      = "/quartermaster.ClusterService/AdminGetTenantInfrastructure"
+	ClusterService_AdminRevokeTenantEnrollmentToken_FullMethodName  = "/quartermaster.ClusterService/AdminRevokeTenantEnrollmentToken"
+	ClusterService_AdminRevokeTenantClusterInvite_FullMethodName    = "/quartermaster.ClusterService/AdminRevokeTenantClusterInvite"
+	ClusterService_AdminDeactivateTenantCluster_FullMethodName      = "/quartermaster.ClusterService/AdminDeactivateTenantCluster"
+	ClusterService_AdminAuthorizeTenantNodeEviction_FullMethodName  = "/quartermaster.ClusterService/AdminAuthorizeTenantNodeEviction"
 	ClusterService_CreateClusterInvite_FullMethodName               = "/quartermaster.ClusterService/CreateClusterInvite"
 	ClusterService_RevokeClusterInvite_FullMethodName               = "/quartermaster.ClusterService/RevokeClusterInvite"
 	ClusterService_ListClusterInvites_FullMethodName                = "/quartermaster.ClusterService/ListClusterInvites"
@@ -1032,6 +1037,22 @@ type ClusterServiceClient interface {
 	// move. Service or platform-operator auth.
 	HoldClusterEdgeUpdates(ctx context.Context, in *HoldClusterEdgeUpdatesRequest, opts ...grpc.CallOption) (*HoldClusterEdgeUpdatesResponse, error)
 	// Invite management (cluster owner)
+	// Containment of one tenant by an operator. Each requires a platform-operator
+	// JWT and refuses the system tenant, platform-owned clusters and anything the
+	// named tenant does not own. Every change records a private audit entry; a
+	// repeated call changes nothing.
+	// Reads the tenant's own clusters, nodes, usable enrollment tokens, pending
+	// invites and cluster access; it changes nothing.
+	AdminGetTenantInfrastructure(ctx context.Context, in *AdminGetTenantInfrastructureRequest, opts ...grpc.CallOption) (*AdminGetTenantInfrastructureResponse, error)
+	// Removes a usable enrollment token; its metadata stays in the audit entry.
+	AdminRevokeTenantEnrollmentToken(ctx context.Context, in *AdminTenantInfrastructureChangeRequest, opts ...grpc.CallOption) (*AdminTenantInfrastructureChangeResult, error)
+	// Revokes a pending invite the tenant sent or received.
+	AdminRevokeTenantClusterInvite(ctx context.Context, in *AdminTenantInfrastructureChangeRequest, opts ...grpc.CallOption) (*AdminTenantInfrastructureChangeResult, error)
+	// Deactivates a cluster the tenant owns. Only the control plane can enable it again.
+	AdminDeactivateTenantCluster(ctx context.Context, in *AdminTenantInfrastructureChangeRequest, opts ...grpc.CallOption) (*AdminTenantInfrastructureChangeResult, error)
+	// Confirms that the tenant owns a self-hosted node and records the reason for
+	// its eviction. UpdateNodeStatus performs the eviction.
+	AdminAuthorizeTenantNodeEviction(ctx context.Context, in *AdminTenantInfrastructureChangeRequest, opts ...grpc.CallOption) (*AdminTenantInfrastructureChangeResult, error)
 	CreateClusterInvite(ctx context.Context, in *CreateClusterInviteRequest, opts ...grpc.CallOption) (*ClusterInvite, error)
 	RevokeClusterInvite(ctx context.Context, in *RevokeClusterInviteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	ListClusterInvites(ctx context.Context, in *ListClusterInvitesRequest, opts ...grpc.CallOption) (*ListClusterInvitesResponse, error)
@@ -1400,6 +1421,56 @@ func (c *clusterServiceClient) HoldClusterEdgeUpdates(ctx context.Context, in *H
 	return out, nil
 }
 
+func (c *clusterServiceClient) AdminGetTenantInfrastructure(ctx context.Context, in *AdminGetTenantInfrastructureRequest, opts ...grpc.CallOption) (*AdminGetTenantInfrastructureResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminGetTenantInfrastructureResponse)
+	err := c.cc.Invoke(ctx, ClusterService_AdminGetTenantInfrastructure_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterServiceClient) AdminRevokeTenantEnrollmentToken(ctx context.Context, in *AdminTenantInfrastructureChangeRequest, opts ...grpc.CallOption) (*AdminTenantInfrastructureChangeResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantInfrastructureChangeResult)
+	err := c.cc.Invoke(ctx, ClusterService_AdminRevokeTenantEnrollmentToken_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterServiceClient) AdminRevokeTenantClusterInvite(ctx context.Context, in *AdminTenantInfrastructureChangeRequest, opts ...grpc.CallOption) (*AdminTenantInfrastructureChangeResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantInfrastructureChangeResult)
+	err := c.cc.Invoke(ctx, ClusterService_AdminRevokeTenantClusterInvite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterServiceClient) AdminDeactivateTenantCluster(ctx context.Context, in *AdminTenantInfrastructureChangeRequest, opts ...grpc.CallOption) (*AdminTenantInfrastructureChangeResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantInfrastructureChangeResult)
+	err := c.cc.Invoke(ctx, ClusterService_AdminDeactivateTenantCluster_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterServiceClient) AdminAuthorizeTenantNodeEviction(ctx context.Context, in *AdminTenantInfrastructureChangeRequest, opts ...grpc.CallOption) (*AdminTenantInfrastructureChangeResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantInfrastructureChangeResult)
+	err := c.cc.Invoke(ctx, ClusterService_AdminAuthorizeTenantNodeEviction_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *clusterServiceClient) CreateClusterInvite(ctx context.Context, in *CreateClusterInviteRequest, opts ...grpc.CallOption) (*ClusterInvite, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ClusterInvite)
@@ -1711,6 +1782,22 @@ type ClusterServiceServer interface {
 	// move. Service or platform-operator auth.
 	HoldClusterEdgeUpdates(context.Context, *HoldClusterEdgeUpdatesRequest) (*HoldClusterEdgeUpdatesResponse, error)
 	// Invite management (cluster owner)
+	// Containment of one tenant by an operator. Each requires a platform-operator
+	// JWT and refuses the system tenant, platform-owned clusters and anything the
+	// named tenant does not own. Every change records a private audit entry; a
+	// repeated call changes nothing.
+	// Reads the tenant's own clusters, nodes, usable enrollment tokens, pending
+	// invites and cluster access; it changes nothing.
+	AdminGetTenantInfrastructure(context.Context, *AdminGetTenantInfrastructureRequest) (*AdminGetTenantInfrastructureResponse, error)
+	// Removes a usable enrollment token; its metadata stays in the audit entry.
+	AdminRevokeTenantEnrollmentToken(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error)
+	// Revokes a pending invite the tenant sent or received.
+	AdminRevokeTenantClusterInvite(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error)
+	// Deactivates a cluster the tenant owns. Only the control plane can enable it again.
+	AdminDeactivateTenantCluster(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error)
+	// Confirms that the tenant owns a self-hosted node and records the reason for
+	// its eviction. UpdateNodeStatus performs the eviction.
+	AdminAuthorizeTenantNodeEviction(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error)
 	CreateClusterInvite(context.Context, *CreateClusterInviteRequest) (*ClusterInvite, error)
 	RevokeClusterInvite(context.Context, *RevokeClusterInviteRequest) (*emptypb.Empty, error)
 	ListClusterInvites(context.Context, *ListClusterInvitesRequest) (*ListClusterInvitesResponse, error)
@@ -1852,6 +1939,21 @@ func (UnimplementedClusterServiceServer) GetClusterControlCellReassignment(conte
 }
 func (UnimplementedClusterServiceServer) HoldClusterEdgeUpdates(context.Context, *HoldClusterEdgeUpdatesRequest) (*HoldClusterEdgeUpdatesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method HoldClusterEdgeUpdates not implemented")
+}
+func (UnimplementedClusterServiceServer) AdminGetTenantInfrastructure(context.Context, *AdminGetTenantInfrastructureRequest) (*AdminGetTenantInfrastructureResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminGetTenantInfrastructure not implemented")
+}
+func (UnimplementedClusterServiceServer) AdminRevokeTenantEnrollmentToken(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminRevokeTenantEnrollmentToken not implemented")
+}
+func (UnimplementedClusterServiceServer) AdminRevokeTenantClusterInvite(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminRevokeTenantClusterInvite not implemented")
+}
+func (UnimplementedClusterServiceServer) AdminDeactivateTenantCluster(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminDeactivateTenantCluster not implemented")
+}
+func (UnimplementedClusterServiceServer) AdminAuthorizeTenantNodeEviction(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminAuthorizeTenantNodeEviction not implemented")
 }
 func (UnimplementedClusterServiceServer) CreateClusterInvite(context.Context, *CreateClusterInviteRequest) (*ClusterInvite, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateClusterInvite not implemented")
@@ -2488,6 +2590,96 @@ func _ClusterService_HoldClusterEdgeUpdates_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClusterService_AdminGetTenantInfrastructure_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminGetTenantInfrastructureRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).AdminGetTenantInfrastructure(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_AdminGetTenantInfrastructure_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).AdminGetTenantInfrastructure(ctx, req.(*AdminGetTenantInfrastructureRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClusterService_AdminRevokeTenantEnrollmentToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminTenantInfrastructureChangeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).AdminRevokeTenantEnrollmentToken(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_AdminRevokeTenantEnrollmentToken_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).AdminRevokeTenantEnrollmentToken(ctx, req.(*AdminTenantInfrastructureChangeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClusterService_AdminRevokeTenantClusterInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminTenantInfrastructureChangeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).AdminRevokeTenantClusterInvite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_AdminRevokeTenantClusterInvite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).AdminRevokeTenantClusterInvite(ctx, req.(*AdminTenantInfrastructureChangeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClusterService_AdminDeactivateTenantCluster_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminTenantInfrastructureChangeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).AdminDeactivateTenantCluster(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_AdminDeactivateTenantCluster_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).AdminDeactivateTenantCluster(ctx, req.(*AdminTenantInfrastructureChangeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClusterService_AdminAuthorizeTenantNodeEviction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminTenantInfrastructureChangeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).AdminAuthorizeTenantNodeEviction(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_AdminAuthorizeTenantNodeEviction_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).AdminAuthorizeTenantNodeEviction(ctx, req.(*AdminTenantInfrastructureChangeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ClusterService_CreateClusterInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CreateClusterInviteRequest)
 	if err := dec(in); err != nil {
@@ -2985,6 +3177,26 @@ var ClusterService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "HoldClusterEdgeUpdates",
 			Handler:    _ClusterService_HoldClusterEdgeUpdates_Handler,
+		},
+		{
+			MethodName: "AdminGetTenantInfrastructure",
+			Handler:    _ClusterService_AdminGetTenantInfrastructure_Handler,
+		},
+		{
+			MethodName: "AdminRevokeTenantEnrollmentToken",
+			Handler:    _ClusterService_AdminRevokeTenantEnrollmentToken_Handler,
+		},
+		{
+			MethodName: "AdminRevokeTenantClusterInvite",
+			Handler:    _ClusterService_AdminRevokeTenantClusterInvite_Handler,
+		},
+		{
+			MethodName: "AdminDeactivateTenantCluster",
+			Handler:    _ClusterService_AdminDeactivateTenantCluster_Handler,
+		},
+		{
+			MethodName: "AdminAuthorizeTenantNodeEviction",
+			Handler:    _ClusterService_AdminAuthorizeTenantNodeEviction_Handler,
 		},
 		{
 			MethodName: "CreateClusterInvite",

@@ -213,6 +213,22 @@ service ClusterService {
   rpc HoldClusterEdgeUpdates(HoldClusterEdgeUpdatesRequest) returns (HoldClusterEdgeUpdatesResponse);
 
   // Invite management (cluster owner)
+  // Containment of one tenant by an operator. Each requires a platform-operator
+  // JWT and refuses the system tenant, platform-owned clusters and anything the
+  // named tenant does not own. Every change records a private audit entry; a
+  // repeated call changes nothing.
+  // Reads the tenant's own clusters, nodes, usable enrollment tokens, pending
+  // invites and cluster access; it changes nothing.
+  rpc AdminGetTenantInfrastructure(AdminGetTenantInfrastructureRequest) returns (AdminGetTenantInfrastructureResponse);
+  // Removes a usable enrollment token; its metadata stays in the audit entry.
+  rpc AdminRevokeTenantEnrollmentToken(AdminTenantInfrastructureChangeRequest) returns (AdminTenantInfrastructureChangeResult);
+  // Revokes a pending invite the tenant sent or received.
+  rpc AdminRevokeTenantClusterInvite(AdminTenantInfrastructureChangeRequest) returns (AdminTenantInfrastructureChangeResult);
+  // Deactivates a cluster the tenant owns. Only the control plane can enable it again.
+  rpc AdminDeactivateTenantCluster(AdminTenantInfrastructureChangeRequest) returns (AdminTenantInfrastructureChangeResult);
+  // Confirms that the tenant owns a self-hosted node and records the reason for
+  // its eviction. UpdateNodeStatus performs the eviction.
+  rpc AdminAuthorizeTenantNodeEviction(AdminTenantInfrastructureChangeRequest) returns (AdminTenantInfrastructureChangeResult);
   rpc CreateClusterInvite(CreateClusterInviteRequest) returns (ClusterInvite);
   rpc RevokeClusterInvite(RevokeClusterInviteRequest) returns (google.protobuf.Empty);
   rpc ListClusterInvites(ListClusterInvitesRequest) returns (ListClusterInvitesResponse);
@@ -1280,6 +1296,99 @@ message ClusterInvite {
   // Joined tenant/cluster info
   optional string invited_tenant_name = 12;
   optional string cluster_name = 13;  // Populated on fetch to avoid N+1
+}
+
+message AdminGetTenantInfrastructureRequest {
+  string tenant_id = 1; // Tenant UUID.
+}
+
+message TenantOwnedCluster {
+  string cluster_id = 1;
+  string cluster_name = 2;
+  string cluster_class = 3;
+  string deployment_model = 4;
+  bool is_active = 5;
+  int64 other_tenants = 6; // Other tenants with active access to the cluster.
+}
+
+message TenantOwnedNode {
+  string node_id = 1;
+  string node_name = 2;
+  string cluster_id = 3;
+  string node_type = 4;
+  string status = 5;
+  google.protobuf.Timestamp last_heartbeat = 6;
+  bool cluster_active = 7;
+}
+
+// TenantEnrollmentTokenEntry is a token that can still enroll. It carries the
+// display prefix only.
+message TenantEnrollmentTokenEntry {
+  string id = 1;
+  string name = 2;
+  string token_prefix = 3;
+  string kind = 4;
+  string cluster_id = 5;
+  optional int32 usage_limit = 6; // Unset for a single-use token.
+  int32 usage_count = 7;
+  google.protobuf.Timestamp expires_at = 8;
+}
+
+// TenantInviteEntry is a pending, unexpired invite without its token.
+message TenantInviteEntry {
+  string id = 1;
+  string cluster_id = 2;
+  string owner_tenant_id = 3;
+  string invited_tenant_id = 4;
+  string direction = 5; // sent or received.
+  google.protobuf.Timestamp expires_at = 6;
+}
+
+// TenantClusterAccessEntry is a subscription or grant.
+message TenantClusterAccessEntry {
+  string cluster_id = 1;
+  string tenant_id = 2; // Tenant that holds the access.
+  string direction = 3; // held by the tenant, or granted on a cluster it owns.
+  string access_source = 4;
+  string subscription_status = 5;
+  bool is_active = 6;
+  bool platform_owned_cluster = 7;
+}
+
+message InfrastructureOperatorAuditEntry {
+  string id = 1;
+  string actor_user_id = 2;
+  string target_id = 3;
+  string action = 4;
+  string reason = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message AdminGetTenantInfrastructureResponse {
+  string tenant_id = 1;
+  string tenant_name = 2;
+  // system_tenant when the tenant must not be contained, else empty.
+  string protected_reason = 3;
+  repeated TenantOwnedCluster clusters = 4; // Without platform-owned clusters.
+  repeated TenantOwnedNode nodes = 5; // Nodes of the self-hosted clusters above.
+  repeated TenantEnrollmentTokenEntry enrollment_tokens = 6;
+  repeated TenantInviteEntry pending_invites = 7;
+  repeated TenantClusterAccessEntry access = 8; // At most 1000.
+  bool access_truncated = 9;
+  // Newest operator changes to the tenant's infrastructure, at most 100.
+  repeated InfrastructureOperatorAuditEntry operator_history = 10;
+}
+
+message AdminTenantInfrastructureChangeRequest {
+  string tenant_id = 1; // Tenant UUID.
+  string target_id = 2; // Token or invite UUID, cluster ID or node ID.
+  string reason = 3; // Required.
+}
+
+message AdminTenantInfrastructureChangeResult {
+  string tenant_id = 1;
+  string target_id = 2;
+  bool changed = 3; // False when the target was already revoked, inactive or evicted.
 }
 
 message CreateClusterInviteRequest {

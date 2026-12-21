@@ -3362,59 +3362,65 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	UserService_AdminRecordDiagnosticRead_FullMethodName    = "/commodore.UserService/AdminRecordDiagnosticRead"
-	UserService_AdminResolveAsset_FullMethodName            = "/commodore.UserService/AdminResolveAsset"
-	UserService_AdminListTenantMediaCatalog_FullMethodName  = "/commodore.UserService/AdminListTenantMediaCatalog"
-	UserService_Login_FullMethodName                        = "/commodore.UserService/Login"
-	UserService_Register_FullMethodName                     = "/commodore.UserService/Register"
-	UserService_Logout_FullMethodName                       = "/commodore.UserService/Logout"
-	UserService_RefreshToken_FullMethodName                 = "/commodore.UserService/RefreshToken"
-	UserService_ListSessions_FullMethodName                 = "/commodore.UserService/ListSessions"
-	UserService_RevokeSession_FullMethodName                = "/commodore.UserService/RevokeSession"
-	UserService_RevokeOtherSessions_FullMethodName          = "/commodore.UserService/RevokeOtherSessions"
-	UserService_RenameSession_FullMethodName                = "/commodore.UserService/RenameSession"
-	UserService_ChangePassword_FullMethodName               = "/commodore.UserService/ChangePassword"
-	UserService_VerifyEmail_FullMethodName                  = "/commodore.UserService/VerifyEmail"
-	UserService_ResendVerification_FullMethodName           = "/commodore.UserService/ResendVerification"
-	UserService_ForgotPassword_FullMethodName               = "/commodore.UserService/ForgotPassword"
-	UserService_ResetPassword_FullMethodName                = "/commodore.UserService/ResetPassword"
-	UserService_GetMe_FullMethodName                        = "/commodore.UserService/GetMe"
-	UserService_UpdateMe_FullMethodName                     = "/commodore.UserService/UpdateMe"
-	UserService_UpdateNewsletter_FullMethodName             = "/commodore.UserService/UpdateNewsletter"
-	UserService_GetNewsletterStatus_FullMethodName          = "/commodore.UserService/GetNewsletterStatus"
-	UserService_IssueWalletChallenge_FullMethodName         = "/commodore.UserService/IssueWalletChallenge"
-	UserService_WalletLogin_FullMethodName                  = "/commodore.UserService/WalletLogin"
-	UserService_LinkWallet_FullMethodName                   = "/commodore.UserService/LinkWallet"
-	UserService_UnlinkWallet_FullMethodName                 = "/commodore.UserService/UnlinkWallet"
-	UserService_ListWallets_FullMethodName                  = "/commodore.UserService/ListWallets"
-	UserService_LinkEmail_FullMethodName                    = "/commodore.UserService/LinkEmail"
-	UserService_CompleteAuthorization_FullMethodName        = "/commodore.UserService/CompleteAuthorization"
-	UserService_ExchangeAuthorizationCode_FullMethodName    = "/commodore.UserService/ExchangeAuthorizationCode"
-	UserService_StartDeviceAuthorization_FullMethodName     = "/commodore.UserService/StartDeviceAuthorization"
-	UserService_PollDeviceAuthorization_FullMethodName      = "/commodore.UserService/PollDeviceAuthorization"
-	UserService_LookupDeviceAuthorization_FullMethodName    = "/commodore.UserService/LookupDeviceAuthorization"
-	UserService_ApproveDeviceAuthorization_FullMethodName   = "/commodore.UserService/ApproveDeviceAuthorization"
-	UserService_AdminLookupUserByEmail_FullMethodName       = "/commodore.UserService/AdminLookupUserByEmail"
-	UserService_AdminSetUserActive_FullMethodName           = "/commodore.UserService/AdminSetUserActive"
-	UserService_AdminListAccountHistory_FullMethodName      = "/commodore.UserService/AdminListAccountHistory"
-	UserService_AdminDeactivateTenant_FullMethodName        = "/commodore.UserService/AdminDeactivateTenant"
-	UserService_AdminGetTenantAccountState_FullMethodName   = "/commodore.UserService/AdminGetTenantAccountState"
-	UserService_AdminRetireIngestCell_FullMethodName        = "/commodore.UserService/AdminRetireIngestCell"
-	UserService_AdminUnretireIngestCell_FullMethodName      = "/commodore.UserService/AdminUnretireIngestCell"
-	UserService_AdminSuspendTenant_FullMethodName           = "/commodore.UserService/AdminSuspendTenant"
-	UserService_AdminUnsuspendTenant_FullMethodName         = "/commodore.UserService/AdminUnsuspendTenant"
-	UserService_AdminListTenantUsers_FullMethodName         = "/commodore.UserService/AdminListTenantUsers"
-	UserService_AdminAddBlocklistEntry_FullMethodName       = "/commodore.UserService/AdminAddBlocklistEntry"
-	UserService_AdminListBlocklistEntries_FullMethodName    = "/commodore.UserService/AdminListBlocklistEntries"
-	UserService_AdminRemoveBlocklistEntry_FullMethodName    = "/commodore.UserService/AdminRemoveBlocklistEntry"
-	UserService_AdminSetSignupNetworkList_FullMethodName    = "/commodore.UserService/AdminSetSignupNetworkList"
-	UserService_AdminListSignupNetworkLists_FullMethodName  = "/commodore.UserService/AdminListSignupNetworkLists"
-	UserService_AdminRemoveSignupNetworkList_FullMethodName = "/commodore.UserService/AdminRemoveSignupNetworkList"
-	UserService_AdminBlockTenantIdentifiers_FullMethodName  = "/commodore.UserService/AdminBlockTenantIdentifiers"
-	UserService_AdminStopStream_FullMethodName              = "/commodore.UserService/AdminStopStream"
-	UserService_AdminBlockStream_FullMethodName             = "/commodore.UserService/AdminBlockStream"
-	UserService_AdminUnblockStream_FullMethodName           = "/commodore.UserService/AdminUnblockStream"
-	UserService_AdminInspectStream_FullMethodName           = "/commodore.UserService/AdminInspectStream"
+	UserService_AdminRecordDiagnosticRead_FullMethodName         = "/commodore.UserService/AdminRecordDiagnosticRead"
+	UserService_AdminResolveAsset_FullMethodName                 = "/commodore.UserService/AdminResolveAsset"
+	UserService_AdminListTenantMediaCatalog_FullMethodName       = "/commodore.UserService/AdminListTenantMediaCatalog"
+	UserService_Login_FullMethodName                             = "/commodore.UserService/Login"
+	UserService_Register_FullMethodName                          = "/commodore.UserService/Register"
+	UserService_Logout_FullMethodName                            = "/commodore.UserService/Logout"
+	UserService_RefreshToken_FullMethodName                      = "/commodore.UserService/RefreshToken"
+	UserService_ListSessions_FullMethodName                      = "/commodore.UserService/ListSessions"
+	UserService_RevokeSession_FullMethodName                     = "/commodore.UserService/RevokeSession"
+	UserService_RevokeOtherSessions_FullMethodName               = "/commodore.UserService/RevokeOtherSessions"
+	UserService_RenameSession_FullMethodName                     = "/commodore.UserService/RenameSession"
+	UserService_ChangePassword_FullMethodName                    = "/commodore.UserService/ChangePassword"
+	UserService_VerifyEmail_FullMethodName                       = "/commodore.UserService/VerifyEmail"
+	UserService_ResendVerification_FullMethodName                = "/commodore.UserService/ResendVerification"
+	UserService_ForgotPassword_FullMethodName                    = "/commodore.UserService/ForgotPassword"
+	UserService_ResetPassword_FullMethodName                     = "/commodore.UserService/ResetPassword"
+	UserService_GetMe_FullMethodName                             = "/commodore.UserService/GetMe"
+	UserService_UpdateMe_FullMethodName                          = "/commodore.UserService/UpdateMe"
+	UserService_UpdateNewsletter_FullMethodName                  = "/commodore.UserService/UpdateNewsletter"
+	UserService_GetNewsletterStatus_FullMethodName               = "/commodore.UserService/GetNewsletterStatus"
+	UserService_IssueWalletChallenge_FullMethodName              = "/commodore.UserService/IssueWalletChallenge"
+	UserService_WalletLogin_FullMethodName                       = "/commodore.UserService/WalletLogin"
+	UserService_LinkWallet_FullMethodName                        = "/commodore.UserService/LinkWallet"
+	UserService_UnlinkWallet_FullMethodName                      = "/commodore.UserService/UnlinkWallet"
+	UserService_ListWallets_FullMethodName                       = "/commodore.UserService/ListWallets"
+	UserService_LinkEmail_FullMethodName                         = "/commodore.UserService/LinkEmail"
+	UserService_CompleteAuthorization_FullMethodName             = "/commodore.UserService/CompleteAuthorization"
+	UserService_ExchangeAuthorizationCode_FullMethodName         = "/commodore.UserService/ExchangeAuthorizationCode"
+	UserService_StartDeviceAuthorization_FullMethodName          = "/commodore.UserService/StartDeviceAuthorization"
+	UserService_PollDeviceAuthorization_FullMethodName           = "/commodore.UserService/PollDeviceAuthorization"
+	UserService_LookupDeviceAuthorization_FullMethodName         = "/commodore.UserService/LookupDeviceAuthorization"
+	UserService_ApproveDeviceAuthorization_FullMethodName        = "/commodore.UserService/ApproveDeviceAuthorization"
+	UserService_AdminLookupUserByEmail_FullMethodName            = "/commodore.UserService/AdminLookupUserByEmail"
+	UserService_AdminSetUserActive_FullMethodName                = "/commodore.UserService/AdminSetUserActive"
+	UserService_AdminListAccountHistory_FullMethodName           = "/commodore.UserService/AdminListAccountHistory"
+	UserService_AdminDeactivateTenant_FullMethodName             = "/commodore.UserService/AdminDeactivateTenant"
+	UserService_AdminGetTenantAccountState_FullMethodName        = "/commodore.UserService/AdminGetTenantAccountState"
+	UserService_AdminRetireIngestCell_FullMethodName             = "/commodore.UserService/AdminRetireIngestCell"
+	UserService_AdminUnretireIngestCell_FullMethodName           = "/commodore.UserService/AdminUnretireIngestCell"
+	UserService_AdminSuspendTenant_FullMethodName                = "/commodore.UserService/AdminSuspendTenant"
+	UserService_AdminUnsuspendTenant_FullMethodName              = "/commodore.UserService/AdminUnsuspendTenant"
+	UserService_AdminListTenantUsers_FullMethodName              = "/commodore.UserService/AdminListTenantUsers"
+	UserService_AdminGetTenantContainment_FullMethodName         = "/commodore.UserService/AdminGetTenantContainment"
+	UserService_AdminListTenantEnabledPushTargets_FullMethodName = "/commodore.UserService/AdminListTenantEnabledPushTargets"
+	UserService_AdminRevokeTenantSessions_FullMethodName         = "/commodore.UserService/AdminRevokeTenantSessions"
+	UserService_AdminRevokeTenantAPIToken_FullMethodName         = "/commodore.UserService/AdminRevokeTenantAPIToken"
+	UserService_AdminRevokeTenantSigningKey_FullMethodName       = "/commodore.UserService/AdminRevokeTenantSigningKey"
+	UserService_AdminDisableTenantPushTarget_FullMethodName      = "/commodore.UserService/AdminDisableTenantPushTarget"
+	UserService_AdminAddBlocklistEntry_FullMethodName            = "/commodore.UserService/AdminAddBlocklistEntry"
+	UserService_AdminListBlocklistEntries_FullMethodName         = "/commodore.UserService/AdminListBlocklistEntries"
+	UserService_AdminRemoveBlocklistEntry_FullMethodName         = "/commodore.UserService/AdminRemoveBlocklistEntry"
+	UserService_AdminSetSignupNetworkList_FullMethodName         = "/commodore.UserService/AdminSetSignupNetworkList"
+	UserService_AdminListSignupNetworkLists_FullMethodName       = "/commodore.UserService/AdminListSignupNetworkLists"
+	UserService_AdminRemoveSignupNetworkList_FullMethodName      = "/commodore.UserService/AdminRemoveSignupNetworkList"
+	UserService_AdminBlockTenantIdentifiers_FullMethodName       = "/commodore.UserService/AdminBlockTenantIdentifiers"
+	UserService_AdminStopStream_FullMethodName                   = "/commodore.UserService/AdminStopStream"
+	UserService_AdminBlockStream_FullMethodName                  = "/commodore.UserService/AdminBlockStream"
+	UserService_AdminUnblockStream_FullMethodName                = "/commodore.UserService/AdminUnblockStream"
+	UserService_AdminInspectStream_FullMethodName                = "/commodore.UserService/AdminInspectStream"
 )
 
 // UserServiceClient is the client API for UserService service.
@@ -3492,6 +3498,22 @@ type UserServiceClient interface {
 	AdminUnsuspendTenant(ctx context.Context, in *AdminUnsuspendTenantRequest, opts ...grpc.CallOption) (*AdminTenantSuspensionResponse, error)
 	// Lists a tenant's users with their wallet addresses. Requires a platform-operator JWT.
 	AdminListTenantUsers(ctx context.Context, in *AdminListTenantUsersRequest, opts ...grpc.CallOption) (*AdminListTenantUsersResponse, error)
+	// Containment of one tenant by an operator. Each requires a platform-operator
+	// JWT, refuses the system tenant and a tenant with an active platform
+	// operator, and records a private audit entry for every change. A repeated
+	// call changes nothing. Unsuspending the tenant restores none of it.
+	// Reads what the tenant can still use; it changes nothing.
+	AdminGetTenantContainment(ctx context.Context, in *AdminGetTenantContainmentRequest, opts ...grpc.CallOption) (*AdminGetTenantContainmentResponse, error)
+	// Pages the tenant's enabled push targets with their scheme and host.
+	AdminListTenantEnabledPushTargets(ctx context.Context, in *AdminListTenantEnabledPushTargetsRequest, opts ...grpc.CallOption) (*AdminListTenantEnabledPushTargetsResponse, error)
+	// Revokes every session and refresh token of the tenant's users.
+	AdminRevokeTenantSessions(ctx context.Context, in *AdminRevokeTenantSessionsRequest, opts ...grpc.CallOption) (*AdminTenantContainmentResult, error)
+	// Revokes one API token of the tenant, as the tenant's own revocation does.
+	AdminRevokeTenantAPIToken(ctx context.Context, in *AdminTenantContainmentRequest, opts ...grpc.CallOption) (*AdminTenantContainmentResult, error)
+	// Revokes one playback signing key and queues its invalidation on every cell.
+	AdminRevokeTenantSigningKey(ctx context.Context, in *AdminTenantContainmentRequest, opts ...grpc.CallOption) (*AdminTenantContainmentResult, error)
+	// Disables one push target; its configuration is kept.
+	AdminDisableTenantPushTarget(ctx context.Context, in *AdminTenantContainmentRequest, opts ...grpc.CallOption) (*AdminTenantContainmentResult, error)
 	// Platform blocklist. Every change is audited. Each requires a platform-operator JWT.
 	AdminAddBlocklistEntry(ctx context.Context, in *AdminAddBlocklistEntryRequest, opts ...grpc.CallOption) (*AdminAddBlocklistEntryResponse, error)
 	AdminListBlocklistEntries(ctx context.Context, in *AdminListBlocklistEntriesRequest, opts ...grpc.CallOption) (*AdminListBlocklistEntriesResponse, error)
@@ -3944,6 +3966,66 @@ func (c *userServiceClient) AdminListTenantUsers(ctx context.Context, in *AdminL
 	return out, nil
 }
 
+func (c *userServiceClient) AdminGetTenantContainment(ctx context.Context, in *AdminGetTenantContainmentRequest, opts ...grpc.CallOption) (*AdminGetTenantContainmentResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminGetTenantContainmentResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminGetTenantContainment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminListTenantEnabledPushTargets(ctx context.Context, in *AdminListTenantEnabledPushTargetsRequest, opts ...grpc.CallOption) (*AdminListTenantEnabledPushTargetsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListTenantEnabledPushTargetsResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminListTenantEnabledPushTargets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminRevokeTenantSessions(ctx context.Context, in *AdminRevokeTenantSessionsRequest, opts ...grpc.CallOption) (*AdminTenantContainmentResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantContainmentResult)
+	err := c.cc.Invoke(ctx, UserService_AdminRevokeTenantSessions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminRevokeTenantAPIToken(ctx context.Context, in *AdminTenantContainmentRequest, opts ...grpc.CallOption) (*AdminTenantContainmentResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantContainmentResult)
+	err := c.cc.Invoke(ctx, UserService_AdminRevokeTenantAPIToken_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminRevokeTenantSigningKey(ctx context.Context, in *AdminTenantContainmentRequest, opts ...grpc.CallOption) (*AdminTenantContainmentResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantContainmentResult)
+	err := c.cc.Invoke(ctx, UserService_AdminRevokeTenantSigningKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminDisableTenantPushTarget(ctx context.Context, in *AdminTenantContainmentRequest, opts ...grpc.CallOption) (*AdminTenantContainmentResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminTenantContainmentResult)
+	err := c.cc.Invoke(ctx, UserService_AdminDisableTenantPushTarget_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *userServiceClient) AdminAddBlocklistEntry(ctx context.Context, in *AdminAddBlocklistEntryRequest, opts ...grpc.CallOption) (*AdminAddBlocklistEntryResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdminAddBlocklistEntryResponse)
@@ -4129,6 +4211,22 @@ type UserServiceServer interface {
 	AdminUnsuspendTenant(context.Context, *AdminUnsuspendTenantRequest) (*AdminTenantSuspensionResponse, error)
 	// Lists a tenant's users with their wallet addresses. Requires a platform-operator JWT.
 	AdminListTenantUsers(context.Context, *AdminListTenantUsersRequest) (*AdminListTenantUsersResponse, error)
+	// Containment of one tenant by an operator. Each requires a platform-operator
+	// JWT, refuses the system tenant and a tenant with an active platform
+	// operator, and records a private audit entry for every change. A repeated
+	// call changes nothing. Unsuspending the tenant restores none of it.
+	// Reads what the tenant can still use; it changes nothing.
+	AdminGetTenantContainment(context.Context, *AdminGetTenantContainmentRequest) (*AdminGetTenantContainmentResponse, error)
+	// Pages the tenant's enabled push targets with their scheme and host.
+	AdminListTenantEnabledPushTargets(context.Context, *AdminListTenantEnabledPushTargetsRequest) (*AdminListTenantEnabledPushTargetsResponse, error)
+	// Revokes every session and refresh token of the tenant's users.
+	AdminRevokeTenantSessions(context.Context, *AdminRevokeTenantSessionsRequest) (*AdminTenantContainmentResult, error)
+	// Revokes one API token of the tenant, as the tenant's own revocation does.
+	AdminRevokeTenantAPIToken(context.Context, *AdminTenantContainmentRequest) (*AdminTenantContainmentResult, error)
+	// Revokes one playback signing key and queues its invalidation on every cell.
+	AdminRevokeTenantSigningKey(context.Context, *AdminTenantContainmentRequest) (*AdminTenantContainmentResult, error)
+	// Disables one push target; its configuration is kept.
+	AdminDisableTenantPushTarget(context.Context, *AdminTenantContainmentRequest) (*AdminTenantContainmentResult, error)
 	// Platform blocklist. Every change is audited. Each requires a platform-operator JWT.
 	AdminAddBlocklistEntry(context.Context, *AdminAddBlocklistEntryRequest) (*AdminAddBlocklistEntryResponse, error)
 	AdminListBlocklistEntries(context.Context, *AdminListBlocklistEntriesRequest) (*AdminListBlocklistEntriesResponse, error)
@@ -4286,6 +4384,24 @@ func (UnimplementedUserServiceServer) AdminUnsuspendTenant(context.Context, *Adm
 }
 func (UnimplementedUserServiceServer) AdminListTenantUsers(context.Context, *AdminListTenantUsersRequest) (*AdminListTenantUsersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminListTenantUsers not implemented")
+}
+func (UnimplementedUserServiceServer) AdminGetTenantContainment(context.Context, *AdminGetTenantContainmentRequest) (*AdminGetTenantContainmentResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminGetTenantContainment not implemented")
+}
+func (UnimplementedUserServiceServer) AdminListTenantEnabledPushTargets(context.Context, *AdminListTenantEnabledPushTargetsRequest) (*AdminListTenantEnabledPushTargetsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListTenantEnabledPushTargets not implemented")
+}
+func (UnimplementedUserServiceServer) AdminRevokeTenantSessions(context.Context, *AdminRevokeTenantSessionsRequest) (*AdminTenantContainmentResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminRevokeTenantSessions not implemented")
+}
+func (UnimplementedUserServiceServer) AdminRevokeTenantAPIToken(context.Context, *AdminTenantContainmentRequest) (*AdminTenantContainmentResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminRevokeTenantAPIToken not implemented")
+}
+func (UnimplementedUserServiceServer) AdminRevokeTenantSigningKey(context.Context, *AdminTenantContainmentRequest) (*AdminTenantContainmentResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminRevokeTenantSigningKey not implemented")
+}
+func (UnimplementedUserServiceServer) AdminDisableTenantPushTarget(context.Context, *AdminTenantContainmentRequest) (*AdminTenantContainmentResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminDisableTenantPushTarget not implemented")
 }
 func (UnimplementedUserServiceServer) AdminAddBlocklistEntry(context.Context, *AdminAddBlocklistEntryRequest) (*AdminAddBlocklistEntryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminAddBlocklistEntry not implemented")
@@ -5097,6 +5213,114 @@ func _UserService_AdminListTenantUsers_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_AdminGetTenantContainment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminGetTenantContainmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminGetTenantContainment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminGetTenantContainment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminGetTenantContainment(ctx, req.(*AdminGetTenantContainmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminListTenantEnabledPushTargets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListTenantEnabledPushTargetsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminListTenantEnabledPushTargets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminListTenantEnabledPushTargets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminListTenantEnabledPushTargets(ctx, req.(*AdminListTenantEnabledPushTargetsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminRevokeTenantSessions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminRevokeTenantSessionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminRevokeTenantSessions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminRevokeTenantSessions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminRevokeTenantSessions(ctx, req.(*AdminRevokeTenantSessionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminRevokeTenantAPIToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminTenantContainmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminRevokeTenantAPIToken(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminRevokeTenantAPIToken_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminRevokeTenantAPIToken(ctx, req.(*AdminTenantContainmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminRevokeTenantSigningKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminTenantContainmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminRevokeTenantSigningKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminRevokeTenantSigningKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminRevokeTenantSigningKey(ctx, req.(*AdminTenantContainmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminDisableTenantPushTarget_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminTenantContainmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminDisableTenantPushTarget(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminDisableTenantPushTarget_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminDisableTenantPushTarget(ctx, req.(*AdminTenantContainmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _UserService_AdminAddBlocklistEntry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AdminAddBlocklistEntryRequest)
 	if err := dec(in); err != nil {
@@ -5469,6 +5693,30 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminListTenantUsers",
 			Handler:    _UserService_AdminListTenantUsers_Handler,
+		},
+		{
+			MethodName: "AdminGetTenantContainment",
+			Handler:    _UserService_AdminGetTenantContainment_Handler,
+		},
+		{
+			MethodName: "AdminListTenantEnabledPushTargets",
+			Handler:    _UserService_AdminListTenantEnabledPushTargets_Handler,
+		},
+		{
+			MethodName: "AdminRevokeTenantSessions",
+			Handler:    _UserService_AdminRevokeTenantSessions_Handler,
+		},
+		{
+			MethodName: "AdminRevokeTenantAPIToken",
+			Handler:    _UserService_AdminRevokeTenantAPIToken_Handler,
+		},
+		{
+			MethodName: "AdminRevokeTenantSigningKey",
+			Handler:    _UserService_AdminRevokeTenantSigningKey_Handler,
+		},
+		{
+			MethodName: "AdminDisableTenantPushTarget",
+			Handler:    _UserService_AdminDisableTenantPushTarget_Handler,
 		},
 		{
 			MethodName: "AdminAddBlocklistEntry",

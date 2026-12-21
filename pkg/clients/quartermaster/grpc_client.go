@@ -725,6 +725,32 @@ func (c *GRPCClient) CreatePrivateCluster(ctx context.Context, req *quartermaste
 	return c.cluster.CreatePrivateCluster(ctx, req)
 }
 
+// AdminGetTenantInfrastructure reads a tenant's own clusters, nodes, enrollment
+// tokens, invites and access. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminGetTenantInfrastructure(ctx context.Context, req *quartermasterpb.AdminGetTenantInfrastructureRequest) (*quartermasterpb.AdminGetTenantInfrastructureResponse, error) {
+	return c.cluster.AdminGetTenantInfrastructure(ctx, req)
+}
+
+// AdminRevokeTenantEnrollmentToken removes an enrollment token of a tenant. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminRevokeTenantEnrollmentToken(ctx context.Context, req *quartermasterpb.AdminTenantInfrastructureChangeRequest) (*quartermasterpb.AdminTenantInfrastructureChangeResult, error) {
+	return c.cluster.AdminRevokeTenantEnrollmentToken(ctx, req)
+}
+
+// AdminRevokeTenantClusterInvite revokes a pending invite a tenant sent or received. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminRevokeTenantClusterInvite(ctx context.Context, req *quartermasterpb.AdminTenantInfrastructureChangeRequest) (*quartermasterpb.AdminTenantInfrastructureChangeResult, error) {
+	return c.cluster.AdminRevokeTenantClusterInvite(ctx, req)
+}
+
+// AdminDeactivateTenantCluster deactivates a cluster a tenant owns. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminDeactivateTenantCluster(ctx context.Context, req *quartermasterpb.AdminTenantInfrastructureChangeRequest) (*quartermasterpb.AdminTenantInfrastructureChangeResult, error) {
+	return c.cluster.AdminDeactivateTenantCluster(ctx, req)
+}
+
+// AdminAuthorizeTenantNodeEviction checks and records the eviction of a node a tenant owns. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminAuthorizeTenantNodeEviction(ctx context.Context, req *quartermasterpb.AdminTenantInfrastructureChangeRequest) (*quartermasterpb.AdminTenantInfrastructureChangeResult, error) {
+	return c.cluster.AdminAuthorizeTenantNodeEviction(ctx, req)
+}
+
 // CreateClusterInvite creates an invite to a cluster (cluster owner)
 func (c *GRPCClient) CreateClusterInvite(ctx context.Context, req *quartermasterpb.CreateClusterInviteRequest) (*quartermasterpb.ClusterInvite, error) {
 	return c.cluster.CreateClusterInvite(ctx, req)

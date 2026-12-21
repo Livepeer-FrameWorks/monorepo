@@ -11,14 +11,18 @@ import "common.proto";
 // secrets, the delivery ledger, and replay.
 //
 // Authorization: every call acts on the tenant of the caller's auth context (a
-// user JWT, or the service token with x-tenant-id metadata). No request names a
-// tenant, and an ID of another tenant's endpoint or delivery is NOT_FOUND. A
+// user JWT, or the service token with x-tenant-id metadata). Only the
+// platform-operator calls name a tenant in their request, and an ID of another tenant's endpoint or delivery is NOT_FOUND. A
 // call without a tenant context is PERMISSION_DENIED.
 service BosunService {
   // Explicit cross-tenant support read; requires a platform-operator JWT.
   rpc DiagnoseWebhooks(DiagnoseWebhooksRequest) returns (DiagnoseWebhooksResponse);
   // Aggregate delivery health; requires a platform-operator JWT.
   rpc DiagnoseWebhookFleet(DiagnoseWebhookFleetRequest) returns (DiagnoseWebhookFleetResponse);
+  // Disables one endpoint of the named tenant and skips its pending
+  // deliveries, as DisableWebhookEndpoint does, and records a private operator
+  // audit entry. Requires a platform-operator JWT.
+  rpc AdminDisableTenantWebhookEndpoint(AdminDisableTenantWebhookEndpointRequest) returns (AdminDisableTenantWebhookEndpointResponse);
   rpc ListWebhookEndpoints(ListWebhookEndpointsRequest) returns (ListWebhookEndpointsResponse);
   rpc GetWebhookEndpoint(GetWebhookEndpointRequest) returns (WebhookEndpoint);
   // Returns the endpoint and its signing secret. The secret is returned only
@@ -281,11 +285,33 @@ message DiagnoseWebhooksRequest { string tenant_id = 1; }
 message DiagnoseWebhooksResponse {
   string tenant_id = 1;
   repeated WebhookEndpointDiagnosis endpoints = 2;
+  // Newest operator changes to the tenant's endpoints, at most 100.
+  repeated WebhookOperatorAuditEntry operator_history = 3;
+}
+message WebhookOperatorAuditEntry {
+  string id = 1;
+  string actor_user_id = 2;
+  string endpoint_id = 3;
+  string action = 4;
+  string reason = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+message AdminDisableTenantWebhookEndpointRequest {
+  string tenant_id = 1; // Tenant UUID.
+  string endpoint_id = 2;
+  string reason = 3; // Required.
+}
+message AdminDisableTenantWebhookEndpointResponse {
+  string tenant_id = 1;
+  string endpoint_id = 2;
+  bool changed = 3; // False when the endpoint was already disabled.
+  int32 skipped_deliveries = 4; // Pending deliveries this call withdrew.
 }
 message WebhookEndpointDiagnosis {
   WebhookEndpoint endpoint = 1;
   repeated WebhookDelivery deliveries = 2;
   int32 delivery_count = 3;
+  int32 pending_deliveries = 4; // Deliveries waiting for an attempt.
 }
 message DiagnoseWebhookFleetRequest { int64 window_seconds = 1; }
 message DiagnoseWebhookFleetResponse {

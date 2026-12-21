@@ -209,6 +209,13 @@ func (c *GRPCClient) DiagnoseWebhooks(ctx context.Context, tenantID string) (*bo
 	return c.client.DiagnoseWebhooks(ctx, &bosunpb.DiagnoseWebhooksRequest{TenantId: tenantID})
 }
 
+// AdminDisableTenantWebhookEndpoint disables one endpoint of a tenant. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminDisableTenantWebhookEndpoint(ctx context.Context, req *bosunpb.AdminDisableTenantWebhookEndpointRequest) (*bosunpb.AdminDisableTenantWebhookEndpointResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.client.AdminDisableTenantWebhookEndpoint(ctx, req)
+}
+
 func (c *GRPCClient) DiagnoseWebhookFleet(ctx context.Context, seconds int64) (*bosunpb.DiagnoseWebhookFleetResponse, error) {
 	return call(c, ctx, c.timeout, c.client.DiagnoseWebhookFleet, &bosunpb.DiagnoseWebhookFleetRequest{WindowSeconds: seconds})
 }
