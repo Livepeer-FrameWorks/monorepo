@@ -48,6 +48,10 @@ func (q certSyncQuartermaster) ListServiceInstances(context.Context, string, str
 	return &quartermasterpb.ListServiceInstancesResponse{Instances: []*quartermasterpb.ServiceInstance{{ServiceId: q.service, Status: "running"}}}, nil
 }
 
+func (q certSyncQuartermaster) GetNode(context.Context, string) (*quartermasterpb.NodeResponse, error) {
+	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: q.nodeID, Status: "active"}}, nil
+}
+
 func newIdentityCAManager(t *testing.T) (*InternalCAManager, *leafStore, *x509.CertPool) {
 	t.Helper()
 	rootCertPEM, rootKeyPEM, err := generateSelfSignedCATestCert("root")

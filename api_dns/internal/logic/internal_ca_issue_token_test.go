@@ -2,6 +2,7 @@ package logic
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -12,7 +13,13 @@ import (
 )
 
 type issueTokenQuartermaster struct {
-	kind string
+	kind       string
+	nodeStatus string
+	nodeErr    error
+}
+
+func (q issueTokenQuartermaster) GetNode(context.Context, string) (*quartermasterpb.NodeResponse, error) {
+	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: "node-a", Status: q.nodeStatus}}, q.nodeErr
 }
 
 func (q issueTokenQuartermaster) ValidateBootstrapTokenEx(context.Context, *quartermasterpb.ValidateBootstrapTokenRequest) (*quartermasterpb.ValidateBootstrapTokenResponse, error) {
@@ -37,5 +44,30 @@ func TestAuthorizeIssueAcceptsOnlyInfrastructureNodeTokens(t *testing.T) {
 		if (err == nil) != allowed {
 			t.Errorf("kind %s: authorized=%v, want %v (err=%v)", kind, err == nil, allowed, err)
 		}
+	}
+}
+
+// Privateer on an evicted node keeps asking to renew the node's service
+// certificates. Its instances are offline rather than stopped, so the node's
+// own status decides. A node whose status cannot be read gets no certificate.
+func TestAuthorizeIssueRefusesTerminalNode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status  string
+		err     error
+		allowed bool
+	}{
+		"active":      {status: quartermasterpb.NodeStatusActive, allowed: true},
+		"maintenance": {status: quartermasterpb.NodeStatusMaintenance, allowed: true},
+		"evicted":     {status: quartermasterpb.NodeStatusEvicted},
+		"retired":     {status: quartermasterpb.NodeStatusRetired},
+		"unreadable":  {status: quartermasterpb.NodeStatusActive, err: errors.New("unavailable")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			qm := issueTokenQuartermaster{kind: "infrastructure_node", nodeStatus: tc.status, nodeErr: tc.err}
+			_, err := NewInternalCAManager(nil, qm, logging.NewLogger(), "example.test").authorizeIssue(context.Background(), "node-a", "foghorn", "token")
+			if (err == nil) != tc.allowed {
+				t.Fatalf("authorized=%v, want %v (err=%v)", err == nil, tc.allowed, err)
+			}
+		})
 	}
 }

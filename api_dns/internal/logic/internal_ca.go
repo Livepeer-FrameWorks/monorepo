@@ -45,6 +45,7 @@ type internalCAStore interface {
 
 type internalCAQuartermaster interface {
 	ValidateBootstrapTokenEx(ctx context.Context, req *quartermasterpb.ValidateBootstrapTokenRequest) (*quartermasterpb.ValidateBootstrapTokenResponse, error)
+	GetNode(ctx context.Context, nodeID string) (*quartermasterpb.NodeResponse, error)
 	ListServiceInstances(ctx context.Context, clusterID, serviceID, nodeID string, pagination *commonpb.CursorPaginationRequest) (*quartermasterpb.ListServiceInstancesResponse, error)
 }
 
@@ -440,6 +441,13 @@ func (m *InternalCAManager) authorizeIssue(ctx context.Context, nodeID, serviceT
 	clusterID := strings.TrimSpace(resp.GetClusterId())
 	if clusterID == "" {
 		return "", fmt.Errorf("issue token is missing cluster binding")
+	}
+	node, err := m.qm.GetNode(ctx, nodeID)
+	if err != nil {
+		return "", fmt.Errorf("read node %q: %w", nodeID, err)
+	}
+	if quartermasterpb.NodeStatusIsTerminal(node.GetNode().GetStatus()) {
+		return "", fmt.Errorf("node %q is evicted or retired", nodeID)
 	}
 	if err := m.ensureServiceAllowedOnNode(ctx, clusterID, nodeID, serviceType); err != nil {
 		return "", err
