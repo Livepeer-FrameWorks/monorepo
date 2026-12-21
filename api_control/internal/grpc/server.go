@@ -6480,7 +6480,7 @@ func (s *CommodoreServer) WalletLogin(ctx context.Context, req *commodorepb.Wall
 
 // LinkWallet links a wallet to the authenticated user's account
 func (s *CommodoreServer) LinkWallet(ctx context.Context, req *commodorepb.LinkWalletRequest) (*commodorepb.WalletIdentity, error) { //nolint:govet // Challenge consumption is an independent failure scope.
-	userID, tenantID, err := extractUserContext(ctx)
+	userID, tenantID, err := extractInteractiveUserContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -6553,7 +6553,7 @@ func (s *CommodoreServer) LinkWallet(ctx context.Context, req *commodorepb.LinkW
 
 // UnlinkWallet removes a wallet from the user's account
 func (s *CommodoreServer) UnlinkWallet(ctx context.Context, req *commodorepb.UnlinkWalletRequest) (*commodorepb.UnlinkWalletResponse, error) {
-	userID, tenantID, err := extractUserContext(ctx)
+	userID, tenantID, err := extractInteractiveUserContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -9196,7 +9196,7 @@ func redactStreamKeysForCaller(ctx context.Context, streams ...*commodorepb.Stre
 
 func extractInteractiveUserContext(ctx context.Context) (userID, tenantID string, err error) {
 	if ctxkeys.GetAuthType(ctx) == "api_token" {
-		return "", "", status.Error(codes.PermissionDenied, "API tokens cannot manage API tokens")
+		return "", "", status.Error(codes.PermissionDenied, "API tokens cannot manage sign-in credentials")
 	}
 	return extractUserContext(ctx)
 }

@@ -62,7 +62,7 @@ fields it selects, not only from its root field:
 | `placement:read`       | Media placement policies, topology, options, and previews.                                                                                                                                                           |
 | `placement:write`      | Media placement consent and policy changes.                                                                                                                                                                          |
 | `security:read`        | Account security settings and identities; session and password management require interactive sign-in.                                                                                                               |
-| `security:write`       | Account security changes.                                                                                                                                                                                            |
+| `security:write`       | Account security changes. API tokens cannot link or unlink wallets, or set an email and password.                                                                                                                    |
 | `settings:write`       | Tenant settings and preferred cluster changes, subject to owner/admin authorization.                                                                                                                                 |
 | `support:read`         | Support conversation and history reads.                                                                                                                                                                              |
 | `support:write`        | Create support conversations and send messages. Includes `support:read`.                                                                                                                                             |
@@ -408,7 +408,9 @@ often `message` and `code`, and no `errors` array:
 | 429    | Rate limited. `Retry-After` gives the seconds to wait. `code: AUTH_THROTTLED` means your network sent too many credentials that did not authenticate; fix the credential before retrying. `code: RATE_LIMITED` means too many of your recent requests were invalid or not permitted; correct them before retrying. `code: SIGNUP_RATE_LIMITED` means too many new wallet accounts were created from your network. |
 | 5xx    | The gateway or a service behind it failed. Queries are safe to retry.                                                                                                                                                                                                                                                                                                                                             |
 
-A GraphQL document may hold at most 15,000 tokens; a longer one fails validation before it runs.
+A GraphQL document may hold at most 15,000 tokens, and at most 60,000 selections once its fragments are expanded; a larger one fails before it runs.
+
+A document spends one request from your rate limit, plus one for each further mutation in it and each time it repeats a root query field under another alias.
 
 **While GraphQL runs**, errors come in the `errors` array with `extensions.code`:
 

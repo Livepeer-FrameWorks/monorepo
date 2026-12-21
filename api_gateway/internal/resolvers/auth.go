@@ -168,8 +168,16 @@ func (r *Resolver) DoWalletLogin(ctx context.Context, input model.WalletLoginInp
 	}, nil
 }
 
+// errAPITokenSignInMethods refuses an API token that would change how its user
+// signs in: a linked wallet signs in with the user's full role, beyond any
+// scope the token holds.
+var errAPITokenSignInMethods = middleware.Forbidden("API tokens cannot change sign-in methods")
+
 // DoLinkWallet links a wallet to the current user's account
 func (r *Resolver) DoLinkWallet(ctx context.Context, input model.WalletLoginInput) (model.LinkWalletResult, error) {
+	if ctxkeys.GetAuthType(ctx) == "api_token" {
+		return nil, errAPITokenSignInMethods
+	}
 	if err := middleware.RequirePermission(ctx, "security:write"); err != nil {
 		return nil, err
 	}
@@ -220,6 +228,9 @@ func (r *Resolver) DoLinkWallet(ctx context.Context, input model.WalletLoginInpu
 
 // DoUnlinkWallet removes a wallet from the current user's account
 func (r *Resolver) DoUnlinkWallet(ctx context.Context, walletID string) (model.UnlinkWalletResult, error) {
+	if ctxkeys.GetAuthType(ctx) == "api_token" {
+		return nil, errAPITokenSignInMethods
+	}
 	if err := middleware.RequirePermission(ctx, "security:write"); err != nil {
 		return nil, err
 	}

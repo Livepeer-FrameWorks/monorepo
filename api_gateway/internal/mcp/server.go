@@ -997,6 +997,12 @@ func authorizeMCPTool(ctx context.Context, toolName string) error {
 	if policy.Public && ctxkeys.GetAuthType(ctx) != "api_token" {
 		return nil
 	}
+	if policy.SignInMethod && ctxkeys.GetAuthType(ctx) == "api_token" {
+		return &jsonrpc.Error{
+			Code: -32003, Message: "insufficient permissions",
+			Data: json.RawMessage(`{"code":"INTERACTIVE_SIGN_IN_REQUIRED"}`),
+		}
+	}
 	for _, scope := range requiredMCPScopes(ctx, policy) {
 		if err := middleware.RequirePermission(ctx, scope); err != nil {
 			data, marshalErr := json.Marshal(map[string]any{"code": "INSUFFICIENT_SCOPE", "required_scope": scope})
@@ -1021,6 +1027,9 @@ func authorizeMCPTool(ctx context.Context, toolName string) error {
 func canUseMCPTool(ctx context.Context, toolName string, policy tools.ToolPolicy) bool {
 	if policy.Public && ctxkeys.GetAuthType(ctx) != "api_token" {
 		return true
+	}
+	if policy.SignInMethod && ctxkeys.GetAuthType(ctx) == "api_token" {
+		return false
 	}
 	for _, scope := range requiredMCPScopes(ctx, policy) {
 		if !middleware.HasPermission(ctx, scope) {

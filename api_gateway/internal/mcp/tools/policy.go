@@ -28,6 +28,9 @@ type ToolPolicy struct {
 	Idempotent  bool
 	OpenWorld   bool
 	Public      bool
+	// SignInMethod marks a tool that changes how the user signs in. API tokens
+	// are refused: the new sign-in would carry the user's full role.
+	SignInMethod bool
 }
 
 var toolPolicies = buildToolPolicies()
@@ -69,10 +72,10 @@ func buildToolPolicies() map[string]ToolPolicy {
 	add("streams:write", ToolRiskHigh, "reset_asset_retention")
 	add("streams:read", ToolRiskRead,
 		"get_vod_original_download", "get_media_download", "get_transcode_ladder_policy", "get_vod_upload_status", "get_vod_asset", "list_vod_assets", "list_push_targets", "list_signing_keys",
-		"resolve_playback_endpoint", "test_playback_access", "validate_stream_key", "get_stream_ingest", "list_stream_recordings", "list_stream_clips", "get_dvr_recording")
+		"resolve_playback_endpoint", "validate_stream_key", "get_stream_ingest", "list_stream_recordings", "list_stream_clips", "get_dvr_recording")
 	add("streams:write", ToolRiskWrite,
 		"complete_vod_upload", "create_clip", "create_push_target", "create_stream", "create_vod_upload",
-		"set_transcode_ladder_policy", "import_vod_asset", "start_dvr", "stop_dvr", "update_push_target", "update_stream")
+		"set_transcode_ladder_policy", "import_vod_asset", "start_dvr", "stop_dvr", "test_playback_access", "update_push_target", "update_stream")
 	add("streams:write", ToolRiskHigh,
 		"abort_vod_upload", "clear_playback_policy", "create_signing_key", "delete_clip",
 		"delete_dvr", "delete_push_target", "delete_stream", "delete_vod_asset", "delete_vod_original",
@@ -121,6 +124,11 @@ func buildToolPolicies() map[string]ToolPolicy {
 	for _, name := range []string{"browse_marketplace", "request_wallet_challenge", "resolve_playback_endpoint"} {
 		policy := policies[name]
 		policy.Public = true
+		policies[name] = policy
+	}
+	for _, name := range []string{"link_wallet", "unlink_wallet", "link_email"} {
+		policy := policies[name]
+		policy.SignInMethod = true
 		policies[name] = policy
 	}
 	return policies

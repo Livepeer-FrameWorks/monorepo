@@ -61,11 +61,3 @@ func TestTenantReadScopesRejectUnrelatedBillingToken(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) { wantScopeError(t, test.call(streamScopeAPITokenCtx("billing:read")), test.scope) })
 	}
 }
-
-func TestWalletMutationsRequireSecurityWrite(t *testing.T) {
-	resolver := &Resolver{}
-	_, err := resolver.DoLinkWallet(streamScopeAPITokenCtx("billing:read"), model.WalletLoginInput{})
-	wantScopeError(t, err, "security:write")
-	_, err = resolver.DoUnlinkWallet(streamScopeAPITokenCtx("billing:read"), "wallet")
-	wantScopeError(t, err, "security:write")
-}
