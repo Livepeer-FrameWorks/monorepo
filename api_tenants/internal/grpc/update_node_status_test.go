@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
@@ -159,6 +160,35 @@ func TestUpdateNodeStatus_FlipsAggregateEdgeInstanceUnhealthy(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet expectations: %v", err)
+	}
+}
+
+// Deactivating a cluster must not make its nodes impossible to evict, and no
+// status that returns a node to service may reach a deactivated cluster.
+func TestUpdateNodeStatus_ControlPlaneEvictsInDeactivatedCluster(t *testing.T) {
+	for _, ctx := range []context.Context{fingerprintOperatorCtx(), serviceCtx()} {
+		for next, activeOnly := range map[string]bool{"evicted": false, "retired": false, "maintenance": true, "active": true} {
+			var statement string
+			db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherFunc(func(_, actual string) error {
+				statement = actual
+				return nil
+			})))
+			if err != nil {
+				t.Fatal(err)
+			}
+			mock.ExpectBegin()
+			mock.ExpectQuery("update").WillReturnError(sql.ErrNoRows)
+			mock.ExpectRollback()
+			_, err = NewQuartermasterServer(db, logging.NewLogger(), nil, nil, nil, nil, nil).
+				UpdateNodeStatus(ctx, &quartermasterpb.UpdateNodeStatusRequest{NodeId: "edge-1", Status: next})
+			_ = db.Close()
+			if status.Code(err) != codes.NotFound {
+				t.Fatalf("%s: %v, want NotFound", next, err)
+			}
+			if got := strings.Contains(statement, "c.is_active = true"); got != activeOnly {
+				t.Errorf("%s by %v limited to active clusters=%t, want %t", next, ctxkeys.GetAuthType(ctx), got, activeOnly)
+			}
+		}
 	}
 }
 
