@@ -29,6 +29,7 @@ colocated_tables:
   - quartermaster.node_fingerprints
   - quartermaster.bootstrap_tokens
   - quartermaster.cluster_invites
+  - quartermaster.operator_tenant_audit
   - public._schema_baseline
 distributed_tables:
   - quartermaster.delegated_jwt_replays

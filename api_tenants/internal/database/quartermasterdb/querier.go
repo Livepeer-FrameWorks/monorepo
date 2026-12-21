@@ -89,6 +89,7 @@ type Querier interface {
 	GetClusterOwnerAndName(ctx context.Context, clusterID string) (GetClusterOwnerAndNameRow, error)
 	GetClusterOwnerTenantID(ctx context.Context, clusterID string) (sql.NullString, error)
 	GetClusterSubscriptionRecord(ctx context.Context, arg GetClusterSubscriptionRecordParams) (GetClusterSubscriptionRecordRow, error)
+	GetContainmentTenant(ctx context.Context, tenantID string) (GetContainmentTenantRow, error)
 	GetDefaultActiveClusterID(ctx context.Context) (string, error)
 	GetHealthyFoghornAddressForCluster(ctx context.Context, clusterID string) (GetHealthyFoghornAddressForClusterRow, error)
 	GetInfrastructureCluster(ctx context.Context, clusterID string) (GetInfrastructureClusterRow, error)
@@ -155,6 +156,13 @@ type Querier interface {
 	ListBootstrapDefaultOrOfficialAccessClusters(ctx context.Context) ([]string, error)
 	ListBootstrapOfficialAccessClusters(ctx context.Context) ([]string, error)
 	ListBootstrapTenantAliases(ctx context.Context) ([]ListBootstrapTenantAliasesRow, error)
+	ListContainmentAccess(ctx context.Context, arg ListContainmentAccessParams) ([]ListContainmentAccessRow, error)
+	ListContainmentClusters(ctx context.Context, tenantID string) ([]ListContainmentClustersRow, error)
+	// Tokens that can still enroll, issued to the tenant or for a cluster it owns.
+	ListContainmentEnrollmentTokens(ctx context.Context, tenantID string) ([]ListContainmentEnrollmentTokensRow, error)
+	ListContainmentInvites(ctx context.Context, tenantID string) ([]ListContainmentInvitesRow, error)
+	// Only nodes the tenant runs itself: the platform runs those of a hosted cluster.
+	ListContainmentNodes(ctx context.Context, tenantID string) ([]ListContainmentNodesRow, error)
 	ListDesiredTenantAliases(ctx context.Context) ([]ListDesiredTenantAliasesRow, error)
 	ListDesiredTenantCustomDomains(ctx context.Context) ([]ListDesiredTenantCustomDomainsRow, error)
 	// Edge capability service types (edge-ingest, edge-egress, edge-storage,
@@ -166,6 +174,7 @@ type Querier interface {
 	ListIngressSitesForNode(ctx context.Context, nodeID string) ([]ListIngressSitesForNodeRow, error)
 	ListNodeCapacitiesByClusters(ctx context.Context, arg ListNodeCapacitiesByClustersParams) ([]ListNodeCapacitiesByClustersRow, error)
 	ListNodeCapacitiesByNodes(ctx context.Context, arg ListNodeCapacitiesByNodesParams) ([]ListNodeCapacitiesByNodesRow, error)
+	ListOperatorTenantAudit(ctx context.Context, tenantID string) ([]ListOperatorTenantAuditRow, error)
 	ListPeerClusters(ctx context.Context, requestingClusterID string) ([]ListPeerClustersRow, error)
 	ListRunningServiceClusterAssignments(ctx context.Context, arg ListRunningServiceClusterAssignmentsParams) ([]string, error)
 	ListServedClustersForInstance(ctx context.Context, arg ListServedClustersForInstanceParams) ([]string, error)
@@ -177,6 +186,11 @@ type Querier interface {
 	ListTenantIDsForCluster(ctx context.Context, clusterID string) ([]string, error)
 	ListTerminalNodes(ctx context.Context, nodeIds []string) ([]string, error)
 	LockActiveTenantDomains(ctx context.Context, tenantID string) (LockActiveTenantDomainsRow, error)
+	LockContainmentCluster(ctx context.Context, arg LockContainmentClusterParams) (LockContainmentClusterRow, error)
+	// The metadata outlives the token row in the audit entry, without its hash.
+	LockContainmentEnrollmentToken(ctx context.Context, arg LockContainmentEnrollmentTokenParams) (string, error)
+	LockContainmentInvite(ctx context.Context, arg LockContainmentInviteParams) (LockContainmentInviteRow, error)
+	LockContainmentNode(ctx context.Context, arg LockContainmentNodeParams) (LockContainmentNodeRow, error)
 	LockManifestRegistryOwner(ctx context.Context, owner string) error
 	LockNodeCapacityOwner(ctx context.Context, nodeID string) (LockNodeCapacityOwnerRow, error)
 	LockOwnedMediaCapacityConsent(ctx context.Context, arg LockOwnedMediaCapacityConsentParams) (LockOwnedMediaCapacityConsentRow, error)
@@ -214,6 +228,7 @@ type Querier interface {
 	MoveBootstrapNodeIngressSites(ctx context.Context, arg MoveBootstrapNodeIngressSitesParams) error
 	MoveBootstrapNodeServiceInstances(ctx context.Context, arg MoveBootstrapNodeServiceInstancesParams) error
 	MoveBootstrapNodeTLSBundles(ctx context.Context, arg MoveBootstrapNodeTLSBundlesParams) error
+	OperatorTenantAuditExists(ctx context.Context, arg OperatorTenantAuditExistsParams) (bool, error)
 	// Digests exactly the values ListPeerClusters derives a peer set from: active
 	// tenant reach per cluster, active cluster identity and control cell, and the
 	// address of every assigned healthy gRPC Foghorn. Heartbeats and health
@@ -236,6 +251,7 @@ type Querier interface {
 	PurgeCompletedNavigatorCustomDomainOutbox(ctx context.Context, arg PurgeCompletedNavigatorCustomDomainOutboxParams) (int64, error)
 	PurgeCompletedNavigatorTenantAliasOutbox(ctx context.Context, arg PurgeCompletedNavigatorTenantAliasOutboxParams) (int64, error)
 	PurgeCompletedServiceEventOutbox(ctx context.Context, arg PurgeCompletedServiceEventOutboxParams) (int64, error)
+	RecordOperatorTenantAudit(ctx context.Context, arg RecordOperatorTenantAuditParams) error
 	RejectClusterSubscriptionRecord(ctx context.Context, arg RejectClusterSubscriptionRecordParams) error
 	ReleaseSupersededMediaAuthorityRefresh(ctx context.Context, arg ReleaseSupersededMediaAuthorityRefreshParams) (int64, error)
 	RepairTenantPrivateBaseURLBatch(ctx context.Context, batchSize int32) (int64, error)

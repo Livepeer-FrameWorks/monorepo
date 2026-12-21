@@ -3933,20 +3933,6 @@ func (s *QuartermasterServer) UpdateCluster(ctx context.Context, req *quartermas
 			}
 			return status.Error(codes.NotFound, "cluster not found")
 		}
-		if req.IsActive != nil {
-			tenantIDs, listErr := txQueries.ListTenantIDsForCluster(ctx, clusterID)
-			if listErr != nil {
-				return txStatusErrorf(listErr, codes.Internal, "list cluster tenants for DNS convergence: %v", listErr)
-			}
-			for _, tenantID := range tenantIDs {
-				if enqErr := s.enqueueTenantAliasDesiredStateTx(ctx, tx, tenantID); enqErr != nil {
-					return txStatusErrorf(enqErr, codes.Internal, "enqueue tenant alias desired state: %v", enqErr)
-				}
-				if enqErr := s.enqueueCustomDomainDesiredStateTx(ctx, tx, tenantID); enqErr != nil {
-					return txStatusErrorf(enqErr, codes.Internal, "enqueue custom-domain desired state: %v", enqErr)
-				}
-			}
-		}
 		// cluster_updated names the owner after this update. Clearing the owner
 		// keeps the previous owner on the event; a cluster that never had one
 		// emits a platform-scoped event.
@@ -3954,10 +3940,7 @@ func (s *QuartermasterServer) UpdateCluster(ctx context.Context, req *quartermas
 		if req.OwnerTenantId != nil && *req.OwnerTenantId != "" {
 			eventTenantID = *req.OwnerTenantId
 		}
-		if enqErr := s.emitClusterEventTx(ctx, tx, eventClusterUpdated, eventTenantID, userID, clusterID, "cluster", clusterID, "", "", ""); enqErr != nil {
-			return txStatusErrorf(enqErr, codes.Internal, "enqueue cluster_updated: %v", enqErr)
-		}
-		return nil
+		return s.recordClusterUpdateTx(ctx, tx, clusterID, eventTenantID, userID, req.IsActive != nil)
 	})
 	if err != nil {
 		return nil, retryableTxStatus(err, "commit cluster update")
@@ -3969,6 +3952,30 @@ func (s *QuartermasterServer) UpdateCluster(ctx context.Context, req *quartermas
 	}
 
 	return &quartermasterpb.ClusterResponse{Cluster: cluster}, nil
+}
+
+// recordClusterUpdateTx enqueues what follows from a cluster update: the DNS
+// state of every tenant on the cluster when is_active was written, and the
+// cluster_updated event.
+func (s *QuartermasterServer) recordClusterUpdateTx(ctx context.Context, tx *sql.Tx, clusterID, eventTenantID, userID string, activeWritten bool) error {
+	if activeWritten {
+		tenantIDs, listErr := quartermasterdb.New(tx).ListTenantIDsForCluster(ctx, clusterID)
+		if listErr != nil {
+			return txStatusErrorf(listErr, codes.Internal, "list cluster tenants for DNS convergence: %v", listErr)
+		}
+		for _, tenantID := range tenantIDs {
+			if enqErr := s.enqueueTenantAliasDesiredStateTx(ctx, tx, tenantID); enqErr != nil {
+				return txStatusErrorf(enqErr, codes.Internal, "enqueue tenant alias desired state: %v", enqErr)
+			}
+			if enqErr := s.enqueueCustomDomainDesiredStateTx(ctx, tx, tenantID); enqErr != nil {
+				return txStatusErrorf(enqErr, codes.Internal, "enqueue custom-domain desired state: %v", enqErr)
+			}
+		}
+	}
+	if enqErr := s.emitClusterEventTx(ctx, tx, eventClusterUpdated, eventTenantID, userID, clusterID, "cluster", clusterID, "", "", ""); enqErr != nil {
+		return txStatusErrorf(enqErr, codes.Internal, "enqueue cluster_updated: %v", enqErr)
+	}
+	return nil
 }
 
 // UpdateClusterMeshConfig stores the WireGuard mesh parameters for a cluster
@@ -10489,10 +10496,7 @@ func (s *QuartermasterServer) RevokeClusterInvite(ctx context.Context, req *quar
 		if ownerErr := requireClusterOwnerTx(ctx, tx, inviteOwner.ClusterID, ownerTenantID); ownerErr != nil {
 			return ownerErr
 		}
-		if revokeErr := quartermasterdb.New(tx).RevokeClusterInviteRecord(ctx, inviteID); revokeErr != nil {
-			return fmt.Errorf("revoke invite: %w", revokeErr)
-		}
-		return s.emitClusterEventTx(ctx, tx, eventClusterInviteRevoked, ownerTenantID, userID, inviteOwner.ClusterID, "cluster_invite", inviteID, inviteID, "", "")
+		return s.revokeClusterInviteTx(ctx, tx, inviteID, inviteOwner.ClusterID, ownerTenantID, userID)
 	})
 	if errors.Is(err, errClusterOwnershipChanged) {
 		return nil, err
@@ -10502,6 +10506,15 @@ func (s *QuartermasterServer) RevokeClusterInvite(ctx context.Context, req *quar
 	}
 
 	return &emptypb.Empty{}, nil
+}
+
+// revokeClusterInviteTx revokes an invite and records the event for the
+// tenant that owns the cluster.
+func (s *QuartermasterServer) revokeClusterInviteTx(ctx context.Context, tx *sql.Tx, inviteID, clusterID, ownerTenantID, userID string) error {
+	if err := quartermasterdb.New(tx).RevokeClusterInviteRecord(ctx, inviteID); err != nil {
+		return fmt.Errorf("revoke invite: %w", err)
+	}
+	return s.emitClusterEventTx(ctx, tx, eventClusterInviteRevoked, ownerTenantID, userID, clusterID, "cluster_invite", inviteID, inviteID, "", "")
 }
 
 // ListClusterInvites lists invites for a cluster (owner only)
