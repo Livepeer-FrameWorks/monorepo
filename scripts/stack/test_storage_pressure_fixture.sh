@@ -58,6 +58,14 @@ for path in ['vod/delivered.mkv','vod/delivered.mkv.dtsh','dvr/recording/manifes
 for path in ['vod/unrelated.mkv','vod/processing.mkv','vod/deleted.mkv','vod/pending.mkv','upload/delivered.mp4']:
     assert os.stat(root+'/'+path).st_mtime>old+3600, path
 PY
+# An edge that never stored a clip has no clips tree; the rest is still aged.
+rm -rf "$STORE/clips"
+touch -d "@$(($(date +%s) + 7200))" "$STORE/vod/delivered.mkv"
+age_synced_pressure_fixture_cache || { echo 'a missing media tree failed the fixture' >&2; exit 1; }
+python3 - "$STORE/vod/delivered.mkv" "$OLD" <<'PY'
+import os,sys
+assert abs(os.stat(sys.argv[1]).st_mtime-int(sys.argv[2]))<2, 'not aged without a clips tree'
+PY
 STACK_TARGET=staging
 if age_synced_pressure_fixture_cache; then echo 'staging fixture write accepted' >&2; exit 1; fi
 unset STACK_TARGET
