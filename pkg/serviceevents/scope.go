@@ -38,6 +38,11 @@ const APIAuthFailureBatch = "api_auth_failure_batch"
 // aggregate names a tenant only inside its payload.
 const IngestRefusalBatch = "ingest_refusal_batch"
 
+// AuthorizationDenialBatch is Bridge's record of refused authenticated API
+// operations across tenants. It is telemetry for the operator; a record names
+// the caller's tenant only inside its payload.
+const AuthorizationDenialBatch = "authorization_denial_batch"
+
 // domainCounterparts maps service_events types that Quartermaster still writes
 // alongside their domain event to that domain event type, whose registry spec
 // decides the scope.
@@ -54,7 +59,7 @@ var domainCounterparts = map[string]string{
 // a tenant.
 func PlatformScoped(eventType string) bool {
 	switch eventType {
-	case PlatformIncidentUpdated, MarketingContactDelivered, MarketingSubscriberCreated, NodeFingerprintUnbound, NodeCapacityUpdated, APIAuthFailureBatch, IngestRefusalBatch:
+	case PlatformIncidentUpdated, MarketingContactDelivered, MarketingSubscriberCreated, NodeFingerprintUnbound, NodeCapacityUpdated, APIAuthFailureBatch, IngestRefusalBatch, AuthorizationDenialBatch:
 		return true
 	}
 	domainType, ok := domainCounterparts[eventType]

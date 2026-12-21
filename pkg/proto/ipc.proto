@@ -98,6 +98,7 @@ message ServiceEvent {
     IncidentEvent incident_event = 30;
     APIAuthFailureBatch api_auth_failure_batch = 31;
     IngestRefusalBatch ingest_refusal_batch = 32;
+    AuthorizationDenialBatch authorization_denial_batch = 33;
   }
 
   // ===== Envelope v2 =====
@@ -3808,6 +3809,39 @@ message APIAuthFailureAggregate {
   uint32 count = 4;
   int64 first_seen = 5;     // Unix seconds of the first rejection in the window
   int64 last_seen = 6;      // Unix seconds of the last rejection in the window
+}
+
+// The authenticated API operations Bridge or an owning service refused, one
+// record per GraphQL root field or MCP call. It is platform-scoped (event type
+// authorization_denial_batch, no envelope tenant). A record holds no argument,
+// identifier, address or credential: the target and the caller appear only as
+// keyed hashes.
+message AuthorizationDenialBatch {
+  int64 timestamp = 1;    // Flush time (Unix seconds)
+  string source_node = 2; // Bridge instance
+  repeated AuthorizationDenial denials = 3;
+  // Refusals past Bridge's per-window bounds, counted instead of recorded.
+  repeated AuthorizationDenialsDropped dropped = 4;
+}
+
+message AuthorizationDenial {
+  string event_id = 1;       // UUIDv7 of the refusal
+  int64 occurred_at_ms = 2;  // Unix milliseconds
+  string tenant_id = 3;      // The caller's tenant
+  string principal_type = 4; // user_session, wallet, api_token, platform_operator, service
+  string principal_ref = 5;  // Keyed hash of the caller's token or user
+  string action = 6;         // Resolved root field, mcp:tools/call:<tool> or mcp:resources/read:<prefix>
+  string result = 7;         // denied or not_found
+  // own, other_tenant, platform, unknown (no such object), or none (no target
+  // named, or its owner could not be resolved; target_ref tells them apart).
+  string target_class = 8;
+  string target_ref = 9;     // Keyed hash of the target; empty when none was named
+}
+
+message AuthorizationDenialsDropped {
+  string tenant_id = 1;
+  uint32 count = 2;
+  int64 first_at_ms = 3; // Unix milliseconds
 }
 
 // Foghorn's per-window count of refused publishes (PUSH_REWRITE admissions it

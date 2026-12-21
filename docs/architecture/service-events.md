@@ -110,6 +110,22 @@ Event types are string constants emitted by services. The list below reflects cu
   (`ip_prefix`, `surface`, `reason`, `failure_count`, `timestamp` = first seen, `last_seen`, `source_node`,
   `source_region`; 90-day TTL).
 
+- `authorization_denial_batch`: per flush window, the authenticated API operations Bridge or an owning service
+  refused, one record per GraphQL root field (each alias counts) or MCP call. It is platform-scoped: no envelope
+  `tenant_id`, and it never reaches a tenant's `api_events`. Payload `AuthorizationDenialBatch`
+  (`pkg/proto/ipc.proto`): `denials[]` of `event_id`, `occurred_at_ms`, `tenant_id` (the caller's), `principal_type`,
+  `principal_ref`, `action`, `result`, `target_class`, `target_ref`. Bridge reads the result where the field resolves,
+  so a typed `AuthError` or `NotFoundError` in an HTTP 200 response counts, and so does a service's `PermissionDenied`
+  that the resolver returned as a `ValidationError`. `action` is the schema's field name or the registered tool or
+  resource, never client input. After the response is sent, Bridge looks up the target's owner with its service
+  identity: nodes, clusters and tenants at Quartermaster; streams, clips, recordings and VOD at Commodore. Services
+  answer a foreign and a missing resource alike, so the lookup also settles `result`: a foreign target is `denied`, a
+  missing one that a service refused is `not_found`. `target_ref` and `principal_ref` are HMACs under a key derived
+  from the JWT secret. The record holds no argument, ID, address or credential. Per tenant and window Bridge records
+  300 refused writes and 100 refused reads, and 5000 records in all; `dropped[]` counts the rest per tenant. Periscope
+  Ingest writes `authorization_denials` (90-day TTL) and `frameworks admin signals denials` pages through it.
+  Unauthenticated calls are in `api_auth_failure_batch` instead, and allowed calls are not recorded.
+
 - `ingest_refusal_batch` (Foghorn): per 30-second flush window, the publishes Foghorn refused at PUSH_REWRITE
   admission, counted per coarse publisher network, protocol, reason and tenant. It is platform-scoped: no envelope
   `tenant_id`, and it never reaches a tenant's `api_events`. Payload `IngestRefusalBatch` (`pkg/proto/ipc.proto`):

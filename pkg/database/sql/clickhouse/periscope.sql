@@ -1776,6 +1776,37 @@ TTL timestamp + INTERVAL 90 DAY;
 
 
 -- ============================================================================
+-- AUTHORIZATION DENIALS (Bridge, platform-scoped)
+-- ============================================================================
+-- One row per authenticated GraphQL root field or MCP call that Bridge or an
+-- owning service refused, and one per tenant and flush window whose further
+-- refusals were only counted. Rows hold no argument, identifier, address or
+-- credential.
+
+CREATE TABLE IF NOT EXISTS authorization_denials (
+    timestamp DateTime64(3),                          -- when the call was refused; of a dropped count, the first one
+    event_id UUID,
+    tenant_id UUID,                                   -- the caller's tenant
+    principal_type LowCardinality(String),            -- user_session, wallet, api_token, platform_operator, service
+    principal_ref String,                             -- keyed hash of the caller's token or user
+    action LowCardinality(String),                    -- GraphQL root field, mcp:tools/call:<tool>, mcp:resources/read:<prefix>
+    result LowCardinality(String),                    -- denied, not_found; '' on a dropped count
+    target_class LowCardinality(String),              -- own, other_tenant, platform, unknown, none
+    target_ref String,                                -- keyed hash of the target; '' when the call named none
+    dropped_count UInt32,                             -- refusals past Bridge's bounds; 0 on a record
+    source_node LowCardinality(String),
+    source_event_id String,
+    source_region LowCardinality(String) DEFAULT '',
+    recorded_at DateTime64(3) DEFAULT now64(3),       -- pins a paged read to the rows its first page saw
+    -- Kafka record identity; Periscope Ingest drops redelivered rows by it.
+    ingest_id UUID,
+    INDEX idx_ingest_id ingest_id TYPE bloom_filter(0.01) GRANULARITY 1
+) ENGINE = ReplicatedMergeTree()
+PARTITION BY toYYYYMM(timestamp)
+ORDER BY (timestamp, event_id)
+TTL toDateTime(timestamp) + INTERVAL 90 DAY;
+
+-- ============================================================================
 -- API AUTH FAILURES (Bridge, platform-scoped)
 -- ============================================================================
 -- One row per api_auth_failure_batch aggregate: public API calls Bridge

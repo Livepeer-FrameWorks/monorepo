@@ -924,6 +924,43 @@ message GetPlatformSignalsResponse {
   bool api_refusal_operations_truncated = 18;
 }
 
+// Authorization denials of every tenant in one window, oldest first.
+// Service credentials or a platform-operator JWT.
+message ListAuthorizationDenialsRequest {
+  google.protobuf.Timestamp since = 1;  // defaults to 24 hours before until
+  // Defaults to 5 minutes ago: Bridge flushes and retries within that time.
+  google.protobuf.Timestamp until = 2;
+  int32 limit = 3;    // rows per page; 0 = 1000, capped at 5000
+  // next_cursor of the previous page. It carries the window and the page size,
+  // so since, until and limit are ignored with it.
+  string cursor = 4;
+}
+
+message PlatformAuthorizationDenial {
+  string event_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+  string tenant_id = 3;
+  string principal_type = 4;
+  string principal_ref = 5;
+  string action = 6;
+  string result = 7;
+  string target_class = 8;
+  string target_ref = 9;
+}
+
+message ListAuthorizationDenialsResponse {
+  google.protobuf.Timestamp since = 1;
+  google.protobuf.Timestamp until = 2;
+  int32 page = 3;        // from 1
+  int32 page_count = 4;  // at least 1
+  repeated PlatformAuthorizationDenial denials = 5;
+  string next_cursor = 6;  // empty on the last page
+  // Refusals in the window that Bridge counted but did not record.
+  uint64 dropped = 7;
+  // The window's records may still be arriving (until is under 5 minutes old).
+  bool settling = 8;
+}
+
 // ============================================================================
 // Clip Analytics
 // ============================================================================
@@ -1317,6 +1354,9 @@ service PlatformAnalyticsService {
   // Existing tenants whose sign-up network overlaps the given networks.
   // Requires a platform-operator JWT.
   rpc PreviewSignupNetworks(PreviewSignupNetworksRequest) returns (PreviewSignupNetworksResponse);
+  // Refused API operations of every tenant, paged. Service credentials or a
+  // platform-operator JWT.
+  rpc ListAuthorizationDenials(ListAuthorizationDenialsRequest) returns (ListAuthorizationDenialsResponse);
 }
 
 service ClipAnalyticsService {

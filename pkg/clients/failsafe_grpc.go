@@ -317,11 +317,13 @@ func FailsafeUnaryInterceptorWithMethodIsolation(serviceName string, isolatedMet
 			_, err := failsafe.With[any](policy.cb).WithContext(ctx).Get(func() (any, error) {
 				return nil, markCallerDeadline(invoker(ctx, method, req, reply, cc, opts...), shortened)
 			})
+			observeRefusal(ctx, err)
 			return normalizeCircuitBreakerError(unmarkCallerDeadline(err), policy.name)
 		}
 		_, err := failsafe.With[any](policy.retry, policy.cb).WithContext(ctx).GetWithExecution(func(exec failsafe.Execution[any]) (any, error) {
 			return nil, markCallerDeadline(invoker(exec.Context(), method, req, reply, cc, opts...), shortened)
 		})
+		observeRefusal(ctx, err)
 		return normalizeCircuitBreakerError(unmarkCallerDeadline(err), policy.name)
 	}
 }

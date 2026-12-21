@@ -99,6 +99,30 @@ func PrepareIngestRefusal(ctx context.Context, db BatchPreparer) (*Writer[Ingest
 	})
 }
 
+const insertAuthorizationDenial = `INSERT INTO authorization_denials (
+	timestamp, event_id, tenant_id, principal_type, principal_ref, action, result,
+	target_class, target_ref, dropped_count, source_node, source_event_id, source_region
+)`
+
+// AuthorizationDenialRow is one refused API operation, or, with DroppedCount
+// set, one tenant's refusals past Bridge's per-window bounds.
+type AuthorizationDenialRow struct {
+	Timestamp                   time.Time
+	EventID, TenantID           uuid.UUID
+	PrincipalType, PrincipalRef string
+	Action, Result              string
+	TargetClass, TargetRef      string
+	DroppedCount                uint32
+	SourceNode, SourceRegion    string
+	SourceEventID               string
+}
+
+func PrepareAuthorizationDenial(ctx context.Context, db BatchPreparer) (*Writer[AuthorizationDenialRow], error) {
+	return prepare(ctx, db, insertAuthorizationDenial, func(row AuthorizationDenialRow) []interface{} {
+		return []interface{}{row.Timestamp, row.EventID, row.TenantID, row.PrincipalType, row.PrincipalRef, row.Action, row.Result, row.TargetClass, row.TargetRef, row.DroppedCount, row.SourceNode, row.SourceEventID, row.SourceRegion}
+	})
+}
+
 const insertArtifactNodeCopyEvent = `INSERT INTO artifact_node_copy_events (
 	event_id, timestamp, tenant_id, artifact_hash, node_id, role,
 	transition, is_complete, size_bytes, version, source_region, schema_version

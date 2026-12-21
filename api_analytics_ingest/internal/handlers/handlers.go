@@ -392,6 +392,8 @@ func (h *AnalyticsHandler) HandleServiceEventContext(ctx context.Context, event 
 		err = h.processServiceAPIRequestBatch(ctx, event)
 	case serviceevents.APIAuthFailureBatch:
 		err = h.processAPIAuthFailureBatch(ctx, event)
+	case serviceevents.AuthorizationDenialBatch:
+		err = h.processAuthorizationDenialBatch(ctx, event)
 	case serviceevents.IngestRefusalBatch:
 		err = h.processIngestRefusalBatch(ctx, event)
 	case "artifact_node_copy":

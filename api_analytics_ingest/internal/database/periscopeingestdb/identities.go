@@ -65,6 +65,8 @@ var identifiedStatements = map[string]*statementIdentity{
 	// ingest_refusals names a tenant on some rows only; its window start
 	// bounds the lookup.
 	insertIngestRefusal: {timeColumn: "timestamp", timeField: "Timestamp", scope: rowScopeOf},
+	// One batch holds the denials of many tenants.
+	insertAuthorizationDenial: {timeColumn: "timestamp", timeField: "Timestamp", scope: rowScopeOf},
 }
 
 var (

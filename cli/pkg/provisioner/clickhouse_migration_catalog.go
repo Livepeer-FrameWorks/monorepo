@@ -45,7 +45,7 @@ var PeriscopeMigrationCatalog = ClickHouseMigrationCatalog{
 	Tables: []string{
 		"api_auth_failures", "api_events", "api_requests", "api_usage_5m", "api_usage_daily_store",
 		"api_usage_hourly_store", "artifact_events", "artifact_node_copy_current",
-		"artifact_node_copy_events", "artifact_state_current", "artifact_state_current_v2",
+		"artifact_node_copy_events", "artifact_state_current", "artifact_state_current_v2", "authorization_denials",
 		"client_qoe_5m", "client_qoe_samples", "client_qoe_session_deltas",
 		"delivery_usage_5m", "federation_events", "federation_hourly", "federation_hourly_v2", "ingest_errors", "ingest_refusals",
 		"ledger_rebuild_cursors", "ledger_rebuild_cursors_v2",

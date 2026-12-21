@@ -34,6 +34,7 @@ type writerContract struct {
 var writerContracts = []writerContract{
 	{"PrepareAPIAuthFailure", PrepareAPIAuthFailure},
 	{"PrepareAPIEvent", PrepareAPIEvent},
+	{"PrepareAuthorizationDenial", PrepareAuthorizationDenial},
 	{"PrepareIngestRefusal", PrepareIngestRefusal},
 	{"PrepareAPIRequest", PrepareAPIRequest},
 	{"PrepareArtifactNodeCopyCurrent", PrepareArtifactNodeCopyCurrent},
