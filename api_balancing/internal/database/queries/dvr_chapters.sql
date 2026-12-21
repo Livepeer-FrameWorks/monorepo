@@ -88,7 +88,11 @@ WHERE chapter_id = sqlc.arg(chapter_id)
   AND finalize_attempts = sqlc.arg(expected_attempt)
   AND ((sqlc.arg(expected_node)::text = '' AND state IN ('closed', 'finalizing'))
     OR (sqlc.arg(expected_node)::text <> '' AND state = 'finalizing' AND finalize_node_id = sqlc.arg(expected_node)::text))
-RETURNING playback_artifact_hash;
+RETURNING playback_artifact_hash,
+    -- A chapter finalized again keeps serving its previous version when the
+    -- new attempt fails.
+    EXISTS (SELECT 1 FROM foghorn.artifacts v
+            WHERE v.artifact_hash = foghorn.dvr_chapters.playback_artifact_hash AND v.status = 'ready')::boolean AS playback_ready;
 
 -- name: FailDVRChapterArtifact :one
 UPDATE foghorn.artifacts

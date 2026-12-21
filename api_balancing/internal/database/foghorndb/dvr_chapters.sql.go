@@ -181,7 +181,11 @@ WHERE chapter_id = $3
   AND finalize_attempts = $4
   AND (($5::text = '' AND state IN ('closed', 'finalizing'))
     OR ($5::text <> '' AND state = 'finalizing' AND finalize_node_id = $5::text))
-RETURNING playback_artifact_hash
+RETURNING playback_artifact_hash,
+    -- A chapter finalized again keeps serving its previous version when the
+    -- new attempt fails.
+    EXISTS (SELECT 1 FROM foghorn.artifacts v
+            WHERE v.artifact_hash = foghorn.dvr_chapters.playback_artifact_hash AND v.status = 'ready')::boolean AS playback_ready
 `
 
 type FailDVRChapterParams struct {
@@ -192,7 +196,12 @@ type FailDVRChapterParams struct {
 	ExpectedNode      string         `db:"expected_node" json:"expected_node"`
 }
 
-func (q *Queries) FailDVRChapter(ctx context.Context, arg FailDVRChapterParams) (sql.NullString, error) {
+type FailDVRChapterRow struct {
+	PlaybackArtifactHash sql.NullString `db:"playback_artifact_hash" json:"playback_artifact_hash"`
+	PlaybackReady        bool           `db:"playback_ready" json:"playback_ready"`
+}
+
+func (q *Queries) FailDVRChapter(ctx context.Context, arg FailDVRChapterParams) (FailDVRChapterRow, error) {
 	row := q.db.QueryRowContext(ctx, failDVRChapter,
 		arg.State,
 		arg.LastFailureReason,
@@ -200,9 +209,9 @@ func (q *Queries) FailDVRChapter(ctx context.Context, arg FailDVRChapterParams) 
 		arg.ExpectedAttempt,
 		arg.ExpectedNode,
 	)
-	var playback_artifact_hash sql.NullString
-	err := row.Scan(&playback_artifact_hash)
-	return playback_artifact_hash, err
+	var i FailDVRChapterRow
+	err := row.Scan(&i.PlaybackArtifactHash, &i.PlaybackReady)
+	return i, err
 }
 
 const failDVRChapterArtifact = `-- name: FailDVRChapterArtifact :one

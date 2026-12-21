@@ -433,8 +433,9 @@ func (f ChapterFailure) storedReason() string {
 
 // MarkChapterFailed drives a chapter to a terminal failed state and fails its
 // allocated playback artifact in one transaction. A chapter it fails is logged
-// at Warn and counted in dvr_chapters_failed_total: the chapter's media is
-// unplayable until an operator resets it.
+// at Warn and counted in dvr_chapters_failed_total. Its span is reported lost
+// with recording.chapter_failed, unless its playback artifact is 'ready': a
+// chapter finalized again keeps serving its previous version.
 func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFailure) (bool, error) {
 	if db == nil {
 		return false, sql.ErrConnDone
@@ -446,10 +447,10 @@ func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFail
 	default:
 		return false, fmt.Errorf("invalid terminal state %q", terminalState)
 	}
-	var failed bool
+	var failed, stillPlayable bool
 	var dvrHash string
 	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
-		failed = false
+		failed, stillPlayable = false, false
 		// Transition the chapter and recover its allocated playback artifact hash in one shot.
 		q := foghorndb.New(tx)
 		// A NODE-reported terminal failure (expectedNode != '') may ONLY act on the attempt currently dispatched to
@@ -457,7 +458,7 @@ func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFail
 		// bounced the chapter to 'closed' cleared finalize_node_id, so a delayed report from the retired node
 		// matches nothing. Only INTERNAL recovery (expectedNode == '') may terminalize a 'closed' row (e.g. max
 		// attempts exceeded before redispatch).
-		playbackHash, scanErr := q.FailDVRChapter(ctx, foghorndb.FailDVRChapterParams{
+		failedRow, scanErr := q.FailDVRChapter(ctx, foghorndb.FailDVRChapterParams{
 			ChapterID: chapterID, State: terminalState,
 			LastFailureReason: sql.NullString{String: reason, Valid: true}, ExpectedNode: expectedNode,
 			ExpectedAttempt: expectedAttempt,
@@ -468,6 +469,7 @@ func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFail
 		if scanErr != nil {
 			return fmt.Errorf("mark chapter failed: %w", scanErr)
 		}
+		playbackHash := failedRow.PlaybackArtifactHash
 		// A terminally-failed chapter must not leave its allocated playback artifact stuck
 		// 'finalizing' (it would show "processing" forever and never be reclaimed). Fail it in the
 		// same transaction; the guard leaves an already-terminal/deleted/ready artifact untouched.
@@ -497,14 +499,22 @@ func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFail
 				}
 			}
 		}
-		// The chapter's span of the recording is now lost for good; the tenant learns
-		// it from recording.chapter_failed on the parent recording, committed with the
-		// transition so a crash cannot lose it.
 		recording, ctxErr := q.GetChapterRecordingContext(ctx, chapterID)
 		if ctxErr != nil {
 			return fmt.Errorf("read chapter recording context: %w", ctxErr)
 		}
 		dvrHash = recording.RecordingHash
+		failed = true
+		// A chapter finalized again whose new attempt failed keeps serving its
+		// previous version: its span is still replayable, so it is not
+		// reported lost.
+		if failedRow.PlaybackReady {
+			stillPlayable = true
+			return nil
+		}
+		// The chapter's span of the recording is now lost for good; the tenant learns
+		// it from recording.chapter_failed on the parent recording, committed with the
+		// transition so a crash cannot lose it.
 		chapterFailed := &publicv1.RecordingChapterFailed{
 			Artifact:  artifactoutbox.RecordingArtifact(recording.RecordingHash, recording.StreamID),
 			ChapterId: chapterID,
@@ -515,7 +525,6 @@ func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFail
 		if enqErr := artifactoutbox.EnqueueArtifactFactTx(ctx, tx, recording.TenantID, chapterFailed); enqErr != nil {
 			return fmt.Errorf("enqueue recording.chapter_failed: %w", enqErr)
 		}
-		failed = true
 		return nil
 	})
 	if errors.Is(err, errTxRollbackNoop) {
@@ -528,7 +537,7 @@ func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFail
 		if controlMetrics != nil && controlMetrics.ChaptersFailed != nil {
 			controlMetrics.ChaptersFailed.WithLabelValues(terminalState).Inc()
 		}
-		logger.WithFields(logging.Fields{
+		entry := logger.WithFields(logging.Fields{
 			"chapter_id": chapterID,
 			"dvr_hash":   dvrHash,
 			"state":      terminalState,
@@ -536,7 +545,12 @@ func MarkChapterFailed(ctx context.Context, logger logging.Logger, f ChapterFail
 			"last_error": f.LastError,
 			"node_id":    expectedNode,
 			"attempt":    expectedAttempt,
-		}).Warn("DVR chapter failed; its media stays unplayable until an operator resets it")
+		})
+		if stillPlayable {
+			entry.Warn("DVR chapter failed to finalize again; its previous version stays playable")
+		} else {
+			entry.Warn("DVR chapter failed; its media stays unplayable until an operator resets it")
+		}
 	}
 	return failed, nil
 }

@@ -361,7 +361,7 @@ func TestHandleChapterFinalizeResult_TerminalFailureMarksFailed(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE foghorn.dvr_chapters\s+SET state\s+= \$1.*RETURNING playback_artifact_hash`).
 		WithArgs(ChapterStateFailedSourceMissing, "segments gone", chapterID, chapterFinalizeAttempt, "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(chapterHash32))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow(chapterHash32, false))
 	mock.ExpectQuery(`UPDATE foghorn.artifacts\s+SET status = 'failed'.*RETURNING tenant_id`).
 		WithArgs(chapterHash32, "segments gone").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("5eed517e-ba5e-da7a-517e-ba5eda7a0001"))
@@ -397,7 +397,7 @@ func TestHandleChapterFinalizeResult_LedgerFailurePreservesSourceClassification(
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE foghorn.dvr_chapters\s+SET state\s+= \$1.*RETURNING playback_artifact_hash`).
 		WithArgs(ChapterStateFailedPermanent, reason, chapterID, chapterFinalizeAttempt, "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(chapterHash32))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow(chapterHash32, false))
 	mock.ExpectQuery(`UPDATE foghorn.artifacts\s+SET status = 'failed'.*RETURNING tenant_id`).
 		WithArgs(chapterHash32, reason).
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("5eed517e-ba5e-da7a-517e-ba5eda7a0001"))

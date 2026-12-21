@@ -52,7 +52,7 @@ func TestDispatchChapter_ResetChapterExhaustsItsNewBudget(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE foghorn\.dvr_chapters.*RETURNING playback_artifact_hash`).
 		WithArgs(control.ChapterStateFailedPermanent, sqlmock.AnyArg(), "chap-reset", attempts, "").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(nil))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow(nil, false))
 	expectChapterFailedEvent(mock, "chap-reset", "dvrhash")
 	mock.ExpectCommit()
 

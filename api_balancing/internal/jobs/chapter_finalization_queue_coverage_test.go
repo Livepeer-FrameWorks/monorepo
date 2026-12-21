@@ -45,7 +45,7 @@ func TestDispatchChapter_MaxAttemptsExceeded(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE foghorn\.dvr_chapters.*RETURNING playback_artifact_hash`).
 		WithArgs(control.ChapterStateFailedPermanent, sqlmock.AnyArg(), "chap-maxed", int32(chapterFinalizationMaxAttempts), "").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(nil))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow(nil, false))
 	expectChapterFailedEvent(mock, "chap-maxed", "dvrhash")
 	mock.ExpectCommit()
 
@@ -84,7 +84,7 @@ func TestDispatchChapter_MaxAttemptsKeepsTheLastFailure(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE foghorn\.dvr_chapters.*RETURNING playback_artifact_hash`).
 		WithArgs(control.ChapterStateFailedPermanent, containsArg(lastFailure), "chap-maxed", int32(chapterFinalizationMaxAttempts), "").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(nil))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow(nil, false))
 	expectChapterFailedEvent(mock, "chap-maxed", "dvrhash")
 	mock.ExpectCommit()
 
@@ -185,7 +185,7 @@ func TestDispatchChapter_NoSegmentsFailsSourceMissing(t *testing.T) {
 	controlMock.ExpectBegin()
 	controlMock.ExpectQuery(`UPDATE foghorn\.dvr_chapters.*RETURNING playback_artifact_hash`).
 		WithArgs(control.ChapterStateFailedSourceMissing, sqlmock.AnyArg(), "chap-empty", int32(0), "").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(nil))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow(nil, false))
 	expectChapterFailedEvent(controlMock, "chap-empty", "dvrhash")
 	controlMock.ExpectCommit()
 
@@ -301,7 +301,7 @@ func TestDispatchChapter_MissingSegmentsFailsSourceMissing(t *testing.T) {
 	controlMock.ExpectBegin()
 	controlMock.ExpectQuery(`UPDATE foghorn\.dvr_chapters.*RETURNING playback_artifact_hash`).
 		WithArgs(control.ChapterStateFailedSourceMissing, sqlmock.AnyArg(), "chap-missing", int32(0), "").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(nil))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow(nil, false))
 	expectChapterFailedEvent(controlMock, "chap-missing", "dvrhash")
 	controlMock.ExpectCommit()
 

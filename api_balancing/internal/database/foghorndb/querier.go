@@ -306,7 +306,7 @@ type Querier interface {
 	ExtendOperatorRetainedArtifact(ctx context.Context, arg ExtendOperatorRetainedArtifactParams) (int64, error)
 	ExtendOperatorRetainedDVRChapters(ctx context.Context, arg ExtendOperatorRetainedDVRChaptersParams) (int64, error)
 	FailAdmissionEffect(ctx context.Context, arg FailAdmissionEffectParams) error
-	FailDVRChapter(ctx context.Context, arg FailDVRChapterParams) (sql.NullString, error)
+	FailDVRChapter(ctx context.Context, arg FailDVRChapterParams) (FailDVRChapterRow, error)
 	FailDVRChapterArtifact(ctx context.Context, arg FailDVRChapterArtifactParams) (string, error)
 	FailDVRFinalization(ctx context.Context, arg FailDVRFinalizationParams) (int64, error)
 	FailDVRIntent(ctx context.Context, arg FailDVRIntentParams) error

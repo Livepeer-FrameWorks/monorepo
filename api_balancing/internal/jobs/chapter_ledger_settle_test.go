@@ -107,7 +107,7 @@ func TestDispatchChapter_ProceedsOnceTheLedgerCoversTheChapter(t *testing.T) {
 	controlMock.ExpectBegin()
 	controlMock.ExpectQuery(`UPDATE foghorn\.dvr_chapters.*RETURNING playback_artifact_hash`).
 		WithArgs(control.ChapterStateFailedSourceMissing, sqlmock.AnyArg(), "chap-1", int32(0), "").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(nil))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow(nil, false))
 	expectChapterFailedEvent(controlMock, "chap-1", "dvrhash")
 	controlMock.ExpectCommit()
 
@@ -181,7 +181,7 @@ func TestDispatchChapter_HoleProceedsOnceMediaIsRecordedPastTheChapter(t *testin
 	controlMock.ExpectBegin()
 	controlMock.ExpectQuery(`UPDATE foghorn\.dvr_chapters.*RETURNING playback_artifact_hash`).
 		WithArgs(control.ChapterStateFailedSourceMissing, sqlmock.AnyArg(), "chap-1", int32(0), "").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow(nil))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow(nil, false))
 	expectChapterFailedEvent(controlMock, "chap-1", "dvrhash")
 	controlMock.ExpectCommit()
 

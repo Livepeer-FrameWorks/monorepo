@@ -364,7 +364,7 @@ func TestMarkChapterFailed_AcceptsSourceMissing(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE foghorn.dvr_chapters\s+SET state\s+= \$1,\s+last_failure_reason = \$2`).
 		WithArgs(ChapterStateFailedSourceMissing, storedReason, "chap-1", int32(2), "").
-		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash"}).AddRow("chap-art-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "playback_ready"}).AddRow("chap-art-1", false))
 	mock.ExpectQuery(`UPDATE foghorn.artifacts\s+SET status = 'failed'.*RETURNING tenant_id`).
 		WithArgs("chap-art-1", storedReason).
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
