@@ -5015,8 +5015,11 @@ type GRPCServerConfig struct {
 	ServiceToken         string
 	ServiceTokenAccepted string
 	JWTSecret            string
-	MetadataPolicy       middleware.ServiceTokenMetadataPolicy
-	InternalRegistrars   []ServiceRegistrar
+	// ValidateSession refuses a signed-out user session on the methods that
+	// accept a user JWT.
+	ValidateSession    func(context.Context, string) error
+	MetadataPolicy     middleware.ServiceTokenMetadataPolicy
+	InternalRegistrars []ServiceRegistrar
 }
 
 // BuildInternalGRPCServer constructs the internal-CA control gRPC server
@@ -5165,7 +5168,7 @@ func appendCommonInterceptors(opts []grpc.ServerOption, cfg GRPCServerConfig) []
 		unaryInterceptors = append([]grpc.UnaryServerInterceptor{authInterceptor}, unaryInterceptors...)
 	}
 	if cfg.ServiceToken != "" || strings.TrimSpace(cfg.JWTSecret) != "" {
-		nodeAuth := nodeControlAuthInterceptor(cfg.ServiceToken, cfg.ServiceTokenAccepted, cfg.JWTSecret, cfg.MetadataPolicy, cfg.Logger)
+		nodeAuth := nodeControlAuthInterceptor(cfg.ServiceToken, cfg.ServiceTokenAccepted, cfg.JWTSecret, cfg.MetadataPolicy, cfg.ValidateSession, cfg.Logger)
 		unaryInterceptors = append([]grpc.UnaryServerInterceptor{nodeAuth}, unaryInterceptors...)
 	}
 
@@ -5214,7 +5217,7 @@ func jwtCapableMethods() []string {
 	}
 }
 
-func nodeControlAuthInterceptor(serviceToken, serviceTokenAccepted, jwtSecret string, metadataPolicy middleware.ServiceTokenMetadataPolicy, logger logging.Logger) grpc.UnaryServerInterceptor {
+func nodeControlAuthInterceptor(serviceToken, serviceTokenAccepted, jwtSecret string, metadataPolicy middleware.ServiceTokenMetadataPolicy, validateSession func(context.Context, string) error, logger logging.Logger) grpc.UnaryServerInterceptor {
 	protected := map[string]bool{}
 	for _, method := range jwtCapableMethods() {
 		protected[method] = true
@@ -5225,6 +5228,7 @@ func nodeControlAuthInterceptor(serviceToken, serviceTokenAccepted, jwtSecret st
 		ServiceToken:         serviceToken,
 		ServiceTokenAccepted: serviceTokenAccepted,
 		JWTSecret:            []byte(jwtSecret),
+		ValidateSession:      validateSession,
 		MetadataPolicy:       metadataPolicy,
 		Logger:               logger,
 	})

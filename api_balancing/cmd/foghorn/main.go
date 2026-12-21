@@ -2159,6 +2159,7 @@ func main() {
 		ServiceToken:         serviceToken,
 		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
 		JWTSecret:            cfg.JWTSecret,
+		ValidateSession:      sessionFeed.CheckSession,
 		MetadataPolicy:       metadataPolicy,
 		InternalRegistrars:   internalRegistrars,
 	}
