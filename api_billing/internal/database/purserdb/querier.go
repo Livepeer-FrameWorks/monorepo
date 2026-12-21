@@ -97,9 +97,11 @@ type Querier interface {
 	CancelPurserInvoicedClusterSubscription(ctx context.Context, arg CancelPurserInvoicedClusterSubscriptionParams) (int64, error)
 	CancelTenantTierDowngrade(ctx context.Context, tenantID string) (int64, error)
 	// One free account per card. The lookup spans tenants by design: it asks
-	// whether any other tenant holds this card's fingerprint. A holder that is now
-	// an active paid tenant does not block; a free, suspended or closed holder
-	// does, so a closed account's card cannot verify a new one.
+	// whether any other tenant holds this card's fingerprint. An active holder with
+	// evidence of its own (purser.tenant_verification_evidence) does not block; one
+	// that only saved the card does, on Free and on zero-priced pay as you go
+	// alike, and so does a suspended or closed holder, so a closed account's card
+	// cannot verify a new one.
 	CardFingerprintVerifiesAnotherFreeTenant(ctx context.Context, arg CardFingerprintVerifiesAnotherFreeTenantParams) (bool, error)
 	CheckoutAlreadySettled(ctx context.Context, arg CheckoutAlreadySettledParams) (bool, error)
 	CheckoutReceiptBound(ctx context.Context, arg CheckoutReceiptBoundParams) (bool, error)
@@ -917,6 +919,10 @@ type Querier interface {
 	ListTenantUsageTotals(ctx context.Context, arg ListTenantUsageTotalsParams) ([]ListTenantUsageTotalsRow, error)
 	ListTenantVIESRevalidations(ctx context.Context, tenantID string) ([]ListTenantVIESRevalidationsRow, error)
 	ListTenantVerificationEvents(ctx context.Context, arg ListTenantVerificationEventsParams) ([]ListTenantVerificationEventsRow, error)
+	// The tenants verified by a paid tier that have no accepted evidence now, in
+	// verification order, with how many there are before the limit. An operator
+	// reviews every tenant, so the list spans tenants by design; it changes none.
+	ListTenantVerificationsWithoutEvidence(ctx context.Context, resultLimit int32) ([]ListTenantVerificationsWithoutEvidenceRow, error)
 	// The card fingerprints that verify or ever verified the tenant.
 	ListTenantVerifiedCardFingerprints(ctx context.Context, tenantID string) ([]string, error)
 	ListTierEntitlements(ctx context.Context, tierID string) ([]ListTierEntitlementsRow, error)
@@ -934,9 +940,8 @@ type Querier interface {
 	// The sweep spans tenants by design; each claim below is per tenant. The page
 	// walks idx_tenant_subscriptions_reminder_window and reads at most the page,
 	// whether or not its tenants are due, so the caller pages through the window.
-	// A tenant without a row is due only without payment evidence; one whose own
-	// subscription is on a paid tier has it by definition, so only the others call
-	// purser.tenant_verification_evidence, after every cheaper check passed.
+	// A tenant without a row is due only without payment evidence, which
+	// purser.tenant_verification_evidence answers after every cheaper check passed.
 	// The cursor is a scalar bound on created_at plus a tie filter, not a row
 	// comparison: on a colocated Yugabyte database (2026.1) a row comparison that
 	// is the scan's lower bound in index order returns no rows.
@@ -1271,7 +1276,9 @@ type Querier interface {
 	SetProviderPaymentIntentStatus(ctx context.Context, arg SetProviderPaymentIntentStatusParams) error
 	SetTenantPresentmentCurrency(ctx context.Context, arg SetTenantPresentmentCurrencyParams) (int64, error)
 	// An operator unverify sets operator_hold, so neither a payment nor a card
-	// verifies the tenant again until an operator verifies it.
+	// verifies the tenant again until an operator verifies it. An operator verify
+	// of a tenant a paid tier verified records the operator's decision, which takes
+	// it off ListTenantVerificationsWithoutEvidence.
 	SetTenantVerificationByOperator(ctx context.Context, arg SetTenantVerificationByOperatorParams) (int64, error)
 	SetTierUpgradeProgress(ctx context.Context, arg SetTierUpgradeProgressParams) error
 	SetX402SettlementPrecomputedHash(ctx context.Context, arg SetX402SettlementPrecomputedHashParams) (int64, error)

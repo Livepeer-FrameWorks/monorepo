@@ -13,6 +13,15 @@ import (
 	"github.com/google/uuid"
 )
 
+// contractTenant is a tenant on a tier it committed to: the ledger fixture's
+// tier has no price, which is no evidence of payment.
+func (f ledgerFixture) contractTenant(tenantID string) {
+	f.t.Helper()
+	f.tenant(tenantID)
+	f.exec(`UPDATE purser.billing_tiers SET is_enterprise = TRUE
+WHERE id = (SELECT tier_id FROM purser.tenant_subscriptions WHERE tenant_id = $1)`, tenantID)
+}
+
 // Existing tenants are classified by their history: a paid tier or a
 // successful payment verifies a tenant, and an existing free tenant without
 // one stays unverified, with its media authority queued for recompilation.
@@ -32,7 +41,7 @@ func TestTenantVerificationClassificationVerifiesOnlyPayingTenants_RealPG(t *tes
 	for _, tenant := range []string{freeTenant, toppedUpTenant, invoicedTenant} {
 		f.exec(`INSERT INTO purser.tenant_subscriptions (tenant_id, tier_id, status, billing_model) VALUES ($1, $2, 'active', 'postpaid')`, tenant, freeTier)
 	}
-	f.tenant(paidTenant)
+	f.contractTenant(paidTenant)
 	f.creditedTopup(toppedUpTenant, "EUR", 500, time.Now())
 	invoice := uuid.NewString()
 	f.exec(`INSERT INTO purser.billing_invoices (id, tenant_id, status, currency, amount, due_date) VALUES ($1, $2, 'paid', 'EUR', 10, NOW())`, invoice, invoicedTenant)
@@ -122,8 +131,8 @@ func TestTenantTrustLevelAgreesBeforeAndAfterClassification_RealPG(t *testing.T)
 	for _, tenant := range []string{freeTenant, toppedUpTenant, invoicedTenant} {
 		f.exec(`INSERT INTO purser.tenant_subscriptions (tenant_id, tier_id, status, billing_model) VALUES ($1, $2, 'active', 'postpaid')`, tenant, freeTier)
 	}
-	f.tenant(paidTenant)
-	f.tenant(heldTenant)
+	f.contractTenant(paidTenant)
+	f.contractTenant(heldTenant)
 	f.creditedTopup(toppedUpTenant, "EUR", 500, time.Now())
 	invoice := uuid.NewString()
 	f.exec(`INSERT INTO purser.billing_invoices (id, tenant_id, status, currency, amount, due_date) VALUES ($1, $2, 'paid', 'EUR', 10, NOW())`, invoice, invoicedTenant)
@@ -173,7 +182,7 @@ func TestTenantTrustLevelAgreesBeforeAndAfterClassification_RealPG(t *testing.T)
 	// Locking a paying tenant without a row for a card verification writes it
 	// verified, so a refused card cannot turn it unverified.
 	lockTenant := "13000000-0000-4000-8000-0000000000c6"
-	f.tenant(lockTenant)
+	f.contractTenant(lockTenant)
 	f.exec(`DELETE FROM purser.tenant_verifications WHERE tenant_id = $1`, lockTenant)
 	locked, err := purserdb.New(db).LockTenantVerification(ctx, lockTenant)
 	if err != nil || locked.Status != "verified" {

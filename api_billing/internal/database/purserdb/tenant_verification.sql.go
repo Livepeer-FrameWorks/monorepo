@@ -20,9 +20,9 @@ SELECT EXISTS (
       AND holder.tenant_id <> $2::text::uuid
       AND NOT EXISTS (
           SELECT 1 FROM purser.tenant_subscriptions ts
-          JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
-          WHERE ts.tenant_id = holder.tenant_id AND ts.status = 'active' AND bt.tier_name <> 'free'
+          WHERE ts.tenant_id = holder.tenant_id AND ts.status = 'active'
             AND NOT EXISTS (SELECT 1 FROM purser.tenant_billing_closures c WHERE c.tenant_id = holder.tenant_id)
+            AND purser.tenant_verification_evidence(holder.tenant_id) <> ''
       )
 )::boolean AS blocked
 `
@@ -33,9 +33,11 @@ type CardFingerprintVerifiesAnotherFreeTenantParams struct {
 }
 
 // One free account per card. The lookup spans tenants by design: it asks
-// whether any other tenant holds this card's fingerprint. A holder that is now
-// an active paid tenant does not block; a free, suspended or closed holder
-// does, so a closed account's card cannot verify a new one.
+// whether any other tenant holds this card's fingerprint. An active holder with
+// evidence of its own (purser.tenant_verification_evidence) does not block; one
+// that only saved the card does, on Free and on zero-priced pay as you go
+// alike, and so does a suspended or closed holder, so a closed account's card
+// cannot verify a new one.
 func (q *Queries) CardFingerprintVerifiesAnotherFreeTenant(ctx context.Context, arg CardFingerprintVerifiesAnotherFreeTenantParams) (bool, error) {
 	row := q.db.QueryRowContext(ctx, cardFingerprintVerifiesAnotherFreeTenant, arg.CardFingerprint, arg.TenantID)
 	var blocked bool
@@ -211,6 +213,76 @@ func (q *Queries) ListTenantVerificationEvents(ctx context.Context, arg ListTena
 	return items, nil
 }
 
+const listTenantVerificationsWithoutEvidence = `-- name: ListTenantVerificationsWithoutEvidence :many
+SELECT tv.tenant_id::text AS tenant_id, tv.verified_at,
+       COALESCE(held.tier_name, '')::text AS tier_name,
+       COALESCE(held.billing_model, '')::text AS billing_model,
+       COALESCE(held.status, '')::text AS subscription_status,
+       COALESCE((SELECT pb.balance_cents FROM purser.prepaid_balances pb
+                 WHERE pb.tenant_id = tv.tenant_id AND pb.currency = 'EUR'), 0)::bigint AS balance_cents,
+       EXISTS (SELECT 1 FROM purser.tenant_billing_closures c WHERE c.tenant_id = tv.tenant_id)::boolean AS closed,
+       COUNT(*) OVER ()::bigint AS total
+FROM purser.tenant_verifications tv
+LEFT JOIN LATERAL (
+    SELECT bt.tier_name, ts.billing_model, ts.status
+    FROM purser.tenant_subscriptions ts
+    JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
+    WHERE ts.tenant_id = tv.tenant_id
+    ORDER BY (ts.status <> 'cancelled') DESC, ts.created_at DESC
+    LIMIT 1
+) held ON TRUE
+WHERE tv.status = 'verified' AND tv.method = 'paid_tier'
+  AND purser.tenant_verification_evidence(tv.tenant_id) = ''
+ORDER BY tv.verified_at ASC, tv.tenant_id ASC
+LIMIT $1
+`
+
+type ListTenantVerificationsWithoutEvidenceRow struct {
+	TenantID           string       `db:"tenant_id" json:"tenant_id"`
+	VerifiedAt         sql.NullTime `db:"verified_at" json:"verified_at"`
+	TierName           string       `db:"tier_name" json:"tier_name"`
+	BillingModel       string       `db:"billing_model" json:"billing_model"`
+	SubscriptionStatus string       `db:"subscription_status" json:"subscription_status"`
+	BalanceCents       int64        `db:"balance_cents" json:"balance_cents"`
+	Closed             bool         `db:"closed" json:"closed"`
+	Total              int64        `db:"total" json:"total"`
+}
+
+// The tenants verified by a paid tier that have no accepted evidence now, in
+// verification order, with how many there are before the limit. An operator
+// reviews every tenant, so the list spans tenants by design; it changes none.
+func (q *Queries) ListTenantVerificationsWithoutEvidence(ctx context.Context, resultLimit int32) ([]ListTenantVerificationsWithoutEvidenceRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantVerificationsWithoutEvidence, resultLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantVerificationsWithoutEvidenceRow{}
+	for rows.Next() {
+		var i ListTenantVerificationsWithoutEvidenceRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.VerifiedAt,
+			&i.TierName,
+			&i.BillingModel,
+			&i.SubscriptionStatus,
+			&i.BalanceCents,
+			&i.Closed,
+			&i.Total,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantVerifiedCardFingerprints = `-- name: ListTenantVerifiedCardFingerprints :many
 SELECT fingerprint::text AS fingerprint FROM (
     SELECT tv.card_fingerprint AS fingerprint
@@ -250,7 +322,7 @@ func (q *Queries) ListTenantVerifiedCardFingerprints(ctx context.Context, tenant
 
 const listVerificationReminderPage = `-- name: ListVerificationReminderPage :many
 WITH page AS (
-    SELECT ts.tenant_id, ts.created_at, ts.tier_id
+    SELECT ts.tenant_id, ts.created_at
     FROM purser.tenant_subscriptions ts
     WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
       AND ts.created_at > NOW() - INTERVAL '14 days'
@@ -266,12 +338,10 @@ SELECT p.tenant_id::text AS tenant_id, p.created_at,
                 AND NOT (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold) THEN FALSE
            WHEN NOT EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = p.tenant_id) THEN FALSE
            WHEN tv.tenant_id IS NOT NULL THEN TRUE
-           WHEN COALESCE(bt.tier_name <> 'free', FALSE) THEN FALSE
            ELSE purser.tenant_verification_evidence(p.tenant_id) = ''
        END)::boolean AS due
 FROM page p
 LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = p.tenant_id
-LEFT JOIN purser.billing_tiers bt ON bt.id = p.tier_id
 ORDER BY p.created_at ASC, p.tenant_id ASC
 `
 
@@ -292,9 +362,8 @@ type ListVerificationReminderPageRow struct {
 // The sweep spans tenants by design; each claim below is per tenant. The page
 // walks idx_tenant_subscriptions_reminder_window and reads at most the page,
 // whether or not its tenants are due, so the caller pages through the window.
-// A tenant without a row is due only without payment evidence; one whose own
-// subscription is on a paid tier has it by definition, so only the others call
-// purser.tenant_verification_evidence, after every cheaper check passed.
+// A tenant without a row is due only without payment evidence, which
+// purser.tenant_verification_evidence answers after every cheaper check passed.
 // The cursor is a scalar bound on created_at plus a tie filter, not a row
 // comparison: on a colocated Yugabyte database (2026.1) a row comparison that
 // is the scan's lower bound in index order returns no rows.
@@ -420,7 +489,8 @@ SET status = CASE WHEN $1::boolean THEN 'verified' ELSE 'unverified' END,
     last_refusal = NULL, last_refusal_at = NULL, updated_at = NOW()
 WHERE tenant_id = $2::text::uuid
   AND (status <> CASE WHEN $1::boolean THEN 'verified' ELSE 'unverified' END
-       OR operator_hold IS DISTINCT FROM NOT $1::boolean)
+       OR operator_hold IS DISTINCT FROM NOT $1::boolean
+       OR ($1::boolean AND method = 'paid_tier'))
 `
 
 type SetTenantVerificationByOperatorParams struct {
@@ -429,7 +499,9 @@ type SetTenantVerificationByOperatorParams struct {
 }
 
 // An operator unverify sets operator_hold, so neither a payment nor a card
-// verifies the tenant again until an operator verifies it.
+// verifies the tenant again until an operator verifies it. An operator verify
+// of a tenant a paid tier verified records the operator's decision, which takes
+// it off ListTenantVerificationsWithoutEvidence.
 func (q *Queries) SetTenantVerificationByOperator(ctx context.Context, arg SetTenantVerificationByOperatorParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setTenantVerificationByOperator, arg.Verified, arg.TenantID)
 	if err != nil {

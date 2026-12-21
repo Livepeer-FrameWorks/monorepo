@@ -183,9 +183,10 @@ Retry a minute later.
 
 ### Verify a tenant
 
-A new free tenant is unverified until it saves a card (no charge) or pays. Its streams play only
+A new tenant, including a wallet account, is unverified until it saves a card (no charge) or pays. Its streams play only
 as the owner's preview, restream targets and pull sources are held, and viewers see "This stream
-isn't public yet". Tenants with a payment or a paid tier are verified. An operator can verify a
+isn't public yet". A settled payment, a plan with a price or contract, and a billing grant on a tier
+other than Free verify a tenant. Pay as you go without a payment, and operator credit, do not. An operator can verify a
 tenant by hand, for example a customer who cannot use a card, or unverify one that abuses the free
 tier without suspending its access:
 
@@ -196,8 +197,15 @@ frameworks admin tenants unverify <UUID> --reason "Relaying a pay-TV channel"
 ```
 
 Unverifying holds the tenant: no card or payment verifies it again until an operator runs
-`verify`. A card that already verifies another free tenant is refused, and the customer is not
-told which tenant it verifies. Every change and refused card is in the tenant's audit.
+`verify`. A card that already verifies another tenant that has not paid is refused, and the customer
+is not told which tenant it verifies. Every change and refused card is in the tenant's audit.
+
+To find tenants that were verified by zero-balance pay as you go, run the read-only review, then
+confirm each one with `verify` or withdraw it with `unverify`:
+
+```bash
+frameworks admin tenants verification-review
+```
 
 ### Close a tenant
 

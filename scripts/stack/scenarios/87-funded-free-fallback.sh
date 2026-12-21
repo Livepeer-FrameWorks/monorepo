@@ -81,6 +81,8 @@ funded_usage_active() {
   [ "$canonical" = payg/prepaid ]
 }
 eventually 90 'settled Free funding activates canonical PAYG without operator assignment' funded_usage_active
+check 'operator credit and PAYG do not verify the account' \
+  [ "$(pg purser "SELECT count(*) FROM purser.tenant_verifications WHERE tenant_id='$tenant' AND status='verified'")" = 0 ]
 replayed_credit=$(cli_json admin billing credit --tenant-id "$tenant" --amount 10.00 \
   --reference-id "$credit_reference" --reason 'stack automatic Free fallback credit' --output json)
 check 'same credit retry returns the original receipt' [ "$(printf '%s' "$credit" | jq -r .id)" = "$(printf '%s' "$replayed_credit" | jq -r .id)" ]

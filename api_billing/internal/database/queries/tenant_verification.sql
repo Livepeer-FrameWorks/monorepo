@@ -43,18 +43,20 @@ SELECT pg_advisory_xact_lock(hashtextextended('purser-card-fingerprint:' || sqlc
 
 -- name: CardFingerprintVerifiesAnotherFreeTenant :one
 -- One free account per card. The lookup spans tenants by design: it asks
--- whether any other tenant holds this card's fingerprint. A holder that is now
--- an active paid tenant does not block; a free, suspended or closed holder
--- does, so a closed account's card cannot verify a new one.
+-- whether any other tenant holds this card's fingerprint. An active holder with
+-- evidence of its own (purser.tenant_verification_evidence) does not block; one
+-- that only saved the card does, on Free and on zero-priced pay as you go
+-- alike, and so does a suspended or closed holder, so a closed account's card
+-- cannot verify a new one.
 SELECT EXISTS (
     SELECT 1 FROM purser.tenant_verifications holder
     WHERE holder.card_fingerprint = sqlc.arg(card_fingerprint)
       AND holder.tenant_id <> sqlc.arg(tenant_id)::text::uuid
       AND NOT EXISTS (
           SELECT 1 FROM purser.tenant_subscriptions ts
-          JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
-          WHERE ts.tenant_id = holder.tenant_id AND ts.status = 'active' AND bt.tier_name <> 'free'
+          WHERE ts.tenant_id = holder.tenant_id AND ts.status = 'active'
             AND NOT EXISTS (SELECT 1 FROM purser.tenant_billing_closures c WHERE c.tenant_id = holder.tenant_id)
+            AND purser.tenant_verification_evidence(holder.tenant_id) <> ''
       )
 )::boolean AS blocked;
 
@@ -73,7 +75,9 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid;
 
 -- name: SetTenantVerificationByOperator :execrows
 -- An operator unverify sets operator_hold, so neither a payment nor a card
--- verifies the tenant again until an operator verifies it.
+-- verifies the tenant again until an operator verifies it. An operator verify
+-- of a tenant a paid tier verified records the operator's decision, which takes
+-- it off ListTenantVerificationsWithoutEvidence.
 UPDATE purser.tenant_verifications
 SET status = CASE WHEN sqlc.arg(verified)::boolean THEN 'verified' ELSE 'unverified' END,
     method = 'operator',
@@ -82,7 +86,8 @@ SET status = CASE WHEN sqlc.arg(verified)::boolean THEN 'verified' ELSE 'unverif
     last_refusal = NULL, last_refusal_at = NULL, updated_at = NOW()
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND (status <> CASE WHEN sqlc.arg(verified)::boolean THEN 'verified' ELSE 'unverified' END
-       OR operator_hold IS DISTINCT FROM NOT sqlc.arg(verified)::boolean);
+       OR operator_hold IS DISTINCT FROM NOT sqlc.arg(verified)::boolean
+       OR (sqlc.arg(verified)::boolean AND method = 'paid_tier'));
 
 -- name: InsertTenantVerificationEvent :exec
 INSERT INTO purser.tenant_verification_events (tenant_id, outcome, method, actor_kind, actor_id, reason, card_fingerprint)
@@ -99,14 +104,13 @@ SELECT purser.enqueue_media_authority_refresh(sqlc.arg(tenant_id)::text::uuid, '
 -- The sweep spans tenants by design; each claim below is per tenant. The page
 -- walks idx_tenant_subscriptions_reminder_window and reads at most the page,
 -- whether or not its tenants are due, so the caller pages through the window.
--- A tenant without a row is due only without payment evidence; one whose own
--- subscription is on a paid tier has it by definition, so only the others call
--- purser.tenant_verification_evidence, after every cheaper check passed.
+-- A tenant without a row is due only without payment evidence, which
+-- purser.tenant_verification_evidence answers after every cheaper check passed.
 -- The cursor is a scalar bound on created_at plus a tie filter, not a row
 -- comparison: on a colocated Yugabyte database (2026.1) a row comparison that
 -- is the scan's lower bound in index order returns no rows.
 WITH page AS (
-    SELECT ts.tenant_id, ts.created_at, ts.tier_id
+    SELECT ts.tenant_id, ts.created_at
     FROM purser.tenant_subscriptions ts
     WHERE ts.created_at <= NOW() - INTERVAL '24 hours'
       AND ts.created_at > NOW() - INTERVAL '14 days'
@@ -122,12 +126,10 @@ SELECT p.tenant_id::text AS tenant_id, p.created_at,
                 AND NOT (tv.status = 'unverified' AND tv.reminder_sent_at IS NULL AND NOT tv.operator_hold) THEN FALSE
            WHEN NOT EXISTS (SELECT 1 FROM purser.usage_records ur WHERE ur.tenant_id = p.tenant_id) THEN FALSE
            WHEN tv.tenant_id IS NOT NULL THEN TRUE
-           WHEN COALESCE(bt.tier_name <> 'free', FALSE) THEN FALSE
            ELSE purser.tenant_verification_evidence(p.tenant_id) = ''
        END)::boolean AS due
 FROM page p
 LEFT JOIN purser.tenant_verifications tv ON tv.tenant_id = p.tenant_id
-LEFT JOIN purser.billing_tiers bt ON bt.id = p.tier_id
 ORDER BY p.created_at ASC, p.tenant_id ASC;
 
 -- name: ClaimVerificationReminder :execrows
@@ -156,3 +158,29 @@ SELECT fingerprint::text AS fingerprint FROM (
     WHERE e.tenant_id = sqlc.arg(tenant_id)::text::uuid AND e.outcome = 'verified' AND e.card_fingerprint IS NOT NULL
 ) fingerprints
 ORDER BY fingerprint;
+
+-- name: ListTenantVerificationsWithoutEvidence :many
+-- The tenants verified by a paid tier that have no accepted evidence now, in
+-- verification order, with how many there are before the limit. An operator
+-- reviews every tenant, so the list spans tenants by design; it changes none.
+SELECT tv.tenant_id::text AS tenant_id, tv.verified_at,
+       COALESCE(held.tier_name, '')::text AS tier_name,
+       COALESCE(held.billing_model, '')::text AS billing_model,
+       COALESCE(held.status, '')::text AS subscription_status,
+       COALESCE((SELECT pb.balance_cents FROM purser.prepaid_balances pb
+                 WHERE pb.tenant_id = tv.tenant_id AND pb.currency = 'EUR'), 0)::bigint AS balance_cents,
+       EXISTS (SELECT 1 FROM purser.tenant_billing_closures c WHERE c.tenant_id = tv.tenant_id)::boolean AS closed,
+       COUNT(*) OVER ()::bigint AS total
+FROM purser.tenant_verifications tv
+LEFT JOIN LATERAL (
+    SELECT bt.tier_name, ts.billing_model, ts.status
+    FROM purser.tenant_subscriptions ts
+    JOIN purser.billing_tiers bt ON bt.id = ts.tier_id
+    WHERE ts.tenant_id = tv.tenant_id
+    ORDER BY (ts.status <> 'cancelled') DESC, ts.created_at DESC
+    LIMIT 1
+) held ON TRUE
+WHERE tv.status = 'verified' AND tv.method = 'paid_tier'
+  AND purser.tenant_verification_evidence(tv.tenant_id) = ''
+ORDER BY tv.verified_at ASC, tv.tenant_id ASC
+LIMIT sqlc.arg(result_limit);

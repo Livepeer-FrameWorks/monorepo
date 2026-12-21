@@ -81,7 +81,8 @@ func (c Checkers) CardRefusal(ctx context.Context, q purserdb.DBTX, tenantID, fi
 }
 
 // DuplicateCardChecker refuses a card whose fingerprint already verifies
-// another free, suspended or closed tenant.
+// another tenant, unless that tenant is active and has evidence of its own
+// (purser.tenant_verification_evidence).
 type DuplicateCardChecker struct{}
 
 // CardRefusal implements FingerprintChecker.

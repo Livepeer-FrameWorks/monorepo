@@ -47,3 +47,17 @@ func TestVerificationRowWritersHonourPaymentEvidence(t *testing.T) {
 		}
 	}
 }
+
+// Being on a tier other than Free is not payment: a wallet account holds the
+// zero-priced pay-as-you-go tier from sign-up. A card holder on it still blocks
+// the card for other accounts, and the reminder sweep still reaches it, so both
+// ask purser.tenant_verification_evidence instead of the tier's name.
+func TestZeroPricedTierIsNotPaymentInVerificationQueries(t *testing.T) {
+	if strings.Contains(collapseSQLWhitespace(listVerificationReminderPage), "tier_name") {
+		t.Error("ListVerificationReminderPage decides by the tier's name")
+	}
+	blocked := collapseSQLWhitespace(cardFingerprintVerifiesAnotherFreeTenant)
+	if strings.Contains(blocked, "tier_name") || !strings.Contains(blocked, "purser.tenant_verification_evidence(holder.tenant_id) <> ''") {
+		t.Error("CardFingerprintVerifiesAnotherFreeTenant lets a holder without payment evidence share its card")
+	}
+}

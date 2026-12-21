@@ -61,19 +61,20 @@ func TestAdminAssignTier_RealPG(t *testing.T) { //nolint:funlen // One database 
 		defaultPrepaid  bool
 		defaultPostpaid bool
 		active          bool
+		contract        bool
 	}{
-		{"payg", 0, true, false, true},
-		{"free", 1, false, true, true},
-		{"production", 4, false, false, true},
-		{"retired", 3, false, false, false},
+		{"payg", 0, true, false, true, false},
+		{"free", 1, false, true, true, false},
+		{"production", 4, false, false, true, true},
+		{"retired", 3, false, false, false, false},
 	} {
 		id := uuid.NewString()
 		tiers[tier.name] = id
 		if _, err := db.ExecContext(ctx, `
 			INSERT INTO purser.billing_tiers (
-				id, tier_name, display_name, tier_level, is_default_prepaid, is_default_postpaid, is_active
-			) VALUES ($1,$2,$2,$3,$4,$5,$6)
-		`, id, tier.name, tier.level, tier.defaultPrepaid, tier.defaultPostpaid, tier.active); err != nil {
+				id, tier_name, display_name, tier_level, is_default_prepaid, is_default_postpaid, is_active, is_enterprise
+			) VALUES ($1,$2,$2,$3,$4,$5,$6,$7)
+		`, id, tier.name, tier.level, tier.defaultPrepaid, tier.defaultPostpaid, tier.active, tier.contract); err != nil {
 			t.Fatal(err)
 		}
 	}

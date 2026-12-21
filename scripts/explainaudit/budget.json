@@ -2079,13 +2079,13 @@
   "purser:ListVerificationReminderPage@declared": {
     "flags": ["MANY_READ_RPCS"],
     "read_requests": 120,
-    "reason": "Reminder sweep page: walks idx_tenant_subscriptions_reminder_window after the cursor and stops at LIMIT 50 sign-ups whether or not they are due; each costs its verification-row, tier and usage point lookups, and purser.tenant_verification_evidence runs only for sign-ups without a row, off a paid tier and with usage. Reads follow the page, not the window.",
+    "reason": "Reminder sweep page: walks idx_tenant_subscriptions_reminder_window after the cursor and stops at LIMIT 50 sign-ups whether or not they are due; each costs its verification-row and usage point lookups, and purser.tenant_verification_evidence runs only for sign-ups without a row and with usage. Reads follow the page, not the window.",
     "rows_scanned": 600
   },
   "purser:ListVerificationReminderPage@distributed": {
     "flags": ["MANY_READ_RPCS"],
     "read_requests": 120,
-    "reason": "Reminder sweep page: walks idx_tenant_subscriptions_reminder_window after the cursor and stops at LIMIT 50 sign-ups whether or not they are due; each costs its verification-row, tier and usage point lookups, and purser.tenant_verification_evidence runs only for sign-ups without a row, off a paid tier and with usage. Reads follow the page, not the window.",
+    "reason": "Reminder sweep page: walks idx_tenant_subscriptions_reminder_window after the cursor and stops at LIMIT 50 sign-ups whether or not they are due; each costs its verification-row and usage point lookups, and purser.tenant_verification_evidence runs only for sign-ups without a row and with usage. Reads follow the page, not the window.",
     "rows_scanned": 600
   },
   "purser:ListX402QuoteMetrics@declared": {

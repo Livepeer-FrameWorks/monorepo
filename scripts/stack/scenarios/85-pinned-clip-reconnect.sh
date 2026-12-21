@@ -11,6 +11,8 @@ need ffmpeg jq curl python3 docker openssl || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'requires an isolated edge'; finish; }
 . "$STACK_LIB_DIR/cli-context.sh"
 . "$STACK_LIB_DIR/tenant-lifecycle.sh"
+# shellcheck source=scripts/stack/verification.sh
+. "$STACK_LIB_DIR/verification.sh"
 run="clip-reconnect-$(date +%s)-$RANDOM"
 
 # The stack's developer tier has only 120 seconds of DVR. A separate paid
@@ -44,6 +46,8 @@ paid_tier_visible() {
     jq -e '.data.billingStatus.currentTier.tierName=="payg" and .data.prepaidBalance.availableBalanceCents>0' >/dev/null
 }
 eventually 90 'paid DVR fixture tier is visible' paid_tier_visible || finish
+# Operator credit is no payment, and the scenario plays the stream in public.
+operator_verify_tenant "$STACK_TENANT_ID" 'stack pinned clip reconnect fixture' >/dev/null || { fail 'verify pinned clip fixture tenant'; finish; }
 
 EDGE_SERVICE=${STACK_EDGE_A_SERVICE:-edge}
 EDGE_NODE=${STACK_EDGE_A_NODE:-edge-node-1}
