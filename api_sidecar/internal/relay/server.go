@@ -98,6 +98,9 @@ type Server struct {
 	// block. Denials are not cached (transient Foghorn errors must retry).
 	authzMu    sync.Mutex
 	authzCache map[string]time.Time
+	// authzOpen keeps one caller from filling the control stream with grant
+	// questions.
+	authzOpen callerSlots
 	// defrost coalesces cold S3 read-through bytes per asset into
 	// ACTION_CACHED lifecycle events for cold-read amplification analytics.
 	defrost *defrostAggregator
@@ -450,7 +453,14 @@ func (s *Server) peerAuthMiddleware() gin.HandlerFunc {
 		// hashFromFile strips .dtsh then the media ext, so media and sidecar
 		// paths both yield the bare artifact hash the grant was minted with.
 		artifactHash := hashFromFile(path.Base(reqPath))
+		caller := s.relayCaller(c.Request)
+		if !s.authzOpen.acquire(caller) {
+			c.Header("Retry-After", "1")
+			c.AbortWithStatus(http.StatusServiceUnavailable)
+			return
+		}
 		allowed, err := s.authorizer.AuthorizeRelayPull(c.Request.Context(), grantID, artifactHash, reqPath)
+		s.authzOpen.release(caller)
 		if err != nil {
 			if s.logger != nil {
 				s.logger.WithError(err).WithField("remote_addr", c.Request.RemoteAddr).Debug("relay pull authorize failed; denying")
