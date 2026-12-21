@@ -48,6 +48,8 @@ func TestRefinalizeChaptersForStoredSegments_RequeuesLackingChapter(t *testing.T
 	mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`name: RequeueDVRChaptersForStoredSegments`).WithArgs("dvr-1", "", ChapterReclaimFreshness.Seconds(), "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"chapter_id", "finalize_attempts"}).AddRow("ch-1", int32(1)))
+	mock.ExpectQuery(`name: RequeueSourceMissingDVRChaptersForStoredSegments`).WithArgs("dvr-1", "", "tenant-1").
+		WillReturnRows(sqlmock.NewRows([]string{"chapter_id", "finalize_attempts"}))
 	mock.ExpectCommit()
 	got, err := RefinalizeChaptersForStoredSegments(context.Background(), "tenant-1", "dvr-1", "", []string{"seg-1"})
 	if err != nil || len(got) != 1 || got[0].ChapterID != "ch-1" {

@@ -256,9 +256,13 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 		cancel()
 	}
 
+	// The terminal status is derived from the ledger, so a ledger read or
+	// write that fails leaves the recording 'finalizing' rather than settling
+	// it from an incomplete ledger. RepairSettledDVRs takes a stale
+	// 'finalizing' recording over and finalizes it again.
 	lost, err := MarkRemainingDVRSegmentsLost(ctx, dvrHash, DVRSegmentDropUploadUnfinished)
 	if err != nil {
-		logger.WithError(err).Warn("Failed to reclassify remaining segments as lost_local")
+		return FinalizeResult{}, fmt.Errorf("classify unfinished uploads as lost: %w", err)
 	}
 	if lost > 0 {
 		logger.WithField("segments_lost", lost).Warn("DVR finalized with segments not yet uploaded; their chapters wait for the recording node to offer them again")
@@ -288,25 +292,10 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 	//   stored > 0 AND lost > 0:  completed_partial
 	//   stored == 0:              failed
 	counts, err := classifyFinalCounts(ctx, dvrHash)
-	storedCount, lostCount := counts.Stored(), counts.Lost
 	if err != nil {
-		failApplied, failErr := setArtifactFailed(ctx, dvrHash, fmt.Sprintf("classification failed: %v", err), retentionUntilArg, endedAt, claimTenant, opts.RetainStopObligation)
-		if failErr != nil {
-			logger.WithError(failErr).WithField("dvr_hash", dvrHash).Warn("setArtifactFailed after classification error also failed")
-		}
-		if backfillErr := backfillDVRRetention(ctx, dvrHash, retentionUntilArg); backfillErr != nil {
-			logger.WithError(backfillErr).WithField("dvr_hash", dvrHash).Error("DVR retention back-fill failed")
-		}
-		// Only report 'failed' if we actually wrote it; if the row was concurrently deleted/re-claimed,
-		// report its real current status so a deleted artifact isn't surfaced as failed.
-		status := "failed"
-		if !failApplied {
-			if cur, curErr := readArtifactStatus(ctx, dvrHash); curErr == nil {
-				status = cur
-			}
-		}
-		return FinalizeResult{ArtifactStatus: status, NoOp: !failApplied}, fmt.Errorf("classify final counts: %w", err)
+		return FinalizeResult{}, fmt.Errorf("classify final counts: %w", err)
 	}
+	storedCount, lostCount := counts.Stored(), counts.Lost
 	if storedCount == 0 {
 		failApplied, failErr := setArtifactFailed(ctx, dvrHash, dvrNoPlayableSegmentsReason, retentionUntilArg, endedAt, claimTenant, opts.RetainStopObligation)
 		if failErr != nil {
@@ -616,15 +605,25 @@ func settledDVRRepairTimeout() time.Duration {
 	return time.Duration(FinalizeRetrySeconds)*time.Second + 2*time.Minute
 }
 
-// RepairSettledDVRs repairs up to batchSize settled recordings whose media is
-// stored although their status says otherwise: a recording that failed with no
-// playable segments and now holds a stored segment, and a partial recording
-// that no longer misses one. The upload report that stores a segment repairs
-// its recording at once; this pass covers a recording whose segments were
-// stored without that repair, such as a report that arrived while the
-// recording was still finalizing or a repair lost with a restart. It returns
-// how many recordings it repaired; a recording another caller repaired first
-// is not counted.
+// settledDVRSourceLookback is how far back RepairSettledDVRs looks for stored
+// segments and node-reported chapter failures that may let a source-missing
+// chapter finalize. It spans several passes and a Foghorn restart, so the
+// pass covers a requeue the upload report could not run.
+const settledDVRSourceLookback = 30 * time.Minute
+
+// RepairSettledDVRs repairs up to batchSize recordings of each kind whose
+// stored state contradicts their media, and returns how many it changed:
+//   - a recording left 'finalizing' after its finalizer stopped is finalized
+//     again (FinalizeDVR takes the stale claim over);
+//   - a recording that failed with no playable segments and now holds a stored
+//     segment, and a partial recording that no longer misses one, are repaired;
+//   - a chapter that failed for missing source and owns a segment stored after
+//     its failed attempt is returned to the finalize queue.
+//
+// The upload report that stores a segment does the last two at once; this pass
+// covers a report that arrived while the recording or chapter was still
+// finalizing, and work lost with a restart. A recording another caller
+// repaired first is not counted.
 func RepairSettledDVRs(ctx context.Context, batchSize int, logger logging.Logger) (int, error) {
 	if db == nil {
 		return 0, sql.ErrConnDone
@@ -632,6 +631,101 @@ func RepairSettledDVRs(ctx context.Context, batchSize int, logger logging.Logger
 	if batchSize <= 0 {
 		batchSize = 1
 	}
+	// The takeovers run last: each may wait out the upload window, so a pass
+	// whose deadline they reach has done the short repairs already.
+	repaired, err := repairSettledDVRStatuses(ctx, batchSize, logger)
+	if err != nil {
+		return repaired, err
+	}
+	requeued, err := requeueRecoverableSourceMissingChapters(ctx, batchSize, logger)
+	repaired += requeued
+	if err != nil {
+		return repaired, err
+	}
+	finalized, err := finalizeStaleFinalizingDVRs(ctx, batchSize, logger)
+	return repaired + finalized, err
+}
+
+// finalizeStaleFinalizingDVRs finalizes again the recordings whose finalizer
+// stopped after claiming them, as a control-plane caller. A stop the node has
+// not acknowledged stays with the row. It returns how many it settled.
+func finalizeStaleFinalizingDVRs(ctx context.Context, batchSize int, logger logging.Logger) (int, error) {
+	rows, err := foghorndb.New(db).ListStaleFinalizingDVRs(ctx, foghorndb.ListStaleFinalizingDVRsParams{
+		StaleSeconds: staleDVRFinalizingAfter.Seconds(), BatchSize: int32(batchSize),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("list stale finalizing dvrs: %w", err)
+	}
+	settled := 0
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			return settled, ctx.Err()
+		}
+		// A takeover the pass cannot finish would leave the recording
+		// 'finalizing' for another staleness period; the next pass takes it.
+		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < settledDVRRepairTimeout() {
+			break
+		}
+		finalizeCtx, cancel := context.WithTimeout(ctx, settledDVRRepairTimeout())
+		result, finalizeErr := FinalizeDVR(finalizeCtx, row.ArtifactHash, FinalizeOptions{
+			StorageNodeID: row.DispatchNode, RetainStopObligation: row.RetainStopObligation,
+		})
+		cancel()
+		fields := logging.Fields{"dvr_hash": row.ArtifactHash, "tenant_id": row.TenantID}
+		if finalizeErr != nil {
+			logger.WithError(finalizeErr).WithFields(fields).Warn("Finalization of a DVR left finalizing did not finish")
+			continue
+		}
+		if result.NoOp {
+			continue
+		}
+		settled++
+		logger.WithFields(fields).WithField("status", result.ArtifactStatus).Warn("Finalized a DVR whose earlier finalizer stopped before settling it")
+		if applyErr := state.DefaultManager().ApplyDVRStopped(ctx, row.ArtifactHash, result.ArtifactStatus, 0, 0, "", "", row.DispatchNode); applyErr != nil {
+			logger.WithError(applyErr).WithFields(fields).Warn("ApplyDVRStopped after finalizing a stale DVR failed")
+		}
+		// A repair that stopped here did not return its source-missing
+		// chapters to the queue; their stored segments let them finalize now.
+		if _, requeueErr := RefinalizeChaptersForStoredSegments(ctx, row.TenantID, row.ArtifactHash, "", nil); requeueErr != nil {
+			logger.WithError(requeueErr).WithFields(fields).Warn("Requeue of chapters after finalizing a stale DVR failed")
+		}
+	}
+	return settled, nil
+}
+
+// requeueRecoverableSourceMissingChapters returns to the finalize queue the
+// source-missing chapters of recordings whose segments were stored, or whose
+// chapters failed on their node, within settledDVRSourceLookback. It returns
+// how many chapters it requeued.
+func requeueRecoverableSourceMissingChapters(ctx context.Context, batchSize int, logger logging.Logger) (int, error) {
+	rows, err := foghorndb.New(db).ListDVRsWithSourceMissingChaptersSince(ctx, foghorndb.ListDVRsWithSourceMissingChaptersSinceParams{
+		Since: time.Now().Add(-settledDVRSourceLookback), BatchSize: int32(batchSize),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("list recordings with source-missing chapters: %w", err)
+	}
+	requeued := 0
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			return requeued, ctx.Err()
+		}
+		chapters, requeueErr := RefinalizeChaptersForStoredSegments(ctx, row.TenantID, row.ArtifactHash, "", nil)
+		if requeueErr != nil {
+			logger.WithError(requeueErr).WithField("dvr_hash", row.ArtifactHash).Warn("Requeue of source-missing chapters whose segments are stored did not finish")
+			continue
+		}
+		for _, c := range chapters {
+			logger.WithFields(logging.Fields{"dvr_hash": row.ArtifactHash, "chapter_id": c.ChapterID}).
+				Info("Chapter owns segments stored after it failed or since its last version; finalizing it again")
+		}
+		requeued += len(chapters)
+	}
+	return requeued, nil
+}
+
+// repairSettledDVRStatuses repairs the failed and partial recordings
+// ListRepairableSettledDVRs lists.
+func repairSettledDVRStatuses(ctx context.Context, batchSize int, logger logging.Logger) (int, error) {
 	rows, err := foghorndb.New(db).ListRepairableSettledDVRs(ctx, foghorndb.ListRepairableSettledDVRsParams{
 		FailureReason: dvrNoPlayableSegmentsReason, BatchSize: int32(batchSize),
 	})

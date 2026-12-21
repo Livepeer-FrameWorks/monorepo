@@ -556,11 +556,13 @@ func repairDVRAfterUpload(dvrHash, tenantID, nodeID string, logger logging.Logge
 	}
 }
 
-// refinalizeChaptersAfterUpload finalizes again the chapters whose artifact
-// lacks one of the segments just stored. It runs off the report path because a
-// requeue waits for the recording's chapter mutation lock. A chapter missed
-// here, for example one still finalizing when the segment arrived, is
-// requeued by the reclaim sweep before any of its segments is reclaimed.
+// refinalizeChaptersAfterUpload finalizes again the chapters that lack one of
+// the segments just stored: a finalized chapter whose artifact lacks it, or a
+// chapter that failed for missing source before it was stored. It runs off the
+// report path because a requeue waits for the recording's chapter mutation
+// lock. A chapter missed here, for example one still finalizing when the
+// segment arrived, is requeued by the reclaim sweep before any of its segments
+// is reclaimed, or by RepairSettledDVRs when its attempt failed.
 func refinalizeChaptersAfterUpload(dvrHash, tenantID string, segmentNames []string, logger logging.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), dvrUploadedBatchTimout)
 	defer cancel()
@@ -571,7 +573,7 @@ func refinalizeChaptersAfterUpload(dvrHash, tenantID string, segmentNames []stri
 	}
 	for _, c := range requeued {
 		logger.WithFields(logging.Fields{"dvr_hash": dvrHash, "chapter_id": c.ChapterID}).
-			Info("Chapter lacks a segment that reached storage after it was finalized; finalizing it again")
+			Info("Chapter lacks a segment that reached storage; finalizing it again")
 	}
 }
 

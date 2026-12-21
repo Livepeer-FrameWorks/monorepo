@@ -510,9 +510,10 @@ type Querier interface {
 	GetVodUploadStatusRow(ctx context.Context, arg GetVodUploadStatusRowParams) (GetVodUploadStatusRowRow, error)
 	HasActiveIngestSession(ctx context.Context, arg HasActiveIngestSessionParams) (bool, error)
 	HasActiveStreamIngestSession(ctx context.Context, arg HasActiveStreamIngestSessionParams) (bool, error)
-	// Whether one of the named segments is in storage while the finalized artifact
-	// of the chapter that owns it lacks it: the dispatch left it out, it lies
-	// outside the artifact's media span, or it was recorded after the dispatch.
+	// Whether one of the named segments is in storage while the chapter that owns
+	// it lacks it: the finalized artifact lacks it (the dispatch left it out, it
+	// lies outside the artifact's media span, or it was recorded after the
+	// dispatch), or the chapter failed for missing source before it was stored.
 	HasDVRChapterLackingStoredSegment(ctx context.Context, arg HasDVRChapterLackingStoredSegmentParams) (bool, error)
 	// Whether the ledger holds media of the recording that starts at or after
 	// from_ms.
@@ -650,6 +651,12 @@ type Querier interface {
 	ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVRSegmentsOwnedByChapterParams) ([]FoghornDvrSegment, error)
 	ListDVRStopClaimsByGeneration(ctx context.Context, arg ListDVRStopClaimsByGenerationParams) ([]ListDVRStopClaimsByGenerationRow, error)
 	ListDVRTerminalChapterBackfill(ctx context.Context, batchSize int32) ([]ListDVRTerminalChapterBackfillRow, error)
+	// Lists recordings with a chapter that failed for missing source where a
+	// segment the chapter owns was stored since `since`, or the chapter failed on
+	// its node since `since`. These are the recordings whose failed chapters
+	// RequeueSourceMissingDVRChaptersForStoredSegments may now requeue. Both
+	// entry points are bounded by their time index.
+	ListDVRsWithSourceMissingChaptersSince(ctx context.Context, arg ListDVRsWithSourceMissingChaptersSinceParams) ([]ListDVRsWithSourceMissingChaptersSinceRow, error)
 	// The deletes a node still owes: soft-deleted clips, DVRs and VODs whose bytes
 	// it still holds. Re-driven when the node registers, since a delete sent to an
 	// earlier connection, or deferred in its sidecar's memory, did not survive it.
@@ -792,6 +799,12 @@ type Querier interface {
 	// refreshed by metadata, inventory, access, or re-adoption writers; the live
 	// predicate remains signed validity.
 	ListStaleFederatedArtifactPointersForPurge(ctx context.Context, retentionInterval string) ([]ListStaleFederatedArtifactPointersForPurgeRow, error)
+	// Lists recordings left 'finalizing' longer than a finalizer runs: the
+	// finalizer that claimed them stopped before writing a terminal status, such as
+	// a Foghorn restart during its upload wait or a repair whose deadline passed.
+	// ClaimDVRFinalization takes such a row over. retain_stop_obligation reports a
+	// stop the node has not acknowledged yet, which the takeover keeps.
+	ListStaleFinalizingDVRs(ctx context.Context, arg ListStaleFinalizingDVRsParams) ([]ListStaleFinalizingDVRsRow, error)
 	ListStaleFreezePublicationLedgerRows(ctx context.Context, arg ListStaleFreezePublicationLedgerRowsParams) ([]ListStaleFreezePublicationLedgerRowsRow, error)
 	ListStaleUploadingVODs(ctx context.Context) ([]ListStaleUploadingVODsRow, error)
 	// Open sessions of (tenant, node, stream) left by the STREAM_END reaper, so the refusal is logged.
@@ -906,6 +919,9 @@ type Querier interface {
 	// (upload_unfinished) is still awaited, so its upload report stores it.
 	MarkDVRSegmentUploaded(ctx context.Context, arg MarkDVRSegmentUploadedParams) error
 	MarkDVRSegmentsDropped(ctx context.Context, arg MarkDVRSegmentsDroppedParams) (int64, error)
+	// Only rows still in a status Phase B lists are reclaimed: a lost_local row a
+	// re-offer healed meanwhile has a local file again, which Phase A deletes on
+	// a later pass before the row is reclaimed.
 	MarkDVRSegmentsReclaimed(ctx context.Context, arg MarkDVRSegmentsReclaimedParams) error
 	// MarkDVRSegmentUploaded for several segments of one recording in one statement:
 	// segment_sizes[i] is the size of segment_names[i]. Returns how many segment
@@ -919,9 +935,6 @@ type Querier interface {
 	MarkFailedArtifactsDeleted(ctx context.Context, retentionInterval string) (int64, error)
 	MarkIngestDisconnectRequested(ctx context.Context, arg MarkIngestDisconnectRequestedParams) (int64, error)
 	MarkIngestDisconnected(ctx context.Context, arg MarkIngestDisconnectedParams) (int64, error)
-	// Only rows still in a status Phase B lists are reclaimed: a lost_local row a
-	// re-offer healed meanwhile has a local file again, which Phase A deletes on
-	// a later pass before the row is reclaimed.
 	// First playable buffer of the active session, from the session's own node only.
 	// The playable_at IS NULL guard makes a repeated or replayed buffer trigger match
 	// nothing; the start fence keeps a delayed trigger of an earlier session on the
@@ -1179,6 +1192,17 @@ type Querier interface {
 	// assignment and every lease renewal move updated_at, so it never reached
 	// the node's current connection.
 	RequeueSilentNodeProcessingJobs(ctx context.Context, arg RequeueSilentNodeProcessingJobsParams) (int64, error)
+	// The caller holds the recording mutation lock. Returns to 'closed' the
+	// chapters of one recording that failed for missing source and own a segment
+	// that reached storage after their failed attempt read the ledger: one stored
+	// after the attempt was claimed, one the attempt left out, or any stored
+	// segment when no attempt was ever claimed (the dispatch found nothing to
+	// build). The next attempt reads it, so a chapter requeues once per arrival. A
+	// chapter that owns a reclaimed segment stays failed: no build recovers that
+	// segment. A failed playback artifact returns to 'finalizing'; a 'ready' one
+	// keeps serving its previous version. An empty chapter_id considers every
+	// chapter of the recording.
+	RequeueSourceMissingDVRChaptersForStoredSegments(ctx context.Context, arg RequeueSourceMissingDVRChaptersForStoredSegmentsParams) ([]RequeueSourceMissingDVRChaptersForStoredSegmentsRow, error)
 	RequeueStaleProcessingJobs(ctx context.Context, arg RequeueStaleProcessingJobsParams) (int64, error)
 	// Requeues a job whose node reported its source read stalled in storage or
 	// upstream. The attempt does not draw from the retry budget: it is bounded by

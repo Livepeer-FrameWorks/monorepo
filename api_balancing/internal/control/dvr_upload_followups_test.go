@@ -35,6 +35,8 @@ func TestDVRUploadFollowupFinishesBeforeItsDependenciesAreReleased(t *testing.T)
 	mock.ExpectExec(`pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(`name: RequeueDVRChaptersForStoredSegments`).WithArgs("dvr-f", "", ChapterReclaimFreshness.Seconds(), "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"chapter_id", "finalize_attempts"}))
+	mock.ExpectQuery(`name: RequeueSourceMissingDVRChaptersForStoredSegments`).WithArgs("dvr-f", "", "tenant-1").
+		WillReturnRows(sqlmock.NewRows([]string{"chapter_id", "finalize_attempts"}))
 	mock.ExpectCommit()
 
 	if err := processMarkDVRSegmentUploaded(&ipcpb.MarkDVRSegmentUploaded{

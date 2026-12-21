@@ -43,9 +43,10 @@ FROM requeued r
 ORDER BY r.chapter_id;
 
 -- name: HasDVRChapterLackingStoredSegment :one
--- Whether one of the named segments is in storage while the finalized artifact
--- of the chapter that owns it lacks it: the dispatch left it out, it lies
--- outside the artifact's media span, or it was recorded after the dispatch.
+-- Whether one of the named segments is in storage while the chapter that owns
+-- it lacks it: the finalized artifact lacks it (the dispatch left it out, it
+-- lies outside the artifact's media span, or it was recorded after the
+-- dispatch), or the chapter failed for missing source before it was stored.
 SELECT EXISTS (
     SELECT 1
     FROM foghorn.dvr_segments s
@@ -54,13 +55,16 @@ SELECT EXISTS (
     WHERE s.artifact_hash = sqlc.arg(artifact_hash)
       AND s.segment_name = ANY(sqlc.arg(segment_names)::text[])
       AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
-      AND c.state IN ('finalized', 'frozen')
-      AND (c.reclaim_started_at IS NULL
-        OR c.reclaim_started_at < NOW() - make_interval(secs => sqlc.arg(reclaim_stale_seconds)::double precision))
-      AND (s.sequence = ANY(c.source_omitted_sequences)
-        OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
-        OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
-        OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms))
+      AND ((c.state IN ('finalized', 'frozen')
+          AND (c.reclaim_started_at IS NULL
+            OR c.reclaim_started_at < NOW() - make_interval(secs => sqlc.arg(reclaim_stale_seconds)::double precision))
+          AND (s.sequence = ANY(c.source_omitted_sequences)
+            OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
+            OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
+            OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms)))
+        OR (c.state = 'failed_source_missing'
+          AND (c.finalize_started_at IS NULL OR s.uploaded_at > c.finalize_started_at
+            OR s.sequence = ANY(c.source_omitted_sequences))))
 )::boolean AS lacking;
 
 -- name: RequeueDVRChaptersForStoredSegments :many
@@ -114,6 +118,75 @@ WITH requeued AS (
     RETURNING c.chapter_id, c.finalize_attempts
 )
 SELECT chapter_id, finalize_attempts FROM requeued ORDER BY chapter_id;
+
+-- name: RequeueSourceMissingDVRChaptersForStoredSegments :many
+-- The caller holds the recording mutation lock. Returns to 'closed' the
+-- chapters of one recording that failed for missing source and own a segment
+-- that reached storage after their failed attempt read the ledger: one stored
+-- after the attempt was claimed, one the attempt left out, or any stored
+-- segment when no attempt was ever claimed (the dispatch found nothing to
+-- build). The next attempt reads it, so a chapter requeues once per arrival. A
+-- chapter that owns a reclaimed segment stays failed: no build recovers that
+-- segment. A failed playback artifact returns to 'finalizing'; a 'ready' one
+-- keeps serving its previous version. An empty chapter_id considers every
+-- chapter of the recording.
+WITH requeued AS (
+    UPDATE foghorn.dvr_chapters c
+    SET state = 'closed', last_failure_reason = NULL, finalize_node_id = NULL,
+        finalize_attempts_at_reset = c.finalize_attempts
+    FROM foghorn.artifacts p
+    WHERE c.artifact_hash = sqlc.arg(artifact_hash)
+      AND (sqlc.arg(chapter_id)::text = '' OR c.chapter_id = sqlc.arg(chapter_id)::text)
+      AND c.state = 'failed_source_missing'
+      AND p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
+      AND p.artifact_type = 'dvr' AND p.status <> 'deleted' AND NOT p.federated_pointer
+      AND EXISTS (
+            SELECT 1 FROM foghorn.dvr_segments s
+            WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+              AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
+              AND (c.finalize_started_at IS NULL OR s.uploaded_at > c.finalize_started_at
+                OR s.sequence = ANY(c.source_omitted_sequences)))
+      AND NOT EXISTS (
+            SELECT 1 FROM foghorn.dvr_segments s
+            WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+              AND s.status = 'reclaimed')
+    RETURNING c.chapter_id, c.finalize_attempts, c.playback_artifact_hash
+), revived AS (
+    UPDATE foghorn.artifacts pa
+    SET status = 'finalizing', error_message = NULL, updated_at = NOW()
+    WHERE pa.artifact_hash IN (SELECT r.playback_artifact_hash FROM requeued r WHERE r.playback_artifact_hash IS NOT NULL)
+      AND pa.tenant_id = sqlc.arg(tenant_id)::uuid
+      AND pa.origin_type = 'dvr_chapter'
+      AND pa.federated_pointer = false
+      AND pa.status = 'failed'
+    RETURNING pa.artifact_hash
+)
+SELECT r.chapter_id, r.finalize_attempts
+FROM requeued r
+ORDER BY r.chapter_id;
+
+-- name: ListDVRsWithSourceMissingChaptersSince :many
+-- Lists recordings with a chapter that failed for missing source where a
+-- segment the chapter owns was stored since `since`, or the chapter failed on
+-- its node since `since`. These are the recordings whose failed chapters
+-- RequeueSourceMissingDVRChaptersForStoredSegments may now requeue. Both
+-- entry points are bounded by their time index.
+SELECT DISTINCT p.artifact_hash, p.tenant_id::text AS tenant_id
+FROM foghorn.dvr_segments s
+JOIN foghorn.dvr_chapters c
+  ON c.artifact_hash = s.artifact_hash AND c.start_ms <= s.media_start_ms AND c.end_ms > s.media_start_ms
+JOIN foghorn.artifacts p ON p.artifact_hash = s.artifact_hash
+WHERE s.uploaded_at > sqlc.arg(since)::timestamptz
+  AND c.state = 'failed_source_missing'
+  AND p.artifact_type = 'dvr' AND p.status <> 'deleted' AND NOT p.federated_pointer AND p.tenant_id IS NOT NULL
+UNION
+SELECT p.artifact_hash, p.tenant_id::text AS tenant_id
+FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash
+WHERE c.last_finalize_ended_at > sqlc.arg(since)::timestamptz
+  AND c.state = 'failed_source_missing'
+  AND p.artifact_type = 'dvr' AND p.status <> 'deleted' AND NOT p.federated_pointer AND p.tenant_id IS NOT NULL
+LIMIT sqlc.arg(batch_size);
 
 -- name: RequeueDVRChapterFromStoredSource :many
 -- The caller holds the recording mutation lock. A frozen chapter is eligible

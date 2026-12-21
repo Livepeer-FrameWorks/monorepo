@@ -462,6 +462,63 @@ func (q *Queries) ListRepairableSettledDVRs(ctx context.Context, arg ListRepaira
 	return items, nil
 }
 
+const listStaleFinalizingDVRs = `-- name: ListStaleFinalizingDVRs :many
+SELECT rec.artifact_hash, rec.tenant_id::text AS tenant_id,
+       COALESCE(rec.dvr_start_dispatch->>'node_id', '')::text AS dispatch_node,
+       COALESCE(rec.dvr_start_dispatch ? 'state', false)::boolean AS retain_stop_obligation
+FROM foghorn.artifacts AS rec
+WHERE rec.artifact_type = 'dvr' AND rec.tenant_id IS NOT NULL AND rec.federated_pointer = false
+  AND rec.status = 'finalizing'
+  AND rec.updated_at < NOW() - ($1::double precision * INTERVAL '1 second')
+ORDER BY rec.updated_at, rec.artifact_hash
+LIMIT $2
+`
+
+type ListStaleFinalizingDVRsParams struct {
+	StaleSeconds float64 `db:"stale_seconds" json:"stale_seconds"`
+	BatchSize    int32   `db:"batch_size" json:"batch_size"`
+}
+
+type ListStaleFinalizingDVRsRow struct {
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID             string `db:"tenant_id" json:"tenant_id"`
+	DispatchNode         string `db:"dispatch_node" json:"dispatch_node"`
+	RetainStopObligation bool   `db:"retain_stop_obligation" json:"retain_stop_obligation"`
+}
+
+// Lists recordings left 'finalizing' longer than a finalizer runs: the
+// finalizer that claimed them stopped before writing a terminal status, such as
+// a Foghorn restart during its upload wait or a repair whose deadline passed.
+// ClaimDVRFinalization takes such a row over. retain_stop_obligation reports a
+// stop the node has not acknowledged yet, which the takeover keeps.
+func (q *Queries) ListStaleFinalizingDVRs(ctx context.Context, arg ListStaleFinalizingDVRsParams) ([]ListStaleFinalizingDVRsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStaleFinalizingDVRs, arg.StaleSeconds, arg.BatchSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStaleFinalizingDVRsRow{}
+	for rows.Next() {
+		var i ListStaleFinalizingDVRsRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.DispatchNode,
+			&i.RetainStopObligation,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDVRDispatchOwner = `-- name: LockDVRDispatchOwner :one
 SELECT COALESCE(dvr_start_dispatch->>'node_id', '')::text AS dispatch_node
 FROM foghorn.artifacts

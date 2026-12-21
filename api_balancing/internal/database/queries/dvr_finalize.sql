@@ -87,6 +87,22 @@ WHERE rec.artifact_type = 'dvr' AND rec.tenant_id IS NOT NULL AND rec.federated_
 ORDER BY rec.updated_at, rec.artifact_hash
 LIMIT sqlc.arg(batch_size);
 
+-- name: ListStaleFinalizingDVRs :many
+-- Lists recordings left 'finalizing' longer than a finalizer runs: the
+-- finalizer that claimed them stopped before writing a terminal status, such as
+-- a Foghorn restart during its upload wait or a repair whose deadline passed.
+-- ClaimDVRFinalization takes such a row over. retain_stop_obligation reports a
+-- stop the node has not acknowledged yet, which the takeover keeps.
+SELECT rec.artifact_hash, rec.tenant_id::text AS tenant_id,
+       COALESCE(rec.dvr_start_dispatch->>'node_id', '')::text AS dispatch_node,
+       COALESCE(rec.dvr_start_dispatch ? 'state', false)::boolean AS retain_stop_obligation
+FROM foghorn.artifacts AS rec
+WHERE rec.artifact_type = 'dvr' AND rec.tenant_id IS NOT NULL AND rec.federated_pointer = false
+  AND rec.status = 'finalizing'
+  AND rec.updated_at < NOW() - (sqlc.arg(stale_seconds)::double precision * INTERVAL '1 second')
+ORDER BY rec.updated_at, rec.artifact_hash
+LIMIT sqlc.arg(batch_size);
+
 -- name: RecordDVRSourceHandoffInterrupted :exec
 UPDATE foghorn.artifacts
 SET error_message = 'recording_source_handoff_interrupted'

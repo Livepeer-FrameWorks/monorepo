@@ -68,14 +68,15 @@ func ResetFailedDVRChapters(ctx context.Context, tenantID, dvrHash, chapterID st
 const ChapterReclaimFreshness = 5 * time.Minute
 
 // RefinalizeChaptersForStoredSegments returns to the finalization queue the
-// finalized or frozen chapters of one recording whose artifact lacks a segment
-// that is now in storage, so their next version holds it. The playback
-// artifact stays 'ready' and keeps serving the previous version until the new
-// one is published. A non-empty segmentNames first checks, without the
+// chapters of one recording that lack a segment that is now in storage, so
+// their next version holds it: finalized or frozen chapters whose artifact
+// lacks it, and chapters that failed for missing source before it was stored.
+// A playback artifact that is 'ready' keeps serving the previous version until
+// the new one is published. A non-empty segmentNames first checks, without the
 // recording's chapter mutation lock, that one of those segments is such a
 // segment; an empty chapterID considers every chapter of the recording. A
-// chapter requeues once per arrival: it leaves the finalized and frozen states
-// until its new version is finalized.
+// chapter requeues once per arrival: it leaves the finalized, frozen and
+// failed states until its next attempt reads the ledger.
 func RefinalizeChaptersForStoredSegments(ctx context.Context, tenantID, dvrHash, chapterID string, segmentNames []string) ([]ResetChapter, error) {
 	if db == nil {
 		return nil, sql.ErrConnDone
@@ -93,14 +94,24 @@ func RefinalizeChaptersForStoredSegments(ctx context.Context, tenantID, dvrHash,
 	}
 	var requeued []ResetChapter
 	err := WithDVRChapterMutationTx(ctx, dvrHash, func(tx *sql.Tx) error {
-		rows, queryErr := foghorndb.New(tx).RequeueDVRChaptersForStoredSegments(ctx, foghorndb.RequeueDVRChaptersForStoredSegmentsParams{
+		q := foghorndb.New(tx)
+		rows, queryErr := q.RequeueDVRChaptersForStoredSegments(ctx, foghorndb.RequeueDVRChaptersForStoredSegmentsParams{
 			ArtifactHash: dvrHash, TenantID: tenantID, ChapterID: chapterID, ReclaimStaleSeconds: ChapterReclaimFreshness.Seconds(),
 		})
 		if queryErr != nil {
 			return fmt.Errorf("requeue chapters lacking stored segments: %w", queryErr)
 		}
-		requeued = make([]ResetChapter, 0, len(rows))
+		failedRows, queryErr := q.RequeueSourceMissingDVRChaptersForStoredSegments(ctx, foghorndb.RequeueSourceMissingDVRChaptersForStoredSegmentsParams{
+			ArtifactHash: dvrHash, TenantID: tenantID, ChapterID: chapterID,
+		})
+		if queryErr != nil {
+			return fmt.Errorf("requeue source-missing chapters with stored segments: %w", queryErr)
+		}
+		requeued = make([]ResetChapter, 0, len(rows)+len(failedRows))
 		for _, row := range rows {
+			requeued = append(requeued, ResetChapter{ChapterID: row.ChapterID, FinalizeAttempts: row.FinalizeAttempts})
+		}
+		for _, row := range failedRows {
 			requeued = append(requeued, ResetChapter{ChapterID: row.ChapterID, FinalizeAttempts: row.FinalizeAttempts})
 		}
 		return nil
