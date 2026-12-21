@@ -307,7 +307,8 @@ func FailsafeUnaryInterceptorWithMethodIsolation(serviceName string, isolatedMet
 		methodPolicies[method] = newGRPCUnaryFailsafePolicy(policyName, logger)
 	}
 
-	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) (callErr error) {
+		defer func() { recordCallOutcome(ctx, callErr) }()
 		policy := grpcUnaryPolicyForMethod(defaultPolicy, methodPolicies, method)
 		shortened := callerShortenedDeadline(ctx, config.rpcTimeout)
 		if IsSingleAttempt(ctx) {
