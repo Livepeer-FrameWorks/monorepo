@@ -35,8 +35,12 @@ type UpdateBootstrappedServiceInstanceParams struct {
 	ID             string
 }
 
-func (q *Queries) UpdateBootstrappedServiceInstance(ctx context.Context, arg UpdateBootstrappedServiceInstanceParams) error {
-	_, err := q.db.ExecContext(ctx, `
+// UpdateBootstrappedServiceInstance registers an instance again and reports
+// whether it wrote the row. It never starts an instance on an evicted or
+// retired node: the statement locks and checks the node the row will name, so
+// it is ordered before or after an eviction.
+func (q *Queries) UpdateBootstrappedServiceInstance(ctx context.Context, arg UpdateBootstrappedServiceInstanceParams) (bool, error) {
+	return wroteRow(q.db.ExecContext(ctx, `
 		UPDATE quartermaster.service_instances
 		SET advertise_host = $1,
 		    health_endpoint_override = $2,
@@ -52,8 +56,21 @@ func (q *Queries) UpdateBootstrappedServiceInstance(ctx context.Context, arg Upd
 		    last_health_check = NULL,
 		    updated_at = NOW()
 		WHERE id = $8::uuid
-	`, arg.AdvertiseHost, arg.HealthEndpoint, arg.Version, arg.NodeID, arg.Metadata, arg.Protocol, arg.Port, arg.ID)
-	return err
+		  AND (COALESCE($4, service_instances.node_id) IS NULL OR EXISTS (
+			SELECT 1 FROM quartermaster.infrastructure_nodes n
+			WHERE n.node_id = COALESCE($4, service_instances.node_id)
+			  AND COALESCE(n.status, '') NOT IN ('retired', 'evicted')
+			FOR SHARE OF n
+		  ))
+	`, arg.AdvertiseHost, arg.HealthEndpoint, arg.Version, arg.NodeID, arg.Metadata, arg.Protocol, arg.Port, arg.ID))
+}
+
+func wroteRow(result sql.Result, err error) (bool, error) {
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	return rows == 1, err
 }
 
 type CreateBootstrappedServiceInstanceParams struct {
@@ -69,13 +86,22 @@ type CreateBootstrappedServiceInstanceParams struct {
 	Metadata       *string
 }
 
-func (q *Queries) CreateBootstrappedServiceInstance(ctx context.Context, arg CreateBootstrappedServiceInstanceParams) error {
-	_, err := q.db.ExecContext(ctx, `
+// CreateBootstrappedServiceInstance registers a new instance and reports
+// whether it wrote the row, under the same node check as
+// UpdateBootstrappedServiceInstance.
+func (q *Queries) CreateBootstrappedServiceInstance(ctx context.Context, arg CreateBootstrappedServiceInstanceParams) (bool, error) {
+	return wroteRow(q.db.ExecContext(ctx, `
 		INSERT INTO quartermaster.service_instances
 			(instance_id, cluster_id, node_id, service_id, protocol, advertise_host, health_endpoint_override, version, port, metadata, status, health_status, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::jsonb, '{}'::jsonb), 'running', 'unknown', NOW(), NOW())
-	`, arg.InstanceID, arg.ClusterID, arg.NodeID, arg.ServiceID, arg.Protocol, arg.AdvertiseHost, arg.HealthEndpoint, arg.Version, arg.Port, arg.Metadata)
-	return err
+		SELECT $1::text, $2::text, $3::text, $4::text, $5::text, $6::text, $7::text, $8::text, $9::integer,
+		       COALESCE($10::jsonb, '{}'::jsonb), 'running', 'unknown', NOW(), NOW()
+		WHERE $3::text IS NULL OR EXISTS (
+			SELECT 1 FROM quartermaster.infrastructure_nodes n
+			WHERE n.node_id = $3::text
+			  AND COALESCE(n.status, '') NOT IN ('retired', 'evicted')
+			FOR SHARE OF n
+		)
+	`, arg.InstanceID, arg.ClusterID, arg.NodeID, arg.ServiceID, arg.Protocol, arg.AdvertiseHost, arg.HealthEndpoint, arg.Version, arg.Port, arg.Metadata))
 }
 
 type StopDuplicateServiceInstancesParams struct {

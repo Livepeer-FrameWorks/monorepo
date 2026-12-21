@@ -250,15 +250,32 @@ type ExistingInfrastructureNodeRow struct {
 	ClusterID     string
 	WireguardIP   sql.NullString
 	WireguardPort sql.NullInt32
+	Status        string
 }
 
+// GetExistingInfrastructureNode reads an existing node and holds its status
+// until the transaction ends.
 func (q *Queries) GetExistingInfrastructureNode(ctx context.Context, nodeID string) (ExistingInfrastructureNodeRow, error) {
 	var out ExistingInfrastructureNodeRow
 	err := q.db.QueryRowContext(ctx, `
-		SELECT cluster_id, host(wireguard_ip), wireguard_listen_port
+		SELECT cluster_id, host(wireguard_ip), wireguard_listen_port, COALESCE(status, '')
 		FROM quartermaster.infrastructure_nodes WHERE node_id = $1
-	`, nodeID).Scan(&out.ClusterID, &out.WireguardIP, &out.WireguardPort)
+		FOR SHARE
+	`, nodeID).Scan(&out.ClusterID, &out.WireguardIP, &out.WireguardPort, &out.Status)
 	return out, err
+}
+
+// TerminalNodeHasMeshKey reports whether an evicted or retired node is enrolled
+// with this WireGuard public key.
+func (q *Queries) TerminalNodeHasMeshKey(ctx context.Context, publicKey string) (bool, error) {
+	var exists bool
+	err := q.db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM quartermaster.infrastructure_nodes
+			WHERE wireguard_public_key = $1 AND status IN ('retired', 'evicted')
+		)
+	`, publicKey).Scan(&exists)
+	return exists, err
 }
 
 func (q *Queries) MergeInfrastructureNodeMetadata(ctx context.Context, nodeID, metadata string) error {
@@ -318,15 +335,17 @@ type BootstrapReplayNodeRow struct {
 	ClusterID, PublicKey, WireguardIP sql.NullString
 	WireguardPort                     sql.NullInt32
 	TenantID                          sql.NullString
+	Status                            string
 }
 
 func (q *Queries) GetBootstrapReplayNode(ctx context.Context, nodeID string) (BootstrapReplayNodeRow, error) {
 	var out BootstrapReplayNodeRow
 	err := q.db.QueryRowContext(ctx, `
-		SELECT n.cluster_id, n.wireguard_public_key, host(n.wireguard_ip), n.wireguard_listen_port, c.owner_tenant_id::text
+		SELECT n.cluster_id, n.wireguard_public_key, host(n.wireguard_ip), n.wireguard_listen_port, c.owner_tenant_id::text, COALESCE(n.status, '')
 		FROM quartermaster.infrastructure_nodes n
 		JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
 		WHERE n.node_id = $1
-	`, nodeID).Scan(&out.ClusterID, &out.PublicKey, &out.WireguardIP, &out.WireguardPort, &out.TenantID)
+		FOR SHARE OF n
+	`, nodeID).Scan(&out.ClusterID, &out.PublicKey, &out.WireguardIP, &out.WireguardPort, &out.TenantID, &out.Status)
 	return out, err
 }

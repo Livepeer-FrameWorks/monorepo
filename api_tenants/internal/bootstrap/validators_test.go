@@ -241,14 +241,14 @@ func TestResolveNodeAdvertiseHost(t *testing.T) {
 		defer db.Close() //nolint:errcheck
 		mock.ExpectQuery("FROM quartermaster.infrastructure_nodes").
 			WithArgs("n1").
-			WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip"}).AddRow("c1", "10.0.0.2"))
+			WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "terminal"}).AddRow("c1", "10.0.0.2", false))
 
-		got, err := resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
+		got, terminal, err := resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
 		if err != nil {
 			t.Fatalf("resolveNodeAdvertiseHost: %v", err)
 		}
-		if got != "10.0.0.2" {
-			t.Fatalf("host = %q, want 10.0.0.2", got)
+		if got != "10.0.0.2" || terminal {
+			t.Fatalf("host = %q terminal = %v, want 10.0.0.2 on a usable node", got, terminal)
 		}
 	})
 
@@ -261,7 +261,7 @@ func TestResolveNodeAdvertiseHost(t *testing.T) {
 		mock.ExpectQuery("FROM quartermaster.infrastructure_nodes").
 			WithArgs("n1").
 			WillReturnError(sql.ErrNoRows)
-		_, err = resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
+		_, _, err = resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
 		if err == nil {
 			t.Fatal("expected error when node missing")
 		}
@@ -275,9 +275,9 @@ func TestResolveNodeAdvertiseHost(t *testing.T) {
 		defer db.Close() //nolint:errcheck
 		mock.ExpectQuery("FROM quartermaster.infrastructure_nodes").
 			WithArgs("n1").
-			WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip"}).AddRow("other", "10.0.0.2"))
+			WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "terminal"}).AddRow("other", "10.0.0.2", false))
 
-		_, err = resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
+		_, _, err = resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
 		if err == nil {
 			t.Fatal("expected error for cluster mismatch")
 		}
@@ -291,9 +291,9 @@ func TestResolveNodeAdvertiseHost(t *testing.T) {
 		defer db.Close() //nolint:errcheck
 		mock.ExpectQuery("FROM quartermaster.infrastructure_nodes").
 			WithArgs("n1").
-			WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip"}).AddRow("c1", ""))
+			WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "terminal"}).AddRow("c1", "", false))
 
-		_, err = resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
+		_, _, err = resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
 		if err == nil {
 			t.Fatal("expected error when wireguard_ip empty")
 		}

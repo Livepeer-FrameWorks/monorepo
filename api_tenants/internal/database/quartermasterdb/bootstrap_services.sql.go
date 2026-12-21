@@ -64,20 +64,25 @@ func (q *Queries) ClaimManifestRegistryInstance(ctx context.Context, arg ClaimMa
 
 const getBootstrapNodeAdvertiseHost = `-- name: GetBootstrapNodeAdvertiseHost :one
 SELECT cluster_id,
-       COALESCE(host(wireguard_ip), '')::text AS wireguard_ip
+       COALESCE(host(wireguard_ip), '')::text AS wireguard_ip,
+       (COALESCE(status, '') IN ('retired', 'evicted'))::boolean AS terminal
 FROM quartermaster.infrastructure_nodes
 WHERE node_id = $1::text
+FOR SHARE
 `
 
 type GetBootstrapNodeAdvertiseHostRow struct {
 	ClusterID   string `db:"cluster_id" json:"cluster_id"`
 	WireguardIp string `db:"wireguard_ip" json:"wireguard_ip"`
+	Terminal    bool   `db:"terminal" json:"terminal"`
 }
 
+// The lock keeps the node's status until the reconcile's transaction has
+// written its instances.
 func (q *Queries) GetBootstrapNodeAdvertiseHost(ctx context.Context, nodeID string) (GetBootstrapNodeAdvertiseHostRow, error) {
 	row := q.db.QueryRowContext(ctx, getBootstrapNodeAdvertiseHost, nodeID)
 	var i GetBootstrapNodeAdvertiseHostRow
-	err := row.Scan(&i.ClusterID, &i.WireguardIp)
+	err := row.Scan(&i.ClusterID, &i.WireguardIp, &i.Terminal)
 	return i, err
 }
 

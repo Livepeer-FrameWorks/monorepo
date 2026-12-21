@@ -57,6 +57,7 @@ SELECT node_id
 FROM quartermaster.infrastructure_nodes
 WHERE cluster_id = $1::text
   AND (wireguard_ip = $2::inet OR internal_ip = $2::inet OR external_ip = $2::inet)
+ORDER BY COALESCE(status, '') IN ('retired', 'evicted'), node_id
 LIMIT 1
 `
 
@@ -65,6 +66,8 @@ type FindNodeByClusterIPParams struct {
 	Ip        string `db:"ip" json:"ip"`
 }
 
+// A replacement server can have the address of an evicted or retired node, so
+// that node is returned only when no other one has the address.
 func (q *Queries) FindNodeByClusterIP(ctx context.Context, arg FindNodeByClusterIPParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, findNodeByClusterIP, arg.ClusterID, arg.Ip)
 	var node_id string

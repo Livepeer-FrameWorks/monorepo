@@ -19,8 +19,12 @@ type UpdateNodeStatusParams struct {
 	ExpectedClusterID string
 	Scope             NodeStatusScope
 	TenantID          string
-	// KeepTerminal leaves an evicted or retired node unchanged.
+	// KeepTerminal leaves an evicted or retired node unchanged, except that
+	// setting the status it already has succeeds.
 	KeepTerminal bool
+	// AnyClusterState also selects a node of a disabled cluster. It applies to
+	// NodeStatusScopeActiveClusters only.
+	AnyClusterState bool
 }
 
 type UpdateNodeStatusRow struct {
@@ -64,7 +68,7 @@ func nodeStatusWhere(arg UpdateNodeStatusParams, args []any) (string, []any) {
 				SELECT c.cluster_id FROM quartermaster.infrastructure_clusters c
 				WHERE c.owner_tenant_id = $%d AND c.is_active = true
 			)`, len(args)))
-	} else {
+	} else if !arg.AnyClusterState {
 		where = append(where, `n.cluster_id IN (
 			SELECT c.cluster_id FROM quartermaster.infrastructure_clusters c
 			WHERE c.is_active = true
@@ -76,7 +80,7 @@ func nodeStatusWhere(arg UpdateNodeStatusParams, args []any) (string, []any) {
 func (q *Queries) UpdateNodeStatus(ctx context.Context, arg UpdateNodeStatusParams) (UpdateNodeStatusRow, error) {
 	where, args := nodeStatusWhere(arg, []any{arg.NodeID, arg.Status})
 	if arg.KeepTerminal {
-		where += " AND COALESCE(n.status, '') NOT IN ('retired', 'evicted')"
+		where += " AND (COALESCE(n.status, '') NOT IN ('retired', 'evicted') OR n.status = $2)"
 	}
 	query := fmt.Sprintf(`
 		UPDATE quartermaster.infrastructure_nodes n

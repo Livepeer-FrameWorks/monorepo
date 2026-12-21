@@ -899,6 +899,12 @@ func (c *GRPCClient) UpdateNodeHardware(ctx context.Context, req *quartermasterp
 	return err
 }
 
+// ListTerminalNodes returns which of nodeIDs are evicted or retired.
+func (c *GRPCClient) ListTerminalNodes(ctx context.Context, nodeIDs []string) ([]string, error) {
+	resp, err := c.node.ListTerminalNodes(ctx, &quartermasterpb.ListTerminalNodesRequest{NodeIds: nodeIDs})
+	return resp.GetNodeIds(), err
+}
+
 // ReportAliveNodes pushes the current per-node DNS-relevant state (health,
 // capabilities, cluster, external IP) for every connected edge. Quartermaster
 // refreshes infrastructure_nodes.last_heartbeat, syncs service_instances

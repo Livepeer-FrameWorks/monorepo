@@ -326,6 +326,10 @@ service NodeService {
   // Called periodically by Foghorn (60s) with connected edge node IDs.
   rpc ReportAliveNodes(ReportAliveNodesRequest) returns (google.protobuf.Empty);
 
+  // Which of the given nodes are evicted or retired. Foghorn ends the control
+  // connections and saved admissions it holds for them.
+  rpc ListTerminalNodes(ListTerminalNodesRequest) returns (ListTerminalNodesResponse);
+
   // Operator-only fingerprint administration. Both require a
   // platform-operator JWT; service and tenant credentials are refused.
   // ListNodeFingerprints reads bindings across every tenant; duplicates are
@@ -1618,6 +1622,14 @@ message ReportAliveNodesRequest {
   // CLUSTER_ID of the reporting Foghorn cell. Quartermaster records it as a
   // node's control cell when the node's observed_at is its newest observation.
   string reporter_cell_id = 3;
+}
+
+message ListTerminalNodesRequest {
+  repeated string node_ids = 1;
+}
+
+message ListTerminalNodesResponse {
+  repeated string node_ids = 1;
 }
 
 // NodeAliveness carries the per-node fields Quartermaster needs to maintain

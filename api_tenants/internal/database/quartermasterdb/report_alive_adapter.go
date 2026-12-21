@@ -99,7 +99,9 @@ type UpsertHealthyEdgeInstanceParams struct {
 // UpsertHealthyEdgeInstance records a node's edge capability as healthy. An
 // existing row is rewritten only when a reported field differs or its check
 // is RefreshAfterSeconds old, so repeated reports of an unchanged node leave
-// the row alone.
+// the row alone. A write locks the node first: a report that overlaps an
+// eviction is ordered before it, or finds the node no longer active. A report
+// with nothing to write takes no lock.
 func (q *Queries) UpsertHealthyEdgeInstance(ctx context.Context, arg UpsertHealthyEdgeInstanceParams) error {
 	_, err := q.db.ExecContext(ctx, `
 		INSERT INTO quartermaster.service_instances AS si
@@ -114,6 +116,17 @@ func (q *Queries) UpsertHealthyEdgeInstance(ctx context.Context, arg UpsertHealt
 		WHERE n.node_id = $2::varchar(100)
 		  AND n.status = 'active'
 		  AND n.node_type = 'edge'
+		  AND NOT EXISTS (
+			SELECT 1 FROM quartermaster.service_instances cur
+			WHERE cur.instance_id = $1::varchar(100)
+			  AND cur.node_id = $2::varchar(100)
+			  AND cur.service_id = $3::varchar(100)
+			  AND cur.health_status = 'healthy'
+			  AND cur.status = 'running'
+			  AND cur.advertise_host = COALESCE(host(n.external_ip), '')
+			  AND cur.last_health_check > NOW() - ($4::int * INTERVAL '1 second')
+		  )
+		FOR SHARE OF n
 		ON CONFLICT (instance_id) DO UPDATE
 		SET node_id = EXCLUDED.node_id,
 		    service_id = EXCLUDED.service_id,

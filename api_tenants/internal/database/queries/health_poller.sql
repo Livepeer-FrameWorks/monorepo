@@ -30,7 +30,8 @@ ORDER BY COALESCE(si.last_health_check, si.created_at) ASC, si.instance_id ASC;
 -- Writes the verdict only when it differs from the stored one or the stored
 -- check is at least refresh_after_seconds old, so an unchanged instance is
 -- rewritten only as often as the DNS freshness gate needs. The prior status is
--- returned whether or not the row was written.
+-- returned whether or not the row was written. A verdict that arrives after
+-- the instance went offline is not written.
 WITH previous AS (
     SELECT instance_id, health_status AS old_status, service_id
     FROM quartermaster.service_instances
@@ -42,6 +43,7 @@ WITH previous AS (
         updated_at = NOW()
     FROM previous
     WHERE si.instance_id = previous.instance_id
+      AND si.status IN ('running', 'starting')
       AND (si.health_status IS DISTINCT FROM sqlc.arg(status)::text
            OR si.last_health_check IS NULL
            OR si.last_health_check <= NOW() - (sqlc.arg(refresh_after_seconds)::int * INTERVAL '1 second'))

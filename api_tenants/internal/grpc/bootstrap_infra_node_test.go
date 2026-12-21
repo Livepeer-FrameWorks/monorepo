@@ -161,10 +161,10 @@ func TestBootstrapInfrastructureNode_IdempotentReturnsExisting(t *testing.T) {
 	// Idempotent check: node already exists in same cluster.
 	// New behaviour: return full assigned identity so a retrying client can
 	// recover without any server-side cleanup.
-	mock.ExpectQuery(`SELECT cluster_id, host\(wireguard_ip\), wireguard_listen_port FROM quartermaster.infrastructure_nodes`).
+	mock.ExpectQuery(`SELECT cluster_id, host\(wireguard_ip\), wireguard_listen_port, COALESCE\(status, ''\) FROM quartermaster.infrastructure_nodes`).
 		WithArgs("node-existing").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "wireguard_listen_port"}).
-			AddRow("cluster-1", "10.88.0.2", int32(51820)))
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "wireguard_listen_port", "status"}).
+			AddRow("cluster-1", "10.88.0.2", int32(51820), "active"))
 	mock.ExpectCommit()
 	// Cluster mesh config + seed peer/service lookups after the commit.
 	mock.ExpectQuery(`SELECT wg_mesh_cidr, wg_listen_port FROM quartermaster.infrastructure_clusters`).
@@ -212,10 +212,10 @@ func TestBootstrapInfrastructureNode_ExistingNodeDifferentCluster(t *testing.T) 
 			AddRow("tok-1", "tenant-1", "cluster-1", nil, int32(0), expiresAt, nil, "{}"))
 
 	// Node exists but in a different cluster
-	mock.ExpectQuery(`SELECT cluster_id, host\(wireguard_ip\), wireguard_listen_port FROM quartermaster.infrastructure_nodes`).
+	mock.ExpectQuery(`SELECT cluster_id, host\(wireguard_ip\), wireguard_listen_port, COALESCE\(status, ''\) FROM quartermaster.infrastructure_nodes`).
 		WithArgs("node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "wireguard_listen_port"}).
-			AddRow("cluster-other", nil, nil))
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "wireguard_listen_port", "status"}).
+			AddRow("cluster-other", nil, nil, "active"))
 	mock.ExpectRollback()
 
 	_, err = server.BootstrapInfrastructureNode(context.Background(), &quartermasterpb.BootstrapInfrastructureNodeRequest{
@@ -307,8 +307,8 @@ func TestBootstrapInfrastructureNode_ReplayWithSpentToken(t *testing.T) {
 	// Existing node lookup with matching public key.
 	mock.ExpectQuery(`SELECT\s+n\.cluster_id,\s+n\.wireguard_public_key`).
 		WithArgs("node-existing").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_public_key", "wireguard_ip", "wireguard_listen_port", "owner_tenant_id"}).
-			AddRow("cluster-1", "pub-matches", "10.88.0.5", int32(51820), nil))
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_public_key", "wireguard_ip", "wireguard_listen_port", "owner_tenant_id", "status"}).
+			AddRow("cluster-1", "pub-matches", "10.88.0.5", int32(51820), nil, "active"))
 
 	// After replay matches, the helper uses s.db (not tx) for cluster cfg
 	// + seed peer/service lookups; sqlmock treats them the same.
@@ -369,8 +369,8 @@ func TestBootstrapInfrastructureNode_ReplayPubkeyMismatch(t *testing.T) {
 			AddRow("cluster-1", expiresAt, nil))
 	mock.ExpectQuery(`SELECT\s+n\.cluster_id,\s+n\.wireguard_public_key`).
 		WithArgs("node-existing").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_public_key", "wireguard_ip", "wireguard_listen_port", "owner_tenant_id"}).
-			AddRow("cluster-1", "stored-pub", "10.88.0.5", int32(51820), nil))
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_public_key", "wireguard_ip", "wireguard_listen_port", "owner_tenant_id", "status"}).
+			AddRow("cluster-1", "stored-pub", "10.88.0.5", int32(51820), nil, "active"))
 	mock.ExpectRollback()
 
 	wgPub := "different-pub"

@@ -38,11 +38,14 @@ WHERE is_active = true
     SELECT tenant_id FROM quartermaster.bootstrap_tenant_aliases WHERE alias = 'frameworks'
   ));
 
+-- A replacement server can have the address of an evicted or retired node, so
+-- that node is returned only when no other one has the address.
 -- name: FindNodeByClusterIP :one
 SELECT node_id
 FROM quartermaster.infrastructure_nodes
 WHERE cluster_id = sqlc.arg(cluster_id)::text
   AND (wireguard_ip = sqlc.arg(ip)::inet OR internal_ip = sqlc.arg(ip)::inet OR external_ip = sqlc.arg(ip)::inet)
+ORDER BY COALESCE(status, '') IN ('retired', 'evicted'), node_id
 LIMIT 1;
 
 -- name: FindServiceInstanceByRequestedID :one

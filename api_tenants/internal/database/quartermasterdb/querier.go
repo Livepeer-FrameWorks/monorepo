@@ -56,6 +56,8 @@ type Querier interface {
 	FailMediaAuthorityRefresh(ctx context.Context, arg FailMediaAuthorityRefreshParams) (int64, error)
 	FailNavigatorCustomDomainOutbox(ctx context.Context, arg FailNavigatorCustomDomainOutboxParams) error
 	FailServiceEventOutbox(ctx context.Context, arg FailServiceEventOutboxParams) error
+	// A replacement server can have the address of an evicted or retired node, so
+	// that node is returned only when no other one has the address.
 	FindNodeByClusterIP(ctx context.Context, arg FindNodeByClusterIPParams) (string, error)
 	FindPendingClusterInviteID(ctx context.Context, arg FindPendingClusterInviteIDParams) (string, error)
 	FindServiceID(ctx context.Context, serviceType string) (string, error)
@@ -70,6 +72,8 @@ type Querier interface {
 	GetBootstrapCluster(ctx context.Context, clusterID string) (GetBootstrapClusterRow, error)
 	GetBootstrapIngressSite(ctx context.Context, siteID string) (GetBootstrapIngressSiteRow, error)
 	GetBootstrapNode(ctx context.Context, nodeID string) (GetBootstrapNodeRow, error)
+	// The lock keeps the node's status until the reconcile's transaction has
+	// written its instances.
 	GetBootstrapNodeAdvertiseHost(ctx context.Context, nodeID string) (GetBootstrapNodeAdvertiseHostRow, error)
 	GetBootstrapServiceCatalog(ctx context.Context, serviceID string) (string, error)
 	GetBootstrapServiceInstance(ctx context.Context, arg GetBootstrapServiceInstanceParams) (GetBootstrapServiceInstanceRow, error)
@@ -171,6 +175,7 @@ type Querier interface {
 	ListTenantEffectiveAccess(ctx context.Context, tenantID string) ([]ListTenantEffectiveAccessRow, error)
 	ListTenantEntitledClusterIDs(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantIDsForCluster(ctx context.Context, clusterID string) ([]string, error)
+	ListTerminalNodes(ctx context.Context, nodeIds []string) ([]string, error)
 	LockActiveTenantDomains(ctx context.Context, tenantID string) (LockActiveTenantDomainsRow, error)
 	LockManifestRegistryOwner(ctx context.Context, owner string) error
 	LockNodeCapacityOwner(ctx context.Context, nodeID string) (LockNodeCapacityOwnerRow, error)
@@ -199,6 +204,8 @@ type Querier interface {
 	MarkNavigatorCustomDomainOutboxClaimed(ctx context.Context, ids []string) error
 	MarkNavigatorTenantAliasOutboxClaimed(ctx context.Context, ids []string) error
 	MarkNodeEdgeInstancesOffline(ctx context.Context, nodeID sql.NullString) error
+	// Stopped instances were stopped deliberately and stay stopped.
+	MarkNodeInstancesOffline(ctx context.Context, nodeID sql.NullString) error
 	MarkServiceEventOutboxClaimed(ctx context.Context, arg MarkServiceEventOutboxClaimedParams) error
 	// Returns the access row's ID when the insert or update applied, and no row
 	// when the conflict guard kept the existing access.
@@ -217,7 +224,8 @@ type Querier interface {
 	// Writes the verdict only when it differs from the stored one or the stored
 	// check is at least refresh_after_seconds old, so an unchanged instance is
 	// rewritten only as often as the DNS freshness gate needs. The prior status is
-	// returned whether or not the row was written.
+	// returned whether or not the row was written. A verdict that arrives after
+	// the instance went offline is not written.
 	PersistServiceHealthStatus(ctx context.Context, arg PersistServiceHealthStatusParams) (PersistServiceHealthStatusRow, error)
 	// Digests exactly the values GetPlacementMembership derives every cell's
 	// membership from: cluster identity, canonical control cell, active flag and S3

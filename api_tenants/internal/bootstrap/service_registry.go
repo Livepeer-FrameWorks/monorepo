@@ -37,11 +37,17 @@ func ReconcileServiceRegistry(ctx context.Context, exec DBTX, entries []ServiceR
 		if err != nil {
 			return Result{}, fmt.Errorf("service %q: %w", e.ServiceName, err)
 		}
-		advHost, err := resolveNodeAdvertiseHost(ctx, exec, e.ClusterID, e.NodeID)
+		advHost, terminal, err := resolveNodeAdvertiseHost(ctx, exec, e.ClusterID, e.NodeID)
 		if err != nil {
 			return Result{}, fmt.Errorf("service %q: %w", e.ServiceName, err)
 		}
 		key := fmt.Sprintf("%s@%s/%s", e.ServiceName, e.NodeID, e.ClusterID)
+		if terminal {
+			// A manifest that still names an evicted or retired node does not
+			// return its services to operation.
+			res.Noop = append(res.Noop, key)
+			continue
+		}
 		action, err := upsertServiceInstance(ctx, exec, serviceID, advHost, e)
 		if err != nil {
 			return Result{}, fmt.Errorf("service %q: %w", e.ServiceName, err)
@@ -118,22 +124,26 @@ func serviceEntryPlane(e ServiceRegistryEntry) string {
 
 // resolveNodeAdvertiseHost resolves the node's WireGuard IP for use as
 // advertise_host, the same convention BootstrapService uses when node_id is
-// supplied. Fails loud if the node lacks a registered mesh address.
-func resolveNodeAdvertiseHost(ctx context.Context, exec DBTX, clusterID, nodeID string) (string, error) {
+// supplied, or reports that the node is evicted or retired. Fails loud if any
+// other node lacks a registered mesh address.
+func resolveNodeAdvertiseHost(ctx context.Context, exec DBTX, clusterID, nodeID string) (string, bool, error) {
 	row, err := quartermasterdb.New(exec).GetBootstrapNodeAdvertiseHost(ctx, nodeID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return "", fmt.Errorf("node %q not found (run nodes reconcile first)", nodeID)
+		return "", false, fmt.Errorf("node %q not found (run nodes reconcile first)", nodeID)
 	case err != nil:
-		return "", fmt.Errorf("probe node: %w", err)
+		return "", false, fmt.Errorf("probe node: %w", err)
 	}
 	if row.ClusterID != clusterID {
-		return "", fmt.Errorf("node %q belongs to cluster %q, not %q", nodeID, row.ClusterID, clusterID)
+		return "", false, fmt.Errorf("node %q belongs to cluster %q, not %q", nodeID, row.ClusterID, clusterID)
+	}
+	if row.Terminal {
+		return "", true, nil
 	}
 	if row.WireguardIp == "" {
-		return "", fmt.Errorf("node %q has no wireguard_ip", nodeID)
+		return "", false, fmt.Errorf("node %q has no wireguard_ip", nodeID)
 	}
-	return row.WireguardIp, nil
+	return row.WireguardIp, false, nil
 }
 
 func upsertServiceInstance(ctx context.Context, exec DBTX, serviceID, advHost string, e ServiceRegistryEntry) (string, error) {
@@ -181,7 +191,7 @@ func upsertServiceInstance(ctx context.Context, exec DBTX, serviceID, advHost st
 		}
 	}
 
-	if current.AdvertiseHost == advHost && current.HealthEndpoint == e.HealthEndpoint && jsonObjectEq(current.Metadata, metadataJSON) && current.Status != "stopped" {
+	if current.AdvertiseHost == advHost && current.HealthEndpoint == e.HealthEndpoint && jsonObjectEq(current.Metadata, metadataJSON) && current.Status != "stopped" && current.Status != "offline" {
 		return "noop", nil
 	}
 	if err := queries.UpdateBootstrapServiceInstance(ctx, quartermasterdb.UpdateBootstrapServiceInstanceParams{
@@ -264,6 +274,10 @@ func ReconcileManagedServiceRegistry(ctx context.Context, exec DBTX, entries []S
 			protocol = "http"
 		}
 		row, instanceErr := q.GetBootstrapServiceInstance(ctx, quartermasterdb.GetBootstrapServiceInstanceParams{ServiceID: service, ClusterID: entry.ClusterID, NodeID: entry.NodeID, Protocol: protocol, Port: int32(entry.Port)})
+		if errors.Is(instanceErr, sql.ErrNoRows) {
+			// An entry on an evicted or retired node gets no instance.
+			continue
+		}
 		if instanceErr != nil {
 			return Result{}, instanceErr
 		}

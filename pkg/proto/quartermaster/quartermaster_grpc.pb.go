@@ -3097,6 +3097,7 @@ const (
 	NodeService_GetNodeByLogicalName_FullMethodName    = "/quartermaster.NodeService/GetNodeByLogicalName"
 	NodeService_UpdateNodeHardware_FullMethodName      = "/quartermaster.NodeService/UpdateNodeHardware"
 	NodeService_ReportAliveNodes_FullMethodName        = "/quartermaster.NodeService/ReportAliveNodes"
+	NodeService_ListTerminalNodes_FullMethodName       = "/quartermaster.NodeService/ListTerminalNodes"
 	NodeService_ListNodeFingerprints_FullMethodName    = "/quartermaster.NodeService/ListNodeFingerprints"
 	NodeService_UnbindNodeFingerprint_FullMethodName   = "/quartermaster.NodeService/UnbindNodeFingerprint"
 )
@@ -3132,6 +3133,9 @@ type NodeServiceClient interface {
 	// Batch-report alive edge nodes to refresh last_heartbeat for DNS eligibility.
 	// Called periodically by Foghorn (60s) with connected edge node IDs.
 	ReportAliveNodes(ctx context.Context, in *ReportAliveNodesRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Which of the given nodes are evicted or retired. Foghorn ends the control
+	// connections and saved admissions it holds for them.
+	ListTerminalNodes(ctx context.Context, in *ListTerminalNodesRequest, opts ...grpc.CallOption) (*ListTerminalNodesResponse, error)
 	// Operator-only fingerprint administration. Both require a
 	// platform-operator JWT; service and tenant credentials are refused.
 	// ListNodeFingerprints reads bindings across every tenant; duplicates are
@@ -3291,6 +3295,16 @@ func (c *nodeServiceClient) ReportAliveNodes(ctx context.Context, in *ReportAliv
 	return out, nil
 }
 
+func (c *nodeServiceClient) ListTerminalNodes(ctx context.Context, in *ListTerminalNodesRequest, opts ...grpc.CallOption) (*ListTerminalNodesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListTerminalNodesResponse)
+	err := c.cc.Invoke(ctx, NodeService_ListTerminalNodes_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *nodeServiceClient) ListNodeFingerprints(ctx context.Context, in *ListNodeFingerprintsRequest, opts ...grpc.CallOption) (*ListNodeFingerprintsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListNodeFingerprintsResponse)
@@ -3342,6 +3356,9 @@ type NodeServiceServer interface {
 	// Batch-report alive edge nodes to refresh last_heartbeat for DNS eligibility.
 	// Called periodically by Foghorn (60s) with connected edge node IDs.
 	ReportAliveNodes(context.Context, *ReportAliveNodesRequest) (*emptypb.Empty, error)
+	// Which of the given nodes are evicted or retired. Foghorn ends the control
+	// connections and saved admissions it holds for them.
+	ListTerminalNodes(context.Context, *ListTerminalNodesRequest) (*ListTerminalNodesResponse, error)
 	// Operator-only fingerprint administration. Both require a
 	// platform-operator JWT; service and tenant credentials are refused.
 	// ListNodeFingerprints reads bindings across every tenant; duplicates are
@@ -3402,6 +3419,9 @@ func (UnimplementedNodeServiceServer) UpdateNodeHardware(context.Context, *Updat
 }
 func (UnimplementedNodeServiceServer) ReportAliveNodes(context.Context, *ReportAliveNodesRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportAliveNodes not implemented")
+}
+func (UnimplementedNodeServiceServer) ListTerminalNodes(context.Context, *ListTerminalNodesRequest) (*ListTerminalNodesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListTerminalNodes not implemented")
 }
 func (UnimplementedNodeServiceServer) ListNodeFingerprints(context.Context, *ListNodeFingerprintsRequest) (*ListNodeFingerprintsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListNodeFingerprints not implemented")
@@ -3682,6 +3702,24 @@ func _NodeService_ReportAliveNodes_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeService_ListTerminalNodes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListTerminalNodesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeServiceServer).ListTerminalNodes(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeService_ListTerminalNodes_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeServiceServer).ListTerminalNodes(ctx, req.(*ListTerminalNodesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _NodeService_ListNodeFingerprints_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListNodeFingerprintsRequest)
 	if err := dec(in); err != nil {
@@ -3780,6 +3818,10 @@ var NodeService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportAliveNodes",
 			Handler:    _NodeService_ReportAliveNodes_Handler,
+		},
+		{
+			MethodName: "ListTerminalNodes",
+			Handler:    _NodeService_ListTerminalNodes_Handler,
 		},
 		{
 			MethodName: "ListNodeFingerprints",

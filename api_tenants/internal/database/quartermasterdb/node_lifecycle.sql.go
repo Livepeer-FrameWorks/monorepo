@@ -8,7 +8,40 @@ package quartermasterdb
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
+
+const listTerminalNodes = `-- name: ListTerminalNodes :many
+SELECT node_id
+FROM quartermaster.infrastructure_nodes
+WHERE node_id = ANY($1::text[])
+  AND status IN ('retired', 'evicted')
+ORDER BY node_id
+`
+
+func (q *Queries) ListTerminalNodes(ctx context.Context, nodeIds []string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTerminalNodes, pq.Array(nodeIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const markNodeEdgeInstancesOffline = `-- name: MarkNodeEdgeInstancesOffline :exec
 UPDATE quartermaster.service_instances si
@@ -23,5 +56,20 @@ WHERE svc.service_id = si.service_id
 
 func (q *Queries) MarkNodeEdgeInstancesOffline(ctx context.Context, nodeID sql.NullString) error {
 	_, err := q.db.ExecContext(ctx, markNodeEdgeInstancesOffline, nodeID)
+	return err
+}
+
+const markNodeInstancesOffline = `-- name: MarkNodeInstancesOffline :exec
+UPDATE quartermaster.service_instances si
+SET health_status = 'unhealthy', status = 'offline',
+    stopped_at = COALESCE(si.stopped_at, NOW()),
+    last_health_check = NOW(), updated_at = NOW()
+WHERE si.node_id = $1
+  AND si.status IS DISTINCT FROM 'stopped'
+`
+
+// Stopped instances were stopped deliberately and stay stopped.
+func (q *Queries) MarkNodeInstancesOffline(ctx context.Context, nodeID sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, markNodeInstancesOffline, nodeID)
 	return err
 }

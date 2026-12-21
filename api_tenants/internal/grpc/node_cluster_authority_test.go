@@ -119,9 +119,10 @@ func TestOwnerActionsNeedClusterOwnership(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(`WHERE \(n\.node_id = \$1 OR n\.id::text = \$1\) AND c\.owner_tenant_id = \$2::uuid FOR SHARE OF c$`).
 			WithArgs("edge-1", tenant).WillReturnError(sql.ErrNoRows)
-		mock.ExpectQuery(`n\.cluster_id IN \( SELECT c\.cluster_id FROM quartermaster\.infrastructure_clusters c WHERE c\.owner_tenant_id = \$3 AND c\.is_active = true \) RETURNING`).
+		mock.ExpectQuery(`n\.cluster_id IN \( SELECT c\.cluster_id FROM quartermaster\.infrastructure_clusters c WHERE c\.owner_tenant_id = \$3 AND c\.is_active = true \) AND \(COALESCE\(n\.status, ''\) NOT IN \('retired', 'evicted'\) OR n\.status = \$2\) RETURNING`).
 			WithArgs("edge-1", "retired", tenant).WillReturnError(sql.ErrNoRows)
 		mock.ExpectRollback()
+		mock.ExpectQuery(`SELECT EXISTS`).WithArgs("edge-1", tenant).WillReturnRows(sqlmock.NewRows([]string{"terminal"}).AddRow(false))
 		_, err := srv.UpdateNodeStatus(tenantCtx(tenant, "owner"), &quartermasterpb.UpdateNodeStatusRequest{NodeId: "edge-1", Status: "retired"})
 		if status.Code(err) != codes.NotFound {
 			t.Fatalf("node status = %v, want NotFound", err)

@@ -38,6 +38,9 @@ func TestUpdateNodeStatus_RejectsTenantWithAccessButNotOwnership(t *testing.T) {
 		WithArgs("edge-1", "retired", "00000000-0000-0000-0000-000000000001").
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectRollback()
+	mock.ExpectQuery(`SELECT EXISTS[\s\S]*c\.owner_tenant_id = \$2[\s\S]*n\.status IN \('retired', 'evicted'\)`).
+		WithArgs("edge-1", "00000000-0000-0000-0000-000000000001").
+		WillReturnRows(sqlmock.NewRows([]string{"terminal"}).AddRow(false))
 
 	_, err = server.UpdateNodeStatus(tenantCtx("00000000-0000-0000-0000-000000000001", "owner"), &quartermasterpb.UpdateNodeStatusRequest{
 		NodeId: "edge-1",
@@ -86,12 +89,14 @@ func TestUpdateNodeStatus_AllowsProviderRoleAcrossActiveClusters(t *testing.T) {
 	`)).
 		WithArgs("00000000-0000-0000-0000-000000000001").
 		WillReturnRows(sqlmock.NewRows([]string{"is_provider"}).AddRow(true))
+	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE quartermaster\.infrastructure_nodes n[\s\S]*c\.is_active = true[\s\S]*RETURNING n\.node_id, n\.cluster_id`).
 		WithArgs("edge-1", "maintenance", clusterID).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "cluster_id"}).AddRow("edge-1", clusterID))
 	mock.ExpectExec(`(?s)UPDATE quartermaster\.service_instances si\s+SET health_status = 'unhealthy'.*\(svc\.type = 'edge' OR svc\.type LIKE 'edge-%'\).*si\.node_id = \$1`).
 		WithArgs("edge-1").
 		WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectCommit()
 	mock.ExpectQuery(`SELECT n\.id, n\.node_id, n\.cluster_id, n\.node_name, n\.node_type[\s\S]*snapshot_cpu_percent[\s\S]*WHERE n\.node_id = \$1 OR n\.id::text = \$1`).
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(queryNodeColumns).AddRow(newQueryNodeRow("uuid-1", "edge-1", clusterID, "edge-1", "edge", "203.0.113.10")...))
@@ -132,6 +137,7 @@ func TestUpdateNodeStatus_FlipsAggregateEdgeInstanceUnhealthy(t *testing.T) {
 	`)).
 		WithArgs("00000000-0000-0000-0000-000000000001").
 		WillReturnRows(sqlmock.NewRows([]string{"is_provider"}).AddRow(true))
+	mock.ExpectBegin()
 	mock.ExpectQuery(`UPDATE quartermaster\.infrastructure_nodes n[\s\S]*c\.is_active = true[\s\S]*RETURNING n\.node_id, n\.cluster_id`).
 		WithArgs("edge-1", "maintenance", clusterID).
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "cluster_id"}).AddRow("edge-1", clusterID))
@@ -139,6 +145,7 @@ func TestUpdateNodeStatus_FlipsAggregateEdgeInstanceUnhealthy(t *testing.T) {
 	mock.ExpectExec(`(?s)UPDATE quartermaster\.service_instances si\s+SET health_status = 'unhealthy'.*\(svc\.type = 'edge' OR svc\.type LIKE 'edge-%'\).*si\.node_id = \$1`).
 		WithArgs("edge-1").
 		WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectCommit()
 	mock.ExpectQuery(`SELECT n\.id, n\.node_id, n\.cluster_id, n\.node_name, n\.node_type[\s\S]*WHERE n\.node_id = \$1 OR n\.id::text = \$1`).
 		WithArgs("edge-1").
 		WillReturnRows(sqlmock.NewRows(queryNodeColumns).AddRow(newQueryNodeRow("uuid-1", "edge-1", clusterID, "edge-1", "edge", "203.0.113.10")...))

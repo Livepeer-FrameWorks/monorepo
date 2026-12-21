@@ -504,7 +504,7 @@ func TestReportAliveNodesUpsertsEdgeCapabilities(t *testing.T) {
 	// Healthy node: aggregate `edge` upsert plus one upsert per set cap
 	// (ingest, egress). The two unset caps have no prior row, so no statement.
 	for range []int{0, 1, 2} {
-		mock.ExpectExec(`(?s)INSERT INTO quartermaster\.service_instances.*SELECT \$1::varchar\(100\).*WHERE instance_id = \$1::varchar\(100\).*WHERE n\.node_id = \$2::varchar\(100\).*AND n\.node_type = 'edge'.*ON CONFLICT \(instance_id\) DO UPDATE.*updated_at = NOW\(\)\s+WHERE si\.node_id IS DISTINCT FROM EXCLUDED\.node_id.*si\.last_health_check <= NOW\(\) - \(\$4::int \* INTERVAL '1 second'\)\s*$`).
+		mock.ExpectExec(`(?s)INSERT INTO quartermaster\.service_instances.*SELECT \$1::varchar\(100\).*WHERE instance_id = \$1::varchar\(100\).*WHERE n\.node_id = \$2::varchar\(100\).*AND n\.node_type = 'edge'.*FOR SHARE OF n\s+ON CONFLICT \(instance_id\) DO UPDATE.*updated_at = NOW\(\)\s+WHERE si\.node_id IS DISTINCT FROM EXCLUDED\.node_id.*si\.last_health_check <= NOW\(\) - \(\$4::int \* INTERVAL '1 second'\)\s*$`).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), int32(180)).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 	}

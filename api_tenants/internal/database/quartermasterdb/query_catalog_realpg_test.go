@@ -389,19 +389,19 @@ func TestManualQueryAdapters_RealPG(t *testing.T) {
 	if err != nil || location.ClusterID != "contract-cluster" || !location.NodeIP.Valid || location.NodeIP.String != "10.44.0.2" {
 		t.Fatalf("unexpected node bootstrap location: %+v err=%v", location, err)
 	}
-	if err := queries.CreateBootstrappedServiceInstance(ctx, CreateBootstrappedServiceInstanceParams{
+	if written, err := queries.CreateBootstrappedServiceInstance(ctx, CreateBootstrappedServiceInstanceParams{
 		InstanceID: "contract-instance", ClusterID: "contract-cluster", ServiceID: "contract-service",
 		Protocol: "http", AdvertiseHost: "10.44.0.2", Version: "v1", Port: 8080,
-	}); err != nil {
-		t.Fatalf("create bootstrapped service instance: %v", err)
+	}); err != nil || !written {
+		t.Fatalf("create bootstrapped service instance: written=%v err=%v", written, err)
 	}
 	metadata := `{"listener":"contract"}`
-	if err := queries.UpdateBootstrappedServiceInstance(ctx, UpdateBootstrappedServiceInstanceParams{
+	if written, err := queries.UpdateBootstrappedServiceInstance(ctx, UpdateBootstrappedServiceInstanceParams{
 		AdvertiseHost: "10.44.0.2", Version: "v2", Metadata: &metadata,
 		Protocol: "http", Port: 8080,
 		ID: mustServiceInstanceID(t, tx, "contract-instance"),
-	}); err != nil {
-		t.Fatalf("update bootstrapped service instance: %v", err)
+	}); err != nil || !written {
+		t.Fatalf("update bootstrapped service instance: written=%v err=%v", written, err)
 	}
 	cleanup := StopDuplicateServiceInstancesParams{
 		ServiceID: "contract-service", ClusterID: "contract-cluster", InstanceID: "contract-instance",
@@ -771,6 +771,9 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	}
 	if _, err := queries.GetExistingInfrastructureNode(ctx, "contract-runtime-node"); err != nil {
 		t.Fatalf("get existing infrastructure node: %v", err)
+	}
+	if terminal, err := queries.TerminalNodeHasMeshKey(ctx, publicKey); err != nil || terminal {
+		t.Fatalf("active node's mesh key: terminal=%v err=%v", terminal, err)
 	}
 	nodeIdentityKey := make([]byte, 32)
 	if err := queries.UpsertEdgeNodeFingerprint(ctx, UpsertEdgeNodeFingerprintParams{TenantID: tenantID, NodeID: "contract-runtime-node",

@@ -869,6 +869,10 @@ func (s *QuartermasterServer) ensureServiceExistsTx(ctx context.Context, tx *sql
 	return serviceID, nil
 }
 
+// errServiceOnTerminalNode refuses a registration whose node is evicted or
+// retired. A replacement server is registered as its own node first.
+var errServiceOnTerminalNode = status.Error(codes.FailedPrecondition, "the node of this service is evicted or retired")
+
 // BootstrapService handles service registration with idempotent instance management
 func (s *QuartermasterServer) BootstrapService(ctx context.Context, req *quartermasterpb.BootstrapServiceRequest) (*quartermasterpb.BootstrapServiceResponse, error) {
 	if err := requireServiceOrPlatformOperator(ctx, "BootstrapService"); err != nil {
@@ -1122,13 +1126,16 @@ func (s *QuartermasterServer) BootstrapService(ctx context.Context, req *quarter
 
 		if existingID != "" {
 			// Update existing row
-			err = queries.UpdateBootstrappedServiceInstance(ctx, quartermasterdb.UpdateBootstrappedServiceInstanceParams{
+			written, writeErr := queries.UpdateBootstrappedServiceInstance(ctx, quartermasterdb.UpdateBootstrappedServiceInstanceParams{
 				AdvertiseHost: advHost, HealthEndpoint: healthEndpoint, Version: req.GetVersion(),
 				NodeID: resolvedNodeID, Metadata: metadataJSON, Protocol: proto, Port: port, ID: existingID,
 			})
-			if err != nil {
-				s.logger.WithError(err).Error("Failed to update service instance")
-				return txStatusErrorf(err, codes.Internal, "failed to update service instance: %v", err)
+			if writeErr != nil {
+				s.logger.WithError(writeErr).Error("Failed to update service instance")
+				return txStatusErrorf(writeErr, codes.Internal, "failed to update service instance: %v", writeErr)
+			}
+			if !written {
+				return errServiceOnTerminalNode
 			}
 			instanceID = existingInstanceID
 			s.logger.WithFields(logging.Fields{
@@ -1148,14 +1155,17 @@ func (s *QuartermasterServer) BootstrapService(ctx context.Context, req *quarter
 			}).Info("Service instance registered")
 		} else {
 			// Insert new row
-			err = queries.CreateBootstrappedServiceInstance(ctx, quartermasterdb.CreateBootstrappedServiceInstanceParams{
+			written, writeErr := queries.CreateBootstrappedServiceInstance(ctx, quartermasterdb.CreateBootstrappedServiceInstanceParams{
 				InstanceID: instanceID, ClusterID: registrationClusterID, NodeID: resolvedNodeID,
 				ServiceID: serviceID, Protocol: proto, AdvertiseHost: advHost, HealthEndpoint: healthEndpoint,
 				Version: req.GetVersion(), Port: port, Metadata: metadataJSON,
 			})
-			if err != nil {
-				s.logger.WithError(err).Error("Failed to create service instance")
-				return txStatusErrorf(err, codes.Internal, "failed to create service instance: %v", err)
+			if writeErr != nil {
+				s.logger.WithError(writeErr).Error("Failed to create service instance")
+				return txStatusErrorf(writeErr, codes.Internal, "failed to create service instance: %v", writeErr)
+			}
+			if !written {
+				return errServiceOnTerminalNode
 			}
 			s.logger.WithFields(logging.Fields{
 				"service_type":    serviceType,
@@ -5046,29 +5056,31 @@ func (s *QuartermasterServer) UpdateNodeStatus(ctx context.Context, req *quarter
 	queries := quartermasterdb.New(s.db)
 	// Owners and provider tenants may not move a terminal node to any other
 	// status: a later mesh sync activates an offline node, and fingerprint
-	// lookup accepts a node in maintenance.
+	// lookup accepts a node in maintenance. The other terminal status would hide
+	// who took the node out of service. An operator can evict from a cluster
+	// that is already disabled.
 	update := quartermasterdb.UpdateNodeStatusParams{
 		NodeID: nodeID, Status: nextStatus, ExpectedClusterID: strings.TrimSpace(req.GetExpectedClusterId()),
 		Scope: statusScope, TenantID: tenantID,
-		KeepTerminal: authType != "service" && !ctxkeys.IsPlatformOperator(ctx) && !nodeStatusIsTerminal(nextStatus),
+		KeepTerminal:    authType != "service" && !ctxkeys.IsPlatformOperator(ctx),
+		AnyClusterState: nodeStatusIsTerminal(nextStatus),
 	}
 	var updated quartermasterdb.UpdateNodeStatusRow
-	var err error
-	if statusScope == quartermasterdb.NodeStatusScopeTenantOwner {
-		// The lock orders this before or after a transfer of the cluster; the
-		// update after it checks the owner.
-		err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
-			txQueries := quartermasterdb.New(tx)
+	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		txQueries := quartermasterdb.New(tx)
+		if statusScope == quartermasterdb.NodeStatusScopeTenantOwner {
+			// The lock orders this before or after a transfer of the cluster; the
+			// update after it checks the owner.
 			if lockErr := txQueries.LockOwnedNodeCluster(ctx, nodeID, tenantID); lockErr != nil {
 				return lockErr
 			}
-			var updateErr error
-			updated, updateErr = txQueries.UpdateNodeStatus(ctx, update)
+		}
+		var updateErr error
+		if updated, updateErr = txQueries.UpdateNodeStatus(ctx, update); updateErr != nil {
 			return updateErr
-		})
-	} else {
-		updated, err = queries.UpdateNodeStatus(ctx, update)
-	}
+		}
+		return takeNodeInstancesOffline(ctx, txQueries, updated.NodeID, nextStatus)
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		if update.KeepTerminal {
 			terminal, lookupErr := queries.NodeStatusIsTerminal(ctx, update)
@@ -5076,7 +5088,7 @@ func (s *QuartermasterServer) UpdateNodeStatus(ctx context.Context, req *quarter
 				return nil, status.Errorf(codes.Internal, "failed to check node status: %v", lookupErr)
 			}
 			if terminal {
-				return nil, status.Error(codes.PermissionDenied, "returning an evicted or retired node to service is control-plane managed")
+				return nil, status.Error(codes.PermissionDenied, "the status of an evicted or retired node is control-plane managed")
 			}
 		}
 		return nil, status.Error(codes.NotFound, "node not found")
@@ -5085,23 +5097,12 @@ func (s *QuartermasterServer) UpdateNodeStatus(ctx context.Context, req *quarter
 	}
 	canonicalNodeID, canonicalClusterID := updated.NodeID, updated.ClusterID
 
-	// Any non-active status transition makes the node ineligible for DNS.
-	// Both aggregate `edge` and the edge-* subtypes gate on
-	// service_instances.health_status (plus n.status='active'). Flip every
-	// edge service instance to 'unhealthy' so the polling Navigator reconcile
-	// would converge even if our targeted wake-up below fails.
-	if nextStatus != "active" {
-		if markErr := queries.MarkNodeEdgeInstancesOffline(ctx, validString(canonicalNodeID)); markErr != nil {
-			s.logger.WithError(markErr).WithField("node_id", canonicalNodeID).
-				Warn("Failed to mark edge service_instances unhealthy after UpdateNodeStatus")
+	if nextStatus != quartermasterpb.NodeStatusActive && canonicalClusterID != "" {
+		pairs := map[dnsPairKey]struct{}{}
+		for _, mapping := range edgeServiceTypeDerivations {
+			pairs[dnsPairKey{canonicalClusterID, mapping.serviceType}] = struct{}{}
 		}
-		if canonicalClusterID != "" {
-			pairs := map[dnsPairKey]struct{}{}
-			for _, mapping := range edgeServiceTypeDerivations {
-				pairs[dnsPairKey{canonicalClusterID, mapping.serviceType}] = struct{}{}
-			}
-			s.fireNavigatorSyncForPairs(pairs)
-		}
+		s.fireNavigatorSyncForPairs(pairs)
 	}
 
 	// A node status transition changes DNS eligibility for every pool-assigned service
@@ -5119,6 +5120,42 @@ func (s *QuartermasterServer) UpdateNodeStatus(ctx context.Context, req *quarter
 		return nil, err
 	}
 	return &quartermasterpb.NodeResponse{Node: node}, nil
+}
+
+// takeNodeInstancesOffline follows a node's status change in the same
+// transaction. DNS reads service_instances as well as the node, so a node that
+// leaves active takes its edge instances with it. An evicted or retired node
+// runs nothing, so every instance on it goes offline.
+func takeNodeInstancesOffline(ctx context.Context, queries *quartermasterdb.Queries, nodeID, nextStatus string) error {
+	var err error
+	switch {
+	case nextStatus == quartermasterpb.NodeStatusActive:
+		return nil
+	case nodeStatusIsTerminal(nextStatus):
+		err = queries.MarkNodeInstancesOffline(ctx, validString(nodeID))
+	default:
+		err = queries.MarkNodeEdgeInstancesOffline(ctx, validString(nodeID))
+	}
+	if err != nil {
+		return fmt.Errorf("take node service instances offline: %w", err)
+	}
+	return nil
+}
+
+// ListTerminalNodes returns which of the given nodes are evicted or retired.
+// Foghorn asks it to end what it still holds for such a node.
+func (s *QuartermasterServer) ListTerminalNodes(ctx context.Context, req *quartermasterpb.ListTerminalNodesRequest) (*quartermasterpb.ListTerminalNodesResponse, error) {
+	if err := requireServiceOrPlatformOperator(ctx, "ListTerminalNodes"); err != nil {
+		return nil, err
+	}
+	if len(req.GetNodeIds()) == 0 {
+		return &quartermasterpb.ListTerminalNodesResponse{}, nil
+	}
+	nodeIDs, err := quartermasterdb.New(s.db).ListTerminalNodes(ctx, req.GetNodeIds())
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "list terminal nodes: %v", err)
+	}
+	return &quartermasterpb.ListTerminalNodesResponse{NodeIds: nodeIDs}, nil
 }
 
 func (s *QuartermasterServer) hasProviderLifecycleAuthority(ctx context.Context, tenantID string) (bool, error) {
@@ -6883,7 +6920,7 @@ func nodeFingerprintLookupError(err error) error {
 // nodeStatusIsTerminal reports whether only a platform operator or a service
 // may return a node with this status to service.
 func nodeStatusIsTerminal(nodeStatus string) bool {
-	return nodeStatus == quartermasterpb.NodeStatusRetired || nodeStatus == quartermasterpb.NodeStatusEvicted
+	return quartermasterpb.NodeStatusIsTerminal(nodeStatus)
 }
 
 // bindResolvedNodeIdentityKey checks a matched node. It refuses an evicted or
@@ -7293,6 +7330,9 @@ func (s *QuartermasterServer) BootstrapInfrastructureNode(ctx context.Context, r
 		// failure can resume without needing to delete anything server-side.
 		existingNode, err = txQueries.GetExistingInfrastructureNode(ctx, nodeID)
 		if err == nil {
+			if nodeStatusIsTerminal(existingNode.Status) {
+				return status.Errorf(codes.PermissionDenied, "node %s is evicted or retired", nodeID)
+			}
 			if existingNode.ClusterID != resolvedClusterID {
 				return status.Errorf(codes.FailedPrecondition, "node already exists in cluster %s", existingNode.ClusterID)
 			}
@@ -7316,6 +7356,15 @@ func (s *QuartermasterServer) BootstrapInfrastructureNode(ctx context.Context, r
 		}
 		if wgPubStr == "" {
 			return status.Error(codes.InvalidArgument, "wireguard_public_key required: the node must generate its keypair locally and send only the public half")
+		}
+		// The caller chooses the node ID, so a new ID can still present the mesh
+		// key of an evicted or retired node.
+		terminalKey, keyErr := txQueries.TerminalNodeHasMeshKey(ctx, wgPubStr)
+		if keyErr != nil {
+			return txStatusErrorf(keyErr, codes.Internal, "check terminal node mesh key: %v", keyErr)
+		}
+		if terminalKey {
+			return status.Error(codes.PermissionDenied, "mesh key belongs to an evicted or retired node")
 		}
 
 		// Resolve cluster mesh config so we can assign an IP/port when the
@@ -7613,6 +7662,10 @@ func (s *QuartermasterServer) bootstrapReplay(ctx context.Context, tx *sql.Tx, t
 		// conflict or an attacker guessing. Refuse — the non-replay path
 		// would also refuse because node_id is already taken.
 		return nil, status.Error(codes.FailedPrecondition, "node_id already registered with a different wireguard_public_key")
+	}
+
+	if nodeStatusIsTerminal(nodeRow.Status) {
+		return nil, status.Errorf(codes.PermissionDenied, "node %s is evicted or retired", nodeID)
 	}
 
 	// Enforce the token's cluster binding against the stored row too: a

@@ -167,6 +167,7 @@ WITH previous AS (
         updated_at = NOW()
     FROM previous
     WHERE si.instance_id = previous.instance_id
+      AND si.status IN ('running', 'starting')
       AND (si.health_status IS DISTINCT FROM $2::text
            OR si.last_health_check IS NULL
            OR si.last_health_check <= NOW() - ($3::int * INTERVAL '1 second'))
@@ -191,7 +192,8 @@ type PersistServiceHealthStatusRow struct {
 // Writes the verdict only when it differs from the stored one or the stored
 // check is at least refresh_after_seconds old, so an unchanged instance is
 // rewritten only as often as the DNS freshness gate needs. The prior status is
-// returned whether or not the row was written.
+// returned whether or not the row was written. A verdict that arrives after
+// the instance went offline is not written.
 func (q *Queries) PersistServiceHealthStatus(ctx context.Context, arg PersistServiceHealthStatusParams) (PersistServiceHealthStatusRow, error) {
 	row := q.db.QueryRowContext(ctx, persistServiceHealthStatus, arg.InstanceID, arg.Status, arg.RefreshAfterSeconds)
 	var i PersistServiceHealthStatusRow

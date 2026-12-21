@@ -42,11 +42,15 @@ INSERT INTO quartermaster.services (
 )
 ON CONFLICT (service_id) DO NOTHING;
 
+-- The lock keeps the node's status until the reconcile's transaction has
+-- written its instances.
 -- name: GetBootstrapNodeAdvertiseHost :one
 SELECT cluster_id,
-       COALESCE(host(wireguard_ip), '')::text AS wireguard_ip
+       COALESCE(host(wireguard_ip), '')::text AS wireguard_ip,
+       (COALESCE(status, '') IN ('retired', 'evicted'))::boolean AS terminal
 FROM quartermaster.infrastructure_nodes
-WHERE node_id = sqlc.arg(node_id)::text;
+WHERE node_id = sqlc.arg(node_id)::text
+FOR SHARE;
 
 -- name: GetBootstrapServiceInstance :one
 SELECT id::text AS id,
