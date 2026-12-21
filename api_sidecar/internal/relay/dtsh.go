@@ -34,6 +34,11 @@ var dtshReadStall = dtshFetchTimeout / 4
 // after its body stalled or broke.
 const maxSidecarFetchResumes = 2
 
+// maxSidecarBytes bounds one sidecar, which is held in memory until it is
+// validated. The index of a full day of 60 fps media is about 100 MiB; an
+// upstream that sends more, which can be another tenant's node, is refused.
+var maxSidecarBytes int64 = 256 << 20
+
 // serveSidecarGetWithStream handles GET/HEAD for sidecar requests.
 // Mist computes the dtsh URL as source + ".dtsh"; the relay must
 // respond even before any local dtsh exists so Mist can decide whether
@@ -411,7 +416,11 @@ func (s *Server) readSidecarAttempt(ctx context.Context, source upstreamTarget, 
 		}
 	}
 	body := &stallBoundBody{body: resp.Body, ctx: attemptCtx, cancel: cancel, stall: dtshReadStall}
-	rest, readErr := io.ReadAll(body)
+	room := maxSidecarBytes - int64(len(copied))
+	rest, readErr := io.ReadAll(io.LimitReader(body, room+1))
+	if int64(len(rest)) > room {
+		return fail(sidecarFetchResult{status: http.StatusNotFound, reason: fmt.Sprintf("upstream sidecar is larger than %d bytes", maxSidecarBytes)})
+	}
 	return sidecarAttempt{body: append(copied, rest...), header: resp.Header}, readErr
 }
 

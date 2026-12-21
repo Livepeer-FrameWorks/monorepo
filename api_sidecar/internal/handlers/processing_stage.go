@@ -265,7 +265,17 @@ func (h *ProcessingJobHandler) stageSourceToProcessingDir(log *logrus.Entry, req
 		_ = os.Remove(tmp)
 		return "", fmt.Errorf("source HTTP status %d", resp.StatusCode)
 	}
-	written, copyErr := io.Copy(out, resp.Body)
+	var body io.Reader = resp.Body
+	limit := remoteCutLimit(req)
+	if limit > 0 {
+		body = io.LimitReader(resp.Body, limit+1)
+	}
+	written, copyErr := io.Copy(out, body)
+	if limit > 0 && written > limit {
+		_ = out.Close()
+		_ = os.Remove(tmp)
+		return "", fmt.Errorf("source node sent more than %d bytes for this cut", limit)
+	}
 	if copyErr != nil {
 		log.WithFields(logging.Fields{
 			"bytes_received": written,
@@ -299,6 +309,29 @@ func (h *ProcessingJobHandler) stageSourceToProcessingDir(log *logrus.Entry, req
 
 // maxClipStageTimeout is the longest time to download the source of a clip.
 const maxClipStageTimeout = 15 * time.Minute
+
+// A cut read from another node may take the bytes of its length at 200 Mbit/s
+// over all its tracks, plus container overhead. The node can belong to another
+// tenant, and nothing else bounds what it writes to this disk.
+var (
+	remoteCutBytesPerSecond int64 = 25_000_000
+	remoteCutOverheadBytes  int64 = 64 << 20
+)
+
+// remoteCutLimit returns the most bytes the job's source may take, or 0 when
+// the source is not another node's Mist.
+func remoteCutLimit(req *ipcpb.ProcessingJobRequest) int64 {
+	if !remoteProcessingSource(req) {
+		return 0
+	}
+	params := req.GetParams()
+	startUnix, startErr := strconv.ParseInt(params["source_start_unix"], 10, 64)
+	stopUnix, stopErr := strconv.ParseInt(params["source_stop_unix"], 10, 64)
+	if startErr != nil || stopErr != nil || stopUnix <= startUnix {
+		return remoteCutOverheadBytes
+	}
+	return (stopUnix-startUnix)*remoteCutBytesPerSecond + remoteCutOverheadBytes
+}
 
 // stageTimeoutFor is replaced by tests.
 var stageTimeoutFor = processingSourceStageTimeout

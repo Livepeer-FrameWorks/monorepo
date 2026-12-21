@@ -213,3 +213,30 @@ func TestDtshReadStallLeavesRoomToResume(t *testing.T) {
 		t.Fatalf("sidecar read stall %s leaves no resume inside the %s fetch budget", stall, dtshFetchTimeout)
 	}
 }
+
+// A sidecar is read into memory, and the upstream can be a node another tenant
+// runs. One that never ends its body is cut off at the size bound, long before
+// the fetch deadline, and Mist is told to index the media itself.
+func TestDtshEndlessUpstreamIsCutOff(t *testing.T) {
+	prev := maxSidecarBytes
+	maxSidecarBytes = 1 << 20
+	t.Cleanup(func() { maxSidecarBytes = prev })
+	var sent atomic.Int64
+	ts := sidecarRelay(t, func(w http.ResponseWriter, r *http.Request) {
+		chunk := append([]byte("DTSC"), make([]byte, 64<<10)...)
+		for sent.Load() < 256<<20 && r.Context().Err() == nil {
+			n, err := w.Write(chunk)
+			sent.Add(int64(n))
+			if err != nil {
+				return
+			}
+		}
+	})
+	status, _, _, err := mistSidecarRequest(t, http.MethodGet, ts.URL+"/internal/artifact/vod/endless.mkv.dtsh")
+	if err != nil || status != http.StatusNotFound {
+		t.Fatalf("status %d (%v), want the 404 that makes Mist index the media", status, err)
+	}
+	if got := sent.Load(); got > 32<<20 {
+		t.Fatalf("the relay read %d MiB of a sidecar bounded to 1 MiB", got>>20)
+	}
+}

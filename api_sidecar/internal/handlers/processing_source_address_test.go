@@ -201,3 +201,32 @@ func TestStageTimeoutEndsAStalledClipSource(t *testing.T) {
 		t.Error("the connection stayed open")
 	}
 }
+
+// The source node can belong to another tenant. A cut that keeps growing past
+// what its length can hold is dropped and leaves nothing on this disk.
+func TestRemoteClipSourceCannotFillTheDisk(t *testing.T) {
+	previousRate, previousOverhead := remoteCutBytesPerSecond, remoteCutOverheadBytes
+	remoteCutBytesPerSecond, remoteCutOverheadBytes = 1000, 1000 // 31000 bytes for the 30 s cut
+	t.Cleanup(func() { remoteCutBytesPerSecond, remoteCutOverheadBytes = previousRate, previousOverhead })
+	for _, tc := range []struct {
+		size int
+		ok   bool
+	}{{31000, true}, {31001, false}, {4 << 20, false}} {
+		source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_ = http.NewResponseController(w).Flush() // no Content-Length, like a live cut
+			_, _ = w.Write(make([]byte, tc.size))
+		}))
+		useRemoteSourceServer(t, source)
+		h := &ProcessingJobHandler{storagePath: t.TempDir()}
+		job := remoteClipSourceJob(source.URL+"/view", "")
+		_, err := h.stageProcessingSource(logrus.NewEntry(logrus.New()), job, h.buildLocalProcessingSourceURL(job))
+		source.Close()
+		if (err == nil) != tc.ok {
+			t.Errorf("%d bytes: error = %v, want accepted = %v", tc.size, err, tc.ok)
+		}
+		entries, readErr := os.ReadDir(h.storagePath + "/processing")
+		if readErr != nil || (!tc.ok && len(entries) != 0) {
+			t.Errorf("%d bytes: %d files left behind (%v)", tc.size, len(entries), readErr)
+		}
+	}
+}
