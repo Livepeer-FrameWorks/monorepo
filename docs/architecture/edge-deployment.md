@@ -82,7 +82,20 @@ Quartermaster rows or edit the Mist config by hand.
 
 Node-targeted commands accept `--node <name-or-id>` and use an interactive node picker on TTYs when no selector is provided. `--node-id` remains as a deprecated scripting alias.
 
-`drain` sets the node to `draining`, which stops new placement while allowing existing sessions to finish. `resume` returns the node to `normal`. `remove` is graceful by default: it sets `draining`, waits up to 4 hours for active streams to reach zero unless `--wait` changes the deadline, then sets `maintenance` and marks the Quartermaster registry row `retired`. `remove --wait 0` is rejected; use `evict` for immediate fencing. `evict` immediately sets `maintenance` and marks the registry row `evicted`. Mesh and DNS eligibility already filter to active nodes, so these non-active statuses remove the node from normal routing surfaces without deleting historical identity data.
+`drain` sets the node to `draining`, which stops new placement while allowing existing sessions to finish. `resume` returns the node to `normal`. `remove` is graceful by default: it sets `draining`, waits up to 4 hours for active streams to reach zero unless `--wait` changes the deadline, then marks the Quartermaster registry row `retired` and sets `maintenance`. `remove --wait 0` is rejected; use `evict` for immediate fencing. `evict` marks the registry row `evicted` at once and then sets `maintenance`. Mesh and DNS eligibility already filter to active nodes, so these non-active statuses remove the node from normal routing surfaces without deleting historical identity data.
+
+The registry status is the authority, so both commands also work for a node that is not connected: they print which step was skipped and why. If Foghorn cannot be reached, `evict` still writes the registry status and then returns an error. `remove` stops before it changes the registry, because it cannot tell whether streams are active. Both can be run again to finish. `drain` and `resume` refuse a `retired` or `evicted` node. To select a node of a disabled cluster, use its node ID.
+
+### Evicted and retired nodes
+
+`retired` and `evicted` are terminal. Only a platform operator or a service can change them; a cluster owner can retire or evict a node of an active cluster, but cannot replace one terminal status with the other. Quartermaster writes the status and takes all of the node's service instances offline in one transaction. After that:
+
+- Health reports, health polls, mesh heartbeats, manifest reconciles and disabling or enabling the cluster do not change the status or start an instance. `BootstrapService` refuses a service on the node.
+- Enrollment refuses the node ID, machine ID, MAC digest, identity key and WireGuard key of the node, also under another node ID.
+- Navigator does not issue or renew internal certificates for the node.
+- Every Foghorn replica asks Quartermaster every 30 seconds which of the nodes it holds are terminal (`ListTerminalNodes`). It deletes their saved admissions and closes their control streams in the whole cell, so an evicted node cannot use a saved admission during a Quartermaster outage. If the lookup fails, nothing changes.
+
+The fingerprint binding stays as evidence and is what recognizes the machine later. Unbinding it does not revoke anything and does not reactivate the node, but it removes the recorded machine ID, MAC digest and identity key. The same machine can then enroll under another node ID with a valid token.
 
 ## Personas
 

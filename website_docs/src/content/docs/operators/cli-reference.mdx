@@ -4119,6 +4119,10 @@ key; the node must enroll again to rebind. Quartermaster records a
 `node.fingerprint_unbound` service event with your user ID and the reason. The
 command asks for confirmation unless `--yes` is given.
 
+Unbinding does not take a node out of service; use `cluster nodes evict` for that.
+Keep the binding of an evicted node: it is what stops the same machine from
+enrolling under another node ID.
+
 **Flags:**
 
 - `--reason` - Why the binding is removed (required)
@@ -4174,10 +4178,20 @@ scripting alias.
 
 `drain` and `resume` map to Foghorn operational modes. `remove` drains by
 default, waits up to 4 hours for active streams to reach zero unless `--wait`
-changes the deadline, switches the node to maintenance, and marks the
-Quartermaster registry row `retired`. `remove --wait 0` is rejected; use
-`evict` when the intent is immediate fencing. `evict` immediately switches to
-maintenance and marks the registry row `evicted`.
+changes the deadline, marks the Quartermaster registry row `retired`, and
+switches the node to maintenance. `remove --wait 0` is rejected; use `evict`
+when the intent is immediate fencing. `evict` immediately marks the registry row
+`evicted` and then switches the node to maintenance.
+
+`remove` and `evict` also work for a node that is not connected: the output names
+each step that was skipped and why. If Foghorn cannot be reached, `evict` still
+writes the registry status and returns an error, and `remove` stops before the
+registry changes. Run the same command again to finish. For a node in a disabled
+cluster, pass its node ID.
+
+`retired` and `evicted` are final for the node: it cannot reconnect, enroll again
+or register services, and `drain` and `resume` refuse it. To replace the server,
+enroll the new machine as a new node.
 
 `list --health` includes Foghorn mode/stream health and reported component
 versions. Helmsman reports component versions in its lifecycle heartbeat;
