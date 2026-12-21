@@ -3,6 +3,7 @@
 package control
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"testing"
@@ -62,12 +63,12 @@ func TestPreviousChapterVersionIsNoOriginOrIndexSource_RealPG(t *testing.T) {
 	exec(`UPDATE foghorn.dvr_chapters SET finalize_started_at = NOW() - INTERVAL '10 minutes' WHERE chapter_id = $1`, chapterID)
 
 	q := foghorndb.New(conn)
-	if row, err := q.GetFreshRelayOriginNode(t.Context(), foghorndb.GetFreshRelayOriginNodeParams{
+	if row, err := firstFreshOrigin(t.Context(), q, foghorndb.ListFreshRelayOriginNodesParams{
 		ArtifactHash: playbackHash, RequestingNodeID: "second-node",
 	}); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("peer origin for the node holding the new version = %q (err %v), want none: the other copy is the previous version", row.NodeID, err)
 	}
-	if row, err := q.GetFreshRelayOriginNode(t.Context(), foghorndb.GetFreshRelayOriginNodeParams{ArtifactHash: playbackHash}); err != nil || row.NodeID != "second-node" {
+	if row, err := firstFreshOrigin(t.Context(), q, foghorndb.ListFreshRelayOriginNodesParams{ArtifactHash: playbackHash}); err != nil || row.NodeID != "second-node" {
 		t.Fatalf("peer origin = %q (err %v), want second-node", row.NodeID, err)
 	}
 
@@ -84,4 +85,17 @@ func TestPreviousChapterVersionIsNoOriginOrIndexSource_RealPG(t *testing.T) {
 	if len(nodes) != 1 || nodes[0] != "second-node" {
 		t.Fatalf("index sync sources = %v, want only second-node", nodes)
 	}
+}
+
+// firstFreshOrigin returns the source a reader is given when every node may
+// hold the tenant's media, or sql.ErrNoRows.
+func firstFreshOrigin(ctx context.Context, q *foghorndb.Queries, arg foghorndb.ListFreshRelayOriginNodesParams) (foghorndb.ListFreshRelayOriginNodesRow, error) {
+	rows, err := q.ListFreshRelayOriginNodes(ctx, arg)
+	if err != nil {
+		return foghorndb.ListFreshRelayOriginNodesRow{}, err
+	}
+	if len(rows) == 0 {
+		return foghorndb.ListFreshRelayOriginNodesRow{}, sql.ErrNoRows
+	}
+	return rows[0], nil
 }
