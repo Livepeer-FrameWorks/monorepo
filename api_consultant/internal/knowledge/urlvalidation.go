@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -9,10 +10,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 )
 
-// privateCIDRs are pre-computed at package init to avoid re-parsing on every call.
-var privateCIDRs []*net.IPNet
+// crawlDestinations is the policy for every host outside ssrfAllowedHosts.
+// Platform addresses are not refused separately: the platform's own public
+// documentation is crawled and can be served from the crawling host.
+var crawlDestinations = restream.PublicDestinationPolicy()
 
 // ssrfAllowedHosts holds hostnames that bypass the private-IP SSRF check.
 // Set once at startup via SetSSRFAllowedHosts; read concurrently.
@@ -36,23 +41,6 @@ func isSSRFAllowedHost(host string) bool {
 }
 
 const dnsLookupTimeout = 5 * time.Second
-
-func init() {
-	for _, cidr := range []string{
-		"10.0.0.0/8",
-		"172.16.0.0/12",
-		"192.168.0.0/16",
-		"100.64.0.0/10",  // CGNAT
-		"169.254.0.0/16", // link-local
-		"fc00::/7",       // IPv6 ULA
-	} {
-		_, parsed, err := net.ParseCIDR(cidr)
-		if err != nil {
-			panic(fmt.Sprintf("bad CIDR %q: %v", cidr, err))
-		}
-		privateCIDRs = append(privateCIDRs, parsed)
-	}
-}
 
 // validateCrawlURLWithContext performs the same SSRF guard with a bounded DNS lookup.
 func validateCrawlURLWithContext(ctx context.Context, rawURL string) (*url.URL, error) {
@@ -96,51 +84,36 @@ func validateCrawlURLWithContext(ctx context.Context, rawURL string) (*url.URL, 
 }
 
 func isPrivateIP(ip net.IP) bool {
-	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
-		return true
-	}
-	for _, cidr := range privateCIDRs {
-		if cidr.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	return crawlDestinations.ValidateIP(ip) != nil
 }
 
-// NewSSRFSafeTransport returns an http.Transport whose DialContext validates
-// resolved IP addresses before connecting, preventing DNS rebinding SSRF.
-func NewSSRFSafeTransport() *http.Transport {
+// dialCrawlAddress connects to addr for the crawler. The destination policy is
+// applied to the address being connected after DNS resolution, so a name that
+// resolves differently than when it was validated is refused.
+func dialCrawlAddress(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("ssrf dialer: invalid address %q: %w", addr, err)
+	}
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	if !isSSRFAllowedHost(host) {
+		dialer.Control = crawlDestinations.DialControl()
+	}
+	conn, err := dialer.DialContext(ctx, network, addr)
+	if errors.Is(err, restream.ErrDialBlocked) {
+		return nil, fmt.Errorf("ssrf dialer: %s resolves to a private address: %w", host, err)
+	}
+	return conn, err
+}
+
+// NewSSRFSafeTransport returns an http.Transport that connects through
+// dialCrawlAddress and uses no proxy.
+func NewSSRFSafeTransport() *http.Transport {
 	return &http.Transport{
-		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			host, port, err := net.SplitHostPort(addr)
-			if err != nil {
-				return nil, fmt.Errorf("ssrf dialer: invalid address %q: %w", addr, err)
-			}
-
-			ips, err := net.DefaultResolver.LookupHost(ctx, host)
-			if err != nil {
-				return nil, fmt.Errorf("ssrf dialer: dns lookup %s: %w", host, err)
-			}
-
-			if !isSSRFAllowedHost(host) {
-				for _, ipStr := range ips {
-					ip := net.ParseIP(ipStr)
-					if ip == nil {
-						continue
-					}
-					if isPrivateIP(ip) {
-						return nil, fmt.Errorf("ssrf dialer: %s resolves to private address %s", host, ipStr)
-					}
-				}
-			}
-
-			// Connect to the first resolved IP directly to prevent rebinding
-			// between our check and the actual connection.
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0], port))
-		},
-		MaxIdleConns:        100,
-		IdleConnTimeout:     90 * time.Second,
-		TLSHandshakeTimeout: 10 * time.Second,
+		DialContext:            dialCrawlAddress,
+		MaxIdleConns:           100,
+		IdleConnTimeout:        90 * time.Second,
+		TLSHandshakeTimeout:    10 * time.Second,
+		MaxResponseHeaderBytes: 64 << 10,
 	}
 }

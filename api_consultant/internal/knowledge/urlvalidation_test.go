@@ -26,6 +26,7 @@ func TestValidateCrawlURL(t *testing.T) {
 		{"private 10.x", "http://10.0.0.1/internal", true},
 		{"private 172.16.x", "http://172.16.0.1/internal", true},
 		{"private 192.168.x", "http://192.168.1.1/internal", true},
+		{"loopback as one number", "http://2130706433/", true},
 	}
 
 	for _, tt := range tests {
@@ -56,6 +57,16 @@ func TestIsPrivateIP(t *testing.T) {
 		{"::1", true},
 		{"fe80::1", true},
 		{"fd00::1", true},
+		{"0.0.0.1", true},
+		{"224.0.0.1", true},
+		{"240.0.0.1", true},
+		{"168.63.129.16", true},
+		{"64:ff9b::7f00:1", true},
+		{"64:ff9b::a9fe:a9fe", true},
+		{"2002:a00:1::1", true},
+		{"::ffff:0:10.0.0.1", true},
+		{"ff02::1", true},
+		{"2606:4700:4700::1111", false},
 	}
 
 	for _, tt := range tests {

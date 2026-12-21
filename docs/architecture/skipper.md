@@ -152,7 +152,7 @@ Set `SKIPPER_WEB_UI=false` to run in headless API-only mode.
 │  Sitemaps / Direct Pages / Uploads                       │
 │         │                                                │
 │         ▼                                                │
-│  URL Validation (SSRF check, DNS, private CIDR block)    │
+│  URL Validation (public-destination policy, every dial)  │
 │         │                                                │
 │         ▼                                                │
 │  robots.txt (SkipperBot/1.0 user-agent)                  │
@@ -185,7 +185,7 @@ Set `SKIPPER_WEB_UI=false` to run in headless API-only mode.
 └──────────────────────────────────────────────────────────┘
 ```
 
-**SPA detection** uses a scoring heuristic: SPA mount points (`#root`, `#app`, `#__next`) +3, `<noscript>` +2, framework markers (`data-reactroot`, `ng-app`, `data-v-`) +3, high script-to-text ratio +2, low body text density +2. Score ≥ 4 or < 10 extracted words triggers headless Chrome via Rod with stealth mode enabled and non-essential resources blocked. A HEAD check compares `Content-Length` against cached `raw_size` before launching Chrome — if identical, rendering is skipped entirely.
+**SPA detection** uses a scoring heuristic: SPA mount points (`#root`, `#app`, `#__next`) +3, `<noscript>` +2, framework markers (`data-reactroot`, `ng-app`, `data-v-`) +3, high script-to-text ratio +2, low body text density +2. Score ≥ 4 or < 10 extracted words triggers headless Chrome via Rod with stealth mode enabled and non-essential resources blocked. The browser makes every connection through an in-process loopback proxy that applies the crawler's destination policy (`render_proxy.go`), because it would otherwise resolve and dial names itself. A HEAD check compares `Content-Length` against cached `raw_size` before launching Chrome — if identical, rendering is skipped entirely.
 
 **Chunking** splits on newline-separated blocks, preserves Markdown headings as prefixes, and applies overlap between adjacent chunks. Chunks < 20 tokens or with > 50% short words (navigation menus) are dropped. Exact duplicates are filtered after normalization.
 

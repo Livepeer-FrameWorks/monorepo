@@ -41,16 +41,46 @@ var validatedResourceTypes = []proto.NetworkResourceType{
 // managed by Rod. Create with NewRodRenderer; call Close when done.
 type RodRenderer struct {
 	browser *rod.Browser
+	proxy   *renderProxy
 	tabSem  chan struct{}
+}
+
+// newRenderLauncher returns the launcher of a browser that connects only
+// through the proxy at proxyAddr, loopback names included, and sends no UDP of
+// its own.
+func newRenderLauncher(proxyAddr string) *launcher.Launcher {
+	return launcher.New().
+		Headless(true).
+		Set("disable-gpu").
+		Set("no-sandbox").
+		Set("proxy-server", proxyAddr).
+		Set("proxy-bypass-list", "<-loopback>").
+		Set("disable-quic").
+		Set("force-webrtc-ip-handling-policy", "disable_non_proxied_udp").
+		Set("webrtc-ip-handling-policy", "disable_non_proxied_udp")
 }
 
 // NewRodRenderer launches a headless Chromium process via Rod's launcher.
 // Returns an error if Chrome/Chromium cannot be started.
 func NewRodRenderer() (*RodRenderer, error) {
-	l := launcher.New().
-		Headless(true).
-		Set("disable-gpu").
-		Set("no-sandbox")
+	proxy, err := startRenderProxy()
+	if err != nil {
+		return nil, err
+	}
+	browser, err := launchRenderBrowser(proxy.addr)
+	if err != nil {
+		proxy.close()
+		return nil, err
+	}
+	return &RodRenderer{
+		browser: browser,
+		proxy:   proxy,
+		tabSem:  make(chan struct{}, maxConcurrentTabs),
+	}, nil
+}
+
+func launchRenderBrowser(proxyAddr string) (*rod.Browser, error) {
+	l := newRenderLauncher(proxyAddr)
 
 	// Prefer system-installed Chromium (e.g. Alpine's `apk add chromium`)
 	// over Rod's auto-download, which fails in minimal containers.
@@ -70,10 +100,7 @@ func NewRodRenderer() (*RodRenderer, error) {
 		return nil, fmt.Errorf("connect to headless browser: %w", err)
 	}
 
-	return &RodRenderer{
-		browser: browser,
-		tabSem:  make(chan struct{}, maxConcurrentTabs),
-	}, nil
+	return browser, nil
 }
 
 // Render navigates to pageURL, waits for JS to execute and the DOM to
@@ -152,4 +179,5 @@ func allowRenderURL(ctx context.Context, rawURL string) bool {
 // Close shuts down the headless browser process.
 func (r *RodRenderer) Close() {
 	_ = r.browser.Close()
+	r.proxy.close()
 }
