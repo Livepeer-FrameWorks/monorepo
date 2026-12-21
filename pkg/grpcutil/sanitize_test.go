@@ -127,3 +127,16 @@ func TestSanitizeErrorPreservesOnlyTypedEmailNotVerifiedReason(t *testing.T) {
 		t.Fatal("foreign error detail was classified as email not verified")
 	}
 }
+
+func TestSanitizeErrorKeepsAccountSuspended(t *testing.T) {
+	err := SanitizeError(fmt.Errorf("downstream: %w", AccountSuspendedError()))
+	if !IsAccountSuspended(err) {
+		t.Fatalf("sanitized suspension = %v, want its typed reason kept", err)
+	}
+	if got := status.Convert(err).Message(); got != AccountSuspendedMessage {
+		t.Fatalf("message = %q, want %q", got, AccountSuspendedMessage)
+	}
+	if IsAccountSuspended(SanitizeError(status.Error(codes.PermissionDenied, AccountSuspendedMessage))) {
+		t.Fatal("an untyped refusal became a suspension")
+	}
+}

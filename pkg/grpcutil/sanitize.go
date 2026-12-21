@@ -103,6 +103,9 @@ func SanitizeError(err error) error {
 			return withDetails.Err()
 		}
 	}
+	if IsAccountSuspended(st.Err()) {
+		return AccountSuspendedError()
+	}
 	if st.Code() == codes.Unavailable {
 		if progress := StreamStopProgress(st.Err()); progress != nil {
 			return PendingStreamStop(progress)
