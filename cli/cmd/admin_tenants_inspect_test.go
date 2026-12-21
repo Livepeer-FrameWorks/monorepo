@@ -150,6 +150,11 @@ func (f *fakeInspectSource) APIUsage(_ context.Context, _ string, _, _ time.Time
 	return resp, nil
 }
 
+func (f *fakeInspectSource) ContainmentServices() containmentServices {
+	f.calls = append(f.calls, "containment")
+	return newFakeContainment(inspectTenant).services()
+}
+
 func newFakeInspectSource() *fakeInspectSource {
 	return &fakeInspectSource{signup: inspectNow.Add(-3 * time.Hour), webhookURL: "https://hooks.example.com/in/secret-path?token=hook-secret", apiPages: 2}
 }

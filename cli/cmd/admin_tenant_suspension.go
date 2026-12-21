@@ -138,7 +138,12 @@ func newAdminTenantsUnsuspendCmd() *cobra.Command {
 
 Every user returns to the state they had, so users who were already inactive
 stay inactive. Users must sign in again. The command is refused while a session
-stop is being delivered to a cell; retry it a minute later.`,
+stop is being delivered to a cell; retry it a minute later.
+
+It undoes nothing that 'frameworks admin tenants contain' did: revoked
+sessions, API tokens, signing keys, invites and enrollment tokens, disabled push
+targets and webhook endpoints, stream blocks, evicted nodes and deactivated
+clusters stay as they are.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := validateUUID(args[0]); err != nil {
@@ -178,6 +183,7 @@ func writeTenantSuspension(w io.Writer, response *commodorepb.AdminTenantSuspens
 		ux.Success(w, "Tenant suspended; 'frameworks admin tenants get' lists session stops still owed to a cell")
 	default:
 		ux.Success(w, "Tenant unsuspended; users must sign in again")
+		fmt.Fprintln(w, containmentStaysNote)
 	}
 	return nil
 }

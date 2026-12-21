@@ -58,6 +58,8 @@ type tenantInspectSource interface {
 	IngestSessions(ctx context.Context, req *periscopepb.ListTenantIngestSessionsRequest) (*periscopepb.ListTenantIngestSessionsResponse, error)
 	TenantActivity(ctx context.Context, tenantID string, since, until time.Time) (*periscopepb.ListTenantActivityResponse, error)
 	APIUsage(ctx context.Context, tenantID string, since, until time.Time, after *string) (*periscopepb.GetAPIUsageResponse, error)
+	// ContainmentServices reads what 'admin tenants contain' would act on.
+	ContainmentServices() containmentServices
 }
 
 type tenantInspectOptions struct {
@@ -238,6 +240,7 @@ type tenantInspectReport struct {
 	Artifacts          []inspectArtifacts    `json:"artifacts"`
 	History            []inspectHistoryEntry `json:"history"`
 	HistoryHasMore     bool                  `json:"history_has_more,omitempty"`
+	Containment        *containmentInventory `json:"containment"`
 	Findings           []inspectFinding      `json:"findings,omitempty"`
 	Errors             []string              `json:"errors,omitempty"`
 }
@@ -254,7 +257,8 @@ and closure), every stream with its recording settings and live state, ingest
 starts with the publisher address and GeoIP the edge reported, ended ingest
 sessions, stream sources, push targets and webhooks as scheme and host only,
 API usage by operation and API token metadata, viewer and egress totals,
-clip/DVR/VOD totals, and the private operator history.
+clip/DVR/VOD totals, the private operator history, and what the tenant can still
+use: the inventory 'frameworks admin tenants contain' acts on.
 
 --check adds findings from a fixed rule table: URLs on private, loopback,
 link-local or tunnel hosts, IPTV panel or restream relay hosts, non-network
@@ -424,6 +428,10 @@ func (s *liveTenantInspectSource) APIUsage(ctx context.Context, tenantID string,
 		&periscopeclient.CursorPaginationOpts{First: operatorListPageSize, After: after}, false)
 }
 
+func (s *liveTenantInspectSource) ContainmentServices() containmentServices {
+	return containmentServices{commodore: s.commodore, quartermaster: s.quartermaster, bosun: s.bosun}
+}
+
 func inspectTime(ts *timestamppb.Timestamp) string {
 	if ts == nil || ts.AsTime().Unix() <= 0 {
 		return ""
@@ -467,6 +475,7 @@ func runTenantInspect(ctx context.Context, w io.Writer, src tenantInspectSource,
 	collectInspectAPI(operator, service, src, r, since, until, fail)
 	collectInspectUsage(service, src, r, since, until, fail)
 	collectInspectHistory(operator, src, r, fail)
+	collectInspectContainment(operator, src, r, fail)
 	normalizeInspectReport(r)
 	if opts.Check {
 		r.Findings = evaluateInspectRules(r)
@@ -797,6 +806,18 @@ func collectInspectHistory(operator rpcContext, src tenantInspectSource, r *tena
 	}
 }
 
+// collectInspectContainment adds what the tenant can still use, and the operator
+// history that Quartermaster and Bosun keep.
+func collectInspectContainment(operator rpcContext, src tenantInspectSource, r *tenantInspectReport, fail func(string, ...any)) {
+	r.Containment = collectContainment(operator, src.ContainmentServices(), r.TenantID, false)
+	for _, err := range r.Containment.Errors {
+		fail("containment: %s", err)
+	}
+	r.Containment.Errors = nil
+	r.History = append(r.History, r.Containment.history...)
+	slices.SortStableFunc(r.History, func(a, b inspectHistoryEntry) int { return strings.Compare(b.At, a.At) })
+}
+
 // normalizeInspectReport turns nil lists into empty ones so the JSON shape
 // does not depend on which sections were empty.
 func normalizeInspectReport(r *tenantInspectReport) {
@@ -947,6 +968,8 @@ func writeTenantInspectText(w io.Writer, r *tenantInspectReport, checked bool) {
 	for _, h := range r.History {
 		_, _ = fmt.Fprintf(w, "  %s %s target=%s actor=%s %q\n", h.At, h.Action, h.TargetID, h.ActorID, h.Reason)
 	}
+
+	writeContainmentInventory(w, r.Containment.Items, r.Containment.Access, r.Containment.AccessTruncated)
 
 	if checked {
 		_, _ = fmt.Fprintf(w, "\nFindings (%d)\n", len(r.Findings))
