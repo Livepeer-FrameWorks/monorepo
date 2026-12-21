@@ -7828,24 +7828,21 @@ func (p *Processor) resolveStreamContext(ctx context.Context, key string, allowC
 			return local.info, true, nil
 		}
 	}
-	// For artifacts (VOD playback), check in-memory state first.
-	// This avoids Commodore calls for artifacts we already know about.
-	// Key may be artifact_hash (from processing+) or artifact_internal_name (from vod+).
+	// An artifact this cell has a row for shares its parent stream's cached
+	// context, without a Commodore call. The parent comes from that row: the
+	// names in a node's inventory are the node's own claim, and following them
+	// would let a node put another tenant's content under its tenant's owner
+	// and viewer policy.
 	if p.streamCache != nil {
-		_, artifactInfo := state.DefaultManager().FindNodeByArtifactHash(key)
-		if artifactInfo == nil {
-			_, artifactInfo = state.DefaultManager().FindNodeByArtifactInternalName(key)
-		}
-		if artifactInfo != nil && artifactInfo.GetStreamName() != "" {
-			parentInternal := mist.ExtractInternalName(artifactInfo.GetStreamName())
-			cacheKey := streamContextCacheKey("live+" + parentInternal)
+		if desc := lookupArtifactDescriptor(ctx, key); desc.StreamInternal != "" {
+			cacheKey := streamContextCacheKey("live+" + mist.ExtractInternalName(desc.StreamInternal))
 			if v, ok := p.streamCache.Peek(cacheKey); ok {
 				if parentInfo, ok := v.(streamContext); ok && parentInfo.TenantID != "" {
 					info := streamContext{
 						TenantID:          parentInfo.TenantID,
 						UserID:            parentInfo.UserID,
 						StreamID:          parentInfo.StreamID,
-						ArtifactHash:      artifactInfo.GetClipHash(),
+						ArtifactHash:      key,
 						Source:            "artifact_parent_cache",
 						UpdatedAt:         time.Now(),
 						OfficialClusterID: parentInfo.OfficialClusterID,
