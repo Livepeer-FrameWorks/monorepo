@@ -37,6 +37,7 @@ type Store interface {
 	SigningKeys(ctx context.Context, tenantID, endpointID string) ([]webhooksig.Key, error)
 	Settle(ctx context.Context, c ledger.Claim, out ledger.Outcome, jitter func() float64) (ledger.SettleResult, error)
 	SettleInternal(ctx context.Context, c ledger.Claim, errorClass string, permanent bool, jitter func() float64) (ledger.SettleResult, error)
+	ClaimedURL(ctx context.Context, c ledger.Claim) (url string, live bool, err error)
 	SkipSuspendedTenant(ctx context.Context, c ledger.Claim) (int, error)
 	RecordTestDelivery(ctx context.Context, tenantID, endpointID, deliveryID string, out ledger.Outcome) (ledger.Delivery, ledger.Attempt, error)
 }

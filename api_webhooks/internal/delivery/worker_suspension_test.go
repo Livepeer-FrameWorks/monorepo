@@ -34,6 +34,9 @@ func (r *recordingStore) SettleInternal(_ context.Context, c ledger.Claim, _ str
 	r.deferredPermanent = permanent
 	return ledger.SettleResult{Settled: true, Status: ledger.DeliveryPending}, nil
 }
+func (r *recordingStore) ClaimedURL(_ context.Context, c ledger.Claim) (string, bool, error) {
+	return c.EndpointURL, true, nil
+}
 func (r *recordingStore) SkipSuspendedTenant(_ context.Context, c ledger.Claim) (int, error) {
 	r.skipped = append(r.skipped, c.TenantID)
 	return 3, nil

@@ -9,6 +9,7 @@ import (
 
 	"frameworks/api_webhooks/internal/ledger"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/webhooksig"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -57,7 +58,7 @@ func TestProcessSendsOnlyALiveClaimToTheCurrentURL(t *testing.T) {
 			mock.ExpectQuery("SELECT secret_ciphertext").WillReturnRows(sqlmock.NewRows([]string{"secret_ciphertext"}).AddRow(key.String()))
 			mock.ExpectQuery("SELECT e.url").WithArgs("tenant", "delivery", "token").WillReturnRows(tc.rows)
 			// The settlement is not under test; it fails on the next query.
-			w := &Worker{Store: &ledger.Store{DB: db, Cipher: plainCipher{}}, Sender: &Sender{HTTP: http.DefaultClient}}
+			w := &Worker{Store: &ledger.Store{DB: db, Cipher: plainCipher{}}, Tenants: new(tenantstatetest.Reader).Guard(), Sender: &Sender{HTTP: http.DefaultClient}}
 			w.Process(ledger.Claim{DeliveryID: "delivery", TenantID: "tenant", EndpointID: "endpoint", EndpointURL: oldURL.URL,
 				APIVersion: "v1", LeaseToken: "token", Event: storedClipReady(t)}, time.Now().Add(ledger.Lease))
 			if oldHits.Load() != tc.old || newHits.Load() != tc.new {
