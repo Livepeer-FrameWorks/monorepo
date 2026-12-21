@@ -3153,9 +3153,9 @@ func (sm *StreamStateManager) SetNodeArtifacts(nodeID string, artifacts []*ipcpb
 					AccessCount:  int64(a.GetAccessCount()),
 					LastAccessed: a.GetLastAccessed(),
 					// The node that wrote an artifact becomes its origin through the finalizer that
-					// accepted its result; a report of any node only claims a cached copy.
+					// accepted its result; a report of any node only claims a cached copy that other
+					// nodes may not read, so it is never recorded as complete either.
 					Role:                  "cache",
-					IsComplete:            a.GetIsComplete(),
 					ReportedAtMs:          reportedAtMs,
 					ReportConnectionFence: reportOrder.Fence,
 					ReportSeq:             reportOrder.Seq,
