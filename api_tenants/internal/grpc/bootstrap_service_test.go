@@ -27,7 +27,8 @@ func TestBootstrapServiceDefersTokenConsumptionUntilSuccess(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT kind, COALESCE\\(cluster_id, ''\\), expires_at").
 		WithArgs(hashBootstrapToken("token-1")).
-		WillReturnRows(sqlmock.NewRows([]string{"kind", "cluster_id", "expires_at"}).AddRow("service", "cluster-1", expiresAt))
+		WillReturnRows(sqlmock.NewRows([]string{"kind", "cluster_id", "expires_at", "tenant_id"}).AddRow("service", "cluster-1", expiresAt, nil))
+	expectSuspension(mock, false)
 	// ensureServiceExistsTx runs on the bootstrap transaction
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("bridge").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -88,7 +89,7 @@ func TestBootstrapServiceRollbackDoesNotConsumeTokenOnValidationFailure(t *testi
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT kind, COALESCE\\(cluster_id, ''\\), expires_at").
 		WithArgs(hashBootstrapToken("token-1")).
-		WillReturnRows(sqlmock.NewRows([]string{"kind", "cluster_id", "expires_at"}).AddRow("service", "cluster-a", expiresAt))
+		WillReturnRows(sqlmock.NewRows([]string{"kind", "cluster_id", "expires_at", "tenant_id"}).AddRow("service", "cluster-a", expiresAt, nil))
 	mock.ExpectRollback()
 
 	_, err = server.BootstrapService(serviceCtx(), &quartermasterpb.BootstrapServiceRequest{
@@ -119,7 +120,8 @@ func TestBootstrapServiceRollbackWhenTokenAlreadyConsumed(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("SELECT kind, COALESCE\\(cluster_id, ''\\), expires_at").
 		WithArgs(hashBootstrapToken("token-1")).
-		WillReturnRows(sqlmock.NewRows([]string{"kind", "cluster_id", "expires_at"}).AddRow("service", "cluster-1", expiresAt))
+		WillReturnRows(sqlmock.NewRows([]string{"kind", "cluster_id", "expires_at", "tenant_id"}).AddRow("service", "cluster-1", expiresAt, nil))
+	expectSuspension(mock, false)
 	// ensureServiceExistsTx runs on the bootstrap transaction
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("bridge").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -203,6 +205,7 @@ func TestBootstrapServiceClearMetadataReplacesExistingMetadataWithEmptyObject(t 
 	mock.ExpectQuery("SELECT is_active FROM quartermaster.infrastructure_clusters WHERE cluster_id = \\$1").
 		WithArgs("cluster-1").
 		WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("bridge").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -261,6 +264,7 @@ func TestBootstrapServicePoolServiceRegistersInPhysicalNodeCluster(t *testing.T)
 	mock.ExpectQuery("SELECT is_active FROM quartermaster.infrastructure_clusters WHERE cluster_id = \\$1").
 		WithArgs("regional-eu-1").
 		WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("foghorn").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -321,6 +325,7 @@ func TestBootstrapServiceFoghornControlListenerKeysByAdvertiseHost(t *testing.T)
 	mock.ExpectQuery("SELECT is_active FROM quartermaster.infrastructure_clusters WHERE cluster_id = \\$1").
 		WithArgs("regional-eu-1").
 		WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("foghorn").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -387,6 +392,7 @@ func TestBootstrapServiceFoghornControlListenerClaimsStableInstanceID(t *testing
 	mock.ExpectQuery("SELECT is_active FROM quartermaster.infrastructure_clusters WHERE cluster_id = \\$1").
 		WithArgs("regional-eu-1").
 		WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("foghorn").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -518,6 +524,7 @@ func TestBootstrapServiceDerivesAdvertiseHostFromNodeID(t *testing.T) {
 	mock.ExpectQuery("SELECT is_active FROM quartermaster.infrastructure_clusters WHERE cluster_id = \\$1").
 		WithArgs("cluster-1").
 		WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("commodore").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -579,6 +586,7 @@ func TestBootstrapServiceUsesAdvertiseHostWhenNodeAddressIsLoopback(t *testing.T
 	mock.ExpectQuery("SELECT is_active FROM quartermaster.infrastructure_clusters WHERE cluster_id = \\$1").
 		WithArgs("cluster-1").
 		WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("commodore").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -635,6 +643,7 @@ func TestBootstrapServiceFormatsIPv6AdvertiseAddr(t *testing.T) {
 		WithArgs("cluster-1").
 		WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
 	// ensureServiceExists mini-transaction (no token, so no bootstrap transaction)
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("bridge").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -688,6 +697,7 @@ func TestBootstrapServiceReRegistrationClearsStoppedAt(t *testing.T) {
 	mock.ExpectQuery("SELECT cluster_id FROM quartermaster.infrastructure_clusters WHERE is_active = true").
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("cluster-1"))
 	// ensureServiceExists mini-transaction (no token, so no bootstrap transaction)
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("bridge").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -744,6 +754,7 @@ func TestBootstrapServiceSkipsIPLookupForHostname(t *testing.T) {
 	mock.ExpectQuery("SELECT cluster_id FROM quartermaster.infrastructure_clusters WHERE is_active = true").
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("cluster-1"))
 	// ensureServiceExists mini-transaction (no token, so no bootstrap transaction)
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("quartermaster").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").
@@ -823,6 +834,7 @@ func TestBootstrapServiceStoresMetadataOnInsert(t *testing.T) {
 
 	mock.ExpectQuery("SELECT cluster_id FROM quartermaster.infrastructure_clusters WHERE is_active = true").
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}).AddRow("cluster-1"))
+	expectSuspension(mock, false)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs("bridge").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("SELECT service_id FROM quartermaster.services").

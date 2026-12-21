@@ -2,7 +2,8 @@
 SELECT name,
        is_active,
        rate_limit_per_minute,
-       rate_limit_burst
+       rate_limit_burst,
+       (operator_suspended_at IS NOT NULL)::boolean AS operator_suspended
 FROM quartermaster.tenants
 WHERE id = sqlc.arg(tenant_id)::uuid;
 

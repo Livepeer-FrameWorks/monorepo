@@ -205,6 +205,24 @@ func (q *Queries) DeactivateTenant(ctx context.Context, tenantID string) (int64,
 	return result.RowsAffected()
 }
 
+const expireTenantBootstrapTokens = `-- name: ExpireTenantBootstrapTokens :execrows
+UPDATE quartermaster.bootstrap_tokens
+SET expires_at = NOW()
+WHERE expires_at > NOW()
+  AND ((usage_limit IS NULL AND used_at IS NULL) OR usage_count < usage_limit)
+  AND (tenant_id = $1::uuid OR cluster_id IN (
+      SELECT cluster_id FROM quartermaster.infrastructure_clusters WHERE owner_tenant_id = $1::uuid))
+`
+
+// Expiry revokes a token and keeps its use count as evidence.
+func (q *Queries) ExpireTenantBootstrapTokens(ctx context.Context, tenantID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, expireTenantBootstrapTokens, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const findTenantIDByProvisioningKey = `-- name: FindTenantIDByProvisioningKey :one
 SELECT id::text AS id
 FROM quartermaster.tenants
@@ -444,6 +462,25 @@ func (q *Queries) LockTenantBillingEntitlements(ctx context.Context, tenantID st
 	return i, err
 }
 
+const lockTenantOperatorSuspension = `-- name: LockTenantOperatorSuspension :one
+SELECT (operator_suspended_at IS NOT NULL)::boolean AS suspended, operator_suspension_revision
+FROM quartermaster.tenants
+WHERE id = $1::uuid
+FOR UPDATE
+`
+
+type LockTenantOperatorSuspensionRow struct {
+	Suspended                  bool  `db:"suspended" json:"suspended"`
+	OperatorSuspensionRevision int64 `db:"operator_suspension_revision" json:"operator_suspension_revision"`
+}
+
+func (q *Queries) LockTenantOperatorSuspension(ctx context.Context, tenantID string) (LockTenantOperatorSuspensionRow, error) {
+	row := q.db.QueryRowContext(ctx, lockTenantOperatorSuspension, tenantID)
+	var i LockTenantOperatorSuspensionRow
+	err := row.Scan(&i.Suspended, &i.OperatorSuspensionRevision)
+	return i, err
+}
+
 const lockTenantPreviousValues = `-- name: LockTenantPreviousValues :one
 SELECT primary_cluster_id, custom_domain, subdomain
 FROM quartermaster.tenants
@@ -471,6 +508,41 @@ SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
 func (q *Queries) LockTenantProvisioningKey(ctx context.Context, provisioningKey string) error {
 	_, err := q.db.ExecContext(ctx, lockTenantProvisioningKey, provisioningKey)
 	return err
+}
+
+const lockTenantUsableBootstrapTokens = `-- name: LockTenantUsableBootstrapTokens :many
+SELECT id::text AS id
+FROM quartermaster.bootstrap_tokens
+WHERE expires_at > NOW()
+  AND ((usage_limit IS NULL AND used_at IS NULL) OR usage_count < usage_limit)
+  AND (tenant_id = $1::uuid OR cluster_id IN (
+      SELECT cluster_id FROM quartermaster.infrastructure_clusters WHERE owner_tenant_id = $1::uuid))
+ORDER BY id
+FOR UPDATE
+`
+
+// Enrollment locks its token before the tenant, so a suspension does too.
+func (q *Queries) LockTenantUsableBootstrapTokens(ctx context.Context, tenantID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, lockTenantUsableBootstrapTokens, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const repointTenantPrimaryToOfficialIfCluster = `-- name: RepointTenantPrimaryToOfficialIfCluster :execrows
@@ -510,6 +582,45 @@ func (q *Queries) RepointTenantPrimaryToOfficialIfCluster(ctx context.Context, a
 	return result.RowsAffected()
 }
 
+const revokeTenantPendingClusterInvites = `-- name: RevokeTenantPendingClusterInvites :many
+UPDATE quartermaster.cluster_invites invite
+SET status = 'revoked'
+FROM quartermaster.infrastructure_clusters cluster
+WHERE cluster.cluster_id = invite.cluster_id AND invite.status = 'pending'
+  AND (invite.invited_tenant_id = $1::uuid OR cluster.owner_tenant_id = $1::uuid)
+RETURNING invite.id::text AS id, invite.cluster_id, COALESCE(cluster.owner_tenant_id, invite.created_by)::text AS owner_tenant_id
+`
+
+type RevokeTenantPendingClusterInvitesRow struct {
+	ID            string `db:"id" json:"id"`
+	ClusterID     string `db:"cluster_id" json:"cluster_id"`
+	OwnerTenantID string `db:"owner_tenant_id" json:"owner_tenant_id"`
+}
+
+// Covers invites the tenant issued and invites it received.
+func (q *Queries) RevokeTenantPendingClusterInvites(ctx context.Context, tenantID string) ([]RevokeTenantPendingClusterInvitesRow, error) {
+	rows, err := q.db.QueryContext(ctx, revokeTenantPendingClusterInvites, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RevokeTenantPendingClusterInvitesRow{}
+	for rows.Next() {
+		var i RevokeTenantPendingClusterInvitesRow
+		if err := rows.Scan(&i.ID, &i.ClusterID, &i.OwnerTenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setGeneratedTenantSubdomain = `-- name: SetGeneratedTenantSubdomain :exec
 UPDATE quartermaster.tenants
 SET subdomain = $1, updated_at = NOW()
@@ -539,6 +650,24 @@ type SetTenantOfficialClusterParams struct {
 
 func (q *Queries) SetTenantOfficialCluster(ctx context.Context, arg SetTenantOfficialClusterParams) error {
 	_, err := q.db.ExecContext(ctx, setTenantOfficialCluster, arg.ClusterID, arg.TenantID)
+	return err
+}
+
+const setTenantOperatorSuspension = `-- name: SetTenantOperatorSuspension :exec
+UPDATE quartermaster.tenants
+SET operator_suspended_at = CASE WHEN $1::boolean THEN COALESCE(operator_suspended_at, NOW()) END,
+    operator_suspension_revision = $2::bigint, updated_at = NOW()
+WHERE id = $3::uuid
+`
+
+type SetTenantOperatorSuspensionParams struct {
+	Suspended bool   `db:"suspended" json:"suspended"`
+	Revision  int64  `db:"revision" json:"revision"`
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) SetTenantOperatorSuspension(ctx context.Context, arg SetTenantOperatorSuspensionParams) error {
+	_, err := q.db.ExecContext(ctx, setTenantOperatorSuspension, arg.Suspended, arg.Revision, arg.TenantID)
 	return err
 }
 

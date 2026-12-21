@@ -60,6 +60,8 @@ func TestCreateNode_Success(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 	// INSERT ... ON CONFLICT (upsert)
+	mock.ExpectBegin()
+	expectSuspension(mock, false)
 	mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 		WithArgs(
 			"node-1", "cluster-1", "my-node", "core",
@@ -70,6 +72,7 @@ func TestCreateNode_Success(t *testing.T) {
 			sqlmock.AnyArg(), // now
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	// queryNode re-read
 	now := time.Now()
@@ -168,6 +171,8 @@ func TestCreateNode_Idempotent(t *testing.T) {
 			WithArgs("cluster-1").
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
+		mock.ExpectBegin()
+		expectSuspension(mock, false)
 		mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 			WithArgs(
 				"node-1", "cluster-1", "my-node", "core",
@@ -178,6 +183,7 @@ func TestCreateNode_Idempotent(t *testing.T) {
 				sqlmock.AnyArg(),
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
 
 		mock.ExpectQuery(`SELECT n\.id, n\.node_id, n\.cluster_id, n\.node_name, n\.node_type`).
 			WithArgs("node-1").
@@ -224,6 +230,8 @@ func TestCreateNode_StampsRuntimeEnrolled(t *testing.T) {
 
 	// The matcher enforces that this INSERT stamps 'runtime_enrolled' in the
 	// VALUES list and leaves the ON CONFLICT clause's origin untouched.
+	mock.ExpectBegin()
+	expectSuspension(mock, false)
 	mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 		WithArgs(
 			"node-1", "cluster-1", "my-node", "core",
@@ -234,6 +242,7 @@ func TestCreateNode_StampsRuntimeEnrolled(t *testing.T) {
 			sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	mock.ExpectQuery(`SELECT n\.id, n\.node_id, n\.cluster_id, n\.node_name, n\.node_type`).
 		WithArgs("node-1").
@@ -284,6 +293,8 @@ func TestCreateNode_PreservesExistingOrigin(t *testing.T) {
 				WithArgs("cluster-1").
 				WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
+			mock.ExpectBegin()
+			expectSuspension(mock, false)
 			mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 				WithArgs(
 					"node-1", "cluster-1", "my-node", "core",
@@ -294,6 +305,7 @@ func TestCreateNode_PreservesExistingOrigin(t *testing.T) {
 					sqlmock.AnyArg(),
 				).
 				WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
 
 			// The conflict-update leaves origin untouched; the re-read reflects the
 			// pre-existing origin value.

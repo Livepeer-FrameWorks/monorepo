@@ -66,7 +66,8 @@ ORDER BY tenant_id::text;
 UPDATE quartermaster.tenants
 SET updated_at = NOW()
 WHERE id = sqlc.arg(tenant_id)::uuid
-RETURNING max_owned_clusters, is_provider;
+RETURNING max_owned_clusters, is_provider,
+    (operator_suspended_at IS NOT NULL)::boolean AS operator_suspended;
 
 -- name: CountTenantOwnedClusters :one
 SELECT COUNT(*)::bigint

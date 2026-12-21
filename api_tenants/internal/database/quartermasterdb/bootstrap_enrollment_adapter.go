@@ -99,6 +99,37 @@ func scanActiveRow(row *sql.Row) (bool, error) {
 	return active, nil
 }
 
+// LockAnyTenantSuspended reports whether an operator suspended any of these
+// tenants or the owner of any of these clusters, and holds that answer until
+// the transaction ends: FOR SHARE conflicts with the suspension's update.
+// Empty IDs are ignored.
+func (q *Queries) LockAnyTenantSuspended(ctx context.Context, clusterIDs, tenantIDs []string) (bool, error) {
+	rows, err := q.db.QueryContext(ctx, `
+		SELECT t.operator_suspended_at IS NOT NULL
+		FROM quartermaster.tenants t
+		JOIN (
+			SELECT NULLIF(tenant_id, '')::uuid AS id FROM unnest($1::text[]) AS tenant_id
+			UNION
+			SELECT owner_tenant_id FROM quartermaster.infrastructure_clusters WHERE cluster_id = ANY($2::text[])
+		) scope ON scope.id = t.id
+		ORDER BY t.id
+		FOR SHARE OF t
+	`, pq.Array(tenantIDs), pq.Array(clusterIDs))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	anySuspended := false
+	for rows.Next() {
+		var suspended bool
+		if err := rows.Scan(&suspended); err != nil {
+			return false, err
+		}
+		anySuspended = anySuspended || suspended
+	}
+	return anySuspended, rows.Err()
+}
+
 type EdgeEnrollmentScopeRow struct {
 	ClusterActive, TenantActive bool
 }
@@ -318,16 +349,16 @@ func (q *Queries) UpdateNodeEnrollmentOrigin(ctx context.Context, nodeID, origin
 }
 
 type BootstrapReplayTokenRow struct {
-	ClusterID, ExpectedIP sql.NullString
-	ExpiresAt             time.Time
+	TenantID, ClusterID, ExpectedIP sql.NullString
+	ExpiresAt                       time.Time
 }
 
 func (q *Queries) GetBootstrapReplayToken(ctx context.Context, tokenHash string) (BootstrapReplayTokenRow, error) {
 	var out BootstrapReplayTokenRow
 	err := q.db.QueryRowContext(ctx, `
-		SELECT COALESCE(cluster_id, ''), expires_at, expected_ip::text
+		SELECT tenant_id::text, COALESCE(cluster_id, ''), expires_at, expected_ip::text
 		FROM quartermaster.bootstrap_tokens WHERE token_hash = $1 AND kind = 'infrastructure_node'
-	`, tokenHash).Scan(&out.ClusterID, &out.ExpiresAt, &out.ExpectedIP)
+	`, tokenHash).Scan(&out.TenantID, &out.ClusterID, &out.ExpiresAt, &out.ExpectedIP)
 	return out, err
 }
 

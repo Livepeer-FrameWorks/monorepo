@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS quartermaster.tenants (
     -- ===== STATUS & LIFECYCLE =====
     is_provider BOOLEAN DEFAULT FALSE,
     is_active BOOLEAN DEFAULT TRUE,
+    -- Commodore owns the operator suspension and numbers its changes. is_active
+    -- records closure and is independent of it.
+    operator_suspended_at TIMESTAMPTZ,
+    operator_suspension_revision BIGINT NOT NULL DEFAULT 0,
     -- Tenant-wide master switch for Skipper AI monitoring/notifications. When
     -- false, Skipper skips the tenant entirely regardless of tier entitlement
     -- or per-stream overrides. Default TRUE preserves existing behavior.

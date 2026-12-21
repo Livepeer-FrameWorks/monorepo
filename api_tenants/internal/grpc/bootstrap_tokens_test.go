@@ -84,6 +84,7 @@ func TestValidateBootstrapTokenConsumeRaceRejected(t *testing.T) {
 			AddRow("edge_node", "tenant-1", "cluster-1", nil, expiresAt, nil, int32(0), nil, []byte(`{}`)))
 	expectEdgeTokenScope(mock, "cluster-1", true, true)
 
+	mock.ExpectBegin()
 	mock.ExpectExec(regexp.QuoteMeta(`
 			UPDATE quartermaster.bootstrap_tokens
 			SET usage_count = usage_count + 1, used_at = NOW()
@@ -96,6 +97,7 @@ func TestValidateBootstrapTokenConsumeRaceRejected(t *testing.T) {
 		`)).
 		WithArgs(hashBootstrapToken("bt_edge")).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
 
 	resp, err := srv.ValidateBootstrapToken(serviceCtx(), &quartermasterpb.ValidateBootstrapTokenRequest{
 		Token:   "bt_edge",
@@ -192,6 +194,7 @@ func TestCreateEnrollmentTokenAllowsOwnerAccess(t *testing.T) {
 	mock.ExpectQuery(`WHERE cluster_id = \$1 AND owner_tenant_id = \$2 AND is_active = true`).
 		WithArgs("cluster-1", "tenant-owner").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	expectSuspension(mock, false)
 	mock.ExpectExec(regexp.QuoteMeta(`
 			INSERT INTO quartermaster.bootstrap_tokens (
 				id, token_hash, token_prefix, kind, name, tenant_id, cluster_id, expires_at, created_by, created_at
@@ -232,12 +235,14 @@ func TestCreateEnrollmentTokenRetriesRetryablePostgresError(t *testing.T) {
 		`)
 	mock.ExpectBegin()
 	expectActiveTokenCluster(mock)
+	expectSuspension(mock, false)
 	mock.ExpectExec(insertQuery).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "edge provision: edge-eu-1", "tenant-owner", "cluster-1", sqlmock.AnyArg(), nil).
 		WillReturnError(&pq.Error{Code: "40001", Message: "schema version mismatch for table x: expected 92, got 91"})
 	mock.ExpectRollback()
 	mock.ExpectBegin()
 	expectActiveTokenCluster(mock)
+	expectSuspension(mock, false)
 	mock.ExpectExec(insertQuery).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "edge provision: edge-eu-1", "tenant-owner", "cluster-1", sqlmock.AnyArg(), nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -276,6 +281,7 @@ func TestValidateBootstrapTokenRetriesRetryablePostgresError(t *testing.T) {
 		WithArgs(hashBootstrapToken("bt_edge")).
 		WillReturnRows(sqlmock.NewRows([]string{"kind", "tenant_id", "cluster_id", "expected_ip", "expires_at", "usage_limit", "usage_count", "used_at", "metadata"}).
 			AddRow("service", "tenant-1", nil, nil, expiresAt, nil, int32(0), nil, []byte(`{}`)))
+	expectSuspension(mock, false)
 
 	resp, err := srv.ValidateBootstrapToken(serviceCtx(), &quartermasterpb.ValidateBootstrapTokenRequest{Token: "bt_edge"})
 	if err != nil {
@@ -454,6 +460,7 @@ func TestValidateBootstrapTokenSeparatesRendezvousFromPrivateIdentity(t *testing
 		WillReturnRows(sqlmock.NewRows([]string{"kind", "tenant_id", "cluster_id", "expected_ip", "expires_at", "usage_limit", "usage_count", "used_at", "metadata"}).
 			AddRow("edge_node", "tenant-1", "private-new", nil, time.Now().Add(time.Hour), nil, int32(0), nil, []byte(`{}`)))
 	expectEdgeTokenScope(mock, "private-new", true, true)
+	expectSuspension(mock, false)
 	mock.ExpectQuery(`SELECT COALESCE\(NULLIF\(c\.base_url`).WithArgs("private-new").WillReturnRows(sqlmock.NewRows([]string{"root"}).AddRow("frameworks.network"))
 	mock.ExpectQuery(`(?s)si\.metadata->>'external_grpc_port'`).WithArgs("private-new").WillReturnRows(sqlmock.NewRows([]string{"port"}).AddRow("18029"))
 	mock.ExpectQuery(`SELECT control\.cluster_id`).WithArgs("private-new", "tenant-1").WillReturnRows(sqlmock.NewRows([]string{"cell", "root"}).AddRow("media-us-1", "frameworks.network"))

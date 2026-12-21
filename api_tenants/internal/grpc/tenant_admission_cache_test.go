@@ -91,8 +91,8 @@ func TestValidateTenantSharesOnePurserCallPerTenant(t *testing.T) {
 	const concurrent, sequential = 16, 4
 	for range concurrent + sequential {
 		mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1`).WithArgs(tenantID).
-			WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst"}).
-				AddRow("Tenant", true, int32(60), int32(120)))
+			WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst", "operator_suspended"}).
+				AddRow("Tenant", true, int32(60), int32(120), false))
 	}
 
 	server := NewQuartermasterServer(db, logging.NewLogger(), nil, nil, client, nil, nil)
@@ -153,8 +153,8 @@ func TestTenantAdmissionCacheServesLastGoodOnlyForTransientPurserErrors(t *testi
 		time.Sleep(30 * time.Millisecond)
 		next = reply
 		mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1`).WithArgs(tenantID).
-			WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst"}).
-				AddRow("Tenant", true, int32(60), int32(120)))
+			WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst", "operator_suspended"}).
+				AddRow("Tenant", true, int32(60), int32(120), false))
 		resp, validateErr := server.ValidateTenant(serviceCtx(), &quartermasterpb.ValidateTenantRequest{TenantId: tenantID})
 		if validateErr != nil {
 			t.Fatalf("ValidateTenant: %v", validateErr)
@@ -212,7 +212,7 @@ func TestValidateTenantRefreshBypassesFreshBillingAnswer(t *testing.T) {
 	}, 5*time.Second, time.Minute)
 	validate := func(ctx context.Context, want string) {
 		t.Helper()
-		mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1`).WithArgs("billing-changed").WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst"}).AddRow("Tenant", true, 60, 120))
+		mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1`).WithArgs("billing-changed").WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst", "operator_suspended"}).AddRow("Tenant", true, 60, 120, false))
 		reply, err := server.ValidateTenant(ctx, &quartermasterpb.ValidateTenantRequest{TenantId: "billing-changed"})
 		if err != nil || reply.GetTierName() != want {
 			t.Fatalf("billing tier=%q error=%v, want %q", reply.GetTierName(), err, want)

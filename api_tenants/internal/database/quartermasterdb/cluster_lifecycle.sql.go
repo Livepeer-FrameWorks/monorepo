@@ -176,12 +176,14 @@ const lockTenantClusterOwnershipLimit = `-- name: LockTenantClusterOwnershipLimi
 UPDATE quartermaster.tenants
 SET updated_at = NOW()
 WHERE id = $1::uuid
-RETURNING max_owned_clusters, is_provider
+RETURNING max_owned_clusters, is_provider,
+    (operator_suspended_at IS NOT NULL)::boolean AS operator_suspended
 `
 
 type LockTenantClusterOwnershipLimitRow struct {
-	MaxOwnedClusters sql.NullInt32 `db:"max_owned_clusters" json:"max_owned_clusters"`
-	IsProvider       sql.NullBool  `db:"is_provider" json:"is_provider"`
+	MaxOwnedClusters  sql.NullInt32 `db:"max_owned_clusters" json:"max_owned_clusters"`
+	IsProvider        sql.NullBool  `db:"is_provider" json:"is_provider"`
+	OperatorSuspended bool          `db:"operator_suspended" json:"operator_suspended"`
 }
 
 // Owned-cluster creation writes the tenant row rather than only locking it.
@@ -193,7 +195,7 @@ type LockTenantClusterOwnershipLimitRow struct {
 func (q *Queries) LockTenantClusterOwnershipLimit(ctx context.Context, tenantID string) (LockTenantClusterOwnershipLimitRow, error) {
 	row := q.db.QueryRowContext(ctx, lockTenantClusterOwnershipLimit, tenantID)
 	var i LockTenantClusterOwnershipLimitRow
-	err := row.Scan(&i.MaxOwnedClusters, &i.IsProvider)
+	err := row.Scan(&i.MaxOwnedClusters, &i.IsProvider, &i.OperatorSuspended)
 	return i, err
 }
 

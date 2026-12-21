@@ -1167,6 +1167,11 @@ func (c *GRPCClient) DeleteTenant(ctx context.Context, tenantID string) error {
 	return err
 }
 
+// SetTenantOperatorSuspension delivers the suspension state Commodore owns.
+func (c *GRPCClient) SetTenantOperatorSuspension(ctx context.Context, req *quartermasterpb.SetTenantOperatorSuspensionRequest) (*quartermasterpb.SetTenantOperatorSuspensionResponse, error) {
+	return c.tenant.SetTenantOperatorSuspension(withServiceAuth(ctx), req)
+}
+
 // GetTenantControlRecipients resolves control delivery without admission reads.
 func (c *GRPCClient) GetTenantControlRecipients(ctx context.Context, req *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error) {
 	return c.tenant.GetTenantControlRecipients(ctx, req)

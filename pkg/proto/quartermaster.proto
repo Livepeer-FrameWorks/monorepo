@@ -76,6 +76,12 @@ service TenantService {
   // Delete (soft delete) tenant
   rpc DeleteTenant(DeleteTenantRequest) returns (google.protobuf.Empty);
 
+  // Store the operator suspension Commodore owns. Service-token only. A
+  // revision at or below the stored one changes nothing and returns the stored
+  // state. Every applied change revokes the tenant's usable enrollment tokens
+  // and its pending cluster invites, and nothing restores them.
+  rpc SetTenantOperatorSuspension(SetTenantOperatorSuspensionRequest) returns (SetTenantOperatorSuspensionResponse);
+
   // Get tenant cluster/deployment info
   rpc GetTenantCluster(GetTenantClusterRequest) returns (GetTenantResponse);
 
@@ -622,6 +628,20 @@ message CompleteTenantDNSEntitlementHandoffResponse {
 
 message DeleteTenantRequest {
   string tenant_id = 1;
+}
+
+message SetTenantOperatorSuspensionRequest {
+  string tenant_id = 1;
+  bool suspended = 2;
+  int64 revision = 3; // Commodore's number of this change; at least 1.
+}
+
+message SetTenantOperatorSuspensionResponse {
+  bool suspended = 1; // The state Quartermaster now holds.
+  int64 revision = 2; // The revision of that state.
+  bool applied = 3;   // False when the stored revision was not older.
+  int32 revoked_enrollment_tokens = 4;
+  int32 revoked_invites = 5;
 }
 
 message GetTenantClusterRequest {

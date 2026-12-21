@@ -19,6 +19,11 @@ const lockEdgeEnrollmentNodeQuery = `SELECT cluster_id, COALESCE\(status, ''\)\s
 // expectActiveEnrollmentScope expects the cluster lock, the tenant lock and the
 // token's owner check, all accepting the token.
 func expectActiveEnrollmentScope(mock sqlmock.Sqlmock, clusterID, tenantID string) {
+	expectEnrollmentLocks(mock, clusterID, tenantID)
+	expectSuspension(mock, false)
+}
+
+func expectEnrollmentLocks(mock sqlmock.Sqlmock, clusterID, tenantID string) {
 	mock.ExpectQuery(`FROM quartermaster\.infrastructure_clusters\s+WHERE cluster_id = \$1\s+FOR SHARE`).
 		WithArgs(clusterID).WillReturnRows(sqlmock.NewRows([]string{"is_active"}).AddRow(true))
 	mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1::uuid\s+FOR SHARE`).

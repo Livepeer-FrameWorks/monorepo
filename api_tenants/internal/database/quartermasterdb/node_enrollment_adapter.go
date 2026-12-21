@@ -78,6 +78,8 @@ type NodeFingerprintRow struct {
 	PublicKeyEd25519 []byte
 	Status           string
 	ClusterActive    bool
+	// Suspended covers the node's tenant and the owner of its cluster.
+	Suspended bool
 }
 
 type NodeFingerprintLookup int
@@ -94,8 +96,8 @@ var ErrAmbiguousNodeFingerprint = errors.New("ambiguous node fingerprint")
 // machine ID or MAC match ignores node status and cluster state: the caller
 // refuses an unusable node, which a filter here would turn into a miss that
 // continues to a weaker identifier. An address can be shared or reassigned, so
-// its lookup skips evicted and retired nodes and disabled clusters; their
-// state says nothing about another server at that address.
+// its lookup skips evicted and retired nodes, disabled clusters and suspended
+// tenants; their state says nothing about another server at that address.
 func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerprintLookup, value string) (NodeFingerprintRow, error) {
 	predicate := "nf.fingerprint_machine_sha256 = $1"
 	switch kind {
@@ -104,27 +106,34 @@ func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerpri
 		predicate = "nf.fingerprint_macs_sha256 = $1"
 	case NodeFingerprintBySeenIP:
 		row := q.db.QueryRowContext(ctx, `
-			SELECT nf.tenant_id::text, nf.node_id, nf.node_identity_public_key_ed25519, COALESCE(n.status, ''), COALESCE(c.is_active, FALSE)
+			SELECT nf.tenant_id::text, nf.node_id, nf.node_identity_public_key_ed25519, COALESCE(n.status, ''), COALESCE(c.is_active, FALSE),
+			tenant.operator_suspended_at IS NOT NULL OR owner.operator_suspended_at IS NOT NULL
 			FROM quartermaster.node_fingerprints nf
 			JOIN quartermaster.infrastructure_nodes n ON n.node_id = nf.node_id
 			JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
+		LEFT JOIN quartermaster.tenants tenant ON tenant.id = nf.tenant_id
+		LEFT JOIN quartermaster.tenants owner ON owner.id = c.owner_tenant_id
 			WHERE $1::inet = ANY(nf.seen_ips)
 			  AND c.is_active = TRUE
 			  AND COALESCE(n.status, '') NOT IN ('retired', 'evicted')
+			  AND owner.operator_suspended_at IS NULL AND tenant.operator_suspended_at IS NULL
 			ORDER BY nf.last_seen DESC, nf.node_id
 			LIMIT 1
 		`, value)
 		var out NodeFingerprintRow
-		err := row.Scan(&out.TenantID, &out.NodeID, &out.PublicKeyEd25519, &out.Status, &out.ClusterActive)
+		err := row.Scan(&out.TenantID, &out.NodeID, &out.PublicKeyEd25519, &out.Status, &out.ClusterActive, &out.Suspended)
 		return out, err
 	default:
 		return NodeFingerprintRow{}, fmt.Errorf("unsupported fingerprint lookup %d", kind)
 	}
 	rows, err := q.db.QueryContext(ctx, fmt.Sprintf(`
-		SELECT nf.tenant_id::text, nf.node_id, nf.node_identity_public_key_ed25519, COALESCE(n.status, ''), COALESCE(c.is_active, FALSE)
+		SELECT nf.tenant_id::text, nf.node_id, nf.node_identity_public_key_ed25519, COALESCE(n.status, ''), COALESCE(c.is_active, FALSE),
+			tenant.operator_suspended_at IS NOT NULL OR owner.operator_suspended_at IS NOT NULL
 		FROM quartermaster.node_fingerprints nf
 		JOIN quartermaster.infrastructure_nodes n ON n.node_id = nf.node_id
 		JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
+		LEFT JOIN quartermaster.tenants tenant ON tenant.id = nf.tenant_id
+		LEFT JOIN quartermaster.tenants owner ON owner.id = c.owner_tenant_id
 		WHERE %s
 		ORDER BY nf.node_id
 		LIMIT 2
@@ -141,7 +150,7 @@ func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerpri
 		}
 		return NodeFingerprintRow{}, sql.ErrNoRows
 	}
-	if err := rows.Scan(&out.TenantID, &out.NodeID, &out.PublicKeyEd25519, &out.Status, &out.ClusterActive); err != nil {
+	if err := rows.Scan(&out.TenantID, &out.NodeID, &out.PublicKeyEd25519, &out.Status, &out.ClusterActive, &out.Suspended); err != nil {
 		return NodeFingerprintRow{}, err
 	}
 	if rows.Next() {

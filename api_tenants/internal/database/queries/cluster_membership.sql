@@ -19,7 +19,9 @@ WHERE cluster_id = sqlc.arg(cluster_id)
   AND invited_tenant_id = sqlc.arg(invited_tenant_id)::uuid
   AND status = 'pending';
 
--- name: CreateClusterInviteRecord :exec
+-- name: CreateClusterInviteRecord :execrows
+-- A cluster has one invite row per tenant. A new invite replaces a revoked or
+-- expired one.
 INSERT INTO quartermaster.cluster_invites (
     id, cluster_id, invited_tenant_id, invite_token, access_level,
     resource_limits, status, created_by, created_at, expires_at
@@ -27,7 +29,12 @@ INSERT INTO quartermaster.cluster_invites (
     sqlc.arg(id)::uuid, sqlc.arg(cluster_id), sqlc.arg(invited_tenant_id)::uuid,
     sqlc.arg(invite_token), sqlc.arg(access_level), sqlc.narg(resource_limits)::text::jsonb,
     'pending', sqlc.arg(created_by)::uuid, sqlc.arg(created_at), sqlc.arg(expires_at)
-);
+)
+ON CONFLICT (cluster_id, invited_tenant_id) DO UPDATE SET
+    id = EXCLUDED.id, invite_token = EXCLUDED.invite_token, access_level = EXCLUDED.access_level,
+    resource_limits = EXCLUDED.resource_limits, status = EXCLUDED.status, created_by = EXCLUDED.created_by,
+    created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, accepted_at = NULL
+WHERE quartermaster.cluster_invites.status IN ('revoked', 'expired');
 
 -- name: GetClusterInviteOwner :one
 SELECT i.cluster_id, c.owner_tenant_id
@@ -62,10 +69,10 @@ JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = i.cluster_id
 WHERE i.invite_token = sqlc.arg(invite_token) AND i.status = 'pending'
   AND (i.expires_at IS NULL OR i.expires_at > NOW());
 
--- name: AcceptClusterInviteRecord :exec
+-- name: AcceptClusterInviteRecord :execrows
 UPDATE quartermaster.cluster_invites
 SET status = 'accepted', accepted_at = NOW()
-WHERE id = sqlc.arg(invite_id)::uuid;
+WHERE id = sqlc.arg(invite_id)::uuid AND status = 'pending';
 
 -- name: UpsertRequestedClusterSubscription :one
 INSERT INTO quartermaster.tenant_cluster_access (

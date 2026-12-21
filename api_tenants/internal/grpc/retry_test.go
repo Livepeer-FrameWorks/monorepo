@@ -27,8 +27,8 @@ func TestValidateTenantRetriesRetryablePostgresErrors(t *testing.T) {
 	mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1`).
 		WithArgs(tenantID).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"name", "is_active", "rate_limit_per_minute", "rate_limit_burst",
-		}).AddRow("Tenant", true, int32(60), int32(120)))
+			"name", "is_active", "rate_limit_per_minute", "rate_limit_burst", "operator_suspended",
+		}).AddRow("Tenant", true, int32(60), int32(120), false))
 
 	server := NewQuartermasterServer(db, logging.NewLogger(), nil, nil, nil, nil, nil)
 	resp, err := server.ValidateTenant(serviceCtx(), &quartermasterpb.ValidateTenantRequest{TenantId: tenantID})

@@ -16,7 +16,7 @@ VALUES (sqlc.arg(service_id)::text, sqlc.arg(name)::text, 'control',
 ON CONFLICT (service_id) DO NOTHING;
 
 -- name: LockServiceBootstrapToken :one
-SELECT kind, COALESCE(cluster_id, ''), expires_at
+SELECT kind, COALESCE(cluster_id, ''), expires_at, tenant_id
 FROM quartermaster.bootstrap_tokens
 WHERE token_hash = sqlc.arg(token_hash)::text AND used_at IS NULL
 FOR UPDATE;

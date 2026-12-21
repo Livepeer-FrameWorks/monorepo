@@ -11,7 +11,7 @@ import (
 )
 
 type Querier interface {
-	AcceptClusterInviteRecord(ctx context.Context, inviteID string) error
+	AcceptClusterInviteRecord(ctx context.Context, inviteID string) (int64, error)
 	ActivateBootstrapTenantClusterAccess(ctx context.Context, arg ActivateBootstrapTenantClusterAccessParams) error
 	// Explicit inventory evidence is required; an instance ID format proves no ownership.
 	AdoptLegacyManifestRegistryInstance(ctx context.Context, arg AdoptLegacyManifestRegistryInstanceParams) (sql.Result, error)
@@ -39,7 +39,9 @@ type Querier interface {
 	CountPendingNavigatorCustomDomainOutbox(ctx context.Context) (int64, error)
 	CountPendingNavigatorTenantAliasOutbox(ctx context.Context) (int64, error)
 	CountTenantOwnedClusters(ctx context.Context, tenantID string) (int64, error)
-	CreateClusterInviteRecord(ctx context.Context, arg CreateClusterInviteRecordParams) error
+	// A cluster has one invite row per tenant. A new invite replaces a revoked or
+	// expired one.
+	CreateClusterInviteRecord(ctx context.Context, arg CreateClusterInviteRecordParams) (int64, error)
 	CreateInfrastructureCluster(ctx context.Context, arg CreateInfrastructureClusterParams) error
 	// The provisioning reconciler writes the same row without the advisory lock,
 	// so a row it committed after FindServiceID ran is kept as it is.
@@ -53,6 +55,8 @@ type Querier interface {
 	EnqueueNavigatorCustomDomain(ctx context.Context, arg EnqueueNavigatorCustomDomainParams) (string, error)
 	EnqueueNavigatorTenantAlias(ctx context.Context, arg EnqueueNavigatorTenantAliasParams) (string, error)
 	EnqueueServiceEvent(ctx context.Context, arg EnqueueServiceEventParams) (string, error)
+	// Expiry revokes a token and keeps its use count as evidence.
+	ExpireTenantBootstrapTokens(ctx context.Context, tenantID string) (int64, error)
 	FailMediaAuthorityRefresh(ctx context.Context, arg FailMediaAuthorityRefreshParams) (int64, error)
 	FailNavigatorCustomDomainOutbox(ctx context.Context, arg FailNavigatorCustomDomainOutboxParams) error
 	FailServiceEventOutbox(ctx context.Context, arg FailServiceEventOutboxParams) error
@@ -212,8 +216,11 @@ type Querier interface {
 	// READ COMMITTED the write blocks, and the caller's later count statement
 	// observes the previous holder's committed insert.
 	LockTenantClusterOwnershipLimit(ctx context.Context, tenantID string) (LockTenantClusterOwnershipLimitRow, error)
+	LockTenantOperatorSuspension(ctx context.Context, tenantID string) (LockTenantOperatorSuspensionRow, error)
 	LockTenantPreviousValues(ctx context.Context, tenantID string) (LockTenantPreviousValuesRow, error)
 	LockTenantProvisioningKey(ctx context.Context, provisioningKey string) error
+	// Enrollment locks its token before the tenant, so a suspension does too.
+	LockTenantUsableBootstrapTokens(ctx context.Context, tenantID string) ([]string, error)
 	MarkClusterProvisioning(ctx context.Context, clusterID string) error
 	MarkNavigatorCustomDomainOutboxClaimed(ctx context.Context, ids []string) error
 	MarkNavigatorTenantAliasOutboxClaimed(ctx context.Context, ids []string) error
@@ -261,8 +268,11 @@ type Querier interface {
 	ResolveTenantBySubdomain(ctx context.Context, subdomain string) (ResolveTenantBySubdomainRow, error)
 	RevokeClusterInviteRecord(ctx context.Context, inviteID string) error
 	RevokeMaterializedTenantClusterAccess(ctx context.Context, arg RevokeMaterializedTenantClusterAccessParams) (int64, error)
+	// Covers invites the tenant issued and invites it received.
+	RevokeTenantPendingClusterInvites(ctx context.Context, tenantID string) ([]RevokeTenantPendingClusterInvitesRow, error)
 	SetGeneratedTenantSubdomain(ctx context.Context, arg SetGeneratedTenantSubdomainParams) error
 	SetTenantOfficialCluster(ctx context.Context, arg SetTenantOfficialClusterParams) error
+	SetTenantOperatorSuspension(ctx context.Context, arg SetTenantOperatorSuspensionParams) error
 	// Manifest inventory is cluster-scoped, not tenant resource data.
 	StopRemovedManifestRegistryInstances(ctx context.Context, arg StopRemovedManifestRegistryInstancesParams) ([]string, error)
 	SubscribeTenantToCluster(ctx context.Context, arg SubscribeTenantToClusterParams) error

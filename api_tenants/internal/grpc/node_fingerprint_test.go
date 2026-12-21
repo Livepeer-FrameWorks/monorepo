@@ -11,7 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-var nodeFingerprintColumns = []string{"tenant_id", "node_id", "public_key", "status", "cluster_active"}
+var nodeFingerprintColumns = []string{"tenant_id", "node_id", "public_key", "status", "cluster_active", "suspended"}
 
 func TestResolveNodeFingerprint(t *testing.T) {
 	t.Run("refuses an ambiguous durable fingerprint without falling back", func(t *testing.T) {
@@ -25,8 +25,8 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("machine-clone").
 			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).
-				AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true).
-				AddRow("tenant-1", "node-2", testNodeIdentityPublicKey(), "active", true))
+				AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true, false).
+				AddRow("tenant-1", "node-2", testNodeIdentityPublicKey(), "active", true, false))
 
 		_, err = server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
 			PeerIp:          "203.0.113.10",
@@ -52,7 +52,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("machine-hash").
-			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", nil, "active", true))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", nil, "active", true, false))
 		_, err = server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
 			PeerIp: "203.0.113.10", MachineIdSha256: strPtr("machine-hash"),
 			NodeIdentityPublicKeyEd25519: publicKey,
@@ -76,7 +76,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("203.0.113.10").
-			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", nil, "active", true))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", nil, "active", true, false))
 
 		_, err = server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
 			PeerIp:                       "203.0.113.10",
@@ -103,7 +103,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("machine-hash").
-			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", existing, "active", true))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", existing, "active", true, false))
 		_, err = server.ResolveNodeFingerprint(serviceCtx(), &quartermasterpb.ResolveNodeFingerprintRequest{
 			PeerIp: "203.0.113.10", MachineIdSha256: strPtr("machine-hash"),
 			NodeIdentityPublicKeyEd25519: presented,
@@ -126,7 +126,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("machine-hash").
-			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true, false))
 		mock.ExpectExec("UPDATE quartermaster.node_fingerprints").
 			WithArgs("203.0.113.10", "node-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -160,7 +160,7 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		server := &QuartermasterServer{db: db, logger: logrus.New()}
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("203.0.113.11").
-			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true))
+			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true, false))
 		mock.ExpectExec("UPDATE quartermaster.node_fingerprints").
 			WithArgs("203.0.113.11", "node-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -230,7 +230,7 @@ func TestResolveNodeFingerprintRefusesUnusableMatch(t *testing.T) {
 			mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 				WithArgs("machine-hash").
 				WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).
-					AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), test.nodeStatus, test.clusterActive))
+					AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), test.nodeStatus, test.clusterActive, false))
 			if test.want == codes.OK {
 				mock.ExpectExec("UPDATE quartermaster.node_fingerprints").
 					WithArgs("203.0.113.10", "node-1").

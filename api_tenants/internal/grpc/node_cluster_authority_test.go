@@ -65,10 +65,13 @@ func TestCreateNodeRefusesMovedAndTerminalNodes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, _, mock := newMockQuartermasterServer(t)
 			mock.ExpectQuery(`SELECT EXISTS`).WithArgs("cluster-1").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+			mock.ExpectBegin()
+			expectSuspension(mock, false)
 			mock.ExpectExec(`(?s)INSERT INTO quartermaster\.infrastructure_nodes.*ON CONFLICT \(node_id\) DO UPDATE SET.*` +
 				`WHERE quartermaster\.infrastructure_nodes\.cluster_id = EXCLUDED\.cluster_id\s+` +
 				`AND COALESCE\(quartermaster\.infrastructure_nodes\.status, ''\) NOT IN \('retired', 'evicted'\)`).
 				WillReturnResult(sqlmock.NewResult(0, 0))
+			mock.ExpectCommit()
 			mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).WithArgs("node-1").
 				WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "status"}).AddRow(tc.cluster, tc.status))
 			_, err := srv.CreateNode(serviceCtx(), &quartermasterpb.CreateNodeRequest{

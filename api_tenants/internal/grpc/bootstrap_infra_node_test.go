@@ -157,6 +157,7 @@ func TestBootstrapInfrastructureNode_IdempotentReturnsExisting(t *testing.T) {
 		WithArgs(hashBootstrapToken("my-token")).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip", "metadata"}).
 			AddRow("tok-1", "tenant-1", "cluster-1", nil, int32(0), expiresAt, nil, "{}"))
+	expectSuspension(mock, false)
 
 	// Idempotent check: node already exists in same cluster.
 	// New behaviour: return full assigned identity so a retrying client can
@@ -210,6 +211,7 @@ func TestBootstrapInfrastructureNode_ExistingNodeDifferentCluster(t *testing.T) 
 		WithArgs(hashBootstrapToken("my-token")).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "cluster_id", "usage_limit", "usage_count", "expires_at", "expected_ip", "metadata"}).
 			AddRow("tok-1", "tenant-1", "cluster-1", nil, int32(0), expiresAt, nil, "{}"))
+	expectSuspension(mock, false)
 
 	// Node exists but in a different cluster
 	mock.ExpectQuery(`SELECT cluster_id, host\(wireguard_ip\), wireguard_listen_port, COALESCE\(status, ''\) FROM quartermaster.infrastructure_nodes`).
@@ -244,10 +246,10 @@ func TestBootstrapInfrastructureNode_NeedsNamedCluster(t *testing.T) {
 	expiresAt := time.Now().Add(1 * time.Hour)
 
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT COALESCE\(cluster_id, ''\), expires_at, expected_ip::text`).
+	mock.ExpectQuery(`SELECT tenant_id::text, COALESCE\(cluster_id, ''\), expires_at, expected_ip::text`).
 		WithArgs(hashBootstrapToken("my-token")).
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "expires_at", "expected_ip"}).
-			AddRow("", expiresAt, nil))
+		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "cluster_id", "expires_at", "expected_ip"}).
+			AddRow("tenant-1", "", expiresAt, nil))
 	mock.ExpectQuery(`SELECT\s+n\.cluster_id,\s+n\.wireguard_public_key`).
 		WithArgs("node-fallback").
 		WillReturnError(sql.ErrNoRows)
@@ -299,16 +301,18 @@ func TestBootstrapInfrastructureNode_ReplayWithSpentToken(t *testing.T) {
 	mock.ExpectBegin()
 
 	// Replay token lookup: finds the token row regardless of usage.
-	mock.ExpectQuery(`SELECT COALESCE\(cluster_id, ''\), expires_at, expected_ip::text`).
+	mock.ExpectQuery(`SELECT tenant_id::text, COALESCE\(cluster_id, ''\), expires_at, expected_ip::text`).
 		WithArgs(hashBootstrapToken("spent-token")).
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "expires_at", "expected_ip"}).
-			AddRow("cluster-1", expiresAt, nil))
+		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "cluster_id", "expires_at", "expected_ip"}).
+			AddRow("tenant-1", "cluster-1", expiresAt, nil))
 
 	// Existing node lookup with matching public key.
 	mock.ExpectQuery(`SELECT\s+n\.cluster_id,\s+n\.wireguard_public_key`).
 		WithArgs("node-existing").
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_public_key", "wireguard_ip", "wireguard_listen_port", "owner_tenant_id", "status"}).
 			AddRow("cluster-1", "pub-matches", "10.88.0.5", int32(51820), nil, "active"))
+
+	expectSuspension(mock, false)
 
 	// After replay matches, the helper uses s.db (not tx) for cluster cfg
 	// + seed peer/service lookups; sqlmock treats them the same.
@@ -363,10 +367,10 @@ func TestBootstrapInfrastructureNode_ReplayPubkeyMismatch(t *testing.T) {
 	expiresAt := time.Now().Add(1 * time.Hour)
 
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT COALESCE\(cluster_id, ''\), expires_at, expected_ip::text`).
+	mock.ExpectQuery(`SELECT tenant_id::text, COALESCE\(cluster_id, ''\), expires_at, expected_ip::text`).
 		WithArgs(hashBootstrapToken("tok")).
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "expires_at", "expected_ip"}).
-			AddRow("cluster-1", expiresAt, nil))
+		WillReturnRows(sqlmock.NewRows([]string{"tenant_id", "cluster_id", "expires_at", "expected_ip"}).
+			AddRow("tenant-1", "cluster-1", expiresAt, nil))
 	mock.ExpectQuery(`SELECT\s+n\.cluster_id,\s+n\.wireguard_public_key`).
 		WithArgs("node-existing").
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_public_key", "wireguard_ip", "wireguard_listen_port", "owner_tenant_id", "status"}).

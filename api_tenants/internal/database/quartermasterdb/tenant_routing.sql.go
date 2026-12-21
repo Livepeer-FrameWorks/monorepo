@@ -453,7 +453,8 @@ const validateTenantRecord = `-- name: ValidateTenantRecord :one
 SELECT name,
        is_active,
        rate_limit_per_minute,
-       rate_limit_burst
+       rate_limit_burst,
+       (operator_suspended_at IS NOT NULL)::boolean AS operator_suspended
 FROM quartermaster.tenants
 WHERE id = $1::uuid
 `
@@ -463,6 +464,7 @@ type ValidateTenantRecordRow struct {
 	IsActive           sql.NullBool `db:"is_active" json:"is_active"`
 	RateLimitPerMinute int32        `db:"rate_limit_per_minute" json:"rate_limit_per_minute"`
 	RateLimitBurst     int32        `db:"rate_limit_burst" json:"rate_limit_burst"`
+	OperatorSuspended  bool         `db:"operator_suspended" json:"operator_suspended"`
 }
 
 func (q *Queries) ValidateTenantRecord(ctx context.Context, tenantID string) (ValidateTenantRecordRow, error) {
@@ -473,6 +475,7 @@ func (q *Queries) ValidateTenantRecord(ctx context.Context, tenantID string) (Va
 		&i.IsActive,
 		&i.RateLimitPerMinute,
 		&i.RateLimitBurst,
+		&i.OperatorSuspended,
 	)
 	return i, err
 }

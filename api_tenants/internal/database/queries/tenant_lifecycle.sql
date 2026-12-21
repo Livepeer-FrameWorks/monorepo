@@ -224,3 +224,44 @@ WHERE tenant.id = sqlc.arg(tenant_id)::uuid
         AND access.access_source <> 'unknown'
         AND (access.expires_at IS NULL OR access.expires_at > NOW())
   );
+
+-- name: LockTenantUsableBootstrapTokens :many
+-- Enrollment locks its token before the tenant, so a suspension does too.
+SELECT id::text AS id
+FROM quartermaster.bootstrap_tokens
+WHERE expires_at > NOW()
+  AND ((usage_limit IS NULL AND used_at IS NULL) OR usage_count < usage_limit)
+  AND (tenant_id = sqlc.arg(tenant_id)::uuid OR cluster_id IN (
+      SELECT cluster_id FROM quartermaster.infrastructure_clusters WHERE owner_tenant_id = sqlc.arg(tenant_id)::uuid))
+ORDER BY id
+FOR UPDATE;
+
+-- name: LockTenantOperatorSuspension :one
+SELECT (operator_suspended_at IS NOT NULL)::boolean AS suspended, operator_suspension_revision
+FROM quartermaster.tenants
+WHERE id = sqlc.arg(tenant_id)::uuid
+FOR UPDATE;
+
+-- name: SetTenantOperatorSuspension :exec
+UPDATE quartermaster.tenants
+SET operator_suspended_at = CASE WHEN sqlc.arg(suspended)::boolean THEN COALESCE(operator_suspended_at, NOW()) END,
+    operator_suspension_revision = sqlc.arg(revision)::bigint, updated_at = NOW()
+WHERE id = sqlc.arg(tenant_id)::uuid;
+
+-- name: ExpireTenantBootstrapTokens :execrows
+-- Expiry revokes a token and keeps its use count as evidence.
+UPDATE quartermaster.bootstrap_tokens
+SET expires_at = NOW()
+WHERE expires_at > NOW()
+  AND ((usage_limit IS NULL AND used_at IS NULL) OR usage_count < usage_limit)
+  AND (tenant_id = sqlc.arg(tenant_id)::uuid OR cluster_id IN (
+      SELECT cluster_id FROM quartermaster.infrastructure_clusters WHERE owner_tenant_id = sqlc.arg(tenant_id)::uuid));
+
+-- name: RevokeTenantPendingClusterInvites :many
+-- Covers invites the tenant issued and invites it received.
+UPDATE quartermaster.cluster_invites invite
+SET status = 'revoked'
+FROM quartermaster.infrastructure_clusters cluster
+WHERE cluster.cluster_id = invite.cluster_id AND invite.status = 'pending'
+  AND (invite.invited_tenant_id = sqlc.arg(tenant_id)::uuid OR cluster.owner_tenant_id = sqlc.arg(tenant_id)::uuid)
+RETURNING invite.id::text AS id, invite.cluster_id, COALESCE(cluster.owner_tenant_id, invite.created_by)::text AS owner_tenant_id;

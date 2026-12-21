@@ -50,8 +50,8 @@ func TestValidateTenantCarriesPurserReadTime(t *testing.T) {
 	server := NewQuartermasterServer(db, logging.NewLogger(), nil, nil, nil, nil, nil)
 	server.tenantAdmission = admission
 	mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1`).WithArgs("tenant").
-		WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst"}).
-			AddRow("Tenant", true, int32(60), int32(120)))
+		WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst", "operator_suspended"}).
+			AddRow("Tenant", true, int32(60), int32(120), false))
 	resp, err := server.ValidateTenant(serviceCtx(), &quartermasterpb.ValidateTenantRequest{TenantId: "tenant"})
 	if err != nil || resp.GetBillingReadAt() == nil || !resp.GetBillingReadAt().AsTime().Equal(readAt.AsTime()) {
 		t.Fatalf("ValidateTenant = %+v, %v; want billing_read_at %v", resp, err, readAt.AsTime())
@@ -71,8 +71,8 @@ func TestValidateTenantCarriesAccountUnverified(t *testing.T) {
 		server := NewQuartermasterServer(db, logging.NewLogger(), nil, nil, nil, nil, nil)
 		server.tenantAdmission = admission
 		mock.ExpectQuery(`FROM quartermaster\.tenants\s+WHERE id = \$1`).WithArgs("tenant").
-			WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst"}).
-				AddRow("Tenant", true, int32(60), int32(120)))
+			WillReturnRows(sqlmock.NewRows([]string{"name", "is_active", "rate_limit_per_minute", "rate_limit_burst", "operator_suspended"}).
+				AddRow("Tenant", true, int32(60), int32(120), false))
 		resp, err := server.ValidateTenant(serviceCtx(), &quartermasterpb.ValidateTenantRequest{TenantId: "tenant"})
 		_ = db.Close()
 		if err != nil || resp.GetAccountUnverified() != unverified {

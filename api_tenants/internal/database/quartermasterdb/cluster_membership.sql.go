@@ -13,15 +13,18 @@ import (
 	"github.com/lib/pq"
 )
 
-const acceptClusterInviteRecord = `-- name: AcceptClusterInviteRecord :exec
+const acceptClusterInviteRecord = `-- name: AcceptClusterInviteRecord :execrows
 UPDATE quartermaster.cluster_invites
 SET status = 'accepted', accepted_at = NOW()
-WHERE id = $1::uuid
+WHERE id = $1::uuid AND status = 'pending'
 `
 
-func (q *Queries) AcceptClusterInviteRecord(ctx context.Context, inviteID string) error {
-	_, err := q.db.ExecContext(ctx, acceptClusterInviteRecord, inviteID)
-	return err
+func (q *Queries) AcceptClusterInviteRecord(ctx context.Context, inviteID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, acceptClusterInviteRecord, inviteID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const approveClusterSubscriptionRecord = `-- name: ApproveClusterSubscriptionRecord :exec
@@ -43,7 +46,7 @@ func (q *Queries) ApproveClusterSubscriptionRecord(ctx context.Context, arg Appr
 	return err
 }
 
-const createClusterInviteRecord = `-- name: CreateClusterInviteRecord :exec
+const createClusterInviteRecord = `-- name: CreateClusterInviteRecord :execrows
 INSERT INTO quartermaster.cluster_invites (
     id, cluster_id, invited_tenant_id, invite_token, access_level,
     resource_limits, status, created_by, created_at, expires_at
@@ -52,6 +55,11 @@ INSERT INTO quartermaster.cluster_invites (
     $4, $5, $6::text::jsonb,
     'pending', $7::uuid, $8, $9
 )
+ON CONFLICT (cluster_id, invited_tenant_id) DO UPDATE SET
+    id = EXCLUDED.id, invite_token = EXCLUDED.invite_token, access_level = EXCLUDED.access_level,
+    resource_limits = EXCLUDED.resource_limits, status = EXCLUDED.status, created_by = EXCLUDED.created_by,
+    created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at, accepted_at = NULL
+WHERE quartermaster.cluster_invites.status IN ('revoked', 'expired')
 `
 
 type CreateClusterInviteRecordParams struct {
@@ -66,8 +74,10 @@ type CreateClusterInviteRecordParams struct {
 	ExpiresAt       sql.NullTime   `db:"expires_at" json:"expires_at"`
 }
 
-func (q *Queries) CreateClusterInviteRecord(ctx context.Context, arg CreateClusterInviteRecordParams) error {
-	_, err := q.db.ExecContext(ctx, createClusterInviteRecord,
+// A cluster has one invite row per tenant. A new invite replaces a revoked or
+// expired one.
+func (q *Queries) CreateClusterInviteRecord(ctx context.Context, arg CreateClusterInviteRecordParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createClusterInviteRecord,
 		arg.ID,
 		arg.ClusterID,
 		arg.InvitedTenantID,
@@ -78,7 +88,10 @@ func (q *Queries) CreateClusterInviteRecord(ctx context.Context, arg CreateClust
 		arg.CreatedAt,
 		arg.ExpiresAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const findPendingClusterInviteID = `-- name: FindPendingClusterInviteID :one

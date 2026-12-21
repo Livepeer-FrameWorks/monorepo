@@ -20,6 +20,8 @@ func TestCreateBootstrapToken_Success(t *testing.T) {
 
 	server := NewQuartermasterServer(db, logging.NewLogger(), nil, nil, nil, nil, nil)
 
+	mock.ExpectBegin()
+	expectSuspension(mock, false)
 	mock.ExpectExec(`INSERT INTO quartermaster\.bootstrap_tokens`).
 		WithArgs(
 			sqlmock.AnyArg(), // id
@@ -35,6 +37,7 @@ func TestCreateBootstrapToken_Success(t *testing.T) {
 			sqlmock.AnyArg(), // expires_at
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	resp, err := server.CreateBootstrapToken(serviceCtx(), &quartermasterpb.CreateBootstrapTokenRequest{
 		Name: "my-token",
@@ -139,6 +142,8 @@ func TestCreateBootstrapToken_EdgeNodeWithTenantID(t *testing.T) {
 	server := NewQuartermasterServer(db, logging.NewLogger(), nil, nil, nil, nil, nil)
 
 	tenantID, clusterID := "tenant-1", "cluster-1"
+	mock.ExpectBegin()
+	expectSuspension(mock, false)
 	mock.ExpectExec(`INSERT INTO quartermaster\.bootstrap_tokens`).
 		WithArgs(
 			sqlmock.AnyArg(), // id
@@ -154,6 +159,7 @@ func TestCreateBootstrapToken_EdgeNodeWithTenantID(t *testing.T) {
 			sqlmock.AnyArg(), // expires_at
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	resp, err := server.CreateBootstrapToken(serviceCtx(), &quartermasterpb.CreateBootstrapTokenRequest{
 		Name:      "edge-token",
@@ -182,8 +188,11 @@ func TestCreateBootstrapToken_TokenHasCorrectPrefix(t *testing.T) {
 
 	server := NewQuartermasterServer(db, logging.NewLogger(), nil, nil, nil, nil, nil)
 
+	mock.ExpectBegin()
+	expectSuspension(mock, false)
 	mock.ExpectExec(`INSERT INTO quartermaster\.bootstrap_tokens`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
 
 	resp, err := server.CreateBootstrapToken(serviceCtx(), &quartermasterpb.CreateBootstrapTokenRequest{
 		Name: "test-token",

@@ -35,6 +35,7 @@ const (
 	TenantService_ApplyTenantBillingEntitlements_FullMethodName      = "/quartermaster.TenantService/ApplyTenantBillingEntitlements"
 	TenantService_CompleteTenantDNSEntitlementHandoff_FullMethodName = "/quartermaster.TenantService/CompleteTenantDNSEntitlementHandoff"
 	TenantService_DeleteTenant_FullMethodName                        = "/quartermaster.TenantService/DeleteTenant"
+	TenantService_SetTenantOperatorSuspension_FullMethodName         = "/quartermaster.TenantService/SetTenantOperatorSuspension"
 	TenantService_GetTenantCluster_FullMethodName                    = "/quartermaster.TenantService/GetTenantCluster"
 	TenantService_UpdateTenantCluster_FullMethodName                 = "/quartermaster.TenantService/UpdateTenantCluster"
 	TenantService_GetTenantsBatch_FullMethodName                     = "/quartermaster.TenantService/GetTenantsBatch"
@@ -87,6 +88,11 @@ type TenantServiceClient interface {
 	CompleteTenantDNSEntitlementHandoff(ctx context.Context, in *CompleteTenantDNSEntitlementHandoffRequest, opts ...grpc.CallOption) (*CompleteTenantDNSEntitlementHandoffResponse, error)
 	// Delete (soft delete) tenant
 	DeleteTenant(ctx context.Context, in *DeleteTenantRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Store the operator suspension Commodore owns. Service-token only. A
+	// revision at or below the stored one changes nothing and returns the stored
+	// state. Every applied change revokes the tenant's usable enrollment tokens
+	// and its pending cluster invites, and nothing restores them.
+	SetTenantOperatorSuspension(ctx context.Context, in *SetTenantOperatorSuspensionRequest, opts ...grpc.CallOption) (*SetTenantOperatorSuspensionResponse, error)
 	// Get tenant cluster/deployment info
 	GetTenantCluster(ctx context.Context, in *GetTenantClusterRequest, opts ...grpc.CallOption) (*GetTenantResponse, error)
 	// Update tenant cluster assignment
@@ -245,6 +251,16 @@ func (c *tenantServiceClient) DeleteTenant(ctx context.Context, in *DeleteTenant
 	return out, nil
 }
 
+func (c *tenantServiceClient) SetTenantOperatorSuspension(ctx context.Context, in *SetTenantOperatorSuspensionRequest, opts ...grpc.CallOption) (*SetTenantOperatorSuspensionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetTenantOperatorSuspensionResponse)
+	err := c.cc.Invoke(ctx, TenantService_SetTenantOperatorSuspension_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *tenantServiceClient) GetTenantCluster(ctx context.Context, in *GetTenantClusterRequest, opts ...grpc.CallOption) (*GetTenantResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetTenantResponse)
@@ -349,6 +365,11 @@ type TenantServiceServer interface {
 	CompleteTenantDNSEntitlementHandoff(context.Context, *CompleteTenantDNSEntitlementHandoffRequest) (*CompleteTenantDNSEntitlementHandoffResponse, error)
 	// Delete (soft delete) tenant
 	DeleteTenant(context.Context, *DeleteTenantRequest) (*emptypb.Empty, error)
+	// Store the operator suspension Commodore owns. Service-token only. A
+	// revision at or below the stored one changes nothing and returns the stored
+	// state. Every applied change revokes the tenant's usable enrollment tokens
+	// and its pending cluster invites, and nothing restores them.
+	SetTenantOperatorSuspension(context.Context, *SetTenantOperatorSuspensionRequest) (*SetTenantOperatorSuspensionResponse, error)
 	// Get tenant cluster/deployment info
 	GetTenantCluster(context.Context, *GetTenantClusterRequest) (*GetTenantResponse, error)
 	// Update tenant cluster assignment
@@ -415,6 +436,9 @@ func (UnimplementedTenantServiceServer) CompleteTenantDNSEntitlementHandoff(cont
 }
 func (UnimplementedTenantServiceServer) DeleteTenant(context.Context, *DeleteTenantRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteTenant not implemented")
+}
+func (UnimplementedTenantServiceServer) SetTenantOperatorSuspension(context.Context, *SetTenantOperatorSuspensionRequest) (*SetTenantOperatorSuspensionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetTenantOperatorSuspension not implemented")
 }
 func (UnimplementedTenantServiceServer) GetTenantCluster(context.Context, *GetTenantClusterRequest) (*GetTenantResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetTenantCluster not implemented")
@@ -689,6 +713,24 @@ func _TenantService_DeleteTenant_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TenantService_SetTenantOperatorSuspension_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetTenantOperatorSuspensionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TenantServiceServer).SetTenantOperatorSuspension(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TenantService_SetTenantOperatorSuspension_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TenantServiceServer).SetTenantOperatorSuspension(ctx, req.(*SetTenantOperatorSuspensionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _TenantService_GetTenantCluster_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetTenantClusterRequest)
 	if err := dec(in); err != nil {
@@ -855,6 +897,10 @@ var TenantService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DeleteTenant",
 			Handler:    _TenantService_DeleteTenant_Handler,
+		},
+		{
+			MethodName: "SetTenantOperatorSuspension",
+			Handler:    _TenantService_SetTenantOperatorSuspension_Handler,
 		},
 		{
 			MethodName: "GetTenantCluster",

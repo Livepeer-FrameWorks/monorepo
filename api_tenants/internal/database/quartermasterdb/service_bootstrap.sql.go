@@ -303,22 +303,28 @@ func (q *Queries) ListActivePlatformClusterIDs(ctx context.Context) ([]string, e
 }
 
 const lockServiceBootstrapToken = `-- name: LockServiceBootstrapToken :one
-SELECT kind, COALESCE(cluster_id, ''), expires_at
+SELECT kind, COALESCE(cluster_id, ''), expires_at, tenant_id
 FROM quartermaster.bootstrap_tokens
 WHERE token_hash = $1::text AND used_at IS NULL
 FOR UPDATE
 `
 
 type LockServiceBootstrapTokenRow struct {
-	Kind      string    `db:"kind" json:"kind"`
-	ClusterID string    `db:"cluster_id" json:"cluster_id"`
-	ExpiresAt time.Time `db:"expires_at" json:"expires_at"`
+	Kind      string         `db:"kind" json:"kind"`
+	ClusterID string         `db:"cluster_id" json:"cluster_id"`
+	ExpiresAt time.Time      `db:"expires_at" json:"expires_at"`
+	TenantID  sql.NullString `db:"tenant_id" json:"tenant_id"`
 }
 
 func (q *Queries) LockServiceBootstrapToken(ctx context.Context, tokenHash string) (LockServiceBootstrapTokenRow, error) {
 	row := q.db.QueryRowContext(ctx, lockServiceBootstrapToken, tokenHash)
 	var i LockServiceBootstrapTokenRow
-	err := row.Scan(&i.Kind, &i.ClusterID, &i.ExpiresAt)
+	err := row.Scan(
+		&i.Kind,
+		&i.ClusterID,
+		&i.ExpiresAt,
+		&i.TenantID,
+	)
 	return i, err
 }
 

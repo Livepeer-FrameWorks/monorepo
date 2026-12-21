@@ -2048,6 +2048,142 @@ func (x *DeleteTenantRequest) GetTenantId() string {
 	return ""
 }
 
+type SetTenantOperatorSuspensionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Suspended     bool                   `protobuf:"varint,2,opt,name=suspended,proto3" json:"suspended,omitempty"`
+	Revision      int64                  `protobuf:"varint,3,opt,name=revision,proto3" json:"revision,omitempty"` // Commodore's number of this change; at least 1.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetTenantOperatorSuspensionRequest) Reset() {
+	*x = SetTenantOperatorSuspensionRequest{}
+	mi := &file_quartermaster_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTenantOperatorSuspensionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTenantOperatorSuspensionRequest) ProtoMessage() {}
+
+func (x *SetTenantOperatorSuspensionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_quartermaster_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTenantOperatorSuspensionRequest.ProtoReflect.Descriptor instead.
+func (*SetTenantOperatorSuspensionRequest) Descriptor() ([]byte, []int) {
+	return file_quartermaster_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *SetTenantOperatorSuspensionRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *SetTenantOperatorSuspensionRequest) GetSuspended() bool {
+	if x != nil {
+		return x.Suspended
+	}
+	return false
+}
+
+func (x *SetTenantOperatorSuspensionRequest) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+type SetTenantOperatorSuspensionResponse struct {
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	Suspended               bool                   `protobuf:"varint,1,opt,name=suspended,proto3" json:"suspended,omitempty"` // The state Quartermaster now holds.
+	Revision                int64                  `protobuf:"varint,2,opt,name=revision,proto3" json:"revision,omitempty"`   // The revision of that state.
+	Applied                 bool                   `protobuf:"varint,3,opt,name=applied,proto3" json:"applied,omitempty"`     // False when the stored revision was not older.
+	RevokedEnrollmentTokens int32                  `protobuf:"varint,4,opt,name=revoked_enrollment_tokens,json=revokedEnrollmentTokens,proto3" json:"revoked_enrollment_tokens,omitempty"`
+	RevokedInvites          int32                  `protobuf:"varint,5,opt,name=revoked_invites,json=revokedInvites,proto3" json:"revoked_invites,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
+}
+
+func (x *SetTenantOperatorSuspensionResponse) Reset() {
+	*x = SetTenantOperatorSuspensionResponse{}
+	mi := &file_quartermaster_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetTenantOperatorSuspensionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetTenantOperatorSuspensionResponse) ProtoMessage() {}
+
+func (x *SetTenantOperatorSuspensionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_quartermaster_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetTenantOperatorSuspensionResponse.ProtoReflect.Descriptor instead.
+func (*SetTenantOperatorSuspensionResponse) Descriptor() ([]byte, []int) {
+	return file_quartermaster_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SetTenantOperatorSuspensionResponse) GetSuspended() bool {
+	if x != nil {
+		return x.Suspended
+	}
+	return false
+}
+
+func (x *SetTenantOperatorSuspensionResponse) GetRevision() int64 {
+	if x != nil {
+		return x.Revision
+	}
+	return 0
+}
+
+func (x *SetTenantOperatorSuspensionResponse) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+func (x *SetTenantOperatorSuspensionResponse) GetRevokedEnrollmentTokens() int32 {
+	if x != nil {
+		return x.RevokedEnrollmentTokens
+	}
+	return 0
+}
+
+func (x *SetTenantOperatorSuspensionResponse) GetRevokedInvites() int32 {
+	if x != nil {
+		return x.RevokedInvites
+	}
+	return 0
+}
+
 type GetTenantClusterRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
@@ -2057,7 +2193,7 @@ type GetTenantClusterRequest struct {
 
 func (x *GetTenantClusterRequest) Reset() {
 	*x = GetTenantClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[23]
+	mi := &file_quartermaster_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2069,7 +2205,7 @@ func (x *GetTenantClusterRequest) String() string {
 func (*GetTenantClusterRequest) ProtoMessage() {}
 
 func (x *GetTenantClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[23]
+	mi := &file_quartermaster_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2082,7 +2218,7 @@ func (x *GetTenantClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantClusterRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{23}
+	return file_quartermaster_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *GetTenantClusterRequest) GetTenantId() string {
@@ -2104,7 +2240,7 @@ type UpdateTenantClusterRequest struct {
 
 func (x *UpdateTenantClusterRequest) Reset() {
 	*x = UpdateTenantClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[24]
+	mi := &file_quartermaster_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2116,7 +2252,7 @@ func (x *UpdateTenantClusterRequest) String() string {
 func (*UpdateTenantClusterRequest) ProtoMessage() {}
 
 func (x *UpdateTenantClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[24]
+	mi := &file_quartermaster_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2129,7 +2265,7 @@ func (x *UpdateTenantClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateTenantClusterRequest.ProtoReflect.Descriptor instead.
 func (*UpdateTenantClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{24}
+	return file_quartermaster_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *UpdateTenantClusterRequest) GetTenantId() string {
@@ -2169,7 +2305,7 @@ type GetTenantsBatchRequest struct {
 
 func (x *GetTenantsBatchRequest) Reset() {
 	*x = GetTenantsBatchRequest{}
-	mi := &file_quartermaster_proto_msgTypes[25]
+	mi := &file_quartermaster_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2181,7 +2317,7 @@ func (x *GetTenantsBatchRequest) String() string {
 func (*GetTenantsBatchRequest) ProtoMessage() {}
 
 func (x *GetTenantsBatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[25]
+	mi := &file_quartermaster_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2194,7 +2330,7 @@ func (x *GetTenantsBatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantsBatchRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantsBatchRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{25}
+	return file_quartermaster_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *GetTenantsBatchRequest) GetTenantIds() []string {
@@ -2214,7 +2350,7 @@ type GetTenantsByClusterRequest struct {
 
 func (x *GetTenantsByClusterRequest) Reset() {
 	*x = GetTenantsByClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[26]
+	mi := &file_quartermaster_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2226,7 +2362,7 @@ func (x *GetTenantsByClusterRequest) String() string {
 func (*GetTenantsByClusterRequest) ProtoMessage() {}
 
 func (x *GetTenantsByClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[26]
+	mi := &file_quartermaster_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2239,7 +2375,7 @@ func (x *GetTenantsByClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantsByClusterRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantsByClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{26}
+	return file_quartermaster_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GetTenantsByClusterRequest) GetClusterId() string {
@@ -2267,7 +2403,7 @@ type GetTenantsByClusterResponse struct {
 
 func (x *GetTenantsByClusterResponse) Reset() {
 	*x = GetTenantsByClusterResponse{}
-	mi := &file_quartermaster_proto_msgTypes[27]
+	mi := &file_quartermaster_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2279,7 +2415,7 @@ func (x *GetTenantsByClusterResponse) String() string {
 func (*GetTenantsByClusterResponse) ProtoMessage() {}
 
 func (x *GetTenantsByClusterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[27]
+	mi := &file_quartermaster_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2292,7 +2428,7 @@ func (x *GetTenantsByClusterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantsByClusterResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantsByClusterResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{27}
+	return file_quartermaster_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetTenantsByClusterResponse) GetClusterId() string {
@@ -2325,7 +2461,7 @@ type ListAliasedTenantsForClusterRequest struct {
 
 func (x *ListAliasedTenantsForClusterRequest) Reset() {
 	*x = ListAliasedTenantsForClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[28]
+	mi := &file_quartermaster_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2337,7 +2473,7 @@ func (x *ListAliasedTenantsForClusterRequest) String() string {
 func (*ListAliasedTenantsForClusterRequest) ProtoMessage() {}
 
 func (x *ListAliasedTenantsForClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[28]
+	mi := &file_quartermaster_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2350,7 +2486,7 @@ func (x *ListAliasedTenantsForClusterRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ListAliasedTenantsForClusterRequest.ProtoReflect.Descriptor instead.
 func (*ListAliasedTenantsForClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{28}
+	return file_quartermaster_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListAliasedTenantsForClusterRequest) GetClusterId() string {
@@ -2373,7 +2509,7 @@ type AliasedTenantRef struct {
 
 func (x *AliasedTenantRef) Reset() {
 	*x = AliasedTenantRef{}
-	mi := &file_quartermaster_proto_msgTypes[29]
+	mi := &file_quartermaster_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2385,7 +2521,7 @@ func (x *AliasedTenantRef) String() string {
 func (*AliasedTenantRef) ProtoMessage() {}
 
 func (x *AliasedTenantRef) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[29]
+	mi := &file_quartermaster_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2398,7 +2534,7 @@ func (x *AliasedTenantRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AliasedTenantRef.ProtoReflect.Descriptor instead.
 func (*AliasedTenantRef) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{29}
+	return file_quartermaster_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *AliasedTenantRef) GetTenantId() string {
@@ -2425,7 +2561,7 @@ type ListAliasedTenantsForClusterResponse struct {
 
 func (x *ListAliasedTenantsForClusterResponse) Reset() {
 	*x = ListAliasedTenantsForClusterResponse{}
-	mi := &file_quartermaster_proto_msgTypes[30]
+	mi := &file_quartermaster_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2437,7 +2573,7 @@ func (x *ListAliasedTenantsForClusterResponse) String() string {
 func (*ListAliasedTenantsForClusterResponse) ProtoMessage() {}
 
 func (x *ListAliasedTenantsForClusterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[30]
+	mi := &file_quartermaster_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2450,7 +2586,7 @@ func (x *ListAliasedTenantsForClusterResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use ListAliasedTenantsForClusterResponse.ProtoReflect.Descriptor instead.
 func (*ListAliasedTenantsForClusterResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{30}
+	return file_quartermaster_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ListAliasedTenantsForClusterResponse) GetClusterId() string {
@@ -2476,7 +2612,7 @@ type ListActiveTenantsRequest struct {
 
 func (x *ListActiveTenantsRequest) Reset() {
 	*x = ListActiveTenantsRequest{}
-	mi := &file_quartermaster_proto_msgTypes[31]
+	mi := &file_quartermaster_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2488,7 +2624,7 @@ func (x *ListActiveTenantsRequest) String() string {
 func (*ListActiveTenantsRequest) ProtoMessage() {}
 
 func (x *ListActiveTenantsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[31]
+	mi := &file_quartermaster_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2501,7 +2637,7 @@ func (x *ListActiveTenantsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActiveTenantsRequest.ProtoReflect.Descriptor instead.
 func (*ListActiveTenantsRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{31}
+	return file_quartermaster_proto_rawDescGZIP(), []int{33}
 }
 
 // Response with tenant IDs for batch processing
@@ -2519,7 +2655,7 @@ type ListActiveTenantsResponse struct {
 
 func (x *ListActiveTenantsResponse) Reset() {
 	*x = ListActiveTenantsResponse{}
-	mi := &file_quartermaster_proto_msgTypes[32]
+	mi := &file_quartermaster_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2531,7 +2667,7 @@ func (x *ListActiveTenantsResponse) String() string {
 func (*ListActiveTenantsResponse) ProtoMessage() {}
 
 func (x *ListActiveTenantsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[32]
+	mi := &file_quartermaster_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2544,7 +2680,7 @@ func (x *ListActiveTenantsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActiveTenantsResponse.ProtoReflect.Descriptor instead.
 func (*ListActiveTenantsResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{32}
+	return file_quartermaster_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ListActiveTenantsResponse) GetTenantIds() []string {
@@ -2571,7 +2707,7 @@ type ActiveTenant struct {
 
 func (x *ActiveTenant) Reset() {
 	*x = ActiveTenant{}
-	mi := &file_quartermaster_proto_msgTypes[33]
+	mi := &file_quartermaster_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2583,7 +2719,7 @@ func (x *ActiveTenant) String() string {
 func (*ActiveTenant) ProtoMessage() {}
 
 func (x *ActiveTenant) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[33]
+	mi := &file_quartermaster_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2596,7 +2732,7 @@ func (x *ActiveTenant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActiveTenant.ProtoReflect.Descriptor instead.
 func (*ActiveTenant) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{33}
+	return file_quartermaster_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ActiveTenant) GetTenantId() string {
@@ -2627,7 +2763,7 @@ type GetClusterRoutingRequest struct {
 
 func (x *GetClusterRoutingRequest) Reset() {
 	*x = GetClusterRoutingRequest{}
-	mi := &file_quartermaster_proto_msgTypes[34]
+	mi := &file_quartermaster_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2639,7 +2775,7 @@ func (x *GetClusterRoutingRequest) String() string {
 func (*GetClusterRoutingRequest) ProtoMessage() {}
 
 func (x *GetClusterRoutingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[34]
+	mi := &file_quartermaster_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2652,7 +2788,7 @@ func (x *GetClusterRoutingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterRoutingRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterRoutingRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{34}
+	return file_quartermaster_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *GetClusterRoutingRequest) GetTenantId() string {
@@ -2730,7 +2866,7 @@ type ClusterRoutingResponse struct {
 
 func (x *ClusterRoutingResponse) Reset() {
 	*x = ClusterRoutingResponse{}
-	mi := &file_quartermaster_proto_msgTypes[35]
+	mi := &file_quartermaster_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2742,7 +2878,7 @@ func (x *ClusterRoutingResponse) String() string {
 func (*ClusterRoutingResponse) ProtoMessage() {}
 
 func (x *ClusterRoutingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[35]
+	mi := &file_quartermaster_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2755,7 +2891,7 @@ func (x *ClusterRoutingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterRoutingResponse.ProtoReflect.Descriptor instead.
 func (*ClusterRoutingResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{35}
+	return file_quartermaster_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ClusterRoutingResponse) GetClusterId() string {
@@ -2907,7 +3043,7 @@ type GetTenantClusterCapabilitiesRequest struct {
 
 func (x *GetTenantClusterCapabilitiesRequest) Reset() {
 	*x = GetTenantClusterCapabilitiesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[36]
+	mi := &file_quartermaster_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2919,7 +3055,7 @@ func (x *GetTenantClusterCapabilitiesRequest) String() string {
 func (*GetTenantClusterCapabilitiesRequest) ProtoMessage() {}
 
 func (x *GetTenantClusterCapabilitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[36]
+	mi := &file_quartermaster_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2932,7 +3068,7 @@ func (x *GetTenantClusterCapabilitiesRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetTenantClusterCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantClusterCapabilitiesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{36}
+	return file_quartermaster_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetTenantClusterCapabilitiesRequest) GetTenantId() string {
@@ -2958,7 +3094,7 @@ type ClusterMediaCapabilities struct {
 
 func (x *ClusterMediaCapabilities) Reset() {
 	*x = ClusterMediaCapabilities{}
-	mi := &file_quartermaster_proto_msgTypes[37]
+	mi := &file_quartermaster_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2970,7 +3106,7 @@ func (x *ClusterMediaCapabilities) String() string {
 func (*ClusterMediaCapabilities) ProtoMessage() {}
 
 func (x *ClusterMediaCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[37]
+	mi := &file_quartermaster_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2983,7 +3119,7 @@ func (x *ClusterMediaCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterMediaCapabilities.ProtoReflect.Descriptor instead.
 func (*ClusterMediaCapabilities) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{37}
+	return file_quartermaster_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ClusterMediaCapabilities) GetIngest() bool {
@@ -3027,7 +3163,7 @@ type TenantClusterCapability struct {
 
 func (x *TenantClusterCapability) Reset() {
 	*x = TenantClusterCapability{}
-	mi := &file_quartermaster_proto_msgTypes[38]
+	mi := &file_quartermaster_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3039,7 +3175,7 @@ func (x *TenantClusterCapability) String() string {
 func (*TenantClusterCapability) ProtoMessage() {}
 
 func (x *TenantClusterCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[38]
+	mi := &file_quartermaster_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3052,7 +3188,7 @@ func (x *TenantClusterCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantClusterCapability.ProtoReflect.Descriptor instead.
 func (*TenantClusterCapability) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{38}
+	return file_quartermaster_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *TenantClusterCapability) GetClusterId() string {
@@ -3104,7 +3240,7 @@ type GetTenantClusterCapabilitiesResponse struct {
 
 func (x *GetTenantClusterCapabilitiesResponse) Reset() {
 	*x = GetTenantClusterCapabilitiesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[39]
+	mi := &file_quartermaster_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3116,7 +3252,7 @@ func (x *GetTenantClusterCapabilitiesResponse) String() string {
 func (*GetTenantClusterCapabilitiesResponse) ProtoMessage() {}
 
 func (x *GetTenantClusterCapabilitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[39]
+	mi := &file_quartermaster_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3129,7 +3265,7 @@ func (x *GetTenantClusterCapabilitiesResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use GetTenantClusterCapabilitiesResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantClusterCapabilitiesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{39}
+	return file_quartermaster_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *GetTenantClusterCapabilitiesResponse) GetCustomSubdomain() bool {
@@ -3169,7 +3305,7 @@ type GetClusterRequest struct {
 
 func (x *GetClusterRequest) Reset() {
 	*x = GetClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[40]
+	mi := &file_quartermaster_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3181,7 +3317,7 @@ func (x *GetClusterRequest) String() string {
 func (*GetClusterRequest) ProtoMessage() {}
 
 func (x *GetClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[40]
+	mi := &file_quartermaster_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3194,7 +3330,7 @@ func (x *GetClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{40}
+	return file_quartermaster_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *GetClusterRequest) GetClusterId() string {
@@ -3277,7 +3413,7 @@ type InfrastructureCluster struct {
 
 func (x *InfrastructureCluster) Reset() {
 	*x = InfrastructureCluster{}
-	mi := &file_quartermaster_proto_msgTypes[41]
+	mi := &file_quartermaster_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3289,7 +3425,7 @@ func (x *InfrastructureCluster) String() string {
 func (*InfrastructureCluster) ProtoMessage() {}
 
 func (x *InfrastructureCluster) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[41]
+	mi := &file_quartermaster_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3302,7 +3438,7 @@ func (x *InfrastructureCluster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfrastructureCluster.ProtoReflect.Descriptor instead.
 func (*InfrastructureCluster) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{41}
+	return file_quartermaster_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *InfrastructureCluster) GetId() string {
@@ -3559,7 +3695,7 @@ type ClusterResponse struct {
 
 func (x *ClusterResponse) Reset() {
 	*x = ClusterResponse{}
-	mi := &file_quartermaster_proto_msgTypes[42]
+	mi := &file_quartermaster_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3571,7 +3707,7 @@ func (x *ClusterResponse) String() string {
 func (*ClusterResponse) ProtoMessage() {}
 
 func (x *ClusterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[42]
+	mi := &file_quartermaster_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3584,7 +3720,7 @@ func (x *ClusterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterResponse.ProtoReflect.Descriptor instead.
 func (*ClusterResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{42}
+	return file_quartermaster_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ClusterResponse) GetCluster() *InfrastructureCluster {
@@ -3610,7 +3746,7 @@ type ListClustersRequest struct {
 
 func (x *ListClustersRequest) Reset() {
 	*x = ListClustersRequest{}
-	mi := &file_quartermaster_proto_msgTypes[43]
+	mi := &file_quartermaster_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3622,7 +3758,7 @@ func (x *ListClustersRequest) String() string {
 func (*ListClustersRequest) ProtoMessage() {}
 
 func (x *ListClustersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[43]
+	mi := &file_quartermaster_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3635,7 +3771,7 @@ func (x *ListClustersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClustersRequest.ProtoReflect.Descriptor instead.
 func (*ListClustersRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{43}
+	return file_quartermaster_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ListClustersRequest) GetPagination() *common.CursorPaginationRequest {
@@ -3704,7 +3840,7 @@ type ListClustersResponse struct {
 
 func (x *ListClustersResponse) Reset() {
 	*x = ListClustersResponse{}
-	mi := &file_quartermaster_proto_msgTypes[44]
+	mi := &file_quartermaster_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3716,7 +3852,7 @@ func (x *ListClustersResponse) String() string {
 func (*ListClustersResponse) ProtoMessage() {}
 
 func (x *ListClustersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[44]
+	mi := &file_quartermaster_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3729,7 +3865,7 @@ func (x *ListClustersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClustersResponse.ProtoReflect.Descriptor instead.
 func (*ListClustersResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{44}
+	return file_quartermaster_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ListClustersResponse) GetClusters() []*InfrastructureCluster {
@@ -3772,7 +3908,7 @@ type CreateClusterRequest struct {
 
 func (x *CreateClusterRequest) Reset() {
 	*x = CreateClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[45]
+	mi := &file_quartermaster_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3784,7 +3920,7 @@ func (x *CreateClusterRequest) String() string {
 func (*CreateClusterRequest) ProtoMessage() {}
 
 func (x *CreateClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[45]
+	mi := &file_quartermaster_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3797,7 +3933,7 @@ func (x *CreateClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateClusterRequest.ProtoReflect.Descriptor instead.
 func (*CreateClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{45}
+	return file_quartermaster_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *CreateClusterRequest) GetClusterId() string {
@@ -3937,7 +4073,7 @@ type UpdateClusterRequest struct {
 
 func (x *UpdateClusterRequest) Reset() {
 	*x = UpdateClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[46]
+	mi := &file_quartermaster_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3949,7 +4085,7 @@ func (x *UpdateClusterRequest) String() string {
 func (*UpdateClusterRequest) ProtoMessage() {}
 
 func (x *UpdateClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[46]
+	mi := &file_quartermaster_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3962,7 +4098,7 @@ func (x *UpdateClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateClusterRequest.ProtoReflect.Descriptor instead.
 func (*UpdateClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{46}
+	return file_quartermaster_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *UpdateClusterRequest) GetClusterId() string {
@@ -4092,7 +4228,7 @@ type UpdateClusterMeshConfigRequest struct {
 
 func (x *UpdateClusterMeshConfigRequest) Reset() {
 	*x = UpdateClusterMeshConfigRequest{}
-	mi := &file_quartermaster_proto_msgTypes[47]
+	mi := &file_quartermaster_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4104,7 +4240,7 @@ func (x *UpdateClusterMeshConfigRequest) String() string {
 func (*UpdateClusterMeshConfigRequest) ProtoMessage() {}
 
 func (x *UpdateClusterMeshConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[47]
+	mi := &file_quartermaster_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4117,7 +4253,7 @@ func (x *UpdateClusterMeshConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateClusterMeshConfigRequest.ProtoReflect.Descriptor instead.
 func (*UpdateClusterMeshConfigRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{47}
+	return file_quartermaster_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *UpdateClusterMeshConfigRequest) GetClusterId() string {
@@ -4152,7 +4288,7 @@ type UpdateClusterMeshConfigResponse struct {
 
 func (x *UpdateClusterMeshConfigResponse) Reset() {
 	*x = UpdateClusterMeshConfigResponse{}
-	mi := &file_quartermaster_proto_msgTypes[48]
+	mi := &file_quartermaster_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4164,7 +4300,7 @@ func (x *UpdateClusterMeshConfigResponse) String() string {
 func (*UpdateClusterMeshConfigResponse) ProtoMessage() {}
 
 func (x *UpdateClusterMeshConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[48]
+	mi := &file_quartermaster_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4177,7 +4313,7 @@ func (x *UpdateClusterMeshConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateClusterMeshConfigResponse.ProtoReflect.Descriptor instead.
 func (*UpdateClusterMeshConfigResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{48}
+	return file_quartermaster_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *UpdateClusterMeshConfigResponse) GetClusterId() string {
@@ -4211,7 +4347,7 @@ type ListClustersForTenantRequest struct {
 
 func (x *ListClustersForTenantRequest) Reset() {
 	*x = ListClustersForTenantRequest{}
-	mi := &file_quartermaster_proto_msgTypes[49]
+	mi := &file_quartermaster_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4223,7 +4359,7 @@ func (x *ListClustersForTenantRequest) String() string {
 func (*ListClustersForTenantRequest) ProtoMessage() {}
 
 func (x *ListClustersForTenantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[49]
+	mi := &file_quartermaster_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4236,7 +4372,7 @@ func (x *ListClustersForTenantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClustersForTenantRequest.ProtoReflect.Descriptor instead.
 func (*ListClustersForTenantRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{49}
+	return file_quartermaster_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ListClustersForTenantRequest) GetTenantId() string {
@@ -4268,7 +4404,7 @@ type ClusterAccessEntry struct {
 
 func (x *ClusterAccessEntry) Reset() {
 	*x = ClusterAccessEntry{}
-	mi := &file_quartermaster_proto_msgTypes[50]
+	mi := &file_quartermaster_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4280,7 +4416,7 @@ func (x *ClusterAccessEntry) String() string {
 func (*ClusterAccessEntry) ProtoMessage() {}
 
 func (x *ClusterAccessEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[50]
+	mi := &file_quartermaster_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4293,7 +4429,7 @@ func (x *ClusterAccessEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterAccessEntry.ProtoReflect.Descriptor instead.
 func (*ClusterAccessEntry) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{50}
+	return file_quartermaster_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ClusterAccessEntry) GetClusterId() string {
@@ -4341,7 +4477,7 @@ type ClustersAccessResponse struct {
 
 func (x *ClustersAccessResponse) Reset() {
 	*x = ClustersAccessResponse{}
-	mi := &file_quartermaster_proto_msgTypes[51]
+	mi := &file_quartermaster_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4353,7 +4489,7 @@ func (x *ClustersAccessResponse) String() string {
 func (*ClustersAccessResponse) ProtoMessage() {}
 
 func (x *ClustersAccessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[51]
+	mi := &file_quartermaster_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4366,7 +4502,7 @@ func (x *ClustersAccessResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClustersAccessResponse.ProtoReflect.Descriptor instead.
 func (*ClustersAccessResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{51}
+	return file_quartermaster_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ClustersAccessResponse) GetClusters() []*ClusterAccessEntry {
@@ -4397,7 +4533,7 @@ type GrantClusterAccessRequest struct {
 
 func (x *GrantClusterAccessRequest) Reset() {
 	*x = GrantClusterAccessRequest{}
-	mi := &file_quartermaster_proto_msgTypes[52]
+	mi := &file_quartermaster_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4409,7 +4545,7 @@ func (x *GrantClusterAccessRequest) String() string {
 func (*GrantClusterAccessRequest) ProtoMessage() {}
 
 func (x *GrantClusterAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[52]
+	mi := &file_quartermaster_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4422,7 +4558,7 @@ func (x *GrantClusterAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantClusterAccessRequest.ProtoReflect.Descriptor instead.
 func (*GrantClusterAccessRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{52}
+	return file_quartermaster_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *GrantClusterAccessRequest) GetTenantId() string {
@@ -4470,7 +4606,7 @@ type SubscribeToClusterRequest struct {
 
 func (x *SubscribeToClusterRequest) Reset() {
 	*x = SubscribeToClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[53]
+	mi := &file_quartermaster_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4482,7 +4618,7 @@ func (x *SubscribeToClusterRequest) String() string {
 func (*SubscribeToClusterRequest) ProtoMessage() {}
 
 func (x *SubscribeToClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[53]
+	mi := &file_quartermaster_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4495,7 +4631,7 @@ func (x *SubscribeToClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubscribeToClusterRequest.ProtoReflect.Descriptor instead.
 func (*SubscribeToClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{53}
+	return file_quartermaster_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *SubscribeToClusterRequest) GetTenantId() string {
@@ -4533,7 +4669,7 @@ type BootstrapClusterAccessRequest struct {
 
 func (x *BootstrapClusterAccessRequest) Reset() {
 	*x = BootstrapClusterAccessRequest{}
-	mi := &file_quartermaster_proto_msgTypes[54]
+	mi := &file_quartermaster_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4545,7 +4681,7 @@ func (x *BootstrapClusterAccessRequest) String() string {
 func (*BootstrapClusterAccessRequest) ProtoMessage() {}
 
 func (x *BootstrapClusterAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[54]
+	mi := &file_quartermaster_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4558,7 +4694,7 @@ func (x *BootstrapClusterAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapClusterAccessRequest.ProtoReflect.Descriptor instead.
 func (*BootstrapClusterAccessRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{54}
+	return file_quartermaster_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *BootstrapClusterAccessRequest) GetTenantId() string {
@@ -4610,7 +4746,7 @@ type MaterializeClusterAccessRequest struct {
 
 func (x *MaterializeClusterAccessRequest) Reset() {
 	*x = MaterializeClusterAccessRequest{}
-	mi := &file_quartermaster_proto_msgTypes[55]
+	mi := &file_quartermaster_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4622,7 +4758,7 @@ func (x *MaterializeClusterAccessRequest) String() string {
 func (*MaterializeClusterAccessRequest) ProtoMessage() {}
 
 func (x *MaterializeClusterAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[55]
+	mi := &file_quartermaster_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4635,7 +4771,7 @@ func (x *MaterializeClusterAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MaterializeClusterAccessRequest.ProtoReflect.Descriptor instead.
 func (*MaterializeClusterAccessRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{55}
+	return file_quartermaster_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *MaterializeClusterAccessRequest) GetTenantId() string {
@@ -4708,7 +4844,7 @@ type RevokeMaterializedClusterAccessRequest struct {
 
 func (x *RevokeMaterializedClusterAccessRequest) Reset() {
 	*x = RevokeMaterializedClusterAccessRequest{}
-	mi := &file_quartermaster_proto_msgTypes[56]
+	mi := &file_quartermaster_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4720,7 +4856,7 @@ func (x *RevokeMaterializedClusterAccessRequest) String() string {
 func (*RevokeMaterializedClusterAccessRequest) ProtoMessage() {}
 
 func (x *RevokeMaterializedClusterAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[56]
+	mi := &file_quartermaster_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4733,7 +4869,7 @@ func (x *RevokeMaterializedClusterAccessRequest) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use RevokeMaterializedClusterAccessRequest.ProtoReflect.Descriptor instead.
 func (*RevokeMaterializedClusterAccessRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{56}
+	return file_quartermaster_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *RevokeMaterializedClusterAccessRequest) GetTenantId() string {
@@ -4789,7 +4925,7 @@ type DeactivateClusterAccessRequest struct {
 
 func (x *DeactivateClusterAccessRequest) Reset() {
 	*x = DeactivateClusterAccessRequest{}
-	mi := &file_quartermaster_proto_msgTypes[57]
+	mi := &file_quartermaster_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4801,7 +4937,7 @@ func (x *DeactivateClusterAccessRequest) String() string {
 func (*DeactivateClusterAccessRequest) ProtoMessage() {}
 
 func (x *DeactivateClusterAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[57]
+	mi := &file_quartermaster_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4814,7 +4950,7 @@ func (x *DeactivateClusterAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeactivateClusterAccessRequest.ProtoReflect.Descriptor instead.
 func (*DeactivateClusterAccessRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{57}
+	return file_quartermaster_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *DeactivateClusterAccessRequest) GetTenantId() string {
@@ -4847,7 +4983,7 @@ type ListTenantClusterAccessRequest struct {
 
 func (x *ListTenantClusterAccessRequest) Reset() {
 	*x = ListTenantClusterAccessRequest{}
-	mi := &file_quartermaster_proto_msgTypes[58]
+	mi := &file_quartermaster_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4859,7 +4995,7 @@ func (x *ListTenantClusterAccessRequest) String() string {
 func (*ListTenantClusterAccessRequest) ProtoMessage() {}
 
 func (x *ListTenantClusterAccessRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[58]
+	mi := &file_quartermaster_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4872,7 +5008,7 @@ func (x *ListTenantClusterAccessRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTenantClusterAccessRequest.ProtoReflect.Descriptor instead.
 func (*ListTenantClusterAccessRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{58}
+	return file_quartermaster_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListTenantClusterAccessRequest) GetTenantId() string {
@@ -4894,7 +5030,7 @@ type TenantClusterAccessRow struct {
 
 func (x *TenantClusterAccessRow) Reset() {
 	*x = TenantClusterAccessRow{}
-	mi := &file_quartermaster_proto_msgTypes[59]
+	mi := &file_quartermaster_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4906,7 +5042,7 @@ func (x *TenantClusterAccessRow) String() string {
 func (*TenantClusterAccessRow) ProtoMessage() {}
 
 func (x *TenantClusterAccessRow) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[59]
+	mi := &file_quartermaster_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4919,7 +5055,7 @@ func (x *TenantClusterAccessRow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantClusterAccessRow.ProtoReflect.Descriptor instead.
 func (*TenantClusterAccessRow) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{59}
+	return file_quartermaster_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *TenantClusterAccessRow) GetClusterId() string {
@@ -4959,7 +5095,7 @@ type ListTenantClusterAccessResponse struct {
 
 func (x *ListTenantClusterAccessResponse) Reset() {
 	*x = ListTenantClusterAccessResponse{}
-	mi := &file_quartermaster_proto_msgTypes[60]
+	mi := &file_quartermaster_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4971,7 +5107,7 @@ func (x *ListTenantClusterAccessResponse) String() string {
 func (*ListTenantClusterAccessResponse) ProtoMessage() {}
 
 func (x *ListTenantClusterAccessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[60]
+	mi := &file_quartermaster_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4984,7 +5120,7 @@ func (x *ListTenantClusterAccessResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTenantClusterAccessResponse.ProtoReflect.Descriptor instead.
 func (*ListTenantClusterAccessResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{60}
+	return file_quartermaster_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ListTenantClusterAccessResponse) GetRows() []*TenantClusterAccessRow {
@@ -5003,7 +5139,7 @@ type GetTenantEntitlementRequest struct {
 
 func (x *GetTenantEntitlementRequest) Reset() {
 	*x = GetTenantEntitlementRequest{}
-	mi := &file_quartermaster_proto_msgTypes[61]
+	mi := &file_quartermaster_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5015,7 +5151,7 @@ func (x *GetTenantEntitlementRequest) String() string {
 func (*GetTenantEntitlementRequest) ProtoMessage() {}
 
 func (x *GetTenantEntitlementRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[61]
+	mi := &file_quartermaster_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5028,7 +5164,7 @@ func (x *GetTenantEntitlementRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantEntitlementRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantEntitlementRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{61}
+	return file_quartermaster_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *GetTenantEntitlementRequest) GetTenantId() string {
@@ -5047,7 +5183,7 @@ type GetClusterMediaConsentRequest struct {
 
 func (x *GetClusterMediaConsentRequest) Reset() {
 	*x = GetClusterMediaConsentRequest{}
-	mi := &file_quartermaster_proto_msgTypes[62]
+	mi := &file_quartermaster_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5059,7 +5195,7 @@ func (x *GetClusterMediaConsentRequest) String() string {
 func (*GetClusterMediaConsentRequest) ProtoMessage() {}
 
 func (x *GetClusterMediaConsentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[62]
+	mi := &file_quartermaster_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5072,7 +5208,7 @@ func (x *GetClusterMediaConsentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterMediaConsentRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterMediaConsentRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{62}
+	return file_quartermaster_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *GetClusterMediaConsentRequest) GetClusterId() string {
@@ -5094,7 +5230,7 @@ type ClusterMediaConsentState struct {
 
 func (x *ClusterMediaConsentState) Reset() {
 	*x = ClusterMediaConsentState{}
-	mi := &file_quartermaster_proto_msgTypes[63]
+	mi := &file_quartermaster_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5106,7 +5242,7 @@ func (x *ClusterMediaConsentState) String() string {
 func (*ClusterMediaConsentState) ProtoMessage() {}
 
 func (x *ClusterMediaConsentState) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[63]
+	mi := &file_quartermaster_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5119,7 +5255,7 @@ func (x *ClusterMediaConsentState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterMediaConsentState.ProtoReflect.Descriptor instead.
 func (*ClusterMediaConsentState) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{63}
+	return file_quartermaster_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ClusterMediaConsentState) GetClusterId() string {
@@ -5163,7 +5299,7 @@ type ReviewClusterMediaConsentRequest struct {
 
 func (x *ReviewClusterMediaConsentRequest) Reset() {
 	*x = ReviewClusterMediaConsentRequest{}
-	mi := &file_quartermaster_proto_msgTypes[64]
+	mi := &file_quartermaster_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5175,7 +5311,7 @@ func (x *ReviewClusterMediaConsentRequest) String() string {
 func (*ReviewClusterMediaConsentRequest) ProtoMessage() {}
 
 func (x *ReviewClusterMediaConsentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[64]
+	mi := &file_quartermaster_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5188,7 +5324,7 @@ func (x *ReviewClusterMediaConsentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReviewClusterMediaConsentRequest.ProtoReflect.Descriptor instead.
 func (*ReviewClusterMediaConsentRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{64}
+	return file_quartermaster_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *ReviewClusterMediaConsentRequest) GetClusterId() string {
@@ -5238,7 +5374,7 @@ type ApplyClusterMediaConsentRequest struct {
 
 func (x *ApplyClusterMediaConsentRequest) Reset() {
 	*x = ApplyClusterMediaConsentRequest{}
-	mi := &file_quartermaster_proto_msgTypes[65]
+	mi := &file_quartermaster_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5250,7 +5386,7 @@ func (x *ApplyClusterMediaConsentRequest) String() string {
 func (*ApplyClusterMediaConsentRequest) ProtoMessage() {}
 
 func (x *ApplyClusterMediaConsentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[65]
+	mi := &file_quartermaster_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5263,7 +5399,7 @@ func (x *ApplyClusterMediaConsentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyClusterMediaConsentRequest.ProtoReflect.Descriptor instead.
 func (*ApplyClusterMediaConsentRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{65}
+	return file_quartermaster_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *ApplyClusterMediaConsentRequest) GetChange() *ReviewClusterMediaConsentRequest {
@@ -5304,7 +5440,7 @@ type GetClusterMediaConsentChangeRequest struct {
 
 func (x *GetClusterMediaConsentChangeRequest) Reset() {
 	*x = GetClusterMediaConsentChangeRequest{}
-	mi := &file_quartermaster_proto_msgTypes[66]
+	mi := &file_quartermaster_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5316,7 +5452,7 @@ func (x *GetClusterMediaConsentChangeRequest) String() string {
 func (*GetClusterMediaConsentChangeRequest) ProtoMessage() {}
 
 func (x *GetClusterMediaConsentChangeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[66]
+	mi := &file_quartermaster_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5329,7 +5465,7 @@ func (x *GetClusterMediaConsentChangeRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use GetClusterMediaConsentChangeRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterMediaConsentChangeRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{66}
+	return file_quartermaster_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *GetClusterMediaConsentChangeRequest) GetClusterId() string {
@@ -5360,7 +5496,7 @@ type ClusterMediaConsentChange struct {
 
 func (x *ClusterMediaConsentChange) Reset() {
 	*x = ClusterMediaConsentChange{}
-	mi := &file_quartermaster_proto_msgTypes[67]
+	mi := &file_quartermaster_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5372,7 +5508,7 @@ func (x *ClusterMediaConsentChange) String() string {
 func (*ClusterMediaConsentChange) ProtoMessage() {}
 
 func (x *ClusterMediaConsentChange) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[67]
+	mi := &file_quartermaster_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5385,7 +5521,7 @@ func (x *ClusterMediaConsentChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterMediaConsentChange.ProtoReflect.Descriptor instead.
 func (*ClusterMediaConsentChange) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{67}
+	return file_quartermaster_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ClusterMediaConsentChange) GetClusterId() string {
@@ -5442,7 +5578,7 @@ type GetTenantEntitlementResponse struct {
 
 func (x *GetTenantEntitlementResponse) Reset() {
 	*x = GetTenantEntitlementResponse{}
-	mi := &file_quartermaster_proto_msgTypes[68]
+	mi := &file_quartermaster_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5454,7 +5590,7 @@ func (x *GetTenantEntitlementResponse) String() string {
 func (*GetTenantEntitlementResponse) ProtoMessage() {}
 
 func (x *GetTenantEntitlementResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[68]
+	mi := &file_quartermaster_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5467,7 +5603,7 @@ func (x *GetTenantEntitlementResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantEntitlementResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantEntitlementResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{68}
+	return file_quartermaster_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *GetTenantEntitlementResponse) GetAllowedClusterIds() []string {
@@ -5503,7 +5639,7 @@ type GetMediaPlacementInventoryRequest struct {
 
 func (x *GetMediaPlacementInventoryRequest) Reset() {
 	*x = GetMediaPlacementInventoryRequest{}
-	mi := &file_quartermaster_proto_msgTypes[69]
+	mi := &file_quartermaster_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5515,7 +5651,7 @@ func (x *GetMediaPlacementInventoryRequest) String() string {
 func (*GetMediaPlacementInventoryRequest) ProtoMessage() {}
 
 func (x *GetMediaPlacementInventoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[69]
+	mi := &file_quartermaster_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5528,7 +5664,7 @@ func (x *GetMediaPlacementInventoryRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetMediaPlacementInventoryRequest.ProtoReflect.Descriptor instead.
 func (*GetMediaPlacementInventoryRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{69}
+	return file_quartermaster_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *GetMediaPlacementInventoryRequest) GetTenantId() string {
@@ -5564,7 +5700,7 @@ type MediaPlacementInventoryNode struct {
 
 func (x *MediaPlacementInventoryNode) Reset() {
 	*x = MediaPlacementInventoryNode{}
-	mi := &file_quartermaster_proto_msgTypes[70]
+	mi := &file_quartermaster_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5576,7 +5712,7 @@ func (x *MediaPlacementInventoryNode) String() string {
 func (*MediaPlacementInventoryNode) ProtoMessage() {}
 
 func (x *MediaPlacementInventoryNode) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[70]
+	mi := &file_quartermaster_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5589,7 +5725,7 @@ func (x *MediaPlacementInventoryNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaPlacementInventoryNode.ProtoReflect.Descriptor instead.
 func (*MediaPlacementInventoryNode) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{70}
+	return file_quartermaster_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *MediaPlacementInventoryNode) GetClusterId() string {
@@ -5627,7 +5763,7 @@ type MediaPlacementInventory struct {
 
 func (x *MediaPlacementInventory) Reset() {
 	*x = MediaPlacementInventory{}
-	mi := &file_quartermaster_proto_msgTypes[71]
+	mi := &file_quartermaster_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5639,7 +5775,7 @@ func (x *MediaPlacementInventory) String() string {
 func (*MediaPlacementInventory) ProtoMessage() {}
 
 func (x *MediaPlacementInventory) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[71]
+	mi := &file_quartermaster_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5652,7 +5788,7 @@ func (x *MediaPlacementInventory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaPlacementInventory.ProtoReflect.Descriptor instead.
 func (*MediaPlacementInventory) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{71}
+	return file_quartermaster_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *MediaPlacementInventory) GetTenantId() string {
@@ -5706,7 +5842,7 @@ type GetPlacementMembershipRequest struct {
 
 func (x *GetPlacementMembershipRequest) Reset() {
 	*x = GetPlacementMembershipRequest{}
-	mi := &file_quartermaster_proto_msgTypes[72]
+	mi := &file_quartermaster_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5718,7 +5854,7 @@ func (x *GetPlacementMembershipRequest) String() string {
 func (*GetPlacementMembershipRequest) ProtoMessage() {}
 
 func (x *GetPlacementMembershipRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[72]
+	mi := &file_quartermaster_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5731,7 +5867,7 @@ func (x *GetPlacementMembershipRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPlacementMembershipRequest.ProtoReflect.Descriptor instead.
 func (*GetPlacementMembershipRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{72}
+	return file_quartermaster_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *GetPlacementMembershipRequest) GetControlCellId() string {
@@ -5757,7 +5893,7 @@ type PlacementMembershipCluster struct {
 
 func (x *PlacementMembershipCluster) Reset() {
 	*x = PlacementMembershipCluster{}
-	mi := &file_quartermaster_proto_msgTypes[73]
+	mi := &file_quartermaster_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5769,7 +5905,7 @@ func (x *PlacementMembershipCluster) String() string {
 func (*PlacementMembershipCluster) ProtoMessage() {}
 
 func (x *PlacementMembershipCluster) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[73]
+	mi := &file_quartermaster_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5782,7 +5918,7 @@ func (x *PlacementMembershipCluster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlacementMembershipCluster.ProtoReflect.Descriptor instead.
 func (*PlacementMembershipCluster) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{73}
+	return file_quartermaster_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *PlacementMembershipCluster) GetClusterId() string {
@@ -5823,7 +5959,7 @@ type ClusterStorageBacking struct {
 
 func (x *ClusterStorageBacking) Reset() {
 	*x = ClusterStorageBacking{}
-	mi := &file_quartermaster_proto_msgTypes[74]
+	mi := &file_quartermaster_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5835,7 +5971,7 @@ func (x *ClusterStorageBacking) String() string {
 func (*ClusterStorageBacking) ProtoMessage() {}
 
 func (x *ClusterStorageBacking) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[74]
+	mi := &file_quartermaster_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5848,7 +5984,7 @@ func (x *ClusterStorageBacking) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterStorageBacking.ProtoReflect.Descriptor instead.
 func (*ClusterStorageBacking) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{74}
+	return file_quartermaster_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *ClusterStorageBacking) GetS3Bucket() string {
@@ -5906,7 +6042,7 @@ type PlacementMembership struct {
 
 func (x *PlacementMembership) Reset() {
 	*x = PlacementMembership{}
-	mi := &file_quartermaster_proto_msgTypes[75]
+	mi := &file_quartermaster_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5918,7 +6054,7 @@ func (x *PlacementMembership) String() string {
 func (*PlacementMembership) ProtoMessage() {}
 
 func (x *PlacementMembership) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[75]
+	mi := &file_quartermaster_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5931,7 +6067,7 @@ func (x *PlacementMembership) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlacementMembership.ProtoReflect.Descriptor instead.
 func (*PlacementMembership) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{75}
+	return file_quartermaster_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *PlacementMembership) GetControlCellId() string {
@@ -5986,7 +6122,7 @@ type UnsubscribeFromClusterRequest struct {
 
 func (x *UnsubscribeFromClusterRequest) Reset() {
 	*x = UnsubscribeFromClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[76]
+	mi := &file_quartermaster_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5998,7 +6134,7 @@ func (x *UnsubscribeFromClusterRequest) String() string {
 func (*UnsubscribeFromClusterRequest) ProtoMessage() {}
 
 func (x *UnsubscribeFromClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[76]
+	mi := &file_quartermaster_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6011,7 +6147,7 @@ func (x *UnsubscribeFromClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnsubscribeFromClusterRequest.ProtoReflect.Descriptor instead.
 func (*UnsubscribeFromClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{76}
+	return file_quartermaster_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *UnsubscribeFromClusterRequest) GetTenantId() string {
@@ -6038,7 +6174,7 @@ type ListMySubscriptionsRequest struct {
 
 func (x *ListMySubscriptionsRequest) Reset() {
 	*x = ListMySubscriptionsRequest{}
-	mi := &file_quartermaster_proto_msgTypes[77]
+	mi := &file_quartermaster_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6050,7 +6186,7 @@ func (x *ListMySubscriptionsRequest) String() string {
 func (*ListMySubscriptionsRequest) ProtoMessage() {}
 
 func (x *ListMySubscriptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[77]
+	mi := &file_quartermaster_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6063,7 +6199,7 @@ func (x *ListMySubscriptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMySubscriptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListMySubscriptionsRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{77}
+	return file_quartermaster_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *ListMySubscriptionsRequest) GetTenantId() string {
@@ -6109,7 +6245,7 @@ type MarketplaceClusterEntry struct {
 
 func (x *MarketplaceClusterEntry) Reset() {
 	*x = MarketplaceClusterEntry{}
-	mi := &file_quartermaster_proto_msgTypes[78]
+	mi := &file_quartermaster_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6121,7 +6257,7 @@ func (x *MarketplaceClusterEntry) String() string {
 func (*MarketplaceClusterEntry) ProtoMessage() {}
 
 func (x *MarketplaceClusterEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[78]
+	mi := &file_quartermaster_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6134,7 +6270,7 @@ func (x *MarketplaceClusterEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarketplaceClusterEntry.ProtoReflect.Descriptor instead.
 func (*MarketplaceClusterEntry) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{78}
+	return file_quartermaster_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *MarketplaceClusterEntry) GetClusterId() string {
@@ -6259,7 +6395,7 @@ type ListMarketplaceClustersRequest struct {
 
 func (x *ListMarketplaceClustersRequest) Reset() {
 	*x = ListMarketplaceClustersRequest{}
-	mi := &file_quartermaster_proto_msgTypes[79]
+	mi := &file_quartermaster_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6271,7 +6407,7 @@ func (x *ListMarketplaceClustersRequest) String() string {
 func (*ListMarketplaceClustersRequest) ProtoMessage() {}
 
 func (x *ListMarketplaceClustersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[79]
+	mi := &file_quartermaster_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6284,7 +6420,7 @@ func (x *ListMarketplaceClustersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMarketplaceClustersRequest.ProtoReflect.Descriptor instead.
 func (*ListMarketplaceClustersRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{79}
+	return file_quartermaster_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ListMarketplaceClustersRequest) GetTenantId() string {
@@ -6311,7 +6447,7 @@ type ListMarketplaceClustersResponse struct {
 
 func (x *ListMarketplaceClustersResponse) Reset() {
 	*x = ListMarketplaceClustersResponse{}
-	mi := &file_quartermaster_proto_msgTypes[80]
+	mi := &file_quartermaster_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6323,7 +6459,7 @@ func (x *ListMarketplaceClustersResponse) String() string {
 func (*ListMarketplaceClustersResponse) ProtoMessage() {}
 
 func (x *ListMarketplaceClustersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[80]
+	mi := &file_quartermaster_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6336,7 +6472,7 @@ func (x *ListMarketplaceClustersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMarketplaceClustersResponse.ProtoReflect.Descriptor instead.
 func (*ListMarketplaceClustersResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{80}
+	return file_quartermaster_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ListMarketplaceClustersResponse) GetClusters() []*MarketplaceClusterEntry {
@@ -6364,7 +6500,7 @@ type GetMarketplaceClusterRequest struct {
 
 func (x *GetMarketplaceClusterRequest) Reset() {
 	*x = GetMarketplaceClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[81]
+	mi := &file_quartermaster_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6376,7 +6512,7 @@ func (x *GetMarketplaceClusterRequest) String() string {
 func (*GetMarketplaceClusterRequest) ProtoMessage() {}
 
 func (x *GetMarketplaceClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[81]
+	mi := &file_quartermaster_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6389,7 +6525,7 @@ func (x *GetMarketplaceClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMarketplaceClusterRequest.ProtoReflect.Descriptor instead.
 func (*GetMarketplaceClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{81}
+	return file_quartermaster_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *GetMarketplaceClusterRequest) GetClusterId() string {
@@ -6432,7 +6568,7 @@ type UpdateClusterMarketplaceRequest struct {
 
 func (x *UpdateClusterMarketplaceRequest) Reset() {
 	*x = UpdateClusterMarketplaceRequest{}
-	mi := &file_quartermaster_proto_msgTypes[82]
+	mi := &file_quartermaster_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6444,7 +6580,7 @@ func (x *UpdateClusterMarketplaceRequest) String() string {
 func (*UpdateClusterMarketplaceRequest) ProtoMessage() {}
 
 func (x *UpdateClusterMarketplaceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[82]
+	mi := &file_quartermaster_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6457,7 +6593,7 @@ func (x *UpdateClusterMarketplaceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateClusterMarketplaceRequest.ProtoReflect.Descriptor instead.
 func (*UpdateClusterMarketplaceRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{82}
+	return file_quartermaster_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *UpdateClusterMarketplaceRequest) GetClusterId() string {
@@ -6522,7 +6658,7 @@ type GetClusterMetadataBatchRequest struct {
 
 func (x *GetClusterMetadataBatchRequest) Reset() {
 	*x = GetClusterMetadataBatchRequest{}
-	mi := &file_quartermaster_proto_msgTypes[83]
+	mi := &file_quartermaster_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6534,7 +6670,7 @@ func (x *GetClusterMetadataBatchRequest) String() string {
 func (*GetClusterMetadataBatchRequest) ProtoMessage() {}
 
 func (x *GetClusterMetadataBatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[83]
+	mi := &file_quartermaster_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6547,7 +6683,7 @@ func (x *GetClusterMetadataBatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterMetadataBatchRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterMetadataBatchRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{83}
+	return file_quartermaster_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *GetClusterMetadataBatchRequest) GetClusterIds() []string {
@@ -6573,7 +6709,7 @@ type GetClusterMetadataBatchResponse struct {
 
 func (x *GetClusterMetadataBatchResponse) Reset() {
 	*x = GetClusterMetadataBatchResponse{}
-	mi := &file_quartermaster_proto_msgTypes[84]
+	mi := &file_quartermaster_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6585,7 +6721,7 @@ func (x *GetClusterMetadataBatchResponse) String() string {
 func (*GetClusterMetadataBatchResponse) ProtoMessage() {}
 
 func (x *GetClusterMetadataBatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[84]
+	mi := &file_quartermaster_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6598,7 +6734,7 @@ func (x *GetClusterMetadataBatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterMetadataBatchResponse.ProtoReflect.Descriptor instead.
 func (*GetClusterMetadataBatchResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{84}
+	return file_quartermaster_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *GetClusterMetadataBatchResponse) GetClusters() map[string]*ClusterMetadata {
@@ -6628,7 +6764,7 @@ type ClusterMetadata struct {
 
 func (x *ClusterMetadata) Reset() {
 	*x = ClusterMetadata{}
-	mi := &file_quartermaster_proto_msgTypes[85]
+	mi := &file_quartermaster_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6640,7 +6776,7 @@ func (x *ClusterMetadata) String() string {
 func (*ClusterMetadata) ProtoMessage() {}
 
 func (x *ClusterMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[85]
+	mi := &file_quartermaster_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6653,7 +6789,7 @@ func (x *ClusterMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterMetadata.ProtoReflect.Descriptor instead.
 func (*ClusterMetadata) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{85}
+	return file_quartermaster_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *ClusterMetadata) GetClusterId() string {
@@ -6753,7 +6889,7 @@ type CreatePrivateClusterRequest struct {
 
 func (x *CreatePrivateClusterRequest) Reset() {
 	*x = CreatePrivateClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[86]
+	mi := &file_quartermaster_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6765,7 +6901,7 @@ func (x *CreatePrivateClusterRequest) String() string {
 func (*CreatePrivateClusterRequest) ProtoMessage() {}
 
 func (x *CreatePrivateClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[86]
+	mi := &file_quartermaster_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6778,7 +6914,7 @@ func (x *CreatePrivateClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePrivateClusterRequest.ProtoReflect.Descriptor instead.
 func (*CreatePrivateClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{86}
+	return file_quartermaster_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *CreatePrivateClusterRequest) GetTenantId() string {
@@ -6819,7 +6955,7 @@ type CreatePrivateClusterResponse struct {
 
 func (x *CreatePrivateClusterResponse) Reset() {
 	*x = CreatePrivateClusterResponse{}
-	mi := &file_quartermaster_proto_msgTypes[87]
+	mi := &file_quartermaster_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6831,7 +6967,7 @@ func (x *CreatePrivateClusterResponse) String() string {
 func (*CreatePrivateClusterResponse) ProtoMessage() {}
 
 func (x *CreatePrivateClusterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[87]
+	mi := &file_quartermaster_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6844,7 +6980,7 @@ func (x *CreatePrivateClusterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePrivateClusterResponse.ProtoReflect.Descriptor instead.
 func (*CreatePrivateClusterResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{87}
+	return file_quartermaster_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *CreatePrivateClusterResponse) GetCluster() *InfrastructureCluster {
@@ -6884,7 +7020,7 @@ type ClusterInvite struct {
 
 func (x *ClusterInvite) Reset() {
 	*x = ClusterInvite{}
-	mi := &file_quartermaster_proto_msgTypes[88]
+	mi := &file_quartermaster_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6896,7 +7032,7 @@ func (x *ClusterInvite) String() string {
 func (*ClusterInvite) ProtoMessage() {}
 
 func (x *ClusterInvite) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[88]
+	mi := &file_quartermaster_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6909,7 +7045,7 @@ func (x *ClusterInvite) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterInvite.ProtoReflect.Descriptor instead.
 func (*ClusterInvite) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{88}
+	return file_quartermaster_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *ClusterInvite) GetId() string {
@@ -7012,7 +7148,7 @@ type AdminGetTenantInfrastructureRequest struct {
 
 func (x *AdminGetTenantInfrastructureRequest) Reset() {
 	*x = AdminGetTenantInfrastructureRequest{}
-	mi := &file_quartermaster_proto_msgTypes[89]
+	mi := &file_quartermaster_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7024,7 +7160,7 @@ func (x *AdminGetTenantInfrastructureRequest) String() string {
 func (*AdminGetTenantInfrastructureRequest) ProtoMessage() {}
 
 func (x *AdminGetTenantInfrastructureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[89]
+	mi := &file_quartermaster_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7037,7 +7173,7 @@ func (x *AdminGetTenantInfrastructureRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use AdminGetTenantInfrastructureRequest.ProtoReflect.Descriptor instead.
 func (*AdminGetTenantInfrastructureRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{89}
+	return file_quartermaster_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *AdminGetTenantInfrastructureRequest) GetTenantId() string {
@@ -7061,7 +7197,7 @@ type TenantOwnedCluster struct {
 
 func (x *TenantOwnedCluster) Reset() {
 	*x = TenantOwnedCluster{}
-	mi := &file_quartermaster_proto_msgTypes[90]
+	mi := &file_quartermaster_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7073,7 +7209,7 @@ func (x *TenantOwnedCluster) String() string {
 func (*TenantOwnedCluster) ProtoMessage() {}
 
 func (x *TenantOwnedCluster) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[90]
+	mi := &file_quartermaster_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7086,7 +7222,7 @@ func (x *TenantOwnedCluster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantOwnedCluster.ProtoReflect.Descriptor instead.
 func (*TenantOwnedCluster) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{90}
+	return file_quartermaster_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *TenantOwnedCluster) GetClusterId() string {
@@ -7146,7 +7282,7 @@ type TenantOwnedNode struct {
 
 func (x *TenantOwnedNode) Reset() {
 	*x = TenantOwnedNode{}
-	mi := &file_quartermaster_proto_msgTypes[91]
+	mi := &file_quartermaster_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7158,7 +7294,7 @@ func (x *TenantOwnedNode) String() string {
 func (*TenantOwnedNode) ProtoMessage() {}
 
 func (x *TenantOwnedNode) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[91]
+	mi := &file_quartermaster_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7171,7 +7307,7 @@ func (x *TenantOwnedNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantOwnedNode.ProtoReflect.Descriptor instead.
 func (*TenantOwnedNode) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{91}
+	return file_quartermaster_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *TenantOwnedNode) GetNodeId() string {
@@ -7241,7 +7377,7 @@ type TenantEnrollmentTokenEntry struct {
 
 func (x *TenantEnrollmentTokenEntry) Reset() {
 	*x = TenantEnrollmentTokenEntry{}
-	mi := &file_quartermaster_proto_msgTypes[92]
+	mi := &file_quartermaster_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7253,7 +7389,7 @@ func (x *TenantEnrollmentTokenEntry) String() string {
 func (*TenantEnrollmentTokenEntry) ProtoMessage() {}
 
 func (x *TenantEnrollmentTokenEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[92]
+	mi := &file_quartermaster_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7266,7 +7402,7 @@ func (x *TenantEnrollmentTokenEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantEnrollmentTokenEntry.ProtoReflect.Descriptor instead.
 func (*TenantEnrollmentTokenEntry) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{92}
+	return file_quartermaster_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *TenantEnrollmentTokenEntry) GetId() string {
@@ -7340,7 +7476,7 @@ type TenantInviteEntry struct {
 
 func (x *TenantInviteEntry) Reset() {
 	*x = TenantInviteEntry{}
-	mi := &file_quartermaster_proto_msgTypes[93]
+	mi := &file_quartermaster_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7352,7 +7488,7 @@ func (x *TenantInviteEntry) String() string {
 func (*TenantInviteEntry) ProtoMessage() {}
 
 func (x *TenantInviteEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[93]
+	mi := &file_quartermaster_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7365,7 +7501,7 @@ func (x *TenantInviteEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantInviteEntry.ProtoReflect.Descriptor instead.
 func (*TenantInviteEntry) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{93}
+	return file_quartermaster_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *TenantInviteEntry) GetId() string {
@@ -7426,7 +7562,7 @@ type TenantClusterAccessEntry struct {
 
 func (x *TenantClusterAccessEntry) Reset() {
 	*x = TenantClusterAccessEntry{}
-	mi := &file_quartermaster_proto_msgTypes[94]
+	mi := &file_quartermaster_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7438,7 +7574,7 @@ func (x *TenantClusterAccessEntry) String() string {
 func (*TenantClusterAccessEntry) ProtoMessage() {}
 
 func (x *TenantClusterAccessEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[94]
+	mi := &file_quartermaster_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7451,7 +7587,7 @@ func (x *TenantClusterAccessEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantClusterAccessEntry.ProtoReflect.Descriptor instead.
 func (*TenantClusterAccessEntry) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{94}
+	return file_quartermaster_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *TenantClusterAccessEntry) GetClusterId() string {
@@ -7517,7 +7653,7 @@ type InfrastructureOperatorAuditEntry struct {
 
 func (x *InfrastructureOperatorAuditEntry) Reset() {
 	*x = InfrastructureOperatorAuditEntry{}
-	mi := &file_quartermaster_proto_msgTypes[95]
+	mi := &file_quartermaster_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7529,7 +7665,7 @@ func (x *InfrastructureOperatorAuditEntry) String() string {
 func (*InfrastructureOperatorAuditEntry) ProtoMessage() {}
 
 func (x *InfrastructureOperatorAuditEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[95]
+	mi := &file_quartermaster_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7542,7 +7678,7 @@ func (x *InfrastructureOperatorAuditEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfrastructureOperatorAuditEntry.ProtoReflect.Descriptor instead.
 func (*InfrastructureOperatorAuditEntry) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{95}
+	return file_quartermaster_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *InfrastructureOperatorAuditEntry) GetId() string {
@@ -7607,7 +7743,7 @@ type AdminGetTenantInfrastructureResponse struct {
 
 func (x *AdminGetTenantInfrastructureResponse) Reset() {
 	*x = AdminGetTenantInfrastructureResponse{}
-	mi := &file_quartermaster_proto_msgTypes[96]
+	mi := &file_quartermaster_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7619,7 +7755,7 @@ func (x *AdminGetTenantInfrastructureResponse) String() string {
 func (*AdminGetTenantInfrastructureResponse) ProtoMessage() {}
 
 func (x *AdminGetTenantInfrastructureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[96]
+	mi := &file_quartermaster_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7632,7 +7768,7 @@ func (x *AdminGetTenantInfrastructureResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use AdminGetTenantInfrastructureResponse.ProtoReflect.Descriptor instead.
 func (*AdminGetTenantInfrastructureResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{96}
+	return file_quartermaster_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *AdminGetTenantInfrastructureResponse) GetTenantId() string {
@@ -7716,7 +7852,7 @@ type AdminTenantInfrastructureChangeRequest struct {
 
 func (x *AdminTenantInfrastructureChangeRequest) Reset() {
 	*x = AdminTenantInfrastructureChangeRequest{}
-	mi := &file_quartermaster_proto_msgTypes[97]
+	mi := &file_quartermaster_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7728,7 +7864,7 @@ func (x *AdminTenantInfrastructureChangeRequest) String() string {
 func (*AdminTenantInfrastructureChangeRequest) ProtoMessage() {}
 
 func (x *AdminTenantInfrastructureChangeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[97]
+	mi := &file_quartermaster_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7741,7 +7877,7 @@ func (x *AdminTenantInfrastructureChangeRequest) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use AdminTenantInfrastructureChangeRequest.ProtoReflect.Descriptor instead.
 func (*AdminTenantInfrastructureChangeRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{97}
+	return file_quartermaster_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *AdminTenantInfrastructureChangeRequest) GetTenantId() string {
@@ -7776,7 +7912,7 @@ type AdminTenantInfrastructureChangeResult struct {
 
 func (x *AdminTenantInfrastructureChangeResult) Reset() {
 	*x = AdminTenantInfrastructureChangeResult{}
-	mi := &file_quartermaster_proto_msgTypes[98]
+	mi := &file_quartermaster_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7788,7 +7924,7 @@ func (x *AdminTenantInfrastructureChangeResult) String() string {
 func (*AdminTenantInfrastructureChangeResult) ProtoMessage() {}
 
 func (x *AdminTenantInfrastructureChangeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[98]
+	mi := &file_quartermaster_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7801,7 +7937,7 @@ func (x *AdminTenantInfrastructureChangeResult) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use AdminTenantInfrastructureChangeResult.ProtoReflect.Descriptor instead.
 func (*AdminTenantInfrastructureChangeResult) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{98}
+	return file_quartermaster_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *AdminTenantInfrastructureChangeResult) GetTenantId() string {
@@ -7839,7 +7975,7 @@ type CreateClusterInviteRequest struct {
 
 func (x *CreateClusterInviteRequest) Reset() {
 	*x = CreateClusterInviteRequest{}
-	mi := &file_quartermaster_proto_msgTypes[99]
+	mi := &file_quartermaster_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7851,7 +7987,7 @@ func (x *CreateClusterInviteRequest) String() string {
 func (*CreateClusterInviteRequest) ProtoMessage() {}
 
 func (x *CreateClusterInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[99]
+	mi := &file_quartermaster_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7864,7 +8000,7 @@ func (x *CreateClusterInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateClusterInviteRequest.ProtoReflect.Descriptor instead.
 func (*CreateClusterInviteRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{99}
+	return file_quartermaster_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *CreateClusterInviteRequest) GetClusterId() string {
@@ -7919,7 +8055,7 @@ type RevokeClusterInviteRequest struct {
 
 func (x *RevokeClusterInviteRequest) Reset() {
 	*x = RevokeClusterInviteRequest{}
-	mi := &file_quartermaster_proto_msgTypes[100]
+	mi := &file_quartermaster_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7931,7 +8067,7 @@ func (x *RevokeClusterInviteRequest) String() string {
 func (*RevokeClusterInviteRequest) ProtoMessage() {}
 
 func (x *RevokeClusterInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[100]
+	mi := &file_quartermaster_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7944,7 +8080,7 @@ func (x *RevokeClusterInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeClusterInviteRequest.ProtoReflect.Descriptor instead.
 func (*RevokeClusterInviteRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{100}
+	return file_quartermaster_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *RevokeClusterInviteRequest) GetInviteId() string {
@@ -7972,7 +8108,7 @@ type ListClusterInvitesRequest struct {
 
 func (x *ListClusterInvitesRequest) Reset() {
 	*x = ListClusterInvitesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[101]
+	mi := &file_quartermaster_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7984,7 +8120,7 @@ func (x *ListClusterInvitesRequest) String() string {
 func (*ListClusterInvitesRequest) ProtoMessage() {}
 
 func (x *ListClusterInvitesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[101]
+	mi := &file_quartermaster_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7997,7 +8133,7 @@ func (x *ListClusterInvitesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClusterInvitesRequest.ProtoReflect.Descriptor instead.
 func (*ListClusterInvitesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{101}
+	return file_quartermaster_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *ListClusterInvitesRequest) GetClusterId() string {
@@ -8031,7 +8167,7 @@ type ListMyClusterInvitesRequest struct {
 
 func (x *ListMyClusterInvitesRequest) Reset() {
 	*x = ListMyClusterInvitesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[102]
+	mi := &file_quartermaster_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8043,7 +8179,7 @@ func (x *ListMyClusterInvitesRequest) String() string {
 func (*ListMyClusterInvitesRequest) ProtoMessage() {}
 
 func (x *ListMyClusterInvitesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[102]
+	mi := &file_quartermaster_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8056,7 +8192,7 @@ func (x *ListMyClusterInvitesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyClusterInvitesRequest.ProtoReflect.Descriptor instead.
 func (*ListMyClusterInvitesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{102}
+	return file_quartermaster_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *ListMyClusterInvitesRequest) GetTenantId() string {
@@ -8083,7 +8219,7 @@ type ListClusterInvitesResponse struct {
 
 func (x *ListClusterInvitesResponse) Reset() {
 	*x = ListClusterInvitesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[103]
+	mi := &file_quartermaster_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8095,7 +8231,7 @@ func (x *ListClusterInvitesResponse) String() string {
 func (*ListClusterInvitesResponse) ProtoMessage() {}
 
 func (x *ListClusterInvitesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[103]
+	mi := &file_quartermaster_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8108,7 +8244,7 @@ func (x *ListClusterInvitesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClusterInvitesResponse.ProtoReflect.Descriptor instead.
 func (*ListClusterInvitesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{103}
+	return file_quartermaster_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *ListClusterInvitesResponse) GetInvites() []*ClusterInvite {
@@ -8150,7 +8286,7 @@ type ClusterSubscription struct {
 
 func (x *ClusterSubscription) Reset() {
 	*x = ClusterSubscription{}
-	mi := &file_quartermaster_proto_msgTypes[104]
+	mi := &file_quartermaster_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8162,7 +8298,7 @@ func (x *ClusterSubscription) String() string {
 func (*ClusterSubscription) ProtoMessage() {}
 
 func (x *ClusterSubscription) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[104]
+	mi := &file_quartermaster_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8175,7 +8311,7 @@ func (x *ClusterSubscription) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterSubscription.ProtoReflect.Descriptor instead.
 func (*ClusterSubscription) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{104}
+	return file_quartermaster_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *ClusterSubscription) GetId() string {
@@ -8294,7 +8430,7 @@ type RequestClusterSubscriptionRequest struct {
 
 func (x *RequestClusterSubscriptionRequest) Reset() {
 	*x = RequestClusterSubscriptionRequest{}
-	mi := &file_quartermaster_proto_msgTypes[105]
+	mi := &file_quartermaster_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8306,7 +8442,7 @@ func (x *RequestClusterSubscriptionRequest) String() string {
 func (*RequestClusterSubscriptionRequest) ProtoMessage() {}
 
 func (x *RequestClusterSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[105]
+	mi := &file_quartermaster_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8319,7 +8455,7 @@ func (x *RequestClusterSubscriptionRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use RequestClusterSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*RequestClusterSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{105}
+	return file_quartermaster_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *RequestClusterSubscriptionRequest) GetTenantId() string {
@@ -8353,7 +8489,7 @@ type AcceptClusterInviteRequest struct {
 
 func (x *AcceptClusterInviteRequest) Reset() {
 	*x = AcceptClusterInviteRequest{}
-	mi := &file_quartermaster_proto_msgTypes[106]
+	mi := &file_quartermaster_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8365,7 +8501,7 @@ func (x *AcceptClusterInviteRequest) String() string {
 func (*AcceptClusterInviteRequest) ProtoMessage() {}
 
 func (x *AcceptClusterInviteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[106]
+	mi := &file_quartermaster_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8378,7 +8514,7 @@ func (x *AcceptClusterInviteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AcceptClusterInviteRequest.ProtoReflect.Descriptor instead.
 func (*AcceptClusterInviteRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{106}
+	return file_quartermaster_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *AcceptClusterInviteRequest) GetTenantId() string {
@@ -8406,7 +8542,7 @@ type ListPendingSubscriptionsRequest struct {
 
 func (x *ListPendingSubscriptionsRequest) Reset() {
 	*x = ListPendingSubscriptionsRequest{}
-	mi := &file_quartermaster_proto_msgTypes[107]
+	mi := &file_quartermaster_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8418,7 +8554,7 @@ func (x *ListPendingSubscriptionsRequest) String() string {
 func (*ListPendingSubscriptionsRequest) ProtoMessage() {}
 
 func (x *ListPendingSubscriptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[107]
+	mi := &file_quartermaster_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8431,7 +8567,7 @@ func (x *ListPendingSubscriptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingSubscriptionsRequest.ProtoReflect.Descriptor instead.
 func (*ListPendingSubscriptionsRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{107}
+	return file_quartermaster_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ListPendingSubscriptionsRequest) GetClusterId() string {
@@ -8465,7 +8601,7 @@ type ListPendingSubscriptionsResponse struct {
 
 func (x *ListPendingSubscriptionsResponse) Reset() {
 	*x = ListPendingSubscriptionsResponse{}
-	mi := &file_quartermaster_proto_msgTypes[108]
+	mi := &file_quartermaster_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8477,7 +8613,7 @@ func (x *ListPendingSubscriptionsResponse) String() string {
 func (*ListPendingSubscriptionsResponse) ProtoMessage() {}
 
 func (x *ListPendingSubscriptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[108]
+	mi := &file_quartermaster_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8490,7 +8626,7 @@ func (x *ListPendingSubscriptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingSubscriptionsResponse.ProtoReflect.Descriptor instead.
 func (*ListPendingSubscriptionsResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{108}
+	return file_quartermaster_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *ListPendingSubscriptionsResponse) GetSubscriptions() []*ClusterSubscription {
@@ -8517,7 +8653,7 @@ type ApproveClusterSubscriptionRequest struct {
 
 func (x *ApproveClusterSubscriptionRequest) Reset() {
 	*x = ApproveClusterSubscriptionRequest{}
-	mi := &file_quartermaster_proto_msgTypes[109]
+	mi := &file_quartermaster_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8529,7 +8665,7 @@ func (x *ApproveClusterSubscriptionRequest) String() string {
 func (*ApproveClusterSubscriptionRequest) ProtoMessage() {}
 
 func (x *ApproveClusterSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[109]
+	mi := &file_quartermaster_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8542,7 +8678,7 @@ func (x *ApproveClusterSubscriptionRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ApproveClusterSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*ApproveClusterSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{109}
+	return file_quartermaster_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *ApproveClusterSubscriptionRequest) GetSubscriptionId() string {
@@ -8570,7 +8706,7 @@ type RejectClusterSubscriptionRequest struct {
 
 func (x *RejectClusterSubscriptionRequest) Reset() {
 	*x = RejectClusterSubscriptionRequest{}
-	mi := &file_quartermaster_proto_msgTypes[110]
+	mi := &file_quartermaster_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8582,7 +8718,7 @@ func (x *RejectClusterSubscriptionRequest) String() string {
 func (*RejectClusterSubscriptionRequest) ProtoMessage() {}
 
 func (x *RejectClusterSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[110]
+	mi := &file_quartermaster_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8595,7 +8731,7 @@ func (x *RejectClusterSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectClusterSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*RejectClusterSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{110}
+	return file_quartermaster_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *RejectClusterSubscriptionRequest) GetSubscriptionId() string {
@@ -8628,7 +8764,7 @@ type GetNodeRequest struct {
 
 func (x *GetNodeRequest) Reset() {
 	*x = GetNodeRequest{}
-	mi := &file_quartermaster_proto_msgTypes[111]
+	mi := &file_quartermaster_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8640,7 +8776,7 @@ func (x *GetNodeRequest) String() string {
 func (*GetNodeRequest) ProtoMessage() {}
 
 func (x *GetNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[111]
+	mi := &file_quartermaster_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8653,7 +8789,7 @@ func (x *GetNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeRequest.ProtoReflect.Descriptor instead.
 func (*GetNodeRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{111}
+	return file_quartermaster_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *GetNodeRequest) GetNodeId() string {
@@ -8711,7 +8847,7 @@ type InfrastructureNode struct {
 
 func (x *InfrastructureNode) Reset() {
 	*x = InfrastructureNode{}
-	mi := &file_quartermaster_proto_msgTypes[112]
+	mi := &file_quartermaster_proto_msgTypes[114]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8723,7 +8859,7 @@ func (x *InfrastructureNode) String() string {
 func (*InfrastructureNode) ProtoMessage() {}
 
 func (x *InfrastructureNode) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[112]
+	mi := &file_quartermaster_proto_msgTypes[114]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8736,7 +8872,7 @@ func (x *InfrastructureNode) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfrastructureNode.ProtoReflect.Descriptor instead.
 func (*InfrastructureNode) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{112}
+	return file_quartermaster_proto_rawDescGZIP(), []int{114}
 }
 
 func (x *InfrastructureNode) GetId() string {
@@ -8944,7 +9080,7 @@ type NodeResponse struct {
 
 func (x *NodeResponse) Reset() {
 	*x = NodeResponse{}
-	mi := &file_quartermaster_proto_msgTypes[113]
+	mi := &file_quartermaster_proto_msgTypes[115]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8956,7 +9092,7 @@ func (x *NodeResponse) String() string {
 func (*NodeResponse) ProtoMessage() {}
 
 func (x *NodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[113]
+	mi := &file_quartermaster_proto_msgTypes[115]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8969,7 +9105,7 @@ func (x *NodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeResponse.ProtoReflect.Descriptor instead.
 func (*NodeResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{113}
+	return file_quartermaster_proto_rawDescGZIP(), []int{115}
 }
 
 func (x *NodeResponse) GetNode() *InfrastructureNode {
@@ -8991,7 +9127,7 @@ type ListNodesRequest struct {
 
 func (x *ListNodesRequest) Reset() {
 	*x = ListNodesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[114]
+	mi := &file_quartermaster_proto_msgTypes[116]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9003,7 +9139,7 @@ func (x *ListNodesRequest) String() string {
 func (*ListNodesRequest) ProtoMessage() {}
 
 func (x *ListNodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[114]
+	mi := &file_quartermaster_proto_msgTypes[116]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9016,7 +9152,7 @@ func (x *ListNodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodesRequest.ProtoReflect.Descriptor instead.
 func (*ListNodesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{114}
+	return file_quartermaster_proto_rawDescGZIP(), []int{116}
 }
 
 func (x *ListNodesRequest) GetClusterId() string {
@@ -9060,7 +9196,7 @@ type ListNodesResponse struct {
 
 func (x *ListNodesResponse) Reset() {
 	*x = ListNodesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[115]
+	mi := &file_quartermaster_proto_msgTypes[117]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9072,7 +9208,7 @@ func (x *ListNodesResponse) String() string {
 func (*ListNodesResponse) ProtoMessage() {}
 
 func (x *ListNodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[115]
+	mi := &file_quartermaster_proto_msgTypes[117]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9085,7 +9221,7 @@ func (x *ListNodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodesResponse.ProtoReflect.Descriptor instead.
 func (*ListNodesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{115}
+	return file_quartermaster_proto_rawDescGZIP(), []int{117}
 }
 
 func (x *ListNodesResponse) GetNodes() []*InfrastructureNode {
@@ -9135,7 +9271,7 @@ type ListHealthyNodesForDNSRequest struct {
 
 func (x *ListHealthyNodesForDNSRequest) Reset() {
 	*x = ListHealthyNodesForDNSRequest{}
-	mi := &file_quartermaster_proto_msgTypes[116]
+	mi := &file_quartermaster_proto_msgTypes[118]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9147,7 +9283,7 @@ func (x *ListHealthyNodesForDNSRequest) String() string {
 func (*ListHealthyNodesForDNSRequest) ProtoMessage() {}
 
 func (x *ListHealthyNodesForDNSRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[116]
+	mi := &file_quartermaster_proto_msgTypes[118]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9160,7 +9296,7 @@ func (x *ListHealthyNodesForDNSRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListHealthyNodesForDNSRequest.ProtoReflect.Descriptor instead.
 func (*ListHealthyNodesForDNSRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{116}
+	return file_quartermaster_proto_rawDescGZIP(), []int{118}
 }
 
 func (x *ListHealthyNodesForDNSRequest) GetNodeType() string {
@@ -9202,7 +9338,7 @@ type ListHealthyNodesForDNSResponse struct {
 
 func (x *ListHealthyNodesForDNSResponse) Reset() {
 	*x = ListHealthyNodesForDNSResponse{}
-	mi := &file_quartermaster_proto_msgTypes[117]
+	mi := &file_quartermaster_proto_msgTypes[119]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9214,7 +9350,7 @@ func (x *ListHealthyNodesForDNSResponse) String() string {
 func (*ListHealthyNodesForDNSResponse) ProtoMessage() {}
 
 func (x *ListHealthyNodesForDNSResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[117]
+	mi := &file_quartermaster_proto_msgTypes[119]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9227,7 +9363,7 @@ func (x *ListHealthyNodesForDNSResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListHealthyNodesForDNSResponse.ProtoReflect.Descriptor instead.
 func (*ListHealthyNodesForDNSResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{117}
+	return file_quartermaster_proto_rawDescGZIP(), []int{119}
 }
 
 func (x *ListHealthyNodesForDNSResponse) GetNodes() []*InfrastructureNode {
@@ -9276,7 +9412,7 @@ type CreateNodeRequest struct {
 
 func (x *CreateNodeRequest) Reset() {
 	*x = CreateNodeRequest{}
-	mi := &file_quartermaster_proto_msgTypes[118]
+	mi := &file_quartermaster_proto_msgTypes[120]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9288,7 +9424,7 @@ func (x *CreateNodeRequest) String() string {
 func (*CreateNodeRequest) ProtoMessage() {}
 
 func (x *CreateNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[118]
+	mi := &file_quartermaster_proto_msgTypes[120]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9301,7 +9437,7 @@ func (x *CreateNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateNodeRequest.ProtoReflect.Descriptor instead.
 func (*CreateNodeRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{118}
+	return file_quartermaster_proto_rawDescGZIP(), []int{120}
 }
 
 func (x *CreateNodeRequest) GetNodeId() string {
@@ -9427,7 +9563,7 @@ type UpdateNodeStatusRequest struct {
 
 func (x *UpdateNodeStatusRequest) Reset() {
 	*x = UpdateNodeStatusRequest{}
-	mi := &file_quartermaster_proto_msgTypes[119]
+	mi := &file_quartermaster_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9439,7 +9575,7 @@ func (x *UpdateNodeStatusRequest) String() string {
 func (*UpdateNodeStatusRequest) ProtoMessage() {}
 
 func (x *UpdateNodeStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[119]
+	mi := &file_quartermaster_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9452,7 +9588,7 @@ func (x *UpdateNodeStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNodeStatusRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNodeStatusRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{119}
+	return file_quartermaster_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *UpdateNodeStatusRequest) GetNodeId() string {
@@ -9488,7 +9624,7 @@ type EdgeRelease struct {
 
 func (x *EdgeRelease) Reset() {
 	*x = EdgeRelease{}
-	mi := &file_quartermaster_proto_msgTypes[120]
+	mi := &file_quartermaster_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9500,7 +9636,7 @@ func (x *EdgeRelease) String() string {
 func (*EdgeRelease) ProtoMessage() {}
 
 func (x *EdgeRelease) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[120]
+	mi := &file_quartermaster_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9513,7 +9649,7 @@ func (x *EdgeRelease) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeRelease.ProtoReflect.Descriptor instead.
 func (*EdgeRelease) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{120}
+	return file_quartermaster_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *EdgeRelease) GetChannel() string {
@@ -9554,7 +9690,7 @@ type ListEdgeReleasesRequest struct {
 
 func (x *ListEdgeReleasesRequest) Reset() {
 	*x = ListEdgeReleasesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[121]
+	mi := &file_quartermaster_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9566,7 +9702,7 @@ func (x *ListEdgeReleasesRequest) String() string {
 func (*ListEdgeReleasesRequest) ProtoMessage() {}
 
 func (x *ListEdgeReleasesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[121]
+	mi := &file_quartermaster_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9579,7 +9715,7 @@ func (x *ListEdgeReleasesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEdgeReleasesRequest.ProtoReflect.Descriptor instead.
 func (*ListEdgeReleasesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{121}
+	return file_quartermaster_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *ListEdgeReleasesRequest) GetChannel() string {
@@ -9605,7 +9741,7 @@ type ListEdgeReleasesResponse struct {
 
 func (x *ListEdgeReleasesResponse) Reset() {
 	*x = ListEdgeReleasesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[122]
+	mi := &file_quartermaster_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9617,7 +9753,7 @@ func (x *ListEdgeReleasesResponse) String() string {
 func (*ListEdgeReleasesResponse) ProtoMessage() {}
 
 func (x *ListEdgeReleasesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[122]
+	mi := &file_quartermaster_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9630,7 +9766,7 @@ func (x *ListEdgeReleasesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEdgeReleasesResponse.ProtoReflect.Descriptor instead.
 func (*ListEdgeReleasesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{122}
+	return file_quartermaster_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *ListEdgeReleasesResponse) GetReleases() []*EdgeRelease {
@@ -9649,7 +9785,7 @@ type UpsertEdgeReleaseRequest struct {
 
 func (x *UpsertEdgeReleaseRequest) Reset() {
 	*x = UpsertEdgeReleaseRequest{}
-	mi := &file_quartermaster_proto_msgTypes[123]
+	mi := &file_quartermaster_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9661,7 +9797,7 @@ func (x *UpsertEdgeReleaseRequest) String() string {
 func (*UpsertEdgeReleaseRequest) ProtoMessage() {}
 
 func (x *UpsertEdgeReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[123]
+	mi := &file_quartermaster_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9674,7 +9810,7 @@ func (x *UpsertEdgeReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertEdgeReleaseRequest.ProtoReflect.Descriptor instead.
 func (*UpsertEdgeReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{123}
+	return file_quartermaster_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *UpsertEdgeReleaseRequest) GetRelease() *EdgeRelease {
@@ -9693,7 +9829,7 @@ type EdgeReleaseResponse struct {
 
 func (x *EdgeReleaseResponse) Reset() {
 	*x = EdgeReleaseResponse{}
-	mi := &file_quartermaster_proto_msgTypes[124]
+	mi := &file_quartermaster_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9705,7 +9841,7 @@ func (x *EdgeReleaseResponse) String() string {
 func (*EdgeReleaseResponse) ProtoMessage() {}
 
 func (x *EdgeReleaseResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[124]
+	mi := &file_quartermaster_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9718,7 +9854,7 @@ func (x *EdgeReleaseResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeReleaseResponse.ProtoReflect.Descriptor instead.
 func (*EdgeReleaseResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{124}
+	return file_quartermaster_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *EdgeReleaseResponse) GetRelease() *EdgeRelease {
@@ -9747,7 +9883,7 @@ type ClusterReleaseTarget struct {
 
 func (x *ClusterReleaseTarget) Reset() {
 	*x = ClusterReleaseTarget{}
-	mi := &file_quartermaster_proto_msgTypes[125]
+	mi := &file_quartermaster_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9759,7 +9895,7 @@ func (x *ClusterReleaseTarget) String() string {
 func (*ClusterReleaseTarget) ProtoMessage() {}
 
 func (x *ClusterReleaseTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[125]
+	mi := &file_quartermaster_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9772,7 +9908,7 @@ func (x *ClusterReleaseTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterReleaseTarget.ProtoReflect.Descriptor instead.
 func (*ClusterReleaseTarget) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{125}
+	return file_quartermaster_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *ClusterReleaseTarget) GetClusterId() string {
@@ -9833,7 +9969,7 @@ type GetClusterReleaseTargetRequest struct {
 
 func (x *GetClusterReleaseTargetRequest) Reset() {
 	*x = GetClusterReleaseTargetRequest{}
-	mi := &file_quartermaster_proto_msgTypes[126]
+	mi := &file_quartermaster_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9845,7 +9981,7 @@ func (x *GetClusterReleaseTargetRequest) String() string {
 func (*GetClusterReleaseTargetRequest) ProtoMessage() {}
 
 func (x *GetClusterReleaseTargetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[126]
+	mi := &file_quartermaster_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9858,7 +9994,7 @@ func (x *GetClusterReleaseTargetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterReleaseTargetRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterReleaseTargetRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{126}
+	return file_quartermaster_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *GetClusterReleaseTargetRequest) GetClusterId() string {
@@ -9877,7 +10013,7 @@ type ListClusterReleaseTargetsRequest struct {
 
 func (x *ListClusterReleaseTargetsRequest) Reset() {
 	*x = ListClusterReleaseTargetsRequest{}
-	mi := &file_quartermaster_proto_msgTypes[127]
+	mi := &file_quartermaster_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9889,7 +10025,7 @@ func (x *ListClusterReleaseTargetsRequest) String() string {
 func (*ListClusterReleaseTargetsRequest) ProtoMessage() {}
 
 func (x *ListClusterReleaseTargetsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[127]
+	mi := &file_quartermaster_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9902,7 +10038,7 @@ func (x *ListClusterReleaseTargetsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClusterReleaseTargetsRequest.ProtoReflect.Descriptor instead.
 func (*ListClusterReleaseTargetsRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{127}
+	return file_quartermaster_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *ListClusterReleaseTargetsRequest) GetClusterId() string {
@@ -9921,7 +10057,7 @@ type ListClusterReleaseTargetsResponse struct {
 
 func (x *ListClusterReleaseTargetsResponse) Reset() {
 	*x = ListClusterReleaseTargetsResponse{}
-	mi := &file_quartermaster_proto_msgTypes[128]
+	mi := &file_quartermaster_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9933,7 +10069,7 @@ func (x *ListClusterReleaseTargetsResponse) String() string {
 func (*ListClusterReleaseTargetsResponse) ProtoMessage() {}
 
 func (x *ListClusterReleaseTargetsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[128]
+	mi := &file_quartermaster_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9946,7 +10082,7 @@ func (x *ListClusterReleaseTargetsResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListClusterReleaseTargetsResponse.ProtoReflect.Descriptor instead.
 func (*ListClusterReleaseTargetsResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{128}
+	return file_quartermaster_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *ListClusterReleaseTargetsResponse) GetTargets() []*ClusterReleaseTarget {
@@ -9972,7 +10108,7 @@ type SetClusterReleaseTargetRequest struct {
 
 func (x *SetClusterReleaseTargetRequest) Reset() {
 	*x = SetClusterReleaseTargetRequest{}
-	mi := &file_quartermaster_proto_msgTypes[129]
+	mi := &file_quartermaster_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9984,7 +10120,7 @@ func (x *SetClusterReleaseTargetRequest) String() string {
 func (*SetClusterReleaseTargetRequest) ProtoMessage() {}
 
 func (x *SetClusterReleaseTargetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[129]
+	mi := &file_quartermaster_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9997,7 +10133,7 @@ func (x *SetClusterReleaseTargetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetClusterReleaseTargetRequest.ProtoReflect.Descriptor instead.
 func (*SetClusterReleaseTargetRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{129}
+	return file_quartermaster_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *SetClusterReleaseTargetRequest) GetTarget() *ClusterReleaseTarget {
@@ -10042,7 +10178,7 @@ type UnpauseClusterReleaseTarget struct {
 
 func (x *UnpauseClusterReleaseTarget) Reset() {
 	*x = UnpauseClusterReleaseTarget{}
-	mi := &file_quartermaster_proto_msgTypes[130]
+	mi := &file_quartermaster_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10054,7 +10190,7 @@ func (x *UnpauseClusterReleaseTarget) String() string {
 func (*UnpauseClusterReleaseTarget) ProtoMessage() {}
 
 func (x *UnpauseClusterReleaseTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[130]
+	mi := &file_quartermaster_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10067,7 +10203,7 @@ func (x *UnpauseClusterReleaseTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnpauseClusterReleaseTarget.ProtoReflect.Descriptor instead.
 func (*UnpauseClusterReleaseTarget) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{130}
+	return file_quartermaster_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *UnpauseClusterReleaseTarget) GetClusterId() string {
@@ -10103,7 +10239,7 @@ type ConditionalClusterReleaseTarget struct {
 
 func (x *ConditionalClusterReleaseTarget) Reset() {
 	*x = ConditionalClusterReleaseTarget{}
-	mi := &file_quartermaster_proto_msgTypes[131]
+	mi := &file_quartermaster_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10115,7 +10251,7 @@ func (x *ConditionalClusterReleaseTarget) String() string {
 func (*ConditionalClusterReleaseTarget) ProtoMessage() {}
 
 func (x *ConditionalClusterReleaseTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[131]
+	mi := &file_quartermaster_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10128,7 +10264,7 @@ func (x *ConditionalClusterReleaseTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConditionalClusterReleaseTarget.ProtoReflect.Descriptor instead.
 func (*ConditionalClusterReleaseTarget) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{131}
+	return file_quartermaster_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *ConditionalClusterReleaseTarget) GetTarget() *ClusterReleaseTarget {
@@ -10154,7 +10290,7 @@ type ClusterReleaseTargetResponse struct {
 
 func (x *ClusterReleaseTargetResponse) Reset() {
 	*x = ClusterReleaseTargetResponse{}
-	mi := &file_quartermaster_proto_msgTypes[132]
+	mi := &file_quartermaster_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10166,7 +10302,7 @@ func (x *ClusterReleaseTargetResponse) String() string {
 func (*ClusterReleaseTargetResponse) ProtoMessage() {}
 
 func (x *ClusterReleaseTargetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[132]
+	mi := &file_quartermaster_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10179,7 +10315,7 @@ func (x *ClusterReleaseTargetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterReleaseTargetResponse.ProtoReflect.Descriptor instead.
 func (*ClusterReleaseTargetResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{132}
+	return file_quartermaster_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *ClusterReleaseTargetResponse) GetTarget() *ClusterReleaseTarget {
@@ -10204,7 +10340,7 @@ type ResolveNodeFingerprintRequest struct {
 
 func (x *ResolveNodeFingerprintRequest) Reset() {
 	*x = ResolveNodeFingerprintRequest{}
-	mi := &file_quartermaster_proto_msgTypes[133]
+	mi := &file_quartermaster_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10216,7 +10352,7 @@ func (x *ResolveNodeFingerprintRequest) String() string {
 func (*ResolveNodeFingerprintRequest) ProtoMessage() {}
 
 func (x *ResolveNodeFingerprintRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[133]
+	mi := &file_quartermaster_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10229,7 +10365,7 @@ func (x *ResolveNodeFingerprintRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveNodeFingerprintRequest.ProtoReflect.Descriptor instead.
 func (*ResolveNodeFingerprintRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{133}
+	return file_quartermaster_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *ResolveNodeFingerprintRequest) GetPeerIp() string {
@@ -10287,7 +10423,7 @@ type ResolveNodeFingerprintResponse struct {
 
 func (x *ResolveNodeFingerprintResponse) Reset() {
 	*x = ResolveNodeFingerprintResponse{}
-	mi := &file_quartermaster_proto_msgTypes[134]
+	mi := &file_quartermaster_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10299,7 +10435,7 @@ func (x *ResolveNodeFingerprintResponse) String() string {
 func (*ResolveNodeFingerprintResponse) ProtoMessage() {}
 
 func (x *ResolveNodeFingerprintResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[134]
+	mi := &file_quartermaster_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10312,7 +10448,7 @@ func (x *ResolveNodeFingerprintResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveNodeFingerprintResponse.ProtoReflect.Descriptor instead.
 func (*ResolveNodeFingerprintResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{134}
+	return file_quartermaster_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *ResolveNodeFingerprintResponse) GetTenantId() string {
@@ -10352,7 +10488,7 @@ type GetNodeOwnerRequest struct {
 
 func (x *GetNodeOwnerRequest) Reset() {
 	*x = GetNodeOwnerRequest{}
-	mi := &file_quartermaster_proto_msgTypes[135]
+	mi := &file_quartermaster_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10364,7 +10500,7 @@ func (x *GetNodeOwnerRequest) String() string {
 func (*GetNodeOwnerRequest) ProtoMessage() {}
 
 func (x *GetNodeOwnerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[135]
+	mi := &file_quartermaster_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10377,7 +10513,7 @@ func (x *GetNodeOwnerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeOwnerRequest.ProtoReflect.Descriptor instead.
 func (*GetNodeOwnerRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{135}
+	return file_quartermaster_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *GetNodeOwnerRequest) GetNodeId() string {
@@ -10398,7 +10534,7 @@ type GetNodeByLogicalNameRequest struct {
 
 func (x *GetNodeByLogicalNameRequest) Reset() {
 	*x = GetNodeByLogicalNameRequest{}
-	mi := &file_quartermaster_proto_msgTypes[136]
+	mi := &file_quartermaster_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10410,7 +10546,7 @@ func (x *GetNodeByLogicalNameRequest) String() string {
 func (*GetNodeByLogicalNameRequest) ProtoMessage() {}
 
 func (x *GetNodeByLogicalNameRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[136]
+	mi := &file_quartermaster_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10423,7 +10559,7 @@ func (x *GetNodeByLogicalNameRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNodeByLogicalNameRequest.ProtoReflect.Descriptor instead.
 func (*GetNodeByLogicalNameRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{136}
+	return file_quartermaster_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *GetNodeByLogicalNameRequest) GetNodeId() string {
@@ -10447,7 +10583,7 @@ type UpdateNodeHardwareRequest struct {
 
 func (x *UpdateNodeHardwareRequest) Reset() {
 	*x = UpdateNodeHardwareRequest{}
-	mi := &file_quartermaster_proto_msgTypes[137]
+	mi := &file_quartermaster_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10459,7 +10595,7 @@ func (x *UpdateNodeHardwareRequest) String() string {
 func (*UpdateNodeHardwareRequest) ProtoMessage() {}
 
 func (x *UpdateNodeHardwareRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[137]
+	mi := &file_quartermaster_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10472,7 +10608,7 @@ func (x *UpdateNodeHardwareRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateNodeHardwareRequest.ProtoReflect.Descriptor instead.
 func (*UpdateNodeHardwareRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{137}
+	return file_quartermaster_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *UpdateNodeHardwareRequest) GetNodeId() string {
@@ -10518,7 +10654,7 @@ type ReportAliveNodesRequest struct {
 
 func (x *ReportAliveNodesRequest) Reset() {
 	*x = ReportAliveNodesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[138]
+	mi := &file_quartermaster_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10530,7 +10666,7 @@ func (x *ReportAliveNodesRequest) String() string {
 func (*ReportAliveNodesRequest) ProtoMessage() {}
 
 func (x *ReportAliveNodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[138]
+	mi := &file_quartermaster_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10543,7 +10679,7 @@ func (x *ReportAliveNodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportAliveNodesRequest.ProtoReflect.Descriptor instead.
 func (*ReportAliveNodesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{138}
+	return file_quartermaster_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *ReportAliveNodesRequest) GetNodes() []*NodeAliveness {
@@ -10569,7 +10705,7 @@ type ListTerminalNodesRequest struct {
 
 func (x *ListTerminalNodesRequest) Reset() {
 	*x = ListTerminalNodesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[139]
+	mi := &file_quartermaster_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10581,7 +10717,7 @@ func (x *ListTerminalNodesRequest) String() string {
 func (*ListTerminalNodesRequest) ProtoMessage() {}
 
 func (x *ListTerminalNodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[139]
+	mi := &file_quartermaster_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10594,7 +10730,7 @@ func (x *ListTerminalNodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTerminalNodesRequest.ProtoReflect.Descriptor instead.
 func (*ListTerminalNodesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{139}
+	return file_quartermaster_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *ListTerminalNodesRequest) GetNodeIds() []string {
@@ -10613,7 +10749,7 @@ type ListTerminalNodesResponse struct {
 
 func (x *ListTerminalNodesResponse) Reset() {
 	*x = ListTerminalNodesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[140]
+	mi := &file_quartermaster_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10625,7 +10761,7 @@ func (x *ListTerminalNodesResponse) String() string {
 func (*ListTerminalNodesResponse) ProtoMessage() {}
 
 func (x *ListTerminalNodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[140]
+	mi := &file_quartermaster_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10638,7 +10774,7 @@ func (x *ListTerminalNodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTerminalNodesResponse.ProtoReflect.Descriptor instead.
 func (*ListTerminalNodesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{140}
+	return file_quartermaster_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *ListTerminalNodesResponse) GetNodeIds() []string {
@@ -10667,7 +10803,7 @@ type NodeAliveness struct {
 
 func (x *NodeAliveness) Reset() {
 	*x = NodeAliveness{}
-	mi := &file_quartermaster_proto_msgTypes[141]
+	mi := &file_quartermaster_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10679,7 +10815,7 @@ func (x *NodeAliveness) String() string {
 func (*NodeAliveness) ProtoMessage() {}
 
 func (x *NodeAliveness) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[141]
+	mi := &file_quartermaster_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10692,7 +10828,7 @@ func (x *NodeAliveness) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeAliveness.ProtoReflect.Descriptor instead.
 func (*NodeAliveness) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{141}
+	return file_quartermaster_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *NodeAliveness) GetNodeId() string {
@@ -10749,7 +10885,7 @@ type EdgeCapabilities struct {
 
 func (x *EdgeCapabilities) Reset() {
 	*x = EdgeCapabilities{}
-	mi := &file_quartermaster_proto_msgTypes[142]
+	mi := &file_quartermaster_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10761,7 +10897,7 @@ func (x *EdgeCapabilities) String() string {
 func (*EdgeCapabilities) ProtoMessage() {}
 
 func (x *EdgeCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[142]
+	mi := &file_quartermaster_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10774,7 +10910,7 @@ func (x *EdgeCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeCapabilities.ProtoReflect.Descriptor instead.
 func (*EdgeCapabilities) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{142}
+	return file_quartermaster_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *EdgeCapabilities) GetIngest() bool {
@@ -10820,7 +10956,7 @@ type NodeOwnerResponse struct {
 
 func (x *NodeOwnerResponse) Reset() {
 	*x = NodeOwnerResponse{}
-	mi := &file_quartermaster_proto_msgTypes[143]
+	mi := &file_quartermaster_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10832,7 +10968,7 @@ func (x *NodeOwnerResponse) String() string {
 func (*NodeOwnerResponse) ProtoMessage() {}
 
 func (x *NodeOwnerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[143]
+	mi := &file_quartermaster_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10845,7 +10981,7 @@ func (x *NodeOwnerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeOwnerResponse.ProtoReflect.Descriptor instead.
 func (*NodeOwnerResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{143}
+	return file_quartermaster_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *NodeOwnerResponse) GetNodeId() string {
@@ -10913,7 +11049,7 @@ type BootstrapEdgeNodeRequest struct {
 
 func (x *BootstrapEdgeNodeRequest) Reset() {
 	*x = BootstrapEdgeNodeRequest{}
-	mi := &file_quartermaster_proto_msgTypes[144]
+	mi := &file_quartermaster_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10925,7 +11061,7 @@ func (x *BootstrapEdgeNodeRequest) String() string {
 func (*BootstrapEdgeNodeRequest) ProtoMessage() {}
 
 func (x *BootstrapEdgeNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[144]
+	mi := &file_quartermaster_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10938,7 +11074,7 @@ func (x *BootstrapEdgeNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapEdgeNodeRequest.ProtoReflect.Descriptor instead.
 func (*BootstrapEdgeNodeRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{144}
+	return file_quartermaster_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *BootstrapEdgeNodeRequest) GetToken() string {
@@ -11037,7 +11173,7 @@ type BootstrapEdgeNodeResponse struct {
 
 func (x *BootstrapEdgeNodeResponse) Reset() {
 	*x = BootstrapEdgeNodeResponse{}
-	mi := &file_quartermaster_proto_msgTypes[145]
+	mi := &file_quartermaster_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11049,7 +11185,7 @@ func (x *BootstrapEdgeNodeResponse) String() string {
 func (*BootstrapEdgeNodeResponse) ProtoMessage() {}
 
 func (x *BootstrapEdgeNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[145]
+	mi := &file_quartermaster_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11062,7 +11198,7 @@ func (x *BootstrapEdgeNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapEdgeNodeResponse.ProtoReflect.Descriptor instead.
 func (*BootstrapEdgeNodeResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{145}
+	return file_quartermaster_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *BootstrapEdgeNodeResponse) GetNodeId() string {
@@ -11109,7 +11245,7 @@ type BootstrapInfrastructureNodeRequest struct {
 
 func (x *BootstrapInfrastructureNodeRequest) Reset() {
 	*x = BootstrapInfrastructureNodeRequest{}
-	mi := &file_quartermaster_proto_msgTypes[146]
+	mi := &file_quartermaster_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11121,7 +11257,7 @@ func (x *BootstrapInfrastructureNodeRequest) String() string {
 func (*BootstrapInfrastructureNodeRequest) ProtoMessage() {}
 
 func (x *BootstrapInfrastructureNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[146]
+	mi := &file_quartermaster_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11134,7 +11270,7 @@ func (x *BootstrapInfrastructureNodeRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use BootstrapInfrastructureNodeRequest.ProtoReflect.Descriptor instead.
 func (*BootstrapInfrastructureNodeRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{146}
+	return file_quartermaster_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *BootstrapInfrastructureNodeRequest) GetToken() string {
@@ -11236,7 +11372,7 @@ type BootstrapInfrastructureNodeResponse struct {
 
 func (x *BootstrapInfrastructureNodeResponse) Reset() {
 	*x = BootstrapInfrastructureNodeResponse{}
-	mi := &file_quartermaster_proto_msgTypes[147]
+	mi := &file_quartermaster_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11248,7 +11384,7 @@ func (x *BootstrapInfrastructureNodeResponse) String() string {
 func (*BootstrapInfrastructureNodeResponse) ProtoMessage() {}
 
 func (x *BootstrapInfrastructureNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[147]
+	mi := &file_quartermaster_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11261,7 +11397,7 @@ func (x *BootstrapInfrastructureNodeResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use BootstrapInfrastructureNodeResponse.ProtoReflect.Descriptor instead.
 func (*BootstrapInfrastructureNodeResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{147}
+	return file_quartermaster_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *BootstrapInfrastructureNodeResponse) GetNodeId() string {
@@ -11359,7 +11495,7 @@ type BootstrapServiceRequest struct {
 
 func (x *BootstrapServiceRequest) Reset() {
 	*x = BootstrapServiceRequest{}
-	mi := &file_quartermaster_proto_msgTypes[148]
+	mi := &file_quartermaster_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11371,7 +11507,7 @@ func (x *BootstrapServiceRequest) String() string {
 func (*BootstrapServiceRequest) ProtoMessage() {}
 
 func (x *BootstrapServiceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[148]
+	mi := &file_quartermaster_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11384,7 +11520,7 @@ func (x *BootstrapServiceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapServiceRequest.ProtoReflect.Descriptor instead.
 func (*BootstrapServiceRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{148}
+	return file_quartermaster_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *BootstrapServiceRequest) GetToken() string {
@@ -11501,7 +11637,7 @@ type BootstrapServiceResponse struct {
 
 func (x *BootstrapServiceResponse) Reset() {
 	*x = BootstrapServiceResponse{}
-	mi := &file_quartermaster_proto_msgTypes[149]
+	mi := &file_quartermaster_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11513,7 +11649,7 @@ func (x *BootstrapServiceResponse) String() string {
 func (*BootstrapServiceResponse) ProtoMessage() {}
 
 func (x *BootstrapServiceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[149]
+	mi := &file_quartermaster_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11526,7 +11662,7 @@ func (x *BootstrapServiceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapServiceResponse.ProtoReflect.Descriptor instead.
 func (*BootstrapServiceResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{149}
+	return file_quartermaster_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *BootstrapServiceResponse) GetServiceId() string {
@@ -11589,7 +11725,7 @@ type ServiceDiscoveryRequest struct {
 
 func (x *ServiceDiscoveryRequest) Reset() {
 	*x = ServiceDiscoveryRequest{}
-	mi := &file_quartermaster_proto_msgTypes[150]
+	mi := &file_quartermaster_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11601,7 +11737,7 @@ func (x *ServiceDiscoveryRequest) String() string {
 func (*ServiceDiscoveryRequest) ProtoMessage() {}
 
 func (x *ServiceDiscoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[150]
+	mi := &file_quartermaster_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11614,7 +11750,7 @@ func (x *ServiceDiscoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceDiscoveryRequest.ProtoReflect.Descriptor instead.
 func (*ServiceDiscoveryRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{150}
+	return file_quartermaster_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *ServiceDiscoveryRequest) GetServiceType() string {
@@ -11649,7 +11785,7 @@ type ServiceDiscoveryResponse struct {
 
 func (x *ServiceDiscoveryResponse) Reset() {
 	*x = ServiceDiscoveryResponse{}
-	mi := &file_quartermaster_proto_msgTypes[151]
+	mi := &file_quartermaster_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11661,7 +11797,7 @@ func (x *ServiceDiscoveryResponse) String() string {
 func (*ServiceDiscoveryResponse) ProtoMessage() {}
 
 func (x *ServiceDiscoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[151]
+	mi := &file_quartermaster_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11674,7 +11810,7 @@ func (x *ServiceDiscoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceDiscoveryResponse.ProtoReflect.Descriptor instead.
 func (*ServiceDiscoveryResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{151}
+	return file_quartermaster_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *ServiceDiscoveryResponse) GetInstances() []*ServiceInstance {
@@ -11722,7 +11858,7 @@ type ServiceInstance struct {
 
 func (x *ServiceInstance) Reset() {
 	*x = ServiceInstance{}
-	mi := &file_quartermaster_proto_msgTypes[152]
+	mi := &file_quartermaster_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11734,7 +11870,7 @@ func (x *ServiceInstance) String() string {
 func (*ServiceInstance) ProtoMessage() {}
 
 func (x *ServiceInstance) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[152]
+	mi := &file_quartermaster_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11747,7 +11883,7 @@ func (x *ServiceInstance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceInstance.ProtoReflect.Descriptor instead.
 func (*ServiceInstance) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{152}
+	return file_quartermaster_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *ServiceInstance) GetId() string {
@@ -11907,7 +12043,7 @@ type CreateBootstrapTokenRequest struct {
 
 func (x *CreateBootstrapTokenRequest) Reset() {
 	*x = CreateBootstrapTokenRequest{}
-	mi := &file_quartermaster_proto_msgTypes[153]
+	mi := &file_quartermaster_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11919,7 +12055,7 @@ func (x *CreateBootstrapTokenRequest) String() string {
 func (*CreateBootstrapTokenRequest) ProtoMessage() {}
 
 func (x *CreateBootstrapTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[153]
+	mi := &file_quartermaster_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11932,7 +12068,7 @@ func (x *CreateBootstrapTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBootstrapTokenRequest.ProtoReflect.Descriptor instead.
 func (*CreateBootstrapTokenRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{153}
+	return file_quartermaster_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *CreateBootstrapTokenRequest) GetName() string {
@@ -12014,7 +12150,7 @@ type BootstrapToken struct {
 
 func (x *BootstrapToken) Reset() {
 	*x = BootstrapToken{}
-	mi := &file_quartermaster_proto_msgTypes[154]
+	mi := &file_quartermaster_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12026,7 +12162,7 @@ func (x *BootstrapToken) String() string {
 func (*BootstrapToken) ProtoMessage() {}
 
 func (x *BootstrapToken) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[154]
+	mi := &file_quartermaster_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12039,7 +12175,7 @@ func (x *BootstrapToken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BootstrapToken.ProtoReflect.Descriptor instead.
 func (*BootstrapToken) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{154}
+	return file_quartermaster_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *BootstrapToken) GetId() string {
@@ -12149,7 +12285,7 @@ type CreateBootstrapTokenResponse struct {
 
 func (x *CreateBootstrapTokenResponse) Reset() {
 	*x = CreateBootstrapTokenResponse{}
-	mi := &file_quartermaster_proto_msgTypes[155]
+	mi := &file_quartermaster_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12161,7 +12297,7 @@ func (x *CreateBootstrapTokenResponse) String() string {
 func (*CreateBootstrapTokenResponse) ProtoMessage() {}
 
 func (x *CreateBootstrapTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[155]
+	mi := &file_quartermaster_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12174,7 +12310,7 @@ func (x *CreateBootstrapTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBootstrapTokenResponse.ProtoReflect.Descriptor instead.
 func (*CreateBootstrapTokenResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{155}
+	return file_quartermaster_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *CreateBootstrapTokenResponse) GetToken() *BootstrapToken {
@@ -12195,7 +12331,7 @@ type ListBootstrapTokensRequest struct {
 
 func (x *ListBootstrapTokensRequest) Reset() {
 	*x = ListBootstrapTokensRequest{}
-	mi := &file_quartermaster_proto_msgTypes[156]
+	mi := &file_quartermaster_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12207,7 +12343,7 @@ func (x *ListBootstrapTokensRequest) String() string {
 func (*ListBootstrapTokensRequest) ProtoMessage() {}
 
 func (x *ListBootstrapTokensRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[156]
+	mi := &file_quartermaster_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12220,7 +12356,7 @@ func (x *ListBootstrapTokensRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBootstrapTokensRequest.ProtoReflect.Descriptor instead.
 func (*ListBootstrapTokensRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{156}
+	return file_quartermaster_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *ListBootstrapTokensRequest) GetKind() string {
@@ -12254,7 +12390,7 @@ type ListBootstrapTokensResponse struct {
 
 func (x *ListBootstrapTokensResponse) Reset() {
 	*x = ListBootstrapTokensResponse{}
-	mi := &file_quartermaster_proto_msgTypes[157]
+	mi := &file_quartermaster_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12266,7 +12402,7 @@ func (x *ListBootstrapTokensResponse) String() string {
 func (*ListBootstrapTokensResponse) ProtoMessage() {}
 
 func (x *ListBootstrapTokensResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[157]
+	mi := &file_quartermaster_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12279,7 +12415,7 @@ func (x *ListBootstrapTokensResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBootstrapTokensResponse.ProtoReflect.Descriptor instead.
 func (*ListBootstrapTokensResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{157}
+	return file_quartermaster_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *ListBootstrapTokensResponse) GetTokens() []*BootstrapToken {
@@ -12305,7 +12441,7 @@ type RevokeBootstrapTokenRequest struct {
 
 func (x *RevokeBootstrapTokenRequest) Reset() {
 	*x = RevokeBootstrapTokenRequest{}
-	mi := &file_quartermaster_proto_msgTypes[158]
+	mi := &file_quartermaster_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12317,7 +12453,7 @@ func (x *RevokeBootstrapTokenRequest) String() string {
 func (*RevokeBootstrapTokenRequest) ProtoMessage() {}
 
 func (x *RevokeBootstrapTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[158]
+	mi := &file_quartermaster_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12330,7 +12466,7 @@ func (x *RevokeBootstrapTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeBootstrapTokenRequest.ProtoReflect.Descriptor instead.
 func (*RevokeBootstrapTokenRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{158}
+	return file_quartermaster_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *RevokeBootstrapTokenRequest) GetTokenId() string {
@@ -12351,7 +12487,7 @@ type ValidateBootstrapTokenRequest struct {
 
 func (x *ValidateBootstrapTokenRequest) Reset() {
 	*x = ValidateBootstrapTokenRequest{}
-	mi := &file_quartermaster_proto_msgTypes[159]
+	mi := &file_quartermaster_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12363,7 +12499,7 @@ func (x *ValidateBootstrapTokenRequest) String() string {
 func (*ValidateBootstrapTokenRequest) ProtoMessage() {}
 
 func (x *ValidateBootstrapTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[159]
+	mi := &file_quartermaster_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12376,7 +12512,7 @@ func (x *ValidateBootstrapTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateBootstrapTokenRequest.ProtoReflect.Descriptor instead.
 func (*ValidateBootstrapTokenRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{159}
+	return file_quartermaster_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *ValidateBootstrapTokenRequest) GetToken() string {
@@ -12423,7 +12559,7 @@ type ValidateBootstrapTokenResponse struct {
 
 func (x *ValidateBootstrapTokenResponse) Reset() {
 	*x = ValidateBootstrapTokenResponse{}
-	mi := &file_quartermaster_proto_msgTypes[160]
+	mi := &file_quartermaster_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12435,7 +12571,7 @@ func (x *ValidateBootstrapTokenResponse) String() string {
 func (*ValidateBootstrapTokenResponse) ProtoMessage() {}
 
 func (x *ValidateBootstrapTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[160]
+	mi := &file_quartermaster_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12448,7 +12584,7 @@ func (x *ValidateBootstrapTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateBootstrapTokenResponse.ProtoReflect.Descriptor instead.
 func (*ValidateBootstrapTokenResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{160}
+	return file_quartermaster_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *ValidateBootstrapTokenResponse) GetValid() bool {
@@ -12535,7 +12671,7 @@ type InfrastructureSyncRequest struct {
 
 func (x *InfrastructureSyncRequest) Reset() {
 	*x = InfrastructureSyncRequest{}
-	mi := &file_quartermaster_proto_msgTypes[161]
+	mi := &file_quartermaster_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12547,7 +12683,7 @@ func (x *InfrastructureSyncRequest) String() string {
 func (*InfrastructureSyncRequest) ProtoMessage() {}
 
 func (x *InfrastructureSyncRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[161]
+	mi := &file_quartermaster_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12560,7 +12696,7 @@ func (x *InfrastructureSyncRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfrastructureSyncRequest.ProtoReflect.Descriptor instead.
 func (*InfrastructureSyncRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{161}
+	return file_quartermaster_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *InfrastructureSyncRequest) GetNodeId() string {
@@ -12621,7 +12757,7 @@ type NodeResourceSnapshot struct {
 
 func (x *NodeResourceSnapshot) Reset() {
 	*x = NodeResourceSnapshot{}
-	mi := &file_quartermaster_proto_msgTypes[162]
+	mi := &file_quartermaster_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12633,7 +12769,7 @@ func (x *NodeResourceSnapshot) String() string {
 func (*NodeResourceSnapshot) ProtoMessage() {}
 
 func (x *NodeResourceSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[162]
+	mi := &file_quartermaster_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12646,7 +12782,7 @@ func (x *NodeResourceSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeResourceSnapshot.ProtoReflect.Descriptor instead.
 func (*NodeResourceSnapshot) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{162}
+	return file_quartermaster_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *NodeResourceSnapshot) GetCpuPercent() float32 {
@@ -12712,7 +12848,7 @@ type InfrastructurePeer struct {
 
 func (x *InfrastructurePeer) Reset() {
 	*x = InfrastructurePeer{}
-	mi := &file_quartermaster_proto_msgTypes[163]
+	mi := &file_quartermaster_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12724,7 +12860,7 @@ func (x *InfrastructurePeer) String() string {
 func (*InfrastructurePeer) ProtoMessage() {}
 
 func (x *InfrastructurePeer) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[163]
+	mi := &file_quartermaster_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12737,7 +12873,7 @@ func (x *InfrastructurePeer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfrastructurePeer.ProtoReflect.Descriptor instead.
 func (*InfrastructurePeer) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{163}
+	return file_quartermaster_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *InfrastructurePeer) GetNodeName() string {
@@ -12791,7 +12927,7 @@ type InfrastructureSyncResponse struct {
 
 func (x *InfrastructureSyncResponse) Reset() {
 	*x = InfrastructureSyncResponse{}
-	mi := &file_quartermaster_proto_msgTypes[164]
+	mi := &file_quartermaster_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12803,7 +12939,7 @@ func (x *InfrastructureSyncResponse) String() string {
 func (*InfrastructureSyncResponse) ProtoMessage() {}
 
 func (x *InfrastructureSyncResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[164]
+	mi := &file_quartermaster_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12816,7 +12952,7 @@ func (x *InfrastructureSyncResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InfrastructureSyncResponse.ProtoReflect.Descriptor instead.
 func (*InfrastructureSyncResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{164}
+	return file_quartermaster_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *InfrastructureSyncResponse) GetWireguardIp() string {
@@ -12864,7 +13000,7 @@ type ServiceEndpoints struct {
 
 func (x *ServiceEndpoints) Reset() {
 	*x = ServiceEndpoints{}
-	mi := &file_quartermaster_proto_msgTypes[165]
+	mi := &file_quartermaster_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12876,7 +13012,7 @@ func (x *ServiceEndpoints) String() string {
 func (*ServiceEndpoints) ProtoMessage() {}
 
 func (x *ServiceEndpoints) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[165]
+	mi := &file_quartermaster_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12889,7 +13025,7 @@ func (x *ServiceEndpoints) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceEndpoints.ProtoReflect.Descriptor instead.
 func (*ServiceEndpoints) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{165}
+	return file_quartermaster_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *ServiceEndpoints) GetIps() []string {
@@ -12914,7 +13050,7 @@ type EnqueueServiceEventRequest struct {
 
 func (x *EnqueueServiceEventRequest) Reset() {
 	*x = EnqueueServiceEventRequest{}
-	mi := &file_quartermaster_proto_msgTypes[166]
+	mi := &file_quartermaster_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12926,7 +13062,7 @@ func (x *EnqueueServiceEventRequest) String() string {
 func (*EnqueueServiceEventRequest) ProtoMessage() {}
 
 func (x *EnqueueServiceEventRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[166]
+	mi := &file_quartermaster_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12939,7 +13075,7 @@ func (x *EnqueueServiceEventRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnqueueServiceEventRequest.ProtoReflect.Descriptor instead.
 func (*EnqueueServiceEventRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{166}
+	return file_quartermaster_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *EnqueueServiceEventRequest) GetEvent() []byte {
@@ -12960,7 +13096,7 @@ type EnqueueServiceEventResponse struct {
 
 func (x *EnqueueServiceEventResponse) Reset() {
 	*x = EnqueueServiceEventResponse{}
-	mi := &file_quartermaster_proto_msgTypes[167]
+	mi := &file_quartermaster_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12972,7 +13108,7 @@ func (x *EnqueueServiceEventResponse) String() string {
 func (*EnqueueServiceEventResponse) ProtoMessage() {}
 
 func (x *EnqueueServiceEventResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[167]
+	mi := &file_quartermaster_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12985,7 +13121,7 @@ func (x *EnqueueServiceEventResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnqueueServiceEventResponse.ProtoReflect.Descriptor instead.
 func (*EnqueueServiceEventResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{167}
+	return file_quartermaster_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *EnqueueServiceEventResponse) GetOutboxId() string {
@@ -13006,7 +13142,7 @@ type ResolveTenantRequest struct {
 
 func (x *ResolveTenantRequest) Reset() {
 	*x = ResolveTenantRequest{}
-	mi := &file_quartermaster_proto_msgTypes[168]
+	mi := &file_quartermaster_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13018,7 +13154,7 @@ func (x *ResolveTenantRequest) String() string {
 func (*ResolveTenantRequest) ProtoMessage() {}
 
 func (x *ResolveTenantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[168]
+	mi := &file_quartermaster_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13031,7 +13167,7 @@ func (x *ResolveTenantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveTenantRequest.ProtoReflect.Descriptor instead.
 func (*ResolveTenantRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{168}
+	return file_quartermaster_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *ResolveTenantRequest) GetSubdomain() string {
@@ -13059,7 +13195,7 @@ type ResolveTenantAliasesRequest struct {
 
 func (x *ResolveTenantAliasesRequest) Reset() {
 	*x = ResolveTenantAliasesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[169]
+	mi := &file_quartermaster_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13071,7 +13207,7 @@ func (x *ResolveTenantAliasesRequest) String() string {
 func (*ResolveTenantAliasesRequest) ProtoMessage() {}
 
 func (x *ResolveTenantAliasesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[169]
+	mi := &file_quartermaster_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13084,7 +13220,7 @@ func (x *ResolveTenantAliasesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveTenantAliasesRequest.ProtoReflect.Descriptor instead.
 func (*ResolveTenantAliasesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{169}
+	return file_quartermaster_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *ResolveTenantAliasesRequest) GetAliases() []string {
@@ -13106,7 +13242,7 @@ type ResolveTenantAliasesResponse struct {
 
 func (x *ResolveTenantAliasesResponse) Reset() {
 	*x = ResolveTenantAliasesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[170]
+	mi := &file_quartermaster_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13118,7 +13254,7 @@ func (x *ResolveTenantAliasesResponse) String() string {
 func (*ResolveTenantAliasesResponse) ProtoMessage() {}
 
 func (x *ResolveTenantAliasesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[170]
+	mi := &file_quartermaster_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13131,7 +13267,7 @@ func (x *ResolveTenantAliasesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveTenantAliasesResponse.ProtoReflect.Descriptor instead.
 func (*ResolveTenantAliasesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{170}
+	return file_quartermaster_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *ResolveTenantAliasesResponse) GetMapping() map[string]string {
@@ -13162,7 +13298,7 @@ type ResolveTenantResponse struct {
 
 func (x *ResolveTenantResponse) Reset() {
 	*x = ResolveTenantResponse{}
-	mi := &file_quartermaster_proto_msgTypes[171]
+	mi := &file_quartermaster_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13174,7 +13310,7 @@ func (x *ResolveTenantResponse) String() string {
 func (*ResolveTenantResponse) ProtoMessage() {}
 
 func (x *ResolveTenantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[171]
+	mi := &file_quartermaster_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13187,7 +13323,7 @@ func (x *ResolveTenantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveTenantResponse.ProtoReflect.Descriptor instead.
 func (*ResolveTenantResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{171}
+	return file_quartermaster_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *ResolveTenantResponse) GetFound() bool {
@@ -13234,7 +13370,7 @@ type ListClustersAvailableRequest struct {
 
 func (x *ListClustersAvailableRequest) Reset() {
 	*x = ListClustersAvailableRequest{}
-	mi := &file_quartermaster_proto_msgTypes[172]
+	mi := &file_quartermaster_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13246,7 +13382,7 @@ func (x *ListClustersAvailableRequest) String() string {
 func (*ListClustersAvailableRequest) ProtoMessage() {}
 
 func (x *ListClustersAvailableRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[172]
+	mi := &file_quartermaster_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13259,7 +13395,7 @@ func (x *ListClustersAvailableRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClustersAvailableRequest.ProtoReflect.Descriptor instead.
 func (*ListClustersAvailableRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{172}
+	return file_quartermaster_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *ListClustersAvailableRequest) GetPagination() *common.CursorPaginationRequest {
@@ -13282,7 +13418,7 @@ type AvailableClusterEntry struct {
 
 func (x *AvailableClusterEntry) Reset() {
 	*x = AvailableClusterEntry{}
-	mi := &file_quartermaster_proto_msgTypes[173]
+	mi := &file_quartermaster_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13294,7 +13430,7 @@ func (x *AvailableClusterEntry) String() string {
 func (*AvailableClusterEntry) ProtoMessage() {}
 
 func (x *AvailableClusterEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[173]
+	mi := &file_quartermaster_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13307,7 +13443,7 @@ func (x *AvailableClusterEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AvailableClusterEntry.ProtoReflect.Descriptor instead.
 func (*AvailableClusterEntry) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{173}
+	return file_quartermaster_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *AvailableClusterEntry) GetClusterId() string {
@@ -13349,7 +13485,7 @@ type ClustersAvailableResponse struct {
 
 func (x *ClustersAvailableResponse) Reset() {
 	*x = ClustersAvailableResponse{}
-	mi := &file_quartermaster_proto_msgTypes[174]
+	mi := &file_quartermaster_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13361,7 +13497,7 @@ func (x *ClustersAvailableResponse) String() string {
 func (*ClustersAvailableResponse) ProtoMessage() {}
 
 func (x *ClustersAvailableResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[174]
+	mi := &file_quartermaster_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13374,7 +13510,7 @@ func (x *ClustersAvailableResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClustersAvailableResponse.ProtoReflect.Descriptor instead.
 func (*ClustersAvailableResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{174}
+	return file_quartermaster_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *ClustersAvailableResponse) GetClusters() []*AvailableClusterEntry {
@@ -13400,7 +13536,7 @@ type ListServicesRequest struct {
 
 func (x *ListServicesRequest) Reset() {
 	*x = ListServicesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[175]
+	mi := &file_quartermaster_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13412,7 +13548,7 @@ func (x *ListServicesRequest) String() string {
 func (*ListServicesRequest) ProtoMessage() {}
 
 func (x *ListServicesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[175]
+	mi := &file_quartermaster_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13425,7 +13561,7 @@ func (x *ListServicesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServicesRequest.ProtoReflect.Descriptor instead.
 func (*ListServicesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{175}
+	return file_quartermaster_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *ListServicesRequest) GetPagination() *common.CursorPaginationRequest {
@@ -13461,7 +13597,7 @@ type Service struct {
 
 func (x *Service) Reset() {
 	*x = Service{}
-	mi := &file_quartermaster_proto_msgTypes[176]
+	mi := &file_quartermaster_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13473,7 +13609,7 @@ func (x *Service) String() string {
 func (*Service) ProtoMessage() {}
 
 func (x *Service) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[176]
+	mi := &file_quartermaster_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13486,7 +13622,7 @@ func (x *Service) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Service.ProtoReflect.Descriptor instead.
 func (*Service) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{176}
+	return file_quartermaster_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *Service) GetId() string {
@@ -13612,7 +13748,7 @@ type ListServicesResponse struct {
 
 func (x *ListServicesResponse) Reset() {
 	*x = ListServicesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[177]
+	mi := &file_quartermaster_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13624,7 +13760,7 @@ func (x *ListServicesResponse) String() string {
 func (*ListServicesResponse) ProtoMessage() {}
 
 func (x *ListServicesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[177]
+	mi := &file_quartermaster_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13637,7 +13773,7 @@ func (x *ListServicesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServicesResponse.ProtoReflect.Descriptor instead.
 func (*ListServicesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{177}
+	return file_quartermaster_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *ListServicesResponse) GetServices() []*Service {
@@ -13664,7 +13800,7 @@ type ListClusterServicesRequest struct {
 
 func (x *ListClusterServicesRequest) Reset() {
 	*x = ListClusterServicesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[178]
+	mi := &file_quartermaster_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13676,7 +13812,7 @@ func (x *ListClusterServicesRequest) String() string {
 func (*ListClusterServicesRequest) ProtoMessage() {}
 
 func (x *ListClusterServicesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[178]
+	mi := &file_quartermaster_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13689,7 +13825,7 @@ func (x *ListClusterServicesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClusterServicesRequest.ProtoReflect.Descriptor instead.
 func (*ListClusterServicesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{178}
+	return file_quartermaster_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *ListClusterServicesRequest) GetClusterId() string {
@@ -13732,7 +13868,7 @@ type ClusterServiceAssignment struct {
 
 func (x *ClusterServiceAssignment) Reset() {
 	*x = ClusterServiceAssignment{}
-	mi := &file_quartermaster_proto_msgTypes[179]
+	mi := &file_quartermaster_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13744,7 +13880,7 @@ func (x *ClusterServiceAssignment) String() string {
 func (*ClusterServiceAssignment) ProtoMessage() {}
 
 func (x *ClusterServiceAssignment) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[179]
+	mi := &file_quartermaster_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13757,7 +13893,7 @@ func (x *ClusterServiceAssignment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterServiceAssignment.ProtoReflect.Descriptor instead.
 func (*ClusterServiceAssignment) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{179}
+	return file_quartermaster_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *ClusterServiceAssignment) GetId() string {
@@ -13884,7 +14020,7 @@ type ListClusterServicesResponse struct {
 
 func (x *ListClusterServicesResponse) Reset() {
 	*x = ListClusterServicesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[180]
+	mi := &file_quartermaster_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13896,7 +14032,7 @@ func (x *ListClusterServicesResponse) String() string {
 func (*ListClusterServicesResponse) ProtoMessage() {}
 
 func (x *ListClusterServicesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[180]
+	mi := &file_quartermaster_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13909,7 +14045,7 @@ func (x *ListClusterServicesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListClusterServicesResponse.ProtoReflect.Descriptor instead.
 func (*ListClusterServicesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{180}
+	return file_quartermaster_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *ListClusterServicesResponse) GetClusterId() string {
@@ -13945,7 +14081,7 @@ type ListServiceInstancesRequest struct {
 
 func (x *ListServiceInstancesRequest) Reset() {
 	*x = ListServiceInstancesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[181]
+	mi := &file_quartermaster_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13957,7 +14093,7 @@ func (x *ListServiceInstancesRequest) String() string {
 func (*ListServiceInstancesRequest) ProtoMessage() {}
 
 func (x *ListServiceInstancesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[181]
+	mi := &file_quartermaster_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13970,7 +14106,7 @@ func (x *ListServiceInstancesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServiceInstancesRequest.ProtoReflect.Descriptor instead.
 func (*ListServiceInstancesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{181}
+	return file_quartermaster_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *ListServiceInstancesRequest) GetClusterId() string {
@@ -14010,7 +14146,7 @@ type GetClusterGatewayPresenceRequest struct {
 
 func (x *GetClusterGatewayPresenceRequest) Reset() {
 	*x = GetClusterGatewayPresenceRequest{}
-	mi := &file_quartermaster_proto_msgTypes[182]
+	mi := &file_quartermaster_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14022,7 +14158,7 @@ func (x *GetClusterGatewayPresenceRequest) String() string {
 func (*GetClusterGatewayPresenceRequest) ProtoMessage() {}
 
 func (x *GetClusterGatewayPresenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[182]
+	mi := &file_quartermaster_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14035,7 +14171,7 @@ func (x *GetClusterGatewayPresenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterGatewayPresenceRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterGatewayPresenceRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{182}
+	return file_quartermaster_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *GetClusterGatewayPresenceRequest) GetClusterId() string {
@@ -14058,7 +14194,7 @@ type GetClusterGatewayPresenceResponse struct {
 
 func (x *GetClusterGatewayPresenceResponse) Reset() {
 	*x = GetClusterGatewayPresenceResponse{}
-	mi := &file_quartermaster_proto_msgTypes[183]
+	mi := &file_quartermaster_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14070,7 +14206,7 @@ func (x *GetClusterGatewayPresenceResponse) String() string {
 func (*GetClusterGatewayPresenceResponse) ProtoMessage() {}
 
 func (x *GetClusterGatewayPresenceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[183]
+	mi := &file_quartermaster_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14083,7 +14219,7 @@ func (x *GetClusterGatewayPresenceResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetClusterGatewayPresenceResponse.ProtoReflect.Descriptor instead.
 func (*GetClusterGatewayPresenceResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{183}
+	return file_quartermaster_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *GetClusterGatewayPresenceResponse) GetClusterId() string {
@@ -14121,7 +14257,7 @@ type ListServiceInstancesResponse struct {
 
 func (x *ListServiceInstancesResponse) Reset() {
 	*x = ListServiceInstancesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[184]
+	mi := &file_quartermaster_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14133,7 +14269,7 @@ func (x *ListServiceInstancesResponse) String() string {
 func (*ListServiceInstancesResponse) ProtoMessage() {}
 
 func (x *ListServiceInstancesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[184]
+	mi := &file_quartermaster_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14146,7 +14282,7 @@ func (x *ListServiceInstancesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServiceInstancesResponse.ProtoReflect.Descriptor instead.
 func (*ListServiceInstancesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{184}
+	return file_quartermaster_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *ListServiceInstancesResponse) GetInstances() []*ServiceInstance {
@@ -14205,7 +14341,7 @@ type PhysicalServiceInstance struct {
 
 func (x *PhysicalServiceInstance) Reset() {
 	*x = PhysicalServiceInstance{}
-	mi := &file_quartermaster_proto_msgTypes[185]
+	mi := &file_quartermaster_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14217,7 +14353,7 @@ func (x *PhysicalServiceInstance) String() string {
 func (*PhysicalServiceInstance) ProtoMessage() {}
 
 func (x *PhysicalServiceInstance) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[185]
+	mi := &file_quartermaster_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14230,7 +14366,7 @@ func (x *PhysicalServiceInstance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PhysicalServiceInstance.ProtoReflect.Descriptor instead.
 func (*PhysicalServiceInstance) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{185}
+	return file_quartermaster_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *PhysicalServiceInstance) GetInstanceId() string {
@@ -14314,7 +14450,7 @@ type ListServiceInstancesByTypeRequest struct {
 
 func (x *ListServiceInstancesByTypeRequest) Reset() {
 	*x = ListServiceInstancesByTypeRequest{}
-	mi := &file_quartermaster_proto_msgTypes[186]
+	mi := &file_quartermaster_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14326,7 +14462,7 @@ func (x *ListServiceInstancesByTypeRequest) String() string {
 func (*ListServiceInstancesByTypeRequest) ProtoMessage() {}
 
 func (x *ListServiceInstancesByTypeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[186]
+	mi := &file_quartermaster_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14339,7 +14475,7 @@ func (x *ListServiceInstancesByTypeRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListServiceInstancesByTypeRequest.ProtoReflect.Descriptor instead.
 func (*ListServiceInstancesByTypeRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{186}
+	return file_quartermaster_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *ListServiceInstancesByTypeRequest) GetServiceType() string {
@@ -14373,7 +14509,7 @@ type ListServiceInstancesByTypeResponse struct {
 
 func (x *ListServiceInstancesByTypeResponse) Reset() {
 	*x = ListServiceInstancesByTypeResponse{}
-	mi := &file_quartermaster_proto_msgTypes[187]
+	mi := &file_quartermaster_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14385,7 +14521,7 @@ func (x *ListServiceInstancesByTypeResponse) String() string {
 func (*ListServiceInstancesByTypeResponse) ProtoMessage() {}
 
 func (x *ListServiceInstancesByTypeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[187]
+	mi := &file_quartermaster_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14398,7 +14534,7 @@ func (x *ListServiceInstancesByTypeResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ListServiceInstancesByTypeResponse.ProtoReflect.Descriptor instead.
 func (*ListServiceInstancesByTypeResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{187}
+	return file_quartermaster_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *ListServiceInstancesByTypeResponse) GetInstances() []*PhysicalServiceInstance {
@@ -14425,7 +14561,7 @@ type ListServiceClusterAssignmentsRequest struct {
 
 func (x *ListServiceClusterAssignmentsRequest) Reset() {
 	*x = ListServiceClusterAssignmentsRequest{}
-	mi := &file_quartermaster_proto_msgTypes[188]
+	mi := &file_quartermaster_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14437,7 +14573,7 @@ func (x *ListServiceClusterAssignmentsRequest) String() string {
 func (*ListServiceClusterAssignmentsRequest) ProtoMessage() {}
 
 func (x *ListServiceClusterAssignmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[188]
+	mi := &file_quartermaster_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14450,7 +14586,7 @@ func (x *ListServiceClusterAssignmentsRequest) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use ListServiceClusterAssignmentsRequest.ProtoReflect.Descriptor instead.
 func (*ListServiceClusterAssignmentsRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{188}
+	return file_quartermaster_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *ListServiceClusterAssignmentsRequest) GetInstanceId() string {
@@ -14479,7 +14615,7 @@ type ListServiceClusterAssignmentsResponse struct {
 
 func (x *ListServiceClusterAssignmentsResponse) Reset() {
 	*x = ListServiceClusterAssignmentsResponse{}
-	mi := &file_quartermaster_proto_msgTypes[189]
+	mi := &file_quartermaster_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14491,7 +14627,7 @@ func (x *ListServiceClusterAssignmentsResponse) String() string {
 func (*ListServiceClusterAssignmentsResponse) ProtoMessage() {}
 
 func (x *ListServiceClusterAssignmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[189]
+	mi := &file_quartermaster_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14504,7 +14640,7 @@ func (x *ListServiceClusterAssignmentsResponse) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use ListServiceClusterAssignmentsResponse.ProtoReflect.Descriptor instead.
 func (*ListServiceClusterAssignmentsResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{189}
+	return file_quartermaster_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *ListServiceClusterAssignmentsResponse) GetClusterIds() []string {
@@ -14533,7 +14669,7 @@ type ReassignClusterControlCellRequest struct {
 
 func (x *ReassignClusterControlCellRequest) Reset() {
 	*x = ReassignClusterControlCellRequest{}
-	mi := &file_quartermaster_proto_msgTypes[190]
+	mi := &file_quartermaster_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14545,7 +14681,7 @@ func (x *ReassignClusterControlCellRequest) String() string {
 func (*ReassignClusterControlCellRequest) ProtoMessage() {}
 
 func (x *ReassignClusterControlCellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[190]
+	mi := &file_quartermaster_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14558,7 +14694,7 @@ func (x *ReassignClusterControlCellRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ReassignClusterControlCellRequest.ProtoReflect.Descriptor instead.
 func (*ReassignClusterControlCellRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{190}
+	return file_quartermaster_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *ReassignClusterControlCellRequest) GetClusterId() string {
@@ -14593,7 +14729,7 @@ type HoldClusterEdgeUpdatesRequest struct {
 
 func (x *HoldClusterEdgeUpdatesRequest) Reset() {
 	*x = HoldClusterEdgeUpdatesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[191]
+	mi := &file_quartermaster_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14605,7 +14741,7 @@ func (x *HoldClusterEdgeUpdatesRequest) String() string {
 func (*HoldClusterEdgeUpdatesRequest) ProtoMessage() {}
 
 func (x *HoldClusterEdgeUpdatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[191]
+	mi := &file_quartermaster_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14618,7 +14754,7 @@ func (x *HoldClusterEdgeUpdatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HoldClusterEdgeUpdatesRequest.ProtoReflect.Descriptor instead.
 func (*HoldClusterEdgeUpdatesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{191}
+	return file_quartermaster_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *HoldClusterEdgeUpdatesRequest) GetClusterId() string {
@@ -14645,7 +14781,7 @@ type HoldClusterEdgeUpdatesResponse struct {
 
 func (x *HoldClusterEdgeUpdatesResponse) Reset() {
 	*x = HoldClusterEdgeUpdatesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[192]
+	mi := &file_quartermaster_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14657,7 +14793,7 @@ func (x *HoldClusterEdgeUpdatesResponse) String() string {
 func (*HoldClusterEdgeUpdatesResponse) ProtoMessage() {}
 
 func (x *HoldClusterEdgeUpdatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[192]
+	mi := &file_quartermaster_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14670,7 +14806,7 @@ func (x *HoldClusterEdgeUpdatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HoldClusterEdgeUpdatesResponse.ProtoReflect.Descriptor instead.
 func (*HoldClusterEdgeUpdatesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{192}
+	return file_quartermaster_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *HoldClusterEdgeUpdatesResponse) GetHoldUntil() *timestamppb.Timestamp {
@@ -14689,7 +14825,7 @@ type GetClusterControlCellReassignmentRequest struct {
 
 func (x *GetClusterControlCellReassignmentRequest) Reset() {
 	*x = GetClusterControlCellReassignmentRequest{}
-	mi := &file_quartermaster_proto_msgTypes[193]
+	mi := &file_quartermaster_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14701,7 +14837,7 @@ func (x *GetClusterControlCellReassignmentRequest) String() string {
 func (*GetClusterControlCellReassignmentRequest) ProtoMessage() {}
 
 func (x *GetClusterControlCellReassignmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[193]
+	mi := &file_quartermaster_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14714,7 +14850,7 @@ func (x *GetClusterControlCellReassignmentRequest) ProtoReflect() protoreflect.M
 
 // Deprecated: Use GetClusterControlCellReassignmentRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterControlCellReassignmentRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{193}
+	return file_quartermaster_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *GetClusterControlCellReassignmentRequest) GetClusterId() string {
@@ -14744,7 +14880,7 @@ type ClusterControlCellReassignment struct {
 
 func (x *ClusterControlCellReassignment) Reset() {
 	*x = ClusterControlCellReassignment{}
-	mi := &file_quartermaster_proto_msgTypes[194]
+	mi := &file_quartermaster_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14756,7 +14892,7 @@ func (x *ClusterControlCellReassignment) String() string {
 func (*ClusterControlCellReassignment) ProtoMessage() {}
 
 func (x *ClusterControlCellReassignment) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[194]
+	mi := &file_quartermaster_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14769,7 +14905,7 @@ func (x *ClusterControlCellReassignment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClusterControlCellReassignment.ProtoReflect.Descriptor instead.
 func (*ClusterControlCellReassignment) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{194}
+	return file_quartermaster_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *ClusterControlCellReassignment) GetClusterId() string {
@@ -14837,7 +14973,7 @@ type ListServicesHealthRequest struct {
 
 func (x *ListServicesHealthRequest) Reset() {
 	*x = ListServicesHealthRequest{}
-	mi := &file_quartermaster_proto_msgTypes[195]
+	mi := &file_quartermaster_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14849,7 +14985,7 @@ func (x *ListServicesHealthRequest) String() string {
 func (*ListServicesHealthRequest) ProtoMessage() {}
 
 func (x *ListServicesHealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[195]
+	mi := &file_quartermaster_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14862,7 +14998,7 @@ func (x *ListServicesHealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServicesHealthRequest.ProtoReflect.Descriptor instead.
 func (*ListServicesHealthRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{195}
+	return file_quartermaster_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *ListServicesHealthRequest) GetPagination() *common.CursorPaginationRequest {
@@ -14881,7 +15017,7 @@ type GetServiceHealthRequest struct {
 
 func (x *GetServiceHealthRequest) Reset() {
 	*x = GetServiceHealthRequest{}
-	mi := &file_quartermaster_proto_msgTypes[196]
+	mi := &file_quartermaster_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14893,7 +15029,7 @@ func (x *GetServiceHealthRequest) String() string {
 func (*GetServiceHealthRequest) ProtoMessage() {}
 
 func (x *GetServiceHealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[196]
+	mi := &file_quartermaster_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14906,7 +15042,7 @@ func (x *GetServiceHealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetServiceHealthRequest.ProtoReflect.Descriptor instead.
 func (*GetServiceHealthRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{196}
+	return file_quartermaster_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *GetServiceHealthRequest) GetServiceId() string {
@@ -14934,7 +15070,7 @@ type ServiceInstanceHealth struct {
 
 func (x *ServiceInstanceHealth) Reset() {
 	*x = ServiceInstanceHealth{}
-	mi := &file_quartermaster_proto_msgTypes[197]
+	mi := &file_quartermaster_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14946,7 +15082,7 @@ func (x *ServiceInstanceHealth) String() string {
 func (*ServiceInstanceHealth) ProtoMessage() {}
 
 func (x *ServiceInstanceHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[197]
+	mi := &file_quartermaster_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14959,7 +15095,7 @@ func (x *ServiceInstanceHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceInstanceHealth.ProtoReflect.Descriptor instead.
 func (*ServiceInstanceHealth) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{197}
+	return file_quartermaster_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *ServiceInstanceHealth) GetInstanceId() string {
@@ -15036,7 +15172,7 @@ type ListServicesHealthResponse struct {
 
 func (x *ListServicesHealthResponse) Reset() {
 	*x = ListServicesHealthResponse{}
-	mi := &file_quartermaster_proto_msgTypes[198]
+	mi := &file_quartermaster_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15048,7 +15184,7 @@ func (x *ListServicesHealthResponse) String() string {
 func (*ListServicesHealthResponse) ProtoMessage() {}
 
 func (x *ListServicesHealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[198]
+	mi := &file_quartermaster_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15061,7 +15197,7 @@ func (x *ListServicesHealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListServicesHealthResponse.ProtoReflect.Descriptor instead.
 func (*ListServicesHealthResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{198}
+	return file_quartermaster_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *ListServicesHealthResponse) GetInstances() []*ServiceInstanceHealth {
@@ -15095,7 +15231,7 @@ type TLSBundle struct {
 
 func (x *TLSBundle) Reset() {
 	*x = TLSBundle{}
-	mi := &file_quartermaster_proto_msgTypes[199]
+	mi := &file_quartermaster_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15107,7 +15243,7 @@ func (x *TLSBundle) String() string {
 func (*TLSBundle) ProtoMessage() {}
 
 func (x *TLSBundle) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[199]
+	mi := &file_quartermaster_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15120,7 +15256,7 @@ func (x *TLSBundle) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TLSBundle.ProtoReflect.Descriptor instead.
 func (*TLSBundle) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{199}
+	return file_quartermaster_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *TLSBundle) GetId() string {
@@ -15195,7 +15331,7 @@ type UpsertTLSBundleRequest struct {
 
 func (x *UpsertTLSBundleRequest) Reset() {
 	*x = UpsertTLSBundleRequest{}
-	mi := &file_quartermaster_proto_msgTypes[200]
+	mi := &file_quartermaster_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15207,7 +15343,7 @@ func (x *UpsertTLSBundleRequest) String() string {
 func (*UpsertTLSBundleRequest) ProtoMessage() {}
 
 func (x *UpsertTLSBundleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[200]
+	mi := &file_quartermaster_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15220,7 +15356,7 @@ func (x *UpsertTLSBundleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertTLSBundleRequest.ProtoReflect.Descriptor instead.
 func (*UpsertTLSBundleRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{200}
+	return file_quartermaster_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *UpsertTLSBundleRequest) GetBundle() *TLSBundle {
@@ -15240,7 +15376,7 @@ type TLSBundleResponse struct {
 
 func (x *TLSBundleResponse) Reset() {
 	*x = TLSBundleResponse{}
-	mi := &file_quartermaster_proto_msgTypes[201]
+	mi := &file_quartermaster_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15252,7 +15388,7 @@ func (x *TLSBundleResponse) String() string {
 func (*TLSBundleResponse) ProtoMessage() {}
 
 func (x *TLSBundleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[201]
+	mi := &file_quartermaster_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15265,7 +15401,7 @@ func (x *TLSBundleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TLSBundleResponse.ProtoReflect.Descriptor instead.
 func (*TLSBundleResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{201}
+	return file_quartermaster_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *TLSBundleResponse) GetBundle() *TLSBundle {
@@ -15292,7 +15428,7 @@ type ListTLSBundlesRequest struct {
 
 func (x *ListTLSBundlesRequest) Reset() {
 	*x = ListTLSBundlesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[202]
+	mi := &file_quartermaster_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15304,7 +15440,7 @@ func (x *ListTLSBundlesRequest) String() string {
 func (*ListTLSBundlesRequest) ProtoMessage() {}
 
 func (x *ListTLSBundlesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[202]
+	mi := &file_quartermaster_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15317,7 +15453,7 @@ func (x *ListTLSBundlesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTLSBundlesRequest.ProtoReflect.Descriptor instead.
 func (*ListTLSBundlesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{202}
+	return file_quartermaster_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *ListTLSBundlesRequest) GetClusterId() string {
@@ -15345,7 +15481,7 @@ type ListTLSBundlesResponse struct {
 
 func (x *ListTLSBundlesResponse) Reset() {
 	*x = ListTLSBundlesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[203]
+	mi := &file_quartermaster_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15357,7 +15493,7 @@ func (x *ListTLSBundlesResponse) String() string {
 func (*ListTLSBundlesResponse) ProtoMessage() {}
 
 func (x *ListTLSBundlesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[203]
+	mi := &file_quartermaster_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15370,7 +15506,7 @@ func (x *ListTLSBundlesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTLSBundlesResponse.ProtoReflect.Descriptor instead.
 func (*ListTLSBundlesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{203}
+	return file_quartermaster_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *ListTLSBundlesResponse) GetBundles() []*TLSBundle {
@@ -15413,7 +15549,7 @@ type IngressSite struct {
 
 func (x *IngressSite) Reset() {
 	*x = IngressSite{}
-	mi := &file_quartermaster_proto_msgTypes[204]
+	mi := &file_quartermaster_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15425,7 +15561,7 @@ func (x *IngressSite) String() string {
 func (*IngressSite) ProtoMessage() {}
 
 func (x *IngressSite) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[204]
+	mi := &file_quartermaster_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15438,7 +15574,7 @@ func (x *IngressSite) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngressSite.ProtoReflect.Descriptor instead.
 func (*IngressSite) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{204}
+	return file_quartermaster_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *IngressSite) GetId() string {
@@ -15527,7 +15663,7 @@ type UpsertIngressSiteRequest struct {
 
 func (x *UpsertIngressSiteRequest) Reset() {
 	*x = UpsertIngressSiteRequest{}
-	mi := &file_quartermaster_proto_msgTypes[205]
+	mi := &file_quartermaster_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15539,7 +15675,7 @@ func (x *UpsertIngressSiteRequest) String() string {
 func (*UpsertIngressSiteRequest) ProtoMessage() {}
 
 func (x *UpsertIngressSiteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[205]
+	mi := &file_quartermaster_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15552,7 +15688,7 @@ func (x *UpsertIngressSiteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertIngressSiteRequest.ProtoReflect.Descriptor instead.
 func (*UpsertIngressSiteRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{205}
+	return file_quartermaster_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *UpsertIngressSiteRequest) GetSite() *IngressSite {
@@ -15572,7 +15708,7 @@ type IngressSiteResponse struct {
 
 func (x *IngressSiteResponse) Reset() {
 	*x = IngressSiteResponse{}
-	mi := &file_quartermaster_proto_msgTypes[206]
+	mi := &file_quartermaster_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15584,7 +15720,7 @@ func (x *IngressSiteResponse) String() string {
 func (*IngressSiteResponse) ProtoMessage() {}
 
 func (x *IngressSiteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[206]
+	mi := &file_quartermaster_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15597,7 +15733,7 @@ func (x *IngressSiteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngressSiteResponse.ProtoReflect.Descriptor instead.
 func (*IngressSiteResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{206}
+	return file_quartermaster_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *IngressSiteResponse) GetSite() *IngressSite {
@@ -15625,7 +15761,7 @@ type ListIngressSitesRequest struct {
 
 func (x *ListIngressSitesRequest) Reset() {
 	*x = ListIngressSitesRequest{}
-	mi := &file_quartermaster_proto_msgTypes[207]
+	mi := &file_quartermaster_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15637,7 +15773,7 @@ func (x *ListIngressSitesRequest) String() string {
 func (*ListIngressSitesRequest) ProtoMessage() {}
 
 func (x *ListIngressSitesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[207]
+	mi := &file_quartermaster_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15650,7 +15786,7 @@ func (x *ListIngressSitesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIngressSitesRequest.ProtoReflect.Descriptor instead.
 func (*ListIngressSitesRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{207}
+	return file_quartermaster_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *ListIngressSitesRequest) GetClusterId() string {
@@ -15686,7 +15822,7 @@ type ListIngressSitesResponse struct {
 
 func (x *ListIngressSitesResponse) Reset() {
 	*x = ListIngressSitesResponse{}
-	mi := &file_quartermaster_proto_msgTypes[208]
+	mi := &file_quartermaster_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15698,7 +15834,7 @@ func (x *ListIngressSitesResponse) String() string {
 func (*ListIngressSitesResponse) ProtoMessage() {}
 
 func (x *ListIngressSitesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[208]
+	mi := &file_quartermaster_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15711,7 +15847,7 @@ func (x *ListIngressSitesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIngressSitesResponse.ProtoReflect.Descriptor instead.
 func (*ListIngressSitesResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{208}
+	return file_quartermaster_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *ListIngressSitesResponse) GetSites() []*IngressSite {
@@ -15753,7 +15889,7 @@ type GetServicePoolStatusRequest struct {
 
 func (x *GetServicePoolStatusRequest) Reset() {
 	*x = GetServicePoolStatusRequest{}
-	mi := &file_quartermaster_proto_msgTypes[209]
+	mi := &file_quartermaster_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15765,7 +15901,7 @@ func (x *GetServicePoolStatusRequest) String() string {
 func (*GetServicePoolStatusRequest) ProtoMessage() {}
 
 func (x *GetServicePoolStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[209]
+	mi := &file_quartermaster_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15778,7 +15914,7 @@ func (x *GetServicePoolStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetServicePoolStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetServicePoolStatusRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{209}
+	return file_quartermaster_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *GetServicePoolStatusRequest) GetServiceType() string {
@@ -15799,7 +15935,7 @@ type ServicePoolClusterEntry struct {
 
 func (x *ServicePoolClusterEntry) Reset() {
 	*x = ServicePoolClusterEntry{}
-	mi := &file_quartermaster_proto_msgTypes[210]
+	mi := &file_quartermaster_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15811,7 +15947,7 @@ func (x *ServicePoolClusterEntry) String() string {
 func (*ServicePoolClusterEntry) ProtoMessage() {}
 
 func (x *ServicePoolClusterEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[210]
+	mi := &file_quartermaster_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15824,7 +15960,7 @@ func (x *ServicePoolClusterEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServicePoolClusterEntry.ProtoReflect.Descriptor instead.
 func (*ServicePoolClusterEntry) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{210}
+	return file_quartermaster_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *ServicePoolClusterEntry) GetClusterId() string {
@@ -15860,7 +15996,7 @@ type ServiceInstanceAssignment struct {
 
 func (x *ServiceInstanceAssignment) Reset() {
 	*x = ServiceInstanceAssignment{}
-	mi := &file_quartermaster_proto_msgTypes[211]
+	mi := &file_quartermaster_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15872,7 +16008,7 @@ func (x *ServiceInstanceAssignment) String() string {
 func (*ServiceInstanceAssignment) ProtoMessage() {}
 
 func (x *ServiceInstanceAssignment) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[211]
+	mi := &file_quartermaster_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15885,7 +16021,7 @@ func (x *ServiceInstanceAssignment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServiceInstanceAssignment.ProtoReflect.Descriptor instead.
 func (*ServiceInstanceAssignment) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{211}
+	return file_quartermaster_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *ServiceInstanceAssignment) GetInstanceId() string {
@@ -15929,7 +16065,7 @@ type GetServicePoolStatusResponse struct {
 
 func (x *GetServicePoolStatusResponse) Reset() {
 	*x = GetServicePoolStatusResponse{}
-	mi := &file_quartermaster_proto_msgTypes[212]
+	mi := &file_quartermaster_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15941,7 +16077,7 @@ func (x *GetServicePoolStatusResponse) String() string {
 func (*GetServicePoolStatusResponse) ProtoMessage() {}
 
 func (x *GetServicePoolStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[212]
+	mi := &file_quartermaster_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15954,7 +16090,7 @@ func (x *GetServicePoolStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetServicePoolStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetServicePoolStatusResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{212}
+	return file_quartermaster_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *GetServicePoolStatusResponse) GetTotal() int32 {
@@ -16006,7 +16142,7 @@ type AddToServicePoolRequest struct {
 
 func (x *AddToServicePoolRequest) Reset() {
 	*x = AddToServicePoolRequest{}
-	mi := &file_quartermaster_proto_msgTypes[213]
+	mi := &file_quartermaster_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16018,7 +16154,7 @@ func (x *AddToServicePoolRequest) String() string {
 func (*AddToServicePoolRequest) ProtoMessage() {}
 
 func (x *AddToServicePoolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[213]
+	mi := &file_quartermaster_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16031,7 +16167,7 @@ func (x *AddToServicePoolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddToServicePoolRequest.ProtoReflect.Descriptor instead.
 func (*AddToServicePoolRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{213}
+	return file_quartermaster_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *AddToServicePoolRequest) GetInstanceIds() []string {
@@ -16071,7 +16207,7 @@ type AddToServicePoolResponse struct {
 
 func (x *AddToServicePoolResponse) Reset() {
 	*x = AddToServicePoolResponse{}
-	mi := &file_quartermaster_proto_msgTypes[214]
+	mi := &file_quartermaster_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16083,7 +16219,7 @@ func (x *AddToServicePoolResponse) String() string {
 func (*AddToServicePoolResponse) ProtoMessage() {}
 
 func (x *AddToServicePoolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[214]
+	mi := &file_quartermaster_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16096,7 +16232,7 @@ func (x *AddToServicePoolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddToServicePoolResponse.ProtoReflect.Descriptor instead.
 func (*AddToServicePoolResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{214}
+	return file_quartermaster_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *AddToServicePoolResponse) GetReleased() int32 {
@@ -16118,7 +16254,7 @@ type DrainServiceInstanceRequest struct {
 
 func (x *DrainServiceInstanceRequest) Reset() {
 	*x = DrainServiceInstanceRequest{}
-	mi := &file_quartermaster_proto_msgTypes[215]
+	mi := &file_quartermaster_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16130,7 +16266,7 @@ func (x *DrainServiceInstanceRequest) String() string {
 func (*DrainServiceInstanceRequest) ProtoMessage() {}
 
 func (x *DrainServiceInstanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[215]
+	mi := &file_quartermaster_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16143,7 +16279,7 @@ func (x *DrainServiceInstanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DrainServiceInstanceRequest.ProtoReflect.Descriptor instead.
 func (*DrainServiceInstanceRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{215}
+	return file_quartermaster_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *DrainServiceInstanceRequest) GetInstanceId() string {
@@ -16169,7 +16305,7 @@ type DrainServiceInstanceResponse struct {
 
 func (x *DrainServiceInstanceResponse) Reset() {
 	*x = DrainServiceInstanceResponse{}
-	mi := &file_quartermaster_proto_msgTypes[216]
+	mi := &file_quartermaster_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16181,7 +16317,7 @@ func (x *DrainServiceInstanceResponse) String() string {
 func (*DrainServiceInstanceResponse) ProtoMessage() {}
 
 func (x *DrainServiceInstanceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[216]
+	mi := &file_quartermaster_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16194,7 +16330,7 @@ func (x *DrainServiceInstanceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DrainServiceInstanceResponse.ProtoReflect.Descriptor instead.
 func (*DrainServiceInstanceResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{216}
+	return file_quartermaster_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *DrainServiceInstanceResponse) GetPreviousClusterId() string {
@@ -16213,7 +16349,7 @@ type ListPeersRequest struct {
 
 func (x *ListPeersRequest) Reset() {
 	*x = ListPeersRequest{}
-	mi := &file_quartermaster_proto_msgTypes[217]
+	mi := &file_quartermaster_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16225,7 +16361,7 @@ func (x *ListPeersRequest) String() string {
 func (*ListPeersRequest) ProtoMessage() {}
 
 func (x *ListPeersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[217]
+	mi := &file_quartermaster_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16238,7 +16374,7 @@ func (x *ListPeersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPeersRequest.ProtoReflect.Descriptor instead.
 func (*ListPeersRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{217}
+	return file_quartermaster_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *ListPeersRequest) GetClusterId() string {
@@ -16268,7 +16404,7 @@ type PeerCluster struct {
 
 func (x *PeerCluster) Reset() {
 	*x = PeerCluster{}
-	mi := &file_quartermaster_proto_msgTypes[218]
+	mi := &file_quartermaster_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16280,7 +16416,7 @@ func (x *PeerCluster) String() string {
 func (*PeerCluster) ProtoMessage() {}
 
 func (x *PeerCluster) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[218]
+	mi := &file_quartermaster_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16293,7 +16429,7 @@ func (x *PeerCluster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerCluster.ProtoReflect.Descriptor instead.
 func (*PeerCluster) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{218}
+	return file_quartermaster_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *PeerCluster) GetClusterId() string {
@@ -16354,7 +16490,7 @@ type ListPeersResponse struct {
 
 func (x *ListPeersResponse) Reset() {
 	*x = ListPeersResponse{}
-	mi := &file_quartermaster_proto_msgTypes[219]
+	mi := &file_quartermaster_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16366,7 +16502,7 @@ func (x *ListPeersResponse) String() string {
 func (*ListPeersResponse) ProtoMessage() {}
 
 func (x *ListPeersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[219]
+	mi := &file_quartermaster_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16379,7 +16515,7 @@ func (x *ListPeersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPeersResponse.ProtoReflect.Descriptor instead.
 func (*ListPeersResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{219}
+	return file_quartermaster_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *ListPeersResponse) GetPeers() []*PeerCluster {
@@ -16406,7 +16542,7 @@ type AssignServiceToClusterRequest struct {
 
 func (x *AssignServiceToClusterRequest) Reset() {
 	*x = AssignServiceToClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[220]
+	mi := &file_quartermaster_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16418,7 +16554,7 @@ func (x *AssignServiceToClusterRequest) String() string {
 func (*AssignServiceToClusterRequest) ProtoMessage() {}
 
 func (x *AssignServiceToClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[220]
+	mi := &file_quartermaster_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16431,7 +16567,7 @@ func (x *AssignServiceToClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssignServiceToClusterRequest.ProtoReflect.Descriptor instead.
 func (*AssignServiceToClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{220}
+	return file_quartermaster_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *AssignServiceToClusterRequest) GetClusterId() string {
@@ -16474,7 +16610,7 @@ type UnassignServiceFromClusterRequest struct {
 
 func (x *UnassignServiceFromClusterRequest) Reset() {
 	*x = UnassignServiceFromClusterRequest{}
-	mi := &file_quartermaster_proto_msgTypes[221]
+	mi := &file_quartermaster_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16486,7 +16622,7 @@ func (x *UnassignServiceFromClusterRequest) String() string {
 func (*UnassignServiceFromClusterRequest) ProtoMessage() {}
 
 func (x *UnassignServiceFromClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[221]
+	mi := &file_quartermaster_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16499,7 +16635,7 @@ func (x *UnassignServiceFromClusterRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use UnassignServiceFromClusterRequest.ProtoReflect.Descriptor instead.
 func (*UnassignServiceFromClusterRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{221}
+	return file_quartermaster_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *UnassignServiceFromClusterRequest) GetClusterId() string {
@@ -16548,7 +16684,7 @@ type EnableSelfHostingRequest struct {
 
 func (x *EnableSelfHostingRequest) Reset() {
 	*x = EnableSelfHostingRequest{}
-	mi := &file_quartermaster_proto_msgTypes[222]
+	mi := &file_quartermaster_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16560,7 +16696,7 @@ func (x *EnableSelfHostingRequest) String() string {
 func (*EnableSelfHostingRequest) ProtoMessage() {}
 
 func (x *EnableSelfHostingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[222]
+	mi := &file_quartermaster_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16573,7 +16709,7 @@ func (x *EnableSelfHostingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnableSelfHostingRequest.ProtoReflect.Descriptor instead.
 func (*EnableSelfHostingRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{222}
+	return file_quartermaster_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *EnableSelfHostingRequest) GetTenantId() string {
@@ -16629,7 +16765,7 @@ type EnableSelfHostingResponse struct {
 
 func (x *EnableSelfHostingResponse) Reset() {
 	*x = EnableSelfHostingResponse{}
-	mi := &file_quartermaster_proto_msgTypes[223]
+	mi := &file_quartermaster_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16641,7 +16777,7 @@ func (x *EnableSelfHostingResponse) String() string {
 func (*EnableSelfHostingResponse) ProtoMessage() {}
 
 func (x *EnableSelfHostingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[223]
+	mi := &file_quartermaster_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16654,7 +16790,7 @@ func (x *EnableSelfHostingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnableSelfHostingResponse.ProtoReflect.Descriptor instead.
 func (*EnableSelfHostingResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{223}
+	return file_quartermaster_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *EnableSelfHostingResponse) GetCluster() *InfrastructureCluster {
@@ -16691,7 +16827,7 @@ type CreateEnrollmentTokenRequest struct {
 
 func (x *CreateEnrollmentTokenRequest) Reset() {
 	*x = CreateEnrollmentTokenRequest{}
-	mi := &file_quartermaster_proto_msgTypes[224]
+	mi := &file_quartermaster_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16703,7 +16839,7 @@ func (x *CreateEnrollmentTokenRequest) String() string {
 func (*CreateEnrollmentTokenRequest) ProtoMessage() {}
 
 func (x *CreateEnrollmentTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[224]
+	mi := &file_quartermaster_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16716,7 +16852,7 @@ func (x *CreateEnrollmentTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateEnrollmentTokenRequest.ProtoReflect.Descriptor instead.
 func (*CreateEnrollmentTokenRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{224}
+	return file_quartermaster_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *CreateEnrollmentTokenRequest) GetClusterId() string {
@@ -16758,7 +16894,7 @@ type GetTenantControlRecipientsRequest struct {
 
 func (x *GetTenantControlRecipientsRequest) Reset() {
 	*x = GetTenantControlRecipientsRequest{}
-	mi := &file_quartermaster_proto_msgTypes[225]
+	mi := &file_quartermaster_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16770,7 +16906,7 @@ func (x *GetTenantControlRecipientsRequest) String() string {
 func (*GetTenantControlRecipientsRequest) ProtoMessage() {}
 
 func (x *GetTenantControlRecipientsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[225]
+	mi := &file_quartermaster_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16783,7 +16919,7 @@ func (x *GetTenantControlRecipientsRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetTenantControlRecipientsRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantControlRecipientsRequest) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{225}
+	return file_quartermaster_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *GetTenantControlRecipientsRequest) GetTenantId() string {
@@ -16810,7 +16946,7 @@ type TenantControlRecipient struct {
 
 func (x *TenantControlRecipient) Reset() {
 	*x = TenantControlRecipient{}
-	mi := &file_quartermaster_proto_msgTypes[226]
+	mi := &file_quartermaster_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16822,7 +16958,7 @@ func (x *TenantControlRecipient) String() string {
 func (*TenantControlRecipient) ProtoMessage() {}
 
 func (x *TenantControlRecipient) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[226]
+	mi := &file_quartermaster_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16835,7 +16971,7 @@ func (x *TenantControlRecipient) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantControlRecipient.ProtoReflect.Descriptor instead.
 func (*TenantControlRecipient) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{226}
+	return file_quartermaster_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *TenantControlRecipient) GetCellId() string {
@@ -16863,7 +16999,7 @@ type GetTenantControlRecipientsResponse struct {
 
 func (x *GetTenantControlRecipientsResponse) Reset() {
 	*x = GetTenantControlRecipientsResponse{}
-	mi := &file_quartermaster_proto_msgTypes[227]
+	mi := &file_quartermaster_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16875,7 +17011,7 @@ func (x *GetTenantControlRecipientsResponse) String() string {
 func (*GetTenantControlRecipientsResponse) ProtoMessage() {}
 
 func (x *GetTenantControlRecipientsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_quartermaster_proto_msgTypes[227]
+	mi := &file_quartermaster_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16888,7 +17024,7 @@ func (x *GetTenantControlRecipientsResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use GetTenantControlRecipientsResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantControlRecipientsResponse) Descriptor() ([]byte, []int) {
-	return file_quartermaster_proto_rawDescGZIP(), []int{227}
+	return file_quartermaster_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *GetTenantControlRecipientsResponse) GetRecipients() []*TenantControlRecipient {
@@ -17107,7 +17243,17 @@ const file_quartermaster_proto_rawDesc = "" +
 	"+CompleteTenantDNSEntitlementHandoffResponse\x12\x1a\n" +
 	"\brecorded\x18\x01 \x01(\bR\brecorded\"2\n" +
 	"\x13DeleteTenantRequest\x12\x1b\n" +
-	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"6\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"{\n" +
+	"\"SetTenantOperatorSuspensionRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1c\n" +
+	"\tsuspended\x18\x02 \x01(\bR\tsuspended\x12\x1a\n" +
+	"\brevision\x18\x03 \x01(\x03R\brevision\"\xde\x01\n" +
+	"#SetTenantOperatorSuspensionResponse\x12\x1c\n" +
+	"\tsuspended\x18\x01 \x01(\bR\tsuspended\x12\x1a\n" +
+	"\brevision\x18\x02 \x01(\x03R\brevision\x12\x18\n" +
+	"\aapplied\x18\x03 \x01(\bR\aapplied\x12:\n" +
+	"\x19revoked_enrollment_tokens\x18\x04 \x01(\x05R\x17revokedEnrollmentTokens\x12'\n" +
+	"\x0frevoked_invites\x18\x05 \x01(\x05R\x0erevokedInvites\"6\n" +
 	"\x17GetTenantClusterRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\xa1\x02\n" +
 	"\x1aUpdateTenantClusterRequest\x12\x1b\n" +
@@ -18749,7 +18895,7 @@ const file_quartermaster_proto_rawDesc = "" +
 	")NODE_FINGERPRINT_MATCH_SOURCE_UNSPECIFIED\x10\x00\x12,\n" +
 	"(NODE_FINGERPRINT_MATCH_SOURCE_MACHINE_ID\x10\x01\x12&\n" +
 	"\"NODE_FINGERPRINT_MATCH_SOURCE_MACS\x10\x02\x12)\n" +
-	"%NODE_FINGERPRINT_MATCH_SOURCE_PEER_IP\x10\x032\xe9\x0f\n" +
+	"%NODE_FINGERPRINT_MATCH_SOURCE_PEER_IP\x10\x032\xf0\x10\n" +
 	"\rTenantService\x12N\n" +
 	"\tGetTenant\x12\x1f.quartermaster.GetTenantRequest\x1a .quartermaster.GetTenantResponse\x12]\n" +
 	"\x0eValidateTenant\x12$.quartermaster.ValidateTenantRequest\x1a%.quartermaster.ValidateTenantResponse\x12Z\n" +
@@ -18763,7 +18909,8 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\fUpdateTenant\x12\".quartermaster.UpdateTenantRequest\x1a\x15.quartermaster.Tenant\x12\x8d\x01\n" +
 	"\x1eApplyTenantBillingEntitlements\x124.quartermaster.ApplyTenantBillingEntitlementsRequest\x1a5.quartermaster.ApplyTenantBillingEntitlementsResponse\x12\x9c\x01\n" +
 	"#CompleteTenantDNSEntitlementHandoff\x129.quartermaster.CompleteTenantDNSEntitlementHandoffRequest\x1a:.quartermaster.CompleteTenantDNSEntitlementHandoffResponse\x12J\n" +
-	"\fDeleteTenant\x12\".quartermaster.DeleteTenantRequest\x1a\x16.google.protobuf.Empty\x12\\\n" +
+	"\fDeleteTenant\x12\".quartermaster.DeleteTenantRequest\x1a\x16.google.protobuf.Empty\x12\x84\x01\n" +
+	"\x1bSetTenantOperatorSuspension\x121.quartermaster.SetTenantOperatorSuspensionRequest\x1a2.quartermaster.SetTenantOperatorSuspensionResponse\x12\\\n" +
 	"\x10GetTenantCluster\x12&.quartermaster.GetTenantClusterRequest\x1a .quartermaster.GetTenantResponse\x12X\n" +
 	"\x13UpdateTenantCluster\x12).quartermaster.UpdateTenantClusterRequest\x1a\x16.google.protobuf.Empty\x12\\\n" +
 	"\x0fGetTenantsBatch\x12%.quartermaster.GetTenantsBatchRequest\x1a\".quartermaster.ListTenantsResponse\x12l\n" +
@@ -18892,7 +19039,7 @@ func file_quartermaster_proto_rawDescGZIP() []byte {
 }
 
 var file_quartermaster_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_quartermaster_proto_msgTypes = make([]protoimpl.MessageInfo, 234)
+var file_quartermaster_proto_msgTypes = make([]protoimpl.MessageInfo, 236)
 var file_quartermaster_proto_goTypes = []any{
 	(ClusterVisibility)(0),                              // 0: quartermaster.ClusterVisibility
 	(ClusterPricingModel)(0),                            // 1: quartermaster.ClusterPricingModel
@@ -18921,691 +19068,695 @@ var file_quartermaster_proto_goTypes = []any{
 	(*CompleteTenantDNSEntitlementHandoffRequest)(nil),  // 24: quartermaster.CompleteTenantDNSEntitlementHandoffRequest
 	(*CompleteTenantDNSEntitlementHandoffResponse)(nil), // 25: quartermaster.CompleteTenantDNSEntitlementHandoffResponse
 	(*DeleteTenantRequest)(nil),                         // 26: quartermaster.DeleteTenantRequest
-	(*GetTenantClusterRequest)(nil),                     // 27: quartermaster.GetTenantClusterRequest
-	(*UpdateTenantClusterRequest)(nil),                  // 28: quartermaster.UpdateTenantClusterRequest
-	(*GetTenantsBatchRequest)(nil),                      // 29: quartermaster.GetTenantsBatchRequest
-	(*GetTenantsByClusterRequest)(nil),                  // 30: quartermaster.GetTenantsByClusterRequest
-	(*GetTenantsByClusterResponse)(nil),                 // 31: quartermaster.GetTenantsByClusterResponse
-	(*ListAliasedTenantsForClusterRequest)(nil),         // 32: quartermaster.ListAliasedTenantsForClusterRequest
-	(*AliasedTenantRef)(nil),                            // 33: quartermaster.AliasedTenantRef
-	(*ListAliasedTenantsForClusterResponse)(nil),        // 34: quartermaster.ListAliasedTenantsForClusterResponse
-	(*ListActiveTenantsRequest)(nil),                    // 35: quartermaster.ListActiveTenantsRequest
-	(*ListActiveTenantsResponse)(nil),                   // 36: quartermaster.ListActiveTenantsResponse
-	(*ActiveTenant)(nil),                                // 37: quartermaster.ActiveTenant
-	(*GetClusterRoutingRequest)(nil),                    // 38: quartermaster.GetClusterRoutingRequest
-	(*ClusterRoutingResponse)(nil),                      // 39: quartermaster.ClusterRoutingResponse
-	(*GetTenantClusterCapabilitiesRequest)(nil),         // 40: quartermaster.GetTenantClusterCapabilitiesRequest
-	(*ClusterMediaCapabilities)(nil),                    // 41: quartermaster.ClusterMediaCapabilities
-	(*TenantClusterCapability)(nil),                     // 42: quartermaster.TenantClusterCapability
-	(*GetTenantClusterCapabilitiesResponse)(nil),        // 43: quartermaster.GetTenantClusterCapabilitiesResponse
-	(*GetClusterRequest)(nil),                           // 44: quartermaster.GetClusterRequest
-	(*InfrastructureCluster)(nil),                       // 45: quartermaster.InfrastructureCluster
-	(*ClusterResponse)(nil),                             // 46: quartermaster.ClusterResponse
-	(*ListClustersRequest)(nil),                         // 47: quartermaster.ListClustersRequest
-	(*ListClustersResponse)(nil),                        // 48: quartermaster.ListClustersResponse
-	(*CreateClusterRequest)(nil),                        // 49: quartermaster.CreateClusterRequest
-	(*UpdateClusterRequest)(nil),                        // 50: quartermaster.UpdateClusterRequest
-	(*UpdateClusterMeshConfigRequest)(nil),              // 51: quartermaster.UpdateClusterMeshConfigRequest
-	(*UpdateClusterMeshConfigResponse)(nil),             // 52: quartermaster.UpdateClusterMeshConfigResponse
-	(*ListClustersForTenantRequest)(nil),                // 53: quartermaster.ListClustersForTenantRequest
-	(*ClusterAccessEntry)(nil),                          // 54: quartermaster.ClusterAccessEntry
-	(*ClustersAccessResponse)(nil),                      // 55: quartermaster.ClustersAccessResponse
-	(*GrantClusterAccessRequest)(nil),                   // 56: quartermaster.GrantClusterAccessRequest
-	(*SubscribeToClusterRequest)(nil),                   // 57: quartermaster.SubscribeToClusterRequest
-	(*BootstrapClusterAccessRequest)(nil),               // 58: quartermaster.BootstrapClusterAccessRequest
-	(*MaterializeClusterAccessRequest)(nil),             // 59: quartermaster.MaterializeClusterAccessRequest
-	(*RevokeMaterializedClusterAccessRequest)(nil),      // 60: quartermaster.RevokeMaterializedClusterAccessRequest
-	(*DeactivateClusterAccessRequest)(nil),              // 61: quartermaster.DeactivateClusterAccessRequest
-	(*ListTenantClusterAccessRequest)(nil),              // 62: quartermaster.ListTenantClusterAccessRequest
-	(*TenantClusterAccessRow)(nil),                      // 63: quartermaster.TenantClusterAccessRow
-	(*ListTenantClusterAccessResponse)(nil),             // 64: quartermaster.ListTenantClusterAccessResponse
-	(*GetTenantEntitlementRequest)(nil),                 // 65: quartermaster.GetTenantEntitlementRequest
-	(*GetClusterMediaConsentRequest)(nil),               // 66: quartermaster.GetClusterMediaConsentRequest
-	(*ClusterMediaConsentState)(nil),                    // 67: quartermaster.ClusterMediaConsentState
-	(*ReviewClusterMediaConsentRequest)(nil),            // 68: quartermaster.ReviewClusterMediaConsentRequest
-	(*ApplyClusterMediaConsentRequest)(nil),             // 69: quartermaster.ApplyClusterMediaConsentRequest
-	(*GetClusterMediaConsentChangeRequest)(nil),         // 70: quartermaster.GetClusterMediaConsentChangeRequest
-	(*ClusterMediaConsentChange)(nil),                   // 71: quartermaster.ClusterMediaConsentChange
-	(*GetTenantEntitlementResponse)(nil),                // 72: quartermaster.GetTenantEntitlementResponse
-	(*GetMediaPlacementInventoryRequest)(nil),           // 73: quartermaster.GetMediaPlacementInventoryRequest
-	(*MediaPlacementInventoryNode)(nil),                 // 74: quartermaster.MediaPlacementInventoryNode
-	(*MediaPlacementInventory)(nil),                     // 75: quartermaster.MediaPlacementInventory
-	(*GetPlacementMembershipRequest)(nil),               // 76: quartermaster.GetPlacementMembershipRequest
-	(*PlacementMembershipCluster)(nil),                  // 77: quartermaster.PlacementMembershipCluster
-	(*ClusterStorageBacking)(nil),                       // 78: quartermaster.ClusterStorageBacking
-	(*PlacementMembership)(nil),                         // 79: quartermaster.PlacementMembership
-	(*UnsubscribeFromClusterRequest)(nil),               // 80: quartermaster.UnsubscribeFromClusterRequest
-	(*ListMySubscriptionsRequest)(nil),                  // 81: quartermaster.ListMySubscriptionsRequest
-	(*MarketplaceClusterEntry)(nil),                     // 82: quartermaster.MarketplaceClusterEntry
-	(*ListMarketplaceClustersRequest)(nil),              // 83: quartermaster.ListMarketplaceClustersRequest
-	(*ListMarketplaceClustersResponse)(nil),             // 84: quartermaster.ListMarketplaceClustersResponse
-	(*GetMarketplaceClusterRequest)(nil),                // 85: quartermaster.GetMarketplaceClusterRequest
-	(*UpdateClusterMarketplaceRequest)(nil),             // 86: quartermaster.UpdateClusterMarketplaceRequest
-	(*GetClusterMetadataBatchRequest)(nil),              // 87: quartermaster.GetClusterMetadataBatchRequest
-	(*GetClusterMetadataBatchResponse)(nil),             // 88: quartermaster.GetClusterMetadataBatchResponse
-	(*ClusterMetadata)(nil),                             // 89: quartermaster.ClusterMetadata
-	(*CreatePrivateClusterRequest)(nil),                 // 90: quartermaster.CreatePrivateClusterRequest
-	(*CreatePrivateClusterResponse)(nil),                // 91: quartermaster.CreatePrivateClusterResponse
-	(*ClusterInvite)(nil),                               // 92: quartermaster.ClusterInvite
-	(*AdminGetTenantInfrastructureRequest)(nil),         // 93: quartermaster.AdminGetTenantInfrastructureRequest
-	(*TenantOwnedCluster)(nil),                          // 94: quartermaster.TenantOwnedCluster
-	(*TenantOwnedNode)(nil),                             // 95: quartermaster.TenantOwnedNode
-	(*TenantEnrollmentTokenEntry)(nil),                  // 96: quartermaster.TenantEnrollmentTokenEntry
-	(*TenantInviteEntry)(nil),                           // 97: quartermaster.TenantInviteEntry
-	(*TenantClusterAccessEntry)(nil),                    // 98: quartermaster.TenantClusterAccessEntry
-	(*InfrastructureOperatorAuditEntry)(nil),            // 99: quartermaster.InfrastructureOperatorAuditEntry
-	(*AdminGetTenantInfrastructureResponse)(nil),        // 100: quartermaster.AdminGetTenantInfrastructureResponse
-	(*AdminTenantInfrastructureChangeRequest)(nil),      // 101: quartermaster.AdminTenantInfrastructureChangeRequest
-	(*AdminTenantInfrastructureChangeResult)(nil),       // 102: quartermaster.AdminTenantInfrastructureChangeResult
-	(*CreateClusterInviteRequest)(nil),                  // 103: quartermaster.CreateClusterInviteRequest
-	(*RevokeClusterInviteRequest)(nil),                  // 104: quartermaster.RevokeClusterInviteRequest
-	(*ListClusterInvitesRequest)(nil),                   // 105: quartermaster.ListClusterInvitesRequest
-	(*ListMyClusterInvitesRequest)(nil),                 // 106: quartermaster.ListMyClusterInvitesRequest
-	(*ListClusterInvitesResponse)(nil),                  // 107: quartermaster.ListClusterInvitesResponse
-	(*ClusterSubscription)(nil),                         // 108: quartermaster.ClusterSubscription
-	(*RequestClusterSubscriptionRequest)(nil),           // 109: quartermaster.RequestClusterSubscriptionRequest
-	(*AcceptClusterInviteRequest)(nil),                  // 110: quartermaster.AcceptClusterInviteRequest
-	(*ListPendingSubscriptionsRequest)(nil),             // 111: quartermaster.ListPendingSubscriptionsRequest
-	(*ListPendingSubscriptionsResponse)(nil),            // 112: quartermaster.ListPendingSubscriptionsResponse
-	(*ApproveClusterSubscriptionRequest)(nil),           // 113: quartermaster.ApproveClusterSubscriptionRequest
-	(*RejectClusterSubscriptionRequest)(nil),            // 114: quartermaster.RejectClusterSubscriptionRequest
-	(*GetNodeRequest)(nil),                              // 115: quartermaster.GetNodeRequest
-	(*InfrastructureNode)(nil),                          // 116: quartermaster.InfrastructureNode
-	(*NodeResponse)(nil),                                // 117: quartermaster.NodeResponse
-	(*ListNodesRequest)(nil),                            // 118: quartermaster.ListNodesRequest
-	(*ListNodesResponse)(nil),                           // 119: quartermaster.ListNodesResponse
-	(*ListHealthyNodesForDNSRequest)(nil),               // 120: quartermaster.ListHealthyNodesForDNSRequest
-	(*ListHealthyNodesForDNSResponse)(nil),              // 121: quartermaster.ListHealthyNodesForDNSResponse
-	(*CreateNodeRequest)(nil),                           // 122: quartermaster.CreateNodeRequest
-	(*UpdateNodeStatusRequest)(nil),                     // 123: quartermaster.UpdateNodeStatusRequest
-	(*EdgeRelease)(nil),                                 // 124: quartermaster.EdgeRelease
-	(*ListEdgeReleasesRequest)(nil),                     // 125: quartermaster.ListEdgeReleasesRequest
-	(*ListEdgeReleasesResponse)(nil),                    // 126: quartermaster.ListEdgeReleasesResponse
-	(*UpsertEdgeReleaseRequest)(nil),                    // 127: quartermaster.UpsertEdgeReleaseRequest
-	(*EdgeReleaseResponse)(nil),                         // 128: quartermaster.EdgeReleaseResponse
-	(*ClusterReleaseTarget)(nil),                        // 129: quartermaster.ClusterReleaseTarget
-	(*GetClusterReleaseTargetRequest)(nil),              // 130: quartermaster.GetClusterReleaseTargetRequest
-	(*ListClusterReleaseTargetsRequest)(nil),            // 131: quartermaster.ListClusterReleaseTargetsRequest
-	(*ListClusterReleaseTargetsResponse)(nil),           // 132: quartermaster.ListClusterReleaseTargetsResponse
-	(*SetClusterReleaseTargetRequest)(nil),              // 133: quartermaster.SetClusterReleaseTargetRequest
-	(*UnpauseClusterReleaseTarget)(nil),                 // 134: quartermaster.UnpauseClusterReleaseTarget
-	(*ConditionalClusterReleaseTarget)(nil),             // 135: quartermaster.ConditionalClusterReleaseTarget
-	(*ClusterReleaseTargetResponse)(nil),                // 136: quartermaster.ClusterReleaseTargetResponse
-	(*ResolveNodeFingerprintRequest)(nil),               // 137: quartermaster.ResolveNodeFingerprintRequest
-	(*ResolveNodeFingerprintResponse)(nil),              // 138: quartermaster.ResolveNodeFingerprintResponse
-	(*GetNodeOwnerRequest)(nil),                         // 139: quartermaster.GetNodeOwnerRequest
-	(*GetNodeByLogicalNameRequest)(nil),                 // 140: quartermaster.GetNodeByLogicalNameRequest
-	(*UpdateNodeHardwareRequest)(nil),                   // 141: quartermaster.UpdateNodeHardwareRequest
-	(*ReportAliveNodesRequest)(nil),                     // 142: quartermaster.ReportAliveNodesRequest
-	(*ListTerminalNodesRequest)(nil),                    // 143: quartermaster.ListTerminalNodesRequest
-	(*ListTerminalNodesResponse)(nil),                   // 144: quartermaster.ListTerminalNodesResponse
-	(*NodeAliveness)(nil),                               // 145: quartermaster.NodeAliveness
-	(*EdgeCapabilities)(nil),                            // 146: quartermaster.EdgeCapabilities
-	(*NodeOwnerResponse)(nil),                           // 147: quartermaster.NodeOwnerResponse
-	(*BootstrapEdgeNodeRequest)(nil),                    // 148: quartermaster.BootstrapEdgeNodeRequest
-	(*BootstrapEdgeNodeResponse)(nil),                   // 149: quartermaster.BootstrapEdgeNodeResponse
-	(*BootstrapInfrastructureNodeRequest)(nil),          // 150: quartermaster.BootstrapInfrastructureNodeRequest
-	(*BootstrapInfrastructureNodeResponse)(nil),         // 151: quartermaster.BootstrapInfrastructureNodeResponse
-	(*BootstrapServiceRequest)(nil),                     // 152: quartermaster.BootstrapServiceRequest
-	(*BootstrapServiceResponse)(nil),                    // 153: quartermaster.BootstrapServiceResponse
-	(*ServiceDiscoveryRequest)(nil),                     // 154: quartermaster.ServiceDiscoveryRequest
-	(*ServiceDiscoveryResponse)(nil),                    // 155: quartermaster.ServiceDiscoveryResponse
-	(*ServiceInstance)(nil),                             // 156: quartermaster.ServiceInstance
-	(*CreateBootstrapTokenRequest)(nil),                 // 157: quartermaster.CreateBootstrapTokenRequest
-	(*BootstrapToken)(nil),                              // 158: quartermaster.BootstrapToken
-	(*CreateBootstrapTokenResponse)(nil),                // 159: quartermaster.CreateBootstrapTokenResponse
-	(*ListBootstrapTokensRequest)(nil),                  // 160: quartermaster.ListBootstrapTokensRequest
-	(*ListBootstrapTokensResponse)(nil),                 // 161: quartermaster.ListBootstrapTokensResponse
-	(*RevokeBootstrapTokenRequest)(nil),                 // 162: quartermaster.RevokeBootstrapTokenRequest
-	(*ValidateBootstrapTokenRequest)(nil),               // 163: quartermaster.ValidateBootstrapTokenRequest
-	(*ValidateBootstrapTokenResponse)(nil),              // 164: quartermaster.ValidateBootstrapTokenResponse
-	(*InfrastructureSyncRequest)(nil),                   // 165: quartermaster.InfrastructureSyncRequest
-	(*NodeResourceSnapshot)(nil),                        // 166: quartermaster.NodeResourceSnapshot
-	(*InfrastructurePeer)(nil),                          // 167: quartermaster.InfrastructurePeer
-	(*InfrastructureSyncResponse)(nil),                  // 168: quartermaster.InfrastructureSyncResponse
-	(*ServiceEndpoints)(nil),                            // 169: quartermaster.ServiceEndpoints
-	(*EnqueueServiceEventRequest)(nil),                  // 170: quartermaster.EnqueueServiceEventRequest
-	(*EnqueueServiceEventResponse)(nil),                 // 171: quartermaster.EnqueueServiceEventResponse
-	(*ResolveTenantRequest)(nil),                        // 172: quartermaster.ResolveTenantRequest
-	(*ResolveTenantAliasesRequest)(nil),                 // 173: quartermaster.ResolveTenantAliasesRequest
-	(*ResolveTenantAliasesResponse)(nil),                // 174: quartermaster.ResolveTenantAliasesResponse
-	(*ResolveTenantResponse)(nil),                       // 175: quartermaster.ResolveTenantResponse
-	(*ListClustersAvailableRequest)(nil),                // 176: quartermaster.ListClustersAvailableRequest
-	(*AvailableClusterEntry)(nil),                       // 177: quartermaster.AvailableClusterEntry
-	(*ClustersAvailableResponse)(nil),                   // 178: quartermaster.ClustersAvailableResponse
-	(*ListServicesRequest)(nil),                         // 179: quartermaster.ListServicesRequest
-	(*Service)(nil),                                     // 180: quartermaster.Service
-	(*ListServicesResponse)(nil),                        // 181: quartermaster.ListServicesResponse
-	(*ListClusterServicesRequest)(nil),                  // 182: quartermaster.ListClusterServicesRequest
-	(*ClusterServiceAssignment)(nil),                    // 183: quartermaster.ClusterServiceAssignment
-	(*ListClusterServicesResponse)(nil),                 // 184: quartermaster.ListClusterServicesResponse
-	(*ListServiceInstancesRequest)(nil),                 // 185: quartermaster.ListServiceInstancesRequest
-	(*GetClusterGatewayPresenceRequest)(nil),            // 186: quartermaster.GetClusterGatewayPresenceRequest
-	(*GetClusterGatewayPresenceResponse)(nil),           // 187: quartermaster.GetClusterGatewayPresenceResponse
-	(*ListServiceInstancesResponse)(nil),                // 188: quartermaster.ListServiceInstancesResponse
-	(*PhysicalServiceInstance)(nil),                     // 189: quartermaster.PhysicalServiceInstance
-	(*ListServiceInstancesByTypeRequest)(nil),           // 190: quartermaster.ListServiceInstancesByTypeRequest
-	(*ListServiceInstancesByTypeResponse)(nil),          // 191: quartermaster.ListServiceInstancesByTypeResponse
-	(*ListServiceClusterAssignmentsRequest)(nil),        // 192: quartermaster.ListServiceClusterAssignmentsRequest
-	(*ListServiceClusterAssignmentsResponse)(nil),       // 193: quartermaster.ListServiceClusterAssignmentsResponse
-	(*ReassignClusterControlCellRequest)(nil),           // 194: quartermaster.ReassignClusterControlCellRequest
-	(*HoldClusterEdgeUpdatesRequest)(nil),               // 195: quartermaster.HoldClusterEdgeUpdatesRequest
-	(*HoldClusterEdgeUpdatesResponse)(nil),              // 196: quartermaster.HoldClusterEdgeUpdatesResponse
-	(*GetClusterControlCellReassignmentRequest)(nil),    // 197: quartermaster.GetClusterControlCellReassignmentRequest
-	(*ClusterControlCellReassignment)(nil),              // 198: quartermaster.ClusterControlCellReassignment
-	(*ListServicesHealthRequest)(nil),                   // 199: quartermaster.ListServicesHealthRequest
-	(*GetServiceHealthRequest)(nil),                     // 200: quartermaster.GetServiceHealthRequest
-	(*ServiceInstanceHealth)(nil),                       // 201: quartermaster.ServiceInstanceHealth
-	(*ListServicesHealthResponse)(nil),                  // 202: quartermaster.ListServicesHealthResponse
-	(*TLSBundle)(nil),                                   // 203: quartermaster.TLSBundle
-	(*UpsertTLSBundleRequest)(nil),                      // 204: quartermaster.UpsertTLSBundleRequest
-	(*TLSBundleResponse)(nil),                           // 205: quartermaster.TLSBundleResponse
-	(*ListTLSBundlesRequest)(nil),                       // 206: quartermaster.ListTLSBundlesRequest
-	(*ListTLSBundlesResponse)(nil),                      // 207: quartermaster.ListTLSBundlesResponse
-	(*IngressSite)(nil),                                 // 208: quartermaster.IngressSite
-	(*UpsertIngressSiteRequest)(nil),                    // 209: quartermaster.UpsertIngressSiteRequest
-	(*IngressSiteResponse)(nil),                         // 210: quartermaster.IngressSiteResponse
-	(*ListIngressSitesRequest)(nil),                     // 211: quartermaster.ListIngressSitesRequest
-	(*ListIngressSitesResponse)(nil),                    // 212: quartermaster.ListIngressSitesResponse
-	(*GetServicePoolStatusRequest)(nil),                 // 213: quartermaster.GetServicePoolStatusRequest
-	(*ServicePoolClusterEntry)(nil),                     // 214: quartermaster.ServicePoolClusterEntry
-	(*ServiceInstanceAssignment)(nil),                   // 215: quartermaster.ServiceInstanceAssignment
-	(*GetServicePoolStatusResponse)(nil),                // 216: quartermaster.GetServicePoolStatusResponse
-	(*AddToServicePoolRequest)(nil),                     // 217: quartermaster.AddToServicePoolRequest
-	(*AddToServicePoolResponse)(nil),                    // 218: quartermaster.AddToServicePoolResponse
-	(*DrainServiceInstanceRequest)(nil),                 // 219: quartermaster.DrainServiceInstanceRequest
-	(*DrainServiceInstanceResponse)(nil),                // 220: quartermaster.DrainServiceInstanceResponse
-	(*ListPeersRequest)(nil),                            // 221: quartermaster.ListPeersRequest
-	(*PeerCluster)(nil),                                 // 222: quartermaster.PeerCluster
-	(*ListPeersResponse)(nil),                           // 223: quartermaster.ListPeersResponse
-	(*AssignServiceToClusterRequest)(nil),               // 224: quartermaster.AssignServiceToClusterRequest
-	(*UnassignServiceFromClusterRequest)(nil),           // 225: quartermaster.UnassignServiceFromClusterRequest
-	(*EnableSelfHostingRequest)(nil),                    // 226: quartermaster.EnableSelfHostingRequest
-	(*EnableSelfHostingResponse)(nil),                   // 227: quartermaster.EnableSelfHostingResponse
-	(*CreateEnrollmentTokenRequest)(nil),                // 228: quartermaster.CreateEnrollmentTokenRequest
-	(*GetTenantControlRecipientsRequest)(nil),           // 229: quartermaster.GetTenantControlRecipientsRequest
-	(*TenantControlRecipient)(nil),                      // 230: quartermaster.TenantControlRecipient
-	(*GetTenantControlRecipientsResponse)(nil),          // 231: quartermaster.GetTenantControlRecipientsResponse
-	nil,                                     // 232: quartermaster.GetClusterMetadataBatchResponse.ClustersEntry
-	nil,                                     // 233: quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry
-	nil,                                     // 234: quartermaster.BootstrapServiceRequest.MetadataEntry
-	nil,                                     // 235: quartermaster.ServiceInstance.MetadataEntry
-	nil,                                     // 236: quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry
-	nil,                                     // 237: quartermaster.ResolveTenantAliasesResponse.MappingEntry
-	(*common.CursorPaginationRequest)(nil),  // 238: common.CursorPaginationRequest
-	(*timestamppb.Timestamp)(nil),           // 239: google.protobuf.Timestamp
-	(*common.CursorPaginationResponse)(nil), // 240: common.CursorPaginationResponse
-	(*common.SignupAttribution)(nil),        // 241: common.SignupAttribution
-	(*cluster_peer.TenantClusterPeer)(nil),  // 242: cluster_peer.TenantClusterPeer
-	(*tenant_limits.TenantResourceLimits)(nil),              // 243: tenant_limits.TenantResourceLimits
-	(*structpb.Struct)(nil),                                 // 244: google.protobuf.Struct
-	(*common.RequestActor)(nil),                             // 245: common.RequestActor
-	(cluster_peer.TenantClusterAccessSource)(0),             // 246: cluster_peer.TenantClusterAccessSource
-	(*media_placement.CapacityConsent)(nil),                 // 247: media_placement.CapacityConsent
-	(*media_placement.Rollout)(nil),                         // 248: media_placement.Rollout
-	(*quartermaster_values.NodeCapacity)(nil),               // 249: quartermaster.NodeCapacity
-	(*quartermaster_values.SetNodeCapacityRequest)(nil),     // 250: quartermaster.SetNodeCapacityRequest
-	(*quartermaster_values.GetNodeCapacityRequest)(nil),     // 251: quartermaster.GetNodeCapacityRequest
-	(*quartermaster_values.ListNodeCapacitiesRequest)(nil),  // 252: quartermaster.ListNodeCapacitiesRequest
-	(*emptypb.Empty)(nil),                                   // 253: google.protobuf.Empty
-	(*media_placement.Review)(nil),                          // 254: media_placement.Review
-	(*quartermaster_values.ListNodeCapacitiesResponse)(nil), // 255: quartermaster.ListNodeCapacitiesResponse
+	(*SetTenantOperatorSuspensionRequest)(nil),          // 27: quartermaster.SetTenantOperatorSuspensionRequest
+	(*SetTenantOperatorSuspensionResponse)(nil),         // 28: quartermaster.SetTenantOperatorSuspensionResponse
+	(*GetTenantClusterRequest)(nil),                     // 29: quartermaster.GetTenantClusterRequest
+	(*UpdateTenantClusterRequest)(nil),                  // 30: quartermaster.UpdateTenantClusterRequest
+	(*GetTenantsBatchRequest)(nil),                      // 31: quartermaster.GetTenantsBatchRequest
+	(*GetTenantsByClusterRequest)(nil),                  // 32: quartermaster.GetTenantsByClusterRequest
+	(*GetTenantsByClusterResponse)(nil),                 // 33: quartermaster.GetTenantsByClusterResponse
+	(*ListAliasedTenantsForClusterRequest)(nil),         // 34: quartermaster.ListAliasedTenantsForClusterRequest
+	(*AliasedTenantRef)(nil),                            // 35: quartermaster.AliasedTenantRef
+	(*ListAliasedTenantsForClusterResponse)(nil),        // 36: quartermaster.ListAliasedTenantsForClusterResponse
+	(*ListActiveTenantsRequest)(nil),                    // 37: quartermaster.ListActiveTenantsRequest
+	(*ListActiveTenantsResponse)(nil),                   // 38: quartermaster.ListActiveTenantsResponse
+	(*ActiveTenant)(nil),                                // 39: quartermaster.ActiveTenant
+	(*GetClusterRoutingRequest)(nil),                    // 40: quartermaster.GetClusterRoutingRequest
+	(*ClusterRoutingResponse)(nil),                      // 41: quartermaster.ClusterRoutingResponse
+	(*GetTenantClusterCapabilitiesRequest)(nil),         // 42: quartermaster.GetTenantClusterCapabilitiesRequest
+	(*ClusterMediaCapabilities)(nil),                    // 43: quartermaster.ClusterMediaCapabilities
+	(*TenantClusterCapability)(nil),                     // 44: quartermaster.TenantClusterCapability
+	(*GetTenantClusterCapabilitiesResponse)(nil),        // 45: quartermaster.GetTenantClusterCapabilitiesResponse
+	(*GetClusterRequest)(nil),                           // 46: quartermaster.GetClusterRequest
+	(*InfrastructureCluster)(nil),                       // 47: quartermaster.InfrastructureCluster
+	(*ClusterResponse)(nil),                             // 48: quartermaster.ClusterResponse
+	(*ListClustersRequest)(nil),                         // 49: quartermaster.ListClustersRequest
+	(*ListClustersResponse)(nil),                        // 50: quartermaster.ListClustersResponse
+	(*CreateClusterRequest)(nil),                        // 51: quartermaster.CreateClusterRequest
+	(*UpdateClusterRequest)(nil),                        // 52: quartermaster.UpdateClusterRequest
+	(*UpdateClusterMeshConfigRequest)(nil),              // 53: quartermaster.UpdateClusterMeshConfigRequest
+	(*UpdateClusterMeshConfigResponse)(nil),             // 54: quartermaster.UpdateClusterMeshConfigResponse
+	(*ListClustersForTenantRequest)(nil),                // 55: quartermaster.ListClustersForTenantRequest
+	(*ClusterAccessEntry)(nil),                          // 56: quartermaster.ClusterAccessEntry
+	(*ClustersAccessResponse)(nil),                      // 57: quartermaster.ClustersAccessResponse
+	(*GrantClusterAccessRequest)(nil),                   // 58: quartermaster.GrantClusterAccessRequest
+	(*SubscribeToClusterRequest)(nil),                   // 59: quartermaster.SubscribeToClusterRequest
+	(*BootstrapClusterAccessRequest)(nil),               // 60: quartermaster.BootstrapClusterAccessRequest
+	(*MaterializeClusterAccessRequest)(nil),             // 61: quartermaster.MaterializeClusterAccessRequest
+	(*RevokeMaterializedClusterAccessRequest)(nil),      // 62: quartermaster.RevokeMaterializedClusterAccessRequest
+	(*DeactivateClusterAccessRequest)(nil),              // 63: quartermaster.DeactivateClusterAccessRequest
+	(*ListTenantClusterAccessRequest)(nil),              // 64: quartermaster.ListTenantClusterAccessRequest
+	(*TenantClusterAccessRow)(nil),                      // 65: quartermaster.TenantClusterAccessRow
+	(*ListTenantClusterAccessResponse)(nil),             // 66: quartermaster.ListTenantClusterAccessResponse
+	(*GetTenantEntitlementRequest)(nil),                 // 67: quartermaster.GetTenantEntitlementRequest
+	(*GetClusterMediaConsentRequest)(nil),               // 68: quartermaster.GetClusterMediaConsentRequest
+	(*ClusterMediaConsentState)(nil),                    // 69: quartermaster.ClusterMediaConsentState
+	(*ReviewClusterMediaConsentRequest)(nil),            // 70: quartermaster.ReviewClusterMediaConsentRequest
+	(*ApplyClusterMediaConsentRequest)(nil),             // 71: quartermaster.ApplyClusterMediaConsentRequest
+	(*GetClusterMediaConsentChangeRequest)(nil),         // 72: quartermaster.GetClusterMediaConsentChangeRequest
+	(*ClusterMediaConsentChange)(nil),                   // 73: quartermaster.ClusterMediaConsentChange
+	(*GetTenantEntitlementResponse)(nil),                // 74: quartermaster.GetTenantEntitlementResponse
+	(*GetMediaPlacementInventoryRequest)(nil),           // 75: quartermaster.GetMediaPlacementInventoryRequest
+	(*MediaPlacementInventoryNode)(nil),                 // 76: quartermaster.MediaPlacementInventoryNode
+	(*MediaPlacementInventory)(nil),                     // 77: quartermaster.MediaPlacementInventory
+	(*GetPlacementMembershipRequest)(nil),               // 78: quartermaster.GetPlacementMembershipRequest
+	(*PlacementMembershipCluster)(nil),                  // 79: quartermaster.PlacementMembershipCluster
+	(*ClusterStorageBacking)(nil),                       // 80: quartermaster.ClusterStorageBacking
+	(*PlacementMembership)(nil),                         // 81: quartermaster.PlacementMembership
+	(*UnsubscribeFromClusterRequest)(nil),               // 82: quartermaster.UnsubscribeFromClusterRequest
+	(*ListMySubscriptionsRequest)(nil),                  // 83: quartermaster.ListMySubscriptionsRequest
+	(*MarketplaceClusterEntry)(nil),                     // 84: quartermaster.MarketplaceClusterEntry
+	(*ListMarketplaceClustersRequest)(nil),              // 85: quartermaster.ListMarketplaceClustersRequest
+	(*ListMarketplaceClustersResponse)(nil),             // 86: quartermaster.ListMarketplaceClustersResponse
+	(*GetMarketplaceClusterRequest)(nil),                // 87: quartermaster.GetMarketplaceClusterRequest
+	(*UpdateClusterMarketplaceRequest)(nil),             // 88: quartermaster.UpdateClusterMarketplaceRequest
+	(*GetClusterMetadataBatchRequest)(nil),              // 89: quartermaster.GetClusterMetadataBatchRequest
+	(*GetClusterMetadataBatchResponse)(nil),             // 90: quartermaster.GetClusterMetadataBatchResponse
+	(*ClusterMetadata)(nil),                             // 91: quartermaster.ClusterMetadata
+	(*CreatePrivateClusterRequest)(nil),                 // 92: quartermaster.CreatePrivateClusterRequest
+	(*CreatePrivateClusterResponse)(nil),                // 93: quartermaster.CreatePrivateClusterResponse
+	(*ClusterInvite)(nil),                               // 94: quartermaster.ClusterInvite
+	(*AdminGetTenantInfrastructureRequest)(nil),         // 95: quartermaster.AdminGetTenantInfrastructureRequest
+	(*TenantOwnedCluster)(nil),                          // 96: quartermaster.TenantOwnedCluster
+	(*TenantOwnedNode)(nil),                             // 97: quartermaster.TenantOwnedNode
+	(*TenantEnrollmentTokenEntry)(nil),                  // 98: quartermaster.TenantEnrollmentTokenEntry
+	(*TenantInviteEntry)(nil),                           // 99: quartermaster.TenantInviteEntry
+	(*TenantClusterAccessEntry)(nil),                    // 100: quartermaster.TenantClusterAccessEntry
+	(*InfrastructureOperatorAuditEntry)(nil),            // 101: quartermaster.InfrastructureOperatorAuditEntry
+	(*AdminGetTenantInfrastructureResponse)(nil),        // 102: quartermaster.AdminGetTenantInfrastructureResponse
+	(*AdminTenantInfrastructureChangeRequest)(nil),      // 103: quartermaster.AdminTenantInfrastructureChangeRequest
+	(*AdminTenantInfrastructureChangeResult)(nil),       // 104: quartermaster.AdminTenantInfrastructureChangeResult
+	(*CreateClusterInviteRequest)(nil),                  // 105: quartermaster.CreateClusterInviteRequest
+	(*RevokeClusterInviteRequest)(nil),                  // 106: quartermaster.RevokeClusterInviteRequest
+	(*ListClusterInvitesRequest)(nil),                   // 107: quartermaster.ListClusterInvitesRequest
+	(*ListMyClusterInvitesRequest)(nil),                 // 108: quartermaster.ListMyClusterInvitesRequest
+	(*ListClusterInvitesResponse)(nil),                  // 109: quartermaster.ListClusterInvitesResponse
+	(*ClusterSubscription)(nil),                         // 110: quartermaster.ClusterSubscription
+	(*RequestClusterSubscriptionRequest)(nil),           // 111: quartermaster.RequestClusterSubscriptionRequest
+	(*AcceptClusterInviteRequest)(nil),                  // 112: quartermaster.AcceptClusterInviteRequest
+	(*ListPendingSubscriptionsRequest)(nil),             // 113: quartermaster.ListPendingSubscriptionsRequest
+	(*ListPendingSubscriptionsResponse)(nil),            // 114: quartermaster.ListPendingSubscriptionsResponse
+	(*ApproveClusterSubscriptionRequest)(nil),           // 115: quartermaster.ApproveClusterSubscriptionRequest
+	(*RejectClusterSubscriptionRequest)(nil),            // 116: quartermaster.RejectClusterSubscriptionRequest
+	(*GetNodeRequest)(nil),                              // 117: quartermaster.GetNodeRequest
+	(*InfrastructureNode)(nil),                          // 118: quartermaster.InfrastructureNode
+	(*NodeResponse)(nil),                                // 119: quartermaster.NodeResponse
+	(*ListNodesRequest)(nil),                            // 120: quartermaster.ListNodesRequest
+	(*ListNodesResponse)(nil),                           // 121: quartermaster.ListNodesResponse
+	(*ListHealthyNodesForDNSRequest)(nil),               // 122: quartermaster.ListHealthyNodesForDNSRequest
+	(*ListHealthyNodesForDNSResponse)(nil),              // 123: quartermaster.ListHealthyNodesForDNSResponse
+	(*CreateNodeRequest)(nil),                           // 124: quartermaster.CreateNodeRequest
+	(*UpdateNodeStatusRequest)(nil),                     // 125: quartermaster.UpdateNodeStatusRequest
+	(*EdgeRelease)(nil),                                 // 126: quartermaster.EdgeRelease
+	(*ListEdgeReleasesRequest)(nil),                     // 127: quartermaster.ListEdgeReleasesRequest
+	(*ListEdgeReleasesResponse)(nil),                    // 128: quartermaster.ListEdgeReleasesResponse
+	(*UpsertEdgeReleaseRequest)(nil),                    // 129: quartermaster.UpsertEdgeReleaseRequest
+	(*EdgeReleaseResponse)(nil),                         // 130: quartermaster.EdgeReleaseResponse
+	(*ClusterReleaseTarget)(nil),                        // 131: quartermaster.ClusterReleaseTarget
+	(*GetClusterReleaseTargetRequest)(nil),              // 132: quartermaster.GetClusterReleaseTargetRequest
+	(*ListClusterReleaseTargetsRequest)(nil),            // 133: quartermaster.ListClusterReleaseTargetsRequest
+	(*ListClusterReleaseTargetsResponse)(nil),           // 134: quartermaster.ListClusterReleaseTargetsResponse
+	(*SetClusterReleaseTargetRequest)(nil),              // 135: quartermaster.SetClusterReleaseTargetRequest
+	(*UnpauseClusterReleaseTarget)(nil),                 // 136: quartermaster.UnpauseClusterReleaseTarget
+	(*ConditionalClusterReleaseTarget)(nil),             // 137: quartermaster.ConditionalClusterReleaseTarget
+	(*ClusterReleaseTargetResponse)(nil),                // 138: quartermaster.ClusterReleaseTargetResponse
+	(*ResolveNodeFingerprintRequest)(nil),               // 139: quartermaster.ResolveNodeFingerprintRequest
+	(*ResolveNodeFingerprintResponse)(nil),              // 140: quartermaster.ResolveNodeFingerprintResponse
+	(*GetNodeOwnerRequest)(nil),                         // 141: quartermaster.GetNodeOwnerRequest
+	(*GetNodeByLogicalNameRequest)(nil),                 // 142: quartermaster.GetNodeByLogicalNameRequest
+	(*UpdateNodeHardwareRequest)(nil),                   // 143: quartermaster.UpdateNodeHardwareRequest
+	(*ReportAliveNodesRequest)(nil),                     // 144: quartermaster.ReportAliveNodesRequest
+	(*ListTerminalNodesRequest)(nil),                    // 145: quartermaster.ListTerminalNodesRequest
+	(*ListTerminalNodesResponse)(nil),                   // 146: quartermaster.ListTerminalNodesResponse
+	(*NodeAliveness)(nil),                               // 147: quartermaster.NodeAliveness
+	(*EdgeCapabilities)(nil),                            // 148: quartermaster.EdgeCapabilities
+	(*NodeOwnerResponse)(nil),                           // 149: quartermaster.NodeOwnerResponse
+	(*BootstrapEdgeNodeRequest)(nil),                    // 150: quartermaster.BootstrapEdgeNodeRequest
+	(*BootstrapEdgeNodeResponse)(nil),                   // 151: quartermaster.BootstrapEdgeNodeResponse
+	(*BootstrapInfrastructureNodeRequest)(nil),          // 152: quartermaster.BootstrapInfrastructureNodeRequest
+	(*BootstrapInfrastructureNodeResponse)(nil),         // 153: quartermaster.BootstrapInfrastructureNodeResponse
+	(*BootstrapServiceRequest)(nil),                     // 154: quartermaster.BootstrapServiceRequest
+	(*BootstrapServiceResponse)(nil),                    // 155: quartermaster.BootstrapServiceResponse
+	(*ServiceDiscoveryRequest)(nil),                     // 156: quartermaster.ServiceDiscoveryRequest
+	(*ServiceDiscoveryResponse)(nil),                    // 157: quartermaster.ServiceDiscoveryResponse
+	(*ServiceInstance)(nil),                             // 158: quartermaster.ServiceInstance
+	(*CreateBootstrapTokenRequest)(nil),                 // 159: quartermaster.CreateBootstrapTokenRequest
+	(*BootstrapToken)(nil),                              // 160: quartermaster.BootstrapToken
+	(*CreateBootstrapTokenResponse)(nil),                // 161: quartermaster.CreateBootstrapTokenResponse
+	(*ListBootstrapTokensRequest)(nil),                  // 162: quartermaster.ListBootstrapTokensRequest
+	(*ListBootstrapTokensResponse)(nil),                 // 163: quartermaster.ListBootstrapTokensResponse
+	(*RevokeBootstrapTokenRequest)(nil),                 // 164: quartermaster.RevokeBootstrapTokenRequest
+	(*ValidateBootstrapTokenRequest)(nil),               // 165: quartermaster.ValidateBootstrapTokenRequest
+	(*ValidateBootstrapTokenResponse)(nil),              // 166: quartermaster.ValidateBootstrapTokenResponse
+	(*InfrastructureSyncRequest)(nil),                   // 167: quartermaster.InfrastructureSyncRequest
+	(*NodeResourceSnapshot)(nil),                        // 168: quartermaster.NodeResourceSnapshot
+	(*InfrastructurePeer)(nil),                          // 169: quartermaster.InfrastructurePeer
+	(*InfrastructureSyncResponse)(nil),                  // 170: quartermaster.InfrastructureSyncResponse
+	(*ServiceEndpoints)(nil),                            // 171: quartermaster.ServiceEndpoints
+	(*EnqueueServiceEventRequest)(nil),                  // 172: quartermaster.EnqueueServiceEventRequest
+	(*EnqueueServiceEventResponse)(nil),                 // 173: quartermaster.EnqueueServiceEventResponse
+	(*ResolveTenantRequest)(nil),                        // 174: quartermaster.ResolveTenantRequest
+	(*ResolveTenantAliasesRequest)(nil),                 // 175: quartermaster.ResolveTenantAliasesRequest
+	(*ResolveTenantAliasesResponse)(nil),                // 176: quartermaster.ResolveTenantAliasesResponse
+	(*ResolveTenantResponse)(nil),                       // 177: quartermaster.ResolveTenantResponse
+	(*ListClustersAvailableRequest)(nil),                // 178: quartermaster.ListClustersAvailableRequest
+	(*AvailableClusterEntry)(nil),                       // 179: quartermaster.AvailableClusterEntry
+	(*ClustersAvailableResponse)(nil),                   // 180: quartermaster.ClustersAvailableResponse
+	(*ListServicesRequest)(nil),                         // 181: quartermaster.ListServicesRequest
+	(*Service)(nil),                                     // 182: quartermaster.Service
+	(*ListServicesResponse)(nil),                        // 183: quartermaster.ListServicesResponse
+	(*ListClusterServicesRequest)(nil),                  // 184: quartermaster.ListClusterServicesRequest
+	(*ClusterServiceAssignment)(nil),                    // 185: quartermaster.ClusterServiceAssignment
+	(*ListClusterServicesResponse)(nil),                 // 186: quartermaster.ListClusterServicesResponse
+	(*ListServiceInstancesRequest)(nil),                 // 187: quartermaster.ListServiceInstancesRequest
+	(*GetClusterGatewayPresenceRequest)(nil),            // 188: quartermaster.GetClusterGatewayPresenceRequest
+	(*GetClusterGatewayPresenceResponse)(nil),           // 189: quartermaster.GetClusterGatewayPresenceResponse
+	(*ListServiceInstancesResponse)(nil),                // 190: quartermaster.ListServiceInstancesResponse
+	(*PhysicalServiceInstance)(nil),                     // 191: quartermaster.PhysicalServiceInstance
+	(*ListServiceInstancesByTypeRequest)(nil),           // 192: quartermaster.ListServiceInstancesByTypeRequest
+	(*ListServiceInstancesByTypeResponse)(nil),          // 193: quartermaster.ListServiceInstancesByTypeResponse
+	(*ListServiceClusterAssignmentsRequest)(nil),        // 194: quartermaster.ListServiceClusterAssignmentsRequest
+	(*ListServiceClusterAssignmentsResponse)(nil),       // 195: quartermaster.ListServiceClusterAssignmentsResponse
+	(*ReassignClusterControlCellRequest)(nil),           // 196: quartermaster.ReassignClusterControlCellRequest
+	(*HoldClusterEdgeUpdatesRequest)(nil),               // 197: quartermaster.HoldClusterEdgeUpdatesRequest
+	(*HoldClusterEdgeUpdatesResponse)(nil),              // 198: quartermaster.HoldClusterEdgeUpdatesResponse
+	(*GetClusterControlCellReassignmentRequest)(nil),    // 199: quartermaster.GetClusterControlCellReassignmentRequest
+	(*ClusterControlCellReassignment)(nil),              // 200: quartermaster.ClusterControlCellReassignment
+	(*ListServicesHealthRequest)(nil),                   // 201: quartermaster.ListServicesHealthRequest
+	(*GetServiceHealthRequest)(nil),                     // 202: quartermaster.GetServiceHealthRequest
+	(*ServiceInstanceHealth)(nil),                       // 203: quartermaster.ServiceInstanceHealth
+	(*ListServicesHealthResponse)(nil),                  // 204: quartermaster.ListServicesHealthResponse
+	(*TLSBundle)(nil),                                   // 205: quartermaster.TLSBundle
+	(*UpsertTLSBundleRequest)(nil),                      // 206: quartermaster.UpsertTLSBundleRequest
+	(*TLSBundleResponse)(nil),                           // 207: quartermaster.TLSBundleResponse
+	(*ListTLSBundlesRequest)(nil),                       // 208: quartermaster.ListTLSBundlesRequest
+	(*ListTLSBundlesResponse)(nil),                      // 209: quartermaster.ListTLSBundlesResponse
+	(*IngressSite)(nil),                                 // 210: quartermaster.IngressSite
+	(*UpsertIngressSiteRequest)(nil),                    // 211: quartermaster.UpsertIngressSiteRequest
+	(*IngressSiteResponse)(nil),                         // 212: quartermaster.IngressSiteResponse
+	(*ListIngressSitesRequest)(nil),                     // 213: quartermaster.ListIngressSitesRequest
+	(*ListIngressSitesResponse)(nil),                    // 214: quartermaster.ListIngressSitesResponse
+	(*GetServicePoolStatusRequest)(nil),                 // 215: quartermaster.GetServicePoolStatusRequest
+	(*ServicePoolClusterEntry)(nil),                     // 216: quartermaster.ServicePoolClusterEntry
+	(*ServiceInstanceAssignment)(nil),                   // 217: quartermaster.ServiceInstanceAssignment
+	(*GetServicePoolStatusResponse)(nil),                // 218: quartermaster.GetServicePoolStatusResponse
+	(*AddToServicePoolRequest)(nil),                     // 219: quartermaster.AddToServicePoolRequest
+	(*AddToServicePoolResponse)(nil),                    // 220: quartermaster.AddToServicePoolResponse
+	(*DrainServiceInstanceRequest)(nil),                 // 221: quartermaster.DrainServiceInstanceRequest
+	(*DrainServiceInstanceResponse)(nil),                // 222: quartermaster.DrainServiceInstanceResponse
+	(*ListPeersRequest)(nil),                            // 223: quartermaster.ListPeersRequest
+	(*PeerCluster)(nil),                                 // 224: quartermaster.PeerCluster
+	(*ListPeersResponse)(nil),                           // 225: quartermaster.ListPeersResponse
+	(*AssignServiceToClusterRequest)(nil),               // 226: quartermaster.AssignServiceToClusterRequest
+	(*UnassignServiceFromClusterRequest)(nil),           // 227: quartermaster.UnassignServiceFromClusterRequest
+	(*EnableSelfHostingRequest)(nil),                    // 228: quartermaster.EnableSelfHostingRequest
+	(*EnableSelfHostingResponse)(nil),                   // 229: quartermaster.EnableSelfHostingResponse
+	(*CreateEnrollmentTokenRequest)(nil),                // 230: quartermaster.CreateEnrollmentTokenRequest
+	(*GetTenantControlRecipientsRequest)(nil),           // 231: quartermaster.GetTenantControlRecipientsRequest
+	(*TenantControlRecipient)(nil),                      // 232: quartermaster.TenantControlRecipient
+	(*GetTenantControlRecipientsResponse)(nil),          // 233: quartermaster.GetTenantControlRecipientsResponse
+	nil,                                     // 234: quartermaster.GetClusterMetadataBatchResponse.ClustersEntry
+	nil,                                     // 235: quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry
+	nil,                                     // 236: quartermaster.BootstrapServiceRequest.MetadataEntry
+	nil,                                     // 237: quartermaster.ServiceInstance.MetadataEntry
+	nil,                                     // 238: quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry
+	nil,                                     // 239: quartermaster.ResolveTenantAliasesResponse.MappingEntry
+	(*common.CursorPaginationRequest)(nil),  // 240: common.CursorPaginationRequest
+	(*timestamppb.Timestamp)(nil),           // 241: google.protobuf.Timestamp
+	(*common.CursorPaginationResponse)(nil), // 242: common.CursorPaginationResponse
+	(*common.SignupAttribution)(nil),        // 243: common.SignupAttribution
+	(*cluster_peer.TenantClusterPeer)(nil),  // 244: cluster_peer.TenantClusterPeer
+	(*tenant_limits.TenantResourceLimits)(nil),              // 245: tenant_limits.TenantResourceLimits
+	(*structpb.Struct)(nil),                                 // 246: google.protobuf.Struct
+	(*common.RequestActor)(nil),                             // 247: common.RequestActor
+	(cluster_peer.TenantClusterAccessSource)(0),             // 248: cluster_peer.TenantClusterAccessSource
+	(*media_placement.CapacityConsent)(nil),                 // 249: media_placement.CapacityConsent
+	(*media_placement.Rollout)(nil),                         // 250: media_placement.Rollout
+	(*quartermaster_values.NodeCapacity)(nil),               // 251: quartermaster.NodeCapacity
+	(*quartermaster_values.SetNodeCapacityRequest)(nil),     // 252: quartermaster.SetNodeCapacityRequest
+	(*quartermaster_values.GetNodeCapacityRequest)(nil),     // 253: quartermaster.GetNodeCapacityRequest
+	(*quartermaster_values.ListNodeCapacitiesRequest)(nil),  // 254: quartermaster.ListNodeCapacitiesRequest
+	(*emptypb.Empty)(nil),                                   // 255: google.protobuf.Empty
+	(*media_placement.Review)(nil),                          // 256: media_placement.Review
+	(*quartermaster_values.ListNodeCapacitiesResponse)(nil), // 257: quartermaster.ListNodeCapacitiesResponse
 }
 var file_quartermaster_proto_depIdxs = []int32{
-	238, // 0: quartermaster.ListNodeFingerprintsRequest.pagination:type_name -> common.CursorPaginationRequest
-	239, // 1: quartermaster.NodeFingerprintBinding.first_seen:type_name -> google.protobuf.Timestamp
-	239, // 2: quartermaster.NodeFingerprintBinding.last_seen:type_name -> google.protobuf.Timestamp
+	240, // 0: quartermaster.ListNodeFingerprintsRequest.pagination:type_name -> common.CursorPaginationRequest
+	241, // 1: quartermaster.NodeFingerprintBinding.first_seen:type_name -> google.protobuf.Timestamp
+	241, // 2: quartermaster.NodeFingerprintBinding.last_seen:type_name -> google.protobuf.Timestamp
 	7,   // 3: quartermaster.ListNodeFingerprintsResponse.fingerprints:type_name -> quartermaster.NodeFingerprintBinding
-	240, // 4: quartermaster.ListNodeFingerprintsResponse.pagination:type_name -> common.CursorPaginationResponse
+	242, // 4: quartermaster.ListNodeFingerprintsResponse.pagination:type_name -> common.CursorPaginationResponse
 	16,  // 5: quartermaster.GetTenantResponse.tenant:type_name -> quartermaster.Tenant
-	239, // 6: quartermaster.ValidateTenantResponse.billing_read_at:type_name -> google.protobuf.Timestamp
-	239, // 7: quartermaster.Tenant.created_at:type_name -> google.protobuf.Timestamp
-	239, // 8: quartermaster.Tenant.updated_at:type_name -> google.protobuf.Timestamp
-	238, // 9: quartermaster.ListTenantsRequest.pagination:type_name -> common.CursorPaginationRequest
+	241, // 6: quartermaster.ValidateTenantResponse.billing_read_at:type_name -> google.protobuf.Timestamp
+	241, // 7: quartermaster.Tenant.created_at:type_name -> google.protobuf.Timestamp
+	241, // 8: quartermaster.Tenant.updated_at:type_name -> google.protobuf.Timestamp
+	240, // 9: quartermaster.ListTenantsRequest.pagination:type_name -> common.CursorPaginationRequest
 	16,  // 10: quartermaster.ListTenantsResponse.tenants:type_name -> quartermaster.Tenant
-	240, // 11: quartermaster.ListTenantsResponse.pagination:type_name -> common.CursorPaginationResponse
-	241, // 12: quartermaster.CreateTenantRequest.attribution:type_name -> common.SignupAttribution
+	242, // 11: quartermaster.ListTenantsResponse.pagination:type_name -> common.CursorPaginationResponse
+	243, // 12: quartermaster.CreateTenantRequest.attribution:type_name -> common.SignupAttribution
 	16,  // 13: quartermaster.CreateTenantResponse.tenant:type_name -> quartermaster.Tenant
-	239, // 14: quartermaster.ApplyTenantBillingEntitlementsRequest.observed_at:type_name -> google.protobuf.Timestamp
-	238, // 15: quartermaster.GetTenantsByClusterRequest.pagination:type_name -> common.CursorPaginationRequest
+	241, // 14: quartermaster.ApplyTenantBillingEntitlementsRequest.observed_at:type_name -> google.protobuf.Timestamp
+	240, // 15: quartermaster.GetTenantsByClusterRequest.pagination:type_name -> common.CursorPaginationRequest
 	16,  // 16: quartermaster.GetTenantsByClusterResponse.tenants:type_name -> quartermaster.Tenant
-	240, // 17: quartermaster.GetTenantsByClusterResponse.pagination:type_name -> common.CursorPaginationResponse
-	33,  // 18: quartermaster.ListAliasedTenantsForClusterResponse.tenants:type_name -> quartermaster.AliasedTenantRef
-	37,  // 19: quartermaster.ListActiveTenantsResponse.tenants:type_name -> quartermaster.ActiveTenant
-	242, // 20: quartermaster.ClusterRoutingResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	243, // 21: quartermaster.ClusterRoutingResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
-	41,  // 22: quartermaster.TenantClusterCapability.media:type_name -> quartermaster.ClusterMediaCapabilities
-	42,  // 23: quartermaster.GetTenantClusterCapabilitiesResponse.clusters:type_name -> quartermaster.TenantClusterCapability
-	239, // 24: quartermaster.GetTenantClusterCapabilitiesResponse.observed_at:type_name -> google.protobuf.Timestamp
-	239, // 25: quartermaster.InfrastructureCluster.created_at:type_name -> google.protobuf.Timestamp
-	239, // 26: quartermaster.InfrastructureCluster.updated_at:type_name -> google.protobuf.Timestamp
+	242, // 17: quartermaster.GetTenantsByClusterResponse.pagination:type_name -> common.CursorPaginationResponse
+	35,  // 18: quartermaster.ListAliasedTenantsForClusterResponse.tenants:type_name -> quartermaster.AliasedTenantRef
+	39,  // 19: quartermaster.ListActiveTenantsResponse.tenants:type_name -> quartermaster.ActiveTenant
+	244, // 20: quartermaster.ClusterRoutingResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	245, // 21: quartermaster.ClusterRoutingResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
+	43,  // 22: quartermaster.TenantClusterCapability.media:type_name -> quartermaster.ClusterMediaCapabilities
+	44,  // 23: quartermaster.GetTenantClusterCapabilitiesResponse.clusters:type_name -> quartermaster.TenantClusterCapability
+	241, // 24: quartermaster.GetTenantClusterCapabilitiesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	241, // 25: quartermaster.InfrastructureCluster.created_at:type_name -> google.protobuf.Timestamp
+	241, // 26: quartermaster.InfrastructureCluster.updated_at:type_name -> google.protobuf.Timestamp
 	0,   // 27: quartermaster.InfrastructureCluster.visibility:type_name -> quartermaster.ClusterVisibility
 	1,   // 28: quartermaster.InfrastructureCluster.pricing_model:type_name -> quartermaster.ClusterPricingModel
-	45,  // 29: quartermaster.ClusterResponse.cluster:type_name -> quartermaster.InfrastructureCluster
-	238, // 30: quartermaster.ListClustersRequest.pagination:type_name -> common.CursorPaginationRequest
-	45,  // 31: quartermaster.ListClustersResponse.clusters:type_name -> quartermaster.InfrastructureCluster
-	240, // 32: quartermaster.ListClustersResponse.pagination:type_name -> common.CursorPaginationResponse
-	238, // 33: quartermaster.ListClustersForTenantRequest.pagination:type_name -> common.CursorPaginationRequest
-	244, // 34: quartermaster.ClusterAccessEntry.resource_limits:type_name -> google.protobuf.Struct
-	54,  // 35: quartermaster.ClustersAccessResponse.clusters:type_name -> quartermaster.ClusterAccessEntry
-	240, // 36: quartermaster.ClustersAccessResponse.pagination:type_name -> common.CursorPaginationResponse
-	244, // 37: quartermaster.GrantClusterAccessRequest.resource_limits:type_name -> google.protobuf.Struct
-	239, // 38: quartermaster.GrantClusterAccessRequest.expires_at:type_name -> google.protobuf.Timestamp
-	243, // 39: quartermaster.BootstrapClusterAccessRequest.resource_limits:type_name -> tenant_limits.TenantResourceLimits
-	245, // 40: quartermaster.BootstrapClusterAccessRequest.actor:type_name -> common.RequestActor
-	246, // 41: quartermaster.MaterializeClusterAccessRequest.access_source:type_name -> cluster_peer.TenantClusterAccessSource
-	239, // 42: quartermaster.MaterializeClusterAccessRequest.authorized_at:type_name -> google.protobuf.Timestamp
-	245, // 43: quartermaster.MaterializeClusterAccessRequest.actor:type_name -> common.RequestActor
-	246, // 44: quartermaster.RevokeMaterializedClusterAccessRequest.access_source:type_name -> cluster_peer.TenantClusterAccessSource
-	239, // 45: quartermaster.RevokeMaterializedClusterAccessRequest.authorized_at:type_name -> google.protobuf.Timestamp
-	63,  // 46: quartermaster.ListTenantClusterAccessResponse.rows:type_name -> quartermaster.TenantClusterAccessRow
-	247, // 47: quartermaster.ClusterMediaConsentState.consent:type_name -> media_placement.CapacityConsent
-	248, // 48: quartermaster.ClusterMediaConsentState.rollout:type_name -> media_placement.Rollout
-	68,  // 49: quartermaster.ApplyClusterMediaConsentRequest.change:type_name -> quartermaster.ReviewClusterMediaConsentRequest
-	248, // 50: quartermaster.ClusterMediaConsentChange.rollout:type_name -> media_placement.Rollout
-	239, // 51: quartermaster.ClusterMediaConsentChange.created_at:type_name -> google.protobuf.Timestamp
-	242, // 52: quartermaster.GetTenantEntitlementResponse.effective_access:type_name -> cluster_peer.TenantClusterPeer
-	74,  // 53: quartermaster.MediaPlacementInventory.nodes:type_name -> quartermaster.MediaPlacementInventoryNode
-	239, // 54: quartermaster.MediaPlacementInventory.observed_at:type_name -> google.protobuf.Timestamp
-	78,  // 55: quartermaster.PlacementMembershipCluster.storage_backing:type_name -> quartermaster.ClusterStorageBacking
-	77,  // 56: quartermaster.PlacementMembership.clusters:type_name -> quartermaster.PlacementMembershipCluster
-	74,  // 57: quartermaster.PlacementMembership.nodes:type_name -> quartermaster.MediaPlacementInventoryNode
-	239, // 58: quartermaster.PlacementMembership.observed_at:type_name -> google.protobuf.Timestamp
-	238, // 59: quartermaster.ListMySubscriptionsRequest.pagination:type_name -> common.CursorPaginationRequest
+	47,  // 29: quartermaster.ClusterResponse.cluster:type_name -> quartermaster.InfrastructureCluster
+	240, // 30: quartermaster.ListClustersRequest.pagination:type_name -> common.CursorPaginationRequest
+	47,  // 31: quartermaster.ListClustersResponse.clusters:type_name -> quartermaster.InfrastructureCluster
+	242, // 32: quartermaster.ListClustersResponse.pagination:type_name -> common.CursorPaginationResponse
+	240, // 33: quartermaster.ListClustersForTenantRequest.pagination:type_name -> common.CursorPaginationRequest
+	246, // 34: quartermaster.ClusterAccessEntry.resource_limits:type_name -> google.protobuf.Struct
+	56,  // 35: quartermaster.ClustersAccessResponse.clusters:type_name -> quartermaster.ClusterAccessEntry
+	242, // 36: quartermaster.ClustersAccessResponse.pagination:type_name -> common.CursorPaginationResponse
+	246, // 37: quartermaster.GrantClusterAccessRequest.resource_limits:type_name -> google.protobuf.Struct
+	241, // 38: quartermaster.GrantClusterAccessRequest.expires_at:type_name -> google.protobuf.Timestamp
+	245, // 39: quartermaster.BootstrapClusterAccessRequest.resource_limits:type_name -> tenant_limits.TenantResourceLimits
+	247, // 40: quartermaster.BootstrapClusterAccessRequest.actor:type_name -> common.RequestActor
+	248, // 41: quartermaster.MaterializeClusterAccessRequest.access_source:type_name -> cluster_peer.TenantClusterAccessSource
+	241, // 42: quartermaster.MaterializeClusterAccessRequest.authorized_at:type_name -> google.protobuf.Timestamp
+	247, // 43: quartermaster.MaterializeClusterAccessRequest.actor:type_name -> common.RequestActor
+	248, // 44: quartermaster.RevokeMaterializedClusterAccessRequest.access_source:type_name -> cluster_peer.TenantClusterAccessSource
+	241, // 45: quartermaster.RevokeMaterializedClusterAccessRequest.authorized_at:type_name -> google.protobuf.Timestamp
+	65,  // 46: quartermaster.ListTenantClusterAccessResponse.rows:type_name -> quartermaster.TenantClusterAccessRow
+	249, // 47: quartermaster.ClusterMediaConsentState.consent:type_name -> media_placement.CapacityConsent
+	250, // 48: quartermaster.ClusterMediaConsentState.rollout:type_name -> media_placement.Rollout
+	70,  // 49: quartermaster.ApplyClusterMediaConsentRequest.change:type_name -> quartermaster.ReviewClusterMediaConsentRequest
+	250, // 50: quartermaster.ClusterMediaConsentChange.rollout:type_name -> media_placement.Rollout
+	241, // 51: quartermaster.ClusterMediaConsentChange.created_at:type_name -> google.protobuf.Timestamp
+	244, // 52: quartermaster.GetTenantEntitlementResponse.effective_access:type_name -> cluster_peer.TenantClusterPeer
+	76,  // 53: quartermaster.MediaPlacementInventory.nodes:type_name -> quartermaster.MediaPlacementInventoryNode
+	241, // 54: quartermaster.MediaPlacementInventory.observed_at:type_name -> google.protobuf.Timestamp
+	80,  // 55: quartermaster.PlacementMembershipCluster.storage_backing:type_name -> quartermaster.ClusterStorageBacking
+	79,  // 56: quartermaster.PlacementMembership.clusters:type_name -> quartermaster.PlacementMembershipCluster
+	76,  // 57: quartermaster.PlacementMembership.nodes:type_name -> quartermaster.MediaPlacementInventoryNode
+	241, // 58: quartermaster.PlacementMembership.observed_at:type_name -> google.protobuf.Timestamp
+	240, // 59: quartermaster.ListMySubscriptionsRequest.pagination:type_name -> common.CursorPaginationRequest
 	0,   // 60: quartermaster.MarketplaceClusterEntry.visibility:type_name -> quartermaster.ClusterVisibility
 	1,   // 61: quartermaster.MarketplaceClusterEntry.pricing_model:type_name -> quartermaster.ClusterPricingModel
 	2,   // 62: quartermaster.MarketplaceClusterEntry.subscription_status:type_name -> quartermaster.ClusterSubscriptionStatus
-	239, // 63: quartermaster.MarketplaceClusterEntry.created_at:type_name -> google.protobuf.Timestamp
-	238, // 64: quartermaster.ListMarketplaceClustersRequest.pagination:type_name -> common.CursorPaginationRequest
-	82,  // 65: quartermaster.ListMarketplaceClustersResponse.clusters:type_name -> quartermaster.MarketplaceClusterEntry
-	240, // 66: quartermaster.ListMarketplaceClustersResponse.pagination:type_name -> common.CursorPaginationResponse
+	241, // 63: quartermaster.MarketplaceClusterEntry.created_at:type_name -> google.protobuf.Timestamp
+	240, // 64: quartermaster.ListMarketplaceClustersRequest.pagination:type_name -> common.CursorPaginationRequest
+	84,  // 65: quartermaster.ListMarketplaceClustersResponse.clusters:type_name -> quartermaster.MarketplaceClusterEntry
+	242, // 66: quartermaster.ListMarketplaceClustersResponse.pagination:type_name -> common.CursorPaginationResponse
 	0,   // 67: quartermaster.UpdateClusterMarketplaceRequest.visibility:type_name -> quartermaster.ClusterVisibility
 	1,   // 68: quartermaster.UpdateClusterMarketplaceRequest.pricing_model:type_name -> quartermaster.ClusterPricingModel
-	232, // 69: quartermaster.GetClusterMetadataBatchResponse.clusters:type_name -> quartermaster.GetClusterMetadataBatchResponse.ClustersEntry
-	45,  // 70: quartermaster.CreatePrivateClusterResponse.cluster:type_name -> quartermaster.InfrastructureCluster
-	158, // 71: quartermaster.CreatePrivateClusterResponse.bootstrap_token:type_name -> quartermaster.BootstrapToken
-	244, // 72: quartermaster.ClusterInvite.resource_limits:type_name -> google.protobuf.Struct
-	239, // 73: quartermaster.ClusterInvite.created_at:type_name -> google.protobuf.Timestamp
-	239, // 74: quartermaster.ClusterInvite.expires_at:type_name -> google.protobuf.Timestamp
-	239, // 75: quartermaster.ClusterInvite.accepted_at:type_name -> google.protobuf.Timestamp
-	239, // 76: quartermaster.TenantOwnedNode.last_heartbeat:type_name -> google.protobuf.Timestamp
-	239, // 77: quartermaster.TenantEnrollmentTokenEntry.expires_at:type_name -> google.protobuf.Timestamp
-	239, // 78: quartermaster.TenantInviteEntry.expires_at:type_name -> google.protobuf.Timestamp
-	239, // 79: quartermaster.InfrastructureOperatorAuditEntry.created_at:type_name -> google.protobuf.Timestamp
-	94,  // 80: quartermaster.AdminGetTenantInfrastructureResponse.clusters:type_name -> quartermaster.TenantOwnedCluster
-	95,  // 81: quartermaster.AdminGetTenantInfrastructureResponse.nodes:type_name -> quartermaster.TenantOwnedNode
-	96,  // 82: quartermaster.AdminGetTenantInfrastructureResponse.enrollment_tokens:type_name -> quartermaster.TenantEnrollmentTokenEntry
-	97,  // 83: quartermaster.AdminGetTenantInfrastructureResponse.pending_invites:type_name -> quartermaster.TenantInviteEntry
-	98,  // 84: quartermaster.AdminGetTenantInfrastructureResponse.access:type_name -> quartermaster.TenantClusterAccessEntry
-	99,  // 85: quartermaster.AdminGetTenantInfrastructureResponse.operator_history:type_name -> quartermaster.InfrastructureOperatorAuditEntry
-	244, // 86: quartermaster.CreateClusterInviteRequest.resource_limits:type_name -> google.protobuf.Struct
-	238, // 87: quartermaster.ListClusterInvitesRequest.pagination:type_name -> common.CursorPaginationRequest
-	238, // 88: quartermaster.ListMyClusterInvitesRequest.pagination:type_name -> common.CursorPaginationRequest
-	92,  // 89: quartermaster.ListClusterInvitesResponse.invites:type_name -> quartermaster.ClusterInvite
-	240, // 90: quartermaster.ListClusterInvitesResponse.pagination:type_name -> common.CursorPaginationResponse
+	234, // 69: quartermaster.GetClusterMetadataBatchResponse.clusters:type_name -> quartermaster.GetClusterMetadataBatchResponse.ClustersEntry
+	47,  // 70: quartermaster.CreatePrivateClusterResponse.cluster:type_name -> quartermaster.InfrastructureCluster
+	160, // 71: quartermaster.CreatePrivateClusterResponse.bootstrap_token:type_name -> quartermaster.BootstrapToken
+	246, // 72: quartermaster.ClusterInvite.resource_limits:type_name -> google.protobuf.Struct
+	241, // 73: quartermaster.ClusterInvite.created_at:type_name -> google.protobuf.Timestamp
+	241, // 74: quartermaster.ClusterInvite.expires_at:type_name -> google.protobuf.Timestamp
+	241, // 75: quartermaster.ClusterInvite.accepted_at:type_name -> google.protobuf.Timestamp
+	241, // 76: quartermaster.TenantOwnedNode.last_heartbeat:type_name -> google.protobuf.Timestamp
+	241, // 77: quartermaster.TenantEnrollmentTokenEntry.expires_at:type_name -> google.protobuf.Timestamp
+	241, // 78: quartermaster.TenantInviteEntry.expires_at:type_name -> google.protobuf.Timestamp
+	241, // 79: quartermaster.InfrastructureOperatorAuditEntry.created_at:type_name -> google.protobuf.Timestamp
+	96,  // 80: quartermaster.AdminGetTenantInfrastructureResponse.clusters:type_name -> quartermaster.TenantOwnedCluster
+	97,  // 81: quartermaster.AdminGetTenantInfrastructureResponse.nodes:type_name -> quartermaster.TenantOwnedNode
+	98,  // 82: quartermaster.AdminGetTenantInfrastructureResponse.enrollment_tokens:type_name -> quartermaster.TenantEnrollmentTokenEntry
+	99,  // 83: quartermaster.AdminGetTenantInfrastructureResponse.pending_invites:type_name -> quartermaster.TenantInviteEntry
+	100, // 84: quartermaster.AdminGetTenantInfrastructureResponse.access:type_name -> quartermaster.TenantClusterAccessEntry
+	101, // 85: quartermaster.AdminGetTenantInfrastructureResponse.operator_history:type_name -> quartermaster.InfrastructureOperatorAuditEntry
+	246, // 86: quartermaster.CreateClusterInviteRequest.resource_limits:type_name -> google.protobuf.Struct
+	240, // 87: quartermaster.ListClusterInvitesRequest.pagination:type_name -> common.CursorPaginationRequest
+	240, // 88: quartermaster.ListMyClusterInvitesRequest.pagination:type_name -> common.CursorPaginationRequest
+	94,  // 89: quartermaster.ListClusterInvitesResponse.invites:type_name -> quartermaster.ClusterInvite
+	242, // 90: quartermaster.ListClusterInvitesResponse.pagination:type_name -> common.CursorPaginationResponse
 	2,   // 91: quartermaster.ClusterSubscription.subscription_status:type_name -> quartermaster.ClusterSubscriptionStatus
-	244, // 92: quartermaster.ClusterSubscription.resource_limits:type_name -> google.protobuf.Struct
-	239, // 93: quartermaster.ClusterSubscription.requested_at:type_name -> google.protobuf.Timestamp
-	239, // 94: quartermaster.ClusterSubscription.approved_at:type_name -> google.protobuf.Timestamp
-	239, // 95: quartermaster.ClusterSubscription.expires_at:type_name -> google.protobuf.Timestamp
-	239, // 96: quartermaster.ClusterSubscription.created_at:type_name -> google.protobuf.Timestamp
-	239, // 97: quartermaster.ClusterSubscription.updated_at:type_name -> google.protobuf.Timestamp
-	238, // 98: quartermaster.ListPendingSubscriptionsRequest.pagination:type_name -> common.CursorPaginationRequest
-	108, // 99: quartermaster.ListPendingSubscriptionsResponse.subscriptions:type_name -> quartermaster.ClusterSubscription
-	240, // 100: quartermaster.ListPendingSubscriptionsResponse.pagination:type_name -> common.CursorPaginationResponse
-	239, // 101: quartermaster.InfrastructureNode.last_heartbeat:type_name -> google.protobuf.Timestamp
-	244, // 102: quartermaster.InfrastructureNode.tags:type_name -> google.protobuf.Struct
-	244, // 103: quartermaster.InfrastructureNode.metadata:type_name -> google.protobuf.Struct
-	239, // 104: quartermaster.InfrastructureNode.created_at:type_name -> google.protobuf.Timestamp
-	239, // 105: quartermaster.InfrastructureNode.updated_at:type_name -> google.protobuf.Timestamp
-	166, // 106: quartermaster.InfrastructureNode.resource_snapshot:type_name -> quartermaster.NodeResourceSnapshot
-	249, // 107: quartermaster.InfrastructureNode.capacity:type_name -> quartermaster.NodeCapacity
-	116, // 108: quartermaster.NodeResponse.node:type_name -> quartermaster.InfrastructureNode
-	238, // 109: quartermaster.ListNodesRequest.pagination:type_name -> common.CursorPaginationRequest
-	116, // 110: quartermaster.ListNodesResponse.nodes:type_name -> quartermaster.InfrastructureNode
-	240, // 111: quartermaster.ListNodesResponse.pagination:type_name -> common.CursorPaginationResponse
-	116, // 112: quartermaster.ListHealthyNodesForDNSResponse.nodes:type_name -> quartermaster.InfrastructureNode
-	244, // 113: quartermaster.CreateNodeRequest.tags:type_name -> google.protobuf.Struct
-	244, // 114: quartermaster.CreateNodeRequest.metadata:type_name -> google.protobuf.Struct
-	239, // 115: quartermaster.EdgeRelease.published_at:type_name -> google.protobuf.Timestamp
-	124, // 116: quartermaster.ListEdgeReleasesResponse.releases:type_name -> quartermaster.EdgeRelease
-	124, // 117: quartermaster.UpsertEdgeReleaseRequest.release:type_name -> quartermaster.EdgeRelease
-	124, // 118: quartermaster.EdgeReleaseResponse.release:type_name -> quartermaster.EdgeRelease
-	239, // 119: quartermaster.ClusterReleaseTarget.updated_at:type_name -> google.protobuf.Timestamp
-	129, // 120: quartermaster.ListClusterReleaseTargetsResponse.targets:type_name -> quartermaster.ClusterReleaseTarget
-	129, // 121: quartermaster.SetClusterReleaseTargetRequest.target:type_name -> quartermaster.ClusterReleaseTarget
-	135, // 122: quartermaster.SetClusterReleaseTargetRequest.conditional:type_name -> quartermaster.ConditionalClusterReleaseTarget
-	134, // 123: quartermaster.SetClusterReleaseTargetRequest.unpause:type_name -> quartermaster.UnpauseClusterReleaseTarget
-	129, // 124: quartermaster.UnpauseClusterReleaseTarget.expected:type_name -> quartermaster.ClusterReleaseTarget
-	129, // 125: quartermaster.ConditionalClusterReleaseTarget.target:type_name -> quartermaster.ClusterReleaseTarget
-	129, // 126: quartermaster.ConditionalClusterReleaseTarget.expected:type_name -> quartermaster.ClusterReleaseTarget
-	129, // 127: quartermaster.ClusterReleaseTargetResponse.target:type_name -> quartermaster.ClusterReleaseTarget
+	246, // 92: quartermaster.ClusterSubscription.resource_limits:type_name -> google.protobuf.Struct
+	241, // 93: quartermaster.ClusterSubscription.requested_at:type_name -> google.protobuf.Timestamp
+	241, // 94: quartermaster.ClusterSubscription.approved_at:type_name -> google.protobuf.Timestamp
+	241, // 95: quartermaster.ClusterSubscription.expires_at:type_name -> google.protobuf.Timestamp
+	241, // 96: quartermaster.ClusterSubscription.created_at:type_name -> google.protobuf.Timestamp
+	241, // 97: quartermaster.ClusterSubscription.updated_at:type_name -> google.protobuf.Timestamp
+	240, // 98: quartermaster.ListPendingSubscriptionsRequest.pagination:type_name -> common.CursorPaginationRequest
+	110, // 99: quartermaster.ListPendingSubscriptionsResponse.subscriptions:type_name -> quartermaster.ClusterSubscription
+	242, // 100: quartermaster.ListPendingSubscriptionsResponse.pagination:type_name -> common.CursorPaginationResponse
+	241, // 101: quartermaster.InfrastructureNode.last_heartbeat:type_name -> google.protobuf.Timestamp
+	246, // 102: quartermaster.InfrastructureNode.tags:type_name -> google.protobuf.Struct
+	246, // 103: quartermaster.InfrastructureNode.metadata:type_name -> google.protobuf.Struct
+	241, // 104: quartermaster.InfrastructureNode.created_at:type_name -> google.protobuf.Timestamp
+	241, // 105: quartermaster.InfrastructureNode.updated_at:type_name -> google.protobuf.Timestamp
+	168, // 106: quartermaster.InfrastructureNode.resource_snapshot:type_name -> quartermaster.NodeResourceSnapshot
+	251, // 107: quartermaster.InfrastructureNode.capacity:type_name -> quartermaster.NodeCapacity
+	118, // 108: quartermaster.NodeResponse.node:type_name -> quartermaster.InfrastructureNode
+	240, // 109: quartermaster.ListNodesRequest.pagination:type_name -> common.CursorPaginationRequest
+	118, // 110: quartermaster.ListNodesResponse.nodes:type_name -> quartermaster.InfrastructureNode
+	242, // 111: quartermaster.ListNodesResponse.pagination:type_name -> common.CursorPaginationResponse
+	118, // 112: quartermaster.ListHealthyNodesForDNSResponse.nodes:type_name -> quartermaster.InfrastructureNode
+	246, // 113: quartermaster.CreateNodeRequest.tags:type_name -> google.protobuf.Struct
+	246, // 114: quartermaster.CreateNodeRequest.metadata:type_name -> google.protobuf.Struct
+	241, // 115: quartermaster.EdgeRelease.published_at:type_name -> google.protobuf.Timestamp
+	126, // 116: quartermaster.ListEdgeReleasesResponse.releases:type_name -> quartermaster.EdgeRelease
+	126, // 117: quartermaster.UpsertEdgeReleaseRequest.release:type_name -> quartermaster.EdgeRelease
+	126, // 118: quartermaster.EdgeReleaseResponse.release:type_name -> quartermaster.EdgeRelease
+	241, // 119: quartermaster.ClusterReleaseTarget.updated_at:type_name -> google.protobuf.Timestamp
+	131, // 120: quartermaster.ListClusterReleaseTargetsResponse.targets:type_name -> quartermaster.ClusterReleaseTarget
+	131, // 121: quartermaster.SetClusterReleaseTargetRequest.target:type_name -> quartermaster.ClusterReleaseTarget
+	137, // 122: quartermaster.SetClusterReleaseTargetRequest.conditional:type_name -> quartermaster.ConditionalClusterReleaseTarget
+	136, // 123: quartermaster.SetClusterReleaseTargetRequest.unpause:type_name -> quartermaster.UnpauseClusterReleaseTarget
+	131, // 124: quartermaster.UnpauseClusterReleaseTarget.expected:type_name -> quartermaster.ClusterReleaseTarget
+	131, // 125: quartermaster.ConditionalClusterReleaseTarget.target:type_name -> quartermaster.ClusterReleaseTarget
+	131, // 126: quartermaster.ConditionalClusterReleaseTarget.expected:type_name -> quartermaster.ClusterReleaseTarget
+	131, // 127: quartermaster.ClusterReleaseTargetResponse.target:type_name -> quartermaster.ClusterReleaseTarget
 	3,   // 128: quartermaster.ResolveNodeFingerprintResponse.match_source:type_name -> quartermaster.NodeFingerprintMatchSource
-	145, // 129: quartermaster.ReportAliveNodesRequest.nodes:type_name -> quartermaster.NodeAliveness
-	146, // 130: quartermaster.NodeAliveness.capabilities:type_name -> quartermaster.EdgeCapabilities
-	239, // 131: quartermaster.NodeAliveness.observed_at:type_name -> google.protobuf.Timestamp
-	244, // 132: quartermaster.BootstrapEdgeNodeRequest.labels:type_name -> google.protobuf.Struct
-	167, // 133: quartermaster.BootstrapInfrastructureNodeResponse.seed_peers:type_name -> quartermaster.InfrastructurePeer
-	233, // 134: quartermaster.BootstrapInfrastructureNodeResponse.seed_service_endpoints:type_name -> quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry
-	234, // 135: quartermaster.BootstrapServiceRequest.metadata:type_name -> quartermaster.BootstrapServiceRequest.MetadataEntry
-	116, // 136: quartermaster.BootstrapServiceResponse.node:type_name -> quartermaster.InfrastructureNode
-	238, // 137: quartermaster.ServiceDiscoveryRequest.pagination:type_name -> common.CursorPaginationRequest
-	156, // 138: quartermaster.ServiceDiscoveryResponse.instances:type_name -> quartermaster.ServiceInstance
-	240, // 139: quartermaster.ServiceDiscoveryResponse.pagination:type_name -> common.CursorPaginationResponse
-	239, // 140: quartermaster.ServiceInstance.started_at:type_name -> google.protobuf.Timestamp
-	239, // 141: quartermaster.ServiceInstance.stopped_at:type_name -> google.protobuf.Timestamp
-	239, // 142: quartermaster.ServiceInstance.last_health_check:type_name -> google.protobuf.Timestamp
-	239, // 143: quartermaster.ServiceInstance.created_at:type_name -> google.protobuf.Timestamp
-	239, // 144: quartermaster.ServiceInstance.updated_at:type_name -> google.protobuf.Timestamp
-	235, // 145: quartermaster.ServiceInstance.metadata:type_name -> quartermaster.ServiceInstance.MetadataEntry
-	244, // 146: quartermaster.CreateBootstrapTokenRequest.metadata:type_name -> google.protobuf.Struct
-	244, // 147: quartermaster.BootstrapToken.metadata:type_name -> google.protobuf.Struct
-	239, // 148: quartermaster.BootstrapToken.expires_at:type_name -> google.protobuf.Timestamp
-	239, // 149: quartermaster.BootstrapToken.used_at:type_name -> google.protobuf.Timestamp
-	239, // 150: quartermaster.BootstrapToken.created_at:type_name -> google.protobuf.Timestamp
-	158, // 151: quartermaster.CreateBootstrapTokenResponse.token:type_name -> quartermaster.BootstrapToken
-	238, // 152: quartermaster.ListBootstrapTokensRequest.pagination:type_name -> common.CursorPaginationRequest
-	158, // 153: quartermaster.ListBootstrapTokensResponse.tokens:type_name -> quartermaster.BootstrapToken
-	240, // 154: quartermaster.ListBootstrapTokensResponse.pagination:type_name -> common.CursorPaginationResponse
-	244, // 155: quartermaster.ValidateBootstrapTokenResponse.metadata:type_name -> google.protobuf.Struct
-	166, // 156: quartermaster.InfrastructureSyncRequest.resource_snapshot:type_name -> quartermaster.NodeResourceSnapshot
-	239, // 157: quartermaster.NodeResourceSnapshot.collected_at:type_name -> google.protobuf.Timestamp
-	167, // 158: quartermaster.InfrastructureSyncResponse.peers:type_name -> quartermaster.InfrastructurePeer
-	236, // 159: quartermaster.InfrastructureSyncResponse.service_endpoints:type_name -> quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry
-	237, // 160: quartermaster.ResolveTenantAliasesResponse.mapping:type_name -> quartermaster.ResolveTenantAliasesResponse.MappingEntry
-	238, // 161: quartermaster.ListClustersAvailableRequest.pagination:type_name -> common.CursorPaginationRequest
-	177, // 162: quartermaster.ClustersAvailableResponse.clusters:type_name -> quartermaster.AvailableClusterEntry
-	240, // 163: quartermaster.ClustersAvailableResponse.pagination:type_name -> common.CursorPaginationResponse
-	238, // 164: quartermaster.ListServicesRequest.pagination:type_name -> common.CursorPaginationRequest
-	244, // 165: quartermaster.Service.tags:type_name -> google.protobuf.Struct
-	239, // 166: quartermaster.Service.created_at:type_name -> google.protobuf.Timestamp
-	239, // 167: quartermaster.Service.updated_at:type_name -> google.protobuf.Timestamp
-	180, // 168: quartermaster.ListServicesResponse.services:type_name -> quartermaster.Service
-	240, // 169: quartermaster.ListServicesResponse.pagination:type_name -> common.CursorPaginationResponse
-	238, // 170: quartermaster.ListClusterServicesRequest.pagination:type_name -> common.CursorPaginationRequest
-	244, // 171: quartermaster.ClusterServiceAssignment.config_blob:type_name -> google.protobuf.Struct
-	244, // 172: quartermaster.ClusterServiceAssignment.environment_vars:type_name -> google.protobuf.Struct
-	239, // 173: quartermaster.ClusterServiceAssignment.last_deployed:type_name -> google.protobuf.Timestamp
-	239, // 174: quartermaster.ClusterServiceAssignment.created_at:type_name -> google.protobuf.Timestamp
-	239, // 175: quartermaster.ClusterServiceAssignment.updated_at:type_name -> google.protobuf.Timestamp
-	183, // 176: quartermaster.ListClusterServicesResponse.services:type_name -> quartermaster.ClusterServiceAssignment
-	240, // 177: quartermaster.ListClusterServicesResponse.pagination:type_name -> common.CursorPaginationResponse
-	238, // 178: quartermaster.ListServiceInstancesRequest.pagination:type_name -> common.CursorPaginationRequest
-	156, // 179: quartermaster.ListServiceInstancesResponse.instances:type_name -> quartermaster.ServiceInstance
-	240, // 180: quartermaster.ListServiceInstancesResponse.pagination:type_name -> common.CursorPaginationResponse
-	189, // 181: quartermaster.ListServiceInstancesByTypeResponse.instances:type_name -> quartermaster.PhysicalServiceInstance
-	239, // 182: quartermaster.HoldClusterEdgeUpdatesResponse.hold_until:type_name -> google.protobuf.Timestamp
-	239, // 183: quartermaster.ClusterControlCellReassignment.started_at:type_name -> google.protobuf.Timestamp
-	239, // 184: quartermaster.ClusterControlCellReassignment.deadline_at:type_name -> google.protobuf.Timestamp
-	238, // 185: quartermaster.ListServicesHealthRequest.pagination:type_name -> common.CursorPaginationRequest
-	239, // 186: quartermaster.ServiceInstanceHealth.last_health_check:type_name -> google.protobuf.Timestamp
-	201, // 187: quartermaster.ListServicesHealthResponse.instances:type_name -> quartermaster.ServiceInstanceHealth
-	240, // 188: quartermaster.ListServicesHealthResponse.pagination:type_name -> common.CursorPaginationResponse
-	244, // 189: quartermaster.TLSBundle.metadata:type_name -> google.protobuf.Struct
-	239, // 190: quartermaster.TLSBundle.created_at:type_name -> google.protobuf.Timestamp
-	239, // 191: quartermaster.TLSBundle.updated_at:type_name -> google.protobuf.Timestamp
-	203, // 192: quartermaster.UpsertTLSBundleRequest.bundle:type_name -> quartermaster.TLSBundle
-	203, // 193: quartermaster.TLSBundleResponse.bundle:type_name -> quartermaster.TLSBundle
-	238, // 194: quartermaster.ListTLSBundlesRequest.pagination:type_name -> common.CursorPaginationRequest
-	203, // 195: quartermaster.ListTLSBundlesResponse.bundles:type_name -> quartermaster.TLSBundle
-	240, // 196: quartermaster.ListTLSBundlesResponse.pagination:type_name -> common.CursorPaginationResponse
-	244, // 197: quartermaster.IngressSite.metadata:type_name -> google.protobuf.Struct
-	239, // 198: quartermaster.IngressSite.created_at:type_name -> google.protobuf.Timestamp
-	239, // 199: quartermaster.IngressSite.updated_at:type_name -> google.protobuf.Timestamp
-	208, // 200: quartermaster.UpsertIngressSiteRequest.site:type_name -> quartermaster.IngressSite
-	208, // 201: quartermaster.IngressSiteResponse.site:type_name -> quartermaster.IngressSite
-	238, // 202: quartermaster.ListIngressSitesRequest.pagination:type_name -> common.CursorPaginationRequest
-	208, // 203: quartermaster.ListIngressSitesResponse.sites:type_name -> quartermaster.IngressSite
-	240, // 204: quartermaster.ListIngressSitesResponse.pagination:type_name -> common.CursorPaginationResponse
-	156, // 205: quartermaster.ServicePoolClusterEntry.instances:type_name -> quartermaster.ServiceInstance
-	239, // 206: quartermaster.ServiceInstanceAssignment.created_at:type_name -> google.protobuf.Timestamp
-	214, // 207: quartermaster.GetServicePoolStatusResponse.clusters:type_name -> quartermaster.ServicePoolClusterEntry
-	215, // 208: quartermaster.GetServicePoolStatusResponse.assignments:type_name -> quartermaster.ServiceInstanceAssignment
-	222, // 209: quartermaster.ListPeersResponse.peers:type_name -> quartermaster.PeerCluster
-	45,  // 210: quartermaster.EnableSelfHostingResponse.cluster:type_name -> quartermaster.InfrastructureCluster
-	158, // 211: quartermaster.EnableSelfHostingResponse.bootstrap_token:type_name -> quartermaster.BootstrapToken
-	230, // 212: quartermaster.GetTenantControlRecipientsResponse.recipients:type_name -> quartermaster.TenantControlRecipient
-	89,  // 213: quartermaster.GetClusterMetadataBatchResponse.ClustersEntry.value:type_name -> quartermaster.ClusterMetadata
-	169, // 214: quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry.value:type_name -> quartermaster.ServiceEndpoints
-	169, // 215: quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry.value:type_name -> quartermaster.ServiceEndpoints
+	147, // 129: quartermaster.ReportAliveNodesRequest.nodes:type_name -> quartermaster.NodeAliveness
+	148, // 130: quartermaster.NodeAliveness.capabilities:type_name -> quartermaster.EdgeCapabilities
+	241, // 131: quartermaster.NodeAliveness.observed_at:type_name -> google.protobuf.Timestamp
+	246, // 132: quartermaster.BootstrapEdgeNodeRequest.labels:type_name -> google.protobuf.Struct
+	169, // 133: quartermaster.BootstrapInfrastructureNodeResponse.seed_peers:type_name -> quartermaster.InfrastructurePeer
+	235, // 134: quartermaster.BootstrapInfrastructureNodeResponse.seed_service_endpoints:type_name -> quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry
+	236, // 135: quartermaster.BootstrapServiceRequest.metadata:type_name -> quartermaster.BootstrapServiceRequest.MetadataEntry
+	118, // 136: quartermaster.BootstrapServiceResponse.node:type_name -> quartermaster.InfrastructureNode
+	240, // 137: quartermaster.ServiceDiscoveryRequest.pagination:type_name -> common.CursorPaginationRequest
+	158, // 138: quartermaster.ServiceDiscoveryResponse.instances:type_name -> quartermaster.ServiceInstance
+	242, // 139: quartermaster.ServiceDiscoveryResponse.pagination:type_name -> common.CursorPaginationResponse
+	241, // 140: quartermaster.ServiceInstance.started_at:type_name -> google.protobuf.Timestamp
+	241, // 141: quartermaster.ServiceInstance.stopped_at:type_name -> google.protobuf.Timestamp
+	241, // 142: quartermaster.ServiceInstance.last_health_check:type_name -> google.protobuf.Timestamp
+	241, // 143: quartermaster.ServiceInstance.created_at:type_name -> google.protobuf.Timestamp
+	241, // 144: quartermaster.ServiceInstance.updated_at:type_name -> google.protobuf.Timestamp
+	237, // 145: quartermaster.ServiceInstance.metadata:type_name -> quartermaster.ServiceInstance.MetadataEntry
+	246, // 146: quartermaster.CreateBootstrapTokenRequest.metadata:type_name -> google.protobuf.Struct
+	246, // 147: quartermaster.BootstrapToken.metadata:type_name -> google.protobuf.Struct
+	241, // 148: quartermaster.BootstrapToken.expires_at:type_name -> google.protobuf.Timestamp
+	241, // 149: quartermaster.BootstrapToken.used_at:type_name -> google.protobuf.Timestamp
+	241, // 150: quartermaster.BootstrapToken.created_at:type_name -> google.protobuf.Timestamp
+	160, // 151: quartermaster.CreateBootstrapTokenResponse.token:type_name -> quartermaster.BootstrapToken
+	240, // 152: quartermaster.ListBootstrapTokensRequest.pagination:type_name -> common.CursorPaginationRequest
+	160, // 153: quartermaster.ListBootstrapTokensResponse.tokens:type_name -> quartermaster.BootstrapToken
+	242, // 154: quartermaster.ListBootstrapTokensResponse.pagination:type_name -> common.CursorPaginationResponse
+	246, // 155: quartermaster.ValidateBootstrapTokenResponse.metadata:type_name -> google.protobuf.Struct
+	168, // 156: quartermaster.InfrastructureSyncRequest.resource_snapshot:type_name -> quartermaster.NodeResourceSnapshot
+	241, // 157: quartermaster.NodeResourceSnapshot.collected_at:type_name -> google.protobuf.Timestamp
+	169, // 158: quartermaster.InfrastructureSyncResponse.peers:type_name -> quartermaster.InfrastructurePeer
+	238, // 159: quartermaster.InfrastructureSyncResponse.service_endpoints:type_name -> quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry
+	239, // 160: quartermaster.ResolveTenantAliasesResponse.mapping:type_name -> quartermaster.ResolveTenantAliasesResponse.MappingEntry
+	240, // 161: quartermaster.ListClustersAvailableRequest.pagination:type_name -> common.CursorPaginationRequest
+	179, // 162: quartermaster.ClustersAvailableResponse.clusters:type_name -> quartermaster.AvailableClusterEntry
+	242, // 163: quartermaster.ClustersAvailableResponse.pagination:type_name -> common.CursorPaginationResponse
+	240, // 164: quartermaster.ListServicesRequest.pagination:type_name -> common.CursorPaginationRequest
+	246, // 165: quartermaster.Service.tags:type_name -> google.protobuf.Struct
+	241, // 166: quartermaster.Service.created_at:type_name -> google.protobuf.Timestamp
+	241, // 167: quartermaster.Service.updated_at:type_name -> google.protobuf.Timestamp
+	182, // 168: quartermaster.ListServicesResponse.services:type_name -> quartermaster.Service
+	242, // 169: quartermaster.ListServicesResponse.pagination:type_name -> common.CursorPaginationResponse
+	240, // 170: quartermaster.ListClusterServicesRequest.pagination:type_name -> common.CursorPaginationRequest
+	246, // 171: quartermaster.ClusterServiceAssignment.config_blob:type_name -> google.protobuf.Struct
+	246, // 172: quartermaster.ClusterServiceAssignment.environment_vars:type_name -> google.protobuf.Struct
+	241, // 173: quartermaster.ClusterServiceAssignment.last_deployed:type_name -> google.protobuf.Timestamp
+	241, // 174: quartermaster.ClusterServiceAssignment.created_at:type_name -> google.protobuf.Timestamp
+	241, // 175: quartermaster.ClusterServiceAssignment.updated_at:type_name -> google.protobuf.Timestamp
+	185, // 176: quartermaster.ListClusterServicesResponse.services:type_name -> quartermaster.ClusterServiceAssignment
+	242, // 177: quartermaster.ListClusterServicesResponse.pagination:type_name -> common.CursorPaginationResponse
+	240, // 178: quartermaster.ListServiceInstancesRequest.pagination:type_name -> common.CursorPaginationRequest
+	158, // 179: quartermaster.ListServiceInstancesResponse.instances:type_name -> quartermaster.ServiceInstance
+	242, // 180: quartermaster.ListServiceInstancesResponse.pagination:type_name -> common.CursorPaginationResponse
+	191, // 181: quartermaster.ListServiceInstancesByTypeResponse.instances:type_name -> quartermaster.PhysicalServiceInstance
+	241, // 182: quartermaster.HoldClusterEdgeUpdatesResponse.hold_until:type_name -> google.protobuf.Timestamp
+	241, // 183: quartermaster.ClusterControlCellReassignment.started_at:type_name -> google.protobuf.Timestamp
+	241, // 184: quartermaster.ClusterControlCellReassignment.deadline_at:type_name -> google.protobuf.Timestamp
+	240, // 185: quartermaster.ListServicesHealthRequest.pagination:type_name -> common.CursorPaginationRequest
+	241, // 186: quartermaster.ServiceInstanceHealth.last_health_check:type_name -> google.protobuf.Timestamp
+	203, // 187: quartermaster.ListServicesHealthResponse.instances:type_name -> quartermaster.ServiceInstanceHealth
+	242, // 188: quartermaster.ListServicesHealthResponse.pagination:type_name -> common.CursorPaginationResponse
+	246, // 189: quartermaster.TLSBundle.metadata:type_name -> google.protobuf.Struct
+	241, // 190: quartermaster.TLSBundle.created_at:type_name -> google.protobuf.Timestamp
+	241, // 191: quartermaster.TLSBundle.updated_at:type_name -> google.protobuf.Timestamp
+	205, // 192: quartermaster.UpsertTLSBundleRequest.bundle:type_name -> quartermaster.TLSBundle
+	205, // 193: quartermaster.TLSBundleResponse.bundle:type_name -> quartermaster.TLSBundle
+	240, // 194: quartermaster.ListTLSBundlesRequest.pagination:type_name -> common.CursorPaginationRequest
+	205, // 195: quartermaster.ListTLSBundlesResponse.bundles:type_name -> quartermaster.TLSBundle
+	242, // 196: quartermaster.ListTLSBundlesResponse.pagination:type_name -> common.CursorPaginationResponse
+	246, // 197: quartermaster.IngressSite.metadata:type_name -> google.protobuf.Struct
+	241, // 198: quartermaster.IngressSite.created_at:type_name -> google.protobuf.Timestamp
+	241, // 199: quartermaster.IngressSite.updated_at:type_name -> google.protobuf.Timestamp
+	210, // 200: quartermaster.UpsertIngressSiteRequest.site:type_name -> quartermaster.IngressSite
+	210, // 201: quartermaster.IngressSiteResponse.site:type_name -> quartermaster.IngressSite
+	240, // 202: quartermaster.ListIngressSitesRequest.pagination:type_name -> common.CursorPaginationRequest
+	210, // 203: quartermaster.ListIngressSitesResponse.sites:type_name -> quartermaster.IngressSite
+	242, // 204: quartermaster.ListIngressSitesResponse.pagination:type_name -> common.CursorPaginationResponse
+	158, // 205: quartermaster.ServicePoolClusterEntry.instances:type_name -> quartermaster.ServiceInstance
+	241, // 206: quartermaster.ServiceInstanceAssignment.created_at:type_name -> google.protobuf.Timestamp
+	216, // 207: quartermaster.GetServicePoolStatusResponse.clusters:type_name -> quartermaster.ServicePoolClusterEntry
+	217, // 208: quartermaster.GetServicePoolStatusResponse.assignments:type_name -> quartermaster.ServiceInstanceAssignment
+	224, // 209: quartermaster.ListPeersResponse.peers:type_name -> quartermaster.PeerCluster
+	47,  // 210: quartermaster.EnableSelfHostingResponse.cluster:type_name -> quartermaster.InfrastructureCluster
+	160, // 211: quartermaster.EnableSelfHostingResponse.bootstrap_token:type_name -> quartermaster.BootstrapToken
+	232, // 212: quartermaster.GetTenantControlRecipientsResponse.recipients:type_name -> quartermaster.TenantControlRecipient
+	91,  // 213: quartermaster.GetClusterMetadataBatchResponse.ClustersEntry.value:type_name -> quartermaster.ClusterMetadata
+	171, // 214: quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry.value:type_name -> quartermaster.ServiceEndpoints
+	171, // 215: quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry.value:type_name -> quartermaster.ServiceEndpoints
 	11,  // 216: quartermaster.TenantService.GetTenant:input_type -> quartermaster.GetTenantRequest
 	13,  // 217: quartermaster.TenantService.ValidateTenant:input_type -> quartermaster.ValidateTenantRequest
-	172, // 218: quartermaster.TenantService.ResolveTenant:input_type -> quartermaster.ResolveTenantRequest
-	173, // 219: quartermaster.TenantService.ResolveTenantAliases:input_type -> quartermaster.ResolveTenantAliasesRequest
-	38,  // 220: quartermaster.TenantService.GetClusterRouting:input_type -> quartermaster.GetClusterRoutingRequest
-	229, // 221: quartermaster.TenantService.GetTenantControlRecipients:input_type -> quartermaster.GetTenantControlRecipientsRequest
-	40,  // 222: quartermaster.TenantService.GetTenantClusterCapabilities:input_type -> quartermaster.GetTenantClusterCapabilitiesRequest
+	174, // 218: quartermaster.TenantService.ResolveTenant:input_type -> quartermaster.ResolveTenantRequest
+	175, // 219: quartermaster.TenantService.ResolveTenantAliases:input_type -> quartermaster.ResolveTenantAliasesRequest
+	40,  // 220: quartermaster.TenantService.GetClusterRouting:input_type -> quartermaster.GetClusterRoutingRequest
+	231, // 221: quartermaster.TenantService.GetTenantControlRecipients:input_type -> quartermaster.GetTenantControlRecipientsRequest
+	42,  // 222: quartermaster.TenantService.GetTenantClusterCapabilities:input_type -> quartermaster.GetTenantClusterCapabilitiesRequest
 	17,  // 223: quartermaster.TenantService.ListTenants:input_type -> quartermaster.ListTenantsRequest
 	19,  // 224: quartermaster.TenantService.CreateTenant:input_type -> quartermaster.CreateTenantRequest
 	21,  // 225: quartermaster.TenantService.UpdateTenant:input_type -> quartermaster.UpdateTenantRequest
 	22,  // 226: quartermaster.TenantService.ApplyTenantBillingEntitlements:input_type -> quartermaster.ApplyTenantBillingEntitlementsRequest
 	24,  // 227: quartermaster.TenantService.CompleteTenantDNSEntitlementHandoff:input_type -> quartermaster.CompleteTenantDNSEntitlementHandoffRequest
 	26,  // 228: quartermaster.TenantService.DeleteTenant:input_type -> quartermaster.DeleteTenantRequest
-	27,  // 229: quartermaster.TenantService.GetTenantCluster:input_type -> quartermaster.GetTenantClusterRequest
-	28,  // 230: quartermaster.TenantService.UpdateTenantCluster:input_type -> quartermaster.UpdateTenantClusterRequest
-	29,  // 231: quartermaster.TenantService.GetTenantsBatch:input_type -> quartermaster.GetTenantsBatchRequest
-	30,  // 232: quartermaster.TenantService.GetTenantsByCluster:input_type -> quartermaster.GetTenantsByClusterRequest
-	32,  // 233: quartermaster.TenantService.ListAliasedTenantsForCluster:input_type -> quartermaster.ListAliasedTenantsForClusterRequest
-	35,  // 234: quartermaster.TenantService.ListActiveTenants:input_type -> quartermaster.ListActiveTenantsRequest
-	44,  // 235: quartermaster.ClusterService.GetCluster:input_type -> quartermaster.GetClusterRequest
-	47,  // 236: quartermaster.ClusterService.ListClusters:input_type -> quartermaster.ListClustersRequest
-	49,  // 237: quartermaster.ClusterService.CreateCluster:input_type -> quartermaster.CreateClusterRequest
-	50,  // 238: quartermaster.ClusterService.UpdateCluster:input_type -> quartermaster.UpdateClusterRequest
-	51,  // 239: quartermaster.ClusterService.UpdateClusterMeshConfig:input_type -> quartermaster.UpdateClusterMeshConfigRequest
-	53,  // 240: quartermaster.ClusterService.ListClustersForTenant:input_type -> quartermaster.ListClustersForTenantRequest
-	176, // 241: quartermaster.ClusterService.ListClustersAvailable:input_type -> quartermaster.ListClustersAvailableRequest
-	56,  // 242: quartermaster.ClusterService.GrantClusterAccess:input_type -> quartermaster.GrantClusterAccessRequest
-	57,  // 243: quartermaster.ClusterService.SubscribeToCluster:input_type -> quartermaster.SubscribeToClusterRequest
-	58,  // 244: quartermaster.ClusterService.BootstrapClusterAccess:input_type -> quartermaster.BootstrapClusterAccessRequest
-	59,  // 245: quartermaster.ClusterService.MaterializeClusterAccess:input_type -> quartermaster.MaterializeClusterAccessRequest
-	60,  // 246: quartermaster.ClusterService.RevokeMaterializedClusterAccess:input_type -> quartermaster.RevokeMaterializedClusterAccessRequest
-	61,  // 247: quartermaster.ClusterService.DeactivateClusterAccess:input_type -> quartermaster.DeactivateClusterAccessRequest
-	62,  // 248: quartermaster.ClusterService.ListTenantClusterAccess:input_type -> quartermaster.ListTenantClusterAccessRequest
-	65,  // 249: quartermaster.ClusterService.GetTenantEntitlement:input_type -> quartermaster.GetTenantEntitlementRequest
-	73,  // 250: quartermaster.ClusterService.GetMediaPlacementInventory:input_type -> quartermaster.GetMediaPlacementInventoryRequest
-	76,  // 251: quartermaster.ClusterService.GetPlacementMembership:input_type -> quartermaster.GetPlacementMembershipRequest
-	76,  // 252: quartermaster.ClusterService.WatchPlacementMembership:input_type -> quartermaster.GetPlacementMembershipRequest
-	66,  // 253: quartermaster.ClusterService.GetClusterMediaConsent:input_type -> quartermaster.GetClusterMediaConsentRequest
-	68,  // 254: quartermaster.ClusterService.ReviewClusterMediaConsentChange:input_type -> quartermaster.ReviewClusterMediaConsentRequest
-	69,  // 255: quartermaster.ClusterService.ApplyClusterMediaConsentChange:input_type -> quartermaster.ApplyClusterMediaConsentRequest
-	70,  // 256: quartermaster.ClusterService.GetClusterMediaConsentChange:input_type -> quartermaster.GetClusterMediaConsentChangeRequest
-	80,  // 257: quartermaster.ClusterService.UnsubscribeFromCluster:input_type -> quartermaster.UnsubscribeFromClusterRequest
-	81,  // 258: quartermaster.ClusterService.ListMySubscriptions:input_type -> quartermaster.ListMySubscriptionsRequest
-	83,  // 259: quartermaster.ClusterService.ListMarketplaceClusters:input_type -> quartermaster.ListMarketplaceClustersRequest
-	85,  // 260: quartermaster.ClusterService.GetMarketplaceCluster:input_type -> quartermaster.GetMarketplaceClusterRequest
-	86,  // 261: quartermaster.ClusterService.UpdateClusterMarketplace:input_type -> quartermaster.UpdateClusterMarketplaceRequest
-	90,  // 262: quartermaster.ClusterService.CreatePrivateCluster:input_type -> quartermaster.CreatePrivateClusterRequest
-	194, // 263: quartermaster.ClusterService.ReassignClusterControlCell:input_type -> quartermaster.ReassignClusterControlCellRequest
-	197, // 264: quartermaster.ClusterService.GetClusterControlCellReassignment:input_type -> quartermaster.GetClusterControlCellReassignmentRequest
-	195, // 265: quartermaster.ClusterService.HoldClusterEdgeUpdates:input_type -> quartermaster.HoldClusterEdgeUpdatesRequest
-	93,  // 266: quartermaster.ClusterService.AdminGetTenantInfrastructure:input_type -> quartermaster.AdminGetTenantInfrastructureRequest
-	101, // 267: quartermaster.ClusterService.AdminRevokeTenantEnrollmentToken:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
-	101, // 268: quartermaster.ClusterService.AdminRevokeTenantClusterInvite:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
-	101, // 269: quartermaster.ClusterService.AdminDeactivateTenantCluster:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
-	101, // 270: quartermaster.ClusterService.AdminAuthorizeTenantNodeEviction:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
-	103, // 271: quartermaster.ClusterService.CreateClusterInvite:input_type -> quartermaster.CreateClusterInviteRequest
-	104, // 272: quartermaster.ClusterService.RevokeClusterInvite:input_type -> quartermaster.RevokeClusterInviteRequest
-	105, // 273: quartermaster.ClusterService.ListClusterInvites:input_type -> quartermaster.ListClusterInvitesRequest
-	106, // 274: quartermaster.ClusterService.ListMyClusterInvites:input_type -> quartermaster.ListMyClusterInvitesRequest
-	109, // 275: quartermaster.ClusterService.RequestClusterSubscription:input_type -> quartermaster.RequestClusterSubscriptionRequest
-	110, // 276: quartermaster.ClusterService.AcceptClusterInvite:input_type -> quartermaster.AcceptClusterInviteRequest
-	111, // 277: quartermaster.ClusterService.ListPendingSubscriptions:input_type -> quartermaster.ListPendingSubscriptionsRequest
-	113, // 278: quartermaster.ClusterService.ApproveClusterSubscription:input_type -> quartermaster.ApproveClusterSubscriptionRequest
-	114, // 279: quartermaster.ClusterService.RejectClusterSubscription:input_type -> quartermaster.RejectClusterSubscriptionRequest
-	87,  // 280: quartermaster.ClusterService.GetClusterMetadataBatch:input_type -> quartermaster.GetClusterMetadataBatchRequest
-	221, // 281: quartermaster.ClusterService.ListPeers:input_type -> quartermaster.ListPeersRequest
-	221, // 282: quartermaster.ClusterService.WatchPeers:input_type -> quartermaster.ListPeersRequest
-	224, // 283: quartermaster.ClusterService.AssignServiceToCluster:input_type -> quartermaster.AssignServiceToClusterRequest
-	225, // 284: quartermaster.ClusterService.UnassignServiceFromCluster:input_type -> quartermaster.UnassignServiceFromClusterRequest
-	226, // 285: quartermaster.ClusterService.EnableSelfHosting:input_type -> quartermaster.EnableSelfHostingRequest
-	228, // 286: quartermaster.ClusterService.CreateEnrollmentToken:input_type -> quartermaster.CreateEnrollmentTokenRequest
-	125, // 287: quartermaster.ClusterService.ListEdgeReleases:input_type -> quartermaster.ListEdgeReleasesRequest
-	127, // 288: quartermaster.ClusterService.UpsertEdgeRelease:input_type -> quartermaster.UpsertEdgeReleaseRequest
-	130, // 289: quartermaster.ClusterService.GetClusterReleaseTarget:input_type -> quartermaster.GetClusterReleaseTargetRequest
-	131, // 290: quartermaster.ClusterService.ListClusterReleaseTargets:input_type -> quartermaster.ListClusterReleaseTargetsRequest
-	133, // 291: quartermaster.ClusterService.SetClusterReleaseTarget:input_type -> quartermaster.SetClusterReleaseTargetRequest
-	250, // 292: quartermaster.NodeService.SetNodeCapacity:input_type -> quartermaster.SetNodeCapacityRequest
-	251, // 293: quartermaster.NodeService.GetNodeCapacity:input_type -> quartermaster.GetNodeCapacityRequest
-	252, // 294: quartermaster.NodeService.ListNodeCapacities:input_type -> quartermaster.ListNodeCapacitiesRequest
-	115, // 295: quartermaster.NodeService.GetNode:input_type -> quartermaster.GetNodeRequest
-	118, // 296: quartermaster.NodeService.ListNodes:input_type -> quartermaster.ListNodesRequest
-	120, // 297: quartermaster.NodeService.ListHealthyNodesForDNS:input_type -> quartermaster.ListHealthyNodesForDNSRequest
-	122, // 298: quartermaster.NodeService.CreateNode:input_type -> quartermaster.CreateNodeRequest
-	123, // 299: quartermaster.NodeService.UpdateNodeStatus:input_type -> quartermaster.UpdateNodeStatusRequest
-	4,   // 300: quartermaster.NodeService.SetNodeEnrollmentOrigin:input_type -> quartermaster.SetNodeEnrollmentOriginRequest
-	137, // 301: quartermaster.NodeService.ResolveNodeFingerprint:input_type -> quartermaster.ResolveNodeFingerprintRequest
-	139, // 302: quartermaster.NodeService.GetNodeOwner:input_type -> quartermaster.GetNodeOwnerRequest
-	140, // 303: quartermaster.NodeService.GetNodeByLogicalName:input_type -> quartermaster.GetNodeByLogicalNameRequest
-	141, // 304: quartermaster.NodeService.UpdateNodeHardware:input_type -> quartermaster.UpdateNodeHardwareRequest
-	142, // 305: quartermaster.NodeService.ReportAliveNodes:input_type -> quartermaster.ReportAliveNodesRequest
-	143, // 306: quartermaster.NodeService.ListTerminalNodes:input_type -> quartermaster.ListTerminalNodesRequest
-	6,   // 307: quartermaster.NodeService.ListNodeFingerprints:input_type -> quartermaster.ListNodeFingerprintsRequest
-	9,   // 308: quartermaster.NodeService.UnbindNodeFingerprint:input_type -> quartermaster.UnbindNodeFingerprintRequest
-	148, // 309: quartermaster.BootstrapService.BootstrapEdgeNode:input_type -> quartermaster.BootstrapEdgeNodeRequest
-	150, // 310: quartermaster.BootstrapService.BootstrapInfrastructureNode:input_type -> quartermaster.BootstrapInfrastructureNodeRequest
-	152, // 311: quartermaster.BootstrapService.BootstrapService:input_type -> quartermaster.BootstrapServiceRequest
-	154, // 312: quartermaster.BootstrapService.DiscoverServices:input_type -> quartermaster.ServiceDiscoveryRequest
-	213, // 313: quartermaster.BootstrapService.GetServicePoolStatus:input_type -> quartermaster.GetServicePoolStatusRequest
-	217, // 314: quartermaster.BootstrapService.AddToServicePool:input_type -> quartermaster.AddToServicePoolRequest
-	219, // 315: quartermaster.BootstrapService.DrainServiceInstance:input_type -> quartermaster.DrainServiceInstanceRequest
-	157, // 316: quartermaster.BootstrapService.CreateBootstrapToken:input_type -> quartermaster.CreateBootstrapTokenRequest
-	160, // 317: quartermaster.BootstrapService.ListBootstrapTokens:input_type -> quartermaster.ListBootstrapTokensRequest
-	162, // 318: quartermaster.BootstrapService.RevokeBootstrapToken:input_type -> quartermaster.RevokeBootstrapTokenRequest
-	163, // 319: quartermaster.BootstrapService.ValidateBootstrapToken:input_type -> quartermaster.ValidateBootstrapTokenRequest
-	165, // 320: quartermaster.MeshService.SyncMesh:input_type -> quartermaster.InfrastructureSyncRequest
-	179, // 321: quartermaster.ServiceRegistryService.ListServices:input_type -> quartermaster.ListServicesRequest
-	182, // 322: quartermaster.ServiceRegistryService.ListClusterServices:input_type -> quartermaster.ListClusterServicesRequest
-	185, // 323: quartermaster.ServiceRegistryService.ListServiceInstances:input_type -> quartermaster.ListServiceInstancesRequest
-	186, // 324: quartermaster.ServiceRegistryService.GetClusterGatewayPresence:input_type -> quartermaster.GetClusterGatewayPresenceRequest
-	190, // 325: quartermaster.ServiceRegistryService.ListServiceInstancesByType:input_type -> quartermaster.ListServiceInstancesByTypeRequest
-	192, // 326: quartermaster.ServiceRegistryService.ListServiceClusterAssignments:input_type -> quartermaster.ListServiceClusterAssignmentsRequest
-	199, // 327: quartermaster.ServiceRegistryService.ListServicesHealth:input_type -> quartermaster.ListServicesHealthRequest
-	200, // 328: quartermaster.ServiceRegistryService.GetServiceHealth:input_type -> quartermaster.GetServiceHealthRequest
-	170, // 329: quartermaster.ServiceRegistryService.EnqueueServiceEvent:input_type -> quartermaster.EnqueueServiceEventRequest
-	204, // 330: quartermaster.IngressService.UpsertTLSBundle:input_type -> quartermaster.UpsertTLSBundleRequest
-	206, // 331: quartermaster.IngressService.ListTLSBundles:input_type -> quartermaster.ListTLSBundlesRequest
-	209, // 332: quartermaster.IngressService.UpsertIngressSite:input_type -> quartermaster.UpsertIngressSiteRequest
-	211, // 333: quartermaster.IngressService.ListIngressSites:input_type -> quartermaster.ListIngressSitesRequest
-	12,  // 334: quartermaster.TenantService.GetTenant:output_type -> quartermaster.GetTenantResponse
-	14,  // 335: quartermaster.TenantService.ValidateTenant:output_type -> quartermaster.ValidateTenantResponse
-	175, // 336: quartermaster.TenantService.ResolveTenant:output_type -> quartermaster.ResolveTenantResponse
-	174, // 337: quartermaster.TenantService.ResolveTenantAliases:output_type -> quartermaster.ResolveTenantAliasesResponse
-	39,  // 338: quartermaster.TenantService.GetClusterRouting:output_type -> quartermaster.ClusterRoutingResponse
-	231, // 339: quartermaster.TenantService.GetTenantControlRecipients:output_type -> quartermaster.GetTenantControlRecipientsResponse
-	43,  // 340: quartermaster.TenantService.GetTenantClusterCapabilities:output_type -> quartermaster.GetTenantClusterCapabilitiesResponse
-	18,  // 341: quartermaster.TenantService.ListTenants:output_type -> quartermaster.ListTenantsResponse
-	20,  // 342: quartermaster.TenantService.CreateTenant:output_type -> quartermaster.CreateTenantResponse
-	16,  // 343: quartermaster.TenantService.UpdateTenant:output_type -> quartermaster.Tenant
-	23,  // 344: quartermaster.TenantService.ApplyTenantBillingEntitlements:output_type -> quartermaster.ApplyTenantBillingEntitlementsResponse
-	25,  // 345: quartermaster.TenantService.CompleteTenantDNSEntitlementHandoff:output_type -> quartermaster.CompleteTenantDNSEntitlementHandoffResponse
-	253, // 346: quartermaster.TenantService.DeleteTenant:output_type -> google.protobuf.Empty
-	12,  // 347: quartermaster.TenantService.GetTenantCluster:output_type -> quartermaster.GetTenantResponse
-	253, // 348: quartermaster.TenantService.UpdateTenantCluster:output_type -> google.protobuf.Empty
-	18,  // 349: quartermaster.TenantService.GetTenantsBatch:output_type -> quartermaster.ListTenantsResponse
-	31,  // 350: quartermaster.TenantService.GetTenantsByCluster:output_type -> quartermaster.GetTenantsByClusterResponse
-	34,  // 351: quartermaster.TenantService.ListAliasedTenantsForCluster:output_type -> quartermaster.ListAliasedTenantsForClusterResponse
-	36,  // 352: quartermaster.TenantService.ListActiveTenants:output_type -> quartermaster.ListActiveTenantsResponse
-	46,  // 353: quartermaster.ClusterService.GetCluster:output_type -> quartermaster.ClusterResponse
-	48,  // 354: quartermaster.ClusterService.ListClusters:output_type -> quartermaster.ListClustersResponse
-	46,  // 355: quartermaster.ClusterService.CreateCluster:output_type -> quartermaster.ClusterResponse
-	46,  // 356: quartermaster.ClusterService.UpdateCluster:output_type -> quartermaster.ClusterResponse
-	52,  // 357: quartermaster.ClusterService.UpdateClusterMeshConfig:output_type -> quartermaster.UpdateClusterMeshConfigResponse
-	55,  // 358: quartermaster.ClusterService.ListClustersForTenant:output_type -> quartermaster.ClustersAccessResponse
-	178, // 359: quartermaster.ClusterService.ListClustersAvailable:output_type -> quartermaster.ClustersAvailableResponse
-	253, // 360: quartermaster.ClusterService.GrantClusterAccess:output_type -> google.protobuf.Empty
-	253, // 361: quartermaster.ClusterService.SubscribeToCluster:output_type -> google.protobuf.Empty
-	253, // 362: quartermaster.ClusterService.BootstrapClusterAccess:output_type -> google.protobuf.Empty
-	253, // 363: quartermaster.ClusterService.MaterializeClusterAccess:output_type -> google.protobuf.Empty
-	253, // 364: quartermaster.ClusterService.RevokeMaterializedClusterAccess:output_type -> google.protobuf.Empty
-	253, // 365: quartermaster.ClusterService.DeactivateClusterAccess:output_type -> google.protobuf.Empty
-	64,  // 366: quartermaster.ClusterService.ListTenantClusterAccess:output_type -> quartermaster.ListTenantClusterAccessResponse
-	72,  // 367: quartermaster.ClusterService.GetTenantEntitlement:output_type -> quartermaster.GetTenantEntitlementResponse
-	75,  // 368: quartermaster.ClusterService.GetMediaPlacementInventory:output_type -> quartermaster.MediaPlacementInventory
-	79,  // 369: quartermaster.ClusterService.GetPlacementMembership:output_type -> quartermaster.PlacementMembership
-	79,  // 370: quartermaster.ClusterService.WatchPlacementMembership:output_type -> quartermaster.PlacementMembership
-	67,  // 371: quartermaster.ClusterService.GetClusterMediaConsent:output_type -> quartermaster.ClusterMediaConsentState
-	254, // 372: quartermaster.ClusterService.ReviewClusterMediaConsentChange:output_type -> media_placement.Review
-	71,  // 373: quartermaster.ClusterService.ApplyClusterMediaConsentChange:output_type -> quartermaster.ClusterMediaConsentChange
-	71,  // 374: quartermaster.ClusterService.GetClusterMediaConsentChange:output_type -> quartermaster.ClusterMediaConsentChange
-	253, // 375: quartermaster.ClusterService.UnsubscribeFromCluster:output_type -> google.protobuf.Empty
-	48,  // 376: quartermaster.ClusterService.ListMySubscriptions:output_type -> quartermaster.ListClustersResponse
-	84,  // 377: quartermaster.ClusterService.ListMarketplaceClusters:output_type -> quartermaster.ListMarketplaceClustersResponse
-	82,  // 378: quartermaster.ClusterService.GetMarketplaceCluster:output_type -> quartermaster.MarketplaceClusterEntry
-	46,  // 379: quartermaster.ClusterService.UpdateClusterMarketplace:output_type -> quartermaster.ClusterResponse
-	91,  // 380: quartermaster.ClusterService.CreatePrivateCluster:output_type -> quartermaster.CreatePrivateClusterResponse
-	198, // 381: quartermaster.ClusterService.ReassignClusterControlCell:output_type -> quartermaster.ClusterControlCellReassignment
-	198, // 382: quartermaster.ClusterService.GetClusterControlCellReassignment:output_type -> quartermaster.ClusterControlCellReassignment
-	196, // 383: quartermaster.ClusterService.HoldClusterEdgeUpdates:output_type -> quartermaster.HoldClusterEdgeUpdatesResponse
-	100, // 384: quartermaster.ClusterService.AdminGetTenantInfrastructure:output_type -> quartermaster.AdminGetTenantInfrastructureResponse
-	102, // 385: quartermaster.ClusterService.AdminRevokeTenantEnrollmentToken:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
-	102, // 386: quartermaster.ClusterService.AdminRevokeTenantClusterInvite:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
-	102, // 387: quartermaster.ClusterService.AdminDeactivateTenantCluster:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
-	102, // 388: quartermaster.ClusterService.AdminAuthorizeTenantNodeEviction:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
-	92,  // 389: quartermaster.ClusterService.CreateClusterInvite:output_type -> quartermaster.ClusterInvite
-	253, // 390: quartermaster.ClusterService.RevokeClusterInvite:output_type -> google.protobuf.Empty
-	107, // 391: quartermaster.ClusterService.ListClusterInvites:output_type -> quartermaster.ListClusterInvitesResponse
-	107, // 392: quartermaster.ClusterService.ListMyClusterInvites:output_type -> quartermaster.ListClusterInvitesResponse
-	108, // 393: quartermaster.ClusterService.RequestClusterSubscription:output_type -> quartermaster.ClusterSubscription
-	108, // 394: quartermaster.ClusterService.AcceptClusterInvite:output_type -> quartermaster.ClusterSubscription
-	112, // 395: quartermaster.ClusterService.ListPendingSubscriptions:output_type -> quartermaster.ListPendingSubscriptionsResponse
-	108, // 396: quartermaster.ClusterService.ApproveClusterSubscription:output_type -> quartermaster.ClusterSubscription
-	108, // 397: quartermaster.ClusterService.RejectClusterSubscription:output_type -> quartermaster.ClusterSubscription
-	88,  // 398: quartermaster.ClusterService.GetClusterMetadataBatch:output_type -> quartermaster.GetClusterMetadataBatchResponse
-	223, // 399: quartermaster.ClusterService.ListPeers:output_type -> quartermaster.ListPeersResponse
-	223, // 400: quartermaster.ClusterService.WatchPeers:output_type -> quartermaster.ListPeersResponse
-	253, // 401: quartermaster.ClusterService.AssignServiceToCluster:output_type -> google.protobuf.Empty
-	253, // 402: quartermaster.ClusterService.UnassignServiceFromCluster:output_type -> google.protobuf.Empty
-	227, // 403: quartermaster.ClusterService.EnableSelfHosting:output_type -> quartermaster.EnableSelfHostingResponse
-	159, // 404: quartermaster.ClusterService.CreateEnrollmentToken:output_type -> quartermaster.CreateBootstrapTokenResponse
-	126, // 405: quartermaster.ClusterService.ListEdgeReleases:output_type -> quartermaster.ListEdgeReleasesResponse
-	128, // 406: quartermaster.ClusterService.UpsertEdgeRelease:output_type -> quartermaster.EdgeReleaseResponse
-	136, // 407: quartermaster.ClusterService.GetClusterReleaseTarget:output_type -> quartermaster.ClusterReleaseTargetResponse
-	132, // 408: quartermaster.ClusterService.ListClusterReleaseTargets:output_type -> quartermaster.ListClusterReleaseTargetsResponse
-	136, // 409: quartermaster.ClusterService.SetClusterReleaseTarget:output_type -> quartermaster.ClusterReleaseTargetResponse
-	249, // 410: quartermaster.NodeService.SetNodeCapacity:output_type -> quartermaster.NodeCapacity
-	249, // 411: quartermaster.NodeService.GetNodeCapacity:output_type -> quartermaster.NodeCapacity
-	255, // 412: quartermaster.NodeService.ListNodeCapacities:output_type -> quartermaster.ListNodeCapacitiesResponse
-	117, // 413: quartermaster.NodeService.GetNode:output_type -> quartermaster.NodeResponse
-	119, // 414: quartermaster.NodeService.ListNodes:output_type -> quartermaster.ListNodesResponse
-	121, // 415: quartermaster.NodeService.ListHealthyNodesForDNS:output_type -> quartermaster.ListHealthyNodesForDNSResponse
-	117, // 416: quartermaster.NodeService.CreateNode:output_type -> quartermaster.NodeResponse
-	117, // 417: quartermaster.NodeService.UpdateNodeStatus:output_type -> quartermaster.NodeResponse
-	5,   // 418: quartermaster.NodeService.SetNodeEnrollmentOrigin:output_type -> quartermaster.SetNodeEnrollmentOriginResponse
-	138, // 419: quartermaster.NodeService.ResolveNodeFingerprint:output_type -> quartermaster.ResolveNodeFingerprintResponse
-	147, // 420: quartermaster.NodeService.GetNodeOwner:output_type -> quartermaster.NodeOwnerResponse
-	117, // 421: quartermaster.NodeService.GetNodeByLogicalName:output_type -> quartermaster.NodeResponse
-	253, // 422: quartermaster.NodeService.UpdateNodeHardware:output_type -> google.protobuf.Empty
-	253, // 423: quartermaster.NodeService.ReportAliveNodes:output_type -> google.protobuf.Empty
-	144, // 424: quartermaster.NodeService.ListTerminalNodes:output_type -> quartermaster.ListTerminalNodesResponse
-	8,   // 425: quartermaster.NodeService.ListNodeFingerprints:output_type -> quartermaster.ListNodeFingerprintsResponse
-	10,  // 426: quartermaster.NodeService.UnbindNodeFingerprint:output_type -> quartermaster.UnbindNodeFingerprintResponse
-	149, // 427: quartermaster.BootstrapService.BootstrapEdgeNode:output_type -> quartermaster.BootstrapEdgeNodeResponse
-	151, // 428: quartermaster.BootstrapService.BootstrapInfrastructureNode:output_type -> quartermaster.BootstrapInfrastructureNodeResponse
-	153, // 429: quartermaster.BootstrapService.BootstrapService:output_type -> quartermaster.BootstrapServiceResponse
-	155, // 430: quartermaster.BootstrapService.DiscoverServices:output_type -> quartermaster.ServiceDiscoveryResponse
-	216, // 431: quartermaster.BootstrapService.GetServicePoolStatus:output_type -> quartermaster.GetServicePoolStatusResponse
-	218, // 432: quartermaster.BootstrapService.AddToServicePool:output_type -> quartermaster.AddToServicePoolResponse
-	220, // 433: quartermaster.BootstrapService.DrainServiceInstance:output_type -> quartermaster.DrainServiceInstanceResponse
-	159, // 434: quartermaster.BootstrapService.CreateBootstrapToken:output_type -> quartermaster.CreateBootstrapTokenResponse
-	161, // 435: quartermaster.BootstrapService.ListBootstrapTokens:output_type -> quartermaster.ListBootstrapTokensResponse
-	253, // 436: quartermaster.BootstrapService.RevokeBootstrapToken:output_type -> google.protobuf.Empty
-	164, // 437: quartermaster.BootstrapService.ValidateBootstrapToken:output_type -> quartermaster.ValidateBootstrapTokenResponse
-	168, // 438: quartermaster.MeshService.SyncMesh:output_type -> quartermaster.InfrastructureSyncResponse
-	181, // 439: quartermaster.ServiceRegistryService.ListServices:output_type -> quartermaster.ListServicesResponse
-	184, // 440: quartermaster.ServiceRegistryService.ListClusterServices:output_type -> quartermaster.ListClusterServicesResponse
-	188, // 441: quartermaster.ServiceRegistryService.ListServiceInstances:output_type -> quartermaster.ListServiceInstancesResponse
-	187, // 442: quartermaster.ServiceRegistryService.GetClusterGatewayPresence:output_type -> quartermaster.GetClusterGatewayPresenceResponse
-	191, // 443: quartermaster.ServiceRegistryService.ListServiceInstancesByType:output_type -> quartermaster.ListServiceInstancesByTypeResponse
-	193, // 444: quartermaster.ServiceRegistryService.ListServiceClusterAssignments:output_type -> quartermaster.ListServiceClusterAssignmentsResponse
-	202, // 445: quartermaster.ServiceRegistryService.ListServicesHealth:output_type -> quartermaster.ListServicesHealthResponse
-	202, // 446: quartermaster.ServiceRegistryService.GetServiceHealth:output_type -> quartermaster.ListServicesHealthResponse
-	171, // 447: quartermaster.ServiceRegistryService.EnqueueServiceEvent:output_type -> quartermaster.EnqueueServiceEventResponse
-	205, // 448: quartermaster.IngressService.UpsertTLSBundle:output_type -> quartermaster.TLSBundleResponse
-	207, // 449: quartermaster.IngressService.ListTLSBundles:output_type -> quartermaster.ListTLSBundlesResponse
-	210, // 450: quartermaster.IngressService.UpsertIngressSite:output_type -> quartermaster.IngressSiteResponse
-	212, // 451: quartermaster.IngressService.ListIngressSites:output_type -> quartermaster.ListIngressSitesResponse
-	334, // [334:452] is the sub-list for method output_type
-	216, // [216:334] is the sub-list for method input_type
+	27,  // 229: quartermaster.TenantService.SetTenantOperatorSuspension:input_type -> quartermaster.SetTenantOperatorSuspensionRequest
+	29,  // 230: quartermaster.TenantService.GetTenantCluster:input_type -> quartermaster.GetTenantClusterRequest
+	30,  // 231: quartermaster.TenantService.UpdateTenantCluster:input_type -> quartermaster.UpdateTenantClusterRequest
+	31,  // 232: quartermaster.TenantService.GetTenantsBatch:input_type -> quartermaster.GetTenantsBatchRequest
+	32,  // 233: quartermaster.TenantService.GetTenantsByCluster:input_type -> quartermaster.GetTenantsByClusterRequest
+	34,  // 234: quartermaster.TenantService.ListAliasedTenantsForCluster:input_type -> quartermaster.ListAliasedTenantsForClusterRequest
+	37,  // 235: quartermaster.TenantService.ListActiveTenants:input_type -> quartermaster.ListActiveTenantsRequest
+	46,  // 236: quartermaster.ClusterService.GetCluster:input_type -> quartermaster.GetClusterRequest
+	49,  // 237: quartermaster.ClusterService.ListClusters:input_type -> quartermaster.ListClustersRequest
+	51,  // 238: quartermaster.ClusterService.CreateCluster:input_type -> quartermaster.CreateClusterRequest
+	52,  // 239: quartermaster.ClusterService.UpdateCluster:input_type -> quartermaster.UpdateClusterRequest
+	53,  // 240: quartermaster.ClusterService.UpdateClusterMeshConfig:input_type -> quartermaster.UpdateClusterMeshConfigRequest
+	55,  // 241: quartermaster.ClusterService.ListClustersForTenant:input_type -> quartermaster.ListClustersForTenantRequest
+	178, // 242: quartermaster.ClusterService.ListClustersAvailable:input_type -> quartermaster.ListClustersAvailableRequest
+	58,  // 243: quartermaster.ClusterService.GrantClusterAccess:input_type -> quartermaster.GrantClusterAccessRequest
+	59,  // 244: quartermaster.ClusterService.SubscribeToCluster:input_type -> quartermaster.SubscribeToClusterRequest
+	60,  // 245: quartermaster.ClusterService.BootstrapClusterAccess:input_type -> quartermaster.BootstrapClusterAccessRequest
+	61,  // 246: quartermaster.ClusterService.MaterializeClusterAccess:input_type -> quartermaster.MaterializeClusterAccessRequest
+	62,  // 247: quartermaster.ClusterService.RevokeMaterializedClusterAccess:input_type -> quartermaster.RevokeMaterializedClusterAccessRequest
+	63,  // 248: quartermaster.ClusterService.DeactivateClusterAccess:input_type -> quartermaster.DeactivateClusterAccessRequest
+	64,  // 249: quartermaster.ClusterService.ListTenantClusterAccess:input_type -> quartermaster.ListTenantClusterAccessRequest
+	67,  // 250: quartermaster.ClusterService.GetTenantEntitlement:input_type -> quartermaster.GetTenantEntitlementRequest
+	75,  // 251: quartermaster.ClusterService.GetMediaPlacementInventory:input_type -> quartermaster.GetMediaPlacementInventoryRequest
+	78,  // 252: quartermaster.ClusterService.GetPlacementMembership:input_type -> quartermaster.GetPlacementMembershipRequest
+	78,  // 253: quartermaster.ClusterService.WatchPlacementMembership:input_type -> quartermaster.GetPlacementMembershipRequest
+	68,  // 254: quartermaster.ClusterService.GetClusterMediaConsent:input_type -> quartermaster.GetClusterMediaConsentRequest
+	70,  // 255: quartermaster.ClusterService.ReviewClusterMediaConsentChange:input_type -> quartermaster.ReviewClusterMediaConsentRequest
+	71,  // 256: quartermaster.ClusterService.ApplyClusterMediaConsentChange:input_type -> quartermaster.ApplyClusterMediaConsentRequest
+	72,  // 257: quartermaster.ClusterService.GetClusterMediaConsentChange:input_type -> quartermaster.GetClusterMediaConsentChangeRequest
+	82,  // 258: quartermaster.ClusterService.UnsubscribeFromCluster:input_type -> quartermaster.UnsubscribeFromClusterRequest
+	83,  // 259: quartermaster.ClusterService.ListMySubscriptions:input_type -> quartermaster.ListMySubscriptionsRequest
+	85,  // 260: quartermaster.ClusterService.ListMarketplaceClusters:input_type -> quartermaster.ListMarketplaceClustersRequest
+	87,  // 261: quartermaster.ClusterService.GetMarketplaceCluster:input_type -> quartermaster.GetMarketplaceClusterRequest
+	88,  // 262: quartermaster.ClusterService.UpdateClusterMarketplace:input_type -> quartermaster.UpdateClusterMarketplaceRequest
+	92,  // 263: quartermaster.ClusterService.CreatePrivateCluster:input_type -> quartermaster.CreatePrivateClusterRequest
+	196, // 264: quartermaster.ClusterService.ReassignClusterControlCell:input_type -> quartermaster.ReassignClusterControlCellRequest
+	199, // 265: quartermaster.ClusterService.GetClusterControlCellReassignment:input_type -> quartermaster.GetClusterControlCellReassignmentRequest
+	197, // 266: quartermaster.ClusterService.HoldClusterEdgeUpdates:input_type -> quartermaster.HoldClusterEdgeUpdatesRequest
+	95,  // 267: quartermaster.ClusterService.AdminGetTenantInfrastructure:input_type -> quartermaster.AdminGetTenantInfrastructureRequest
+	103, // 268: quartermaster.ClusterService.AdminRevokeTenantEnrollmentToken:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
+	103, // 269: quartermaster.ClusterService.AdminRevokeTenantClusterInvite:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
+	103, // 270: quartermaster.ClusterService.AdminDeactivateTenantCluster:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
+	103, // 271: quartermaster.ClusterService.AdminAuthorizeTenantNodeEviction:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
+	105, // 272: quartermaster.ClusterService.CreateClusterInvite:input_type -> quartermaster.CreateClusterInviteRequest
+	106, // 273: quartermaster.ClusterService.RevokeClusterInvite:input_type -> quartermaster.RevokeClusterInviteRequest
+	107, // 274: quartermaster.ClusterService.ListClusterInvites:input_type -> quartermaster.ListClusterInvitesRequest
+	108, // 275: quartermaster.ClusterService.ListMyClusterInvites:input_type -> quartermaster.ListMyClusterInvitesRequest
+	111, // 276: quartermaster.ClusterService.RequestClusterSubscription:input_type -> quartermaster.RequestClusterSubscriptionRequest
+	112, // 277: quartermaster.ClusterService.AcceptClusterInvite:input_type -> quartermaster.AcceptClusterInviteRequest
+	113, // 278: quartermaster.ClusterService.ListPendingSubscriptions:input_type -> quartermaster.ListPendingSubscriptionsRequest
+	115, // 279: quartermaster.ClusterService.ApproveClusterSubscription:input_type -> quartermaster.ApproveClusterSubscriptionRequest
+	116, // 280: quartermaster.ClusterService.RejectClusterSubscription:input_type -> quartermaster.RejectClusterSubscriptionRequest
+	89,  // 281: quartermaster.ClusterService.GetClusterMetadataBatch:input_type -> quartermaster.GetClusterMetadataBatchRequest
+	223, // 282: quartermaster.ClusterService.ListPeers:input_type -> quartermaster.ListPeersRequest
+	223, // 283: quartermaster.ClusterService.WatchPeers:input_type -> quartermaster.ListPeersRequest
+	226, // 284: quartermaster.ClusterService.AssignServiceToCluster:input_type -> quartermaster.AssignServiceToClusterRequest
+	227, // 285: quartermaster.ClusterService.UnassignServiceFromCluster:input_type -> quartermaster.UnassignServiceFromClusterRequest
+	228, // 286: quartermaster.ClusterService.EnableSelfHosting:input_type -> quartermaster.EnableSelfHostingRequest
+	230, // 287: quartermaster.ClusterService.CreateEnrollmentToken:input_type -> quartermaster.CreateEnrollmentTokenRequest
+	127, // 288: quartermaster.ClusterService.ListEdgeReleases:input_type -> quartermaster.ListEdgeReleasesRequest
+	129, // 289: quartermaster.ClusterService.UpsertEdgeRelease:input_type -> quartermaster.UpsertEdgeReleaseRequest
+	132, // 290: quartermaster.ClusterService.GetClusterReleaseTarget:input_type -> quartermaster.GetClusterReleaseTargetRequest
+	133, // 291: quartermaster.ClusterService.ListClusterReleaseTargets:input_type -> quartermaster.ListClusterReleaseTargetsRequest
+	135, // 292: quartermaster.ClusterService.SetClusterReleaseTarget:input_type -> quartermaster.SetClusterReleaseTargetRequest
+	252, // 293: quartermaster.NodeService.SetNodeCapacity:input_type -> quartermaster.SetNodeCapacityRequest
+	253, // 294: quartermaster.NodeService.GetNodeCapacity:input_type -> quartermaster.GetNodeCapacityRequest
+	254, // 295: quartermaster.NodeService.ListNodeCapacities:input_type -> quartermaster.ListNodeCapacitiesRequest
+	117, // 296: quartermaster.NodeService.GetNode:input_type -> quartermaster.GetNodeRequest
+	120, // 297: quartermaster.NodeService.ListNodes:input_type -> quartermaster.ListNodesRequest
+	122, // 298: quartermaster.NodeService.ListHealthyNodesForDNS:input_type -> quartermaster.ListHealthyNodesForDNSRequest
+	124, // 299: quartermaster.NodeService.CreateNode:input_type -> quartermaster.CreateNodeRequest
+	125, // 300: quartermaster.NodeService.UpdateNodeStatus:input_type -> quartermaster.UpdateNodeStatusRequest
+	4,   // 301: quartermaster.NodeService.SetNodeEnrollmentOrigin:input_type -> quartermaster.SetNodeEnrollmentOriginRequest
+	139, // 302: quartermaster.NodeService.ResolveNodeFingerprint:input_type -> quartermaster.ResolveNodeFingerprintRequest
+	141, // 303: quartermaster.NodeService.GetNodeOwner:input_type -> quartermaster.GetNodeOwnerRequest
+	142, // 304: quartermaster.NodeService.GetNodeByLogicalName:input_type -> quartermaster.GetNodeByLogicalNameRequest
+	143, // 305: quartermaster.NodeService.UpdateNodeHardware:input_type -> quartermaster.UpdateNodeHardwareRequest
+	144, // 306: quartermaster.NodeService.ReportAliveNodes:input_type -> quartermaster.ReportAliveNodesRequest
+	145, // 307: quartermaster.NodeService.ListTerminalNodes:input_type -> quartermaster.ListTerminalNodesRequest
+	6,   // 308: quartermaster.NodeService.ListNodeFingerprints:input_type -> quartermaster.ListNodeFingerprintsRequest
+	9,   // 309: quartermaster.NodeService.UnbindNodeFingerprint:input_type -> quartermaster.UnbindNodeFingerprintRequest
+	150, // 310: quartermaster.BootstrapService.BootstrapEdgeNode:input_type -> quartermaster.BootstrapEdgeNodeRequest
+	152, // 311: quartermaster.BootstrapService.BootstrapInfrastructureNode:input_type -> quartermaster.BootstrapInfrastructureNodeRequest
+	154, // 312: quartermaster.BootstrapService.BootstrapService:input_type -> quartermaster.BootstrapServiceRequest
+	156, // 313: quartermaster.BootstrapService.DiscoverServices:input_type -> quartermaster.ServiceDiscoveryRequest
+	215, // 314: quartermaster.BootstrapService.GetServicePoolStatus:input_type -> quartermaster.GetServicePoolStatusRequest
+	219, // 315: quartermaster.BootstrapService.AddToServicePool:input_type -> quartermaster.AddToServicePoolRequest
+	221, // 316: quartermaster.BootstrapService.DrainServiceInstance:input_type -> quartermaster.DrainServiceInstanceRequest
+	159, // 317: quartermaster.BootstrapService.CreateBootstrapToken:input_type -> quartermaster.CreateBootstrapTokenRequest
+	162, // 318: quartermaster.BootstrapService.ListBootstrapTokens:input_type -> quartermaster.ListBootstrapTokensRequest
+	164, // 319: quartermaster.BootstrapService.RevokeBootstrapToken:input_type -> quartermaster.RevokeBootstrapTokenRequest
+	165, // 320: quartermaster.BootstrapService.ValidateBootstrapToken:input_type -> quartermaster.ValidateBootstrapTokenRequest
+	167, // 321: quartermaster.MeshService.SyncMesh:input_type -> quartermaster.InfrastructureSyncRequest
+	181, // 322: quartermaster.ServiceRegistryService.ListServices:input_type -> quartermaster.ListServicesRequest
+	184, // 323: quartermaster.ServiceRegistryService.ListClusterServices:input_type -> quartermaster.ListClusterServicesRequest
+	187, // 324: quartermaster.ServiceRegistryService.ListServiceInstances:input_type -> quartermaster.ListServiceInstancesRequest
+	188, // 325: quartermaster.ServiceRegistryService.GetClusterGatewayPresence:input_type -> quartermaster.GetClusterGatewayPresenceRequest
+	192, // 326: quartermaster.ServiceRegistryService.ListServiceInstancesByType:input_type -> quartermaster.ListServiceInstancesByTypeRequest
+	194, // 327: quartermaster.ServiceRegistryService.ListServiceClusterAssignments:input_type -> quartermaster.ListServiceClusterAssignmentsRequest
+	201, // 328: quartermaster.ServiceRegistryService.ListServicesHealth:input_type -> quartermaster.ListServicesHealthRequest
+	202, // 329: quartermaster.ServiceRegistryService.GetServiceHealth:input_type -> quartermaster.GetServiceHealthRequest
+	172, // 330: quartermaster.ServiceRegistryService.EnqueueServiceEvent:input_type -> quartermaster.EnqueueServiceEventRequest
+	206, // 331: quartermaster.IngressService.UpsertTLSBundle:input_type -> quartermaster.UpsertTLSBundleRequest
+	208, // 332: quartermaster.IngressService.ListTLSBundles:input_type -> quartermaster.ListTLSBundlesRequest
+	211, // 333: quartermaster.IngressService.UpsertIngressSite:input_type -> quartermaster.UpsertIngressSiteRequest
+	213, // 334: quartermaster.IngressService.ListIngressSites:input_type -> quartermaster.ListIngressSitesRequest
+	12,  // 335: quartermaster.TenantService.GetTenant:output_type -> quartermaster.GetTenantResponse
+	14,  // 336: quartermaster.TenantService.ValidateTenant:output_type -> quartermaster.ValidateTenantResponse
+	177, // 337: quartermaster.TenantService.ResolveTenant:output_type -> quartermaster.ResolveTenantResponse
+	176, // 338: quartermaster.TenantService.ResolveTenantAliases:output_type -> quartermaster.ResolveTenantAliasesResponse
+	41,  // 339: quartermaster.TenantService.GetClusterRouting:output_type -> quartermaster.ClusterRoutingResponse
+	233, // 340: quartermaster.TenantService.GetTenantControlRecipients:output_type -> quartermaster.GetTenantControlRecipientsResponse
+	45,  // 341: quartermaster.TenantService.GetTenantClusterCapabilities:output_type -> quartermaster.GetTenantClusterCapabilitiesResponse
+	18,  // 342: quartermaster.TenantService.ListTenants:output_type -> quartermaster.ListTenantsResponse
+	20,  // 343: quartermaster.TenantService.CreateTenant:output_type -> quartermaster.CreateTenantResponse
+	16,  // 344: quartermaster.TenantService.UpdateTenant:output_type -> quartermaster.Tenant
+	23,  // 345: quartermaster.TenantService.ApplyTenantBillingEntitlements:output_type -> quartermaster.ApplyTenantBillingEntitlementsResponse
+	25,  // 346: quartermaster.TenantService.CompleteTenantDNSEntitlementHandoff:output_type -> quartermaster.CompleteTenantDNSEntitlementHandoffResponse
+	255, // 347: quartermaster.TenantService.DeleteTenant:output_type -> google.protobuf.Empty
+	28,  // 348: quartermaster.TenantService.SetTenantOperatorSuspension:output_type -> quartermaster.SetTenantOperatorSuspensionResponse
+	12,  // 349: quartermaster.TenantService.GetTenantCluster:output_type -> quartermaster.GetTenantResponse
+	255, // 350: quartermaster.TenantService.UpdateTenantCluster:output_type -> google.protobuf.Empty
+	18,  // 351: quartermaster.TenantService.GetTenantsBatch:output_type -> quartermaster.ListTenantsResponse
+	33,  // 352: quartermaster.TenantService.GetTenantsByCluster:output_type -> quartermaster.GetTenantsByClusterResponse
+	36,  // 353: quartermaster.TenantService.ListAliasedTenantsForCluster:output_type -> quartermaster.ListAliasedTenantsForClusterResponse
+	38,  // 354: quartermaster.TenantService.ListActiveTenants:output_type -> quartermaster.ListActiveTenantsResponse
+	48,  // 355: quartermaster.ClusterService.GetCluster:output_type -> quartermaster.ClusterResponse
+	50,  // 356: quartermaster.ClusterService.ListClusters:output_type -> quartermaster.ListClustersResponse
+	48,  // 357: quartermaster.ClusterService.CreateCluster:output_type -> quartermaster.ClusterResponse
+	48,  // 358: quartermaster.ClusterService.UpdateCluster:output_type -> quartermaster.ClusterResponse
+	54,  // 359: quartermaster.ClusterService.UpdateClusterMeshConfig:output_type -> quartermaster.UpdateClusterMeshConfigResponse
+	57,  // 360: quartermaster.ClusterService.ListClustersForTenant:output_type -> quartermaster.ClustersAccessResponse
+	180, // 361: quartermaster.ClusterService.ListClustersAvailable:output_type -> quartermaster.ClustersAvailableResponse
+	255, // 362: quartermaster.ClusterService.GrantClusterAccess:output_type -> google.protobuf.Empty
+	255, // 363: quartermaster.ClusterService.SubscribeToCluster:output_type -> google.protobuf.Empty
+	255, // 364: quartermaster.ClusterService.BootstrapClusterAccess:output_type -> google.protobuf.Empty
+	255, // 365: quartermaster.ClusterService.MaterializeClusterAccess:output_type -> google.protobuf.Empty
+	255, // 366: quartermaster.ClusterService.RevokeMaterializedClusterAccess:output_type -> google.protobuf.Empty
+	255, // 367: quartermaster.ClusterService.DeactivateClusterAccess:output_type -> google.protobuf.Empty
+	66,  // 368: quartermaster.ClusterService.ListTenantClusterAccess:output_type -> quartermaster.ListTenantClusterAccessResponse
+	74,  // 369: quartermaster.ClusterService.GetTenantEntitlement:output_type -> quartermaster.GetTenantEntitlementResponse
+	77,  // 370: quartermaster.ClusterService.GetMediaPlacementInventory:output_type -> quartermaster.MediaPlacementInventory
+	81,  // 371: quartermaster.ClusterService.GetPlacementMembership:output_type -> quartermaster.PlacementMembership
+	81,  // 372: quartermaster.ClusterService.WatchPlacementMembership:output_type -> quartermaster.PlacementMembership
+	69,  // 373: quartermaster.ClusterService.GetClusterMediaConsent:output_type -> quartermaster.ClusterMediaConsentState
+	256, // 374: quartermaster.ClusterService.ReviewClusterMediaConsentChange:output_type -> media_placement.Review
+	73,  // 375: quartermaster.ClusterService.ApplyClusterMediaConsentChange:output_type -> quartermaster.ClusterMediaConsentChange
+	73,  // 376: quartermaster.ClusterService.GetClusterMediaConsentChange:output_type -> quartermaster.ClusterMediaConsentChange
+	255, // 377: quartermaster.ClusterService.UnsubscribeFromCluster:output_type -> google.protobuf.Empty
+	50,  // 378: quartermaster.ClusterService.ListMySubscriptions:output_type -> quartermaster.ListClustersResponse
+	86,  // 379: quartermaster.ClusterService.ListMarketplaceClusters:output_type -> quartermaster.ListMarketplaceClustersResponse
+	84,  // 380: quartermaster.ClusterService.GetMarketplaceCluster:output_type -> quartermaster.MarketplaceClusterEntry
+	48,  // 381: quartermaster.ClusterService.UpdateClusterMarketplace:output_type -> quartermaster.ClusterResponse
+	93,  // 382: quartermaster.ClusterService.CreatePrivateCluster:output_type -> quartermaster.CreatePrivateClusterResponse
+	200, // 383: quartermaster.ClusterService.ReassignClusterControlCell:output_type -> quartermaster.ClusterControlCellReassignment
+	200, // 384: quartermaster.ClusterService.GetClusterControlCellReassignment:output_type -> quartermaster.ClusterControlCellReassignment
+	198, // 385: quartermaster.ClusterService.HoldClusterEdgeUpdates:output_type -> quartermaster.HoldClusterEdgeUpdatesResponse
+	102, // 386: quartermaster.ClusterService.AdminGetTenantInfrastructure:output_type -> quartermaster.AdminGetTenantInfrastructureResponse
+	104, // 387: quartermaster.ClusterService.AdminRevokeTenantEnrollmentToken:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
+	104, // 388: quartermaster.ClusterService.AdminRevokeTenantClusterInvite:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
+	104, // 389: quartermaster.ClusterService.AdminDeactivateTenantCluster:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
+	104, // 390: quartermaster.ClusterService.AdminAuthorizeTenantNodeEviction:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
+	94,  // 391: quartermaster.ClusterService.CreateClusterInvite:output_type -> quartermaster.ClusterInvite
+	255, // 392: quartermaster.ClusterService.RevokeClusterInvite:output_type -> google.protobuf.Empty
+	109, // 393: quartermaster.ClusterService.ListClusterInvites:output_type -> quartermaster.ListClusterInvitesResponse
+	109, // 394: quartermaster.ClusterService.ListMyClusterInvites:output_type -> quartermaster.ListClusterInvitesResponse
+	110, // 395: quartermaster.ClusterService.RequestClusterSubscription:output_type -> quartermaster.ClusterSubscription
+	110, // 396: quartermaster.ClusterService.AcceptClusterInvite:output_type -> quartermaster.ClusterSubscription
+	114, // 397: quartermaster.ClusterService.ListPendingSubscriptions:output_type -> quartermaster.ListPendingSubscriptionsResponse
+	110, // 398: quartermaster.ClusterService.ApproveClusterSubscription:output_type -> quartermaster.ClusterSubscription
+	110, // 399: quartermaster.ClusterService.RejectClusterSubscription:output_type -> quartermaster.ClusterSubscription
+	90,  // 400: quartermaster.ClusterService.GetClusterMetadataBatch:output_type -> quartermaster.GetClusterMetadataBatchResponse
+	225, // 401: quartermaster.ClusterService.ListPeers:output_type -> quartermaster.ListPeersResponse
+	225, // 402: quartermaster.ClusterService.WatchPeers:output_type -> quartermaster.ListPeersResponse
+	255, // 403: quartermaster.ClusterService.AssignServiceToCluster:output_type -> google.protobuf.Empty
+	255, // 404: quartermaster.ClusterService.UnassignServiceFromCluster:output_type -> google.protobuf.Empty
+	229, // 405: quartermaster.ClusterService.EnableSelfHosting:output_type -> quartermaster.EnableSelfHostingResponse
+	161, // 406: quartermaster.ClusterService.CreateEnrollmentToken:output_type -> quartermaster.CreateBootstrapTokenResponse
+	128, // 407: quartermaster.ClusterService.ListEdgeReleases:output_type -> quartermaster.ListEdgeReleasesResponse
+	130, // 408: quartermaster.ClusterService.UpsertEdgeRelease:output_type -> quartermaster.EdgeReleaseResponse
+	138, // 409: quartermaster.ClusterService.GetClusterReleaseTarget:output_type -> quartermaster.ClusterReleaseTargetResponse
+	134, // 410: quartermaster.ClusterService.ListClusterReleaseTargets:output_type -> quartermaster.ListClusterReleaseTargetsResponse
+	138, // 411: quartermaster.ClusterService.SetClusterReleaseTarget:output_type -> quartermaster.ClusterReleaseTargetResponse
+	251, // 412: quartermaster.NodeService.SetNodeCapacity:output_type -> quartermaster.NodeCapacity
+	251, // 413: quartermaster.NodeService.GetNodeCapacity:output_type -> quartermaster.NodeCapacity
+	257, // 414: quartermaster.NodeService.ListNodeCapacities:output_type -> quartermaster.ListNodeCapacitiesResponse
+	119, // 415: quartermaster.NodeService.GetNode:output_type -> quartermaster.NodeResponse
+	121, // 416: quartermaster.NodeService.ListNodes:output_type -> quartermaster.ListNodesResponse
+	123, // 417: quartermaster.NodeService.ListHealthyNodesForDNS:output_type -> quartermaster.ListHealthyNodesForDNSResponse
+	119, // 418: quartermaster.NodeService.CreateNode:output_type -> quartermaster.NodeResponse
+	119, // 419: quartermaster.NodeService.UpdateNodeStatus:output_type -> quartermaster.NodeResponse
+	5,   // 420: quartermaster.NodeService.SetNodeEnrollmentOrigin:output_type -> quartermaster.SetNodeEnrollmentOriginResponse
+	140, // 421: quartermaster.NodeService.ResolveNodeFingerprint:output_type -> quartermaster.ResolveNodeFingerprintResponse
+	149, // 422: quartermaster.NodeService.GetNodeOwner:output_type -> quartermaster.NodeOwnerResponse
+	119, // 423: quartermaster.NodeService.GetNodeByLogicalName:output_type -> quartermaster.NodeResponse
+	255, // 424: quartermaster.NodeService.UpdateNodeHardware:output_type -> google.protobuf.Empty
+	255, // 425: quartermaster.NodeService.ReportAliveNodes:output_type -> google.protobuf.Empty
+	146, // 426: quartermaster.NodeService.ListTerminalNodes:output_type -> quartermaster.ListTerminalNodesResponse
+	8,   // 427: quartermaster.NodeService.ListNodeFingerprints:output_type -> quartermaster.ListNodeFingerprintsResponse
+	10,  // 428: quartermaster.NodeService.UnbindNodeFingerprint:output_type -> quartermaster.UnbindNodeFingerprintResponse
+	151, // 429: quartermaster.BootstrapService.BootstrapEdgeNode:output_type -> quartermaster.BootstrapEdgeNodeResponse
+	153, // 430: quartermaster.BootstrapService.BootstrapInfrastructureNode:output_type -> quartermaster.BootstrapInfrastructureNodeResponse
+	155, // 431: quartermaster.BootstrapService.BootstrapService:output_type -> quartermaster.BootstrapServiceResponse
+	157, // 432: quartermaster.BootstrapService.DiscoverServices:output_type -> quartermaster.ServiceDiscoveryResponse
+	218, // 433: quartermaster.BootstrapService.GetServicePoolStatus:output_type -> quartermaster.GetServicePoolStatusResponse
+	220, // 434: quartermaster.BootstrapService.AddToServicePool:output_type -> quartermaster.AddToServicePoolResponse
+	222, // 435: quartermaster.BootstrapService.DrainServiceInstance:output_type -> quartermaster.DrainServiceInstanceResponse
+	161, // 436: quartermaster.BootstrapService.CreateBootstrapToken:output_type -> quartermaster.CreateBootstrapTokenResponse
+	163, // 437: quartermaster.BootstrapService.ListBootstrapTokens:output_type -> quartermaster.ListBootstrapTokensResponse
+	255, // 438: quartermaster.BootstrapService.RevokeBootstrapToken:output_type -> google.protobuf.Empty
+	166, // 439: quartermaster.BootstrapService.ValidateBootstrapToken:output_type -> quartermaster.ValidateBootstrapTokenResponse
+	170, // 440: quartermaster.MeshService.SyncMesh:output_type -> quartermaster.InfrastructureSyncResponse
+	183, // 441: quartermaster.ServiceRegistryService.ListServices:output_type -> quartermaster.ListServicesResponse
+	186, // 442: quartermaster.ServiceRegistryService.ListClusterServices:output_type -> quartermaster.ListClusterServicesResponse
+	190, // 443: quartermaster.ServiceRegistryService.ListServiceInstances:output_type -> quartermaster.ListServiceInstancesResponse
+	189, // 444: quartermaster.ServiceRegistryService.GetClusterGatewayPresence:output_type -> quartermaster.GetClusterGatewayPresenceResponse
+	193, // 445: quartermaster.ServiceRegistryService.ListServiceInstancesByType:output_type -> quartermaster.ListServiceInstancesByTypeResponse
+	195, // 446: quartermaster.ServiceRegistryService.ListServiceClusterAssignments:output_type -> quartermaster.ListServiceClusterAssignmentsResponse
+	204, // 447: quartermaster.ServiceRegistryService.ListServicesHealth:output_type -> quartermaster.ListServicesHealthResponse
+	204, // 448: quartermaster.ServiceRegistryService.GetServiceHealth:output_type -> quartermaster.ListServicesHealthResponse
+	173, // 449: quartermaster.ServiceRegistryService.EnqueueServiceEvent:output_type -> quartermaster.EnqueueServiceEventResponse
+	207, // 450: quartermaster.IngressService.UpsertTLSBundle:output_type -> quartermaster.TLSBundleResponse
+	209, // 451: quartermaster.IngressService.ListTLSBundles:output_type -> quartermaster.ListTLSBundlesResponse
+	212, // 452: quartermaster.IngressService.UpsertIngressSite:output_type -> quartermaster.IngressSiteResponse
+	214, // 453: quartermaster.IngressService.ListIngressSites:output_type -> quartermaster.ListIngressSitesResponse
+	335, // [335:454] is the sub-list for method output_type
+	216, // [216:335] is the sub-list for method input_type
 	216, // [216:216] is the sub-list for extension type_name
 	216, // [216:216] is the sub-list for extension extendee
 	0,   // [0:216] is the sub-list for field type_name
@@ -19621,51 +19772,51 @@ func file_quartermaster_proto_init() {
 	file_quartermaster_proto_msgTypes[12].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[15].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[17].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[24].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[35].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[41].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[26].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[37].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[43].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[45].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[46].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[52].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[47].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[48].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[54].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[78].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[81].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[82].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[85].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[86].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[56].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[80].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[83].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[84].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[87].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[88].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[92].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[104].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[105].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[110].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[90].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[94].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[106].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[107].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[112].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[116].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[114].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[118].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[119].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[133].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[137].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[143].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[144].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[120].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[121].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[135].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[139].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[145].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[146].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[147].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[148].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[149].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[152].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[153].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[150].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[151].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[154].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[176].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[179].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[197].OneofWrappers = []any{}
-	file_quartermaster_proto_msgTypes[222].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[155].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[156].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[178].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[181].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[199].OneofWrappers = []any{}
 	file_quartermaster_proto_msgTypes[224].OneofWrappers = []any{}
+	file_quartermaster_proto_msgTypes[226].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_quartermaster_proto_rawDesc), len(file_quartermaster_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   234,
+			NumMessages:   236,
 			NumExtensions: 0,
 			NumServices:   7,
 		},

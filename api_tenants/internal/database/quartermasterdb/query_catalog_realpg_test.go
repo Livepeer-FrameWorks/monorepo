@@ -926,6 +926,9 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	if active, err := queries.LockClusterActive(ctx, "demo-media"); err != nil || !active {
 		t.Fatalf("lock active cluster: %v, %v", active, err)
 	}
+	if suspended, err := queries.LockAnyTenantSuspended(ctx, []string{"demo-media"}, []string{tenantID, ""}); err != nil || suspended {
+		t.Fatalf("lock tenant suspension: suspended=%v err=%v", suspended, err)
+	}
 	if active, err := queries.LockTenantActive(ctx, tenantID); err != nil || !active {
 		t.Fatalf("lock active tenant: %v, %v", active, err)
 	}
