@@ -32,7 +32,7 @@ func TestFailedRefinalizeOfPlayableChapterIsNotReportedLost_RealPG(t *testing.T)
 		from := start.Add(time.Duration(i) * time.Minute).UnixMilli()
 		if _, err := conn.ExecContext(t.Context(), `INSERT INTO foghorn.dvr_chapters (chapter_id, artifact_hash, mode, start_ms, end_ms, state,
 				playback_artifact_hash, finalize_attempts, finalize_node_id, finalize_started_at)
-			VALUES ($1, $2, 'fixed_interval', $3, $3 + 60000, 'finalizing', $4, 2, 'node-a', NOW())`, c.id, hash, from, c.playback); err != nil {
+			VALUES ($1, $2, 'fixed_interval', $3::bigint, $3::bigint + 60000, 'finalizing', $4, 2, 'node-a', NOW())`, c.id, hash, from, c.playback); err != nil {
 			t.Fatal(err)
 		}
 		failed, err := markChapterFailedAs(t.Context(), c.id, ChapterStateFailedSourceMissing, "source segments unavailable", "node-a", 2)
