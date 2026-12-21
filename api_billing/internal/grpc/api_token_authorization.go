@@ -51,7 +51,6 @@ var apiTokenBillingScopes = map[string]string{
 	"/purser.PrepaidService/GetTenantVerification":                        "billing:read",
 	"/purser.PrepaidService/StartCardVerification":                        "billing:write",
 	"/purser.MollieService/ListMandates":                                  "billing:read",
-	"/purser.SubscriptionService/CreateSubscription":                      "billing:write",
 	"/purser.SubscriptionService/UpdateSubscriptionWithEntitlementReview": "billing:write",
 	"/purser.SubscriptionService/UpdateSubscription":                      "billing:write",
 	"/purser.SubscriptionService/UpdateBillingDetails":                    "billing:write",
@@ -77,6 +76,8 @@ type tenantBoundRequest interface {
 }
 
 var privilegedBillingMutationMethods = map[string]struct{}{
+	// It assigns any active tier without a payment.
+	"/purser.SubscriptionService/CreateSubscription":                      {},
 	"/purser.SubscriptionService/UpdateSubscriptionWithEntitlementReview": {},
 	"/purser.PrepaidService/AdminRetryProviderWebhook":                    {},
 	"/purser.PrepaidService/TopupBalance":                                 {},

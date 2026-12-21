@@ -82,6 +82,7 @@ func TestBillingMutationAuthorizationProtectsDirectBalanceRPCs(t *testing.T) {
 func TestBillingMutationAuthorizationProtectsEveryPrivilegedRPC(t *testing.T) {
 	interceptor := billingMutationAuthorizationInterceptor()
 	methods := []string{
+		"/purser.SubscriptionService/CreateSubscription",
 		"/purser.PrepaidService/TopupBalance",
 		"/purser.PrepaidService/DeductBalance",
 		"/purser.PrepaidService/AdjustBalance",
@@ -405,5 +406,26 @@ func TestClusterSubscriptionUsesInfrastructureScopeAndOwnerRole(t *testing.T) {
 	member := context.WithValue(ctx, ctxkeys.KeyRole, "member")
 	if _, err := billingMutationAuthorizationInterceptor()(member, req, method, handler); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("member status = %v, want PermissionDenied", status.Code(err))
+	}
+}
+
+// CreateSubscription puts a tenant on any active tier without a payment, so an
+// owner of the tenant cannot call it: a paid tier verifies the account.
+func TestCreateSubscriptionIsNotSelfService(t *testing.T) {
+	interceptor := billingMutationAuthorizationInterceptor()
+	method := &grpcpkg.UnaryServerInfo{FullMethod: "/purser.SubscriptionService/CreateSubscription"}
+	req := &purserpb.CreateSubscriptionRequest{TenantId: "tenant-1", TierId: "tier-1", BillingEmail: "owner@example.test"}
+	called := false
+	handler := func(context.Context, any) (any, error) { called = true; return nil, nil }
+
+	if _, err := interceptor(billingActorContext("jwt", "tenant-1", "owner"), req, method, handler); status.Code(err) != codes.PermissionDenied || called {
+		t.Fatalf("owner CreateSubscription = called %v, status %v; want denied before handler", called, status.Code(err))
+	}
+	if _, listed := apiTokenBillingScopes[method.FullMethod]; listed {
+		t.Fatal("an API token scope admits CreateSubscription")
+	}
+	serviceCtx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
+	if _, err := interceptor(serviceCtx, req, method, handler); err != nil || !called {
+		t.Fatalf("service CreateSubscription = called %v, err %v; want allowed", called, err)
 	}
 }
