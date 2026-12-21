@@ -240,8 +240,7 @@ func TestProcessMistTrigger_ReplayWaitStopsWithControlStream(t *testing.T) {
 	t.Cleanup(func() { mistTriggerProcessor = prevProcessor })
 	resetBlockingTriggerReplayForTest(t)
 
-	key := "node-1\x1fSTREAM_PROCESS\x1fwedged-attempt"
-	if _, owner := acquireBlockingTriggerReplay(key); !owner {
+	if _, owner := acquireBlockingTriggerReplay("node-1", "STREAM_PROCESS\x1fwedged-attempt"); !owner {
 		t.Fatal("failed to install in-flight replay owner")
 	}
 	capture := &captureMistTriggerProcessor{response: "must-not-run"}

@@ -2,6 +2,7 @@ package control
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"sync"
@@ -85,23 +86,30 @@ func announceControlCapabilities(stream ipcpb.HelmsmanControl_ConnectServer) (st
 // dispatchDurableDelivery runs handle in its own goroutine and acknowledges
 // deliveryID on stream once it returns. Without a delivery id (an older
 // Helmsman) it only runs handle.
-func dispatchDurableDelivery(stream ipcpb.HelmsmanControl_ConnectServer, nodeID, deliveryID string, handle func() error) {
+func dispatchDurableDelivery(work *controlWork, stream ipcpb.HelmsmanControl_ConnectServer, nodeID, deliveryID string, handle func() error) {
 	if deliveryID == "" {
-		go func() {
+		work.run(func() {
 			// The handler logged the failure; without a delivery id there is
 			// no row to send again.
 			if err := handle(); err != nil {
 				controlLogger().WithError(err).WithField("node_id", nodeID).Debug("Control message from a Helmsman without delivery acks did not commit")
 			}
-		}()
+		})
 		return
 	}
-	go durableDeliveries.run(stream, nodeID, deliveryID, handle)
+	work.run(func() { durableDeliveries.run(stream, nodeID, deliveryID, handle) })
+}
+
+// durableDeliveryKey names a node's delivery. Delivery ids are unique per
+// Helmsman outbox, not across nodes, and are hashed because the node chose
+// their length.
+func durableDeliveryKey(nodeID, deliveryID string) string {
+	digest := sha256.Sum256([]byte(nodeID + "\x00" + deliveryID))
+	return string(digest[:])
 }
 
 func (t *durableDeliveryTracker) run(stream ipcpb.HelmsmanControl_ConnectServer, nodeID, deliveryID string, handle func() error) {
-	// Delivery ids are unique per Helmsman outbox, not across nodes.
-	key := nodeID + "\x00" + deliveryID
+	key := durableDeliveryKey(nodeID, deliveryID)
 	t.mu.Lock()
 	if at, ok := t.settled[key]; ok && t.now().Sub(at) < durableDeliverySettledTTL {
 		t.mu.Unlock()
@@ -117,7 +125,7 @@ func (t *durableDeliveryTracker) run(stream ipcpb.HelmsmanControl_ConnectServer,
 	t.inflight[key] = run
 	t.mu.Unlock()
 
-	err := handle()
+	err := recoverHandler(nodeID, handle)
 
 	t.mu.Lock()
 	delete(t.inflight, key)

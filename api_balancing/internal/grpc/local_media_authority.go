@@ -8,7 +8,6 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
-	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 )
@@ -85,12 +84,7 @@ func (s *FoghornGRPCServer) readLocalViewerContent(ctx context.Context, contentI
 	resolution := localContentResolution(contentID, object.Authority, tenant.Authority)
 	resolution.ClusterPeers = s.mediaAuthorityStore.RoutingClusterPeers(tenant.Authority, s.clusterID)
 	if artifact := object.Authority.GetArtifact(); artifact != nil {
-		if host, _ := state.DefaultManager().FindNodeByArtifactHash(artifact.GetArtifactHash()); host != "" {
-			resolution.FixedNode = host
-			if s.lb != nil {
-				resolution.FixedNodeID = s.lb.GetNodeIDByHost(host)
-			}
-		}
+		resolution.FixedNode, resolution.FixedNodeID = control.EntitledArtifactHost(artifact.GetArtifactHash(), object.Authority.GetTenantId())
 	}
 	return resolution, local, true, nil
 }

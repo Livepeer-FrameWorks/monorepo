@@ -420,7 +420,7 @@ edge) with the fix, and never changes the host itself. See
 
 ### Helmsman Edge API
 
-Curated read-only HTTP API on Helmsman for tray app and external tooling. Auth accepts a bearer JWT or API token, forwards validation to Foghorn, and caches successful validation results with a TTL.
+Curated read-only HTTP API on Helmsman for tray app and external tooling. Auth accepts a bearer JWT or API token and forwards validation to Foghorn, which accepts it only from the tenant that operates the node: the API lists every tenant's streams and clients on it. Helmsman caches results with a TTL.
 
 ```
 GET /api/edge/status      — operational mode, uptime, version

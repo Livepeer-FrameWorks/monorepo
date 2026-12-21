@@ -32,6 +32,8 @@ func TestResolveContent_ArtifactPlacementRouting(t *testing.T) {
 		lat, lon := 52.0, 5.0
 		sm.SetNodeInfo("warm1", "https://warm1.example.com", true, &lat, &lon, "ams", "", map[string]any{"HTTP": "http://HOST:8080/$.html", "HLS": "http://HOST:8080/hls/$/index.m3u8"})
 		sm.TouchNode("warm1", true)
+		sm.SetNodeConnectionInfo(ctx, "warm1", "", "", "warm-cluster", nil)
+		stubClusterEntitlements(t, map[string][]string{"t1": {"warm-cluster"}})
 		// StoredArtifact.ClipHash carries the hash for any artifact type.
 		sm.SetNodeArtifacts("warm1", []*ipcpb.StoredArtifact{{ClipHash: "warmhash"}}, state.ArtifactReportOrder{Fence: 1, Seq: 1})
 
@@ -59,7 +61,7 @@ func TestResolveContent_ArtifactPlacementRouting(t *testing.T) {
 			t.Fatalf("warm artifact must pin FixedNode to the holding edge, got %q", res.FixedNode)
 		}
 		if res.FixedNodeID != "warm1" {
-			t.Fatalf("FixedNodeID must resolve via load balancer host->id, got %q", res.FixedNodeID)
+			t.Fatalf("FixedNodeID must name the holding edge, got %q", res.FixedNodeID)
 		}
 		if res.InternalName != "vod+v1" || res.ContentType != "vod" {
 			t.Fatalf("vod artifact must carry vod+ prefix, got %+v", res)

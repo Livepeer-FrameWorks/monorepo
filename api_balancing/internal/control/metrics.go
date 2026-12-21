@@ -123,10 +123,16 @@ func incMistTrigger(triggerType string, blocking bool, status string) {
 	controlMetrics.MistTriggers.WithLabelValues(boundedEdgeLabel(triggerType, knownTriggerTypeLabels), b, status).Inc()
 }
 
+// TriggerTypeLabel is the metric label of a trigger type an edge reported.
+func TriggerTypeLabel(triggerType string) string {
+	return boundedEdgeLabel(triggerType, knownTriggerTypeLabels)
+}
+
 // Trigger and process types arrive from edges, including tenant-run ones, so
 // a value outside these sets is counted as "other" rather than as a new series.
 var knownTriggerTypeLabels = func() map[string]struct{} {
-	known := map[string]struct{}{"stream_start": {}, "stream_stop": {}, "storage_lifecycle": {}}
+	known := map[string]struct{}{"stream_start": {}, "stream_stop": {}, "storage_lifecycle": {},
+		"CLIENT_LIFECYCLE_BATCH": {}, "STORAGE_SNAPSHOT": {}}
 	for _, triggerType := range []mist.TriggerType{
 		mist.TriggerPushRewrite, mist.TriggerPlayRewrite, mist.TriggerStreamSource, mist.TriggerPushOutStart,
 		mist.TriggerPushEnd, mist.TriggerPushInputClose, mist.TriggerStreamBuffer, mist.TriggerStreamEnd,

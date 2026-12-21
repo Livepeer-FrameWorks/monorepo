@@ -1821,6 +1821,7 @@ func (s *Server) Connect(stream ipcpb.HelmsmanControl_ConnectServer) error {
 	supersededStream := false
 	releasedToControlCell := false
 	received := receiveControlMessages(stream)
+	work := newControlWork(stream.Context(), func() string { return nodeID })
 	// On initial message we expect a Register
 	// keepConnOwnership refreshes, or restores after a lapse, this connection's conn_owner key for
 	// its node (and its canonical id) under the connection's fence. A strictly higher fence that
@@ -1893,6 +1894,9 @@ receiveLoop:
 			registry.log.Warn("Dropping control message received before node identity resolution")
 			continue
 		}
+		// Handlers outlive this iteration, and a later Register replaces the connection's identity, so
+		// each message keeps the identity it arrived under.
+		session, fence, protocolVersion := connSession, connFence, connProtocolVersion
 		// Heartbeats keep this connection's ownership alive, but an edge whose heartbeats are late
 		// still talks on the stream that owns it: any message from it keeps that ownership too, so
 		// the lost-node pass never takes a connected edge for lost.
@@ -2538,7 +2542,7 @@ receiveLoop:
 					x.ArtifactDeleted.DeletedAtMs = msg.GetSentAt().AsTime().UnixMilli()
 				}
 			}
-			dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
+			dispatchDurableDelivery(work, stream, session.NodeID(), msg.GetDurableDeliveryId(), func() error {
 				if x.ArtifactDeleted == nil {
 					return nil
 				}
@@ -2588,11 +2592,11 @@ receiveLoop:
 			}).Error("Rejected DVRStartRequest from edge control stream; DVR starts must use Foghorn StartDVR")
 		case *ipcpb.ControlMessage_DvrProgress:
 			// Handle DVR progress updates from storage Helmsman
-			go processDVRProgress(x.DvrProgress, connSession, registry.log)
+			work.run(func() { processDVRProgress(x.DvrProgress, session, registry.log) })
 		case *ipcpb.ControlMessage_DvrStopped:
 			// Handle DVR completion from storage Helmsman
-			dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
-				return processDVRStopped(x.DvrStopped, connSession, msg.GetSentAt(), registry.log)
+			dispatchDurableDelivery(work, stream, session.NodeID(), msg.GetDurableDeliveryId(), func() error {
+				return processDVRStopped(x.DvrStopped, session, msg.GetSentAt(), registry.log)
 			})
 		case *ipcpb.ControlMessage_MistTrigger:
 			// Handle MistServer trigger forwarding from Helmsman
@@ -2619,19 +2623,21 @@ receiveLoop:
 					armRestartWindow(nodeID, stream, registry.log)
 				}
 			}
-			go processMistTrigger(x.MistTrigger, connSession, stream, registry.log)
+			work.run(func() { processMistTrigger(x.MistTrigger, session, stream, registry.log) })
 		case *ipcpb.ControlMessage_FreezePermissionRequest:
 			// Handle freeze permission request from Helmsman (cold storage). Admission is bound to THIS
 			// session — the protocol version AND the ownership fence captured at Register — so a goroutine
 			// dispatched from a since-superseded connection neither admits under a newer version nor claims
 			// an attempt for a connection that no longer owns the node.
-			go processFreezePermissionRequest(x.FreezePermissionRequest, connSession.NodeID(), connProtocolVersion, connFence, stream, registry.log)
+			work.run(func() {
+				processFreezePermissionRequest(x.FreezePermissionRequest, session.NodeID(), protocolVersion, fence, stream, registry.log)
+			})
 		case *ipcpb.ControlMessage_FreezeProgress:
 			// Handle freeze progress updates from Helmsman
-			go processFreezeProgress(x.FreezeProgress, connSession.NodeID(), registry.log)
+			work.run(func() { processFreezeProgress(x.FreezeProgress, session.NodeID(), registry.log) })
 		case *ipcpb.ControlMessage_CanDeleteRequest:
 			// Handle can-delete check from Helmsman (dual-storage architecture)
-			go processCanDeleteRequest(x.CanDeleteRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() { processCanDeleteRequest(x.CanDeleteRequest, session.NodeID(), stream, registry.log) })
 		case *ipcpb.ControlMessage_RelayResolveRequest:
 			// Read-through relay resolution: sidecar wants presigned URLs +
 			// chapter refs for an asset it's about to serve over
@@ -2639,29 +2645,31 @@ receiveLoop:
 			// Bound to the authenticated CANONICAL identity (nodeID was rebound to canonical at Register); the
 			// grant is minted here and authorized in AuthorizeRelayPull below against the same canonical id —
 			// mint↔authorize bind to one PROVEN identity, and nodeMayServeTenant reads only canonical state.
-			go processRelayResolveRequest(x.RelayResolveRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() { processRelayResolveRequest(x.RelayResolveRequest, session.NodeID(), stream, registry.log) })
 		case *ipcpb.ControlMessage_DvrSourceRequest:
-			go processDVRSourceRequest(x.DvrSourceRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() { processDVRSourceRequest(x.DvrSourceRequest, session.NodeID(), stream, registry.log) })
 		case *ipcpb.ControlMessage_AuthorizeRelayPullRequest:
 			// Serving edge asks Foghorn to authorize an inbound peer-relay pull against the grant Foghorn minted
 			// at resolve time, bound to the same authenticated CANONICAL identity as the mint (consistent
 			// mint↔authorize), on top of the opaque grant (exact path + hash + 5-min TTL + origin-cluster-only).
-			go processAuthorizeRelayPullRequest(x.AuthorizeRelayPullRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() {
+				processAuthorizeRelayPullRequest(x.AuthorizeRelayPullRequest, session.NodeID(), stream, registry.log)
+			})
 		case *ipcpb.ControlMessage_PlaybackGrantRequest:
-			go processPlaybackGrantRequest(x.PlaybackGrantRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() { processPlaybackGrantRequest(x.PlaybackGrantRequest, session.NodeID(), stream, registry.log) })
 		case *ipcpb.ControlMessage_StopSessionsResult:
 			acceptStopSessionsResult(x.StopSessionsResult, connSession)
 		case *ipcpb.ControlMessage_DrainStreamResponse:
 			// Correlated completion of a prior-owner drain dispatched by the admission-effects
 			// worker. unloaded=false with an empty error means the stream was already absent — an
 			// idempotent success. A reported error leaves the obligation leg pending for retry.
-			go processDrainStreamResponse(x.DrainStreamResponse, connSession, registry.log)
+			work.run(func() { processDrainStreamResponse(x.DrainStreamResponse, session, registry.log) })
 		case *ipcpb.ControlMessage_ActivatePushTargetsResult:
 			// Correlated completion of a push-target activation dispatched by the admission-effects
 			// worker. Only converged=true from the connection that is STILL current completes the
 			// leg; a reconnect re-arms active outputs under its higher authenticated fence, so a
 			// delayed result from the retired connection must not settle the replay.
-			go func(result *ipcpb.ActivatePushTargetsResult, session NodeSession, protocolVersion int32) {
+			settleActivation := func(result *ipcpb.ActivatePushTargetsResult, session NodeSession, protocolVersion int32) {
 				activationNodeID := session.NodeID()
 				if protocolVersion >= RestreamAttemptFenceProtocolMin && strings.TrimSpace(result.GetActivationAttempt()) == "" {
 					incRestreamReconcile("activate", "missing_attempt")
@@ -2736,9 +2744,10 @@ receiveLoop:
 				} else {
 					incRestreamReconcile("activate", "converged")
 				}
-			}(x.ActivatePushTargetsResult, connSession, connProtocolVersion)
+			}
+			work.run(func() { settleActivation(x.ActivatePushTargetsResult, session, protocolVersion) })
 		case *ipcpb.ControlMessage_DeactivatePushTargetsResult:
-			go func(result *ipcpb.DeactivatePushTargetsResult, session NodeSession) {
+			settleDeactivation := func(result *ipcpb.DeactivatePushTargetsResult, session NodeSession) {
 				reportingNodeID := session.NodeID()
 				if !result.GetConverged() {
 					incRestreamReconcile("deactivate", "retryable_failure")
@@ -2773,71 +2782,82 @@ receiveLoop:
 				} else {
 					incRestreamReconcile("deactivate", "converged")
 				}
-			}(x.DeactivatePushTargetsResult, connSession)
+			}
+			work.run(func() { settleDeactivation(x.DeactivatePushTargetsResult, session) })
 		case *ipcpb.ControlMessage_SyncComplete:
 			// Handle sync completion from Helmsman (dual-storage architecture)
 			var nodeClockCompletedAtMs int64
 			if msg.GetSentAt() != nil {
 				nodeClockCompletedAtMs = msg.GetSentAt().AsTime().UnixMilli()
 			}
-			dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
-				return processSyncCompleteAt(x.SyncComplete, connSession.NodeID(), nodeClockCompletedAtMs, registry.log)
+			dispatchDurableDelivery(work, stream, session.NodeID(), msg.GetDurableDeliveryId(), func() error {
+				return processSyncCompleteAt(x.SyncComplete, session.NodeID(), nodeClockCompletedAtMs, registry.log)
 			})
 		case *ipcpb.ControlMessage_ModeChangeRequest:
-			go processModeChangeRequest(x.ModeChangeRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() { processModeChangeRequest(x.ModeChangeRequest, session.NodeID(), stream, registry.log) })
 		case *ipcpb.ControlMessage_UpdateApplyResult:
-			dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
+			dispatchDurableDelivery(work, stream, session.NodeID(), msg.GetDurableDeliveryId(), func() error {
 				return ProcessDeliveredUpdateApplyResult(x.UpdateApplyResult, UpdateResultDelivery{
 					AttemptID: msg.GetRequestId(), DeliveryID: msg.GetDurableDeliveryId(),
-				}, connSession.NodeID(), registry.log)
+				}, session.NodeID(), registry.log)
 			})
 		case *ipcpb.ControlMessage_ValidateEdgeTokenRequest:
-			go processValidateEdgeToken(msg.GetRequestId(), x.ValidateEdgeTokenRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() {
+				processValidateEdgeToken(msg.GetRequestId(), x.ValidateEdgeTokenRequest, session.NodeID(), stream, registry.log)
+			})
 		case *ipcpb.ControlMessage_EdgeMistAdminSessionRequest:
-			go processEdgeMistAdminSession(msg.GetRequestId(), x.EdgeMistAdminSessionRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() {
+				processEdgeMistAdminSession(msg.GetRequestId(), x.EdgeMistAdminSessionRequest, session.NodeID(), stream, registry.log)
+			})
 		case *ipcpb.ControlMessage_ProcessingJobResult:
 			if x.ProcessingJobResult.GetStatus() == "cache_update" {
 				// Refresh cached overrides before returning so the restarted push
 				// reads the latest value from Helmsman.
 				// A cache observation is ephemeral and never carries a delivery id.
-				if err := processProcessingJobResult(x.ProcessingJobResult, connSession.NodeID(), registry.log); err != nil {
+				if err := processProcessingJobResult(x.ProcessingJobResult, session.NodeID(), registry.log); err != nil {
 					registry.log.WithError(err).WithField("node_id", connSession.NodeID()).Debug("Processing cache update did not commit")
 				}
 			} else {
-				dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
-					return processProcessingJobResult(x.ProcessingJobResult, connSession.NodeID(), registry.log)
+				dispatchDurableDelivery(work, stream, session.NodeID(), msg.GetDurableDeliveryId(), func() error {
+					return processProcessingJobResult(x.ProcessingJobResult, session.NodeID(), registry.log)
 				})
 			}
 		case *ipcpb.ControlMessage_ProcessingJobProgress:
-			go processProcessingJobProgress(x.ProcessingJobProgress, connSession.NodeID(), registry.log)
+			work.run(func() { processProcessingJobProgress(x.ProcessingJobProgress, session.NodeID(), registry.log) })
 		case *ipcpb.ControlMessage_MediaIndexBuilt:
-			go processMediaIndexBuilt(x.MediaIndexBuilt, connSession.NodeID(), registry.log)
+			work.run(func() { processMediaIndexBuilt(x.MediaIndexBuilt, session.NodeID(), registry.log) })
 		case *ipcpb.ControlMessage_StreamTranscodeDegraded:
-			go processStreamTranscodeDegraded(x.StreamTranscodeDegraded, connSession.NodeID(), registry.log)
+			work.run(func() { processStreamTranscodeDegraded(x.StreamTranscodeDegraded, session.NodeID(), registry.log) })
 		case *ipcpb.ControlMessage_ThumbnailUploadRequest:
-			go processThumbnailUploadRequest(msg.GetRequestId(), x.ThumbnailUploadRequest, connSession.NodeID(), connProtocolVersion, stream, registry.log)
+			work.run(func() {
+				processThumbnailUploadRequest(msg.GetRequestId(), x.ThumbnailUploadRequest, session.NodeID(), protocolVersion, stream, registry.log)
+			})
 		case *ipcpb.ControlMessage_ThumbnailUploaded:
 			// Every exit of a thumbnail completion either publishes or leaves the
 			// durable attempt to the recovery reconciler, so it is acknowledged
 			// once handled.
-			dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
-				processThumbnailUploaded(x.ThumbnailUploaded, connSession.NodeID(), registry.log)
+			dispatchDurableDelivery(work, stream, session.NodeID(), msg.GetDurableDeliveryId(), func() error {
+				processThumbnailUploaded(x.ThumbnailUploaded, session.NodeID(), registry.log)
 				return nil
 			})
 		case *ipcpb.ControlMessage_RecordDvrSegmentRequest:
-			go processRecordDVRSegment(x.RecordDvrSegmentRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() { processRecordDVRSegment(x.RecordDvrSegmentRequest, session.NodeID(), stream, registry.log) })
 		case *ipcpb.ControlMessage_MarkDvrSegmentUploaded:
-			dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
-				return processMarkDVRSegmentUploaded(x.MarkDvrSegmentUploaded, connSession.NodeID(), registry.log)
+			dispatchDurableDelivery(work, stream, session.NodeID(), msg.GetDurableDeliveryId(), func() error {
+				return processMarkDVRSegmentUploaded(x.MarkDvrSegmentUploaded, session.NodeID(), registry.log)
 			})
 		case *ipcpb.ControlMessage_DvrSegmentDropped:
-			dispatchDurableDelivery(stream, connSession.NodeID(), msg.GetDurableDeliveryId(), func() error {
-				return processDVRSegmentDropped(x.DvrSegmentDropped, connSession.NodeID(), registry.log)
+			dispatchDurableDelivery(work, stream, session.NodeID(), msg.GetDurableDeliveryId(), func() error {
+				return processDVRSegmentDropped(x.DvrSegmentDropped, session.NodeID(), registry.log)
 			})
 		case *ipcpb.ControlMessage_EvictableSegmentsRequest:
-			go processEvictableSegmentsRequest(x.EvictableSegmentsRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() {
+				processEvictableSegmentsRequest(x.EvictableSegmentsRequest, session.NodeID(), stream, registry.log)
+			})
 		case *ipcpb.ControlMessage_RestoreLocalSegmentIndexRequest:
-			go processRestoreLocalSegmentIndexRequest(x.RestoreLocalSegmentIndexRequest, connSession.NodeID(), stream, registry.log)
+			work.run(func() {
+				processRestoreLocalSegmentIndexRequest(x.RestoreLocalSegmentIndexRequest, session.NodeID(), stream, registry.log)
+			})
 		case *ipcpb.ControlMessage_ConfigSeedApplyResult:
 			if x.ConfigSeedApplyResult != nil {
 				ackCtx, cancel := context.WithTimeout(stream.Context(), 5*time.Second)
@@ -2854,7 +2874,7 @@ receiveLoop:
 			// Persisted (or empty): acknowledged off the receive loop, which
 			// must not block on a Send to a Helmsman that is not reading.
 			if id := msg.GetDurableDeliveryId(); id != "" {
-				go sendDurableDeliveryAck(stream, id, nil)
+				work.run(func() { sendDurableDeliveryAck(stream, id, nil) })
 			}
 		}
 	}
@@ -6018,10 +6038,16 @@ func sendMistTriggerAck(stream ipcpb.HelmsmanControl_ConnectServer, requestID st
 	}
 }
 
-const blockingTriggerReplayTTL = 10 * time.Minute
+const (
+	blockingTriggerReplayTTL = 10 * time.Minute
+	// maxReplayEntriesPerNode bounds the answers held for one node, which
+	// chooses the trigger ids they are held under.
+	maxReplayEntriesPerNode = 4096
+)
 
 type blockingTriggerReplayEntry struct {
 	key       string
+	nodeID    string
 	ready     chan struct{}
 	response  *ipcpb.MistTriggerResponse
 	expiresAt time.Time
@@ -6030,17 +6056,20 @@ type blockingTriggerReplayEntry struct {
 var blockingTriggerReplay = struct {
 	sync.Mutex
 	entries   map[string]*blockingTriggerReplayEntry
+	perNode   map[string]int
 	lastSweep time.Time
-}{entries: map[string]*blockingTriggerReplayEntry{}}
+}{entries: map[string]*blockingTriggerReplayEntry{}, perNode: map[string]int{}}
 
-func acquireBlockingTriggerReplay(key string) (*blockingTriggerReplayEntry, bool) {
+func acquireBlockingTriggerReplay(nodeID, triggerKey string) (*blockingTriggerReplayEntry, bool) {
+	digest := sha256.Sum256([]byte(nodeID + "\x1f" + triggerKey))
+	key := string(digest[:])
 	now := time.Now()
 	blockingTriggerReplay.Lock()
 	defer blockingTriggerReplay.Unlock()
 	if now.Sub(blockingTriggerReplay.lastSweep) >= time.Minute {
 		for replayKey, entry := range blockingTriggerReplay.entries {
 			if !now.Before(entry.expiresAt) {
-				delete(blockingTriggerReplay.entries, replayKey)
+				dropBlockingTriggerReplayLocked(replayKey, entry)
 			}
 		}
 		blockingTriggerReplay.lastSweep = now
@@ -6048,16 +6077,33 @@ func acquireBlockingTriggerReplay(key string) (*blockingTriggerReplayEntry, bool
 	if entry := blockingTriggerReplay.entries[key]; entry != nil && now.Before(entry.expiresAt) {
 		return entry, false
 	}
-	entry := &blockingTriggerReplayEntry{key: key, ready: make(chan struct{}), expiresAt: now.Add(blockingTriggerReplayTTL)}
+	entry := &blockingTriggerReplayEntry{key: key, nodeID: nodeID, ready: make(chan struct{}), expiresAt: now.Add(blockingTriggerReplayTTL)}
+	if stale := blockingTriggerReplay.entries[key]; stale != nil {
+		dropBlockingTriggerReplayLocked(key, stale)
+	}
+	// Past the bound the trigger is still handled; its answer is not kept.
+	if blockingTriggerReplay.perNode[nodeID] >= maxReplayEntriesPerNode {
+		return entry, true
+	}
 	blockingTriggerReplay.entries[key] = entry
+	blockingTriggerReplay.perNode[nodeID]++
 	return entry, true
+}
+
+func dropBlockingTriggerReplayLocked(key string, entry *blockingTriggerReplayEntry) {
+	delete(blockingTriggerReplay.entries, key)
+	if blockingTriggerReplay.perNode[entry.nodeID] <= 1 {
+		delete(blockingTriggerReplay.perNode, entry.nodeID)
+		return
+	}
+	blockingTriggerReplay.perNode[entry.nodeID]--
 }
 
 func completeBlockingTriggerReplay(entry *blockingTriggerReplayEntry, response *ipcpb.MistTriggerResponse, retain bool) {
 	blockingTriggerReplay.Lock()
 	entry.response = cloneMistTriggerResponse(response)
 	if !retain && blockingTriggerReplay.entries[entry.key] == entry {
-		delete(blockingTriggerReplay.entries, entry.key)
+		dropBlockingTriggerReplayLocked(entry.key, entry)
 	}
 	close(entry.ready)
 	blockingTriggerReplay.Unlock()
@@ -6143,8 +6189,7 @@ func processMistTrigger(trigger *ipcpb.MistTrigger, session NodeSession, stream 
 	// Admission and source resolution are current reads. Transport retries must
 	// recheck revocation and pull state rather than replay an old allow or URL.
 	if blocking && trigger.GetTriggerUuid() != "" && !currentAdmissionRead {
-		key := nodeID + "\x1f" + triggerType + "\x1f" + trigger.GetTriggerUuid()
-		entry, owner := acquireBlockingTriggerReplay(key)
+		entry, owner := acquireBlockingTriggerReplay(nodeID, triggerType+"\x1f"+trigger.GetTriggerUuid())
 		if !owner {
 			select {
 			case <-entry.ready:
@@ -12263,13 +12308,30 @@ func processValidateEdgeToken(requestID string, req *ipcpb.ValidateEdgeTokenRequ
 		return
 	}
 
-	resp.Valid = apiResp.GetValid()
-	resp.UserId = apiResp.GetUserId()
-	resp.TenantId = apiResp.GetTenantId()
-	resp.Role = apiResp.GetRole()
-	resp.Permissions = apiResp.GetPermissions()
+	sendEdgeTokenResponse(requestID, stream, edgeTokenAnswer(ctx, apiResp, nodeID, logger), logger)
+}
 
-	sendEdgeTokenResponse(requestID, stream, resp, logger)
+// edgeTokenAnswer accepts a token only from the tenant operating the node: the
+// edge API it opens lists every tenant's streams and clients on that node. The
+// identity behind any other token is not returned to the node.
+func edgeTokenAnswer(ctx context.Context, token *commodorepb.ValidateAPITokenResponse, nodeID string, logger logging.Logger) *ipcpb.ValidateEdgeTokenResponse {
+	refused := &ipcpb.ValidateEdgeTokenResponse{Valid: false}
+	if !token.GetValid() || strings.TrimSpace(token.GetTenantId()) == "" || getNodeOwnerFn == nil {
+		return refused
+	}
+	owner, err := getNodeOwnerFn(ctx, nodeID)
+	if err != nil {
+		logger.WithError(err).WithField("node_id", nodeID).Warn("Refusing edge API token: the node's operator could not be read")
+		return refused
+	}
+	if owner.GetOwnerTenantId() != token.GetTenantId() {
+		logger.WithField("node_id", nodeID).Warn("Refusing edge API token: its tenant does not operate the node")
+		return refused
+	}
+	return &ipcpb.ValidateEdgeTokenResponse{
+		Valid: token.GetValid(), UserId: token.GetUserId(), TenantId: token.GetTenantId(),
+		Role: token.GetRole(), Permissions: token.GetPermissions(),
+	}
 }
 
 func sendEdgeTokenResponse(requestID string, stream ipcpb.HelmsmanControl_ConnectServer, resp *ipcpb.ValidateEdgeTokenResponse, logger logging.Logger) {

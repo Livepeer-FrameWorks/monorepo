@@ -9,7 +9,6 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
-	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -122,12 +121,7 @@ func (p *Processor) ResolveLocalContent(ctx context.Context, input string) (*con
 		resolution.ArtifactHash = artifact.GetArtifactHash()
 		resolution.ArtifactID = artifact.GetArtifactId()
 		resolution.ParentStreamInternalName = artifact.GetParentStreamInternalName()
-		if host, _ := state.DefaultManager().FindNodeByArtifactHash(artifact.GetArtifactHash()); host != "" {
-			resolution.FixedNode = host
-			if p.loadBalancer != nil {
-				resolution.FixedNodeID = p.loadBalancer.GetNodeIDByHost(host)
-			}
-		}
+		resolution.FixedNode, resolution.FixedNodeID = control.EntitledArtifactHost(artifact.GetArtifactHash(), object.GetTenantId())
 	}
 	return resolution, true, err
 }

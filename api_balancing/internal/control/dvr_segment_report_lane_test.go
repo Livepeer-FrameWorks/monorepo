@@ -87,7 +87,7 @@ func TestDVRSegmentReportBacklogLeavesForegroundConnections(t *testing.T) {
 	})
 	for i := range reports {
 		segment := fmt.Sprintf("%d.ts", i)
-		dispatchDurableDelivery(stream, "node-a", "row-"+segment, func() error {
+		dispatchDurableDelivery(newControlWork(t.Context(), func() string { return "node" }), stream, "node-a", "row-"+segment, func() error {
 			if i%2 == 0 {
 				return processMarkDVRSegmentUploaded(&ipcpb.MarkDVRSegmentUploaded{DvrHash: "dvr", SegmentName: segment}, "node-a", logging.NewLogger())
 			}

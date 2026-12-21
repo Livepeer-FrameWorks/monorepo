@@ -406,6 +406,24 @@ func canonicalResolvedVODContentType(contentType string) string {
 	return "vod"
 }
 
+// EntitledArtifactHost returns the best node that reports the artifact and
+// whose cluster may serve its tenant. Any node can report any artifact, so a
+// holder is pinned for playback only through this check.
+func EntitledArtifactHost(artifactHash, tenantID string) (host, nodeID string) {
+	manager := state.DefaultManager()
+	if manager == nil || artifactHash == "" || tenantID == "" {
+		return "", ""
+	}
+	bestScore := int64(0)
+	for _, n := range manager.FindNodesByArtifactHash(artifactHash) {
+		if n.Host == "" || (host != "" && n.Score <= bestScore) || !ClusterServeAccessibleForTenant(n.ClusterID, tenantID) {
+			continue
+		}
+		host, nodeID, bestScore = n.Host, n.NodeID, n.Score
+	}
+	return host, nodeID
+}
+
 func applyArtifactPlacement(ctx context.Context, artifactHash string, target *StreamTarget) {
 	if target == nil || artifactHash == "" {
 		return
@@ -420,24 +438,10 @@ func applyArtifactPlacement(ctx context.Context, artifactHash string, target *St
 	// FixedNode is set and the request falls through to the normal balancer.
 	tenantID := target.TenantID
 
-	if manager := state.DefaultManager(); manager != nil {
-		nodes := manager.FindNodesByArtifactHash(artifactHash)
-		var best state.ArtifactNodeInfo
-		found := false
-		for _, n := range nodes {
-			if !ClusterServeAccessibleForTenant(n.ClusterID, tenantID) {
-				continue // holder's cluster is not entitled to this tenant's media
-			}
-			if !found || n.Score > best.Score {
-				best = n
-				found = true
-			}
-		}
-		if found {
-			target.FixedNode = best.Host
-			target.FixedNodeID = best.NodeID
-			return
-		}
+	if host, nodeID := EntitledArtifactHost(artifactHash, tenantID); host != "" {
+		target.FixedNode = host
+		target.FixedNodeID = nodeID
+		return
 	}
 
 	// Cache miss: no ENTITLED local node holds the artifact. Pick any storage-capable edge IN AN ENTITLED CLUSTER —

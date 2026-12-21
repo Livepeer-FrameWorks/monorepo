@@ -145,7 +145,7 @@ func TestDVRSegmentDropFloodLeavesPublishersHeadroom_RealYugabyte(t *testing.T) 
 		report := &ipcpb.DVRSegmentDropped{
 			DvrHash: hash, SegmentName: names[id], Reason: "chapter_reclaim", WasUploaded: true,
 		}
-		dispatchDurableDelivery(stream, nodeID, id, func() error {
+		dispatchDurableDelivery(newControlWork(t.Context(), func() string { return "node" }), stream, nodeID, id, func() error {
 			return processDVRSegmentDropped(report, nodeID, logging.NewLogger())
 		})
 	}

@@ -35,6 +35,17 @@ func TenantClusterEntitlement(ctx context.Context, tenantID string) (string, []*
 	return routing.officialCluster, routing.peers, nil
 }
 
+// ClusterBarredFromTenant reports whether the cluster is known not to be
+// allowed to serve the tenant. A cluster or entitlement that cannot be read is
+// not barred: callers use this to discard false claims, not to grant access.
+func ClusterBarredFromTenant(ctx context.Context, clusterID, tenantID string) bool {
+	if strings.TrimSpace(clusterID) == "" || IsPlatformSharedCluster(clusterID) {
+		return false
+	}
+	official, peers, err := TenantClusterEntitlement(ctx, tenantID)
+	return err == nil && !ClusterServeAccessibleForTenantEnvelope(clusterID, tenantID, official, peers)
+}
+
 // ClusterRunAccessibleForTenantEnvelope is ClusterAccessibleForTenant over an
 // envelope the caller already holds: the cluster must be the tenant's official
 // cluster or one of its granted clusters. Platform-shared serving cells get no

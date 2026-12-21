@@ -328,12 +328,7 @@ func ResolveContent(ctx context.Context, input string) (*ContentResolution, erro
 				ParentStreamInternalName: resp.ParentStreamInternalName, RequiresAuth: resp.GetRequiresAuth(),
 			}
 			if resp.ArtifactHash != "" {
-				if host, _ := state.DefaultManager().FindNodeByArtifactHash(resp.ArtifactHash); host != "" {
-					res.FixedNode = host
-					if loadBalancerInstance != nil {
-						res.FixedNodeID = loadBalancerInstance.GetNodeIDByHost(host)
-					}
-				}
+				res.FixedNode, res.FixedNodeID = EntitledArtifactHost(resp.ArtifactHash, resp.TenantId)
 			}
 			return res, nil
 		}
