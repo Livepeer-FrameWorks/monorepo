@@ -245,6 +245,7 @@ type Querier interface {
 	DeleteFencedFederatedArtifactPointer(ctx context.Context, arg DeleteFencedFederatedArtifactPointerParams) (int64, error)
 	DeleteFreezePublicationLedgerKeys(ctx context.Context, objectKeys []string) error
 	DeleteFreezePublicationLedgerRow(ctx context.Context, objectKey string) error
+	DeleteNodeAdmission(ctx context.Context, canonicalNodeID string) error
 	DeleteNodeAdmissionByFingerprintAndKey(ctx context.Context, arg DeleteNodeAdmissionByFingerprintAndKeyParams) (int64, error)
 	DeleteNodeOutputs(ctx context.Context, nodeID string) error
 	DeleteOpenDVRChapters(ctx context.Context, artifactHash string) error
@@ -707,6 +708,7 @@ type Querier interface {
 	ListMediaRecoveryArtifacts(ctx context.Context, arg ListMediaRecoveryArtifactsParams) ([]ListMediaRecoveryArtifactsRow, error)
 	ListMediaRecoveryTenants(ctx context.Context, afterTenantID string) ([]string, error)
 	ListNeverProjectedIngestSessions(ctx context.Context, olderThanMs int64) ([]ListNeverProjectedIngestSessionsRow, error)
+	ListNodeAdmissionIdentities(ctx context.Context) ([]ListNodeAdmissionIdentitiesRow, error)
 	ListNodeComponentVersions(ctx context.Context, nodeID string) ([]ListNodeComponentVersionsRow, error)
 	ListNodeComponents(ctx context.Context, nodeID string) ([]ListNodeComponentsRow, error)
 	ListNodeFinalizingDVRChapters(ctx context.Context, arg ListNodeFinalizingDVRChaptersParams) ([]ListNodeFinalizingDVRChaptersRow, error)

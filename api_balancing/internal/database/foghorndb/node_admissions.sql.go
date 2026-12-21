@@ -73,6 +73,16 @@ func (q *Queries) DeleteExpiredNodeAdmissionProofNonces(ctx context.Context) err
 	return err
 }
 
+const deleteNodeAdmission = `-- name: DeleteNodeAdmission :exec
+DELETE FROM foghorn.node_admissions
+WHERE canonical_node_id = $1
+`
+
+func (q *Queries) DeleteNodeAdmission(ctx context.Context, canonicalNodeID string) error {
+	_, err := q.db.ExecContext(ctx, deleteNodeAdmission, canonicalNodeID)
+	return err
+}
+
 const deleteNodeAdmissionByFingerprintAndKey = `-- name: DeleteNodeAdmissionByFingerprintAndKey :execrows
 DELETE FROM foghorn.node_admissions
 WHERE fingerprint_sha256 = $1
@@ -120,6 +130,40 @@ func (q *Queries) GetNodeAdmissionByFingerprint(ctx context.Context, fingerprint
 		&i.ValidUntil,
 	)
 	return i, err
+}
+
+const listNodeAdmissionIdentities = `-- name: ListNodeAdmissionIdentities :many
+SELECT canonical_node_id, public_key_ed25519
+FROM foghorn.node_admissions
+ORDER BY canonical_node_id
+`
+
+type ListNodeAdmissionIdentitiesRow struct {
+	CanonicalNodeID  string `db:"canonical_node_id" json:"canonical_node_id"`
+	PublicKeyEd25519 []byte `db:"public_key_ed25519" json:"public_key_ed25519"`
+}
+
+func (q *Queries) ListNodeAdmissionIdentities(ctx context.Context) ([]ListNodeAdmissionIdentitiesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeAdmissionIdentities)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNodeAdmissionIdentitiesRow{}
+	for rows.Next() {
+		var i ListNodeAdmissionIdentitiesRow
+		if err := rows.Scan(&i.CanonicalNodeID, &i.PublicKeyEd25519); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upsertNodeAdmission = `-- name: UpsertNodeAdmission :one

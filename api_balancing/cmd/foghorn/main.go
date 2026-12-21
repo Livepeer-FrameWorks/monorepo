@@ -2188,6 +2188,7 @@ func main() {
 	go control.StartCertRefreshLoop(certRefreshCtx, 1*time.Hour, logger)
 	go control.StartCapacitySyncLoop(certRefreshCtx, time.Minute, logger)
 	go control.StartConnAuthorityLoop(certRefreshCtx, control.ConnAuthorityCheckInterval)
+	go control.StartTerminalNodeLoop(certRefreshCtx, control.TerminalNodeCheckInterval, logger)
 
 	// Refresh served cluster assignments from Quartermaster every 5 minutes.
 	clusterRefreshCtx, clusterRefreshCancel := context.WithCancel(context.Background())

@@ -37,6 +37,15 @@ DELETE FROM foghorn.node_admissions
 WHERE fingerprint_sha256 = sqlc.arg(fingerprint_sha256)
   AND public_key_ed25519 = sqlc.arg(public_key_ed25519);
 
+-- name: ListNodeAdmissionIdentities :many
+SELECT canonical_node_id, public_key_ed25519
+FROM foghorn.node_admissions
+ORDER BY canonical_node_id;
+
+-- name: DeleteNodeAdmission :exec
+DELETE FROM foghorn.node_admissions
+WHERE canonical_node_id = sqlc.arg(canonical_node_id);
+
 -- name: ConsumeNodeAdmissionProofNonce :execrows
 INSERT INTO foghorn.node_admission_proof_nonces (
     public_key_sha256, nonce, proof_issued_at, expires_at
