@@ -3217,6 +3217,52 @@ frameworks admin signals --diff signals-before.json --check --output json
 
 ---
 
+### frameworks admin signals denials
+
+List the authenticated API operations that Bridge or an owning service refused,
+across every tenant, oldest first. Requires a platform-operator session. Every
+call is appended to the operator account's private history before anything is
+read; nothing is changed.
+
+There is one record per GraphQL root field or MCP call, also when the refusal
+was a typed error in an HTTP 200 response. A record has:
+
+- `event_id`, `time` and `tenant_id` (the caller's tenant)
+- `principal_type`: `user_session`, `wallet`, `api_token`, `platform_operator`
+  or `service`
+- `action`: the GraphQL root field, `mcp:tools/call:<tool>` or
+  `mcp:resources/read:<resource>`, resolved by the server and never the
+  client's operation name
+- `result`: `denied` or `not_found`
+- `target_class`: whose resource was named: `own`, `other_tenant`, `platform`
+  (also a resource without an owner), `unknown` (it does not exist) or `none`
+  (none was named, or its owner is not looked up)
+- `target_ref` and `principal_ref`: keyed hashes, the same for every call that
+  names the same resource or comes from the same caller. They change when the
+  platform's JWT secret is rotated.
+
+Callers never see the class: a foreign and a missing resource are answered
+alike. Arguments, IDs, addresses and credentials are not recorded. Records are
+kept 90 days.
+
+One call prints one page of up to `--limit` records (default 1000, at most
+5000). `--since` takes a duration (default `24h`, at most `90d`) or an RFC 3339
+time, `--until` an RFC 3339 time (default 5 minutes ago). `--cursor` takes the
+`next_cursor` of the previous page and replaces the other three. `complete` is
+`true` on the last page of a window that lacks nothing. It stays `false` when
+Bridge refused more operations of one tenant in 30 seconds than it records
+(`dropped` counts them) or when the window ended less than five minutes ago
+(`settling`).
+
+```bash
+frameworks admin signals denials
+frameworks admin signals denials --since 6h --output json
+frameworks admin signals denials --since 2026-12-01T00:00:00Z --until 2026-12-02T00:00:00Z --limit 5000 --output json
+frameworks admin signals denials --cursor <CURSOR> --output json
+```
+
+---
+
 ### frameworks admin blocklist
 
 Add, list and remove platform blocklist entries. Requires a platform-operator

@@ -320,6 +320,7 @@ prefixes.`,
 			return runPlatformSignals(cmd.Context(), cmd.OutOrStdout(), src, jwt, opts)
 		},
 	}
+	cmd.AddCommand(newAdminSignalsDenialsCmd())
 	cmd.Flags().StringVar(&since, "since", "24h", "window (e.g. 6h, 24h, 7d; at most 90d)")
 	cmd.Flags().IntVar(&opts.Top, "top", 10, "tenants shown per metric in the text output")
 	cmd.Flags().BoolVar(&opts.Check, "check", false, "add findings from the abuse-signal rule table")
