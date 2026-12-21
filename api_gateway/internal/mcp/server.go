@@ -288,7 +288,15 @@ func (s *Server) HTTPHandler() http.Handler {
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, maxMCPRequestBytes)
 		}
-		ctx := s.extractAuthContext(r)
+		ctx, err := s.extractAuthContext(r)
+		if err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			if encodeErr := json.NewEncoder(w).Encode(middleware.AccountSuspendedBody()); encodeErr != nil {
+				s.logger.WithError(encodeErr).Debug("Failed to write the MCP refusal of a suspended account")
+			}
+			return
+		}
 		r = r.WithContext(ctx)
 
 		// The SDK runs every message of a session with the context of the
@@ -389,13 +397,19 @@ func (c requestIdentityContext) Value(key any) any {
 // Supports multiple auth methods:
 // 1. JWT/API tokens via middleware.AuthenticateRequest
 // 2. Wallet signature via X-Wallet-* headers
-func (s *Server) extractAuthContext(r *http.Request) context.Context {
+//
+// A credential that does not authenticate leaves the caller anonymous. The
+// credential of a suspended account returns middleware.ErrAccountDeactivated.
+func (s *Server) extractAuthContext(r *http.Request) (context.Context, error) {
 	ctx := r.Context()
 
 	authResult, err := middleware.AuthenticateRequest(ctx, r, s.serviceClients, s.jwtSecret, middleware.AuthOptions{
 		AllowCookies: false,
 		AllowWallet:  true,
 	}, s.logger)
+	if errors.Is(err, middleware.ErrAccountDeactivated) {
+		return nil, err
+	}
 	if err != nil {
 		s.logger.WithError(err).Warn("MCP auth failed")
 	} else if authResult != nil {
@@ -418,7 +432,7 @@ func (s *Server) extractAuthContext(r *http.Request) context.Context {
 		}
 	}
 
-	return ctx
+	return ctx, nil
 }
 
 // sendOnConnectNotification checks account status and sends a notification if setup is needed.

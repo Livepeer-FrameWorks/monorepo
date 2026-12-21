@@ -33,7 +33,6 @@ const (
 )
 
 var (
-	loginAllowedErrors         = []string{"deactivated"}
 	walletLoginAllowedErrors   = []string{"signature", "expired", "new accounts cannot be created from this network"}
 	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email", "terms of service", "new accounts cannot be created from this network"}
 	verifyEmailAllowedErrors   = []string{"invalid or expired", "already verified"}
@@ -41,6 +40,16 @@ var (
 )
 
 const emailNotVerifiedErrorCode = "EMAIL_NOT_VERIFIED"
+
+// handleAccountDeactivatedError answers a sign-in whose credential matched an
+// account that is not active, and reports whether err was one.
+func handleAccountDeactivatedError(c *gin.Context, err error) bool {
+	if !grpcutil.IsAccountDeactivated(err) {
+		return false
+	}
+	c.JSON(http.StatusUnauthorized, gin.H{"error": grpcutil.AccountDeactivatedMessage, "error_code": grpcutil.AccountSuspendedReason})
+	return true
+}
 
 // behaviorJSON represents client-side behavioral signals sent as JSON
 type behaviorJSON struct {
@@ -207,10 +216,13 @@ func (h *AuthHandlers) Login() gin.HandlerFunc {
 				return
 			}
 			// A deactivated account answers only after the password matched.
-			if h.loginThrottle != nil && status.Code(err) == codes.Unauthenticated && !strings.Contains(status.Convert(err).Message(), "deactivated") {
+			if handleAccountDeactivatedError(c, err) {
+				return
+			}
+			if h.loginThrottle != nil && status.Code(err) == codes.Unauthenticated {
 				h.loginThrottle.Failed(req.Email)
 			}
-			errMsg := gatewayerrors.SanitizeGRPCError(err, "invalid credentials", loginAllowedErrors)
+			errMsg := gatewayerrors.SanitizeGRPCError(err, "invalid credentials", nil)
 			c.JSON(http.StatusUnauthorized, gin.H{"error": errMsg})
 			return
 		}
@@ -337,6 +349,9 @@ func (h *AuthHandlers) WalletLogin() gin.HandlerFunc {
 			h.logger.WithError(err).Debug("Wallet login failed")
 			if isAuthServiceUnavailable(err) {
 				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "authentication service temporarily unavailable"})
+				return
+			}
+			if handleAccountDeactivatedError(c, err) {
 				return
 			}
 			errMsg := gatewayerrors.SanitizeGRPCError(err, "wallet authentication failed", walletLoginAllowedErrors)
@@ -545,6 +560,9 @@ func (h *AuthHandlers) RefreshToken() gin.HandlerFunc {
 				c.SetCookie(refreshTokenCookie, "", -1, "/", h.cookieDomain, secure, true)
 				c.SetCookie(accessTokenCookie, "", -1, "/", h.cookieDomain, secure, true)
 				c.SetCookie(tenantIDCookie, "", -1, "/", h.cookieDomain, secure, true)
+				if handleAccountDeactivatedError(c, err) {
+					return
+				}
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired refresh token"})
 				return
 			}

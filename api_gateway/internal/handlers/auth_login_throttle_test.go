@@ -10,6 +10,7 @@ import (
 
 	"frameworks/api_gateway/internal/clients/clientstest"
 	"frameworks/api_gateway/internal/middleware"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 
@@ -71,7 +72,7 @@ func TestLoginDoesNotChargeDeactivatedAccountAnswers(t *testing.T) {
 	defer rl.Stop()
 	fake := &clientstest.FakeCommodore{
 		LoginFn: func(_ context.Context, _ *commodorepb.LoginRequest) (*commodorepb.AuthResponse, error) {
-			return nil, status.Error(codes.Unauthenticated, "account deactivated")
+			return nil, grpcutil.SanitizeError(grpcutil.AccountDeactivatedError())
 		},
 	}
 	h := NewAuthHandlers(fake, logging.NewLogger(), AuthConfig{LoginThrottle: middleware.NewLoginThrottle(rl)})

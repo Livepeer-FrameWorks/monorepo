@@ -189,6 +189,8 @@ type FakeCommodore struct {
 	ResolveDVRHashFn                    func(ctx context.Context, dvrHash string) (*commodorepb.ResolveDVRHashResponse, error)
 	ResolveVodHashFn                    func(ctx context.Context, vodHash string) (*commodorepb.ResolveVodHashResponse, error)
 	ResolveArtifactPlaybackIDFn         func(ctx context.Context, playbackID string) (*commodorepb.ResolveArtifactPlaybackIDResponse, error)
+	ValidateAPITokenFn                  func(ctx context.Context, token string) (*commodorepb.ValidateAPITokenResponse, error)
+	VerifyWalletAuthFn                  func(ctx context.Context, address, message, signature string, attribution *commonpb.SignupAttribution) (*commodorepb.WalletAuthResponse, error)
 	ResolvePlaybackIDFn                 func(ctx context.Context, playbackID string) (*commodorepb.ResolvePlaybackIDResponse, error)
 	ResolveChapterPlaybackIDFn          func(ctx context.Context, playbackID string) (*commodorepb.ResolveChapterPlaybackIDResponse, error)
 	UnlinkWalletFn                      func(ctx context.Context, walletID string) (*commodorepb.UnlinkWalletResponse, error)
@@ -289,6 +291,22 @@ func (f *FakeCommodore) ResolveArtifactPlaybackID(ctx context.Context, playbackI
 		panic("FakeCommodore.ResolveArtifactPlaybackID not stubbed")
 	}
 	return f.ResolveArtifactPlaybackIDFn(ctx, playbackID)
+}
+
+func (f *FakeCommodore) ValidateAPIToken(ctx context.Context, token string) (*commodorepb.ValidateAPITokenResponse, error) {
+	f.Calls++
+	if f.ValidateAPITokenFn == nil {
+		panic("FakeCommodore.ValidateAPIToken not stubbed")
+	}
+	return f.ValidateAPITokenFn(ctx, token)
+}
+
+func (f *FakeCommodore) VerifyWalletAuth(ctx context.Context, address, message, signature string, attribution *commonpb.SignupAttribution) (*commodorepb.WalletAuthResponse, error) {
+	f.Calls++
+	if f.VerifyWalletAuthFn == nil {
+		panic("FakeCommodore.VerifyWalletAuth not stubbed")
+	}
+	return f.VerifyWalletAuthFn(ctx, address, message, signature, attribution)
 }
 
 func (f *FakeCommodore) ResolvePlaybackID(ctx context.Context, playbackID string) (*commodorepb.ResolvePlaybackIDResponse, error) {

@@ -544,9 +544,10 @@ func TestLoginMapsActivationErrorsToVerificationResponse(t *testing.T) {
 		},
 		{
 			name:       "deactivated account is not verification",
-			err:        status.Error(codes.Unauthenticated, "account deactivated"),
+			err:        grpcutil.SanitizeError(grpcutil.AccountDeactivatedError()),
 			wantStatus: http.StatusUnauthorized,
 			wantError:  "account deactivated",
+			wantCode:   "ACCOUNT_SUSPENDED",
 		},
 	}
 
@@ -588,6 +589,39 @@ func TestLoginMapsActivationErrorsToVerificationResponse(t *testing.T) {
 			}
 			if body["error_code"] != tc.wantCode {
 				t.Fatalf("error_code: got %q, want %q", body["error_code"], tc.wantCode)
+			}
+		})
+	}
+}
+
+// Every sign-in path of a suspended account answers with one code. The refresh
+// also clears the cookies, which no longer authenticate.
+func TestSuspendedAccountSignInCode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	deactivated := grpcutil.SanitizeError(grpcutil.AccountDeactivatedError())
+	h := &AuthHandlers{
+		commodore: &clientstest.FakeCommodore{
+			WalletLoginFn: func(context.Context, string, string, string, *commonpb.SignupAttribution) (*commodorepb.AuthResponse, error) {
+				return nil, deactivated
+			},
+			RefreshTokenFn: func(context.Context, string) (*commodorepb.AuthResponse, error) { return nil, deactivated },
+		},
+		logger: logging.NewLogger(),
+	}
+	for name, handler := range map[string]gin.HandlerFunc{"wallet login": h.WalletLogin(), "refresh": h.RefreshToken()} {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/auth", strings.NewReader(`{"address":"0x1","message":"m","signature":"s"}`))
+			c.Request.Header.Set("Content-Type", "application/json")
+			c.Request.AddCookie(&http.Cookie{Name: refreshTokenCookie, Value: "r"})
+			handler(c)
+			var body map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Code != http.StatusUnauthorized || body["error_code"] != "ACCOUNT_SUSPENDED" || body["error"] != "account deactivated" {
+				t.Fatalf("answer = %d %v, want 401 ACCOUNT_SUSPENDED", rec.Code, body)
 			}
 		})
 	}

@@ -14,6 +14,7 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
@@ -102,6 +103,9 @@ func authenticateWallet(ctx context.Context, r *http.Request, clients *clients.S
 		if logger != nil {
 			logger.WithError(err).Warn("Wallet auth failed")
 		}
+		if grpcutil.IsAccountDeactivated(err) {
+			return nil, ErrAccountDeactivated
+		}
 		return nil, fmt.Errorf("wallet auth failed")
 	}
 	if resp == nil || resp.User == nil {
@@ -140,8 +144,8 @@ var (
 	// the service that validates it failed. The credential may be valid; the
 	// caller should retry instead of treating it as rejected.
 	ErrAuthBackendUnavailable = errors.New("authentication backend unavailable")
-	// ErrAccountDeactivated means the token is live but Commodore reports its
-	// user deactivated. It wraps ErrInvalidCredential.
+	// ErrAccountDeactivated means the credential is genuine but Commodore
+	// reports its user or tenant not active. It wraps ErrInvalidCredential.
 	ErrAccountDeactivated = fmt.Errorf("%w: account deactivated", ErrInvalidCredential)
 )
 

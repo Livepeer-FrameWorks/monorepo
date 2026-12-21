@@ -609,3 +609,10 @@ func TestErrorPresenterPresentsStreamNotPublic(t *testing.T) {
 		t.Fatalf("not-public refusal = %q %v", got.Message, got.Extensions)
 	}
 }
+
+func TestPublicGRPCErrorNamesAccountSuspension(t *testing.T) {
+	message, extensions, ok := PublicGRPCError(fmt.Errorf("purser: %w", grpcutil.AccountSuspendedError()))
+	if !ok || message != grpcutil.AccountSuspendedMessage || extensions["code"] != "ACCOUNT_SUSPENDED" {
+		t.Fatalf("public error = %q %v %v, want ACCOUNT_SUSPENDED", message, extensions, ok)
+	}
+}

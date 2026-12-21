@@ -238,7 +238,11 @@ type BillingAccessStatus struct {
 	CollectionReady    bool
 	CollectionProvider string
 	IsBalanceNegative  bool
-	IsSuspended        bool
+	// IsSuspended is the billing suspension, which a payment lifts.
+	IsSuspended bool
+	// OperatorSuspended is a platform operator's suspension of the tenant. It
+	// refuses every operation, and no payment lifts it.
+	OperatorSuspended bool
 }
 
 // BillingChecker provides billing status checks for the rate limit middleware.
@@ -253,6 +257,9 @@ type BillingRefresher interface {
 
 // billingStatusRefuses reports whether a billing snapshot refuses the request.
 func billingStatusRefuses(status BillingAccessStatus, req AccessRequest, unfundedAllowed bool) bool {
+	if status.OperatorSuspended {
+		return true
+	}
 	if status.IsSuspended && !suspendedRequestAllowed(req) {
 		return true
 	}
@@ -589,6 +596,43 @@ func rateLimitMiddlewareInternal(rl *RateLimiter, getLimits func(tenantID string
 	}
 }
 
+// AccountSuspendedBody is the HTTP answer to every request of a suspended
+// account.
+func AccountSuspendedBody() map[string]any {
+	return map[string]any{
+		"error":   "account_suspended",
+		"message": grpcutil.AccountSuspendedMessage,
+		"code":    grpcutil.AccountSuspendedReason,
+	}
+}
+
+// callerOwnsTenant reports whether the request acts as req.TenantID, rather
+// than resolving content of that tenant for someone else, who must not learn
+// the state of the owner's account.
+func callerOwnsTenant(req AccessRequest) bool {
+	return req.RateLimitTenantID == nil || *req.RateLimitTenantID == req.TenantID
+}
+
+// operatorSuspended reports a known operator suspension. An unreadable state
+// is not one: the services that perform privileged work refuse it themselves.
+// A cached suspension is read again first, so an unsuspended tenant is not
+// refused for the rest of the cache lifetime.
+func operatorSuspended(checker BillingChecker, tenantID string) bool {
+	if checker == nil {
+		return false
+	}
+	status, err := checker.GetBillingAccessStatus(tenantID)
+	if err != nil || !status.OperatorSuspended {
+		return false
+	}
+	if refresher, ok := checker.(BillingRefresher); ok {
+		if fresh, refreshErr := refresher.RefreshBillingAccessStatus(tenantID); refreshErr == nil {
+			return fresh.OperatorSuspended
+		}
+	}
+	return true
+}
+
 func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, getLimits func(tenantID string) (limit, burst int), billingChecker BillingChecker, x402Provider X402Provider, x402Settler X402Settler, x402Resolver x402.CommodoreClient, logger logging.Logger) AccessDecision {
 	// Normalize the client IP BEFORE building any "public:<ip>" bucket key, so an
 	// empty IP yields "public:unknown" (still classified public) rather than a bare
@@ -675,6 +719,11 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 		}
 		decision := rateLimitExceededDecision(limit, resetSeconds, headers, rl.settings().DocsPublicURL)
 		return &decision
+	}
+
+	// A suspended tenant is refused before a payment could be settled for it.
+	if !isPublic && callerOwnsTenant(req) && operatorSuspended(billingChecker, tenantIDStr) {
+		return AccessDecision{Status: http.StatusForbidden, Body: AccountSuspendedBody(), Headers: headers}
 	}
 
 	if req.XPayment != "" && x402Settler != nil {
@@ -1442,6 +1491,7 @@ type TenantRateLimits struct {
 	BillingStatusUnavailable bool
 	IsSuspended              bool // true if tenant suspended (balance < -$10)
 	IsBalanceNegative        bool // true if balance <= 0 (should return 402)
+	OperatorSuspended        bool // true if a platform operator suspended the tenant
 	// FetchedAt is when Purser read the billing fields from its database,
 	// as carried through Quartermaster, or the gateway's fetch time when the
 	// answer carries no read time. A last-known state served across a failed
@@ -1476,8 +1526,9 @@ type TenantRateLimits struct {
 //     lookup as unavailable and rated work is refused, without each request
 //     retrying Quartermaster.
 //
-// A tenant Quartermaster reports as not valid is authoritative: its last
-// answer is dropped and the refusal is cached for errorBackoff. A "billing
+// An operator suspension is an authoritative answer like any other, so it also
+// outlives a failed lookup. Another tenant Quartermaster reports as not valid
+// has its last answer dropped and the refusal cached for errorBackoff. A "billing
 // status unavailable" answer keeps the last known billing fields and is
 // re-read after billingUnavailableRetryAfter.
 type TenantCache struct {
@@ -1592,6 +1643,12 @@ func (tc *TenantCache) fetchTenantInfo(ctx context.Context, tenantID string) (*T
 
 	resp, err := tc.client.ValidateTenant(ctx, tenantID, "")
 	now := time.Now()
+	if err == nil && resp != nil && resp.GetOperatorSuspended() {
+		suspended := &TenantRateLimits{OperatorSuspended: true, FetchedAt: now, freshFor: tc.jitteredTTL()}
+		suspended.Limit, suspended.Burst = EffectiveTenantRateLimits(resp.TierName, int(resp.RateLimitPerMinute), int(resp.RateLimitBurst))
+		tc.lastGood.Store(tenantID, suspended)
+		return suspended, nil
+	}
 	if err == nil && resp != nil && !resp.Valid {
 		tc.lastGood.Delete(tenantID)
 		return nil, fmt.Errorf("tenant %q: %w", tenantID, errTenantNotValid)
@@ -1640,7 +1697,7 @@ func (tc *TenantCache) fetchTenantInfo(ctx context.Context, tenantID string) (*T
 	// tenant's billing state: keep the last known state if there is one, and
 	// ask again soon instead of refusing rated work for a full TTL. The
 	// rate limits in this answer are current either way.
-	if previous, known := tc.lastKnown(tenantID, now); known {
+	if previous, known := tc.lastKnown(tenantID, now); known && !previous.OperatorSuspended {
 		limits.BillingModel = previous.BillingModel
 		limits.TierName = previous.TierName
 		limits.CollectionReady = previous.CollectionReady
@@ -1696,6 +1753,9 @@ func (tc *TenantCache) GetBillingAccessStatus(tenantID string) (BillingAccessSta
 }
 
 func billingAccessStatusFrom(tenantID string, info *TenantRateLimits) (BillingAccessStatus, error) {
+	if info.OperatorSuspended {
+		return BillingAccessStatus{OperatorSuspended: true}, nil
+	}
 	if info.BillingStatusUnavailable {
 		return BillingAccessStatus{}, fmt.Errorf("billing authority unavailable for tenant %q", tenantID)
 	}

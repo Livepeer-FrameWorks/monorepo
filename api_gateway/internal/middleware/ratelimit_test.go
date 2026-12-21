@@ -301,6 +301,7 @@ type fakeBillingChecker struct {
 	collectionReady   bool
 	isBalanceNegative bool
 	isSuspended       bool
+	operatorSuspended bool
 	err               error
 }
 
@@ -311,6 +312,7 @@ func (f fakeBillingChecker) GetBillingAccessStatus(string) (BillingAccessStatus,
 		CollectionReady:   f.collectionReady,
 		IsBalanceNegative: f.isBalanceNegative,
 		IsSuspended:       f.isSuspended,
+		OperatorSuspended: f.operatorSuspended,
 	}, f.err
 }
 

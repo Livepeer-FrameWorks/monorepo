@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/gin-gonic/gin"
@@ -50,6 +51,9 @@ func GraphQLOperationAccess(billingChecker BillingChecker) graphql.OperationMidd
 			if fresh, refreshErr := refresher.RefreshBillingAccessStatus(req.TenantID); refreshErr == nil {
 				status = fresh
 			}
+		}
+		if status.OperatorSuspended {
+			return TerminalGraphQLError(ctx, grpcutil.AccountSuspendedMessage, grpcutil.AccountSuspendedReason)
 		}
 		if status.IsSuspended && !suspendedRequestAllowed(req) {
 			return TerminalGraphQLError(ctx, "account is suspended", "ACCOUNT_SUSPENDED")
