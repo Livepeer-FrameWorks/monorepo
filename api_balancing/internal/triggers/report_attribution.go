@@ -208,6 +208,6 @@ func (p *Processor) reportSessionBound(ctx context.Context, tenantID, streamName
 
 func (p *Processor) observeReportAttribution(trigger *ipcpb.MistTrigger, outcome string) {
 	if p != nil && p.metrics != nil && p.metrics.ReportAttribution != nil {
-		p.metrics.ReportAttribution.WithLabelValues(trigger.GetTriggerType(), outcome).Inc()
+		p.metrics.ReportAttribution.WithLabelValues(control.TriggerTypeLabel(trigger.GetTriggerType()), outcome).Inc()
 	}
 }

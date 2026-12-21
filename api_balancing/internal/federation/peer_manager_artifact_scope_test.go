@@ -1,6 +1,7 @@
 package federation
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -111,5 +112,29 @@ func TestPushArtifactsSendsNothingToAnUnentitledPeer(t *testing.T) {
 
 	if len(stranger.sent) != 0 {
 		t.Fatalf("an unentitled peer received %d frames: %+v", len(stranger.sent), stranger.sent)
+	}
+}
+
+// A node can report any artifact under any stream name. Peers are told of it
+// under the tenant the registry records, never under the stream's.
+func TestPushArtifactsTakesTheOwnerFromTheRegistry(t *testing.T) {
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	seedArtifact(t, sm, "attacker-node", "attacker-stream", "tenant-a", "clip-b", 1)
+
+	pm := newTestPeerManager(t, "cluster-a", nil, false)
+	pm.pool = newFoghornPoolAdapter(newNoopPool(t))
+	pm.artifactTenantResolver = func(context.Context, []string) (map[string]string, error) {
+		return map[string]string{"clip-b": "tenant-b"}, nil
+	}
+	scopedToA := &capturePeerChannelStream{}
+	pm.mu.Lock()
+	pm.peers["peer-a"] = &peerState{connected: true, stream: scopedToA, lifecycle: peerStreamScoped, tenantIDs: []string{"tenant-a"}}
+	pm.mu.Unlock()
+	flush := pm.wireTestWriters()
+	pm.pushArtifacts()
+	flush()
+	if advertisedHashes(t, scopedToA)["clip-b"] {
+		t.Fatal("another tenant's artifact was advertised under the tenant of the stream name the node reported")
 	}
 }

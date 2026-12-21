@@ -568,7 +568,9 @@ type Querier interface {
 	IsDVRRecordingSource(ctx context.Context, arg IsDVRRecordingSourceParams) (bool, error)
 	IsVodOriginalRetentionActivated(ctx context.Context) (bool, error)
 	LatestActiveProcessingConfig(ctx context.Context, artifactHash sql.NullString) (sql.NullString, error)
-	LatestActiveProcessingSourceURL(ctx context.Context, artifactHash sql.NullString) (sql.NullString, error)
+	// A source URL can carry the credentials to read the media, so only the node
+	// the job is assigned to receives it.
+	LatestActiveProcessingSourceURL(ctx context.Context, arg LatestActiveProcessingSourceURLParams) (sql.NullString, error)
 	LatestArtifactNodeID(ctx context.Context, artifactHash string) (string, error)
 	LatestArtifactNodeWithSize(ctx context.Context, artifactHash string) (LatestArtifactNodeWithSizeRow, error)
 	LatestEndedNodeIngestSession(ctx context.Context, arg LatestEndedNodeIngestSessionParams) (LatestEndedNodeIngestSessionRow, error)
@@ -796,6 +798,9 @@ type Querier interface {
 	// They are the recordings ReclaimRepairableFailedDVR and
 	// CompleteRepairedPartialDVR accept. The oldest change comes first.
 	ListRepairableSettledDVRs(ctx context.Context, arg ListRepairableSettledDVRsParams) ([]ListRepairableSettledDVRsRow, error)
+	// The tenant of each reported artifact this cell knows, and whether the
+	// reporting node already has a recorded copy of it.
+	ListReportedArtifactOwners(ctx context.Context, arg ListReportedArtifactOwnersParams) ([]ListReportedArtifactOwnersRow, error)
 	ListSavedDVRChaptersBackward(ctx context.Context, arg ListSavedDVRChaptersBackwardParams) ([]ListSavedDVRChaptersBackwardRow, error)
 	ListSavedDVRChaptersForward(ctx context.Context, arg ListSavedDVRChaptersForwardParams) ([]ListSavedDVRChaptersForwardRow, error)
 	ListStaleAbortingVODs(ctx context.Context, arg ListStaleAbortingVODsParams) ([]ListStaleAbortingVODsRow, error)

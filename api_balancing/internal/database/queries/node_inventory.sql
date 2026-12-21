@@ -188,3 +188,14 @@ WHERE node_id = ANY(sqlc.arg(node_ids)::text[])
   AND last_seen_at < LOCALTIMESTAMP - INTERVAL '10 minutes'
   AND is_orphaned = false
 RETURNING node_id::text AS node_id, artifact_hash, role;
+
+-- name: ListReportedArtifactOwners :many
+-- The tenant of each reported artifact this cell knows, and whether the
+-- reporting node already has a recorded copy of it.
+SELECT a.artifact_hash, a.tenant_id::text AS tenant_id,
+       EXISTS (
+           SELECT 1 FROM foghorn.artifact_nodes AS n
+           WHERE n.artifact_hash = a.artifact_hash AND n.node_id = sqlc.arg(node_id)
+       ) AS held
+FROM foghorn.artifacts AS a
+WHERE a.artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[]);

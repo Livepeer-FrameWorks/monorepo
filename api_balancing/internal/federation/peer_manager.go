@@ -2046,14 +2046,14 @@ func (pm *PeerManager) pushArtifacts() {
 		return
 	}
 
-	// Pass 1: collect candidate ads, attributing tenants from in-memory
-	// stream state where the source stream is still known.
+	// Pass 1: collect candidate ads.
 	type pendingAd struct {
 		loc        *foghornfederationpb.ArtifactLocation
 		streamName string
+		clusterID  string
 	}
 	var pending []pendingAd
-	var unresolvedHashes []string
+	var hashes []string
 	for _, snap := range snapshot.Nodes {
 		if !snap.IsActive {
 			continue
@@ -2063,17 +2063,10 @@ func (pm *PeerManager) pushArtifacts() {
 			continue
 		}
 		for _, a := range ns.Artifacts {
-			tenantID := ""
-			if a.StreamName != "" {
-				if ss := sm.GetStreamState(a.StreamName); ss != nil {
-					tenantID = ss.TenantID
-				}
-			}
-			if tenantID == "" {
-				unresolvedHashes = append(unresolvedHashes, a.ClipHash)
-			}
+			hashes = append(hashes, a.ClipHash)
 			pending = append(pending, pendingAd{
 				streamName: a.StreamName,
+				clusterID:  ns.ClusterID,
 				loc: &foghornfederationpb.ArtifactLocation{
 					ArtifactHash: a.ClipHash,
 					ArtifactType: artifactTypeToString(a.ArtifactType),
@@ -2084,20 +2077,25 @@ func (pm *PeerManager) pushArtifacts() {
 					LastAccessed: a.LastAccessed,
 					GeoLat:       snap.GeoLatitude,
 					GeoLon:       snap.GeoLongitude,
-					TenantId:     tenantID,
 				},
 			})
 		}
 	}
 
-	// Pass 2: artifacts outlive their streams, so resolve the remainder from
-	// the artifact registry (the authority for artifact→tenant attribution).
-	registryTenants := pm.resolveArtifactTenants(unresolvedHashes)
+	// Pass 2: the artifact registry is the authority for artifact→tenant
+	// attribution. The stream name beside a hash comes from the reporting node,
+	// so it only attributes an artifact the registry does not know.
+	registryTenants := pm.resolveArtifactTenants(hashes)
+	registryRead := registryTenants != nil || pm.artifactTenantResolver == nil
+	barred := make(map[[2]string]bool)
 
 	var locs []*foghornfederationpb.ArtifactLocation
 	for _, ad := range pending {
-		if ad.loc.TenantId == "" {
-			ad.loc.TenantId = registryTenants[ad.loc.ArtifactHash]
+		ad.loc.TenantId = registryTenants[ad.loc.ArtifactHash]
+		if ad.loc.TenantId == "" && registryRead && ad.streamName != "" {
+			if ss := sm.GetStreamState(ad.streamName); ss != nil {
+				ad.loc.TenantId = ss.TenantID
+			}
 		}
 		if ad.loc.TenantId == "" {
 			// Refuse to advertise an artifact we can't attribute to a
@@ -2110,6 +2108,14 @@ func (pm *PeerManager) pushArtifacts() {
 					"stream_name":   ad.streamName,
 				}).Warn("pushArtifacts: skipping ad with unresolved tenant; artifact registry has no tenant for this hash")
 			}
+			continue
+		}
+		// A peer sends the tenant's viewers to the advertised node.
+		pair := [2]string{ad.clusterID, ad.loc.TenantId}
+		if _, checked := barred[pair]; !checked {
+			barred[pair] = control.ClusterBarredFromTenant(context.Background(), ad.clusterID, ad.loc.TenantId)
+		}
+		if barred[pair] {
 			continue
 		}
 		locs = append(locs, ad.loc)

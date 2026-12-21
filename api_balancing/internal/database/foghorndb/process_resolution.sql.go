@@ -162,14 +162,22 @@ const latestActiveProcessingSourceURL = `-- name: LatestActiveProcessingSourceUR
 SELECT source_url
 FROM foghorn.processing_jobs
 WHERE artifact_hash = $1
+  AND processing_node_id = $2::text
   AND status IN ('dispatched', 'processing')
   AND source_url IS NOT NULL
 ORDER BY updated_at DESC
 LIMIT 1
 `
 
-func (q *Queries) LatestActiveProcessingSourceURL(ctx context.Context, artifactHash sql.NullString) (sql.NullString, error) {
-	row := q.db.QueryRowContext(ctx, latestActiveProcessingSourceURL, artifactHash)
+type LatestActiveProcessingSourceURLParams struct {
+	ArtifactHash sql.NullString `db:"artifact_hash" json:"artifact_hash"`
+	NodeID       string         `db:"node_id" json:"node_id"`
+}
+
+// A source URL can carry the credentials to read the media, so only the node
+// the job is assigned to receives it.
+func (q *Queries) LatestActiveProcessingSourceURL(ctx context.Context, arg LatestActiveProcessingSourceURLParams) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, latestActiveProcessingSourceURL, arg.ArtifactHash, arg.NodeID)
 	var source_url sql.NullString
 	err := row.Scan(&source_url)
 	return source_url, err

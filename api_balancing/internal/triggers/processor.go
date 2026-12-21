@@ -158,6 +158,7 @@ type Processor struct {
 	ownerTenantID            string
 	viewerClusterAccess      func(clusterID, tenantID, officialClusterID string, peers []*clusterpeerpb.TenantClusterPeer) bool
 	reportEntitled           sync.Map // scope/cluster/tenant -> time.Time a positive report entitlement is held until
+	snapshotDecisions        snapshotDecisions
 	mediaAuthorityStore      *localauthority.Store
 	publisherAdmissions      *control.PublisherAdmissionRepository
 	viewerPlacementRequired  bool
@@ -1430,7 +1431,7 @@ func (p *Processor) sendTriggerToDecklogContext(ctx context.Context, trigger *ip
 
 	if p.ensureTriggerTenantID(trigger) == "" {
 		if p.metrics != nil && p.metrics.DecklogTriggerSends != nil {
-			p.metrics.DecklogTriggerSends.WithLabelValues(trigger.GetTriggerType(), "tenant_missing").Inc()
+			p.metrics.DecklogTriggerSends.WithLabelValues(control.TriggerTypeLabel(trigger.GetTriggerType()), "tenant_missing").Inc()
 		}
 		p.logger.WithFields(logging.Fields{
 			"trigger_type": trigger.GetTriggerType(),
@@ -1440,25 +1441,25 @@ func (p *Processor) sendTriggerToDecklogContext(ctx context.Context, trigger *ip
 	}
 
 	if p.metrics != nil && p.metrics.DecklogTriggerSends != nil {
-		p.metrics.DecklogTriggerSends.WithLabelValues(trigger.GetTriggerType(), "attempt").Inc()
+		p.metrics.DecklogTriggerSends.WithLabelValues(control.TriggerTypeLabel(trigger.GetTriggerType()), "attempt").Inc()
 	}
 
 	if p.decklogClient == nil {
 		if p.metrics != nil && p.metrics.DecklogTriggerSends != nil {
-			p.metrics.DecklogTriggerSends.WithLabelValues(trigger.GetTriggerType(), "client_nil").Inc()
+			p.metrics.DecklogTriggerSends.WithLabelValues(control.TriggerTypeLabel(trigger.GetTriggerType()), "client_nil").Inc()
 		}
 		return fmt.Errorf("%w: decklog client not configured", control.ErrTriggerPublish)
 	}
 
 	if err := p.decklogClient.SendTriggerContext(ctx, trigger); err != nil {
 		if p.metrics != nil && p.metrics.DecklogTriggerSends != nil {
-			p.metrics.DecklogTriggerSends.WithLabelValues(trigger.GetTriggerType(), "error").Inc()
+			p.metrics.DecklogTriggerSends.WithLabelValues(control.TriggerTypeLabel(trigger.GetTriggerType()), "error").Inc()
 		}
 		return fmt.Errorf("%w: %w", control.ErrTriggerPublish, err)
 	}
 
 	if p.metrics != nil && p.metrics.DecklogTriggerSends != nil {
-		p.metrics.DecklogTriggerSends.WithLabelValues(trigger.GetTriggerType(), "success").Inc()
+		p.metrics.DecklogTriggerSends.WithLabelValues(control.TriggerTypeLabel(trigger.GetTriggerType()), "success").Inc()
 	}
 	return nil
 }
@@ -1764,6 +1765,7 @@ func (p *Processor) handleStorageLifecycleData(trigger *ipcpb.MistTrigger) (stri
 		return "", false, fmt.Errorf("unexpected payload type for StorageLifecycleData: %T", trigger.GetTriggerPayload())
 	}
 	sld := payload.StorageLifecycleData
+	sessionCluster := trigger.GetClusterId()
 	// The tenant is resource-bound: seed the sidecar's asserted value for verification, then resolve the
 	// authoritative owner from the resource key. A mismatch is a fail-closed drop (below).
 	assertedTenant := strings.TrimSpace(sld.GetTenantId())
@@ -1800,6 +1802,13 @@ func (p *Processor) handleStorageLifecycleData(trigger *ipcpb.MistTrigger) (stri
 		}).Warn("Dropping storage lifecycle trigger: resource owner unresolved; refusing to forward a node-asserted tenant unverified")
 		return "", false, nil
 	}
+	// The resolved owner says nothing about the reporter: a node of a cluster that may not serve this tenant can
+	// name its media too. An event that cannot be attributed is dropped like any other best-effort sample.
+	if info.TenantID != "" {
+		if err := attributeNodeReport(p, context.Background(), trigger, sessionCluster, info.TenantID, sld.GetInternalName(), reportServe, ""); err != nil {
+			return "", false, nil //nolint:nilerr // a best-effort analytics event is dropped, not retried
+		}
+	}
 	if sld.StreamId == nil || *sld.StreamId == "" {
 		if streamID := trigger.GetStreamId(); streamID != "" {
 			sld.StreamId = &streamID
@@ -1832,6 +1841,7 @@ func (p *Processor) handleDVRLifecycleData(trigger *ipcpb.MistTrigger) (string, 
 		return "", false, fmt.Errorf("unexpected payload type for DVRLifecycleData: %T", trigger.GetTriggerPayload())
 	}
 	dld := payload.DvrLifecycleData
+	sessionCluster := trigger.GetClusterId()
 	// The tenant is resource-bound: seed the sidecar's asserted value for verification, then resolve the
 	// authoritative owner from the resource key (stream name → stream_id → DVR hash). A mismatch is a
 	// fail-closed drop (below).
@@ -1868,6 +1878,13 @@ func (p *Processor) handleDVRLifecycleData(trigger *ipcpb.MistTrigger) (string, 
 			"node_id":         trigger.GetNodeId(),
 		}).Warn("Dropping DVR lifecycle trigger: resource owner unresolved; refusing to forward a node-asserted tenant unverified")
 		return "", false, nil
+	}
+	// The resolved owner says nothing about the reporter: a node of a cluster that may not serve this tenant can
+	// name its media too. An event that cannot be attributed is dropped like any other best-effort sample.
+	if info.TenantID != "" {
+		if err := attributeNodeReport(p, context.Background(), trigger, sessionCluster, info.TenantID, dld.GetStreamInternalName(), reportServe, ""); err != nil {
+			return "", false, nil //nolint:nilerr // a best-effort analytics event is dropped, not retried
+		}
 	}
 	if dld.StreamId == nil || *dld.StreamId == "" {
 		if streamID := trigger.GetStreamId(); streamID != "" {
@@ -4254,13 +4271,14 @@ func (p *Processor) resolveProcessSource(artifactHash, nodeID string) (string, b
 	}
 
 	queries := foghorndb.New(db)
-	jobSourceURL, err := queries.LatestActiveProcessingSourceURL(context.Background(), sql.NullString{String: artifactHash, Valid: true})
+	jobSourceURL, err := queries.LatestActiveProcessingSourceURL(context.Background(), foghorndb.LatestActiveProcessingSourceURLParams{
+		ArtifactHash: sql.NullString{String: artifactHash, Valid: true}, NodeID: nodeID,
+	})
 	if err == nil && jobSourceURL.Valid && strings.TrimSpace(jobSourceURL.String) != "" {
 		sourceURL := strings.TrimSpace(jobSourceURL.String)
 		p.logger.WithFields(logging.Fields{
 			"artifact_hash": artifactHash,
 			"node_id":       nodeID,
-			"source_url":    sourceURL,
 		}).Info("Resolved process+ source from processing job")
 		return sourceURL, false, nil
 	}
@@ -4959,7 +4977,13 @@ func (p *Processor) handlePushOutStart(trigger *ipcpb.MistTrigger) (string, bool
 	// nodeID is available via trigger.GetNodeId() and flows to Decklog with the full trigger
 	internalName := mist.ExtractInternalName(pushOutStart.GetStreamName())
 
-	p.applyStreamContext(trigger, internalName)
+	sessionCluster := trigger.GetClusterId()
+	info := p.applyStreamContext(trigger, internalName)
+	// An empty answer cancels the push: this node has no business sending the
+	// owner's media anywhere.
+	if p.observationRefused(context.Background(), trigger, sessionCluster, info.TenantID, pushOutStart.GetStreamName()) {
+		return "", false, nil
+	}
 	if streamID := trigger.GetStreamId(); streamID != "" {
 		pushOutStart.StreamId = &streamID
 	}
@@ -5324,7 +5348,11 @@ func (p *Processor) handleStreamBuffer(trigger *ipcpb.MistTrigger) (string, bool
 
 	// Control-plane stream lifecycle is derived from Decklog events.
 
+	sessionCluster := trigger.GetClusterId()
 	info := p.applyStreamContext(trigger, streamBuffer.GetStreamName())
+	if p.observationRefused(context.Background(), trigger, sessionCluster, info.TenantID, streamBuffer.GetStreamName()) {
+		return "", false, nil
+	}
 	if streamID := trigger.GetStreamId(); streamID != "" {
 		streamBuffer.StreamId = &streamID
 	}
@@ -6416,7 +6444,11 @@ func (p *Processor) handleLiveTrackList(trigger *ipcpb.MistTrigger) (string, boo
 		"quality_tier":  liveTrackList.GetQualityTier(),
 	}).Debug("Processing structured LIVE_TRACK_LIST")
 
-	info := p.applyStreamContext(trigger, internalName)
+	sessionCluster := trigger.GetClusterId()
+	info := p.applyStreamContext(trigger, liveTrackList.GetStreamName())
+	if p.observationRefused(context.Background(), trigger, sessionCluster, info.TenantID, liveTrackList.GetStreamName()) {
+		return "", false, nil
+	}
 	if streamID := trigger.GetStreamId(); streamID != "" {
 		liveTrackList.StreamId = &streamID
 	}
@@ -6601,7 +6633,12 @@ func (p *Processor) handleStreamLifecycleUpdate(trigger *ipcpb.MistTrigger) (str
 	// ingest session of the stream, reports nothing about it under the owner. An
 	// unverifiable entitlement leaves this periodic report as it was: only the
 	// stream's source forwards, and the source holds an ingest session.
-	if info.TenantID != "" && errors.Is(attributeNodeReport(p, context.Background(), trigger, sessionCluster, info.TenantID, slu.GetInternalName(), reportServe, ""), errReportRefused) {
+	if p.observationRefused(context.Background(), trigger, sessionCluster, info.TenantID, slu.GetInternalName()) {
+		// Its offline report still clears what this node had observed before
+		// its cluster lost access; any other report would add new state.
+		if slu.GetStatus() != "offline" {
+			return "", false, nil
+		}
 		suppressUnverifiedForward = true
 	}
 	if suppressUnverifiedForward {
@@ -7099,8 +7136,13 @@ func (p *Processor) handleNodeLifecycleUpdate(trigger *ipcpb.MistTrigger) (strin
 		return "", false, nil
 	}
 
+	refusedStreams := p.refusedSnapshotStreams(trigger, nu.GetStreams())
+	nu.Artifacts = p.admissibleInventory(trigger, nu.GetArtifacts())
 	audience := make(map[string]uint32, len(nu.GetStreams()))
 	for name, stream := range nu.GetStreams() {
+		if refusedStreams[name] {
+			continue
+		}
 		if allowed, err := runtimeObservationAllowed(context.Background(), nu.GetNodeId(), name); err != nil || !allowed {
 			continue
 		}
@@ -7162,6 +7204,9 @@ func (p *Processor) handleNodeLifecycleUpdate(trigger *ipcpb.MistTrigger) (strin
 		// CRITICAL: Extract internal name to match state keys (e.g., "live+demo_stream" -> "demo_stream")
 		observedStreams := make(map[string]struct{}, len(nu.GetStreams()))
 		for streamName, s := range nu.GetStreams() {
+			if refusedStreams[streamName] {
+				continue
+			}
 			internalName := mist.ExtractInternalName(streamName)
 			if allowed, err := runtimeObservationAllowed(context.Background(), nu.GetNodeId(), streamName); err != nil || !allowed {
 				continue
@@ -7625,6 +7670,8 @@ func (p *Processor) resolveClusterOwnerTenantID(clusterID string) string {
 	return ""
 }
 
+var resolveArtifactOwner = control.ResolveArtifactByHash
+
 // GenerateAndSendStorageSnapshots generates hourly storage observations and
 // durably enqueues them for delivery to Decklog.
 func (p *Processor) GenerateAndSendStorageSnapshots() error {
@@ -7672,7 +7719,7 @@ func (p *Processor) GenerateAndSendStorageSnapshots() error {
 			var contentType string
 
 			// Resolve tenant and content type from artifact hash using unified resolver
-			if target, err := control.ResolveArtifactByHash(ctx, artifact.GetClipHash()); err == nil {
+			if target, err := resolveArtifactOwner(ctx, artifact.GetClipHash()); err == nil {
 				tenantID = target.TenantID
 				contentType = target.ContentType
 			} else {
@@ -7687,6 +7734,12 @@ func (p *Processor) GenerateAndSendStorageSnapshots() error {
 				} else {
 					continue
 				}
+			}
+
+			// A tenant is not charged for bytes a node claims to hold for it
+			// in a cluster that may not serve it.
+			if entitled, known := p.reportClusterEntitled(ctx, nodeState.ClusterID, tenantID, reportServe); known && !entitled {
+				continue
 			}
 
 			usage := tenantUsageMap[tenantID]

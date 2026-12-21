@@ -3143,16 +3143,19 @@ func (sm *StreamStateManager) SetNodeArtifacts(nodeID string, artifacts []*ipcpb
 					artifactType = inferArtifactType(a.GetFilePath())
 				}
 				records = append(records, ArtifactRecord{
-					ArtifactHash:          a.GetClipHash(),
-					ArtifactType:          artifactType,
-					StreamName:            a.GetStreamName(),
-					FilePath:              a.GetFilePath(),
-					SizeBytes:             int64(a.GetSizeBytes()),
-					CreatedAt:             a.GetCreatedAt(),
-					HasDtsh:               a.GetHasDtsh(),
-					AccessCount:           int64(a.GetAccessCount()),
-					LastAccessed:          a.GetLastAccessed(),
+					ArtifactHash: a.GetClipHash(),
+					ArtifactType: artifactType,
+					StreamName:   a.GetStreamName(),
+					FilePath:     a.GetFilePath(),
+					SizeBytes:    int64(a.GetSizeBytes()),
+					CreatedAt:    a.GetCreatedAt(),
+					HasDtsh:      a.GetHasDtsh(),
+					AccessCount:  int64(a.GetAccessCount()),
+					LastAccessed: a.GetLastAccessed(),
+					// The node that wrote an artifact becomes its origin through the finalizer that
+					// accepted its result; a report of any node only claims a cached copy.
 					Role:                  "cache",
+					IsComplete:            a.GetIsComplete(),
 					ReportedAtMs:          reportedAtMs,
 					ReportConnectionFence: reportOrder.Fence,
 					ReportSeq:             reportOrder.Seq,

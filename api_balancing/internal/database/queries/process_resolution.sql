@@ -1,7 +1,10 @@
 -- name: LatestActiveProcessingSourceURL :one
+-- A source URL can carry the credentials to read the media, so only the node
+-- the job is assigned to receives it.
 SELECT source_url
 FROM foghorn.processing_jobs
-WHERE artifact_hash = $1
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND processing_node_id = sqlc.arg(node_id)::text
   AND status IN ('dispatched', 'processing')
   AND source_url IS NOT NULL
 ORDER BY updated_at DESC

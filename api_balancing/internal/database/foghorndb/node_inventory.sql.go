@@ -206,6 +206,52 @@ func (q *Queries) ListArtifactPlacementTenants(ctx context.Context, artifactHash
 	return items, nil
 }
 
+const listReportedArtifactOwners = `-- name: ListReportedArtifactOwners :many
+SELECT a.artifact_hash, a.tenant_id::text AS tenant_id,
+       EXISTS (
+           SELECT 1 FROM foghorn.artifact_nodes AS n
+           WHERE n.artifact_hash = a.artifact_hash AND n.node_id = $1
+       ) AS held
+FROM foghorn.artifacts AS a
+WHERE a.artifact_hash = ANY($2::text[])
+`
+
+type ListReportedArtifactOwnersParams struct {
+	NodeID         string   `db:"node_id" json:"node_id"`
+	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
+}
+
+type ListReportedArtifactOwnersRow struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	Held         bool   `db:"held" json:"held"`
+}
+
+// The tenant of each reported artifact this cell knows, and whether the
+// reporting node already has a recorded copy of it.
+func (q *Queries) ListReportedArtifactOwners(ctx context.Context, arg ListReportedArtifactOwnersParams) ([]ListReportedArtifactOwnersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReportedArtifactOwners, arg.NodeID, pq.Array(arg.ArtifactHashes))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReportedArtifactOwnersRow{}
+	for rows.Next() {
+		var i ListReportedArtifactOwnersRow
+		if err := rows.Scan(&i.ArtifactHash, &i.TenantID, &i.Held); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockArtifactNodeStates = `-- name: LockArtifactNodeStates :many
 SELECT artifact_hash, role, COALESCE(is_orphaned, false)::boolean AS is_orphaned, is_complete
 FROM foghorn.artifact_nodes

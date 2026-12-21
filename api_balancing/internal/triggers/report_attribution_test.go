@@ -56,6 +56,12 @@ func entitleOnly(official string, err error) {
 	}
 }
 
+func entitleWithPeers(official string, peers []*clusterpeerpb.TenantClusterPeer) {
+	tenantClusterEntitlement = func(context.Context, string) (string, []*clusterpeerpb.TenantClusterPeer, error) {
+		return official, peers, nil
+	}
+}
+
 func attributionProcessor(t *testing.T, internalName string) (*Processor, *prometheus.CounterVec) {
 	t.Helper()
 	resetStateTrigHandlers(t)
