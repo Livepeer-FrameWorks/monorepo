@@ -102,6 +102,18 @@ func (q *Queries) DeleteNodeAdmissionByFingerprintAndKey(ctx context.Context, ar
 	return result.RowsAffected()
 }
 
+const deleteTenantNodeAdmissions = `-- name: DeleteTenantNodeAdmissions :execrows
+DELETE FROM foghorn.node_admissions WHERE tenant_id = $1
+`
+
+func (q *Queries) DeleteTenantNodeAdmissions(ctx context.Context, tenantID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteTenantNodeAdmissions, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getNodeAdmissionByFingerprint = `-- name: GetNodeAdmissionByFingerprint :one
 SELECT canonical_node_id, tenant_id, cluster_id, public_key_ed25519, validated_at, valid_until
 FROM foghorn.node_admissions
@@ -156,6 +168,33 @@ func (q *Queries) ListNodeAdmissionIdentities(ctx context.Context) ([]ListNodeAd
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNodeAdmissionTenants = `-- name: ListNodeAdmissionTenants :many
+SELECT DISTINCT tenant_id FROM foghorn.node_admissions
+`
+
+func (q *Queries) ListNodeAdmissionTenants(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeAdmissionTenants)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var tenant_id string
+		if err := rows.Scan(&tenant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tenant_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

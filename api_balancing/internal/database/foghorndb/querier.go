@@ -256,6 +256,7 @@ type Querier interface {
 	DeleteStaleOrphanedArtifactNodes(ctx context.Context) (int64, error)
 	DeleteSupersededThumbnailAttempt(ctx context.Context, arg DeleteSupersededThumbnailAttemptParams) (int64, error)
 	DeleteTenantAuthorityGrants(ctx context.Context, tenantID string) error
+	DeleteTenantNodeAdmissions(ctx context.Context, tenantID string) (int64, error)
 	DeleteThumbnailAssignments(ctx context.Context, arg DeleteThumbnailAssignmentsParams) error
 	DeleteVODMetadata(ctx context.Context, artifactHash string) error
 	DeleteVodMetadata(ctx context.Context, artifactHash string) error
@@ -709,6 +710,7 @@ type Querier interface {
 	ListMediaRecoveryTenants(ctx context.Context, afterTenantID string) ([]string, error)
 	ListNeverProjectedIngestSessions(ctx context.Context, olderThanMs int64) ([]ListNeverProjectedIngestSessionsRow, error)
 	ListNodeAdmissionIdentities(ctx context.Context) ([]ListNodeAdmissionIdentitiesRow, error)
+	ListNodeAdmissionTenants(ctx context.Context) ([]string, error)
 	ListNodeComponentVersions(ctx context.Context, nodeID string) ([]ListNodeComponentVersionsRow, error)
 	ListNodeComponents(ctx context.Context, nodeID string) ([]ListNodeComponentsRow, error)
 	ListNodeFinalizingDVRChapters(ctx context.Context, arg ListNodeFinalizingDVRChaptersParams) ([]ListNodeFinalizingDVRChaptersRow, error)

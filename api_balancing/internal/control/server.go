@@ -2068,6 +2068,9 @@ receiveLoop:
 			if shouldAttemptDurableNodeAdmission(fingerprintResolved, fingerprintResolutionErr, resolveNodeFingerprintFn != nil, tok) {
 				lookupCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				admission, admissionErr := loadDurableNodeAdmission(lookupCtx, x.Register)
+				if admissionErr == nil {
+					admissionErr = refuseInactiveTenantAdmission(lookupCtx, admission.tenantID)
+				}
 				cancel()
 				if admissionErr == nil {
 					incNodeAdmissionEvent("load", "success")

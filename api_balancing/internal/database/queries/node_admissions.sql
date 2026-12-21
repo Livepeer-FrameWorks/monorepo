@@ -46,6 +46,12 @@ ORDER BY canonical_node_id;
 DELETE FROM foghorn.node_admissions
 WHERE canonical_node_id = sqlc.arg(canonical_node_id);
 
+-- name: ListNodeAdmissionTenants :many
+SELECT DISTINCT tenant_id FROM foghorn.node_admissions;
+
+-- name: DeleteTenantNodeAdmissions :execrows
+DELETE FROM foghorn.node_admissions WHERE tenant_id = sqlc.arg(tenant_id);
+
 -- name: ConsumeNodeAdmissionProofNonce :execrows
 INSERT INTO foghorn.node_admission_proof_nonces (
     public_key_sha256, nonce, proof_issued_at, expires_at

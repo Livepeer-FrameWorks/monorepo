@@ -149,7 +149,6 @@ Enrollment tokens and cluster invites revoked by the suspension stay revoked.
 The command says whether Quartermaster confirmed that the tenant's nodes may
 connect again; if it did not, Commodore keeps retrying.
 
-
 The command undoes nothing that 'frameworks admin tenants contain' did: revoked
 sessions, API tokens, signing keys, invites and enrollment tokens, disabled push
 targets and webhook endpoints, stream blocks, evicted nodes and deactivated
