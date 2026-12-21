@@ -134,6 +134,12 @@ func (rl *RateLimiter) cleanup() {
 // Returns: allowed, remaining tokens, reset time (seconds until bucket refills)
 // IMPORTANT: limit and burst must be provided by the caller from the billing tier policy.
 func (rl *RateLimiter) Allow(tenantID string, limit, burst int) (allowed bool, remaining int, resetSeconds int) {
+	return rl.AllowN(tenantID, limit, burst, 1)
+}
+
+// AllowN is Allow for a request that spends cost tokens. A request that costs
+// more than the bucket holds is always refused.
+func (rl *RateLimiter) AllowN(tenantID string, limit, burst, cost int) (allowed bool, remaining int, resetSeconds int) {
 	// A missing policy never creates an accidental deny-all bucket.
 	if limit <= 0 || burst <= 0 {
 		// This should never happen if properly configured
@@ -187,8 +193,9 @@ func (rl *RateLimiter) Allow(tenantID string, limit, burst int) (allowed bool, r
 	}
 
 	// Check if we have tokens available
-	if bucket.tokens >= 1.0 {
-		bucket.tokens -= 1.0
+	needed := float64(cost)
+	if bucket.tokens >= needed {
+		bucket.tokens -= needed
 		remaining = int(bucket.tokens)
 		// Calculate reset time (time until bucket is full again)
 		tokensNeeded := maxTokens - bucket.tokens
@@ -197,7 +204,7 @@ func (rl *RateLimiter) Allow(tenantID string, limit, burst int) (allowed bool, r
 	}
 
 	// Rate limited - calculate when tokens will be available
-	tokensNeeded := 1.0 - bucket.tokens
+	tokensNeeded := needed - bucket.tokens
 	secondsUntilToken := tokensNeeded * 60.0 / float64(limit)
 	resetSeconds = int(secondsUntilToken) + 1
 
@@ -290,11 +297,13 @@ type X402Settler interface {
 }
 
 type AccessRequest struct {
-	TenantID          string
-	ClientIP          string
-	Path              string
-	OperationName     string
-	OperationNames    []string
+	TenantID       string
+	ClientIP       string
+	Path           string
+	OperationName  string
+	OperationNames []string
+	// Cost is the tokens the request spends from its rate limit; zero spends one.
+	Cost              int
 	OperationType     string
 	XPayment          string
 	PublicAllowlisted bool
@@ -452,7 +461,9 @@ type graphqlAccess struct {
 	OperationName string
 	OperationType string
 	Fields        []string
-	Variables     map[string]interface{}
+	// Cost is the operation's graphQLOperationCost.
+	Cost      int
+	Variables map[string]interface{}
 }
 
 // graphQLX402HeaderPolicy classifies the selected root fields themselves. The
@@ -567,6 +578,7 @@ func rateLimitMiddlewareInternal(rl *RateLimiter, getLimits func(tenantID string
 			Path:              resourcePath,
 			OperationName:     opName,
 			OperationNames:    access.Fields,
+			Cost:              access.Cost,
 			OperationType:     access.OperationType,
 			XPayment:          xPayment,
 			PublicAllowlisted: publicAllowlisted,
@@ -699,7 +711,7 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 		if resolution {
 			bucket = "resolution:" + req.OperationName + ":" + sharedmw.IPRateLimitKey(req.ClientIP)
 		}
-		allowed, remaining, resetSeconds := rl.Allow(bucket, limit, burst)
+		allowed, remaining, resetSeconds := rl.AllowN(bucket, limit, burst, max(req.Cost, 1))
 		headers["X-RateLimit-Limit"] = strconv.Itoa(limit)
 		headers["X-RateLimit-Remaining"] = strconv.Itoa(remaining)
 		headers["X-RateLimit-Reset"] = strconv.Itoa(resetSeconds)
@@ -1308,11 +1320,12 @@ func extractGraphQLAccess(c *gin.Context) graphqlAccess {
 		return graphqlAccess{}
 	}
 
-	operationType, fields := parseGraphQLTopLevelFields(req.Query, req.OperationName)
+	operationType, fields, selections := parseGraphQLTopLevelFields(req.Query, req.OperationName)
 	return graphqlAccess{
 		OperationName: req.OperationName,
 		OperationType: operationType,
 		Fields:        fields,
+		Cost:          graphQLOperationCost(operationType, selections),
 		Variables:     req.Variables,
 	}
 }

@@ -899,16 +899,21 @@ func isIntrospectionOperation(op *ast.OperationDefinition) bool {
 }
 
 // installQueryLimits bounds what one GraphQL operation may cost before any
-// resolver runs: the document's token count, the scalar-free complexity
-// limit, and the selection depth limit. Zero disables the complexity or depth
-// limit; the token limit always applies. Introspection is exempt from the
-// complexity and depth limits; gqlparser's MaxIntrospectionDepth validation
-// rule bounds how often it may re-enter a type's fields.
+// resolver runs: the document's token count, its selections with fragments
+// expanded, the scalar-free complexity limit, and the selection depth limit.
+// Zero disables the complexity or depth limit; the other two always apply.
+// Introspection is exempt from the complexity and depth limits; gqlparser's
+// MaxIntrospectionDepth validation rule bounds how often it may re-enter a
+// type's fields.
 func installQueryLimits(gqlHandler *handler.Server, complexityLimit, maxDepth int, logger logging.Logger) {
 	// The parser stops at the token limit, so neither parsing nor validation
 	// (whose overlapping-fields rule is quadratic in repeated fields) ever
 	// sees a larger document.
 	gqlHandler.SetParserTokenLimit(middleware.MaxGraphQLQueryTokens)
+
+	// Validation and complexity walk every fragment spread, so the expanded
+	// size is bounded before either runs.
+	gqlHandler.Use(middleware.GraphQLSelectionLimit{})
 
 	// Enable introspection for developer API explorer
 	gqlHandler.Use(extension.Introspection{})

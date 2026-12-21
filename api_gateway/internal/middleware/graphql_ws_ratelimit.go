@@ -52,9 +52,17 @@ func GraphQLOperationRateLimit(rl *RateLimiter, tenantLimits func(string) (int, 
 		}
 		bucket := RateLimitBucketKey(ctxkeys.GetTenantID(ctx), ctxkeys.GetClientIP(ctx))
 		limit, burst := RateLimitsForBucket(rl, bucket, tenantLimits)
-		if allowed, _, resetSeconds := rl.Allow(bucket, limit, burst); !allowed {
+		if allowed, _, resetSeconds := rl.AllowN(bucket, limit, burst, graphQLContextCost(ctx)); !allowed {
 			return TerminalGraphQLError(ctx, fmt.Sprintf("rate limit exceeded, retry in %ds", resetSeconds), "")
 		}
 		return next(ctx)
 	}
+}
+
+func graphQLContextCost(ctx context.Context) int {
+	opCtx := graphql.GetOperationContext(ctx)
+	if opCtx == nil || opCtx.Operation == nil {
+		return 1
+	}
+	return graphQLOperationCost(string(opCtx.Operation.Operation), GraphQLRootFields(ctx))
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -133,5 +134,36 @@ func TestOversizedDocumentIsRejectedBeforeValidation(t *testing.T) {
 	}
 	if !strings.Contains(string(resp.Errors[0]), "token") {
 		t.Fatalf("rejected for another reason after %s: %s", resp.took, resp.Errors[0])
+	}
+}
+
+// A document whose fragments each spread the next one twice doubles in size
+// per link once expanded. It is refused for that size, not walked.
+func TestQueryLimitsRefuseFragmentFanout(t *testing.T) {
+	srv := limitedGraphQLServer(t)
+	for name, tc := range map[string]struct{ open, typeName, leaf string }{
+		"object root":        {"query { ...F0 }", "Query", "serverInfo { version }"},
+		"typename only":      {"query { ...F0 }", "Query", "__typename"},
+		"introspection type": {"query { __schema { ...F0 } }", "__Schema", "description"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var doc strings.Builder
+			doc.WriteString(tc.open)
+			const links = 40
+			for i := range links {
+				fmt.Fprintf(&doc, " fragment F%d on %s { ...F%d ...F%d }", i, tc.typeName, i+1, i+1)
+			}
+			fmt.Fprintf(&doc, " fragment F%d on %s { %s }", links, tc.typeName, tc.leaf)
+			done := make(chan graphQLTestResponse, 1)
+			go func() { done <- postGraphQL(t, srv, doc.String()) }()
+			select {
+			case resp := <-done:
+				if len(resp.Errors) == 0 {
+					t.Fatalf("data = %s, want the document refused", resp.Data)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the document was still being processed after 5s")
+			}
+		})
 	}
 }

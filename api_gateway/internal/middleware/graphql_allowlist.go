@@ -1,10 +1,15 @@
 package middleware
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 
+	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 	"github.com/vektah/gqlparser/v2/parser"
 )
 
@@ -12,6 +17,118 @@ import (
 // GraphQL document, before or after authentication. The largest operation the
 // clients send, with every fragment it spreads, is a few thousand tokens.
 const MaxGraphQLQueryTokens = 15000
+
+// MaxGraphQLSelections is the most selections a document may contain once
+// every fragment spread is replaced by the fragment's own selections. A chain
+// of fragments that each spread the next one twice doubles that number per
+// link, so a short document can expand without bound; validation, complexity
+// and root-field classification all walk the expanded form. A document that
+// spreads each fragment a few times stays far below this.
+const MaxGraphQLSelections = 4 * MaxGraphQLQueryTokens
+
+var errGraphQLTooManySelections = fmt.Errorf("document exceeds %d selections once its fragments are expanded", MaxGraphQLSelections)
+
+// parseBoundedGraphQL parses a document within the token limit and refuses
+// one whose expansion exceeds MaxGraphQLSelections.
+func parseBoundedGraphQL(query string) (*ast.QueryDocument, error) {
+	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: query}, MaxGraphQLQueryTokens)
+	if err != nil {
+		return nil, err
+	}
+	if expandedSelections(doc) > MaxGraphQLSelections {
+		return nil, errGraphQLTooManySelections
+	}
+	return doc, nil
+}
+
+// expandedSelections counts the document's selections with every fragment
+// spread expanded, and each fragment definition once more because validation
+// walks definitions too. It reads each fragment twice. The count stops growing just
+// above MaxGraphQLSelections. A spread inside its own cycle adds nothing;
+// validation rejects the cycle.
+func expandedSelections(doc *ast.QueryDocument) int {
+	fragments := make(map[string]*ast.FragmentDefinition, len(doc.Fragments))
+	for _, fragment := range doc.Fragments {
+		fragments[fragment.Name] = fragment
+	}
+	sizes := make(map[string]int, len(fragments))
+	var count func(ast.SelectionSet) int
+	count = func(set ast.SelectionSet) int {
+		total := 0
+		for _, selection := range set {
+			total++
+			switch node := selection.(type) {
+			case *ast.Field:
+				total += count(node.SelectionSet)
+			case *ast.InlineFragment:
+				total += count(node.SelectionSet)
+			case *ast.FragmentSpread:
+				size, known := sizes[node.Name]
+				if fragment := fragments[node.Name]; !known && fragment != nil {
+					sizes[node.Name] = 0
+					size = count(fragment.SelectionSet)
+					sizes[node.Name] = size
+				}
+				total += size
+			}
+			total = min(total, MaxGraphQLSelections+1)
+		}
+		return total
+	}
+	total := 0
+	for _, op := range doc.Operations {
+		total = min(total+count(op.SelectionSet), MaxGraphQLSelections+1)
+	}
+	for _, fragment := range doc.Fragments {
+		total = min(total+count(fragment.SelectionSet), MaxGraphQLSelections+1)
+	}
+	return total
+}
+
+// GraphQLSelectionLimit refuses a document over MaxGraphQLSelections before
+// gqlgen validates it.
+type GraphQLSelectionLimit struct{}
+
+var _ interface {
+	graphql.HandlerExtension
+	graphql.OperationParameterMutator
+} = GraphQLSelectionLimit{}
+
+func (GraphQLSelectionLimit) ExtensionName() string { return "SelectionLimit" }
+
+func (GraphQLSelectionLimit) Validate(graphql.ExecutableSchema) error { return nil }
+
+// MutateOperationParameters leaves a document that does not parse to gqlgen,
+// which reports the position of the error.
+func (GraphQLSelectionLimit) MutateOperationParameters(_ context.Context, request *graphql.RawParams) *gqlerror.Error {
+	if _, err := parseBoundedGraphQL(request.Query); errors.Is(err, errGraphQLTooManySelections) {
+		return gqlerror.Errorf("%s", err.Error())
+	}
+	return nil
+}
+
+// graphQLOperationCost is what one operation spends from its caller's rate
+// limit. selections holds one root field name per response key, so a field
+// repeated under aliases appears once per alias. Every mutation is charged,
+// and a query is charged for each repeat of a field, because one document
+// could otherwise carry as many calls as the complexity limit admits for the
+// price of one. A query over distinct fields costs one, like the REST call a
+// page load would make.
+func graphQLOperationCost(operationType string, selections []string) int {
+	distinct := make(map[string]struct{}, len(selections))
+	calls := 0
+	for _, name := range selections {
+		if strings.HasPrefix(name, "__") {
+			continue
+		}
+		calls++
+		distinct[name] = struct{}{}
+	}
+	if operationType != string(ast.Mutation) && calls > 0 {
+		calls -= len(distinct) - 1
+	}
+	return max(calls, 1)
+}
 
 var allowlistedOperations = []string{
 	"resolveviewerendpoint",
@@ -70,7 +187,7 @@ func isAllowlistedOperation(query, operationName string) bool {
 		return false
 	}
 
-	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: query}, MaxGraphQLQueryTokens)
+	doc, err := parseBoundedGraphQL(query)
 	if err != nil {
 		return false
 	}
@@ -118,39 +235,58 @@ func selectGraphQLOperation(doc *ast.QueryDocument, operationName string) *ast.O
 	return nil
 }
 
-func parseGraphQLTopLevelFields(query, operationName string) (string, []string) {
+// parseGraphQLTopLevelFields returns the operation type, its distinct root
+// fields, and one root field name per response key.
+func parseGraphQLTopLevelFields(query, operationName string) (operationType string, distinct, selections []string) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return "", nil
+		return "", nil, nil
 	}
-	doc, err := parser.ParseQueryWithTokenLimit(&ast.Source{Input: query}, MaxGraphQLQueryTokens)
+	doc, err := parseBoundedGraphQL(query)
 	if err != nil {
-		return "", nil
+		return "", nil, nil
 	}
 	op := selectGraphQLOperation(doc, operationName)
 	if op == nil {
-		return "", nil
+		return "", nil, nil
 	}
 
 	fragments := make(map[string]*ast.FragmentDefinition, len(doc.Fragments))
 	for _, fragment := range doc.Fragments {
 		fragments[fragment.Name] = fragment
 	}
-	fields := make([]string, 0, len(op.SelectionSet))
-	seenFields := map[string]bool{}
-	if !collectGraphQLTopLevelFields(op.SelectionSet, fragments, map[string]bool{}, seenFields, &fields) {
-		return "", nil
+	byKey := &rootSelections{seenKeys: map[string]bool{}}
+	if !collectGraphQLTopLevelFields(op.SelectionSet, fragments, map[string]bool{}, byKey) {
+		return "", nil, nil
 	}
-	return string(op.Operation), fields
+	seenFields := make(map[string]bool, len(byKey.names))
+	for _, name := range byKey.names {
+		if !seenFields[name] {
+			seenFields[name] = true
+			distinct = append(distinct, name)
+		}
+	}
+	return string(op.Operation), distinct, byKey.names
 }
 
-func collectGraphQLTopLevelFields(selectionSet ast.SelectionSet, fragments map[string]*ast.FragmentDefinition, visiting, seenFields map[string]bool, fields *[]string) bool {
+// rootSelections accumulates one field name per response key: selections that
+// share a key merge into one call.
+type rootSelections struct {
+	seenKeys map[string]bool
+	names    []string
+}
+
+func collectGraphQLTopLevelFields(selectionSet ast.SelectionSet, fragments map[string]*ast.FragmentDefinition, visiting map[string]bool, roots *rootSelections) bool {
 	for _, selection := range selectionSet {
 		switch node := selection.(type) {
 		case *ast.Field:
-			if !seenFields[node.Name] {
-				seenFields[node.Name] = true
-				*fields = append(*fields, node.Name)
+			key := node.Alias
+			if key == "" {
+				key = node.Name
+			}
+			if !roots.seenKeys[key] {
+				roots.seenKeys[key] = true
+				roots.names = append(roots.names, node.Name)
 			}
 		case *ast.FragmentSpread:
 			fragment := fragments[node.Name]
@@ -158,19 +294,19 @@ func collectGraphQLTopLevelFields(selectionSet ast.SelectionSet, fragments map[s
 				return false
 			}
 			visiting[node.Name] = true
-			if !collectGraphQLTopLevelFields(fragment.SelectionSet, fragments, visiting, seenFields, fields) {
+			if !collectGraphQLTopLevelFields(fragment.SelectionSet, fragments, visiting, roots) {
 				return false
 			}
 			delete(visiting, node.Name)
 		case *ast.InlineFragment:
-			if !collectGraphQLTopLevelFields(node.SelectionSet, fragments, visiting, seenFields, fields) {
+			if !collectGraphQLTopLevelFields(node.SelectionSet, fragments, visiting, roots) {
 				return false
 			}
 		default:
 			return false
 		}
 	}
-	return len(*fields) > 0
+	return len(roots.names) > 0
 }
 
 func selectionSetAllowlisted(

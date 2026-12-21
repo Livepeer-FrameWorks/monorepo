@@ -243,7 +243,7 @@ func TestIsAllowlistedQuery_JSONBody(t *testing.T) {
 }
 
 func TestParseGraphQLTopLevelFieldsUsesSchemaFieldsNotClientOperationName(t *testing.T) {
-	opType, fields := parseGraphQLTopLevelFields(
+	opType, fields, _ := parseGraphQLTopLevelFields(
 		`mutation billingStatus { harmless: createClip(input: {}) { id } }`,
 		"billingStatus",
 	)
@@ -256,7 +256,7 @@ func TestParseGraphQLTopLevelFieldsUsesSchemaFieldsNotClientOperationName(t *tes
 }
 
 func TestParseGraphQLTopLevelFieldsCollectsFragments(t *testing.T) {
-	opType, fields := parseGraphQLTopLevelFields(
+	opType, fields, _ := parseGraphQLTopLevelFields(
 		`query Dashboard { ...Overview } fragment Overview on Query { billingStatus { currency } tenant { id } }`,
 		"Dashboard",
 	)
