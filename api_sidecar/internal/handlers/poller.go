@@ -2863,7 +2863,7 @@ func scanVODDirectory(vodDir string, artifactIndex, priorIndex map[string]*ClipI
 		}
 
 		filePath := fmt.Sprintf("%s/%s", vodDir, name)
-		hasDtsh := validLocalDtsh(filePath + ".dtsh")
+		hasDtsh := validLocalDtshForMedia(filePath)
 		var indexVersion *int64
 		if hasDtsh {
 			indexVersion = localIndexVersion(filePath + ".dtsh")
@@ -2973,7 +2973,7 @@ func scanClipsDirectory(clipsDir string, artifactIndex, priorIndex map[string]*C
 							}
 						}
 
-						hasDtsh := validLocalDtsh(filePath + ".dtsh")
+						hasDtsh := validLocalDtshForMedia(filePath)
 						var indexVersion *int64
 						if hasDtsh {
 							indexVersion = localIndexVersion(filePath + ".dtsh")
@@ -3054,7 +3054,7 @@ func scanClipsDirectory(clipsDir string, artifactIndex, priorIndex map[string]*C
 					monitorLogger.WithField("file_path", filePath).Debug("Clip file too new to be stable; retained last-good entry (scan stays complete)")
 					continue
 				}
-				hasDtsh := validLocalDtsh(filePath + ".dtsh")
+				hasDtsh := validLocalDtshForMedia(filePath)
 				var indexVersion *int64
 				if hasDtsh {
 					indexVersion = localIndexVersion(filePath + ".dtsh")
@@ -3593,6 +3593,21 @@ func (pm *PrometheusMonitor) convertNodeAPIToMistTrigger(nodeID string, jsonData
 			NodeLifecycleUpdate: nodeUpdate,
 		},
 	}
+}
+
+// validLocalDtshForMedia reports whether mediaPath has a valid index of its
+// current bytes next to it.
+func validLocalDtshForMedia(mediaPath string) bool {
+	if !validLocalDtsh(mediaPath + ".dtsh") {
+		return false
+	}
+	if dtsh.OlderThanMedia(mediaPath+".dtsh", mediaPath) {
+		if monitorLogger != nil {
+			monitorLogger.WithField("local_path", mediaPath+".dtsh").Warn("Local .dtsh is older than its media; not reporting it as the media's index")
+		}
+		return false
+	}
+	return true
 }
 
 func validLocalDtsh(path string) bool {

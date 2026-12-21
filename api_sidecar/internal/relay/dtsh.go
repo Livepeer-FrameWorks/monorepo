@@ -59,28 +59,6 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 		localPath = nestedPath
 	}
 
-	if info, err := os.Stat(localPath); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-		if err := dtsh.ValidateFile(localPath); err != nil {
-			if s.logger != nil {
-				s.logger.WithError(err).WithField("local_path", localPath).Warn("relay warm dtsh invalid; removing and returning generation signal")
-			}
-			_ = os.Remove(localPath)
-			c.Status(http.StatusNotFound)
-			return
-		}
-		f, err := os.Open(localPath)
-		if err != nil {
-			if s.logger != nil {
-				s.logger.WithError(err).WithField("local_path", localPath).Debug("relay warm dtsh open failed; returning generation signal")
-			}
-			c.Status(http.StatusNotFound)
-			return
-		}
-		defer f.Close()
-		http.ServeContent(c.Writer, c.Request, filepath.Base(localPath), info.ModTime(), f)
-		return
-	}
-
 	mediaFile := strings.TrimSuffix(file, ".dtsh")
 	ext := filepath.Ext(mediaFile)
 	rc := ResolveContext{
@@ -90,6 +68,36 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 		Ext:       ext,
 		Hint:      ipcpb.RelayResolveRequest_RELAY_HINT_RANDOM_ACCESS,
 	}
+
+	if info, err := os.Stat(localPath); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+		if err := dtsh.ValidateFile(localPath); err != nil {
+			if s.logger != nil {
+				s.logger.WithError(err).WithField("local_path", localPath).Warn("relay warm dtsh invalid; removing and returning generation signal")
+			}
+			_ = os.Remove(localPath)
+			c.Status(http.StatusNotFound)
+			return
+		}
+		if reason := s.localSidecarSuperseded(rc, localPath); reason != "" {
+			if s.logger != nil {
+				s.logger.WithFields(logging.Fields{"local_path": localPath, "reason": reason}).Warn("relay local dtsh describes other media bytes; removing it")
+			}
+			_ = os.Remove(localPath)
+		} else {
+			f, err := os.Open(localPath)
+			if err != nil {
+				if s.logger != nil {
+					s.logger.WithError(err).WithField("local_path", localPath).Debug("relay warm dtsh open failed; returning generation signal")
+				}
+				c.Status(http.StatusNotFound)
+				return
+			}
+			defer f.Close()
+			http.ServeContent(c.Writer, c.Request, filepath.Base(localPath), info.ModTime(), f)
+			return
+		}
+	}
+
 	res, err := s.resolveCached(rc)
 	if err != nil {
 		if s.logger != nil {
@@ -179,6 +187,43 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 	if _, writeErr := c.Writer.Write(result.body); writeErr != nil && s.logger != nil {
 		s.logger.WithError(writeErr).Debug("relay dtsh stream aborted")
 	}
+}
+
+// localSidecarSuperseded reports why the index at sidecarPath does not describe
+// the media this node now serves for the asset, or "" when it does or that is
+// not known. Mist reads media through the relay, so its own check of a header
+// against its source file never runs; this is that check.
+//
+// With the full media file on disk the index must not be older than the file:
+// every writer of a node's media file indexes it after writing it, so an older
+// index belongs to bytes the file no longer holds (a chapter finalized again).
+// Without the file, the index was cached with blocks of one stored object. A
+// resolution that names another object (a newer version is published under its
+// own key) means the cached index, like the blocks, is of the previous bytes.
+// An unknown object or an unanswered resolve keeps the cached index.
+func (s *Server) localSidecarSuperseded(rc ResolveContext, sidecarPath string) string {
+	mediaPath := strings.TrimSuffix(sidecarPath, ".dtsh")
+	if media, err := os.Stat(mediaPath); err == nil && media.Mode().IsRegular() {
+		if dtsh.OlderThanMedia(sidecarPath, mediaPath) {
+			return "index older than its media file"
+		}
+		return ""
+	}
+	meta, err := NewBlockStore(mediaPath, s.blockSize).LoadMeta()
+	if err != nil {
+		return ""
+	}
+	res, err := s.resolveCached(rc)
+	if err != nil || res == nil {
+		return ""
+	}
+	if !sameObject(meta.Object, res.objectIdentity()) {
+		return "index cached from a superseded stored object"
+	}
+	if res.ExpectedSizeBytes > 0 && meta.TotalSize != int64(res.ExpectedSizeBytes) {
+		return "index cached for media of another size"
+	}
+	return ""
 }
 
 // sidecarSource is where a resolution's sidecar is fetched from: S3 (synced)

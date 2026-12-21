@@ -1465,17 +1465,24 @@ func (sm *StorageManager) ensureLocalDtsh(assetType, assetHash, mediaPath string
 		if err := dtsh.ValidateFile(dtshPath); err != nil {
 			return "", fmt.Errorf(".dtsh file not valid at %s: %w", dtshPath, err)
 		}
+		if dtsh.OlderThanMedia(dtshPath, mediaPath) {
+			return "", fmt.Errorf(".dtsh file at %s is older than its clip", dtshPath)
+		}
 		return dtshPath, nil
 	}
 	if !filepath.IsAbs(mediaPath) {
 		mediaPath = filepath.Join(config.GetStoragePath(), mediaPath)
 	}
 	dtshPath := mediaPath + ".dtsh"
-	if err := dtsh.ValidateFile(dtshPath); err != nil {
+	err := dtsh.ValidateFile(dtshPath)
+	if err == nil && dtsh.OlderThanMedia(dtshPath, mediaPath) {
+		err = errors.New("older than its media")
+	}
+	if err != nil {
 		reason := "missing"
 		if !os.IsNotExist(err) {
 			reason = "invalid"
-			sm.logger.WithError(err).WithField("dtsh_path", dtshPath).Warn("Removing invalid VOD .dtsh before on-demand regeneration")
+			sm.logger.WithError(err).WithField("dtsh_path", dtshPath).Warn("Removing a VOD .dtsh that does not index its media before on-demand regeneration")
 			if removeErr := os.Remove(dtshPath); removeErr != nil && !os.IsNotExist(removeErr) {
 				return "", fmt.Errorf("remove invalid .dtsh at %s: %w", dtshPath, removeErr)
 			}

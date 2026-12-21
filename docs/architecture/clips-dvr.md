@@ -388,7 +388,14 @@ again (404, 410, other non-auth 4xx) is kept for 10 s for Mist's next retry. A p
 that the probe hears refuse is noted for the processing job, which fails the import with that status as
 it arrives instead of booting the input again; a slow 404 is learned from one request. `.dtsh` sidecars are
 served from disk when present, fetched from S3 or the origin's peer relay when Foghorn has one, and 404'd
-otherwise so Mist generates and PUTs one (`api_sidecar/internal/relay/dtsh.go`). Mist receives no sidecar
+otherwise so Mist generates and PUTs one (`api_sidecar/internal/relay/dtsh.go`). Mist reads media through
+the relay, so its own check of a header against its source file's age never runs; the relay does it. A
+sidecar on disk is served only while it describes the media the node serves: next to a full media file it
+must not be older than the file (every writer of a node's media file indexes it afterwards), and next to a
+block cache the current resolution must name the object the blocks came from. A sidecar of a superseded
+version (a chapter finalized again) is removed and the current one fetched or generated. Foghorn only
+names a node copy of the artifact's current size as a peer-relay origin or as the source of the stored
+index, and a node never uploads an index older than its media file. Mist receives no sidecar
 byte until the relay has the whole sidecar and validated it, so the whole fetch is bounded at 4 s, under
 Mist's 5 s read budget; a sidecar body that waits 1 s for a byte is requested again from the first byte not
 yet copied, at most twice, inside that bound. A store that still did not deliver the sidecar is answered 503

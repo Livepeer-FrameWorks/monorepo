@@ -1014,3 +1014,77 @@ func TestReclaimToTarget_SingleActiveDVROvershootDoesNotUnderflow(t *testing.T) 
 		t.Fatalf("valuable full copy must be retained after DVR overshoot, stat err: %v", err)
 	}
 }
+
+// The node's media file was replaced after its index was written (a chapter
+// finalized again). The older index describes the previous bytes: it is not
+// uploaded as the media's index; the media is indexed again first.
+func TestSyncDtshOnlyVodReindexesAnIndexOlderThanItsMedia(t *testing.T) {
+	sm := newTestStorageManager(t)
+	fake := &fakePresignedClient{}
+	sm.presignedClient = fake
+
+	vodPath := filepath.Join(sm.basePath, "artifact123.mkv")
+	dtshPath := vodPath + ".dtsh"
+	if err := os.WriteFile(dtshPath, validDTSHBytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(vodPath, []byte("new version"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(dtshPath, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	booted := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		booted = true
+		_ = os.WriteFile(dtshPath, validDTSHBytes(), 0o644)
+		_, _ = w.Write([]byte(`{"meta":{"tracks":{}}}`))
+	}))
+	t.Cleanup(server.Close)
+	appconfigtest.Setenv(t, "MISTSERVER_URL", server.URL)
+
+	if err := sm.SyncDtshOnly(context.Background(), &ipcpb.DtshSyncRequest{
+		RequestId:       "req-dtsh",
+		AssetType:       "vod",
+		AssetHash:       "artifact123",
+		LocalPath:       vodPath,
+		PresignedPutUrl: "https://s3.example.com/artifact123.mkv.dtsh?presigned",
+	}); err != nil {
+		t.Fatalf("SyncDtshOnly returned error: %v", err)
+	}
+	if !booted {
+		t.Fatal("the index older than its media was uploaded without indexing the media again")
+	}
+	if atomic.LoadInt64(&fake.uploadFileCalls) != 1 {
+		t.Fatalf("expected 1 upload call, got %d", atomic.LoadInt64(&fake.uploadFileCalls))
+	}
+}
+
+// A clip's index is written before the clip is published, so an index older
+// than the clip file describes other bytes and is refused.
+func TestSyncDtshOnlyClipRefusesAnIndexOlderThanItsMedia(t *testing.T) {
+	sm := newTestStorageManager(t)
+	fake := &fakePresignedClient{}
+	sm.presignedClient = fake
+
+	clipPath := filepath.Join(sm.basePath, "clip.mkv")
+	if err := os.WriteFile(clipPath+".dtsh", validDTSHBytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clipPath, []byte("clip"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(clipPath+".dtsh", old, old); err != nil {
+		t.Fatal(err)
+	}
+	err := sm.SyncDtshOnly(context.Background(), &ipcpb.DtshSyncRequest{
+		RequestId: "req-clip-dtsh", AssetType: "clip", AssetHash: "clip", LocalPath: clipPath,
+		PresignedPutUrl: "https://s3.example.com/clip.mkv.dtsh?presigned",
+	})
+	if err == nil || atomic.LoadInt64(&fake.uploadFileCalls) != 0 {
+		t.Fatalf("clip index older than its media: err %v, uploads %d; want refused", err, atomic.LoadInt64(&fake.uploadFileCalls))
+	}
+}

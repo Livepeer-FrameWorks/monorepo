@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestValidLocalDtshRemovesInvalidSidecar(t *testing.T) {
@@ -17,5 +18,32 @@ func TestValidLocalDtshRemovesInvalidSidecar(t *testing.T) {
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("invalid sidecar still exists, stat err=%v", err)
+	}
+}
+
+// An index older than its media file describes bytes the file no longer holds,
+// so the inventory does not report it as the media's index.
+func TestValidLocalDtshForMediaRejectsAnIndexOlderThanItsMedia(t *testing.T) {
+	dir := t.TempDir()
+	media := filepath.Join(dir, "artifact.mkv")
+	if err := os.WriteFile(media, []byte("media"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(media, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(media+".dtsh", validDTSHBytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !validLocalDtshForMedia(media) {
+		t.Fatal("an index written after its media was rejected")
+	}
+	older := old.Add(-time.Hour)
+	if err := os.Chtimes(media+".dtsh", older, older); err != nil {
+		t.Fatal(err)
+	}
+	if validLocalDtshForMedia(media) {
+		t.Fatal("an index older than its media was reported")
 	}
 }
