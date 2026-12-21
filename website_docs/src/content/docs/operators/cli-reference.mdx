@@ -3125,6 +3125,17 @@ frameworks admin blocklist list --type wallet_address
 frameworks admin blocklist remove <ENTRY_UUID> --reason "Appeal upheld"
 ```
 
+`frameworks admin blocklist signup-list` manages named network lists that may not create accounts.
+`set` replaces a whole list from a file with one address or network per line and refuses the file if
+any line is not a network. Existing accounts, API access, publishing and playback are unaffected. A
+list lasts at most 7 days, so refresh it to keep it active; `list` shows expired lists too.
+
+```bash
+frameworks admin blocklist signup-list set shared-exits --file exits.txt --expires 24h --reason "Abuse wave"
+frameworks admin blocklist signup-list list
+frameworks admin blocklist signup-list remove shared-exits --reason "Wave ended"
+```
+
 ### frameworks admin streams
 
 Act on any tenant's stream by stream UUID, the stream `id` the GraphQL API

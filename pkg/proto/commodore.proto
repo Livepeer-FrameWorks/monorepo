@@ -1853,6 +1853,12 @@ service UserService {
   rpc AdminAddBlocklistEntry(AdminAddBlocklistEntryRequest) returns (AdminAddBlocklistEntryResponse);
   rpc AdminListBlocklistEntries(AdminListBlocklistEntriesRequest) returns (AdminListBlocklistEntriesResponse);
   rpc AdminRemoveBlocklistEntry(AdminRemoveBlocklistEntryRequest) returns (AdminRemoveBlocklistEntryResponse);
+  // Named network lists that may not create accounts. Sign-in, API access and
+  // playback are unaffected. Set replaces the whole list. Every change is
+  // audited. Each requires a platform-operator JWT.
+  rpc AdminSetSignupNetworkList(AdminSetSignupNetworkListRequest) returns (AdminSetSignupNetworkListResponse);
+  rpc AdminListSignupNetworkLists(AdminListSignupNetworkListsRequest) returns (AdminListSignupNetworkListsResponse);
+  rpc AdminRemoveSignupNetworkList(AdminRemoveSignupNetworkListRequest) returns (AdminRemoveSignupNetworkListResponse);
   // Blocks a tenant's wallet addresses and mailboxes, and the publisher
   // addresses the caller names. Requires a platform-operator JWT.
   rpc AdminBlockTenantIdentifiers(AdminBlockTenantIdentifiersRequest) returns (AdminBlockTenantIdentifiersResponse);
@@ -1901,6 +1907,41 @@ message AdminRemoveBlocklistEntryRequest {
 
 message AdminRemoveBlocklistEntryResponse {
   BlocklistEntry entry = 1; // The removed entry.
+}
+
+message SignupNetworkList {
+  string name = 1;
+  int32 network_count = 2;
+  string reason = 3;
+  string updated_by = 4;
+  google.protobuf.Timestamp updated_at = 5;
+  google.protobuf.Timestamp expires_at = 6; // An expired list refuses nothing.
+}
+
+message AdminSetSignupNetworkListRequest {
+  string name = 1; // Lowercase letters, digits and hyphens.
+  repeated string networks = 2; // Addresses or CIDR networks, 1..20000.
+  string reason = 3; // Required.
+  google.protobuf.Timestamp expires_at = 4; // Required; at most 7 days ahead.
+}
+
+message AdminSetSignupNetworkListResponse {
+  SignupNetworkList list = 1;
+}
+
+message AdminListSignupNetworkListsRequest {}
+
+message AdminListSignupNetworkListsResponse {
+  repeated SignupNetworkList lists = 1; // By name, expired lists included.
+}
+
+message AdminRemoveSignupNetworkListRequest {
+  string name = 1;
+  string reason = 2; // Required.
+}
+
+message AdminRemoveSignupNetworkListResponse {
+  SignupNetworkList list = 1; // The removed list.
 }
 
 message AdminBlockTenantIdentifiersRequest {

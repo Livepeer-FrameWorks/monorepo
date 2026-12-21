@@ -34,8 +34,8 @@ const (
 
 var (
 	loginAllowedErrors         = []string{"deactivated"}
-	walletLoginAllowedErrors   = []string{"signature", "expired"}
-	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email", "terms of service"}
+	walletLoginAllowedErrors   = []string{"signature", "expired", "new accounts cannot be created from this network"}
+	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email", "terms of service", "new accounts cannot be created from this network"}
 	verifyEmailAllowedErrors   = []string{"invalid or expired", "already verified"}
 	resetPasswordAllowedErrors = []string{"invalid or expired", "password too weak"}
 )

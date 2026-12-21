@@ -3362,56 +3362,59 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	UserService_AdminRecordDiagnosticRead_FullMethodName   = "/commodore.UserService/AdminRecordDiagnosticRead"
-	UserService_AdminResolveAsset_FullMethodName           = "/commodore.UserService/AdminResolveAsset"
-	UserService_AdminListTenantMediaCatalog_FullMethodName = "/commodore.UserService/AdminListTenantMediaCatalog"
-	UserService_Login_FullMethodName                       = "/commodore.UserService/Login"
-	UserService_Register_FullMethodName                    = "/commodore.UserService/Register"
-	UserService_Logout_FullMethodName                      = "/commodore.UserService/Logout"
-	UserService_RefreshToken_FullMethodName                = "/commodore.UserService/RefreshToken"
-	UserService_ListSessions_FullMethodName                = "/commodore.UserService/ListSessions"
-	UserService_RevokeSession_FullMethodName               = "/commodore.UserService/RevokeSession"
-	UserService_RevokeOtherSessions_FullMethodName         = "/commodore.UserService/RevokeOtherSessions"
-	UserService_RenameSession_FullMethodName               = "/commodore.UserService/RenameSession"
-	UserService_ChangePassword_FullMethodName              = "/commodore.UserService/ChangePassword"
-	UserService_VerifyEmail_FullMethodName                 = "/commodore.UserService/VerifyEmail"
-	UserService_ResendVerification_FullMethodName          = "/commodore.UserService/ResendVerification"
-	UserService_ForgotPassword_FullMethodName              = "/commodore.UserService/ForgotPassword"
-	UserService_ResetPassword_FullMethodName               = "/commodore.UserService/ResetPassword"
-	UserService_GetMe_FullMethodName                       = "/commodore.UserService/GetMe"
-	UserService_UpdateMe_FullMethodName                    = "/commodore.UserService/UpdateMe"
-	UserService_UpdateNewsletter_FullMethodName            = "/commodore.UserService/UpdateNewsletter"
-	UserService_GetNewsletterStatus_FullMethodName         = "/commodore.UserService/GetNewsletterStatus"
-	UserService_IssueWalletChallenge_FullMethodName        = "/commodore.UserService/IssueWalletChallenge"
-	UserService_WalletLogin_FullMethodName                 = "/commodore.UserService/WalletLogin"
-	UserService_LinkWallet_FullMethodName                  = "/commodore.UserService/LinkWallet"
-	UserService_UnlinkWallet_FullMethodName                = "/commodore.UserService/UnlinkWallet"
-	UserService_ListWallets_FullMethodName                 = "/commodore.UserService/ListWallets"
-	UserService_LinkEmail_FullMethodName                   = "/commodore.UserService/LinkEmail"
-	UserService_CompleteAuthorization_FullMethodName       = "/commodore.UserService/CompleteAuthorization"
-	UserService_ExchangeAuthorizationCode_FullMethodName   = "/commodore.UserService/ExchangeAuthorizationCode"
-	UserService_StartDeviceAuthorization_FullMethodName    = "/commodore.UserService/StartDeviceAuthorization"
-	UserService_PollDeviceAuthorization_FullMethodName     = "/commodore.UserService/PollDeviceAuthorization"
-	UserService_LookupDeviceAuthorization_FullMethodName   = "/commodore.UserService/LookupDeviceAuthorization"
-	UserService_ApproveDeviceAuthorization_FullMethodName  = "/commodore.UserService/ApproveDeviceAuthorization"
-	UserService_AdminLookupUserByEmail_FullMethodName      = "/commodore.UserService/AdminLookupUserByEmail"
-	UserService_AdminSetUserActive_FullMethodName          = "/commodore.UserService/AdminSetUserActive"
-	UserService_AdminListAccountHistory_FullMethodName     = "/commodore.UserService/AdminListAccountHistory"
-	UserService_AdminDeactivateTenant_FullMethodName       = "/commodore.UserService/AdminDeactivateTenant"
-	UserService_AdminGetTenantAccountState_FullMethodName  = "/commodore.UserService/AdminGetTenantAccountState"
-	UserService_AdminRetireIngestCell_FullMethodName       = "/commodore.UserService/AdminRetireIngestCell"
-	UserService_AdminUnretireIngestCell_FullMethodName     = "/commodore.UserService/AdminUnretireIngestCell"
-	UserService_AdminSuspendTenant_FullMethodName          = "/commodore.UserService/AdminSuspendTenant"
-	UserService_AdminUnsuspendTenant_FullMethodName        = "/commodore.UserService/AdminUnsuspendTenant"
-	UserService_AdminListTenantUsers_FullMethodName        = "/commodore.UserService/AdminListTenantUsers"
-	UserService_AdminAddBlocklistEntry_FullMethodName      = "/commodore.UserService/AdminAddBlocklistEntry"
-	UserService_AdminListBlocklistEntries_FullMethodName   = "/commodore.UserService/AdminListBlocklistEntries"
-	UserService_AdminRemoveBlocklistEntry_FullMethodName   = "/commodore.UserService/AdminRemoveBlocklistEntry"
-	UserService_AdminBlockTenantIdentifiers_FullMethodName = "/commodore.UserService/AdminBlockTenantIdentifiers"
-	UserService_AdminStopStream_FullMethodName             = "/commodore.UserService/AdminStopStream"
-	UserService_AdminBlockStream_FullMethodName            = "/commodore.UserService/AdminBlockStream"
-	UserService_AdminUnblockStream_FullMethodName          = "/commodore.UserService/AdminUnblockStream"
-	UserService_AdminInspectStream_FullMethodName          = "/commodore.UserService/AdminInspectStream"
+	UserService_AdminRecordDiagnosticRead_FullMethodName    = "/commodore.UserService/AdminRecordDiagnosticRead"
+	UserService_AdminResolveAsset_FullMethodName            = "/commodore.UserService/AdminResolveAsset"
+	UserService_AdminListTenantMediaCatalog_FullMethodName  = "/commodore.UserService/AdminListTenantMediaCatalog"
+	UserService_Login_FullMethodName                        = "/commodore.UserService/Login"
+	UserService_Register_FullMethodName                     = "/commodore.UserService/Register"
+	UserService_Logout_FullMethodName                       = "/commodore.UserService/Logout"
+	UserService_RefreshToken_FullMethodName                 = "/commodore.UserService/RefreshToken"
+	UserService_ListSessions_FullMethodName                 = "/commodore.UserService/ListSessions"
+	UserService_RevokeSession_FullMethodName                = "/commodore.UserService/RevokeSession"
+	UserService_RevokeOtherSessions_FullMethodName          = "/commodore.UserService/RevokeOtherSessions"
+	UserService_RenameSession_FullMethodName                = "/commodore.UserService/RenameSession"
+	UserService_ChangePassword_FullMethodName               = "/commodore.UserService/ChangePassword"
+	UserService_VerifyEmail_FullMethodName                  = "/commodore.UserService/VerifyEmail"
+	UserService_ResendVerification_FullMethodName           = "/commodore.UserService/ResendVerification"
+	UserService_ForgotPassword_FullMethodName               = "/commodore.UserService/ForgotPassword"
+	UserService_ResetPassword_FullMethodName                = "/commodore.UserService/ResetPassword"
+	UserService_GetMe_FullMethodName                        = "/commodore.UserService/GetMe"
+	UserService_UpdateMe_FullMethodName                     = "/commodore.UserService/UpdateMe"
+	UserService_UpdateNewsletter_FullMethodName             = "/commodore.UserService/UpdateNewsletter"
+	UserService_GetNewsletterStatus_FullMethodName          = "/commodore.UserService/GetNewsletterStatus"
+	UserService_IssueWalletChallenge_FullMethodName         = "/commodore.UserService/IssueWalletChallenge"
+	UserService_WalletLogin_FullMethodName                  = "/commodore.UserService/WalletLogin"
+	UserService_LinkWallet_FullMethodName                   = "/commodore.UserService/LinkWallet"
+	UserService_UnlinkWallet_FullMethodName                 = "/commodore.UserService/UnlinkWallet"
+	UserService_ListWallets_FullMethodName                  = "/commodore.UserService/ListWallets"
+	UserService_LinkEmail_FullMethodName                    = "/commodore.UserService/LinkEmail"
+	UserService_CompleteAuthorization_FullMethodName        = "/commodore.UserService/CompleteAuthorization"
+	UserService_ExchangeAuthorizationCode_FullMethodName    = "/commodore.UserService/ExchangeAuthorizationCode"
+	UserService_StartDeviceAuthorization_FullMethodName     = "/commodore.UserService/StartDeviceAuthorization"
+	UserService_PollDeviceAuthorization_FullMethodName      = "/commodore.UserService/PollDeviceAuthorization"
+	UserService_LookupDeviceAuthorization_FullMethodName    = "/commodore.UserService/LookupDeviceAuthorization"
+	UserService_ApproveDeviceAuthorization_FullMethodName   = "/commodore.UserService/ApproveDeviceAuthorization"
+	UserService_AdminLookupUserByEmail_FullMethodName       = "/commodore.UserService/AdminLookupUserByEmail"
+	UserService_AdminSetUserActive_FullMethodName           = "/commodore.UserService/AdminSetUserActive"
+	UserService_AdminListAccountHistory_FullMethodName      = "/commodore.UserService/AdminListAccountHistory"
+	UserService_AdminDeactivateTenant_FullMethodName        = "/commodore.UserService/AdminDeactivateTenant"
+	UserService_AdminGetTenantAccountState_FullMethodName   = "/commodore.UserService/AdminGetTenantAccountState"
+	UserService_AdminRetireIngestCell_FullMethodName        = "/commodore.UserService/AdminRetireIngestCell"
+	UserService_AdminUnretireIngestCell_FullMethodName      = "/commodore.UserService/AdminUnretireIngestCell"
+	UserService_AdminSuspendTenant_FullMethodName           = "/commodore.UserService/AdminSuspendTenant"
+	UserService_AdminUnsuspendTenant_FullMethodName         = "/commodore.UserService/AdminUnsuspendTenant"
+	UserService_AdminListTenantUsers_FullMethodName         = "/commodore.UserService/AdminListTenantUsers"
+	UserService_AdminAddBlocklistEntry_FullMethodName       = "/commodore.UserService/AdminAddBlocklistEntry"
+	UserService_AdminListBlocklistEntries_FullMethodName    = "/commodore.UserService/AdminListBlocklistEntries"
+	UserService_AdminRemoveBlocklistEntry_FullMethodName    = "/commodore.UserService/AdminRemoveBlocklistEntry"
+	UserService_AdminSetSignupNetworkList_FullMethodName    = "/commodore.UserService/AdminSetSignupNetworkList"
+	UserService_AdminListSignupNetworkLists_FullMethodName  = "/commodore.UserService/AdminListSignupNetworkLists"
+	UserService_AdminRemoveSignupNetworkList_FullMethodName = "/commodore.UserService/AdminRemoveSignupNetworkList"
+	UserService_AdminBlockTenantIdentifiers_FullMethodName  = "/commodore.UserService/AdminBlockTenantIdentifiers"
+	UserService_AdminStopStream_FullMethodName              = "/commodore.UserService/AdminStopStream"
+	UserService_AdminBlockStream_FullMethodName             = "/commodore.UserService/AdminBlockStream"
+	UserService_AdminUnblockStream_FullMethodName           = "/commodore.UserService/AdminUnblockStream"
+	UserService_AdminInspectStream_FullMethodName           = "/commodore.UserService/AdminInspectStream"
 )
 
 // UserServiceClient is the client API for UserService service.
@@ -3493,6 +3496,12 @@ type UserServiceClient interface {
 	AdminAddBlocklistEntry(ctx context.Context, in *AdminAddBlocklistEntryRequest, opts ...grpc.CallOption) (*AdminAddBlocklistEntryResponse, error)
 	AdminListBlocklistEntries(ctx context.Context, in *AdminListBlocklistEntriesRequest, opts ...grpc.CallOption) (*AdminListBlocklistEntriesResponse, error)
 	AdminRemoveBlocklistEntry(ctx context.Context, in *AdminRemoveBlocklistEntryRequest, opts ...grpc.CallOption) (*AdminRemoveBlocklistEntryResponse, error)
+	// Named network lists that may not create accounts. Sign-in, API access and
+	// playback are unaffected. Set replaces the whole list. Every change is
+	// audited. Each requires a platform-operator JWT.
+	AdminSetSignupNetworkList(ctx context.Context, in *AdminSetSignupNetworkListRequest, opts ...grpc.CallOption) (*AdminSetSignupNetworkListResponse, error)
+	AdminListSignupNetworkLists(ctx context.Context, in *AdminListSignupNetworkListsRequest, opts ...grpc.CallOption) (*AdminListSignupNetworkListsResponse, error)
+	AdminRemoveSignupNetworkList(ctx context.Context, in *AdminRemoveSignupNetworkListRequest, opts ...grpc.CallOption) (*AdminRemoveSignupNetworkListResponse, error)
 	// Blocks a tenant's wallet addresses and mailboxes, and the publisher
 	// addresses the caller names. Requires a platform-operator JWT.
 	AdminBlockTenantIdentifiers(ctx context.Context, in *AdminBlockTenantIdentifiersRequest, opts ...grpc.CallOption) (*AdminBlockTenantIdentifiersResponse, error)
@@ -3965,6 +3974,36 @@ func (c *userServiceClient) AdminRemoveBlocklistEntry(ctx context.Context, in *A
 	return out, nil
 }
 
+func (c *userServiceClient) AdminSetSignupNetworkList(ctx context.Context, in *AdminSetSignupNetworkListRequest, opts ...grpc.CallOption) (*AdminSetSignupNetworkListResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminSetSignupNetworkListResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminSetSignupNetworkList_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminListSignupNetworkLists(ctx context.Context, in *AdminListSignupNetworkListsRequest, opts ...grpc.CallOption) (*AdminListSignupNetworkListsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListSignupNetworkListsResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminListSignupNetworkLists_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminRemoveSignupNetworkList(ctx context.Context, in *AdminRemoveSignupNetworkListRequest, opts ...grpc.CallOption) (*AdminRemoveSignupNetworkListResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminRemoveSignupNetworkListResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminRemoveSignupNetworkList_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *userServiceClient) AdminBlockTenantIdentifiers(ctx context.Context, in *AdminBlockTenantIdentifiersRequest, opts ...grpc.CallOption) (*AdminBlockTenantIdentifiersResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdminBlockTenantIdentifiersResponse)
@@ -4094,6 +4133,12 @@ type UserServiceServer interface {
 	AdminAddBlocklistEntry(context.Context, *AdminAddBlocklistEntryRequest) (*AdminAddBlocklistEntryResponse, error)
 	AdminListBlocklistEntries(context.Context, *AdminListBlocklistEntriesRequest) (*AdminListBlocklistEntriesResponse, error)
 	AdminRemoveBlocklistEntry(context.Context, *AdminRemoveBlocklistEntryRequest) (*AdminRemoveBlocklistEntryResponse, error)
+	// Named network lists that may not create accounts. Sign-in, API access and
+	// playback are unaffected. Set replaces the whole list. Every change is
+	// audited. Each requires a platform-operator JWT.
+	AdminSetSignupNetworkList(context.Context, *AdminSetSignupNetworkListRequest) (*AdminSetSignupNetworkListResponse, error)
+	AdminListSignupNetworkLists(context.Context, *AdminListSignupNetworkListsRequest) (*AdminListSignupNetworkListsResponse, error)
+	AdminRemoveSignupNetworkList(context.Context, *AdminRemoveSignupNetworkListRequest) (*AdminRemoveSignupNetworkListResponse, error)
 	// Blocks a tenant's wallet addresses and mailboxes, and the publisher
 	// addresses the caller names. Requires a platform-operator JWT.
 	AdminBlockTenantIdentifiers(context.Context, *AdminBlockTenantIdentifiersRequest) (*AdminBlockTenantIdentifiersResponse, error)
@@ -4250,6 +4295,15 @@ func (UnimplementedUserServiceServer) AdminListBlocklistEntries(context.Context,
 }
 func (UnimplementedUserServiceServer) AdminRemoveBlocklistEntry(context.Context, *AdminRemoveBlocklistEntryRequest) (*AdminRemoveBlocklistEntryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminRemoveBlocklistEntry not implemented")
+}
+func (UnimplementedUserServiceServer) AdminSetSignupNetworkList(context.Context, *AdminSetSignupNetworkListRequest) (*AdminSetSignupNetworkListResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminSetSignupNetworkList not implemented")
+}
+func (UnimplementedUserServiceServer) AdminListSignupNetworkLists(context.Context, *AdminListSignupNetworkListsRequest) (*AdminListSignupNetworkListsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListSignupNetworkLists not implemented")
+}
+func (UnimplementedUserServiceServer) AdminRemoveSignupNetworkList(context.Context, *AdminRemoveSignupNetworkListRequest) (*AdminRemoveSignupNetworkListResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminRemoveSignupNetworkList not implemented")
 }
 func (UnimplementedUserServiceServer) AdminBlockTenantIdentifiers(context.Context, *AdminBlockTenantIdentifiersRequest) (*AdminBlockTenantIdentifiersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminBlockTenantIdentifiers not implemented")
@@ -5097,6 +5151,60 @@ func _UserService_AdminRemoveBlocklistEntry_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_AdminSetSignupNetworkList_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminSetSignupNetworkListRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminSetSignupNetworkList(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminSetSignupNetworkList_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminSetSignupNetworkList(ctx, req.(*AdminSetSignupNetworkListRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminListSignupNetworkLists_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListSignupNetworkListsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminListSignupNetworkLists(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminListSignupNetworkLists_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminListSignupNetworkLists(ctx, req.(*AdminListSignupNetworkListsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminRemoveSignupNetworkList_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminRemoveSignupNetworkListRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminRemoveSignupNetworkList(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminRemoveSignupNetworkList_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminRemoveSignupNetworkList(ctx, req.(*AdminRemoveSignupNetworkListRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _UserService_AdminBlockTenantIdentifiers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AdminBlockTenantIdentifiersRequest)
 	if err := dec(in); err != nil {
@@ -5373,6 +5481,18 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminRemoveBlocklistEntry",
 			Handler:    _UserService_AdminRemoveBlocklistEntry_Handler,
+		},
+		{
+			MethodName: "AdminSetSignupNetworkList",
+			Handler:    _UserService_AdminSetSignupNetworkList_Handler,
+		},
+		{
+			MethodName: "AdminListSignupNetworkLists",
+			Handler:    _UserService_AdminListSignupNetworkLists_Handler,
+		},
+		{
+			MethodName: "AdminRemoveSignupNetworkList",
+			Handler:    _UserService_AdminRemoveSignupNetworkList_Handler,
 		},
 		{
 			MethodName: "AdminBlockTenantIdentifiers",

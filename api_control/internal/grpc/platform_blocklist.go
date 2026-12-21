@@ -30,10 +30,11 @@ type blocklistRow = commodoredb.InsertBlocklistEntryRow
 
 // Enforcement points named in commodore_blocklist_refusals_total.
 const (
-	blocklistPointSignup     = "signup"
-	blocklistPointWallet     = "wallet"
-	blocklistPointPushTarget = "push_target"
-	blocklistPointPullSource = "pull_source"
+	blocklistPointSignup            = "signup"
+	blocklistPointSignupNetworkList = "signup_network_list"
+	blocklistPointWallet            = "wallet"
+	blocklistPointPushTarget        = "push_target"
+	blocklistPointPullSource        = "pull_source"
 )
 
 func blocklistEntryProto(row blocklistRow) *commodorepb.BlocklistEntry {
@@ -539,17 +540,26 @@ func (s *CommodoreServer) refuseBlockedWallet(ctx context.Context, walletAddress
 var errBlockedSignup = status.Error(codes.PermissionDenied, "registration is not available")
 
 // refuseBlockedSignupAddress refuses an account creation from a blocked
-// network. An unknown client address is not refused.
+// network or one on an unexpired sign-up network list. An unknown client
+// address is not refused.
 func (s *CommodoreServer) refuseBlockedSignupAddress(ctx context.Context, clientIP string) error {
 	entryID, err := blockedAddress(ctx, commodoredb.New(s.db), blocklist.SignupCIDR, clientIP)
 	if err != nil {
 		return status.Error(codes.Unavailable, "blocklist unavailable")
 	}
-	if entryID == "" {
+	if entryID != "" {
+		s.observeBlocklistRefusal(blocklist.SignupCIDR, blocklistPointSignup, entryID, logging.Fields{"client_ip": clientIP})
+		return errBlockedSignup
+	}
+	list, err := listedSignupNetwork(ctx, commodoredb.New(s.db), clientIP)
+	if err != nil {
+		return status.Error(codes.Unavailable, "blocklist unavailable")
+	}
+	if list == "" {
 		return nil
 	}
-	s.observeBlocklistRefusal(blocklist.SignupCIDR, blocklistPointSignup, entryID, logging.Fields{"client_ip": clientIP})
-	return errBlockedSignup
+	s.observeBlocklistRefusal(blocklist.SignupCIDR, blocklistPointSignupNetworkList, list, logging.Fields{"client_ip": clientIP})
+	return errBlockedSignupNetwork
 }
 
 // refuseBlockedSignupEmail refuses a sign-up whose mailbox or domain is blocked.

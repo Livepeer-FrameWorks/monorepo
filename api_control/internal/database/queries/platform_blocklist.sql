@@ -106,3 +106,31 @@ SELECT wallet_address::text
 FROM commodore.wallet_identities
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid
 ORDER BY wallet_address;
+
+-- name: SetSignupNetworkList :one
+INSERT INTO commodore.signup_network_lists AS list (name, networks, reason, updated_by, expires_at)
+VALUES (sqlc.arg(name)::text, sqlc.arg(networks)::text[], sqlc.arg(reason)::text, sqlc.arg(updated_by)::text, sqlc.arg(expires_at)::timestamptz)
+ON CONFLICT (name) DO UPDATE
+SET networks = EXCLUDED.networks, reason = EXCLUDED.reason, updated_by = EXCLUDED.updated_by,
+    updated_at = NOW(), expires_at = EXCLUDED.expires_at
+RETURNING id::text, name, cardinality(networks)::integer AS network_count, reason, updated_by, updated_at, expires_at;
+
+-- name: ListSignupNetworkLists :many
+-- Expired lists are included, so an operator sees that one needs a refresh.
+SELECT id::text, name, cardinality(networks)::integer AS network_count, reason, updated_by, updated_at, expires_at
+FROM commodore.signup_network_lists
+ORDER BY name;
+
+-- name: DeleteSignupNetworkList :one
+DELETE FROM commodore.signup_network_lists
+WHERE name = sqlc.arg(name)::text
+RETURNING id::text, name, cardinality(networks)::integer AS network_count, reason, updated_by, updated_at, expires_at;
+
+-- name: FindSignupNetworkList :one
+-- The unexpired list with a network that contains the address.
+SELECT list.name
+FROM commodore.signup_network_lists list
+WHERE list.expires_at > NOW()
+  AND EXISTS (SELECT 1 FROM unnest(list.networks) AS network WHERE network::cidr >>= sqlc.arg(address)::text::inet)
+ORDER BY list.name
+LIMIT 1;

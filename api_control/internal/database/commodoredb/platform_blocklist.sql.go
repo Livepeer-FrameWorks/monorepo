@@ -46,6 +46,37 @@ func (q *Queries) DeleteBlocklistEntry(ctx context.Context, id string) (DeleteBl
 	return i, err
 }
 
+const deleteSignupNetworkList = `-- name: DeleteSignupNetworkList :one
+DELETE FROM commodore.signup_network_lists
+WHERE name = $1::text
+RETURNING id::text, name, cardinality(networks)::integer AS network_count, reason, updated_by, updated_at, expires_at
+`
+
+type DeleteSignupNetworkListRow struct {
+	ID           string    `db:"id" json:"id"`
+	Name         string    `db:"name" json:"name"`
+	NetworkCount int32     `db:"network_count" json:"network_count"`
+	Reason       string    `db:"reason" json:"reason"`
+	UpdatedBy    string    `db:"updated_by" json:"updated_by"`
+	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
+	ExpiresAt    time.Time `db:"expires_at" json:"expires_at"`
+}
+
+func (q *Queries) DeleteSignupNetworkList(ctx context.Context, name string) (DeleteSignupNetworkListRow, error) {
+	row := q.db.QueryRowContext(ctx, deleteSignupNetworkList, name)
+	var i DeleteSignupNetworkListRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.NetworkCount,
+		&i.Reason,
+		&i.UpdatedBy,
+		&i.UpdatedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
 const findActiveBlocklistEntry = `-- name: FindActiveBlocklistEntry :one
 SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
 FROM commodore.platform_blocklist
@@ -125,6 +156,23 @@ func (q *Queries) FindBlockedEmailEntry(ctx context.Context, arg FindBlockedEmai
 		&i.Reason,
 	)
 	return i, err
+}
+
+const findSignupNetworkList = `-- name: FindSignupNetworkList :one
+SELECT list.name
+FROM commodore.signup_network_lists list
+WHERE list.expires_at > NOW()
+  AND EXISTS (SELECT 1 FROM unnest(list.networks) AS network WHERE network::cidr >>= $1::text::inet)
+ORDER BY list.name
+LIMIT 1
+`
+
+// The unexpired list with a network that contains the address.
+func (q *Queries) FindSignupNetworkList(ctx context.Context, address string) (string, error) {
+	row := q.db.QueryRowContext(ctx, findSignupNetworkList, address)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const insertBlocklistEntry = `-- name: InsertBlocklistEntry :one
@@ -309,6 +357,54 @@ func (q *Queries) ListBlocklistEntries(ctx context.Context, arg ListBlocklistEnt
 	return items, nil
 }
 
+const listSignupNetworkLists = `-- name: ListSignupNetworkLists :many
+SELECT id::text, name, cardinality(networks)::integer AS network_count, reason, updated_by, updated_at, expires_at
+FROM commodore.signup_network_lists
+ORDER BY name
+`
+
+type ListSignupNetworkListsRow struct {
+	ID           string    `db:"id" json:"id"`
+	Name         string    `db:"name" json:"name"`
+	NetworkCount int32     `db:"network_count" json:"network_count"`
+	Reason       string    `db:"reason" json:"reason"`
+	UpdatedBy    string    `db:"updated_by" json:"updated_by"`
+	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
+	ExpiresAt    time.Time `db:"expires_at" json:"expires_at"`
+}
+
+// Expired lists are included, so an operator sees that one needs a refresh.
+func (q *Queries) ListSignupNetworkLists(ctx context.Context) ([]ListSignupNetworkListsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSignupNetworkLists)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSignupNetworkListsRow{}
+	for rows.Next() {
+		var i ListSignupNetworkListsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.NetworkCount,
+			&i.Reason,
+			&i.UpdatedBy,
+			&i.UpdatedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantBlockableIdentifiers = `-- name: ListTenantBlockableIdentifiers :many
 SELECT 'wallet_address'::text AS entry_type, w.wallet_address::text AS value
 FROM commodore.wallet_identities w
@@ -409,6 +505,54 @@ func (q *Queries) RecordBlocklistAudit(ctx context.Context, arg RecordBlocklistA
 		arg.SourceTenantID,
 	)
 	return err
+}
+
+const setSignupNetworkList = `-- name: SetSignupNetworkList :one
+INSERT INTO commodore.signup_network_lists AS list (name, networks, reason, updated_by, expires_at)
+VALUES ($1::text, $2::text[], $3::text, $4::text, $5::timestamptz)
+ON CONFLICT (name) DO UPDATE
+SET networks = EXCLUDED.networks, reason = EXCLUDED.reason, updated_by = EXCLUDED.updated_by,
+    updated_at = NOW(), expires_at = EXCLUDED.expires_at
+RETURNING id::text, name, cardinality(networks)::integer AS network_count, reason, updated_by, updated_at, expires_at
+`
+
+type SetSignupNetworkListParams struct {
+	Name      string    `db:"name" json:"name"`
+	Networks  []string  `db:"networks" json:"networks"`
+	Reason    string    `db:"reason" json:"reason"`
+	UpdatedBy string    `db:"updated_by" json:"updated_by"`
+	ExpiresAt time.Time `db:"expires_at" json:"expires_at"`
+}
+
+type SetSignupNetworkListRow struct {
+	ID           string    `db:"id" json:"id"`
+	Name         string    `db:"name" json:"name"`
+	NetworkCount int32     `db:"network_count" json:"network_count"`
+	Reason       string    `db:"reason" json:"reason"`
+	UpdatedBy    string    `db:"updated_by" json:"updated_by"`
+	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
+	ExpiresAt    time.Time `db:"expires_at" json:"expires_at"`
+}
+
+func (q *Queries) SetSignupNetworkList(ctx context.Context, arg SetSignupNetworkListParams) (SetSignupNetworkListRow, error) {
+	row := q.db.QueryRowContext(ctx, setSignupNetworkList,
+		arg.Name,
+		pq.Array(arg.Networks),
+		arg.Reason,
+		arg.UpdatedBy,
+		arg.ExpiresAt,
+	)
+	var i SetSignupNetworkListRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.NetworkCount,
+		&i.Reason,
+		&i.UpdatedBy,
+		&i.UpdatedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
 }
 
 const updateBlocklistEntry = `-- name: UpdateBlocklistEntry :one

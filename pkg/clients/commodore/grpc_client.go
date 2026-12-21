@@ -1759,6 +1759,21 @@ func (c *GRPCClient) AdminRemoveBlocklistEntry(ctx context.Context, req *commodo
 	return c.user.AdminRemoveBlocklistEntry(ctx, req)
 }
 
+// AdminSetSignupNetworkList replaces a named list of networks that may not create accounts. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminSetSignupNetworkList(ctx context.Context, req *commodorepb.AdminSetSignupNetworkListRequest) (*commodorepb.AdminSetSignupNetworkListResponse, error) {
+	return c.user.AdminSetSignupNetworkList(ctx, req)
+}
+
+// AdminRemoveSignupNetworkList removes a sign-up network list. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminRemoveSignupNetworkList(ctx context.Context, req *commodorepb.AdminRemoveSignupNetworkListRequest) (*commodorepb.AdminRemoveSignupNetworkListResponse, error) {
+	return c.user.AdminRemoveSignupNetworkList(ctx, req)
+}
+
+// AdminListSignupNetworkLists lists the sign-up network lists. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListSignupNetworkLists(ctx context.Context, req *commodorepb.AdminListSignupNetworkListsRequest) (*commodorepb.AdminListSignupNetworkListsResponse, error) {
+	return c.user.AdminListSignupNetworkLists(ctx, req)
+}
+
 // AdminBlockTenantIdentifiers blocks a tenant's wallets, mailboxes and the
 // given publisher addresses. Requires a platform-operator JWT.
 func (c *GRPCClient) AdminBlockTenantIdentifiers(ctx context.Context, req *commodorepb.AdminBlockTenantIdentifiersRequest) (*commodorepb.AdminBlockTenantIdentifiersResponse, error) {

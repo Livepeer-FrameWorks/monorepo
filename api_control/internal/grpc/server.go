@@ -5225,6 +5225,9 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 	if errors.Is(blockedErr, errBlockedSignup) {
 		return &commodorepb.RegisterResponse{Success: false, Message: "registration is not available"}, nil
 	}
+	if errors.Is(blockedErr, errBlockedSignupNetwork) {
+		return &commodorepb.RegisterResponse{Success: false, Message: status.Convert(blockedErr).Message()}, nil
+	}
 	if blockedErr != nil {
 		return nil, blockedErr
 	}

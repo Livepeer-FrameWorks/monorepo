@@ -59,6 +59,17 @@ who created it, an optional expiry and an optional source tenant. Adding an
 existing value replaces its reason and expiry. Every insert, replace and
 removal writes a `platform_blocklist_audit` row in the same transaction.
 
+## Sign-up network lists
+
+`commodore.signup_network_lists` holds named sets of networks that may not create accounts, such as
+the exits of a shared anonymizing network. An operator replaces a list as a whole with
+`frameworks admin blocklist signup-list set`. The same check as `signup_cidr` reads it, so it covers
+email registration and new wallets and nothing else: existing accounts sign in, and API access,
+publishing and playback are unaffected. A list expires after at most 7 days, so one that nobody
+refreshes stops refusing. The refusal names the reason and a way out, because many people share
+such networks. A list holds up to 20,000 networks, none wider than `/16` (IPv4) or `/32` (IPv6);
+the audit records its name and size.
+
 ## Enforcement rules
 
 - **Fail closed in Commodore.** A blocklist read failure refuses the request

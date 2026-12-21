@@ -151,6 +151,7 @@ type Querier interface {
 	DeleteRetainedUnassignedToken(ctx context.Context, arg DeleteRetainedUnassignedTokenParams) (int64, error)
 	DeleteRetainedWalletChallenge(ctx context.Context, id string) (int64, error)
 	DeleteRetiredMediaAuthorityTargets(ctx context.Context, arg DeleteRetiredMediaAuthorityTargetsParams) (int64, error)
+	DeleteSignupNetworkList(ctx context.Context, name string) (DeleteSignupNetworkListRow, error)
 	DeleteStreamOperatorBlock(ctx context.Context, arg DeleteStreamOperatorBlockParams) (int64, error)
 	DeleteTenantWalletIdentities(ctx context.Context, tenantID string) error
 	DeleteTerminalAccountEmail(ctx context.Context, arg DeleteTerminalAccountEmailParams) (int64, error)
@@ -210,6 +211,8 @@ type Querier interface {
 	// entry for its domain or a parent domain.
 	FindBlockedEmailEntry(ctx context.Context, arg FindBlockedEmailEntryParams) (FindBlockedEmailEntryRow, error)
 	FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (string, error)
+	// The unexpired list with a network that contains the address.
+	FindSignupNetworkList(ctx context.Context, address string) (string, error)
 	FindUserByResetToken(ctx context.Context, resetToken sql.NullString) (string, error)
 	FindUserIDByCanonicalEmail(ctx context.Context, email string) (string, error)
 	FindUserIDByEmail(ctx context.Context, email sql.NullString) (string, error)
@@ -549,6 +552,8 @@ type Querier interface {
 	ListSigningKeysAfter(ctx context.Context, arg ListSigningKeysAfterParams) ([]ListSigningKeysAfterRow, error)
 	ListSigningKeysByStatus(ctx context.Context, arg ListSigningKeysByStatusParams) ([]ListSigningKeysByStatusRow, error)
 	ListSigningKeysByStatusAfter(ctx context.Context, arg ListSigningKeysByStatusAfterParams) ([]ListSigningKeysByStatusAfterRow, error)
+	// Expired lists are included, so an operator sees that one needs a refresh.
+	ListSignupNetworkLists(ctx context.Context) ([]ListSignupNetworkListsRow, error)
 	// Foghorn's abuse evaluator reads the streams of one tenant at a time; a stream
 	// of another tenant matches nothing.
 	ListStreamAbuseContexts(ctx context.Context, arg ListStreamAbuseContextsParams) ([]ListStreamAbuseContextsRow, error)
@@ -829,6 +834,7 @@ type Querier interface {
 	SetPasswordResetToken(ctx context.Context, arg SetPasswordResetTokenParams) error
 	SetPasswordResetTokenIfAllowed(ctx context.Context, arg SetPasswordResetTokenIfAllowedParams) (int64, error)
 	SetRecordingPlaybackPolicy(ctx context.Context, arg SetRecordingPlaybackPolicyParams) (SetRecordingPlaybackPolicyRow, error)
+	SetSignupNetworkList(ctx context.Context, arg SetSignupNetworkListParams) (SetSignupNetworkListRow, error)
 	SetStreamClipsPlaybackPolicy(ctx context.Context, arg SetStreamClipsPlaybackPolicyParams) (int64, error)
 	// Runs first in a stream policy change. Its row lock serializes the change with
 	// recording registration, chapter minting and clip creation, and the statements
