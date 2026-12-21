@@ -8,6 +8,7 @@ package commodorepb
 
 import (
 	context "context"
+	common "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	foghorn_control "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	media_placement "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
 	quartermaster_values "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster_values"
@@ -3416,6 +3417,14 @@ const (
 	UserService_AdminSetSignupNetworkList_FullMethodName         = "/commodore.UserService/AdminSetSignupNetworkList"
 	UserService_AdminListSignupNetworkLists_FullMethodName       = "/commodore.UserService/AdminListSignupNetworkLists"
 	UserService_AdminRemoveSignupNetworkList_FullMethodName      = "/commodore.UserService/AdminRemoveSignupNetworkList"
+	UserService_AdminPreviewAccountBlock_FullMethodName          = "/commodore.UserService/AdminPreviewAccountBlock"
+	UserService_AdminPauseSignups_FullMethodName                 = "/commodore.UserService/AdminPauseSignups"
+	UserService_AdminListSignupPauses_FullMethodName             = "/commodore.UserService/AdminListSignupPauses"
+	UserService_AdminResumeSignups_FullMethodName                = "/commodore.UserService/AdminResumeSignups"
+	UserService_AdminWatchTenant_FullMethodName                  = "/commodore.UserService/AdminWatchTenant"
+	UserService_AdminListWatchedTenants_FullMethodName           = "/commodore.UserService/AdminListWatchedTenants"
+	UserService_AdminUnwatchTenant_FullMethodName                = "/commodore.UserService/AdminUnwatchTenant"
+	UserService_AdminListSharedAccountFacts_FullMethodName       = "/commodore.UserService/AdminListSharedAccountFacts"
 	UserService_AdminBlockTenantIdentifiers_FullMethodName       = "/commodore.UserService/AdminBlockTenantIdentifiers"
 	UserService_AdminStopStream_FullMethodName                   = "/commodore.UserService/AdminStopStream"
 	UserService_AdminBlockStream_FullMethodName                  = "/commodore.UserService/AdminBlockStream"
@@ -3524,6 +3533,26 @@ type UserServiceClient interface {
 	AdminSetSignupNetworkList(ctx context.Context, in *AdminSetSignupNetworkListRequest, opts ...grpc.CallOption) (*AdminSetSignupNetworkListResponse, error)
 	AdminListSignupNetworkLists(ctx context.Context, in *AdminListSignupNetworkListsRequest, opts ...grpc.CallOption) (*AdminListSignupNetworkListsResponse, error)
 	AdminRemoveSignupNetworkList(ctx context.Context, in *AdminRemoveSignupNetworkListRequest, opts ...grpc.CallOption) (*AdminRemoveSignupNetworkListResponse, error)
+	// How many existing tenants a blocklist entry of an account identifier
+	// (email, email_domain or wallet_address) would match. Changes nothing.
+	// Requires a platform-operator JWT.
+	AdminPreviewAccountBlock(ctx context.Context, in *AdminPreviewAccountBlockRequest, opts ...grpc.CallOption) (*AdminPreviewAccountBlockResponse, error)
+	// Refuse every new account of a sign-up method until the pause expires or is
+	// lifted. Existing accounts are unaffected. Every change is audited. Each
+	// requires a platform-operator JWT.
+	AdminPauseSignups(ctx context.Context, in *AdminPauseSignupsRequest, opts ...grpc.CallOption) (*AdminSignupPausesResponse, error)
+	AdminListSignupPauses(ctx context.Context, in *AdminListSignupPausesRequest, opts ...grpc.CallOption) (*AdminSignupPausesResponse, error)
+	AdminResumeSignups(ctx context.Context, in *AdminResumeSignupsRequest, opts ...grpc.CallOption) (*AdminSignupPausesResponse, error)
+	// Tenants an operator observes. A watch has no effect on the tenant and is
+	// never shown to it. Every change is audited. Each requires a
+	// platform-operator JWT.
+	AdminWatchTenant(ctx context.Context, in *AdminWatchTenantRequest, opts ...grpc.CallOption) (*AdminWatchTenantResponse, error)
+	AdminListWatchedTenants(ctx context.Context, in *AdminListWatchedTenantsRequest, opts ...grpc.CallOption) (*AdminListWatchedTenantsResponse, error)
+	AdminUnwatchTenant(ctx context.Context, in *AdminUnwatchTenantRequest, opts ...grpc.CallOption) (*AdminUnwatchTenantResponse, error)
+	// Account facts one tenant shares with others: sign-in addresses, linked
+	// wallets, mailboxes, mail domains and restream destination hosts. Requires a
+	// platform-operator JWT.
+	AdminListSharedAccountFacts(ctx context.Context, in *common.ListSharedTenantFactsRequest, opts ...grpc.CallOption) (*common.ListSharedTenantFactsResponse, error)
 	// Blocks a tenant's wallet addresses and mailboxes, and the publisher
 	// addresses the caller names. Requires a platform-operator JWT.
 	AdminBlockTenantIdentifiers(ctx context.Context, in *AdminBlockTenantIdentifiersRequest, opts ...grpc.CallOption) (*AdminBlockTenantIdentifiersResponse, error)
@@ -4086,6 +4115,86 @@ func (c *userServiceClient) AdminRemoveSignupNetworkList(ctx context.Context, in
 	return out, nil
 }
 
+func (c *userServiceClient) AdminPreviewAccountBlock(ctx context.Context, in *AdminPreviewAccountBlockRequest, opts ...grpc.CallOption) (*AdminPreviewAccountBlockResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminPreviewAccountBlockResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminPreviewAccountBlock_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminPauseSignups(ctx context.Context, in *AdminPauseSignupsRequest, opts ...grpc.CallOption) (*AdminSignupPausesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminSignupPausesResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminPauseSignups_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminListSignupPauses(ctx context.Context, in *AdminListSignupPausesRequest, opts ...grpc.CallOption) (*AdminSignupPausesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminSignupPausesResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminListSignupPauses_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminResumeSignups(ctx context.Context, in *AdminResumeSignupsRequest, opts ...grpc.CallOption) (*AdminSignupPausesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminSignupPausesResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminResumeSignups_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminWatchTenant(ctx context.Context, in *AdminWatchTenantRequest, opts ...grpc.CallOption) (*AdminWatchTenantResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminWatchTenantResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminWatchTenant_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminListWatchedTenants(ctx context.Context, in *AdminListWatchedTenantsRequest, opts ...grpc.CallOption) (*AdminListWatchedTenantsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListWatchedTenantsResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminListWatchedTenants_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminUnwatchTenant(ctx context.Context, in *AdminUnwatchTenantRequest, opts ...grpc.CallOption) (*AdminUnwatchTenantResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminUnwatchTenantResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminUnwatchTenant_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminListSharedAccountFacts(ctx context.Context, in *common.ListSharedTenantFactsRequest, opts ...grpc.CallOption) (*common.ListSharedTenantFactsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(common.ListSharedTenantFactsResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminListSharedAccountFacts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *userServiceClient) AdminBlockTenantIdentifiers(ctx context.Context, in *AdminBlockTenantIdentifiersRequest, opts ...grpc.CallOption) (*AdminBlockTenantIdentifiersResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdminBlockTenantIdentifiersResponse)
@@ -4237,6 +4346,26 @@ type UserServiceServer interface {
 	AdminSetSignupNetworkList(context.Context, *AdminSetSignupNetworkListRequest) (*AdminSetSignupNetworkListResponse, error)
 	AdminListSignupNetworkLists(context.Context, *AdminListSignupNetworkListsRequest) (*AdminListSignupNetworkListsResponse, error)
 	AdminRemoveSignupNetworkList(context.Context, *AdminRemoveSignupNetworkListRequest) (*AdminRemoveSignupNetworkListResponse, error)
+	// How many existing tenants a blocklist entry of an account identifier
+	// (email, email_domain or wallet_address) would match. Changes nothing.
+	// Requires a platform-operator JWT.
+	AdminPreviewAccountBlock(context.Context, *AdminPreviewAccountBlockRequest) (*AdminPreviewAccountBlockResponse, error)
+	// Refuse every new account of a sign-up method until the pause expires or is
+	// lifted. Existing accounts are unaffected. Every change is audited. Each
+	// requires a platform-operator JWT.
+	AdminPauseSignups(context.Context, *AdminPauseSignupsRequest) (*AdminSignupPausesResponse, error)
+	AdminListSignupPauses(context.Context, *AdminListSignupPausesRequest) (*AdminSignupPausesResponse, error)
+	AdminResumeSignups(context.Context, *AdminResumeSignupsRequest) (*AdminSignupPausesResponse, error)
+	// Tenants an operator observes. A watch has no effect on the tenant and is
+	// never shown to it. Every change is audited. Each requires a
+	// platform-operator JWT.
+	AdminWatchTenant(context.Context, *AdminWatchTenantRequest) (*AdminWatchTenantResponse, error)
+	AdminListWatchedTenants(context.Context, *AdminListWatchedTenantsRequest) (*AdminListWatchedTenantsResponse, error)
+	AdminUnwatchTenant(context.Context, *AdminUnwatchTenantRequest) (*AdminUnwatchTenantResponse, error)
+	// Account facts one tenant shares with others: sign-in addresses, linked
+	// wallets, mailboxes, mail domains and restream destination hosts. Requires a
+	// platform-operator JWT.
+	AdminListSharedAccountFacts(context.Context, *common.ListSharedTenantFactsRequest) (*common.ListSharedTenantFactsResponse, error)
 	// Blocks a tenant's wallet addresses and mailboxes, and the publisher
 	// addresses the caller names. Requires a platform-operator JWT.
 	AdminBlockTenantIdentifiers(context.Context, *AdminBlockTenantIdentifiersRequest) (*AdminBlockTenantIdentifiersResponse, error)
@@ -4420,6 +4549,30 @@ func (UnimplementedUserServiceServer) AdminListSignupNetworkLists(context.Contex
 }
 func (UnimplementedUserServiceServer) AdminRemoveSignupNetworkList(context.Context, *AdminRemoveSignupNetworkListRequest) (*AdminRemoveSignupNetworkListResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminRemoveSignupNetworkList not implemented")
+}
+func (UnimplementedUserServiceServer) AdminPreviewAccountBlock(context.Context, *AdminPreviewAccountBlockRequest) (*AdminPreviewAccountBlockResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminPreviewAccountBlock not implemented")
+}
+func (UnimplementedUserServiceServer) AdminPauseSignups(context.Context, *AdminPauseSignupsRequest) (*AdminSignupPausesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminPauseSignups not implemented")
+}
+func (UnimplementedUserServiceServer) AdminListSignupPauses(context.Context, *AdminListSignupPausesRequest) (*AdminSignupPausesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListSignupPauses not implemented")
+}
+func (UnimplementedUserServiceServer) AdminResumeSignups(context.Context, *AdminResumeSignupsRequest) (*AdminSignupPausesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminResumeSignups not implemented")
+}
+func (UnimplementedUserServiceServer) AdminWatchTenant(context.Context, *AdminWatchTenantRequest) (*AdminWatchTenantResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminWatchTenant not implemented")
+}
+func (UnimplementedUserServiceServer) AdminListWatchedTenants(context.Context, *AdminListWatchedTenantsRequest) (*AdminListWatchedTenantsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListWatchedTenants not implemented")
+}
+func (UnimplementedUserServiceServer) AdminUnwatchTenant(context.Context, *AdminUnwatchTenantRequest) (*AdminUnwatchTenantResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminUnwatchTenant not implemented")
+}
+func (UnimplementedUserServiceServer) AdminListSharedAccountFacts(context.Context, *common.ListSharedTenantFactsRequest) (*common.ListSharedTenantFactsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListSharedAccountFacts not implemented")
 }
 func (UnimplementedUserServiceServer) AdminBlockTenantIdentifiers(context.Context, *AdminBlockTenantIdentifiersRequest) (*AdminBlockTenantIdentifiersResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminBlockTenantIdentifiers not implemented")
@@ -5429,6 +5582,150 @@ func _UserService_AdminRemoveSignupNetworkList_Handler(srv interface{}, ctx cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_AdminPreviewAccountBlock_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminPreviewAccountBlockRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminPreviewAccountBlock(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminPreviewAccountBlock_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminPreviewAccountBlock(ctx, req.(*AdminPreviewAccountBlockRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminPauseSignups_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminPauseSignupsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminPauseSignups(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminPauseSignups_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminPauseSignups(ctx, req.(*AdminPauseSignupsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminListSignupPauses_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListSignupPausesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminListSignupPauses(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminListSignupPauses_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminListSignupPauses(ctx, req.(*AdminListSignupPausesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminResumeSignups_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminResumeSignupsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminResumeSignups(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminResumeSignups_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminResumeSignups(ctx, req.(*AdminResumeSignupsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminWatchTenant_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminWatchTenantRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminWatchTenant(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminWatchTenant_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminWatchTenant(ctx, req.(*AdminWatchTenantRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminListWatchedTenants_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListWatchedTenantsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminListWatchedTenants(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminListWatchedTenants_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminListWatchedTenants(ctx, req.(*AdminListWatchedTenantsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminUnwatchTenant_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminUnwatchTenantRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminUnwatchTenant(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminUnwatchTenant_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminUnwatchTenant(ctx, req.(*AdminUnwatchTenantRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminListSharedAccountFacts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(common.ListSharedTenantFactsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminListSharedAccountFacts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminListSharedAccountFacts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminListSharedAccountFacts(ctx, req.(*common.ListSharedTenantFactsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _UserService_AdminBlockTenantIdentifiers_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AdminBlockTenantIdentifiersRequest)
 	if err := dec(in); err != nil {
@@ -5741,6 +6038,38 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminRemoveSignupNetworkList",
 			Handler:    _UserService_AdminRemoveSignupNetworkList_Handler,
+		},
+		{
+			MethodName: "AdminPreviewAccountBlock",
+			Handler:    _UserService_AdminPreviewAccountBlock_Handler,
+		},
+		{
+			MethodName: "AdminPauseSignups",
+			Handler:    _UserService_AdminPauseSignups_Handler,
+		},
+		{
+			MethodName: "AdminListSignupPauses",
+			Handler:    _UserService_AdminListSignupPauses_Handler,
+		},
+		{
+			MethodName: "AdminResumeSignups",
+			Handler:    _UserService_AdminResumeSignups_Handler,
+		},
+		{
+			MethodName: "AdminWatchTenant",
+			Handler:    _UserService_AdminWatchTenant_Handler,
+		},
+		{
+			MethodName: "AdminListWatchedTenants",
+			Handler:    _UserService_AdminListWatchedTenants_Handler,
+		},
+		{
+			MethodName: "AdminUnwatchTenant",
+			Handler:    _UserService_AdminUnwatchTenant_Handler,
+		},
+		{
+			MethodName: "AdminListSharedAccountFacts",
+			Handler:    _UserService_AdminListSharedAccountFacts_Handler,
 		},
 		{
 			MethodName: "AdminBlockTenantIdentifiers",

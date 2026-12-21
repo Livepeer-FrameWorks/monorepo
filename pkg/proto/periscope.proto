@@ -888,6 +888,22 @@ message PlatformIngestRefusalBucket {
   google.protobuf.Timestamp last_at = 7;
 }
 
+message PreviewSignupNetworksRequest {
+  repeated string networks = 1; // Addresses or CIDR networks; 1..20000.
+  int32 limit = 2;              // Tenant IDs per list; 0 = 1000, at most 5000.
+}
+
+// Only the /24 (IPv4) or /48 (IPv6) of a sign-up is recorded, so a network
+// narrower than that can match a recorded prefix without covering it.
+message PreviewSignupNetworksResponse {
+  int64 covered_tenants = 1; // The recorded prefix lies inside a network.
+  repeated string covered_tenant_ids = 2;
+  int64 possible_tenants = 3; // The recorded prefix only contains a network.
+  repeated string possible_tenant_ids = 4;
+  bool tenant_ids_truncated = 5;
+  int64 recorded_tenants = 6; // Tenants with a recorded sign-up prefix.
+}
+
 message GetPlatformSignalsResponse {
   google.protobuf.Timestamp since = 1;
   google.protobuf.Timestamp until = 2;
@@ -1295,6 +1311,12 @@ service PlatformAnalyticsService {
   // failures and anonymous rejections over one window. Service credentials or
   // a platform-operator JWT.
   rpc GetPlatformSignals(GetPlatformSignalsRequest) returns (GetPlatformSignalsResponse);
+  // Address facts one tenant shares with others: its sign-up network and its
+  // publisher addresses. Requires a platform-operator JWT.
+  rpc ListSharedAddressFacts(common.ListSharedTenantFactsRequest) returns (common.ListSharedTenantFactsResponse);
+  // Existing tenants whose sign-up network overlaps the given networks.
+  // Requires a platform-operator JWT.
+  rpc PreviewSignupNetworks(PreviewSignupNetworksRequest) returns (PreviewSignupNetworksResponse);
 }
 
 service ClipAnalyticsService {

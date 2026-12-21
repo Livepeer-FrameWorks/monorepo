@@ -967,6 +967,12 @@ func (c *GRPCClient) AdminListTenantVerificationsWithoutEvidence(ctx context.Con
 	return c.prepaid.AdminListTenantVerificationsWithoutEvidence(ctx, req)
 }
 
+// AdminListPaidTenants answers which of the given tenants ever completed a
+// payment. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListPaidTenants(ctx context.Context, req *purserpb.AdminListPaidTenantsRequest) (*purserpb.AdminListPaidTenantsResponse, error) {
+	return c.prepaid.AdminListPaidTenants(ctx, req)
+}
+
 func (c *GRPCClient) PreviewFreeCancellation(ctx context.Context, req *purserpb.ChangeBillingTierRequest) (*purserpb.FreeCancellationQuote, error) {
 	return c.prepaid.PreviewFreeCancellation(ctx, req)
 }

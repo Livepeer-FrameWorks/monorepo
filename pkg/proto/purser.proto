@@ -1523,6 +1523,10 @@ service PrepaidService {
   // committed tier or an operator grant behind it. Read only. Platform
   // operators only.
   rpc AdminListTenantVerificationsWithoutEvidence(AdminListTenantVerificationsWithoutEvidenceRequest) returns (AdminListTenantVerificationsWithoutEvidenceResponse);
+
+  // Which of the given tenants ever completed a payment. Requires a
+  // platform-operator JWT.
+  rpc AdminListPaidTenants(AdminListPaidTenantsRequest) returns (AdminListPaidTenantsResponse);
 }
 
 message GetTenantVerificationRequest {
@@ -1605,6 +1609,16 @@ message AdminListTenantVerificationsWithoutEvidenceResponse {
   repeated TenantVerificationWithoutEvidence tenants = 1;
   // All tenants without evidence, also those past the limit.
   int64 total = 2;
+}
+
+message AdminListPaidTenantsRequest {
+  repeated string tenant_ids = 1; // 1..1000.
+}
+
+message AdminListPaidTenantsResponse {
+  // Tenants with a credited top-up or a confirmed invoice payment, refunded
+  // ones included. A tier or a verification alone is not a payment.
+  repeated string paid_tenant_ids = 1;
 }
 
 // ============================================================================

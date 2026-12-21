@@ -1774,6 +1774,46 @@ func (c *GRPCClient) AdminListSignupNetworkLists(ctx context.Context, req *commo
 	return c.user.AdminListSignupNetworkLists(ctx, req)
 }
 
+// AdminPreviewAccountBlock counts the existing tenants an account blocklist entry would match. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminPreviewAccountBlock(ctx context.Context, req *commodorepb.AdminPreviewAccountBlockRequest) (*commodorepb.AdminPreviewAccountBlockResponse, error) {
+	return c.user.AdminPreviewAccountBlock(ctx, req)
+}
+
+// AdminPauseSignups refuses new accounts of the given methods until the pause expires. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminPauseSignups(ctx context.Context, req *commodorepb.AdminPauseSignupsRequest) (*commodorepb.AdminSignupPausesResponse, error) {
+	return c.user.AdminPauseSignups(ctx, req)
+}
+
+// AdminListSignupPauses lists the unexpired sign-up pauses. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListSignupPauses(ctx context.Context, req *commodorepb.AdminListSignupPausesRequest) (*commodorepb.AdminSignupPausesResponse, error) {
+	return c.user.AdminListSignupPauses(ctx, req)
+}
+
+// AdminResumeSignups lifts the pauses of the given methods. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminResumeSignups(ctx context.Context, req *commodorepb.AdminResumeSignupsRequest) (*commodorepb.AdminSignupPausesResponse, error) {
+	return c.user.AdminResumeSignups(ctx, req)
+}
+
+// AdminWatchTenant puts a tenant under observation without affecting it. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminWatchTenant(ctx context.Context, req *commodorepb.AdminWatchTenantRequest) (*commodorepb.AdminWatchTenantResponse, error) {
+	return c.user.AdminWatchTenant(ctx, req)
+}
+
+// AdminListWatchedTenants lists the tenants under observation. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListWatchedTenants(ctx context.Context, req *commodorepb.AdminListWatchedTenantsRequest) (*commodorepb.AdminListWatchedTenantsResponse, error) {
+	return c.user.AdminListWatchedTenants(ctx, req)
+}
+
+// AdminUnwatchTenant ends a tenant's observation. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminUnwatchTenant(ctx context.Context, req *commodorepb.AdminUnwatchTenantRequest) (*commodorepb.AdminUnwatchTenantResponse, error) {
+	return c.user.AdminUnwatchTenant(ctx, req)
+}
+
+// AdminListSharedAccountFacts answers which account facts of a tenant other tenants share. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListSharedAccountFacts(ctx context.Context, req *commonpb.ListSharedTenantFactsRequest) (*commonpb.ListSharedTenantFactsResponse, error) {
+	return c.user.AdminListSharedAccountFacts(ctx, req)
+}
+
 // AdminBlockTenantIdentifiers blocks a tenant's wallets, mailboxes and the
 // given publisher addresses. Requires a platform-operator JWT.
 func (c *GRPCClient) AdminBlockTenantIdentifiers(ctx context.Context, req *commodorepb.AdminBlockTenantIdentifiersRequest) (*commodorepb.AdminBlockTenantIdentifiersResponse, error) {

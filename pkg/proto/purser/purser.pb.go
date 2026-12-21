@@ -9712,6 +9712,96 @@ func (x *AdminListTenantVerificationsWithoutEvidenceResponse) GetTotal() int64 {
 	return 0
 }
 
+type AdminListPaidTenantsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantIds     []string               `protobuf:"bytes,1,rep,name=tenant_ids,json=tenantIds,proto3" json:"tenant_ids,omitempty"` // 1..1000.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminListPaidTenantsRequest) Reset() {
+	*x = AdminListPaidTenantsRequest{}
+	mi := &file_purser_proto_msgTypes[119]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminListPaidTenantsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminListPaidTenantsRequest) ProtoMessage() {}
+
+func (x *AdminListPaidTenantsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_purser_proto_msgTypes[119]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminListPaidTenantsRequest.ProtoReflect.Descriptor instead.
+func (*AdminListPaidTenantsRequest) Descriptor() ([]byte, []int) {
+	return file_purser_proto_rawDescGZIP(), []int{119}
+}
+
+func (x *AdminListPaidTenantsRequest) GetTenantIds() []string {
+	if x != nil {
+		return x.TenantIds
+	}
+	return nil
+}
+
+type AdminListPaidTenantsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Tenants with a credited top-up or a confirmed invoice payment, refunded
+	// ones included. A tier or a verification alone is not a payment.
+	PaidTenantIds []string `protobuf:"bytes,1,rep,name=paid_tenant_ids,json=paidTenantIds,proto3" json:"paid_tenant_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AdminListPaidTenantsResponse) Reset() {
+	*x = AdminListPaidTenantsResponse{}
+	mi := &file_purser_proto_msgTypes[120]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AdminListPaidTenantsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AdminListPaidTenantsResponse) ProtoMessage() {}
+
+func (x *AdminListPaidTenantsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_purser_proto_msgTypes[120]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AdminListPaidTenantsResponse.ProtoReflect.Descriptor instead.
+func (*AdminListPaidTenantsResponse) Descriptor() ([]byte, []int) {
+	return file_purser_proto_rawDescGZIP(), []int{120}
+}
+
+func (x *AdminListPaidTenantsResponse) GetPaidTenantIds() []string {
+	if x != nil {
+		return x.PaidTenantIds
+	}
+	return nil
+}
+
 // Current balance state for a tenant
 type PrepaidBalance struct {
 	state                    protoimpl.MessageState `protogen:"open.v1"`
@@ -9733,7 +9823,7 @@ type PrepaidBalance struct {
 
 func (x *PrepaidBalance) Reset() {
 	*x = PrepaidBalance{}
-	mi := &file_purser_proto_msgTypes[119]
+	mi := &file_purser_proto_msgTypes[121]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9745,7 +9835,7 @@ func (x *PrepaidBalance) String() string {
 func (*PrepaidBalance) ProtoMessage() {}
 
 func (x *PrepaidBalance) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[119]
+	mi := &file_purser_proto_msgTypes[121]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9758,7 +9848,7 @@ func (x *PrepaidBalance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepaidBalance.ProtoReflect.Descriptor instead.
 func (*PrepaidBalance) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{119}
+	return file_purser_proto_rawDescGZIP(), []int{121}
 }
 
 func (x *PrepaidBalance) GetId() string {
@@ -9863,7 +9953,7 @@ type BalanceTransaction struct {
 
 func (x *BalanceTransaction) Reset() {
 	*x = BalanceTransaction{}
-	mi := &file_purser_proto_msgTypes[120]
+	mi := &file_purser_proto_msgTypes[122]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9875,7 +9965,7 @@ func (x *BalanceTransaction) String() string {
 func (*BalanceTransaction) ProtoMessage() {}
 
 func (x *BalanceTransaction) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[120]
+	mi := &file_purser_proto_msgTypes[122]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9888,7 +9978,7 @@ func (x *BalanceTransaction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BalanceTransaction.ProtoReflect.Descriptor instead.
 func (*BalanceTransaction) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{120}
+	return file_purser_proto_rawDescGZIP(), []int{122}
 }
 
 func (x *BalanceTransaction) GetId() string {
@@ -9964,7 +10054,7 @@ type GetPrepaidBalanceRequest struct {
 
 func (x *GetPrepaidBalanceRequest) Reset() {
 	*x = GetPrepaidBalanceRequest{}
-	mi := &file_purser_proto_msgTypes[121]
+	mi := &file_purser_proto_msgTypes[123]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -9976,7 +10066,7 @@ func (x *GetPrepaidBalanceRequest) String() string {
 func (*GetPrepaidBalanceRequest) ProtoMessage() {}
 
 func (x *GetPrepaidBalanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[121]
+	mi := &file_purser_proto_msgTypes[123]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -9989,7 +10079,7 @@ func (x *GetPrepaidBalanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPrepaidBalanceRequest.ProtoReflect.Descriptor instead.
 func (*GetPrepaidBalanceRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{121}
+	return file_purser_proto_rawDescGZIP(), []int{123}
 }
 
 func (x *GetPrepaidBalanceRequest) GetTenantId() string {
@@ -10014,7 +10104,7 @@ type TopupBalanceRequest struct {
 
 func (x *TopupBalanceRequest) Reset() {
 	*x = TopupBalanceRequest{}
-	mi := &file_purser_proto_msgTypes[122]
+	mi := &file_purser_proto_msgTypes[124]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10026,7 +10116,7 @@ func (x *TopupBalanceRequest) String() string {
 func (*TopupBalanceRequest) ProtoMessage() {}
 
 func (x *TopupBalanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[122]
+	mi := &file_purser_proto_msgTypes[124]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10039,7 +10129,7 @@ func (x *TopupBalanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TopupBalanceRequest.ProtoReflect.Descriptor instead.
 func (*TopupBalanceRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{122}
+	return file_purser_proto_rawDescGZIP(), []int{124}
 }
 
 func (x *TopupBalanceRequest) GetTenantId() string {
@@ -10092,7 +10182,7 @@ type DeductBalanceRequest struct {
 
 func (x *DeductBalanceRequest) Reset() {
 	*x = DeductBalanceRequest{}
-	mi := &file_purser_proto_msgTypes[123]
+	mi := &file_purser_proto_msgTypes[125]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10104,7 +10194,7 @@ func (x *DeductBalanceRequest) String() string {
 func (*DeductBalanceRequest) ProtoMessage() {}
 
 func (x *DeductBalanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[123]
+	mi := &file_purser_proto_msgTypes[125]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10117,7 +10207,7 @@ func (x *DeductBalanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeductBalanceRequest.ProtoReflect.Descriptor instead.
 func (*DeductBalanceRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{123}
+	return file_purser_proto_rawDescGZIP(), []int{125}
 }
 
 func (x *DeductBalanceRequest) GetTenantId() string {
@@ -10174,7 +10264,7 @@ type AdjustBalanceRequest struct {
 
 func (x *AdjustBalanceRequest) Reset() {
 	*x = AdjustBalanceRequest{}
-	mi := &file_purser_proto_msgTypes[124]
+	mi := &file_purser_proto_msgTypes[126]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10186,7 +10276,7 @@ func (x *AdjustBalanceRequest) String() string {
 func (*AdjustBalanceRequest) ProtoMessage() {}
 
 func (x *AdjustBalanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[124]
+	mi := &file_purser_proto_msgTypes[126]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10199,7 +10289,7 @@ func (x *AdjustBalanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdjustBalanceRequest.ProtoReflect.Descriptor instead.
 func (*AdjustBalanceRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{124}
+	return file_purser_proto_rawDescGZIP(), []int{126}
 }
 
 func (x *AdjustBalanceRequest) GetTenantId() string {
@@ -10256,7 +10346,7 @@ type ListBalanceTransactionsRequest struct {
 
 func (x *ListBalanceTransactionsRequest) Reset() {
 	*x = ListBalanceTransactionsRequest{}
-	mi := &file_purser_proto_msgTypes[125]
+	mi := &file_purser_proto_msgTypes[127]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10268,7 +10358,7 @@ func (x *ListBalanceTransactionsRequest) String() string {
 func (*ListBalanceTransactionsRequest) ProtoMessage() {}
 
 func (x *ListBalanceTransactionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[125]
+	mi := &file_purser_proto_msgTypes[127]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10281,7 +10371,7 @@ func (x *ListBalanceTransactionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBalanceTransactionsRequest.ProtoReflect.Descriptor instead.
 func (*ListBalanceTransactionsRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{125}
+	return file_purser_proto_rawDescGZIP(), []int{127}
 }
 
 func (x *ListBalanceTransactionsRequest) GetTenantId() string {
@@ -10322,7 +10412,7 @@ type ListBalanceTransactionsResponse struct {
 
 func (x *ListBalanceTransactionsResponse) Reset() {
 	*x = ListBalanceTransactionsResponse{}
-	mi := &file_purser_proto_msgTypes[126]
+	mi := &file_purser_proto_msgTypes[128]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10334,7 +10424,7 @@ func (x *ListBalanceTransactionsResponse) String() string {
 func (*ListBalanceTransactionsResponse) ProtoMessage() {}
 
 func (x *ListBalanceTransactionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[126]
+	mi := &file_purser_proto_msgTypes[128]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10347,7 +10437,7 @@ func (x *ListBalanceTransactionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBalanceTransactionsResponse.ProtoReflect.Descriptor instead.
 func (*ListBalanceTransactionsResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{126}
+	return file_purser_proto_rawDescGZIP(), []int{128}
 }
 
 func (x *ListBalanceTransactionsResponse) GetTransactions() []*BalanceTransaction {
@@ -10375,7 +10465,7 @@ type InitializePrepaidBalanceRequest struct {
 
 func (x *InitializePrepaidBalanceRequest) Reset() {
 	*x = InitializePrepaidBalanceRequest{}
-	mi := &file_purser_proto_msgTypes[127]
+	mi := &file_purser_proto_msgTypes[129]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10387,7 +10477,7 @@ func (x *InitializePrepaidBalanceRequest) String() string {
 func (*InitializePrepaidBalanceRequest) ProtoMessage() {}
 
 func (x *InitializePrepaidBalanceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[127]
+	mi := &file_purser_proto_msgTypes[129]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10400,7 +10490,7 @@ func (x *InitializePrepaidBalanceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializePrepaidBalanceRequest.ProtoReflect.Descriptor instead.
 func (*InitializePrepaidBalanceRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{127}
+	return file_purser_proto_rawDescGZIP(), []int{129}
 }
 
 func (x *InitializePrepaidBalanceRequest) GetTenantId() string {
@@ -10435,7 +10525,7 @@ type InitializePrepaidAccountRequest struct {
 
 func (x *InitializePrepaidAccountRequest) Reset() {
 	*x = InitializePrepaidAccountRequest{}
-	mi := &file_purser_proto_msgTypes[128]
+	mi := &file_purser_proto_msgTypes[130]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10447,7 +10537,7 @@ func (x *InitializePrepaidAccountRequest) String() string {
 func (*InitializePrepaidAccountRequest) ProtoMessage() {}
 
 func (x *InitializePrepaidAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[128]
+	mi := &file_purser_proto_msgTypes[130]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10460,7 +10550,7 @@ func (x *InitializePrepaidAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializePrepaidAccountRequest.ProtoReflect.Descriptor instead.
 func (*InitializePrepaidAccountRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{128}
+	return file_purser_proto_rawDescGZIP(), []int{130}
 }
 
 func (x *InitializePrepaidAccountRequest) GetTenantId() string {
@@ -10483,7 +10573,7 @@ type InitializePrepaidAccountResponse struct {
 
 func (x *InitializePrepaidAccountResponse) Reset() {
 	*x = InitializePrepaidAccountResponse{}
-	mi := &file_purser_proto_msgTypes[129]
+	mi := &file_purser_proto_msgTypes[131]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10495,7 +10585,7 @@ func (x *InitializePrepaidAccountResponse) String() string {
 func (*InitializePrepaidAccountResponse) ProtoMessage() {}
 
 func (x *InitializePrepaidAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[129]
+	mi := &file_purser_proto_msgTypes[131]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10508,7 +10598,7 @@ func (x *InitializePrepaidAccountResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializePrepaidAccountResponse.ProtoReflect.Descriptor instead.
 func (*InitializePrepaidAccountResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{129}
+	return file_purser_proto_rawDescGZIP(), []int{131}
 }
 
 func (x *InitializePrepaidAccountResponse) GetSubscriptionId() string {
@@ -10557,7 +10647,7 @@ type InitializePostpaidAccountRequest struct {
 
 func (x *InitializePostpaidAccountRequest) Reset() {
 	*x = InitializePostpaidAccountRequest{}
-	mi := &file_purser_proto_msgTypes[130]
+	mi := &file_purser_proto_msgTypes[132]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10569,7 +10659,7 @@ func (x *InitializePostpaidAccountRequest) String() string {
 func (*InitializePostpaidAccountRequest) ProtoMessage() {}
 
 func (x *InitializePostpaidAccountRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[130]
+	mi := &file_purser_proto_msgTypes[132]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10582,7 +10672,7 @@ func (x *InitializePostpaidAccountRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InitializePostpaidAccountRequest.ProtoReflect.Descriptor instead.
 func (*InitializePostpaidAccountRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{130}
+	return file_purser_proto_rawDescGZIP(), []int{132}
 }
 
 func (x *InitializePostpaidAccountRequest) GetTenantId() string {
@@ -10604,7 +10694,7 @@ type InitializePostpaidAccountResponse struct {
 
 func (x *InitializePostpaidAccountResponse) Reset() {
 	*x = InitializePostpaidAccountResponse{}
-	mi := &file_purser_proto_msgTypes[131]
+	mi := &file_purser_proto_msgTypes[133]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10616,7 +10706,7 @@ func (x *InitializePostpaidAccountResponse) String() string {
 func (*InitializePostpaidAccountResponse) ProtoMessage() {}
 
 func (x *InitializePostpaidAccountResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[131]
+	mi := &file_purser_proto_msgTypes[133]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10629,7 +10719,7 @@ func (x *InitializePostpaidAccountResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use InitializePostpaidAccountResponse.ProtoReflect.Descriptor instead.
 func (*InitializePostpaidAccountResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{131}
+	return file_purser_proto_rawDescGZIP(), []int{133}
 }
 
 func (x *InitializePostpaidAccountResponse) GetSubscriptionId() string {
@@ -10680,7 +10770,7 @@ type CreateCardTopupRequest struct {
 
 func (x *CreateCardTopupRequest) Reset() {
 	*x = CreateCardTopupRequest{}
-	mi := &file_purser_proto_msgTypes[132]
+	mi := &file_purser_proto_msgTypes[134]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10692,7 +10782,7 @@ func (x *CreateCardTopupRequest) String() string {
 func (*CreateCardTopupRequest) ProtoMessage() {}
 
 func (x *CreateCardTopupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[132]
+	mi := &file_purser_proto_msgTypes[134]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10705,7 +10795,7 @@ func (x *CreateCardTopupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCardTopupRequest.ProtoReflect.Descriptor instead.
 func (*CreateCardTopupRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{132}
+	return file_purser_proto_rawDescGZIP(), []int{134}
 }
 
 func (x *CreateCardTopupRequest) GetTenantId() string {
@@ -10795,7 +10885,7 @@ type CreateCardTopupResponse struct {
 
 func (x *CreateCardTopupResponse) Reset() {
 	*x = CreateCardTopupResponse{}
-	mi := &file_purser_proto_msgTypes[133]
+	mi := &file_purser_proto_msgTypes[135]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10807,7 +10897,7 @@ func (x *CreateCardTopupResponse) String() string {
 func (*CreateCardTopupResponse) ProtoMessage() {}
 
 func (x *CreateCardTopupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[133]
+	mi := &file_purser_proto_msgTypes[135]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10820,7 +10910,7 @@ func (x *CreateCardTopupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCardTopupResponse.ProtoReflect.Descriptor instead.
 func (*CreateCardTopupResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{133}
+	return file_purser_proto_rawDescGZIP(), []int{135}
 }
 
 func (x *CreateCardTopupResponse) GetTopupId() string {
@@ -10904,7 +10994,7 @@ type PendingTopup struct {
 
 func (x *PendingTopup) Reset() {
 	*x = PendingTopup{}
-	mi := &file_purser_proto_msgTypes[134]
+	mi := &file_purser_proto_msgTypes[136]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -10916,7 +11006,7 @@ func (x *PendingTopup) String() string {
 func (*PendingTopup) ProtoMessage() {}
 
 func (x *PendingTopup) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[134]
+	mi := &file_purser_proto_msgTypes[136]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -10929,7 +11019,7 @@ func (x *PendingTopup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PendingTopup.ProtoReflect.Descriptor instead.
 func (*PendingTopup) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{134}
+	return file_purser_proto_rawDescGZIP(), []int{136}
 }
 
 func (x *PendingTopup) GetId() string {
@@ -11043,7 +11133,7 @@ type PaymentCard struct {
 
 func (x *PaymentCard) Reset() {
 	*x = PaymentCard{}
-	mi := &file_purser_proto_msgTypes[135]
+	mi := &file_purser_proto_msgTypes[137]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11055,7 +11145,7 @@ func (x *PaymentCard) String() string {
 func (*PaymentCard) ProtoMessage() {}
 
 func (x *PaymentCard) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[135]
+	mi := &file_purser_proto_msgTypes[137]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11068,7 +11158,7 @@ func (x *PaymentCard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaymentCard.ProtoReflect.Descriptor instead.
 func (*PaymentCard) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{135}
+	return file_purser_proto_rawDescGZIP(), []int{137}
 }
 
 func (x *PaymentCard) GetBrand() string {
@@ -11115,7 +11205,7 @@ type GetPendingTopupRequest struct {
 
 func (x *GetPendingTopupRequest) Reset() {
 	*x = GetPendingTopupRequest{}
-	mi := &file_purser_proto_msgTypes[136]
+	mi := &file_purser_proto_msgTypes[138]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11127,7 +11217,7 @@ func (x *GetPendingTopupRequest) String() string {
 func (*GetPendingTopupRequest) ProtoMessage() {}
 
 func (x *GetPendingTopupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[136]
+	mi := &file_purser_proto_msgTypes[138]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11140,7 +11230,7 @@ func (x *GetPendingTopupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPendingTopupRequest.ProtoReflect.Descriptor instead.
 func (*GetPendingTopupRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{136}
+	return file_purser_proto_rawDescGZIP(), []int{138}
 }
 
 func (x *GetPendingTopupRequest) GetLookup() isGetPendingTopupRequest_Lookup {
@@ -11202,7 +11292,7 @@ type ListPendingTopupsRequest struct {
 
 func (x *ListPendingTopupsRequest) Reset() {
 	*x = ListPendingTopupsRequest{}
-	mi := &file_purser_proto_msgTypes[137]
+	mi := &file_purser_proto_msgTypes[139]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11214,7 +11304,7 @@ func (x *ListPendingTopupsRequest) String() string {
 func (*ListPendingTopupsRequest) ProtoMessage() {}
 
 func (x *ListPendingTopupsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[137]
+	mi := &file_purser_proto_msgTypes[139]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11227,7 +11317,7 @@ func (x *ListPendingTopupsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingTopupsRequest.ProtoReflect.Descriptor instead.
 func (*ListPendingTopupsRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{137}
+	return file_purser_proto_rawDescGZIP(), []int{139}
 }
 
 func (x *ListPendingTopupsRequest) GetTenantId() string {
@@ -11261,7 +11351,7 @@ type ListPendingTopupsResponse struct {
 
 func (x *ListPendingTopupsResponse) Reset() {
 	*x = ListPendingTopupsResponse{}
-	mi := &file_purser_proto_msgTypes[138]
+	mi := &file_purser_proto_msgTypes[140]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11273,7 +11363,7 @@ func (x *ListPendingTopupsResponse) String() string {
 func (*ListPendingTopupsResponse) ProtoMessage() {}
 
 func (x *ListPendingTopupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[138]
+	mi := &file_purser_proto_msgTypes[140]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11286,7 +11376,7 @@ func (x *ListPendingTopupsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingTopupsResponse.ProtoReflect.Descriptor instead.
 func (*ListPendingTopupsResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{138}
+	return file_purser_proto_rawDescGZIP(), []int{140}
 }
 
 func (x *ListPendingTopupsResponse) GetTopups() []*PendingTopup {
@@ -11315,7 +11405,7 @@ type CreateCryptoTopupRequest struct {
 
 func (x *CreateCryptoTopupRequest) Reset() {
 	*x = CreateCryptoTopupRequest{}
-	mi := &file_purser_proto_msgTypes[139]
+	mi := &file_purser_proto_msgTypes[141]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11327,7 +11417,7 @@ func (x *CreateCryptoTopupRequest) String() string {
 func (*CreateCryptoTopupRequest) ProtoMessage() {}
 
 func (x *CreateCryptoTopupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[139]
+	mi := &file_purser_proto_msgTypes[141]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11340,7 +11430,7 @@ func (x *CreateCryptoTopupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCryptoTopupRequest.ProtoReflect.Descriptor instead.
 func (*CreateCryptoTopupRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{139}
+	return file_purser_proto_rawDescGZIP(), []int{141}
 }
 
 func (x *CreateCryptoTopupRequest) GetTenantId() string {
@@ -11395,7 +11485,7 @@ type CreateCryptoTopupResponse struct {
 
 func (x *CreateCryptoTopupResponse) Reset() {
 	*x = CreateCryptoTopupResponse{}
-	mi := &file_purser_proto_msgTypes[140]
+	mi := &file_purser_proto_msgTypes[142]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11407,7 +11497,7 @@ func (x *CreateCryptoTopupResponse) String() string {
 func (*CreateCryptoTopupResponse) ProtoMessage() {}
 
 func (x *CreateCryptoTopupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[140]
+	mi := &file_purser_proto_msgTypes[142]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11420,7 +11510,7 @@ func (x *CreateCryptoTopupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCryptoTopupResponse.ProtoReflect.Descriptor instead.
 func (*CreateCryptoTopupResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{140}
+	return file_purser_proto_rawDescGZIP(), []int{142}
 }
 
 func (x *CreateCryptoTopupResponse) GetTopupId() string {
@@ -11530,7 +11620,7 @@ type GetCryptoTopupRequest struct {
 
 func (x *GetCryptoTopupRequest) Reset() {
 	*x = GetCryptoTopupRequest{}
-	mi := &file_purser_proto_msgTypes[141]
+	mi := &file_purser_proto_msgTypes[143]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11542,7 +11632,7 @@ func (x *GetCryptoTopupRequest) String() string {
 func (*GetCryptoTopupRequest) ProtoMessage() {}
 
 func (x *GetCryptoTopupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[141]
+	mi := &file_purser_proto_msgTypes[143]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11555,7 +11645,7 @@ func (x *GetCryptoTopupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCryptoTopupRequest.ProtoReflect.Descriptor instead.
 func (*GetCryptoTopupRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{141}
+	return file_purser_proto_rawDescGZIP(), []int{143}
 }
 
 func (x *GetCryptoTopupRequest) GetTopupId() string {
@@ -11595,7 +11685,7 @@ type CryptoTopup struct {
 
 func (x *CryptoTopup) Reset() {
 	*x = CryptoTopup{}
-	mi := &file_purser_proto_msgTypes[142]
+	mi := &file_purser_proto_msgTypes[144]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11607,7 +11697,7 @@ func (x *CryptoTopup) String() string {
 func (*CryptoTopup) ProtoMessage() {}
 
 func (x *CryptoTopup) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[142]
+	mi := &file_purser_proto_msgTypes[144]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11620,7 +11710,7 @@ func (x *CryptoTopup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CryptoTopup.ProtoReflect.Descriptor instead.
 func (*CryptoTopup) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{142}
+	return file_purser_proto_rawDescGZIP(), []int{144}
 }
 
 func (x *CryptoTopup) GetId() string {
@@ -11783,7 +11873,7 @@ type PromoteToPaidRequest struct {
 
 func (x *PromoteToPaidRequest) Reset() {
 	*x = PromoteToPaidRequest{}
-	mi := &file_purser_proto_msgTypes[143]
+	mi := &file_purser_proto_msgTypes[145]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11795,7 +11885,7 @@ func (x *PromoteToPaidRequest) String() string {
 func (*PromoteToPaidRequest) ProtoMessage() {}
 
 func (x *PromoteToPaidRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[143]
+	mi := &file_purser_proto_msgTypes[145]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11808,7 +11898,7 @@ func (x *PromoteToPaidRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromoteToPaidRequest.ProtoReflect.Descriptor instead.
 func (*PromoteToPaidRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{143}
+	return file_purser_proto_rawDescGZIP(), []int{145}
 }
 
 func (x *PromoteToPaidRequest) GetTenantId() string {
@@ -11842,7 +11932,7 @@ type PromoteToPaidResponse struct {
 
 func (x *PromoteToPaidResponse) Reset() {
 	*x = PromoteToPaidResponse{}
-	mi := &file_purser_proto_msgTypes[144]
+	mi := &file_purser_proto_msgTypes[146]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11854,7 +11944,7 @@ func (x *PromoteToPaidResponse) String() string {
 func (*PromoteToPaidResponse) ProtoMessage() {}
 
 func (x *PromoteToPaidResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[144]
+	mi := &file_purser_proto_msgTypes[146]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11867,7 +11957,7 @@ func (x *PromoteToPaidResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PromoteToPaidResponse.ProtoReflect.Descriptor instead.
 func (*PromoteToPaidResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{144}
+	return file_purser_proto_rawDescGZIP(), []int{146}
 }
 
 func (x *PromoteToPaidResponse) GetSuccess() bool {
@@ -11945,7 +12035,7 @@ type ChangeBillingTierRequest struct {
 
 func (x *ChangeBillingTierRequest) Reset() {
 	*x = ChangeBillingTierRequest{}
-	mi := &file_purser_proto_msgTypes[145]
+	mi := &file_purser_proto_msgTypes[147]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -11957,7 +12047,7 @@ func (x *ChangeBillingTierRequest) String() string {
 func (*ChangeBillingTierRequest) ProtoMessage() {}
 
 func (x *ChangeBillingTierRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[145]
+	mi := &file_purser_proto_msgTypes[147]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -11970,7 +12060,7 @@ func (x *ChangeBillingTierRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeBillingTierRequest.ProtoReflect.Descriptor instead.
 func (*ChangeBillingTierRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{145}
+	return file_purser_proto_rawDescGZIP(), []int{147}
 }
 
 func (x *ChangeBillingTierRequest) GetTenantId() string {
@@ -12023,7 +12113,7 @@ type ChangeBillingTierResponse struct {
 
 func (x *ChangeBillingTierResponse) Reset() {
 	*x = ChangeBillingTierResponse{}
-	mi := &file_purser_proto_msgTypes[146]
+	mi := &file_purser_proto_msgTypes[148]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12035,7 +12125,7 @@ func (x *ChangeBillingTierResponse) String() string {
 func (*ChangeBillingTierResponse) ProtoMessage() {}
 
 func (x *ChangeBillingTierResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[146]
+	mi := &file_purser_proto_msgTypes[148]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12048,7 +12138,7 @@ func (x *ChangeBillingTierResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChangeBillingTierResponse.ProtoReflect.Descriptor instead.
 func (*ChangeBillingTierResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{146}
+	return file_purser_proto_rawDescGZIP(), []int{148}
 }
 
 func (x *ChangeBillingTierResponse) GetSuccess() bool {
@@ -12121,7 +12211,7 @@ type AdminAssignTierRequest struct {
 
 func (x *AdminAssignTierRequest) Reset() {
 	*x = AdminAssignTierRequest{}
-	mi := &file_purser_proto_msgTypes[147]
+	mi := &file_purser_proto_msgTypes[149]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12133,7 +12223,7 @@ func (x *AdminAssignTierRequest) String() string {
 func (*AdminAssignTierRequest) ProtoMessage() {}
 
 func (x *AdminAssignTierRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[147]
+	mi := &file_purser_proto_msgTypes[149]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12146,7 +12236,7 @@ func (x *AdminAssignTierRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminAssignTierRequest.ProtoReflect.Descriptor instead.
 func (*AdminAssignTierRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{147}
+	return file_purser_proto_rawDescGZIP(), []int{149}
 }
 
 func (x *AdminAssignTierRequest) GetTenantId() string {
@@ -12190,7 +12280,7 @@ type AdminAssignmentQuote struct {
 
 func (x *AdminAssignmentQuote) Reset() {
 	*x = AdminAssignmentQuote{}
-	mi := &file_purser_proto_msgTypes[148]
+	mi := &file_purser_proto_msgTypes[150]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12202,7 +12292,7 @@ func (x *AdminAssignmentQuote) String() string {
 func (*AdminAssignmentQuote) ProtoMessage() {}
 
 func (x *AdminAssignmentQuote) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[148]
+	mi := &file_purser_proto_msgTypes[150]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12215,7 +12305,7 @@ func (x *AdminAssignmentQuote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminAssignmentQuote.ProtoReflect.Descriptor instead.
 func (*AdminAssignmentQuote) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{148}
+	return file_purser_proto_rawDescGZIP(), []int{150}
 }
 
 func (x *AdminAssignmentQuote) GetQuotedAt() *timestamppb.Timestamp {
@@ -12257,7 +12347,7 @@ type AdminAssignTierReviewedRequest struct {
 
 func (x *AdminAssignTierReviewedRequest) Reset() {
 	*x = AdminAssignTierReviewedRequest{}
-	mi := &file_purser_proto_msgTypes[149]
+	mi := &file_purser_proto_msgTypes[151]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12269,7 +12359,7 @@ func (x *AdminAssignTierReviewedRequest) String() string {
 func (*AdminAssignTierReviewedRequest) ProtoMessage() {}
 
 func (x *AdminAssignTierReviewedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[149]
+	mi := &file_purser_proto_msgTypes[151]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12282,7 +12372,7 @@ func (x *AdminAssignTierReviewedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminAssignTierReviewedRequest.ProtoReflect.Descriptor instead.
 func (*AdminAssignTierReviewedRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{149}
+	return file_purser_proto_rawDescGZIP(), []int{151}
 }
 
 func (x *AdminAssignTierReviewedRequest) GetAssignment() *AdminAssignTierRequest {
@@ -12326,7 +12416,7 @@ type AdminAssignTierResponse struct {
 
 func (x *AdminAssignTierResponse) Reset() {
 	*x = AdminAssignTierResponse{}
-	mi := &file_purser_proto_msgTypes[150]
+	mi := &file_purser_proto_msgTypes[152]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12338,7 +12428,7 @@ func (x *AdminAssignTierResponse) String() string {
 func (*AdminAssignTierResponse) ProtoMessage() {}
 
 func (x *AdminAssignTierResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[150]
+	mi := &file_purser_proto_msgTypes[152]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12351,7 +12441,7 @@ func (x *AdminAssignTierResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminAssignTierResponse.ProtoReflect.Descriptor instead.
 func (*AdminAssignTierResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{150}
+	return file_purser_proto_rawDescGZIP(), []int{152}
 }
 
 func (x *AdminAssignTierResponse) GetSubscriptionId() string {
@@ -12458,7 +12548,7 @@ type OperatorBillingGrant struct {
 
 func (x *OperatorBillingGrant) Reset() {
 	*x = OperatorBillingGrant{}
-	mi := &file_purser_proto_msgTypes[151]
+	mi := &file_purser_proto_msgTypes[153]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12470,7 +12560,7 @@ func (x *OperatorBillingGrant) String() string {
 func (*OperatorBillingGrant) ProtoMessage() {}
 
 func (x *OperatorBillingGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[151]
+	mi := &file_purser_proto_msgTypes[153]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12483,7 +12573,7 @@ func (x *OperatorBillingGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperatorBillingGrant.ProtoReflect.Descriptor instead.
 func (*OperatorBillingGrant) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{151}
+	return file_purser_proto_rawDescGZIP(), []int{153}
 }
 
 func (x *OperatorBillingGrant) GetSubscriptionId() string {
@@ -12605,7 +12695,7 @@ type AdminSetBillingGrantRequest struct {
 
 func (x *AdminSetBillingGrantRequest) Reset() {
 	*x = AdminSetBillingGrantRequest{}
-	mi := &file_purser_proto_msgTypes[152]
+	mi := &file_purser_proto_msgTypes[154]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12617,7 +12707,7 @@ func (x *AdminSetBillingGrantRequest) String() string {
 func (*AdminSetBillingGrantRequest) ProtoMessage() {}
 
 func (x *AdminSetBillingGrantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[152]
+	mi := &file_purser_proto_msgTypes[154]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12630,7 +12720,7 @@ func (x *AdminSetBillingGrantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminSetBillingGrantRequest.ProtoReflect.Descriptor instead.
 func (*AdminSetBillingGrantRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{152}
+	return file_purser_proto_rawDescGZIP(), []int{154}
 }
 
 func (x *AdminSetBillingGrantRequest) GetTenantId() string {
@@ -12706,7 +12796,7 @@ type AdminListBillingGrantsRequest struct {
 
 func (x *AdminListBillingGrantsRequest) Reset() {
 	*x = AdminListBillingGrantsRequest{}
-	mi := &file_purser_proto_msgTypes[153]
+	mi := &file_purser_proto_msgTypes[155]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12718,7 +12808,7 @@ func (x *AdminListBillingGrantsRequest) String() string {
 func (*AdminListBillingGrantsRequest) ProtoMessage() {}
 
 func (x *AdminListBillingGrantsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[153]
+	mi := &file_purser_proto_msgTypes[155]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12731,7 +12821,7 @@ func (x *AdminListBillingGrantsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListBillingGrantsRequest.ProtoReflect.Descriptor instead.
 func (*AdminListBillingGrantsRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{153}
+	return file_purser_proto_rawDescGZIP(), []int{155}
 }
 
 func (x *AdminListBillingGrantsRequest) GetExpiringWithinSeconds() int64 {
@@ -12774,7 +12864,7 @@ type AdminBillingGrantEntry struct {
 
 func (x *AdminBillingGrantEntry) Reset() {
 	*x = AdminBillingGrantEntry{}
-	mi := &file_purser_proto_msgTypes[154]
+	mi := &file_purser_proto_msgTypes[156]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12786,7 +12876,7 @@ func (x *AdminBillingGrantEntry) String() string {
 func (*AdminBillingGrantEntry) ProtoMessage() {}
 
 func (x *AdminBillingGrantEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[154]
+	mi := &file_purser_proto_msgTypes[156]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12799,7 +12889,7 @@ func (x *AdminBillingGrantEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminBillingGrantEntry.ProtoReflect.Descriptor instead.
 func (*AdminBillingGrantEntry) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{154}
+	return file_purser_proto_rawDescGZIP(), []int{156}
 }
 
 func (x *AdminBillingGrantEntry) GetTenantId() string {
@@ -12834,7 +12924,7 @@ type AdminListBillingGrantsResponse struct {
 
 func (x *AdminListBillingGrantsResponse) Reset() {
 	*x = AdminListBillingGrantsResponse{}
-	mi := &file_purser_proto_msgTypes[155]
+	mi := &file_purser_proto_msgTypes[157]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12846,7 +12936,7 @@ func (x *AdminListBillingGrantsResponse) String() string {
 func (*AdminListBillingGrantsResponse) ProtoMessage() {}
 
 func (x *AdminListBillingGrantsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[155]
+	mi := &file_purser_proto_msgTypes[157]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12859,7 +12949,7 @@ func (x *AdminListBillingGrantsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListBillingGrantsResponse.ProtoReflect.Descriptor instead.
 func (*AdminListBillingGrantsResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{155}
+	return file_purser_proto_rawDescGZIP(), []int{157}
 }
 
 func (x *AdminListBillingGrantsResponse) GetGrants() []*AdminBillingGrantEntry {
@@ -12885,7 +12975,7 @@ type AdminGetBillingGrantRequest struct {
 
 func (x *AdminGetBillingGrantRequest) Reset() {
 	*x = AdminGetBillingGrantRequest{}
-	mi := &file_purser_proto_msgTypes[156]
+	mi := &file_purser_proto_msgTypes[158]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12897,7 +12987,7 @@ func (x *AdminGetBillingGrantRequest) String() string {
 func (*AdminGetBillingGrantRequest) ProtoMessage() {}
 
 func (x *AdminGetBillingGrantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[156]
+	mi := &file_purser_proto_msgTypes[158]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12910,7 +13000,7 @@ func (x *AdminGetBillingGrantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminGetBillingGrantRequest.ProtoReflect.Descriptor instead.
 func (*AdminGetBillingGrantRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{156}
+	return file_purser_proto_rawDescGZIP(), []int{158}
 }
 
 func (x *AdminGetBillingGrantRequest) GetTenantId() string {
@@ -12931,7 +13021,7 @@ type AdminRevokeBillingGrantRequest struct {
 
 func (x *AdminRevokeBillingGrantRequest) Reset() {
 	*x = AdminRevokeBillingGrantRequest{}
-	mi := &file_purser_proto_msgTypes[157]
+	mi := &file_purser_proto_msgTypes[159]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12943,7 +13033,7 @@ func (x *AdminRevokeBillingGrantRequest) String() string {
 func (*AdminRevokeBillingGrantRequest) ProtoMessage() {}
 
 func (x *AdminRevokeBillingGrantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[157]
+	mi := &file_purser_proto_msgTypes[159]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12956,7 +13046,7 @@ func (x *AdminRevokeBillingGrantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRevokeBillingGrantRequest.ProtoReflect.Descriptor instead.
 func (*AdminRevokeBillingGrantRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{157}
+	return file_purser_proto_rawDescGZIP(), []int{159}
 }
 
 func (x *AdminRevokeBillingGrantRequest) GetTenantId() string {
@@ -12994,7 +13084,7 @@ type BillingGrantTier struct {
 
 func (x *BillingGrantTier) Reset() {
 	*x = BillingGrantTier{}
-	mi := &file_purser_proto_msgTypes[158]
+	mi := &file_purser_proto_msgTypes[160]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13006,7 +13096,7 @@ func (x *BillingGrantTier) String() string {
 func (*BillingGrantTier) ProtoMessage() {}
 
 func (x *BillingGrantTier) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[158]
+	mi := &file_purser_proto_msgTypes[160]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13019,7 +13109,7 @@ func (x *BillingGrantTier) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BillingGrantTier.ProtoReflect.Descriptor instead.
 func (*BillingGrantTier) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{158}
+	return file_purser_proto_rawDescGZIP(), []int{160}
 }
 
 func (x *BillingGrantTier) GetSubscriptionId() string {
@@ -13076,7 +13166,7 @@ type AdminBillingGrantResponse struct {
 
 func (x *AdminBillingGrantResponse) Reset() {
 	*x = AdminBillingGrantResponse{}
-	mi := &file_purser_proto_msgTypes[159]
+	mi := &file_purser_proto_msgTypes[161]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13088,7 +13178,7 @@ func (x *AdminBillingGrantResponse) String() string {
 func (*AdminBillingGrantResponse) ProtoMessage() {}
 
 func (x *AdminBillingGrantResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[159]
+	mi := &file_purser_proto_msgTypes[161]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13101,7 +13191,7 @@ func (x *AdminBillingGrantResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminBillingGrantResponse.ProtoReflect.Descriptor instead.
 func (*AdminBillingGrantResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{159}
+	return file_purser_proto_rawDescGZIP(), []int{161}
 }
 
 func (x *AdminBillingGrantResponse) GetGrant() *OperatorBillingGrant {
@@ -13152,7 +13242,7 @@ type AdminRecordInvoicePaymentRequest struct {
 
 func (x *AdminRecordInvoicePaymentRequest) Reset() {
 	*x = AdminRecordInvoicePaymentRequest{}
-	mi := &file_purser_proto_msgTypes[160]
+	mi := &file_purser_proto_msgTypes[162]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13164,7 +13254,7 @@ func (x *AdminRecordInvoicePaymentRequest) String() string {
 func (*AdminRecordInvoicePaymentRequest) ProtoMessage() {}
 
 func (x *AdminRecordInvoicePaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[160]
+	mi := &file_purser_proto_msgTypes[162]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13177,7 +13267,7 @@ func (x *AdminRecordInvoicePaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRecordInvoicePaymentRequest.ProtoReflect.Descriptor instead.
 func (*AdminRecordInvoicePaymentRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{160}
+	return file_purser_proto_rawDescGZIP(), []int{162}
 }
 
 func (x *AdminRecordInvoicePaymentRequest) GetTenantId() string {
@@ -13221,7 +13311,7 @@ type AdminRecordInvoicePaymentResponse struct {
 
 func (x *AdminRecordInvoicePaymentResponse) Reset() {
 	*x = AdminRecordInvoicePaymentResponse{}
-	mi := &file_purser_proto_msgTypes[161]
+	mi := &file_purser_proto_msgTypes[163]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13233,7 +13323,7 @@ func (x *AdminRecordInvoicePaymentResponse) String() string {
 func (*AdminRecordInvoicePaymentResponse) ProtoMessage() {}
 
 func (x *AdminRecordInvoicePaymentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[161]
+	mi := &file_purser_proto_msgTypes[163]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13246,7 +13336,7 @@ func (x *AdminRecordInvoicePaymentResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use AdminRecordInvoicePaymentResponse.ProtoReflect.Descriptor instead.
 func (*AdminRecordInvoicePaymentResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{161}
+	return file_purser_proto_rawDescGZIP(), []int{163}
 }
 
 func (x *AdminRecordInvoicePaymentResponse) GetPaymentId() string {
@@ -13289,7 +13379,7 @@ type AdminListPrepaidDoubleChargesRequest struct {
 
 func (x *AdminListPrepaidDoubleChargesRequest) Reset() {
 	*x = AdminListPrepaidDoubleChargesRequest{}
-	mi := &file_purser_proto_msgTypes[162]
+	mi := &file_purser_proto_msgTypes[164]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13301,7 +13391,7 @@ func (x *AdminListPrepaidDoubleChargesRequest) String() string {
 func (*AdminListPrepaidDoubleChargesRequest) ProtoMessage() {}
 
 func (x *AdminListPrepaidDoubleChargesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[162]
+	mi := &file_purser_proto_msgTypes[164]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13314,7 +13404,7 @@ func (x *AdminListPrepaidDoubleChargesRequest) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use AdminListPrepaidDoubleChargesRequest.ProtoReflect.Descriptor instead.
 func (*AdminListPrepaidDoubleChargesRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{162}
+	return file_purser_proto_rawDescGZIP(), []int{164}
 }
 
 func (x *AdminListPrepaidDoubleChargesRequest) GetTenantId() string {
@@ -13362,7 +13452,7 @@ type PrepaidDoubleCharge struct {
 
 func (x *PrepaidDoubleCharge) Reset() {
 	*x = PrepaidDoubleCharge{}
-	mi := &file_purser_proto_msgTypes[163]
+	mi := &file_purser_proto_msgTypes[165]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13374,7 +13464,7 @@ func (x *PrepaidDoubleCharge) String() string {
 func (*PrepaidDoubleCharge) ProtoMessage() {}
 
 func (x *PrepaidDoubleCharge) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[163]
+	mi := &file_purser_proto_msgTypes[165]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13387,7 +13477,7 @@ func (x *PrepaidDoubleCharge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PrepaidDoubleCharge.ProtoReflect.Descriptor instead.
 func (*PrepaidDoubleCharge) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{163}
+	return file_purser_proto_rawDescGZIP(), []int{165}
 }
 
 func (x *PrepaidDoubleCharge) GetTenantId() string {
@@ -13493,7 +13583,7 @@ type AdminListPrepaidDoubleChargesResponse struct {
 
 func (x *AdminListPrepaidDoubleChargesResponse) Reset() {
 	*x = AdminListPrepaidDoubleChargesResponse{}
-	mi := &file_purser_proto_msgTypes[164]
+	mi := &file_purser_proto_msgTypes[166]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13505,7 +13595,7 @@ func (x *AdminListPrepaidDoubleChargesResponse) String() string {
 func (*AdminListPrepaidDoubleChargesResponse) ProtoMessage() {}
 
 func (x *AdminListPrepaidDoubleChargesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[164]
+	mi := &file_purser_proto_msgTypes[166]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13518,7 +13608,7 @@ func (x *AdminListPrepaidDoubleChargesResponse) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use AdminListPrepaidDoubleChargesResponse.ProtoReflect.Descriptor instead.
 func (*AdminListPrepaidDoubleChargesResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{164}
+	return file_purser_proto_rawDescGZIP(), []int{166}
 }
 
 func (x *AdminListPrepaidDoubleChargesResponse) GetCharges() []*PrepaidDoubleCharge {
@@ -13555,7 +13645,7 @@ type CreateStripeCheckoutRequest struct {
 
 func (x *CreateStripeCheckoutRequest) Reset() {
 	*x = CreateStripeCheckoutRequest{}
-	mi := &file_purser_proto_msgTypes[165]
+	mi := &file_purser_proto_msgTypes[167]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13567,7 +13657,7 @@ func (x *CreateStripeCheckoutRequest) String() string {
 func (*CreateStripeCheckoutRequest) ProtoMessage() {}
 
 func (x *CreateStripeCheckoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[165]
+	mi := &file_purser_proto_msgTypes[167]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13580,7 +13670,7 @@ func (x *CreateStripeCheckoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateStripeCheckoutRequest.ProtoReflect.Descriptor instead.
 func (*CreateStripeCheckoutRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{165}
+	return file_purser_proto_rawDescGZIP(), []int{167}
 }
 
 func (x *CreateStripeCheckoutRequest) GetTenantId() string {
@@ -13628,7 +13718,7 @@ type CreateStripeCheckoutResponse struct {
 
 func (x *CreateStripeCheckoutResponse) Reset() {
 	*x = CreateStripeCheckoutResponse{}
-	mi := &file_purser_proto_msgTypes[166]
+	mi := &file_purser_proto_msgTypes[168]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13640,7 +13730,7 @@ func (x *CreateStripeCheckoutResponse) String() string {
 func (*CreateStripeCheckoutResponse) ProtoMessage() {}
 
 func (x *CreateStripeCheckoutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[166]
+	mi := &file_purser_proto_msgTypes[168]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13653,7 +13743,7 @@ func (x *CreateStripeCheckoutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateStripeCheckoutResponse.ProtoReflect.Descriptor instead.
 func (*CreateStripeCheckoutResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{166}
+	return file_purser_proto_rawDescGZIP(), []int{168}
 }
 
 func (x *CreateStripeCheckoutResponse) GetCheckoutUrl() string {
@@ -13680,7 +13770,7 @@ type CreateBillingPortalRequest struct {
 
 func (x *CreateBillingPortalRequest) Reset() {
 	*x = CreateBillingPortalRequest{}
-	mi := &file_purser_proto_msgTypes[167]
+	mi := &file_purser_proto_msgTypes[169]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13692,7 +13782,7 @@ func (x *CreateBillingPortalRequest) String() string {
 func (*CreateBillingPortalRequest) ProtoMessage() {}
 
 func (x *CreateBillingPortalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[167]
+	mi := &file_purser_proto_msgTypes[169]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13705,7 +13795,7 @@ func (x *CreateBillingPortalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBillingPortalRequest.ProtoReflect.Descriptor instead.
 func (*CreateBillingPortalRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{167}
+	return file_purser_proto_rawDescGZIP(), []int{169}
 }
 
 func (x *CreateBillingPortalRequest) GetTenantId() string {
@@ -13731,7 +13821,7 @@ type CreateBillingPortalResponse struct {
 
 func (x *CreateBillingPortalResponse) Reset() {
 	*x = CreateBillingPortalResponse{}
-	mi := &file_purser_proto_msgTypes[168]
+	mi := &file_purser_proto_msgTypes[170]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13743,7 +13833,7 @@ func (x *CreateBillingPortalResponse) String() string {
 func (*CreateBillingPortalResponse) ProtoMessage() {}
 
 func (x *CreateBillingPortalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[168]
+	mi := &file_purser_proto_msgTypes[170]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13756,7 +13846,7 @@ func (x *CreateBillingPortalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateBillingPortalResponse.ProtoReflect.Descriptor instead.
 func (*CreateBillingPortalResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{168}
+	return file_purser_proto_rawDescGZIP(), []int{170}
 }
 
 func (x *CreateBillingPortalResponse) GetPortalUrl() string {
@@ -13775,7 +13865,7 @@ type SyncStripeSubscriptionRequest struct {
 
 func (x *SyncStripeSubscriptionRequest) Reset() {
 	*x = SyncStripeSubscriptionRequest{}
-	mi := &file_purser_proto_msgTypes[169]
+	mi := &file_purser_proto_msgTypes[171]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13787,7 +13877,7 @@ func (x *SyncStripeSubscriptionRequest) String() string {
 func (*SyncStripeSubscriptionRequest) ProtoMessage() {}
 
 func (x *SyncStripeSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[169]
+	mi := &file_purser_proto_msgTypes[171]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13800,7 +13890,7 @@ func (x *SyncStripeSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncStripeSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*SyncStripeSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{169}
+	return file_purser_proto_rawDescGZIP(), []int{171}
 }
 
 func (x *SyncStripeSubscriptionRequest) GetTenantId() string {
@@ -13823,7 +13913,7 @@ type CreateMollieFirstPaymentRequest struct {
 
 func (x *CreateMollieFirstPaymentRequest) Reset() {
 	*x = CreateMollieFirstPaymentRequest{}
-	mi := &file_purser_proto_msgTypes[170]
+	mi := &file_purser_proto_msgTypes[172]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13835,7 +13925,7 @@ func (x *CreateMollieFirstPaymentRequest) String() string {
 func (*CreateMollieFirstPaymentRequest) ProtoMessage() {}
 
 func (x *CreateMollieFirstPaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[170]
+	mi := &file_purser_proto_msgTypes[172]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13848,7 +13938,7 @@ func (x *CreateMollieFirstPaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMollieFirstPaymentRequest.ProtoReflect.Descriptor instead.
 func (*CreateMollieFirstPaymentRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{170}
+	return file_purser_proto_rawDescGZIP(), []int{172}
 }
 
 func (x *CreateMollieFirstPaymentRequest) GetTenantId() string {
@@ -13897,7 +13987,7 @@ type CreateMollieFirstPaymentResponse struct {
 
 func (x *CreateMollieFirstPaymentResponse) Reset() {
 	*x = CreateMollieFirstPaymentResponse{}
-	mi := &file_purser_proto_msgTypes[171]
+	mi := &file_purser_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13909,7 +13999,7 @@ func (x *CreateMollieFirstPaymentResponse) String() string {
 func (*CreateMollieFirstPaymentResponse) ProtoMessage() {}
 
 func (x *CreateMollieFirstPaymentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[171]
+	mi := &file_purser_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13922,7 +14012,7 @@ func (x *CreateMollieFirstPaymentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMollieFirstPaymentResponse.ProtoReflect.Descriptor instead.
 func (*CreateMollieFirstPaymentResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{171}
+	return file_purser_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *CreateMollieFirstPaymentResponse) GetPaymentUrl() string {
@@ -13958,7 +14048,7 @@ type CreateMollieSubscriptionRequest struct {
 
 func (x *CreateMollieSubscriptionRequest) Reset() {
 	*x = CreateMollieSubscriptionRequest{}
-	mi := &file_purser_proto_msgTypes[172]
+	mi := &file_purser_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13970,7 +14060,7 @@ func (x *CreateMollieSubscriptionRequest) String() string {
 func (*CreateMollieSubscriptionRequest) ProtoMessage() {}
 
 func (x *CreateMollieSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[172]
+	mi := &file_purser_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13983,7 +14073,7 @@ func (x *CreateMollieSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMollieSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*CreateMollieSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{172}
+	return file_purser_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *CreateMollieSubscriptionRequest) GetTenantId() string {
@@ -14025,7 +14115,7 @@ type CreateMollieSubscriptionResponse struct {
 
 func (x *CreateMollieSubscriptionResponse) Reset() {
 	*x = CreateMollieSubscriptionResponse{}
-	mi := &file_purser_proto_msgTypes[173]
+	mi := &file_purser_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14037,7 +14127,7 @@ func (x *CreateMollieSubscriptionResponse) String() string {
 func (*CreateMollieSubscriptionResponse) ProtoMessage() {}
 
 func (x *CreateMollieSubscriptionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[173]
+	mi := &file_purser_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14050,7 +14140,7 @@ func (x *CreateMollieSubscriptionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateMollieSubscriptionResponse.ProtoReflect.Descriptor instead.
 func (*CreateMollieSubscriptionResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{173}
+	return file_purser_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *CreateMollieSubscriptionResponse) GetSubscriptionId() string {
@@ -14083,7 +14173,7 @@ type ListMollieMandatesRequest struct {
 
 func (x *ListMollieMandatesRequest) Reset() {
 	*x = ListMollieMandatesRequest{}
-	mi := &file_purser_proto_msgTypes[174]
+	mi := &file_purser_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14095,7 +14185,7 @@ func (x *ListMollieMandatesRequest) String() string {
 func (*ListMollieMandatesRequest) ProtoMessage() {}
 
 func (x *ListMollieMandatesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[174]
+	mi := &file_purser_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14108,7 +14198,7 @@ func (x *ListMollieMandatesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMollieMandatesRequest.ProtoReflect.Descriptor instead.
 func (*ListMollieMandatesRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{174}
+	return file_purser_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *ListMollieMandatesRequest) GetTenantId() string {
@@ -14133,7 +14223,7 @@ type MollieMandate struct {
 
 func (x *MollieMandate) Reset() {
 	*x = MollieMandate{}
-	mi := &file_purser_proto_msgTypes[175]
+	mi := &file_purser_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14145,7 +14235,7 @@ func (x *MollieMandate) String() string {
 func (*MollieMandate) ProtoMessage() {}
 
 func (x *MollieMandate) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[175]
+	mi := &file_purser_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14158,7 +14248,7 @@ func (x *MollieMandate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MollieMandate.ProtoReflect.Descriptor instead.
 func (*MollieMandate) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{175}
+	return file_purser_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *MollieMandate) GetId() string {
@@ -14219,7 +14309,7 @@ type ListMollieMandatesResponse struct {
 
 func (x *ListMollieMandatesResponse) Reset() {
 	*x = ListMollieMandatesResponse{}
-	mi := &file_purser_proto_msgTypes[176]
+	mi := &file_purser_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14231,7 +14321,7 @@ func (x *ListMollieMandatesResponse) String() string {
 func (*ListMollieMandatesResponse) ProtoMessage() {}
 
 func (x *ListMollieMandatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[176]
+	mi := &file_purser_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14244,7 +14334,7 @@ func (x *ListMollieMandatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMollieMandatesResponse.ProtoReflect.Descriptor instead.
 func (*ListMollieMandatesResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{176}
+	return file_purser_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *ListMollieMandatesResponse) GetMandates() []*MollieMandate {
@@ -14264,7 +14354,7 @@ type CancelMollieSubscriptionRequest struct {
 
 func (x *CancelMollieSubscriptionRequest) Reset() {
 	*x = CancelMollieSubscriptionRequest{}
-	mi := &file_purser_proto_msgTypes[177]
+	mi := &file_purser_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14276,7 +14366,7 @@ func (x *CancelMollieSubscriptionRequest) String() string {
 func (*CancelMollieSubscriptionRequest) ProtoMessage() {}
 
 func (x *CancelMollieSubscriptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[177]
+	mi := &file_purser_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14289,7 +14379,7 @@ func (x *CancelMollieSubscriptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelMollieSubscriptionRequest.ProtoReflect.Descriptor instead.
 func (*CancelMollieSubscriptionRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{177}
+	return file_purser_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *CancelMollieSubscriptionRequest) GetTenantId() string {
@@ -14316,7 +14406,7 @@ type RotateCryptoDepositKeyRequest struct {
 
 func (x *RotateCryptoDepositKeyRequest) Reset() {
 	*x = RotateCryptoDepositKeyRequest{}
-	mi := &file_purser_proto_msgTypes[178]
+	mi := &file_purser_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14328,7 +14418,7 @@ func (x *RotateCryptoDepositKeyRequest) String() string {
 func (*RotateCryptoDepositKeyRequest) ProtoMessage() {}
 
 func (x *RotateCryptoDepositKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[178]
+	mi := &file_purser_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14341,7 +14431,7 @@ func (x *RotateCryptoDepositKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateCryptoDepositKeyRequest.ProtoReflect.Descriptor instead.
 func (*RotateCryptoDepositKeyRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{178}
+	return file_purser_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *RotateCryptoDepositKeyRequest) GetXpub() string {
@@ -14370,7 +14460,7 @@ type RotateCryptoDepositKeyResponse struct {
 
 func (x *RotateCryptoDepositKeyResponse) Reset() {
 	*x = RotateCryptoDepositKeyResponse{}
-	mi := &file_purser_proto_msgTypes[179]
+	mi := &file_purser_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14382,7 +14472,7 @@ func (x *RotateCryptoDepositKeyResponse) String() string {
 func (*RotateCryptoDepositKeyResponse) ProtoMessage() {}
 
 func (x *RotateCryptoDepositKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[179]
+	mi := &file_purser_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14395,7 +14485,7 @@ func (x *RotateCryptoDepositKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RotateCryptoDepositKeyResponse.ProtoReflect.Descriptor instead.
 func (*RotateCryptoDepositKeyResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{179}
+	return file_purser_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *RotateCryptoDepositKeyResponse) GetPreviousXpubFingerprint() string {
@@ -14437,7 +14527,7 @@ type CryptoReadinessCheck struct {
 
 func (x *CryptoReadinessCheck) Reset() {
 	*x = CryptoReadinessCheck{}
-	mi := &file_purser_proto_msgTypes[180]
+	mi := &file_purser_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14449,7 +14539,7 @@ func (x *CryptoReadinessCheck) String() string {
 func (*CryptoReadinessCheck) ProtoMessage() {}
 
 func (x *CryptoReadinessCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[180]
+	mi := &file_purser_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14462,7 +14552,7 @@ func (x *CryptoReadinessCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CryptoReadinessCheck.ProtoReflect.Descriptor instead.
 func (*CryptoReadinessCheck) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{180}
+	return file_purser_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *CryptoReadinessCheck) GetComponent() string {
@@ -14497,7 +14587,7 @@ type CryptoReadinessResponse struct {
 
 func (x *CryptoReadinessResponse) Reset() {
 	*x = CryptoReadinessResponse{}
-	mi := &file_purser_proto_msgTypes[181]
+	mi := &file_purser_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14509,7 +14599,7 @@ func (x *CryptoReadinessResponse) String() string {
 func (*CryptoReadinessResponse) ProtoMessage() {}
 
 func (x *CryptoReadinessResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[181]
+	mi := &file_purser_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14522,7 +14612,7 @@ func (x *CryptoReadinessResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CryptoReadinessResponse.ProtoReflect.Descriptor instead.
 func (*CryptoReadinessResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{181}
+	return file_purser_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *CryptoReadinessResponse) GetReady() bool {
@@ -14556,7 +14646,7 @@ type PlanCryptoSweepRequest struct {
 
 func (x *PlanCryptoSweepRequest) Reset() {
 	*x = PlanCryptoSweepRequest{}
-	mi := &file_purser_proto_msgTypes[182]
+	mi := &file_purser_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14568,7 +14658,7 @@ func (x *PlanCryptoSweepRequest) String() string {
 func (*PlanCryptoSweepRequest) ProtoMessage() {}
 
 func (x *PlanCryptoSweepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[182]
+	mi := &file_purser_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14581,7 +14671,7 @@ func (x *PlanCryptoSweepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanCryptoSweepRequest.ProtoReflect.Descriptor instead.
 func (*PlanCryptoSweepRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{182}
+	return file_purser_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *PlanCryptoSweepRequest) GetNetwork() string {
@@ -14610,7 +14700,7 @@ type PlanCryptoSweepResponse struct {
 
 func (x *PlanCryptoSweepResponse) Reset() {
 	*x = PlanCryptoSweepResponse{}
-	mi := &file_purser_proto_msgTypes[183]
+	mi := &file_purser_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14622,7 +14712,7 @@ func (x *PlanCryptoSweepResponse) String() string {
 func (*PlanCryptoSweepResponse) ProtoMessage() {}
 
 func (x *PlanCryptoSweepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[183]
+	mi := &file_purser_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14635,7 +14725,7 @@ func (x *PlanCryptoSweepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanCryptoSweepResponse.ProtoReflect.Descriptor instead.
 func (*PlanCryptoSweepResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{183}
+	return file_purser_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *PlanCryptoSweepResponse) GetManifestJson() []byte {
@@ -14677,7 +14767,7 @@ type BroadcastCryptoSweepRequest struct {
 
 func (x *BroadcastCryptoSweepRequest) Reset() {
 	*x = BroadcastCryptoSweepRequest{}
-	mi := &file_purser_proto_msgTypes[184]
+	mi := &file_purser_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14689,7 +14779,7 @@ func (x *BroadcastCryptoSweepRequest) String() string {
 func (*BroadcastCryptoSweepRequest) ProtoMessage() {}
 
 func (x *BroadcastCryptoSweepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[184]
+	mi := &file_purser_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14702,7 +14792,7 @@ func (x *BroadcastCryptoSweepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BroadcastCryptoSweepRequest.ProtoReflect.Descriptor instead.
 func (*BroadcastCryptoSweepRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{184}
+	return file_purser_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *BroadcastCryptoSweepRequest) GetSignedBundleJson() []byte {
@@ -14738,7 +14828,7 @@ type SweepBroadcastItem struct {
 
 func (x *SweepBroadcastItem) Reset() {
 	*x = SweepBroadcastItem{}
-	mi := &file_purser_proto_msgTypes[185]
+	mi := &file_purser_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14750,7 +14840,7 @@ func (x *SweepBroadcastItem) String() string {
 func (*SweepBroadcastItem) ProtoMessage() {}
 
 func (x *SweepBroadcastItem) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[185]
+	mi := &file_purser_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14763,7 +14853,7 @@ func (x *SweepBroadcastItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SweepBroadcastItem.ProtoReflect.Descriptor instead.
 func (*SweepBroadcastItem) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{185}
+	return file_purser_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *SweepBroadcastItem) GetItemId() string {
@@ -14805,7 +14895,7 @@ type BroadcastCryptoSweepResponse struct {
 
 func (x *BroadcastCryptoSweepResponse) Reset() {
 	*x = BroadcastCryptoSweepResponse{}
-	mi := &file_purser_proto_msgTypes[186]
+	mi := &file_purser_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14817,7 +14907,7 @@ func (x *BroadcastCryptoSweepResponse) String() string {
 func (*BroadcastCryptoSweepResponse) ProtoMessage() {}
 
 func (x *BroadcastCryptoSweepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[186]
+	mi := &file_purser_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14830,7 +14920,7 @@ func (x *BroadcastCryptoSweepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BroadcastCryptoSweepResponse.ProtoReflect.Descriptor instead.
 func (*BroadcastCryptoSweepResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{186}
+	return file_purser_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *BroadcastCryptoSweepResponse) GetBatchId() string {
@@ -14864,7 +14954,7 @@ type ReconcileCryptoSweepRequest struct {
 
 func (x *ReconcileCryptoSweepRequest) Reset() {
 	*x = ReconcileCryptoSweepRequest{}
-	mi := &file_purser_proto_msgTypes[187]
+	mi := &file_purser_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14876,7 +14966,7 @@ func (x *ReconcileCryptoSweepRequest) String() string {
 func (*ReconcileCryptoSweepRequest) ProtoMessage() {}
 
 func (x *ReconcileCryptoSweepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[187]
+	mi := &file_purser_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14889,7 +14979,7 @@ func (x *ReconcileCryptoSweepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconcileCryptoSweepRequest.ProtoReflect.Descriptor instead.
 func (*ReconcileCryptoSweepRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{187}
+	return file_purser_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *ReconcileCryptoSweepRequest) GetBatchId() string {
@@ -14920,7 +15010,7 @@ type ReconcileCryptoSweepResponse struct {
 
 func (x *ReconcileCryptoSweepResponse) Reset() {
 	*x = ReconcileCryptoSweepResponse{}
-	mi := &file_purser_proto_msgTypes[188]
+	mi := &file_purser_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14932,7 +15022,7 @@ func (x *ReconcileCryptoSweepResponse) String() string {
 func (*ReconcileCryptoSweepResponse) ProtoMessage() {}
 
 func (x *ReconcileCryptoSweepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[188]
+	mi := &file_purser_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14945,7 +15035,7 @@ func (x *ReconcileCryptoSweepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconcileCryptoSweepResponse.ProtoReflect.Descriptor instead.
 func (*ReconcileCryptoSweepResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{188}
+	return file_purser_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *ReconcileCryptoSweepResponse) GetBatchId() string {
@@ -15002,7 +15092,7 @@ type ReleaseCryptoSweepRequest struct {
 
 func (x *ReleaseCryptoSweepRequest) Reset() {
 	*x = ReleaseCryptoSweepRequest{}
-	mi := &file_purser_proto_msgTypes[189]
+	mi := &file_purser_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15014,7 +15104,7 @@ func (x *ReleaseCryptoSweepRequest) String() string {
 func (*ReleaseCryptoSweepRequest) ProtoMessage() {}
 
 func (x *ReleaseCryptoSweepRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[189]
+	mi := &file_purser_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15027,7 +15117,7 @@ func (x *ReleaseCryptoSweepRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseCryptoSweepRequest.ProtoReflect.Descriptor instead.
 func (*ReleaseCryptoSweepRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{189}
+	return file_purser_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *ReleaseCryptoSweepRequest) GetBatchId() string {
@@ -15073,7 +15163,7 @@ type ReleaseCryptoSweepResponse struct {
 
 func (x *ReleaseCryptoSweepResponse) Reset() {
 	*x = ReleaseCryptoSweepResponse{}
-	mi := &file_purser_proto_msgTypes[190]
+	mi := &file_purser_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15085,7 +15175,7 @@ func (x *ReleaseCryptoSweepResponse) String() string {
 func (*ReleaseCryptoSweepResponse) ProtoMessage() {}
 
 func (x *ReleaseCryptoSweepResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[190]
+	mi := &file_purser_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15098,7 +15188,7 @@ func (x *ReleaseCryptoSweepResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseCryptoSweepResponse.ProtoReflect.Descriptor instead.
 func (*ReleaseCryptoSweepResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{190}
+	return file_purser_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *ReleaseCryptoSweepResponse) GetBatchId() string {
@@ -15166,7 +15256,7 @@ type ResolveX402MutationResultRequest struct {
 
 func (x *ResolveX402MutationResultRequest) Reset() {
 	*x = ResolveX402MutationResultRequest{}
-	mi := &file_purser_proto_msgTypes[191]
+	mi := &file_purser_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15178,7 +15268,7 @@ func (x *ResolveX402MutationResultRequest) String() string {
 func (*ResolveX402MutationResultRequest) ProtoMessage() {}
 
 func (x *ResolveX402MutationResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[191]
+	mi := &file_purser_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15191,7 +15281,7 @@ func (x *ResolveX402MutationResultRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveX402MutationResultRequest.ProtoReflect.Descriptor instead.
 func (*ResolveX402MutationResultRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{191}
+	return file_purser_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *ResolveX402MutationResultRequest) GetTenantId() string {
@@ -15266,7 +15356,7 @@ type ResolveX402MutationResultResponse struct {
 
 func (x *ResolveX402MutationResultResponse) Reset() {
 	*x = ResolveX402MutationResultResponse{}
-	mi := &file_purser_proto_msgTypes[192]
+	mi := &file_purser_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15278,7 +15368,7 @@ func (x *ResolveX402MutationResultResponse) String() string {
 func (*ResolveX402MutationResultResponse) ProtoMessage() {}
 
 func (x *ResolveX402MutationResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[192]
+	mi := &file_purser_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15291,7 +15381,7 @@ func (x *ResolveX402MutationResultResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ResolveX402MutationResultResponse.ProtoReflect.Descriptor instead.
 func (*ResolveX402MutationResultResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{192}
+	return file_purser_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *ResolveX402MutationResultResponse) GetTenantId() string {
@@ -15361,7 +15451,7 @@ type GetPaymentRequirementsRequest struct {
 
 func (x *GetPaymentRequirementsRequest) Reset() {
 	*x = GetPaymentRequirementsRequest{}
-	mi := &file_purser_proto_msgTypes[193]
+	mi := &file_purser_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15373,7 +15463,7 @@ func (x *GetPaymentRequirementsRequest) String() string {
 func (*GetPaymentRequirementsRequest) ProtoMessage() {}
 
 func (x *GetPaymentRequirementsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[193]
+	mi := &file_purser_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15386,7 +15476,7 @@ func (x *GetPaymentRequirementsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPaymentRequirementsRequest.ProtoReflect.Descriptor instead.
 func (*GetPaymentRequirementsRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{193}
+	return file_purser_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *GetPaymentRequirementsRequest) GetTenantId() string {
@@ -15430,7 +15520,7 @@ type PaymentRequirements struct {
 
 func (x *PaymentRequirements) Reset() {
 	*x = PaymentRequirements{}
-	mi := &file_purser_proto_msgTypes[194]
+	mi := &file_purser_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15442,7 +15532,7 @@ func (x *PaymentRequirements) String() string {
 func (*PaymentRequirements) ProtoMessage() {}
 
 func (x *PaymentRequirements) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[194]
+	mi := &file_purser_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15455,7 +15545,7 @@ func (x *PaymentRequirements) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaymentRequirements.ProtoReflect.Descriptor instead.
 func (*PaymentRequirements) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{194}
+	return file_purser_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *PaymentRequirements) GetX402Version() int32 {
@@ -15547,7 +15637,7 @@ type PaymentRequirement struct {
 
 func (x *PaymentRequirement) Reset() {
 	*x = PaymentRequirement{}
-	mi := &file_purser_proto_msgTypes[195]
+	mi := &file_purser_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15559,7 +15649,7 @@ func (x *PaymentRequirement) String() string {
 func (*PaymentRequirement) ProtoMessage() {}
 
 func (x *PaymentRequirement) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[195]
+	mi := &file_purser_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15572,7 +15662,7 @@ func (x *PaymentRequirement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaymentRequirement.ProtoReflect.Descriptor instead.
 func (*PaymentRequirement) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{195}
+	return file_purser_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *PaymentRequirement) GetScheme() string {
@@ -15663,7 +15753,7 @@ type VerifyX402PaymentRequest struct {
 
 func (x *VerifyX402PaymentRequest) Reset() {
 	*x = VerifyX402PaymentRequest{}
-	mi := &file_purser_proto_msgTypes[196]
+	mi := &file_purser_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15675,7 +15765,7 @@ func (x *VerifyX402PaymentRequest) String() string {
 func (*VerifyX402PaymentRequest) ProtoMessage() {}
 
 func (x *VerifyX402PaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[196]
+	mi := &file_purser_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15688,7 +15778,7 @@ func (x *VerifyX402PaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyX402PaymentRequest.ProtoReflect.Descriptor instead.
 func (*VerifyX402PaymentRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{196}
+	return file_purser_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *VerifyX402PaymentRequest) GetTenantId() string {
@@ -15726,7 +15816,7 @@ type VerifyX402PaymentResponse struct {
 
 func (x *VerifyX402PaymentResponse) Reset() {
 	*x = VerifyX402PaymentResponse{}
-	mi := &file_purser_proto_msgTypes[197]
+	mi := &file_purser_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15738,7 +15828,7 @@ func (x *VerifyX402PaymentResponse) String() string {
 func (*VerifyX402PaymentResponse) ProtoMessage() {}
 
 func (x *VerifyX402PaymentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[197]
+	mi := &file_purser_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15751,7 +15841,7 @@ func (x *VerifyX402PaymentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VerifyX402PaymentResponse.ProtoReflect.Descriptor instead.
 func (*VerifyX402PaymentResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{197}
+	return file_purser_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *VerifyX402PaymentResponse) GetValid() bool {
@@ -15807,7 +15897,7 @@ type SettleX402PaymentRequest struct {
 
 func (x *SettleX402PaymentRequest) Reset() {
 	*x = SettleX402PaymentRequest{}
-	mi := &file_purser_proto_msgTypes[198]
+	mi := &file_purser_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15819,7 +15909,7 @@ func (x *SettleX402PaymentRequest) String() string {
 func (*SettleX402PaymentRequest) ProtoMessage() {}
 
 func (x *SettleX402PaymentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[198]
+	mi := &file_purser_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15832,7 +15922,7 @@ func (x *SettleX402PaymentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettleX402PaymentRequest.ProtoReflect.Descriptor instead.
 func (*SettleX402PaymentRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{198}
+	return file_purser_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *SettleX402PaymentRequest) GetTenantId() string {
@@ -15876,7 +15966,7 @@ type SettleX402PaymentResponse struct {
 
 func (x *SettleX402PaymentResponse) Reset() {
 	*x = SettleX402PaymentResponse{}
-	mi := &file_purser_proto_msgTypes[199]
+	mi := &file_purser_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15888,7 +15978,7 @@ func (x *SettleX402PaymentResponse) String() string {
 func (*SettleX402PaymentResponse) ProtoMessage() {}
 
 func (x *SettleX402PaymentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[199]
+	mi := &file_purser_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15901,7 +15991,7 @@ func (x *SettleX402PaymentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SettleX402PaymentResponse.ProtoReflect.Descriptor instead.
 func (*SettleX402PaymentResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{199}
+	return file_purser_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *SettleX402PaymentResponse) GetSuccess() bool {
@@ -15997,7 +16087,7 @@ type GetTenantX402AddressRequest struct {
 
 func (x *GetTenantX402AddressRequest) Reset() {
 	*x = GetTenantX402AddressRequest{}
-	mi := &file_purser_proto_msgTypes[200]
+	mi := &file_purser_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16009,7 +16099,7 @@ func (x *GetTenantX402AddressRequest) String() string {
 func (*GetTenantX402AddressRequest) ProtoMessage() {}
 
 func (x *GetTenantX402AddressRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[200]
+	mi := &file_purser_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16022,7 +16112,7 @@ func (x *GetTenantX402AddressRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantX402AddressRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantX402AddressRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{200}
+	return file_purser_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *GetTenantX402AddressRequest) GetTenantId() string {
@@ -16043,7 +16133,7 @@ type GetTenantX402AddressResponse struct {
 
 func (x *GetTenantX402AddressResponse) Reset() {
 	*x = GetTenantX402AddressResponse{}
-	mi := &file_purser_proto_msgTypes[201]
+	mi := &file_purser_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16055,7 +16145,7 @@ func (x *GetTenantX402AddressResponse) String() string {
 func (*GetTenantX402AddressResponse) ProtoMessage() {}
 
 func (x *GetTenantX402AddressResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[201]
+	mi := &file_purser_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16068,7 +16158,7 @@ func (x *GetTenantX402AddressResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantX402AddressResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantX402AddressResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{201}
+	return file_purser_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *GetTenantX402AddressResponse) GetAddress() string {
@@ -16106,7 +16196,7 @@ type ClaimX402MutationResultRequest struct {
 
 func (x *ClaimX402MutationResultRequest) Reset() {
 	*x = ClaimX402MutationResultRequest{}
-	mi := &file_purser_proto_msgTypes[202]
+	mi := &file_purser_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16118,7 +16208,7 @@ func (x *ClaimX402MutationResultRequest) String() string {
 func (*ClaimX402MutationResultRequest) ProtoMessage() {}
 
 func (x *ClaimX402MutationResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[202]
+	mi := &file_purser_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16131,7 +16221,7 @@ func (x *ClaimX402MutationResultRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimX402MutationResultRequest.ProtoReflect.Descriptor instead.
 func (*ClaimX402MutationResultRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{202}
+	return file_purser_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *ClaimX402MutationResultRequest) GetTenantId() string {
@@ -16189,7 +16279,7 @@ type ClaimX402MutationResultResponse struct {
 
 func (x *ClaimX402MutationResultResponse) Reset() {
 	*x = ClaimX402MutationResultResponse{}
-	mi := &file_purser_proto_msgTypes[203]
+	mi := &file_purser_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16201,7 +16291,7 @@ func (x *ClaimX402MutationResultResponse) String() string {
 func (*ClaimX402MutationResultResponse) ProtoMessage() {}
 
 func (x *ClaimX402MutationResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[203]
+	mi := &file_purser_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16214,7 +16304,7 @@ func (x *ClaimX402MutationResultResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimX402MutationResultResponse.ProtoReflect.Descriptor instead.
 func (*ClaimX402MutationResultResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{203}
+	return file_purser_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *ClaimX402MutationResultResponse) GetState() string {
@@ -16267,7 +16357,7 @@ type CompleteX402MutationResultRequest struct {
 
 func (x *CompleteX402MutationResultRequest) Reset() {
 	*x = CompleteX402MutationResultRequest{}
-	mi := &file_purser_proto_msgTypes[204]
+	mi := &file_purser_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16279,7 +16369,7 @@ func (x *CompleteX402MutationResultRequest) String() string {
 func (*CompleteX402MutationResultRequest) ProtoMessage() {}
 
 func (x *CompleteX402MutationResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[204]
+	mi := &file_purser_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16292,7 +16382,7 @@ func (x *CompleteX402MutationResultRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use CompleteX402MutationResultRequest.ProtoReflect.Descriptor instead.
 func (*CompleteX402MutationResultRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{204}
+	return file_purser_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *CompleteX402MutationResultRequest) GetTenantId() string {
@@ -16353,7 +16443,7 @@ type CompleteX402MutationResultResponse struct {
 
 func (x *CompleteX402MutationResultResponse) Reset() {
 	*x = CompleteX402MutationResultResponse{}
-	mi := &file_purser_proto_msgTypes[205]
+	mi := &file_purser_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16365,7 +16455,7 @@ func (x *CompleteX402MutationResultResponse) String() string {
 func (*CompleteX402MutationResultResponse) ProtoMessage() {}
 
 func (x *CompleteX402MutationResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[205]
+	mi := &file_purser_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16378,7 +16468,7 @@ func (x *CompleteX402MutationResultResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use CompleteX402MutationResultResponse.ProtoReflect.Descriptor instead.
 func (*CompleteX402MutationResultResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{205}
+	return file_purser_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *CompleteX402MutationResultResponse) GetCompleted() bool {
@@ -16401,7 +16491,7 @@ type AdminListCheckoutRecoveryRequest struct {
 
 func (x *AdminListCheckoutRecoveryRequest) Reset() {
 	*x = AdminListCheckoutRecoveryRequest{}
-	mi := &file_purser_proto_msgTypes[206]
+	mi := &file_purser_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16413,7 +16503,7 @@ func (x *AdminListCheckoutRecoveryRequest) String() string {
 func (*AdminListCheckoutRecoveryRequest) ProtoMessage() {}
 
 func (x *AdminListCheckoutRecoveryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[206]
+	mi := &file_purser_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16426,7 +16516,7 @@ func (x *AdminListCheckoutRecoveryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListCheckoutRecoveryRequest.ProtoReflect.Descriptor instead.
 func (*AdminListCheckoutRecoveryRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{206}
+	return file_purser_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *AdminListCheckoutRecoveryRequest) GetTenantId() string {
@@ -16480,7 +16570,7 @@ type CheckoutRecoveryItem struct {
 
 func (x *CheckoutRecoveryItem) Reset() {
 	*x = CheckoutRecoveryItem{}
-	mi := &file_purser_proto_msgTypes[207]
+	mi := &file_purser_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16492,7 +16582,7 @@ func (x *CheckoutRecoveryItem) String() string {
 func (*CheckoutRecoveryItem) ProtoMessage() {}
 
 func (x *CheckoutRecoveryItem) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[207]
+	mi := &file_purser_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16505,7 +16595,7 @@ func (x *CheckoutRecoveryItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckoutRecoveryItem.ProtoReflect.Descriptor instead.
 func (*CheckoutRecoveryItem) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{207}
+	return file_purser_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *CheckoutRecoveryItem) GetId() string {
@@ -16631,7 +16721,7 @@ type AdminListCheckoutRecoveryResponse struct {
 
 func (x *AdminListCheckoutRecoveryResponse) Reset() {
 	*x = AdminListCheckoutRecoveryResponse{}
-	mi := &file_purser_proto_msgTypes[208]
+	mi := &file_purser_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16643,7 +16733,7 @@ func (x *AdminListCheckoutRecoveryResponse) String() string {
 func (*AdminListCheckoutRecoveryResponse) ProtoMessage() {}
 
 func (x *AdminListCheckoutRecoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[208]
+	mi := &file_purser_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16656,7 +16746,7 @@ func (x *AdminListCheckoutRecoveryResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use AdminListCheckoutRecoveryResponse.ProtoReflect.Descriptor instead.
 func (*AdminListCheckoutRecoveryResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{208}
+	return file_purser_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *AdminListCheckoutRecoveryResponse) GetItems() []*CheckoutRecoveryItem {
@@ -16735,7 +16825,7 @@ type PaymentReversalReview struct {
 
 func (x *PaymentReversalReview) Reset() {
 	*x = PaymentReversalReview{}
-	mi := &file_purser_proto_msgTypes[209]
+	mi := &file_purser_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16747,7 +16837,7 @@ func (x *PaymentReversalReview) String() string {
 func (*PaymentReversalReview) ProtoMessage() {}
 
 func (x *PaymentReversalReview) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[209]
+	mi := &file_purser_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16760,7 +16850,7 @@ func (x *PaymentReversalReview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PaymentReversalReview.ProtoReflect.Descriptor instead.
 func (*PaymentReversalReview) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{209}
+	return file_purser_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *PaymentReversalReview) GetId() string {
@@ -16865,7 +16955,7 @@ type HeldTierDowngrade struct {
 
 func (x *HeldTierDowngrade) Reset() {
 	*x = HeldTierDowngrade{}
-	mi := &file_purser_proto_msgTypes[210]
+	mi := &file_purser_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16877,7 +16967,7 @@ func (x *HeldTierDowngrade) String() string {
 func (*HeldTierDowngrade) ProtoMessage() {}
 
 func (x *HeldTierDowngrade) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[210]
+	mi := &file_purser_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16890,7 +16980,7 @@ func (x *HeldTierDowngrade) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeldTierDowngrade.ProtoReflect.Descriptor instead.
 func (*HeldTierDowngrade) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{210}
+	return file_purser_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *HeldTierDowngrade) GetTenantId() string {
@@ -16952,7 +17042,7 @@ type AdminRecoverTierDowngradeRequest struct {
 
 func (x *AdminRecoverTierDowngradeRequest) Reset() {
 	*x = AdminRecoverTierDowngradeRequest{}
-	mi := &file_purser_proto_msgTypes[211]
+	mi := &file_purser_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16964,7 +17054,7 @@ func (x *AdminRecoverTierDowngradeRequest) String() string {
 func (*AdminRecoverTierDowngradeRequest) ProtoMessage() {}
 
 func (x *AdminRecoverTierDowngradeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[211]
+	mi := &file_purser_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16977,7 +17067,7 @@ func (x *AdminRecoverTierDowngradeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRecoverTierDowngradeRequest.ProtoReflect.Descriptor instead.
 func (*AdminRecoverTierDowngradeRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{211}
+	return file_purser_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *AdminRecoverTierDowngradeRequest) GetTenantId() string {
@@ -17024,7 +17114,7 @@ type AdminRecoverTierDowngradeResponse struct {
 
 func (x *AdminRecoverTierDowngradeResponse) Reset() {
 	*x = AdminRecoverTierDowngradeResponse{}
-	mi := &file_purser_proto_msgTypes[212]
+	mi := &file_purser_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17036,7 +17126,7 @@ func (x *AdminRecoverTierDowngradeResponse) String() string {
 func (*AdminRecoverTierDowngradeResponse) ProtoMessage() {}
 
 func (x *AdminRecoverTierDowngradeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[212]
+	mi := &file_purser_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17049,7 +17139,7 @@ func (x *AdminRecoverTierDowngradeResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use AdminRecoverTierDowngradeResponse.ProtoReflect.Descriptor instead.
 func (*AdminRecoverTierDowngradeResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{212}
+	return file_purser_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *AdminRecoverTierDowngradeResponse) GetStatus() string {
@@ -17086,7 +17176,7 @@ type AdminRecoverCheckoutRequest struct {
 
 func (x *AdminRecoverCheckoutRequest) Reset() {
 	*x = AdminRecoverCheckoutRequest{}
-	mi := &file_purser_proto_msgTypes[213]
+	mi := &file_purser_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17098,7 +17188,7 @@ func (x *AdminRecoverCheckoutRequest) String() string {
 func (*AdminRecoverCheckoutRequest) ProtoMessage() {}
 
 func (x *AdminRecoverCheckoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[213]
+	mi := &file_purser_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17111,7 +17201,7 @@ func (x *AdminRecoverCheckoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRecoverCheckoutRequest.ProtoReflect.Descriptor instead.
 func (*AdminRecoverCheckoutRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{213}
+	return file_purser_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *AdminRecoverCheckoutRequest) GetTenantId() string {
@@ -17156,7 +17246,7 @@ type AdminResendFreeFallbackNoticeRequest struct {
 
 func (x *AdminResendFreeFallbackNoticeRequest) Reset() {
 	*x = AdminResendFreeFallbackNoticeRequest{}
-	mi := &file_purser_proto_msgTypes[214]
+	mi := &file_purser_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17168,7 +17258,7 @@ func (x *AdminResendFreeFallbackNoticeRequest) String() string {
 func (*AdminResendFreeFallbackNoticeRequest) ProtoMessage() {}
 
 func (x *AdminResendFreeFallbackNoticeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[214]
+	mi := &file_purser_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17181,7 +17271,7 @@ func (x *AdminResendFreeFallbackNoticeRequest) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use AdminResendFreeFallbackNoticeRequest.ProtoReflect.Descriptor instead.
 func (*AdminResendFreeFallbackNoticeRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{214}
+	return file_purser_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *AdminResendFreeFallbackNoticeRequest) GetTenantId() string {
@@ -17233,7 +17323,7 @@ type AdminResendFreeFallbackNoticeResponse struct {
 
 func (x *AdminResendFreeFallbackNoticeResponse) Reset() {
 	*x = AdminResendFreeFallbackNoticeResponse{}
-	mi := &file_purser_proto_msgTypes[215]
+	mi := &file_purser_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17245,7 +17335,7 @@ func (x *AdminResendFreeFallbackNoticeResponse) String() string {
 func (*AdminResendFreeFallbackNoticeResponse) ProtoMessage() {}
 
 func (x *AdminResendFreeFallbackNoticeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[215]
+	mi := &file_purser_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17258,7 +17348,7 @@ func (x *AdminResendFreeFallbackNoticeResponse) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use AdminResendFreeFallbackNoticeResponse.ProtoReflect.Descriptor instead.
 func (*AdminResendFreeFallbackNoticeResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{215}
+	return file_purser_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *AdminResendFreeFallbackNoticeResponse) GetStatus() string {
@@ -17310,7 +17400,7 @@ type AdminResendOperatorGrantNoticeRequest struct {
 
 func (x *AdminResendOperatorGrantNoticeRequest) Reset() {
 	*x = AdminResendOperatorGrantNoticeRequest{}
-	mi := &file_purser_proto_msgTypes[216]
+	mi := &file_purser_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17322,7 +17412,7 @@ func (x *AdminResendOperatorGrantNoticeRequest) String() string {
 func (*AdminResendOperatorGrantNoticeRequest) ProtoMessage() {}
 
 func (x *AdminResendOperatorGrantNoticeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[216]
+	mi := &file_purser_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17335,7 +17425,7 @@ func (x *AdminResendOperatorGrantNoticeRequest) ProtoReflect() protoreflect.Mess
 
 // Deprecated: Use AdminResendOperatorGrantNoticeRequest.ProtoReflect.Descriptor instead.
 func (*AdminResendOperatorGrantNoticeRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{216}
+	return file_purser_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *AdminResendOperatorGrantNoticeRequest) GetTenantId() string {
@@ -17387,7 +17477,7 @@ type AdminResendOperatorGrantNoticeResponse struct {
 
 func (x *AdminResendOperatorGrantNoticeResponse) Reset() {
 	*x = AdminResendOperatorGrantNoticeResponse{}
-	mi := &file_purser_proto_msgTypes[217]
+	mi := &file_purser_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17399,7 +17489,7 @@ func (x *AdminResendOperatorGrantNoticeResponse) String() string {
 func (*AdminResendOperatorGrantNoticeResponse) ProtoMessage() {}
 
 func (x *AdminResendOperatorGrantNoticeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[217]
+	mi := &file_purser_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17412,7 +17502,7 @@ func (x *AdminResendOperatorGrantNoticeResponse) ProtoReflect() protoreflect.Mes
 
 // Deprecated: Use AdminResendOperatorGrantNoticeResponse.ProtoReflect.Descriptor instead.
 func (*AdminResendOperatorGrantNoticeResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{217}
+	return file_purser_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *AdminResendOperatorGrantNoticeResponse) GetStatus() string {
@@ -17469,7 +17559,7 @@ type AdminRecoverCheckoutResponse struct {
 
 func (x *AdminRecoverCheckoutResponse) Reset() {
 	*x = AdminRecoverCheckoutResponse{}
-	mi := &file_purser_proto_msgTypes[218]
+	mi := &file_purser_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17481,7 +17571,7 @@ func (x *AdminRecoverCheckoutResponse) String() string {
 func (*AdminRecoverCheckoutResponse) ProtoMessage() {}
 
 func (x *AdminRecoverCheckoutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[218]
+	mi := &file_purser_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17494,7 +17584,7 @@ func (x *AdminRecoverCheckoutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRecoverCheckoutResponse.ProtoReflect.Descriptor instead.
 func (*AdminRecoverCheckoutResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{218}
+	return file_purser_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *AdminRecoverCheckoutResponse) GetProvider() string {
@@ -17569,7 +17659,7 @@ type CheckoutRecoveryAudit struct {
 
 func (x *CheckoutRecoveryAudit) Reset() {
 	*x = CheckoutRecoveryAudit{}
-	mi := &file_purser_proto_msgTypes[219]
+	mi := &file_purser_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17581,7 +17671,7 @@ func (x *CheckoutRecoveryAudit) String() string {
 func (*CheckoutRecoveryAudit) ProtoMessage() {}
 
 func (x *CheckoutRecoveryAudit) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[219]
+	mi := &file_purser_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17594,7 +17684,7 @@ func (x *CheckoutRecoveryAudit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckoutRecoveryAudit.ProtoReflect.Descriptor instead.
 func (*CheckoutRecoveryAudit) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{219}
+	return file_purser_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *CheckoutRecoveryAudit) GetId() string {
@@ -17666,7 +17756,7 @@ type AdminRecoverTierUpgradeRequest struct {
 
 func (x *AdminRecoverTierUpgradeRequest) Reset() {
 	*x = AdminRecoverTierUpgradeRequest{}
-	mi := &file_purser_proto_msgTypes[220]
+	mi := &file_purser_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17678,7 +17768,7 @@ func (x *AdminRecoverTierUpgradeRequest) String() string {
 func (*AdminRecoverTierUpgradeRequest) ProtoMessage() {}
 
 func (x *AdminRecoverTierUpgradeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[220]
+	mi := &file_purser_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17691,7 +17781,7 @@ func (x *AdminRecoverTierUpgradeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRecoverTierUpgradeRequest.ProtoReflect.Descriptor instead.
 func (*AdminRecoverTierUpgradeRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{220}
+	return file_purser_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *AdminRecoverTierUpgradeRequest) GetTenantId() string {
@@ -17754,7 +17844,7 @@ type AdminRecoverTierUpgradeResponse struct {
 
 func (x *AdminRecoverTierUpgradeResponse) Reset() {
 	*x = AdminRecoverTierUpgradeResponse{}
-	mi := &file_purser_proto_msgTypes[221]
+	mi := &file_purser_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17766,7 +17856,7 @@ func (x *AdminRecoverTierUpgradeResponse) String() string {
 func (*AdminRecoverTierUpgradeResponse) ProtoMessage() {}
 
 func (x *AdminRecoverTierUpgradeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[221]
+	mi := &file_purser_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17779,7 +17869,7 @@ func (x *AdminRecoverTierUpgradeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRecoverTierUpgradeResponse.ProtoReflect.Descriptor instead.
 func (*AdminRecoverTierUpgradeResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{221}
+	return file_purser_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *AdminRecoverTierUpgradeResponse) GetUpgradeId() string {
@@ -17847,7 +17937,7 @@ type DiagnoseBillingRequest struct {
 
 func (x *DiagnoseBillingRequest) Reset() {
 	*x = DiagnoseBillingRequest{}
-	mi := &file_purser_proto_msgTypes[222]
+	mi := &file_purser_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17859,7 +17949,7 @@ func (x *DiagnoseBillingRequest) String() string {
 func (*DiagnoseBillingRequest) ProtoMessage() {}
 
 func (x *DiagnoseBillingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[222]
+	mi := &file_purser_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17872,7 +17962,7 @@ func (x *DiagnoseBillingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseBillingRequest.ProtoReflect.Descriptor instead.
 func (*DiagnoseBillingRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{222}
+	return file_purser_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *DiagnoseBillingRequest) GetTenantId() string {
@@ -17914,7 +18004,7 @@ type DiagnoseBillingResponse struct {
 
 func (x *DiagnoseBillingResponse) Reset() {
 	*x = DiagnoseBillingResponse{}
-	mi := &file_purser_proto_msgTypes[223]
+	mi := &file_purser_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17926,7 +18016,7 @@ func (x *DiagnoseBillingResponse) String() string {
 func (*DiagnoseBillingResponse) ProtoMessage() {}
 
 func (x *DiagnoseBillingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[223]
+	mi := &file_purser_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17939,7 +18029,7 @@ func (x *DiagnoseBillingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseBillingResponse.ProtoReflect.Descriptor instead.
 func (*DiagnoseBillingResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{223}
+	return file_purser_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *DiagnoseBillingResponse) GetTenantId() string {
@@ -18121,7 +18211,7 @@ type BillingDiagnosticIntent struct {
 
 func (x *BillingDiagnosticIntent) Reset() {
 	*x = BillingDiagnosticIntent{}
-	mi := &file_purser_proto_msgTypes[224]
+	mi := &file_purser_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18133,7 +18223,7 @@ func (x *BillingDiagnosticIntent) String() string {
 func (*BillingDiagnosticIntent) ProtoMessage() {}
 
 func (x *BillingDiagnosticIntent) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[224]
+	mi := &file_purser_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18146,7 +18236,7 @@ func (x *BillingDiagnosticIntent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BillingDiagnosticIntent.ProtoReflect.Descriptor instead.
 func (*BillingDiagnosticIntent) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{224}
+	return file_purser_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *BillingDiagnosticIntent) GetId() string {
@@ -18233,7 +18323,7 @@ type BillingDiagnosticInvoice struct {
 
 func (x *BillingDiagnosticInvoice) Reset() {
 	*x = BillingDiagnosticInvoice{}
-	mi := &file_purser_proto_msgTypes[225]
+	mi := &file_purser_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18245,7 +18335,7 @@ func (x *BillingDiagnosticInvoice) String() string {
 func (*BillingDiagnosticInvoice) ProtoMessage() {}
 
 func (x *BillingDiagnosticInvoice) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[225]
+	mi := &file_purser_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18258,7 +18348,7 @@ func (x *BillingDiagnosticInvoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BillingDiagnosticInvoice.ProtoReflect.Descriptor instead.
 func (*BillingDiagnosticInvoice) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{225}
+	return file_purser_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *BillingDiagnosticInvoice) GetId() string {
@@ -18316,7 +18406,7 @@ type AdminRetryProviderWebhookRequest struct {
 
 func (x *AdminRetryProviderWebhookRequest) Reset() {
 	*x = AdminRetryProviderWebhookRequest{}
-	mi := &file_purser_proto_msgTypes[226]
+	mi := &file_purser_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18328,7 +18418,7 @@ func (x *AdminRetryProviderWebhookRequest) String() string {
 func (*AdminRetryProviderWebhookRequest) ProtoMessage() {}
 
 func (x *AdminRetryProviderWebhookRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[226]
+	mi := &file_purser_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18341,7 +18431,7 @@ func (x *AdminRetryProviderWebhookRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRetryProviderWebhookRequest.ProtoReflect.Descriptor instead.
 func (*AdminRetryProviderWebhookRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{226}
+	return file_purser_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *AdminRetryProviderWebhookRequest) GetTenantId() string {
@@ -18396,7 +18486,7 @@ type AdminRetryProviderWebhookResponse struct {
 
 func (x *AdminRetryProviderWebhookResponse) Reset() {
 	*x = AdminRetryProviderWebhookResponse{}
-	mi := &file_purser_proto_msgTypes[227]
+	mi := &file_purser_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18408,7 +18498,7 @@ func (x *AdminRetryProviderWebhookResponse) String() string {
 func (*AdminRetryProviderWebhookResponse) ProtoMessage() {}
 
 func (x *AdminRetryProviderWebhookResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[227]
+	mi := &file_purser_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18421,7 +18511,7 @@ func (x *AdminRetryProviderWebhookResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use AdminRetryProviderWebhookResponse.ProtoReflect.Descriptor instead.
 func (*AdminRetryProviderWebhookResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{227}
+	return file_purser_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *AdminRetryProviderWebhookResponse) GetWebhookId() string {
@@ -18499,7 +18589,7 @@ type TranscodeLadder struct {
 
 func (x *TranscodeLadder) Reset() {
 	*x = TranscodeLadder{}
-	mi := &file_purser_proto_msgTypes[228]
+	mi := &file_purser_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18511,7 +18601,7 @@ func (x *TranscodeLadder) String() string {
 func (*TranscodeLadder) ProtoMessage() {}
 
 func (x *TranscodeLadder) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[228]
+	mi := &file_purser_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18524,7 +18614,7 @@ func (x *TranscodeLadder) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscodeLadder.ProtoReflect.Descriptor instead.
 func (*TranscodeLadder) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{228}
+	return file_purser_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *TranscodeLadder) GetName() string {
@@ -18564,7 +18654,7 @@ type EnablePrepaidUsageRequest struct {
 
 func (x *EnablePrepaidUsageRequest) Reset() {
 	*x = EnablePrepaidUsageRequest{}
-	mi := &file_purser_proto_msgTypes[229]
+	mi := &file_purser_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18576,7 +18666,7 @@ func (x *EnablePrepaidUsageRequest) String() string {
 func (*EnablePrepaidUsageRequest) ProtoMessage() {}
 
 func (x *EnablePrepaidUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[229]
+	mi := &file_purser_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18589,7 +18679,7 @@ func (x *EnablePrepaidUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnablePrepaidUsageRequest.ProtoReflect.Descriptor instead.
 func (*EnablePrepaidUsageRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{229}
+	return file_purser_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *EnablePrepaidUsageRequest) GetTenantId() string {
@@ -18611,7 +18701,7 @@ type EnablePrepaidUsageResponse struct {
 
 func (x *EnablePrepaidUsageResponse) Reset() {
 	*x = EnablePrepaidUsageResponse{}
-	mi := &file_purser_proto_msgTypes[230]
+	mi := &file_purser_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18623,7 +18713,7 @@ func (x *EnablePrepaidUsageResponse) String() string {
 func (*EnablePrepaidUsageResponse) ProtoMessage() {}
 
 func (x *EnablePrepaidUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[230]
+	mi := &file_purser_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18636,7 +18726,7 @@ func (x *EnablePrepaidUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnablePrepaidUsageResponse.ProtoReflect.Descriptor instead.
 func (*EnablePrepaidUsageResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{230}
+	return file_purser_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *EnablePrepaidUsageResponse) GetActivated() bool {
@@ -18681,7 +18771,7 @@ type AdminRefundInvoiceRequest struct {
 
 func (x *AdminRefundInvoiceRequest) Reset() {
 	*x = AdminRefundInvoiceRequest{}
-	mi := &file_purser_proto_msgTypes[231]
+	mi := &file_purser_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18693,7 +18783,7 @@ func (x *AdminRefundInvoiceRequest) String() string {
 func (*AdminRefundInvoiceRequest) ProtoMessage() {}
 
 func (x *AdminRefundInvoiceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[231]
+	mi := &file_purser_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18706,7 +18796,7 @@ func (x *AdminRefundInvoiceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRefundInvoiceRequest.ProtoReflect.Descriptor instead.
 func (*AdminRefundInvoiceRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{231}
+	return file_purser_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *AdminRefundInvoiceRequest) GetTenantId() string {
@@ -18768,7 +18858,7 @@ type AdminRefundInvoiceResponse struct {
 
 func (x *AdminRefundInvoiceResponse) Reset() {
 	*x = AdminRefundInvoiceResponse{}
-	mi := &file_purser_proto_msgTypes[232]
+	mi := &file_purser_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18780,7 +18870,7 @@ func (x *AdminRefundInvoiceResponse) String() string {
 func (*AdminRefundInvoiceResponse) ProtoMessage() {}
 
 func (x *AdminRefundInvoiceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[232]
+	mi := &file_purser_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18793,7 +18883,7 @@ func (x *AdminRefundInvoiceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRefundInvoiceResponse.ProtoReflect.Descriptor instead.
 func (*AdminRefundInvoiceResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{232}
+	return file_purser_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *AdminRefundInvoiceResponse) GetRequestId() string {
@@ -18868,7 +18958,7 @@ type GetAutomaticTopupRequest struct {
 
 func (x *GetAutomaticTopupRequest) Reset() {
 	*x = GetAutomaticTopupRequest{}
-	mi := &file_purser_proto_msgTypes[233]
+	mi := &file_purser_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18880,7 +18970,7 @@ func (x *GetAutomaticTopupRequest) String() string {
 func (*GetAutomaticTopupRequest) ProtoMessage() {}
 
 func (x *GetAutomaticTopupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[233]
+	mi := &file_purser_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18893,7 +18983,7 @@ func (x *GetAutomaticTopupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetAutomaticTopupRequest.ProtoReflect.Descriptor instead.
 func (*GetAutomaticTopupRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{233}
+	return file_purser_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *GetAutomaticTopupRequest) GetTenantId() string {
@@ -18921,7 +19011,7 @@ type SetAutomaticTopupRequest struct {
 
 func (x *SetAutomaticTopupRequest) Reset() {
 	*x = SetAutomaticTopupRequest{}
-	mi := &file_purser_proto_msgTypes[234]
+	mi := &file_purser_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -18933,7 +19023,7 @@ func (x *SetAutomaticTopupRequest) String() string {
 func (*SetAutomaticTopupRequest) ProtoMessage() {}
 
 func (x *SetAutomaticTopupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[234]
+	mi := &file_purser_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18946,7 +19036,7 @@ func (x *SetAutomaticTopupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetAutomaticTopupRequest.ProtoReflect.Descriptor instead.
 func (*SetAutomaticTopupRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{234}
+	return file_purser_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *SetAutomaticTopupRequest) GetTenantId() string {
@@ -19015,7 +19105,7 @@ type AdminDisableAutomaticTopupRequest struct {
 
 func (x *AdminDisableAutomaticTopupRequest) Reset() {
 	*x = AdminDisableAutomaticTopupRequest{}
-	mi := &file_purser_proto_msgTypes[235]
+	mi := &file_purser_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19027,7 +19117,7 @@ func (x *AdminDisableAutomaticTopupRequest) String() string {
 func (*AdminDisableAutomaticTopupRequest) ProtoMessage() {}
 
 func (x *AdminDisableAutomaticTopupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[235]
+	mi := &file_purser_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19040,7 +19130,7 @@ func (x *AdminDisableAutomaticTopupRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use AdminDisableAutomaticTopupRequest.ProtoReflect.Descriptor instead.
 func (*AdminDisableAutomaticTopupRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{235}
+	return file_purser_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *AdminDisableAutomaticTopupRequest) GetTenantId() string {
@@ -19067,7 +19157,7 @@ type AdminResolveAutomaticTopupRequest struct {
 
 func (x *AdminResolveAutomaticTopupRequest) Reset() {
 	*x = AdminResolveAutomaticTopupRequest{}
-	mi := &file_purser_proto_msgTypes[236]
+	mi := &file_purser_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19079,7 +19169,7 @@ func (x *AdminResolveAutomaticTopupRequest) String() string {
 func (*AdminResolveAutomaticTopupRequest) ProtoMessage() {}
 
 func (x *AdminResolveAutomaticTopupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[236]
+	mi := &file_purser_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19092,7 +19182,7 @@ func (x *AdminResolveAutomaticTopupRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use AdminResolveAutomaticTopupRequest.ProtoReflect.Descriptor instead.
 func (*AdminResolveAutomaticTopupRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{236}
+	return file_purser_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *AdminResolveAutomaticTopupRequest) GetTenantId() string {
@@ -19123,7 +19213,7 @@ type AdminResolveAutomaticTopupResponse struct {
 
 func (x *AdminResolveAutomaticTopupResponse) Reset() {
 	*x = AdminResolveAutomaticTopupResponse{}
-	mi := &file_purser_proto_msgTypes[237]
+	mi := &file_purser_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19135,7 +19225,7 @@ func (x *AdminResolveAutomaticTopupResponse) String() string {
 func (*AdminResolveAutomaticTopupResponse) ProtoMessage() {}
 
 func (x *AdminResolveAutomaticTopupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[237]
+	mi := &file_purser_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19148,7 +19238,7 @@ func (x *AdminResolveAutomaticTopupResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use AdminResolveAutomaticTopupResponse.ProtoReflect.Descriptor instead.
 func (*AdminResolveAutomaticTopupResponse) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{237}
+	return file_purser_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *AdminResolveAutomaticTopupResponse) GetAttemptId() string {
@@ -19199,7 +19289,7 @@ type AutomaticTopupSettings struct {
 
 func (x *AutomaticTopupSettings) Reset() {
 	*x = AutomaticTopupSettings{}
-	mi := &file_purser_proto_msgTypes[238]
+	mi := &file_purser_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19211,7 +19301,7 @@ func (x *AutomaticTopupSettings) String() string {
 func (*AutomaticTopupSettings) ProtoMessage() {}
 
 func (x *AutomaticTopupSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[238]
+	mi := &file_purser_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19224,7 +19314,7 @@ func (x *AutomaticTopupSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AutomaticTopupSettings.ProtoReflect.Descriptor instead.
 func (*AutomaticTopupSettings) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{238}
+	return file_purser_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *AutomaticTopupSettings) GetEnabled() bool {
@@ -19321,7 +19411,7 @@ type FreeCancellationQuote struct {
 
 func (x *FreeCancellationQuote) Reset() {
 	*x = FreeCancellationQuote{}
-	mi := &file_purser_proto_msgTypes[239]
+	mi := &file_purser_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19333,7 +19423,7 @@ func (x *FreeCancellationQuote) String() string {
 func (*FreeCancellationQuote) ProtoMessage() {}
 
 func (x *FreeCancellationQuote) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[239]
+	mi := &file_purser_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19346,7 +19436,7 @@ func (x *FreeCancellationQuote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FreeCancellationQuote.ProtoReflect.Descriptor instead.
 func (*FreeCancellationQuote) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{239}
+	return file_purser_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *FreeCancellationQuote) GetQuotedAt() *timestamppb.Timestamp {
@@ -19427,7 +19517,7 @@ type ConfirmFreeCancellationRequest struct {
 
 func (x *ConfirmFreeCancellationRequest) Reset() {
 	*x = ConfirmFreeCancellationRequest{}
-	mi := &file_purser_proto_msgTypes[240]
+	mi := &file_purser_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19439,7 +19529,7 @@ func (x *ConfirmFreeCancellationRequest) String() string {
 func (*ConfirmFreeCancellationRequest) ProtoMessage() {}
 
 func (x *ConfirmFreeCancellationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[240]
+	mi := &file_purser_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19452,7 +19542,7 @@ func (x *ConfirmFreeCancellationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmFreeCancellationRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmFreeCancellationRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{240}
+	return file_purser_proto_rawDescGZIP(), []int{242}
 }
 
 func (x *ConfirmFreeCancellationRequest) GetTenantId() string {
@@ -19507,7 +19597,7 @@ type AdminGetInvoiceRefundRequest struct {
 
 func (x *AdminGetInvoiceRefundRequest) Reset() {
 	*x = AdminGetInvoiceRefundRequest{}
-	mi := &file_purser_proto_msgTypes[241]
+	mi := &file_purser_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19519,7 +19609,7 @@ func (x *AdminGetInvoiceRefundRequest) String() string {
 func (*AdminGetInvoiceRefundRequest) ProtoMessage() {}
 
 func (x *AdminGetInvoiceRefundRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_purser_proto_msgTypes[241]
+	mi := &file_purser_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19532,7 +19622,7 @@ func (x *AdminGetInvoiceRefundRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminGetInvoiceRefundRequest.ProtoReflect.Descriptor instead.
 func (*AdminGetInvoiceRefundRequest) Descriptor() ([]byte, []int) {
-	return file_purser_proto_rawDescGZIP(), []int{241}
+	return file_purser_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *AdminGetInvoiceRefundRequest) GetTenantId() string {
@@ -20606,7 +20696,12 @@ const file_purser_proto_rawDesc = "" +
 	"\x06closed\x18\a \x01(\bR\x06closed\"\x90\x01\n" +
 	"3AdminListTenantVerificationsWithoutEvidenceResponse\x12C\n" +
 	"\atenants\x18\x01 \x03(\v2).purser.TenantVerificationWithoutEvidenceR\atenants\x12\x14\n" +
-	"\x05total\x18\x02 \x01(\x03R\x05total\"\xbc\x04\n" +
+	"\x05total\x18\x02 \x01(\x03R\x05total\"<\n" +
+	"\x1bAdminListPaidTenantsRequest\x12\x1d\n" +
+	"\n" +
+	"tenant_ids\x18\x01 \x03(\tR\ttenantIds\"F\n" +
+	"\x1cAdminListPaidTenantsResponse\x12&\n" +
+	"\x0fpaid_tenant_ids\x18\x01 \x03(\tR\rpaidTenantIds\"\xbc\x04\n" +
 	"\x0ePrepaidBalance\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12#\n" +
@@ -21579,7 +21674,7 @@ const file_purser_proto_rawDesc = "" +
 	"\x19CancelClusterSubscription\x12(.purser.CancelClusterSubscriptionRequest\x1a\x16.google.protobuf.Empty\x12\x7f\n" +
 	"\x1eListMarketplaceClusterPricings\x12-.purser.ListMarketplaceClusterPricingsRequest\x1a..purser.ListMarketplaceClusterPricingsResponse\x12v\n" +
 	"\x1bAdminDiagnoseClusterPricing\x12*.purser.AdminDiagnoseClusterPricingRequest\x1a+.purser.AdminDiagnoseClusterPricingResponse\x12\x8e\x01\n" +
-	"#AdminListUnsubscribedClusterBilling\x122.purser.AdminListUnsubscribedClusterBillingRequest\x1a3.purser.AdminListUnsubscribedClusterBillingResponse2\xf0$\n" +
+	"#AdminListUnsubscribedClusterBilling\x122.purser.AdminListUnsubscribedClusterBillingRequest\x1a3.purser.AdminListUnsubscribedClusterBillingResponse2\xd3%\n" +
 	"\x0ePrepaidService\x12[\n" +
 	"\x12EnablePrepaidUsage\x12!.purser.EnablePrepaidUsageRequest\x1a\".purser.EnablePrepaidUsageResponse\x12M\n" +
 	"\x11GetPrepaidBalance\x12 .purser.GetPrepaidBalanceRequest\x1a\x16.purser.PrepaidBalance\x12G\n" +
@@ -21627,7 +21722,8 @@ const file_purser_proto_rawDesc = "" +
 	"\x15StartCardVerification\x12$.purser.StartCardVerificationRequest\x1a%.purser.StartCardVerificationResponse\x12c\n" +
 	"\x1aAdminSetTenantVerification\x12).purser.AdminSetTenantVerificationRequest\x1a\x1a.purser.TenantVerification\x12\x82\x01\n" +
 	"\x1fAdminListTenantCardFingerprints\x12..purser.AdminListTenantCardFingerprintsRequest\x1a/.purser.AdminListTenantCardFingerprintsResponse\x12\xa6\x01\n" +
-	"+AdminListTenantVerificationsWithoutEvidence\x12:.purser.AdminListTenantVerificationsWithoutEvidenceRequest\x1a;.purser.AdminListTenantVerificationsWithoutEvidenceResponse2S\n" +
+	"+AdminListTenantVerificationsWithoutEvidence\x12:.purser.AdminListTenantVerificationsWithoutEvidenceRequest\x1a;.purser.AdminListTenantVerificationsWithoutEvidenceResponse\x12a\n" +
+	"\x14AdminListPaidTenants\x12#.purser.AdminListPaidTenantsRequest\x1a$.purser.AdminListPaidTenantsResponse2S\n" +
 	"\x0eWebhookService\x12A\n" +
 	"\x0eProcessWebhook\x12\x16.shared.WebhookRequest\x1a\x17.shared.WebhookResponse2\xb1\x02\n" +
 	"\rStripeService\x12b\n" +
@@ -21668,7 +21764,7 @@ func file_purser_proto_rawDescGZIP() []byte {
 }
 
 var file_purser_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_purser_proto_msgTypes = make([]protoimpl.MessageInfo, 249)
+var file_purser_proto_msgTypes = make([]protoimpl.MessageInfo, 251)
 var file_purser_proto_goTypes = []any{
 	(CryptoAsset)(0),                                            // 0: purser.CryptoAsset
 	(*DiagnoseWalletsRequest)(nil),                              // 1: purser.DiagnoseWalletsRequest
@@ -21790,401 +21886,403 @@ var file_purser_proto_goTypes = []any{
 	(*AdminListTenantVerificationsWithoutEvidenceRequest)(nil),  // 117: purser.AdminListTenantVerificationsWithoutEvidenceRequest
 	(*TenantVerificationWithoutEvidence)(nil),                   // 118: purser.TenantVerificationWithoutEvidence
 	(*AdminListTenantVerificationsWithoutEvidenceResponse)(nil), // 119: purser.AdminListTenantVerificationsWithoutEvidenceResponse
-	(*PrepaidBalance)(nil),                                      // 120: purser.PrepaidBalance
-	(*BalanceTransaction)(nil),                                  // 121: purser.BalanceTransaction
-	(*GetPrepaidBalanceRequest)(nil),                            // 122: purser.GetPrepaidBalanceRequest
-	(*TopupBalanceRequest)(nil),                                 // 123: purser.TopupBalanceRequest
-	(*DeductBalanceRequest)(nil),                                // 124: purser.DeductBalanceRequest
-	(*AdjustBalanceRequest)(nil),                                // 125: purser.AdjustBalanceRequest
-	(*ListBalanceTransactionsRequest)(nil),                      // 126: purser.ListBalanceTransactionsRequest
-	(*ListBalanceTransactionsResponse)(nil),                     // 127: purser.ListBalanceTransactionsResponse
-	(*InitializePrepaidBalanceRequest)(nil),                     // 128: purser.InitializePrepaidBalanceRequest
-	(*InitializePrepaidAccountRequest)(nil),                     // 129: purser.InitializePrepaidAccountRequest
-	(*InitializePrepaidAccountResponse)(nil),                    // 130: purser.InitializePrepaidAccountResponse
-	(*InitializePostpaidAccountRequest)(nil),                    // 131: purser.InitializePostpaidAccountRequest
-	(*InitializePostpaidAccountResponse)(nil),                   // 132: purser.InitializePostpaidAccountResponse
-	(*CreateCardTopupRequest)(nil),                              // 133: purser.CreateCardTopupRequest
-	(*CreateCardTopupResponse)(nil),                             // 134: purser.CreateCardTopupResponse
-	(*PendingTopup)(nil),                                        // 135: purser.PendingTopup
-	(*PaymentCard)(nil),                                         // 136: purser.PaymentCard
-	(*GetPendingTopupRequest)(nil),                              // 137: purser.GetPendingTopupRequest
-	(*ListPendingTopupsRequest)(nil),                            // 138: purser.ListPendingTopupsRequest
-	(*ListPendingTopupsResponse)(nil),                           // 139: purser.ListPendingTopupsResponse
-	(*CreateCryptoTopupRequest)(nil),                            // 140: purser.CreateCryptoTopupRequest
-	(*CreateCryptoTopupResponse)(nil),                           // 141: purser.CreateCryptoTopupResponse
-	(*GetCryptoTopupRequest)(nil),                               // 142: purser.GetCryptoTopupRequest
-	(*CryptoTopup)(nil),                                         // 143: purser.CryptoTopup
-	(*PromoteToPaidRequest)(nil),                                // 144: purser.PromoteToPaidRequest
-	(*PromoteToPaidResponse)(nil),                               // 145: purser.PromoteToPaidResponse
-	(*ChangeBillingTierRequest)(nil),                            // 146: purser.ChangeBillingTierRequest
-	(*ChangeBillingTierResponse)(nil),                           // 147: purser.ChangeBillingTierResponse
-	(*AdminAssignTierRequest)(nil),                              // 148: purser.AdminAssignTierRequest
-	(*AdminAssignmentQuote)(nil),                                // 149: purser.AdminAssignmentQuote
-	(*AdminAssignTierReviewedRequest)(nil),                      // 150: purser.AdminAssignTierReviewedRequest
-	(*AdminAssignTierResponse)(nil),                             // 151: purser.AdminAssignTierResponse
-	(*OperatorBillingGrant)(nil),                                // 152: purser.OperatorBillingGrant
-	(*AdminSetBillingGrantRequest)(nil),                         // 153: purser.AdminSetBillingGrantRequest
-	(*AdminListBillingGrantsRequest)(nil),                       // 154: purser.AdminListBillingGrantsRequest
-	(*AdminBillingGrantEntry)(nil),                              // 155: purser.AdminBillingGrantEntry
-	(*AdminListBillingGrantsResponse)(nil),                      // 156: purser.AdminListBillingGrantsResponse
-	(*AdminGetBillingGrantRequest)(nil),                         // 157: purser.AdminGetBillingGrantRequest
-	(*AdminRevokeBillingGrantRequest)(nil),                      // 158: purser.AdminRevokeBillingGrantRequest
-	(*BillingGrantTier)(nil),                                    // 159: purser.BillingGrantTier
-	(*AdminBillingGrantResponse)(nil),                           // 160: purser.AdminBillingGrantResponse
-	(*AdminRecordInvoicePaymentRequest)(nil),                    // 161: purser.AdminRecordInvoicePaymentRequest
-	(*AdminRecordInvoicePaymentResponse)(nil),                   // 162: purser.AdminRecordInvoicePaymentResponse
-	(*AdminListPrepaidDoubleChargesRequest)(nil),                // 163: purser.AdminListPrepaidDoubleChargesRequest
-	(*PrepaidDoubleCharge)(nil),                                 // 164: purser.PrepaidDoubleCharge
-	(*AdminListPrepaidDoubleChargesResponse)(nil),               // 165: purser.AdminListPrepaidDoubleChargesResponse
-	(*CreateStripeCheckoutRequest)(nil),                         // 166: purser.CreateStripeCheckoutRequest
-	(*CreateStripeCheckoutResponse)(nil),                        // 167: purser.CreateStripeCheckoutResponse
-	(*CreateBillingPortalRequest)(nil),                          // 168: purser.CreateBillingPortalRequest
-	(*CreateBillingPortalResponse)(nil),                         // 169: purser.CreateBillingPortalResponse
-	(*SyncStripeSubscriptionRequest)(nil),                       // 170: purser.SyncStripeSubscriptionRequest
-	(*CreateMollieFirstPaymentRequest)(nil),                     // 171: purser.CreateMollieFirstPaymentRequest
-	(*CreateMollieFirstPaymentResponse)(nil),                    // 172: purser.CreateMollieFirstPaymentResponse
-	(*CreateMollieSubscriptionRequest)(nil),                     // 173: purser.CreateMollieSubscriptionRequest
-	(*CreateMollieSubscriptionResponse)(nil),                    // 174: purser.CreateMollieSubscriptionResponse
-	(*ListMollieMandatesRequest)(nil),                           // 175: purser.ListMollieMandatesRequest
-	(*MollieMandate)(nil),                                       // 176: purser.MollieMandate
-	(*ListMollieMandatesResponse)(nil),                          // 177: purser.ListMollieMandatesResponse
-	(*CancelMollieSubscriptionRequest)(nil),                     // 178: purser.CancelMollieSubscriptionRequest
-	(*RotateCryptoDepositKeyRequest)(nil),                       // 179: purser.RotateCryptoDepositKeyRequest
-	(*RotateCryptoDepositKeyResponse)(nil),                      // 180: purser.RotateCryptoDepositKeyResponse
-	(*CryptoReadinessCheck)(nil),                                // 181: purser.CryptoReadinessCheck
-	(*CryptoReadinessResponse)(nil),                             // 182: purser.CryptoReadinessResponse
-	(*PlanCryptoSweepRequest)(nil),                              // 183: purser.PlanCryptoSweepRequest
-	(*PlanCryptoSweepResponse)(nil),                             // 184: purser.PlanCryptoSweepResponse
-	(*BroadcastCryptoSweepRequest)(nil),                         // 185: purser.BroadcastCryptoSweepRequest
-	(*SweepBroadcastItem)(nil),                                  // 186: purser.SweepBroadcastItem
-	(*BroadcastCryptoSweepResponse)(nil),                        // 187: purser.BroadcastCryptoSweepResponse
-	(*ReconcileCryptoSweepRequest)(nil),                         // 188: purser.ReconcileCryptoSweepRequest
-	(*ReconcileCryptoSweepResponse)(nil),                        // 189: purser.ReconcileCryptoSweepResponse
-	(*ReleaseCryptoSweepRequest)(nil),                           // 190: purser.ReleaseCryptoSweepRequest
-	(*ReleaseCryptoSweepResponse)(nil),                          // 191: purser.ReleaseCryptoSweepResponse
-	(*ResolveX402MutationResultRequest)(nil),                    // 192: purser.ResolveX402MutationResultRequest
-	(*ResolveX402MutationResultResponse)(nil),                   // 193: purser.ResolveX402MutationResultResponse
-	(*GetPaymentRequirementsRequest)(nil),                       // 194: purser.GetPaymentRequirementsRequest
-	(*PaymentRequirements)(nil),                                 // 195: purser.PaymentRequirements
-	(*PaymentRequirement)(nil),                                  // 196: purser.PaymentRequirement
-	(*VerifyX402PaymentRequest)(nil),                            // 197: purser.VerifyX402PaymentRequest
-	(*VerifyX402PaymentResponse)(nil),                           // 198: purser.VerifyX402PaymentResponse
-	(*SettleX402PaymentRequest)(nil),                            // 199: purser.SettleX402PaymentRequest
-	(*SettleX402PaymentResponse)(nil),                           // 200: purser.SettleX402PaymentResponse
-	(*GetTenantX402AddressRequest)(nil),                         // 201: purser.GetTenantX402AddressRequest
-	(*GetTenantX402AddressResponse)(nil),                        // 202: purser.GetTenantX402AddressResponse
-	(*ClaimX402MutationResultRequest)(nil),                      // 203: purser.ClaimX402MutationResultRequest
-	(*ClaimX402MutationResultResponse)(nil),                     // 204: purser.ClaimX402MutationResultResponse
-	(*CompleteX402MutationResultRequest)(nil),                   // 205: purser.CompleteX402MutationResultRequest
-	(*CompleteX402MutationResultResponse)(nil),                  // 206: purser.CompleteX402MutationResultResponse
-	(*AdminListCheckoutRecoveryRequest)(nil),                    // 207: purser.AdminListCheckoutRecoveryRequest
-	(*CheckoutRecoveryItem)(nil),                                // 208: purser.CheckoutRecoveryItem
-	(*AdminListCheckoutRecoveryResponse)(nil),                   // 209: purser.AdminListCheckoutRecoveryResponse
-	(*PaymentReversalReview)(nil),                               // 210: purser.PaymentReversalReview
-	(*HeldTierDowngrade)(nil),                                   // 211: purser.HeldTierDowngrade
-	(*AdminRecoverTierDowngradeRequest)(nil),                    // 212: purser.AdminRecoverTierDowngradeRequest
-	(*AdminRecoverTierDowngradeResponse)(nil),                   // 213: purser.AdminRecoverTierDowngradeResponse
-	(*AdminRecoverCheckoutRequest)(nil),                         // 214: purser.AdminRecoverCheckoutRequest
-	(*AdminResendFreeFallbackNoticeRequest)(nil),                // 215: purser.AdminResendFreeFallbackNoticeRequest
-	(*AdminResendFreeFallbackNoticeResponse)(nil),               // 216: purser.AdminResendFreeFallbackNoticeResponse
-	(*AdminResendOperatorGrantNoticeRequest)(nil),               // 217: purser.AdminResendOperatorGrantNoticeRequest
-	(*AdminResendOperatorGrantNoticeResponse)(nil),              // 218: purser.AdminResendOperatorGrantNoticeResponse
-	(*AdminRecoverCheckoutResponse)(nil),                        // 219: purser.AdminRecoverCheckoutResponse
-	(*CheckoutRecoveryAudit)(nil),                               // 220: purser.CheckoutRecoveryAudit
-	(*AdminRecoverTierUpgradeRequest)(nil),                      // 221: purser.AdminRecoverTierUpgradeRequest
-	(*AdminRecoverTierUpgradeResponse)(nil),                     // 222: purser.AdminRecoverTierUpgradeResponse
-	(*DiagnoseBillingRequest)(nil),                              // 223: purser.DiagnoseBillingRequest
-	(*DiagnoseBillingResponse)(nil),                             // 224: purser.DiagnoseBillingResponse
-	(*BillingDiagnosticIntent)(nil),                             // 225: purser.BillingDiagnosticIntent
-	(*BillingDiagnosticInvoice)(nil),                            // 226: purser.BillingDiagnosticInvoice
-	(*AdminRetryProviderWebhookRequest)(nil),                    // 227: purser.AdminRetryProviderWebhookRequest
-	(*AdminRetryProviderWebhookResponse)(nil),                   // 228: purser.AdminRetryProviderWebhookResponse
-	(*TranscodeLadder)(nil),                                     // 229: purser.TranscodeLadder
-	(*EnablePrepaidUsageRequest)(nil),                           // 230: purser.EnablePrepaidUsageRequest
-	(*EnablePrepaidUsageResponse)(nil),                          // 231: purser.EnablePrepaidUsageResponse
-	(*AdminRefundInvoiceRequest)(nil),                           // 232: purser.AdminRefundInvoiceRequest
-	(*AdminRefundInvoiceResponse)(nil),                          // 233: purser.AdminRefundInvoiceResponse
-	(*GetAutomaticTopupRequest)(nil),                            // 234: purser.GetAutomaticTopupRequest
-	(*SetAutomaticTopupRequest)(nil),                            // 235: purser.SetAutomaticTopupRequest
-	(*AdminDisableAutomaticTopupRequest)(nil),                   // 236: purser.AdminDisableAutomaticTopupRequest
-	(*AdminResolveAutomaticTopupRequest)(nil),                   // 237: purser.AdminResolveAutomaticTopupRequest
-	(*AdminResolveAutomaticTopupResponse)(nil),                  // 238: purser.AdminResolveAutomaticTopupResponse
-	(*AutomaticTopupSettings)(nil),                              // 239: purser.AutomaticTopupSettings
-	(*FreeCancellationQuote)(nil),                               // 240: purser.FreeCancellationQuote
-	(*ConfirmFreeCancellationRequest)(nil),                      // 241: purser.ConfirmFreeCancellationRequest
-	(*AdminGetInvoiceRefundRequest)(nil),                        // 242: purser.AdminGetInvoiceRefundRequest
-	nil,                                                         // 243: purser.BillingTier.EntitlementsEntry
-	nil,                                                         // 244: purser.TenantSubscription.EntitlementOverridesEntry
-	nil,                                                         // 245: purser.UpdateSubscriptionRequest.EntitlementOverridesEntry
-	nil,                                                         // 246: purser.UpdateSubscriptionRequest.ExpectedEntitlementOverridesEntry
-	nil,                                                         // 247: purser.TenantUsageResponse.UsageEntry
-	nil,                                                         // 248: purser.TenantUsageResponse.CostsEntry
-	nil,                                                         // 249: purser.GetClustersPricingBatchResponse.PricingsEntry
-	(*timestamppb.Timestamp)(nil),                               // 250: google.protobuf.Timestamp
-	(*shared.DVRPolicy)(nil),                                    // 251: shared.DVRPolicy
-	(*metering_contract.MeterAllowance)(nil),                    // 252: metering.MeterAllowance
-	(*tenant_limits.TenantResourceLimits)(nil),                  // 253: tenant_limits.TenantResourceLimits
-	(*common.CursorPaginationRequest)(nil),                      // 254: common.CursorPaginationRequest
-	(*common.CursorPaginationResponse)(nil),                     // 255: common.CursorPaginationResponse
-	(*structpb.Struct)(nil),                                     // 256: google.protobuf.Struct
-	(*common.TimeRange)(nil),                                    // 257: common.TimeRange
-	(*x402.X402PaymentPayload)(nil),                             // 258: x402.X402PaymentPayload
-	(*emptypb.Empty)(nil),                                       // 259: google.protobuf.Empty
-	(*media_placement.CommercialQuoteRequest)(nil),              // 260: media_placement.CommercialQuoteRequest
-	(*shared.WebhookRequest)(nil),                               // 261: shared.WebhookRequest
-	(*media_placement.CommercialQuoteResponse)(nil),             // 262: media_placement.CommercialQuoteResponse
-	(*shared.WebhookResponse)(nil),                              // 263: shared.WebhookResponse
+	(*AdminListPaidTenantsRequest)(nil),                         // 120: purser.AdminListPaidTenantsRequest
+	(*AdminListPaidTenantsResponse)(nil),                        // 121: purser.AdminListPaidTenantsResponse
+	(*PrepaidBalance)(nil),                                      // 122: purser.PrepaidBalance
+	(*BalanceTransaction)(nil),                                  // 123: purser.BalanceTransaction
+	(*GetPrepaidBalanceRequest)(nil),                            // 124: purser.GetPrepaidBalanceRequest
+	(*TopupBalanceRequest)(nil),                                 // 125: purser.TopupBalanceRequest
+	(*DeductBalanceRequest)(nil),                                // 126: purser.DeductBalanceRequest
+	(*AdjustBalanceRequest)(nil),                                // 127: purser.AdjustBalanceRequest
+	(*ListBalanceTransactionsRequest)(nil),                      // 128: purser.ListBalanceTransactionsRequest
+	(*ListBalanceTransactionsResponse)(nil),                     // 129: purser.ListBalanceTransactionsResponse
+	(*InitializePrepaidBalanceRequest)(nil),                     // 130: purser.InitializePrepaidBalanceRequest
+	(*InitializePrepaidAccountRequest)(nil),                     // 131: purser.InitializePrepaidAccountRequest
+	(*InitializePrepaidAccountResponse)(nil),                    // 132: purser.InitializePrepaidAccountResponse
+	(*InitializePostpaidAccountRequest)(nil),                    // 133: purser.InitializePostpaidAccountRequest
+	(*InitializePostpaidAccountResponse)(nil),                   // 134: purser.InitializePostpaidAccountResponse
+	(*CreateCardTopupRequest)(nil),                              // 135: purser.CreateCardTopupRequest
+	(*CreateCardTopupResponse)(nil),                             // 136: purser.CreateCardTopupResponse
+	(*PendingTopup)(nil),                                        // 137: purser.PendingTopup
+	(*PaymentCard)(nil),                                         // 138: purser.PaymentCard
+	(*GetPendingTopupRequest)(nil),                              // 139: purser.GetPendingTopupRequest
+	(*ListPendingTopupsRequest)(nil),                            // 140: purser.ListPendingTopupsRequest
+	(*ListPendingTopupsResponse)(nil),                           // 141: purser.ListPendingTopupsResponse
+	(*CreateCryptoTopupRequest)(nil),                            // 142: purser.CreateCryptoTopupRequest
+	(*CreateCryptoTopupResponse)(nil),                           // 143: purser.CreateCryptoTopupResponse
+	(*GetCryptoTopupRequest)(nil),                               // 144: purser.GetCryptoTopupRequest
+	(*CryptoTopup)(nil),                                         // 145: purser.CryptoTopup
+	(*PromoteToPaidRequest)(nil),                                // 146: purser.PromoteToPaidRequest
+	(*PromoteToPaidResponse)(nil),                               // 147: purser.PromoteToPaidResponse
+	(*ChangeBillingTierRequest)(nil),                            // 148: purser.ChangeBillingTierRequest
+	(*ChangeBillingTierResponse)(nil),                           // 149: purser.ChangeBillingTierResponse
+	(*AdminAssignTierRequest)(nil),                              // 150: purser.AdminAssignTierRequest
+	(*AdminAssignmentQuote)(nil),                                // 151: purser.AdminAssignmentQuote
+	(*AdminAssignTierReviewedRequest)(nil),                      // 152: purser.AdminAssignTierReviewedRequest
+	(*AdminAssignTierResponse)(nil),                             // 153: purser.AdminAssignTierResponse
+	(*OperatorBillingGrant)(nil),                                // 154: purser.OperatorBillingGrant
+	(*AdminSetBillingGrantRequest)(nil),                         // 155: purser.AdminSetBillingGrantRequest
+	(*AdminListBillingGrantsRequest)(nil),                       // 156: purser.AdminListBillingGrantsRequest
+	(*AdminBillingGrantEntry)(nil),                              // 157: purser.AdminBillingGrantEntry
+	(*AdminListBillingGrantsResponse)(nil),                      // 158: purser.AdminListBillingGrantsResponse
+	(*AdminGetBillingGrantRequest)(nil),                         // 159: purser.AdminGetBillingGrantRequest
+	(*AdminRevokeBillingGrantRequest)(nil),                      // 160: purser.AdminRevokeBillingGrantRequest
+	(*BillingGrantTier)(nil),                                    // 161: purser.BillingGrantTier
+	(*AdminBillingGrantResponse)(nil),                           // 162: purser.AdminBillingGrantResponse
+	(*AdminRecordInvoicePaymentRequest)(nil),                    // 163: purser.AdminRecordInvoicePaymentRequest
+	(*AdminRecordInvoicePaymentResponse)(nil),                   // 164: purser.AdminRecordInvoicePaymentResponse
+	(*AdminListPrepaidDoubleChargesRequest)(nil),                // 165: purser.AdminListPrepaidDoubleChargesRequest
+	(*PrepaidDoubleCharge)(nil),                                 // 166: purser.PrepaidDoubleCharge
+	(*AdminListPrepaidDoubleChargesResponse)(nil),               // 167: purser.AdminListPrepaidDoubleChargesResponse
+	(*CreateStripeCheckoutRequest)(nil),                         // 168: purser.CreateStripeCheckoutRequest
+	(*CreateStripeCheckoutResponse)(nil),                        // 169: purser.CreateStripeCheckoutResponse
+	(*CreateBillingPortalRequest)(nil),                          // 170: purser.CreateBillingPortalRequest
+	(*CreateBillingPortalResponse)(nil),                         // 171: purser.CreateBillingPortalResponse
+	(*SyncStripeSubscriptionRequest)(nil),                       // 172: purser.SyncStripeSubscriptionRequest
+	(*CreateMollieFirstPaymentRequest)(nil),                     // 173: purser.CreateMollieFirstPaymentRequest
+	(*CreateMollieFirstPaymentResponse)(nil),                    // 174: purser.CreateMollieFirstPaymentResponse
+	(*CreateMollieSubscriptionRequest)(nil),                     // 175: purser.CreateMollieSubscriptionRequest
+	(*CreateMollieSubscriptionResponse)(nil),                    // 176: purser.CreateMollieSubscriptionResponse
+	(*ListMollieMandatesRequest)(nil),                           // 177: purser.ListMollieMandatesRequest
+	(*MollieMandate)(nil),                                       // 178: purser.MollieMandate
+	(*ListMollieMandatesResponse)(nil),                          // 179: purser.ListMollieMandatesResponse
+	(*CancelMollieSubscriptionRequest)(nil),                     // 180: purser.CancelMollieSubscriptionRequest
+	(*RotateCryptoDepositKeyRequest)(nil),                       // 181: purser.RotateCryptoDepositKeyRequest
+	(*RotateCryptoDepositKeyResponse)(nil),                      // 182: purser.RotateCryptoDepositKeyResponse
+	(*CryptoReadinessCheck)(nil),                                // 183: purser.CryptoReadinessCheck
+	(*CryptoReadinessResponse)(nil),                             // 184: purser.CryptoReadinessResponse
+	(*PlanCryptoSweepRequest)(nil),                              // 185: purser.PlanCryptoSweepRequest
+	(*PlanCryptoSweepResponse)(nil),                             // 186: purser.PlanCryptoSweepResponse
+	(*BroadcastCryptoSweepRequest)(nil),                         // 187: purser.BroadcastCryptoSweepRequest
+	(*SweepBroadcastItem)(nil),                                  // 188: purser.SweepBroadcastItem
+	(*BroadcastCryptoSweepResponse)(nil),                        // 189: purser.BroadcastCryptoSweepResponse
+	(*ReconcileCryptoSweepRequest)(nil),                         // 190: purser.ReconcileCryptoSweepRequest
+	(*ReconcileCryptoSweepResponse)(nil),                        // 191: purser.ReconcileCryptoSweepResponse
+	(*ReleaseCryptoSweepRequest)(nil),                           // 192: purser.ReleaseCryptoSweepRequest
+	(*ReleaseCryptoSweepResponse)(nil),                          // 193: purser.ReleaseCryptoSweepResponse
+	(*ResolveX402MutationResultRequest)(nil),                    // 194: purser.ResolveX402MutationResultRequest
+	(*ResolveX402MutationResultResponse)(nil),                   // 195: purser.ResolveX402MutationResultResponse
+	(*GetPaymentRequirementsRequest)(nil),                       // 196: purser.GetPaymentRequirementsRequest
+	(*PaymentRequirements)(nil),                                 // 197: purser.PaymentRequirements
+	(*PaymentRequirement)(nil),                                  // 198: purser.PaymentRequirement
+	(*VerifyX402PaymentRequest)(nil),                            // 199: purser.VerifyX402PaymentRequest
+	(*VerifyX402PaymentResponse)(nil),                           // 200: purser.VerifyX402PaymentResponse
+	(*SettleX402PaymentRequest)(nil),                            // 201: purser.SettleX402PaymentRequest
+	(*SettleX402PaymentResponse)(nil),                           // 202: purser.SettleX402PaymentResponse
+	(*GetTenantX402AddressRequest)(nil),                         // 203: purser.GetTenantX402AddressRequest
+	(*GetTenantX402AddressResponse)(nil),                        // 204: purser.GetTenantX402AddressResponse
+	(*ClaimX402MutationResultRequest)(nil),                      // 205: purser.ClaimX402MutationResultRequest
+	(*ClaimX402MutationResultResponse)(nil),                     // 206: purser.ClaimX402MutationResultResponse
+	(*CompleteX402MutationResultRequest)(nil),                   // 207: purser.CompleteX402MutationResultRequest
+	(*CompleteX402MutationResultResponse)(nil),                  // 208: purser.CompleteX402MutationResultResponse
+	(*AdminListCheckoutRecoveryRequest)(nil),                    // 209: purser.AdminListCheckoutRecoveryRequest
+	(*CheckoutRecoveryItem)(nil),                                // 210: purser.CheckoutRecoveryItem
+	(*AdminListCheckoutRecoveryResponse)(nil),                   // 211: purser.AdminListCheckoutRecoveryResponse
+	(*PaymentReversalReview)(nil),                               // 212: purser.PaymentReversalReview
+	(*HeldTierDowngrade)(nil),                                   // 213: purser.HeldTierDowngrade
+	(*AdminRecoverTierDowngradeRequest)(nil),                    // 214: purser.AdminRecoverTierDowngradeRequest
+	(*AdminRecoverTierDowngradeResponse)(nil),                   // 215: purser.AdminRecoverTierDowngradeResponse
+	(*AdminRecoverCheckoutRequest)(nil),                         // 216: purser.AdminRecoverCheckoutRequest
+	(*AdminResendFreeFallbackNoticeRequest)(nil),                // 217: purser.AdminResendFreeFallbackNoticeRequest
+	(*AdminResendFreeFallbackNoticeResponse)(nil),               // 218: purser.AdminResendFreeFallbackNoticeResponse
+	(*AdminResendOperatorGrantNoticeRequest)(nil),               // 219: purser.AdminResendOperatorGrantNoticeRequest
+	(*AdminResendOperatorGrantNoticeResponse)(nil),              // 220: purser.AdminResendOperatorGrantNoticeResponse
+	(*AdminRecoverCheckoutResponse)(nil),                        // 221: purser.AdminRecoverCheckoutResponse
+	(*CheckoutRecoveryAudit)(nil),                               // 222: purser.CheckoutRecoveryAudit
+	(*AdminRecoverTierUpgradeRequest)(nil),                      // 223: purser.AdminRecoverTierUpgradeRequest
+	(*AdminRecoverTierUpgradeResponse)(nil),                     // 224: purser.AdminRecoverTierUpgradeResponse
+	(*DiagnoseBillingRequest)(nil),                              // 225: purser.DiagnoseBillingRequest
+	(*DiagnoseBillingResponse)(nil),                             // 226: purser.DiagnoseBillingResponse
+	(*BillingDiagnosticIntent)(nil),                             // 227: purser.BillingDiagnosticIntent
+	(*BillingDiagnosticInvoice)(nil),                            // 228: purser.BillingDiagnosticInvoice
+	(*AdminRetryProviderWebhookRequest)(nil),                    // 229: purser.AdminRetryProviderWebhookRequest
+	(*AdminRetryProviderWebhookResponse)(nil),                   // 230: purser.AdminRetryProviderWebhookResponse
+	(*TranscodeLadder)(nil),                                     // 231: purser.TranscodeLadder
+	(*EnablePrepaidUsageRequest)(nil),                           // 232: purser.EnablePrepaidUsageRequest
+	(*EnablePrepaidUsageResponse)(nil),                          // 233: purser.EnablePrepaidUsageResponse
+	(*AdminRefundInvoiceRequest)(nil),                           // 234: purser.AdminRefundInvoiceRequest
+	(*AdminRefundInvoiceResponse)(nil),                          // 235: purser.AdminRefundInvoiceResponse
+	(*GetAutomaticTopupRequest)(nil),                            // 236: purser.GetAutomaticTopupRequest
+	(*SetAutomaticTopupRequest)(nil),                            // 237: purser.SetAutomaticTopupRequest
+	(*AdminDisableAutomaticTopupRequest)(nil),                   // 238: purser.AdminDisableAutomaticTopupRequest
+	(*AdminResolveAutomaticTopupRequest)(nil),                   // 239: purser.AdminResolveAutomaticTopupRequest
+	(*AdminResolveAutomaticTopupResponse)(nil),                  // 240: purser.AdminResolveAutomaticTopupResponse
+	(*AutomaticTopupSettings)(nil),                              // 241: purser.AutomaticTopupSettings
+	(*FreeCancellationQuote)(nil),                               // 242: purser.FreeCancellationQuote
+	(*ConfirmFreeCancellationRequest)(nil),                      // 243: purser.ConfirmFreeCancellationRequest
+	(*AdminGetInvoiceRefundRequest)(nil),                        // 244: purser.AdminGetInvoiceRefundRequest
+	nil,                                                         // 245: purser.BillingTier.EntitlementsEntry
+	nil,                                                         // 246: purser.TenantSubscription.EntitlementOverridesEntry
+	nil,                                                         // 247: purser.UpdateSubscriptionRequest.EntitlementOverridesEntry
+	nil,                                                         // 248: purser.UpdateSubscriptionRequest.ExpectedEntitlementOverridesEntry
+	nil,                                                         // 249: purser.TenantUsageResponse.UsageEntry
+	nil,                                                         // 250: purser.TenantUsageResponse.CostsEntry
+	nil,                                                         // 251: purser.GetClustersPricingBatchResponse.PricingsEntry
+	(*timestamppb.Timestamp)(nil),                               // 252: google.protobuf.Timestamp
+	(*shared.DVRPolicy)(nil),                                    // 253: shared.DVRPolicy
+	(*metering_contract.MeterAllowance)(nil),                    // 254: metering.MeterAllowance
+	(*tenant_limits.TenantResourceLimits)(nil),                  // 255: tenant_limits.TenantResourceLimits
+	(*common.CursorPaginationRequest)(nil),                      // 256: common.CursorPaginationRequest
+	(*common.CursorPaginationResponse)(nil),                     // 257: common.CursorPaginationResponse
+	(*structpb.Struct)(nil),                                     // 258: google.protobuf.Struct
+	(*common.TimeRange)(nil),                                    // 259: common.TimeRange
+	(*x402.X402PaymentPayload)(nil),                             // 260: x402.X402PaymentPayload
+	(*emptypb.Empty)(nil),                                       // 261: google.protobuf.Empty
+	(*media_placement.CommercialQuoteRequest)(nil),              // 262: media_placement.CommercialQuoteRequest
+	(*shared.WebhookRequest)(nil),                               // 263: shared.WebhookRequest
+	(*media_placement.CommercialQuoteResponse)(nil),             // 264: media_placement.CommercialQuoteResponse
+	(*shared.WebhookResponse)(nil),                              // 265: shared.WebhookResponse
 }
 var file_purser_proto_depIdxs = []int32{
-	250, // 0: purser.OperatorWalletBalance.observed_at:type_name -> google.protobuf.Timestamp
+	252, // 0: purser.OperatorWalletBalance.observed_at:type_name -> google.protobuf.Timestamp
 	2,   // 1: purser.DiagnoseWalletsResponse.gas_balances:type_name -> purser.OperatorWalletBalance
-	250, // 2: purser.DiagnoseWalletsResponse.funding_since:type_name -> google.protobuf.Timestamp
-	250, // 3: purser.DiagnoseX402Response.since:type_name -> google.protobuf.Timestamp
+	252, // 2: purser.DiagnoseWalletsResponse.funding_since:type_name -> google.protobuf.Timestamp
+	252, // 3: purser.DiagnoseX402Response.since:type_name -> google.protobuf.Timestamp
 	5,   // 4: purser.DiagnoseX402Response.payments:type_name -> purser.CryptoDiagnosticCount
 	5,   // 5: purser.DiagnoseX402Response.pending_native_deposits:type_name -> purser.CryptoDiagnosticCount
-	250, // 6: purser.CommitMediaRecoveryExpiryRequest.expected_cutoff_at:type_name -> google.protobuf.Timestamp
-	250, // 7: purser.CommitMediaRecoveryExpiryRequest.expected_recovery_until:type_name -> google.protobuf.Timestamp
-	250, // 8: purser.MediaRecoveryStatus.cutoff_at:type_name -> google.protobuf.Timestamp
-	250, // 9: purser.MediaRecoveryStatus.recovery_until:type_name -> google.protobuf.Timestamp
-	250, // 10: purser.MediaRecoveryStatus.committed_cutoff_at:type_name -> google.protobuf.Timestamp
-	250, // 11: purser.PaymentGrace.ends_at:type_name -> google.protobuf.Timestamp
-	250, // 12: purser.PaymentGrace.media_recovery_until:type_name -> google.protobuf.Timestamp
-	250, // 13: purser.GetTenantAdmissionStatusResponse.valid_until:type_name -> google.protobuf.Timestamp
+	252, // 6: purser.CommitMediaRecoveryExpiryRequest.expected_cutoff_at:type_name -> google.protobuf.Timestamp
+	252, // 7: purser.CommitMediaRecoveryExpiryRequest.expected_recovery_until:type_name -> google.protobuf.Timestamp
+	252, // 8: purser.MediaRecoveryStatus.cutoff_at:type_name -> google.protobuf.Timestamp
+	252, // 9: purser.MediaRecoveryStatus.recovery_until:type_name -> google.protobuf.Timestamp
+	252, // 10: purser.MediaRecoveryStatus.committed_cutoff_at:type_name -> google.protobuf.Timestamp
+	252, // 11: purser.PaymentGrace.ends_at:type_name -> google.protobuf.Timestamp
+	252, // 12: purser.PaymentGrace.media_recovery_until:type_name -> google.protobuf.Timestamp
+	252, // 13: purser.GetTenantAdmissionStatusResponse.valid_until:type_name -> google.protobuf.Timestamp
 	11,  // 14: purser.GetTenantAdmissionStatusResponse.payment_grace:type_name -> purser.PaymentGrace
-	250, // 15: purser.GetTenantAdmissionStatusResponse.read_at:type_name -> google.protobuf.Timestamp
-	250, // 16: purser.TenantBillingSnapshot.trial_ends_at:type_name -> google.protobuf.Timestamp
-	250, // 17: purser.TenantBillingSnapshot.next_billing_date:type_name -> google.protobuf.Timestamp
-	250, // 18: purser.TenantBillingSnapshot.subscribed_at:type_name -> google.protobuf.Timestamp
+	252, // 15: purser.GetTenantAdmissionStatusResponse.read_at:type_name -> google.protobuf.Timestamp
+	252, // 16: purser.TenantBillingSnapshot.trial_ends_at:type_name -> google.protobuf.Timestamp
+	252, // 17: purser.TenantBillingSnapshot.next_billing_date:type_name -> google.protobuf.Timestamp
+	252, // 18: purser.TenantBillingSnapshot.subscribed_at:type_name -> google.protobuf.Timestamp
 	15,  // 19: purser.ListTenantBillingSnapshotsResponse.snapshots:type_name -> purser.TenantBillingSnapshot
-	251, // 20: purser.GetTenantBillingStatusResponse.dvr_policy:type_name -> shared.DVRPolicy
-	252, // 21: purser.GetTenantBillingStatusResponse.allowances:type_name -> metering.MeterAllowance
-	253, // 22: purser.GetTenantBillingStatusResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
+	253, // 20: purser.GetTenantBillingStatusResponse.dvr_policy:type_name -> shared.DVRPolicy
+	254, // 21: purser.GetTenantBillingStatusResponse.allowances:type_name -> metering.MeterAllowance
+	255, // 22: purser.GetTenantBillingStatusResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
 	18,  // 23: purser.GetTenantBillingStatusResponse.storage_pricing:type_name -> purser.StoragePricing
 	11,  // 24: purser.GetTenantBillingStatusResponse.payment_grace:type_name -> purser.PaymentGrace
-	254, // 25: purser.GetBillingTiersRequest.pagination:type_name -> common.CursorPaginationRequest
+	256, // 25: purser.GetBillingTiersRequest.pagination:type_name -> common.CursorPaginationRequest
 	22,  // 26: purser.GetBillingTiersResponse.tiers:type_name -> purser.BillingTier
-	255, // 27: purser.GetBillingTiersResponse.pagination:type_name -> common.CursorPaginationResponse
+	257, // 27: purser.GetBillingTiersResponse.pagination:type_name -> common.CursorPaginationResponse
 	26,  // 28: purser.BillingTier.features:type_name -> purser.BillingFeatures
-	250, // 29: purser.BillingTier.created_at:type_name -> google.protobuf.Timestamp
-	250, // 30: purser.BillingTier.updated_at:type_name -> google.protobuf.Timestamp
+	252, // 29: purser.BillingTier.created_at:type_name -> google.protobuf.Timestamp
+	252, // 30: purser.BillingTier.updated_at:type_name -> google.protobuf.Timestamp
 	23,  // 31: purser.BillingTier.pricing_rules:type_name -> purser.PricingRule
-	243, // 32: purser.BillingTier.entitlements:type_name -> purser.BillingTier.EntitlementsEntry
-	229, // 33: purser.BillingTier.transcode_ladders:type_name -> purser.TranscodeLadder
+	245, // 32: purser.BillingTier.entitlements:type_name -> purser.BillingTier.EntitlementsEntry
+	231, // 33: purser.BillingTier.transcode_ladders:type_name -> purser.TranscodeLadder
 	24,  // 34: purser.ListMeterDefinitionsResponse.meters:type_name -> purser.MeterDefinition
 	26,  // 35: purser.CreateBillingTierRequest.features:type_name -> purser.BillingFeatures
 	26,  // 36: purser.UpdateBillingTierRequest.features:type_name -> purser.BillingFeatures
 	41,  // 37: purser.GetSubscriptionResponse.subscription:type_name -> purser.TenantSubscription
-	250, // 38: purser.AdminFinancialAuditPageRequest.from:type_name -> google.protobuf.Timestamp
-	250, // 39: purser.AdminFinancialAuditPageRequest.through:type_name -> google.protobuf.Timestamp
-	250, // 40: purser.AdminFinancialAuditPageResponse.captured_at:type_name -> google.protobuf.Timestamp
-	250, // 41: purser.AdminFinancialAuditPageResponse.effective_through:type_name -> google.protobuf.Timestamp
+	252, // 38: purser.AdminFinancialAuditPageRequest.from:type_name -> google.protobuf.Timestamp
+	252, // 39: purser.AdminFinancialAuditPageRequest.through:type_name -> google.protobuf.Timestamp
+	252, // 40: purser.AdminFinancialAuditPageResponse.captured_at:type_name -> google.protobuf.Timestamp
+	252, // 41: purser.AdminFinancialAuditPageResponse.effective_through:type_name -> google.protobuf.Timestamp
 	42,  // 42: purser.UpdateBillingDetailsRequest.address:type_name -> purser.BillingAddress
 	42,  // 43: purser.BillingDetails.address:type_name -> purser.BillingAddress
-	250, // 44: purser.BillingDetails.updated_at:type_name -> google.protobuf.Timestamp
-	250, // 45: purser.TenantSubscription.started_at:type_name -> google.protobuf.Timestamp
-	250, // 46: purser.TenantSubscription.trial_ends_at:type_name -> google.protobuf.Timestamp
-	250, // 47: purser.TenantSubscription.next_billing_date:type_name -> google.protobuf.Timestamp
-	250, // 48: purser.TenantSubscription.cancelled_at:type_name -> google.protobuf.Timestamp
+	252, // 44: purser.BillingDetails.updated_at:type_name -> google.protobuf.Timestamp
+	252, // 45: purser.TenantSubscription.started_at:type_name -> google.protobuf.Timestamp
+	252, // 46: purser.TenantSubscription.trial_ends_at:type_name -> google.protobuf.Timestamp
+	252, // 47: purser.TenantSubscription.next_billing_date:type_name -> google.protobuf.Timestamp
+	252, // 48: purser.TenantSubscription.cancelled_at:type_name -> google.protobuf.Timestamp
 	26,  // 49: purser.TenantSubscription.custom_features:type_name -> purser.BillingFeatures
 	23,  // 50: purser.TenantSubscription.pricing_overrides:type_name -> purser.PricingRule
-	244, // 51: purser.TenantSubscription.entitlement_overrides:type_name -> purser.TenantSubscription.EntitlementOverridesEntry
+	246, // 51: purser.TenantSubscription.entitlement_overrides:type_name -> purser.TenantSubscription.EntitlementOverridesEntry
 	42,  // 52: purser.TenantSubscription.billing_address:type_name -> purser.BillingAddress
-	250, // 53: purser.TenantSubscription.created_at:type_name -> google.protobuf.Timestamp
-	250, // 54: purser.TenantSubscription.updated_at:type_name -> google.protobuf.Timestamp
-	250, // 55: purser.TenantSubscription.billing_period_start:type_name -> google.protobuf.Timestamp
-	250, // 56: purser.TenantSubscription.billing_period_end:type_name -> google.protobuf.Timestamp
-	250, // 57: purser.TenantSubscription.stripe_current_period_end:type_name -> google.protobuf.Timestamp
-	250, // 58: purser.TenantSubscription.pending_effective_at:type_name -> google.protobuf.Timestamp
-	250, // 59: purser.CreateSubscriptionRequest.trial_ends_at:type_name -> google.protobuf.Timestamp
+	252, // 53: purser.TenantSubscription.created_at:type_name -> google.protobuf.Timestamp
+	252, // 54: purser.TenantSubscription.updated_at:type_name -> google.protobuf.Timestamp
+	252, // 55: purser.TenantSubscription.billing_period_start:type_name -> google.protobuf.Timestamp
+	252, // 56: purser.TenantSubscription.billing_period_end:type_name -> google.protobuf.Timestamp
+	252, // 57: purser.TenantSubscription.stripe_current_period_end:type_name -> google.protobuf.Timestamp
+	252, // 58: purser.TenantSubscription.pending_effective_at:type_name -> google.protobuf.Timestamp
+	252, // 59: purser.CreateSubscriptionRequest.trial_ends_at:type_name -> google.protobuf.Timestamp
 	26,  // 60: purser.CreateSubscriptionRequest.custom_features:type_name -> purser.BillingFeatures
-	250, // 61: purser.CreateSubscriptionRequest.billing_period_start:type_name -> google.protobuf.Timestamp
-	250, // 62: purser.CreateSubscriptionRequest.billing_period_end:type_name -> google.protobuf.Timestamp
+	252, // 61: purser.CreateSubscriptionRequest.billing_period_start:type_name -> google.protobuf.Timestamp
+	252, // 62: purser.CreateSubscriptionRequest.billing_period_end:type_name -> google.protobuf.Timestamp
 	26,  // 63: purser.UpdateSubscriptionRequest.custom_features:type_name -> purser.BillingFeatures
-	250, // 64: purser.UpdateSubscriptionRequest.billing_period_start:type_name -> google.protobuf.Timestamp
-	250, // 65: purser.UpdateSubscriptionRequest.billing_period_end:type_name -> google.protobuf.Timestamp
+	252, // 64: purser.UpdateSubscriptionRequest.billing_period_start:type_name -> google.protobuf.Timestamp
+	252, // 65: purser.UpdateSubscriptionRequest.billing_period_end:type_name -> google.protobuf.Timestamp
 	23,  // 66: purser.UpdateSubscriptionRequest.pricing_overrides:type_name -> purser.PricingRule
-	245, // 67: purser.UpdateSubscriptionRequest.entitlement_overrides:type_name -> purser.UpdateSubscriptionRequest.EntitlementOverridesEntry
-	246, // 68: purser.UpdateSubscriptionRequest.expected_entitlement_overrides:type_name -> purser.UpdateSubscriptionRequest.ExpectedEntitlementOverridesEntry
-	250, // 69: purser.GetOperatorRevenueRequest.range_start:type_name -> google.protobuf.Timestamp
-	250, // 70: purser.GetOperatorRevenueRequest.range_end:type_name -> google.protobuf.Timestamp
+	247, // 67: purser.UpdateSubscriptionRequest.entitlement_overrides:type_name -> purser.UpdateSubscriptionRequest.EntitlementOverridesEntry
+	248, // 68: purser.UpdateSubscriptionRequest.expected_entitlement_overrides:type_name -> purser.UpdateSubscriptionRequest.ExpectedEntitlementOverridesEntry
+	252, // 69: purser.GetOperatorRevenueRequest.range_start:type_name -> google.protobuf.Timestamp
+	252, // 70: purser.GetOperatorRevenueRequest.range_end:type_name -> google.protobuf.Timestamp
 	46,  // 71: purser.GetOperatorRevenueResponse.clusters:type_name -> purser.OperatorRevenueByCluster
 	46,  // 72: purser.ListOperatorClustersResponse.clusters:type_name -> purser.OperatorRevenueByCluster
-	250, // 73: purser.GetOperatorPayoutsRequest.range_start:type_name -> google.protobuf.Timestamp
-	250, // 74: purser.GetOperatorPayoutsRequest.range_end:type_name -> google.protobuf.Timestamp
-	250, // 75: purser.OperatorPayout.created_at:type_name -> google.protobuf.Timestamp
-	250, // 76: purser.OperatorPayout.paid_at:type_name -> google.protobuf.Timestamp
+	252, // 73: purser.GetOperatorPayoutsRequest.range_start:type_name -> google.protobuf.Timestamp
+	252, // 74: purser.GetOperatorPayoutsRequest.range_end:type_name -> google.protobuf.Timestamp
+	252, // 75: purser.OperatorPayout.created_at:type_name -> google.protobuf.Timestamp
+	252, // 76: purser.OperatorPayout.paid_at:type_name -> google.protobuf.Timestamp
 	51,  // 77: purser.GetOperatorPayoutsResponse.payouts:type_name -> purser.OperatorPayout
 	56,  // 78: purser.GetInvoiceResponse.invoice:type_name -> purser.Invoice
 	22,  // 79: purser.GetInvoiceResponse.tier:type_name -> purser.BillingTier
-	256, // 80: purser.LineItem.dimensions:type_name -> google.protobuf.Struct
-	250, // 81: purser.Invoice.due_date:type_name -> google.protobuf.Timestamp
-	250, // 82: purser.Invoice.paid_at:type_name -> google.protobuf.Timestamp
-	256, // 83: purser.Invoice.usage_details:type_name -> google.protobuf.Struct
-	250, // 84: purser.Invoice.created_at:type_name -> google.protobuf.Timestamp
-	250, // 85: purser.Invoice.updated_at:type_name -> google.protobuf.Timestamp
-	250, // 86: purser.Invoice.period_start:type_name -> google.protobuf.Timestamp
-	250, // 87: purser.Invoice.period_end:type_name -> google.protobuf.Timestamp
+	258, // 80: purser.LineItem.dimensions:type_name -> google.protobuf.Struct
+	252, // 81: purser.Invoice.due_date:type_name -> google.protobuf.Timestamp
+	252, // 82: purser.Invoice.paid_at:type_name -> google.protobuf.Timestamp
+	258, // 83: purser.Invoice.usage_details:type_name -> google.protobuf.Struct
+	252, // 84: purser.Invoice.created_at:type_name -> google.protobuf.Timestamp
+	252, // 85: purser.Invoice.updated_at:type_name -> google.protobuf.Timestamp
+	252, // 86: purser.Invoice.period_start:type_name -> google.protobuf.Timestamp
+	252, // 87: purser.Invoice.period_end:type_name -> google.protobuf.Timestamp
 	55,  // 88: purser.Invoice.line_items:type_name -> purser.LineItem
-	250, // 89: purser.Invoice.finalized_at:type_name -> google.protobuf.Timestamp
-	254, // 90: purser.ListInvoicesRequest.pagination:type_name -> common.CursorPaginationRequest
+	252, // 89: purser.Invoice.finalized_at:type_name -> google.protobuf.Timestamp
+	256, // 90: purser.ListInvoicesRequest.pagination:type_name -> common.CursorPaginationRequest
 	56,  // 91: purser.ListInvoicesResponse.invoices:type_name -> purser.Invoice
-	255, // 92: purser.ListInvoicesResponse.pagination:type_name -> common.CursorPaginationResponse
-	250, // 93: purser.BillingDocument.issued_at:type_name -> google.protobuf.Timestamp
-	250, // 94: purser.BillingDocument.retention_until:type_name -> google.protobuf.Timestamp
+	257, // 92: purser.ListInvoicesResponse.pagination:type_name -> common.CursorPaginationResponse
+	252, // 93: purser.BillingDocument.issued_at:type_name -> google.protobuf.Timestamp
+	252, // 94: purser.BillingDocument.retention_until:type_name -> google.protobuf.Timestamp
 	59,  // 95: purser.ListBillingDocumentsResponse.documents:type_name -> purser.BillingDocument
 	59,  // 96: purser.GetBillingDocumentResponse.document:type_name -> purser.BillingDocument
-	250, // 97: purser.PaymentResponse.expires_at:type_name -> google.protobuf.Timestamp
-	250, // 98: purser.PaymentResponse.created_at:type_name -> google.protobuf.Timestamp
-	250, // 99: purser.PaymentResponse.quoted_at:type_name -> google.protobuf.Timestamp
+	252, // 97: purser.PaymentResponse.expires_at:type_name -> google.protobuf.Timestamp
+	252, // 98: purser.PaymentResponse.created_at:type_name -> google.protobuf.Timestamp
+	252, // 99: purser.PaymentResponse.quoted_at:type_name -> google.protobuf.Timestamp
 	40,  // 100: purser.PaymentResponse.fx:type_name -> purser.FxConversion
 	41,  // 101: purser.BillingStatusResponse.subscription:type_name -> purser.TenantSubscription
 	22,  // 102: purser.BillingStatusResponse.tier:type_name -> purser.BillingTier
-	250, // 103: purser.BillingStatusResponse.next_billing_date:type_name -> google.protobuf.Timestamp
+	252, // 103: purser.BillingStatusResponse.next_billing_date:type_name -> google.protobuf.Timestamp
 	56,  // 104: purser.BillingStatusResponse.pending_invoices:type_name -> purser.Invoice
 	71,  // 105: purser.BillingStatusResponse.recent_payments:type_name -> purser.Payment
-	152, // 106: purser.BillingStatusResponse.operator_grant:type_name -> purser.OperatorBillingGrant
+	154, // 106: purser.BillingStatusResponse.operator_grant:type_name -> purser.OperatorBillingGrant
 	70,  // 107: purser.BillingStatusResponse.free_fallback:type_name -> purser.FreeFallbackStatus
-	250, // 108: purser.BillingStatusResponse.downgrade_effective_at:type_name -> google.protobuf.Timestamp
-	250, // 109: purser.BillingStatusResponse.free_move_final_at:type_name -> google.protobuf.Timestamp
-	250, // 110: purser.FreeFallbackStatus.at:type_name -> google.protobuf.Timestamp
-	250, // 111: purser.Payment.confirmed_at:type_name -> google.protobuf.Timestamp
-	250, // 112: purser.Payment.created_at:type_name -> google.protobuf.Timestamp
-	250, // 113: purser.Payment.updated_at:type_name -> google.protobuf.Timestamp
+	252, // 108: purser.BillingStatusResponse.downgrade_effective_at:type_name -> google.protobuf.Timestamp
+	252, // 109: purser.BillingStatusResponse.free_move_final_at:type_name -> google.protobuf.Timestamp
+	252, // 110: purser.FreeFallbackStatus.at:type_name -> google.protobuf.Timestamp
+	252, // 111: purser.Payment.confirmed_at:type_name -> google.protobuf.Timestamp
+	252, // 112: purser.Payment.created_at:type_name -> google.protobuf.Timestamp
+	252, // 113: purser.Payment.updated_at:type_name -> google.protobuf.Timestamp
 	40,  // 114: purser.Payment.fx:type_name -> purser.FxConversion
-	254, // 115: purser.ListPaymentsRequest.pagination:type_name -> common.CursorPaginationRequest
+	256, // 115: purser.ListPaymentsRequest.pagination:type_name -> common.CursorPaginationRequest
 	71,  // 116: purser.ListPaymentsResponse.payments:type_name -> purser.Payment
-	255, // 117: purser.ListPaymentsResponse.pagination:type_name -> common.CursorPaginationResponse
-	257, // 118: purser.GetUsageRecordsRequest.time_range:type_name -> common.TimeRange
-	254, // 119: purser.GetUsageRecordsRequest.pagination:type_name -> common.CursorPaginationRequest
-	256, // 120: purser.UsageRecord.usage_details:type_name -> google.protobuf.Struct
-	250, // 121: purser.UsageRecord.created_at:type_name -> google.protobuf.Timestamp
-	250, // 122: purser.UsageRecord.period_start:type_name -> google.protobuf.Timestamp
-	250, // 123: purser.UsageRecord.period_end:type_name -> google.protobuf.Timestamp
-	256, // 124: purser.UsageRecord.dimensions:type_name -> google.protobuf.Struct
+	257, // 117: purser.ListPaymentsResponse.pagination:type_name -> common.CursorPaginationResponse
+	259, // 118: purser.GetUsageRecordsRequest.time_range:type_name -> common.TimeRange
+	256, // 119: purser.GetUsageRecordsRequest.pagination:type_name -> common.CursorPaginationRequest
+	258, // 120: purser.UsageRecord.usage_details:type_name -> google.protobuf.Struct
+	252, // 121: purser.UsageRecord.created_at:type_name -> google.protobuf.Timestamp
+	252, // 122: purser.UsageRecord.period_start:type_name -> google.protobuf.Timestamp
+	252, // 123: purser.UsageRecord.period_end:type_name -> google.protobuf.Timestamp
+	258, // 124: purser.UsageRecord.dimensions:type_name -> google.protobuf.Struct
 	77,  // 125: purser.UsageRecordsResponse.usage_records:type_name -> purser.UsageRecord
 	82,  // 126: purser.UsageRecordsResponse.filters:type_name -> purser.UsageFilters
-	255, // 127: purser.UsageRecordsResponse.pagination:type_name -> common.CursorPaginationResponse
-	257, // 128: purser.GetUsageAggregatesRequest.time_range:type_name -> common.TimeRange
-	250, // 129: purser.UsageAggregate.period_start:type_name -> google.protobuf.Timestamp
-	250, // 130: purser.UsageAggregate.period_end:type_name -> google.protobuf.Timestamp
+	257, // 127: purser.UsageRecordsResponse.pagination:type_name -> common.CursorPaginationResponse
+	259, // 128: purser.GetUsageAggregatesRequest.time_range:type_name -> common.TimeRange
+	252, // 129: purser.UsageAggregate.period_start:type_name -> google.protobuf.Timestamp
+	252, // 130: purser.UsageAggregate.period_end:type_name -> google.protobuf.Timestamp
 	80,  // 131: purser.GetUsageAggregatesResponse.aggregates:type_name -> purser.UsageAggregate
-	257, // 132: purser.UsageFilters.time_range:type_name -> common.TimeRange
-	247, // 133: purser.TenantUsageResponse.usage:type_name -> purser.TenantUsageResponse.UsageEntry
-	248, // 134: purser.TenantUsageResponse.costs:type_name -> purser.TenantUsageResponse.CostsEntry
+	259, // 132: purser.UsageFilters.time_range:type_name -> common.TimeRange
+	249, // 133: purser.TenantUsageResponse.usage:type_name -> purser.TenantUsageResponse.UsageEntry
+	250, // 134: purser.TenantUsageResponse.costs:type_name -> purser.TenantUsageResponse.CostsEntry
 	55,  // 135: purser.TenantUsageResponse.line_items:type_name -> purser.LineItem
-	256, // 136: purser.ClusterPricing.metered_rates:type_name -> google.protobuf.Struct
-	256, // 137: purser.ClusterPricing.default_quotas:type_name -> google.protobuf.Struct
-	250, // 138: purser.ClusterPricing.created_at:type_name -> google.protobuf.Timestamp
-	250, // 139: purser.ClusterPricing.updated_at:type_name -> google.protobuf.Timestamp
-	249, // 140: purser.GetClustersPricingBatchResponse.pricings:type_name -> purser.GetClustersPricingBatchResponse.PricingsEntry
-	256, // 141: purser.SetClusterPricingRequest.metered_rates:type_name -> google.protobuf.Struct
-	256, // 142: purser.SetClusterPricingRequest.default_quotas:type_name -> google.protobuf.Struct
-	254, // 143: purser.ListClusterPricingsRequest.pagination:type_name -> common.CursorPaginationRequest
+	258, // 136: purser.ClusterPricing.metered_rates:type_name -> google.protobuf.Struct
+	258, // 137: purser.ClusterPricing.default_quotas:type_name -> google.protobuf.Struct
+	252, // 138: purser.ClusterPricing.created_at:type_name -> google.protobuf.Timestamp
+	252, // 139: purser.ClusterPricing.updated_at:type_name -> google.protobuf.Timestamp
+	251, // 140: purser.GetClustersPricingBatchResponse.pricings:type_name -> purser.GetClustersPricingBatchResponse.PricingsEntry
+	258, // 141: purser.SetClusterPricingRequest.metered_rates:type_name -> google.protobuf.Struct
+	258, // 142: purser.SetClusterPricingRequest.default_quotas:type_name -> google.protobuf.Struct
+	256, // 143: purser.ListClusterPricingsRequest.pagination:type_name -> common.CursorPaginationRequest
 	87,  // 144: purser.ListClusterPricingsResponse.pricings:type_name -> purser.ClusterPricing
-	255, // 145: purser.ListClusterPricingsResponse.pagination:type_name -> common.CursorPaginationResponse
-	254, // 146: purser.ListMarketplaceClusterPricingsRequest.pagination:type_name -> common.CursorPaginationRequest
+	257, // 145: purser.ListClusterPricingsResponse.pagination:type_name -> common.CursorPaginationResponse
+	256, // 146: purser.ListMarketplaceClusterPricingsRequest.pagination:type_name -> common.CursorPaginationRequest
 	101, // 147: purser.ListMarketplaceClusterPricingsResponse.pricings:type_name -> purser.MarketplaceClusterPricing
-	255, // 148: purser.ListMarketplaceClusterPricingsResponse.pagination:type_name -> common.CursorPaginationResponse
-	250, // 149: purser.MarketplaceClusterPricing.created_at:type_name -> google.protobuf.Timestamp
+	257, // 148: purser.ListMarketplaceClusterPricingsResponse.pagination:type_name -> common.CursorPaginationResponse
+	252, // 149: purser.MarketplaceClusterPricing.created_at:type_name -> google.protobuf.Timestamp
 	103, // 150: purser.ClusterPricingDiagnosis.rates:type_name -> purser.ClusterPricingRateDiagnosis
 	104, // 151: purser.AdminDiagnoseClusterPricingResponse.clusters:type_name -> purser.ClusterPricingDiagnosis
-	250, // 152: purser.UnsubscribedClusterBilling.activated_at:type_name -> google.protobuf.Timestamp
-	250, // 153: purser.UnsubscribedClusterBilling.updated_at:type_name -> google.protobuf.Timestamp
+	252, // 152: purser.UnsubscribedClusterBilling.activated_at:type_name -> google.protobuf.Timestamp
+	252, // 153: purser.UnsubscribedClusterBilling.updated_at:type_name -> google.protobuf.Timestamp
 	107, // 154: purser.AdminListUnsubscribedClusterBillingResponse.subscriptions:type_name -> purser.UnsubscribedClusterBilling
-	250, // 155: purser.TenantVerificationEvent.created_at:type_name -> google.protobuf.Timestamp
-	250, // 156: purser.TenantVerification.verified_at:type_name -> google.protobuf.Timestamp
-	250, // 157: purser.TenantVerification.last_refusal_at:type_name -> google.protobuf.Timestamp
+	252, // 155: purser.TenantVerificationEvent.created_at:type_name -> google.protobuf.Timestamp
+	252, // 156: purser.TenantVerification.verified_at:type_name -> google.protobuf.Timestamp
+	252, // 157: purser.TenantVerification.last_refusal_at:type_name -> google.protobuf.Timestamp
 	110, // 158: purser.TenantVerification.history:type_name -> purser.TenantVerificationEvent
-	250, // 159: purser.TenantVerificationWithoutEvidence.verified_at:type_name -> google.protobuf.Timestamp
+	252, // 159: purser.TenantVerificationWithoutEvidence.verified_at:type_name -> google.protobuf.Timestamp
 	118, // 160: purser.AdminListTenantVerificationsWithoutEvidenceResponse.tenants:type_name -> purser.TenantVerificationWithoutEvidence
-	250, // 161: purser.PrepaidBalance.created_at:type_name -> google.protobuf.Timestamp
-	250, // 162: purser.PrepaidBalance.updated_at:type_name -> google.protobuf.Timestamp
+	252, // 161: purser.PrepaidBalance.created_at:type_name -> google.protobuf.Timestamp
+	252, // 162: purser.PrepaidBalance.updated_at:type_name -> google.protobuf.Timestamp
 	11,  // 163: purser.PrepaidBalance.payment_grace:type_name -> purser.PaymentGrace
-	250, // 164: purser.BalanceTransaction.created_at:type_name -> google.protobuf.Timestamp
-	257, // 165: purser.ListBalanceTransactionsRequest.time_range:type_name -> common.TimeRange
-	254, // 166: purser.ListBalanceTransactionsRequest.pagination:type_name -> common.CursorPaginationRequest
-	121, // 167: purser.ListBalanceTransactionsResponse.transactions:type_name -> purser.BalanceTransaction
-	255, // 168: purser.ListBalanceTransactionsResponse.pagination:type_name -> common.CursorPaginationResponse
+	252, // 164: purser.BalanceTransaction.created_at:type_name -> google.protobuf.Timestamp
+	259, // 165: purser.ListBalanceTransactionsRequest.time_range:type_name -> common.TimeRange
+	256, // 166: purser.ListBalanceTransactionsRequest.pagination:type_name -> common.CursorPaginationRequest
+	123, // 167: purser.ListBalanceTransactionsResponse.transactions:type_name -> purser.BalanceTransaction
+	257, // 168: purser.ListBalanceTransactionsResponse.pagination:type_name -> common.CursorPaginationResponse
 	42,  // 169: purser.CreateCardTopupRequest.billing_address:type_name -> purser.BillingAddress
-	250, // 170: purser.CreateCardTopupResponse.expires_at:type_name -> google.protobuf.Timestamp
+	252, // 170: purser.CreateCardTopupResponse.expires_at:type_name -> google.protobuf.Timestamp
 	40,  // 171: purser.CreateCardTopupResponse.fx:type_name -> purser.FxConversion
-	250, // 172: purser.PendingTopup.expires_at:type_name -> google.protobuf.Timestamp
-	250, // 173: purser.PendingTopup.completed_at:type_name -> google.protobuf.Timestamp
-	250, // 174: purser.PendingTopup.created_at:type_name -> google.protobuf.Timestamp
-	250, // 175: purser.PendingTopup.updated_at:type_name -> google.protobuf.Timestamp
+	252, // 172: purser.PendingTopup.expires_at:type_name -> google.protobuf.Timestamp
+	252, // 173: purser.PendingTopup.completed_at:type_name -> google.protobuf.Timestamp
+	252, // 174: purser.PendingTopup.created_at:type_name -> google.protobuf.Timestamp
+	252, // 175: purser.PendingTopup.updated_at:type_name -> google.protobuf.Timestamp
 	40,  // 176: purser.PendingTopup.fx:type_name -> purser.FxConversion
-	136, // 177: purser.PendingTopup.card:type_name -> purser.PaymentCard
-	254, // 178: purser.ListPendingTopupsRequest.pagination:type_name -> common.CursorPaginationRequest
-	135, // 179: purser.ListPendingTopupsResponse.topups:type_name -> purser.PendingTopup
-	255, // 180: purser.ListPendingTopupsResponse.pagination:type_name -> common.CursorPaginationResponse
+	138, // 177: purser.PendingTopup.card:type_name -> purser.PaymentCard
+	256, // 178: purser.ListPendingTopupsRequest.pagination:type_name -> common.CursorPaginationRequest
+	137, // 179: purser.ListPendingTopupsResponse.topups:type_name -> purser.PendingTopup
+	257, // 180: purser.ListPendingTopupsResponse.pagination:type_name -> common.CursorPaginationResponse
 	0,   // 181: purser.CreateCryptoTopupRequest.asset:type_name -> purser.CryptoAsset
 	0,   // 182: purser.CreateCryptoTopupResponse.asset:type_name -> purser.CryptoAsset
-	250, // 183: purser.CreateCryptoTopupResponse.expires_at:type_name -> google.protobuf.Timestamp
-	250, // 184: purser.CreateCryptoTopupResponse.quoted_at:type_name -> google.protobuf.Timestamp
+	252, // 183: purser.CreateCryptoTopupResponse.expires_at:type_name -> google.protobuf.Timestamp
+	252, // 184: purser.CreateCryptoTopupResponse.quoted_at:type_name -> google.protobuf.Timestamp
 	40,  // 185: purser.CreateCryptoTopupResponse.fx:type_name -> purser.FxConversion
 	0,   // 186: purser.CryptoTopup.asset:type_name -> purser.CryptoAsset
-	250, // 187: purser.CryptoTopup.expires_at:type_name -> google.protobuf.Timestamp
-	250, // 188: purser.CryptoTopup.detected_at:type_name -> google.protobuf.Timestamp
-	250, // 189: purser.CryptoTopup.completed_at:type_name -> google.protobuf.Timestamp
-	250, // 190: purser.CryptoTopup.created_at:type_name -> google.protobuf.Timestamp
+	252, // 187: purser.CryptoTopup.expires_at:type_name -> google.protobuf.Timestamp
+	252, // 188: purser.CryptoTopup.detected_at:type_name -> google.protobuf.Timestamp
+	252, // 189: purser.CryptoTopup.completed_at:type_name -> google.protobuf.Timestamp
+	252, // 190: purser.CryptoTopup.created_at:type_name -> google.protobuf.Timestamp
 	40,  // 191: purser.CryptoTopup.fx:type_name -> purser.FxConversion
-	250, // 192: purser.ChangeBillingTierResponse.effective_at:type_name -> google.protobuf.Timestamp
-	250, // 193: purser.AdminAssignmentQuote.quoted_at:type_name -> google.protobuf.Timestamp
-	250, // 194: purser.AdminAssignmentQuote.expires_at:type_name -> google.protobuf.Timestamp
-	148, // 195: purser.AdminAssignTierReviewedRequest.assignment:type_name -> purser.AdminAssignTierRequest
-	250, // 196: purser.AdminAssignTierReviewedRequest.quoted_at:type_name -> google.protobuf.Timestamp
-	250, // 197: purser.OperatorBillingGrant.expires_at:type_name -> google.protobuf.Timestamp
-	250, // 198: purser.OperatorBillingGrant.granted_at:type_name -> google.protobuf.Timestamp
-	250, // 199: purser.OperatorBillingGrant.ended_at:type_name -> google.protobuf.Timestamp
-	250, // 200: purser.AdminSetBillingGrantRequest.expires_at:type_name -> google.protobuf.Timestamp
-	152, // 201: purser.AdminBillingGrantEntry.grant:type_name -> purser.OperatorBillingGrant
-	155, // 202: purser.AdminListBillingGrantsResponse.grants:type_name -> purser.AdminBillingGrantEntry
-	152, // 203: purser.AdminBillingGrantResponse.grant:type_name -> purser.OperatorBillingGrant
-	159, // 204: purser.AdminBillingGrantResponse.tier:type_name -> purser.BillingGrantTier
-	151, // 205: purser.AdminBillingGrantResponse.assignment:type_name -> purser.AdminAssignTierResponse
-	250, // 206: purser.PrepaidDoubleCharge.period_start:type_name -> google.protobuf.Timestamp
-	250, // 207: purser.PrepaidDoubleCharge.period_end:type_name -> google.protobuf.Timestamp
-	164, // 208: purser.AdminListPrepaidDoubleChargesResponse.charges:type_name -> purser.PrepaidDoubleCharge
-	256, // 209: purser.MollieMandate.details:type_name -> google.protobuf.Struct
-	250, // 210: purser.MollieMandate.created_at:type_name -> google.protobuf.Timestamp
-	176, // 211: purser.ListMollieMandatesResponse.mandates:type_name -> purser.MollieMandate
-	181, // 212: purser.CryptoReadinessResponse.checks:type_name -> purser.CryptoReadinessCheck
-	186, // 213: purser.BroadcastCryptoSweepResponse.items:type_name -> purser.SweepBroadcastItem
-	196, // 214: purser.PaymentRequirements.accepts:type_name -> purser.PaymentRequirement
-	258, // 215: purser.VerifyX402PaymentRequest.payment:type_name -> x402.X402PaymentPayload
-	258, // 216: purser.SettleX402PaymentRequest.payment:type_name -> x402.X402PaymentPayload
-	250, // 217: purser.CheckoutRecoveryItem.next_attempt_at:type_name -> google.protobuf.Timestamp
-	250, // 218: purser.CheckoutRecoveryItem.expires_at:type_name -> google.protobuf.Timestamp
-	208, // 219: purser.AdminListCheckoutRecoveryResponse.items:type_name -> purser.CheckoutRecoveryItem
-	220, // 220: purser.AdminListCheckoutRecoveryResponse.entries:type_name -> purser.CheckoutRecoveryAudit
-	211, // 221: purser.AdminListCheckoutRecoveryResponse.held_downgrades:type_name -> purser.HeldTierDowngrade
-	210, // 222: purser.AdminListCheckoutRecoveryResponse.reversals_needing_review:type_name -> purser.PaymentReversalReview
-	250, // 223: purser.PaymentReversalReview.updated_at:type_name -> google.protobuf.Timestamp
-	250, // 224: purser.HeldTierDowngrade.effective_at:type_name -> google.protobuf.Timestamp
-	211, // 225: purser.AdminRecoverTierDowngradeResponse.downgrade:type_name -> purser.HeldTierDowngrade
-	250, // 226: purser.AdminResendFreeFallbackNoticeRequest.scheduled_at:type_name -> google.protobuf.Timestamp
-	250, // 227: purser.AdminResendFreeFallbackNoticeResponse.scheduled_at:type_name -> google.protobuf.Timestamp
-	250, // 228: purser.AdminResendOperatorGrantNoticeRequest.ends_at:type_name -> google.protobuf.Timestamp
-	250, // 229: purser.AdminResendOperatorGrantNoticeResponse.ends_at:type_name -> google.protobuf.Timestamp
-	250, // 230: purser.CheckoutRecoveryAudit.created_at:type_name -> google.protobuf.Timestamp
-	225, // 231: purser.DiagnoseBillingResponse.intents:type_name -> purser.BillingDiagnosticIntent
-	226, // 232: purser.DiagnoseBillingResponse.invoices:type_name -> purser.BillingDiagnosticInvoice
-	120, // 233: purser.DiagnoseBillingResponse.balances:type_name -> purser.PrepaidBalance
-	208, // 234: purser.DiagnoseBillingResponse.pending_webhooks:type_name -> purser.CheckoutRecoveryItem
-	250, // 235: purser.FreeCancellationQuote.quoted_at:type_name -> google.protobuf.Timestamp
-	250, // 236: purser.FreeCancellationQuote.expires_at:type_name -> google.protobuf.Timestamp
-	250, // 237: purser.FreeCancellationQuote.effective_at:type_name -> google.protobuf.Timestamp
-	250, // 238: purser.ConfirmFreeCancellationRequest.quoted_at:type_name -> google.protobuf.Timestamp
+	252, // 192: purser.ChangeBillingTierResponse.effective_at:type_name -> google.protobuf.Timestamp
+	252, // 193: purser.AdminAssignmentQuote.quoted_at:type_name -> google.protobuf.Timestamp
+	252, // 194: purser.AdminAssignmentQuote.expires_at:type_name -> google.protobuf.Timestamp
+	150, // 195: purser.AdminAssignTierReviewedRequest.assignment:type_name -> purser.AdminAssignTierRequest
+	252, // 196: purser.AdminAssignTierReviewedRequest.quoted_at:type_name -> google.protobuf.Timestamp
+	252, // 197: purser.OperatorBillingGrant.expires_at:type_name -> google.protobuf.Timestamp
+	252, // 198: purser.OperatorBillingGrant.granted_at:type_name -> google.protobuf.Timestamp
+	252, // 199: purser.OperatorBillingGrant.ended_at:type_name -> google.protobuf.Timestamp
+	252, // 200: purser.AdminSetBillingGrantRequest.expires_at:type_name -> google.protobuf.Timestamp
+	154, // 201: purser.AdminBillingGrantEntry.grant:type_name -> purser.OperatorBillingGrant
+	157, // 202: purser.AdminListBillingGrantsResponse.grants:type_name -> purser.AdminBillingGrantEntry
+	154, // 203: purser.AdminBillingGrantResponse.grant:type_name -> purser.OperatorBillingGrant
+	161, // 204: purser.AdminBillingGrantResponse.tier:type_name -> purser.BillingGrantTier
+	153, // 205: purser.AdminBillingGrantResponse.assignment:type_name -> purser.AdminAssignTierResponse
+	252, // 206: purser.PrepaidDoubleCharge.period_start:type_name -> google.protobuf.Timestamp
+	252, // 207: purser.PrepaidDoubleCharge.period_end:type_name -> google.protobuf.Timestamp
+	166, // 208: purser.AdminListPrepaidDoubleChargesResponse.charges:type_name -> purser.PrepaidDoubleCharge
+	258, // 209: purser.MollieMandate.details:type_name -> google.protobuf.Struct
+	252, // 210: purser.MollieMandate.created_at:type_name -> google.protobuf.Timestamp
+	178, // 211: purser.ListMollieMandatesResponse.mandates:type_name -> purser.MollieMandate
+	183, // 212: purser.CryptoReadinessResponse.checks:type_name -> purser.CryptoReadinessCheck
+	188, // 213: purser.BroadcastCryptoSweepResponse.items:type_name -> purser.SweepBroadcastItem
+	198, // 214: purser.PaymentRequirements.accepts:type_name -> purser.PaymentRequirement
+	260, // 215: purser.VerifyX402PaymentRequest.payment:type_name -> x402.X402PaymentPayload
+	260, // 216: purser.SettleX402PaymentRequest.payment:type_name -> x402.X402PaymentPayload
+	252, // 217: purser.CheckoutRecoveryItem.next_attempt_at:type_name -> google.protobuf.Timestamp
+	252, // 218: purser.CheckoutRecoveryItem.expires_at:type_name -> google.protobuf.Timestamp
+	210, // 219: purser.AdminListCheckoutRecoveryResponse.items:type_name -> purser.CheckoutRecoveryItem
+	222, // 220: purser.AdminListCheckoutRecoveryResponse.entries:type_name -> purser.CheckoutRecoveryAudit
+	213, // 221: purser.AdminListCheckoutRecoveryResponse.held_downgrades:type_name -> purser.HeldTierDowngrade
+	212, // 222: purser.AdminListCheckoutRecoveryResponse.reversals_needing_review:type_name -> purser.PaymentReversalReview
+	252, // 223: purser.PaymentReversalReview.updated_at:type_name -> google.protobuf.Timestamp
+	252, // 224: purser.HeldTierDowngrade.effective_at:type_name -> google.protobuf.Timestamp
+	213, // 225: purser.AdminRecoverTierDowngradeResponse.downgrade:type_name -> purser.HeldTierDowngrade
+	252, // 226: purser.AdminResendFreeFallbackNoticeRequest.scheduled_at:type_name -> google.protobuf.Timestamp
+	252, // 227: purser.AdminResendFreeFallbackNoticeResponse.scheduled_at:type_name -> google.protobuf.Timestamp
+	252, // 228: purser.AdminResendOperatorGrantNoticeRequest.ends_at:type_name -> google.protobuf.Timestamp
+	252, // 229: purser.AdminResendOperatorGrantNoticeResponse.ends_at:type_name -> google.protobuf.Timestamp
+	252, // 230: purser.CheckoutRecoveryAudit.created_at:type_name -> google.protobuf.Timestamp
+	227, // 231: purser.DiagnoseBillingResponse.intents:type_name -> purser.BillingDiagnosticIntent
+	228, // 232: purser.DiagnoseBillingResponse.invoices:type_name -> purser.BillingDiagnosticInvoice
+	122, // 233: purser.DiagnoseBillingResponse.balances:type_name -> purser.PrepaidBalance
+	210, // 234: purser.DiagnoseBillingResponse.pending_webhooks:type_name -> purser.CheckoutRecoveryItem
+	252, // 235: purser.FreeCancellationQuote.quoted_at:type_name -> google.protobuf.Timestamp
+	252, // 236: purser.FreeCancellationQuote.expires_at:type_name -> google.protobuf.Timestamp
+	252, // 237: purser.FreeCancellationQuote.effective_at:type_name -> google.protobuf.Timestamp
+	252, // 238: purser.ConfirmFreeCancellationRequest.quoted_at:type_name -> google.protobuf.Timestamp
 	87,  // 239: purser.GetClustersPricingBatchResponse.PricingsEntry.value:type_name -> purser.ClusterPricing
 	32,  // 240: purser.BillingService.AdminFinancialAuditPage:input_type -> purser.AdminFinancialAuditPageRequest
 	34,  // 241: purser.BillingService.AdminListBillingTaxReviews:input_type -> purser.AdminListBillingTaxReviewsRequest
 	36,  // 242: purser.BillingService.AdminAcknowledgeBillingTaxReview:input_type -> purser.AdminAcknowledgeBillingTaxReviewRequest
-	223, // 243: purser.BillingService.DiagnoseBilling:input_type -> purser.DiagnoseBillingRequest
+	225, // 243: purser.BillingService.DiagnoseBilling:input_type -> purser.DiagnoseBillingRequest
 	1,   // 244: purser.BillingService.DiagnoseWallets:input_type -> purser.DiagnoseWalletsRequest
 	4,   // 245: purser.BillingService.DiagnoseX402:input_type -> purser.DiagnoseX402Request
 	19,  // 246: purser.BillingService.GetBillingTiers:input_type -> purser.GetBillingTiersRequest
 	21,  // 247: purser.BillingService.GetBillingTier:input_type -> purser.GetBillingTierRequest
-	259, // 248: purser.BillingService.ListMeterDefinitions:input_type -> google.protobuf.Empty
+	261, // 248: purser.BillingService.ListMeterDefinitions:input_type -> google.protobuf.Empty
 	27,  // 249: purser.BillingService.CreateBillingTier:input_type -> purser.CreateBillingTierRequest
 	28,  // 250: purser.BillingService.UpdateBillingTier:input_type -> purser.UpdateBillingTierRequest
 	10,  // 251: purser.BillingService.GetTenantAdmissionStatus:input_type -> purser.GetTenantAdmissionStatusRequest
@@ -22214,7 +22312,7 @@ var file_purser_proto_depIdxs = []int32{
 	85,  // 275: purser.UsageService.GetTenantUsage:input_type -> purser.TenantUsageRequest
 	79,  // 276: purser.UsageService.GetUsageAggregates:input_type -> purser.GetUsageAggregatesRequest
 	83,  // 277: purser.UsageService.CheckUserLimit:input_type -> purser.CheckUserLimitRequest
-	260, // 278: purser.ClusterPricingService.GetMediaPlacementQuote:input_type -> media_placement.CommercialQuoteRequest
+	262, // 278: purser.ClusterPricingService.GetMediaPlacementQuote:input_type -> media_placement.CommercialQuoteRequest
 	88,  // 279: purser.ClusterPricingService.GetClusterPricing:input_type -> purser.GetClusterPricingRequest
 	89,  // 280: purser.ClusterPricingService.GetClustersPricingBatch:input_type -> purser.GetClustersPricingBatchRequest
 	91,  // 281: purser.ClusterPricingService.SetClusterPricing:input_type -> purser.SetClusterPricingRequest
@@ -22225,193 +22323,195 @@ var file_purser_proto_depIdxs = []int32{
 	99,  // 286: purser.ClusterPricingService.ListMarketplaceClusterPricings:input_type -> purser.ListMarketplaceClusterPricingsRequest
 	102, // 287: purser.ClusterPricingService.AdminDiagnoseClusterPricing:input_type -> purser.AdminDiagnoseClusterPricingRequest
 	106, // 288: purser.ClusterPricingService.AdminListUnsubscribedClusterBilling:input_type -> purser.AdminListUnsubscribedClusterBillingRequest
-	230, // 289: purser.PrepaidService.EnablePrepaidUsage:input_type -> purser.EnablePrepaidUsageRequest
-	122, // 290: purser.PrepaidService.GetPrepaidBalance:input_type -> purser.GetPrepaidBalanceRequest
-	123, // 291: purser.PrepaidService.TopupBalance:input_type -> purser.TopupBalanceRequest
-	124, // 292: purser.PrepaidService.DeductBalance:input_type -> purser.DeductBalanceRequest
-	125, // 293: purser.PrepaidService.AdjustBalance:input_type -> purser.AdjustBalanceRequest
-	126, // 294: purser.PrepaidService.ListBalanceTransactions:input_type -> purser.ListBalanceTransactionsRequest
-	128, // 295: purser.PrepaidService.InitializePrepaidBalance:input_type -> purser.InitializePrepaidBalanceRequest
-	129, // 296: purser.PrepaidService.InitializePrepaidAccount:input_type -> purser.InitializePrepaidAccountRequest
-	131, // 297: purser.PrepaidService.InitializePostpaidAccount:input_type -> purser.InitializePostpaidAccountRequest
-	131, // 298: purser.PrepaidService.EnsureFreeAccount:input_type -> purser.InitializePostpaidAccountRequest
-	133, // 299: purser.PrepaidService.CreateCardTopup:input_type -> purser.CreateCardTopupRequest
-	137, // 300: purser.PrepaidService.GetPendingTopup:input_type -> purser.GetPendingTopupRequest
-	138, // 301: purser.PrepaidService.ListPendingTopups:input_type -> purser.ListPendingTopupsRequest
-	140, // 302: purser.PrepaidService.CreateCryptoTopup:input_type -> purser.CreateCryptoTopupRequest
-	142, // 303: purser.PrepaidService.GetCryptoTopup:input_type -> purser.GetCryptoTopupRequest
-	144, // 304: purser.PrepaidService.PromoteToPaid:input_type -> purser.PromoteToPaidRequest
-	146, // 305: purser.PrepaidService.ChangeBillingTier:input_type -> purser.ChangeBillingTierRequest
-	146, // 306: purser.PrepaidService.PreviewFreeCancellation:input_type -> purser.ChangeBillingTierRequest
-	241, // 307: purser.PrepaidService.ConfirmFreeCancellation:input_type -> purser.ConfirmFreeCancellationRequest
-	148, // 308: purser.PrepaidService.AdminAssignTier:input_type -> purser.AdminAssignTierRequest
-	234, // 309: purser.PrepaidService.GetAutomaticTopup:input_type -> purser.GetAutomaticTopupRequest
-	235, // 310: purser.PrepaidService.SetAutomaticTopup:input_type -> purser.SetAutomaticTopupRequest
-	236, // 311: purser.PrepaidService.AdminDisableAutomaticTopup:input_type -> purser.AdminDisableAutomaticTopupRequest
-	237, // 312: purser.PrepaidService.AdminResolveAutomaticTopup:input_type -> purser.AdminResolveAutomaticTopupRequest
-	242, // 313: purser.PrepaidService.AdminGetInvoiceRefund:input_type -> purser.AdminGetInvoiceRefundRequest
-	232, // 314: purser.PrepaidService.AdminRefundInvoice:input_type -> purser.AdminRefundInvoiceRequest
-	148, // 315: purser.PrepaidService.PreviewAdminAssignTier:input_type -> purser.AdminAssignTierRequest
-	150, // 316: purser.PrepaidService.AdminAssignTierWithReview:input_type -> purser.AdminAssignTierReviewedRequest
-	207, // 317: purser.PrepaidService.AdminListCheckoutRecovery:input_type -> purser.AdminListCheckoutRecoveryRequest
-	227, // 318: purser.PrepaidService.AdminRetryProviderWebhook:input_type -> purser.AdminRetryProviderWebhookRequest
-	214, // 319: purser.PrepaidService.AdminRecoverCheckout:input_type -> purser.AdminRecoverCheckoutRequest
-	214, // 320: purser.PrepaidService.AdminRetainDeliveredCheckout:input_type -> purser.AdminRecoverCheckoutRequest
-	221, // 321: purser.PrepaidService.AdminRecoverTierUpgrade:input_type -> purser.AdminRecoverTierUpgradeRequest
-	212, // 322: purser.PrepaidService.AdminRecoverTierDowngrade:input_type -> purser.AdminRecoverTierDowngradeRequest
-	215, // 323: purser.PrepaidService.AdminResendFreeFallbackNotice:input_type -> purser.AdminResendFreeFallbackNoticeRequest
-	217, // 324: purser.PrepaidService.AdminResendOperatorGrantNotice:input_type -> purser.AdminResendOperatorGrantNoticeRequest
-	153, // 325: purser.PrepaidService.AdminSetBillingGrant:input_type -> purser.AdminSetBillingGrantRequest
-	157, // 326: purser.PrepaidService.AdminGetBillingGrant:input_type -> purser.AdminGetBillingGrantRequest
-	154, // 327: purser.PrepaidService.AdminListBillingGrants:input_type -> purser.AdminListBillingGrantsRequest
-	158, // 328: purser.PrepaidService.AdminRevokeBillingGrant:input_type -> purser.AdminRevokeBillingGrantRequest
-	161, // 329: purser.PrepaidService.AdminRecordInvoicePayment:input_type -> purser.AdminRecordInvoicePaymentRequest
-	163, // 330: purser.PrepaidService.AdminListPrepaidDoubleCharges:input_type -> purser.AdminListPrepaidDoubleChargesRequest
+	232, // 289: purser.PrepaidService.EnablePrepaidUsage:input_type -> purser.EnablePrepaidUsageRequest
+	124, // 290: purser.PrepaidService.GetPrepaidBalance:input_type -> purser.GetPrepaidBalanceRequest
+	125, // 291: purser.PrepaidService.TopupBalance:input_type -> purser.TopupBalanceRequest
+	126, // 292: purser.PrepaidService.DeductBalance:input_type -> purser.DeductBalanceRequest
+	127, // 293: purser.PrepaidService.AdjustBalance:input_type -> purser.AdjustBalanceRequest
+	128, // 294: purser.PrepaidService.ListBalanceTransactions:input_type -> purser.ListBalanceTransactionsRequest
+	130, // 295: purser.PrepaidService.InitializePrepaidBalance:input_type -> purser.InitializePrepaidBalanceRequest
+	131, // 296: purser.PrepaidService.InitializePrepaidAccount:input_type -> purser.InitializePrepaidAccountRequest
+	133, // 297: purser.PrepaidService.InitializePostpaidAccount:input_type -> purser.InitializePostpaidAccountRequest
+	133, // 298: purser.PrepaidService.EnsureFreeAccount:input_type -> purser.InitializePostpaidAccountRequest
+	135, // 299: purser.PrepaidService.CreateCardTopup:input_type -> purser.CreateCardTopupRequest
+	139, // 300: purser.PrepaidService.GetPendingTopup:input_type -> purser.GetPendingTopupRequest
+	140, // 301: purser.PrepaidService.ListPendingTopups:input_type -> purser.ListPendingTopupsRequest
+	142, // 302: purser.PrepaidService.CreateCryptoTopup:input_type -> purser.CreateCryptoTopupRequest
+	144, // 303: purser.PrepaidService.GetCryptoTopup:input_type -> purser.GetCryptoTopupRequest
+	146, // 304: purser.PrepaidService.PromoteToPaid:input_type -> purser.PromoteToPaidRequest
+	148, // 305: purser.PrepaidService.ChangeBillingTier:input_type -> purser.ChangeBillingTierRequest
+	148, // 306: purser.PrepaidService.PreviewFreeCancellation:input_type -> purser.ChangeBillingTierRequest
+	243, // 307: purser.PrepaidService.ConfirmFreeCancellation:input_type -> purser.ConfirmFreeCancellationRequest
+	150, // 308: purser.PrepaidService.AdminAssignTier:input_type -> purser.AdminAssignTierRequest
+	236, // 309: purser.PrepaidService.GetAutomaticTopup:input_type -> purser.GetAutomaticTopupRequest
+	237, // 310: purser.PrepaidService.SetAutomaticTopup:input_type -> purser.SetAutomaticTopupRequest
+	238, // 311: purser.PrepaidService.AdminDisableAutomaticTopup:input_type -> purser.AdminDisableAutomaticTopupRequest
+	239, // 312: purser.PrepaidService.AdminResolveAutomaticTopup:input_type -> purser.AdminResolveAutomaticTopupRequest
+	244, // 313: purser.PrepaidService.AdminGetInvoiceRefund:input_type -> purser.AdminGetInvoiceRefundRequest
+	234, // 314: purser.PrepaidService.AdminRefundInvoice:input_type -> purser.AdminRefundInvoiceRequest
+	150, // 315: purser.PrepaidService.PreviewAdminAssignTier:input_type -> purser.AdminAssignTierRequest
+	152, // 316: purser.PrepaidService.AdminAssignTierWithReview:input_type -> purser.AdminAssignTierReviewedRequest
+	209, // 317: purser.PrepaidService.AdminListCheckoutRecovery:input_type -> purser.AdminListCheckoutRecoveryRequest
+	229, // 318: purser.PrepaidService.AdminRetryProviderWebhook:input_type -> purser.AdminRetryProviderWebhookRequest
+	216, // 319: purser.PrepaidService.AdminRecoverCheckout:input_type -> purser.AdminRecoverCheckoutRequest
+	216, // 320: purser.PrepaidService.AdminRetainDeliveredCheckout:input_type -> purser.AdminRecoverCheckoutRequest
+	223, // 321: purser.PrepaidService.AdminRecoverTierUpgrade:input_type -> purser.AdminRecoverTierUpgradeRequest
+	214, // 322: purser.PrepaidService.AdminRecoverTierDowngrade:input_type -> purser.AdminRecoverTierDowngradeRequest
+	217, // 323: purser.PrepaidService.AdminResendFreeFallbackNotice:input_type -> purser.AdminResendFreeFallbackNoticeRequest
+	219, // 324: purser.PrepaidService.AdminResendOperatorGrantNotice:input_type -> purser.AdminResendOperatorGrantNoticeRequest
+	155, // 325: purser.PrepaidService.AdminSetBillingGrant:input_type -> purser.AdminSetBillingGrantRequest
+	159, // 326: purser.PrepaidService.AdminGetBillingGrant:input_type -> purser.AdminGetBillingGrantRequest
+	156, // 327: purser.PrepaidService.AdminListBillingGrants:input_type -> purser.AdminListBillingGrantsRequest
+	160, // 328: purser.PrepaidService.AdminRevokeBillingGrant:input_type -> purser.AdminRevokeBillingGrantRequest
+	163, // 329: purser.PrepaidService.AdminRecordInvoicePayment:input_type -> purser.AdminRecordInvoicePaymentRequest
+	165, // 330: purser.PrepaidService.AdminListPrepaidDoubleCharges:input_type -> purser.AdminListPrepaidDoubleChargesRequest
 	109, // 331: purser.PrepaidService.GetTenantVerification:input_type -> purser.GetTenantVerificationRequest
 	112, // 332: purser.PrepaidService.StartCardVerification:input_type -> purser.StartCardVerificationRequest
 	114, // 333: purser.PrepaidService.AdminSetTenantVerification:input_type -> purser.AdminSetTenantVerificationRequest
 	115, // 334: purser.PrepaidService.AdminListTenantCardFingerprints:input_type -> purser.AdminListTenantCardFingerprintsRequest
 	117, // 335: purser.PrepaidService.AdminListTenantVerificationsWithoutEvidence:input_type -> purser.AdminListTenantVerificationsWithoutEvidenceRequest
-	261, // 336: purser.WebhookService.ProcessWebhook:input_type -> shared.WebhookRequest
-	166, // 337: purser.StripeService.CreateCheckoutSession:input_type -> purser.CreateStripeCheckoutRequest
-	168, // 338: purser.StripeService.CreateBillingPortalSession:input_type -> purser.CreateBillingPortalRequest
-	170, // 339: purser.StripeService.SyncSubscription:input_type -> purser.SyncStripeSubscriptionRequest
-	171, // 340: purser.MollieService.CreateFirstPayment:input_type -> purser.CreateMollieFirstPaymentRequest
-	173, // 341: purser.MollieService.CreateMollieSubscription:input_type -> purser.CreateMollieSubscriptionRequest
-	175, // 342: purser.MollieService.ListMandates:input_type -> purser.ListMollieMandatesRequest
-	178, // 343: purser.MollieService.CancelMollieSubscription:input_type -> purser.CancelMollieSubscriptionRequest
-	194, // 344: purser.X402Service.GetPaymentRequirements:input_type -> purser.GetPaymentRequirementsRequest
-	197, // 345: purser.X402Service.VerifyX402Payment:input_type -> purser.VerifyX402PaymentRequest
-	199, // 346: purser.X402Service.SettleX402Payment:input_type -> purser.SettleX402PaymentRequest
-	201, // 347: purser.X402Service.GetTenantX402Address:input_type -> purser.GetTenantX402AddressRequest
-	203, // 348: purser.X402Service.ClaimX402MutationResult:input_type -> purser.ClaimX402MutationResultRequest
-	205, // 349: purser.X402Service.CompleteX402MutationResult:input_type -> purser.CompleteX402MutationResultRequest
-	259, // 350: purser.CryptoSweepService.GetCryptoReadiness:input_type -> google.protobuf.Empty
-	179, // 351: purser.CryptoSweepService.RotateCryptoDepositKey:input_type -> purser.RotateCryptoDepositKeyRequest
-	183, // 352: purser.CryptoSweepService.PlanCryptoSweep:input_type -> purser.PlanCryptoSweepRequest
-	185, // 353: purser.CryptoSweepService.BroadcastCryptoSweep:input_type -> purser.BroadcastCryptoSweepRequest
-	188, // 354: purser.CryptoSweepService.ReconcileCryptoSweep:input_type -> purser.ReconcileCryptoSweepRequest
-	190, // 355: purser.CryptoSweepService.ReleaseCryptoSweep:input_type -> purser.ReleaseCryptoSweepRequest
-	192, // 356: purser.CryptoSweepService.ResolveX402MutationResult:input_type -> purser.ResolveX402MutationResultRequest
-	33,  // 357: purser.BillingService.AdminFinancialAuditPage:output_type -> purser.AdminFinancialAuditPageResponse
-	35,  // 358: purser.BillingService.AdminListBillingTaxReviews:output_type -> purser.AdminListBillingTaxReviewsResponse
-	37,  // 359: purser.BillingService.AdminAcknowledgeBillingTaxReview:output_type -> purser.AdminAcknowledgeBillingTaxReviewResponse
-	224, // 360: purser.BillingService.DiagnoseBilling:output_type -> purser.DiagnoseBillingResponse
-	3,   // 361: purser.BillingService.DiagnoseWallets:output_type -> purser.DiagnoseWalletsResponse
-	6,   // 362: purser.BillingService.DiagnoseX402:output_type -> purser.DiagnoseX402Response
-	20,  // 363: purser.BillingService.GetBillingTiers:output_type -> purser.GetBillingTiersResponse
-	22,  // 364: purser.BillingService.GetBillingTier:output_type -> purser.BillingTier
-	25,  // 365: purser.BillingService.ListMeterDefinitions:output_type -> purser.ListMeterDefinitionsResponse
-	22,  // 366: purser.BillingService.CreateBillingTier:output_type -> purser.BillingTier
-	22,  // 367: purser.BillingService.UpdateBillingTier:output_type -> purser.BillingTier
-	12,  // 368: purser.BillingService.GetTenantAdmissionStatus:output_type -> purser.GetTenantAdmissionStatusResponse
-	9,   // 369: purser.BillingService.GetMediaRecoveryStatus:output_type -> purser.MediaRecoveryStatus
-	9,   // 370: purser.BillingService.CommitMediaRecoveryExpiry:output_type -> purser.MediaRecoveryStatus
-	17,  // 371: purser.BillingService.GetTenantBillingStatus:output_type -> purser.GetTenantBillingStatusResponse
-	16,  // 372: purser.BillingService.ListTenantBillingSnapshots:output_type -> purser.ListTenantBillingSnapshotsResponse
-	30,  // 373: purser.SubscriptionService.GetSubscription:output_type -> purser.GetSubscriptionResponse
-	41,  // 374: purser.SubscriptionService.CreateSubscription:output_type -> purser.TenantSubscription
-	41,  // 375: purser.SubscriptionService.UpdateSubscription:output_type -> purser.TenantSubscription
-	41,  // 376: purser.SubscriptionService.UpdateSubscriptionWithEntitlementReview:output_type -> purser.TenantSubscription
-	39,  // 377: purser.SubscriptionService.GetBillingDetails:output_type -> purser.BillingDetails
-	39,  // 378: purser.SubscriptionService.UpdateBillingDetails:output_type -> purser.BillingDetails
-	54,  // 379: purser.InvoiceService.GetInvoice:output_type -> purser.GetInvoiceResponse
-	58,  // 380: purser.InvoiceService.ListInvoices:output_type -> purser.ListInvoicesResponse
-	61,  // 381: purser.InvoiceService.ListBillingDocuments:output_type -> purser.ListBillingDocumentsResponse
-	63,  // 382: purser.InvoiceService.GetBillingDocument:output_type -> purser.GetBillingDocumentResponse
-	47,  // 383: purser.OperatorRevenueService.GetOperatorRevenue:output_type -> purser.GetOperatorRevenueResponse
-	49,  // 384: purser.OperatorRevenueService.ListOperatorClusters:output_type -> purser.ListOperatorClustersResponse
-	52,  // 385: purser.OperatorRevenueService.GetOperatorPayouts:output_type -> purser.GetOperatorPayoutsResponse
-	65,  // 386: purser.PaymentService.CreatePayment:output_type -> purser.PaymentResponse
-	71,  // 387: purser.PaymentService.GetPayment:output_type -> purser.Payment
-	74,  // 388: purser.PaymentService.ListPayments:output_type -> purser.ListPaymentsResponse
-	67,  // 389: purser.PaymentService.GetPaymentMethods:output_type -> purser.PaymentMethodResponse
-	69,  // 390: purser.PaymentService.GetBillingStatus:output_type -> purser.BillingStatusResponse
-	78,  // 391: purser.UsageService.GetUsageRecords:output_type -> purser.UsageRecordsResponse
-	86,  // 392: purser.UsageService.GetTenantUsage:output_type -> purser.TenantUsageResponse
-	81,  // 393: purser.UsageService.GetUsageAggregates:output_type -> purser.GetUsageAggregatesResponse
-	84,  // 394: purser.UsageService.CheckUserLimit:output_type -> purser.CheckUserLimitResponse
-	262, // 395: purser.ClusterPricingService.GetMediaPlacementQuote:output_type -> media_placement.CommercialQuoteResponse
-	87,  // 396: purser.ClusterPricingService.GetClusterPricing:output_type -> purser.ClusterPricing
-	90,  // 397: purser.ClusterPricingService.GetClustersPricingBatch:output_type -> purser.GetClustersPricingBatchResponse
-	87,  // 398: purser.ClusterPricingService.SetClusterPricing:output_type -> purser.ClusterPricing
-	93,  // 399: purser.ClusterPricingService.ListClusterPricings:output_type -> purser.ListClusterPricingsResponse
-	95,  // 400: purser.ClusterPricingService.CheckClusterAccess:output_type -> purser.CheckClusterAccessResponse
-	97,  // 401: purser.ClusterPricingService.CreateClusterSubscription:output_type -> purser.ClusterSubscriptionResponse
-	259, // 402: purser.ClusterPricingService.CancelClusterSubscription:output_type -> google.protobuf.Empty
-	100, // 403: purser.ClusterPricingService.ListMarketplaceClusterPricings:output_type -> purser.ListMarketplaceClusterPricingsResponse
-	105, // 404: purser.ClusterPricingService.AdminDiagnoseClusterPricing:output_type -> purser.AdminDiagnoseClusterPricingResponse
-	108, // 405: purser.ClusterPricingService.AdminListUnsubscribedClusterBilling:output_type -> purser.AdminListUnsubscribedClusterBillingResponse
-	231, // 406: purser.PrepaidService.EnablePrepaidUsage:output_type -> purser.EnablePrepaidUsageResponse
-	120, // 407: purser.PrepaidService.GetPrepaidBalance:output_type -> purser.PrepaidBalance
-	121, // 408: purser.PrepaidService.TopupBalance:output_type -> purser.BalanceTransaction
-	121, // 409: purser.PrepaidService.DeductBalance:output_type -> purser.BalanceTransaction
-	121, // 410: purser.PrepaidService.AdjustBalance:output_type -> purser.BalanceTransaction
-	127, // 411: purser.PrepaidService.ListBalanceTransactions:output_type -> purser.ListBalanceTransactionsResponse
-	120, // 412: purser.PrepaidService.InitializePrepaidBalance:output_type -> purser.PrepaidBalance
-	130, // 413: purser.PrepaidService.InitializePrepaidAccount:output_type -> purser.InitializePrepaidAccountResponse
-	132, // 414: purser.PrepaidService.InitializePostpaidAccount:output_type -> purser.InitializePostpaidAccountResponse
-	132, // 415: purser.PrepaidService.EnsureFreeAccount:output_type -> purser.InitializePostpaidAccountResponse
-	134, // 416: purser.PrepaidService.CreateCardTopup:output_type -> purser.CreateCardTopupResponse
-	135, // 417: purser.PrepaidService.GetPendingTopup:output_type -> purser.PendingTopup
-	139, // 418: purser.PrepaidService.ListPendingTopups:output_type -> purser.ListPendingTopupsResponse
-	141, // 419: purser.PrepaidService.CreateCryptoTopup:output_type -> purser.CreateCryptoTopupResponse
-	143, // 420: purser.PrepaidService.GetCryptoTopup:output_type -> purser.CryptoTopup
-	145, // 421: purser.PrepaidService.PromoteToPaid:output_type -> purser.PromoteToPaidResponse
-	147, // 422: purser.PrepaidService.ChangeBillingTier:output_type -> purser.ChangeBillingTierResponse
-	240, // 423: purser.PrepaidService.PreviewFreeCancellation:output_type -> purser.FreeCancellationQuote
-	147, // 424: purser.PrepaidService.ConfirmFreeCancellation:output_type -> purser.ChangeBillingTierResponse
-	151, // 425: purser.PrepaidService.AdminAssignTier:output_type -> purser.AdminAssignTierResponse
-	239, // 426: purser.PrepaidService.GetAutomaticTopup:output_type -> purser.AutomaticTopupSettings
-	239, // 427: purser.PrepaidService.SetAutomaticTopup:output_type -> purser.AutomaticTopupSettings
-	239, // 428: purser.PrepaidService.AdminDisableAutomaticTopup:output_type -> purser.AutomaticTopupSettings
-	238, // 429: purser.PrepaidService.AdminResolveAutomaticTopup:output_type -> purser.AdminResolveAutomaticTopupResponse
-	233, // 430: purser.PrepaidService.AdminGetInvoiceRefund:output_type -> purser.AdminRefundInvoiceResponse
-	233, // 431: purser.PrepaidService.AdminRefundInvoice:output_type -> purser.AdminRefundInvoiceResponse
-	149, // 432: purser.PrepaidService.PreviewAdminAssignTier:output_type -> purser.AdminAssignmentQuote
-	151, // 433: purser.PrepaidService.AdminAssignTierWithReview:output_type -> purser.AdminAssignTierResponse
-	209, // 434: purser.PrepaidService.AdminListCheckoutRecovery:output_type -> purser.AdminListCheckoutRecoveryResponse
-	228, // 435: purser.PrepaidService.AdminRetryProviderWebhook:output_type -> purser.AdminRetryProviderWebhookResponse
-	219, // 436: purser.PrepaidService.AdminRecoverCheckout:output_type -> purser.AdminRecoverCheckoutResponse
-	219, // 437: purser.PrepaidService.AdminRetainDeliveredCheckout:output_type -> purser.AdminRecoverCheckoutResponse
-	222, // 438: purser.PrepaidService.AdminRecoverTierUpgrade:output_type -> purser.AdminRecoverTierUpgradeResponse
-	213, // 439: purser.PrepaidService.AdminRecoverTierDowngrade:output_type -> purser.AdminRecoverTierDowngradeResponse
-	216, // 440: purser.PrepaidService.AdminResendFreeFallbackNotice:output_type -> purser.AdminResendFreeFallbackNoticeResponse
-	218, // 441: purser.PrepaidService.AdminResendOperatorGrantNotice:output_type -> purser.AdminResendOperatorGrantNoticeResponse
-	160, // 442: purser.PrepaidService.AdminSetBillingGrant:output_type -> purser.AdminBillingGrantResponse
-	160, // 443: purser.PrepaidService.AdminGetBillingGrant:output_type -> purser.AdminBillingGrantResponse
-	156, // 444: purser.PrepaidService.AdminListBillingGrants:output_type -> purser.AdminListBillingGrantsResponse
-	160, // 445: purser.PrepaidService.AdminRevokeBillingGrant:output_type -> purser.AdminBillingGrantResponse
-	162, // 446: purser.PrepaidService.AdminRecordInvoicePayment:output_type -> purser.AdminRecordInvoicePaymentResponse
-	165, // 447: purser.PrepaidService.AdminListPrepaidDoubleCharges:output_type -> purser.AdminListPrepaidDoubleChargesResponse
-	111, // 448: purser.PrepaidService.GetTenantVerification:output_type -> purser.TenantVerification
-	113, // 449: purser.PrepaidService.StartCardVerification:output_type -> purser.StartCardVerificationResponse
-	111, // 450: purser.PrepaidService.AdminSetTenantVerification:output_type -> purser.TenantVerification
-	116, // 451: purser.PrepaidService.AdminListTenantCardFingerprints:output_type -> purser.AdminListTenantCardFingerprintsResponse
-	119, // 452: purser.PrepaidService.AdminListTenantVerificationsWithoutEvidence:output_type -> purser.AdminListTenantVerificationsWithoutEvidenceResponse
-	263, // 453: purser.WebhookService.ProcessWebhook:output_type -> shared.WebhookResponse
-	167, // 454: purser.StripeService.CreateCheckoutSession:output_type -> purser.CreateStripeCheckoutResponse
-	169, // 455: purser.StripeService.CreateBillingPortalSession:output_type -> purser.CreateBillingPortalResponse
-	41,  // 456: purser.StripeService.SyncSubscription:output_type -> purser.TenantSubscription
-	172, // 457: purser.MollieService.CreateFirstPayment:output_type -> purser.CreateMollieFirstPaymentResponse
-	174, // 458: purser.MollieService.CreateMollieSubscription:output_type -> purser.CreateMollieSubscriptionResponse
-	177, // 459: purser.MollieService.ListMandates:output_type -> purser.ListMollieMandatesResponse
-	259, // 460: purser.MollieService.CancelMollieSubscription:output_type -> google.protobuf.Empty
-	195, // 461: purser.X402Service.GetPaymentRequirements:output_type -> purser.PaymentRequirements
-	198, // 462: purser.X402Service.VerifyX402Payment:output_type -> purser.VerifyX402PaymentResponse
-	200, // 463: purser.X402Service.SettleX402Payment:output_type -> purser.SettleX402PaymentResponse
-	202, // 464: purser.X402Service.GetTenantX402Address:output_type -> purser.GetTenantX402AddressResponse
-	204, // 465: purser.X402Service.ClaimX402MutationResult:output_type -> purser.ClaimX402MutationResultResponse
-	206, // 466: purser.X402Service.CompleteX402MutationResult:output_type -> purser.CompleteX402MutationResultResponse
-	182, // 467: purser.CryptoSweepService.GetCryptoReadiness:output_type -> purser.CryptoReadinessResponse
-	180, // 468: purser.CryptoSweepService.RotateCryptoDepositKey:output_type -> purser.RotateCryptoDepositKeyResponse
-	184, // 469: purser.CryptoSweepService.PlanCryptoSweep:output_type -> purser.PlanCryptoSweepResponse
-	187, // 470: purser.CryptoSweepService.BroadcastCryptoSweep:output_type -> purser.BroadcastCryptoSweepResponse
-	189, // 471: purser.CryptoSweepService.ReconcileCryptoSweep:output_type -> purser.ReconcileCryptoSweepResponse
-	191, // 472: purser.CryptoSweepService.ReleaseCryptoSweep:output_type -> purser.ReleaseCryptoSweepResponse
-	193, // 473: purser.CryptoSweepService.ResolveX402MutationResult:output_type -> purser.ResolveX402MutationResultResponse
-	357, // [357:474] is the sub-list for method output_type
-	240, // [240:357] is the sub-list for method input_type
+	120, // 336: purser.PrepaidService.AdminListPaidTenants:input_type -> purser.AdminListPaidTenantsRequest
+	263, // 337: purser.WebhookService.ProcessWebhook:input_type -> shared.WebhookRequest
+	168, // 338: purser.StripeService.CreateCheckoutSession:input_type -> purser.CreateStripeCheckoutRequest
+	170, // 339: purser.StripeService.CreateBillingPortalSession:input_type -> purser.CreateBillingPortalRequest
+	172, // 340: purser.StripeService.SyncSubscription:input_type -> purser.SyncStripeSubscriptionRequest
+	173, // 341: purser.MollieService.CreateFirstPayment:input_type -> purser.CreateMollieFirstPaymentRequest
+	175, // 342: purser.MollieService.CreateMollieSubscription:input_type -> purser.CreateMollieSubscriptionRequest
+	177, // 343: purser.MollieService.ListMandates:input_type -> purser.ListMollieMandatesRequest
+	180, // 344: purser.MollieService.CancelMollieSubscription:input_type -> purser.CancelMollieSubscriptionRequest
+	196, // 345: purser.X402Service.GetPaymentRequirements:input_type -> purser.GetPaymentRequirementsRequest
+	199, // 346: purser.X402Service.VerifyX402Payment:input_type -> purser.VerifyX402PaymentRequest
+	201, // 347: purser.X402Service.SettleX402Payment:input_type -> purser.SettleX402PaymentRequest
+	203, // 348: purser.X402Service.GetTenantX402Address:input_type -> purser.GetTenantX402AddressRequest
+	205, // 349: purser.X402Service.ClaimX402MutationResult:input_type -> purser.ClaimX402MutationResultRequest
+	207, // 350: purser.X402Service.CompleteX402MutationResult:input_type -> purser.CompleteX402MutationResultRequest
+	261, // 351: purser.CryptoSweepService.GetCryptoReadiness:input_type -> google.protobuf.Empty
+	181, // 352: purser.CryptoSweepService.RotateCryptoDepositKey:input_type -> purser.RotateCryptoDepositKeyRequest
+	185, // 353: purser.CryptoSweepService.PlanCryptoSweep:input_type -> purser.PlanCryptoSweepRequest
+	187, // 354: purser.CryptoSweepService.BroadcastCryptoSweep:input_type -> purser.BroadcastCryptoSweepRequest
+	190, // 355: purser.CryptoSweepService.ReconcileCryptoSweep:input_type -> purser.ReconcileCryptoSweepRequest
+	192, // 356: purser.CryptoSweepService.ReleaseCryptoSweep:input_type -> purser.ReleaseCryptoSweepRequest
+	194, // 357: purser.CryptoSweepService.ResolveX402MutationResult:input_type -> purser.ResolveX402MutationResultRequest
+	33,  // 358: purser.BillingService.AdminFinancialAuditPage:output_type -> purser.AdminFinancialAuditPageResponse
+	35,  // 359: purser.BillingService.AdminListBillingTaxReviews:output_type -> purser.AdminListBillingTaxReviewsResponse
+	37,  // 360: purser.BillingService.AdminAcknowledgeBillingTaxReview:output_type -> purser.AdminAcknowledgeBillingTaxReviewResponse
+	226, // 361: purser.BillingService.DiagnoseBilling:output_type -> purser.DiagnoseBillingResponse
+	3,   // 362: purser.BillingService.DiagnoseWallets:output_type -> purser.DiagnoseWalletsResponse
+	6,   // 363: purser.BillingService.DiagnoseX402:output_type -> purser.DiagnoseX402Response
+	20,  // 364: purser.BillingService.GetBillingTiers:output_type -> purser.GetBillingTiersResponse
+	22,  // 365: purser.BillingService.GetBillingTier:output_type -> purser.BillingTier
+	25,  // 366: purser.BillingService.ListMeterDefinitions:output_type -> purser.ListMeterDefinitionsResponse
+	22,  // 367: purser.BillingService.CreateBillingTier:output_type -> purser.BillingTier
+	22,  // 368: purser.BillingService.UpdateBillingTier:output_type -> purser.BillingTier
+	12,  // 369: purser.BillingService.GetTenantAdmissionStatus:output_type -> purser.GetTenantAdmissionStatusResponse
+	9,   // 370: purser.BillingService.GetMediaRecoveryStatus:output_type -> purser.MediaRecoveryStatus
+	9,   // 371: purser.BillingService.CommitMediaRecoveryExpiry:output_type -> purser.MediaRecoveryStatus
+	17,  // 372: purser.BillingService.GetTenantBillingStatus:output_type -> purser.GetTenantBillingStatusResponse
+	16,  // 373: purser.BillingService.ListTenantBillingSnapshots:output_type -> purser.ListTenantBillingSnapshotsResponse
+	30,  // 374: purser.SubscriptionService.GetSubscription:output_type -> purser.GetSubscriptionResponse
+	41,  // 375: purser.SubscriptionService.CreateSubscription:output_type -> purser.TenantSubscription
+	41,  // 376: purser.SubscriptionService.UpdateSubscription:output_type -> purser.TenantSubscription
+	41,  // 377: purser.SubscriptionService.UpdateSubscriptionWithEntitlementReview:output_type -> purser.TenantSubscription
+	39,  // 378: purser.SubscriptionService.GetBillingDetails:output_type -> purser.BillingDetails
+	39,  // 379: purser.SubscriptionService.UpdateBillingDetails:output_type -> purser.BillingDetails
+	54,  // 380: purser.InvoiceService.GetInvoice:output_type -> purser.GetInvoiceResponse
+	58,  // 381: purser.InvoiceService.ListInvoices:output_type -> purser.ListInvoicesResponse
+	61,  // 382: purser.InvoiceService.ListBillingDocuments:output_type -> purser.ListBillingDocumentsResponse
+	63,  // 383: purser.InvoiceService.GetBillingDocument:output_type -> purser.GetBillingDocumentResponse
+	47,  // 384: purser.OperatorRevenueService.GetOperatorRevenue:output_type -> purser.GetOperatorRevenueResponse
+	49,  // 385: purser.OperatorRevenueService.ListOperatorClusters:output_type -> purser.ListOperatorClustersResponse
+	52,  // 386: purser.OperatorRevenueService.GetOperatorPayouts:output_type -> purser.GetOperatorPayoutsResponse
+	65,  // 387: purser.PaymentService.CreatePayment:output_type -> purser.PaymentResponse
+	71,  // 388: purser.PaymentService.GetPayment:output_type -> purser.Payment
+	74,  // 389: purser.PaymentService.ListPayments:output_type -> purser.ListPaymentsResponse
+	67,  // 390: purser.PaymentService.GetPaymentMethods:output_type -> purser.PaymentMethodResponse
+	69,  // 391: purser.PaymentService.GetBillingStatus:output_type -> purser.BillingStatusResponse
+	78,  // 392: purser.UsageService.GetUsageRecords:output_type -> purser.UsageRecordsResponse
+	86,  // 393: purser.UsageService.GetTenantUsage:output_type -> purser.TenantUsageResponse
+	81,  // 394: purser.UsageService.GetUsageAggregates:output_type -> purser.GetUsageAggregatesResponse
+	84,  // 395: purser.UsageService.CheckUserLimit:output_type -> purser.CheckUserLimitResponse
+	264, // 396: purser.ClusterPricingService.GetMediaPlacementQuote:output_type -> media_placement.CommercialQuoteResponse
+	87,  // 397: purser.ClusterPricingService.GetClusterPricing:output_type -> purser.ClusterPricing
+	90,  // 398: purser.ClusterPricingService.GetClustersPricingBatch:output_type -> purser.GetClustersPricingBatchResponse
+	87,  // 399: purser.ClusterPricingService.SetClusterPricing:output_type -> purser.ClusterPricing
+	93,  // 400: purser.ClusterPricingService.ListClusterPricings:output_type -> purser.ListClusterPricingsResponse
+	95,  // 401: purser.ClusterPricingService.CheckClusterAccess:output_type -> purser.CheckClusterAccessResponse
+	97,  // 402: purser.ClusterPricingService.CreateClusterSubscription:output_type -> purser.ClusterSubscriptionResponse
+	261, // 403: purser.ClusterPricingService.CancelClusterSubscription:output_type -> google.protobuf.Empty
+	100, // 404: purser.ClusterPricingService.ListMarketplaceClusterPricings:output_type -> purser.ListMarketplaceClusterPricingsResponse
+	105, // 405: purser.ClusterPricingService.AdminDiagnoseClusterPricing:output_type -> purser.AdminDiagnoseClusterPricingResponse
+	108, // 406: purser.ClusterPricingService.AdminListUnsubscribedClusterBilling:output_type -> purser.AdminListUnsubscribedClusterBillingResponse
+	233, // 407: purser.PrepaidService.EnablePrepaidUsage:output_type -> purser.EnablePrepaidUsageResponse
+	122, // 408: purser.PrepaidService.GetPrepaidBalance:output_type -> purser.PrepaidBalance
+	123, // 409: purser.PrepaidService.TopupBalance:output_type -> purser.BalanceTransaction
+	123, // 410: purser.PrepaidService.DeductBalance:output_type -> purser.BalanceTransaction
+	123, // 411: purser.PrepaidService.AdjustBalance:output_type -> purser.BalanceTransaction
+	129, // 412: purser.PrepaidService.ListBalanceTransactions:output_type -> purser.ListBalanceTransactionsResponse
+	122, // 413: purser.PrepaidService.InitializePrepaidBalance:output_type -> purser.PrepaidBalance
+	132, // 414: purser.PrepaidService.InitializePrepaidAccount:output_type -> purser.InitializePrepaidAccountResponse
+	134, // 415: purser.PrepaidService.InitializePostpaidAccount:output_type -> purser.InitializePostpaidAccountResponse
+	134, // 416: purser.PrepaidService.EnsureFreeAccount:output_type -> purser.InitializePostpaidAccountResponse
+	136, // 417: purser.PrepaidService.CreateCardTopup:output_type -> purser.CreateCardTopupResponse
+	137, // 418: purser.PrepaidService.GetPendingTopup:output_type -> purser.PendingTopup
+	141, // 419: purser.PrepaidService.ListPendingTopups:output_type -> purser.ListPendingTopupsResponse
+	143, // 420: purser.PrepaidService.CreateCryptoTopup:output_type -> purser.CreateCryptoTopupResponse
+	145, // 421: purser.PrepaidService.GetCryptoTopup:output_type -> purser.CryptoTopup
+	147, // 422: purser.PrepaidService.PromoteToPaid:output_type -> purser.PromoteToPaidResponse
+	149, // 423: purser.PrepaidService.ChangeBillingTier:output_type -> purser.ChangeBillingTierResponse
+	242, // 424: purser.PrepaidService.PreviewFreeCancellation:output_type -> purser.FreeCancellationQuote
+	149, // 425: purser.PrepaidService.ConfirmFreeCancellation:output_type -> purser.ChangeBillingTierResponse
+	153, // 426: purser.PrepaidService.AdminAssignTier:output_type -> purser.AdminAssignTierResponse
+	241, // 427: purser.PrepaidService.GetAutomaticTopup:output_type -> purser.AutomaticTopupSettings
+	241, // 428: purser.PrepaidService.SetAutomaticTopup:output_type -> purser.AutomaticTopupSettings
+	241, // 429: purser.PrepaidService.AdminDisableAutomaticTopup:output_type -> purser.AutomaticTopupSettings
+	240, // 430: purser.PrepaidService.AdminResolveAutomaticTopup:output_type -> purser.AdminResolveAutomaticTopupResponse
+	235, // 431: purser.PrepaidService.AdminGetInvoiceRefund:output_type -> purser.AdminRefundInvoiceResponse
+	235, // 432: purser.PrepaidService.AdminRefundInvoice:output_type -> purser.AdminRefundInvoiceResponse
+	151, // 433: purser.PrepaidService.PreviewAdminAssignTier:output_type -> purser.AdminAssignmentQuote
+	153, // 434: purser.PrepaidService.AdminAssignTierWithReview:output_type -> purser.AdminAssignTierResponse
+	211, // 435: purser.PrepaidService.AdminListCheckoutRecovery:output_type -> purser.AdminListCheckoutRecoveryResponse
+	230, // 436: purser.PrepaidService.AdminRetryProviderWebhook:output_type -> purser.AdminRetryProviderWebhookResponse
+	221, // 437: purser.PrepaidService.AdminRecoverCheckout:output_type -> purser.AdminRecoverCheckoutResponse
+	221, // 438: purser.PrepaidService.AdminRetainDeliveredCheckout:output_type -> purser.AdminRecoverCheckoutResponse
+	224, // 439: purser.PrepaidService.AdminRecoverTierUpgrade:output_type -> purser.AdminRecoverTierUpgradeResponse
+	215, // 440: purser.PrepaidService.AdminRecoverTierDowngrade:output_type -> purser.AdminRecoverTierDowngradeResponse
+	218, // 441: purser.PrepaidService.AdminResendFreeFallbackNotice:output_type -> purser.AdminResendFreeFallbackNoticeResponse
+	220, // 442: purser.PrepaidService.AdminResendOperatorGrantNotice:output_type -> purser.AdminResendOperatorGrantNoticeResponse
+	162, // 443: purser.PrepaidService.AdminSetBillingGrant:output_type -> purser.AdminBillingGrantResponse
+	162, // 444: purser.PrepaidService.AdminGetBillingGrant:output_type -> purser.AdminBillingGrantResponse
+	158, // 445: purser.PrepaidService.AdminListBillingGrants:output_type -> purser.AdminListBillingGrantsResponse
+	162, // 446: purser.PrepaidService.AdminRevokeBillingGrant:output_type -> purser.AdminBillingGrantResponse
+	164, // 447: purser.PrepaidService.AdminRecordInvoicePayment:output_type -> purser.AdminRecordInvoicePaymentResponse
+	167, // 448: purser.PrepaidService.AdminListPrepaidDoubleCharges:output_type -> purser.AdminListPrepaidDoubleChargesResponse
+	111, // 449: purser.PrepaidService.GetTenantVerification:output_type -> purser.TenantVerification
+	113, // 450: purser.PrepaidService.StartCardVerification:output_type -> purser.StartCardVerificationResponse
+	111, // 451: purser.PrepaidService.AdminSetTenantVerification:output_type -> purser.TenantVerification
+	116, // 452: purser.PrepaidService.AdminListTenantCardFingerprints:output_type -> purser.AdminListTenantCardFingerprintsResponse
+	119, // 453: purser.PrepaidService.AdminListTenantVerificationsWithoutEvidence:output_type -> purser.AdminListTenantVerificationsWithoutEvidenceResponse
+	121, // 454: purser.PrepaidService.AdminListPaidTenants:output_type -> purser.AdminListPaidTenantsResponse
+	265, // 455: purser.WebhookService.ProcessWebhook:output_type -> shared.WebhookResponse
+	169, // 456: purser.StripeService.CreateCheckoutSession:output_type -> purser.CreateStripeCheckoutResponse
+	171, // 457: purser.StripeService.CreateBillingPortalSession:output_type -> purser.CreateBillingPortalResponse
+	41,  // 458: purser.StripeService.SyncSubscription:output_type -> purser.TenantSubscription
+	174, // 459: purser.MollieService.CreateFirstPayment:output_type -> purser.CreateMollieFirstPaymentResponse
+	176, // 460: purser.MollieService.CreateMollieSubscription:output_type -> purser.CreateMollieSubscriptionResponse
+	179, // 461: purser.MollieService.ListMandates:output_type -> purser.ListMollieMandatesResponse
+	261, // 462: purser.MollieService.CancelMollieSubscription:output_type -> google.protobuf.Empty
+	197, // 463: purser.X402Service.GetPaymentRequirements:output_type -> purser.PaymentRequirements
+	200, // 464: purser.X402Service.VerifyX402Payment:output_type -> purser.VerifyX402PaymentResponse
+	202, // 465: purser.X402Service.SettleX402Payment:output_type -> purser.SettleX402PaymentResponse
+	204, // 466: purser.X402Service.GetTenantX402Address:output_type -> purser.GetTenantX402AddressResponse
+	206, // 467: purser.X402Service.ClaimX402MutationResult:output_type -> purser.ClaimX402MutationResultResponse
+	208, // 468: purser.X402Service.CompleteX402MutationResult:output_type -> purser.CompleteX402MutationResultResponse
+	184, // 469: purser.CryptoSweepService.GetCryptoReadiness:output_type -> purser.CryptoReadinessResponse
+	182, // 470: purser.CryptoSweepService.RotateCryptoDepositKey:output_type -> purser.RotateCryptoDepositKeyResponse
+	186, // 471: purser.CryptoSweepService.PlanCryptoSweep:output_type -> purser.PlanCryptoSweepResponse
+	189, // 472: purser.CryptoSweepService.BroadcastCryptoSweep:output_type -> purser.BroadcastCryptoSweepResponse
+	191, // 473: purser.CryptoSweepService.ReconcileCryptoSweep:output_type -> purser.ReconcileCryptoSweepResponse
+	193, // 474: purser.CryptoSweepService.ReleaseCryptoSweep:output_type -> purser.ReleaseCryptoSweepResponse
+	195, // 475: purser.CryptoSweepService.ResolveX402MutationResult:output_type -> purser.ResolveX402MutationResultResponse
+	358, // [358:476] is the sub-list for method output_type
+	240, // [240:358] is the sub-list for method input_type
 	240, // [240:240] is the sub-list for extension type_name
 	240, // [240:240] is the sub-list for extension extendee
 	0,   // [0:240] is the sub-list for field type_name
@@ -22444,29 +22544,29 @@ func file_purser_proto_init() {
 	file_purser_proto_msgTypes[90].OneofWrappers = []any{}
 	file_purser_proto_msgTypes[95].OneofWrappers = []any{}
 	file_purser_proto_msgTypes[96].OneofWrappers = []any{}
-	file_purser_proto_msgTypes[120].OneofWrappers = []any{}
 	file_purser_proto_msgTypes[122].OneofWrappers = []any{}
-	file_purser_proto_msgTypes[123].OneofWrappers = []any{}
 	file_purser_proto_msgTypes[124].OneofWrappers = []any{}
 	file_purser_proto_msgTypes[125].OneofWrappers = []any{}
-	file_purser_proto_msgTypes[132].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[126].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[127].OneofWrappers = []any{}
 	file_purser_proto_msgTypes[134].OneofWrappers = []any{}
-	file_purser_proto_msgTypes[136].OneofWrappers = []any{
+	file_purser_proto_msgTypes[136].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[138].OneofWrappers = []any{
 		(*GetPendingTopupRequest_TopupId)(nil),
 		(*GetPendingTopupRequest_CheckoutId)(nil),
 	}
-	file_purser_proto_msgTypes[137].OneofWrappers = []any{}
-	file_purser_proto_msgTypes[145].OneofWrappers = []any{}
-	file_purser_proto_msgTypes[151].OneofWrappers = []any{}
-	file_purser_proto_msgTypes[152].OneofWrappers = []any{}
-	file_purser_proto_msgTypes[240].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[139].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[147].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[153].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[154].OneofWrappers = []any{}
+	file_purser_proto_msgTypes[242].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_purser_proto_rawDesc), len(file_purser_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   249,
+			NumMessages:   251,
 			NumExtensions: 0,
 			NumServices:   13,
 		},

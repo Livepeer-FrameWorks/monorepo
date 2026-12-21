@@ -766,6 +766,228 @@ func (x *PlaybackCodecSlot) GetCodecs() []string {
 	return nil
 }
 
+// Facts one tenant shares with other tenants, answered by the service that owns
+// them for platform operators.
+type ListSharedTenantFactsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Kinds         []string               `protobuf:"bytes,2,rep,name=kinds,proto3" json:"kinds,omitempty"`                                        // Only these kinds; empty = every kind the service owns.
+	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`                                        // Only this value; needs exactly one kind.
+	AfterTenantId string                 `protobuf:"bytes,4,opt,name=after_tenant_id,json=afterTenantId,proto3" json:"after_tenant_id,omitempty"` // Last tenant ID of the preceding page of the fact.
+	Limit         int32                  `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`                                       // Tenant IDs per fact; 0 = 20, at most 500.
+	Since         *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=since,proto3" json:"since,omitempty"`                                        // Start of the window of facts read from history.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSharedTenantFactsRequest) Reset() {
+	*x = ListSharedTenantFactsRequest{}
+	mi := &file_common_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSharedTenantFactsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSharedTenantFactsRequest) ProtoMessage() {}
+
+func (x *ListSharedTenantFactsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSharedTenantFactsRequest.ProtoReflect.Descriptor instead.
+func (*ListSharedTenantFactsRequest) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ListSharedTenantFactsRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ListSharedTenantFactsRequest) GetKinds() []string {
+	if x != nil {
+		return x.Kinds
+	}
+	return nil
+}
+
+func (x *ListSharedTenantFactsRequest) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *ListSharedTenantFactsRequest) GetAfterTenantId() string {
+	if x != nil {
+		return x.AfterTenantId
+	}
+	return ""
+}
+
+func (x *ListSharedTenantFactsRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListSharedTenantFactsRequest) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+type SharedTenantFact struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Kind               string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Value              string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`                                    // Never a stream key, path or credential.
+	OtherTenants       int64                  `protobuf:"varint,3,opt,name=other_tenants,json=otherTenants,proto3" json:"other_tenants,omitempty"` // Every other tenant with the fact, whatever the page.
+	TenantIds          []string               `protobuf:"bytes,4,rep,name=tenant_ids,json=tenantIds,proto3" json:"tenant_ids,omitempty"`           // Ascending, without the asked tenant.
+	TenantIdsTruncated bool                   `protobuf:"varint,5,opt,name=tenant_ids_truncated,json=tenantIdsTruncated,proto3" json:"tenant_ids_truncated,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *SharedTenantFact) Reset() {
+	*x = SharedTenantFact{}
+	mi := &file_common_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SharedTenantFact) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SharedTenantFact) ProtoMessage() {}
+
+func (x *SharedTenantFact) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SharedTenantFact.ProtoReflect.Descriptor instead.
+func (*SharedTenantFact) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *SharedTenantFact) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *SharedTenantFact) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *SharedTenantFact) GetOtherTenants() int64 {
+	if x != nil {
+		return x.OtherTenants
+	}
+	return 0
+}
+
+func (x *SharedTenantFact) GetTenantIds() []string {
+	if x != nil {
+		return x.TenantIds
+	}
+	return nil
+}
+
+func (x *SharedTenantFact) GetTenantIdsTruncated() bool {
+	if x != nil {
+		return x.TenantIdsTruncated
+	}
+	return false
+}
+
+type ListSharedTenantFactsResponse struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Facts            []*SharedTenantFact    `protobuf:"bytes,1,rep,name=facts,proto3" json:"facts,omitempty"`                                                // Only facts another tenant shares.
+	TruncatedKinds   []string               `protobuf:"bytes,2,rep,name=truncated_kinds,json=truncatedKinds,proto3" json:"truncated_kinds,omitempty"`        // Kinds with more values or rows than one call reads.
+	UnreadableValues int32                  `protobuf:"varint,3,opt,name=unreadable_values,json=unreadableValues,proto3" json:"unreadable_values,omitempty"` // Stored values that could not be decrypted or parsed.
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ListSharedTenantFactsResponse) Reset() {
+	*x = ListSharedTenantFactsResponse{}
+	mi := &file_common_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSharedTenantFactsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSharedTenantFactsResponse) ProtoMessage() {}
+
+func (x *ListSharedTenantFactsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_common_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSharedTenantFactsResponse.ProtoReflect.Descriptor instead.
+func (*ListSharedTenantFactsResponse) Descriptor() ([]byte, []int) {
+	return file_common_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ListSharedTenantFactsResponse) GetFacts() []*SharedTenantFact {
+	if x != nil {
+		return x.Facts
+	}
+	return nil
+}
+
+func (x *ListSharedTenantFactsResponse) GetTruncatedKinds() []string {
+	if x != nil {
+		return x.TruncatedKinds
+	}
+	return nil
+}
+
+func (x *ListSharedTenantFactsResponse) GetUnreadableValues() int32 {
+	if x != nil {
+		return x.UnreadableValues
+	}
+	return 0
+}
+
 var File_common_proto protoreflect.FileDescriptor
 
 const file_common_proto_rawDesc = "" +
@@ -832,7 +1054,25 @@ const file_common_proto_rawDesc = "" +
 	"\x10PlaybackCodecSet\x12/\n" +
 	"\x05slots\x18\x01 \x03(\v2\x19.common.PlaybackCodecSlotR\x05slots\"+\n" +
 	"\x11PlaybackCodecSlot\x12\x16\n" +
-	"\x06codecs\x18\x01 \x03(\tR\x06codecs*P\n" +
+	"\x06codecs\x18\x01 \x03(\tR\x06codecs\"\xd7\x01\n" +
+	"\x1cListSharedTenantFactsRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x14\n" +
+	"\x05kinds\x18\x02 \x03(\tR\x05kinds\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\tR\x05value\x12&\n" +
+	"\x0fafter_tenant_id\x18\x04 \x01(\tR\rafterTenantId\x12\x14\n" +
+	"\x05limit\x18\x05 \x01(\x05R\x05limit\x120\n" +
+	"\x05since\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"\xb2\x01\n" +
+	"\x10SharedTenantFact\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12#\n" +
+	"\rother_tenants\x18\x03 \x01(\x03R\fotherTenants\x12\x1d\n" +
+	"\n" +
+	"tenant_ids\x18\x04 \x03(\tR\ttenantIds\x120\n" +
+	"\x14tenant_ids_truncated\x18\x05 \x01(\bR\x12tenantIdsTruncated\"\xa5\x01\n" +
+	"\x1dListSharedTenantFactsResponse\x12.\n" +
+	"\x05facts\x18\x01 \x03(\v2\x18.common.SharedTenantFactR\x05facts\x12'\n" +
+	"\x0ftruncated_kinds\x18\x02 \x03(\tR\x0etruncatedKinds\x12+\n" +
+	"\x11unreadable_values\x18\x03 \x01(\x05R\x10unreadableValues*P\n" +
 	"\tSortOrder\x12\x1a\n" +
 	"\x16SORT_ORDER_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eSORT_ORDER_ASC\x10\x01\x12\x13\n" +
@@ -851,32 +1091,37 @@ func file_common_proto_rawDescGZIP() []byte {
 }
 
 var file_common_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_common_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_common_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_common_proto_goTypes = []any{
-	(SortOrder)(0),                   // 0: common.SortOrder
-	(*CursorPaginationRequest)(nil),  // 1: common.CursorPaginationRequest
-	(*CursorPaginationResponse)(nil), // 2: common.CursorPaginationResponse
-	(*TimeRange)(nil),                // 3: common.TimeRange
-	(*SignupAttribution)(nil),        // 4: common.SignupAttribution
-	(*RequestActor)(nil),             // 5: common.RequestActor
-	(*EdgeTelemetryConfig)(nil),      // 6: common.EdgeTelemetryConfig
-	(*PlaybackFormatCatalog)(nil),    // 7: common.PlaybackFormatCatalog
-	(*PlaybackFormat)(nil),           // 8: common.PlaybackFormat
-	(*PlaybackCodecSet)(nil),         // 9: common.PlaybackCodecSet
-	(*PlaybackCodecSlot)(nil),        // 10: common.PlaybackCodecSlot
-	(*timestamppb.Timestamp)(nil),    // 11: google.protobuf.Timestamp
+	(SortOrder)(0),                        // 0: common.SortOrder
+	(*CursorPaginationRequest)(nil),       // 1: common.CursorPaginationRequest
+	(*CursorPaginationResponse)(nil),      // 2: common.CursorPaginationResponse
+	(*TimeRange)(nil),                     // 3: common.TimeRange
+	(*SignupAttribution)(nil),             // 4: common.SignupAttribution
+	(*RequestActor)(nil),                  // 5: common.RequestActor
+	(*EdgeTelemetryConfig)(nil),           // 6: common.EdgeTelemetryConfig
+	(*PlaybackFormatCatalog)(nil),         // 7: common.PlaybackFormatCatalog
+	(*PlaybackFormat)(nil),                // 8: common.PlaybackFormat
+	(*PlaybackCodecSet)(nil),              // 9: common.PlaybackCodecSet
+	(*PlaybackCodecSlot)(nil),             // 10: common.PlaybackCodecSlot
+	(*ListSharedTenantFactsRequest)(nil),  // 11: common.ListSharedTenantFactsRequest
+	(*SharedTenantFact)(nil),              // 12: common.SharedTenantFact
+	(*ListSharedTenantFactsResponse)(nil), // 13: common.ListSharedTenantFactsResponse
+	(*timestamppb.Timestamp)(nil),         // 14: google.protobuf.Timestamp
 }
 var file_common_proto_depIdxs = []int32{
-	11, // 0: common.TimeRange.start:type_name -> google.protobuf.Timestamp
-	11, // 1: common.TimeRange.end:type_name -> google.protobuf.Timestamp
+	14, // 0: common.TimeRange.start:type_name -> google.protobuf.Timestamp
+	14, // 1: common.TimeRange.end:type_name -> google.protobuf.Timestamp
 	8,  // 2: common.PlaybackFormatCatalog.formats:type_name -> common.PlaybackFormat
 	9,  // 3: common.PlaybackFormat.codecs:type_name -> common.PlaybackCodecSet
 	10, // 4: common.PlaybackCodecSet.slots:type_name -> common.PlaybackCodecSlot
-	5,  // [5:5] is the sub-list for method output_type
-	5,  // [5:5] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	14, // 5: common.ListSharedTenantFactsRequest.since:type_name -> google.protobuf.Timestamp
+	12, // 6: common.ListSharedTenantFactsResponse.facts:type_name -> common.SharedTenantFact
+	7,  // [7:7] is the sub-list for method output_type
+	7,  // [7:7] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_common_proto_init() }
@@ -892,7 +1137,7 @@ func file_common_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_common_proto_rawDesc), len(file_common_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   10,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

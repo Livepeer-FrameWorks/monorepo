@@ -8,6 +8,7 @@ package periscopepb
 
 import (
 	context "context"
+	common "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -1247,6 +1248,8 @@ const (
 	PlatformAnalyticsService_DiagnoseStreamRuntimeTotals_FullMethodName = "/periscope.PlatformAnalyticsService/DiagnoseStreamRuntimeTotals"
 	PlatformAnalyticsService_ListTenantIngestSessions_FullMethodName    = "/periscope.PlatformAnalyticsService/ListTenantIngestSessions"
 	PlatformAnalyticsService_GetPlatformSignals_FullMethodName          = "/periscope.PlatformAnalyticsService/GetPlatformSignals"
+	PlatformAnalyticsService_ListSharedAddressFacts_FullMethodName      = "/periscope.PlatformAnalyticsService/ListSharedAddressFacts"
+	PlatformAnalyticsService_PreviewSignupNetworks_FullMethodName       = "/periscope.PlatformAnalyticsService/PreviewSignupNetworks"
 )
 
 // PlatformAnalyticsServiceClient is the client API for PlatformAnalyticsService service.
@@ -1272,6 +1275,12 @@ type PlatformAnalyticsServiceClient interface {
 	// failures and anonymous rejections over one window. Service credentials or
 	// a platform-operator JWT.
 	GetPlatformSignals(ctx context.Context, in *GetPlatformSignalsRequest, opts ...grpc.CallOption) (*GetPlatformSignalsResponse, error)
+	// Address facts one tenant shares with others: its sign-up network and its
+	// publisher addresses. Requires a platform-operator JWT.
+	ListSharedAddressFacts(ctx context.Context, in *common.ListSharedTenantFactsRequest, opts ...grpc.CallOption) (*common.ListSharedTenantFactsResponse, error)
+	// Existing tenants whose sign-up network overlaps the given networks.
+	// Requires a platform-operator JWT.
+	PreviewSignupNetworks(ctx context.Context, in *PreviewSignupNetworksRequest, opts ...grpc.CallOption) (*PreviewSignupNetworksResponse, error)
 }
 
 type platformAnalyticsServiceClient struct {
@@ -1372,6 +1381,26 @@ func (c *platformAnalyticsServiceClient) GetPlatformSignals(ctx context.Context,
 	return out, nil
 }
 
+func (c *platformAnalyticsServiceClient) ListSharedAddressFacts(ctx context.Context, in *common.ListSharedTenantFactsRequest, opts ...grpc.CallOption) (*common.ListSharedTenantFactsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(common.ListSharedTenantFactsResponse)
+	err := c.cc.Invoke(ctx, PlatformAnalyticsService_ListSharedAddressFacts_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *platformAnalyticsServiceClient) PreviewSignupNetworks(ctx context.Context, in *PreviewSignupNetworksRequest, opts ...grpc.CallOption) (*PreviewSignupNetworksResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PreviewSignupNetworksResponse)
+	err := c.cc.Invoke(ctx, PlatformAnalyticsService_PreviewSignupNetworks_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PlatformAnalyticsServiceServer is the server API for PlatformAnalyticsService service.
 // All implementations must embed UnimplementedPlatformAnalyticsServiceServer
 // for forward compatibility.
@@ -1395,6 +1424,12 @@ type PlatformAnalyticsServiceServer interface {
 	// failures and anonymous rejections over one window. Service credentials or
 	// a platform-operator JWT.
 	GetPlatformSignals(context.Context, *GetPlatformSignalsRequest) (*GetPlatformSignalsResponse, error)
+	// Address facts one tenant shares with others: its sign-up network and its
+	// publisher addresses. Requires a platform-operator JWT.
+	ListSharedAddressFacts(context.Context, *common.ListSharedTenantFactsRequest) (*common.ListSharedTenantFactsResponse, error)
+	// Existing tenants whose sign-up network overlaps the given networks.
+	// Requires a platform-operator JWT.
+	PreviewSignupNetworks(context.Context, *PreviewSignupNetworksRequest) (*PreviewSignupNetworksResponse, error)
 	mustEmbedUnimplementedPlatformAnalyticsServiceServer()
 }
 
@@ -1431,6 +1466,12 @@ func (UnimplementedPlatformAnalyticsServiceServer) ListTenantIngestSessions(cont
 }
 func (UnimplementedPlatformAnalyticsServiceServer) GetPlatformSignals(context.Context, *GetPlatformSignalsRequest) (*GetPlatformSignalsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetPlatformSignals not implemented")
+}
+func (UnimplementedPlatformAnalyticsServiceServer) ListSharedAddressFacts(context.Context, *common.ListSharedTenantFactsRequest) (*common.ListSharedTenantFactsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListSharedAddressFacts not implemented")
+}
+func (UnimplementedPlatformAnalyticsServiceServer) PreviewSignupNetworks(context.Context, *PreviewSignupNetworksRequest) (*PreviewSignupNetworksResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PreviewSignupNetworks not implemented")
 }
 func (UnimplementedPlatformAnalyticsServiceServer) mustEmbedUnimplementedPlatformAnalyticsServiceServer() {
 }
@@ -1616,6 +1657,42 @@ func _PlatformAnalyticsService_GetPlatformSignals_Handler(srv interface{}, ctx c
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PlatformAnalyticsService_ListSharedAddressFacts_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(common.ListSharedTenantFactsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlatformAnalyticsServiceServer).ListSharedAddressFacts(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlatformAnalyticsService_ListSharedAddressFacts_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlatformAnalyticsServiceServer).ListSharedAddressFacts(ctx, req.(*common.ListSharedTenantFactsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PlatformAnalyticsService_PreviewSignupNetworks_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PreviewSignupNetworksRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlatformAnalyticsServiceServer).PreviewSignupNetworks(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlatformAnalyticsService_PreviewSignupNetworks_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlatformAnalyticsServiceServer).PreviewSignupNetworks(ctx, req.(*PreviewSignupNetworksRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PlatformAnalyticsService_ServiceDesc is the grpc.ServiceDesc for PlatformAnalyticsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1658,6 +1735,14 @@ var PlatformAnalyticsService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetPlatformSignals",
 			Handler:    _PlatformAnalyticsService_GetPlatformSignals_Handler,
+		},
+		{
+			MethodName: "ListSharedAddressFacts",
+			Handler:    _PlatformAnalyticsService_ListSharedAddressFacts_Handler,
+		},
+		{
+			MethodName: "PreviewSignupNetworks",
+			Handler:    _PlatformAnalyticsService_PreviewSignupNetworks_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

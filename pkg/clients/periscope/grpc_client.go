@@ -678,6 +678,18 @@ func (c *GRPCClient) GetPlatformSignals(ctx context.Context, req *periscopepb.Ge
 	return c.platform.GetPlatformSignals(ctx, req)
 }
 
+// ListSharedAddressFacts answers which networks and publisher addresses of a
+// tenant other tenants share. Requires a platform-operator JWT.
+func (c *GRPCClient) ListSharedAddressFacts(ctx context.Context, req *commonpb.ListSharedTenantFactsRequest) (*commonpb.ListSharedTenantFactsResponse, error) {
+	return c.platform.ListSharedAddressFacts(ctx, req)
+}
+
+// PreviewSignupNetworks counts the existing tenants that signed up from the
+// given networks. Requires a platform-operator JWT.
+func (c *GRPCClient) PreviewSignupNetworks(ctx context.Context, req *periscopepb.PreviewSignupNetworksRequest) (*periscopepb.PreviewSignupNetworksResponse, error) {
+	return c.platform.PreviewSignupNetworks(ctx, req)
+}
+
 // GetNetworkLiveStats returns platform-wide per-cluster live stats (no tenant filter).
 func (c *GRPCClient) GetNetworkLiveStats(ctx context.Context) (*periscopepb.GetNetworkLiveStatsResponse, error) {
 	return c.platform.GetNetworkLiveStats(withServiceAuth(ctx), &periscopepb.GetNetworkLiveStatsRequest{})

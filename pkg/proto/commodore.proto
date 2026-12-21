@@ -1876,6 +1876,26 @@ service UserService {
   rpc AdminSetSignupNetworkList(AdminSetSignupNetworkListRequest) returns (AdminSetSignupNetworkListResponse);
   rpc AdminListSignupNetworkLists(AdminListSignupNetworkListsRequest) returns (AdminListSignupNetworkListsResponse);
   rpc AdminRemoveSignupNetworkList(AdminRemoveSignupNetworkListRequest) returns (AdminRemoveSignupNetworkListResponse);
+  // How many existing tenants a blocklist entry of an account identifier
+  // (email, email_domain or wallet_address) would match. Changes nothing.
+  // Requires a platform-operator JWT.
+  rpc AdminPreviewAccountBlock(AdminPreviewAccountBlockRequest) returns (AdminPreviewAccountBlockResponse);
+  // Refuse every new account of a sign-up method until the pause expires or is
+  // lifted. Existing accounts are unaffected. Every change is audited. Each
+  // requires a platform-operator JWT.
+  rpc AdminPauseSignups(AdminPauseSignupsRequest) returns (AdminSignupPausesResponse);
+  rpc AdminListSignupPauses(AdminListSignupPausesRequest) returns (AdminSignupPausesResponse);
+  rpc AdminResumeSignups(AdminResumeSignupsRequest) returns (AdminSignupPausesResponse);
+  // Tenants an operator observes. A watch has no effect on the tenant and is
+  // never shown to it. Every change is audited. Each requires a
+  // platform-operator JWT.
+  rpc AdminWatchTenant(AdminWatchTenantRequest) returns (AdminWatchTenantResponse);
+  rpc AdminListWatchedTenants(AdminListWatchedTenantsRequest) returns (AdminListWatchedTenantsResponse);
+  rpc AdminUnwatchTenant(AdminUnwatchTenantRequest) returns (AdminUnwatchTenantResponse);
+  // Account facts one tenant shares with others: sign-in addresses, linked
+  // wallets, mailboxes, mail domains and restream destination hosts. Requires a
+  // platform-operator JWT.
+  rpc AdminListSharedAccountFacts(common.ListSharedTenantFactsRequest) returns (common.ListSharedTenantFactsResponse);
   // Blocks a tenant's wallet addresses and mailboxes, and the publisher
   // addresses the caller names. Requires a platform-operator JWT.
   rpc AdminBlockTenantIdentifiers(AdminBlockTenantIdentifiersRequest) returns (AdminBlockTenantIdentifiersResponse);
@@ -2018,6 +2038,86 @@ message AdminRemoveSignupNetworkListRequest {
 
 message AdminRemoveSignupNetworkListResponse {
   SignupNetworkList list = 1; // The removed list.
+}
+
+message AdminPreviewAccountBlockRequest {
+  string entry_type = 1; // email, email_domain or wallet_address.
+  string value = 2;
+  string after_tenant_id = 3; // Last tenant ID of the preceding page.
+  int32 limit = 4;            // Tenant IDs per page; 0 = 500, at most 1000.
+}
+
+message AdminPreviewAccountBlockResponse {
+  string value = 1; // The value in the form an entry would store.
+  int64 tenant_count = 2; // Every matching tenant, whatever the page.
+  repeated string tenant_ids = 3; // Ascending.
+  bool has_more = 4;
+}
+
+// SignupPause refuses every new account of one sign-up method.
+message SignupPause {
+  string method = 1; // wallet or email.
+  string reason = 2;
+  string paused_by = 3;
+  google.protobuf.Timestamp paused_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}
+
+message AdminPauseSignupsRequest {
+  repeated string methods = 1; // wallet, email or both.
+  string reason = 2;           // Required.
+  google.protobuf.Timestamp expires_at = 3; // Required, at most 24 hours ahead.
+}
+
+message AdminListSignupPausesRequest {}
+
+message AdminResumeSignupsRequest {
+  repeated string methods = 1;
+  string reason = 2; // Required.
+}
+
+message AdminSignupPausesResponse {
+  repeated SignupPause pauses = 1; // The unexpired pauses after the call.
+  repeated string changed_methods = 2; // Methods the call paused or resumed.
+}
+
+message WatchedTenant {
+  string tenant_id = 1;
+  string reason = 2;
+  string added_by = 3;
+  google.protobuf.Timestamp added_at = 4;
+  google.protobuf.Timestamp expires_at = 5;
+}
+
+message AdminWatchTenantRequest {
+  string tenant_id = 1;
+  string reason = 2; // Required.
+  google.protobuf.Timestamp expires_at = 3; // Required, at most 90 days ahead.
+}
+
+message AdminWatchTenantResponse {
+  WatchedTenant watch = 1;
+  bool created = 2; // False when an unexpired watch had its reason and expiry replaced.
+}
+
+message AdminListWatchedTenantsRequest {
+  bool include_expired = 1;
+  string after_tenant_id = 2; // Last tenant ID of the preceding page.
+  int32 limit = 3;            // 0 = 50, at most 200.
+}
+
+message AdminListWatchedTenantsResponse {
+  repeated WatchedTenant tenants = 1; // By tenant ID.
+  bool has_more = 2;
+}
+
+message AdminUnwatchTenantRequest {
+  string tenant_id = 1;
+  string reason = 2; // Required.
+}
+
+message AdminUnwatchTenantResponse {
+  WatchedTenant watch = 1; // The removed watch.
 }
 
 message AdminBlockTenantIdentifiersRequest {

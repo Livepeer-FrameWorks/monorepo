@@ -2508,6 +2508,7 @@ const (
 	PrepaidService_AdminSetTenantVerification_FullMethodName                  = "/purser.PrepaidService/AdminSetTenantVerification"
 	PrepaidService_AdminListTenantCardFingerprints_FullMethodName             = "/purser.PrepaidService/AdminListTenantCardFingerprints"
 	PrepaidService_AdminListTenantVerificationsWithoutEvidence_FullMethodName = "/purser.PrepaidService/AdminListTenantVerificationsWithoutEvidence"
+	PrepaidService_AdminListPaidTenants_FullMethodName                        = "/purser.PrepaidService/AdminListPaidTenants"
 )
 
 // PrepaidServiceClient is the client API for PrepaidService service.
@@ -2637,6 +2638,9 @@ type PrepaidServiceClient interface {
 	// committed tier or an operator grant behind it. Read only. Platform
 	// operators only.
 	AdminListTenantVerificationsWithoutEvidence(ctx context.Context, in *AdminListTenantVerificationsWithoutEvidenceRequest, opts ...grpc.CallOption) (*AdminListTenantVerificationsWithoutEvidenceResponse, error)
+	// Which of the given tenants ever completed a payment. Requires a
+	// platform-operator JWT.
+	AdminListPaidTenants(ctx context.Context, in *AdminListPaidTenantsRequest, opts ...grpc.CallOption) (*AdminListPaidTenantsResponse, error)
 }
 
 type prepaidServiceClient struct {
@@ -3117,6 +3121,16 @@ func (c *prepaidServiceClient) AdminListTenantVerificationsWithoutEvidence(ctx c
 	return out, nil
 }
 
+func (c *prepaidServiceClient) AdminListPaidTenants(ctx context.Context, in *AdminListPaidTenantsRequest, opts ...grpc.CallOption) (*AdminListPaidTenantsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListPaidTenantsResponse)
+	err := c.cc.Invoke(ctx, PrepaidService_AdminListPaidTenants_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PrepaidServiceServer is the server API for PrepaidService service.
 // All implementations must embed UnimplementedPrepaidServiceServer
 // for forward compatibility.
@@ -3244,6 +3258,9 @@ type PrepaidServiceServer interface {
 	// committed tier or an operator grant behind it. Read only. Platform
 	// operators only.
 	AdminListTenantVerificationsWithoutEvidence(context.Context, *AdminListTenantVerificationsWithoutEvidenceRequest) (*AdminListTenantVerificationsWithoutEvidenceResponse, error)
+	// Which of the given tenants ever completed a payment. Requires a
+	// platform-operator JWT.
+	AdminListPaidTenants(context.Context, *AdminListPaidTenantsRequest) (*AdminListPaidTenantsResponse, error)
 	mustEmbedUnimplementedPrepaidServiceServer()
 }
 
@@ -3394,6 +3411,9 @@ func (UnimplementedPrepaidServiceServer) AdminListTenantCardFingerprints(context
 }
 func (UnimplementedPrepaidServiceServer) AdminListTenantVerificationsWithoutEvidence(context.Context, *AdminListTenantVerificationsWithoutEvidenceRequest) (*AdminListTenantVerificationsWithoutEvidenceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminListTenantVerificationsWithoutEvidence not implemented")
+}
+func (UnimplementedPrepaidServiceServer) AdminListPaidTenants(context.Context, *AdminListPaidTenantsRequest) (*AdminListPaidTenantsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListPaidTenants not implemented")
 }
 func (UnimplementedPrepaidServiceServer) mustEmbedUnimplementedPrepaidServiceServer() {}
 func (UnimplementedPrepaidServiceServer) testEmbeddedByValue()                        {}
@@ -4262,6 +4282,24 @@ func _PrepaidService_AdminListTenantVerificationsWithoutEvidence_Handler(srv int
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PrepaidService_AdminListPaidTenants_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListPaidTenantsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PrepaidServiceServer).AdminListPaidTenants(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PrepaidService_AdminListPaidTenants_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PrepaidServiceServer).AdminListPaidTenants(ctx, req.(*AdminListPaidTenantsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PrepaidService_ServiceDesc is the grpc.ServiceDesc for PrepaidService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -4456,6 +4494,10 @@ var PrepaidService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminListTenantVerificationsWithoutEvidence",
 			Handler:    _PrepaidService_AdminListTenantVerificationsWithoutEvidence_Handler,
+		},
+		{
+			MethodName: "AdminListPaidTenants",
+			Handler:    _PrepaidService_AdminListPaidTenants_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

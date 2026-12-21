@@ -140,3 +140,28 @@ message PlaybackCodecSet {
 message PlaybackCodecSlot {
   repeated string codecs = 1;
 }
+
+// Facts one tenant shares with other tenants, answered by the service that owns
+// them for platform operators.
+message ListSharedTenantFactsRequest {
+  string tenant_id = 1;
+  repeated string kinds = 2; // Only these kinds; empty = every kind the service owns.
+  string value = 3;          // Only this value; needs exactly one kind.
+  string after_tenant_id = 4; // Last tenant ID of the preceding page of the fact.
+  int32 limit = 5;            // Tenant IDs per fact; 0 = 20, at most 500.
+  google.protobuf.Timestamp since = 6; // Start of the window of facts read from history.
+}
+
+message SharedTenantFact {
+  string kind = 1;
+  string value = 2; // Never a stream key, path or credential.
+  int64 other_tenants = 3; // Every other tenant with the fact, whatever the page.
+  repeated string tenant_ids = 4; // Ascending, without the asked tenant.
+  bool tenant_ids_truncated = 5;
+}
+
+message ListSharedTenantFactsResponse {
+  repeated SharedTenantFact facts = 1; // Only facts another tenant shares.
+  repeated string truncated_kinds = 2; // Kinds with more values or rows than one call reads.
+  int32 unreadable_values = 3;         // Stored values that could not be decrypted or parsed.
+}
