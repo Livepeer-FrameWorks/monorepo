@@ -12,6 +12,7 @@ import (
 	fieldcrypt "github.com/Livepeer-FrameWorks/monorepo/pkg/crypto"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/resourcelimits"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -169,11 +170,13 @@ func TestCreatePushTarget(t *testing.T) {
 		mock.ExpectQuery("SELECT EXISTS").
 			WithArgs("s1", testTenantID, "u1", true).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectBegin()
+		expectTenantLimitLock(mock)
 		mock.ExpectQuery("FROM commodore.push_targets").
 			WithArgs("s1", testTenantID, "u1", true).
 			WillReturnRows(pushTargetRows())
+		expectTenantPushTargets(mock, resourcelimits.RestreamTargetsPerTenant-1)
 		// The stored target_uri arg must be the ciphertext, never the plaintext.
-		mock.ExpectBegin()
 		mock.ExpectExec("INSERT INTO commodore.push_targets").
 			WithArgs(sqlmock.AnyArg(), testTenantID, "s1", "custom", "n", encryptedArg{s.fieldEncryptor}, "AUTO", sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -212,8 +215,11 @@ func TestCreatePushTarget(t *testing.T) {
 		expectNoBlockedValues(mock, "target_host")
 		mock.ExpectQuery("SELECT EXISTS").WithArgs("s1", testTenantID, "u1", true).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+		mock.ExpectBegin()
+		expectTenantLimitLock(mock)
 		mock.ExpectQuery("FROM commodore.push_targets").WithArgs("s1", testTenantID, "u1", true).
 			WillReturnRows(pushTargetRows().AddRow("pt-existing", "s1", "custom", "existing", stored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
+		mock.ExpectRollback()
 
 		_, err = s.CreatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.CreatePushTargetRequest{
 			StreamId: "s1", Name: "duplicate", TargetUri: uri,

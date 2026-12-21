@@ -11,6 +11,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/resourcelimits"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 )
@@ -112,6 +113,7 @@ func TestCreateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectBegin()
+		expectTenantStreams(mock, resourcelimits.StreamsPerTenant-1)
 		mock.ExpectQuery("create_user_stream").
 			WithArgs(testTenantID, "u1", "My Stream").
 			WillReturnRows(sqlmock.NewRows([]string{"stream_id", "stream_key", "playback_id", "internal_name"}).
@@ -140,6 +142,7 @@ func TestCreateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectBegin()
+		expectTenantStreams(mock, resourcelimits.StreamsPerTenant-1)
 		mock.ExpectQuery("create_user_stream").
 			WithArgs(testTenantID, "u1", "Untitled Stream").
 			WillReturnRows(sqlmock.NewRows([]string{"stream_id", "stream_key", "playback_id", "internal_name"}).

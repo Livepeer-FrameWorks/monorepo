@@ -132,6 +132,8 @@ type Querier interface {
 	CountStreamsForUserSearch(ctx context.Context, arg CountStreamsForUserSearchParams) (int32, error)
 	// Legacy refresh timestamps store UTC without a time zone.
 	CountTenantLiveSessions(ctx context.Context, tenantID string) (CountTenantLiveSessionsRow, error)
+	CountTenantPushTargets(ctx context.Context, tenantID string) (int64, error)
+	CountTenantStreams(ctx context.Context, tenantID string) (int64, error)
 	CountUserWallets(ctx context.Context, arg CountUserWalletsParams) (int32, error)
 	CountUsersForTenant(ctx context.Context, tenantID string) (int32, error)
 	CreateBootstrapMistNativeStream(ctx context.Context, arg CreateBootstrapMistNativeStreamParams) (string, error)
@@ -151,6 +153,8 @@ type Querier interface {
 	DeleteDeviceAuthorization(ctx context.Context, id string) error
 	DeleteExpiredMediaAuthorityDeliveries(ctx context.Context, arg DeleteExpiredMediaAuthorityDeliveriesParams) (int64, error)
 	DeleteExpiredSessionDevice(ctx context.Context, arg DeleteExpiredSessionDeviceParams) (int64, error)
+	// A full budget is the same as no row.
+	DeleteFullWalletSignupBudgets(ctx context.Context, batchSize int32) (int64, error)
 	DeleteOrphanedMediaAuthorityVersions(ctx context.Context, arg DeleteOrphanedMediaAuthorityVersionsParams) (int64, error)
 	DeleteOtherLegacyRefreshTokens(ctx context.Context, arg DeleteOtherLegacyRefreshTokensParams) error
 	DeletePushTarget(ctx context.Context, arg DeletePushTargetParams) (string, error)
@@ -306,6 +310,8 @@ type Querier interface {
 	GetPublicArtifactTotals(ctx context.Context, clusterIds []string) ([]GetPublicArtifactTotalsRow, error)
 	GetPublisherLease(ctx context.Context, arg GetPublisherLeaseParams) (GetPublisherLeaseRow, error)
 	GetPullMediaAuthoritySecret(ctx context.Context, streamID string) (GetPullMediaAuthoritySecretRow, error)
+	// Whether the target is enabled, and how many others of its stream are.
+	GetPushTargetEnablement(ctx context.Context, arg GetPushTargetEnablementParams) (GetPushTargetEnablementRow, error)
 	GetPushTargetStreamOwner(ctx context.Context, arg GetPushTargetStreamOwnerParams) (string, error)
 	// The credential hash resolves the owner before taking the user lock.
 	GetRefreshTokenOwnerByHash(ctx context.Context, tokenHash string) (GetRefreshTokenOwnerByHashRow, error)
@@ -378,6 +384,8 @@ type Querier interface {
 	GetVerificationUser(ctx context.Context, verificationToken sql.NullString) (GetVerificationUserRow, error)
 	GetVodOriginalPolicy(ctx context.Context, tenantID string) (sql.NullBool, error)
 	GetWalletIdentityByAddress(ctx context.Context, arg GetWalletIdentityByAddressParams) (GetWalletIdentityByAddressRow, error)
+	// Seconds until the network's whole budget is available again.
+	GetWalletSignupFullIn(ctx context.Context, network string) (int64, error)
 	HardDeleteFinalizedStream(ctx context.Context, arg HardDeleteFinalizedStreamParams) (int64, error)
 	// A live legacy successor can depend on an older ancestor for its original age.
 	HasLiveUnassignedRefreshToken(ctx context.Context, arg HasLiveUnassignedRefreshTokenParams) (bool, error)
@@ -692,6 +700,9 @@ type Querier interface {
 	// being claimed until the caller commits.
 	LockTenantIngestStop(ctx context.Context, arg LockTenantIngestStopParams) (bool, error)
 	LockTenantPushTargetEnabled(ctx context.Context, arg LockTenantPushTargetEnabledParams) (bool, error)
+	// Serializes every counted addition of one tenant, so a count read after it
+	// includes each addition committed by another replica.
+	LockTenantResourceLimits(ctx context.Context, tenantID string) error
 	LockUserAuthenticationMethods(ctx context.Context, arg LockUserAuthenticationMethodsParams) (sql.NullBool, error)
 	LockUserRefreshTokensForRevocation(ctx context.Context, arg LockUserRefreshTokensForRevocationParams) ([]string, error)
 	LookupClipPolicyByInternalName(ctx context.Context, internalName string) (LookupClipPolicyByInternalNameRow, error)
@@ -824,6 +835,8 @@ type Querier interface {
 	// Freeze the horizon on departure, including unacknowledged and restored
 	// copies. Subsequent corrections cannot extend this cell's retention.
 	RetireMediaAuthorityTargets(ctx context.Context, arg RetireMediaAuthorityTargetsParams) (int64, error)
+	// Gives back a creation that produced no account.
+	ReturnWalletSignup(ctx context.Context, arg ReturnWalletSignupParams) error
 	// Use puts an authority's renewal back in the queue. A dormant renewal is made
 	// due now. A renewal being compiled is folded like any other change: its
 	// revision moves, so the compile in flight cannot settle it dormant, and its
@@ -890,6 +903,10 @@ type Querier interface {
 	SupersedeMediaPlacementChanges(ctx context.Context, arg SupersedeMediaPlacementChangesParams) error
 	SupersedeOlderMediaAuthorityDeliveries(ctx context.Context, arg SupersedeOlderMediaAuthorityDeliveriesParams) (int64, error)
 	SuspendTenantAccount(ctx context.Context, arg SuspendTenantAccountParams) (sql.NullTime, error)
+	// Spends one account creation of a network's budget. full_at is when the whole
+	// budget is available again: each creation moves it one refill interval later,
+	// and one that would move it more than the burst ahead changes no row.
+	TakeWalletSignup(ctx context.Context, arg TakeWalletSignupParams) (int64, error)
 	TenantHasLocalAccount(ctx context.Context, tenantID string) (bool, error)
 	TerminalizeArtifactCreationIntent(ctx context.Context, arg TerminalizeArtifactCreationIntentParams) (int64, error)
 	TerminalizeClaimedArtifactCreationIntent(ctx context.Context, arg TerminalizeClaimedArtifactCreationIntentParams) (int64, error)

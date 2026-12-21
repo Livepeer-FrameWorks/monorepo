@@ -4912,6 +4912,16 @@ func (s *CommodoreServer) getOrCreateWalletUser(ctx context.Context, req *commod
 	if blockedErr := s.refuseBlockedSignupAddress(ctx, requestClientIP(ctx)); blockedErr != nil {
 		return nil, blockedErr
 	}
+	network := walletSignupNetwork(requestClientIP(ctx))
+	if limitErr := s.takeWalletSignup(ctx, network); limitErr != nil {
+		return nil, limitErr
+	}
+	accountCreated := false
+	defer func() {
+		if !accountCreated {
+			s.returnWalletSignup(ctx, network)
+		}
+	}()
 
 	// 1. Create tenant via Quartermaster gRPC (not direct DB INSERT)
 	if s.quartermasterClient == nil {
@@ -5007,6 +5017,7 @@ func (s *CommodoreServer) getOrCreateWalletUser(ctx context.Context, req *commod
 	if txErr != nil {
 		return nil, txErr
 	}
+	accountCreated = true
 
 	s.logger.WithFields(logging.Fields{
 		"chain_type":     chainType,
@@ -6567,7 +6578,7 @@ func (s *CommodoreServer) verifyWalletProof(ctx context.Context, req *commodorep
 		Attribution:   attr,
 	})
 	if err != nil {
-		if code := status.Code(err); code == codes.PermissionDenied || code == codes.Unavailable {
+		if code := status.Code(err); code == codes.PermissionDenied || code == codes.Unavailable || code == codes.ResourceExhausted {
 			return commodoreUserRecord{}, "", false, err
 		}
 		return commodoreUserRecord{}, "", false, status.Errorf(codes.Internal, "failed to resolve wallet user: %v", err)
@@ -6937,6 +6948,10 @@ func (s *CommodoreServer) CreateStream(ctx context.Context, req *commodorepb.Cre
 		func(tx *sql.Tx) error {
 			txQueries := commodoredb.New(tx)
 			placementResult = placementpolicy.SystemApplyResult{}
+
+			if limitErr := refuseStreamOverLimit(ctx, txQueries, tenantID); limitErr != nil {
+				return limitErr
+			}
 
 			// Keep stream creation and requested initial state atomic. Pull streams
 			// must not leak as push streams if source persistence fails.
@@ -8218,24 +8233,6 @@ func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb
 	if !exists {
 		return nil, status.Error(codes.NotFound, "stream not found")
 	}
-	existingTargets, err := queries.ListPushTargets(ctx, commodoredb.ListPushTargetsParams{
-		StreamID: streamID, TenantID: tenantID, UserID: userID, TenantManager: tenantManager,
-	})
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "database error checking duplicate target: %v", err)
-	}
-	for _, existing := range existingTargets {
-		plain, decryptErr := s.fieldEncryptor.Decrypt(existing.TargetUri)
-		if decryptErr != nil {
-			s.observeFieldDecryptFailure("push_target_uri", existing.TargetUri)
-			s.logger.WithField("push_target_id", existing.ID).Warn("Skipping undecryptable sibling during push-target duplicate check")
-			continue
-		}
-		if strings.TrimSpace(plain) == targetURI {
-			return nil, status.Error(codes.AlreadyExists, "target_uri is already configured for this stream")
-		}
-	}
-
 	id := uuid.New().String()
 	now := time.Now()
 
@@ -8245,7 +8242,33 @@ func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb
 	}
 
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
-		if insertErr := commodoredb.New(tx).InsertPushTarget(ctx, commodoredb.InsertPushTargetParams{
+		// The duplicate check and the counts are read under the tenant's lock,
+		// so two concurrent requests cannot both pass them.
+		q := commodoredb.New(tx)
+		if lockErr := q.LockTenantResourceLimits(ctx, tenantID); lockErr != nil {
+			return lockErr
+		}
+		existingTargets, listErr := q.ListPushTargets(ctx, commodoredb.ListPushTargetsParams{
+			StreamID: streamID, TenantID: tenantID, UserID: userID, TenantManager: tenantManager,
+		})
+		if listErr != nil {
+			return listErr
+		}
+		for _, existing := range existingTargets {
+			plain, decryptErr := s.fieldEncryptor.Decrypt(existing.TargetUri)
+			if decryptErr != nil {
+				s.observeFieldDecryptFailure("push_target_uri", existing.TargetUri)
+				s.logger.WithField("push_target_id", existing.ID).Warn("Skipping undecryptable sibling during push-target duplicate check")
+				continue
+			}
+			if strings.TrimSpace(plain) == targetURI {
+				return status.Error(codes.AlreadyExists, "target_uri is already configured for this stream")
+			}
+		}
+		if limitErr := refusePushTargetOverLimit(ctx, q, tenantID, len(existingTargets)); limitErr != nil {
+			return limitErr
+		}
+		if insertErr := q.InsertPushTarget(ctx, commodoredb.InsertPushTargetParams{
 			ID: id, TenantID: tenantID, StreamID: streamID,
 			Platform: sql.NullString{String: platform, Valid: true}, Name: name,
 			TargetUri: encryptedURI, VideoChoice: videoChoice, CreatedAt: sql.NullTime{Time: now, Valid: true},
@@ -8254,6 +8277,9 @@ func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb
 		}
 		return s.enqueueStreamUpdatedTx(ctx, tx, tenantID, userID, streamID, []string{"push_targets"})
 	})
+	if code := status.Code(err); code == codes.AlreadyExists || code == codes.ResourceExhausted {
+		return nil, err
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to create push target: %v", err)
 	}
@@ -8401,6 +8427,11 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 
 	var row commodoredb.UpdatePushTargetFieldsRow
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
+		if params.ApplyEnabled && params.IsEnabled {
+			if limitErr := refuseEnablingOverLimit(ctx, commodoredb.New(tx), id, tenantID, userID, tenantManager); limitErr != nil {
+				return limitErr
+			}
+		}
 		var updateErr error
 		row, updateErr = s.updatePushTargetTx(ctx, tx, params)
 		return updateErr
@@ -8408,7 +8439,7 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "push target not found")
 	}
-	if status.Code(err) == codes.InvalidArgument {
+	if code := status.Code(err); code == codes.InvalidArgument || code == codes.ResourceExhausted {
 		return nil, err
 	}
 	if err != nil {

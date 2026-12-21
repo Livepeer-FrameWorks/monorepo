@@ -13,7 +13,8 @@ const walletChallengeRetentionBatch int32 = 100
 // sweepWalletChallengeRetention deletes one bounded batch of wallet sign-in
 // challenges whose expiry or consumption is older than 24 hours. Every
 // challenge is either unconsumed or consumed, so the two discovery queries
-// together reach every row once it leaves the window.
+// together reach every row once it leaves the window. It also deletes one batch
+// of wallet sign-up budgets that are full again.
 func (s *CommodoreServer) sweepWalletChallengeRetention(ctx context.Context) (int64, error) {
 	queries := commodoredb.New(s.db)
 	var deleted int64
@@ -39,7 +40,11 @@ func (s *CommodoreServer) sweepWalletChallengeRetention(ctx context.Context) (in
 		}
 		deleted += count
 	}
-	return deleted, nil
+	budgets, err := queries.DeleteFullWalletSignupBudgets(ctx, walletChallengeRetentionBatch)
+	if err != nil {
+		return deleted, fmt.Errorf("delete full wallet sign-up budgets: %w", err)
+	}
+	return deleted + budgets, nil
 }
 
 func (s *CommodoreServer) runWalletChallengeRetention(ctx context.Context) {

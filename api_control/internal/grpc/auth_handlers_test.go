@@ -521,6 +521,8 @@ func TestGetOrCreateWalletUser(t *testing.T) {
 		mock.ExpectQuery("FROM commodore.wallet_identities").
 			WithArgs(string(auth.ChainEthereum), sqlmock.AnyArg()).
 			WillReturnError(sql.ErrNoRows)
+		expectWalletSignupTaken(mock, "unknown", 1)
+		mock.ExpectExec("ReturnWalletSignup").WillReturnResult(sqlmock.NewResult(0, 1))
 		_, err := s.GetOrCreateWalletUser(context.Background(), &commodorepb.GetOrCreateWalletUserRequest{
 			ChainType: string(auth.ChainEthereum), WalletAddress: ethAddr,
 		})
