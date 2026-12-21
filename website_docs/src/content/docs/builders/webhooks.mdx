@@ -432,6 +432,9 @@ the same way, so the delivery is failed at once instead of retried. The attempt 
 `responseExcerpt` gives the reason, and it counts toward disabling the endpoint. Point the host at
 a public address, then replay the delivery.
 
+While FrameWorks has suspended your account, no webhook is sent and deliveries that were still
+waiting become `SKIPPED`. They are not sent when the suspension ends; replay the ones you need.
+
 `webhookDelivery(id)` returns one delivery with `attemptHistory`: status code, error class,
 latency, and the response excerpt of each attempt.
 

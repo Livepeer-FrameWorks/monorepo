@@ -21,9 +21,9 @@ Read `account://status` (MCP) or query `me` (GraphQL).
   - `INSUFFICIENT_BALANCE` → call `topup_balance` or use x402 `submit_payment`
   - `PAYMENT_SETUP_REQUIRED` → a human completes payment setup on the dashboard's Billing page
   - `BILLING_STATUS_UNAVAILABLE` → retry later; nothing was charged
-  - `ACCOUNT_SUSPENDED` → alert human immediately
+  - `ACCOUNT_SUSPENDED` → alert human immediately. If the message says to contact support, do not try to pay
 - If a GraphQL WebSocket closes with code `4403` and reason `account deactivated`, stop
-  reconnecting and alert human: the user was deactivated or the account closed.
+  reconnecting and alert human: the user was deactivated, or the account suspended or closed.
 
 ### 2. Balance
 

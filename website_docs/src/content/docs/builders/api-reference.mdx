@@ -119,6 +119,11 @@ cookie: a present `Authorization` value is never replaced by another credential.
 cannot check the token because its authentication service is unavailable, it closes with `1013`
 (try again later); reconnect with backoff. Over HTTP the same case answers `503`.
 
+When FrameWorks has suspended your account, your sessions are signed out and requests with an API
+token or wallet, including payments, answer `403` with `code` `ACCOUNT_SUSPENDED`. Sign-in and
+session refresh answer `401` with `error_code` `ACCOUNT_SUSPENDED`. Retrying does not help; contact
+support.
+
 The [SDKs](/builders/sdks) for TypeScript, Go, and Python handle both, and read the token again
 for every reconnect.
 
@@ -139,7 +144,7 @@ seconds of the sign-out.
 The close reason says which case applies. `credential expired` means the session token reached
 its expiry: refresh it and reconnect. `credential revoked` means the token or session no longer
 authenticates: get a new token before reconnecting. `account deactivated` means an operator
-deactivated the user or closed the account: the gateway closes the user's session connections and
+deactivated the user, or suspended or closed the account: the gateway closes the user's session connections and
 every connection opened with one of the user's API tokens, and refreshing the session or signing
 in again is refused too, so stop reconnecting. A gateway instance that missed the deactivation
 event learns it from the account service at its next one-minute re-check, or when it reads back

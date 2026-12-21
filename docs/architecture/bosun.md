@@ -53,6 +53,9 @@ Bosun also authorizes every write, including secret rotation, test sends and rep
 must pass `ActionManageWebhooks` (tenant owner/admin or platform operator); API-token actors also
 need `developer:write`. A validated internal service token is trusted, but user-supplied metadata
 cannot turn a session JWT into a service call. Bridge performs the same checks before forwarding.
+A tenant suspended by an operator is refused every write with `ACCOUNT_SUSPENDED`, service callers
+included, and a write answers `UNAVAILABLE` while the tenant's state cannot be read (see
+[Operator suspension](identity-auth.md#operator-suspension)).
 
 gRPC codes that Bridge maps to GraphQL unions: `INVALID_ARGUMENT` (input validation, including an
 endpoint host the resolver reports as nonexistent or that has no addresses) and
@@ -149,6 +152,11 @@ Migrations are in `pkg/database/sql/migrations/bosun`.
   reading secrets, an event type or API version newer than this replica) keeps it pending and
   retries after the delay of its next attempt without spending one. If the settlement itself
   fails, the delivery is reclaimed when its lease expires.
+- **Suspended tenant:** before sending, the worker checks whether an operator suspended the tenant.
+  If so, the claimed delivery and the tenant's other pending ones become `skipped`, so nothing is
+  sent in a burst after an unsuspend; the tenant can replay them. While Quartermaster cannot be
+  read, the last answer of the past 10 minutes decides, and a tenant without one waits without
+  spending an attempt.
 - **Auto-disable:** when an endpoint reaches 20 consecutive failed attempts and the first of them
   is at least 5 days old, the settling transaction disables it (reason `failing`), skips its
   pending deliveries, queues the billing contact email, and enqueues the audit event. Enabling

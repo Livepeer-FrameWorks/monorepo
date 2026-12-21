@@ -166,6 +166,17 @@ attempts and the last error. Until Quartermaster confirms a suspension, the tena
 enroll and connect. Repeated failures raise `CommodoreTenantSuspensionSyncStuck`. Tenants that were
 suspended before this delivery existed are sent as well.
 
+The other services read the suspension from Quartermaster and refuse the tenant within about 15
+seconds of it arriving there:
+
+- no checkout, top-up, automatic top-up, plan change or x402 payment starts. Payments already made
+  are still recorded, and an existing invoice can still be paid;
+- webhooks cannot be changed, tested or replayed, and deliveries still waiting are skipped, not
+  held. The tenant can replay them after the suspension;
+- Skipper starts no chat and no investigation.
+
+The gateway answers the tenant's API tokens and wallets with `403` and `code` `ACCOUNT_SUSPENDED`.
+
 Suspending also revokes all of the tenant's sessions and refresh tokens. Users, wallets, API
 tokens, stream keys and billing do not change, so charges continue. Unsuspending publishes the
 tenant's authority again, and each user returns to the state they had. Users must sign in again.

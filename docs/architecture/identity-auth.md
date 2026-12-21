@@ -176,7 +176,8 @@ token work again. User-wide cutoffs keep their actual issue-time boundary so
 later legitimate sign-ins survive delayed delivery.
 
 Bridge authentication and network diagnostics, Foghorn internal HTTP, Skipper's
-gRPC/REST/notification MCP paths, and the raw interactive gRPC ingresses in
+gRPC/REST/notification MCP paths, Foghorn's node-control and diagnosis gRPC
+methods that accept a user JWT, and the raw interactive gRPC ingresses in
 Quartermaster, Purser, Periscope Query, Signalman, Bosun and Lookout each use
 replica-local `auth.SessionRevocations`. Validating an access JWT does not make
 a Commodore RPC or load a missing session from the database. Commodore retains
@@ -239,6 +240,41 @@ use a CLI containing this projection support when deploying these binaries.
 `cluster doctor` checks each backend replica's event-source establishment,
 complete snapshot status and projection readiness separately from ordinary
 service health. A working snapshot fallback cannot hide a disconnected source.
+
+## Operator suspension
+
+An operator suspends a tenant in Commodore. Commodore revokes its sessions and
+refresh tokens, refuses its API tokens, wallets and stream keys, publishes an
+inactive media authority, and delivers the state to Quartermaster. Every other
+service learns it from `ValidateTenant`, whose `operator_suspended` is separate
+from the billing suspension `is_suspended`.
+
+`pkg/tenantstate.Guard` is the shared check. It keeps an answer for 15 seconds
+and a failed read for one second. A service that performs a privileged effect
+checks at the point of the effect, also for service-token calls that name the
+tenant, because Bridge is not the only caller.
+
+| Service  | What a suspended tenant is refused                                                                      | When the state cannot be read                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Bridge   | Every GraphQL operation and MCP session of the tenant itself, before any payment settles                | The last answer for up to 10 minutes, then ordinary requests pass to the owning service  |
+| Purser   | Checkouts, top-ups, tier changes, x402 quotes and settlement, automatic top-ups                         | `UNAVAILABLE`; automatic top-ups wait                                                    |
+| Bosun    | Every webhook write, test and replay; pending deliveries become `skipped`                               | Writes `UNAVAILABLE`; deliveries use the last answer for 10 minutes, then wait           |
+| Skipper  | Chat over gRPC and HTTP, heartbeat and Lookout investigations                                           | Chat `UNAVAILABLE`; investigations use the last answer for 10 minutes, then skip a cycle |
+| Foghorn  | Playback and ingest, from the signed authority or `ValidateTenant`; no viewer payment is settled for it | The signed authority until it expires; without one, viewer resolves answer `UNAVAILABLE` |
+| Chandler | Its thumbnails and other assets, from Commodore's withheld list                                         | The last list; nothing is withheld before the first list arrives                         |
+
+Purser still answers reads, records provider webhooks and crypto receipts, and
+lets an existing invoice be paid. Periscope Query, Signalman and Lookout rely on
+the session revocation projection and on Bridge.
+
+A refusal the account's own caller sees is `PERMISSION_DENIED` with the
+`ErrorInfo` reason `ACCOUNT_SUSPENDED` (`grpcutil.AccountSuspendedError`), which
+`SanitizeError` preserves. Bridge returns it as `code: ACCOUNT_SUSPENDED`, with
+HTTP 403 for an API token or wallet, and the sign-in and refresh routes return
+`error_code: ACCOUNT_SUSPENDED` with 401. A session that was already open is
+signed out like any revoked session. A viewer of someone else's content gets the
+ordinary refusal, never the owner's account state. Unsuspending restores no
+session, skipped delivery or cancelled top-up.
 
 ## Native credential ownership and compatibility
 

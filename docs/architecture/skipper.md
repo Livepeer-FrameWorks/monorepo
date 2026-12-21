@@ -13,7 +13,7 @@ Skipper is the AI video consultant service. It provides RAG-grounded, tool-augme
 
 ### Chat Orchestrator
 
-Handles `POST /api/skipper/chat`. Receives a user message, loads conversation history, calls an LLM with tool definitions, executes tool calls in a loop (max 6 rounds), and streams the response via SSE.
+Handles `POST /api/skipper/chat`. Receives a user message, loads conversation history, calls an LLM with tool definitions, executes tool calls in a loop (max 6 rounds), and streams the response via SSE. A tenant suspended by an operator is refused with `ACCOUNT_SUSPENDED` before a conversation is created, over gRPC as well.
 
 ### Knowledge Base (RAG)
 
@@ -232,7 +232,7 @@ Periodic health analysis of active streams per tenant. Runs every `HEARTBEAT_INT
 
 ### Cycle
 
-1. **Tenant discovery** — list active tenants via Quartermaster, filter by billing tier (`SKIPPER_REQUIRED_TIER_LEVEL`), skip tenants with zero active streams
+1. **Tenant discovery** — list active tenants via Quartermaster, filter by billing tier (`SKIPPER_REQUIRED_TIER_LEVEL`), skip tenants with zero active streams and tenants suspended by an operator
 2. **Snapshot** — fetch `StreamHealthSummary` and `ClientQoeSummary` from Periscope for a 15-minute window
 3. **Baseline check** — compare current metrics against Welford running averages (see Diagnostics), get deviations before updating the baseline with the current sample
 4. **Threshold check** — hard thresholds on critical metrics (rebuffer ratio, packet loss, etc.)
