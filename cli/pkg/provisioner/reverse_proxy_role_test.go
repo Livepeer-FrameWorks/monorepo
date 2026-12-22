@@ -901,8 +901,8 @@ func TestNginxSelfDeclaredCredentialPrefixStillSuppressesErrorLog(t *testing.T) 
 		PathPrefixes: []string{"/ingest/"},
 	})
 
-	if got := strings.Count(out, "location"); got != 1 {
-		t.Errorf("expected exactly one location block, got %d:\n%s", got, out)
+	if got := strings.Count(out, "location /ingest/"); got != 1 || strings.Contains(out, "location ^~ /ingest/") {
+		t.Errorf("expected exactly one /ingest/ location block, got %d:\n%s", got, out)
 	}
 	if !strings.Contains(out, "error_log /dev/null crit;") {
 		t.Errorf("self-declared credential path lost error-log suppression:\n%s", out)

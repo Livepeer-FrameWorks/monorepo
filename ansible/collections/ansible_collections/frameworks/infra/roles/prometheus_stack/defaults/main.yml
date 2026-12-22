@@ -69,6 +69,9 @@ vmauth_artifact_binary: vmauth-prod
 vmauth_version: ""
 vmauth_port: 8427
 vmauth_config_path: /etc/vmauth/config.yml
+# Random key generated on the host. vmauth serves /flags, /debug/pprof and
+# /-/reload only to a caller that presents it.
+vmauth_internal_pages_key_path: /etc/vmauth/internal-pages.key
 vmauth_username: ""
 vmauth_password: ""
 vmauth_upstream_url: ""

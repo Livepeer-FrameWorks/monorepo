@@ -63,3 +63,37 @@ func TestBuildVMAgentScrapeTargetsScrapesSignerOnItsHTTPAddr(t *testing.T) {
 	}
 	findScrapeTarget(t, buildVMAgentScrapeTargets(manifest, "central-eu-1"), "livepeer-signer", "10.88.0.1:18016")
 }
+
+// Edges remote-write through the telemetry host and use no other vmauth page,
+// so its site forwards that path alone, whichever way the site is derived and
+// whatever its TLS bundle's metadata says.
+func TestBuildProxySitesPublishesOnlyRemoteWriteOfVMAuth(t *testing.T) {
+	manifest := &inventory.Manifest{
+		RootDomain: "frameworks.network",
+		Hosts:      map[string]inventory.Host{"regional-eu-1": {ExternalIP: "203.0.113.2", WireguardIP: "10.88.0.2", Cluster: "media-eu"}},
+		Clusters:   map[string]inventory.ClusterConfig{"media-eu": {Type: "edge"}},
+		Observability: map[string]inventory.ServiceConfig{
+			"vmauth": {Enabled: true, Host: "regional-eu-1", Port: 8427, Cluster: "media-eu"},
+		},
+	}
+	extra := []map[string]any{{
+		"name":         "telemetry-media-eu",
+		"server_names": []string{"telemetry.media-eu.frameworks.network"},
+		"upstream":     "127.0.0.1:8427",
+		"service":      "vmauth",
+		"metadata":     map[string]string{"path_prefixes": "/"},
+	}}
+	for name, sites := range map[string][]map[string]any{
+		"extra route":   buildProxySitesForHost(manifest, "regional-eu-1", "media-eu", map[string]any{}, extra),
+		"local service": buildProxySitesForHost(manifest, "regional-eu-1", "media-eu", map[string]any{"vmauth": 8427}, nil),
+	} {
+		if len(sites) == 0 {
+			t.Errorf("%s: no telemetry site", name)
+		}
+		for _, site := range sites {
+			if got := stringSliceFromAny(site["path_prefixes"]); len(got) != 1 || got[0] != "/api/v1/write" {
+				t.Errorf("%s: site %v forwards %v, want only /api/v1/write", name, site["domains"], got)
+			}
+		}
+	}
+}

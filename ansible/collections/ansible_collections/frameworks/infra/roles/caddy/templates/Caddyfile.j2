@@ -100,6 +100,12 @@
 {% set upstream_scheme = 'https://' if https_upstream else ('http://' if (site.upstream | string | lower).startswith('http://') else '') %}
 {% set backups = site.upstream_backups | default([]) %}
 {% set upstreams = [site.upstream] + (backups | map('regex_replace', '^', upstream_scheme) | list) %}
+{# respond runs before reverse_proxy, so the matcher must leave out the
+   forwarded paths. An unmatched path would get an empty 200. #}
+{% if site.path_prefixes | default([]) | length > 0 %}
+    @unrouted not path {{ site.path_prefixes | join(' ') }}
+    respond @unrouted 404
+{% endif %}
 {% for path_prefix in (site.path_prefixes | default([]) or ['']) %}
 {% if https_upstream or backups | length > 0 %}
     reverse_proxy {{ (path_prefix ~ ' ') if path_prefix | length > 0 else '' }}{{ upstreams | join(' ') }} {

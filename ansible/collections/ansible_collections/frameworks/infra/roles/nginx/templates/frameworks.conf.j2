@@ -113,6 +113,15 @@
         proxy_send_timeout {{ site.proxy_send_timeout | default(profile.proxy_send_timeout) }};
     }
 {% endmacro %}
+{# A site limited to path prefixes refuses every other path itself; without a
+   matching location nginx serves its built-in document root. #}
+{% macro unrouted_location(path_prefixes) %}
+{% if '/' not in path_prefixes %}
+    location / {
+        return 404;
+    }
+{% endif %}
+{% endmacro %}
 {# A site with peer replicas proxies to an upstream group: the local replica
    serves all traffic while it accepts connections; the backups take over
    only while it is marked failed. Only transport failures (error/timeout)
@@ -296,6 +305,9 @@ server {
         proxy_send_timeout {{ site.proxy_send_timeout | default(profile.proxy_send_timeout) }};
     }
 {% endfor %}
+{% if profile_name != 'media_ingest' %}
+{{ unrouted_location(effective_path_prefixes) }}
+{% endif %}
 }
 
 {% if site.tls_mode | default('') == 'files' and site.tls_cert_path | default('') | length > 0 and site.tls_key_path | default('') | length > 0 %}
@@ -403,6 +415,9 @@ server {
         proxy_send_timeout {{ site.proxy_send_timeout | default(profile.proxy_send_timeout) }};
     }
 {% endfor %}
+{% if profile_name != 'media_ingest' %}
+{{ unrouted_location(effective_path_prefixes) }}
+{% endif %}
 }
 {% endif %}
 

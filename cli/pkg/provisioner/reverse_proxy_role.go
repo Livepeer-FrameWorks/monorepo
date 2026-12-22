@@ -6,6 +6,7 @@ import (
 	"net"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -556,6 +557,9 @@ func writeCaddyProxyDirectives(b *strings.Builder, site proxySite) {
 		writeCaddyReverseProxy(b, "", site)
 		return
 	}
+	// respond runs before reverse_proxy, so the matcher must leave out the
+	// forwarded paths. An unmatched path would get an empty 200.
+	fmt.Fprintf(b, "    @unrouted not path %s\n    respond @unrouted 404\n", strings.Join(paths, " "))
 	for _, path := range paths {
 		writeCaddyReverseProxy(b, path, site)
 	}
@@ -651,6 +655,10 @@ func writeNginxServer(b *strings.Builder, port int, listenSuffix string, site pr
 		}
 		writeNginxProxyBlock(b, site)
 		b.WriteString("    }\n")
+	}
+	// Without a matching location nginx serves its built-in document root.
+	if !slices.Contains(paths, "/") && !strings.EqualFold(strings.TrimSpace(site.Profile), "media_ingest") {
+		b.WriteString("\n    location / {\n        return 404;\n    }\n")
 	}
 	b.WriteString("}\n\n")
 }

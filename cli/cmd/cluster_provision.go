@@ -5058,6 +5058,19 @@ var proxyRouteServiceNames = map[string]struct{}{
 	"vmauth":           {},
 }
 
+// publicSitePathPrefixes limits the public site of a service that serves more
+// than its public API. Edges only remote-write to vmauth, which serves its
+// flags, profiles, metrics and config reload on the same listener. nil means
+// every path.
+func publicSitePathPrefixes(serviceType string) []string {
+	switch serviceType {
+	case "vmauth", "telemetry":
+		return []string{"/api/v1/write"}
+	default:
+		return nil
+	}
+}
+
 func buildExtraProxyRoutesForHost(manifest *inventory.Manifest, hostName, clusterID string) []map[string]any {
 	if manifest == nil || hostName == "" {
 		return nil
@@ -5092,6 +5105,7 @@ func buildExtraProxyRoutesForHost(manifest *inventory.Manifest, hostName, cluste
 		// docker-mode proxy reaches it on the WireGuard address.
 		routes = append(routes, map[string]any{
 			"name":         "telemetry-" + telemetryCluster,
+			"service":      "vmauth",
 			"server_names": []string{fqdn},
 			"upstream":     fmt.Sprintf("127.0.0.1:%d", port),
 			"mesh_only":    true,
@@ -5138,6 +5152,9 @@ func buildProxySitesForHost(manifest *inventory.Manifest, hostName, clusterID st
 		// role routes these sites to the host's WireGuard address.
 		meshOnly := provisioner.LocalUpstreamOnLoopbackAndMesh(profileService, svc.Mode)
 		appendLocalSite := func(site map[string]any) {
+			if prefixes := publicSitePathPrefixes(profileService); prefixes != nil {
+				site["path_prefixes"] = prefixes
+			}
 			if meshOnly {
 				site["mesh_only"] = true
 			}
@@ -5229,6 +5246,11 @@ func buildProxySitesForHost(manifest *inventory.Manifest, hostName, clusterID st
 			site["mesh_only"] = true
 		}
 		copyProxySiteMetadata(site, stringMapFromAny(route["metadata"]))
+		if service, ok := route["service"].(string); ok {
+			if prefixes := publicSitePathPrefixes(service); prefixes != nil {
+				site["path_prefixes"] = prefixes
+			}
+		}
 		appendSite(site)
 	}
 	siteIDs := make([]string, 0, len(manifest.IngressSites))

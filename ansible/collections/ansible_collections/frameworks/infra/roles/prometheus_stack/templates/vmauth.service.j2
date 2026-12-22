@@ -10,6 +10,9 @@ ExecStart={{ vmauth_bin }} \
 {% for addr in prometheus_stack_listen_addrs %}
   -httpListenAddr={{ addr }}:{{ vmauth_port }} \
 {% endfor %}
+  -flagsAuthKey=file://{{ vmauth_internal_pages_key_path }} \
+  -pprofAuthKey=file://{{ vmauth_internal_pages_key_path }} \
+  -reloadAuthKey=file://{{ vmauth_internal_pages_key_path }} \
   -auth.config={{ vmauth_config_path }}
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=always
