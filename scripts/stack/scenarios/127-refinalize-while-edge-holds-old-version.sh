@@ -6,9 +6,10 @@
 # services: bridge cli commodore edge foghorn
 # A chapter finalized again while the node holding its previous version is
 # cut off from Foghorn. A short recording on edge A finalizes its chapter
-# there while it cannot reach the object store, so the chapter is neither
-# frozen nor reclaimed. Edge A then loses its control connection, the chapter is finalized
-# again, and the job runs on edge B, which now holds the current version. The
+# there. Edge A loses the object store as soon as the recording's segments
+# are stored, so the chapter is neither frozen nor reclaimed. Edge A then
+# loses its control connection, the chapter is finalized again, and the job
+# runs on edge B, which now holds the current version. The
 # delete Foghorn sends to the other nodes cannot reach edge A. When edge A
 # returns, its report names the chapter at the previous version's size; within
 # a few report cycles Foghorn must have it drop that copy, and the sweep's
@@ -65,22 +66,30 @@ SID=$(jq -r '.id // empty' <<<"$S")
 UUID=$(jq -r '.streamId // empty' <<<"$S")
 KEY=$(jq -r '.streamKey // empty' <<<"$S")
 [ -n "$SID" ] && [ -n "$UUID" ] && [ -n "$KEY" ] || { fail "createStream: $S"; finish; }
-PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$KEY" 640x360 15 600) || { fail "publisher was not admitted"; finish; }
-stored_segments() {
-  pg "$FOGHORN_A_DB" "SELECT count(*) FROM foghorn.dvr_segments s JOIN foghorn.artifacts a ON a.artifact_hash = s.artifact_hash
-    WHERE a.tenant_id='$STACK_TENANT_ID' AND a.artifact_type='dvr' AND a.stream_id='$UUID' AND s.status = 'uploaded'"
+PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$KEY" 640x360 15 40) || { fail "publisher was not admitted"; finish; }
+wait_publisher "$PUB" 120 || { fail "bounded publisher did not stop"; finish; }
+PUB=''
+# segments: "stored|not yet stored" for the recording
+segments() {
+  pg "$FOGHORN_A_DB" "SELECT count(*) FILTER (WHERE s.status = 'uploaded' AND s.s3_key <> '') || '|' ||
+      count(*) FILTER (WHERE s.status IN ('pending', 'failed_upload'))
+    FROM foghorn.dvr_segments s JOIN foghorn.artifacts a ON a.artifact_hash = s.artifact_hash
+    WHERE a.tenant_id='$STACK_TENANT_ID' AND a.artifact_type='dvr' AND a.stream_id='$UUID'"
 }
-uploading() { [ "$(stored_segments)" -ge 2 ] 2>/dev/null; }
-eventually 180 "the recording stores segments" uploading || finish
-# Cut off from the object store, edge A can neither freeze the chapter it
-# finalizes nor upload the recording's last segments, so no reclaim pass
-# removes the stored segments the chapter is built from again.
+all_stored() { G=$(segments); [ "$(cut -d'|' -f1 <<<"$G")" -gt 0 ] 2>/dev/null && [ "$(cut -d'|' -f2 <<<"$G")" = 0 ]; }
+deadline=$((SECONDS + 180))
+until all_stored; do
+  [ "$SECONDS" -lt "$deadline" ] || { fail "the recording's segments were not all stored: $G"; finish; }
+  sleep 1
+done
+# Cut off from the object store as soon as the recording's segments are
+# stored, edge A finalizes the chapter but cannot freeze it, so no reclaim
+# pass removes the stored segments the chapter is built from again.
 netfault_start "$EDGE" || finish
 FAULTED=1
 netfault "$EDGE" iptables -A FW_FAULT_OUT -d "$S3_ADDR" -p tcp -j REJECT --reject-with tcp-reset ||
   { fail "cut $EDGE from the object store"; finish; }
-stop_publisher "$PUB"
-PUB=''
+echo "    segments stored|unstored: $G"
 
 # chapter: "chapter id|state|last finalize node|playback hash|size bytes"
 chapter() {
@@ -101,6 +110,8 @@ finalized_on() { # finalized_on <node> on|elsewhere: the chapter's current versi
 }
 eventually "$FINALIZE_BOUND" "the chapter is finalized on edge A" finalized_on "$NODE" on || finish
 CHAPTER=$(field 1) HASH=$(field 4)
+FROZEN=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(sync_status,'') FROM foghorn.artifacts WHERE artifact_hash='$HASH'")
+[ "$FROZEN" != synced ] || { blocked "edge A froze the chapter before it lost the object store"; finish; }
 copy_of() { stack_exec "$EDGE" find "$STORAGE" -type f -name "$HASH.mkv" -printf '%p\t%s\n' 2>/dev/null | head -1; }
 COPY=$(copy_of)
 [ -n "$COPY" ] || { fail "$EDGE holds no copy of chapter $HASH"; finish; }
