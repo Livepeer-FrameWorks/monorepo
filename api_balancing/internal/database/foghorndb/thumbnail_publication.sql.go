@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const acquireThumbnailPublishLease = `-- name: AcquireThumbnailPublishLease :one
@@ -69,17 +71,6 @@ func (q *Queries) ClearThumbnailReassert(ctx context.Context, attemptID string) 
 	return err
 }
 
-const countUnverifiedThumbnailObjects = `-- name: CountUnverifiedThumbnailObjects :one
-SELECT COUNT(*) FROM foghorn.thumbnail_task_object WHERE attempt_id = $1 AND verified = false
-`
-
-func (q *Queries) CountUnverifiedThumbnailObjects(ctx context.Context, attemptID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countUnverifiedThumbnailObjects, attemptID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const deleteSupersededThumbnailAttempt = `-- name: DeleteSupersededThumbnailAttempt :execrows
 DELETE FROM foghorn.thumbnail_task_assignment a USING foghorn.thumbnail_active_pointer p WHERE a.attempt_id = $1 AND p.asset_key = a.asset_key
 AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$2
@@ -113,42 +104,48 @@ func (q *Queries) DeleteThumbnailAssignments(ctx context.Context, arg DeleteThum
 }
 
 const dequeueThumbnailCleanup = `-- name: DequeueThumbnailCleanup :exec
-DELETE FROM foghorn.staging_cleanup_queue WHERE object_key = $1
+DELETE FROM foghorn.staging_cleanup_queue WHERE object_key = ANY($1::text[])
 `
 
-func (q *Queries) DequeueThumbnailCleanup(ctx context.Context, objectKey string) error {
-	_, err := q.db.ExecContext(ctx, dequeueThumbnailCleanup, objectKey)
+func (q *Queries) DequeueThumbnailCleanup(ctx context.Context, objectKeys []string) error {
+	_, err := q.db.ExecContext(ctx, dequeueThumbnailCleanup, pq.Array(objectKeys))
 	return err
 }
 
 const enqueueThumbnailCleanup = `-- name: EnqueueThumbnailCleanup :exec
-INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id) VALUES($1, $2) ON CONFLICT(object_key) DO UPDATE
+INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id)
+SELECT DISTINCT k.object_key, $1::text FROM (SELECT unnest($2::text[]) AS object_key) AS k
+ORDER BY 1
+ON CONFLICT(object_key) DO UPDATE
 SET next_attempt_at = NOW(), leased_until = NULL, lease_token = NULL, backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id)
 `
 
 type EnqueueThumbnailCleanupParams struct {
-	ObjectKey string         `db:"object_key" json:"object_key"`
-	BackendID sql.NullString `db:"backend_id" json:"backend_id"`
+	BackendID  sql.NullString `db:"backend_id" json:"backend_id"`
+	ObjectKeys []string       `db:"object_keys" json:"object_keys"`
 }
 
 func (q *Queries) EnqueueThumbnailCleanup(ctx context.Context, arg EnqueueThumbnailCleanupParams) error {
-	_, err := q.db.ExecContext(ctx, enqueueThumbnailCleanup, arg.ObjectKey, arg.BackendID)
+	_, err := q.db.ExecContext(ctx, enqueueThumbnailCleanup, arg.BackendID, pq.Array(arg.ObjectKeys))
 	return err
 }
 
 const enqueueThumbnailCleanupDeferred = `-- name: EnqueueThumbnailCleanupDeferred :exec
-INSERT INTO foghorn.staging_cleanup_queue(object_key, next_attempt_at, backend_id) VALUES($1, NOW()+($2::bigint*INTERVAL '1 second'), $3)
+INSERT INTO foghorn.staging_cleanup_queue(object_key, next_attempt_at, backend_id)
+SELECT DISTINCT k.object_key, NOW()+($1::bigint*INTERVAL '1 second'), $2::text
+FROM (SELECT unnest($3::text[]) AS object_key) AS k
+ORDER BY 1
 ON CONFLICT(object_key) DO UPDATE SET next_attempt_at = GREATEST(foghorn.staging_cleanup_queue.next_attempt_at, EXCLUDED.next_attempt_at), leased_until = NULL, lease_token = NULL, backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id)
 `
 
 type EnqueueThumbnailCleanupDeferredParams struct {
-	ObjectKey    string         `db:"object_key" json:"object_key"`
 	DelaySeconds int64          `db:"delay_seconds" json:"delay_seconds"`
 	BackendID    sql.NullString `db:"backend_id" json:"backend_id"`
+	ObjectKeys   []string       `db:"object_keys" json:"object_keys"`
 }
 
 func (q *Queries) EnqueueThumbnailCleanupDeferred(ctx context.Context, arg EnqueueThumbnailCleanupDeferredParams) error {
-	_, err := q.db.ExecContext(ctx, enqueueThumbnailCleanupDeferred, arg.ObjectKey, arg.DelaySeconds, arg.BackendID)
+	_, err := q.db.ExecContext(ctx, enqueueThumbnailCleanupDeferred, arg.DelaySeconds, arg.BackendID, pq.Array(arg.ObjectKeys))
 	return err
 }
 
@@ -241,52 +238,49 @@ WITH claim AS (
     ON CONFLICT (asset_key) DO UPDATE
     SET value = foghorn.thumbnail_claim_counter.value + 1
     RETURNING value
+), assignment AS (
+    INSERT INTO foghorn.thumbnail_task_assignment(
+        attempt_id, tenant_id, asset_key, node_id, destination_cluster,
+        status, version, expiry, durable_backend_local, backend_id, claim_seq
+    )
+    SELECT $4, $5, $3, $6,
+           $7, 'assigned', $4, $8,
+           true, $9, value
+    FROM claim
+    RETURNING attempt_id
 )
-INSERT INTO foghorn.thumbnail_task_assignment(
-    attempt_id, tenant_id, asset_key, node_id, destination_cluster,
-    status, version, expiry, durable_backend_local, backend_id, claim_seq
-)
-SELECT $1, $2, $3, $4,
-       $5, 'assigned', $1, $6,
-       true, $7, value
-FROM claim
+INSERT INTO foghorn.thumbnail_task_object(attempt_id, file_name, staging_key)
+SELECT a.attempt_id, u.file_name, u.staging_key
+FROM assignment a
+CROSS JOIN (SELECT unnest($1::text[]) AS file_name,
+                   unnest($2::text[]) AS staging_key) AS u
 `
 
 type InsertThumbnailAssignmentParams struct {
+	FileNames          []string       `db:"file_names" json:"file_names"`
+	StagingKeys        []string       `db:"staging_keys" json:"staging_keys"`
+	AssetKey           string         `db:"asset_key" json:"asset_key"`
 	AttemptID          string         `db:"attempt_id" json:"attempt_id"`
 	TenantID           string         `db:"tenant_id" json:"tenant_id"`
-	AssetKey           string         `db:"asset_key" json:"asset_key"`
 	NodeID             string         `db:"node_id" json:"node_id"`
 	DestinationCluster string         `db:"destination_cluster" json:"destination_cluster"`
 	Expiry             time.Time      `db:"expiry" json:"expiry"`
 	BackendID          sql.NullString `db:"backend_id" json:"backend_id"`
 }
 
+// The attempt and one object row per array position; the arrays have equal length.
 func (q *Queries) InsertThumbnailAssignment(ctx context.Context, arg InsertThumbnailAssignmentParams) error {
 	_, err := q.db.ExecContext(ctx, insertThumbnailAssignment,
+		pq.Array(arg.FileNames),
+		pq.Array(arg.StagingKeys),
+		arg.AssetKey,
 		arg.AttemptID,
 		arg.TenantID,
-		arg.AssetKey,
 		arg.NodeID,
 		arg.DestinationCluster,
 		arg.Expiry,
 		arg.BackendID,
 	)
-	return err
-}
-
-const insertThumbnailTaskObject = `-- name: InsertThumbnailTaskObject :exec
-INSERT INTO foghorn.thumbnail_task_object(attempt_id, file_name, staging_key) VALUES($1, $2, $3)
-`
-
-type InsertThumbnailTaskObjectParams struct {
-	AttemptID  string `db:"attempt_id" json:"attempt_id"`
-	FileName   string `db:"file_name" json:"file_name"`
-	StagingKey string `db:"staging_key" json:"staging_key"`
-}
-
-func (q *Queries) InsertThumbnailTaskObject(ctx context.Context, arg InsertThumbnailTaskObjectParams) error {
-	_, err := q.db.ExecContext(ctx, insertThumbnailTaskObject, arg.AttemptID, arg.FileName, arg.StagingKey)
 	return err
 }
 
@@ -552,33 +546,6 @@ func (q *Queries) ListThumbnailObjects(ctx context.Context, attemptID string) ([
 	return items, nil
 }
 
-const listThumbnailStagingKeys = `-- name: ListThumbnailStagingKeys :many
-SELECT staging_key FROM foghorn.thumbnail_task_object WHERE attempt_id = $1
-`
-
-func (q *Queries) ListThumbnailStagingKeys(ctx context.Context, attemptID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listThumbnailStagingKeys, attemptID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var staging_key string
-		if err := rows.Scan(&staging_key); err != nil {
-			return nil, err
-		}
-		items = append(items, staging_key)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listThumbnailVersionKeys = `-- name: ListThumbnailVersionKeys :many
 SELECT version_key FROM foghorn.thumbnail_task_object WHERE attempt_id = $1
 `
@@ -607,8 +574,10 @@ func (q *Queries) ListThumbnailVersionKeys(ctx context.Context, attemptID string
 }
 
 const lockPublishableThumbnailAttempt = `-- name: LockPublishableThumbnailAttempt :one
-SELECT asset_key, tenant_id FROM foghorn.thumbnail_task_assignment
-WHERE attempt_id = $1 AND status = 'publishing' AND expiry>NOW() AND publish_lease_token = $2 FOR UPDATE
+SELECT a.asset_key, a.tenant_id FROM foghorn.thumbnail_task_assignment a
+WHERE a.attempt_id = $1 AND a.status = 'publishing' AND a.expiry>NOW() AND a.publish_lease_token = $2
+AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_task_object o WHERE o.attempt_id = a.attempt_id AND o.verified = false)
+FOR UPDATE OF a
 `
 
 type LockPublishableThumbnailAttemptParams struct {
@@ -813,29 +782,34 @@ func (q *Queries) UnprojectedThumbnailEligible(ctx context.Context, attemptID st
 	return exists, err
 }
 
-const verifyThumbnailObject = `-- name: VerifyThumbnailObject :execrows
-UPDATE foghorn.thumbnail_task_object o SET version_key = $3, etag = $4, size_bytes = $5, verified = true
-WHERE o.attempt_id = $1 AND o.file_name = $2 AND EXISTS (SELECT 1 FROM foghorn.thumbnail_task_assignment a WHERE a.attempt_id = o.attempt_id
-AND a.status IN ('assigned', 'uploading', 'verifying', 'publishing') AND a.expiry>NOW() AND a.publish_lease_token = $6)
+const verifyThumbnailObjects = `-- name: VerifyThumbnailObjects :execrows
+UPDATE foghorn.thumbnail_task_object o SET version_key = u.version_key, etag = u.etag, size_bytes = u.size_bytes, verified = true
+FROM (SELECT unnest($3::text[]) AS file_name,
+             unnest($4::text[]) AS version_key,
+             unnest($5::text[]) AS etag,
+             unnest($6::bigint[]) AS size_bytes) AS u
+WHERE o.attempt_id = $1 AND o.file_name = u.file_name AND EXISTS (SELECT 1 FROM foghorn.thumbnail_task_assignment a WHERE a.attempt_id = o.attempt_id
+AND a.status IN ('assigned', 'uploading', 'verifying', 'publishing') AND a.expiry>NOW() AND a.publish_lease_token = $2)
 `
 
-type VerifyThumbnailObjectParams struct {
+type VerifyThumbnailObjectsParams struct {
 	AttemptID         string         `db:"attempt_id" json:"attempt_id"`
-	FileName          string         `db:"file_name" json:"file_name"`
-	VersionKey        string         `db:"version_key" json:"version_key"`
-	Etag              string         `db:"etag" json:"etag"`
-	SizeBytes         int64          `db:"size_bytes" json:"size_bytes"`
 	PublishLeaseToken sql.NullString `db:"publish_lease_token" json:"publish_lease_token"`
+	FileNames         []string       `db:"file_names" json:"file_names"`
+	VersionKeys       []string       `db:"version_keys" json:"version_keys"`
+	Etags             []string       `db:"etags" json:"etags"`
+	Sizes             []int64        `db:"sizes" json:"sizes"`
 }
 
-func (q *Queries) VerifyThumbnailObject(ctx context.Context, arg VerifyThumbnailObjectParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, verifyThumbnailObject,
+// One object per array position; the arrays have equal length.
+func (q *Queries) VerifyThumbnailObjects(ctx context.Context, arg VerifyThumbnailObjectsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, verifyThumbnailObjects,
 		arg.AttemptID,
-		arg.FileName,
-		arg.VersionKey,
-		arg.Etag,
-		arg.SizeBytes,
 		arg.PublishLeaseToken,
+		pq.Array(arg.FileNames),
+		pq.Array(arg.VersionKeys),
+		pq.Array(arg.Etags),
+		pq.Array(arg.Sizes),
 	)
 	if err != nil {
 		return 0, err

@@ -231,13 +231,22 @@ Foghorn (verify → promote → publish, all guarded, token-fenced)
     for cleanup — so a crash right after the CAS can't skip them. has_thumbnails is NOT flipped here: it stays
     false until the deterministic key is durably in place (see next step)
   → PROJECTS the winning candidate `v/{token}/…` to the deterministic served key `thumbnails/{asset}/…` in three
-    bounded steps — CLAIM (short per-asset lock: gate on still-active + not-tombstoned/terminal), COPY (a
+    bounded steps — CLAIM (short per-asset lock: gate on still-active + not-tombstoned/terminal; the activating
+    transaction above is this claim, and recovery runs it on its own), COPY (a
     non-transactional S3 copy, NO lock held across it), CAS-SETTLE (re-verify still-active, record
     `deterministic_projected_at`, arm the reassert clock, and only THEN flip has_thumbnails) — so the API never
     advertises a thumbnail Chandler cannot yet serve; a published-but-unprojected attempt is re-driven by recovery
   → best-effort (self-healing) after commit: Chandler cache invalidation for the asset, plus the origin-cluster
     backfill / Commodore projection
 ```
+
+**Database use.** Mint and completion run on Foghorn's background pool, at most 5 at a time per process
+(`thumbnailDatabaseLane`), and never hold a place across an object-store request, so thumbnails cannot take the
+connections that viewers, publishers and recordings use. A live publication of three files costs about 31 round
+trips. At 115 ms to the database leader that is about 3.6 s of connection time, so one process publishes about 84
+sets a minute there. Above that, a live mint that waits more than 3 s for a place is dropped, and the stream asks
+again with its next sprite; an artifact mint waits its whole 20 s, and a completion that finds no place in 2 minutes
+is left to recovery.
 
 Control-row deletion follows publication's row order as well. It deletes the
 tenant-scoped assignment first; foreign-key cascades remove its attempt objects

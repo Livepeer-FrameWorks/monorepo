@@ -203,7 +203,6 @@ type Querier interface {
 	// Counts the rows the next BackfillTerminalSyncStatusBatch would select,
 	// without locking them, for a dry run's read-only transaction.
 	CountTerminalSyncStatusBatch(ctx context.Context, batchSize int32) (int64, error)
-	CountUnverifiedThumbnailObjects(ctx context.Context, attemptID string) (int64, error)
 	CountWaitingProcessingJobs(ctx context.Context) ([]CountWaitingProcessingJobsRow, error)
 	DVRHasStoredSegments(ctx context.Context, artifactHash string) (bool, error)
 	// dvr_start_dispatch.node_id is the storage node Foghorn dispatched the
@@ -260,7 +259,7 @@ type Querier interface {
 	DeleteThumbnailAssignments(ctx context.Context, arg DeleteThumbnailAssignmentsParams) error
 	DeleteVODMetadata(ctx context.Context, artifactHash string) error
 	DeleteVodMetadata(ctx context.Context, artifactHash string) error
-	DequeueThumbnailCleanup(ctx context.Context, objectKey string) error
+	DequeueThumbnailCleanup(ctx context.Context, objectKeys []string) error
 	// A recording whose writer ended on its own (no stop was claimed, so it is still
 	// active) while the session it is bound to is still live leaves that session
 	// unrecorded, e.g. a reconnect adopted a recording whose push Mist had just ended.
@@ -559,8 +558,8 @@ type Querier interface {
 	InsertRequestedDVRArtifact(ctx context.Context, arg InsertRequestedDVRArtifactParams) error
 	InsertStreamCleanupObligation(ctx context.Context, arg InsertStreamCleanupObligationParams) (int64, error)
 	InsertTenantAuthorityGrant(ctx context.Context, arg InsertTenantAuthorityGrantParams) error
+	// The attempt and one object row per array position; the arrays have equal length.
 	InsertThumbnailAssignment(ctx context.Context, arg InsertThumbnailAssignmentParams) error
-	InsertThumbnailTaskObject(ctx context.Context, arg InsertThumbnailTaskObjectParams) error
 	InsertUploadingVodArtifact(ctx context.Context, arg InsertUploadingVodArtifactParams) error
 	InsertVodImportMetadata(ctx context.Context, arg InsertVodImportMetadataParams) error
 	InsertVodMultipartMetadata(ctx context.Context, arg InsertVodMultipartMetadataParams) error
@@ -839,7 +838,6 @@ type Querier interface {
 	ListTenantAuthorityGrants(ctx context.Context, tenantID string) ([]ListTenantAuthorityGrantsRow, error)
 	ListThumbnailDestinations(ctx context.Context, arg ListThumbnailDestinationsParams) ([]ListThumbnailDestinationsRow, error)
 	ListThumbnailObjects(ctx context.Context, attemptID string) ([]ListThumbnailObjectsRow, error)
-	ListThumbnailStagingKeys(ctx context.Context, attemptID string) ([]string, error)
 	ListThumbnailVersionKeys(ctx context.Context, attemptID string) ([]string, error)
 	// A signed tombstone is the resurrection/version fence, but the pointer row is
 	// retained until its cell-local derivatives have been fenced and swept.
@@ -1378,7 +1376,8 @@ type Querier interface {
 	// a ready VOD this cell froze under a persisted sync_object_key can take an incremental .dtsh
 	// sync; a federated pointer has no descriptor.
 	VODNeedsDtshSync(ctx context.Context, artifactHash string) (bool, error)
-	VerifyThumbnailObject(ctx context.Context, arg VerifyThumbnailObjectParams) (int64, error)
+	// One object per array position; the arrays have equal length.
+	VerifyThumbnailObjects(ctx context.Context, arg VerifyThumbnailObjectsParams) (int64, error)
 	// Capacity changes cannot resolve a dispatch error or its retry backoff.
 	WakeProcessingClusterJobs(ctx context.Context, clusterID string) error
 	// A revived tenant withholds objects not confirmed by a fetch begun after its

@@ -105,7 +105,6 @@ func TestProcessThumbnailUploadRequest_ClaimRidesOutDatabaseWriteStall(t *testin
 	mock.ExpectExec(`INSERT INTO foghorn.thumbnail_claim_counter`).
 		WillDelayFor(6 * time.Second).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`INSERT INTO foghorn.thumbnail_task_object`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
 	stream := &captureStream{}
@@ -204,8 +203,16 @@ func TestProcessThumbnailUploaded_AlreadyPublishedIdempotent(t *testing.T) {
 	}
 }
 
-// The publish-path projection COMPUTES each source version key from the winning publishToken (the just-loaded attempt
-// carries no in-memory version_key), then the pure copy core writes it to the deterministic served key — reporting
+// thumbnailObjectsFromToken lists the projection sources of a publication whose every file landed on its first try.
+func thumbnailObjectsFromToken(assetKey, publishToken string, fileNames []string) []ThumbnailObject {
+	objs := make([]ThumbnailObject, 0, len(fileNames))
+	for _, file := range fileNames {
+		objs = append(objs, ThumbnailObject{FileName: file, VersionKey: ThumbnailVersionKey(assetKey, publishToken, file)})
+	}
+	return objs
+}
+
+// A projection source is the version key of the winning publish token, and the pure copy core writes it to the deterministic served key — reporting
 // success only when every file copied. This exercises the token-source computation + copy together, so a regression to
 // an empty source key is caught.
 func TestProjectThumbnail_ComputesSourceFromTokenAndCopies(t *testing.T) {

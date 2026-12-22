@@ -145,6 +145,10 @@ func ClaimThumbnailAttemptOutcome(ctx context.Context, dbh *sql.DB, attemptID, t
 	if dbh == nil || attemptID == "" || tenantID == "" || assetKey == "" || nodeID == "" || destinationCluster == "" || len(files) == 0 {
 		return ThumbnailClaimIncompleteIdentity, nil
 	}
+	stagingKeys := make([]string, len(files))
+	for i, f := range files {
+		stagingKeys[i] = ThumbnailStagingKey(assetKey, attemptID, f)
+	}
 	outcome := ThumbnailClaimNotRecorded
 	err := database.WithRetryablePostgresTx(ctx, dbh, nil, func(tx *sql.Tx) error {
 		outcome = ThumbnailClaimNotRecorded
@@ -193,15 +197,9 @@ func ClaimThumbnailAttemptOutcome(ctx context.Context, dbh *sql.DB, attemptID, t
 		if execErr := q.InsertThumbnailAssignment(ctx, foghorndb.InsertThumbnailAssignmentParams{
 			AttemptID: attemptID, TenantID: tenantID, AssetKey: assetKey, NodeID: nodeID,
 			DestinationCluster: destinationCluster, Expiry: expiry, BackendID: sql.NullString{String: backendID, Valid: true},
+			FileNames: files, StagingKeys: stagingKeys,
 		}); execErr != nil {
 			return execErr
-		}
-		for _, f := range files {
-			if execErr := q.InsertThumbnailTaskObject(ctx, foghorndb.InsertThumbnailTaskObjectParams{
-				AttemptID: attemptID, FileName: f, StagingKey: ThumbnailStagingKey(assetKey, attemptID, f),
-			}); execErr != nil {
-				return execErr
-			}
 		}
 		outcome = ThumbnailClaimed
 		return nil
@@ -256,17 +254,27 @@ func LoadThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID string) (T
 // without a held lease is fail-closed); production always holds one (the completion acquires it, recovery threads
 // the persisted one).
 func MarkThumbnailObjectVerifiedToken(ctx context.Context, dbh *sql.DB, attemptID, file, versionKey, etag string, size int64, token string) (bool, error) {
-	if dbh == nil || token == "" {
+	return markThumbnailObjectsVerified(ctx, dbh, attemptID, []ThumbnailObject{{FileName: file, VersionKey: versionKey, ETag: etag, SizeBytes: size}}, token)
+}
+
+// markThumbnailObjectsVerified is MarkThumbnailObjectVerifiedToken for all of an attempt's promoted objects in one
+// statement. It returns true only when every object was recorded.
+func markThumbnailObjectsVerified(ctx context.Context, dbh *sql.DB, attemptID string, objs []ThumbnailObject, token string) (bool, error) {
+	if dbh == nil || token == "" || len(objs) == 0 {
 		return false, nil
 	}
-	n, err := foghorndb.New(dbh).VerifyThumbnailObject(ctx, foghorndb.VerifyThumbnailObjectParams{
-		AttemptID: attemptID, FileName: file, VersionKey: versionKey,
-		Etag: etag, SizeBytes: size, PublishLeaseToken: sql.NullString{String: token, Valid: true},
-	})
+	params := foghorndb.VerifyThumbnailObjectsParams{AttemptID: attemptID, PublishLeaseToken: sql.NullString{String: token, Valid: true}}
+	for _, o := range objs {
+		params.FileNames = append(params.FileNames, o.FileName)
+		params.VersionKeys = append(params.VersionKeys, o.VersionKey)
+		params.Etags = append(params.Etags, o.ETag)
+		params.Sizes = append(params.Sizes, o.SizeBytes)
+	}
+	n, err := foghorndb.New(dbh).VerifyThumbnailObjects(ctx, params)
 	if err != nil {
 		return false, err
 	}
-	return n == 1, nil
+	return n == int64(len(objs)), nil
 }
 
 // NOTE: the pre-publication status transitions (assigned → uploading → verifying, or → failed) are driven ONLY by
@@ -414,20 +422,12 @@ func publishThumbnailAttemptToken(ctx context.Context, dbh *sql.DB, attemptID, t
 			AttemptID: attemptID, PublishLeaseToken: sql.NullString{String: token, Valid: true},
 		})
 		if errors.Is(selErr, sql.ErrNoRows) {
-			return errTxRollbackNoop // not eligible: not publishing, expired, or already terminal
+			return errTxRollbackNoop // not eligible: not publishing, expired, already terminal, or an object is unverified
 		}
 		if selErr != nil {
 			return selErr
 		}
 		assetKey, tenantID := assignment.AssetKey, assignment.TenantID
-
-		unverified, cErr := q.CountUnverifiedThumbnailObjects(ctx, attemptID)
-		if cErr != nil {
-			return cErr
-		}
-		if unverified > 0 {
-			return errTxRollbackNoop // cannot publish an attempt with an unverified object
-		}
 
 		// PARENT-TOMBSTONE FENCE: never activate a thumbnail whose parent artifact is being purged, or a completion
 		// racing a purge could flip the pointer to a version the purge is deleting. The row is locked FOR UPDATE so
@@ -506,9 +506,13 @@ func publishThumbnailAttemptToken(ctx context.Context, dbh *sql.DB, attemptID, t
 			// Chandler cannot yet serve. A crash after the CAS but before projection leaves the attempt 'published' +
 			// UNPROJECTED (deterministic_projected_at IS NULL); the recovery reconciler re-drives the projection and then
 			// flips has_thumbnails, so the durable side effect is never permanently skipped.
-			stagingKeys, sErr := txObjectKeys(ctx, tx, attemptID, "staging_key")
-			if sErr != nil {
-				return sErr
+			objects, oErr := q.ListThumbnailObjects(ctx, attemptID)
+			if oErr != nil {
+				return oErr
+			}
+			stagingKeys, winnerKeys := make([]string, len(objects)), make([]string, len(objects))
+			for i, o := range objects {
+				stagingKeys[i], winnerKeys[i] = o.StagingKey, o.VersionKey
 			}
 			if eErr := EnqueueThumbnailCleanup(ctx, tx, stagingKeys); eErr != nil {
 				return eErr
@@ -518,10 +522,6 @@ func publishThumbnailAttemptToken(ctx context.Context, dbh *sql.DB, attemptID, t
 			// queued would let the cleanup worker delete the live object. A losing/stale completion's candidate is a
 			// DISTINCT per-token key that stays queued and is reclaimed; the prior winner's set is re-armed by the GC
 			// after the reader-safety horizon via its recorded version_key, so nothing leaks.
-			winnerKeys, wErr := txObjectKeys(ctx, tx, attemptID, "version_key")
-			if wErr != nil {
-				return wErr
-			}
 			if dErr := DequeueThumbnailCleanup(ctx, tx, winnerKeys); dErr != nil {
 				return dErr
 			}
@@ -600,19 +600,24 @@ func projectAndMarkThumbnail(ctx context.Context, dbh *sql.DB, client S3ClientIn
 	if cErr != nil || !claimed {
 		return false, cErr
 	}
-	// 2. COPY: outside any transaction / lock, under a context CAPPED at thumbnailCompletionDeadline. This cap bounds
+	if !copyPublishedThumbnail(ctx, client, assetKey, objs, logger) {
+		return false, nil
+	}
+	// 3. SETTLE: CAS-stamp projected + has_thumbnails + the serving cluster + arm the reassert clock.
+	marked, _, err := settleThumbnailProjection(ctx, dbh, attemptID, assetKey, tenantID, servingCluster)
+	return marked, err
+}
+
+// copyPublishedThumbnail is step 2 of projection.
+func copyPublishedThumbnail(ctx context.Context, client S3ClientInterface, assetKey string, objs []ThumbnailObject, logger logging.Logger) bool {
+	// COPY: outside any transaction / lock, under a context CAPPED at thumbnailCompletionDeadline. This cap bounds
 	// only THIS copy operation, not DeterministicCopyWindow: the window is anchored on the presigned UPLOAD TTL
 	// (thumbnailUploadTTL, the longest an object issued just before the anchor can still land) plus the provider tail,
 	// NOT this 2m copy deadline — see DeterministicCopyWindow. A store that finishes an abandoned copy later than the
 	// provider-tail assumption is the documented residual risk (see projectionProviderAmbiguityWindow).
 	copyCtx, cancelCopy := context.WithTimeout(ctx, thumbnailCompletionDeadline)
-	ok := copyThumbnailObjectsToDeterministic(copyCtx, client, assetKey, objs, logger)
-	cancelCopy()
-	if !ok {
-		return false, nil
-	}
-	// 3. SETTLE: CAS-stamp projected + has_thumbnails + the serving cluster + arm the reassert clock.
-	return settleThumbnailProjection(ctx, dbh, attemptID, assetKey, tenantID, servingCluster)
+	defer cancelCopy()
+	return copyThumbnailObjectsToDeterministic(copyCtx, client, assetKey, objs, logger)
 }
 
 // gateThumbnailProjection is the CLAIM/SETTLE fence shared by projection and reassert. In a short transaction under the
@@ -674,11 +679,11 @@ func gateThumbnailProjection(ctx context.Context, dbh *sql.DB, attemptID, assetK
 // CAS here (marked=false) so it never advertises stale bytes; its straggler overwrite is corrected by the current
 // winner's reassert when it lands within the copy window (a later straggler is the accepted residual risk on
 // projectionProviderAmbiguityWindow). Idempotent. servingCluster is write-once and rides the has_thumbnails catalog-revision bump so it
-// projects to Commodore on the same snapshot (no trigger change needed).
-func settleThumbnailProjection(ctx context.Context, dbh *sql.DB, attemptID, assetKey, tenantID, servingCluster string) (bool, error) {
-	var projected bool
-	err := database.WithRetryablePostgresTx(ctx, dbh, nil, func(tx *sql.Tx) error {
-		projected = false
+// projects to Commodore on the same snapshot (no trigger change needed). hasArtifact is false for an asset without an
+// artifact row (a live stream), which has no has_thumbnails to expose.
+func settleThumbnailProjection(ctx context.Context, dbh *sql.DB, attemptID, assetKey, tenantID, servingCluster string) (projected, hasArtifact bool, err error) {
+	err = database.WithRetryablePostgresTx(ctx, dbh, nil, func(tx *sql.Tx) error {
+		projected, hasArtifact = false, false
 		if lErr := lockThumbnailAsset(ctx, tx, assetKey); lErr != nil {
 			return lErr
 		}
@@ -702,9 +707,9 @@ func settleThumbnailProjection(ctx context.Context, dbh *sql.DB, attemptID, asse
 			return uErr
 		}
 		marked := n == 1
-		if marked {
-			// Flip has_thumbnails AND stamp the authoritative serving cluster in ONE write (a no-op for a live stream_id
-			// with no artifact row). NULLIF('' ) keeps an empty destination from clobbering a set value; the WHERE fires on
+		hasArtifact = tErr == nil
+		if marked && hasArtifact {
+			// Flip has_thumbnails AND stamp the authoritative serving cluster in ONE write. NULLIF('' ) keeps an empty destination from clobbering a set value; the WHERE fires on
 			// the has_thumbnails flip (which bumps catalog_revision → re-projects, carrying the serving cluster) or when a
 			// non-empty serving cluster first differs.
 			if hErr := q.MarkArtifactHasThumbnails(ctx, foghorndb.MarkArtifactHasThumbnailsParams{
@@ -725,12 +730,12 @@ func settleThumbnailProjection(ctx context.Context, dbh *sql.DB, attemptID, asse
 		return nil
 	})
 	if errors.Is(err, errTxRollbackNoop) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	return projected, nil
+	return projected, hasArtifact, nil
 }
 
 // clearThumbnailReassert clears the one-shot reassert clock (deterministic_reassert_at = NULL) for an attempt whose
@@ -761,23 +766,30 @@ func EnqueueThumbnailCleanup(ctx context.Context, ex sqlExecer, objectKeys []str
 	if backendID == "" && len(objectKeys) > 0 {
 		return fmt.Errorf("enqueue thumbnail cleanup: no local backend fingerprint to attribute staging garbage")
 	}
+	keys := namedObjectKeys(objectKeys)
+	if len(keys) == 0 {
+		return nil
+	}
+	// RE-ARM on conflict, do NOT no-op: a re-enqueue must invalidate any IN-FLIGHT cleanup of this key.
+	// Otherwise this race leaks: a worker claims the row, deletes the (still-absent) object, a completion then
+	// promotes the object AND re-enqueues it (which would collapse via DO NOTHING), and the worker's
+	// token-fenced settlement removes the row — orphaning the just-promoted object. Clearing leased_until +
+	// lease_token makes the in-flight worker's settlement (WHERE lease_token = its token) a no-op, and
+	// next_attempt_at = NOW() re-schedules the row so a fresh claim re-deletes the now-present object.
+	return foghorndb.New(ex).EnqueueThumbnailCleanup(ctx, foghorndb.EnqueueThumbnailCleanupParams{
+		ObjectKeys: keys, BackendID: sql.NullString{String: backendID, Valid: backendID != ""},
+	})
+}
+
+// namedObjectKeys drops the empty keys of objects that were never recorded.
+func namedObjectKeys(objectKeys []string) []string {
+	keys := make([]string, 0, len(objectKeys))
 	for _, k := range objectKeys {
-		if strings.TrimSpace(k) == "" {
-			continue
-		}
-		// RE-ARM on conflict, do NOT no-op: a re-enqueue must invalidate any IN-FLIGHT cleanup of this key.
-		// Otherwise this race leaks: a worker claims the row, deletes the (still-absent) object, a completion then
-		// promotes the object AND re-enqueues it (which would collapse via DO NOTHING), and the worker's
-		// token-fenced settlement removes the row — orphaning the just-promoted object. Clearing leased_until +
-		// lease_token makes the in-flight worker's settlement (WHERE lease_token = its token) a no-op, and
-		// next_attempt_at = NOW() re-schedules the row so a fresh claim re-deletes the now-present object.
-		if err := foghorndb.New(ex).EnqueueThumbnailCleanup(ctx, foghorndb.EnqueueThumbnailCleanupParams{
-			ObjectKey: k, BackendID: sql.NullString{String: backendID, Valid: backendID != ""},
-		}); err != nil {
-			return err
+		if strings.TrimSpace(k) != "" {
+			keys = append(keys, k)
 		}
 	}
-	return nil
+	return keys
 }
 
 // thumbnailCandidateCleanupGrace delays a PRE-promotion candidate's cleanup so the shared worker does not, in the
@@ -808,17 +820,13 @@ func EnqueueThumbnailCleanupDeferred(ctx context.Context, ex sqlExecer, objectKe
 	if backendID == "" && len(objectKeys) > 0 {
 		return fmt.Errorf("enqueue deferred thumbnail cleanup: no local backend fingerprint to attribute staging garbage")
 	}
-	for _, k := range objectKeys {
-		if strings.TrimSpace(k) == "" {
-			continue
-		}
-		if err := foghorndb.New(ex).EnqueueThumbnailCleanupDeferred(ctx, foghorndb.EnqueueThumbnailCleanupDeferredParams{
-			ObjectKey: k, DelaySeconds: secs, BackendID: sql.NullString{String: backendID, Valid: backendID != ""},
-		}); err != nil {
-			return err
-		}
+	keys := namedObjectKeys(objectKeys)
+	if len(keys) == 0 {
+		return nil
 	}
-	return nil
+	return foghorndb.New(ex).EnqueueThumbnailCleanupDeferred(ctx, foghorndb.EnqueueThumbnailCleanupDeferredParams{
+		ObjectKeys: keys, DelaySeconds: secs, BackendID: sql.NullString{String: backendID, Valid: backendID != ""},
+	})
 }
 
 // DequeueThumbnailCleanup removes object keys from the staging-cleanup queue — used by the publish CAS to
@@ -829,15 +837,11 @@ func DequeueThumbnailCleanup(ctx context.Context, ex sqlExecer, objectKeys []str
 	if ex == nil {
 		return nil
 	}
-	for _, k := range objectKeys {
-		if strings.TrimSpace(k) == "" {
-			continue
-		}
-		if err := foghorndb.New(ex).DequeueThumbnailCleanup(ctx, k); err != nil {
-			return err
-		}
+	keys := namedObjectKeys(objectKeys)
+	if len(keys) == 0 {
+		return nil
 	}
-	return nil
+	return foghorndb.New(ex).DequeueThumbnailCleanup(ctx, keys)
 }
 
 // reconstructAttemptObjectKeys returns an attempt's staging and version object keys, DERIVED deterministically
@@ -977,26 +981,6 @@ func assetThumbnailObjectKeys(ctx context.Context, tx *sql.Tx, tenantID, assetKe
 		if k := strings.TrimSpace(row.VersionKey); k != "" {
 			keys = append(keys, k)
 		}
-	}
-	return keys, nil
-}
-
-// txObjectKeys returns the requested object-key columns for an attempt, read WITHIN the given transaction so the
-// keys and the guarded transition share one consistent snapshot.
-func txObjectKeys(ctx context.Context, tx *sql.Tx, attemptID, columns string) ([]string, error) {
-	q := foghorndb.New(tx)
-	var keys []string
-	var err error
-	switch columns {
-	case "staging_key":
-		keys, err = q.ListThumbnailStagingKeys(ctx, attemptID)
-	case "version_key":
-		keys, err = q.ListThumbnailVersionKeys(ctx, attemptID)
-	default:
-		return nil, fmt.Errorf("unsupported thumbnail object column %q", columns)
-	}
-	if err != nil {
-		return nil, err
 	}
 	return keys, nil
 }
@@ -1245,7 +1229,7 @@ func gcSupersededThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID st
 		} else if !locked {
 			return errTxRollbackNoop
 		}
-		keys, kErr := txObjectKeys(ctx, tx, attemptID, "version_key")
+		keys, kErr := foghorndb.New(tx).ListThumbnailVersionKeys(ctx, attemptID)
 		if kErr != nil {
 			return kErr
 		}

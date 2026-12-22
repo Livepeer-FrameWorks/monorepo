@@ -1,31 +1,42 @@
 -- name: LockThumbnailParentTerminal :one
 SELECT status IN ('deleted', 'failed', 'expired', 'aborted') FROM foghorn.artifacts WHERE artifact_hash = $1 FOR UPDATE;
 -- name: InsertThumbnailAssignment :exec
+-- The attempt and one object row per array position; the arrays have equal length.
 WITH claim AS (
     INSERT INTO foghorn.thumbnail_claim_counter (asset_key, value)
     VALUES (sqlc.arg(asset_key), 4503599627370497)
     ON CONFLICT (asset_key) DO UPDATE
     SET value = foghorn.thumbnail_claim_counter.value + 1
     RETURNING value
+), assignment AS (
+    INSERT INTO foghorn.thumbnail_task_assignment(
+        attempt_id, tenant_id, asset_key, node_id, destination_cluster,
+        status, version, expiry, durable_backend_local, backend_id, claim_seq
+    )
+    SELECT sqlc.arg(attempt_id), sqlc.arg(tenant_id), sqlc.arg(asset_key), sqlc.arg(node_id),
+           sqlc.arg(destination_cluster), 'assigned', sqlc.arg(attempt_id), sqlc.arg(expiry),
+           true, sqlc.narg(backend_id), value
+    FROM claim
+    RETURNING attempt_id
 )
-INSERT INTO foghorn.thumbnail_task_assignment(
-    attempt_id, tenant_id, asset_key, node_id, destination_cluster,
-    status, version, expiry, durable_backend_local, backend_id, claim_seq
-)
-SELECT sqlc.arg(attempt_id), sqlc.arg(tenant_id), sqlc.arg(asset_key), sqlc.arg(node_id),
-       sqlc.arg(destination_cluster), 'assigned', sqlc.arg(attempt_id), sqlc.arg(expiry),
-       true, sqlc.narg(backend_id), value
-FROM claim;
--- name: InsertThumbnailTaskObject :exec
-INSERT INTO foghorn.thumbnail_task_object(attempt_id, file_name, staging_key) VALUES($1, $2, $3);
+INSERT INTO foghorn.thumbnail_task_object(attempt_id, file_name, staging_key)
+SELECT a.attempt_id, u.file_name, u.staging_key
+FROM assignment a
+CROSS JOIN (SELECT unnest(sqlc.arg(file_names)::text[]) AS file_name,
+                   unnest(sqlc.arg(staging_keys)::text[]) AS staging_key) AS u;
 -- name: GetThumbnailAssignment :one
 SELECT attempt_id, tenant_id, asset_key, node_id, destination_cluster, status, version, expiry FROM foghorn.thumbnail_task_assignment WHERE attempt_id = $1;
 -- name: ListThumbnailObjects :many
 SELECT file_name, staging_key, version_key, etag, size_bytes, verified FROM foghorn.thumbnail_task_object WHERE attempt_id = $1 ORDER BY file_name;
--- name: VerifyThumbnailObject :execrows
-UPDATE foghorn.thumbnail_task_object o SET version_key = $3, etag = $4, size_bytes = $5, verified = true
-WHERE o.attempt_id = $1 AND o.file_name = $2 AND EXISTS (SELECT 1 FROM foghorn.thumbnail_task_assignment a WHERE a.attempt_id = o.attempt_id
-AND a.status IN ('assigned', 'uploading', 'verifying', 'publishing') AND a.expiry>NOW() AND a.publish_lease_token = $6);
+-- name: VerifyThumbnailObjects :execrows
+-- One object per array position; the arrays have equal length.
+UPDATE foghorn.thumbnail_task_object o SET version_key = u.version_key, etag = u.etag, size_bytes = u.size_bytes, verified = true
+FROM (SELECT unnest(sqlc.arg(file_names)::text[]) AS file_name,
+             unnest(sqlc.arg(version_keys)::text[]) AS version_key,
+             unnest(sqlc.arg(etags)::text[]) AS etag,
+             unnest(sqlc.arg(sizes)::bigint[]) AS size_bytes) AS u
+WHERE o.attempt_id = sqlc.arg(attempt_id) AND o.file_name = u.file_name AND EXISTS (SELECT 1 FROM foghorn.thumbnail_task_assignment a WHERE a.attempt_id = o.attempt_id
+AND a.status IN ('assigned', 'uploading', 'verifying', 'publishing') AND a.expiry>NOW() AND a.publish_lease_token = sqlc.arg(publish_lease_token));
 -- name: ThumbnailParentTombstoned :one
 SELECT COALESCE((SELECT status IN ('deleted', 'failed', 'expired', 'aborted') FROM foghorn.artifacts WHERE artifact_hash = $1), false)
 OR EXISTS (SELECT 1 FROM foghorn.stream_cleanup_obligation WHERE asset_key = $1);
@@ -53,10 +64,10 @@ SELECT COALESCE(pg_try_advisory_xact_lock(
     hashtext((SELECT asset_key FROM foghorn.thumbnail_task_assignment WHERE attempt_id = sqlc.arg(attempt_id)))
 ), true)::boolean AS locked;
 -- name: LockPublishableThumbnailAttempt :one
-SELECT asset_key, tenant_id FROM foghorn.thumbnail_task_assignment
-WHERE attempt_id = $1 AND status = 'publishing' AND expiry>NOW() AND publish_lease_token = $2 FOR UPDATE;
--- name: CountUnverifiedThumbnailObjects :one
-SELECT COUNT(*) FROM foghorn.thumbnail_task_object WHERE attempt_id = $1 AND verified = false;
+SELECT a.asset_key, a.tenant_id FROM foghorn.thumbnail_task_assignment a
+WHERE a.attempt_id = $1 AND a.status = 'publishing' AND a.expiry>NOW() AND a.publish_lease_token = $2
+AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_task_object o WHERE o.attempt_id = a.attempt_id AND o.verified = false)
+FOR UPDATE OF a;
 -- name: GetThumbnailActiveVersion :one
 SELECT active_version FROM foghorn.thumbnail_active_pointer WHERE asset_key = $1;
 -- name: ActivateThumbnailPointer :execrows
@@ -88,13 +99,19 @@ WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id::text = sqlc.arg(ten
 -- name: ClearThumbnailReassert :exec
 UPDATE foghorn.thumbnail_task_assignment SET deterministic_reassert_at = NULL WHERE attempt_id = $1;
 -- name: EnqueueThumbnailCleanup :exec
-INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id) VALUES($1, $2) ON CONFLICT(object_key) DO UPDATE
+INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id)
+SELECT DISTINCT k.object_key, sqlc.narg(backend_id)::text FROM (SELECT unnest(sqlc.arg(object_keys)::text[]) AS object_key) AS k
+ORDER BY 1
+ON CONFLICT(object_key) DO UPDATE
 SET next_attempt_at = NOW(), leased_until = NULL, lease_token = NULL, backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id);
 -- name: EnqueueThumbnailCleanupDeferred :exec
-INSERT INTO foghorn.staging_cleanup_queue(object_key, next_attempt_at, backend_id) VALUES(sqlc.arg(object_key), NOW()+(sqlc.arg(delay_seconds)::bigint*INTERVAL '1 second'), sqlc.narg(backend_id))
+INSERT INTO foghorn.staging_cleanup_queue(object_key, next_attempt_at, backend_id)
+SELECT DISTINCT k.object_key, NOW()+(sqlc.arg(delay_seconds)::bigint*INTERVAL '1 second'), sqlc.narg(backend_id)::text
+FROM (SELECT unnest(sqlc.arg(object_keys)::text[]) AS object_key) AS k
+ORDER BY 1
 ON CONFLICT(object_key) DO UPDATE SET next_attempt_at = GREATEST(foghorn.staging_cleanup_queue.next_attempt_at, EXCLUDED.next_attempt_at), leased_until = NULL, lease_token = NULL, backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id);
 -- name: DequeueThumbnailCleanup :exec
-DELETE FROM foghorn.staging_cleanup_queue WHERE object_key = $1;
+DELETE FROM foghorn.staging_cleanup_queue WHERE object_key = ANY(sqlc.arg(object_keys)::text[]);
 -- name: ReconstructThumbnailAttemptObjectKeys :many
 SELECT a.asset_key, COALESCE(NULLIF(a.publish_lease_token, ''), a.version) AS version, o.file_name FROM foghorn.thumbnail_task_object o
 JOIN foghorn.thumbnail_task_assignment a ON a.attempt_id = o.attempt_id WHERE o.attempt_id = $1;
@@ -108,8 +125,6 @@ SELECT a.attempt_id, COALESCE(NULLIF(a.publish_lease_token, ''), a.version) AS v
 FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_task_object o ON o.attempt_id = a.attempt_id
 WHERE a.tenant_id = $1 AND a.asset_key = $2
 FOR UPDATE OF a;
--- name: ListThumbnailStagingKeys :many
-SELECT staging_key FROM foghorn.thumbnail_task_object WHERE attempt_id = $1;
 -- name: ListThumbnailVersionKeys :many
 SELECT version_key FROM foghorn.thumbnail_task_object WHERE attempt_id = $1;
 -- name: ListPublishingThumbnailAttempts :many

@@ -12469,7 +12469,7 @@ func nodeProducesThumbnailResource(ctx context.Context, nodeID string, kind stre
 	}
 	switch kind {
 	case streamident.KindArtifactVOD, streamident.KindArtifactDVR, streamident.KindArtifactProcessing:
-		conn := GetDB()
+		conn := backgroundDB()
 		if conn == nil {
 			return false, errors.New("foghorn database not configured")
 		}
@@ -12605,7 +12605,7 @@ func processThumbnailUploadRequest(requestID string, req *ipcpb.ThumbnailUploadR
 			"stream_id":     thumbnailKey,
 		}).Info("Resolved live/mist_native stream_id for thumbnail S3 key")
 	case parsed.Kind == streamident.KindArtifactVOD:
-		conn := GetDB()
+		conn := backgroundDB()
 		if conn == nil {
 			logger.Warn("DB not available for artifact hash resolution")
 			return
@@ -12635,7 +12635,7 @@ func processThumbnailUploadRequest(requestID string, req *ipcpb.ThumbnailUploadR
 			"artifact_hash": thumbnailKey,
 		}).Info("Resolved artifact hash for thumbnail S3 key")
 	case parsed.Kind == streamident.KindArtifactProcessing:
-		conn := GetDB()
+		conn := backgroundDB()
 		if conn == nil {
 			logger.Warn("DB not available for processing thumbnail resolution")
 			return
@@ -12667,7 +12667,7 @@ func processThumbnailUploadRequest(requestID string, req *ipcpb.ThumbnailUploadR
 			"storage_cluster": thumbOriginCluster,
 		}).Info("Resolved processing artifact hash for thumbnail S3 key")
 	case parsed.Kind == streamident.KindArtifactDVR:
-		conn := GetDB()
+		conn := backgroundDB()
 		if conn == nil {
 			logger.Warn("DB not available for DVR thumbnail resolution")
 			return
@@ -12823,7 +12823,15 @@ func processThumbnailUploadRequest(requestID string, req *ipcpb.ThumbnailUploadR
 	// federation are dropped above), so ClaimThumbnailAttempt records durable_backend_local from that invariant —
 	// cleanup then routes the sweep local even when the origin cluster is a locally-backed ALIAS.
 	claimStarted := time.Now()
-	claim, claimErr := ClaimThumbnailAttemptOutcome(mintCtx, GetDB(), attemptID, thumbTenantID, thumbnailKey, nodeID, storageCluster, fileNames, time.Now().Add(expiry))
+	laneWait := thumbnailMintTimeout
+	if isLive {
+		laneWait = liveThumbnailMintLaneWait
+	}
+	var claim ThumbnailClaimOutcome
+	claimErr := inThumbnailLane(mintCtx, laneWait, func() (err error) {
+		claim, err = ClaimThumbnailAttemptOutcome(mintCtx, backgroundDB(), attemptID, thumbTenantID, thumbnailKey, nodeID, storageCluster, fileNames, time.Now().Add(expiry))
+		return err
+	})
 	claimFields := logging.Fields{
 		"internal_name": internalName,
 		"thumbnail_key": thumbnailKey,
@@ -12880,7 +12888,7 @@ func processThumbnailUploadRequest(requestID string, req *ipcpb.ThumbnailUploadR
 				logger.WithFields(logging.Fields{"file_name": t.fileName, "s3_key": stagingKey, "error": err}).
 					Error("Failed to presign a thumbnail object; failing the whole attempt (no partial assignment)")
 				failCtx, failCancel := context.WithTimeout(context.Background(), 5*time.Second)
-				if fErr := FailThumbnailAttempt(failCtx, GetDB(), attemptID); fErr != nil {
+				if fErr := FailThumbnailAttempt(failCtx, backgroundDB(), attemptID); fErr != nil {
 					logger.WithError(fErr).WithField("attempt_id", attemptID).Warn("Failed to fail thumbnail attempt after presign error; recovery will sweep on lease expiry")
 				}
 				failCancel()
@@ -12929,8 +12937,18 @@ func processThumbnailUploaded(req *ipcpb.ThumbnailUploaded, nodeID string, logge
 // non-terminal exit leaves the attempt for the recovery reconciler (a transient S3/DB error is retried; a
 // missing staged object is swept after expiry) — it never publishes a partial or unverified set.
 func completeThumbnailPublication(ctx context.Context, attemptID, echoedKey, nodeID string, logger logging.Logger) {
-	dbh := GetDB()
-	a, objs, found, err := LoadThumbnailAttempt(ctx, dbh, attemptID)
+	ctx, cancel := context.WithTimeout(ctx, thumbnailCompletionDeadline)
+	defer cancel()
+	dbh := backgroundDB()
+	var (
+		a     ThumbnailAssignment
+		objs  []ThumbnailObject
+		found bool
+	)
+	err := inThumbnailLane(ctx, thumbnailCompletionDeadline, func() (err error) {
+		a, objs, found, err = LoadThumbnailAttempt(ctx, dbh, attemptID)
+		return err
+	})
 	if err != nil {
 		logger.WithError(err).WithField("attempt_id", attemptID).Warn("Thumbnail completion: load attempt failed; leaving for recovery")
 		return
@@ -12986,59 +13004,16 @@ func finishThumbnailPublication(ctx context.Context, dbh *sql.DB, a ThumbnailAss
 		logger.WithField("attempt_id", attemptID).Warn("Thumbnail completion: attempt lease expired; dropping (recovery will fail it)")
 		return
 	}
-	// PARENT-TOMBSTONE FENCE: never promote a thumbnail whose parent artifact is being purged. Purge marks the
-	// artifact 'deleted' well before it sweeps (retention age), so a completion arriving after that must NOT
-	// write new version objects into a prefix the purge will delete. Drop and enqueue the staged objects for
-	// cleanup. Live streams (asset_key = stream_id) have no artifact row and are never affected.
-	if deleted, tErr := parentArtifactTombstoned(ctx, GetDB(), a.AssetKey); tErr != nil {
-		logger.WithError(tErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: parent-tombstone check failed; leaving attempt for recovery")
-		return
-	} else if deleted {
-		logger.WithFields(logging.Fields{"attempt_id": attemptID, "asset_key": a.AssetKey}).
-			Info("Thumbnail completion: parent artifact is tombstoned; dropping and failing the attempt")
-		failCtx, failCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if fErr := FailThumbnailAttempt(failCtx, GetDB(), attemptID); fErr != nil {
-			logger.WithError(fErr).WithField("attempt_id", attemptID).Warn("Failed to fail tombstoned thumbnail attempt; recovery will sweep on lease expiry")
-		}
-		failCancel()
-		return
-	}
-	// PUBLICATION LEASE: acquire the single-flight fence BEFORE any S3 HEAD/promote. This makes the promotion of
-	// this attempt's version objects single-flight (a concurrent completion of the same attempt cannot double-copy
-	// and overwrite the immutable version key), and it blocks the recovery fail-sweep from expiring the attempt
-	// while this promotion is in flight (failAndSweep honors publish_leased_until). If we cannot acquire it —
-	// another completion holds it, or the attempt is terminal/expired — leave it for that holder / recovery.
-	publishToken, lErr := AcquireThumbnailPublishLease(ctx, GetDB(), attemptID, 2*time.Minute)
-	if lErr != nil {
-		logger.WithError(lErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: acquire publication lease failed; leaving for recovery")
+	var candidateKeys []string
+	var publishToken string
+	if laneErr := inThumbnailLane(ctx, thumbnailCompletionDeadline, func() error {
+		candidateKeys, publishToken = beginThumbnailPromotion(ctx, dbh, a, objs, logger)
+		return nil
+	}); laneErr != nil {
+		logger.WithError(laneErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: no database slot in time; leaving for recovery")
 		return
 	}
 	if publishToken == "" {
-		logger.WithField("attempt_id", attemptID).Debug("Thumbnail completion: publication lease held by another completion (or attempt terminal/expired); leaving")
-		return
-	}
-	if s3Client == nil {
-		// Local verify/promote needs the S3 client. A federated destination (official cluster on another cell)
-		// is not completed here — its staged objects live on another cell's S3, which this cell cannot verify.
-		logger.WithField("attempt_id", attemptID).Warn("Thumbnail completion: no local S3 client; leaving attempt for recovery")
-		return
-	}
-
-	// RECORD CLEANUP BEFORE PROMOTION: enqueue this holder's per-token CANDIDATE keys (`v/{token}/…`) for deletion
-	// BEFORE copying any bytes there. If this completion then loses (a peer re-acquired the lease), fails, or
-	// crashes between promote and publish, its private candidate is already queued and the shared StagingCleanupJob
-	// reclaims it. The WINNER de-registers exactly these keys inside its publish CAS (they become the live version),
-	// so only a non-winning holder's candidate stays queued — and a stale holder's key is distinct per token, so it
-	// can never dequeue or overwrite the winner's object.
-	candidateKeys := make([]string, 0, len(objs)*thumbnailCandidateTries)
-	for _, o := range objs {
-		candidateKeys = append(candidateKeys, thumbnailCandidateKeys(a.AssetKey, publishToken, o.FileName)...)
-	}
-	// GRACE-DELAYED so the shared cleanup worker cannot claim + settle the row before promotion creates the object
-	// (a delete of the absent key would drop the row and orphan the promoted object). The winner de-registers these
-	// keys inside its publish CAS well within the grace; a loser/crash fires after the grace, object present.
-	if cErr := EnqueueThumbnailCleanupDeferred(ctx, GetDB(), candidateKeys, thumbnailCandidateCleanupGrace); cErr != nil {
-		logger.WithError(cErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: pre-promotion candidate enqueue failed; leaving for recovery")
 		return
 	}
 
@@ -13051,7 +13026,8 @@ func finishThumbnailPublication(ctx context.Context, dbh *sql.DB, a ThumbnailAss
 	// objects — it can never overwrite or dequeue the winner's.
 	// Each HEAD and CopyObject runs under its own bounded, retried attempt (thumbnailObjectStore), so a stalled request
 	// is abandoned and retried instead of spending the whole completion deadline.
-	promoted := make(map[string]promotedCandidate, len(objs))
+	verified := make([]ThumbnailObject, 0, len(objs))
+	projected := make([]ThumbnailObject, 0, len(objs))
 	for _, o := range objs {
 		headStarted := time.Now()
 		exists, size, etag, hErr := headThumbnailObject(ctx, s3Client, o.StagingKey, logger)
@@ -13080,47 +13056,18 @@ func finishThumbnailPublication(ctx context.Context, dbh *sql.DB, a ThumbnailAss
 		if strings.TrimSpace(versionETag) != "" {
 			recordedETag = versionETag
 		}
-		promoted[o.FileName] = promotedCandidate{Key: versionKey, ETag: strings.TrimSpace(versionETag)}
-		moved, mErr := MarkThumbnailObjectVerifiedToken(ctx, dbh, attemptID, o.FileName, versionKey, recordedETag, size, publishToken)
-		if mErr != nil {
-			logger.WithError(mErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: recording verified object failed; leaving for recovery")
-			return
-		}
-		if !moved {
-			// The assignment is no longer fenced under THIS token (a peer re-acquired the lease, it expired, or the
-			// asset is gone). Our promoted candidate is our OWN private key — re-arm it due-now (object exists) for
-			// prompt reclamation instead of waiting out the grace (which still reclaims it if this fails).
-			if reErr := EnqueueThumbnailCleanup(ctx, dbh, candidateKeys); reErr != nil {
-				logger.WithError(reErr).WithField("attempt_id", attemptID).Debug("Thumbnail completion: candidate re-arm failed; grace-delayed enqueue still reclaims")
-			}
-			logger.WithField("attempt_id", attemptID).Warn("Thumbnail completion: assignment no longer fenced under this lease; leaving for recovery")
-			return
-		}
+		verified = append(verified, ThumbnailObject{FileName: o.FileName, VersionKey: versionKey, ETag: recordedETag, SizeBytes: size})
+		projected = append(projected, ThumbnailObject{FileName: o.FileName, VersionKey: versionKey, ETag: strings.TrimSpace(versionETag)})
 	}
 
-	// Enter the durable publishing state (token-fenced), then CAS the active pointer to this token's candidate. Any
-	// non-winning exit leaves the candidate queued (enqueued pre-promotion) for reclamation — no cleanup here.
-	entered, eErr := EnterThumbnailPublishingToken(ctx, dbh, attemptID, publishToken)
-	if eErr != nil {
-		logger.WithError(eErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: enter-publishing failed; leaving for retry")
+	activated := false
+	if laneErr := inThumbnailLane(ctx, thumbnailCompletionDeadline, func() error {
+		activated = publishPromotedThumbnail(ctx, dbh, attemptID, a.AssetKey, publishToken, verified, candidateKeys, logger)
+		return nil
+	}); laneErr != nil {
+		logger.WithError(laneErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: no database slot in time; leaving for recovery")
 		return
 	}
-	if !entered {
-		// Object exists but this holder cannot publish (concurrent completion / expiry / lost lease). Re-arm its
-		// private candidate due-now for prompt reclamation (the grace-delayed enqueue still reclaims if this fails).
-		if reErr := EnqueueThumbnailCleanup(ctx, dbh, candidateKeys); reErr != nil {
-			logger.WithError(reErr).WithField("attempt_id", attemptID).Debug("Thumbnail completion: candidate re-arm failed; grace-delayed enqueue still reclaims")
-		}
-		logger.WithField("attempt_id", attemptID).Warn("Thumbnail completion: could not enter publishing (concurrent completion/expiry/lost lease); leaving for recovery")
-		return
-	}
-	activated, pErr := PublishThumbnailAttemptToken(ctx, dbh, attemptID, publishToken)
-	if pErr != nil {
-		logger.WithError(pErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: publish CAS failed; leaving for retry")
-		return
-	}
-	logger.WithFields(logging.Fields{"attempt_id": attemptID, "asset_key": a.AssetKey, "token": publishToken, "activated": activated}).
-		Info("Thumbnail attempt published")
 
 	// The staging-cleanup enqueue is committed ATOMICALLY with the pointer CAS inside PublishThumbnailAttempt (so a
 	// crash after the CAS can never skip it). has_thumbnails is deferred to the fenced projection below. Here we run
@@ -13133,26 +13080,142 @@ func finishThumbnailPublication(ctx context.Context, dbh *sql.DB, a ThumbnailAss
 			fileNames = append(fileNames, o.FileName)
 		}
 		// DURABLE PROJECTION (winner only), EVENTUAL. The publish CAS marked the attempt 'published' but left it
-		// UNPROJECTED. projectAndMarkThumbnailFromToken CLAIMS (short lock), COPIES the winning version objects to the
-		// DETERMINISTIC served keys (thumbnails/{asset}/{file}) OUTSIDE any lock, then CAS-SETTLES: it stamps projected +
-		// exposes has_thumbnails only for the still-active winner and arms a one-shot reassert. A PostgreSQL lock cannot
-		// strictly serialize the S3 copy (its destination write is unconditional and an accepted copy can complete after
-		// the context is cancelled), so a loser's straggler overwrite is corrected by the winner's reassert (and a
-		// resurrection by the delayed delete sweep) when it lands within the copy window — the contract is eventual,
-		// with a straggler past the assumed provider tail an accepted residual risk. See docs/architecture/thumbnails.md.
-		if marked, mErr := projectAndMarkThumbnailFromToken(ctx, dbh, s3Client, attemptID, a.AssetKey, a.TenantID, a.DestinationCluster, publishToken, fileNames, promoted, logger); mErr != nil {
-			logger.WithError(mErr).WithField("attempt_id", attemptID).Warn("Thumbnail projection failed; leaving unprojected for recovery")
-		} else if marked {
-			// Node-authorized convergence: has_thumbnails is already flipped by the settle; this backfills a MISSING
-			// (both-NULL) artifact origin cluster from the reporting node's own cluster — legitimate provenance for a
-			// live upload. It does NOT stamp the thumbnail's STORAGE destination onto origin (that would corrupt
-			// provenance); recovery, which has no reporting node, simply skips this.
-			markArtifactHasThumbnails(a.AssetKey, nodeID, logger)
+		// UNPROJECTED. Its transaction checked, under the per-asset lock, everything the projection's CLAIM checks, so
+		// the winner goes straight on to COPY the winning version objects to the DETERMINISTIC served keys
+		// (thumbnails/{asset}/{file}) OUTSIDE any lock, then CAS-SETTLES: it stamps projected + exposes has_thumbnails
+		// only for the still-active winner and arms a one-shot reassert. A PostgreSQL lock cannot strictly serialize the
+		// S3 copy (its destination write is unconditional and an accepted copy can complete after the context is
+		// cancelled), so a loser's straggler overwrite is corrected by the winner's reassert (and a resurrection by the
+		// delayed delete sweep) when it lands within the copy window — the contract is eventual, with a straggler past
+		// the assumed provider tail an accepted residual risk. See docs/architecture/thumbnails.md.
+		if copyPublishedThumbnail(ctx, s3Client, a.AssetKey, projected, logger) {
+			if mErr := inThumbnailLane(ctx, thumbnailCompletionDeadline, func() error {
+				marked, hasArtifact, err := settleThumbnailProjection(ctx, dbh, attemptID, a.AssetKey, a.TenantID, a.DestinationCluster)
+				if marked && hasArtifact {
+					// Node-authorized convergence: has_thumbnails is already flipped by the settle; this backfills a MISSING
+					// (both-NULL) artifact origin cluster from the reporting node's own cluster — legitimate provenance for a
+					// produced upload. It does NOT stamp the thumbnail's STORAGE destination onto origin (that would corrupt
+					// provenance).
+					markArtifactHasThumbnails(a.AssetKey, nodeID, logger)
+				}
+				return err
+			}); mErr != nil {
+				logger.WithError(mErr).WithField("attempt_id", attemptID).Warn("Thumbnail projection failed; leaving unprojected for recovery")
+			}
 		}
 		// Chandler's invalidation evicts the deterministic thumbnails/{asset}/{file} key so the next request re-pulls
 		// the freshly projected object. Best-effort (outside any tx) — Chandler self-heals via its cache TTL.
 		invalidateChandlerThumbnailCache(a.AssetKey, fileNames, logger)
 	}
+}
+
+// beginThumbnailPromotion runs the database steps that precede the first object copy of a completion: the
+// parent-tombstone fence, the publication lease and the cleanup rows of the candidate keys. It returns the candidate
+// keys and the lease token, or no token when the completion must stop.
+func beginThumbnailPromotion(ctx context.Context, dbh *sql.DB, a ThumbnailAssignment, objs []ThumbnailObject, logger logging.Logger) (candidateKeys []string, publishToken string) {
+	attemptID := a.AttemptID
+	// PARENT-TOMBSTONE FENCE: never promote a thumbnail whose parent artifact is being purged. Purge marks the
+	// artifact 'deleted' well before it sweeps (retention age), so a completion arriving after that must NOT
+	// write new version objects into a prefix the purge will delete. Drop and enqueue the staged objects for
+	// cleanup. Live streams (asset_key = stream_id) have no artifact row and are never affected.
+	if deleted, tErr := parentArtifactTombstoned(ctx, dbh, a.AssetKey); tErr != nil {
+		logger.WithError(tErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: parent-tombstone check failed; leaving attempt for recovery")
+		return nil, ""
+	} else if deleted {
+		logger.WithFields(logging.Fields{"attempt_id": attemptID, "asset_key": a.AssetKey}).
+			Info("Thumbnail completion: parent artifact is tombstoned; dropping and failing the attempt")
+		failCtx, failCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		if fErr := FailThumbnailAttempt(failCtx, dbh, attemptID); fErr != nil {
+			logger.WithError(fErr).WithField("attempt_id", attemptID).Warn("Failed to fail tombstoned thumbnail attempt; recovery will sweep on lease expiry")
+		}
+		failCancel()
+		return nil, ""
+	}
+	// PUBLICATION LEASE: acquire the single-flight fence BEFORE any S3 HEAD/promote. This makes the promotion of
+	// this attempt's version objects single-flight (a concurrent completion of the same attempt cannot double-copy
+	// and overwrite the immutable version key), and it blocks the recovery fail-sweep from expiring the attempt
+	// while this promotion is in flight (failAndSweep honors publish_leased_until). If we cannot acquire it —
+	// another completion holds it, or the attempt is terminal/expired — leave it for that holder / recovery.
+	token, lErr := AcquireThumbnailPublishLease(ctx, dbh, attemptID, 2*time.Minute)
+	if lErr != nil {
+		logger.WithError(lErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: acquire publication lease failed; leaving for recovery")
+		return nil, ""
+	}
+	if token == "" {
+		logger.WithField("attempt_id", attemptID).Debug("Thumbnail completion: publication lease held by another completion (or attempt terminal/expired); leaving")
+		return nil, ""
+	}
+	if s3Client == nil {
+		// Local verify/promote needs the S3 client. A federated destination (official cluster on another cell)
+		// is not completed here — its staged objects live on another cell's S3, which this cell cannot verify.
+		logger.WithField("attempt_id", attemptID).Warn("Thumbnail completion: no local S3 client; leaving attempt for recovery")
+		return nil, ""
+	}
+
+	// RECORD CLEANUP BEFORE PROMOTION: enqueue this holder's per-token CANDIDATE keys (`v/{token}/…`) for deletion
+	// BEFORE copying any bytes there. If this completion then loses (a peer re-acquired the lease), fails, or
+	// crashes between promote and publish, its private candidate is already queued and the shared StagingCleanupJob
+	// reclaims it. The WINNER de-registers exactly these keys inside its publish CAS (they become the live version),
+	// so only a non-winning holder's candidate stays queued — and a stale holder's key is distinct per token, so it
+	// can never dequeue or overwrite the winner's object.
+	candidateKeys = make([]string, 0, len(objs)*thumbnailCandidateTries)
+	for _, o := range objs {
+		candidateKeys = append(candidateKeys, thumbnailCandidateKeys(a.AssetKey, token, o.FileName)...)
+	}
+	// GRACE-DELAYED so the shared cleanup worker cannot claim + settle the row before promotion creates the object
+	// (a delete of the absent key would drop the row and orphan the promoted object). The winner de-registers these
+	// keys inside its publish CAS well within the grace; a loser/crash fires after the grace, object present.
+	if cErr := EnqueueThumbnailCleanupDeferred(ctx, dbh, candidateKeys, thumbnailCandidateCleanupGrace); cErr != nil {
+		logger.WithError(cErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: pre-promotion candidate enqueue failed; leaving for recovery")
+		return nil, ""
+	}
+	return candidateKeys, token
+}
+
+// publishPromotedThumbnail runs the database steps that follow the last object copy of a completion: it records the
+// promoted objects, enters the publishing state and switches the active pointer. It returns true when the pointer now
+// serves this attempt; every other outcome is logged and leaves the attempt for recovery.
+func publishPromotedThumbnail(ctx context.Context, dbh *sql.DB, attemptID, assetKey, publishToken string, verified []ThumbnailObject, candidateKeys []string, logger logging.Logger) bool {
+	moved, mErr := markThumbnailObjectsVerified(ctx, dbh, attemptID, verified, publishToken)
+	if mErr != nil {
+		logger.WithError(mErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: recording verified objects failed; leaving for recovery")
+		return false
+	}
+	if !moved {
+		// The assignment is no longer fenced under THIS token (a peer re-acquired the lease, it expired, or the
+		// asset is gone). Our promoted candidate is our OWN private key — re-arm it due-now (object exists) for
+		// prompt reclamation instead of waiting out the grace (which still reclaims it if this fails).
+		if reErr := EnqueueThumbnailCleanup(ctx, dbh, candidateKeys); reErr != nil {
+			logger.WithError(reErr).WithField("attempt_id", attemptID).Debug("Thumbnail completion: candidate re-arm failed; grace-delayed enqueue still reclaims")
+		}
+		logger.WithField("attempt_id", attemptID).Warn("Thumbnail completion: assignment no longer fenced under this lease; leaving for recovery")
+		return false
+	}
+
+	// Enter the durable publishing state (token-fenced), then CAS the active pointer to this token's candidate. Any
+	// non-winning exit leaves the candidate queued (enqueued pre-promotion) for reclamation — no cleanup here.
+	entered, eErr := EnterThumbnailPublishingToken(ctx, dbh, attemptID, publishToken)
+	if eErr != nil {
+		logger.WithError(eErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: enter-publishing failed; leaving for retry")
+		return false
+	}
+	if !entered {
+		// Object exists but this holder cannot publish (concurrent completion / expiry / lost lease). Re-arm its
+		// private candidate due-now for prompt reclamation (the grace-delayed enqueue still reclaims if this fails).
+		if reErr := EnqueueThumbnailCleanup(ctx, dbh, candidateKeys); reErr != nil {
+			logger.WithError(reErr).WithField("attempt_id", attemptID).Debug("Thumbnail completion: candidate re-arm failed; grace-delayed enqueue still reclaims")
+		}
+		logger.WithField("attempt_id", attemptID).Warn("Thumbnail completion: could not enter publishing (concurrent completion/expiry/lost lease); leaving for recovery")
+		return false
+	}
+	activated, pErr := PublishThumbnailAttemptToken(ctx, dbh, attemptID, publishToken)
+	if pErr != nil {
+		logger.WithError(pErr).WithField("attempt_id", attemptID).Warn("Thumbnail completion: publish CAS failed; leaving for retry")
+		return false
+	}
+	logger.WithFields(logging.Fields{"attempt_id": attemptID, "asset_key": assetKey, "token": publishToken, "activated": activated}).
+		Info("Thumbnail attempt published")
+	return activated
 }
 
 // copyThumbnailObjectsToDeterministic copies each object's VersionKey → its deterministic served key
@@ -13222,43 +13285,6 @@ func copyThumbnailObjectToDeterministic(ctx context.Context, client S3ClientInte
 		return false
 	}
 	return true
-}
-
-// promotedCandidate is the candidate object a completion's promotion wrote for one file: the key of the try that
-// landed and the destination ETag the provider reported ("" when it omitted it).
-type promotedCandidate struct {
-	Key  string
-	ETag string
-}
-
-// projectAndMarkThumbnailFromToken is the publish-path entry to the fenced projection. Each file's source is the
-// candidate the completion's promotion wrote (promoted), or the token's first-try key (thumbnailObjectsFromToken)
-// for a file it did not report — the just-loaded attempt does not carry the version_key in memory (verification
-// writes it to the DB, not to the in-memory objects). The promotion's ETag is attached (an empty one makes the
-// projection HEAD that source), then the fenced project+mark runs. Returns marked=true only when every object was
-// copied AND the projection stamp committed.
-func projectAndMarkThumbnailFromToken(ctx context.Context, dbh *sql.DB, client S3ClientInterface, attemptID, assetKey, tenantID, servingCluster, publishToken string, fileNames []string, promoted map[string]promotedCandidate, logger logging.Logger) (bool, error) {
-	objs := thumbnailObjectsFromToken(assetKey, publishToken, fileNames)
-	for i := range objs {
-		p := promoted[objs[i].FileName]
-		if p.Key != "" {
-			objs[i].VersionKey = p.Key
-		}
-		objs[i].ETag = p.ETag
-	}
-	return projectAndMarkThumbnail(ctx, dbh, client, attemptID, assetKey, tenantID, servingCluster, objs, logger)
-}
-
-// thumbnailObjectsFromToken builds the projection source objects for the publish path: each file's source is its
-// per-token version key COMPUTED from the winning publishToken (ThumbnailVersionKey), NOT a possibly-stale/empty
-// in-memory version_key — the just-loaded attempt does not carry it (verification writes it to the DB, not to the
-// in-memory objects). Recovery, by contrast, loads the persisted version_key via LoadThumbnailAttempt.
-func thumbnailObjectsFromToken(assetKey, publishToken string, fileNames []string) []ThumbnailObject {
-	objs := make([]ThumbnailObject, 0, len(fileNames))
-	for _, file := range fileNames {
-		objs = append(objs, ThumbnailObject{FileName: file, VersionKey: ThumbnailVersionKey(assetKey, publishToken, file)})
-	}
-	return objs
 }
 
 // ReprojectPublishedThumbnailAttempt is the recovery re-drive for a published-but-unprojected attempt: it loads the
@@ -13500,7 +13526,7 @@ func splitChandlerBaseURLs(raw string) []string {
 // artifact row; false when there is no artifact row to bind (an unverifiable key — fail closed), when the
 // reporting node is not entitled to the artifact's tenant, or on a DB error.
 func markArtifactHasThumbnails(artifactHash, nodeID string, logger logging.Logger) bool {
-	conn := GetDB()
+	conn := backgroundDB()
 	if conn == nil {
 		logger.Warn("DB not available, cannot mark artifact thumbnails")
 		return false
