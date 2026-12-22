@@ -800,3 +800,85 @@ func (m failureReasonPrefix) Match(v driver.Value) bool {
 	}
 	return false
 }
+
+// INVARIANT: a chapter whose source sent its video 30 s after its audio is
+// recorded finalized when the remux's video covers the span the input's video
+// has: Helmsman reports the media span of each kind of the processing input,
+// and each kind of the output is held to its own span, not to the chapter's.
+func TestHandleChapterFinalizeResult_LateVideoSourceIsFinalized(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
+	state.DefaultManager().SetNodeInfo("node-1", "https://n1.example.com", true, nil, nil, "ams", "", nil)
+	state.DefaultManager().TouchNode("node-1", true)
+	state.DefaultManager().SetNodeArtifacts("node-1", nil, state.ArtifactReportOrder{Fence: 1, Seq: 1})
+
+	const chapterID = "chap-late-video"
+	const tenant = "5eed517e-ba5e-da7a-517e-ba5eda7a0001"
+	vFirst, aFirst, last := int64(30000), int64(0), int64(83800)
+	tracks := []*ipcpb.StreamTrack{
+		{TrackName: "video_H264_1280x720_30fps_0", TrackType: "video", Codec: "H264", WrittenFirstMs: &vFirst, WrittenLastMs: &last},
+		{TrackName: "audio_AAC_2ch_48000hz_1", TrackType: "audio", Codec: "AAC", WrittenFirstMs: &aFirst, WrittenLastMs: &last},
+	}
+	tracksJSON, err := marshalRecordingTracks(tracks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := &ipcpb.ProcessingJobResult{
+		JobId: chapterFinalizeJobIDPrefix + chapterID,
+		Outputs: map[string]string{
+			"artifact_hash":          chapterHash32,
+			"chapter_segment_count":  "14",
+			"chapter_has_gaps":       "false",
+			"chapter_media_start_ms": "1797707938389",
+			"chapter_media_end_ms":   "1797708022212",
+			"video_codec":            "H264",
+			"audio_codec":            "AAC",
+			"source_video_first_ms":  "30000",
+			"source_video_last_ms":   "83823",
+			"source_audio_first_ms":  "0",
+			"source_audio_last_ms":   "83823",
+		},
+		OutputPath:      "/data/vod/" + chapterHash32 + ".mkv",
+		OutputSizeBytes: 4096,
+		Tracks:          tracks,
+		TracksPresent:   true,
+	}
+
+	mock.ExpectBegin()
+	expectChapterParentLock(mock, chapterID)
+	mock.ExpectQuery(`SELECT c.state, COALESCE\(c.playback_artifact_hash`).
+		WithArgs(chapterID).
+		WillReturnRows(sqlmock.NewRows([]string{"state", "playback_artifact_hash", "tenant_id", "status", "parent_status", "finalize_node_id", "finalize_attempts"}).
+			AddRow(ChapterStateFinalizing, chapterHash32, tenant, "finalizing", "ready", "node-1", chapterFinalizeAttempt))
+	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET status = 'ready'`).
+		WithArgs(int64(4096), true, tracksJSON, sqlmock.AnyArg(), chapterHash32).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE foghorn.artifacts p\s+SET tracks`).
+		WithArgs(tracksJSON, chapterID, tenant).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO foghorn.vod_metadata`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectPlacementParentLock(mock)
+	mock.ExpectQuery(`SELECT role, is_complete, is_orphaned FROM foghorn.artifact_nodes`).
+		WithArgs(chapterHash32, "node-1").
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery(`INSERT INTO foghorn.artifact_nodes`).
+		WillReturnRows(sqlmock.NewRows([]string{"is_complete"}).AddRow(true))
+	expectNodeCopyTenants(mock, chapterHash32, tenant)
+	expectNodeCopyEmitFor(mock, chapterHash32, "node-1", tenant, 1, 1)
+	mock.ExpectExec(`UPDATE foghorn.dvr_chapters\s+SET state\s+= 'finalized'`).
+		WithArgs(int32(14), false, sqlmock.AnyArg(), sqlmock.AnyArg(), chapterID, chapterFinalizeAttempt).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT c.artifact_hash AS recording_hash`).
+		WithArgs(chapterID).
+		WillReturnRows(sqlmock.NewRows(chapterRecordingContextColumns).
+			AddRow("parentdvrhash", "", tenant, int64(0), int64(60000), "pbchaplate", int64(2)))
+	expectTransitionInsert(mock, "recording.chapter_ready", "parentdvrhash", "vod_lifecycle", tenant, "", chapterHash32)
+	mock.ExpectCommit()
+
+	handleChapterFinalizeResult(context.Background(), chapterID, "completed", chapterFinalizeAttempt, result, "node-1", logging.NewLogger())
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("the late-video chapter was not recorded finalized: %v", err)
+	}
+}

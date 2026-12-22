@@ -197,7 +197,9 @@ func handleChapterFinalizeResult(
 	// recorded here, so the range is recorded only when the remux's own track
 	// summary shows it holds that media: each media kind its input held (the
 	// stream-info outputs describe the processing input), over the range
-	// without its recording gaps. Helmsman runs the same check before it
+	// without its recording gaps, less what of the input's span that kind
+	// itself does not cover (the per-kind input span outputs; without them
+	// every kind is held to the whole range). Helmsman runs the same check before it
 	// publishes; this one also holds for nodes whose Helmsman does not. A
 	// completion without a track summary shows nothing, so it is refused the
 	// same way: the chapter is retried and its source segments are kept.
@@ -208,7 +210,8 @@ func handleChapterFinalizeResult(
 			contentMs = mediaEndMs - mediaStartMs - dvrpolicy.ChapterGapRangesTotalMs(result.GetOutputs()["chapter_gap_ranges"])
 		}
 		covErr = dvrpolicy.ChapterOutputCoverageError(result.GetTracks(),
-			result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", contentMs)
+			result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", contentMs,
+			dvrpolicy.InputKindAbsenceMs(result.GetOutputs()))
 	}
 	if covErr != nil {
 		logger.WithError(covErr).WithFields(fields).Error("Chapter finalize: output does not hold the chapter's media; not recording it finalized")

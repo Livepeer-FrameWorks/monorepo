@@ -19,6 +19,7 @@ import (
 	"frameworks/api_sidecar/internal/appconfig"
 	"frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/control"
+	"frameworks/api_sidecar/internal/dtsh"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -231,6 +232,19 @@ func (h *ProcessingJobHandler) handleChapterFinalize(req *ipcpb.ProcessingJobReq
 		h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(readinessErr),
 			fmt.Sprintf("chapter finalize readiness failed: %v", readinessErr), processingReadinessFailureOutputs(readinessErr), "", 0)
 		return
+	}
+	// The processing stream is a realtime feed whose stream info holds only
+	// what it has played so far; the index Mist wrote for the chapter's HLS
+	// input while booting holds each track's full span.
+	if inputTracks, err := dtsh.TrackSpansFile(manifestPath + ".dtsh"); err != nil {
+		log.WithError(err).Warn("Chapter finalize: input index unreadable; each media kind is held to the whole chapter")
+	} else {
+		if streamOutputs == nil {
+			streamOutputs = map[string]string{}
+		}
+		for k, v := range chapterInputKindSpanOutputs(inputTracks) {
+			streamOutputs[k] = v
+		}
 	}
 
 	// Unix-seconds start of the current push attempt. RECORDING_END is keyed only
@@ -746,7 +760,9 @@ func chapterGapsOutput(gaps []chapterGap) string {
 // source segments by the media range this job reports, so the output must
 // hold every media kind the processing stream read from the segments (its
 // readiness outputs), each over that media: a remux that kept only the audio,
-// or video that stopped early, still has the full duration.
+// or video that stopped early, still has the full duration. A kind whose
+// input span is shorter than the input's (chapterInputKindSpanOutputs) is
+// held to that shorter span.
 func chapterOutputError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map[string]string, chapterSpanMs float64, gaps []chapterGap) error {
 	contentMs := int64(chapterSpanMs) - chapterGapsTotalMs(gaps)
 	if chapterSpanMs > 0 && contentMs-recordingEnd.MediaDurationMs > maxRenditionSpanShortfallMs {
@@ -756,10 +772,41 @@ func chapterOutputError(recordingEnd ProcessingRecordingEndEvent, inputOutputs m
 		contentMs = 0
 	}
 	if err := dvrpolicy.ChapterOutputCoverageError(recordingEnd.FullTracks,
-		inputOutputs["video_codec"] != "", inputOutputs["audio_codec"] != "", contentMs); err != nil {
+		inputOutputs["video_codec"] != "", inputOutputs["audio_codec"] != "", contentMs,
+		dvrpolicy.InputKindAbsenceMs(inputOutputs)); err != nil {
 		return fmt.Errorf("output validation failed: %w", err)
 	}
 	return nil
+}
+
+// chapterInputKindSpanOutputs records, per media kind of the chapter's input
+// index, the earliest firstms and the latest lastms over that kind's media
+// tracks (dvrpolicy.InputSpanOutputKeys). The span of a kind is the union of
+// its tracks because the output check takes the longest written track of a
+// kind: the input kind is as present as its most complete track. Still
+// images and metadata tracks are not media (dvrpolicy.IsMediaTrack), and a
+// track whose span is empty holds no media.
+func chapterInputKindSpanOutputs(tracks []dtsh.TrackSpan) map[string]string {
+	type span struct{ first, last int64 }
+	spans := map[string]span{}
+	for _, t := range tracks {
+		if !dvrpolicy.IsMediaTrack(&ipcpb.StreamTrack{TrackType: t.Type, Codec: t.Codec}) || t.LastMs <= t.FirstMs || t.FirstMs < 0 {
+			continue
+		}
+		s, ok := spans[t.Type]
+		if !ok {
+			spans[t.Type] = span{t.FirstMs, t.LastMs}
+			continue
+		}
+		spans[t.Type] = span{min(s.first, t.FirstMs), max(s.last, t.LastMs)}
+	}
+	outputs := make(map[string]string, 2*len(spans))
+	for kind, s := range spans {
+		firstKey, lastKey := dvrpolicy.InputSpanOutputKeys(kind)
+		outputs[firstKey] = strconv.FormatInt(s.first, 10)
+		outputs[lastKey] = strconv.FormatInt(s.last, 10)
+	}
+	return outputs
 }
 
 // chapterGapsTotalMs is the summed length of the chapter's recording gaps.

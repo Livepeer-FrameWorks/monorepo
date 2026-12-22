@@ -46,11 +46,15 @@ func IsMediaTrack(t *ipcpb.StreamTrack) bool {
 // tracks is the track summary the recording wrote (RECORDING_END). inputVideo
 // and inputAudio name the media kinds the remux input held. contentMs is the
 // recorded media the chapter holds, its span without the recording gaps; zero
-// skips the span check. When the summary reports written spans, a track
-// without one was selected but never written and does not count; from a Mist
-// that reports no spans, every track counts for presence only. Only
-// IsMediaTrack tracks are media.
-func ChapterOutputCoverageError(tracks []*ipcpb.StreamTrack, inputVideo, inputAudio bool, contentMs int64) error {
+// skips the span check. inputAbsenceMs, from InputKindAbsenceMs, is how much
+// of the input's media span each kind does not cover there: a source whose
+// video starts after its audio, or stops before it, is complete with a video
+// track that much shorter, so each kind is held to contentMs less its own
+// absence. A kind it does not name is held to all of contentMs. When the
+// summary reports written spans, a track without one was selected but never
+// written and does not count; from a Mist that reports no spans, every track
+// counts for presence only. Only IsMediaTrack tracks are media.
+func ChapterOutputCoverageError(tracks []*ipcpb.StreamTrack, inputVideo, inputAudio bool, contentMs int64, inputAbsenceMs map[string]int64) error {
 	written := func(t *ipcpb.StreamTrack) bool { return t != nil && t.WrittenFirstMs != nil && t.WrittenLastMs != nil }
 	reportsSpans := false
 	for _, t := range tracks {
@@ -78,11 +82,56 @@ func ChapterOutputCoverageError(tracks []*ipcpb.StreamTrack, inputVideo, inputAu
 		if !present {
 			return fmt.Errorf("output holds no %s track of its input", kind)
 		}
-		if contentMs > 0 && longest >= 0 && contentMs-longest > ChapterOutputShortfallMs {
+		wantMs := contentMs - max(inputAbsenceMs[kind], 0)
+		if contentMs > 0 && longest >= 0 && wantMs-longest > ChapterOutputShortfallMs {
+			if wantMs < contentMs {
+				return fmt.Errorf("output %s covers %dms of the %dms its input holds of %dms recorded media", kind, longest, wantMs, contentMs)
+			}
 			return fmt.Errorf("output %s covers %dms of %dms recorded media", kind, longest, contentMs)
 		}
 	}
 	return nil
+}
+
+// InputSpanOutputKeys names the processing-job outputs that carry the media
+// span a kind ("video" or "audio") has in the processing input: the earliest
+// firstms and the latest lastms over its media tracks, in the input's media
+// timeline.
+func InputSpanOutputKeys(kind string) (firstKey, lastKey string) {
+	return "source_" + kind + "_first_ms", "source_" + kind + "_last_ms"
+}
+
+// InputKindAbsenceMs reads the per-kind input spans from processing-job
+// outputs (InputSpanOutputKeys) and returns, for each kind, how much of the
+// input's media span (the union over the kinds) that kind does not cover. It
+// returns nil when no kind carries a valid span, so the coverage check holds
+// every kind to the whole chapter.
+func InputKindAbsenceMs(outputs map[string]string) map[string]int64 {
+	type span struct{ first, last int64 }
+	spans := make(map[string]span, 2)
+	var union span
+	for _, kind := range []string{"video", "audio"} {
+		firstKey, lastKey := InputSpanOutputKeys(kind)
+		first, firstErr := strconv.ParseInt(outputs[firstKey], 10, 64)
+		last, lastErr := strconv.ParseInt(outputs[lastKey], 10, 64)
+		if firstErr != nil || lastErr != nil || first < 0 || last <= first {
+			continue
+		}
+		if len(spans) == 0 {
+			union = span{first, last}
+		} else {
+			union = span{min(union.first, first), max(union.last, last)}
+		}
+		spans[kind] = span{first, last}
+	}
+	if len(spans) == 0 {
+		return nil
+	}
+	absence := make(map[string]int64, len(spans))
+	for kind, s := range spans {
+		absence[kind] = (union.last - union.first) - (s.last - s.first)
+	}
+	return absence
 }
 
 // ClipOutputSpanError reports a written media track of a clip that does not

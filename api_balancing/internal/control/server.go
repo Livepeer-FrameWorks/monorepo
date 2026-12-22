@@ -9529,7 +9529,7 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 				return errTxRollbackNoop
 			}
 			if covErr := dvrpolicy.ChapterOutputCoverageError(result.GetTracks(),
-				result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", 0); covErr != nil {
+				result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", 0, nil); covErr != nil {
 				refusedOutput = covErr
 				return errTxRollbackNoop
 			}

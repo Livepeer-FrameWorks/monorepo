@@ -119,7 +119,7 @@ func vodOutputError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map[s
 // presence is judged; the duration and rendition checks cover the length.
 func outputMediaError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map[string]string) error {
 	if err := dvrpolicy.ChapterOutputCoverageError(recordingEnd.FullTracks,
-		inputOutputs["video_codec"] != "", inputOutputs["audio_codec"] != "", 0); err != nil {
+		inputOutputs["video_codec"] != "", inputOutputs["audio_codec"] != "", 0, nil); err != nil {
 		return fmt.Errorf("output validation failed: %w", err)
 	}
 	return nil
