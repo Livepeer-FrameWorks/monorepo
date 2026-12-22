@@ -87,7 +87,10 @@ func (s *holdingThumbS3) DeletePrefix(ctx context.Context, _ string) (int, error
 	return 1, nil
 }
 
-const testHousekeepingLease = 60 * time.Millisecond
+// testHousekeepingLease leaves a renewal tick room to run late on a loaded
+// host: the worker renews at a third of the lease, and a renewal that misses
+// the lease cuts the sweep short.
+const testHousekeepingLease = 250 * time.Millisecond
 
 func newLeasedStreamCleanupJob(t *testing.T, store *holdingThumbS3, renewer *leaseRecorder) *StreamCleanupJob {
 	t.Helper()
