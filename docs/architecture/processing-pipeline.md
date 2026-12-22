@@ -722,6 +722,17 @@ Foghorn's `processProcessingJobResult` (`api_balancing/internal/control/server.g
   staging/readiness phase and reports five-second progress while pushing; a
   newer attempt supersedes an older local owner before reusing the processing
   stream.
+- A clip/VOD output must hold every media kind of its input. The readiness outputs
+  (`video_codec`, `audio_codec`) name the media kinds the processing input held, and the
+  recording's written tracks must include each one (JPEG thumbnails do not count as video;
+  `dvrpolicy.ChapterOutputCoverageError` with no span, because uploaded sources can carry tracks
+  of different lengths). Helmsman checks this before it reports (`vodOutputError`,
+  `clipOutputError`; a VOD failure is retryable, a clip failure fails the clip), and Foghorn
+  checks the completion's track summary again before it publishes anything, so a node whose
+  Helmsman lacks the check cannot publish an output without audio or video: such a completion
+  is a retryable failure (`output validation failed: ...`). A published VOD output replaces the
+  uploaded original, which its first freeze deletes unless the upload keeps it, and a clip is
+  the only stored copy of media a live buffer no longer holds.
 - For clip/VOD, the whole terminal transition is **one transaction**: it locks the job
   `FOR UPDATE` (a cancelled/deleted/duplicate job is a no-op — no resurrection), then the guarded
   readiness UPDATE keyed by `artifact_hash` (`status='ready'`, `format`, `size_bytes`,

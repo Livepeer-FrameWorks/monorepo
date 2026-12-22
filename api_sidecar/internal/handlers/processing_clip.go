@@ -294,15 +294,13 @@ loop:
 	// the requested range because the live buffer didn't reach back that far)
 	// is legitimate and publishes as a partial clip; a push that truncated the
 	// cut material itself fails here.
-	if clipSpanMs > 0 &&
-		clipSpanMs-float64(recordingEnd.MediaDurationMs) > maxRenditionSpanShortfallMs {
-		log.WithFields(logging.Fields{
+	if err := clipOutputError(*recordingEnd, streamOutputs, clipSpanMs); err != nil {
+		log.WithError(err).WithFields(logging.Fields{
 			"media_duration_ms":  recordingEnd.MediaDurationMs,
 			"source_duration_ms": int64(clipSpanMs),
-		}).Error("Clip: output materially shorter than cut source; refusing to publish")
+		}).Error("Clip: output does not hold the cut source; refusing to publish")
 		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
-		h.sendResult(send, req.GetJobId(), "failed",
-			fmt.Sprintf("output duration %dms short of cut source %dms", recordingEnd.MediaDurationMs, int64(clipSpanMs)), nil, "", 0)
+		h.sendResult(send, req.GetJobId(), "failed", err.Error(), nil, "", 0)
 		return
 	}
 	if requestedSpanMs := clipRequestedSpanMs(req); requestedSpanMs > 0 &&

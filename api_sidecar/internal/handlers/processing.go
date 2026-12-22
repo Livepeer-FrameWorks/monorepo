@@ -1693,18 +1693,14 @@ loop:
 		// Every recorded rendition must cover the source it was made from,
 		// whichever path (Livepeer, fallback, local AV) produced it, and the
 		// recording must cover the source as the readiness probe measured it.
-		err := renditionCoverageError(recordingEnd.FullTracks)
-		if err == nil {
-			err = recordingDurationError(recordingEnd.MediaDurationMs, sourceDurationMs)
-		}
-		if err != nil {
+		if err := vodOutputError(*recordingEnd, outputs, sourceDurationMs); err != nil {
 			h.logProcessingTrackDivergence(log, mistClient, streamName, recordingEnd.Tracks)
-			log.WithError(err).Error("Processed renditions do not cover the source; refusing to publish")
+			log.WithError(err).Error("Processed output does not hold the source; refusing to publish")
 			h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
 			if !waitProcessingStreamStopped(mistClient, streamName, processingStreamStopTimeout) {
 				log.Warn("Processing stream still active after cleanup; the retry may attach to it")
 			}
-			h.sendResult(send, req.GetJobId(), processingResultRetryable, fmt.Sprintf("rendition coverage: %v", err), nil, "", 0)
+			h.sendResult(send, req.GetJobId(), processingResultRetryable, err.Error(), nil, "", 0)
 			return
 		}
 	}

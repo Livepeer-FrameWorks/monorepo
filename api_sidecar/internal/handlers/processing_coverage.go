@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/sirupsen/logrus"
@@ -96,6 +97,43 @@ func recordingDurationError(mediaDurationMs, sourceDurationMs int64) error {
 		return fmt.Errorf("recording holds %dms of a %dms source", mediaDurationMs, sourceDurationMs)
 	}
 	return nil
+}
+
+// vodOutputError is the gate a processed VOD recording passes before it is
+// published: every recorded rendition covers its source and the recording
+// covers the source duration the readiness probe measured. inputOutputs are
+// the readiness outputs, which describe the processing input.
+func vodOutputError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map[string]string, sourceDurationMs int64) error {
+	err := renditionCoverageError(recordingEnd.FullTracks)
+	if err == nil {
+		err = recordingDurationError(recordingEnd.MediaDurationMs, sourceDurationMs)
+	}
+	if err != nil {
+		return fmt.Errorf("rendition coverage: %w", err)
+	}
+	return outputMediaError(recordingEnd, inputOutputs)
+}
+
+// outputMediaError requires the recording to hold every media kind its input
+// held. Uploaded sources can carry tracks of different lengths, so only
+// presence is judged; the duration and rendition checks cover the length.
+func outputMediaError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map[string]string) error {
+	if err := dvrpolicy.ChapterOutputCoverageError(recordingEnd.FullTracks,
+		inputOutputs["video_codec"] != "", inputOutputs["audio_codec"] != "", 0); err != nil {
+		return fmt.Errorf("output validation failed: %w", err)
+	}
+	return nil
+}
+
+// clipOutputError is the gate a clip recording passes before it is published:
+// the push consumed the whole staged cut. A cut shorter than the requested
+// range (a live buffer that did not reach back that far) is a partial clip,
+// not an error. inputOutputs are the readiness outputs of the staged cut.
+func clipOutputError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map[string]string, clipSpanMs float64) error {
+	if clipSpanMs > 0 && clipSpanMs-float64(recordingEnd.MediaDurationMs) > maxRenditionSpanShortfallMs {
+		return fmt.Errorf("output duration %dms short of cut source %dms", recordingEnd.MediaDurationMs, int64(clipSpanMs))
+	}
+	return outputMediaError(recordingEnd, inputOutputs)
 }
 
 // processingStreamStopTimeout bounds how long a retryable failure waits for

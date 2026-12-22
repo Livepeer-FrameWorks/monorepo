@@ -20,6 +20,9 @@ const ChapterOutputShortfallMs = 10000
 // published only when every media kind of its input is in the output and each
 // covers the recorded media: a remux that kept only the audio, or video that
 // stopped early, keeps its full duration and would pass a duration check.
+// Processed VODs and clips are held to the same presence rule (contentMs
+// zero): a published VOD output replaces the uploaded original, and a clip is
+// the only stored copy of media a live buffer no longer holds.
 //
 // tracks is the track summary the recording wrote (RECORDING_END). inputVideo
 // and inputAudio name the media kinds the remux input held. contentMs is the
@@ -54,10 +57,10 @@ func ChapterOutputCoverageError(tracks []*ipcpb.StreamTrack, inputVideo, inputAu
 			}
 		}
 		if !present {
-			return fmt.Errorf("chapter output holds no %s track of its input", kind)
+			return fmt.Errorf("output holds no %s track of its input", kind)
 		}
 		if contentMs > 0 && longest >= 0 && contentMs-longest > ChapterOutputShortfallMs {
-			return fmt.Errorf("chapter output %s covers %dms of %dms recorded media", kind, longest, contentMs)
+			return fmt.Errorf("output %s covers %dms of %dms recorded media", kind, longest, contentMs)
 		}
 	}
 	return nil

@@ -47,6 +47,7 @@ import (
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -9437,7 +9438,9 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 		// The stream-id lookup is a network call; resolve it at most once across transaction replays.
 		var resolvedStreamID string
 		streamIDResolved := false
+		var refusedOutput error
 		txErr := database.WithRetryablePostgresTx(ctx, db, nil, func(completionTx *sql.Tx) error {
+			refusedOutput = nil
 			haveArtifact, artifactHash, artifactType, tenantID, streamID = false, "", "", "", ""
 			streamInternalName, newFormat, sizeBytes, actualDurationMs, partial = "", "", 0, 0, false
 			rebuiltIndex = false
@@ -9489,6 +9492,18 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 			// "processing" forever with no file, so the job fails terminally instead.
 			if outputPath == "" {
 				return errCompletionWithoutOutput
+			}
+			// A published VOD output replaces the uploaded original, which its first freeze deletes unless the
+			// upload keeps it, and a clip is the only stored copy of media a live buffer no longer holds. The
+			// output is accepted only when its track summary holds every media kind of its input (the readiness
+			// outputs describe the processing input). Helmsman runs the same check before it reports; this one
+			// also holds for nodes whose Helmsman does not.
+			if result.GetTracksPresent() {
+				if covErr := dvrpolicy.ChapterOutputCoverageError(result.GetTracks(),
+					result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", 0); covErr != nil {
+					refusedOutput = covErr
+					return errTxRollbackNoop
+				}
 			}
 
 			if outputPath != "" {
@@ -9669,6 +9684,10 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 			}
 			return nil
 		})
+		if refusedOutput != nil {
+			logger.WithError(refusedOutput).WithFields(fields).Error("Processing completion: output does not hold its input's media; not publishing it")
+			return retryProcessingJob(ctx, result.GetJobId(), "output validation failed: "+refusedOutput.Error(), nodeID, logger, fields)
+		}
 		if errors.Is(txErr, errCompletionWithoutOutput) {
 			return failProcessingJobOnDB(ctx, db, result.GetJobId(), "completed processing result carried no output path", nodeID, strings.ToLower(strings.TrimSpace(result.GetOutputs()[mist.ProcessingResultTenantID])), logger, fields)
 		}
