@@ -324,10 +324,10 @@
   color: hsl(0 0% 80%);
 }
 
-.fwt-mistplayer,
-.fwt-mistplayer__target {
+.fwt-mistplayer {
   width: 100%;
   height: 100%;
+  border: 0;
 }
 
 .fwt-diagnostics {

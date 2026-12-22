@@ -7,7 +7,7 @@ import { customElement, property, state } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { styleMap } from "lit/directives/style-map.js";
 import { sharedStyles } from "../styles/shared-styles.js";
-import { findCueAtTime, type ThumbnailCue } from "@livepeer-frameworks/player-core";
+import { cssUrl, findCueAtTime, type ThumbnailCue } from "@livepeer-frameworks/player-core";
 
 interface BufferedSegment {
   startPercent: number;
@@ -404,7 +404,7 @@ export class FwSeekBar extends LitElement {
     const cue = findCueAtTime(this.thumbnailCues, this._hoverTime / 1000);
     if (!cue || cue.width === undefined || cue.height === undefined) return null;
     return {
-      backgroundImage: `url(${cue.url})`,
+      backgroundImage: cssUrl(cue.url),
       backgroundPosition: `-${cue.x ?? 0}px -${cue.y ?? 0}px`,
       backgroundSize: "auto",
       width: `${cue.width}px`,

@@ -170,6 +170,27 @@ export function matchPageProtocol(url: string): string {
   return url;
 }
 
+/**
+ * Whether `url`, named by the server at `via`, points at the embedding page's
+ * own origin although `via` is on another one.
+ */
+export function reachesPageOrigin(url: string, via: string): boolean {
+  if (typeof location === "undefined") return false;
+  try {
+    const viaUrl = new URL(wsToHttp(via), location.href);
+    return (
+      viaUrl.origin !== location.origin && new URL(wsToHttp(url), viaUrl).origin === location.origin
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** A CSS `url()` value that `url` cannot break out of, for use in inline styles. */
+export function cssUrl(url: string): string {
+  return `url("${url.replace(/["\\\n\r\f]/g, (char) => encodeURIComponent(char))}")`;
+}
+
 export default {
   appendUrlParams,
   parseUrlParams,

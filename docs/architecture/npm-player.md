@@ -234,9 +234,13 @@ In practice, the player can handle:
 - WebVTT/SRT subtitle sources are managed as tracks (not standalone transports).
 - Thumbnail sprite VTT (`thumbvtt` codec) is auto-detected from MistServer track metadata and drives seek-bar hover preview. The `thumbnailUrl` prop is separate — an embedder-supplied poster image for the click-to-play overlay. See `docs/architecture/thumbnails.md`.
 
-### Legacy fallback
+### Edge data is untrusted
 
-- **MistServer player.js** (`mist/legacy`) via `MistPlayerImpl` when other players fail.
+Edges can be run by customers, so their replies are untrusted input to the page that embeds the player:
+
+- The player never loads script from an edge. It has no source type that runs MistServer's `player.js`.
+- `normalizeMistSourceUrls` takes only named fields from a `json_<stream>.js` source, accepts only `http(s)` and `ws(s)` URLs, and drops URLs on the embedding page's own origin unless the edge is served from that origin.
+- URLs placed in inline styles go through `cssUrl`.
 
 ### Important scoring notes
 

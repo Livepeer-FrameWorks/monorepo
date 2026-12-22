@@ -20,7 +20,6 @@
     "html5/video/webm": "WebM",
     whep: "WHEP",
     "mist/html": "Mist",
-    "mist/legacy": "Auto",
     "ws/video/mp4": "MEWS",
   };
 

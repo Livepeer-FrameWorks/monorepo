@@ -554,12 +554,7 @@ export class FwPlayer extends LitElement {
   }
 
   private get _useStockControls() {
-    return (
-      this._controlsEnabled &&
-      (this.stockControls ||
-        this.nativeControls ||
-        this.pc.s.currentPlayerInfo?.shortname === "mist-legacy")
-    );
+    return this._controlsEnabled && (this.stockControls || this.nativeControls);
   }
 
   /** Expose the PlayerControllerHost for composable controls */

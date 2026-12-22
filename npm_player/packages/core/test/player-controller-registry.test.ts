@@ -20,7 +20,6 @@ vi.mock("../src/players/MistWebRTCPlayer", failingPlayerModule("mist-webrtc"));
 vi.mock("../src/players/VideoJsPlayer", failingPlayerModule("videojs"));
 vi.mock("../src/players/HlsJsPlayer", failingPlayerModule("hlsjs"));
 vi.mock("../src/players/DashJsPlayer", failingPlayerModule("dashjs"));
-vi.mock("../src/players/MistPlayer", failingPlayerModule("mist-legacy"));
 vi.mock("../src/players/MewsWsPlayer", failingPlayerModule("mews"));
 
 import { PlayerController } from "../src/core/PlayerController";

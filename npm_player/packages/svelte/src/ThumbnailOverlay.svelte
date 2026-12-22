@@ -3,7 +3,7 @@
   Port of src/components/ThumbnailOverlay.tsx
 -->
 <script lang="ts">
-  import { cn } from "@livepeer-frameworks/player-core";
+  import { cn, cssUrl } from "@livepeer-frameworks/player-core";
 
   interface Props {
     thumbnailUrl?: string | null;
@@ -49,7 +49,7 @@
   {#if thumbnailUrl}
     <div
       class="absolute inset-0 bg-cover bg-center"
-      style="background-image: url({thumbnailUrl})"
+      style="background-image: {cssUrl(thumbnailUrl)}"
     ></div>
   {/if}
 

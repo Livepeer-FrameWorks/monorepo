@@ -125,18 +125,6 @@ const PLAYER_ENTRIES: LazyPlayerEntry[] = [
   },
   {
     capability: {
-      name: "Legacy",
-      shortname: "mist-legacy",
-      priority: 99,
-      mimes: ["mist/legacy"],
-      notes: {
-        "mist/legacy": "MistServer embedded player. Fallback when no other player works.",
-      },
-    },
-    load: () => import("../players/MistPlayer").then((m) => new m.MistPlayerImpl()),
-  },
-  {
-    capability: {
       name: "MEWS WebSocket Player",
       shortname: "mews",
       priority: 2,

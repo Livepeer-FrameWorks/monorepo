@@ -25,7 +25,6 @@ const SOURCE_TYPE_LABELS: Record<string, string> = {
   "html5/video/webm": "WebM",
   whep: "WHEP",
   "mist/html": "Mist",
-  "mist/legacy": "Auto",
   "ws/video/mp4": "MEWS",
 };
 

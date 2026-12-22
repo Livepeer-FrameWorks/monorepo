@@ -13,6 +13,7 @@ import {
   buildTrackSelectionReplay,
 } from "../core/TrackSelection";
 import { translateCodec } from "../core/CodecUtils";
+import { reachesPageOrigin } from "../core/UrlUtils";
 import { normalizeLiveCatchupConfig } from "../core/delivery/live-catchup";
 import { decideDeadPointRecovery } from "../core/mist/dead-point-recovery";
 import { LiveEdgeRateController } from "../core/mist/live-edge-rate-controller";
@@ -1110,8 +1111,11 @@ export class NativePlayerImpl extends BasePlayer {
       if (locationHeader) {
         try {
           this.sessionUrl = new URL(locationHeader, url).href;
+          // The session is deleted at this URL later; an edge must not name one
+          // on the embedding page's origin.
+          if (reachesPageOrigin(this.sessionUrl, url)) this.sessionUrl = null;
         } catch {
-          this.sessionUrl = locationHeader;
+          this.sessionUrl = null;
         }
       } else {
         this.sessionUrl = null;

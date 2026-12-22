@@ -15,7 +15,7 @@ export class DashJsPlayerImpl extends BasePlayer {
   readonly capability: PlayerCapability = {
     name: "Dash.js Player",
     shortname: "dashjs",
-    priority: 100, // Below legacy (99) - DASH support is experimental
+    priority: 100, // Last resort - DASH support is experimental
     mimes: ["dash/video/mp4"],
   };
 

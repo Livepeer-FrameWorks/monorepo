@@ -2,6 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import { classMap } from "lit/directives/class-map.js";
 import { styleMap } from "lit/directives/style-map.js";
+import { cssUrl } from "@livepeer-frameworks/player-core";
 import { sharedStyles } from "../styles/shared-styles.js";
 import { utilityStyles } from "../styles/utility-styles.js";
 
@@ -74,7 +75,7 @@ export class FwThumbnailOverlay extends LitElement {
         ${this.thumbnailUrl
           ? html`<div
               class="absolute inset-0 bg-cover bg-center"
-              style=${styleMap({ backgroundImage: `url(${this.thumbnailUrl})` })}
+              style=${styleMap({ backgroundImage: cssUrl(this.thumbnailUrl) })}
             ></div>`
           : nothing}
 

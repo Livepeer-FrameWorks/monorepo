@@ -3,7 +3,7 @@
   Port of src/components/SeekBar.tsx
 -->
 <script lang="ts">
-  import { cn, findCueAtTime, type ThumbnailCue } from "@livepeer-frameworks/player-core";
+  import { cn, cssUrl, findCueAtTime, type ThumbnailCue } from "@livepeer-frameworks/player-core";
 
   interface Props {
     /** Current playback time in milliseconds */
@@ -272,7 +272,7 @@
     const h = hoverCue.height;
     const x = hoverCue.x ?? 0;
     const y = hoverCue.y ?? 0;
-    return `background-image: url(${hoverCue.url}); background-position: -${x}px -${y}px; background-size: auto; width: ${w}px; height: ${h}px;`;
+    return `background-image: ${cssUrl(hoverCue.url)}; background-position: -${x}px -${y}px; background-size: auto; width: ${w}px; height: ${h}px;`;
   });
 
   // Handle keyboard navigation for accessibility

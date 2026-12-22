@@ -208,9 +208,8 @@ const PlayerInner = React.forwardRef<PlayerController | null, PlayerProps>(funct
   // Derived Values
   // ============================================================================
   const primaryEndpoint = state.endpoints?.primary as EndpointInfo | undefined;
-  const isLegacyPlayer = state.currentPlayerInfo?.shortname === "mist-legacy";
   const controlsEnabled = options?.controls !== false;
-  const useStockControls = controlsEnabled && (options?.stockControls === true || isLegacyPlayer);
+  const useStockControls = controlsEnabled && options?.stockControls === true;
 
   // Title overlay visibility: show on hover or when paused
   const showTitleOverlay =

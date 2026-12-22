@@ -446,8 +446,6 @@ export interface MistStreamSource {
   relurl?: string;
   /** Human-readable name (e.g. "HLS (CMAF)", "MP4 progressive"). */
   hrn?: string;
-  /** Legacy player asset URL (e.g. Flash). */
-  player_url?: string;
   RTCIceServers?: RTCIceServer[];
   dashMode?: "standard" | "low-latency";
   lowLatency?: boolean;

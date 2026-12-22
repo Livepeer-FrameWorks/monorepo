@@ -547,9 +547,6 @@ export function buildStreamInfoFromEndpoints(
       type: "mist/html",
       streamName: contentId,
     } as StreamSource;
-    if (playerJs) {
-      (src as any).mistPlayerUrl = playerJs;
-    }
     sources.push(src);
   };
 
@@ -3816,10 +3813,8 @@ export class PlayerController extends TypedEventEmitter<PlayerControllerEvents> 
       this._prevStreamIsOnline = isNowOnline;
 
       if (state.streamInfo?.source && Array.isArray(state.streamInfo.source) && this.streamInfo) {
-        const normalizedSources = normalizeMistSourceUrls(
-          state.streamInfo.source as StreamSource[],
-          mistBaseUrl
-        ) as StreamSource[];
+        const normalizedSources =
+          normalizeMistSourceUrls(state.streamInfo.source, mistBaseUrl) ?? [];
         this.streamInfo.source = this.applyPlaybackAuthToStreamInfo({
           ...this.streamInfo,
           source: this.selectPlaybackSources(normalizedSources),
@@ -4198,9 +4193,7 @@ export class PlayerController extends TypedEventEmitter<PlayerControllerEvents> 
       this.videoElement = null;
       this.currentPlayer = null;
 
-      const observedSources =
-        normalizeMistSourceUrls(observed as StreamSource[], mistUrl) ??
-        (observed as StreamSource[]);
+      const observedSources = normalizeMistSourceUrls(observed, mistUrl) ?? [];
       const sources = this.selectPlaybackSources(observedSources);
       const contentId = this.config.contentId;
 
@@ -5063,7 +5056,6 @@ export class PlayerController extends TypedEventEmitter<PlayerControllerEvents> 
       mews: "webrtc",
       native: "html5",
       webcodecs: "html5",
-      "mist-legacy": "html5",
     };
     const protocol = protocolMap[shortname] ?? "unknown";
 

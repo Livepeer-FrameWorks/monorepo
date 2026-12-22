@@ -12,7 +12,6 @@ export interface StreamSource {
   type: string;
   index?: number;
   streamName?: string;
-  mistPlayerUrl?: string;
   headers?: Record<string, string>;
   /** Explicit DASH mode hint from Mist source/info data. */
   dashMode?: "standard" | "low-latency";
@@ -79,7 +78,7 @@ export interface PlayerOptions {
   poster?: string;
   width?: number;
   height?: number;
-  /** Enable dev mode - for Legacy player, uses MistServer's dev skin with source selection */
+  /** Enable dev mode */
   devMode?: boolean;
   /** Enable debug logging in player implementations */
   debug?: boolean;

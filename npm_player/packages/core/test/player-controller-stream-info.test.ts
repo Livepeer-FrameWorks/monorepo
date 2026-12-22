@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   PlayerController,
@@ -236,6 +236,67 @@ describe("normalizeMistSourceUrls", () => {
       "ws://localhost:18090/view/live%2Bdemo.raw?tkn=1",
       "ws://localhost:18090/view/live%2Bdemo.mp4?tkn=1",
     ]);
+  });
+});
+
+describe("normalizeMistSourceUrls with a hostile edge", () => {
+  const edge = "https://edge.example";
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("takes only the named fields of a source", () => {
+    const [source] = normalizeMistSourceUrls(
+      [
+        {
+          type: "whep",
+          url: "/webrtc/live",
+          hrn: "WebRTC",
+          priority: 9,
+          simul_tracks: 2,
+          headers: { "X-CSRF-Token": "1" },
+          mistPlayerUrl: "https://edge.example/evil.js",
+          player_url: "https://edge.example/evil.js",
+          subtitles: [{ label: "x", lang: "en", src: "https://edge.example/x.vtt" }],
+          iceServers: [{ urls: "turn:edge.example" }],
+          streamName: "other",
+        },
+      ],
+      edge
+    )!;
+    expect(source).toEqual({
+      type: "whep",
+      url: "https://edge.example/webrtc/live",
+      hrn: "WebRTC",
+      priority: 9,
+      simul_tracks: 2,
+    });
+  });
+
+  it.each(["javascript:alert(1)", "data:text/html,x", "blob:https://edge.example/1", "file:///x"])(
+    "drops a source at %s",
+    (url) => {
+      expect(normalizeMistSourceUrls([{ type: "html5/video/mp4", url }], edge)).toEqual([]);
+    }
+  );
+
+  it("ignores malformed entries", () => {
+    expect(
+      normalizeMistSourceUrls([null, "x", {}, { type: 1, url: "/a" }, { type: "whep" }], edge)
+    ).toEqual([]);
+    expect(normalizeMistSourceUrls("x", edge)).toBeUndefined();
+  });
+
+  it("drops sources on the embedding page's origin unless the edge is served from it", () => {
+    vi.stubGlobal("location", new URL("https://app.example/view"));
+    const sources = [
+      { type: "whep", url: "https://app.example/account/delete" },
+      { type: "ws/video/mp4", url: "wss://app.example/socket" },
+      { type: "whep", url: "/webrtc/live" },
+    ];
+    expect(normalizeMistSourceUrls(sources, edge)?.map((s) => s.url)).toEqual([
+      "https://edge.example/webrtc/live",
+    ]);
+    expect(normalizeMistSourceUrls(sources, "https://app.example/mist")).toHaveLength(3);
+    expect(normalizeMistSourceUrls(sources, "/mist")).toHaveLength(3);
   });
 });
 

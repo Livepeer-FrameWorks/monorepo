@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   appendUrlParams,
   parseUrlParams,
@@ -8,6 +8,8 @@ import {
   httpToWs,
   wsToHttp,
   matchPageProtocol,
+  cssUrl,
+  reachesPageOrigin,
 } from "../src/core/UrlUtils";
 
 describe("appendUrlParams", () => {
@@ -218,5 +220,32 @@ describe("matchPageProtocol", () => {
   it("leaves matching protocols untouched", () => {
     setProtocol("https:");
     expect(matchPageProtocol("https://x/v.m3u8")).toBe("https://x/v.m3u8");
+  });
+});
+
+describe("cssUrl", () => {
+  it("leaves ordinary URLs intact", () => {
+    expect(cssUrl("https://e.example/s.jpg?a=(1)&b='2'")).toBe(
+      `url("https://e.example/s.jpg?a=(1)&b='2'")`
+    );
+  });
+
+  it("cannot be closed by the URL", () => {
+    expect(cssUrl('x");position:fixed;a:url("\\\n')).toBe(
+      'url("x%22);position:fixed;a:url(%22%5C%0A")'
+    );
+  });
+});
+
+describe("reachesPageOrigin", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("flags only another origin naming the page's own", () => {
+    vi.stubGlobal("location", new URL("https://app.example/view"));
+    expect(reachesPageOrigin("https://app.example/x", "https://edge.example/whep")).toBe(true);
+    expect(reachesPageOrigin("wss://app.example/x", "https://edge.example/whep")).toBe(true);
+    expect(reachesPageOrigin("/session/1", "https://edge.example/whep")).toBe(false);
+    expect(reachesPageOrigin("/session/1", "https://app.example/whep")).toBe(false);
+    expect(reachesPageOrigin("https://edge.example/x", "https://edge.example/whep")).toBe(false);
   });
 });

@@ -19,7 +19,13 @@ function makeMistResponse(online: boolean, extra: Record<string, unknown> = {}) 
       hasVideo: true,
       hasAudio: true,
       meta: { tracks: { video1: { type: "video", codec: "H264" } } },
-      source: [{ url: "https://mist.example.com/hls/test.m3u8", relurl: "/hls/test.m3u8" }],
+      source: [
+        {
+          type: "html5/application/vnd.apple.mpegurl",
+          url: "https://mist.example.com/hls/test.m3u8",
+          relurl: "/hls/test.m3u8",
+        },
+      ],
       ...extra,
     };
   }

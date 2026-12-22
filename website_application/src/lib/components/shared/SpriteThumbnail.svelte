@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import { getSpriteCues } from "$lib/utils/spriteCache";
-  import type { ThumbnailCue } from "@livepeer-frameworks/player-core";
+  import { cssUrl, type ThumbnailCue } from "@livepeer-frameworks/player-core";
   import { getIconComponent } from "$lib/iconUtils";
 
   interface Props {
@@ -101,7 +101,7 @@
   {#if animating && spriteLoaded && cues[frameIndex]}
     <div
       class="w-full h-full"
-      style="background-image: url({spriteUrl}); background-position: {getBackgroundPosition(
+      style="background-image: {cssUrl(spriteUrl)}; background-position: {getBackgroundPosition(
         cues[frameIndex]
       )}; background-size: {getBackgroundSize()}; background-repeat: no-repeat;"
     ></div>

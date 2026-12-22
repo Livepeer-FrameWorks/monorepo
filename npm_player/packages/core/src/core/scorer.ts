@@ -213,7 +213,6 @@ export const PLAYER_RELIABILITY: Record<string, number> = {
   native: 0.85, // Native is lightweight but has edge cases
   "mist-webrtc": 0.85, // Full signaling features
   mews: 0.75, // Custom protocol, less tested
-  "mist-legacy": 0.7, // Ultimate fallback, delegates everything
   dashjs: 0.5, // Broken, lowest reliability
 };
 

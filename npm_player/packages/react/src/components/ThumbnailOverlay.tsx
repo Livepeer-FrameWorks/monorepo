@@ -1,5 +1,5 @@
 import React from "react";
-import { cn } from "@livepeer-frameworks/player-core";
+import { cn, cssUrl } from "@livepeer-frameworks/player-core";
 import { Button } from "../ui/button";
 import type { ThumbnailOverlayProps } from "../types";
 
@@ -36,7 +36,7 @@ const ThumbnailOverlay: React.FC<ThumbnailOverlayProps> = ({
       {thumbnailUrl && (
         <div
           className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: `url(${thumbnailUrl})` }}
+          style={{ backgroundImage: cssUrl(thumbnailUrl) }}
         />
       )}
 

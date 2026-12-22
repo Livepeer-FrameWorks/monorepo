@@ -14,7 +14,6 @@ const constructorSpies = {
   videojs: vi.fn(),
   hlsjs: vi.fn(),
   dashjs: vi.fn(),
-  mistLegacy: vi.fn(),
   mews: vi.fn(),
 };
 
@@ -54,12 +53,6 @@ class DashJsPlayerImpl {
     constructorSpies.dashjs();
   }
 }
-class MistPlayerImpl {
-  capability = createCapability("mist-legacy");
-  constructor() {
-    constructorSpies.mistLegacy();
-  }
-}
 class MewsWsPlayerImpl {
   capability = createCapability("mews");
   constructor() {
@@ -73,7 +66,6 @@ vi.mock("../src/players/MistWebRTCPlayer", () => ({ MistWebRTCPlayerImpl }));
 vi.mock("../src/players/VideoJsPlayer", () => ({ VideoJsPlayerImpl }));
 vi.mock("../src/players/HlsJsPlayer", () => ({ HlsJsPlayerImpl }));
 vi.mock("../src/players/DashJsPlayer", () => ({ DashJsPlayerImpl }));
-vi.mock("../src/players/MistPlayer", () => ({ MistPlayerImpl }));
 vi.mock("../src/players/MewsWsPlayer", () => ({ MewsWsPlayerImpl }));
 
 vi.mock("../src/core/PlayerManager", () => {
@@ -137,13 +129,13 @@ describe("PlayerRegistry", () => {
   it("loads forced player by shortname", async () => {
     const manager = new PlayerManager();
     const streamInfo = {
-      source: [{ url: "u", type: "mist/legacy" }],
+      source: [{ url: "u", type: "dash/video/mp4" }],
       meta: { tracks: [] },
     };
 
     await manager.initializePlayer({}, streamInfo, {}, { forcePlayer: "hlsjs" });
 
-    expect(constructorSpies.mistLegacy).toHaveBeenCalledTimes(1);
+    expect(constructorSpies.dashjs).toHaveBeenCalledTimes(1);
     expect(constructorSpies.hlsjs).toHaveBeenCalledTimes(1);
   });
 

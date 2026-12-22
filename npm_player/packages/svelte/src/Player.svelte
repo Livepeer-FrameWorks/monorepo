@@ -421,8 +421,7 @@
   // Derived Values
   // ============================================================================
   let primaryEndpoint = $derived(storeState.endpoints?.primary as EndpointInfo | undefined);
-  let isLegacyPlayer = $derived(storeState.currentPlayerInfo?.shortname === "mist-legacy");
-  let useStockControls = $derived(options?.stockControls === true || isLegacyPlayer);
+  let useStockControls = $derived(options?.stockControls === true);
   let metadata = $derived(storeState.metadata);
 
   // Title overlay visibility: show on hover or when paused

@@ -1,5 +1,5 @@
 import React, { useRef, useState, useCallback, useMemo, useEffect } from "react";
-import { cn, findCueAtTime, type ThumbnailCue } from "@livepeer-frameworks/player-core";
+import { cn, cssUrl, findCueAtTime, type ThumbnailCue } from "@livepeer-frameworks/player-core";
 import { useTranslate } from "../context/i18n";
 
 interface SeekBarProps {
@@ -338,7 +338,7 @@ const SeekBar: React.FC<SeekBarProps> = ({
   const thumbnailStyle = useMemo(() => {
     if (!hoverCue || hoverCue.width === undefined || hoverCue.height === undefined) return null;
     return {
-      backgroundImage: `url(${hoverCue.url})`,
+      backgroundImage: cssUrl(hoverCue.url),
       backgroundPosition: `-${hoverCue.x ?? 0}px -${hoverCue.y ?? 0}px`,
       backgroundSize: "auto",
       width: `${hoverCue.width}px`,
