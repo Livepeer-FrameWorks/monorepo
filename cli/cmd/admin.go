@@ -1101,7 +1101,7 @@ func runClustersList(ctx context.Context, w io.Writer, qm adminClustersClient, j
 	}
 	ux.Heading(w, fmt.Sprintf("Clusters (%d)", len(resp.Clusters)))
 	for _, c := range resp.Clusters {
-		_, _ = fmt.Fprintf(w, " - %s (id=%s) type=%s url=%s\n", c.ClusterName, c.ClusterId, c.ClusterType, c.BaseUrl)
+		_, _ = fmt.Fprintf(w, " - %s (id=%s) type=%s url=%s\n", ux.Text(c.ClusterName), c.ClusterId, c.ClusterType, c.BaseUrl)
 	}
 	return nil
 }
@@ -1366,7 +1366,7 @@ func runClusterAccessList(ctx context.Context, w io.Writer, qm adminClusterOpsCl
 	}
 	ux.Heading(w, fmt.Sprintf("Accessible clusters (%d)", len(resp.Clusters)))
 	for _, c := range resp.Clusters {
-		_, _ = fmt.Fprintf(w, " - %s (id=%s) access=%s\n", c.ClusterName, c.ClusterId, c.AccessLevel)
+		_, _ = fmt.Fprintf(w, " - %s (id=%s) access=%s\n", ux.Text(c.ClusterName), c.ClusterId, c.AccessLevel)
 	}
 	return nil
 }
@@ -1393,7 +1393,7 @@ func runClusterSubscriptionsList(ctx context.Context, w io.Writer, qm adminClust
 	}
 	ux.Heading(w, fmt.Sprintf("Subscriptions (%d)", len(resp.Clusters)))
 	for _, c := range resp.Clusters {
-		_, _ = fmt.Fprintf(w, " - %s (id=%s) type=%s\n", c.ClusterName, c.ClusterId, c.ClusterType)
+		_, _ = fmt.Fprintf(w, " - %s (id=%s) type=%s\n", ux.Text(c.ClusterName), c.ClusterId, c.ClusterType)
 	}
 	return nil
 }
@@ -1411,7 +1411,7 @@ func runClusterCertStatus(ctx context.Context, w io.Writer, qm adminClusterOpsCl
 	}
 
 	c := cluster.Cluster
-	_, _ = fmt.Fprintf(w, "Cluster: %s (%s)\n", c.ClusterName, c.ClusterId)
+	_, _ = fmt.Fprintf(w, "Cluster: %s (%s)\n", ux.Text(c.ClusterName), c.ClusterId)
 	_, _ = fmt.Fprintf(w, "  type:       %s\n", c.ClusterType)
 	_, _ = fmt.Fprintf(w, "  base_url:   %s\n", c.BaseUrl)
 	_, _ = fmt.Fprintf(w, "  health:     %s\n", c.HealthStatus)

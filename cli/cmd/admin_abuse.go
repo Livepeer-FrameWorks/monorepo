@@ -528,7 +528,7 @@ func writeStreamInspect(w io.Writer, report streamInspectReport) {
 	}
 	row("Tenant", s.GetTenantId())
 	row("User", s.GetUserId())
-	row("Title", s.GetTitle())
+	row("Title", ux.Text(s.GetTitle()))
 	row("Playback ID", s.GetPlaybackId())
 	row("Internal name", s.GetInternalName())
 	row("Ingest mode", s.GetIngestMode())

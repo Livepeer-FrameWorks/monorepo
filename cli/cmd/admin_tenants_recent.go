@@ -216,7 +216,7 @@ func runTenantsRecent(ctx context.Context, w io.Writer, src tenantRecentSource, 
 			if row.FirstIngestTruncated {
 				first = "<=" + first
 			}
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%t\t%t\t%s\t%d\t%.1f\t%.1f\t%d\n", row.TenantID, row.Name, row.CreatedAt, row.SignupMethod,
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%t\t%t\t%s\t%d\t%.1f\t%.1f\t%d\n", row.TenantID, ux.Text(row.Name), row.CreatedAt, row.SignupMethod,
 				row.Users, row.Verified, row.Active, first, row.IngestStarts, row.IngestHours, row.ViewerHours, row.APIRequests)
 		}
 		if err := tw.Flush(); err != nil {

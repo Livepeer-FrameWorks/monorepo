@@ -954,7 +954,7 @@ func writeTenantInspectText(w io.Writer, r *tenantInspectReport, checked bool) {
 	}
 	_, _ = fmt.Fprintf(w, "\nAPI tokens (%d)\n", len(r.API.Tokens))
 	for _, t := range r.API.Tokens {
-		_, _ = fmt.Fprintf(w, "  %s (%s) status=%s scopes=%s created=%s last_used=%s expires=%s\n", t.Name, t.ID, t.Status, strings.Join(t.Permissions, ","), dashIfEmpty(t.CreatedAt), dashIfEmpty(t.LastUsedAt), dashIfEmpty(t.ExpiresAt))
+		_, _ = fmt.Fprintf(w, "  %s (%s) status=%s scopes=%s created=%s last_used=%s expires=%s\n", ux.Text(t.Name), t.ID, t.Status, strings.Join(t.Permissions, ","), dashIfEmpty(t.CreatedAt), dashIfEmpty(t.LastUsedAt), dashIfEmpty(t.ExpiresAt))
 	}
 
 	u := r.Usage

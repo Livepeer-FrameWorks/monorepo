@@ -193,7 +193,7 @@ func newAdminTenantsGetCmd() *cobra.Command {
 				return err
 			}
 		} else {
-			fmt.Fprintf(cmd.OutOrStdout(), "%s (%s)\n", response.GetTenant().GetName(), response.GetTenant().GetId())
+			fmt.Fprintf(cmd.OutOrStdout(), "%s (%s)\n", ux.Text(response.GetTenant().GetName()), response.GetTenant().GetId())
 			if stateErr == nil {
 				writeTenantAccountState(cmd.OutOrStdout(), state)
 			}
