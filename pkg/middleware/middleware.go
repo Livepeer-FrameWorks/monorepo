@@ -198,6 +198,8 @@ func isPublicCORSPath(path string) bool {
 		return true
 	case "/SKILL.md", "/heartbeat.md", "/skill.json", "/llms.txt":
 		return true
+	case "/v1/status/incidents":
+		return true
 	case "/.well-known/mcp.json", "/.well-known/oauth-protected-resource", "/.well-known/did.json":
 		return true
 	}

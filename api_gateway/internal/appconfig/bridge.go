@@ -80,9 +80,10 @@ type Bridge struct {
 	PeriscopeCacheMax                int `env:"PERISCOPE_CACHE_MAX" default:"5000" desc:"Maximum entries in the Periscope analytics query cache." introduced:"v0.3.0"`
 	PeriscopeCacheLoadTimeoutSeconds int `env:"PERISCOPE_CACHE_LOAD_TIMEOUT_SECONDS" default:"30" desc:"Seconds a shared Periscope cache load may run before it is abandoned." introduced:"v0.3.0"`
 
-	CookieDomain    string `env:"COOKIE_DOMAIN" desc:"Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself." introduced:"v0.3.0"`
-	WebappPublicURL string `env:"WEBAPP_PUBLIC_URL" desc:"Public web application URL returned by /auth/webapp-url for native client browser handoff. Re-read after an env-file reload." introduced:"v0.3.0"`
-	DocsPublicURL   string `env:"DOCS_PUBLIC_URL" desc:"Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload." introduced:"v0.3.0"`
+	CookieDomain       string `env:"COOKIE_DOMAIN" desc:"Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself." introduced:"v0.3.0"`
+	WebappPublicURL    string `env:"WEBAPP_PUBLIC_URL" desc:"Public web application URL returned by /auth/webapp-url for native client browser handoff. Re-read after an env-file reload." introduced:"v0.3.0"`
+	DocsPublicURL      string `env:"DOCS_PUBLIC_URL" desc:"Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload." introduced:"v0.3.0"`
+	MarketingPublicURL string `env:"MARKETING_PUBLIC_URL" desc:"Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin." introduced:"v0.3.24"`
 
 	PublicRateLimitPerMinute int `env:"PUBLIC_RATE_LIMIT_PER_MINUTE" default:"60" desc:"Requests per minute allowed per client IP for unauthenticated callers. Values below 1 use 60. Re-read after an env-file reload." introduced:"v0.3.0"`
 	PublicRateLimitBurst     int `env:"PUBLIC_RATE_LIMIT_BURST" default:"30" desc:"Burst allowance per client IP for unauthenticated callers. Values below 1 use 30. Re-read after an env-file reload." introduced:"v0.3.0"`

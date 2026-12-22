@@ -730,6 +730,12 @@
           "description": "Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload."
         },
         {
+          "key": "MARKETING_PUBLIC_URL",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin."
+        },
+        {
           "key": "PUBLIC_RATE_LIMIT_PER_MINUTE",
           "type": "integer",
           "default": "60",

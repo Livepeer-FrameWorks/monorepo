@@ -152,7 +152,8 @@ func main() {
 		},
 	)
 
-	originMatcher := middleware.NewOriginMatcher(cfg.AllowedOrigins, !cfg.Release())
+	sessionOrigins := cfg.SessionOrigins()
+	originMatcher := middleware.NewOriginMatcher(sessionOrigins, !cfg.Release())
 	originAllowed := originMatcher.Allowed
 
 	// Setup monitoring
@@ -285,13 +286,15 @@ func main() {
 	}, 10*time.Second, websocketSessions, middleware.DefaultWebsocketRevalidateInterval))
 
 	// Setup router with unified monitoring
+	routerRuntime := cfg.HTTPRuntime
+	routerRuntime.AllowedOrigins = sessionOrigins
 	app := server.NewServiceRouter(server.RouterSpec{
 		Service:            "bridge",
 		Logger:             logger,
 		Health:             healthChecker,
 		Ready:              readiness,
 		Metrics:            metricsCollector,
-		Runtime:            cfg.HTTPRuntime,
+		Runtime:            routerRuntime,
 		DebugToken:         serviceToken,
 		DebugTokenAccepted: cfg.ServiceTokenAccepted,
 		DebugConfig:        func() any { return liveConfig.Get() },
@@ -390,7 +393,7 @@ func main() {
 	}
 
 	// Auth endpoints (gRPC to Commodore)
-	crossOriginWrites := sharedmw.NewCrossOriginWrites(cfg.AllowedOrigins, !cfg.Release())
+	crossOriginWrites := sharedmw.NewCrossOriginWrites(sessionOrigins, !cfg.Release())
 	for _, origin := range cfg.AllowedOrigins {
 		if cfg.Release() && strings.HasPrefix(strings.TrimSpace(origin), "*") {
 			logger.WithField("origin", origin).Warn("Wildcard ALLOWED_ORIGINS entries do not allow sign-in or other cookie writes; list each web application origin")

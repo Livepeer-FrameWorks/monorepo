@@ -135,6 +135,7 @@ Read by `api_gateway/cmd/bridge`.
 | `COOKIE_DOMAIN` | string |  |  | v0.3.0 | Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself. |
 | `WEBAPP_PUBLIC_URL` | string |  |  | v0.3.0 | Public web application URL returned by /auth/webapp-url for native client browser handoff. Re-read after an env-file reload. |
 | `DOCS_PUBLIC_URL` | string |  |  | v0.3.0 | Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload. |
+| `MARKETING_PUBLIC_URL` | string |  |  | v0.3.24 | Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin. |
 | `PUBLIC_RATE_LIMIT_PER_MINUTE` | integer | `60` |  | v0.3.0 | Requests per minute allowed per client IP for unauthenticated callers. Values below 1 use 60. Re-read after an env-file reload. |
 | `PUBLIC_RATE_LIMIT_BURST` | integer | `30` |  | v0.3.0 | Burst allowance per client IP for unauthenticated callers. Values below 1 use 30. Re-read after an env-file reload. |
 | `WEBHOOK_RATE_LIMIT_PER_MIN` | integer | `300` |  | v0.3.0 | Inbound payment-provider webhook requests allowed per minute per client IP. 0 or less disables the webhook rate limit. |
