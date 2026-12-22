@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, cuts an edge from Foghorn and the object store and rewrites a chapter file on it
+# staging: unsafe, enrolls a disposable edge, cuts an edge from Foghorn and the object store and rewrites a chapter file on it
 # tenant: qa
 # concurrency: exclusive
-# services: commodore edge foghorn
+# services: commodore edge foghorn quartermaster
 # A chapter finalized again while the node holding its previous version is
 # cut off from Foghorn. A short recording on edge A finalizes its chapter
 # there. Edge A loses the object store as soon as the recording's segments
 # are stored, so the chapter is neither frozen nor reclaimed. Edge A then
 # loses its control connection, the chapter is finalized again, and the job
-# runs on edge B, which now holds the current version. The
+# runs on a second edge of the same cluster, which now holds the current
+# version. The
 # delete Foghorn sends to the other nodes cannot reach edge A. When edge A
 # returns, its report names the chapter at the previous version's size; within
 # a few report cycles Foghorn must have it drop that copy, and the sweep's
@@ -25,19 +26,30 @@
 # Catches: a node that missed the replacement kept the previous version and
 # was still routed viewers for it.
 . "$(dirname "$0")/../lib.sh"
+. "$STACK_LIB_DIR/extra_edge.sh"
 
-need ffmpeg jq curl psql docker || finish
+need ffmpeg jq curl psql docker openssl || finish
+[ -S /var/run/docker.sock ] || { blocked 'a second edge in the cluster needs the stack Docker socket'; finish; }
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'cutting an edge from Foghorn needs an isolated stack'; finish; }
 CONTROL_PORT=${STACK_FOGHORN_CONTROL_PORT:-18029}
 FINALIZE_BOUND=${STACK_REFINALIZE_FINALIZE_SECONDS:-420}
 DROP_BOUND=${STACK_REFINALIZE_DROP_SECONDS:-240}
 STORAGE=${STACK_EDGE_STORAGE_DIR:-/data/storage}
-PUB='' SID='' FAULTED=0
+PUB='' SID='' FAULTED=0 SECOND=''
+run="refinalize127-$(date +%s)-$RANDOM"
+second_edge="$COMPOSE_PROJECT_NAME-$run"
 cleanup() {
   [ -z "$PUB" ] || kill "$PUB" 2>/dev/null
   [ "$FAULTED" = 0 ] || netfault_stop "$EDGE"
+  [ -z "$SECOND" ] || retire_extra_edge "$second_edge" "$SECOND" "$CELL_A_CLUSTER" || fail "retire the second edge $SECOND"
 }
-trap cleanup EXIT
+on_exit() {
+  local rc=$?
+  cleanup
+  [ "$FAIL" = 0 ] || rc=1
+  exit "$rc"
+}
+trap on_exit EXIT
 
 EDGE=${STACK_EDGE_A_SERVICE:-edge}
 NODE=$(stack_exec "$EDGE" printenv NODE_ID 2>/dev/null)
@@ -45,6 +57,20 @@ S3_ADDR=$(stack_ipv4 s3-proxy)
 [ -n "$NODE" ] && [ -n "$S3_ADDR" ] || { blocked "no node id for $EDGE or no object store address"; finish; }
 CONTROL_RULES="-p tcp --dport $CONTROL_PORT -j REJECT --reject-with tcp-reset"
 CONTROL_RULES_IN="-p tcp --sport $CONTROL_PORT -j REJECT --reject-with tcp-reset"
+
+log "a second edge joins edge A's cluster, to finalize the chapter again"
+# The stack has one edge per cluster, and a chapter is finalized only on a
+# processing node of its recording's cluster.
+SECOND="$run-edge"
+start_private_edge "$second_edge" "$SECOND" "$CELL_A_CLUSTER" demo_bootstrap_token_for_local_development_testing_only "$(openssl rand -hex 16)" ||
+  { fail 'start the second edge'; finish; }
+second_seeded() { docker exec "$second_edge" test -s /data/state/config-seed.pb; }
+eventually 420 'the second edge enrolls and persists its ConfigSeed' second_seeded || finish
+docker exec "$second_edge" /command/s6-svc -r /run/service/helmsman || { fail 'reconnect the enrolled second edge'; finish; }
+second_ready() {
+  [ "$(pg quartermaster "SELECT count(*) FROM quartermaster.infrastructure_nodes WHERE node_id='$SECOND' AND cluster_id='$CELL_A_CLUSTER' AND status='active'")" = 1 ]
+}
+eventually 180 'the second edge is active in the cluster' second_ready || finish
 
 log "a short recording on edge A finalizes its chapter there, without the object store"
 S=$(create_stream "stack-refinalize-old-copy-$(date +%s)" true)
