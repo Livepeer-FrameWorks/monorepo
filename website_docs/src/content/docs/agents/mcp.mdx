@@ -82,7 +82,9 @@ only to autonomous agents that are intentionally allowed to perform destructive,
 credential-changing, financially costly, or arbitrary-query operations. Tool-specific confirmation
 fields and normal downstream authorization checks still apply.
 
-Public operations need no credential. If an API token is supplied, its scopes still apply so a
+Public operations need no credential. A credential that is invalid or expired is refused with `401` and a
+`WWW-Authenticate` header, never treated as anonymous, so sign in again or replace the token. A network that
+keeps sending unknown credentials gets `429` with `Retry-After`. If an API token is supplied, its scopes still apply so a
 tenant-enriched version of a public response cannot bypass the token's least-privilege boundary.
 
 The server filters tool and resource discovery to data callable by the current credential. Resource

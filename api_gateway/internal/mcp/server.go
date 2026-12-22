@@ -26,7 +26,6 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
 	sharedclients "github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenants"
@@ -295,11 +294,8 @@ func (s *Server) HTTPHandler() http.Handler {
 			return
 		}
 		if authErr != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusForbidden)
-			if encodeErr := json.NewEncoder(w).Encode(middleware.AccountSuspendedBody()); encodeErr != nil {
-				s.logger.WithError(encodeErr).Debug("Failed to write the MCP refusal of a suspended account")
-			}
+			middleware.MarkRejectedCredential(r.Context(), authErr)
+			s.refuseCredential(w, authErr)
 			return
 		}
 		r = r.WithContext(ctx)
@@ -325,6 +321,29 @@ func (s *Server) HTTPHandler() http.Handler {
 
 		sessionGuard.ServeHTTP(w, r)
 	})
+}
+
+// refuseCredential answers a request whose credential did not authenticate.
+func (s *Server) refuseCredential(w http.ResponseWriter, authErr error) {
+	code, body := http.StatusUnauthorized, map[string]any{
+		"error": "the credential is invalid or expired", "error_code": "INVALID_CREDENTIAL",
+	}
+	switch {
+	case errors.Is(authErr, middleware.ErrAccountDeactivated):
+		code, body = http.StatusForbidden, middleware.AccountSuspendedBody()
+	case errors.Is(authErr, middleware.ErrAuthBackendUnavailable):
+		code, body = http.StatusServiceUnavailable, map[string]any{
+			"error": "authentication service temporarily unavailable", "error_code": "AUTH_UNAVAILABLE",
+		}
+		w.Header().Set("Retry-After", "5")
+	default:
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", resource_metadata="`+mcperrors.ResourceMetadataURL+`"`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		s.logger.WithError(err).Debug("Failed to write the MCP refusal of a credential")
+	}
 }
 
 func validMCPOrigin(r *http.Request, allowed func(string) bool) bool {
@@ -403,10 +422,9 @@ func (c requestIdentityContext) Value(key any) any {
 // 1. JWT/API tokens via middleware.AuthenticateRequest
 // 2. Wallet signature via X-Wallet-* headers
 //
-// A credential that does not authenticate leaves the caller anonymous. The
-// error is non-nil only for the credential of a suspended account, which is
-// middleware.ErrAccountDeactivated, and for a new wallet refused by the sign-up
-// rate limit.
+// Only a request without a credential is anonymous. One whose credential does
+// not authenticate returns the error, so a client learns that it must sign in
+// again and a guessed credential counts as a failure.
 func (s *Server) extractAuthContext(r *http.Request) (context.Context, error) {
 	ctx := r.Context()
 
@@ -414,15 +432,11 @@ func (s *Server) extractAuthContext(r *http.Request) (context.Context, error) {
 		AllowCookies: false,
 		AllowWallet:  true,
 	}, s.logger)
-	if errors.Is(err, middleware.ErrAccountDeactivated) {
-		return nil, err
-	}
-	if _, limited := grpcutil.SignupRateLimited(err); limited {
-		return ctx, err
-	}
 	if err != nil {
 		s.logger.WithError(err).Warn("MCP auth failed")
-	} else if authResult != nil {
+		return nil, err
+	}
+	if authResult != nil {
 		ctx = middleware.ApplyAuthToContext(ctx, authResult)
 	}
 
@@ -530,6 +544,11 @@ func (s *Server) registerAccessMiddleware() {
 				if err == nil {
 					result = filterMCPDiscovery(ctx, method, result, s.skipperClient)
 				}
+				s.logger.WithField("operation", opName).
+					WithField("auth_type", deriveAuthType(ctx)).
+					WithField("client_ip", clientIP).
+					WithField("failed", err != nil).
+					Info("MCP discovery request")
 				return result, err
 			}
 
@@ -543,12 +562,14 @@ func (s *Server) registerAccessMiddleware() {
 					} else {
 						mcpToolDenialsTotal.WithLabelValues("unknown", "unknown_tool").Inc()
 					}
+					s.logRefusedMCPOperation(ctx, opName)
 					return nil, s.refusedMCPCall(ctx, err)
 				}
 			}
 			if method == "resources/read" {
 				if err := authorizeMCPResource(ctx, mcpReadResourceURI(req.GetParams())); err != nil {
 					s.recordMCPDenial(ctx, method, opName, req.GetParams(), middleware.Refusal{Result: middleware.RefusalDenied})
+					s.logRefusedMCPOperation(ctx, "mcp:resources/read")
 					return nil, s.refusedMCPCall(ctx, err)
 				}
 			}
@@ -662,6 +683,21 @@ func (s *Server) registerAccessMiddleware() {
 			return result, err
 		}
 	})
+}
+
+// logRefusedMCPOperation logs a call refused by its scope or role. The name of a
+// tool that does not exist is the caller's own text, so it is not logged.
+func (s *Server) logRefusedMCPOperation(ctx context.Context, opName string) {
+	if tool, isTool := strings.CutPrefix(opName, "mcp:tools/call:"); isTool {
+		if _, known := tools.ToolPolicyForName(tool); !known {
+			opName = "mcp:tools/call:unknown"
+		}
+	}
+	s.logger.WithField("operation", opName).
+		WithField("tenant_id", ctxkeys.GetTenantID(ctx)).
+		WithField("auth_type", deriveAuthType(ctx)).
+		WithField("client_ip", ctxkeys.GetClientIP(ctx)).
+		Warn("MCP operation not permitted")
 }
 
 // recordMCPDenial records one refused tool call or resource read under a name

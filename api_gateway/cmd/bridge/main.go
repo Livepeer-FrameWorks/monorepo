@@ -618,8 +618,8 @@ func main() {
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to initialize MCP server")
 	}
-	app.Any("/mcp", gin.WrapH(mcpServer.HTTPHandler()))
-	app.Any("/mcp/*path", gin.WrapH(mcpServer.HTTPHandler()))
+	app.Any("/mcp", authFailureGuard, gin.WrapH(mcpServer.HTTPHandler()))
+	app.Any("/mcp/*path", authFailureGuard, gin.WrapH(mcpServer.HTTPHandler()))
 	logger.Info("MCP endpoint enabled at /mcp")
 
 	ctx, cancel := context.WithCancel(context.Background())

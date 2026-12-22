@@ -103,7 +103,9 @@ func AuthFailureGuard(rl *RateLimiter, tp *TrustedProxies, sink AuthFailureSink)
 			rl.Allow(key, authFailurePerMinute, authFailureBurst)
 			recordAuthFailure(sink, clientIP, surface, reason)
 		}
-		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), authFailureReporterKey{}, charge))
+		ctx := context.WithValue(c.Request.Context(), authFailureReporterKey{}, charge)
+		ctx = context.WithValue(ctx, authFailureMarkerKey{}, func(reason string) { MarkAuthFailure(c, reason) })
+		c.Request = c.Request.WithContext(ctx)
 
 		c.Next()
 
@@ -124,7 +126,20 @@ func AuthFailureGuard(rl *RateLimiter, tp *TrustedProxies, sink AuthFailureSink)
 	}
 }
 
-type authFailureReporterKey struct{}
+type (
+	authFailureReporterKey struct{}
+	authFailureMarkerKey   struct{}
+)
+
+// MarkRejectedCredential is MarkAuthFailure for a plain HTTP handler behind
+// AuthFailureGuard, which has only the request context: a credential that was
+// genuinely issued and has lapsed is not charged to the caller's network. It
+// does nothing on a route without the guard.
+func MarkRejectedCredential(ctx context.Context, err error) {
+	if mark, ok := ctx.Value(authFailureMarkerKey{}).(func(string)); ok && lapsedCredential(err) {
+		mark(AuthFailureNoCredential)
+	}
+}
 
 // reportAuthFailure charges and records a credential rejected outside the
 // HTTP response, such as in a WebSocket connection_init. It does nothing on a
