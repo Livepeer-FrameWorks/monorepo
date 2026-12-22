@@ -9289,6 +9289,25 @@ func processingSpeedFromOutputs(outputs map[string]string) (*ipcpb.ProcessingSpe
 // errCompletionWithoutOutput rolls back a completion that produced no output so the job is failed instead.
 var errCompletionWithoutOutput = errors.New("completed processing result carried no output path")
 
+// errCompletionWithoutTracks refuses a completion of media-publishing work that
+// carries no track summary: nothing shows the output holds its input's media.
+// Every Helmsman that sends a completed VOD, clip or chapter result sends its
+// validated RECORDING_END tracks, so the refusal is retried, never published.
+var errCompletionWithoutTracks = errors.New("completion carried no track summary")
+
+// clipCutSpanMs is the media span a clip's tracks must cover: the staged cut
+// Helmsman measured (the readiness duration_ms output, the media the live
+// buffer still held) or, without one, the requested range.
+func clipCutSpanMs(outputs map[string]string, requestedStartUnix, requestedStopUnix int64) int64 {
+	if cut, err := strconv.ParseInt(outputs["duration_ms"], 10, 64); err == nil && cut > 0 {
+		return cut
+	}
+	if requestedStopUnix > requestedStartUnix {
+		return (requestedStopUnix - requestedStartUnix) * 1000
+	}
+	return 0
+}
+
 func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string, logger logging.Logger) (deliveryErr error) {
 	fields := logging.Fields{
 		"job_id":  result.GetJobId(),
@@ -9497,13 +9516,16 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 			// upload keeps it, and a clip is the only stored copy of media a live buffer no longer holds. The
 			// output is accepted only when its track summary holds every media kind of its input (the readiness
 			// outputs describe the processing input). Helmsman runs the same check before it reports; this one
-			// also holds for nodes whose Helmsman does not.
-			if result.GetTracksPresent() {
-				if covErr := dvrpolicy.ChapterOutputCoverageError(result.GetTracks(),
-					result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", 0); covErr != nil {
-					refusedOutput = covErr
-					return errTxRollbackNoop
-				}
+			// also holds for nodes whose Helmsman does not. A completion without a track summary shows nothing
+			// and is refused the same way.
+			if !result.GetTracksPresent() {
+				refusedOutput = errCompletionWithoutTracks
+				return errTxRollbackNoop
+			}
+			if covErr := dvrpolicy.ChapterOutputCoverageError(result.GetTracks(),
+				result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", 0); covErr != nil {
+				refusedOutput = covErr
+				return errTxRollbackNoop
 			}
 
 			if outputPath != "" {
@@ -9528,6 +9550,14 @@ func processProcessingJobResult(result *ipcpb.ProcessingJobResult, nodeID string
 				}
 				artifactHash, artifactType, tenantID, streamID, streamInternalName = artifact.ArtifactHash, artifact.ArtifactType, artifact.TenantID, artifact.StreamID, artifact.StreamInternalName
 				oldS3URL, oldFormat, requestedStartUnix, requestedStopUnix = artifact.S3Url, artifact.Format, artifact.RequestedStartUnix, artifact.RequestedStopUnix
+				// A clip's tracks are cut from one live buffer, so each written media track covers the cut
+				// (dvrpolicy.ClipOutputSpanError); a VOD is judged by presence only above.
+				if artifactType == "clip" {
+					if spanErr := dvrpolicy.ClipOutputSpanError(result.GetTracks(), clipCutSpanMs(result.GetOutputs(), requestedStartUnix, requestedStopUnix)); spanErr != nil {
+						refusedOutput = spanErr
+						return errTxRollbackNoop
+					}
+				}
 				if artifactHash != "" {
 					_ = oldS3URL
 					sizeBytes = result.GetOutputSizeBytes()

@@ -77,3 +77,23 @@ func assertOutputError(t *testing.T, err error, wantErr string) {
 		t.Fatalf("error = %v, want one naming %q", err, wantErr)
 	}
 }
+
+// A clip cut from a live buffer has tracks of one length: every written media
+// track covers the clip's span within dvrpolicy.ChapterOutputShortfallMs. An
+// output whose audio stopped early keeps the video's full duration and passes
+// the whole-output duration check. A VOD is judged by presence only, since an
+// uploaded source can carry tracks of different lengths.
+func TestClipOutputRequiresEveryTrackToCoverTheClip(t *testing.T) {
+	const spanMs = 120000
+	av := map[string]string{"video_codec": "H264", "audio_codec": "AAC"}
+	end := func(tracks ...*ipcpb.StreamTrack) ProcessingRecordingEndEvent {
+		return ProcessingRecordingEndEvent{MediaDurationMs: spanMs, FullTracks: tracks}
+	}
+	shortAudio := end(writtenTrack("video", "H264", 0, spanMs), writtenTrack("audio", "AAC", 0, 30000))
+	assertOutputError(t, clipOutputError(shortAudio, av, spanMs), "audio track covers 30000ms of the 120000ms clip")
+	shortRendition := end(writtenTrack("video", "H264", 0, spanMs), writtenTrack("video", "H264", 0, 60000), writtenTrack("audio", "AAC", 0, spanMs))
+	assertOutputError(t, clipOutputError(shortRendition, av, spanMs), "video track covers 60000ms of the 120000ms clip")
+	lateKeyframe := end(writtenTrack("video", "H264", 4000, spanMs), writtenTrack("audio", "AAC", 0, spanMs), writtenTrack("video", "JPEG", 0, 1000))
+	assertOutputError(t, clipOutputError(lateKeyframe, av, spanMs), "")
+	assertOutputError(t, vodOutputError(shortAudio, av, spanMs), "")
+}

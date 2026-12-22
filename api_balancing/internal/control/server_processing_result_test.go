@@ -228,6 +228,8 @@ func TestProcessProcessingJobResult_Completed_ReadinessFailureRollsBack(t *testi
 		Status:          "completed",
 		OutputPath:      "/data/out.mp4",
 		OutputSizeBytes: 10,
+		Tracks:          completionTrackSummary(60000),
+		TracksPresent:   true,
 	}, "node-1", logger)
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -262,6 +264,8 @@ func TestProcessProcessingJobResult_Completed_DeletedMidProcessingStillCompletes
 		Status:          "completed",
 		OutputPath:      "/data/out.mp4",
 		OutputSizeBytes: 10,
+		Tracks:          completionTrackSummary(60000),
+		TracksPresent:   true,
 	}, "node-1", logger)
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -290,6 +294,8 @@ func TestProcessProcessingJobResult_Completed_MissingArtifactRollsBack(t *testin
 		Status:          "completed",
 		OutputPath:      "/data/out.mp4",
 		OutputSizeBytes: 10,
+		Tracks:          completionTrackSummary(60000),
+		TracksPresent:   true,
 	}, "node-1", logger)
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -342,6 +348,8 @@ func TestProcessProcessingJobResult_Completed_ClipFullSuccess(t *testing.T) {
 		Status:          "completed",
 		OutputPath:      "/data/clip.mp4",
 		OutputSizeBytes: 2048,
+		Tracks:          completionTrackSummary(60000),
+		TracksPresent:   true,
 	}, "node-1", logger)
 
 	if err := mock.ExpectationsWereMet(); err != nil {

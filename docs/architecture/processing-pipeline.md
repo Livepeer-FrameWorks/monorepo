@@ -497,6 +497,21 @@ The chapter, clip and VOD branches mux under `processing+<artifact_hash>`, then 
 stale / failed / retired-generation events, verify output completeness against the authoritative
 source span), generate the `vod+<…>` DTSH sidecar, and return the result via `sendCompletedResult`.
 
+None of them records at the served path. Each attempt pushes to its own staging file in the
+processing dir, `storage/processing/<hash>.output-<job>.mkv` for a VOD or clip and
+`<hash>.finalize-<job>.mkv` for a chapter, and only a recording that passed every check is
+renamed over the served path (`publishProcessedOutput`, `processing_stage.go`). The rename then
+stops the `vod+<…>` input of a version served before (it could still write its index) and removes
+that version's `.dtsh`/`.gop`, which describe the previous bytes; the DTSH boot that follows writes
+the new header. Every failure before the rename removes only the staging file, as does the next
+attempt for the same artifact when Helmsman stopped mid-write. A job dispatched again to the node
+that already completed it (its result was lost) therefore cannot truncate or remove the version
+Foghorn may already treat as ready, and a freeze that uploads the served file during the new
+attempt reads that complete version: the rename replaces the path, never the bytes an open file
+reads. The rename is fenced against a `VodDelete` that arrived during the attempt. A clip whose
+DTSH generation fails after the rename is removed again only when no version was served before
+the attempt.
+
 While the push runs, all three measure the recording, not the processing stream's source: every
 five seconds Helmsman reads the push's own status from Mist's `push_list` (`mediatime`, `bytes`,
 refreshed by the recorder about every five seconds) and the output file's size on disk. The
@@ -724,15 +739,25 @@ Foghorn's `processProcessingJobResult` (`api_balancing/internal/control/server.g
   stream.
 - A clip/VOD output must hold every media kind of its input. The readiness outputs
   (`video_codec`, `audio_codec`) name the media kinds the processing input held, and the
-  recording's written tracks must include each one (JPEG thumbnails do not count as video;
-  `dvrpolicy.ChapterOutputCoverageError` with no span, because uploaded sources can carry tracks
-  of different lengths). Helmsman checks this before it reports (`vodOutputError`,
-  `clipOutputError`; a VOD failure is retryable, a clip failure fails the clip), and Foghorn
-  checks the completion's track summary again before it publishes anything, so a node whose
-  Helmsman lacks the check cannot publish an output without audio or video: such a completion
-  is a retryable failure (`output validation failed: ...`). A published VOD output replaces the
-  uploaded original, which its first freeze deletes unless the upload keeps it, and a clip is
-  the only stored copy of media a live buffer no longer holds.
+  recording's written tracks must include each one (`dvrpolicy.ChapterOutputCoverageError` with no
+  span). Only `dvrpolicy.IsMediaTrack` tracks count: audio, and video whose codec is not a still
+  image (`mist.IsImageVideoCodec`: JPEG and PNG, which Mist's `Util::isImageCodec` treats as the
+  still images of thumbnails, previews and cover art, and MJPEG); the thumbnail VTT index and
+  other metadata never count.
+  A VOD is judged by presence only, because uploaded sources can carry tracks of different
+  lengths. A clip is cut from one live buffer, so every written media track of it must also cover
+  the clip span within `dvrpolicy.ChapterOutputShortfallMs` (`dvrpolicy.ClipOutputSpanError`): an
+  output whose audio or a rendition stopped early keeps the full duration of its longest track.
+  The clip span is the cut Helmsman staged (its readiness `duration_ms` output), or the requested
+  range without one, so a clip cut short by a shallow live buffer still publishes as partial.
+  Helmsman checks this before it reports (`vodOutputError`, `clipOutputError`; a VOD failure is
+  retryable, a clip failure fails the clip), and Foghorn checks the completion's track summary
+  again before it publishes anything, so a node whose Helmsman lacks the check cannot publish an
+  output without audio or video: such a completion is a retryable failure
+  (`output validation failed: ...`). A completion without a track summary (`tracks_present`
+  false) is refused the same way, since nothing shows what the output holds. A published VOD output replaces the
+  uploaded original, which its first freeze deletes unless the upload keeps it, and a clip is the
+  only stored copy of media a live buffer no longer holds.
 - For clip/VOD, the whole terminal transition is **one transaction**: it locks the job
   `FOR UPDATE` (a cancelled/deleted/duplicate job is a no-op — no resurrection), then the guarded
   readiness UPDATE keyed by `artifact_hash` (`status='ready'`, `format`, `size_bytes`,
@@ -776,8 +801,13 @@ stamp the catalog with unvalidated or truncated data. See the explicit note in
 **Track set is captured with a presence bit.** `ProcessingJobResult.tracks_present` distinguishes
 "this completed job captured the track set (replace the stored summary, even if empty)" from "no
 track info (leave the prior summary untouched)" — so an authoritative empty set can clear stale
-tracks while a track-less result doesn't clobber. The completion path sets it true (it carries a
-validated `RECORDING_END`).
+tracks while a track-less result doesn't clobber. Every Helmsman completion of a VOD, clip or
+chapter sets it true (it carries a validated `RECORDING_END`), and Foghorn accepts no completion
+of media-publishing work without it: a VOD or clip completion without a track summary is retried,
+a chapter completion returns the chapter to `closed`, and neither is recorded ready or finalized.
+During a rolling edge update a Helmsman too old to send a track summary therefore cannot complete
+such work: the job is retried (and placed again, possibly on an updated node), and a chapter keeps
+its source segments until an attempt with a track summary finalizes it.
 
 **Known limitation — parent-DVR tracks.** The rolling _parent_ DVR (`artifact_type='dvr'`) is a
 segment/chapter ledger, not a processed file, so it never flows through a `ProcessingJobResult`

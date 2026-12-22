@@ -43,6 +43,13 @@ func TestRenditionCoverageError(t *testing.T) {
 		{"rendition ends early", []*ipcpb.StreamTrack{src,
 			coverageTrack("360p", "video", "H264", "video_H264_854x480", 0, 120000)}, "ends 60000ms before the source"},
 		{"thumbnails are not renditions", []*ipcpb.StreamTrack{src, thumbs}, ""},
+		{"PNG previews are not renditions", []*ipcpb.StreamTrack{src,
+			coverageTrack("video_PNG_pre", "video", "PNG", "video_H264_854x480", 170000, 170000)}, ""},
+		// Cover art is a still image the source carries for its whole length;
+		// it is not the video the renditions were made from.
+		{"cover art is not the source video", []*ipcpb.StreamTrack{audio,
+			coverageTrack("video_PNG_cover", "video", "PNG", "", 0, 400000),
+			coverageTrack("360p", "video", "H264", "video_H264_854x480", 0, 179960)}, ""},
 		// A job that hides the source video from its recording: the source audio
 		// is the reference, so a ladder cut short after a producer swap fails.
 		{"no source video: renditions judged against the source audio", []*ipcpb.StreamTrack{audio,

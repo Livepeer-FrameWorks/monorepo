@@ -17,7 +17,8 @@ import (
 // playback artifact is already 'ready': it is built again and the new version
 // replaces the old one. Its completion writes only the lifecycle row, which
 // carries the new size.
-func expectRefinalizeResultTx(mock sqlmock.Sqlmock, chapterID, tenant string) {
+func expectRefinalizeResultTx(t *testing.T, mock sqlmock.Sqlmock, chapterID, tenant string) {
+	t.Helper()
 	mock.ExpectBegin()
 	expectChapterParentLock(mock, chapterID)
 	mock.ExpectQuery(`SELECT c.state, COALESCE\(c.playback_artifact_hash`).
@@ -25,8 +26,9 @@ func expectRefinalizeResultTx(mock sqlmock.Sqlmock, chapterID, tenant string) {
 		WillReturnRows(sqlmock.NewRows([]string{"state", "playback_artifact_hash", "tenant_id", "status", "parent_status", "finalize_node_id", "finalize_attempts"}).
 			AddRow(ChapterStateFinalizing, chapterHash32, tenant, "ready", "recording", "node-1", chapterFinalizeAttempt))
 	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET status = 'ready'`).
-		WithArgs(int64(8192), false, "[]", int64(0), chapterHash32).
+		WithArgs(int64(8192), true, completionTracksJSON(t, 12000), int64(0), chapterHash32).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectChapterParentRecordingTracks(t, mock, chapterID, tenant)
 	mock.ExpectExec(`INSERT INTO foghorn.vod_metadata`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectPlacementParentLock(mock)
@@ -52,6 +54,8 @@ func refinalizeResult(chapterID string) *ipcpb.ProcessingJobResult {
 		Outputs:         map[string]string{"artifact_hash": chapterHash32, "chapter_segment_count": "8"},
 		OutputPath:      "/data/vod/" + chapterHash32 + ".mkv",
 		OutputSizeBytes: 8192,
+		Tracks:          completionTrackSummary(12000),
+		TracksPresent:   true,
 	}
 }
 
@@ -63,7 +67,7 @@ func TestHandleChapterFinalizeResult_RefinalizeEmitsNoSecondChapterReady(t *test
 	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
 	const chapterID = "chap-refin-1"
 	const tenant = "5eed517e-ba5e-da7a-517e-ba5eda7a0001"
-	expectRefinalizeResultTx(mock, chapterID, tenant)
+	expectRefinalizeResultTx(t, mock, chapterID, tenant)
 	stubChapterFanOut(t)
 
 	handleChapterFinalizeResult(context.Background(), chapterID, "completed", chapterFinalizeAttempt, refinalizeResult(chapterID), "node-1", logging.NewLogger())
@@ -97,7 +101,7 @@ func TestHandleChapterFinalizeResult_RefinalizeDropsThePreviousVersionOnOtherNod
 	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
 	const chapterID = "chap-refin-2"
 	const tenant = "5eed517e-ba5e-da7a-517e-ba5eda7a0001"
-	expectRefinalizeResultTx(mock, chapterID, tenant)
+	expectRefinalizeResultTx(t, mock, chapterID, tenant)
 	sent := stubChapterFanOut(t)
 
 	handleChapterFinalizeResult(context.Background(), chapterID, "completed", chapterFinalizeAttempt, refinalizeResult(chapterID), "node-1", logging.NewLogger())

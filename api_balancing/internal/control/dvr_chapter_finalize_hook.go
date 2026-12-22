@@ -198,23 +198,27 @@ func handleChapterFinalizeResult(
 	// summary shows it holds that media: each media kind its input held (the
 	// stream-info outputs describe the processing input), over the range
 	// without its recording gaps. Helmsman runs the same check before it
-	// publishes; this one also holds for nodes whose Helmsman does not.
+	// publishes; this one also holds for nodes whose Helmsman does not. A
+	// completion without a track summary shows nothing, so it is refused the
+	// same way: the chapter is retried and its source segments are kept.
+	covErr := errCompletionWithoutTracks
 	if result.GetTracksPresent() {
 		contentMs := int64(0)
 		if mediaEndMs > mediaStartMs {
 			contentMs = mediaEndMs - mediaStartMs - dvrpolicy.ChapterGapRangesTotalMs(result.GetOutputs()["chapter_gap_ranges"])
 		}
-		if covErr := dvrpolicy.ChapterOutputCoverageError(result.GetTracks(),
-			result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", contentMs); covErr != nil {
-			logger.WithError(covErr).WithFields(fields).Error("Chapter finalize: output does not hold the chapter's media; not recording it finalized")
-			changed, rbErr := RetryChapterFinalize(ctx, chapterID, "output validation failed: "+covErr.Error(), nodeID, expectedAttempt)
-			if rbErr != nil {
-				logger.WithError(rbErr).WithFields(fields).Warn("Chapter finalize: bounce finalizing→closed failed")
-			} else if !changed {
-				logger.WithFields(fields).Info("Chapter finalize: refused output rejected by attempt/node fence")
-			}
-			return
+		covErr = dvrpolicy.ChapterOutputCoverageError(result.GetTracks(),
+			result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", contentMs)
+	}
+	if covErr != nil {
+		logger.WithError(covErr).WithFields(fields).Error("Chapter finalize: output does not hold the chapter's media; not recording it finalized")
+		changed, rbErr := RetryChapterFinalize(ctx, chapterID, "output validation failed: "+covErr.Error(), nodeID, expectedAttempt)
+		if rbErr != nil {
+			logger.WithError(rbErr).WithFields(fields).Warn("Chapter finalize: bounce finalizing→closed failed")
+		} else if !changed {
+			logger.WithFields(fields).Info("Chapter finalize: refused output rejected by attempt/node fence")
 		}
+		return
 	}
 
 	// The chapter's finalized MKV is an ordinary vod+ artifact; its accepted A/V track set

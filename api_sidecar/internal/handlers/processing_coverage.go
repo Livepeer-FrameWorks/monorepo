@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
@@ -39,24 +38,25 @@ const renditionStartToleranceMs = 2000
 // source, or ends more than the rendition shortfall allowance before it, is
 // missing media: publishing it as READY
 // would serve a ladder whose rungs disagree about what the video holds.
-// Image (JPEG) tracks are thumbnails, not renditions. Tracks without a written
-// span (a Mist that does not report one) are not judged.
+// Only media tracks (dvrpolicy.IsMediaTrack) are judged or referenced: still
+// images such as thumbnails, previews and cover art are not renditions. Tracks
+// without a written span (a Mist that does not report one) are not judged.
 //
 // A job whose processes hide the source video from the recording still records
-// the source audio, so the longest recorded original track of any type is the
+// the source audio, so the longest recorded original media track is the
 // reference then; without one, renditions are not judged here.
 func renditionCoverageError(tracks []*ipcpb.StreamTrack) error {
 	written := func(t *ipcpb.StreamTrack) bool { return t.WrittenFirstMs != nil && t.WrittenLastMs != nil }
 	span := func(t *ipcpb.StreamTrack) int64 { return t.GetWrittenLastMs() - t.GetWrittenFirstMs() }
 	var source, original *ipcpb.StreamTrack
 	for _, t := range tracks {
-		if t.GetSourceTrack() != "" || strings.EqualFold(t.GetCodec(), "JPEG") || !written(t) {
+		if t.GetSourceTrack() != "" || !dvrpolicy.IsMediaTrack(t) || !written(t) {
 			continue
 		}
 		if t.GetTrackType() == "video" && (source == nil || span(t) > span(source)) {
 			source = t
 		}
-		if t.GetTrackType() != "meta" && (original == nil || span(t) > span(original)) {
+		if original == nil || span(t) > span(original) {
 			original = t
 		}
 	}
@@ -71,7 +71,7 @@ func renditionCoverageError(tracks []*ipcpb.StreamTrack) error {
 		startTolerance = k
 	}
 	for _, t := range tracks {
-		if t == source || t.GetTrackType() != "video" || strings.EqualFold(t.GetCodec(), "JPEG") || !written(t) {
+		if t == source || t.GetTrackType() != "video" || !dvrpolicy.IsMediaTrack(t) || !written(t) {
 			continue
 		}
 		if late := t.GetWrittenFirstMs() - source.GetWrittenFirstMs(); late > startTolerance {
@@ -126,14 +126,23 @@ func outputMediaError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map
 }
 
 // clipOutputError is the gate a clip recording passes before it is published:
-// the push consumed the whole staged cut. A cut shorter than the requested
-// range (a live buffer that did not reach back that far) is a partial clip,
-// not an error. inputOutputs are the readiness outputs of the staged cut.
+// the push consumed the whole staged cut, the output holds every media kind of
+// the cut, and every written media track covers the clip span
+// (dvrpolicy.ClipOutputSpanError). A cut shorter than the requested range (a
+// live buffer that did not reach back that far) is a partial clip, not an
+// error, so clipSpanMs is the cut's span. inputOutputs are the readiness
+// outputs of the staged cut.
 func clipOutputError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map[string]string, clipSpanMs float64) error {
 	if clipSpanMs > 0 && clipSpanMs-float64(recordingEnd.MediaDurationMs) > maxRenditionSpanShortfallMs {
 		return fmt.Errorf("output duration %dms short of cut source %dms", recordingEnd.MediaDurationMs, int64(clipSpanMs))
 	}
-	return outputMediaError(recordingEnd, inputOutputs)
+	if err := outputMediaError(recordingEnd, inputOutputs); err != nil {
+		return err
+	}
+	if err := dvrpolicy.ClipOutputSpanError(recordingEnd.FullTracks, int64(clipSpanMs)); err != nil {
+		return fmt.Errorf("output validation failed: %w", err)
+	}
+	return nil
 }
 
 // processingStreamStopTimeout bounds how long a retryable failure waits for

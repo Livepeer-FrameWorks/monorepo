@@ -177,7 +177,7 @@ func TestMemoryDeferralSurvivesTenMinutesAndCompletes_RealPG(t *testing.T) {
 		}
 	}
 	duration := int64(60000)
-	if err := processProcessingJobResult(&ipcpb.ProcessingJobResult{JobId: processingFailureJob, Status: "completed", OutputPath: "/storage/vod/queued.mkv", OutputSizeBytes: 1024, MediaDurationMs: &duration, Outputs: map[string]string{mist.ProcessingResultTenantID: processingFailureTenant, "video_codec": "H264", "width": "3840", "height": "2160", "duration_ms": "60000"}}, "edge-1", logger); err != nil {
+	if err := processProcessingJobResult(&ipcpb.ProcessingJobResult{JobId: processingFailureJob, Status: "completed", OutputPath: "/storage/vod/queued.mkv", OutputSizeBytes: 1024, MediaDurationMs: &duration, Tracks: completionTrackSummary(60000), TracksPresent: true, Outputs: map[string]string{mist.ProcessingResultTenantID: processingFailureTenant, "video_codec": "H264", "width": "3840", "height": "2160", "duration_ms": "60000"}}, "edge-1", logger); err != nil {
 		t.Fatal(err)
 	}
 	var job, artifact string

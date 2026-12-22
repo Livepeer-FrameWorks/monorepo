@@ -92,6 +92,15 @@ func expectChapterParentLock(mock sqlmock.Sqlmock, chapterID string) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 }
 
+// expectChapterParentRecordingTracks expects a finalize that carries its track
+// summary to copy it onto the parent recording.
+func expectChapterParentRecordingTracks(t *testing.T, mock sqlmock.Sqlmock, chapterID, tenant string) {
+	t.Helper()
+	mock.ExpectExec(`UPDATE foghorn.artifacts p\s+SET tracks`).
+		WithArgs(completionTracksJSON(t, 12000), chapterID, tenant).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+}
+
 func TestHandleChapterFinalizeResult_CompletedAdvancesToFinalized(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
@@ -118,6 +127,8 @@ func TestHandleChapterFinalizeResult_CompletedAdvancesToFinalized(t *testing.T) 
 		Outputs:         outputs,
 		OutputPath:      "/data/vod/" + chapterHash32 + ".mkv",
 		OutputSizeBytes: 4096,
+		Tracks:          completionTrackSummary(12000),
+		TracksPresent:   true,
 	}
 
 	mock.ExpectBegin()
@@ -130,8 +141,9 @@ func TestHandleChapterFinalizeResult_CompletedAdvancesToFinalized(t *testing.T) 
 			AddRow(ChapterStateFinalizing, chapterHash32, tenant, "finalizing", "ready", "node-1", chapterFinalizeAttempt))
 	// Artifacts row → ready/mkv/pending/local, guarded on status='finalizing' (exactly one row).
 	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET status = 'ready'`).
-		WithArgs(int64(4096), false, "[]", int64(0), chapterHash32).
+		WithArgs(int64(4096), true, completionTracksJSON(t, 12000), int64(0), chapterHash32).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectChapterParentRecordingTracks(t, mock, chapterID, tenant)
 	// vod_metadata upsert (outputs non-empty).
 	mock.ExpectExec(`INSERT INTO foghorn.vod_metadata`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -183,6 +195,8 @@ func TestHandleChapterFinalizeResult_DuplicateCompletionIsNoOp(t *testing.T) {
 		Outputs:         map[string]string{"artifact_hash": chapterHash32},
 		OutputPath:      "/data/vod/" + chapterHash32 + ".mkv",
 		OutputSizeBytes: 4096,
+		Tracks:          completionTrackSummary(12000),
+		TracksPresent:   true,
 	}
 
 	mock.ExpectBegin()
@@ -207,6 +221,7 @@ func TestHandleChapterFinalizeResult_RejectsPriorAttemptOnSameNode(t *testing.T)
 	result := &ipcpb.ProcessingJobResult{
 		JobId: chapterFinalizeJobIDPrefix + "3-" + chapterID, Outputs: map[string]string{"artifact_hash": chapterHash32},
 		OutputPath: "/data/vod/" + chapterHash32 + ".mkv", OutputSizeBytes: 4096,
+		Tracks: completionTrackSummary(12000), TracksPresent: true,
 	}
 	mock.ExpectBegin()
 	expectChapterParentLock(mock, chapterID)
@@ -268,7 +283,8 @@ func TestHandleChapterFinalizeResult_RejectsForeignNode(t *testing.T) {
 			AddRow(ChapterStateFinalizing, chapterHash32, "t1", "finalizing", "ready", "assigned-node", chapterFinalizeAttempt))
 	mock.ExpectRollback()
 	handleChapterFinalizeResult(context.Background(), "chap-foreign", "completed", chapterFinalizeAttempt,
-		&ipcpb.ProcessingJobResult{JobId: chapterFinalizeJobIDPrefix + "chap-foreign", Outputs: map[string]string{"artifact_hash": chapterHash32}, OutputPath: "/data/vod/" + chapterHash32 + ".mkv"},
+		&ipcpb.ProcessingJobResult{JobId: chapterFinalizeJobIDPrefix + "chap-foreign", Outputs: map[string]string{"artifact_hash": chapterHash32}, OutputPath: "/data/vod/" + chapterHash32 + ".mkv",
+			Tracks: completionTrackSummary(12000), TracksPresent: true},
 		"attacker-node", logging.NewLogger())
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet sqlmock expectations: %v", err)
@@ -288,6 +304,8 @@ func TestHandleChapterFinalizeResult_DoesNotResurrectDeletedArtifact(t *testing.
 		Outputs:         map[string]string{"artifact_hash": chapterHash32},
 		OutputPath:      "/data/vod/" + chapterHash32 + ".mkv",
 		OutputSizeBytes: 4096,
+		Tracks:          completionTrackSummary(12000),
+		TracksPresent:   true,
 	}
 	mock.ExpectBegin()
 	expectChapterParentLock(mock, chapterID)
@@ -318,6 +336,8 @@ func TestHandleChapterFinalizeResult_TransientPersistFailureBouncesToClosed(t *t
 		Outputs:         map[string]string{"artifact_hash": chapterHash32},
 		OutputPath:      "/data/vod/" + chapterHash32 + ".mkv",
 		OutputSizeBytes: 4096,
+		Tracks:          completionTrackSummary(12000),
+		TracksPresent:   true,
 	}
 
 	mock.ExpectBegin()
@@ -733,6 +753,36 @@ func TestHandleChapterFinalizeResult_OutputMissingMediaBouncesToClosed(t *testin
 				t.Fatalf("a completion missing media was not bounced to closed: %v", err)
 			}
 		})
+	}
+}
+
+// INVARIANT: a chapter completion without a track summary is not recorded
+// finalized: nothing shows the remux holds the media range the reclaim sweep
+// would delete the source segments by. The chapter returns to closed as a
+// failed attempt and its segments are kept.
+func TestHandleChapterFinalizeResult_CompletionWithoutTrackSummaryBouncesToClosed(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	startFakeCommodoreServer(t, &fakeCommodoreInternal{})
+	const chapterID = "chap-no-tracks"
+	mock.ExpectExec(`UPDATE foghorn.dvr_chapters\s+SET state\s+= 'closed'`).
+		WithArgs(failureReasonPrefix{"output validation failed: completion carried no track summary"}, chapterID, chapterFinalizeAttempt, "node-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	result := &ipcpb.ProcessingJobResult{
+		JobId: chapterFinalizeJobIDPrefix + chapterID,
+		Outputs: map[string]string{
+			"artifact_hash":          chapterHash32,
+			"chapter_segment_count":  "14",
+			"chapter_media_start_ms": "1797707938389",
+			"chapter_media_end_ms":   "1797708022212",
+			"video_codec":            "H264",
+			"audio_codec":            "AAC",
+		},
+		OutputPath:      "/data/vod/" + chapterHash32 + ".mkv",
+		OutputSizeBytes: 1306594,
+	}
+	handleChapterFinalizeResult(context.Background(), chapterID, "completed", chapterFinalizeAttempt, result, "node-1", logging.NewLogger())
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("a completion without a track summary was not bounced to closed: %v", err)
 	}
 }
 

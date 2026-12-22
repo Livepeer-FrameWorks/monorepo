@@ -46,3 +46,20 @@ func TestChapterOutputCoverageAcceptsLateFirstVideoKeyframe(t *testing.T) {
 		t.Fatalf("a video track starting 4s after the audio was refused: %v", err)
 	}
 }
+
+// Thumbnail and cover-art tracks are still images, whatever image codec Mist
+// names them by (Util::isImageCodec: JPEG, PNG), and the thumbnail VTT index is
+// metadata: none of them stands in for the input's video.
+func TestChapterOutputCoverageIgnoresStillImageTracks(t *testing.T) {
+	first, last := int64(0), int64(60000)
+	for _, codec := range []string{"JPEG", "PNG", "jpeg", "MJPEG"} {
+		tracks := []*ipcpb.StreamTrack{
+			{TrackType: "video", Codec: codec, WrittenFirstMs: &first, WrittenLastMs: &last},
+			{TrackType: "meta", Codec: "thumbvtt", WrittenFirstMs: &first, WrittenLastMs: &last},
+			{TrackType: "audio", Codec: "AAC", WrittenFirstMs: &first, WrittenLastMs: &last},
+		}
+		if err := ChapterOutputCoverageError(tracks, true, true, 0); err == nil {
+			t.Errorf("a %s image track counted as the output's video", codec)
+		}
+	}
+}
