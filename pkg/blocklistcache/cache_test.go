@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 )
@@ -28,14 +29,14 @@ func TestCacheRefreshKeepsLastListOnFailure(t *testing.T) {
 		{Id: "net", EntryType: "publisher_cidr", Value: "203.0.113.0/24"},
 		{Id: "host", EntryType: "target_host", Value: "pirate-cdn.example"},
 	}}
-	cache := New(func() Source { return source }, logging.NewLogger())
+	cache := New(func() Source { return source }, logging.NewLogger(), blocklist.PublisherCIDR, blocklist.TargetHost)
 	if _, ok := cache.BlockedPublisher("203.0.113.9"); ok {
 		t.Fatal("unloaded cache matched")
 	}
 	if err := cache.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(source.types) != 3 {
+	if len(source.types) != 2 {
 		t.Fatalf("requested types %v", source.types)
 	}
 	if id, ok := cache.BlockedPublisher("203.0.113.9"); !ok || id != "net" {

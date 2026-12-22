@@ -575,6 +575,9 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 	if p.playbackWebhookDestinations != nil {
 		destinations = *p.playbackWebhookDestinations
 	}
+	if blocked := playbackWebhookBlockedHost.Load(); blocked != nil {
+		destinations.BlockedHost = *blocked
+	}
 	httpClient := newPlaybackWebhookClient(timeout, destinations)
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -737,6 +740,16 @@ var playbackWebhookAllowPrivate atomic.Bool
 // cluster. Foghorn calls it once at startup.
 func SetPlaybackWebhookAllowPrivateDestinations(allow bool) {
 	playbackWebhookAllowPrivate.Store(allow)
+}
+
+// playbackWebhookBlockedHost answers from the in-memory platform blocklist. It
+// is package state for the same reason as playbackWebhookAllowPrivate.
+var playbackWebhookBlockedHost atomic.Pointer[func(host string) bool]
+
+// SetPlaybackWebhookBlockedHost installs the check that refuses playback-auth
+// webhooks on blocklisted hosts. Foghorn calls it once at startup.
+func SetPlaybackWebhookBlockedHost(blocked func(host string) bool) {
+	playbackWebhookBlockedHost.Store(&blocked)
 }
 
 // playbackWebhookDestinationPolicy returns the addresses a playback-auth

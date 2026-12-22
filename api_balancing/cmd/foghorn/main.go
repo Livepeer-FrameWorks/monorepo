@@ -18,7 +18,6 @@ import (
 	"frameworks/api_balancing/internal/artifactoutbox"
 	"frameworks/api_balancing/internal/artifacts"
 	"frameworks/api_balancing/internal/balancer"
-	"frameworks/api_balancing/internal/blocklistcache"
 	foghornconfig "frameworks/api_balancing/internal/config"
 	"frameworks/api_balancing/internal/configseedackoutbox"
 	"frameworks/api_balancing/internal/control"
@@ -37,6 +36,8 @@ import (
 	"frameworks/api_balancing/internal/state"
 	"frameworks/api_balancing/internal/storage"
 	"frameworks/api_balancing/internal/triggers"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklistcache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
@@ -852,7 +853,8 @@ func main() {
 			return current
 		}
 		return nil
-	}, logger)
+	}, logger, blocklist.PublisherCIDR, blocklist.TargetHost, blocklist.ReferrerHost)
+	triggers.SetPlaybackWebhookBlockedHost(platformBlocklist.BlockedHost)
 	// The trigger processor, which holds each tenant's trust level, is built
 	// after the evaluator starts; it is bound once it exists.
 	abuseVerification := &abuse.DeferredVerification{}

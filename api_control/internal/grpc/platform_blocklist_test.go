@@ -195,6 +195,19 @@ func TestDestinationHostsRefusedWhenBlocked(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("playback_webhook", func(t *testing.T) {
+		s, mock, done := newMockServer(t)
+		defer done()
+		s.webhookDestinationPolicy = resolvingPolicy("93.184.216.34")
+		expectBlockedValue(mock, "target_host", "pirate-cdn.example")
+		_, err := s.SetPlaybackPolicy(ctxAs("u1", testTenantID, "owner"), &commodorepb.SetPlaybackPolicyRequest{
+			StreamId: "s1", Type: "webhook", Webhook: &commodorepb.PlaybackWebhookPolicy{Url: "https://hooks.Pirate-CDN.example/access", SecretPt: "secret"},
+		})
+		wantCode(t, err, codes.PermissionDenied)
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatal(err)
+		}
+	})
 	t.Run("unrelated_host_passes", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()

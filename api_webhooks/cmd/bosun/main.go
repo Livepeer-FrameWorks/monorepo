@@ -15,6 +15,8 @@ import (
 	"frameworks/api_webhooks/internal/metrics"
 	"frameworks/api_webhooks/internal/notify"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklistcache"
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/purser"
@@ -193,7 +195,10 @@ func main() {
 	// Webhook destinations get the shared destination policy: the URL, its DNS
 	// answer at validation, and the address of every connection must be public,
 	// unless the operator lets an isolated cluster deliver to private addresses.
-	destinationPolicy := restream.WebhookDestinationPolicy(cfg.AllowPrivateDestinations)
+	// Hosts on the platform blocklist are refused when an endpoint is saved and
+	// before every connection.
+	platformBlocklist := blocklistcache.New(func() blocklistcache.Source { return commodoreClient }, logger, blocklist.TargetHost)
+	destinationPolicy := webhookDestinationPolicy(cfg.AllowPrivateDestinations, platformBlocklist)
 	if destinationPolicy.AllowPrivate {
 		logger.Warn("BOSUN_ALLOW_PRIVATE_DESTINATIONS is set: webhook endpoints may target private addresses and plain http")
 	}
@@ -245,6 +250,7 @@ func main() {
 			logger.WithError(startErr).Fatal("Domain event consumer exited")
 		}
 	})
+	background.Go(func() { platformBlocklist.Run(workCtx) })
 	background.Go(func() { worker.Run(workCtx) })
 	background.Go(func() { notificationWorker.Run(workCtx) })
 	background.Go(func() { (&maintenance.Runner{Store: store, Metrics: domainMetrics, Logger: logger}).Run(workCtx) })
@@ -311,6 +317,14 @@ func main() {
 	}); runErr != nil {
 		logger.WithError(runErr).Fatal("Server exited with error")
 	}
+}
+
+// webhookDestinationPolicy is the policy that endpoint validation and the
+// delivery client share.
+func webhookDestinationPolicy(allowPrivate bool, blocked *blocklistcache.Cache) restream.DestinationPolicy {
+	policy := restream.WebhookDestinationPolicy(allowPrivate)
+	policy.BlockedHost = blocked.BlockedHost
+	return policy
 }
 
 // newGRPCServer builds the Bosun gRPC server. It waits up to two minutes for

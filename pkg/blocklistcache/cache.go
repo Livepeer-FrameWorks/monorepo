@@ -1,8 +1,6 @@
-// Package blocklistcache holds Foghorn's copy of the platform blocklist
-// entries it enforces: publisher networks at ingest admission, destination
-// hosts at push and pull dispatch, and viewer referrer hosts at playback
-// admission. Commodore owns the list; Foghorn polls it so no publish or viewer
-// waits on a cross-service call.
+// Package blocklistcache holds a service's in-memory copy of the platform
+// blocklist entries it enforces. Commodore owns the list; the service polls it
+// so that no publish, viewer or webhook call waits on a cross-service call.
 package blocklistcache
 
 import (
@@ -16,7 +14,7 @@ import (
 )
 
 // RefreshInterval bounds how long an added or removed entry takes to reach
-// every Foghorn.
+// every enforcing replica.
 const RefreshInterval = 15 * time.Second
 
 const refreshTimeout = 10 * time.Second
@@ -26,21 +24,24 @@ type Source interface {
 	ListEnforcedBlocklist(ctx context.Context, entryTypes []string) (*commodorepb.ListEnforcedBlocklistResponse, error)
 }
 
-var enforcedTypes = []string{string(blocklist.PublisherCIDR), string(blocklist.TargetHost), string(blocklist.ReferrerHost)}
-
 // Cache is safe for concurrent use. Until its first successful refresh it
 // matches nothing.
 type Cache struct {
 	source   func() Source
+	types    []string
 	logger   logging.Logger
 	snapshot atomic.Pointer[blocklist.Snapshot]
 	loadedAt atomic.Int64
 }
 
-// New returns a cache that reads through source, which may return nil while
-// Commodore is not connected.
-func New(source func() Source, logger logging.Logger) *Cache {
-	return &Cache{source: source, logger: logger}
+// New returns a cache of the entries of the given types that reads through
+// source, which may return nil while Commodore is not connected.
+func New(source func() Source, logger logging.Logger, types ...blocklist.Type) *Cache {
+	c := &Cache{source: source, logger: logger}
+	for _, entryType := range types {
+		c.types = append(c.types, string(entryType))
+	}
+	return c
 }
 
 // Refresh replaces the snapshot with Commodore's current list. On failure the
@@ -52,7 +53,7 @@ func (c *Cache) Refresh(ctx context.Context) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
 	defer cancel()
-	resp, err := source.ListEnforcedBlocklist(ctx, enforcedTypes)
+	resp, err := source.ListEnforcedBlocklist(ctx, c.types)
 	if err != nil {
 		return err
 	}
@@ -137,8 +138,9 @@ func (e sourceError) Error() string { return string(e) }
 
 const errNoSource = sourceError("commodore is not connected")
 
-// BlockedHost reports whether a host, such as an endpoint host the abuse
-// evaluator reads, is a blocklisted target host or a subdomain of one.
+// BlockedHost reports whether a host, such as a webhook receiver or an endpoint
+// host the abuse evaluator reads, is a blocklisted target host or a subdomain of
+// one.
 func (c *Cache) BlockedHost(host string) bool {
 	if c == nil {
 		return false

@@ -191,6 +191,7 @@ func TestSetPlaybackPolicyRejectsWebhookResolvingPrivate(t *testing.T) {
 	s, mock, done := newMockServer(t)
 	defer done()
 	s.webhookDestinationPolicy = resolvingPolicy("64:ff9b::a00:8")
+	expectBlockedValue(mock, "target_host", "unrelated.example")
 
 	_, err := s.SetPlaybackPolicy(ctxAs("u1", "t1", "owner"), &commodorepb.SetPlaybackPolicyRequest{
 		StreamId: "stream-1",

@@ -44,8 +44,8 @@ type ClientOptions struct {
 }
 
 // HTTPClient returns the client for requests to a URL a tenant controls. The
-// policy is applied to the address of every connection after DNS resolution,
-// redirects included. It never uses the proxy settings of the environment: a
+// policy's blocked hosts are applied to the name of every connection, and the
+// policy to its address after DNS resolution, redirects included. It never uses the proxy settings of the environment: a
 // proxy would connect in its place, to an address the policy never sees. The
 // request keeps the host name for TLS.
 func (p DestinationPolicy) HTTPClient(opts ClientOptions) *http.Client {
@@ -53,7 +53,7 @@ func (p DestinationPolicy) HTTPClient(opts ClientOptions) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
 			Proxy:                  nil,
-			DialContext:            dialer.DialContext,
+			DialContext:            p.dialUnblocked(dialer.DialContext),
 			DisableKeepAlives:      !opts.KeepAlive,
 			MaxIdleConns:           100,
 			IdleConnTimeout:        90 * time.Second,
@@ -65,6 +65,20 @@ func (p DestinationPolicy) HTTPClient(opts ClientOptions) *http.Client {
 		},
 		Timeout:       opts.Timeout,
 		CheckRedirect: p.checkRedirect(opts.MaxRedirects),
+	}
+}
+
+// dialUnblocked refuses a connection to a blocked host by the name it is dialed
+// with, which the dialer's Control hook no longer sees.
+func (p DestinationPolicy) dialUnblocked(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+	if p.BlockedHost == nil {
+		return dial
+	}
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		if host, _, err := net.SplitHostPort(address); err == nil && p.BlockedHost(host) {
+			return nil, &DialBlockedError{Reason: errBlockedHost}
+		}
+		return dial(ctx, network, address)
 	}
 }
 

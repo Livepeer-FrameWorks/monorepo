@@ -323,6 +323,9 @@ func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorep
 	}
 	// The URL check resolves DNS, so it runs before a transaction is open.
 	if policyType == "webhook" {
+		if blockedErr := s.refuseBlockedTargetURI(ctx, blocklistPointPlaybackWebhook, req.GetWebhook().GetUrl()); blockedErr != nil {
+			return nil, blockedErr
+		}
 		if vErr := validateWebhookURL(ctx, s.webhookDestinationPolicy, req.GetWebhook().GetUrl()); vErr != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "invalid webhook url: %v", vErr)
 		}

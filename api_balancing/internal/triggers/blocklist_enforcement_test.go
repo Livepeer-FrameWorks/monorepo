@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/abuse"
-	"frameworks/api_balancing/internal/blocklistcache"
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/ingesterrors"
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklistcache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -155,5 +155,23 @@ func TestBlocklistedTargetHostFlagsAbuseEvaluation(t *testing.T) {
 	input.Endpoints[0].Host = "notpirate-cdn.example"
 	if finding := abuse.Evaluate(input, time.Now(), cache.BlockedHost); slices.Contains(finding.Rules, abuse.RuleRestreamHost) {
 		t.Fatalf("finding = %+v, an unrelated host matched", finding)
+	}
+}
+
+// A playback-auth webhook on a blocked host is not called, also by the
+// evaluators that have no Processor of their own.
+func TestPlaybackWebhookOnBlockedHostIsNotCalled(t *testing.T) {
+	previous := playbackWebhookBlockedHost.Load()
+	t.Cleanup(func() { playbackWebhookBlockedHost.Store(previous) })
+	SetPlaybackWebhookBlockedHost(blocklistWith(t, blocklist.Entry{ID: "entry-1", Type: blocklist.TargetHost, Value: "blocked.invalid"}).BlockedHost)
+	for host, want := range map[string]string{
+		"hooks.Blocked.invalid": "refused by the destination policy: destination host is not allowed on this platform",
+		"allowed.invalid":       "the host name could not be resolved",
+	} {
+		policy := &commodorepb.ResolvePlaybackPolicyResponse{Type: "webhook", WebhookPolicy: &commodorepb.PlaybackWebhookPolicy{Url: "https://" + host + "/access", SecretPt: "secret", TimeoutMs: 1000}}
+		d := EvaluatePlaybackPolicyDetailed(t.Context(), logging.NewLogger(), "stream", webhookUserAgentViewer(nil), policy, nil)
+		if d.Allowed || d.Detail != want {
+			t.Errorf("%s: decision = %+v, want detail %q", host, d, want)
+		}
 	}
 }

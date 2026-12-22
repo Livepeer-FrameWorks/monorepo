@@ -217,6 +217,7 @@ func TestSetPlaybackPolicy_RecordingReusesWebhookSecret(t *testing.T) {
 	s, mock, done := newMockServer(t)
 	defer done()
 	s.webhookDestinationPolicy = resolvingPolicy("93.184.216.34")
+	expectBlockedValue(mock, "target_host", "unrelated.example")
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`(?s)FROM commodore\.dvr_recordings d.*d\.dvr_hash=\$2`).

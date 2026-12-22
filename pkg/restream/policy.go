@@ -44,7 +44,13 @@ type DestinationPolicy struct {
 	// platform itself. They are refused regardless of AllowPrivate and CIDR
 	// exceptions.
 	PlatformAddress func(net.IP) bool
+	// BlockedHost, when set, reports hosts the platform refuses to send to. It
+	// is asked for the host name and for every address it resolves to, before
+	// each connection, so it must answer from memory.
+	BlockedHost func(host string) bool
 }
+
+var errBlockedHost = errors.New("destination host is not allowed on this platform")
 
 // DestinationPolicyFromValues builds the policy from the raw values of
 // RESTREAM_ALLOW_PRIVATE_DESTINATIONS, RESTREAM_ALLOWED_PRIVATE_CIDRS, and
@@ -134,6 +140,9 @@ func (p DestinationPolicy) ValidateHost(host string) error {
 	host, err := hostname.Normalize(host)
 	if err != nil {
 		return errors.New("destination host is not a valid name")
+	}
+	if p.BlockedHost != nil && p.BlockedHost(host) {
+		return errBlockedHost
 	}
 	if isMetadataHostname(host) {
 		return errors.New("cloud metadata destinations are not allowed")
@@ -241,6 +250,9 @@ func (p DestinationPolicy) validateIP(ip net.IP) error {
 	}
 	if ip4 := ip.To4(); ip4 != nil {
 		ip = ip4
+	}
+	if p.BlockedHost != nil && p.BlockedHost(ip.String()) {
+		return errBlockedHost
 	}
 	if ip.IsUnspecified() || ip.IsMulticast() {
 		return errors.New("unspecified or multicast destinations are not allowed")

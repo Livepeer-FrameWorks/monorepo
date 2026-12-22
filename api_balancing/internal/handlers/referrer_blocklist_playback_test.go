@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"frameworks/api_balancing/internal/abuse"
-	"frameworks/api_balancing/internal/blocklistcache"
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/triggers"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklistcache"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/prometheus/client_golang/prometheus"

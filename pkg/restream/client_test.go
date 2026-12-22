@@ -163,3 +163,47 @@ func TestRequestErrorClass(t *testing.T) {
 		t.Errorf("DNS error class = %s", got)
 	}
 }
+
+// A blocked host is refused at save time and on every connection, by its name
+// and by the address it resolves to, on redirect hops too.
+func TestBlockedHostIsRefusedEverywhere(t *testing.T) {
+	var location atomic.Value
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		if to, _ := location.Load().(string); to != "" {
+			http.Redirect(w, r, to, http.StatusTemporaryRedirect)
+		}
+	}))
+	defer srv.Close()
+	policy := loopbackClientPolicy()
+	policy.LookupIP = webhookResolverPolicy("93.184.216.34").LookupIP
+	blocked := ""
+	policy.BlockedHost = func(host string) bool { return host == blocked }
+	client := policy.HTTPClient(ClientOptions{Timeout: 5 * time.Second, MaxRedirects: 2})
+
+	if status, err := clientGet(t, client, srv.URL, nil); err != nil || status != http.StatusOK || hits.Load() != 1 {
+		t.Fatalf("allowed host: %d, %v", status, err)
+	}
+	blocked = "127.0.0.1"
+	_, err := clientGet(t, client, strings.Replace(srv.URL, "127.0.0.1", "localhost", 1), nil)
+	if !errors.Is(err, ErrDialBlocked) || hits.Load() != 1 {
+		t.Errorf("a name that resolves to a blocked address = %v after %d requests, want ErrDialBlocked", err, hits.Load())
+	}
+	blocked = "blocked.invalid"
+	if _, err = clientGet(t, client, "http://blocked.invalid/", nil); !errors.Is(err, ErrDialBlocked) ||
+		RequestErrorText(err) != "refused by the destination policy: destination host is not allowed on this platform" {
+		t.Errorf("a blocked name = %v, want it refused before it is resolved", err)
+	}
+	location.Store("http://blocked.invalid/next")
+	if _, err = clientGet(t, client, srv.URL, nil); !errors.Is(err, ErrDialBlocked) {
+		t.Errorf("a redirect to a blocked name = %v, want ErrDialBlocked", err)
+	}
+	if _, err = ValidateWebhookURL(t.Context(), policy, "https://blocked.invalid/hook"); !errors.Is(err, ErrInvalidWebhookURL) {
+		t.Errorf("saving a blocked name = %v, want ErrInvalidWebhookURL", err)
+	}
+	blocked = "93.184.216.34"
+	if _, err = ValidateWebhookURL(t.Context(), policy, "https://hooks.example.com/hook"); !errors.Is(err, ErrInvalidWebhookURL) {
+		t.Errorf("saving a name on a blocked address = %v, want ErrInvalidWebhookURL", err)
+	}
+}

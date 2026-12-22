@@ -37,6 +37,7 @@ const (
 	blocklistPointWallet            = "wallet"
 	blocklistPointPushTarget        = "push_target"
 	blocklistPointPullSource        = "pull_source"
+	blocklistPointPlaybackWebhook   = "playback_webhook"
 )
 
 func blocklistEntryProto(row blocklistRow) *commodorepb.BlocklistEntry {
@@ -604,8 +605,8 @@ func requestClientIP(ctx context.Context) string {
 	return ""
 }
 
-// refuseBlockedTargetURI refuses a push target or pull source URI whose host
-// is blocked.
+// refuseBlockedTargetURI refuses a push target, pull source or playback-auth
+// webhook URI whose host is blocked.
 func (s *CommodoreServer) refuseBlockedTargetURI(ctx context.Context, point, rawURI string) error {
 	host := blocklist.URIHost(rawURI)
 	if host == "" {

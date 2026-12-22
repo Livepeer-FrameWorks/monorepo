@@ -15,12 +15,14 @@ Commodore ── platform_blocklist (+ append-only platform_blocklist_audit)
    │         stream_operator_blocks
    │
    ├─ sign-up, email linking, wallet sign-in/sign-up/linking,
-   │  API-token validation, push target / pull source writes    (checked in-process)
+   │  API-token validation, push target / pull source /
+   │  playback-auth webhook writes                              (checked in-process)
    ├─ media authority: operator-blocked stream → denied publish and play
    │
-   ├─ ListEnforcedBlocklist (service-only) ──► Foghorn blocklistcache, every 15 s
+   ├─ ListEnforcedBlocklist (service-only) ──► blocklistcache in Foghorn and Bosun, every 15 s
    │      publisher_cidr  → PUSH_REWRITE refused, refusal reason `blocked`
-   │      target_host     → saved push targets failed, pull sources not placed
+   │      target_host     → saved push targets failed, pull sources not placed,
+   │                        webhook and playback-auth connections refused
    │      referrer_host   → viewer refused at playback admission
    │
    ├─ ListWithheldAssetKeys (service-only) ──► Chandler withheld set, every 15 s
@@ -42,16 +44,16 @@ referrer under the same reason with the stream's tenant. Both reasons contain
 
 ## Entry types
 
-| Type               | Normalized value                           | Enforced in                                                                  |
-| ------------------ | ------------------------------------------ | ---------------------------------------------------------------------------- |
-| `publisher_cidr`   | network (`/32`, `/128` for one address)    | Foghorn `ProcessPublisher`, before the stream key is resolved                |
-| `signup_cidr`      | network                                    | Commodore `Register` and wallet sign-up, against gRPC metadata `x-client-ip` |
-| `email`            | canonical mailbox (`+tag` cut, Gmail dots) | Commodore `Register`, `LinkEmail`                                            |
-| `email_domain`     | domain; subdomains match                   | Commodore `Register`, `LinkEmail`                                            |
-| `wallet_address`   | EIP-55 address                             | Commodore wallet sign-in, wallet sign-up, `LinkWallet`, `ValidateAPIToken`   |
-| `card_fingerprint` | opaque fingerprint                         | Purser card verification refuses the card; the tenant sees a generic refusal |
-| `target_host`      | host; subdomains match, IP literals exact  | Commodore push target and pull source writes; Foghorn dispatch               |
-| `referrer_host`    | host; subdomains match                     | Foghorn playback admission (USER_NEW and the PLAY_REWRITE policy path)       |
+| Type               | Normalized value                           | Enforced in                                                                                                                                         |
+| ------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `publisher_cidr`   | network (`/32`, `/128` for one address)    | Foghorn `ProcessPublisher`, before the stream key is resolved                                                                                       |
+| `signup_cidr`      | network                                    | Commodore `Register` and wallet sign-up, against gRPC metadata `x-client-ip`                                                                        |
+| `email`            | canonical mailbox (`+tag` cut, Gmail dots) | Commodore `Register`, `LinkEmail`                                                                                                                   |
+| `email_domain`     | domain; subdomains match                   | Commodore `Register`, `LinkEmail`                                                                                                                   |
+| `wallet_address`   | EIP-55 address                             | Commodore wallet sign-in, wallet sign-up, `LinkWallet`, `ValidateAPIToken`                                                                          |
+| `card_fingerprint` | opaque fingerprint                         | Purser card verification refuses the card; the tenant sees a generic refusal                                                                        |
+| `target_host`      | host; subdomains match, IP literals exact  | Commodore push target, pull source and playback-auth webhook writes; Foghorn dispatch and playback-auth calls; Bosun endpoint writes and deliveries |
+| `referrer_host`    | host; subdomains match                     | Foghorn playback admission (USER_NEW and the PLAY_REWRITE policy path)                                                                              |
 
 `pkg/blocklist` owns parsing, normalization and matching, so the CLI, Commodore
 and Foghorn agree on what a value means. An entry has a reason, the operator
@@ -164,6 +166,11 @@ change writes the private operator history.
   blocked host with status `failed` and reason `blocked_destination`, removes
   it from the activation, and records a pull source on a blocked host as
   `blocked_uri` without placing it.
+- **Blocked webhook receivers.** `DestinationPolicy.BlockedHost` answers from the in-memory
+  list, without a lookup per call. Bosun's endpoint validation and the HTTP clients of Bosun and
+  of Foghorn's playback-auth webhooks ask it for the host name and for the address of each
+  connection, redirect hops included. A webhook delivery to a blocked host fails permanently, and a
+  playback-auth call to one denies the viewer.
 - **Blocked referrers.** Playback admission compares the host of the viewer's
   Referer and Origin headers with `referrer_host` entries before any playback
   policy, so a public stream is covered too. A match denies USER_NEW and
@@ -259,7 +266,8 @@ platform-operator JWT and a reason.
 - `api_control/internal/grpc/stream_moderation.go` - stop, block, unblock, inspect, withheld keys
 - `api_control/internal/grpc/ingest_stop_api.go` - the durable ingest stop, including a blocked pull input
 - `api_balancing/internal/triggers/playback_auth.go` - referrer host refusal at playback admission
-- `api_balancing/internal/blocklistcache/` - Foghorn's cached copy
+- `pkg/blocklistcache/` - the cached copy in Foghorn and Bosun
+- `pkg/restream/policy.go`, `pkg/restream/client.go` - blocked webhook receivers
 - `api_balancing/internal/triggers/processor.go` - publisher, push target and pull source checks
 - `api_assets/internal/withheld/` and `api_assets/internal/handlers/assets.go` - Chandler withholding
 - `cli/cmd/admin_abuse.go`, `admin_signup_networks.go`, `admin_blocklist_preview.go`, `admin_signups.go`,
@@ -282,4 +290,4 @@ platform-operator JWT and a reason.
   Chandler withholds it, so up to 45 seconds after the block or suspension
   with the 15-second poll. Sprites are `public, no-cache`, so a CDN revalidates
   them and gets the 404 at once.
-- Chandler and Foghorn enforce nothing before their first successful poll.
+- Chandler, Foghorn and Bosun enforce nothing before their first successful poll.
