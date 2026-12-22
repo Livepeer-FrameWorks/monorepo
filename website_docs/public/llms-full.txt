@@ -31857,7 +31857,7 @@ frameworks admin blocklist add --type referrer_host --value pirate-embed.example
 
 A blocked publisher network is refused within 15 seconds, before the stream key is read, so even
 a valid stream key on another account cannot publish from it. These refusals appear with reason
-`blocked` under "Publishes Foghorn refused" in `frameworks admin signals`. A blocked destination
+`blocked_network` under "Publishes Foghorn refused" in `frameworks admin signals`. A blocked destination
 host refuses new push targets and pull sources on that host and its subdomains, and saved ones fail
 when the stream next goes live. A blocked referrer host refuses playback, on any stream, to
 viewers whose browser reports a page on that host or its subdomains.
@@ -31874,6 +31874,8 @@ Existing accounts are unaffected:
 ```bash
 frameworks admin signups pause --method wallet --reason "Sign-up wave" --expires 2h
 ```
+
+`frameworks admin enrollment pause` does the same for new clusters and first-time machines.
 
 `frameworks admin signals --check` lists sign-up bursts, shared publisher addresses and repeated
 refusals; run it after a block to see whether the pattern moved.
@@ -34826,6 +34828,12 @@ expand has been applied (including a `--dry-run` on such a cluster) it prints
 `post-expand report: not run (expand not applied)`. See
 [Running Cluster Upgrades](/operators/running-upgrades#post-expand-report).
 
+Before it changes anything, `release apply` asks every host it writes to for the free space where
+it stages files: 1 GiB for the archives in `/tmp` and 2 GiB for the files unpacked under `/opt`, or
+3 GiB when both are on one filesystem. If a host is short or does not answer, the release stops and
+lists each such host with the filesystem, the free and the needed space. `--dry-run` runs the same
+check.
+
 Before it changes anything, `release apply` checks that every earlier release is complete. A
 required data migration of an earlier release that is pending or failed, and that the installed
 service binary can run, does not refuse the release: the plan lists it as step 0 and the apply runs
@@ -36645,6 +36653,59 @@ frameworks admin signals denials --cursor <CURSOR> --output json
 
 ---
 
+### frameworks admin activity
+
+List recorded account activity across every account, oldest first: sign-ups, sign-ins, refusals,
+private clusters, enrollments, push and pull targets, webhooks, API tokens and streams. Each row has
+the time, the account, the action, the result (`ok` or `refused`) and, where one is recorded, the
+coarse network (IPv4 /24 or IPv6 /48).
+
+```bash
+frameworks admin activity --since 2h
+frameworks admin activity --action sign_in --result refused
+frameworks admin activity --tenant-id <TENANT_UUID> --since 7d --output json
+frameworks admin activity --cursor <CURSOR>
+```
+
+`--action` takes a category (`signup`, `sign_in`, `refusal`, `cluster`, `enrollment`, `target`,
+`webhook`, `token`, `stream`, `account`) or one action such as `push_target.changed`. A page has at
+most 1000 rows and a window at most 90 days; pass `next_cursor` to `--cursor` for the next page.
+
+Refused sign-ups, credentials and publishes are counted per network, so one row can stand for
+several (`COUNT`), and it has no account when none was identified. Addresses, credentials, stream
+keys, target URLs and free text are never shown. Every answer ends with what no event exists for, in
+JSON as `not_recorded`: for example webhook endpoints that are created, and which push target of a
+stream changed.
+
+Requires a platform-operator session. Each call is recorded in the operator account's history.
+
+With `--token-file` the same page is read through Bridge with a read token instead of a login. That
+read is not in an operator's history; `admin read-tokens list` shows when the token was last used.
+
+### frameworks admin read-tokens
+
+Create, list and revoke read-only credentials for an external watcher. A read token can read the
+account activity feed and nothing else; every other API refuses it. It always expires, after at most
+90 days, and stops working when it is revoked or when the operator who created it is no longer an
+active platform operator. Its value is shown once; Commodore stores only a hash.
+
+```bash
+frameworks admin read-tokens create --name "External watcher" --expires 30d
+frameworks admin read-tokens list
+frameworks admin read-tokens revoke <TOKEN_UUID>
+```
+
+The watcher needs no login and no cluster access. Pass the token in a file or on standard input, or
+call Bridge directly:
+
+```bash
+frameworks admin activity --since 2h --token-file ./watcher-token --bridge-url https://bridge.example.com
+curl -H "Authorization: Bearer $READ_TOKEN" "https://bridge.example.com/v1/admin/activity?since=2026-01-02T00:00:00Z"
+```
+
+The query parameters are `since`, `until` (RFC 3339), `limit`, `cursor`, `tenant_id`, `action` and
+`result`. Creating, listing and revoking require a platform-operator session.
+
 ### frameworks admin blocklist
 
 Add, list and remove platform blocklist entries. Requires a platform-operator
@@ -36664,8 +36725,11 @@ expired entries unless `--include-expired` is passed.
 | `referrer_host`    | host; subdomains match                | Foghorn refuses playback to viewers whose Referer or Origin names the host               |
 
 Foghorn reloads publisher networks, destination hosts and referrer hosts every 15 seconds. A
-publish Foghorn refuses is counted with reason `blocked` in
-`frameworks admin signals`.
+publish Foghorn refuses is counted in `frameworks admin signals` with reason `blocked_network` for a
+blocked publisher network and `blocked_stream` for a stream an operator blocked.
+
+`list` shows how often each entry refused something (`HITS`) and when it last did. The services count
+in memory and store the totals about once a minute, so the newest refusals can be missing.
 
 ```bash
 frameworks admin blocklist add --type publisher_cidr --value 203.0.113.0/24 --reason "Pirated football restream"
@@ -36708,6 +36772,21 @@ paused. Every change is audited. Requires a platform-operator session.
 frameworks admin signups pause --method wallet --reason "Sign-up wave" --expires 2h
 frameworks admin signups status
 frameworks admin signups resume --method wallet --reason "Wave ended"
+```
+
+### frameworks admin enrollment
+
+Pause new clusters and machines that enroll for the first time. `--reason` is required. With
+`--expires` the pause ends by itself; without it, it lasts until you resume. Only accounts on the
+Enterprise tier are exempt, and a suspended Enterprise account stays refused. The pause also refuses
+new platform clusters and machines, so resume before you add one with the CLI. Existing clusters and enrolled
+machines keep working, also through restarts and re-provisioning under the same hostname. Every
+change is audited. Requires a platform-operator session.
+
+```bash
+frameworks admin enrollment pause --reason "Reviewing new clusters" --expires 12h
+frameworks admin enrollment status
+frameworks admin enrollment resume --reason "Review done"
 ```
 
 ### frameworks admin streams
