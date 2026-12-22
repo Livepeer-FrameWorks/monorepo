@@ -615,8 +615,9 @@ func (s *CommodoreServer) compileLiveStreamSecret(ctx context.Context, authority
 			s.observeFieldDecryptFailure("pull_source_uri", row.SourceUriEnc)
 			return nil, parkAuthorityCompile("source_decrypt_failed", fmt.Errorf("decrypt pull source for media authority: %w", err))
 		}
-		secret.SourceUri = uri
-		secret.SourceEnabled = row.Enabled
+		sourceURI, dialable := s.dialableURI("pull_source", streamID, uri)
+		secret.SourceUri = sourceURI
+		secret.SourceEnabled = row.Enabled && dialable
 	case "mist_native":
 		row, err := queries.GetNativeMediaAuthoritySecret(ctx, streamID)
 		if err != nil {
@@ -647,7 +648,11 @@ func (s *CommodoreServer) compileLiveStreamSecret(ctx context.Context, authority
 			s.observeFieldDecryptFailure("push_target_uri", row.TargetUri)
 			return nil, parkAuthorityCompile("push_target_decrypt_failed", fmt.Errorf("decrypt push target %q for media authority: %w", row.ID, err))
 		}
-		secret.PushTargets = append(secret.PushTargets, &mediaauthoritypb.PushTargetSecret{TargetId: row.ID, TargetUri: uri, Name: row.Name, Platform: row.Platform.String, VideoChoice: row.VideoChoice})
+		targetURI, dialable := s.dialableURI("push_target", row.ID, uri)
+		if !dialable {
+			continue
+		}
+		secret.PushTargets = append(secret.PushTargets, &mediaauthoritypb.PushTargetSecret{TargetId: row.ID, TargetUri: targetURI, Name: row.Name, Platform: row.Platform.String, VideoChoice: row.VideoChoice})
 	}
 	sort.Slice(secret.PushTargets, func(i, j int) bool { return secret.PushTargets[i].GetTargetId() < secret.PushTargets[j].GetTargetId() })
 	// An authenticated empty secret is meaningful for push ingest: it proves

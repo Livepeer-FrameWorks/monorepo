@@ -2394,8 +2394,10 @@ func (s *CommodoreServer) validateStreamKey(ctx context.Context, req *commodorep
 				resp.PushTargets = append(resp.PushTargets, &t)
 				continue
 			}
-			t.TargetUri = decrypted
-			resp.PushTargets = append(resp.PushTargets, &t)
+			var dialable bool
+			if t.TargetUri, dialable = s.dialableURI("push_target", t.Id, decrypted); dialable {
+				resp.PushTargets = append(resp.PushTargets, &t)
+			}
 		}
 	}
 	resp.PushTargetsComplete = proto.Bool(pushTargetsComplete)
@@ -3378,11 +3380,12 @@ func (s *CommodoreServer) ResolvePullSourceByInternalName(ctx context.Context, r
 		s.logger.WithError(err).WithField("internal_name", internalName).Warn("Failed to decrypt pull source_uri")
 		return nil, status.Error(codes.Internal, "failed to decrypt pull source")
 	}
+	sourceURI, dialable := s.dialableURI("pull_source", source.ID, sourceURI)
 
 	return &commodorepb.ResolvePullSourceByInternalNameResponse{
 		Found:             true,
 		SourceUri:         sourceURI,
-		Enabled:           source.Enabled,
+		Enabled:           source.Enabled && dialable,
 		TenantId:          source.TenantID,
 		StreamId:          source.ID,
 		AllowedClusterIds: source.AllowedClusterIds,
@@ -8051,6 +8054,20 @@ func normalizeTargetURI(raw string) (string, error) {
 	return uri, nil
 }
 
+// dialableURI returns the form of a stored source or target URI that leaves
+// Commodore. A row can hold a host in another spelling than hostname.Normalize
+// gives; an edge would then connect to a name other than the one the blocklist
+// and address checks judged. ok is false for a host without a valid form, which
+// is never sent.
+func (s *CommodoreServer) dialableURI(kind, id, stored string) (uri string, ok bool) {
+	uri, err := hostname.NormalizeURI(strings.TrimSpace(stored))
+	if err != nil {
+		s.logger.WithField("kind", kind).WithField("id", id).Warn("Withheld a stored address whose host is not a valid name")
+		return "", false
+	}
+	return uri, true
+}
+
 // sameTargetURI compares a stored push target with one in stored form.
 func sameTargetURI(stored, targetURI string) bool {
 	normalized, err := hostname.NormalizeURI(strings.TrimSpace(stored))
@@ -8431,8 +8448,10 @@ func (s *CommodoreServer) GetStreamPushTargets(ctx context.Context, req *commodo
 			targets = append(targets, &t)
 			continue
 		}
-		t.TargetUri = decrypted
-		targets = append(targets, &t)
+		var dialable bool
+		if t.TargetUri, dialable = s.dialableURI("push_target", t.Id, decrypted); dialable {
+			targets = append(targets, &t)
+		}
 	}
 
 	return &commodorepb.GetStreamPushTargetsResponse{PushTargets: targets, PushTargetsComplete: proto.Bool(complete)}, nil
