@@ -562,6 +562,7 @@ jobs:
               - 'pkg/cache/**'
               - 'pkg/capacity/**'
               - 'pkg/clients/*.go'
+              - 'pkg/clients/commodore/**'
               - 'pkg/clients/decklog/**'
               - 'pkg/clients/navigator/**'
               - 'pkg/clients/purser/**'
