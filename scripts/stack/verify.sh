@@ -130,9 +130,11 @@ done < <(stack_compose exec -T -e STACK_SCENARIOS="$selection" \
   -e STACK_FAILED_FILE="/repo/.stack/slot-$STACK_SLOT/failed-scenarios.txt" stack-runner \
   bash /repo/scripts/stack/scenarios/list.sh)
 [ "${#scenarios[@]}" -gt 0 ] || { echo "no scenarios selected (STACK_SCENARIOS=${STACK_SCENARIOS:-default})"; exit 1; }
+# shellcheck source=scripts/stack/needs_cli.sh
+. "$stack_repo_root/scripts/stack/needs_cli.sh"
 cli_scenarios=0
 for path in "${scenarios[@]}"; do
-  grep -q 'bin/cli\|cli-context\.sh' "$stack_repo_root/${path#/repo/}" && cli_scenarios=1
+  stack_scenario_needs_cli "$stack_repo_root/${path#/repo/}" && cli_scenarios=1
 done
 if [ "$cli_scenarios" = 1 ]; then
   echo 'building the operator CLI for the selected stack scenarios'

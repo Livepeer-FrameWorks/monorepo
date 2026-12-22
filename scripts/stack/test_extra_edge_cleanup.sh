@@ -91,6 +91,23 @@ every_extra_edge_retired() {
 }
 expect "every scenario that enrolls an extra edge retires it on exit" every_extra_edge_retired
 
+# verify.sh builds bin/cli only for scenarios that need it; a scenario that
+# retires an extra edge needs it for the eviction even when it never names it.
+# shellcheck source=scripts/stack/needs_cli.sh
+. "$here/needs_cli.sh"
+every_retiring_scenario_builds_cli() {
+  local f ok=0
+  for f in "$here"/scenarios/*.sh; do
+    grep -q 'retire_extra_edge' "$f" || continue
+    if ! stack_scenario_needs_cli "$f"; then
+      echo "      $(basename "$f") retires an extra edge, but verify.sh would not build bin/cli for it"
+      ok=1
+    fi
+  done
+  return "$ok"
+}
+expect "every scenario that retires an extra edge gets bin/cli built" every_retiring_scenario_builds_cli
+
 if [ "$failures" -gt 0 ]; then
   echo "extra edge cleanup checks: $failures failed"
   exit 1

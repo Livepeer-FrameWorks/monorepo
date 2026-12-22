@@ -3,7 +3,7 @@
 # staging: unsafe, enrolls a disposable edge, cuts an edge from Foghorn and the object store and rewrites a chapter file on it
 # tenant: qa
 # concurrency: exclusive
-# services: cli commodore edge foghorn quartermaster
+# services: commodore edge foghorn quartermaster
 # A chapter finalized again while the node holding its previous version is
 # cut off from Foghorn. A short recording on edge A finalizes its chapter
 # there. Edge A loses the object store as soon as the recording's segments
