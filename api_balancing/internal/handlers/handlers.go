@@ -308,6 +308,9 @@ func MistSourceHandler(c *gin.Context) {
 	c.AbortWithStatus(http.StatusNotFound)
 }
 
+// nodeSuspended is overridable in tests.
+var nodeSuspended = control.NodeSuspended
+
 // AuthorizedMistSourceHandler is the public Mist compatibility
 // surface. It accepts only node-bound source/balancing capabilities and never
 // exposes the legacy weights mutation, even to a valid edge capability.
@@ -343,6 +346,13 @@ func AuthorizedMistSourceHandler(c *gin.Context) {
 	decodedPath, err := url.PathUnescape(compatibilityPath)
 	if err != nil {
 		c.String(http.StatusUnauthorized, "invalid balancer capability path")
+		return
+	}
+	if nodeSuspended(nodeID) {
+		if metrics != nil && metrics.SourceAuthorizationRejected != nil {
+			metrics.SourceAuthorizationRejected.WithLabelValues("tenant_suspended").Inc()
+		}
+		c.String(http.StatusForbidden, "node is not authorized")
 		return
 	}
 	c.Request.URL.Path = decodedPath

@@ -91,7 +91,7 @@ func TestMintEdgeTelemetryTokenUsesVMAuthLabelClaimShape(t *testing.T) {
 	}
 	useFoghornConfig(t, &appconfig.Foghorn{EdgeTelemetryJWTPrivateKeyPEMB64: encodeTelemetryTestPEM("EC PRIVATE KEY", der)})
 
-	tokenString, _, err := mintEdgeTelemetryToken("edge-1", "cluster-1", "tenant-1")
+	tokenString, _, err := mintEdgeTelemetryToken("edge-1", "cluster-1", "tenant-1", edgeTelemetryTokenTTL)
 	if err != nil {
 		t.Fatalf("mintEdgeTelemetryToken failed: %v", err)
 	}

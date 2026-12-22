@@ -4,6 +4,9 @@ import "github.com/prometheus/client_golang/prometheus"
 
 // ProcessorMetrics holds optional Prometheus metrics for trigger processing and fan-out.
 type ProcessorMetrics struct {
+	// DoubtedViewerReports counts final viewer reports whose duration or bytes
+	// contradict what this replica observed. The reports are still accepted.
+	DoubtedViewerReports *prometheus.CounterVec
 	// AbsentResourceReports counts terminal reports discarded after definitive resource absence.
 	AbsentResourceReports prometheus.Counter
 

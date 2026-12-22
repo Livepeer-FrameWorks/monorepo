@@ -67,6 +67,14 @@ func endSuspendedTenantNodes(ctx context.Context, quartermaster tenantStateReade
 	for _, c := range registeredConns() {
 		tenants[c.ownerTenantID] = struct{}{}
 	}
+	// Another replica may hold the tenant's connections and have removed its
+	// saved admissions already.
+	for _, tenantID := range state.DefaultManager().NodeTenantIDs() {
+		tenants[tenantID] = struct{}{}
+	}
+	for _, tenantID := range suspendedNodeTenants(time.Now()) {
+		tenants[tenantID] = struct{}{}
+	}
 	delete(tenants, "")
 	for tenantID := range tenants {
 		readCtx, cancel := context.WithTimeout(ctx, tenantSuspensionReadTimeout)
@@ -80,7 +88,10 @@ func endSuspendedTenantNodes(ctx context.Context, quartermaster tenantStateReade
 			continue
 		}
 		if tenant.GetOperatorSuspended() {
+			recordSuspendedTenant(tenantID)
 			endTenantNodes(ctx, tenantID, log)
+		} else {
+			forgetSuspendedTenant(tenantID)
 		}
 	}
 }

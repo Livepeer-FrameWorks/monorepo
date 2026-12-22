@@ -30,6 +30,16 @@ func setMockValidator(t *testing.T, resp *quartermasterpb.ValidateBootstrapToken
 	t.Cleanup(func() { validateBootstrapTokenFn = nil })
 }
 
+// setUnregisteredNodes makes Quartermaster know no node.
+func setUnregisteredNodes(t *testing.T) {
+	t.Helper()
+	previous := getNodeOwnerFn
+	t.Cleanup(func() { getNodeOwnerFn = previous })
+	getNodeOwnerFn = func(context.Context, string) (*quartermasterpb.NodeOwnerResponse, error) {
+		return nil, status.Error(codes.NotFound, "Node not found")
+	}
+}
+
 func TestPreRegisterEdge_ValidToken(t *testing.T) {
 	t.Setenv("CLUSTER_ID", "us_west_1")
 	useFoghornConfig(t, &appconfig.Foghorn{PlatformRootDomain: "example.com"})
@@ -275,6 +285,7 @@ func TestPreRegisterEdge_UniqueNodeIDs(t *testing.T) {
 }
 
 func TestPreRegisterEdge_UsesPreferredNodeIDWithoutDoublePrefix(t *testing.T) {
+	setUnregisteredNodes(t)
 	t.Setenv("CLUSTER_ID", "eu_west_1")
 	useFoghornConfig(t, &appconfig.Foghorn{PlatformRootDomain: "example.com"})
 
@@ -344,6 +355,7 @@ func TestPreRegisterEdgeAdvertisesConfiguredExternalGRPCPort(t *testing.T) {
 }
 
 func TestPreRegisterEdgeWaitsForPrivatePublicIdentity(t *testing.T) {
+	setUnregisteredNodes(t)
 	setMockValidator(t, &quartermasterpb.ValidateBootstrapTokenResponse{Valid: true, Kind: "edge_node", ClusterId: "new-private", TenantId: "owner"})
 	useFoghornConfig(t, &appconfig.Foghorn{PlatformRootDomain: "example.com"})
 	old := serverCert.certs.Load()

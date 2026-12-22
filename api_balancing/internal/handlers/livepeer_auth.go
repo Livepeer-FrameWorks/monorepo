@@ -156,8 +156,8 @@ func authorizeSignedLivepeerJob(ctx context.Context, manifestID string, req live
 		}
 	}
 	remoteIP := strings.TrimSpace(req.RemoteIP)
-	nodeID := state.DefaultManager().NodeIDByClientIP(remoteIP)
-	if nodeID == "" && !processing && state.DefaultManager().GetNodeState(claims.NodeID) == nil {
+	node := state.DefaultManager().GetNodeState(claims.NodeID)
+	if node == nil && !processing {
 		// The node left this Foghorn's state (evicted after 5 minutes without a control connection)
 		// while its open session keeps the job authorised. Bind the source on the node's durable
 		// inventory record instead; the session admitted on that node already proves ingest.
@@ -166,12 +166,13 @@ func authorizeSignedLivepeerJob(ctx context.Context, manifestID string, req live
 		}
 		return finishLivepeerAuthorization(manifestID, req, claims, liveCtx)
 	}
-	if nodeID == "" || nodeID != claims.NodeID {
+	// Asking which node has the address would let any node that reports it in
+	// its own base URL answer for this one.
+	if node == nil || !state.DefaultManager().NodeHasClientIP(claims.NodeID, remoteIP) {
 		logger.WithFields(logging.Fields{
 			"manifest_id":   manifestID,
 			"remote_ip":     remoteIP,
 			"token_node_id": claims.NodeID,
-			"ip_node_id":    nodeID,
 		}).Warn("livepeer auth: segment source is not the node the job token names")
 		return nil, authRejectNodeMismatch
 	}
@@ -179,8 +180,7 @@ func authorizeSignedLivepeerJob(ctx context.Context, manifestID string, req live
 	// unhealthy and stale at once, yet its media and its already-authorised jobs keep running. The
 	// job's durable record (open ingest session, dispatched processing job) bound to this node is the
 	// authority; the node state only proves the segments come from that node in the token's cluster.
-	node := state.DefaultManager().GetNodeState(nodeID)
-	if node == nil || node.ClusterID != claims.ClusterID || !node.CapEdge {
+	if node.ClusterID != claims.ClusterID || !node.CapEdge {
 		return nil, authRejectNodeBinding
 	}
 

@@ -110,3 +110,26 @@ func TestAuthorizedMistCompatibilityAllowsOneTrailingSlash(t *testing.T) {
 		})
 	}
 }
+
+func TestAuthorizedMistCompatibilityRefusesNodeOfSuspendedTenant(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	settings := &appconfig.Foghorn{BalancerCapabilitySecret: "capability-test-secret"}
+	settings.PublicBaseURL = "https://foghorn.example"
+	useFoghornConfig(t, settings)
+	base, err := url.Parse(control.FoghornBalancerSourceForNode("cluster-1", "edge-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := nodeSuspended
+	t.Cleanup(func() { nodeSuspended = previous })
+	for name, want := range map[string]int{"edge-1": http.StatusForbidden, "edge-2": http.StatusBadRequest} {
+		nodeSuspended = func(nodeID string) bool { return nodeID == name }
+		router := gin.New()
+		router.NoRoute(AuthorizedMistSourceHandler)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, base.String(), nil))
+		if response.Code != want {
+			t.Errorf("%s suspended: status = %d, want %d", name, response.Code, want)
+		}
+	}
+}

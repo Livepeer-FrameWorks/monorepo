@@ -103,6 +103,7 @@ func (f *bootstrapBundleFixture) GetTLSBundle(_ context.Context, req *dnspb.GetT
 // Foghorn builder, its refresh worker and the bootstrap client are production code.
 func TestPublicBootstrapTLSConvergesWithoutRestart(t *testing.T) {
 	isolatePublicTLSState(t)
+	setUnregisteredNodes(t)
 	useFoghornConfig(t, &appconfig.Foghorn{PlatformRootDomain: "example.test"})
 	cell := testTLSBundle(t, "cluster:media-us", "*.media-us.example.test")
 	private := testTLSBundle(t, "cluster:customer-private", "*.customer-private.example.test")

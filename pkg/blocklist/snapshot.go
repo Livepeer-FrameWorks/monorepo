@@ -2,6 +2,8 @@ package blocklist
 
 import (
 	"net/netip"
+	"slices"
+	"strings"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 )
@@ -13,22 +15,35 @@ type Entry struct {
 	Value string
 }
 
-type prefixEntry struct {
-	id     string
-	prefix netip.Prefix
+// prefixIndex finds the network containing an address with one map lookup per
+// distinct prefix length, so a match costs the same for one network or many.
+type prefixIndex struct {
+	ids  map[netip.Prefix]string
+	bits []int // distinct prefix lengths, longest first
+}
+
+func (p *prefixIndex) add(prefix netip.Prefix, id string) {
+	if _, exists := p.ids[prefix]; exists {
+		return
+	}
+	p.ids[prefix] = id
+	if !slices.Contains(p.bits, prefix.Bits()) {
+		p.bits = append(p.bits, prefix.Bits())
+		slices.SortFunc(p.bits, func(a, b int) int { return b - a })
+	}
 }
 
 // Snapshot is an immutable set of network and host entries for matching at
 // an enforcement point that caches the list.
 type Snapshot struct {
-	prefixes map[Type][]prefixEntry
+	prefixes map[Type]*prefixIndex
 	hosts    map[Type]map[string]string
 }
 
 // NewSnapshot indexes entries. Network entries that do not parse are skipped; a
 // host entry without a canonical form still matches its own text.
 func NewSnapshot(entries []Entry) *Snapshot {
-	snapshot := &Snapshot{prefixes: map[Type][]prefixEntry{}, hosts: map[Type]map[string]string{}}
+	snapshot := &Snapshot{prefixes: map[Type]*prefixIndex{}, hosts: map[Type]map[string]string{}}
 	for _, entry := range entries {
 		switch entry.Type {
 		case PublisherCIDR, SignupCIDR:
@@ -36,7 +51,10 @@ func NewSnapshot(entries []Entry) *Snapshot {
 			if err != nil {
 				continue
 			}
-			snapshot.prefixes[entry.Type] = append(snapshot.prefixes[entry.Type], prefixEntry{id: entry.ID, prefix: prefix})
+			if snapshot.prefixes[entry.Type] == nil {
+				snapshot.prefixes[entry.Type] = &prefixIndex{ids: map[netip.Prefix]string{}}
+			}
+			snapshot.prefixes[entry.Type].add(prefix, entry.ID)
 		case TargetHost, ReferrerHost:
 			host, err := normalizeHost(entry.Value)
 			if err != nil {
@@ -51,15 +69,27 @@ func NewSnapshot(entries []Entry) *Snapshot {
 	return snapshot
 }
 
-// MatchAddress returns the ID of the entry of type t whose network contains
-// address.
+// MatchAddress returns the ID of the entry of type t with the longest network
+// containing address. An unparsable address matches nothing.
 func (s *Snapshot) MatchAddress(t Type, address string) (string, bool) {
 	if s == nil {
 		return "", false
 	}
-	for _, entry := range s.prefixes[t] {
-		if _, ok := AddressInPrefixes([]netip.Prefix{entry.prefix}, address); ok {
-			return entry.id, true
+	index := s.prefixes[t]
+	if index == nil {
+		return "", false
+	}
+	addr, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(address), "[]"))
+	if err != nil {
+		return "", false
+	}
+	addr = addr.Unmap().WithZone("")
+	for _, bits := range index.bits {
+		// Lengths beyond this address family do not apply.
+		if prefix, prefixErr := addr.Prefix(bits); prefixErr == nil {
+			if id, ok := index.ids[prefix]; ok {
+				return id, true
+			}
 		}
 	}
 	return "", false
@@ -99,8 +129,8 @@ func (s *Snapshot) Len() int {
 		return 0
 	}
 	n := 0
-	for _, entries := range s.prefixes {
-		n += len(entries)
+	for _, index := range s.prefixes {
+		n += len(index.ids)
 	}
 	for _, hosts := range s.hosts {
 		n += len(hosts)

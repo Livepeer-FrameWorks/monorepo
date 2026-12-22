@@ -6410,6 +6410,12 @@ func (p *Processor) handleUserEnd(trigger *ipcpb.MistTrigger) (string, bool, err
 	}
 
 	userEnd.NodeId = func() *string { s := trigger.GetNodeId(); return &s }()
+	if p.metrics != nil && p.metrics.DoubtedViewerReports != nil {
+		if doubt, doubted := state.DefaultManager().DoubtViewerUsage(trigger.GetNodeId(), internalStreamName, userEnd.GetSessionId(),
+			time.Duration(userEnd.GetDuration())*time.Second, max(0, userEnd.GetUpBytes())+max(0, userEnd.GetDownBytes()), time.Now()); doubted {
+			p.metrics.DoubtedViewerReports.WithLabelValues(string(doubt)).Inc()
+		}
+	}
 
 	// Add viewer geographic data from GeoIP if available (bucketized)
 	if p.geoipClient != nil && userEnd.GetHost() != "" {

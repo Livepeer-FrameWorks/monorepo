@@ -2282,6 +2282,10 @@ receiveLoop:
 			if tenantID != "" || clusterID != "" || host != "" {
 				state.DefaultManager().SetNodeConnectionInfo(context.Background(), canonicalNodeID, host, tenantID, clusterID, nil)
 			}
+			if identityResolvedByControlPlane {
+				// Quartermaster refuses nodes of a suspended tenant, so this one was reinstated.
+				suspendedNodes.Delete(canonicalNodeID)
+			}
 			if fingerprintResolved {
 				// Fingerprint resolution means Quartermaster already knows this node;
 				// do not let a stale activation-probe flag from Redis keep it unroutable.
@@ -6416,7 +6420,12 @@ func resolveOperationalMode(nodeID string, requestedMode ipcpb.NodeOperationalMo
 // Config seed composition and sending
 var geoipReader *geoip.Reader
 
-const edgeTelemetryTokenTTL = 365 * 24 * time.Hour
+const (
+	edgeTelemetryTokenTTL = 365 * 24 * time.Hour
+	// unregisteredEdgeTelemetryTokenTTL covers an installation. The node's
+	// first registration replaces the token through its ConfigSeed.
+	unregisteredEdgeTelemetryTokenTTL = 24 * time.Hour
+)
 
 func composeConfigSeedCandidate(nodeID string, _ []string, peerAddr string, operationalMode ipcpb.NodeOperationalMode, clusterID string) (*ipcpb.ConfigSeed, configSeedFallback) {
 	var lat, lon float64
@@ -6545,7 +6554,7 @@ func composeConfigSeedCandidate(nodeID string, _ []string, peerAddr string, oper
 	}
 
 	caBundle := readConfiguredCABundle()
-	telemetry := buildEdgeTelemetryConfig(nodeID, resolvedClusterID, ownerTenantID)
+	telemetry := buildEdgeTelemetryConfig(nodeID, resolvedClusterID, ownerTenantID, edgeTelemetryTokenTTL)
 
 	seed := &ipcpb.ConfigSeed{
 		ProcessingMemoryReservation: processingReservationForSeed(nodeID),
@@ -6937,7 +6946,7 @@ type edgeTelemetryClaims struct {
 	jwt.RegisteredClaims
 }
 
-func buildEdgeTelemetryConfig(nodeID, clusterID, tenantID string) *commonpb.EdgeTelemetryConfig {
+func buildEdgeTelemetryConfig(nodeID, clusterID, tenantID string, ttl time.Duration) *commonpb.EdgeTelemetryConfig {
 	nodeID = strings.TrimSpace(nodeID)
 	clusterID = strings.TrimSpace(clusterID)
 	if nodeID == "" || clusterID == "" {
@@ -6947,7 +6956,7 @@ func buildEdgeTelemetryConfig(nodeID, clusterID, tenantID string) *commonpb.Edge
 	if writeURL == "" {
 		return nil
 	}
-	token, expiresAt, err := mintEdgeTelemetryToken(nodeID, clusterID, tenantID)
+	token, expiresAt, err := mintEdgeTelemetryToken(nodeID, clusterID, tenantID, ttl)
 	if err != nil {
 		logging.NewLogger().WithError(err).WithFields(logging.Fields{
 			"node_id":    nodeID,
@@ -6993,13 +7002,13 @@ func edgeTelemetryWriteURL(clusterID string) string {
 	return "https://" + fqdn + "/api/v1/write"
 }
 
-func mintEdgeTelemetryToken(nodeID, clusterID, tenantID string) (string, time.Time, error) {
+func mintEdgeTelemetryToken(nodeID, clusterID, tenantID string, ttl time.Duration) (string, time.Time, error) {
 	privateKey, err := parseEdgeTelemetryPrivateKey()
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	now := time.Now().UTC()
-	expiresAt := now.Add(edgeTelemetryTokenTTL)
+	expiresAt := now.Add(ttl)
 	claims := edgeTelemetryClaims{
 		NodeID:    nodeID,
 		ClusterID: clusterID,
@@ -12259,7 +12268,8 @@ func (s *EdgeProvisioningServer) PreRegisterEdge(ctx context.Context, req *fogho
 	AddServedCluster(clusterID)
 
 	nodeID := normalizePreferredEdgeNodeID(req.GetPreferredNodeId())
-	if nodeID == "" {
+	named := nodeID != ""
+	if !named {
 		b := make([]byte, 6)
 		if _, randErr := rand.Read(b); randErr != nil {
 			return nil, fmt.Errorf("generate random node ID: %w", randErr)
@@ -12279,6 +12289,17 @@ func (s *EdgeProvisioningServer) PreRegisterEdge(ctx context.Context, req *fogho
 		}
 	}
 
+	telemetryTTL := unregisteredEdgeTelemetryTokenTTL
+	if named {
+		registered, ownerErr := checkPreRegisteredNode(ctx, nodeID, clusterID)
+		if ownerErr != nil {
+			return nil, ownerErr
+		}
+		if registered {
+			telemetryTTL = edgeTelemetryTokenTTL
+		}
+	}
+
 	resp := &foghornpb.PreRegisterEdgeResponse{
 		NodeId:           nodeID,
 		EdgeDomain:       edgeDomain,
@@ -12287,10 +12308,36 @@ func (s *EdgeProvisioningServer) PreRegisterEdge(ctx context.Context, req *fogho
 		ClusterId:        clusterID,
 		FoghornGrpcAddr:  foghornAddr,
 		InternalCaBundle: readConfiguredCABundle(),
-		Telemetry:        buildEdgeTelemetryConfig(nodeID, clusterID, strings.TrimSpace(valResp.GetTenantId())),
+		Telemetry:        buildEdgeTelemetryConfig(nodeID, clusterID, strings.TrimSpace(valResp.GetTenantId()), telemetryTTL),
 	}
 
 	return resp, nil
+}
+
+// checkPreRegisteredNode applies BootstrapEdgeNode's rules for a named node
+// before anything is signed for its ID: an existing node must be in the
+// enrollment token's cluster and neither evicted nor retired. It reports
+// whether the node exists.
+func checkPreRegisteredNode(ctx context.Context, nodeID, clusterID string) (bool, error) {
+	if getNodeOwnerFn == nil {
+		return false, status.Error(codes.Unavailable, "enrollment service unavailable")
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	node, err := getNodeOwnerFn(lookupCtx, nodeID)
+	if status.Code(err) == codes.NotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, status.Errorf(codes.Unavailable, "node lookup failed: %v", err)
+	}
+	if quartermasterpb.NodeStatusIsTerminal(node.GetNodeStatus()) {
+		return false, status.Errorf(codes.PermissionDenied, "node %s is evicted or retired", nodeID)
+	}
+	if node.GetClusterId() != clusterID {
+		return false, status.Errorf(codes.FailedPrecondition, "node name %s is already in use; choose another", nodeID)
+	}
+	return true, nil
 }
 
 func processValidateEdgeToken(requestID string, req *ipcpb.ValidateEdgeTokenRequest, nodeID string, stream ipcpb.HelmsmanControl_ConnectServer, logger logging.Logger) {

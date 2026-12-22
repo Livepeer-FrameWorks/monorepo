@@ -1363,6 +1363,8 @@ func main() {
 	}
 	triggerProcessor.SetMetrics(&triggers.ProcessorMetrics{
 		AbsentResourceReports: metricsCollector.NewCounter("absent_resource_reports_total", "Terminal reports discarded for authoritatively absent resources", nil).WithLabelValues(),
+		DoubtedViewerReports: metricsCollector.NewCounter("doubted_viewer_reports_total",
+			"Accepted final viewer reports whose duration or bytes contradict what this replica observed", []string{"reason"}),
 		BillingCacheEvents: metricsCollector.NewCounter(
 			"billing_cache_events_total",
 			"Tenant billing authority cache outcomes",
@@ -2191,6 +2193,11 @@ func main() {
 	go control.StartCapacitySyncLoop(certRefreshCtx, time.Minute, logger)
 	go control.StartConnAuthorityLoop(certRefreshCtx, control.ConnAuthorityCheckInterval)
 	go control.StartTerminalNodeLoop(certRefreshCtx, control.TerminalNodeCheckInterval, logger)
+	go reportNodeAddressClaims(certRefreshCtx, metricsCollector.NewGauge(
+		"node_address_claims",
+		"Nodes whose base URL is an IP literal, by how it relates to their control connection's address on this replica",
+		[]string{"claim"},
+	), logger)
 	go control.StartTenantSuspensionLoop(certRefreshCtx, control.TenantSuspensionCheckInterval, logger)
 
 	// Refresh served cluster assignments from Quartermaster every 5 minutes.
@@ -2968,6 +2975,34 @@ func startEdgeHealthSync(qm *qmclient.GRPCClient, log logging.Logger) {
 	defer ticker.Stop()
 	for range ticker.C {
 		publishEdgeHealthSnapshot(qm, log)
+	}
+}
+
+// reportNodeAddressClaims counts how each node's self-reported IP relates to
+// the address it connects from, and logs a public address that is not its own.
+// It changes no routing or DNS.
+func reportNodeAddressClaims(ctx context.Context, gauge *prometheus.GaugeVec, log logging.Logger) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	logged := map[string]state.AddressClaim{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		claims := state.DefaultManager().NodeAddressClaims()
+		counts := map[state.AddressClaim]int{}
+		for nodeID, claim := range claims {
+			counts[claim]++
+			if claim == state.AddressClaimOther && logged[nodeID] != claim {
+				log.WithField("node_id", nodeID).Warn("Node reports a public address other than the one it connects from")
+			}
+		}
+		logged = claims
+		for _, claim := range state.AddressClaims {
+			gauge.WithLabelValues(string(claim)).Set(float64(counts[claim]))
+		}
 	}
 }
 
