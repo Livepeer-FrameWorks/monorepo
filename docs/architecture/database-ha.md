@@ -426,10 +426,10 @@ cluster for tables that hold a few hundred rows.
 
 | Database         | Layout      | Colocated tables   | Distributed tables |
 | ---------------- | ----------- | ------------------ | ------------------ |
-| quartermaster    | colocated   | 26                 | 7                  |
+| quartermaster    | colocated   | 28                 | 7                  |
 | navigator        | colocated   | 11                 | 2                  |
 | periscope        | colocated   | 6                  | 1                  |
-| commodore        | colocated   | 26, plus 1 retired | 39                 |
+| commodore        | colocated   | 28, plus 1 retired | 39                 |
 | foghorn          | colocated   | 24                 | 37, plus 1 retired |
 | purser           | colocated   | 31                 | 67                 |
 | skipper          | distributed | 0                  | 10                 |

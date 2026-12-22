@@ -473,6 +473,7 @@ jobs:
               - 'pkg/restream/**'
               - 'pkg/server/**'
               - 'pkg/servicedefs/**'
+              - 'pkg/serviceevents/**'
               - 'pkg/streamident/**'
               - 'pkg/tenants/**'
               - 'pkg/testutil/fakesession/**'
