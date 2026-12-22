@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/capacity"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -3672,7 +3673,7 @@ func (sm *StreamStateManager) getBalancerSnapshotInternal(includeStale, includeU
 
 			// Virtual Viewer Tracking
 			PendingRedirects:    n.PendingRedirects,
-			EstBandwidthPerUser: n.EstBandwidthPerUser,
+			EstBandwidthPerUser: n.recentViewerEstimate(time.Now()),
 
 			// Raw metrics
 			CPU:                     n.CPU,
@@ -5515,8 +5516,11 @@ func (sm *StreamStateManager) ReconcileVirtualViewers(nodeID string, realTotalCo
 	// Metrics are applied once by ApplyNodeLifecycle, which preserves invalid observations.
 	node.LastPollTime = time.Now()
 
-	// 2. Update bandwidth estimate for future redirects
-	if realTotalConnections > 0 && realUpSpeed > 0 {
+	// 2. Update bandwidth estimate for future redirects. A node without
+	// connections has no per-viewer rate.
+	if realTotalConnections == 0 {
+		node.EstBandwidthPerUser = 0
+	} else if realTotalConnections > 0 && realUpSpeed > 0 {
 		node.EstBandwidthPerUser = sm.clampBandwidth(realUpSpeed / uint64(realTotalConnections))
 	}
 
@@ -5529,6 +5533,27 @@ func (sm *StreamStateManager) ReconcileVirtualViewers(nodeID string, realTotalCo
 }
 
 // timeoutStalePendingViewersLocked marks old PENDING viewers as ABANDONED (must hold lock)
+// viewerEstimateLifetime is how long a node's measured per-viewer rate is used
+// without a newer report from that node. A replica that no longer receives the
+// node's reports then stops using the rate it last measured.
+const viewerEstimateLifetime = time.Minute
+
+// maximumViewerEstimate bounds what one viewer reserves before its traffic is
+// measured: a 100 Mbit/s stream with transport overhead. A node's upload rate
+// also carries recording uploads and replication, and a new track's bitrate is
+// measured over a few packets, so either can come out near the whole link. An
+// estimate that large refuses every viewer of an idle node.
+var maximumViewerEstimate = capacity.EstimateFromTopBitrateKbps(100_000)
+
+// recentViewerEstimate is the per-viewer rate measured from the node's latest
+// report, or zero when that report is too old to describe the node.
+func (n *NodeState) recentViewerEstimate(now time.Time) uint64 {
+	if now.Sub(n.LastPollTime) > viewerEstimateLifetime {
+		return 0
+	}
+	return n.EstBandwidthPerUser
+}
+
 // pendingViewerTimeout is how long a redirect waits for the edge's USER_NEW
 // before its reserved bandwidth is released.
 const pendingViewerTimeout = 30 * time.Second
@@ -5598,8 +5623,8 @@ func (sm *StreamStateManager) cleanupOldViewersLocked(nodeID string, retention t
 // calculateEstBandwidthPerUserLocked estimates per-viewer bandwidth (must hold lock)
 func (sm *StreamStateManager) calculateEstBandwidthPerUserLocked(node *NodeState) uint64 {
 	// Priority 1: Use cached estimate if recent
-	if node.EstBandwidthPerUser > 0 {
-		return sm.clampBandwidth(node.EstBandwidthPerUser)
+	if estimate := node.recentViewerEstimate(time.Now()); estimate > 0 {
+		return sm.clampBandwidth(estimate)
 	}
 
 	// Priority 2: Calculate from this node's current metrics
@@ -5647,10 +5672,7 @@ func (sm *StreamStateManager) getClusterTotalsLocked() (totalUp uint64, totalVie
 // clampBandwidth retains a minimum estimate without capping high-bitrate streams.
 func (sm *StreamStateManager) clampBandwidth(bw uint64) uint64 {
 	const minBW = 64 * 1024 // 0.5 Mbps (64 KB/s)
-	if bw < minBW {
-		return minBW
-	}
-	return bw
+	return min(max(bw, minBW), maximumViewerEstimate)
 }
 
 // GetVirtualViewerStats returns statistics about virtual viewers for observability

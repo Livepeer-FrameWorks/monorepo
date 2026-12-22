@@ -383,7 +383,7 @@ func (sm *StreamStateManager) estimateStreamBandwidthLocked(nodeID, stream strin
 		}
 	}
 	if top > 0 {
-		return capacity.EstimateFromTopBitrateKbps(top)
+		return min(capacity.EstimateFromTopBitrateKbps(top), maximumViewerEstimate)
 	}
 	if n := sm.nodes[nodeID]; n != nil {
 		return sm.calculateEstBandwidthPerUserLocked(n)
