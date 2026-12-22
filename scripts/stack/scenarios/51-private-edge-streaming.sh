@@ -93,6 +93,7 @@ created=$(gql 'mutation($i:CreateEdgeClusterInput!){createEdgeCluster(input:$i){
 cluster=$(echo "$created" | jq -r '.data.createEdgeCluster.cluster.clusterId // empty')
 enrollment=$(echo "$created" | jq -r '.data.createEdgeCluster.bootstrapToken.token // empty')
 [ -n "$cluster" ] && [ -n "$enrollment" ] || { fail "create private cluster: $(echo "$created" | jq -c 'del(.data.createEdgeCluster.bootstrapToken)')"; end_scenario; }
+check 'creating a cluster requests no certificate' [ "$(pg quartermaster "SELECT count(*) FROM quartermaster.tls_bundles WHERE cluster_id='$cluster'")" = 0 ]
 check 'tenant-created cluster starts unknown' json_has "$created" '.data.createEdgeCluster.cluster.healthStatus == "unknown"'
 node="$run-edge"
 # The official edge image with independent identity/config/state.

@@ -5,7 +5,9 @@
 # concurrency: parallel
 # services: bridge commodore purser quartermaster skipper
 # Real SIWE headers and the MCP bearer handoff must never create sessions or
-# refresh credentials. An explicit wallet login remains refreshable.
+# refresh credentials. An explicit wallet login remains refreshable. A new
+# wallet account has neither a payment nor a verified email, so it cannot create
+# a private cluster.
 . "$(dirname "$0")/../lib.sh"
 
 need jq curl python3 psql || finish
@@ -68,4 +70,12 @@ check 'wallet headers create zero refresh rows' [ "$(pg commodore "SELECT count(
 
 bash "$STACK_LIB_DIR/wallet-login.sh" jar "$WORK/interactive.cookies" "$WORK/interactive.json" || { fail 'explicit wallet login'; finish; }
 check 'explicit wallet login remains refreshable' [ "$(pg commodore "SELECT count(*) FROM commodore.refresh_tokens WHERE tenant_id='$STACK_TENANT_ID' AND user_id='$user' AND created_at >= '$since'")" = 1 ]
+
+python3 -c 'import secrets; print("%064x" % (secrets.randbits(255) + 1), end="")' >"$STACK_WALLET_KEY_FILE"
+bash "$STACK_LIB_DIR/wallet-login.sh" jar "$WORK/new.cookies" "$WORK/new.json" || { fail 'a new wallet signs up'; finish; }
+new_token=$(awk '$6=="access_token"{print $7}' "$WORK/new.cookies")
+[ -n "$new_token" ] || { fail 'new wallet login returned no session'; finish; }
+refused=$(STACK_API_TOKEN=$new_token gql 'mutation($i:CreateEdgeClusterInput!){createEdgeCluster(input:$i){__typename ... on ValidationError{message}}}' '{"i":{"clusterName":"wallet-only"}}')
+check 'a wallet-only account cannot create a private cluster' json_has "$refused" \
+  '.data.createEdgeCluster | .__typename == "ValidationError" and (.message | contains("verify an email address or add a payment"))'
 finish
