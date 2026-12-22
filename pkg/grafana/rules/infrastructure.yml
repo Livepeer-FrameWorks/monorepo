@@ -155,8 +155,11 @@ groups:
       # clock update; without updates the kernel grows it by 500us per
       # second. Past 250ms this host and a peer erring the other way can be
       # YugabyteDB's 500ms skew bound apart, and a tserver aborts there.
+      # Platform hosts only: an edge runs its owner's time daemon, and
+      # systemd-timesyncd polls every 34 minutes, so a healthy edge's bound
+      # reaches 1s. HostClockNotSynchronised covers an edge's wrong clock.
       - alert: HostClockErrorHigh
-        expr: node_timex_maxerror_seconds > 0.25
+        expr: node_timex_maxerror_seconds{job="node-exporter"} > 0.25
         for: 5m
         labels:
           severity: warning

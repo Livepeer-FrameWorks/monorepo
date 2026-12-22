@@ -33,6 +33,59 @@ tests:
               summary: "Clock error on yuga-eu-1 may exceed 250ms"
               description: "The kernel bounds the clock error at 430ms: chrony has not updated the clock for minutes, usually because fewer than minsources of its time sources agree. `chronyc -n sources` on the host shows unreachable sources and falsetickers."
 
+  # An edge keeps time with systemd-timesyncd, which polls every 34 minutes at
+  # most: a healthy edge's error bound climbs to 1.02s between polls while its
+  # offset stays under a millisecond (production 2026-12-22).
+  - interval: 1m
+    input_series:
+      - series: 'node_timex_maxerror_seconds{job="edge-node-exporter",frameworks_node="edge-eu-1"}'
+        values: "0+0.03x34 0+0.03x34"
+      - series: 'node_timex_offset_seconds{job="edge-node-exporter",frameworks_node="edge-eu-1"}'
+        values: "0.0004x70"
+      - series: 'node_timex_sync_status{job="edge-node-exporter",frameworks_node="edge-eu-1"}'
+        values: "1x70"
+    alert_rule_test:
+      - eval_time: 33m
+        groupname: host.rules
+        alertname: HostClockErrorHigh
+        exp_alerts: []
+      - eval_time: 33m
+        groupname: host.rules
+        alertname: HostClockNotSynchronised
+        exp_alerts: []
+
+  # An edge whose clock is wrong still alerts: edge-eu-1 is 80ms off, and the
+  # kernel marks edge-us-1 unsynchronised after hours without an update.
+  - interval: 1m
+    input_series:
+      - series: 'node_timex_offset_seconds{job="edge-node-exporter",frameworks_node="edge-eu-1"}'
+        values: "0.08x20"
+      - series: 'node_timex_sync_status{job="edge-node-exporter",frameworks_node="edge-eu-1"}'
+        values: "1x20"
+      - series: 'node_timex_offset_seconds{job="edge-node-exporter",frameworks_node="edge-us-1"}'
+        values: "0.0001x20"
+      - series: 'node_timex_sync_status{job="edge-node-exporter",frameworks_node="edge-us-1"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        groupname: host.rules
+        alertname: HostClockNotSynchronised
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: edge-node-exporter
+              frameworks_node: edge-eu-1
+            exp_annotations:
+              summary: "Clock on edge-eu-1 is unsynchronised or drifting"
+              description: "NTP sync is lost or the offset exceeds 50ms. YugabyteDB refuses operations beyond its maximum clock skew, and signed tokens fail validation on skewed hosts."
+          - exp_labels:
+              severity: warning
+              job: edge-node-exporter
+              frameworks_node: edge-us-1
+            exp_annotations:
+              summary: "Clock on edge-us-1 is unsynchronised or drifting"
+              description: "NTP sync is lost or the offset exceeds 50ms. YugabyteDB refuses operations beyond its maximum clock skew, and signed tokens fail validation on skewed hosts."
+
   # The tserver trails its peers by 0 until 3m, then by 250ms, 450ms and
   # finally the 917ms it aborted on.
   - interval: 1m

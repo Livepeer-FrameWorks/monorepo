@@ -291,10 +291,15 @@ a host where chrony is missing or unsynchronised, where the clock error
 reaches 250 ms (half the abort bound, since two hosts can err in opposite
 directions), and reports a host degraded past 50 ms, with fewer than three
 selectable sources, or with falsetickers. The alert rules
-`HostClockErrorHigh` (`node_timex_maxerror_seconds` over 250 ms for 5 min)
+`HostClockErrorHigh` (`node_timex_maxerror_seconds` over 250 ms for 5 min, platform hosts only)
 and `YugabyteClockSkewHigh` (`hybrid_clock_skew` over 200 ms warning, 400 ms
 critical) page before a tserver aborts; `HostClockNotSynchronised` still
 warns at 50 ms of offset.
+
+Edges keep their owner's time daemon. `systemd-timesyncd` polls every 34 minutes
+at most, so the kernel's error bound on a healthy edge climbs to about 1 s
+between polls and says nothing about its clock. Only `HostClockNotSynchronised`
+covers edges: 50 ms of offset, or a clock the kernel marks unsynchronised.
 
 ## Carve-out: YugabyteDB
 
