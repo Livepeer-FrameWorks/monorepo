@@ -153,3 +153,26 @@ func TestSelfRestartExitsWhenItsAnnouncementDoesNotEnd(t *testing.T) {
 		})
 	}
 }
+
+// The main program gets the time to start the update in this process. Without
+// it, the process ends, so that the supervisor starts the update.
+func TestSelfRestartExitsWhenTheProgramIsNotReplaced(t *testing.T) {
+	previousLimit, previousRequested, previousExit := selfRestartHandoffLimit, selfRestartRequested, exitProcess
+	t.Cleanup(func() {
+		selfRestartHandoffLimit, selfRestartRequested, exitProcess = previousLimit, previousRequested, previousExit
+	})
+	selfRestartHandoffLimit, selfRestartRequested = 200*time.Millisecond, make(chan struct{})
+	exited := make(chan int, 1)
+	exitProcess = func(code int) { exited <- code }
+	requested := SelfRestartRequested()
+	go endForSelfRestart(0)
+	<-requested
+	select {
+	case <-exited:
+		t.Fatal("exited before the main program could replace the process")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if code := <-exited; code != 0 {
+		t.Errorf("exit code %d, want 0", code)
+	}
+}

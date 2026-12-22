@@ -1,6 +1,6 @@
 # Trigger durability
 
-Final/accounting Mist triggers (USER_END, STREAM_END, PUSH_END, PUSH_INPUT_CLOSE, RECORDING_END, RECORDING_SEGMENT, LIVEPEER_SEGMENT_COMPLETE, PROCESS_AV_VIRTUAL_SEGMENT_COMPLETE) carry ground-truth lifecycle facts. This page describes the durable delivery contract after Helmsman has accepted one of those HTTP posts. Managed live-restream `PUSH_END` is converted to a URI-free `RESTREAM_STATUS_FINAL` before persistence; its raw body is not a durable record. Mist's asynchronous trigger transport does not read the HTTP response, so the guarantee does not cover a connection failure or Helmsman failure before the local WAL append.
+Final/accounting Mist triggers (USER_END, STREAM_END, PUSH_END, PUSH_INPUT_CLOSE, RECORDING_END, RECORDING_SEGMENT, LIVEPEER_SEGMENT_COMPLETE, PROCESS_AV_VIRTUAL_SEGMENT_COMPLETE) carry ground-truth lifecycle facts. This page describes the durable delivery contract after Helmsman has accepted one of those HTTP posts. Managed live-restream `PUSH_END` is converted to a URI-free `RESTREAM_STATUS_FINAL` before persistence; its raw body is not a durable record. Mist's asynchronous trigger transport does not read the HTTP response, so the guarantee does not cover a connection failure or Helmsman failure before the local WAL append. A Helmsman self-update keeps the listening socket open, so triggers sent during it wait for the new program; a crash or a restart by the supervisor refuses them.
 
 ## Why it exists
 

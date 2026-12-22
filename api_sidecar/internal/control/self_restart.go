@@ -25,7 +25,12 @@ var (
 	// selfRestartAnnounceLimit bounds the announcement before the exit.
 	selfRestartAnnounceLimit = 10 * time.Second
 	announceSelfRestart      = AnnounceRestart
-	exitForSelfRestart       = os.Exit
+	exitForSelfRestart       = endForSelfRestart
+	// selfRestartHandoffLimit is how long the main program has to replace this
+	// process with the updated one after SelfRestartRequested closed.
+	selfRestartHandoffLimit = 10 * time.Second
+	selfRestartRequested    = make(chan struct{})
+	exitProcess             = os.Exit
 	// storeResultForRestart is replaced in tests.
 	storeResultForRestart = enqueueDurableOutbox
 	// selfRestartClaimed is set by whoever restarts Helmsman, so that only one
@@ -35,6 +40,19 @@ var (
 	// outboxMu guards it.
 	resultsBeforeRestart = map[*ipcpb.ControlMessage]logging.Logger{}
 )
+
+// SelfRestartRequested closes when an installed Helmsman update has to replace
+// this process. The main program then drains its listeners and starts the
+// update.
+func SelfRestartRequested() <-chan struct{} { return selfRestartRequested }
+
+// endForSelfRestart asks the main program to start the update in this process,
+// and exits if that has not happened in time: the supervisor then starts it.
+func endForSelfRestart(code int) {
+	close(selfRestartRequested)
+	time.Sleep(selfRestartHandoffLimit)
+	exitProcess(code)
+}
 
 // deliverDesiredStateResult sends the result of an update, and restarts
 // Helmsman after it if the update replaced its program. A restart would lose a

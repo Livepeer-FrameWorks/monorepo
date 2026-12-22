@@ -317,3 +317,27 @@ func TestStoppedRecordingDoesNotOfferASegmentItsRecordingRefuses(t *testing.T) {
 		t.Fatalf("%d records sent for a segment the stopped recording refuses, want 1", n)
 	}
 }
+
+// Mist does not repeat a RECORDING_SEGMENT that found no Helmsman. The periodic
+// pass offers and uploads that segment from the recording's playlist.
+func TestPeriodicSyncStoresASegmentWhoseTriggerWasLost(t *testing.T) {
+	stream := connectFake(t)
+	var uploaded atomic.Int32
+	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if body, _ := io.ReadAll(r.Body); string(body) == "ts-bytes" {
+			uploaded.Add(1)
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer storage.Close()
+	ledger := serveSegmentLedger(t, stream, false, nil, func(req *ipcpb.RecordDVRSegmentRequest) *ipcpb.RecordDVRSegmentResponse {
+		return &ipcpb.RecordDVRSegmentResponse{RequestId: req.GetRequestId(), Accepted: true, PresignedPutUrl: storage.URL}
+	})
+	job, _ := segmentSyncJob(t)
+	dm := newDVRManagerWithMist(t, &fakeMistClient{})
+
+	dm.syncNewSegmentsOnTick(job)
+	if ledger.count() != 1 || uploaded.Load() != 1 || !job.SyncedSegments["56_34.ts"] {
+		t.Fatalf("%d records, %d uploads, synced %v; want the segment stored once", ledger.count(), uploaded.Load(), job.SyncedSegments)
+	}
+}

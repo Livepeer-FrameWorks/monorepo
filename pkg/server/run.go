@@ -114,6 +114,9 @@ type RunSpec struct {
 	// OnShutdown hooks run after every listener has stopped.
 	OnShutdown      []func(context.Context)
 	ShutdownTimeout time.Duration
+	// CancelTimeout replaces ShutdownTimeout when the cancelled Run context
+	// stopped Run. Zero keeps ShutdownTimeout.
+	CancelTimeout time.Duration
 }
 
 type runningHTTP struct {
@@ -207,6 +210,9 @@ func Run(ctx context.Context, spec RunSpec) error {
 	)
 	select {
 	case <-ctx.Done():
+		if spec.CancelTimeout > 0 {
+			spec.ShutdownTimeout = spec.CancelTimeout
+		}
 	case stopSignal = <-signals:
 	case serveErr = <-errCh:
 	}

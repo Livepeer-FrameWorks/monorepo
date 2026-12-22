@@ -19,8 +19,8 @@ import (
 // waits to be inspected.
 const dumpableChildEnv = "HELMSMAN_TEST_DUMPABLE_CHILD"
 
-func TestMain(m *testing.M) {
-	if os.Getenv(dumpableChildEnv) == "1" {
+func init() {
+	childPrograms[dumpableChildEnv] = func() {
 		if err := hideProcessFromAccount(); err != nil {
 			os.Exit(2)
 		}
@@ -31,9 +31,7 @@ func TestMain(m *testing.M) {
 		_, _ = os.Stdout.WriteString(strconv.Itoa(os.Getpid()) + " " + strconv.Itoa(dumpable) + "\n")
 		buf := make([]byte, 1)
 		_, _ = os.Stdin.Read(buf)
-		os.Exit(0)
 	}
-	os.Exit(m.Run())
 }
 
 // MistServer runs under Helmsman's account. A process of that account may

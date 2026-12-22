@@ -7,6 +7,10 @@ import (
 
 var helmsmanExecutable = os.Executable
 
+// HelmsmanExecutable returns the path of the program that Helmsman updates
+// replace.
+func HelmsmanExecutable() (string, error) { return helmsmanExecutable() }
+
 // replacedHelmsmanVersion is the version that was recorded when this process
 // installed its first Helmsman update. It is nil until then. The process keeps
 // running that version until it restarts.

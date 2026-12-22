@@ -1234,7 +1234,7 @@ func sendDesiredStateResult(msg *ipcpb.ControlMessage, restartSelf bool, logger 
 
 func scheduleSelfRestart(logger logging.Logger) {
 	go func() {
-		// Exiting here bypasses the signal handler, so announce the
+		// A self-update bypasses the signal handler, so announce the
 		// planned restart explicitly — otherwise Foghorn sees a bare
 		// disconnect and publishes the node unhealthy to DNS. The new program
 		// has to run also when the announcement hangs.

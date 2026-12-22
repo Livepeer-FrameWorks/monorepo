@@ -1,11 +1,26 @@
 package main
 
 import (
+	"os"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/gin-gonic/gin"
 )
+
+// childPrograms are what the test binary runs in place of the tests when it is
+// started with the named variable set to 1.
+var childPrograms = map[string]func(){}
+
+func TestMain(m *testing.M) {
+	for name, run := range childPrograms {
+		if os.Getenv(name) == "1" {
+			run()
+			os.Exit(0)
+		}
+	}
+	os.Exit(m.Run())
+}
 
 func TestRegisterMistAdminRoutesDoesNotConflictWithProxyCatchAll(t *testing.T) {
 	gin.SetMode(gin.TestMode)

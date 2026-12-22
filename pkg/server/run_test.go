@@ -452,3 +452,36 @@ func TestRunFailsFastWhenAPortIsTaken(t *testing.T) {
 		t.Fatal("Run served instead of failing on a taken port")
 	}
 }
+
+// CancelTimeout bounds the drain of a cancelled Run, whatever ShutdownTimeout is.
+func TestRunCancelTimeoutBoundsTheDrain(t *testing.T) {
+	resetReloadFnsForTest(t)
+	lis := listenLocal(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	ctx, cancel := context.WithCancel(context.Background())
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- Run(ctx, RunSpec{
+			Service: "svc", Logger: logging.NewLogger(),
+			HTTP: []HTTPListener{{Name: "http", Listener: lis, Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				close(started)
+				<-release
+			})}},
+			ShutdownTimeout: time.Minute, CancelTimeout: 50 * time.Millisecond,
+		})
+	}()
+	go func() {
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+lis.Addr().String()+"/", nil)
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	<-started
+	cancel()
+	select {
+	case <-runErr:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run waited for a request past CancelTimeout")
+	}
+}

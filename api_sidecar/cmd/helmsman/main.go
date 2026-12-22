@@ -16,6 +16,7 @@ import (
 	"frameworks/api_sidecar/internal/handlers"
 	"frameworks/api_sidecar/internal/leases"
 	"frameworks/api_sidecar/internal/relay"
+	"frameworks/api_sidecar/internal/updater"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
@@ -30,6 +31,12 @@ import (
 // of an announced restart for 5 to 30 seconds (20 by default), and that window
 // has to cover the announcement, the exit, and the supervisor restart.
 const shutdownDrainTimeout = 3 * time.Second
+
+// selfUpdateDrainTimeout bounds how long in-flight requests may finish before a
+// self-update replaces the program. New connections wait meanwhile, and
+// MistServer waits 5 seconds for an answer, so this stays well below that. It
+// repeats a blocking trigger whose connection closes unanswered.
+const selfUpdateDrainTimeout = time.Second
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "seed-edge" {
@@ -55,6 +62,8 @@ func main() {
 	if err := hideProcessFromAccount(); err != nil {
 		logger.WithError(err).Warn("Could not make the process undumpable; processes of the same account can read its memory and environment")
 	}
+
+	handoff := takeInheritedListeners(logger)
 
 	// Load environment variables
 	config.LoadEnv(logger)
@@ -272,25 +281,58 @@ func main() {
 		handlers.StopCleanupMonitor()
 	}
 
+	publicListener, err := handoff.listen("helmsman", listenHost(appCfg.PublicBindAddr), appCfg.Port)
+	if err != nil {
+		logger.WithError(err).Fatal("Server exited with error")
+	}
+	managementListener, err := handoff.listen("helmsman-management", listenHost(appCfg.ManagementBindAddr), appCfg.ManagementPort)
+	if err != nil {
+		logger.WithError(err).Fatal("Server exited with error")
+	}
+
+	stopSignals := make(chan os.Signal, 1)
+	signal.Notify(stopSignals, syscall.SIGINT, syscall.SIGTERM)
+	runCtx, stopRun := context.WithCancel(context.Background())
+	defer stopRun()
+	go func() {
+		<-control.SelfRestartRequested()
+		if holdErr := handoff.hold(); holdErr != nil {
+			logger.WithError(holdErr).Warn("Could not keep the listening sockets open for the updated Helmsman")
+		}
+		stopRun()
+	}()
+
 	server.RegisterEnvFileReload("helmsman", logger)
-	runErr := server.Run(context.Background(), server.RunSpec{
+	runErr := server.Run(runCtx, server.RunSpec{
 		Service: "helmsman",
 		Logger:  logger,
 		Ready:   readiness,
 		HTTP: []server.HTTPListener{
-			{Name: "helmsman", BindAddr: listenHost(appCfg.PublicBindAddr), Port: appCfg.Port, Handler: r},
-			{Name: "helmsman-management", BindAddr: listenHost(appCfg.ManagementBindAddr), Port: appCfg.ManagementPort, Handler: managementRouter},
+			{Name: "helmsman", Listener: publicListener, Handler: r},
+			{Name: "helmsman-management", Listener: managementListener, Handler: managementRouter},
 		},
 		OnReload:        []server.ReloadCallback{liveConfig.Reload, sidecarconfig.RepairMistConfigAfterReload},
 		OnSignalStop:    []func(context.Context, os.Signal){signalStopHook},
 		OnShutdown:      []func(context.Context){shutdownHook},
 		ShutdownTimeout: shutdownDrainTimeout,
+		CancelTimeout:   selfUpdateDrainTimeout,
 	})
+	selfUpdate := runCtx.Err() != nil && !signaled
 	if runErr != nil {
-		if !signaled {
+		if !signaled && !selfUpdate {
 			logger.WithError(runErr).Fatal("Server exited with error")
 		}
 		logger.WithError(runErr).Warn("Listeners did not drain before shutdown")
+	}
+
+	if selfUpdate {
+		logger.Info("Starting the updated Helmsman in this process")
+		path, pathErr := updater.HelmsmanExecutable()
+		if pathErr == nil {
+			pathErr = handoff.replaceProcess(path, stopSignals)
+		}
+		logger.WithError(pathErr).Warn("Exiting, so that the supervisor starts the updated Helmsman")
+		return
 	}
 
 	logger.WithFields(logging.Fields{
