@@ -470,6 +470,14 @@ func main() {
 	issueAdmin.GET("", platformIssues.List)
 	issueAdmin.POST("", platformIssues.Save)
 	issueAdmin.POST("/actions", platformIssues.Act)
+	// The operator read token is accepted here and nowhere else, for reads only.
+	readTokens, tokensOK := serviceClients.Commodore.(handlers.OperatorReadTokenValidator)
+	activityReader, readerOK := serviceClients.Periscope.(handlers.AccountActivityReader)
+	if !tokensOK || !readerOK {
+		logger.Error("Account activity is unavailable to operator read tokens: a service client lacks the call")
+	}
+	operatorActivity := handlers.OperatorActivityHandlers{Tokens: readTokens, Activity: activityReader}
+	app.GET("/v1/admin/activity", authFailureGuard, middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "operatorActivity", 60, 30), operatorActivity.List)
 	// External probers set NETWORK_OBSERVER_URL to <public API>/network-observer
 	// and append the observer's own /v1 paths. A prober polls work every five
 	// seconds and posts one batch per check, so each route has its own bucket.

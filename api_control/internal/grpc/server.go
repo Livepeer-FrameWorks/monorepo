@@ -10355,6 +10355,7 @@ func commodoreServiceOnlyMethods() []string {
 		commodorepb.InternalService_ListEnforcedBlocklist_FullMethodName,
 		commodorepb.InternalService_CheckBlocklist_FullMethodName,
 		commodorepb.InternalService_ReportBlocklistHits_FullMethodName,
+		commodorepb.InternalService_ValidateOperatorReadToken_FullMethodName,
 		commodorepb.InternalService_ListWithheldAssetKeys_FullMethodName,
 		commodorepb.PushTargetService_GetStreamPushTargets_FullMethodName,
 		commodorepb.PushTargetService_UpdatePushTargetStatus_FullMethodName,

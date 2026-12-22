@@ -100,6 +100,7 @@ const (
 	InternalService_ListEnforcedBlocklist_FullMethodName              = "/commodore.InternalService/ListEnforcedBlocklist"
 	InternalService_CheckBlocklist_FullMethodName                     = "/commodore.InternalService/CheckBlocklist"
 	InternalService_ReportBlocklistHits_FullMethodName                = "/commodore.InternalService/ReportBlocklistHits"
+	InternalService_ValidateOperatorReadToken_FullMethodName          = "/commodore.InternalService/ValidateOperatorReadToken"
 	InternalService_ListWithheldAssetKeys_FullMethodName              = "/commodore.InternalService/ListWithheldAssetKeys"
 )
 
@@ -393,6 +394,8 @@ type InternalServiceClient interface {
 	// Service-only. Adds the refusals an enforcement point counted per blocklist
 	// entry since its last report. Entries that no longer exist are ignored.
 	ReportBlocklistHits(ctx context.Context, in *ReportBlocklistHitsRequest, opts ...grpc.CallOption) (*ReportBlocklistHitsResponse, error)
+	// Service-only. Whether a presented operator read token may read a scope now.
+	ValidateOperatorReadToken(ctx context.Context, in *ValidateOperatorReadTokenRequest, opts ...grpc.CallOption) (*ValidateOperatorReadTokenResponse, error)
 	// Service-only. Thumbnail asset keys Chandler serves only to operators:
 	// operator-blocked streams with the assets made from them, and every asset
 	// of a suspended tenant.
@@ -1157,6 +1160,16 @@ func (c *internalServiceClient) ReportBlocklistHits(ctx context.Context, in *Rep
 	return out, nil
 }
 
+func (c *internalServiceClient) ValidateOperatorReadToken(ctx context.Context, in *ValidateOperatorReadTokenRequest, opts ...grpc.CallOption) (*ValidateOperatorReadTokenResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ValidateOperatorReadTokenResponse)
+	err := c.cc.Invoke(ctx, InternalService_ValidateOperatorReadToken_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *internalServiceClient) ListWithheldAssetKeys(ctx context.Context, in *ListWithheldAssetKeysRequest, opts ...grpc.CallOption) (*ListWithheldAssetKeysResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListWithheldAssetKeysResponse)
@@ -1457,6 +1470,8 @@ type InternalServiceServer interface {
 	// Service-only. Adds the refusals an enforcement point counted per blocklist
 	// entry since its last report. Entries that no longer exist are ignored.
 	ReportBlocklistHits(context.Context, *ReportBlocklistHitsRequest) (*ReportBlocklistHitsResponse, error)
+	// Service-only. Whether a presented operator read token may read a scope now.
+	ValidateOperatorReadToken(context.Context, *ValidateOperatorReadTokenRequest) (*ValidateOperatorReadTokenResponse, error)
 	// Service-only. Thumbnail asset keys Chandler serves only to operators:
 	// operator-blocked streams with the assets made from them, and every asset
 	// of a suspended tenant.
@@ -1695,6 +1710,9 @@ func (UnimplementedInternalServiceServer) CheckBlocklist(context.Context, *Check
 }
 func (UnimplementedInternalServiceServer) ReportBlocklistHits(context.Context, *ReportBlocklistHitsRequest) (*ReportBlocklistHitsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportBlocklistHits not implemented")
+}
+func (UnimplementedInternalServiceServer) ValidateOperatorReadToken(context.Context, *ValidateOperatorReadTokenRequest) (*ValidateOperatorReadTokenResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ValidateOperatorReadToken not implemented")
 }
 func (UnimplementedInternalServiceServer) ListWithheldAssetKeys(context.Context, *ListWithheldAssetKeysRequest) (*ListWithheldAssetKeysResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListWithheldAssetKeys not implemented")
@@ -3070,6 +3088,24 @@ func _InternalService_ReportBlocklistHits_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalService_ValidateOperatorReadToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ValidateOperatorReadTokenRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).ValidateOperatorReadToken(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_ValidateOperatorReadToken_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).ValidateOperatorReadToken(ctx, req.(*ValidateOperatorReadTokenRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _InternalService_ListWithheldAssetKeys_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListWithheldAssetKeysRequest)
 	if err := dec(in); err != nil {
@@ -3396,6 +3432,10 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _InternalService_ReportBlocklistHits_Handler,
 		},
 		{
+			MethodName: "ValidateOperatorReadToken",
+			Handler:    _InternalService_ValidateOperatorReadToken_Handler,
+		},
+		{
 			MethodName: "ListWithheldAssetKeys",
 			Handler:    _InternalService_ListWithheldAssetKeys_Handler,
 		},
@@ -3463,6 +3503,9 @@ const (
 	UserService_AdminPauseSignups_FullMethodName                 = "/commodore.UserService/AdminPauseSignups"
 	UserService_AdminListSignupPauses_FullMethodName             = "/commodore.UserService/AdminListSignupPauses"
 	UserService_AdminResumeSignups_FullMethodName                = "/commodore.UserService/AdminResumeSignups"
+	UserService_AdminCreateOperatorReadToken_FullMethodName      = "/commodore.UserService/AdminCreateOperatorReadToken"
+	UserService_AdminListOperatorReadTokens_FullMethodName       = "/commodore.UserService/AdminListOperatorReadTokens"
+	UserService_AdminRevokeOperatorReadToken_FullMethodName      = "/commodore.UserService/AdminRevokeOperatorReadToken"
 	UserService_AdminWatchTenant_FullMethodName                  = "/commodore.UserService/AdminWatchTenant"
 	UserService_AdminListWatchedTenants_FullMethodName           = "/commodore.UserService/AdminListWatchedTenants"
 	UserService_AdminUnwatchTenant_FullMethodName                = "/commodore.UserService/AdminUnwatchTenant"
@@ -3585,6 +3628,12 @@ type UserServiceClient interface {
 	AdminPauseSignups(ctx context.Context, in *AdminPauseSignupsRequest, opts ...grpc.CallOption) (*AdminSignupPausesResponse, error)
 	AdminListSignupPauses(ctx context.Context, in *AdminListSignupPausesRequest, opts ...grpc.CallOption) (*AdminSignupPausesResponse, error)
 	AdminResumeSignups(ctx context.Context, in *AdminResumeSignupsRequest, opts ...grpc.CallOption) (*AdminSignupPausesResponse, error)
+	// Read-only credentials for an external watcher. A token has one scope, always
+	// expires, is shown once, and is accepted only where its scope is read. Each
+	// requires a platform-operator JWT.
+	AdminCreateOperatorReadToken(ctx context.Context, in *AdminCreateOperatorReadTokenRequest, opts ...grpc.CallOption) (*AdminCreateOperatorReadTokenResponse, error)
+	AdminListOperatorReadTokens(ctx context.Context, in *AdminListOperatorReadTokensRequest, opts ...grpc.CallOption) (*AdminListOperatorReadTokensResponse, error)
+	AdminRevokeOperatorReadToken(ctx context.Context, in *AdminRevokeOperatorReadTokenRequest, opts ...grpc.CallOption) (*AdminRevokeOperatorReadTokenResponse, error)
 	// Tenants an operator observes. A watch has no effect on the tenant and is
 	// never shown to it. Every change is audited. Each requires a
 	// platform-operator JWT.
@@ -4197,6 +4246,36 @@ func (c *userServiceClient) AdminResumeSignups(ctx context.Context, in *AdminRes
 	return out, nil
 }
 
+func (c *userServiceClient) AdminCreateOperatorReadToken(ctx context.Context, in *AdminCreateOperatorReadTokenRequest, opts ...grpc.CallOption) (*AdminCreateOperatorReadTokenResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminCreateOperatorReadTokenResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminCreateOperatorReadToken_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminListOperatorReadTokens(ctx context.Context, in *AdminListOperatorReadTokensRequest, opts ...grpc.CallOption) (*AdminListOperatorReadTokensResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminListOperatorReadTokensResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminListOperatorReadTokens_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) AdminRevokeOperatorReadToken(ctx context.Context, in *AdminRevokeOperatorReadTokenRequest, opts ...grpc.CallOption) (*AdminRevokeOperatorReadTokenResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminRevokeOperatorReadTokenResponse)
+	err := c.cc.Invoke(ctx, UserService_AdminRevokeOperatorReadToken_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *userServiceClient) AdminWatchTenant(ctx context.Context, in *AdminWatchTenantRequest, opts ...grpc.CallOption) (*AdminWatchTenantResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AdminWatchTenantResponse)
@@ -4398,6 +4477,12 @@ type UserServiceServer interface {
 	AdminPauseSignups(context.Context, *AdminPauseSignupsRequest) (*AdminSignupPausesResponse, error)
 	AdminListSignupPauses(context.Context, *AdminListSignupPausesRequest) (*AdminSignupPausesResponse, error)
 	AdminResumeSignups(context.Context, *AdminResumeSignupsRequest) (*AdminSignupPausesResponse, error)
+	// Read-only credentials for an external watcher. A token has one scope, always
+	// expires, is shown once, and is accepted only where its scope is read. Each
+	// requires a platform-operator JWT.
+	AdminCreateOperatorReadToken(context.Context, *AdminCreateOperatorReadTokenRequest) (*AdminCreateOperatorReadTokenResponse, error)
+	AdminListOperatorReadTokens(context.Context, *AdminListOperatorReadTokensRequest) (*AdminListOperatorReadTokensResponse, error)
+	AdminRevokeOperatorReadToken(context.Context, *AdminRevokeOperatorReadTokenRequest) (*AdminRevokeOperatorReadTokenResponse, error)
 	// Tenants an operator observes. A watch has no effect on the tenant and is
 	// never shown to it. Every change is audited. Each requires a
 	// platform-operator JWT.
@@ -4603,6 +4688,15 @@ func (UnimplementedUserServiceServer) AdminListSignupPauses(context.Context, *Ad
 }
 func (UnimplementedUserServiceServer) AdminResumeSignups(context.Context, *AdminResumeSignupsRequest) (*AdminSignupPausesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminResumeSignups not implemented")
+}
+func (UnimplementedUserServiceServer) AdminCreateOperatorReadToken(context.Context, *AdminCreateOperatorReadTokenRequest) (*AdminCreateOperatorReadTokenResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminCreateOperatorReadToken not implemented")
+}
+func (UnimplementedUserServiceServer) AdminListOperatorReadTokens(context.Context, *AdminListOperatorReadTokensRequest) (*AdminListOperatorReadTokensResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminListOperatorReadTokens not implemented")
+}
+func (UnimplementedUserServiceServer) AdminRevokeOperatorReadToken(context.Context, *AdminRevokeOperatorReadTokenRequest) (*AdminRevokeOperatorReadTokenResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminRevokeOperatorReadToken not implemented")
 }
 func (UnimplementedUserServiceServer) AdminWatchTenant(context.Context, *AdminWatchTenantRequest) (*AdminWatchTenantResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminWatchTenant not implemented")
@@ -5696,6 +5790,60 @@ func _UserService_AdminResumeSignups_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_AdminCreateOperatorReadToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminCreateOperatorReadTokenRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminCreateOperatorReadToken(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminCreateOperatorReadToken_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminCreateOperatorReadToken(ctx, req.(*AdminCreateOperatorReadTokenRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminListOperatorReadTokens_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminListOperatorReadTokensRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminListOperatorReadTokens(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminListOperatorReadTokens_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminListOperatorReadTokens(ctx, req.(*AdminListOperatorReadTokensRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_AdminRevokeOperatorReadToken_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminRevokeOperatorReadTokenRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminRevokeOperatorReadToken(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminRevokeOperatorReadToken_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminRevokeOperatorReadToken(ctx, req.(*AdminRevokeOperatorReadTokenRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _UserService_AdminWatchTenant_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AdminWatchTenantRequest)
 	if err := dec(in); err != nil {
@@ -6096,6 +6244,18 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminResumeSignups",
 			Handler:    _UserService_AdminResumeSignups_Handler,
+		},
+		{
+			MethodName: "AdminCreateOperatorReadToken",
+			Handler:    _UserService_AdminCreateOperatorReadToken_Handler,
+		},
+		{
+			MethodName: "AdminListOperatorReadTokens",
+			Handler:    _UserService_AdminListOperatorReadTokens_Handler,
+		},
+		{
+			MethodName: "AdminRevokeOperatorReadToken",
+			Handler:    _UserService_AdminRevokeOperatorReadToken_Handler,
 		},
 		{
 			MethodName: "AdminWatchTenant",

@@ -1957,7 +1957,8 @@ type OperatorActionEvent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// blocklist_entry_added, blocklist_entry_removed, tenant_identifiers_blocked,
 	// signup_list_set, signup_list_removed, tenant_suspended, tenant_unsuspended,
-	// signups_paused, signups_resumed, enrollment_paused, enrollment_resumed.
+	// signups_paused, signups_resumed, enrollment_paused, enrollment_resumed, read_token_created,
+	// read_token_revoked.
 	Action string `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
 	// What the action covers: a blocklist entry type or sign-up methods.
 	Subject  string `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`

@@ -1779,6 +1779,27 @@ func (c *GRPCClient) AdminPreviewAccountBlock(ctx context.Context, req *commodor
 	return c.user.AdminPreviewAccountBlock(ctx, req)
 }
 
+// AdminCreateOperatorReadToken creates a read-only credential for an external watcher. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminCreateOperatorReadToken(ctx context.Context, req *commodorepb.AdminCreateOperatorReadTokenRequest) (*commodorepb.AdminCreateOperatorReadTokenResponse, error) {
+	return c.user.AdminCreateOperatorReadToken(ctx, req)
+}
+
+// AdminListOperatorReadTokens lists the read-only credentials without their values. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminListOperatorReadTokens(ctx context.Context, req *commodorepb.AdminListOperatorReadTokensRequest) (*commodorepb.AdminListOperatorReadTokensResponse, error) {
+	return c.user.AdminListOperatorReadTokens(ctx, req)
+}
+
+// AdminRevokeOperatorReadToken revokes one read-only credential. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminRevokeOperatorReadToken(ctx context.Context, req *commodorepb.AdminRevokeOperatorReadTokenRequest) (*commodorepb.AdminRevokeOperatorReadTokenResponse, error) {
+	return c.user.AdminRevokeOperatorReadToken(ctx, req)
+}
+
+// ValidateOperatorReadToken checks a presented read token for a scope, with
+// service credentials.
+func (c *GRPCClient) ValidateOperatorReadToken(ctx context.Context, req *commodorepb.ValidateOperatorReadTokenRequest) (*commodorepb.ValidateOperatorReadTokenResponse, error) {
+	return c.internal.ValidateOperatorReadToken(withServiceAuth(ctx), req)
+}
+
 // AdminPauseSignups refuses new accounts of the given methods until the pause expires. Requires a platform-operator JWT.
 func (c *GRPCClient) AdminPauseSignups(ctx context.Context, req *commodorepb.AdminPauseSignupsRequest) (*commodorepb.AdminSignupPausesResponse, error) {
 	return c.user.AdminPauseSignups(ctx, req)

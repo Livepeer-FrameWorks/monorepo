@@ -94,6 +94,8 @@ var operatorActionHeadlines = map[string]string{
 	"signups_resumed":            "Sign-ups resumed",
 	"enrollment_paused":          "New clusters and machines paused",
 	"enrollment_resumed":         "New clusters and machines accepted again",
+	"read_token_created":         "Operator read token created",
+	"read_token_revoked":         "Operator read token revoked",
 }
 
 // operatorActionDefinition accepts the services whose operators' changes are

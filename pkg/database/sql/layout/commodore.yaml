@@ -37,6 +37,8 @@ colocated_tables:
   - commodore.signup_network_lists
   - commodore.signup_pauses
   - commodore.tenant_watches
+  # Read-only operator credentials; a handful of rows.
+  - commodore.operator_read_tokens
   # One small row per client network that recently created wallet accounts; pruned once refilled.
   - commodore.wallet_signup_budgets
   - public._schema_baseline

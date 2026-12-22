@@ -23,6 +23,7 @@ func (s livePlatformSignalsSource) AccountActivity(ctx context.Context, req *per
 type activityFlags struct {
 	since, until, cursor   string
 	tenant, action, result string
+	tokenFile, bridgeURL   string
 	limit                  int32
 }
 
@@ -48,7 +49,10 @@ never shown. The end of the output lists what no event exists for.
 One call prints one page. While next_cursor is set, pass it to --cursor.
 
 Needs a platform-operator login. Every call is appended to the operator
-account's private history before anything is read. Nothing is changed.`,
+account's private history before anything is read. Nothing is changed.
+
+With --token-file the page is read through Bridge's public address with a read
+token (see 'admin read-tokens') instead: no login and no cluster access.`,
 		Example: `  frameworks admin activity --since 2h
   frameworks admin activity --action sign_in --result refused
   frameworks admin activity --tenant-id <TENANT_UUID> --since 7d --output json
@@ -62,6 +66,17 @@ account's private history before anything is read. Nothing is changed.`,
 			req, err := accountActivityRequest(flags, filtered, time.Now())
 			if err != nil {
 				return err
+			}
+			if flags.tokenFile != "" {
+				token, tokenErr := readTokenFromFile(cmd, flags.tokenFile)
+				if tokenErr != nil {
+					return tokenErr
+				}
+				bridgeURL, urlErr := resolveLoginBridgeURL(flags.bridgeURL)
+				if urlErr != nil {
+					return urlErr
+				}
+				return runAdminActivityWithToken(cmd.Context(), cmd.OutOrStdout(), bridgeURL, token, req, output == "json")
 			}
 			src, jwt, cleanup, err := newLivePlatformSignalsSource(cmd.Context())
 			if err != nil {
@@ -78,6 +93,8 @@ account's private history before anything is read. Nothing is changed.`,
 	cmd.Flags().StringVar(&flags.action, "action", "", "only this category or action")
 	cmd.Flags().StringVar(&flags.result, "result", "", "only this result: ok or refused")
 	cmd.Flags().StringVar(&flags.cursor, "cursor", "", "next_cursor of the previous page; replaces every other filter")
+	cmd.Flags().StringVar(&flags.tokenFile, "token-file", "", "file with an operator read token, or - for standard input; replaces the login")
+	cmd.Flags().StringVar(&flags.bridgeURL, "bridge-url", "", "Bridge address for --token-file (default: the active context's)")
 	return cmd
 }
 

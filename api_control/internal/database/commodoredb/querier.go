@@ -144,6 +144,7 @@ type Querier interface {
 	CreateBootstrapPullSource(ctx context.Context, arg CreateBootstrapPullSourceParams) error
 	CreateBootstrapPullStream(ctx context.Context, arg CreateBootstrapPullStreamParams) (string, error)
 	CreateBootstrapUser(ctx context.Context, arg CreateBootstrapUserParams) error
+	CreateOperatorReadToken(ctx context.Context, arg CreateOperatorReadTokenParams) (CreateOperatorReadTokenRow, error)
 	CreateSigningKey(ctx context.Context, arg CreateSigningKeyParams) (CreateSigningKeyRow, error)
 	DeleteBlocklistEntry(ctx context.Context, id string) (DeleteBlocklistEntryRow, error)
 	DeleteBootstrapStream(ctx context.Context, streamID string) error
@@ -232,6 +233,8 @@ type Querier interface {
 	FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (string, error)
 	// The unexpired list with a network that contains the address.
 	FindSignupNetworkList(ctx context.Context, address string) (string, error)
+	// A token also stops working when its creator is no longer an active platform operator.
+	FindUsableOperatorReadToken(ctx context.Context, arg FindUsableOperatorReadTokenParams) (FindUsableOperatorReadTokenRow, error)
 	FindUserByResetToken(ctx context.Context, resetToken sql.NullString) (string, error)
 	// The user whose mailbox any of the given spellings of one address delivers to.
 	FindUserIDByCanonicalEmail(ctx context.Context, spellings []string) (string, error)
@@ -560,6 +563,7 @@ type Querier interface {
 	ListOldestOtherAuthSessions(ctx context.Context, arg ListOldestOtherAuthSessionsParams) ([]CommodoreAuthSession, error)
 	// Private operator read, fenced by tenant and ordered through the tenant-time index.
 	ListOperatorAccountAudit(ctx context.Context, arg ListOperatorAccountAuditParams) ([]ListOperatorAccountAuditRow, error)
+	ListOperatorReadTokens(ctx context.Context, maxRows int32) ([]ListOperatorReadTokensRow, error)
 	ListOperatorTenantMediaCatalog(ctx context.Context, arg ListOperatorTenantMediaCatalogParams) ([]ListOperatorTenantMediaCatalogRow, error)
 	ListParkedMediaAuthorityObligationCounts(ctx context.Context) ([]ListParkedMediaAuthorityObligationCountsRow, error)
 	ListPullSourceEventsByInternalName(ctx context.Context, arg ListPullSourceEventsByInternalNameParams) ([]ListPullSourceEventsByInternalNameRow, error)
@@ -884,6 +888,8 @@ type Querier interface {
 	RevokeAllAuthSessions(ctx context.Context, arg RevokeAllAuthSessionsParams) ([]CommodoreAuthSession, error)
 	RevokeAuthSession(ctx context.Context, arg RevokeAuthSessionParams) (CommodoreAuthSession, error)
 	RevokeAuthSessionRefreshTokens(ctx context.Context, arg RevokeAuthSessionRefreshTokensParams) error
+	// A token that is already revoked keeps its first revocation.
+	RevokeOperatorReadToken(ctx context.Context, arg RevokeOperatorReadTokenParams) (string, error)
 	RevokeOtherAuthSessions(ctx context.Context, arg RevokeOtherAuthSessionsParams) ([]CommodoreAuthSession, error)
 	RevokeRefreshTokenByID(ctx context.Context, id string) error
 	RevokeRefreshTokensForUser(ctx context.Context, arg RevokeRefreshTokensForUserParams) error
@@ -951,6 +957,7 @@ type Querier interface {
 	TouchAPITokenLastUsed(ctx context.Context, arg TouchAPITokenLastUsedParams) error
 	TouchAuthSession(ctx context.Context, arg TouchAuthSessionParams) (CommodoreAuthSession, error)
 	TouchDeviceAuthorizationPoll(ctx context.Context, id string) error
+	TouchOperatorReadToken(ctx context.Context, id string) error
 	TouchUserLastLogin(ctx context.Context, arg TouchUserLastLoginParams) error
 	TouchWalletIdentityAuth(ctx context.Context, arg TouchWalletIdentityAuthParams) error
 	UnsuspendTenantAccount(ctx context.Context, tenantID string) error

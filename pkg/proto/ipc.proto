@@ -127,7 +127,8 @@ message ServiceEvent {
 message OperatorActionEvent {
   // blocklist_entry_added, blocklist_entry_removed, tenant_identifiers_blocked,
   // signup_list_set, signup_list_removed, tenant_suspended, tenant_unsuspended,
-  // signups_paused, signups_resumed, enrollment_paused, enrollment_resumed.
+  // signups_paused, signups_resumed, enrollment_paused, enrollment_resumed, read_token_created,
+  // read_token_revoked.
   string action = 1;
   // What the action covers: a blocklist entry type or sign-up methods.
   string subject = 2;

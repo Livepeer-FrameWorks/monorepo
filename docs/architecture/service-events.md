@@ -183,7 +183,7 @@ upload completion or abort that Foghorn's recovery jobs finish after the request
 
 **Operator actions (Commodore, Quartermaster)**
 
-- `operator_action`: a platform operator changed the blocklist, a sign-up network list, an account's suspension, a sign-up pause or the enrollment pause. Platform-scoped with no envelope `tenant_id`; `user_id` is the operator. The `OperatorActionEvent` payload carries the action, the affected account if there is one, the entry type or sign-up methods, a count and the expiry. It never carries the operator's reason or a blocked value, which stay in the audit tables. The outbox insert commits with the change; a call that changes nothing emits nothing. No domain event.
+- `operator_action`: a platform operator changed the blocklist, a sign-up network list, an account's suspension, a sign-up pause, the enrollment pause or an operator read token. Platform-scoped with no envelope `tenant_id`; `user_id` is the operator. The `OperatorActionEvent` payload carries the action, the affected account if there is one, the entry type or sign-up methods, a count and the expiry. It never carries the operator's reason or a blocked value, which stay in the audit tables. The outbox insert commits with the change; a call that changes nothing emits nothing. No domain event.
 
 **Streams (Commodore)**
 

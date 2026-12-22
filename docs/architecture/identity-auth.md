@@ -8,14 +8,15 @@ platform operator.
 
 ## Credential types
 
-| Credential                | Lifetime                                               | State and authority                                                                          |
-| ------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| Interactive access JWT    | Up to 15 minutes                                       | Names a Commodore `auth_sessions` row with `sid`; retains the original `auth_time`           |
-| Interactive refresh token | 30-day idle limit, bounded by the session maximum      | Opaque secret stored as a SHA-256 hash; one session owns the rotation chain                  |
-| API token                 | Token-specific                                         | Validated against its owner; internal RPC delegation has its own audience and short lifetime |
-| Wallet bearer handoff     | 15 minutes, no refresh                                 | Bridge audience, linked wallet and active owner required; creates no session or refresh rows |
-| Internal wallet assertion | At most one minute and no later than the bearer expiry | Single service audience and a fresh, one-use JTI; no platform-operator grant                 |
-| Service credential        | Service configuration                                  | Service-only RPC authorization; never treated as a user's interactive sign-in                |
+| Credential                | Lifetime                                               | State and authority                                                                                                                          |
+| ------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Interactive access JWT    | Up to 15 minutes                                       | Names a Commodore `auth_sessions` row with `sid`; retains the original `auth_time`                                                           |
+| Interactive refresh token | 30-day idle limit, bounded by the session maximum      | Opaque secret stored as a SHA-256 hash; one session owns the rotation chain                                                                  |
+| API token                 | Token-specific                                         | Validated against its owner; internal RPC delegation has its own audience and short lifetime                                                 |
+| Wallet bearer handoff     | 15 minutes, no refresh                                 | Bridge audience, linked wallet and active owner required; creates no session or refresh rows                                                 |
+| Internal wallet assertion | At most one minute and no later than the bearer expiry | Single service audience and a fresh, one-use JTI; no platform-operator grant                                                                 |
+| Operator read token       | Set at creation, at most 90 days                       | SHA-256 hash in `commodore.operator_read_tokens`; accepted only by Bridge's `GET /v1/admin/activity`; ends with its creator's operator grant |
+| Service credential        | Service configuration                                  | Service-only RPC authorization; never treated as a user's interactive sign-in                                                                |
 
 Browsers have a 90-day absolute session maximum. CLI and Mac tray sessions have
 a 180-day maximum. Unknown sessions adopted from legacy refresh chains use the

@@ -392,6 +392,8 @@ service InternalService {
   // Service-only. Adds the refusals an enforcement point counted per blocklist
   // entry since its last report. Entries that no longer exist are ignored.
   rpc ReportBlocklistHits(ReportBlocklistHitsRequest) returns (ReportBlocklistHitsResponse);
+  // Service-only. Whether a presented operator read token may read a scope now.
+  rpc ValidateOperatorReadToken(ValidateOperatorReadTokenRequest) returns (ValidateOperatorReadTokenResponse);
   // Service-only. Thumbnail asset keys Chandler serves only to operators:
   // operator-blocked streams with the assets made from them, and every asset
   // of a suspended tenant.
@@ -442,6 +444,16 @@ message BlocklistHit {
   string entry_id = 1;
   int64 count = 2; // At least 1.
   google.protobuf.Timestamp last_hit_at = 3;
+}
+
+message ValidateOperatorReadTokenRequest {
+  string token = 1;
+  string scope = 2;
+}
+
+message ValidateOperatorReadTokenResponse {
+  bool valid = 1;
+  string token_id = 2; // Empty when not valid.
 }
 
 message ReportBlocklistHitsRequest {
@@ -1915,6 +1927,12 @@ service UserService {
   rpc AdminPauseSignups(AdminPauseSignupsRequest) returns (AdminSignupPausesResponse);
   rpc AdminListSignupPauses(AdminListSignupPausesRequest) returns (AdminSignupPausesResponse);
   rpc AdminResumeSignups(AdminResumeSignupsRequest) returns (AdminSignupPausesResponse);
+  // Read-only credentials for an external watcher. A token has one scope, always
+  // expires, is shown once, and is accepted only where its scope is read. Each
+  // requires a platform-operator JWT.
+  rpc AdminCreateOperatorReadToken(AdminCreateOperatorReadTokenRequest) returns (AdminCreateOperatorReadTokenResponse);
+  rpc AdminListOperatorReadTokens(AdminListOperatorReadTokensRequest) returns (AdminListOperatorReadTokensResponse);
+  rpc AdminRevokeOperatorReadToken(AdminRevokeOperatorReadTokenRequest) returns (AdminRevokeOperatorReadTokenResponse);
   // Tenants an operator observes. A watch has no effect on the tenant and is
   // never shown to it. Every change is audited. Each requires a
   // platform-operator JWT.
@@ -2081,6 +2099,43 @@ message AdminPreviewAccountBlockResponse {
   int64 tenant_count = 2; // Every matching tenant, whatever the page.
   repeated string tenant_ids = 3; // Ascending.
   bool has_more = 4;
+}
+
+// OperatorReadToken describes a token without its value.
+message OperatorReadToken {
+  string id = 1;
+  string prefix = 2; // The first characters, to recognise it.
+  string name = 3;
+  string scope = 4; // activity:read
+  string created_by = 5;
+  google.protobuf.Timestamp created_at = 6;
+  google.protobuf.Timestamp expires_at = 7;
+  google.protobuf.Timestamp revoked_at = 8;
+  google.protobuf.Timestamp last_used_at = 9; // Kept to within five minutes.
+}
+
+message AdminCreateOperatorReadTokenRequest {
+  string name = 1; // Required.
+  google.protobuf.Timestamp expires_at = 2; // Required; at most 90 days ahead.
+}
+
+message AdminCreateOperatorReadTokenResponse {
+  OperatorReadToken token = 1;
+  string value = 2; // Returned only here.
+}
+
+message AdminListOperatorReadTokensRequest {}
+
+message AdminListOperatorReadTokensResponse {
+  repeated OperatorReadToken tokens = 1; // Newest first, at most 200.
+}
+
+message AdminRevokeOperatorReadTokenRequest {
+  string id = 1;
+}
+
+message AdminRevokeOperatorReadTokenResponse {
+  bool changed = 1; // False when it was revoked before.
 }
 
 // SignupPause refuses every new account of one sign-up method.
