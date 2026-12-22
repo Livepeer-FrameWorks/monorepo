@@ -377,6 +377,14 @@ jq '.edges.edge += [{"path": "/data/storage/upload/'"$C"'.mp4", "size": 7000, "m
 expect "the uploaded source a VOD was processed from is not a version of its media" passes media-index "$work/index-upload.json"
 jq '.artifacts[1].changedAt = 1797899500' "$work/index.json" | jq '.edges = {}' >"$work/index-settling.json"
 expect "an index still within its settle window passes" passes media-index "$work/index-settling.json"
+# The cell that played another cell's VOD holds a reference to it: synced, no
+# size and no index of its own. The home cell's row alone describes the media.
+jq '.artifacts += [.artifacts[] | .reference = true | .indexStored = false | .sizeBytes = 0]' "$work/index-ok.json" >"$work/index-reference.json"
+expect "another cell's reference to a VOD whose home stored the index passes" passes media-index "$work/index-reference.json"
+jq '.artifacts += [.artifacts[] | .reference = true | .indexStored = false | .sizeBytes = 0]' "$work/index.json" >"$work/index-reference-bad.json"
+expect "a reference does not hide its home's missing index or an edge's other version" fails media-index "$work/index-reference-bad.json"
+expect "  ...naming the other version on edge" said "edge holds /data/storage/vod/$C.mkv of 1000 bytes, the artifact is 2000 bytes"
+expect "  ...naming the VOD stored without its index once" bash -c "[ \"\$(grep -c 'without its .dtsh index' '$work/out')\" = 1 ]"
 
 # ---- reclaimed DVR segments ---------------------------------------------------------
 # Production 2026-12-05: a recording's one chapter finalized with the segments

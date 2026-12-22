@@ -559,13 +559,16 @@ INDEX_SIDECARS = (".dtsh", ".gop", ".partial", ".blocks", ".tmp")
 def media_index_violations(artifacts, edges, now, settle_s=INDEX_SETTLE_S):
     """Media whose .dtsh index is missing from storage or does not describe the
     bytes beside it, per "<kind> <hash>" entity. artifacts is [{kind, hash,
-    sizeBytes, syncStatus, indexStored, changedAt}] for ready clips and VODs;
-    edges maps an edge to its files [{path, size, mtime}]. Mist reads every
+    sizeBytes, syncStatus, indexStored, changedAt, reference}] for ready clips
+    and VODs; a reference is a cell's pointer to media another cell stores, and
+    says nothing about its size or index, which the home cell's row holds. edges
+    maps an edge to its files [{path, size, mtime}]. Mist reads every
     media file through the relay, so its own header-age check never runs: an
     index older than its media file, or a media file of another size than the
     artifact (the previous version of a chapter finalized again), would hand
     Mist a header for other bytes."""
     out = {}
+    artifacts = [a for a in artifacts if not a.get("reference")]
     by_hash = {a["hash"]: a for a in artifacts}
     for a in artifacts:
         if a.get("syncStatus") == "synced" and not a.get("indexStored") and now - a.get("changedAt", now) > settle_s:
@@ -1560,16 +1563,18 @@ def media_index_checks(report, src, foghorn_dbs, since, owned=None):
     for db in foghorn_dbs:
         rows = src.pg(db, f"""SELECT artifact_type, artifact_hash, COALESCE(size_bytes, 0), COALESCE(sync_status, ''),
             (COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> '')::text,
-            extract(epoch FROM updated_at)::bigint, COALESCE(stream_internal_name, ''), COALESCE(stream_id::text, '')
+            extract(epoch FROM updated_at)::bigint, COALESCE(stream_internal_name, ''), COALESCE(stream_id::text, ''),
+            federated_pointer::text
             FROM foghorn.artifacts WHERE status = 'ready' AND artifact_type IN ('vod', 'clip')
             AND created_at >= to_timestamp({int(since)}) AND tenant_id = '{src.tenant}'""")
         if rows is None:
             report.block("media-index", f"{db}: artifacts unreadable")
             return
-        for kind, h, size, sync, stored, at, stream, stream_id in rows:
+        for kind, h, size, sync, stored, at, stream, stream_id, reference in rows:
             if in_artifact_scope(owned, h, stream, stream_id):
                 artifacts.append({"kind": kind, "hash": h, "sizeBytes": int(size), "syncStatus": sync,
-                                  "indexStored": stored == "true", "changedAt": int(at)})
+                                  "indexStored": stored == "true", "changedAt": int(at),
+                                  "reference": reference == "true"})
     services = [os.environ.get("STACK_EDGE_A_SERVICE", "edge"), os.environ.get("STACK_EDGE_B_SERVICE", "edge-b")]
     root = os.environ.get("STACK_EDGE_STORAGE_DIR", EDGE_STORAGE)
     edges = {}
@@ -1581,6 +1586,7 @@ def media_index_checks(report, src, foghorn_dbs, since, owned=None):
         if files:
             edges[svc] = files
     bad = media_index_violations(artifacts, edges, time.time())
+    artifacts = [a for a in artifacts if not a["reference"]]
     for a in artifacts:
         entity = f"{a['kind']} {a['hash']}"
         report.check("media-index", entity, bad.get(entity, []), at=a["changedAt"], ids=(a["hash"],))
