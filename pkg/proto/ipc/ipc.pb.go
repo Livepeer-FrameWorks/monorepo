@@ -11511,11 +11511,17 @@ func (x *DVRDeleteRequest) GetRequestId() string {
 
 // VodDeleteRequest tells Helmsman to delete VOD asset files from storage
 type VodDeleteRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	VodHash       string                 `protobuf:"bytes,1,opt,name=vod_hash,json=vodHash,proto3" json:"vod_hash,omitempty"`       // VOD artifact hash to delete
-	RequestId     string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Request ID for tracking
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	VodHash   string                 `protobuf:"bytes,1,opt,name=vod_hash,json=vodHash,proto3" json:"vod_hash,omitempty"`       // VOD artifact hash to delete
+	RequestId string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // Request ID for tracking
+	// Set when the artifact was replaced under the same hash (a chapter
+	// finalized again): the size of its current version. The node then drops
+	// only a canonical copy of another size, its index files and the relay's
+	// block caches of the hash. The artifact itself is not deleted, so work for
+	// it and a later copy of the current version on the node go on.
+	CurrentSizeBytes uint64 `protobuf:"varint,3,opt,name=current_size_bytes,json=currentSizeBytes,proto3" json:"current_size_bytes,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *VodDeleteRequest) Reset() {
@@ -11560,6 +11566,13 @@ func (x *VodDeleteRequest) GetRequestId() string {
 		return x.RequestId
 	}
 	return ""
+}
+
+func (x *VodDeleteRequest) GetCurrentSizeBytes() uint64 {
+	if x != nil {
+		return x.CurrentSizeBytes
+	}
+	return 0
 }
 
 // FreezePermissionRequest is sent by Helmsman to request presigned URLs for freezing.
@@ -26680,11 +26693,12 @@ const file_ipc_proto_rawDesc = "" +
 	"\x10DVRDeleteRequest\x12\x19\n" +
 	"\bdvr_hash\x18\x01 \x01(\tR\advrHash\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestId\"L\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\"z\n" +
 	"\x10VodDeleteRequest\x12\x19\n" +
 	"\bvod_hash\x18\x01 \x01(\tR\avodHash\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestId\"\xed\x01\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12,\n" +
+	"\x12current_size_bytes\x18\x03 \x01(\x04R\x10currentSizeBytes\"\xed\x01\n" +
 	"\x17FreezePermissionRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +

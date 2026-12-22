@@ -1744,6 +1744,12 @@ message DVRDeleteRequest {
 message VodDeleteRequest {
   string vod_hash = 1;           // VOD artifact hash to delete
   string request_id = 2;         // Request ID for tracking
+  // Set when the artifact was replaced under the same hash (a chapter
+  // finalized again): the size of its current version. The node then drops
+  // only a canonical copy of another size, its index files and the relay's
+  // block caches of the hash. The artifact itself is not deleted, so work for
+  // it and a later copy of the current version on the node go on.
+  uint64 current_size_bytes = 3;
 }
 
 // FreezePermissionRequest is sent by Helmsman to request presigned URLs for freezing.

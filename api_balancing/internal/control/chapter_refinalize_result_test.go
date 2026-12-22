@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -81,7 +82,7 @@ func stubChapterFanOut(t *testing.T) *[]string {
 	fanOutNodeIDs = func() []string { return []string{"node-1", "node-2"} }
 	sent := &[]string{}
 	fanOutSendVod = func(nodeID string, req *ipcpb.VodDeleteRequest) error {
-		*sent = append(*sent, nodeID+"/"+req.GetVodHash())
+		*sent = append(*sent, fmt.Sprintf("%s/%s@%d", nodeID, req.GetVodHash(), req.GetCurrentSizeBytes()))
 		return nil
 	}
 	return sent
@@ -104,8 +105,8 @@ func TestHandleChapterFinalizeResult_RefinalizeDropsThePreviousVersionOnOtherNod
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet sqlmock expectations: %v", err)
 	}
-	if len(*sent) != 1 || (*sent)[0] != "node-2/"+chapterHash32 {
-		t.Fatalf("VOD deletes = %v, want only node-2 told to drop %s", *sent, chapterHash32)
+	if len(*sent) != 1 || (*sent)[0] != "node-2/"+chapterHash32+"@8192" {
+		t.Fatalf("VOD deletes = %v, want only node-2 told to drop copies of %s other than the 8192-byte current version", *sent, chapterHash32)
 	}
 	if fanOutDelivery.delivered(chapterHash32, "node-2") {
 		t.Fatal("the replacement fan-out recorded a deletion delivery, which would suppress the chapter's real delete")
@@ -123,7 +124,7 @@ func TestSendReplacedChapterToClusterNodes_SkipsTheNewVersionsNode(t *testing.T)
 		*sent = append(*sent, nodeID)
 		return nil
 	}
-	failures := SendReplacedChapterToClusterNodes(chapterHash32, "node-1")
+	failures := SendReplacedChapterToClusterNodes(chapterHash32, "node-1", 8192)
 	if len(*sent) != 0 || len(failures) != 1 || failures["node-2"] == nil {
 		t.Fatalf("sent=%v failures=%v, want node-1 skipped and node-2's failure returned", *sent, failures)
 	}

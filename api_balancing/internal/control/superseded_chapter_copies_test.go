@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
@@ -31,7 +32,7 @@ func TestReconcileTellsTheNodeToDropAPreviousChapterVersion(t *testing.T) {
 	lister := &fakeSupersededLister{rows: []foghorndb.ListSupersededChapterCopiesRow{{ArtifactHash: "chapter", CurrentSizeBytes: 2000}}}
 	var sent []string
 	send := func(nodeID string, req *ipcpb.VodDeleteRequest) error {
-		sent = append(sent, nodeID+"/"+req.GetVodHash())
+		sent = append(sent, fmt.Sprintf("%s/%s@%d", nodeID, req.GetVodHash(), req.GetCurrentSizeBytes()))
 		return nil
 	}
 	artifacts := []*ipcpb.StoredArtifact{
@@ -46,8 +47,8 @@ func TestReconcileTellsTheNodeToDropAPreviousChapterVersion(t *testing.T) {
 	if !ok || len(got) != 1 || got["chapter"] != 1000 {
 		t.Fatalf("superseded = %v ok=%v, want chapter at the reported 1000 bytes", got, ok)
 	}
-	if len(sent) != 1 || sent[0] != "old-node/chapter" {
-		t.Fatalf("deletes = %v, want old-node told to drop chapter", sent)
+	if len(sent) != 1 || sent[0] != "old-node/chapter@2000" {
+		t.Fatalf("deletes = %v, want old-node told to drop chapter copies other than the 2000-byte current version", sent)
 	}
 	if lister.got.NodeID != "old-node" || len(lister.got.ArtifactHashes) != 2 ||
 		lister.got.ArtifactHashes[0] != "chapter" || lister.got.ReportedSizes[0] != 1000 {

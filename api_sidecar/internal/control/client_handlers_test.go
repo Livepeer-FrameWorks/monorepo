@@ -294,6 +294,41 @@ func TestHandleVodDelete_Success(t *testing.T) {
 	}
 }
 
+// A request naming the current size drops only the previous version through
+// the replaced-VOD handler; only a dropped copy is reported, so a node that
+// holds the current version keeps its placement.
+func TestHandleVodDeleteOfAReplacedVersionDropsOnlyThatVersion(t *testing.T) {
+	prevDelete, prevDrop := deleteVodFn, dropReplacedFn
+	t.Cleanup(func() { deleteVodFn, dropReplacedFn = prevDelete, prevDrop })
+	deleteVodFn = func(string) (uint64, error) {
+		t.Fatal("a replaced-version request deleted the artifact")
+		return 0, nil
+	}
+	storeConn(&fakeControlStream{}, "vod-node")
+	t.Cleanup(func() { clearConn() })
+
+	for _, tc := range []struct {
+		name    string
+		dropped bool
+		reports int
+	}{{"previous version held", true, 1}, {"current version held", false, 0}} {
+		var gotSize uint64
+		dropReplacedFn = func(hash string, current uint64) (uint64, bool, error) {
+			gotSize = current
+			return 1000, tc.dropped, nil
+		}
+		var sent []*ipcpb.ControlMessage
+		handleVodDelete(logging.NewLogger(), &ipcpb.VodDeleteRequest{VodHash: "vod-hash-r", RequestId: "req-r", CurrentSizeBytes: 2000},
+			func(m *ipcpb.ControlMessage) { sent = append(sent, m) })
+		if gotSize != 2000 || len(sent) != tc.reports {
+			t.Fatalf("%s: current size %d, %d reports; want 2000 and %d", tc.name, gotSize, len(sent), tc.reports)
+		}
+		if tc.reports == 1 && (sent[0].GetArtifactDeleted().GetReason() != "replaced" || sent[0].GetArtifactDeleted().GetNodeId() != "vod-node") {
+			t.Fatalf("%s: report %+v, want a replaced copy of vod-node", tc.name, sent[0].GetArtifactDeleted())
+		}
+	}
+}
+
 func TestHandleVodDelete_NilHandler(t *testing.T) {
 	prev := deleteVodFn
 	deleteVodFn = nil

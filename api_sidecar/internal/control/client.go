@@ -80,6 +80,10 @@ type DeleteDVRFunc func(dvrHash string) (uint64, error)
 // DeleteVodFunc is the function type for VOD deletion
 type DeleteVodFunc func(vodHash string) (uint64, error)
 
+// DropReplacedVodFunc drops a node's copies of a previous version of a VOD
+// replaced under the same hash; dropped reports whether a canonical copy went.
+type DropReplacedVodFunc func(vodHash string, currentSize uint64) (freed uint64, dropped bool, err error)
+
 type streamConn struct {
 	publisher *publisherAdmissionConnection
 	stream    ipcpb.HelmsmanControl_ConnectClient
@@ -525,6 +529,7 @@ var (
 	deleteClipFn   DeleteClipFunc
 	deleteDVRFn    DeleteDVRFunc
 	deleteVodFn    DeleteVodFunc
+	dropReplacedFn DropReplacedVodFunc
 
 	blockingGraceMs     int
 	streamReconnected   = make(chan struct{})
@@ -596,6 +601,11 @@ func SetDeleteDVRHandler(fn DeleteDVRFunc) {
 // SetDeleteVodHandler sets the callback for VOD deletion
 func SetDeleteVodHandler(fn DeleteVodFunc) {
 	deleteVodFn = fn
+}
+
+// SetDropReplacedVodHandler sets the callback for dropping a replaced VOD version
+func SetDropReplacedVodHandler(fn DropReplacedVodFunc) {
+	dropReplacedFn = fn
 }
 
 var (
@@ -3127,6 +3137,10 @@ func handleVodDelete(logger logging.Logger, req *ipcpb.VodDeleteRequest, send fu
 	vodHash := req.GetVodHash()
 	requestID := req.GetRequestId()
 
+	if current := req.GetCurrentSizeBytes(); current > 0 {
+		handleReplacedVodDrop(logger, vodHash, current, send)
+		return
+	}
 	logger.WithFields(logging.Fields{
 		"vod_hash":   vodHash,
 		"request_id": requestID,
@@ -3167,6 +3181,32 @@ func handleVodDelete(logger logging.Logger, req *ipcpb.VodDeleteRequest, send fu
 		"vod_hash":   vodHash,
 		"size_bytes": sizeBytes,
 	}).Info("VOD asset deleted successfully")
+}
+
+// handleReplacedVodDrop drops this node's copies of a VOD's previous version.
+// Only a dropped canonical copy is reported to Foghorn: a node that holds the
+// current version keeps its placement.
+func handleReplacedVodDrop(logger logging.Logger, vodHash string, currentSize uint64, send func(*ipcpb.ControlMessage)) {
+	if dropReplacedFn == nil {
+		logger.Error("Replaced VOD handler not registered, cannot drop the previous version")
+		return
+	}
+	freed, dropped, err := dropReplacedFn(vodHash, currentSize)
+	if err != nil {
+		logger.WithError(err).WithField("vod_hash", vodHash).Info("Previous VOD version kept for now; Foghorn asks again")
+		return
+	}
+	if !dropped || send == nil {
+		return
+	}
+	send(&ipcpb.ControlMessage{SentAt: timestamppb.Now(), Payload: &ipcpb.ControlMessage_ArtifactDeleted{ArtifactDeleted: &ipcpb.ArtifactDeleted{
+		ArtifactHash: vodHash,
+		ArtifactType: "vod",
+		Reason:       "replaced",
+		NodeId:       getNodeID(),
+		SizeBytes:    freed,
+		DeletedAtMs:  time.Now().UnixMilli(),
+	}}})
 }
 
 // SendDVRStreamEndNotification notifies Foghorn that a stream has ended and DVR recording should stop
