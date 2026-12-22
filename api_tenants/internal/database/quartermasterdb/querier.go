@@ -51,6 +51,7 @@ type Querier interface {
 	CreateTenantRecordWithProvisioningKey(ctx context.Context, arg CreateTenantRecordWithProvisioningKeyParams) error
 	DeactivateTenant(ctx context.Context, tenantID string) (int64, error)
 	DeactivateTenantClusterAccess(ctx context.Context, arg DeactivateTenantClusterAccessParams) (int64, error)
+	DeclareClusterTLSBundle(ctx context.Context, arg DeclareClusterTLSBundleParams) error
 	EnqueueMediaAuthorityRefresh(ctx context.Context, arg EnqueueMediaAuthorityRefreshParams) (int64, error)
 	EnqueueNavigatorCustomDomain(ctx context.Context, arg EnqueueNavigatorCustomDomainParams) (string, error)
 	EnqueueNavigatorTenantAlias(ctx context.Context, arg EnqueueNavigatorTenantAliasParams) (string, error)
@@ -127,6 +128,7 @@ type Querier interface {
 	GetTenantPrimaryClusterRouting(ctx context.Context, arg GetTenantPrimaryClusterRoutingParams) (GetTenantPrimaryClusterRoutingRow, error)
 	GetTenantRecord(ctx context.Context, tenantID string) (GetTenantRecordRow, error)
 	GetTenantRoutingSelection(ctx context.Context, tenantID string) (GetTenantRoutingSelectionRow, error)
+	GetUndeclaredPrivateClusterBaseURL(ctx context.Context, clusterID string) (string, error)
 	// Returns the cluster's owner and whether it runs a Livepeer gateway when the
 	// cluster is visible to the caller: any_tenant is set, or tenant_id owns the
 	// cluster or holds active, subscribed, unexpired access of known provenance

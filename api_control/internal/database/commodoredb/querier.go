@@ -656,6 +656,7 @@ type Querier interface {
 	ListUnownedStreamChapters(ctx context.Context, arg ListUnownedStreamChaptersParams) ([]ListUnownedStreamChaptersRow, error)
 	ListUserLiveStreamAuthorityTargets(ctx context.Context, arg ListUserLiveStreamAuthorityTargetsParams) ([]string, error)
 	ListUserWallets(ctx context.Context, arg ListUserWalletsParams) ([]ListUserWalletsRow, error)
+	ListVerifiedAdminEmails(ctx context.Context, tenantID string) ([]string, error)
 	ListWalletsForTenantUsers(ctx context.Context, arg ListWalletsForTenantUsersParams) ([]ListWalletsForTenantUsersRow, error)
 	// Tenants whose authority is still being renewed. Reconciliation covers these;
 	// a tenant nobody uses is compiled when it is next used.

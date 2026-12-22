@@ -50,6 +50,16 @@ func testTenantFreeEligibility(t *testing.T, db *sql.DB) {
 			if err != nil || got.GetFreeTierEligible() != tc.want {
 				t.Fatalf("tenant-scoped Free eligibility=%v err=%v want=%v", got.GetFreeTierEligible(), err, tc.want)
 			}
+			if got.GetVerifiedMailbox() != tc.want {
+				t.Fatalf("verified mailbox=%v want=%v", got.GetVerifiedMailbox(), tc.want)
+			}
+			if _, err := db.Exec(`UPDATE commodore.users SET email = id::text || '@maildrop.cc' WHERE tenant_id = $1::uuid`, tenant); err != nil {
+				t.Fatal(err)
+			}
+			throwaway, err := server.GetTenantPrimaryUser(serviceCtx(), &commodorepb.GetTenantPrimaryUserRequest{TenantId: tenant})
+			if err != nil || throwaway.GetFreeTierEligible() != tc.want || throwaway.GetVerifiedMailbox() {
+				t.Fatalf("throwaway mailbox: %+v err=%v", throwaway, err)
+			}
 			proof, proofErr := server.GetTenantFreeEligibility(serviceCtx(), &commodorepb.GetTenantFreeEligibilityRequest{TenantId: tenant, StorageLimitBytes: 10 * (1 << 30), RetentionLimitDays: 30})
 			if proofErr != nil || proof.GetEligible() != tc.want {
 				t.Fatalf("Free resource/identity RPC=%+v err=%v", proof, proofErr)

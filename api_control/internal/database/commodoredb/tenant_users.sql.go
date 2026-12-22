@@ -99,3 +99,33 @@ func (q *Queries) InsertVerifiedTenantUser(ctx context.Context, arg InsertVerifi
 	)
 	return err
 }
+
+const listVerifiedAdminEmails = `-- name: ListVerifiedAdminEmails :many
+SELECT email::text AS email
+FROM commodore.users
+WHERE tenant_id = $1 AND is_active = true AND verified = true
+  AND role IN ('owner', 'admin') AND email IS NOT NULL AND email <> ''
+`
+
+func (q *Queries) ListVerifiedAdminEmails(ctx context.Context, tenantID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listVerifiedAdminEmails, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, err
+		}
+		items = append(items, email)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

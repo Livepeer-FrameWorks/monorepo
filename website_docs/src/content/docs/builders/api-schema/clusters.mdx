@@ -690,7 +690,7 @@ createClusterInvite(
 
 ### Mutation.createEdgeCluster
 
-Create an edge cluster with automatic Foghorn assignment and enrollment token.
+Create an edge cluster with automatic Foghorn assignment and enrollment token. Requires a verified email address or a verified account.
 
 ```graphql
 createEdgeCluster(
@@ -712,7 +712,7 @@ createEdgeCluster(
 
 ### Mutation.createEnrollmentToken
 
-Create an enrollment token for an existing cluster. Requires active subscription to the cluster.
+Create an enrollment token for an existing cluster. Requires owning the cluster, and a verified email address or a verified account.
 
 ```graphql
 createEnrollmentToken(

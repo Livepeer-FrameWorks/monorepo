@@ -505,8 +505,13 @@ public bootstrap uses system trust and the requested hostname. Token validation
 and preregistration remain non-consuming. Enrollment consumes the token when
 Quartermaster creates the node.
 
-Private-cluster creation atomically records the wildcard certificate intent with
-ownership, access and Foghorn assignments. Preregistration reports
+A tenant creates a private cluster at no cost, so creation records ownership,
+access and Foghorn assignments but no certificate intent. Quartermaster records
+the wildcard certificate intent when a machine first presents a valid `edge_node`
+token for the cluster. It cannot wait for the node row: the machine enrolls
+through `foghorn.<cluster>`, whose name this certificate covers. Navigator's
+wildcard pass skips a tenant-owned cluster that has neither an intent nor a node.
+Preregistration reports
 `BOOTSTRAP_PUBLIC_IDENTITY_PENDING` until the answering replica has a valid
 certificate for the persistent private hostname. Navigator reconciles desired
 certificate intent; Foghorn coalesces certificate refresh hints and repairs its

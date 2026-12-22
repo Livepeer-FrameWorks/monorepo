@@ -139,7 +139,7 @@ func (f *edgeEnrollmentFixture) commitDuring(t *testing.T, change string, args [
 
 func verifyEdgeEnrollmentAuthority(t *testing.T, db *sql.DB) {
 	t.Helper()
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 	server.SetEventTokenHasher(testEventTokenHasher(t))
 	f := &edgeEnrollmentFixture{db: db, server: server}
 	ctx := context.Background()
@@ -570,6 +570,38 @@ func verifyEdgeEnrollmentAuthority(t *testing.T, db *sql.DB) {
 		}
 		return resp.GetReason()
 	}
+
+	t.Run("a cluster's certificate is declared by its first machine", func(t *testing.T) {
+		scope := f.scope(t)
+		f.exec(t, `UPDATE quartermaster.infrastructure_clusters SET cluster_class = 'tenant_private', base_url = 'enroll.example' WHERE cluster_id = $1`, scope.cluster)
+		declared := func() (bundles string) {
+			t.Helper()
+			if err := db.QueryRow(`SELECT COALESCE(string_agg(bundle_id || ' ' || domains::text, ';'), '') FROM quartermaster.tls_bundles WHERE cluster_id = $1`, scope.cluster).Scan(&bundles); err != nil {
+				t.Fatal(err)
+			}
+			return bundles
+		}
+		created, err := server.CreateEnrollmentToken(consentActor(scope.tenant, "owner", "owner"), &quartermasterpb.CreateEnrollmentTokenRequest{ClusterId: scope.cluster})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := declared(); got != "" {
+			t.Fatalf("certificate declared before any machine: %s", got)
+		}
+		if reason := validReason(t, "not-a-token"); reason == "" || declared() != "" {
+			t.Fatalf("an invalid token (%q) declared %q", reason, declared())
+		}
+		token := created.GetToken().GetToken()
+		want := fmt.Sprintf(`cluster:%[1]s ["%[1]s.enroll.example", "*.%[1]s.enroll.example"]`, scope.cluster)
+		for range 2 {
+			if reason := validReason(t, token); reason != "" {
+				t.Fatalf("valid token refused: %s", reason)
+			}
+			if got := declared(); got != want {
+				t.Fatalf("declared %q, want %q", got, want)
+			}
+		}
+	})
 
 	t.Run("a former owner's tokens and access row stop working after a transfer", func(t *testing.T) {
 		scope, next := f.scope(t), f.scope(t)

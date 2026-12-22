@@ -1286,7 +1286,8 @@ class GraphQLClient(BaseClient):
     def create_edge_cluster(
         self, input: CreateEdgeClusterInput, **kwargs: Any
     ) -> CreateEdgeCluster:
-        """Create an edge cluster with automatic Foghorn assignment and enrollment token."""
+        """Create an edge cluster with automatic Foghorn assignment and enrollment token.
+        Requires a verified email address or a verified account."""
         query = gql("""
             mutation CreateEdgeCluster($input: CreateEdgeClusterInput!) {
               createEdgeCluster(input: $input) {
@@ -1380,7 +1381,7 @@ class GraphQLClient(BaseClient):
         **kwargs: Any,
     ) -> CreateEnrollmentToken:
         """Create an enrollment token for an existing cluster.
-        Requires active subscription to the cluster."""
+        Requires owning the cluster, and a verified email address or a verified account."""
         query = gql("""
             mutation CreateEnrollmentToken($clusterId: ID!, $name: String, $ttl: String) {
               createEnrollmentToken(clusterId: $clusterId, name: $name, ttl: $ttl) {

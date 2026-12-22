@@ -54,7 +54,7 @@ func TestAssignServiceToClusterCountFailsWhenNoRunningFoghornAvailable(t *testin
 	}
 	defer db.Close()
 
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 
 	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM quartermaster.infrastructure_clusters").
 		WithArgs("cluster-a").
@@ -84,7 +84,7 @@ func TestAssignServiceToClusterRequiresServiceType(t *testing.T) {
 	}
 	defer db.Close()
 
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 
 	_, err = server.AssignServiceToCluster(serviceCtx(), &quartermasterpb.AssignServiceToClusterRequest{
 		ClusterId: "cluster-a",
@@ -102,7 +102,7 @@ func TestAssignServiceToClusterInstanceIDFailsWhenInstanceMissing(t *testing.T) 
 	}
 	defer db.Close()
 
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 
 	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM quartermaster.infrastructure_clusters").
 		WithArgs("cluster-a").
@@ -132,7 +132,7 @@ func TestAssignServiceToClusterInstanceIDWritesRuntimeSourceAndPreservesOnConfli
 	}
 	defer db.Close()
 
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 
 	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM quartermaster.infrastructure_clusters").
 		WithArgs("cluster-a").
@@ -185,7 +185,7 @@ func TestEnableSelfHostingAssignsEveryControlCellFoghorn(t *testing.T) {
 	}
 	defer db.Close()
 
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 	expectSelfHostingClusterWrites(mock)
 	mock.ExpectExec(controlCellFoghornAssignmentSQL).
 		WithArgs(sqlmock.AnyArg()).
@@ -212,7 +212,7 @@ func TestEnableSelfHostingFailsWhenControlCellHasNoRunningFoghorn(t *testing.T) 
 	}
 	defer db.Close()
 
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 	expectSelfHostingClusterWrites(mock)
 	mock.ExpectExec(controlCellFoghornAssignmentSQL).
 		WithArgs(sqlmock.AnyArg()).
@@ -239,7 +239,7 @@ func TestCreatePrivateClusterUsesUnlimitedCapacityDefaults(t *testing.T) {
 	}
 	defer db.Close()
 
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 
 	mock.ExpectQuery("SELECT si.id::text AS instance_id").
 		WillReturnRows(sqlmock.NewRows([]string{"instance_id", "control_cell", "control_region", "control_base_url", "load", "latitude", "longitude", "started_at"}).
@@ -282,7 +282,7 @@ func TestCreatePrivateClusterCountsOwnedClustersUnderTenantLock(t *testing.T) {
 			}
 			defer db.Close()
 
-			server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+			server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 			mock.ExpectQuery("SELECT si.id::text AS instance_id").
 				WillReturnRows(sqlmock.NewRows([]string{"instance_id", "control_cell", "control_region", "control_base_url", "load", "latitude", "longitude", "started_at"}).
 					AddRow("11111111-1111-1111-1111-111111111111", "media-eu-1", "eu", "frameworks.network", int64(0), nil, nil, nil))
@@ -320,7 +320,7 @@ func TestEnableSelfHostingReportsMissingTenantFromLock(t *testing.T) {
 	}
 	defer db.Close()
 
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 	mock.ExpectQuery("SELECT pc.region_id").
 		WithArgs("tenant-1").
 		WillReturnError(sql.ErrNoRows)
@@ -352,7 +352,7 @@ func TestCreatePrivateClusterReplaysOwnershipLockSerializationFailure(t *testing
 	}
 	defer db.Close()
 
-	server := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	server := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 	mock.ExpectQuery("SELECT si.id::text AS instance_id").
 		WillReturnRows(sqlmock.NewRows([]string{"instance_id", "control_cell", "control_region", "control_base_url", "load", "latitude", "longitude", "started_at"}).
 			AddRow("11111111-1111-1111-1111-111111111111", "media-eu-1", "eu", "frameworks.network", int64(0), nil, nil, nil))

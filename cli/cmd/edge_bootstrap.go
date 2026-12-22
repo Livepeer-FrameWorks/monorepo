@@ -37,7 +37,9 @@ func bootstrapEdgeViaBridge(ctx context.Context, ctxCfg fwcfg.Context, enrollmen
 	}
 
 	bc := bridge.New(ctxCfg.Endpoints.BridgeURL)
-	operationCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	// The first machine of a cluster waits here for the cluster's certificate,
+	// which is issued once the machine presents its token.
+	operationCtx, cancel := context.WithTimeout(ctx, 6*time.Minute)
 	defer cancel()
 	var out *bridge.EdgeBootstrapResult
 	for {

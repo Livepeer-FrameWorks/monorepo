@@ -440,6 +440,7 @@ func main() {
 			DecklogClient:               decklogClient,
 			PurserClient:                purserClient,
 			MediaAuthorityRefreshClient: commodoreClient,
+			TenantMailbox:               commodoreClient,
 			ValidateSession:             sessionFeed.CheckSession,
 			GeoIPReader:                 geoipReader,
 			Metrics:                     serverMetrics,

@@ -51,6 +51,19 @@ direct cluster ID; its subscription still enters through Purser. A legacy
 private cluster whose class is `NULL` may use invites only while its visibility
 remains `private`; any other unresolved class fails closed.
 
+## Who may self-host
+
+`EnableSelfHosting`, `CreatePrivateCluster` and `CreateEnrollmentToken` refuse a
+tenant's own request with `FailedPrecondition` until the tenant is verified (see
+[Account verification](account-verification.md)) or an active owner or admin has
+a verified email outside the known throwaway mail domains
+(`GetTenantPrimaryUser.verified_mailbox`). A wallet account is free to create,
+while a cluster takes DNS names and a public certificate and its token enrolls a
+node. If neither fact is established and Purser or Commodore cannot be read, the
+request fails with `Unavailable`. Platform operators, service callers and, for
+enrollment tokens, providers are exempt. The rule covers new clusters and new
+tokens; clusters, unused tokens and nodes that already exist keep working.
+
 ## Ownership and predicates
 
 - Quartermaster owns node-to-cluster identity, cluster descriptors, and

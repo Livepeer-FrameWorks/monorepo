@@ -19698,6 +19698,7 @@ func (v *CreateEdgeClusterInput) GetControlClusterId() *string { return v.Contro
 // CreateEdgeClusterResponse is returned by CreateEdgeCluster on success.
 type CreateEdgeClusterResponse struct {
 	// Create an edge cluster with automatic Foghorn assignment and enrollment token.
+	// Requires a verified email address or a verified account.
 	CreateEdgeCluster CreateEdgeClusterCreateEdgeClusterCreateEdgeClusterResult `json:"-"`
 }
 
@@ -20409,7 +20410,7 @@ func (v *CreateEnrollmentTokenCreateEnrollmentTokenValidationError) __premarshal
 // CreateEnrollmentTokenResponse is returned by CreateEnrollmentToken on success.
 type CreateEnrollmentTokenResponse struct {
 	// Create an enrollment token for an existing cluster.
-	// Requires active subscription to the cluster.
+	// Requires owning the cluster, and a verified email address or a verified account.
 	CreateEnrollmentToken CreateEnrollmentTokenCreateEnrollmentTokenCreateEnrollmentTokenResult `json:"-"`
 }
 
@@ -140629,6 +140630,7 @@ fragment AuthErrorDefaultFields on AuthError {
 // CreateEdgeCluster executes the corresponding GraphQL operation.
 //
 // Create an edge cluster with automatic Foghorn assignment and enrollment token.
+// Requires a verified email address or a verified account.
 func CreateEdgeCluster(
 	ctx_ context.Context,
 	client_ graphql.Client,
@@ -140696,7 +140698,7 @@ fragment AuthErrorDefaultFields on AuthError {
 // CreateEnrollmentToken executes the corresponding GraphQL operation.
 //
 // Create an enrollment token for an existing cluster.
-// Requires active subscription to the cluster.
+// Requires owning the cluster, and a verified email address or a verified account.
 func CreateEnrollmentToken(
 	ctx_ context.Context,
 	client_ graphql.Client,

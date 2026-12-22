@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ type DNSReconciler struct {
 type quartermasterClient interface {
 	ListClusters(ctx context.Context, pagination *commonpb.CursorPaginationRequest) (*quartermasterpb.ListClustersResponse, error)
 	ListTLSBundles(ctx context.Context, clusterID string, pagination *commonpb.CursorPaginationRequest) (*quartermasterpb.ListTLSBundlesResponse, error)
+	ListNodes(ctx context.Context, clusterID, nodeType, region string, pagination *commonpb.CursorPaginationRequest) (*quartermasterpb.ListNodesResponse, error)
 	ListServiceInstancesByType(ctx context.Context, serviceType, clusterID string, staleThresholdSeconds int32) (*quartermasterpb.ListServiceInstancesByTypeResponse, error)
 	ListIngressSites(ctx context.Context, clusterID, nodeID string, pagination *commonpb.CursorPaginationRequest) (*quartermasterpb.ListIngressSitesResponse, error)
 }
@@ -356,19 +358,13 @@ func (r *DNSReconciler) ensureClusterWildcardCerts(ctx context.Context) {
 		return
 	}
 
-	clustersResp, err := r.qmClient.ListClusters(ctx, nil)
+	clusters, err := r.clustersDueCertificates(ctx)
 	if err != nil {
 		r.logger.WithError(err).Warn("Failed to list clusters for wildcard certificate issuance")
 		return
 	}
 
-	for _, cluster := range clustersResp.GetClusters() {
-		if !cluster.GetIsActive() {
-			continue
-		}
-		if !usesBunnyClusterDNS(cluster) {
-			continue
-		}
+	for _, cluster := range clusters {
 		clusterSlug := logic.ClusterSlug(cluster)
 		if clusterSlug == "" || clusterSlug == "default" {
 			continue
@@ -389,6 +385,63 @@ func (r *DNSReconciler) ensureClusterWildcardCerts(ctx context.Context) {
 			"expires_at": bundle.ExpiresAt,
 		}).Debug("Ensured cluster TLS bundle")
 	}
+}
+
+// clustersDueCertificates returns the active edge clusters that get a wildcard
+// certificate. A tenant can create a cluster at no cost, so a tenant-owned one
+// is due only once a machine uses it: Quartermaster declares its bundle when a
+// machine presents an enrollment token, and a cluster that already has a node
+// is due without a declaration.
+func (r *DNSReconciler) clustersDueCertificates(ctx context.Context) ([]*quartermasterpb.InfrastructureCluster, error) {
+	declared := map[string]struct{}{}
+	if err := forEachScopePage(func(page *commonpb.CursorPaginationRequest) (*commonpb.CursorPaginationResponse, error) {
+		resp, err := r.qmClient.ListTLSBundles(ctx, "", page)
+		if err != nil {
+			return nil, err
+		}
+		for _, bundle := range resp.GetBundles() {
+			declared[bundle.GetClusterId()] = struct{}{}
+		}
+		return resp.GetPagination(), nil
+	}); err != nil {
+		return nil, fmt.Errorf("list tls bundles: %w", err)
+	}
+	var due []*quartermasterpb.InfrastructureCluster
+	err := forEachScopePage(func(page *commonpb.CursorPaginationRequest) (*commonpb.CursorPaginationResponse, error) {
+		resp, err := r.qmClient.ListClusters(ctx, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, cluster := range resp.GetClusters() {
+			if !cluster.GetIsActive() || !usesBunnyClusterDNS(cluster) {
+				continue
+			}
+			if _, ok := declared[cluster.GetClusterId()]; !ok && isTenantOwnedCluster(cluster) {
+				nodes, nodeErr := r.qmClient.ListNodes(ctx, cluster.GetClusterId(), "", "", &commonpb.CursorPaginationRequest{First: 1})
+				if nodeErr != nil {
+					r.logger.WithError(nodeErr).WithField("cluster", cluster.GetClusterId()).Warn("Could not read whether a tenant cluster has a node; its certificate waits")
+					continue
+				}
+				if len(nodes.GetNodes()) == 0 {
+					continue
+				}
+			}
+			due = append(due, cluster)
+		}
+		return resp.GetPagination(), nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list clusters: %w", err)
+	}
+	return due, nil
+}
+
+func isTenantOwnedCluster(cluster *quartermasterpb.InfrastructureCluster) bool {
+	switch cluster.GetClusterClass() {
+	case "tenant_private", "third_party_marketplace":
+		return true
+	}
+	return false
 }
 
 func usesBunnyClusterDNS(cluster *quartermasterpb.InfrastructureCluster) bool {
@@ -415,13 +468,21 @@ func (r *DNSReconciler) ensureTLSBundles(ctx context.Context) {
 		return
 	}
 
-	resp, err := r.qmClient.ListTLSBundles(ctx, "", nil)
+	var bundles []*quartermasterpb.TLSBundle
+	err := forEachScopePage(func(page *commonpb.CursorPaginationRequest) (*commonpb.CursorPaginationResponse, error) {
+		resp, listErr := r.qmClient.ListTLSBundles(ctx, "", page)
+		if listErr != nil {
+			return nil, listErr
+		}
+		bundles = append(bundles, resp.GetBundles()...)
+		return resp.GetPagination(), nil
+	})
 	if err != nil {
 		r.logger.WithError(err).Warn("Failed to list tls bundles for reconciliation")
 		return
 	}
 
-	for _, bundle := range prioritizeTLSBundles(resp.GetBundles()) {
+	for _, bundle := range prioritizeTLSBundles(bundles) {
 		if strings.TrimSpace(bundle.GetBundleId()) == "" || len(bundle.GetDomains()) == 0 {
 			continue
 		}

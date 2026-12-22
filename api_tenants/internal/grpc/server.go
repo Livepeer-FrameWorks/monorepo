@@ -31,6 +31,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/billingentitlements"
+	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/navigator"
 	purserclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/purser"
@@ -91,6 +92,7 @@ type QuartermasterServer struct {
 	decklogClient               *decklogclient.BatchedClient
 	purserClient                *purserclient.GRPCClient // For billing status lookups (cross-service via gRPC, not DB)
 	mediaAuthorityRefreshClient mediaAuthorityRefreshClient
+	tenantMailbox               tenantMailboxClient
 	consentReviewKeyID          string
 	consentReviewPrivateKey     ed25519.PrivateKey
 	geoipReader                 *geoip.Reader
@@ -1819,6 +1821,9 @@ func (s *QuartermasterServer) EnableSelfHosting(ctx context.Context, req *quarte
 	if err := requireTenantResourceActor(ctx, tenantID, authz.ActionManageEdgeCluster); err != nil {
 		return nil, err
 	}
+	if err := s.requireSelfHostingStanding(ctx, tenantID); err != nil {
+		return nil, err
+	}
 
 	clusterName := req.GetClusterName()
 	if clusterName == "" {
@@ -1953,6 +1958,11 @@ func (s *QuartermasterServer) CreateEnrollmentToken(ctx context.Context, req *qu
 	}
 	if !authorized {
 		return nil, status.Error(codes.PermissionDenied, "cluster lifecycle access required")
+	}
+	if !lifecycleActor {
+		if standingErr := s.requireSelfHostingStanding(ctx, tenantID); standingErr != nil {
+			return nil, standingErr
+		}
 	}
 	// Marks a tenant-issued token, which needs its tenant to own the cluster
 	// when it is used (TenantEdgeTokenLostOwner).
@@ -8381,6 +8391,14 @@ func (s *QuartermasterServer) ValidateBootstrapToken(ctx context.Context, req *q
 		return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: reason}, nil
 	}
 
+	if tokenRow.Kind == "edge_node" {
+		// A waiting machine presents its token again until the certificate is
+		// there, so a failed declaration is retried by the next call.
+		if tlsErr := s.declarePrivateClusterTLS(ctx, queries, tokenRow.ClusterID.String); tlsErr != nil {
+			s.logger.WithError(tlsErr).WithField("cluster_id", tokenRow.ClusterID.String).Warn("Could not declare the cluster's certificate for an enrolling machine")
+		}
+	}
+
 	resp := &quartermasterpb.ValidateBootstrapTokenResponse{
 		Valid: true,
 		Kind:  tokenRow.Kind,
@@ -10285,24 +10303,9 @@ func (s *QuartermasterServer) createOwnedPrivateCluster(ctx context.Context, cre
 			return status.Errorf(codes.Unavailable, "no running Foghorn in control cell %q", create.controlCell.controlCellID)
 		}
 
-		rootDomain := dns.NormalizeDomainScope(create.controlCell.baseURL)
-		if rootDomain == "" {
+		if dns.NormalizeDomainScope(create.controlCell.baseURL) == "" {
 			return status.Error(codes.FailedPrecondition, "control cell has no public root domain")
 		}
-		// Desired TLS shares the cluster transaction; Navigator can reconcile it
-		// even when the immediate DNS wakeup is lost.
-		privateDomain := dns.SanitizeLabel(create.clusterID) + "." + rootDomain
-		domains, marshalErr := marshalStringSliceJSON([]string{privateDomain, "*." + privateDomain})
-		if marshalErr != nil {
-			return marshalErr
-		}
-		if _, err = txQueries.UpsertTLSBundle(ctx, quartermasterdb.UpsertTLSBundleParams{
-			BundleID: "cluster:" + dns.SanitizeLabel(create.clusterID), ClusterID: create.clusterID,
-			DomainsJSON: domains, Issuer: "navigator",
-		}); err != nil {
-			return txStatusErrorf(err, codes.Internal, "stage private cluster TLS: %v", err)
-		}
-
 		if err = txQueries.CreateEdgeBootstrapTokenRecord(ctx, quartermasterdb.CreateEdgeBootstrapTokenRecordParams{
 			ID: create.tokenID, TokenHash: hashBootstrapToken(create.token), TokenPrefix: tokenPrefix(create.token),
 			Name: fmt.Sprintf("Bootstrap token for %s", create.clusterName), TenantID: create.tenantID,
@@ -10344,6 +10347,9 @@ func (s *QuartermasterServer) CreatePrivateCluster(ctx context.Context, req *qua
 		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
 	}
 	if err := requireTenantResourceActor(ctx, tenantID, authz.ActionManageEdgeCluster); err != nil {
+		return nil, err
+	}
+	if err := s.requireSelfHostingStanding(ctx, tenantID); err != nil {
 		return nil, err
 	}
 
@@ -11590,6 +11596,7 @@ type GRPCServerConfig struct {
 	DecklogClient               *decklogclient.BatchedClient
 	PurserClient                *purserclient.GRPCClient // For billing status lookups (cross-service via gRPC)
 	MediaAuthorityRefreshClient mediaAuthorityRefreshClient
+	TenantMailbox               *commodoreclient.GRPCClient // Verified mailbox lookups for self-hosting
 	GeoIPReader                 *geoip.Reader
 	Metrics                     *ServerMetrics
 	CertFile                    string
@@ -11727,6 +11734,9 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	qmServer.SetEventTokenHasher(cfg.EventTokenHasher)
 	qmServer.SetInstanceHealthProber(cfg.InstanceHealthProber)
 	qmServer.mediaAuthorityRefreshClient = cfg.MediaAuthorityRefreshClient
+	if cfg.TenantMailbox != nil {
+		qmServer.tenantMailbox = cfg.TenantMailbox
+	}
 	qmServer.consentReviewKeyID = cfg.ConsentReviewKeyID
 	qmServer.consentReviewPrivateKey = append(ed25519.PrivateKey(nil), cfg.ConsentReviewPrivateKey...)
 

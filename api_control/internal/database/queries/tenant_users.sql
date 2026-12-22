@@ -16,6 +16,12 @@ ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END,
          created_at ASC
 LIMIT 1;
 
+-- name: ListVerifiedAdminEmails :many
+SELECT email::text AS email
+FROM commodore.users
+WHERE tenant_id = sqlc.arg(tenant_id) AND is_active = true AND verified = true
+  AND role IN ('owner', 'admin') AND email IS NOT NULL AND email <> '';
+
 -- name: InsertVerifiedTenantUser :exec
 INSERT INTO commodore.users (
     id, tenant_id, email, password_hash, first_name, last_name,

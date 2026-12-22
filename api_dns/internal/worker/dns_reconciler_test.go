@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -40,6 +41,10 @@ func (t *trackingQMClient) ListTLSBundles(_ context.Context, _ string, _ *common
 	return &quartermasterpb.ListTLSBundlesResponse{}, nil
 }
 
+func (t *trackingQMClient) ListNodes(_ context.Context, _, _, _ string, _ *commonpb.CursorPaginationRequest) (*quartermasterpb.ListNodesResponse, error) {
+	return &quartermasterpb.ListNodesResponse{}, nil
+}
+
 func (t *trackingQMClient) ListServiceInstancesByType(_ context.Context, _ string, _ string, _ int32) (*quartermasterpb.ListServiceInstancesByTypeResponse, error) {
 	return &quartermasterpb.ListServiceInstancesByTypeResponse{}, nil
 }
@@ -73,6 +78,75 @@ func TestReconciler_CallsSyncServiceByClusterForClusterScopedTypes(t *testing.T)
 	// livepeer-gateway trigger it (6 calls). bridge and chartroom do not.
 	if qm.listClustersCount != 6 {
 		t.Fatalf("expected ListClusters called 6 times (edge-egress, edge-ingest, edge-storage, edge-processing, foghorn, livepeer-gateway), got %d", qm.listClustersCount)
+	}
+}
+
+type dueCertificatesQM struct {
+	fakeScopeQM
+	trackingQMClient
+	nodes map[string]error // a cluster with a node maps to nil, a failing read to its error
+}
+
+func (d *dueCertificatesQM) ListClusters(ctx context.Context, p *commonpb.CursorPaginationRequest) (*quartermasterpb.ListClustersResponse, error) {
+	return d.fakeScopeQM.ListClusters(ctx, p)
+}
+
+func (d *dueCertificatesQM) ListTLSBundles(ctx context.Context, clusterID string, p *commonpb.CursorPaginationRequest) (*quartermasterpb.ListTLSBundlesResponse, error) {
+	return d.fakeScopeQM.ListTLSBundles(ctx, clusterID, p)
+}
+
+func (d *dueCertificatesQM) ListNodes(_ context.Context, clusterID, _, _ string, _ *commonpb.CursorPaginationRequest) (*quartermasterpb.ListNodesResponse, error) {
+	err, known := d.nodes[clusterID]
+	if err != nil {
+		return nil, err
+	}
+	resp := &quartermasterpb.ListNodesResponse{}
+	if known {
+		resp.Nodes = []*quartermasterpb.InfrastructureNode{{ClusterId: clusterID}}
+	}
+	return resp, nil
+}
+
+func TestClusterCertificateWaitsForATenantClustersFirstMachine(t *testing.T) {
+	cluster := func(id, class, kind string, active bool) *quartermasterpb.InfrastructureCluster {
+		return &quartermasterpb.InfrastructureCluster{ClusterId: id, ClusterClass: class, ClusterType: kind, IsActive: active}
+	}
+	qm := &dueCertificatesQM{
+		fakeScopeQM: fakeScopeQM{
+			clusterPages: [][]*quartermasterpb.InfrastructureCluster{
+				{
+					cluster("platform", "platform_official", "edge", true),
+					cluster("unused", "tenant_private", "edge", true),
+					cluster("unused-market", "third_party_marketplace", "edge", true),
+					cluster("node-unreadable", "tenant_private", "edge", true),
+				},
+				{
+					cluster("enrolling", "tenant_private", "edge", true),
+					cluster("has-node", "tenant_private", "edge", true),
+					cluster("disabled", "tenant_private", "edge", false),
+					cluster("central", "", "central", true),
+				},
+			},
+			bundlePages: [][]*quartermasterpb.TLSBundle{{{BundleId: "wildcard", ClusterId: "platform"}}, {{BundleId: "cluster:enrolling", ClusterId: "enrolling"}, {BundleId: "cluster:disabled", ClusterId: "disabled"}}},
+		},
+		nodes: map[string]error{"has-node": nil, "node-unreadable": errors.New("unavailable")},
+	}
+	logger := logrus.New()
+	logger.SetLevel(logrus.FatalLevel)
+	due, err := (&DNSReconciler{qmClient: qm, logger: logger}).clustersDueCertificates(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range due {
+		got = append(got, c.GetClusterId())
+	}
+	if want := []string{"platform", "enrolling", "has-node"}; !slices.Equal(got, want) {
+		t.Fatalf("clusters due a certificate = %v, want %v", got, want)
+	}
+	qm.err = errors.New("unavailable")
+	if _, err := (&DNSReconciler{qmClient: qm, logger: logger}).clustersDueCertificates(context.Background()); err == nil {
+		t.Fatal("an unreadable list was taken for an empty one")
 	}
 }
 

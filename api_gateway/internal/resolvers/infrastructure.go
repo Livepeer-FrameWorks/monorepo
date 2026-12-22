@@ -1399,7 +1399,7 @@ func (r *Resolver) DoCreateEdgeCluster(ctx context.Context, input model.CreateEd
 	if err != nil {
 		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to create edge cluster")
 		return &model.ValidationError{
-			Message: fmt.Sprintf("Failed to create edge cluster: %v", err),
+			Message: "Failed to create edge cluster: " + status.Convert(err).Message(),
 		}, nil
 	}
 	if resp == nil {
@@ -1494,7 +1494,7 @@ func (r *Resolver) DoCreateEnrollmentToken(ctx context.Context, clusterID string
 	if err != nil {
 		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to create enrollment token")
 		return &model.ValidationError{
-			Message: fmt.Sprintf("Failed to create enrollment token: %v", err),
+			Message: "Failed to create enrollment token: " + status.Convert(err).Message(),
 		}, nil
 	}
 

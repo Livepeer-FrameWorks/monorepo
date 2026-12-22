@@ -9023,8 +9023,11 @@ type GetTenantPrimaryUserResponse struct {
 	Name   string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`                   // Display name (first_name + last_name)
 	// A currently active owner/admin has a verified email. False on older servers.
 	FreeTierEligible bool `protobuf:"varint,4,opt,name=free_tier_eligible,json=freeTierEligible,proto3" json:"free_tier_eligible,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// A currently active owner/admin has a verified email outside the known
+	// throwaway mail domains. False on older servers.
+	VerifiedMailbox bool `protobuf:"varint,5,opt,name=verified_mailbox,json=verifiedMailbox,proto3" json:"verified_mailbox,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GetTenantPrimaryUserResponse) Reset() {
@@ -9081,6 +9084,13 @@ func (x *GetTenantPrimaryUserResponse) GetName() string {
 func (x *GetTenantPrimaryUserResponse) GetFreeTierEligible() bool {
 	if x != nil {
 		return x.FreeTierEligible
+	}
+	return false
+}
+
+func (x *GetTenantPrimaryUserResponse) GetVerifiedMailbox() bool {
+	if x != nil {
+		return x.VerifiedMailbox
 	}
 	return false
 }
@@ -24426,12 +24436,13 @@ const file_commodore_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12#\n" +
 	"\rstorage_bytes\x18\x03 \x01(\x03R\fstorageBytes\":\n" +
 	"\x1bGetTenantPrimaryUserRequest\x12\x1b\n" +
-	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\x8f\x01\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\xba\x01\n" +
 	"\x1cGetTenantPrimaryUserResponse\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12,\n" +
-	"\x12free_tier_eligible\x18\x04 \x01(\bR\x10freeTierEligible\"\xba\x01\n" +
+	"\x12free_tier_eligible\x18\x04 \x01(\bR\x10freeTierEligible\x12)\n" +
+	"\x10verified_mailbox\x18\x05 \x01(\bR\x0fverifiedMailbox\"\xba\x01\n" +
 	"\x19CreateUserInTenantRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x14\n" +
 	"\x05email\x18\x02 \x01(\tR\x05email\x12\x1a\n" +

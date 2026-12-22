@@ -95,8 +95,11 @@ Tenant, stream, cluster, node, hostname, fingerprint, and token values belong on
 
 With CLI v0.3.15, edge deployment waits through typed bootstrap pending responses
 while the private DNS/certificate becomes usable. Each attempt is bounded and the
-operation stops after two minutes or caller cancellation. The token is not
-consumed by preregistration.
+operation stops after two minutes (six minutes from CLI v0.3.23) or caller
+cancellation. The token is not consumed by preregistration. From v0.3.23 the
+platform requests a customer cluster's certificate when its first machine
+presents its token, so the first deployment waits for issuance. If an older CLI
+stops first, run the same command again.
 
 After cluster creation, the CLI retains its exact ID and writes a private,
 nonsecret progress receipt under the platform user cache's

@@ -21,10 +21,16 @@ func TestGetTenantPrimaryUserPrioritizesOwner(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "email", "first_name", "last_name", "free_tier_eligible"}).
 			AddRow("user-owner", "info@frameworks.network", "FrameWorks", "Operator", true))
 
+	mock.ExpectQuery(regexp.QuoteMeta(`-- name: ListVerifiedAdminEmails :many`)).
+		WithArgs("tenant-1").WillReturnRows(sqlmock.NewRows([]string{"email"}).AddRow("info@frameworks.network"))
+
 	server := &CommodoreServer{db: db, logger: logging.NewLogger()}
 	resp, err := server.GetTenantPrimaryUser(serviceCtx(), &commodorepb.GetTenantPrimaryUserRequest{TenantId: "tenant-1"})
 	if err != nil {
 		t.Fatalf("GetTenantPrimaryUser: %v", err)
+	}
+	if !resp.GetVerifiedMailbox() {
+		t.Fatal("verified mailbox was not reported")
 	}
 	if !resp.GetFreeTierEligible() {
 		t.Fatal("verified billing identity eligibility was lost")

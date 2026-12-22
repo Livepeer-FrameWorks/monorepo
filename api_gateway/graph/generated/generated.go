@@ -30735,6 +30735,7 @@ type Mutation {
 
   """
   Create an edge cluster with automatic Foghorn assignment and enrollment token.
+  Requires a verified email address or a verified account.
   """
   createEdgeCluster(
     """
@@ -30745,7 +30746,7 @@ type Mutation {
 
   """
   Create an enrollment token for an existing cluster.
-  Requires active subscription to the cluster.
+  Requires owning the cluster, and a verified email address or a verified account.
   """
   createEnrollmentToken(
     """

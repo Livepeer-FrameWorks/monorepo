@@ -73,3 +73,18 @@ SET domains = input.domains::jsonb,
     updated_at = NOW()
 FROM input
 WHERE ingress_sites.site_id = input.site_id;
+
+-- name: GetUndeclaredPrivateClusterBaseURL :one
+SELECT COALESCE(c.base_url, '')::text AS base_url
+FROM quartermaster.infrastructure_clusters c
+WHERE c.cluster_id = sqlc.arg(cluster_id)::text
+  AND c.is_active = true
+  AND c.cluster_class IN ('tenant_private', 'third_party_marketplace')
+  AND NOT EXISTS (
+      SELECT 1 FROM quartermaster.tls_bundles b WHERE b.cluster_id = c.cluster_id
+  );
+
+-- name: DeclareClusterTLSBundle :exec
+INSERT INTO quartermaster.tls_bundles (bundle_id, cluster_id, domains, issuer, email, updated_at)
+VALUES (sqlc.arg(bundle_id)::text, sqlc.arg(cluster_id)::text, sqlc.arg(domains)::text::jsonb, 'navigator', '', NOW())
+ON CONFLICT (bundle_id) DO NOTHING;

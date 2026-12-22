@@ -1743,6 +1743,9 @@ message GetTenantPrimaryUserResponse {
   string name = 3;                      // Display name (first_name + last_name)
   // A currently active owner/admin has a verified email. False on older servers.
   bool free_tier_eligible = 4;
+  // A currently active owner/admin has a verified email outside the known
+  // throwaway mail domains. False on older servers.
+  bool verified_mailbox = 5;
 }
 
 // ============================================================================

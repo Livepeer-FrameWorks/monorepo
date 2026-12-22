@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -11281,6 +11282,16 @@ func (s *CommodoreServer) GetTenantPrimaryUser(ctx context.Context, req *commodo
 		return nil, status.Errorf(codes.Internal, "database error: %v", err)
 	}
 
+	verifiedMailbox := false
+	if primary.FreeTierEligible {
+		emails, emailErr := commodoredb.New(s.db).ListVerifiedAdminEmails(ctx, tenantID)
+		if emailErr != nil {
+			s.logger.WithError(emailErr).WithField("tenant_id", tenantID).Error("Failed to list verified tenant emails")
+			return nil, status.Error(codes.Internal, "failed to read the tenant's verified emails")
+		}
+		verifiedMailbox = slices.ContainsFunc(emails, func(email string) bool { return !emailpkg.IsDisposableAddress(email) })
+	}
+
 	// Build display name
 	name := ""
 	if primary.FirstName.Valid && primary.FirstName.String != "" {
@@ -11298,6 +11309,7 @@ func (s *CommodoreServer) GetTenantPrimaryUser(ctx context.Context, req *commodo
 		Email:            primary.Email,
 		Name:             name,
 		FreeTierEligible: primary.FreeTierEligible,
+		VerifiedMailbox:  verifiedMailbox,
 	}, nil
 }
 

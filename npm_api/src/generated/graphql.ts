@@ -5210,8 +5210,8 @@ export type CreateEdgeClusterMutationVariables = Exact<{
 }>;
 
 
-/** Create an edge cluster with automatic Foghorn assignment and enrollment token. */
-export type CreateEdgeClusterMutation = { /** Create an edge cluster with automatic Foghorn assignment and enrollment token. */
+/** Create an edge cluster with automatic Foghorn assignment and enrollment token. Requires a verified email address or a verified account. */
+export type CreateEdgeClusterMutation = { /** Create an edge cluster with automatic Foghorn assignment and enrollment token. Requires a verified email address or a verified account. */
 createEdgeCluster:
     | { __typename: 'AuthError', message: string, code: string | null }
     | { __typename: 'CreateEdgeClusterResponse', foghornAddr: string, cluster: { /** Global unique identifier for Relay compatibility. */
@@ -5264,8 +5264,8 @@ export type CreateEnrollmentTokenMutationVariables = Exact<{
 }>;
 
 
-/** Create an enrollment token for an existing cluster. Requires active subscription to the cluster. */
-export type CreateEnrollmentTokenMutation = { /** Create an enrollment token for an existing cluster. Requires active subscription to the cluster. */
+/** Create an enrollment token for an existing cluster. Requires owning the cluster, and a verified email address or a verified account. */
+export type CreateEnrollmentTokenMutation = { /** Create an enrollment token for an existing cluster. Requires owning the cluster, and a verified email address or a verified account. */
 createEnrollmentToken:
     | { __typename: 'AuthError', message: string, code: string | null }
     | { __typename: 'CreateEnrollmentTokenResponse', bootstrapToken: { /** Unique token identifier. */
@@ -19345,7 +19345,7 @@ export const CreateCryptoTopupDocument = /*#__PURE__*/ new TypedDocumentString(`
     referenceDate
   }
 }`) as unknown as TypedDocumentString<CreateCryptoTopupMutation, CreateCryptoTopupMutationVariables>;
-/** Create an edge cluster with automatic Foghorn assignment and enrollment token. */
+/** Create an edge cluster with automatic Foghorn assignment and enrollment token. Requires a verified email address or a verified account. */
 export const CreateEdgeClusterDocument = /*#__PURE__*/ new TypedDocumentString(`
     mutation CreateEdgeCluster($input: CreateEdgeClusterInput!) {
   createEdgeCluster(input: $input) {
@@ -19417,7 +19417,7 @@ fragment AuthErrorDefaultFields on AuthError {
   message
   code
 }`) as unknown as TypedDocumentString<CreateEdgeClusterMutation, CreateEdgeClusterMutationVariables>;
-/** Create an enrollment token for an existing cluster. Requires active subscription to the cluster. */
+/** Create an enrollment token for an existing cluster. Requires owning the cluster, and a verified email address or a verified account. */
 export const CreateEnrollmentTokenDocument = /*#__PURE__*/ new TypedDocumentString(`
     mutation CreateEnrollmentToken($clusterId: ID!, $name: String, $ttl: String) {
   createEnrollmentToken(clusterId: $clusterId, name: $name, ttl: $ttl) {

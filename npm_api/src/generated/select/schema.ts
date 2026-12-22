@@ -3563,11 +3563,14 @@ export interface Mutation {
     subscribeToCluster: Scalars['Boolean']
     /** Unsubscribe from a cluster. */
     unsubscribeFromCluster: Scalars['Boolean']
-    /** Create an edge cluster with automatic Foghorn assignment and enrollment token. */
+    /**
+     * Create an edge cluster with automatic Foghorn assignment and enrollment token.
+     * Requires a verified email address or a verified account.
+     */
     createEdgeCluster: CreateEdgeClusterResult
     /**
      * Create an enrollment token for an existing cluster.
-     * Requires active subscription to the cluster.
+     * Requires owning the cluster, and a verified email address or a verified account.
      */
     createEnrollmentToken: CreateEnrollmentTokenResult
     /**
@@ -12214,13 +12217,16 @@ export interface MutationGenqlSelection{
     unsubscribeFromCluster?: { __args: {
     /** The cluster ID to unsubscribe from. */
     clusterId: Scalars['ID']} }
-    /** Create an edge cluster with automatic Foghorn assignment and enrollment token. */
+    /**
+     * Create an edge cluster with automatic Foghorn assignment and enrollment token.
+     * Requires a verified email address or a verified account.
+     */
     createEdgeCluster?: (CreateEdgeClusterResultGenqlSelection & { __args: {
     /** Edge cluster configuration. */
     input: CreateEdgeClusterInput} })
     /**
      * Create an enrollment token for an existing cluster.
-     * Requires active subscription to the cluster.
+     * Requires owning the cluster, and a verified email address or a verified account.
      */
     createEnrollmentToken?: (CreateEnrollmentTokenResultGenqlSelection & { __args: {
     /** Cluster to create the token for. */

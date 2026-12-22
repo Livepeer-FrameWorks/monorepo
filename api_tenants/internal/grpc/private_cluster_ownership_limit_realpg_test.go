@@ -79,7 +79,7 @@ func verifyPrivateClusterOwnershipLimitSerializes(t *testing.T, db *sql.DB) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	s := NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil)
+	s := goodStanding(NewQuartermasterServer(db, logrus.New(), nil, nil, nil, nil, nil))
 	s.SetEventTokenHasher(testEventTokenHasher(t))
 	ownedClusters := func(tenantID string) int {
 		t.Helper()
@@ -99,6 +99,13 @@ func verifyPrivateClusterOwnershipLimitSerializes(t *testing.T, db *sql.DB) {
 		_, err := s.CreatePrivateCluster(callCtx, &quartermasterpb.CreatePrivateClusterRequest{TenantId: tenantID, ClusterName: clusterName})
 		return err
 	}
+
+	defer func() {
+		var bundles int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM quartermaster.tls_bundles`).Scan(&bundles); err != nil || bundles != 0 {
+			t.Errorf("creating clusters declared %d certificates, err %v", bundles, err)
+		}
+	}()
 
 	const racers = 6
 	start := make(chan struct{})

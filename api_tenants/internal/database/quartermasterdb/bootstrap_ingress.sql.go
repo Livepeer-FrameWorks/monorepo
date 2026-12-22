@@ -9,6 +9,23 @@ import (
 	"context"
 )
 
+const declareClusterTLSBundle = `-- name: DeclareClusterTLSBundle :exec
+INSERT INTO quartermaster.tls_bundles (bundle_id, cluster_id, domains, issuer, email, updated_at)
+VALUES ($1::text, $2::text, $3::text::jsonb, 'navigator', '', NOW())
+ON CONFLICT (bundle_id) DO NOTHING
+`
+
+type DeclareClusterTLSBundleParams struct {
+	BundleID  string `db:"bundle_id" json:"bundle_id"`
+	ClusterID string `db:"cluster_id" json:"cluster_id"`
+	Domains   string `db:"domains" json:"domains"`
+}
+
+func (q *Queries) DeclareClusterTLSBundle(ctx context.Context, arg DeclareClusterTLSBundleParams) error {
+	_, err := q.db.ExecContext(ctx, declareClusterTLSBundle, arg.BundleID, arg.ClusterID, arg.Domains)
+	return err
+}
+
 const getBootstrapIngressSite = `-- name: GetBootstrapIngressSite :one
 SELECT cluster_id,
        node_id,
@@ -69,6 +86,24 @@ func (q *Queries) GetBootstrapTLSBundle(ctx context.Context, bundleID string) (G
 		&i.Email,
 	)
 	return i, err
+}
+
+const getUndeclaredPrivateClusterBaseURL = `-- name: GetUndeclaredPrivateClusterBaseURL :one
+SELECT COALESCE(c.base_url, '')::text AS base_url
+FROM quartermaster.infrastructure_clusters c
+WHERE c.cluster_id = $1::text
+  AND c.is_active = true
+  AND c.cluster_class IN ('tenant_private', 'third_party_marketplace')
+  AND NOT EXISTS (
+      SELECT 1 FROM quartermaster.tls_bundles b WHERE b.cluster_id = c.cluster_id
+  )
+`
+
+func (q *Queries) GetUndeclaredPrivateClusterBaseURL(ctx context.Context, clusterID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUndeclaredPrivateClusterBaseURL, clusterID)
+	var base_url string
+	err := row.Scan(&base_url)
+	return base_url, err
 }
 
 const insertBootstrapIngressSite = `-- name: InsertBootstrapIngressSite :exec

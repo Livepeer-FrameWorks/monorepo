@@ -29,9 +29,9 @@ class CreateEdgeCluster(BaseModel):
         OpenUnion(),
     ] = Field(
         alias="createEdgeCluster",
-        description="Create an edge cluster with automatic Foghorn assignment and enrollment token.",
+        description="Create an edge cluster with automatic Foghorn assignment and enrollment token.\nRequires a verified email address or a verified account.",
     )
-    "Create an edge cluster with automatic Foghorn assignment and enrollment token."
+    "Create an edge cluster with automatic Foghorn assignment and enrollment token.\nRequires a verified email address or a verified account."
 
 
 class CreateEdgeClusterCreateEdgeClusterCreateEdgeClusterResponse(

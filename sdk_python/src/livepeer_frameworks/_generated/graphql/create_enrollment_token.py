@@ -28,9 +28,9 @@ class CreateEnrollmentToken(BaseModel):
         OpenUnion(),
     ] = Field(
         alias="createEnrollmentToken",
-        description="Create an enrollment token for an existing cluster.\nRequires active subscription to the cluster.",
+        description="Create an enrollment token for an existing cluster.\nRequires owning the cluster, and a verified email address or a verified account.",
     )
-    "Create an enrollment token for an existing cluster.\nRequires active subscription to the cluster."
+    "Create an enrollment token for an existing cluster.\nRequires owning the cluster, and a verified email address or a verified account."
 
 
 class CreateEnrollmentTokenCreateEnrollmentTokenCreateEnrollmentTokenResponse(
