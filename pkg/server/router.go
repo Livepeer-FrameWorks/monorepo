@@ -67,7 +67,14 @@ func baseServiceRouter(logger logging.Logger, healthChecker *monitoring.HealthCh
 	healthHandler := healthChecker.Handler()
 	router.GET("/health", healthHandler)
 	router.HEAD("/health", healthHandler)
-	router.GET("/metrics", metricsCollector.Handler())
+	metricsHandler := metricsCollector.Handler()
+	router.GET("/metrics", func(c *gin.Context) {
+		if crossedReverseProxy(c.Request) {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
+		metricsHandler(c)
+	})
 	router.NoRoute(func(c *gin.Context) {
 		retryAlternateTrailingSlashPath(router, c)
 	})
@@ -78,6 +85,15 @@ func baseServiceRouter(logger logging.Logger, healthChecker *monitoring.HealthCh
 // (nginx and Caddy). Their presence means the request crossed a reverse proxy,
 // so the private-address check on RemoteAddr no longer identifies the caller.
 var proxyForwardingHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Real-IP"}
+
+func crossedReverseProxy(r *http.Request) bool {
+	for _, header := range proxyForwardingHeaders {
+		if r.Header.Get(header) != "" {
+			return true
+		}
+	}
+	return false
+}
 
 func registerDebugRoutes(router *gin.Engine, spec RouterSpec) {
 	if strings.TrimSpace(spec.DebugToken) == "" {
@@ -118,11 +134,9 @@ func registerDebugRoutes(router *gin.Engine, spec RouterSpec) {
 
 func debugAccessGuard(tokens auth.ServiceTokens) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		for _, header := range proxyForwardingHeaders {
-			if c.GetHeader(header) != "" {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "debug endpoints are not served through a reverse proxy"})
-				return
-			}
+		if crossedReverseProxy(c.Request) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "debug endpoints are not served through a reverse proxy"})
+			return
 		}
 		if !RequirePrivateClient(c) {
 			c.Abort()

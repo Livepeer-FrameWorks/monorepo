@@ -141,3 +141,19 @@ func TestIsPrivateClientIP(t *testing.T) {
 		}
 	}
 }
+
+// Prometheus scrapes the service directly. A request that carries a forwarding
+// header came through a published site.
+func TestMetricsAnswerOnlyDirectCallers(t *testing.T) {
+	router := NewServiceRouter(testRouterSpec(t, "svc-metrics"))
+	for _, path := range []string{"/metrics", "/metrics/"} {
+		if w := serve(t, router, http.MethodGet, path, "127.0.0.1:1", nil); w.Code != http.StatusOK {
+			t.Errorf("direct scrape of %s = %d, want 200", path, w.Code)
+		}
+		for _, header := range proxyForwardingHeaders {
+			if w := serve(t, router, http.MethodGet, path, "127.0.0.1:1", map[string]string{header: "203.0.113.9"}); w.Code != http.StatusNotFound || w.Body.Len() != 0 {
+				t.Errorf("%s through a proxy that sets %s = %d with %d bytes, want an empty 404", path, header, w.Code, w.Body.Len())
+			}
+		}
+	}
+}

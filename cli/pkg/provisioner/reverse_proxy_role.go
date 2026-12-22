@@ -525,6 +525,7 @@ func writeNginxTenantAliasPlayback(b *strings.Builder, tap *tenantAliasPlayback)
 		upstream = fmt.Sprintf("host.docker.internal:%d", tap.UpstreamPort)
 	}
 	aliasSite := proxySite{Upstream: upstream, Profile: "media_delivery"}
+	writeNginxPrivatePathLocations(b, aliasSite)
 	writeNginxCredentialPathLocation(b, aliasSite)
 	b.WriteString("\n    location / {\n")
 	writeNginxProxyBlock(b, aliasSite)
@@ -552,6 +553,7 @@ func writeCaddyProxyDirectives(b *strings.Builder, site proxySite) {
 		b.WriteString("    respond 404\n")
 		return
 	}
+	fmt.Fprintf(b, "    @private path %s\n    respond @private 404\n", strings.Join(ingress.PrivatePaths(), " "))
 	paths := site.PathPrefixes
 	if len(paths) == 0 {
 		writeCaddyReverseProxy(b, "", site)
@@ -641,6 +643,7 @@ func writeNginxServer(b *strings.Builder, port int, listenSuffix string, site pr
 	if len(paths) == 0 {
 		paths = []string{"/"}
 	}
+	writeNginxPrivatePathLocations(b, site)
 	writeNginxRuntimeConfigLocation(b, site)
 	writeNginxCredentialPathLocation(b, site)
 	for _, path := range paths {
@@ -661,6 +664,19 @@ func writeNginxServer(b *strings.Builder, port int, listenSuffix string, site pr
 		b.WriteString("\n    location / {\n        return 404;\n    }\n")
 	}
 	b.WriteString("}\n\n")
+}
+
+// writeNginxPrivatePathLocations refuses the private paths of the service
+// behind a site. nginx compares an exact location with the decoded path after
+// merging slashes, so other spellings of the path are refused as well. A
+// media_ingest site forwards an allowlist that contains none of them.
+func writeNginxPrivatePathLocations(b *strings.Builder, site proxySite) {
+	if strings.EqualFold(strings.TrimSpace(site.Profile), "media_ingest") {
+		return
+	}
+	for _, path := range ingress.PrivatePaths() {
+		fmt.Fprintf(b, "\n    location = %s {\n        return 404;\n    }\n", path)
+	}
 }
 
 // writeNginxRuntimeConfigLocation makes the browser-visible deployment config

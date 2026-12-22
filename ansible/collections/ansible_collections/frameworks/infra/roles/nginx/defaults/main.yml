@@ -59,6 +59,11 @@ nginx_credential_path_prefixes:
   - /ingest/
   - /webrtc/
   - /whip/
+# Paths no site forwards. The CLI passes pkg/ingress PrivatePaths; this default
+# is kept identical for standalone and molecule runs.
+nginx_private_paths:
+  - /metrics
+  - /metrics/
 # Regex entries of the map that redacts the stream key from logged request
 # URIs, first match wins. The CLI passes the pkg/ingress definition
 # (NginxCredentialURIMap); this default is kept identical for standalone and

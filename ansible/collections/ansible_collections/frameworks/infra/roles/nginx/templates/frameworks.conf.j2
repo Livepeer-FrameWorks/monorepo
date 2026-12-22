@@ -122,6 +122,15 @@
     }
 {% endif %}
 {% endmacro %}
+{# nginx compares an exact location with the decoded path after merging
+   slashes, so other spellings of a private path are refused as well. #}
+{% macro private_path_locations() %}
+{% for private_path in nginx_private_paths %}
+    location = {{ private_path }} {
+        return 404;
+    }
+{% endfor %}
+{% endmacro %}
 {# A site with peer replicas proxies to an upstream group: the local replica
    serves all traffic while it accepts connections; the backups take over
    only while it is marked failed. Only transport failures (error/timeout)
@@ -216,6 +225,7 @@ server {
     ssl_certificate {{ nginx_ingress_tls_root }}/tenant-alias/$fw_tenant_alias_bundle/tls.crt;
     ssl_certificate_key {{ nginx_ingress_tls_root }}/tenant-alias/$fw_tenant_alias_bundle/tls.key;
 
+{{ private_path_locations() }}
 {% for cred_prefix in nginx_credential_path_prefixes %}
     location ^~ {{ cred_prefix }} {
         error_log /dev/null crit;
@@ -262,6 +272,7 @@ server {
     server_name {{ site.domains | join(' ') }};
 
 {% if profile_name != 'media_ingest' %}
+{{ private_path_locations() }}
 {{ runtime_config_location(site, profile) }}
 {% else %}
 {{ media_ingest_health_location(site, profile) }}
@@ -372,6 +383,7 @@ server {
     add_header Strict-Transport-Security "max-age=31536000" always;
 
 {% if profile_name != 'media_ingest' %}
+{{ private_path_locations() }}
 {{ runtime_config_location(site, profile) }}
 {% else %}
 {{ media_ingest_health_location(site, profile) }}

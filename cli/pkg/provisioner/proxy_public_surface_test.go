@@ -2,11 +2,13 @@ package provisioner
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ingress"
 	"gopkg.in/yaml.v3"
 )
 
@@ -92,5 +94,28 @@ func TestVMAuthKeepsItsAdministrativePagesBehindAHostKey(t *testing.T) {
 	key, unitTask := strings.Index(tasks, "dest: \"{{ vmauth_internal_pages_key_path }}\""), strings.Index(tasks, "src: vmauth.service.j2")
 	if key < 0 || key > unitTask {
 		t.Errorf("the role must write the key file before the unit that reads it")
+	}
+}
+
+// Every published site, tenant-alias playback included, refuses the Prometheus
+// endpoint of the service behind it.
+func TestPublishedSitesRefuseServiceMetrics(t *testing.T) {
+	for name, conf := range proxyConfigs(t, credentialPathFixtureMetadata()) {
+		// The native role also serves each site on its local plain listener.
+		refusal, sites := "    location = %s {\n        return 404;\n    }", 3
+		paths := []string{"/metrics", "/metrics/"}
+		if strings.HasPrefix(name, "caddy") {
+			refusal, sites, paths = "    @private path %s\n    respond @private 404\n", 2, []string{"/metrics /metrics/"}
+		}
+		for _, path := range paths {
+			if got := strings.Count(conf, fmt.Sprintf(refusal, path)); got != sites {
+				t.Errorf("%s: %d of %d sites refuse %s:\n%s", name, got, sites, path, conf)
+			}
+		}
+	}
+	for _, role := range []string{"nginx", "caddy"} {
+		if got := roleDefaultVars(t, role)[role+"_private_paths"]; fmt.Sprint(got) != fmt.Sprint(ingress.PrivatePaths()) {
+			t.Errorf("%s role default private paths = %v, want %v from pkg/ingress", role, got, ingress.PrivatePaths())
+		}
 	}
 }

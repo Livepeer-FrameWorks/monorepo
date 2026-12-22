@@ -100,6 +100,8 @@
 {% set upstream_scheme = 'https://' if https_upstream else ('http://' if (site.upstream | string | lower).startswith('http://') else '') %}
 {% set backups = site.upstream_backups | default([]) %}
 {% set upstreams = [site.upstream] + (backups | map('regex_replace', '^', upstream_scheme) | list) %}
+    @private path {{ caddy_private_paths | join(' ') }}
+    respond @private 404
 {# respond runs before reverse_proxy, so the matcher must leave out the
    forwarded paths. An unmatched path would get an empty 200. #}
 {% if site.path_prefixes | default([]) | length > 0 %}

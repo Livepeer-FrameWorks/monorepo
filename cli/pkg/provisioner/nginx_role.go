@@ -32,6 +32,7 @@ func nginxRoleVars(_ context.Context, _ inventory.Host, config ServiceConfig, _ 
 		"nginx_ingress_reload_trigger":    ingress.ReloadTrigger,
 		"nginx_credential_uri_map":        nginxCredentialURIMapVar(),
 		"nginx_credential_path_prefixes":  ingress.CredentialPathPrefixes(),
+		"nginx_private_paths":             ingress.PrivatePaths(),
 	}
 	if tap, ok := config.Metadata["tenant_alias_playback"].(map[string]any); ok && len(tap) > 0 {
 		enabled := map[string]any{"enabled": true}

@@ -14,6 +14,11 @@ caddy_sites: []
 caddy_global_options:
   email: ""
 caddy_admin_listen: "localhost:2019"
+# Paths no site forwards. The CLI passes pkg/ingress PrivatePaths; this default
+# is kept identical for standalone and molecule runs.
+caddy_private_paths:
+  - /metrics
+  - /metrics/
 # Redacts the stream key from logged request URIs. The CLI passes the
 # pkg/ingress definition (CredentialURIRegexp, CredentialURIReplacement); this
 # default is kept identical for standalone and molecule runs.

@@ -20,6 +20,7 @@ func caddyRoleVars(ctx context.Context, host inventory.Host, config ServiceConfi
 			"regexp":      ingress.CredentialURIRegexp,
 			"replacement": ingress.CredentialURIReplacement,
 		},
+		"caddy_private_paths": ingress.PrivatePaths(),
 	}
 
 	if sites := proxySiteMapsForMode(config.Metadata, "native"); len(sites) > 0 {
