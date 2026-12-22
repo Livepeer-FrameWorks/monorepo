@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
@@ -76,12 +77,20 @@ const ChapterReclaimFreshness = 5 * time.Minute
 // recording's chapter mutation lock, that one of those segments is such a
 // segment; an empty chapterID considers every chapter of the recording. A
 // chapter requeues once per arrival: it leaves the finalized, frozen and
-// failed states until its next attempt reads the ledger.
+// failed states until its next attempt reads the ledger. A reclaimed chapter
+// that owns one of the named segments while that segment is no longer
+// reclaimed returns to 'frozen' first, so the reclaim sweep deletes the
+// segment again when the artifact holds it.
 func RefinalizeChaptersForStoredSegments(ctx context.Context, tenantID, dvrHash, chapterID string, segmentNames []string) ([]ResetChapter, error) {
 	if db == nil {
 		return nil, sql.ErrConnDone
 	}
 	if len(segmentNames) > 0 {
+		if _, err := foghorndb.New(db).ReopenReclaimedDVRChaptersOwningSegments(ctx, foghorndb.ReopenReclaimedDVRChaptersOwningSegmentsParams{
+			ArtifactHash: dvrHash, TenantID: tenantID, SegmentNames: segmentNames,
+		}); err != nil {
+			return nil, fmt.Errorf("reopen reclaimed chapters owning stored segments: %w", err)
+		}
 		lacking, err := foghorndb.New(db).HasDVRChapterLackingStoredSegment(ctx, foghorndb.HasDVRChapterLackingStoredSegmentParams{
 			ArtifactHash: dvrHash, SegmentNames: segmentNames, ReclaimStaleSeconds: ChapterReclaimFreshness.Seconds(),
 		})
@@ -150,4 +159,78 @@ func RequeueDVRChapterFromStoredSource(ctx context.Context, tenantID, dvrHash, c
 		NotifyChapterMutationCommitted()
 	}
 	return reset, nil
+}
+
+// RequeueUnprovenancedChapter returns to the finalization queue a frozen
+// chapter finalized before its attempt recorded source_max_sequence, while
+// every segment it owns is in storage, so its next version records which
+// segments it holds. Without that record reclaim cannot prove the artifact
+// holds a segment and keeps every one.
+func RequeueUnprovenancedChapter(ctx context.Context, tenantID, dvrHash, chapterID string) ([]ResetChapter, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	var reset []ResetChapter
+	err := WithDVRChapterMutationTx(ctx, dvrHash, func(tx *sql.Tx) error {
+		rows, queryErr := foghorndb.New(tx).RequeueUnprovenancedDVRChapter(ctx, foghorndb.RequeueUnprovenancedDVRChapterParams{
+			ArtifactHash: dvrHash, ChapterID: chapterID, TenantID: tenantID,
+			ReclaimStaleSeconds: ChapterReclaimFreshness.Seconds(),
+		})
+		if queryErr != nil {
+			return fmt.Errorf("requeue chapter without source provenance: %w", queryErr)
+		}
+		for _, row := range rows {
+			reset = append(reset, ResetChapter{ChapterID: row.ChapterID, FinalizeAttempts: row.FinalizeAttempts})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(reset) > 0 {
+		NotifyChapterMutationCommitted()
+	}
+	return reset, nil
+}
+
+// RestoreMisreclaimedDVRSegments corrects reclaimed ledger rows of one
+// recording that do not describe deleted copies: stored names have an object
+// in storage and become 'uploaded'; lost names have none and return to
+// lost_local with the reason they were lost for. The chapters that own them
+// then return to 'frozen' or to the finalization queue
+// (RefinalizeChaptersForStoredSegments). It returns how many rows changed.
+func RestoreMisreclaimedDVRSegments(ctx context.Context, tenantID, dvrHash string, stored, lost []string) (int64, error) {
+	if db == nil {
+		return 0, sql.ErrConnDone
+	}
+	var changed int64
+	err := WithDVRChapterMutationTx(ctx, dvrHash, func(tx *sql.Tx) error {
+		q := foghorndb.New(tx)
+		if len(stored) > 0 {
+			n, queryErr := q.RestoreReclaimedDVRSegmentsStored(ctx, foghorndb.RestoreReclaimedDVRSegmentsStoredParams{
+				ArtifactHash: dvrHash, SegmentNames: stored,
+			})
+			if queryErr != nil {
+				return fmt.Errorf("restore stored reclaimed segments: %w", queryErr)
+			}
+			changed += n
+		}
+		if len(lost) > 0 {
+			n, queryErr := q.RestoreReclaimedDVRSegmentsLost(ctx, foghorndb.RestoreReclaimedDVRSegmentsLostParams{
+				ArtifactHash: dvrHash, SegmentNames: lost,
+			})
+			if queryErr != nil {
+				return fmt.Errorf("restore lost reclaimed segments: %w", queryErr)
+			}
+			changed += n
+		}
+		return nil
+	})
+	if err != nil || changed == 0 {
+		return changed, err
+	}
+	if _, err := RefinalizeChaptersForStoredSegments(ctx, tenantID, dvrHash, "", append(slices.Clone(stored), lost...)); err != nil {
+		return changed, err
+	}
+	return changed, nil
 }

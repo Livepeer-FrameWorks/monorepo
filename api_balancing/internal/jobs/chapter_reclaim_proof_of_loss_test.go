@@ -57,7 +57,7 @@ func newProofOfLossReclaim(t *testing.T) (*ChapterReclaimSweep, sqlmock.Sqlmock,
 		return nil
 	}
 	c := control.DVRChapterRow{ChapterID: "ch-1", ArtifactHash: "dvr-1", StartMs: 0, EndMs: 9000, State: "frozen",
-		FrozenAt: sql.NullTime{Time: time.Now().Add(-5 * time.Hour), Valid: true}}
+		SourceMaxSequence: sql.NullInt64{Int64: 1 << 40, Valid: true}, FrozenAt: sql.NullTime{Time: time.Now().Add(-5 * time.Hour), Valid: true}}
 	return s, mock, store, &ordered, c
 }
 

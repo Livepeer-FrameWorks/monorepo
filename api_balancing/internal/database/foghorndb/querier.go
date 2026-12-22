@@ -651,6 +651,10 @@ type Querier interface {
 	ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVRSegmentsOwnedByChapterParams) ([]FoghornDvrSegment, error)
 	ListDVRStopClaimsByGeneration(ctx context.Context, arg ListDVRStopClaimsByGenerationParams) ([]ListDVRStopClaimsByGenerationRow, error)
 	ListDVRTerminalChapterBackfill(ctx context.Context, batchSize int32) ([]ListDVRTerminalChapterBackfillRow, error)
+	// One page of the retained, local recordings that hold reclaimed segments,
+	// after the given hash in hash order. The repair pass walks every recording
+	// page by page and checks their reclaimed segments against storage.
+	ListDVRsWithReclaimedSegmentsAfter(ctx context.Context, arg ListDVRsWithReclaimedSegmentsAfterParams) ([]ListDVRsWithReclaimedSegmentsAfterRow, error)
 	// Lists recordings with a chapter that failed for missing source where a
 	// segment the chapter owns was stored since `since`, or the chapter failed on
 	// its node since `since`. These are the recordings whose failed chapters
@@ -931,24 +935,33 @@ type Querier interface {
 	MarkDVRChapterFrozen(ctx context.Context, chapterID string) error
 	MarkDVRChapterReclaimStarted(ctx context.Context, arg MarkDVRChapterReclaimStartedParams) (int64, error)
 	MarkDVRChapterReclaimed(ctx context.Context, chapterID string) error
+	// A segment presumed lost because its upload had not finished is on the
+	// removed node too; it is recorded as lost there.
 	MarkDVRSegmentOrphanUnreachable(ctx context.Context, arg MarkDVRSegmentOrphanUnreachableParams) error
 	// The first uploaded segment moves the recording's parent row from pending to
 	// 's3'/'in_progress' and records where its bytes live: the local cluster and
 	// this cell's backend, since segments upload through this cell's S3 client.
 	// Finalization later settles sync_status to 'synced' or 'lost_local'. A row
 	// FinalizeDVR presumed lost because its upload had not finished
-	// (upload_unfinished) is still awaited, so its upload report stores it.
+	// (upload_unfinished) is still awaited, so its upload report stores it. A
+	// reclaimed row whose upload is reported again has an object in storage once
+	// more, so it is stored too.
 	MarkDVRSegmentUploaded(ctx context.Context, arg MarkDVRSegmentUploadedParams) error
 	MarkDVRSegmentsDropped(ctx context.Context, arg MarkDVRSegmentsDroppedParams) (int64, error)
-	// Only rows still in a status Phase B lists are reclaimed: a lost_local row a
-	// re-offer healed meanwhile has a local file again, which Phase A deletes on
-	// a later pass before the row is reclaimed.
+	// Only rows whose local copy is known gone are reclaimed: the node
+	// acknowledged the delete (deleted_local), the node left its cluster
+	// (orphan_unreachable), or the node reported the file lost or was removed
+	// (lost_local with a proof reason). A lost_local row Foghorn only presumed
+	// lost (upload_unfinished) or settled by retention (retention_expired) may
+	// still be on its node, and a row a re-offer healed meanwhile has a local file
+	// again: Phase A deletes those first.
 	MarkDVRSegmentsReclaimed(ctx context.Context, arg MarkDVRSegmentsReclaimedParams) error
 	// MarkDVRSegmentUploaded for several segments of one recording in one statement:
 	// segment_sizes[i] is the size of segment_names[i]. Returns how many segment
 	// rows changed and the recording's status, which the statement leaves as is.
 	// A row whose holder is another node than reporting_node does not change. A
-	// row presumed lost with upload_unfinished is stored, as in MarkDVRSegmentUploaded.
+	// row presumed lost with upload_unfinished, or reclaimed, is stored, as in
+	// MarkDVRSegmentUploaded.
 	MarkDVRSegmentsUploaded(ctx context.Context, arg MarkDVRSegmentsUploadedParams) (MarkDVRSegmentsUploadedRow, error)
 	MarkDVRStarting(ctx context.Context, arg MarkDVRStartingParams) (int64, error)
 	MarkDVRStopPending(ctx context.Context, arg MarkDVRStopPendingParams) error
@@ -1171,6 +1184,15 @@ type Querier interface {
 	RenewStreamCleanupObligationLease(ctx context.Context, arg RenewStreamCleanupObligationLeaseParams) (int64, error)
 	// Extends the recovery lease of an attempt the token still owns while its re-drive runs.
 	RenewThumbnailRecoveryLease(ctx context.Context, arg RenewThumbnailRecoveryLeaseParams) (int64, error)
+	// Returns to 'frozen' the
+	// reclaimed chapters of one recording that own one of the named segments
+	// while it is no longer reclaimed: its storage object exists again, or its
+	// local copy was never deleted. The reclaim sweep then deletes it if the
+	// chapter artifact holds it, or the chapter is finalized again with it. The
+	// reclaim fence stays, so a requeue still knows that reclaim took segments.
+	// No other writer moves a chapter out of 'reclaimed', so this needs no
+	// recording mutation lock.
+	ReopenReclaimedDVRChaptersOwningSegments(ctx context.Context, arg ReopenReclaimedDVRChaptersOwningSegmentsParams) ([]string, error)
 	RepairAdmissionPushTargetRevision(ctx context.Context, arg RepairAdmissionPushTargetRevisionParams) (int64, error)
 	RequeueActivePushTargetActivationByID(ctx context.Context, arg RequeueActivePushTargetActivationByIDParams) (int64, error)
 	// Capacity backpressure is not a failed processing attempt. Only the assigned
@@ -1231,6 +1253,14 @@ type Querier interface {
 	// attempt's start, and backs off by that same elapsed time, never past the end
 	// of the window. Bound to the reporting node like every result.
 	RequeueStalledProcessingJob(ctx context.Context, arg RequeueStalledProcessingJobParams) (int32, error)
+	// The caller holds the recording mutation lock. Returns to 'closed' a frozen
+	// chapter finalized before its attempt recorded source_max_sequence, so its
+	// next version records which segments it holds and reclaim can prove it. Only
+	// while every segment the chapter owns is in storage, so the new version loses
+	// nothing the old one may hold; once reclaim started (its fence stale), every
+	// such segment must still be 'uploaded'. The playback artifact stays 'ready'
+	// and keeps serving until the new version replaces it.
+	RequeueUnprovenancedDVRChapter(ctx context.Context, arg RequeueUnprovenancedDVRChapterParams) ([]RequeueUnprovenancedDVRChapterRow, error)
 	// Requeues the jobs assigned to a node before its registration that the node
 	// did not report as running: a restarted sidecar lost them.
 	RequeueUnreportedNodeProcessingJobs(ctx context.Context, arg RequeueUnreportedNodeProcessingJobsParams) (int64, error)
@@ -1245,6 +1275,15 @@ type Querier interface {
 	ResolveThumbnailProcessingArtifact(ctx context.Context, artifactHash string) (ResolveThumbnailProcessingArtifactRow, error)
 	ResolveThumbnailVODArtifact(ctx context.Context, internalName sql.NullString) (ResolveThumbnailVODArtifactRow, error)
 	RestoreClaimedFederatedArtifactPointerAfterActiveAuthority(ctx context.Context, arg RestoreClaimedFederatedArtifactPointerAfterActiveAuthorityParams) (int64, error)
+	// Reclaimed segments that have no storage object and that the chapter
+	// artifact does not hold, or whose local copy was never deleted, return to
+	// lost_local with the reason they were lost for. A row presumed lost because
+	// its upload had not finished stays awaited: its node may still hold the file.
+	// A row the reclaim of a removed node took is lost with that node.
+	RestoreReclaimedDVRSegmentsLost(ctx context.Context, arg RestoreReclaimedDVRSegmentsLostParams) (int64, error)
+	// Reclaimed segments whose storage object exists are stored: Phase B never
+	// deleted the object, or a late upload wrote it again.
+	RestoreReclaimedDVRSegmentsStored(ctx context.Context, arg RestoreReclaimedDVRSegmentsStoredParams) (int64, error)
 	RetireIngestSession(ctx context.Context, arg RetireIngestSessionParams) (RetireIngestSessionRow, error)
 	RetireIngestSessionByClaim(ctx context.Context, arg RetireIngestSessionByClaimParams) (RetireIngestSessionByClaimRow, error)
 	RetireNeverProjectedIngestSession(ctx context.Context, arg RetireNeverProjectedIngestSessionParams) (RetireNeverProjectedIngestSessionRow, error)

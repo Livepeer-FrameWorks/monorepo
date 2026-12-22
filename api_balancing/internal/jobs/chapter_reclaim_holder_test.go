@@ -52,7 +52,7 @@ func TestChapterReclaimOrdersEachLocalDeleteOnItsHoldingNode(t *testing.T) {
 		return nil
 	}
 	c := control.DVRChapterRow{ChapterID: "ch-1", ArtifactHash: "dvr-1", StartMs: 0, EndMs: 12000, State: "frozen",
-		FrozenAt: sql.NullTime{Time: time.Now(), Valid: true}}
+		SourceMaxSequence: sql.NullInt64{Int64: 1 << 40, Valid: true}, FrozenAt: sql.NullTime{Time: time.Now(), Valid: true}}
 	segments := [][2]string{{"old-0.ts", "node-old"}, {"old-1.ts", "node-old"}, {"new-2.ts", "node-new"}}
 
 	mock.ExpectQuery(`LEFT JOIN LATERAL`).

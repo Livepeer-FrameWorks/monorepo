@@ -56,13 +56,16 @@ FROM (SELECT unnest(sqlc.arg(segment_names)::text[]) AS segment_name,
 -- this cell's backend, since segments upload through this cell's S3 client.
 -- Finalization later settles sync_status to 'synced' or 'lost_local'. A row
 -- FinalizeDVR presumed lost because its upload had not finished
--- (upload_unfinished) is still awaited, so its upload report stores it.
+-- (upload_unfinished) is still awaited, so its upload report stores it. A
+-- reclaimed row whose upload is reported again has an object in storage once
+-- more, so it is stored too.
 WITH marked AS (
     UPDATE foghorn.dvr_segments
     SET status = 'uploaded', size_bytes = sqlc.narg(size_bytes), uploaded_at = NOW(),
-        drop_reason = NULL, dropped_at = NULL
+        drop_reason = NULL, dropped_at = NULL,
+        deleted_local_at = CASE WHEN status = 'reclaimed' THEN NULL ELSE deleted_local_at END
     WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash) AND segment_name = sqlc.arg(segment_name)
-      AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
+      AND (status IN ('pending', 'failed_upload', 'reclaimed') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
       AND EXISTS (
           SELECT 1 FROM foghorn.artifacts a
           WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
@@ -84,15 +87,17 @@ WHERE parent.artifact_hash IN (SELECT marked.artifact_hash FROM marked)
 -- segment_sizes[i] is the size of segment_names[i]. Returns how many segment
 -- rows changed and the recording's status, which the statement leaves as is.
 -- A row whose holder is another node than reporting_node does not change. A
--- row presumed lost with upload_unfinished is stored, as in MarkDVRSegmentUploaded.
+-- row presumed lost with upload_unfinished, or reclaimed, is stored, as in
+-- MarkDVRSegmentUploaded.
 WITH marked AS (
     UPDATE foghorn.dvr_segments
     SET status = 'uploaded',
         size_bytes = (sqlc.arg(segment_sizes)::bigint[])[array_position(sqlc.arg(segment_names)::text[], foghorn.dvr_segments.segment_name)],
-        uploaded_at = NOW(), drop_reason = NULL, dropped_at = NULL
+        uploaded_at = NOW(), drop_reason = NULL, dropped_at = NULL,
+        deleted_local_at = CASE WHEN status = 'reclaimed' THEN NULL ELSE deleted_local_at END
     WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
       AND segment_name = ANY(sqlc.arg(segment_names)::text[])
-      AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
+      AND (status IN ('pending', 'failed_upload', 'reclaimed') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
       AND (node_id IS NULL OR node_id = sqlc.arg(reporting_node)::text)
       AND EXISTS (
           SELECT 1 FROM foghorn.artifacts a
@@ -133,7 +138,7 @@ SET status = sqlc.arg(target_status)::text, drop_reason = sqlc.arg(drop_reason):
 WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
   AND segment_name = ANY(sqlc.arg(segment_names)::text[])
   AND (status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
-    OR (NOT sqlc.arg(was_uploaded)::boolean AND status = 'lost_local' AND drop_reason = 'upload_unfinished'))
+    OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
   AND (sqlc.arg(was_uploaded)::boolean OR status <> 'uploaded')
   AND (node_id IS NULL OR node_id = sqlc.arg(reporting_node)::text)
   AND EXISTS (

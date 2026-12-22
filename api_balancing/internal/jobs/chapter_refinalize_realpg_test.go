@@ -73,7 +73,8 @@ func TestChapterFinalizedAgainOnceALeftOutSegmentIsStored_RealPG(t *testing.T) {
 
 	// Reclaim keeps the left-out segment's source while it can still arrive.
 	s := &ChapterReclaimSweep{db: conn, logger: logging.NewLogger()}
-	chapter := control.DVRChapterRow{ChapterID: "refinalize-ch", ArtifactHash: dvr, StartMs: 0, EndMs: 60000, State: "frozen"}
+	chapter := control.DVRChapterRow{ChapterID: "refinalize-ch", ArtifactHash: dvr, StartMs: 0, EndMs: 60000, State: "frozen",
+		SourceMaxSequence: sql.NullInt64{Int64: 1 << 40, Valid: true}}
 	if settled, err := s.chapterSourceSettled(ctx, chapter); err != nil || settled {
 		t.Fatalf("source settled=%v err=%v while a left-out segment can still arrive, want false", settled, err)
 	}

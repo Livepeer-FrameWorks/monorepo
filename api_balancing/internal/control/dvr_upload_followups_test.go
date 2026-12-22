@@ -27,6 +27,7 @@ func TestDVRUploadFollowupFinishesBeforeItsDependenciesAreReleased(t *testing.T)
 		WillReturnRows(sqlmock.NewRows([]string{"marked_segments", "parent_status"}).AddRow(1, "recording"))
 	mock.ExpectQuery("SELECT COUNT\\(\\*\\)::bigint AS segment_count").WithArgs("dvr-f", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"count", "sum"}).AddRow(1, 4096))
+	expectReopenReclaimedChapters(mock, "dvr-f", "tenant-1", []string{"seg-1.ts"})
 	mock.ExpectQuery(`name: HasDVRChapterLackingStoredSegment`).
 		WithArgs("dvr-f", pq.Array([]string{"seg-1.ts"}), ChapterReclaimFreshness.Seconds()).
 		WillDelayFor(50 * time.Millisecond).

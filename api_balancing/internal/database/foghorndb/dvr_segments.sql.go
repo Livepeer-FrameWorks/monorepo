@@ -711,9 +711,10 @@ const markDVRSegmentUploaded = `-- name: MarkDVRSegmentUploaded :exec
 WITH marked AS (
     UPDATE foghorn.dvr_segments
     SET status = 'uploaded', size_bytes = $3, uploaded_at = NOW(),
-        drop_reason = NULL, dropped_at = NULL
+        drop_reason = NULL, dropped_at = NULL,
+        deleted_local_at = CASE WHEN status = 'reclaimed' THEN NULL ELSE deleted_local_at END
     WHERE foghorn.dvr_segments.artifact_hash = $4 AND segment_name = $5
-      AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
+      AND (status IN ('pending', 'failed_upload', 'reclaimed') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
       AND EXISTS (
           SELECT 1 FROM foghorn.artifacts a
           WHERE a.artifact_hash = foghorn.dvr_segments.artifact_hash
@@ -745,7 +746,9 @@ type MarkDVRSegmentUploadedParams struct {
 // this cell's backend, since segments upload through this cell's S3 client.
 // Finalization later settles sync_status to 'synced' or 'lost_local'. A row
 // FinalizeDVR presumed lost because its upload had not finished
-// (upload_unfinished) is still awaited, so its upload report stores it.
+// (upload_unfinished) is still awaited, so its upload report stores it. A
+// reclaimed row whose upload is reported again has an object in storage once
+// more, so it is stored too.
 func (q *Queries) MarkDVRSegmentUploaded(ctx context.Context, arg MarkDVRSegmentUploadedParams) error {
 	_, err := q.db.ExecContext(ctx, markDVRSegmentUploaded,
 		arg.StorageClusterID,
@@ -766,7 +769,7 @@ SET status = $1::text, drop_reason = $2::text,
 WHERE foghorn.dvr_segments.artifact_hash = $4
   AND segment_name = ANY($5::text[])
   AND (status NOT IN ('deleted_local', 'lost_local', 'reclaimed')
-    OR (NOT $3::boolean AND status = 'lost_local' AND drop_reason = 'upload_unfinished'))
+    OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
   AND ($3::boolean OR status <> 'uploaded')
   AND (node_id IS NULL OR node_id = $6::text)
   AND EXISTS (
@@ -807,10 +810,11 @@ WITH marked AS (
     UPDATE foghorn.dvr_segments
     SET status = 'uploaded',
         size_bytes = ($3::bigint[])[array_position($4::text[], foghorn.dvr_segments.segment_name)],
-        uploaded_at = NOW(), drop_reason = NULL, dropped_at = NULL
+        uploaded_at = NOW(), drop_reason = NULL, dropped_at = NULL,
+        deleted_local_at = CASE WHEN status = 'reclaimed' THEN NULL ELSE deleted_local_at END
     WHERE foghorn.dvr_segments.artifact_hash = $1
       AND segment_name = ANY($4::text[])
-      AND (status IN ('pending', 'failed_upload') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
+      AND (status IN ('pending', 'failed_upload', 'reclaimed') OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
       AND (node_id IS NULL OR node_id = $5::text)
       AND EXISTS (
           SELECT 1 FROM foghorn.artifacts a
@@ -853,7 +857,8 @@ type MarkDVRSegmentsUploadedRow struct {
 // segment_sizes[i] is the size of segment_names[i]. Returns how many segment
 // rows changed and the recording's status, which the statement leaves as is.
 // A row whose holder is another node than reporting_node does not change. A
-// row presumed lost with upload_unfinished is stored, as in MarkDVRSegmentUploaded.
+// row presumed lost with upload_unfinished, or reclaimed, is stored, as in
+// MarkDVRSegmentUploaded.
 func (q *Queries) MarkDVRSegmentsUploaded(ctx context.Context, arg MarkDVRSegmentsUploadedParams) (MarkDVRSegmentsUploadedRow, error) {
 	row := q.db.QueryRowContext(ctx, markDVRSegmentsUploaded,
 		arg.ArtifactHash,

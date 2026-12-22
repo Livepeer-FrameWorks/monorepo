@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -67,6 +68,9 @@ type ChapterReclaimSweepConfig struct {
 	DB       *sql.DB
 	Logger   logging.Logger
 	S3Delete S3SegmentDeleter
+	// S3Exists checks the recovery objects of reclaimed segments
+	// (repairMisreclaimedSegments). Nil skips that repair.
+	S3Exists S3ObjectChecker
 	Interval time.Duration
 	// IsLeader reports whether this replica holds cell leadership. Nil means
 	// this replica runs alone.
@@ -80,17 +84,27 @@ type S3SegmentDeleter interface {
 	DeleteKeys(ctx context.Context, keys []string) map[string]error
 }
 
+// S3ObjectChecker reports whether a recovery object exists.
+type S3ObjectChecker interface {
+	Exists(ctx context.Context, key string) (bool, error)
+}
+
 type ChapterReclaimSweep struct {
 	db       *sql.DB
 	logger   logging.Logger
 	s3       S3SegmentDeleter
-	interval time.Duration
-	isLeader func() bool
-	stopCh   chan struct{}
-	wg       sync.WaitGroup
+	s3Exists S3ObjectChecker
+	// repairAfter is the last recording hash the misreclaim repair checked.
+	repairAfter string
+	interval    time.Duration
+	isLeader    func() bool
+	stopCh      chan struct{}
+	wg          sync.WaitGroup
 
-	triggerDtshSync func(nodeID, artifactHash, artifactType, filePath string)
-	sendReclaim     func(nodeID string, req *ipcpb.ReclaimDVRSegment) error
+	restoreMisreclaimed  func(ctx context.Context, tenantID, dvrHash string, stored, lost []string) (int64, error)
+	triggerDtshSync      func(nodeID, artifactHash, artifactType, filePath string)
+	sendReclaim          func(nodeID string, req *ipcpb.ReclaimDVRSegment) error
+	requeueUnprovenanced func(ctx context.Context, tenantID, dvrHash, chapterID string) ([]control.ResetChapter, error)
 }
 
 func NewChapterReclaimSweep(cfg ChapterReclaimSweepConfig) *ChapterReclaimSweep {
@@ -102,6 +116,7 @@ func NewChapterReclaimSweep(cfg ChapterReclaimSweepConfig) *ChapterReclaimSweep 
 		db:       cfg.DB,
 		logger:   cfg.Logger,
 		s3:       cfg.S3Delete,
+		s3Exists: cfg.S3Exists,
 		interval: interval,
 		isLeader: cfg.IsLeader,
 		stopCh:   make(chan struct{}),
@@ -109,7 +124,9 @@ func NewChapterReclaimSweep(cfg ChapterReclaimSweepConfig) *ChapterReclaimSweep 
 		triggerDtshSync: func(nodeID, artifactHash, artifactType, filePath string) {
 			control.TriggerDtshSync(nodeID, artifactHash, artifactType, filePath, nil)
 		},
-		sendReclaim: control.SendReclaimDVRSegment,
+		sendReclaim:          control.SendReclaimDVRSegment,
+		requeueUnprovenanced: control.RequeueUnprovenancedChapter,
+		restoreMisreclaimed:  control.RestoreMisreclaimedDVRSegments,
 	}
 }
 
@@ -170,6 +187,10 @@ func (s *ChapterReclaimSweep) tick() {
 			s.logger.WithError(err).WithField("chapter_id", c.ChapterID).Warn("Chapter reclaim failed")
 		}
 	}
+
+	repairCtx, repairCancel := context.WithTimeout(ctx, chapterReclaimPassBudget)
+	s.repairMisreclaimedSegments(repairCtx)
+	repairCancel()
 
 	// Catch finalized chapters that never flipped dtsh_synced. The
 	// Helmsman-side retry goroutine survives only that process; if
@@ -330,6 +351,12 @@ func (s *ChapterReclaimSweep) reclaimChapter(ctx context.Context, c control.DVRC
 // an earlier pass and already took a held segment off its node. Then the
 // lacking segment simply stays.
 func (s *ChapterReclaimSweep) chapterSourceSettled(ctx context.Context, c control.DVRChapterRow) (bool, error) {
+	if !c.SourceMaxSequence.Valid {
+		requeued, err := s.requeueUnprovenancedChapter(ctx, c)
+		if err != nil || requeued {
+			return false, err
+		}
+	}
 	rows, err := s.listReclaimCandidates(ctx, c.ArtifactHash, c.StartMs, c.EndMs, chapterReclaimUnsettledStatuses)
 	if err != nil {
 		return false, err
@@ -387,6 +414,26 @@ func (s *ChapterReclaimSweep) chapterSourceSettled(ctx context.Context, c contro
 		}).Info("Chapter reclaim: the chapter artifact lacks segments now in storage; finalizing it again")
 		return false, nil
 	}
+	return true, nil
+}
+
+// requeueUnprovenancedChapter finalizes again a chapter dispatched before
+// attempts recorded source_max_sequence, while every segment it owns is in
+// storage. segmentInChapterArtifact proves no segment of such a chapter held,
+// so reclaim keeps all of them; the new version records its provenance.
+func (s *ChapterReclaimSweep) requeueUnprovenancedChapter(ctx context.Context, c control.DVRChapterRow) (bool, error) {
+	parent, err := foghorndb.New(s.db).GetChapterParentDVR(ctx, c.ArtifactHash)
+	if err != nil {
+		return false, fmt.Errorf("read chapter parent: %w", err)
+	}
+	requeued, err := s.requeueUnprovenanced(ctx, parent.TenantID, c.ArtifactHash, c.ChapterID)
+	if err != nil || len(requeued) == 0 {
+		return false, err
+	}
+	s.logger.WithFields(logging.Fields{
+		"dvr_hash":   c.ArtifactHash,
+		"chapter_id": c.ChapterID,
+	}).Info("Chapter reclaim: the chapter artifact records no source provenance; finalizing it again")
 	return true, nil
 }
 
@@ -560,35 +607,66 @@ type evictableSegment struct {
 }
 
 // listSegmentsAwaitingLocalDelete returns the segments overlapping
-// [startMs, endMs) that are still uploaded/pending/failed_upload (Helmsman
-// has not acknowledged a local delete) and that reclaimEligible admits.
+// [startMs, endMs) that may still be on their node (Helmsman has not
+// acknowledged a local delete) and that reclaimEligible admits: uploaded,
+// pending, failed_upload, or lost_local only because FinalizeDVR's upload
+// window closed first (upload_unfinished).
 //
 // Phase A targets these — Foghorn sends ReclaimDVRSegment and waits
 // for Helmsman's DVRSegmentDropped ack before touching S3 or ledger.
 func (s *ChapterReclaimSweep) listSegmentsAwaitingLocalDelete(ctx context.Context, dvrHash string, startMs, endMs int64) ([]evictableSegment, error) {
-	return s.querySegmentsByStatus(ctx, dvrHash, startMs, endMs, []string{"uploaded", "pending", "failed_upload"})
+	return s.querySegmentsByStatus(ctx, dvrHash, startMs, endMs, []string{"uploaded", "pending", "failed_upload", "lost_local"}, localCopyMayRemain)
 }
 
 // listSegmentsAwaitingS3Delete returns the segments overlapping
-// [startMs, endMs) whose local file is no longer authoritative and that
-// reclaimEligible admits: Helmsman acknowledged the delete (deleted_local),
-// the recording node was removed from its cluster (orphan_unreachable), or the
-// local file was lost before finalization (lost_local). Phase B deletes the
-// recovery-bridge S3 object for each and transitions the row to 'reclaimed'.
-// lost_local rows have no Phase A work because there is no local file left
-// for Helmsman to delete.
+// [startMs, endMs) whose local copy is known gone and that reclaimEligible
+// admits: Helmsman acknowledged the delete (deleted_local), the recording node
+// was removed from its cluster (orphan_unreachable), or the node reported the
+// file lost or was removed (lost_local with a proof reason). Phase B deletes
+// the recovery-bridge S3 object for each and transitions the row to
+// 'reclaimed'.
 func (s *ChapterReclaimSweep) listSegmentsAwaitingS3Delete(ctx context.Context, dvrHash string, startMs, endMs int64) ([]evictableSegment, error) {
-	return s.querySegmentsByStatus(ctx, dvrHash, startMs, endMs, []string{"deleted_local", "orphan_unreachable", "lost_local"})
+	return s.querySegmentsByStatus(ctx, dvrHash, startMs, endMs, []string{"deleted_local", "orphan_unreachable", "lost_local"}, localCopyGone)
 }
 
-func (s *ChapterReclaimSweep) querySegmentsByStatus(ctx context.Context, dvrHash string, startMs, endMs int64, statuses []string) ([]evictableSegment, error) {
+// localCopyMayRemain reports whether a ledger row's segment may still be on
+// its node. A lost_local row is only when Foghorn presumed the loss because the
+// upload window closed (upload_unfinished); the node may still upload it.
+func localCopyMayRemain(status, dropReason string) bool {
+	switch status {
+	case "uploaded", "pending", "failed_upload":
+		return true
+	case "lost_local":
+		return dropReason == control.DVRSegmentDropUploadUnfinished
+	default:
+		return false
+	}
+}
+
+// localCopyGone reports whether a ledger row's local copy is known deleted:
+// acknowledged by its node, gone with a removed node, or reported lost by the
+// node or by its removal. A lost_local row settled by the recording's
+// retention proves nothing about the node's disk; the retention purge removes
+// it with the recording.
+func localCopyGone(status, dropReason string) bool {
+	switch status {
+	case "deleted_local", "orphan_unreachable":
+		return true
+	case "lost_local":
+		return dropReason != control.DVRSegmentDropUploadUnfinished && dropReason != control.DVRSegmentDropRetentionExpired
+	default:
+		return false
+	}
+}
+
+func (s *ChapterReclaimSweep) querySegmentsByStatus(ctx context.Context, dvrHash string, startMs, endMs int64, statuses []string, admit func(status, dropReason string) bool) ([]evictableSegment, error) {
 	rows, err := s.listReclaimCandidates(ctx, dvrHash, startMs, endMs, statuses)
 	if err != nil {
 		return nil, err
 	}
 	var out []evictableSegment
 	for _, row := range rows {
-		if reclaimEligible(row) {
+		if admit(row.Status, row.DropReason) && reclaimEligible(row) {
 			out = append(out, evictableSegment{name: row.SegmentName, s3Key: row.S3Key, nodeID: row.NodeID})
 		}
 	}
@@ -621,8 +699,8 @@ func reclaimEligible(row foghorndb.ListReclaimableDVRSegmentsRow) bool {
 // (source_omitted_sequences: not in storage yet, or lost), one that lies
 // outside its media span, or one recorded after the finalize attempt read the
 // ledger (sequence above source_max_sequence). A chapter dispatched before
-// source_max_sequence existed falls back to the segment's creation time
-// against its last finalize heartbeat.
+// source_max_sequence existed records no list of left-out segments either,
+// so nothing proves that its artifact holds any segment: none is held.
 func segmentInChapterArtifact(row foghorndb.ListReclaimableDVRSegmentsRow) bool {
 	if row.OwnerState != control.ChapterStateFrozen && row.OwnerState != control.ChapterStateReclaimed {
 		return false
@@ -636,10 +714,7 @@ func segmentInChapterArtifact(row foghorndb.ListReclaimableDVRSegmentsRow) bool 
 	if slices.Contains(row.OwnerSourceOmittedSequences, row.Sequence) {
 		return false
 	}
-	if row.OwnerSourceMaxSequence.Valid {
-		return row.Sequence <= row.OwnerSourceMaxSequence.Int64
-	}
-	return row.OwnerFinalizeStartedAt.Valid && !row.CreatedAt.After(row.OwnerFinalizeStartedAt.Time)
+	return row.OwnerSourceMaxSequence.Valid && row.Sequence <= row.OwnerSourceMaxSequence.Int64
 }
 
 func (s *ChapterReclaimSweep) markSegmentsReclaimed(ctx context.Context, dvrHash string, segmentNames []string) error {
@@ -663,16 +738,17 @@ func (s *ChapterReclaimSweep) markSegmentOrphanUnreachable(ctx context.Context, 
 }
 
 // markReclaimedIfRangeComplete advances the chapter to 'reclaimed' once no
-// segment overlapping it that a chapter artifact holds is left unreclaimed.
-// Segments no artifact holds stay in the ledger, on the node and in S3; they
-// do not hold the chapter back.
+// segment overlapping it that a chapter artifact holds is left for Phase A or
+// Phase B. Segments no artifact holds stay in the ledger, on the node and in
+// S3; they do not hold the chapter back, and neither does a held segment the
+// recording's retention settled as lost, which the retention purge removes.
 func (s *ChapterReclaimSweep) markReclaimedIfRangeComplete(ctx context.Context, c control.DVRChapterRow) error {
 	rows, err := s.listReclaimCandidates(ctx, c.ArtifactHash, c.StartMs, c.EndMs, chapterReclaimUnsettledStatuses)
 	if err != nil {
 		return err
 	}
 	for _, row := range rows {
-		if segmentInChapterArtifact(row) {
+		if segmentInChapterArtifact(row) && (localCopyMayRemain(row.Status, row.DropReason) || localCopyGone(row.Status, row.DropReason)) {
 			// Helmsman ack-by-action: the next tick reads the updated rows.
 			return nil
 		}
@@ -705,4 +781,133 @@ func nodeAlive(nodeID string) bool {
 		}
 	}
 	return false
+}
+
+const (
+	// misreclaimRepairPage is how many recordings one repair pass checks.
+	misreclaimRepairPage = 20
+	// misreclaimRepairChecksMax caps the storage lookups of one repair pass.
+	misreclaimRepairChecksMax = 500
+)
+
+// repairMisreclaimedSegments corrects reclaimed ledger rows that do not
+// describe deleted copies. 'reclaimed' means both copies of the segment are
+// gone and the finalized artifact of its chapter holds it. Rows that may break
+// that are checked against storage: a row whose local delete was never
+// acknowledged (it was only presumed lost, upload_unfinished), and a row the
+// artifact provably lacks. A row whose object exists is stored again; one
+// without returns to lost_local with its reason, so a presumed loss stays
+// awaited and a node that still holds the file can upload it. Their chapters
+// then reclaim them again or are finalized again with them. Each pass checks
+// one page of the recordings that hold reclaimed segments and walks on from
+// there, so every recording is checked again in turn; a corrected row is no
+// longer reclaimed, so it is checked once. Runs on the cell leader only.
+func (s *ChapterReclaimSweep) repairMisreclaimedSegments(ctx context.Context) {
+	if s.s3Exists == nil || (s.isLeader != nil && !s.isLeader()) {
+		return
+	}
+	listCtx, cancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+	page, err := foghorndb.New(s.db).ListDVRsWithReclaimedSegmentsAfter(listCtx, foghorndb.ListDVRsWithReclaimedSegmentsAfterParams{
+		AfterHash: s.repairAfter, PageSize: misreclaimRepairPage,
+	})
+	cancel()
+	if err != nil {
+		s.logger.WithError(err).Warn("Reclaimed segment repair: list recordings failed")
+		return
+	}
+	checks := 0
+	for _, rec := range page {
+		if ctx.Err() != nil || checks >= misreclaimRepairChecksMax {
+			return
+		}
+		n, done := s.repairRecordingReclaimedSegments(ctx, rec.TenantID, rec.ArtifactHash, misreclaimRepairChecksMax-checks)
+		checks += n
+		if !done {
+			return
+		}
+		s.repairAfter = rec.ArtifactHash
+	}
+	if len(page) < misreclaimRepairPage {
+		s.repairAfter = ""
+	}
+}
+
+// repairRecordingReclaimedSegments checks one recording's suspect reclaimed
+// segments against storage, at most budget of them, and corrects the ones
+// storage contradicts. It returns how many objects it looked up and whether
+// it checked every suspect row of the recording.
+func (s *ChapterReclaimSweep) repairRecordingReclaimedSegments(ctx context.Context, tenantID, dvrHash string, budget int) (int, bool) {
+	listCtx, cancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+	rows, err := s.listReclaimCandidates(listCtx, dvrHash, math.MinInt64, math.MaxInt64, []string{"reclaimed"})
+	cancel()
+	if err != nil {
+		s.logger.WithError(err).WithField("dvr_hash", dvrHash).Warn("Reclaimed segment repair: list segments failed")
+		return 0, false
+	}
+	var stored, lost []string
+	checked, done := 0, true
+	for _, row := range rows {
+		if !reclaimedRowSuspect(row) {
+			continue
+		}
+		if row.S3Key == "" {
+			lost = append(lost, row.SegmentName)
+			continue
+		}
+		if checked >= budget || ctx.Err() != nil {
+			done = false
+			break
+		}
+		checked++
+		headCtx, headCancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+		exists, headErr := s.s3Exists.Exists(headCtx, row.S3Key)
+		headCancel()
+		switch {
+		case headErr != nil:
+			s.logger.WithError(headErr).WithField("s3_key", row.S3Key).Warn("Reclaimed segment repair: storage lookup failed; will retry")
+			done = false
+		case exists:
+			stored = append(stored, row.SegmentName)
+		default:
+			lost = append(lost, row.SegmentName)
+		}
+	}
+	if len(stored) == 0 && len(lost) == 0 {
+		return checked, done
+	}
+	restoreCtx, restoreCancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+	changed, err := s.restoreMisreclaimed(restoreCtx, tenantID, dvrHash, stored, lost)
+	restoreCancel()
+	fields := logging.Fields{"dvr_hash": dvrHash, "stored": len(stored), "lost": len(lost), "changed": changed}
+	if err != nil {
+		s.logger.WithError(err).WithFields(fields).Warn("Reclaimed segment repair: ledger correction failed")
+		return checked, false
+	}
+	s.logger.WithFields(fields).Warn("Reclaimed segment repair: corrected reclaimed segments whose copies were not deleted")
+	return checked, done
+}
+
+// reclaimedRowSuspect reports whether a reclaimed row may not describe
+// deleted copies held by the chapter artifact: its node never acknowledged a
+// local delete (it was only presumed lost because its upload had not
+// finished), or the finalized artifact of its owning chapter provably lacks
+// it. A row of a chapter that records no provenance is not provably lacking:
+// it stays as it is.
+func reclaimedRowSuspect(row foghorndb.ListReclaimableDVRSegmentsRow) bool {
+	if row.DropReason == control.DVRSegmentDropUploadUnfinished {
+		return true
+	}
+	switch row.OwnerState {
+	case "":
+		return true
+	case control.ChapterStateFrozen, control.ChapterStateReclaimed:
+	default:
+		return false
+	}
+	if !row.OwnerMediaStartMs.Valid || !row.OwnerMediaEndMs.Valid {
+		return true
+	}
+	return row.MediaStartMs < row.OwnerMediaStartMs.Int64 || row.MediaEndMs > row.OwnerMediaEndMs.Int64 ||
+		slices.Contains(row.OwnerSourceOmittedSequences, row.Sequence) ||
+		(row.OwnerSourceMaxSequence.Valid && row.Sequence > row.OwnerSourceMaxSequence.Int64)
 }

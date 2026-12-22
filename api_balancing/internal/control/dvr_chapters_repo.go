@@ -105,7 +105,10 @@ type DVRChapterRow struct {
 	// StartMs/EndMs when chapter boundaries don't align with segments.
 	ActualMediaStartMs sql.NullInt64
 	ActualMediaEndMs   sql.NullInt64
-	CreatedAt          time.Time
+	// SourceMaxSequence is the highest ledger sequence the last dispatched
+	// attempt read; null on a chapter dispatched before it was recorded.
+	SourceMaxSequence sql.NullInt64
+	CreatedAt         time.Time
 }
 
 func mapDVRChapter(row foghorndb.FoghornDvrChapter) DVRChapterRow {
@@ -118,7 +121,7 @@ func mapDVRChapter(row foghorndb.FoghornDvrChapter) DVRChapterRow {
 		LastFailureReason: row.LastFailureReason, ReclaimStartedAt: row.ReclaimStartedAt,
 		SegmentCount: row.SegmentCount, HasGaps: row.HasGaps,
 		ActualMediaStartMs: row.ActualMediaStartMs, ActualMediaEndMs: row.ActualMediaEndMs,
-		CreatedAt: row.CreatedAt,
+		SourceMaxSequence: row.SourceMaxSequence, CreatedAt: row.CreatedAt,
 	}
 }
 

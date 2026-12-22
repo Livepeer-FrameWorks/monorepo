@@ -49,6 +49,7 @@ func expectSegmentMarkedUploaded(mock sqlmock.Sqlmock, dvrHash, segment, nodeID 
 		WillReturnRows(sqlmock.NewRows([]string{"marked_segments", "parent_status"}).AddRow(1, "recording"))
 	mock.ExpectQuery(dvrSegmentProgressRe).WithArgs(dvrHash, "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"count", "sum"}).AddRow(1, 4096))
+	expectReopenReclaimedChapters(mock, dvrHash, "tenant-1", []string{segment})
 	mock.ExpectQuery(`name: HasDVRChapterLackingStoredSegment`).
 		WithArgs(dvrHash, pq.Array([]string{segment}), ChapterReclaimFreshness.Seconds()).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))

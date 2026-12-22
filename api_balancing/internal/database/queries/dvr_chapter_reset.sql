@@ -119,6 +119,65 @@ WITH requeued AS (
 )
 SELECT chapter_id, finalize_attempts FROM requeued ORDER BY chapter_id;
 
+-- name: ReopenReclaimedDVRChaptersOwningSegments :many
+-- Returns to 'frozen' the
+-- reclaimed chapters of one recording that own one of the named segments
+-- while it is no longer reclaimed: its storage object exists again, or its
+-- local copy was never deleted. The reclaim sweep then deletes it if the
+-- chapter artifact holds it, or the chapter is finalized again with it. The
+-- reclaim fence stays, so a requeue still knows that reclaim took segments.
+-- No other writer moves a chapter out of 'reclaimed', so this needs no
+-- recording mutation lock.
+UPDATE foghorn.dvr_chapters c
+SET state = 'frozen'
+FROM foghorn.artifacts p
+WHERE c.artifact_hash = sqlc.arg(artifact_hash)
+  AND c.state = 'reclaimed'
+  AND p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
+  AND p.artifact_type = 'dvr' AND p.status <> 'deleted' AND NOT p.federated_pointer
+  AND EXISTS (
+        SELECT 1 FROM foghorn.dvr_segments s
+        WHERE s.artifact_hash = c.artifact_hash
+          AND s.segment_name = ANY(sqlc.arg(segment_names)::text[])
+          AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+          AND s.status <> 'reclaimed')
+RETURNING c.chapter_id;
+
+-- name: RequeueUnprovenancedDVRChapter :many
+-- The caller holds the recording mutation lock. Returns to 'closed' a frozen
+-- chapter finalized before its attempt recorded source_max_sequence, so its
+-- next version records which segments it holds and reclaim can prove it. Only
+-- while every segment the chapter owns is in storage, so the new version loses
+-- nothing the old one may hold; once reclaim started (its fence stale), every
+-- such segment must still be 'uploaded'. The playback artifact stays 'ready'
+-- and keeps serving until the new version replaces it.
+WITH requeued AS (
+    UPDATE foghorn.dvr_chapters c
+    SET state = 'closed', last_failure_reason = NULL, finalize_node_id = NULL,
+        finalize_attempts_at_reset = c.finalize_attempts, frozen_at = NULL, reclaim_started_at = NULL
+    FROM foghorn.artifacts p
+    WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND c.chapter_id = sqlc.arg(chapter_id)
+      AND c.state = 'frozen' AND c.source_max_sequence IS NULL
+      AND (c.reclaim_started_at IS NULL
+        OR c.reclaim_started_at < NOW() - make_interval(secs => sqlc.arg(reclaim_stale_seconds)::double precision))
+      AND p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
+      AND p.artifact_type = 'dvr' AND p.status <> 'deleted' AND NOT p.federated_pointer
+      AND EXISTS (
+            SELECT 1 FROM foghorn.artifacts v WHERE v.artifact_hash = c.playback_artifact_hash
+              AND v.tenant_id = p.tenant_id AND v.origin_type = 'dvr_chapter' AND NOT v.federated_pointer
+              AND v.status = 'ready')
+      AND EXISTS (
+            SELECT 1 FROM foghorn.dvr_segments s
+            WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms)
+      AND NOT EXISTS (
+            SELECT 1 FROM foghorn.dvr_segments s
+            WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+              AND (s.s3_key = '' OR s.status NOT IN ('uploaded', 'deleted_local')
+                OR (c.reclaim_started_at IS NOT NULL AND s.status <> 'uploaded')))
+    RETURNING c.chapter_id, c.finalize_attempts
+)
+SELECT chapter_id, finalize_attempts FROM requeued ORDER BY chapter_id;
+
 -- name: RequeueSourceMissingDVRChaptersForStoredSegments :many
 -- The caller holds the recording mutation lock. Returns to 'closed' the
 -- chapters of one recording that failed for missing source and own a segment

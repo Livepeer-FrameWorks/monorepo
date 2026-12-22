@@ -358,10 +358,12 @@ func sameSegmentDifferentClockDomain(existingStartMs, existingEndMs, incomingSta
 // the confirmed S3 size; the first upload also moves the recording's parent
 // row to 's3'/'in_progress' on this cell's backend. No-op (no error) if the
 // row is already uploaded —
-// the sidecar may resend the mark on retry. lost_local is NOT a permitted
-// source state for this transition: a wrong file with the same name must not
-// heal a gap. Startup recovery uses RecordDVRSegment's strict timing match to
-// take the row back to 'pending' before this can succeed.
+// the sidecar may resend the mark on retry. A proven lost_local row is NOT a
+// permitted source state for this transition: a wrong file with the same name
+// must not heal a gap. Startup recovery uses RecordDVRSegment's strict timing
+// match to take the row back to 'pending' before this can succeed. A presumed
+// loss (upload_unfinished) and a reclaimed row are stored: the node holding the
+// segment wrote its object.
 func MarkDVRSegmentUploaded(ctx context.Context, tenantID, artifactHash, segmentName string, sizeBytes int64) error {
 	if db == nil {
 		return sql.ErrConnDone
@@ -411,8 +413,10 @@ func DVRSegmentProgress(ctx context.Context, tenantID, artifactHash string) (seg
 // (deleted_local, lost_local, reclaimed) keeps a delayed or duplicate
 // Helmsman report from regressing a fully reclaimed row back to
 // deleted_local, so repeated reports are no-ops. The one lost_local row a
-// was_uploaded=false report still changes is a presumed loss
-// (upload_unfinished): the node's report turns it into a proven one. An
+// report still changes is a presumed loss (upload_unfinished): a
+// was_uploaded=false report turns it into a proven one, and a was_uploaded=true
+// report (the node deleted the file, as a reclaim order asks) records the
+// local delete, so reclaim may then delete the storage object. An
 // uploaded segment is never lost: S3 holds it. The query's EXISTS predicate scopes the mutation
 // to the tenant-owned parent DVR. A retryable database error replays the
 // statement, since one failure refuses every report in the batch. A row whose

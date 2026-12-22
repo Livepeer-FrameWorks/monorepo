@@ -101,7 +101,7 @@ func expectReclaimPassUpToS3Delete(mock sqlmock.Sqlmock, segments int) {
 			nil, nil, 0, frozen, nil,
 			nil, nil, nil, nil, 0,
 			false, nil, nil, frozen, 0,
-			nil, nil, nil, "{}"))
+			nil, nil, int64(1)<<40, "{}"))
 	mock.ExpectQuery(`LEFT JOIN LATERAL`).
 		WithArgs("dvr-1", int64(9_000_000), int64(0), statusSetArg{want: chapterReclaimUnsettledStatuses}).
 		WillReturnRows(reclaimCandidates())
@@ -115,7 +115,7 @@ func expectReclaimPassUpToS3Delete(mock sqlmock.Sqlmock, segments int) {
 	for i := range segments {
 		pairs = append(pairs, fmt.Sprintf("seg-%05d.ts", i), fmt.Sprintf("dvr/dvr-1/seg-%05d.ts", i))
 	}
-	rows := reclaimCandidates(pairs...)
+	rows := reclaimCandidatesIn("deleted_local", "chapter_reclaim", pairs...)
 	mock.ExpectQuery(`LEFT JOIN LATERAL`).
 		WithArgs("dvr-1", int64(9_000_000), int64(0), statusSetArg{want: []string{"deleted_local", "orphan_unreachable", "lost_local"}}).
 		WillReturnRows(rows)

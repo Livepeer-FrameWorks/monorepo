@@ -58,7 +58,7 @@ func TestChapterReclaimKeepsSegmentsOutsideTheChapterArtifact(t *testing.T) {
 		return nil
 	}
 	c := control.DVRChapterRow{ChapterID: "ch-1", ArtifactHash: "dvr-1", StartMs: 0, EndMs: 20000, State: "frozen",
-		FrozenAt: sql.NullTime{Time: time.Now(), Valid: true}}
+		SourceMaxSequence: sql.NullInt64{Int64: 1 << 40, Valid: true}, FrozenAt: sql.NullTime{Time: time.Now(), Valid: true}}
 
 	mock.ExpectQuery(`LEFT JOIN LATERAL`).
 		WithArgs("dvr-1", int64(20000), int64(0), statusSetArg{want: chapterReclaimUnsettledStatuses}).
@@ -151,7 +151,11 @@ func TestSegmentInChapterArtifact(t *testing.T) {
 		{"owner still finalized", func(r *foghorndb.ListReclaimableDVRSegmentsRow) { r.OwnerState = control.ChapterStateFinalized }, false},
 		{"no owning chapter", func(r *foghorndb.ListReclaimableDVRSegmentsRow) { r.OwnerState = "" }, false},
 		{"owner without a media span", func(r *foghorndb.ListReclaimableDVRSegmentsRow) { r.OwnerMediaEndMs = sql.NullInt64{} }, false},
-		{"legacy owner, recorded before its heartbeat", func(r *foghorndb.ListReclaimableDVRSegmentsRow) { r.OwnerSourceMaxSequence = sql.NullInt64{} }, true},
+		// A chapter dispatched before source_max_sequence existed records
+		// neither that nor its left-out segments; a segment recorded before its
+		// last finalize heartbeat may still be one the dispatch left out (prod
+		// 2026-12), so nothing proves the artifact holds it.
+		{"legacy owner, recorded before its heartbeat", func(r *foghorndb.ListReclaimableDVRSegmentsRow) { r.OwnerSourceMaxSequence = sql.NullInt64{} }, false},
 		{"legacy owner, recorded after its heartbeat", func(r *foghorndb.ListReclaimableDVRSegmentsRow) {
 			r.OwnerSourceMaxSequence = sql.NullInt64{}
 			r.CreatedAt = heartbeat.Add(time.Second)

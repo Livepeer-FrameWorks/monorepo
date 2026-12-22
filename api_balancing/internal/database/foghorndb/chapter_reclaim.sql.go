@@ -13,6 +13,54 @@ import (
 	"github.com/lib/pq"
 )
 
+const listDVRsWithReclaimedSegmentsAfter = `-- name: ListDVRsWithReclaimedSegmentsAfter :many
+SELECT a.artifact_hash, a.tenant_id::text AS tenant_id
+FROM foghorn.artifacts AS a
+WHERE a.artifact_hash > $1::text
+  AND a.artifact_type = 'dvr' AND a.status <> 'deleted' AND NOT a.federated_pointer
+  AND a.tenant_id IS NOT NULL
+  AND EXISTS (SELECT 1 FROM foghorn.dvr_segments AS s
+              WHERE s.artifact_hash = a.artifact_hash AND s.status = 'reclaimed')
+ORDER BY a.artifact_hash
+LIMIT $2
+`
+
+type ListDVRsWithReclaimedSegmentsAfterParams struct {
+	AfterHash string `db:"after_hash" json:"after_hash"`
+	PageSize  int32  `db:"page_size" json:"page_size"`
+}
+
+type ListDVRsWithReclaimedSegmentsAfterRow struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+// One page of the retained, local recordings that hold reclaimed segments,
+// after the given hash in hash order. The repair pass walks every recording
+// page by page and checks their reclaimed segments against storage.
+func (q *Queries) ListDVRsWithReclaimedSegmentsAfter(ctx context.Context, arg ListDVRsWithReclaimedSegmentsAfterParams) ([]ListDVRsWithReclaimedSegmentsAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDVRsWithReclaimedSegmentsAfter, arg.AfterHash, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDVRsWithReclaimedSegmentsAfterRow{}
+	for rows.Next() {
+		var i ListDVRsWithReclaimedSegmentsAfterRow
+		if err := rows.Scan(&i.ArtifactHash, &i.TenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFinalizedChaptersMissingDTSH = `-- name: ListFinalizedChaptersMissingDTSH :many
 SELECT c.playback_artifact_hash, COALESCE(an.node_id, '')::text AS node_id
 FROM foghorn.dvr_chapters AS c
@@ -176,10 +224,12 @@ func (q *Queries) ListReclaimableDVRSegments(ctx context.Context, arg ListReclai
 
 const markDVRSegmentOrphanUnreachable = `-- name: MarkDVRSegmentOrphanUnreachable :exec
 UPDATE foghorn.dvr_segments
-SET status = 'orphan_unreachable', deleted_local_at = NOW()
+SET status = 'orphan_unreachable', deleted_local_at = NOW(),
+    drop_reason = CASE WHEN status = 'lost_local' THEN 'node_removed' ELSE drop_reason END
 WHERE artifact_hash = $1
   AND segment_name = $2
-  AND status IN ('pending', 'uploaded', 'failed_upload')
+  AND (status IN ('pending', 'uploaded', 'failed_upload')
+    OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'))
 `
 
 type MarkDVRSegmentOrphanUnreachableParams struct {
@@ -187,6 +237,8 @@ type MarkDVRSegmentOrphanUnreachableParams struct {
 	SegmentName  string `db:"segment_name" json:"segment_name"`
 }
 
+// A segment presumed lost because its upload had not finished is on the
+// removed node too; it is recorded as lost there.
 func (q *Queries) MarkDVRSegmentOrphanUnreachable(ctx context.Context, arg MarkDVRSegmentOrphanUnreachableParams) error {
 	_, err := q.db.ExecContext(ctx, markDVRSegmentOrphanUnreachable, arg.ArtifactHash, arg.SegmentName)
 	return err
@@ -198,7 +250,8 @@ SET status = 'reclaimed',
     deleted_local_at = COALESCE(deleted_local_at, NOW())
 WHERE artifact_hash = $1
   AND segment_name = ANY($2::text[])
-  AND status IN ('deleted_local', 'orphan_unreachable', 'lost_local')
+  AND (status IN ('deleted_local', 'orphan_unreachable')
+    OR (status = 'lost_local' AND COALESCE(drop_reason, '') NOT IN ('upload_unfinished', 'retention_expired')))
 `
 
 type MarkDVRSegmentsReclaimedParams struct {
@@ -206,10 +259,65 @@ type MarkDVRSegmentsReclaimedParams struct {
 	SegmentNames []string `db:"segment_names" json:"segment_names"`
 }
 
-// Only rows still in a status Phase B lists are reclaimed: a lost_local row a
-// re-offer healed meanwhile has a local file again, which Phase A deletes on
-// a later pass before the row is reclaimed.
+// Only rows whose local copy is known gone are reclaimed: the node
+// acknowledged the delete (deleted_local), the node left its cluster
+// (orphan_unreachable), or the node reported the file lost or was removed
+// (lost_local with a proof reason). A lost_local row Foghorn only presumed
+// lost (upload_unfinished) or settled by retention (retention_expired) may
+// still be on its node, and a row a re-offer healed meanwhile has a local file
+// again: Phase A deletes those first.
 func (q *Queries) MarkDVRSegmentsReclaimed(ctx context.Context, arg MarkDVRSegmentsReclaimedParams) error {
 	_, err := q.db.ExecContext(ctx, markDVRSegmentsReclaimed, arg.ArtifactHash, pq.Array(arg.SegmentNames))
 	return err
+}
+
+const restoreReclaimedDVRSegmentsLost = `-- name: RestoreReclaimedDVRSegmentsLost :execrows
+UPDATE foghorn.dvr_segments
+SET status = 'lost_local', drop_reason = COALESCE(drop_reason, 'node_removed'),
+    dropped_at = COALESCE(dropped_at, NOW())
+WHERE artifact_hash = $1
+  AND segment_name = ANY($2::text[])
+  AND status = 'reclaimed'
+`
+
+type RestoreReclaimedDVRSegmentsLostParams struct {
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames []string `db:"segment_names" json:"segment_names"`
+}
+
+// Reclaimed segments that have no storage object and that the chapter
+// artifact does not hold, or whose local copy was never deleted, return to
+// lost_local with the reason they were lost for. A row presumed lost because
+// its upload had not finished stays awaited: its node may still hold the file.
+// A row the reclaim of a removed node took is lost with that node.
+func (q *Queries) RestoreReclaimedDVRSegmentsLost(ctx context.Context, arg RestoreReclaimedDVRSegmentsLostParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, restoreReclaimedDVRSegmentsLost, arg.ArtifactHash, pq.Array(arg.SegmentNames))
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const restoreReclaimedDVRSegmentsStored = `-- name: RestoreReclaimedDVRSegmentsStored :execrows
+UPDATE foghorn.dvr_segments
+SET status = 'uploaded', drop_reason = NULL, dropped_at = NULL, deleted_local_at = NULL,
+    uploaded_at = NOW()
+WHERE artifact_hash = $1
+  AND segment_name = ANY($2::text[])
+  AND status = 'reclaimed'
+`
+
+type RestoreReclaimedDVRSegmentsStoredParams struct {
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	SegmentNames []string `db:"segment_names" json:"segment_names"`
+}
+
+// Reclaimed segments whose storage object exists are stored: Phase B never
+// deleted the object, or a late upload wrote it again.
+func (q *Queries) RestoreReclaimedDVRSegmentsStored(ctx context.Context, arg RestoreReclaimedDVRSegmentsStoredParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, restoreReclaimedDVRSegmentsStored, arg.ArtifactHash, pq.Array(arg.SegmentNames))
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

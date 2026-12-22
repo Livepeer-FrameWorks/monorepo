@@ -2283,6 +2283,7 @@ func main() {
 			DB:       bgDB,
 			Logger:   logger,
 			S3Delete: s3ForFederation,
+			S3Exists: s3ForFederation,
 		}
 		if peerManager != nil {
 			chapterReclaimCfg.IsLeader = peerManager.IsLeader

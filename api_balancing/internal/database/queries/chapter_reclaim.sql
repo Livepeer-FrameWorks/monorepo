@@ -57,19 +57,65 @@ WHERE s.artifact_hash = sqlc.arg(artifact_hash)
 ORDER BY s.media_start_ms, s.sequence;
 
 -- name: MarkDVRSegmentsReclaimed :exec
--- Only rows still in a status Phase B lists are reclaimed: a lost_local row a
--- re-offer healed meanwhile has a local file again, which Phase A deletes on
--- a later pass before the row is reclaimed.
+-- Only rows whose local copy is known gone are reclaimed: the node
+-- acknowledged the delete (deleted_local), the node left its cluster
+-- (orphan_unreachable), or the node reported the file lost or was removed
+-- (lost_local with a proof reason). A lost_local row Foghorn only presumed
+-- lost (upload_unfinished) or settled by retention (retention_expired) may
+-- still be on its node, and a row a re-offer healed meanwhile has a local file
+-- again: Phase A deletes those first.
 UPDATE foghorn.dvr_segments
 SET status = 'reclaimed',
     deleted_local_at = COALESCE(deleted_local_at, NOW())
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND segment_name = ANY(sqlc.arg(segment_names)::text[])
-  AND status IN ('deleted_local', 'orphan_unreachable', 'lost_local');
+  AND (status IN ('deleted_local', 'orphan_unreachable')
+    OR (status = 'lost_local' AND COALESCE(drop_reason, '') NOT IN ('upload_unfinished', 'retention_expired')));
 
 -- name: MarkDVRSegmentOrphanUnreachable :exec
+-- A segment presumed lost because its upload had not finished is on the
+-- removed node too; it is recorded as lost there.
 UPDATE foghorn.dvr_segments
-SET status = 'orphan_unreachable', deleted_local_at = NOW()
+SET status = 'orphan_unreachable', deleted_local_at = NOW(),
+    drop_reason = CASE WHEN status = 'lost_local' THEN 'node_removed' ELSE drop_reason END
 WHERE artifact_hash = $1
   AND segment_name = $2
-  AND status IN ('pending', 'uploaded', 'failed_upload');
+  AND (status IN ('pending', 'uploaded', 'failed_upload')
+    OR (status = 'lost_local' AND drop_reason = 'upload_unfinished'));
+
+-- name: ListDVRsWithReclaimedSegmentsAfter :many
+-- One page of the retained, local recordings that hold reclaimed segments,
+-- after the given hash in hash order. The repair pass walks every recording
+-- page by page and checks their reclaimed segments against storage.
+SELECT a.artifact_hash, a.tenant_id::text AS tenant_id
+FROM foghorn.artifacts AS a
+WHERE a.artifact_hash > sqlc.arg(after_hash)::text
+  AND a.artifact_type = 'dvr' AND a.status <> 'deleted' AND NOT a.federated_pointer
+  AND a.tenant_id IS NOT NULL
+  AND EXISTS (SELECT 1 FROM foghorn.dvr_segments AS s
+              WHERE s.artifact_hash = a.artifact_hash AND s.status = 'reclaimed')
+ORDER BY a.artifact_hash
+LIMIT sqlc.arg(page_size);
+
+-- name: RestoreReclaimedDVRSegmentsStored :execrows
+-- Reclaimed segments whose storage object exists are stored: Phase B never
+-- deleted the object, or a late upload wrote it again.
+UPDATE foghorn.dvr_segments
+SET status = 'uploaded', drop_reason = NULL, dropped_at = NULL, deleted_local_at = NULL,
+    uploaded_at = NOW()
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND segment_name = ANY(sqlc.arg(segment_names)::text[])
+  AND status = 'reclaimed';
+
+-- name: RestoreReclaimedDVRSegmentsLost :execrows
+-- Reclaimed segments that have no storage object and that the chapter
+-- artifact does not hold, or whose local copy was never deleted, return to
+-- lost_local with the reason they were lost for. A row presumed lost because
+-- its upload had not finished stays awaited: its node may still hold the file.
+-- A row the reclaim of a removed node took is lost with that node.
+UPDATE foghorn.dvr_segments
+SET status = 'lost_local', drop_reason = COALESCE(drop_reason, 'node_removed'),
+    dropped_at = COALESCE(dropped_at, NOW())
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND segment_name = ANY(sqlc.arg(segment_names)::text[])
+  AND status = 'reclaimed';

@@ -37,7 +37,7 @@ func TestMarkDVRSegmentUploaded(t *testing.T) {
 	prevLocal := localClusterID
 	SetLocalClusterID("cluster-eu")
 	t.Cleanup(func() { SetLocalClusterID(prevLocal) })
-	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'uploaded', size_bytes = \$3, uploaded_at = NOW\(\),\s+drop_reason = NULL, dropped_at = NULL\s+WHERE foghorn.dvr_segments.artifact_hash = \$4 AND segment_name = \$5\s+AND \(status IN \('pending', 'failed_upload'\) OR \(status = 'lost_local' AND drop_reason = 'upload_unfinished'\)\).*UPDATE foghorn.artifacts AS parent\s+SET storage_location = 's3', sync_status = 'in_progress'`).
+	mock.ExpectExec(`UPDATE foghorn.dvr_segments\s+SET status = 'uploaded', size_bytes = \$3, uploaded_at = NOW\(\),\s+drop_reason = NULL, dropped_at = NULL,.*WHERE foghorn.dvr_segments.artifact_hash = \$4 AND segment_name = \$5\s+AND \(status IN \('pending', 'failed_upload', 'reclaimed'\) OR \(status = 'lost_local' AND drop_reason = 'upload_unfinished'\)\).*UPDATE foghorn.artifacts AS parent\s+SET storage_location = 's3', sync_status = 'in_progress'`).
 		WithArgs("cluster-eu", localBackendFingerprint(), int64(2048), "art-1", "seg-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	if err := MarkDVRSegmentUploaded(context.Background(), "tenant-1", "art-1", "seg-1", 2048); err != nil {
@@ -81,7 +81,7 @@ func TestMarkDVRSegmentsDropped_ExistingUploadedRows(t *testing.T) {
 // still change such a row, while leaving every other terminal row alone.
 func TestMarkDVRSegmentsDropped_ProvesPresumedLoss(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
-	mock.ExpectExec(`AND \(status NOT IN \('deleted_local', 'lost_local', 'reclaimed'\)\s+OR \(NOT \$3::boolean AND status = 'lost_local' AND drop_reason = 'upload_unfinished'\)\)`).
+	mock.ExpectExec(`AND \(status NOT IN \('deleted_local', 'lost_local', 'reclaimed'\)\s+OR \(status = 'lost_local' AND drop_reason = 'upload_unfinished'\)\)`).
 		WithArgs("lost_local", "missing_pre_upload", false, "art-1", pq.Array([]string{"seg-1"}), "node-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	if changed, err := markDVRSegmentsDropped(context.Background(), db, "tenant-1", "art-1", []string{"seg-1"}, "missing_pre_upload", "node-1", false); err != nil || changed != 1 {
