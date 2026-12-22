@@ -237,6 +237,8 @@ type Querier interface {
 	FindUsableOperatorReadToken(ctx context.Context, arg FindUsableOperatorReadTokenParams) (FindUsableOperatorReadTokenRow, error)
 	FindUserByResetToken(ctx context.Context, resetToken sql.NullString) (string, error)
 	// The user whose mailbox any of the given spellings of one address delivers to.
+	// The order does not matter to the caller. Without it the planner expects LIMIT to
+	// end a scan of the whole table early and does not use the index on canonical_email.
 	FindUserIDByCanonicalEmail(ctx context.Context, spellings []string) (string, error)
 	FindUserIDByEmail(ctx context.Context, email sql.NullString) (string, error)
 	GetAccountEmailRecipient(ctx context.Context, arg GetAccountEmailRecipientParams) (GetAccountEmailRecipientRow, error)

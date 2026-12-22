@@ -47,10 +47,13 @@ FROM commodore.users
 WHERE commodore.canonical_email(email::text)
       = ANY(ARRAY(SELECT commodore.canonical_email(spelling) FROM unnest($1::text[]) AS spelling))
   AND email IS NOT NULL
+ORDER BY commodore.canonical_email(email::text)
 LIMIT 1
 `
 
 // The user whose mailbox any of the given spellings of one address delivers to.
+// The order does not matter to the caller. Without it the planner expects LIMIT to
+// end a scan of the whole table early and does not use the index on canonical_email.
 func (q *Queries) FindUserIDByCanonicalEmail(ctx context.Context, spellings []string) (string, error) {
 	row := q.db.QueryRowContext(ctx, findUserIDByCanonicalEmail, pq.Array(spellings))
 	var id string
