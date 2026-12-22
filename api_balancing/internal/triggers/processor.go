@@ -7481,7 +7481,7 @@ func (p *Processor) resolveNodeUUID(nodeID string) string {
 		return ""
 	}
 
-	val, ok, _ := p.nodeUUIDCache.Get(context.Background(), nodeID, func(ctx context.Context, key string) (interface{}, bool, error) {
+	val, ok, _ := p.nodeUUIDCache.Get(context.Background(), nodeID, func(ctx context.Context, key string) (interface{}, bool, error) { //nolint:errcheck // the loader logs its own failure
 		ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		defer cancel()
 

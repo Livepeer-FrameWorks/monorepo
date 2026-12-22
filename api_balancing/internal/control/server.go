@@ -1896,7 +1896,7 @@ receiveLoop:
 		}
 		// Handlers outlive this iteration, and a later Register replaces the connection's identity, so
 		// each message keeps the identity it arrived under.
-		session, fence, protocolVersion := connSession, connFence, connProtocolVersion
+		session, messageFence, protocolVersion := connSession, connFence, connProtocolVersion
 		// Heartbeats keep this connection's ownership alive, but an edge whose heartbeats are late
 		// still talks on the stream that owns it: any message from it keeps that ownership too, so
 		// the lost-node pass never takes a connected edge for lost.
@@ -2630,7 +2630,7 @@ receiveLoop:
 			// dispatched from a since-superseded connection neither admits under a newer version nor claims
 			// an attempt for a connection that no longer owns the node.
 			work.run(func() {
-				processFreezePermissionRequest(x.FreezePermissionRequest, session.NodeID(), protocolVersion, fence, stream, registry.log)
+				processFreezePermissionRequest(x.FreezePermissionRequest, session.NodeID(), protocolVersion, messageFence, stream, registry.log)
 			})
 		case *ipcpb.ControlMessage_FreezeProgress:
 			// Handle freeze progress updates from Helmsman

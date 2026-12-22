@@ -180,7 +180,7 @@ func (s *CommodoreServer) AdminRemoveSignupNetworkList(ctx context.Context, req 
 func listedSignupNetwork(ctx context.Context, q *commodoredb.Queries, address string) (string, error) {
 	addr, err := netip.ParseAddr(strings.Trim(strings.TrimSpace(address), "[]"))
 	if err != nil {
-		return "", nil
+		return "", nil //nolint:nilerr // an unparsable address is on no list
 	}
 	name, err := q.FindSignupNetworkList(ctx, addr.Unmap().WithZone("").String())
 	if errors.Is(err, sql.ErrNoRows) {
