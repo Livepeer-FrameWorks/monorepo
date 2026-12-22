@@ -107,6 +107,10 @@ IPv4 address or IPv6 /64) and 200 for an authenticated tenant; more return `429`
 When the server's session table is full, the least recently used anonymous session is closed to make
 room, so reuse one `Mcp-Session-Id` instead of reconnecting for every call.
 
+A caller whose tool calls keep being refused as invalid or not permitted gets the rate-limit error
+(`-32029`, with `retry_after` in its data) for a short time. Correct the arguments or the token's
+permissions instead of repeating the call. Failures on our side never count.
+
 ### Text written by other tenants
 
 Some results contain text that another tenant wrote: cluster names, marketplace descriptions, owner
@@ -437,6 +441,7 @@ never a login credential.
 **link_email / activate_free_tier**
 
 - `link_email` takes `email` and `password`, then sends the normal verification message.
+  Throwaway mail domains are refused.
 - Follow that message once; verification is required before activation.
 - `activate_free_tier` takes no fields and selects the active canonical Free tier. It also records a choice to retain Free limits and wallet credit when the account is already Free.
 - Free produces an itemized monthly EUR 0 usage statement and needs neither a billing profile nor Stripe/Mollie.
@@ -1359,6 +1364,7 @@ either top up prepaid credit or link/verify email and activate Free.
 - Wallet signatures are verified server-side using `ecrecover` (EIP-191).
 - The server stores only a challenge hash and rejects expired or replayed challenges.
 - REST and MCP challenge/login calls share the public per-IP abuse limit; throttling returns 429, never 402.
+- Creating accounts for new wallets has its own, stricter limit per client network. It returns 429 with `SIGNUP_RATE_LIMITED` and `Retry-After`; the GraphQL `walletLogin` mutation returns a `ValidationError` with that code. Signing in with a wallet that already has an account is never subject to it, so keep one wallet per agent instead of creating a new one per run.
 - x402 payments are not login credentials and never mint a session.
 
 
@@ -3034,6 +3040,11 @@ cookie: a present `Authorization` value is never replaced by another credential.
 cannot check the token because its authentication service is unavailable, it closes with `1013`
 (try again later); reconnect with backoff. Over HTTP the same case answers `503`.
 
+When FrameWorks has suspended your account, your sessions are signed out and requests with an API
+token or wallet, including payments, answer `403` with `code` `ACCOUNT_SUSPENDED`. Sign-in and
+session refresh answer `401` with `error_code` `ACCOUNT_SUSPENDED`. Retrying does not help; contact
+support.
+
 The [SDKs](/builders/sdks) for TypeScript, Go, and Python handle both, and read the token again
 for every reconnect.
 
@@ -3054,7 +3065,7 @@ seconds of the sign-out.
 The close reason says which case applies. `credential expired` means the session token reached
 its expiry: refresh it and reconnect. `credential revoked` means the token or session no longer
 authenticates: get a new token before reconnecting. `account deactivated` means an operator
-deactivated the user or closed the account: the gateway closes the user's session connections and
+deactivated the user, or suspended or closed the account: the gateway closes the user's session connections and
 every connection opened with one of the user's API tokens, and refreshing the session or signing
 in again is refused too, so stop reconnecting. A gateway instance that missed the deactivation
 event learns it from the account service at its next one-minute re-check, or when it reads back
@@ -3310,13 +3321,13 @@ A request can fail in three places, and each has its own shape.
 **Before GraphQL runs**, the gateway answers with an HTTP status and a JSON body that has `error`,
 often `message` and `code`, and no `errors` array:
 
-| Status | Meaning                                                                                                                                                                                   |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 401    | The token is invalid, expired, or revoked, or a payment header arrived without a credential.                                                                                              |
-| 402    | No credential on a non-public operation (with its x402 challenge), or the tenant needs credit or a payment method.                                                                        |
-| 413    | The request body is over 2 MiB.                                                                                                                                                           |
-| 429    | Rate limited. `Retry-After` gives the seconds to wait. `code: AUTH_THROTTLED` means your network sent too many credentials that did not authenticate; fix the credential before retrying. |
-| 5xx    | The gateway or a service behind it failed. Queries are safe to retry.                                                                                                                     |
+| Status | Meaning                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 401    | The token is invalid, expired, or revoked, or a payment header arrived without a credential.                                                                                                                                                                                                                                                                                                                      |
+| 402    | No credential on a non-public operation (with its x402 challenge), or the tenant needs credit or a payment method.                                                                                                                                                                                                                                                                                                |
+| 413    | The request body is over 2 MiB.                                                                                                                                                                                                                                                                                                                                                                                   |
+| 429    | Rate limited. `Retry-After` gives the seconds to wait. `code: AUTH_THROTTLED` means your network sent too many credentials that did not authenticate; fix the credential before retrying. `code: RATE_LIMITED` means too many of your recent requests were invalid or not permitted; correct them before retrying. `code: SIGNUP_RATE_LIMITED` means too many new wallet accounts were created from your network. |
+| 5xx    | The gateway or a service behind it failed. Queries are safe to retry.                                                                                                                                                                                                                                                                                                                                             |
 
 A GraphQL document may hold at most 15,000 tokens, and at most 60,000 selections once its fragments are expanded; a larger one fails before it runs.
 
@@ -3348,6 +3359,7 @@ A document spends one request from your rate limit, plus one for each further mu
 | `CONFLICT`                                          | The resource already exists, or a concurrent change won.         |
 | `FAILED_PRECONDITION`                               | The resource is not in a state that allows the operation.        |
 | `RATE_LIMITED`                                      | A service-side limit was reached.                                |
+| `RESOURCE_LIMIT_REACHED`                            | The account or stream holds the most items it may; delete one.   |
 | `UNAVAILABLE`                                       | A service behind the gateway is unavailable or timed out; retry. |
 | `INTERNAL_ERROR`                                    | An unexpected failure.                                           |
 | `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED` | The document does not match this server's schema (HTTP 422).     |
@@ -3356,6 +3368,14 @@ A `FORBIDDEN` error refused because the API token lacks a scope names that scope
 `extensions.required_scope`, for example `"analytics:read"`. Grant it to the token, or create a token
 that has it, and retry. A `FORBIDDEN` error without `required_scope` was refused for another reason,
 such as the caller's role.
+
+Requests refused as invalid or not permitted count against the API token or user that sent them, also
+when the error arrives with HTTP 200. A client that keeps sending them gets 429 for a short time.
+Successful requests and failures on our side never count. Stop on the first `VALIDATION_ERROR` or
+`FORBIDDEN` instead of retrying the same request.
+
+`RESOURCE_LIMIT_REACHED` names the `resource` and its `limit` in `extensions`. An account can keep up
+to 2,000 streams and 1,000 restream destinations, and one stream up to 20 destinations.
 
 Some errors carry a more specific code, for example `BILLING_PROFILE_REQUIRED` with the missing
 fields in `extensions.required_fields`. Errors without a code are resolver messages, such as a
@@ -9541,7 +9561,7 @@ createClusterInvite(
 
 ### Mutation.createEdgeCluster
 
-Create an edge cluster with automatic Foghorn assignment and enrollment token.
+Create an edge cluster with automatic Foghorn assignment and enrollment token. Requires a verified email address or a verified account.
 
 ```graphql
 createEdgeCluster(
@@ -9563,7 +9583,7 @@ createEdgeCluster(
 
 ### Mutation.createEnrollmentToken
 
-Create an enrollment token for an existing cluster. Requires active subscription to the cluster.
+Create an enrollment token for an existing cluster. Requires owning the cluster, and a verified email address or a verified account.
 
 ```graphql
 createEnrollmentToken(
@@ -16807,8 +16827,9 @@ Access to the shared Free service with the included allowances below. API reques
 
 ### Verify your account
 
-A new Free account starts unverified. You can create streams, go live and watch them as a preview
-in the dashboard, so you can test your setup before anyone else sees it. Until you verify:
+A new account, Free or wallet, starts unverified. You can create streams, go live and watch them as
+a preview in the dashboard, so you can test your setup before anyone else sees it. A wallet account
+needs credit before it can go live, and its first settled top-up verifies it. Until you verify:
 
 - Viewers of your streams see "This stream isn't public yet", and direct HLS, DASH and WebRTC
   requests are refused. At most 3 preview sessions can watch a stream at once.
@@ -21245,7 +21266,7 @@ https://logbook.frameworks.network/builders/multistreaming
 
 Multistreaming lets you push a single live broadcast to multiple external platforms at once. When your stream goes live, FrameWorks automatically pushes to every enabled target — no third-party restreaming service required.
 
-Each enabled live destination uses one slot from your existing viewer-capacity limit. There is no separate restream quota. Restream runtime and bytes are reported as delivered minutes and egress, while audience analytics continue to count human playback sessions only.
+Each enabled live destination uses one slot from your existing viewer-capacity limit. A stream can have up to 20 destinations and an account up to 1,000, on every plan; adding another returns `RESOURCE_LIMIT_REACHED`. Restream runtime and bytes are reported as delivered minutes and egress, while audience analytics continue to count human playback sessions only.
 
 Playback policy, DVR, and analytics stay on the single ingest; only distribution fans out.
 
@@ -22062,6 +22083,7 @@ mutation TestWebhook {
       allowed
       policyType
       reason # "webhook-deny-403" | "webhook-timeout" | "webhook-blocked-ssrf" | ...
+      detail # why the call failed, such as "the TLS handshake failed"
       webhookStatus # HTTP status returned by your endpoint
       webhookLatencyMs # end-to-end RTT
     }
@@ -22069,7 +22091,12 @@ mutation TestWebhook {
 }
 ```
 
-`fireWebhook: false` makes no request and returns `allowed: false`, `policyType: "webhook"`, and `reason: "webhook-test-skipped"`. It confirms that a webhook policy is in effect; it does not return the configured URL. `fireWebhook: true` makes the same SSRF-hardened request the live evaluator uses — private/loopback/CGNAT IPs are blocked at dial time.
+`fireWebhook: false` makes no request and returns `allowed: false`, `policyType: "webhook"`, and `reason: "webhook-test-skipped"`. It confirms that a webhook policy is in effect; it does not return the configured URL. `fireWebhook: true` makes the same SSRF-hardened request the live evaluator uses — private/loopback/CGNAT IPs are blocked at dial time. When the call fails, `detail` says how: the
+destination was refused, the host name did not resolve, the TLS handshake failed, the connection
+failed, or no response came in time.
+
+A tenant can fire 60 of these tests per hour. Over that, no request is made and `reason` is
+`webhook-test-rate-limited`.
 
 The webapp exposes both flows under the **Playback Auth** tab on a stream's detail page.
 
@@ -27214,6 +27241,9 @@ the same way, so the delivery is failed at once instead of retried. The attempt 
 `responseExcerpt` gives the reason, and it counts toward disabling the endpoint. Point the host at
 a public address, then replay the delivery.
 
+While FrameWorks has suspended your account, no webhook is sent and deliveries that were still
+waiting become `SKIPPED`. They are not sent when the suspension ends; replay the ones you need.
+
 `webhookDelivery(id)` returns one delivery with `attemptHistory`: status code, error class,
 latency, and the response excerpt of each attempt.
 
@@ -27264,7 +27294,8 @@ with `data` naming the endpoint:
 ```
 
 A test is sent once, without retries, and works on a disabled endpoint too. Each endpoint can be
-tested once every 10 seconds; a sooner call returns a `RateLimitError`. Test deliveries appear in
+tested once every 10 seconds, and a tenant can send 60 tests per hour over all its endpoints; a call
+over either limit returns a `RateLimitError`. Test deliveries appear in
 the log with kind `TEST`.
 
 ## Rotate the secret
@@ -28266,6 +28297,7 @@ Before you start:
   - **4200** (DTSC replication, Mist ↔ Mist)
   - **4242** (Mist controller; keep internal/local)
 - A FrameWorks account for one-command Bridge setup, or a valid `edge_node` enrollment token for token-based setup
+- For a new cluster or enrollment token, an account that has a verified email address or is [verified](/builders/billing) by card or payment. Wallet-only accounts link an email or top up first; throwaway mail domains are not accepted
 
 Hardware minimums:
 
@@ -31760,9 +31792,43 @@ sees the same message as for any card that could not be used.
 Unsuspending does not remove these entries. Closing a tenant with `tenants deactivate` blocks
 its wallets automatically, so a closed account's wallet cannot sign up again.
 
+### Contain the whole account
+
+A suspension keeps the account's API tokens, signing keys, webhook endpoints, clusters and nodes
+as they are, so they work again when it ends. For an account that attacks the platform, or whose
+owner runs its own nodes, take those away as well. Look first, then apply:
+
+```bash
+frameworks admin tenants contain <TENANT_UUID> --reason "Report #1234"
+frameworks admin tenants contain <TENANT_UUID> --reason "Report #1234" --apply --all
+```
+
+The first command changes nothing and lists what the account can still use. The second one asks for
+the tenant name, suspends the account if it is not suspended yet, and works through the list. If it
+reports that something is still usable, run it again. Ending the suspension later restores none of
+it. Each capability also has its own flag; see the
+[command reference](/operators/cli-reference/#frameworks-admin-tenants-contain).
+
 ## 4. Block the wider pattern
 
-A determined abuser comes back with a new account. Block what they share:
+A determined abuser comes back with a new account. List the accounts that share an address, wallet,
+mailbox or restream host with the one you suspended:
+
+```bash
+frameworks admin tenants related <TENANT_UUID>
+```
+
+Each shared fact shows how many other tenants have it. A fact many tenants share is weak evidence, so
+check each account before you act on it. To follow an account without affecting it, use
+`frameworks admin tenants watch`.
+
+Before you block a sign-up network, mail domain or wallet, see how many existing customers it matches:
+
+```bash
+frameworks admin blocklist preview --type email_domain --value throwaway.example
+```
+
+Then block what the accounts share:
 
 ```bash
 # A hosting network the publisher moves within
@@ -31787,6 +31853,13 @@ a valid stream key on another account cannot publish from it. These refusals app
 host refuses new push targets and pull sources on that host and its subdomains, and saved ones fail
 when the stream next goes live. A blocked referrer host refuses playback, on any stream, to
 viewers whose browser reports a page on that host or its subdomains.
+
+If a sign-up wave moves faster than you can block networks, pause new accounts for a short time.
+Existing accounts are unaffected:
+
+```bash
+frameworks admin signups pause --method wallet --reason "Sign-up wave" --expires 2h
+```
 
 `frameworks admin signals --check` lists sign-up bursts, shared publisher addresses and repeated
 refusals; run it after a block to see whether the pattern moved.
@@ -32022,15 +32095,16 @@ ending or ended emails that keep failing or were abandoned. It also notes how ma
 end within seven days. All commands need a platform-operator session. The procedures behind them are in
 [Test and trial accounts](/operators/trial-accounts/#recovery-and-internals).
 
-| Alert                                   | Identify the tenant                                                              | Resolve                                                                                                       |
-| --------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `PurserProviderWebhookInboxStuck`       | `frameworks admin billing recovery list`                                         | `recovery checkout`, `recovery upgrade`, or repair the provider or metering it names                          |
-| `PurserTierDowngradeHeld`               | `frameworks admin billing recovery list` (held section)                          | `frameworks admin billing recovery downgrade --tenant-id <tenant> --reason <reason>`                          |
-| `PurserFreeFallbackStuck`               | `frameworks admin billing recovery list`                                         | restore provider access or metering, `recovery notice`, or cancel with `set-tier`                             |
-| `PurserOperatorGrantExpiryStuck`        | `frameworks admin billing grant list --include-expired`                          | correct the billing or pricing error; retries run every five minutes                                          |
-| `PurserOperatorGrantNoticeStuck`        | `frameworks cluster doctor --deep`, then `frameworks cluster logs purser`        | fix the tenant's `billing_email` or the mail service, or requeue an abandoned email with `grant notice`       |
-| `CommodoreTenantAccountClosureStuck`    | `frameworks cluster doctor --deep`, then `frameworks admin tenants get <tenant>` | restore Commodore's connection to Quartermaster, or to its database for read failures                         |
-| `CommodoreAccountIngestRevocationStuck` | `frameworks cluster doctor --deep`, then `frameworks admin tenants get <tenant>` | restore the cell named in the `cell` label, upgrade its Foghorn, or `frameworks admin clusters retire <cell>` |
+| Alert                                   | Identify the tenant                                                              | Resolve                                                                                                                   |
+| --------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `PurserProviderWebhookInboxStuck`       | `frameworks admin billing recovery list`                                         | `recovery checkout`, `recovery upgrade`, or repair the provider or metering it names                                      |
+| `PurserTierDowngradeHeld`               | `frameworks admin billing recovery list` (held section)                          | `frameworks admin billing recovery downgrade --tenant-id <tenant> --reason <reason>`                                      |
+| `PurserFreeFallbackStuck`               | `frameworks admin billing recovery list`                                         | restore provider access or metering, `recovery notice`, or cancel with `set-tier`                                         |
+| `PurserOperatorGrantExpiryStuck`        | `frameworks admin billing grant list --include-expired`                          | correct the billing or pricing error; retries run every five minutes                                                      |
+| `PurserOperatorGrantNoticeStuck`        | `frameworks cluster doctor --deep`, then `frameworks cluster logs purser`        | fix the tenant's `billing_email` or the mail service, or requeue an abandoned email with `grant notice`                   |
+| `CommodoreTenantAccountClosureStuck`    | `frameworks cluster doctor --deep`, then `frameworks admin tenants get <tenant>` | restore Commodore's connection to Quartermaster, or to its database for read failures                                     |
+| `CommodoreTenantSuspensionSyncStuck`    | `frameworks admin tenants get <tenant>`                                          | restore Commodore's connection to Quartermaster, upgrade Quartermaster, or restore Commodore's database for read failures |
+| `CommodoreAccountIngestRevocationStuck` | `frameworks cluster doctor --deep`, then `frameworks admin tenants get <tenant>` | restore the cell named in the `cell` label, upgrade its Foghorn, or `frameworks admin clusters retire <cell>`             |
 
 ### Provider recovery
 
@@ -32099,6 +32173,15 @@ names those tenants. `tenants get <tenant>` shows the Quartermaster synchronizat
 the attempt count, next attempt and last error (`closure_sync: retrying` in JSON). Commodore also
 logs each failure as `Finish tenant closure` with `tenant_id`. Restore Commodore's connection to
 Quartermaster; Commodore retries every minute.
+
+### Tenant suspension delivery
+
+`CommodoreTenantSuspensionSyncStuck` fires when Quartermaster did not confirm a tenant's suspension
+or unsuspension after more than one attempt. Until it has a suspension, the tenant's nodes can still
+enroll and connect; until it has an unsuspension, they stay refused. Commodore logs each failure as
+`Deliver tenant suspension` with `tenant_id`, and `tenants get <tenant>` shows the attempts and the
+last error. Restore Commodore's connection to Quartermaster, or upgrade Quartermaster when the error
+is `Unimplemented`. Commodore retries with up to five minutes between attempts.
 
 ### Account session stops
 
@@ -36168,7 +36251,10 @@ The report contains:
 - **Usage**: ingest and viewer hours, egress, unique viewers and API totals in
   the window, and clip, DVR and VOD counts, storage size and how many were
   created in the window.
-- **History**: the first page of private operator account history.
+- **History**: the first page of private operator account history, with the changes operators
+  made to the tenant's infrastructure and webhook endpoints.
+- **Still usable**: what [`tenants contain`](#frameworks-admin-tenants-contain) would act on,
+  and the tenant's cluster subscriptions and grants.
 
 `--check` adds findings from a fixed rule table: hosts on private, loopback,
 link-local, CGNAT or internal names (`private-host`), public tunnel services
@@ -36207,7 +36293,9 @@ Reversibly refuse all of a tenant's access without changing its users, wallets, 
 tokens or billing. Requires a platform-operator session and a private audit reason.
 Type the tenant name to confirm, or pass `--yes`, which also works while Quartermaster
 is unavailable. The system tenant, closed tenants, and tenants with an active platform
-operator are refused. Suspending a suspended tenant changes nothing. Read what it
+operator are refused. Suspending a suspended tenant changes nothing. The output says whether
+Quartermaster, which refuses the tenant's nodes, confirmed the suspension
+(`quartermaster_confirmed` in JSON); if not, Commodore keeps retrying. Read what it
 [does not end](/operators/trial-accounts/#what-a-suspension-does-not-end) before you rely on it.
 
 `--block` also adds the tenant's wallet addresses, mailboxes, the cards that verified it and
@@ -36222,15 +36310,118 @@ frameworks admin tenants suspend <UUID> --reason "Account under review" --yes --
 frameworks admin tenants suspend <UUID> --reason "Restreamed pirated football" --block
 ```
 
+#### frameworks admin tenants contain
+
+Take away everything an abusive tenant can still use, across Commodore, Bosun and Quartermaster.
+Requires a platform-operator session and a private audit reason. Without `--apply` it changes
+nothing: it lists each thing that is still usable by service, its state and what would be done.
+
+`--apply` needs an explicit scope, `--all` or one or more of these flags. On a preview the same
+flags narrow the list.
+
+| Flag                  | What it does                                                                     |
+| --------------------- | -------------------------------------------------------------------------------- |
+| `--suspension`        | Suspends the tenant, as `tenants suspend` does                                   |
+| `--sessions`          | Revokes the sessions and refresh tokens of its users                             |
+| `--api-tokens`        | Revokes its developer API tokens                                                 |
+| `--signing-keys`      | Revokes its playback signing keys and invalidates them on every cell             |
+| `--streams`           | Blocks ingest and playback of its streams                                        |
+| `--push-targets`      | Disables its push targets                                                        |
+| `--webhooks`          | Disables its webhook endpoints and withdraws their queued deliveries             |
+| `--invites`           | Revokes pending cluster invites it sent or received                              |
+| `--enrollment-tokens` | Revokes enrollment tokens issued to it or for its clusters                       |
+| `--nodes`             | Evicts the self-hosted nodes it owns; needs a platform context                   |
+| `--clusters`          | Deactivates the private clusters it owns, also for other tenants that use them   |
+| `--block-wallets`     | Adds its wallet addresses to the platform blocklist. `--all` does not include it |
+
+Cluster subscriptions and grants are listed but not changed. Media, evidence and node
+fingerprints are kept, the account is not closed, and no network is blocked. Platform-owned
+clusters and nodes are never touched. The system tenant and a tenant with an active platform
+operator are refused.
+
+Type the tenant name to confirm, or pass `--yes`. The command suspends first, reads the inventory
+again and then handles one item at a time; an item that fails does not stop the others. It then
+reads everything again and lists what is still usable. The exit status is non-zero until nothing
+in the selected scope is, including signing-key invalidations that a cell has not confirmed. Run
+the same command again to finish: what is already done is left alone.
+
+`tenants unsuspend` restores access only and brings back nothing the containment took away. After
+an unsuspend the tenant can create new credentials, and can enable its own push targets and
+webhook endpoints again. `--output json` prints one report with the items, the result of each and
+what remains; with `--apply` the plan and the prompt go to stderr.
+
+```bash
+frameworks admin tenants contain <UUID> --reason "Probing the platform"
+frameworks admin tenants contain <UUID> --reason "Probing the platform" --apply --all
+frameworks admin tenants contain <UUID> --reason "Leaked credentials" --apply --api-tokens --signing-keys
+frameworks admin tenants contain <UUID> --reason "Probing the platform" --apply --all --block-wallets --yes --output json
+```
+
+#### frameworks admin tenants contain-many
+
+Contain an explicit list of tenants in one run. Name each tenant by its ID, as arguments, in
+`--file` (one per line, `#` starts a comment), or both; at most 100. The command never selects a
+tenant by itself. Each one is handled as `tenants contain` handles it, with the same scope flags.
+
+Without `--apply` it prints every plan and changes nothing. With `--apply` it prints every plan, then
+asks you to type `contain <N> tenants`, or pass `--yes`. A tenant that is refused or left incomplete
+does not stop the others. The result of each tenant is printed, and the exit status is non-zero unless
+every tenant is contained. Run the same command again to finish.
+
+```bash
+frameworks admin tenants contain-many <UUID> <UUID> --reason "Same operator, report #1234"
+frameworks admin tenants contain-many --file tenants.txt --reason "Same operator, report #1234" --apply --all
+```
+
 #### frameworks admin tenants unsuspend
 
 End a suspension. Every user returns to the state they had, so users who were
-already inactive stay inactive. Sessions from before the suspension stay signed out.
+already inactive stay inactive. Sessions from before the suspension stay signed out, and
+enrollment tokens and invites it revoked stay revoked. The output says whether Quartermaster
+confirmed the change.
 The command is refused while a session stop is being delivered to a cell; retry it a
-minute later. See [Suspend a tenant](/operators/trial-accounts/#suspend-a-tenant).
+minute later. Nothing that `tenants contain` revoked, disabled, blocked, evicted or deactivated
+comes back. See [Suspend a tenant](/operators/trial-accounts/#suspend-a-tenant).
 
 ```bash
 frameworks admin tenants unsuspend <UUID> --reason "Review finished"
+```
+
+#### frameworks admin tenants related
+
+List the facts a tenant shares with other tenants, and those tenants: sign-up network, sign-in
+address, publisher address, linked wallet, mailbox, mail domain and restream destination host. Each
+fact shows how many other tenants share it, rarest first. A fact that many tenants share, such as a
+public mail provider or a large streaming platform, says little about any of them. Restream hosts
+are shown without their path or key.
+
+Publisher addresses cover the last 90 days, or less with `--since`. `--kind` limits the facts, and
+`--limit` (default 20, at most 500) the tenant IDs per fact; a cut list is marked `truncated`. Page
+through one fact with `--kind`, `--value` and `--after`. The read is audited. If one service cannot
+answer, the other facts are printed and the command exits non-zero. Requires a platform-operator
+session.
+
+```bash
+frameworks admin tenants related <UUID>
+frameworks admin tenants related <UUID> --kind wallet --kind restream_host --output json
+frameworks admin tenants related <UUID> --kind email_domain --value throwaway.example --limit 500 --after <LAST_TENANT_UUID>
+```
+
+#### frameworks admin tenants watch
+
+Put a tenant under observation. A watch has no effect on the tenant and is never shown to it.
+`--reason` and `--expires` (at most 90 days) are required, and every change is audited. Watching a
+tenant again replaces the reason and expiry.
+
+`watched` lists the tenants under observation with their live streams, ingest and viewer hours,
+egress and API requests since the UTC day the watch was added. It hides expired watches unless
+`--include-expired` is passed, lists 50 tenants (`--limit`, at most 200) and pages with `--after`.
+`unwatch` ends the observation.
+
+```bash
+frameworks admin tenants watch <UUID> --reason "New account under review" --expires 14d
+frameworks admin tenants watched
+frameworks admin tenants unwatch <UUID> --reason "Review finished"
 ```
 
 #### frameworks admin tenants verify
@@ -36262,6 +36453,18 @@ frameworks admin tenants verification <UUID>
 frameworks admin tenants verification <UUID> --output json
 ```
 
+#### frameworks admin tenants verification-review
+
+Count and list the tenants recorded as verified by a paid tier that have no settled payment, no tier
+with a price or contract, and no operator grant, such as a wallet account verified by zero-balance
+pay as you go, also after it moved to Free. Read-only: the listed tenants stay verified until you run `verify`, which confirms a tenant and
+takes it off the list, or `unverify`. `--limit` defaults to 500; the count covers every tenant.
+
+```bash
+frameworks admin tenants verification-review
+frameworks admin tenants verification-review --limit 2000 --output json
+```
+
 #### frameworks admin tenants users
 
 List a tenant's users with their role, access state and full wallet addresses, ordered
@@ -36279,7 +36482,8 @@ frameworks admin tenants users <UUID> --limit 500 --after <USER_UUID> --output j
 
 Read a tenant directly by UUID, without paging through the tenant list. The
 output adds Commodore's account state: when and by whom the tenant was suspended, if it
-is suspended, and `open`, or for a closed account whether
+is suspended, whether Quartermaster has the latest suspension change
+(`suspension_sync`, with the attempts and last error while it retries), and `open`, or for a closed account whether
 Quartermaster synchronization is `pending`, `retrying` (with the last error and
 next attempt) or `synchronized`, and every session stop still owed to a cell with
 its cells, retired cells and last error. JSON output keeps the Quartermaster
@@ -36453,6 +36657,42 @@ frameworks admin blocklist add --type publisher_cidr --value 203.0.113.0/24 --re
 frameworks admin blocklist add --type email_domain --value throwaway.example --reason "Abuse wave" --expires 30d
 frameworks admin blocklist list --type wallet_address
 frameworks admin blocklist remove <ENTRY_UUID> --reason "Appeal upheld"
+```
+
+`frameworks admin blocklist signup-list` manages named network lists that may not create accounts.
+`set` replaces a whole list from a file with one address or network per line and refuses the file if
+any line is not a network. Existing accounts, API access, publishing and playback are unaffected. A
+list lasts at most 7 days, so refresh it to keep it active; `list` shows expired lists too.
+
+```bash
+frameworks admin blocklist signup-list set shared-exits --file exits.txt --expires 24h --reason "Abuse wave"
+frameworks admin blocklist signup-list list
+frameworks admin blocklist signup-list remove shared-exits --reason "Wave ended"
+```
+
+`preview` shows how many existing tenants an entry or a list matches, and how many of them ever paid,
+before you add it. It changes nothing. It supports `signup_cidr`, `email`, `email_domain` and
+`wallet_address` entries. Only the /24 (IPv4) or /48 (IPv6) of a sign-up is recorded, so tenants that
+may match a narrower network are counted apart. Payments are read for up to 5,000 matches; beyond
+that the paid count is a lower bound marked `truncated`.
+
+```bash
+frameworks admin blocklist preview --type email_domain --value throwaway.example
+frameworks admin blocklist preview --type signup_cidr --value 198.51.100.0/24 --output json
+frameworks admin blocklist signup-list preview --file exits.txt
+```
+
+### frameworks admin signups
+
+Pause new accounts on every network in an emergency. `--method` is `wallet`, `email` or `both`;
+`--reason` and `--expires` (at most 24 hours) are required to pause. Existing accounts keep signing
+in, linking identities, publishing and playing. New sign-ups see that new accounts are temporarily
+paused. Every change is audited. Requires a platform-operator session.
+
+```bash
+frameworks admin signups pause --method wallet --reason "Sign-up wave" --expires 2h
+frameworks admin signups status
+frameworks admin signups resume --method wallet --reason "Wave ended"
 ```
 
 ### frameworks admin streams
@@ -37438,6 +37678,10 @@ key; the node must enroll again to rebind. Quartermaster records a
 `node.fingerprint_unbound` service event with your user ID and the reason. The
 command asks for confirmation unless `--yes` is given.
 
+Unbinding does not take a node out of service; use `cluster nodes evict` for that.
+Keep the binding of an evicted node: it is what stops the same machine from
+enrolling under another node ID.
+
 **Flags:**
 
 - `--reason` - Why the binding is removed (required)
@@ -37493,10 +37737,20 @@ scripting alias.
 
 `drain` and `resume` map to Foghorn operational modes. `remove` drains by
 default, waits up to 4 hours for active streams to reach zero unless `--wait`
-changes the deadline, switches the node to maintenance, and marks the
-Quartermaster registry row `retired`. `remove --wait 0` is rejected; use
-`evict` when the intent is immediate fencing. `evict` immediately switches to
-maintenance and marks the registry row `evicted`.
+changes the deadline, marks the Quartermaster registry row `retired`, and
+switches the node to maintenance. `remove --wait 0` is rejected; use `evict`
+when the intent is immediate fencing. `evict` immediately marks the registry row
+`evicted` and then switches the node to maintenance.
+
+`remove` and `evict` also work for a node that is not connected: the output names
+each step that was skipped and why. If Foghorn cannot be reached, `evict` still
+writes the registry status and returns an error, and `remove` stops before the
+registry changes. Run the same command again to finish. For a node in a disabled
+cluster, pass its node ID.
+
+`retired` and `evicted` are final for the node: it cannot reconnect, enroll again
+or register services, and `drain` and `resume` refuse it. To replace the server,
+enroll the new machine as a new node.
 
 `list --health` includes Foghorn mode/stream health and reported component
 versions. Helmsman reports component versions in its lifecycle heartbeat;
@@ -40313,7 +40567,7 @@ Read by `api_gateway/cmd/bridge`.
 | `PERISCOPE_CACHE_NEG_TTL_SECONDS` | integer | `5` |  | v0.3.0 | Seconds a failed Periscope analytics query is cached. |
 | `PERISCOPE_CACHE_MAX` | integer | `5000` |  | v0.3.0 | Maximum entries in the Periscope analytics query cache. |
 | `PERISCOPE_CACHE_LOAD_TIMEOUT_SECONDS` | integer | `30` |  | v0.3.0 | Seconds a shared Periscope cache load may run before it is abandoned. |
-| `COOKIE_DOMAIN` | string |  |  | v0.3.0 | Domain attribute for auth cookies, leading dot ignored. Empty scopes cookies to the Bridge host; set a parent domain to share them across subdomains. |
+| `COOKIE_DOMAIN` | string |  |  | v0.3.0 | Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself. |
 | `WEBAPP_PUBLIC_URL` | string |  |  | v0.3.0 | Public web application URL returned by /auth/webapp-url for native client browser handoff. Re-read after an env-file reload. |
 | `DOCS_PUBLIC_URL` | string |  |  | v0.3.0 | Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload. |
 | `PUBLIC_RATE_LIMIT_PER_MINUTE` | integer | `60` |  | v0.3.0 | Requests per minute allowed per client IP for unauthenticated callers. Values below 1 use 60. Re-read after an env-file reload. |
@@ -47103,8 +47357,11 @@ Tenant, stream, cluster, node, hostname, fingerprint, and token values belong on
 
 With CLI v0.3.15, edge deployment waits through typed bootstrap pending responses
 while the private DNS/certificate becomes usable. Each attempt is bounded and the
-operation stops after two minutes or caller cancellation. The token is not
-consumed by preregistration.
+operation stops after two minutes (six minutes from CLI v0.3.23) or caller
+cancellation. The token is not consumed by preregistration. From v0.3.23 the
+platform requests a customer cluster's certificate when its first machine
+presents its token, so the first deployment waits for issuance. If an older CLI
+stops first, run the same command again.
 
 After cluster creation, the CLI retains its exact ID and writes a private,
 nonsecret progress receipt under the platform user cache's
@@ -47311,7 +47568,7 @@ provider pricing or local inference costs before committing to a support-tier ma
 | `SKIPPER_CONTEXTUAL_RETRIEVAL`  | Use utility LLM to prepend context before embedding                  | `false` |
 | `SKIPPER_LINK_DISCOVERY`        | Discover and crawl same-domain links                                 | `false` |
 | `SKIPPER_SEARCH_LIMIT`          | Default result limit for `search_knowledge`                          | `8`     |
-| `SKIPPER_SSRF_ALLOWED_HOSTS`    | Comma-separated private hosts that the crawler may contact           | —       |
+| `SKIPPER_SSRF_ALLOWED_HOSTS`    | Comma-separated private hosts the crawler and renderer may contact   | —       |
 | `SKIPPER_CRAWL_ORIGIN_REWRITES` | JSON map of public origins to internal network origins for crawl I/O | —       |
 
 **Service:**
@@ -48115,7 +48372,8 @@ frameworks admin tenants unsuspend <UUID> --reason "Review finished"
 ```
 
 Upgrade every Commodore instance before you suspend a tenant: an instance on an earlier
-version ignores the suspension.
+version ignores the suspension. Upgrade Quartermaster and every Foghorn too, because they refuse
+the tenant's nodes.
 
 While a tenant is suspended, Commodore:
 
@@ -48133,10 +48391,39 @@ While a tenant is suspended, Commodore:
   without a signed authority does not receive one;
 - queues a [session stop](#session-stops) for its live streams.
 
+Commodore also sends the suspension to Quartermaster, which then:
+
+- expires the tenant's unused enrollment tokens and withdraws the pending cluster invites it sent
+  or received;
+- refuses new enrollment tokens, node enrollment and key rotation, nodes, clusters, cluster
+  ownership, invites and cluster subscriptions for the tenant, and for clusters it owns;
+- refuses the identity of its nodes, so an edge that connects again is turned away. Each Foghorn
+  checks the tenants of its edges every 15 seconds. It closes the control connections of a suspended
+  tenant's own edges and forgets the saved identity they could use while Quartermaster is down.
+  Edges of the platform and of other tenants on the same cluster stay connected.
+
+The command prints whether Quartermaster confirmed the change. When it did not, Commodore retries
+with up to five minutes between attempts, and `frameworks admin tenants get <UUID>` shows the
+attempts and the last error. Until Quartermaster confirms a suspension, the tenant's nodes can still
+enroll and connect. Repeated failures raise `CommodoreTenantSuspensionSyncStuck`. Tenants that were
+suspended before this delivery existed are sent as well.
+
+The other services read the suspension from Quartermaster and refuse the tenant within about 15
+seconds of it arriving there:
+
+- no checkout, top-up, automatic top-up, plan change or x402 payment starts. Payments already made
+  are still recorded, and an existing invoice can still be paid;
+- webhooks cannot be changed, tested or replayed, and deliveries still waiting are skipped, not
+  held. The tenant can replay them after the suspension;
+- Skipper starts no chat and no investigation.
+
+The gateway answers the tenant's API tokens and wallets with `403` and `code` `ACCOUNT_SUSPENDED`.
+
 Suspending also revokes all of the tenant's sessions and refresh tokens. Users, wallets, API
 tokens, stream keys and billing do not change, so charges continue. Unsuspending publishes the
 tenant's authority again, and each user returns to the state they had. Users must sign in again.
-API tokens and stream keys work again.
+API tokens and stream keys work again, and the tenant's edges connect again with the identity they
+have. Expired enrollment tokens and withdrawn invites stay that way: create new ones.
 
 Unsuspending withdraws a session stop that is still queued. While one is being delivered to a
 cell, the command is refused, because the stop could still disconnect the restored tenant.
@@ -48150,9 +48437,12 @@ Retry a minute later.
   report at that moment is not stopped. This has not been shown to end every type of running
   pull input, so a settled stop is not proof: check the edges. New pulls are refused once the
   refusal reaches the cell.
-- **The tenant's own clusters and edges.** They follow the same signed authority, but the
-  suspension does not remove them, drain them or log in to them. Whoever controls a host also
-  controls the processes on it.
+- **The tenant's own clusters and edges.** They lose their control connection and cannot enroll or
+  connect again, but the suspension does not remove them, drain them or log in to them. Whoever
+  controls a host also controls the processes on it, and keeps the certificates and settings it
+  already received. `frameworks admin tenants
+  contain` can evict those nodes and deactivate the clusters; see
+  [Contain the whole account](/operators/abuse-reports/#contain-the-whole-account).
 - **A disconnected cell.** A cell that cannot receive the refusal can keep using the tenant
   authority it already holds until that expires, at most 24 hours after it was issued. Its
   session stop stays pending.
@@ -48166,9 +48456,10 @@ Retry a minute later.
 
 ### Verify a tenant
 
-A new free tenant is unverified until it saves a card (no charge) or pays. Its streams play only
+A new tenant, including a wallet account, is unverified until it saves a card (no charge) or pays. Its streams play only
 as the owner's preview, restream targets and pull sources are held, and viewers see "This stream
-isn't public yet". Tenants with a payment or a paid tier are verified. An operator can verify a
+isn't public yet". A settled payment, a plan with a price or contract, and a billing grant on a tier
+other than Free verify a tenant. Pay as you go without a payment, and operator credit, do not. An operator can verify a
 tenant by hand, for example a customer who cannot use a card, or unverify one that abuses the free
 tier without suspending its access:
 
@@ -48179,8 +48470,15 @@ frameworks admin tenants unverify <UUID> --reason "Relaying a pay-TV channel"
 ```
 
 Unverifying holds the tenant: no card or payment verifies it again until an operator runs
-`verify`. A card that already verifies another free tenant is refused, and the customer is not
-told which tenant it verifies. Every change and refused card is in the tenant's audit.
+`verify`. A card that already verifies another tenant that has not paid is refused, and the customer
+is not told which tenant it verifies. Every change and refused card is in the tenant's audit.
+
+To find tenants that were verified by zero-balance pay as you go, run the read-only review, then
+confirm each one with `verify` or withdraw it with `unverify`:
+
+```bash
+frameworks admin tenants verification-review
+```
 
 ### Close a tenant
 
