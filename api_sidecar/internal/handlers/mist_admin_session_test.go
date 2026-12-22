@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -388,5 +389,52 @@ func TestMistAdminSessionHandler_RejectsExpiredToken(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("want 401; got %d", resp.StatusCode)
+	}
+}
+
+// A refused admin request is visible at the default level with the caller's
+// address, which the local proxy appends to X-Forwarded-For, and never with
+// the presented session.
+func TestMistAdminRefusalsAreLoggedWithTheCaller(t *testing.T) {
+	expiresAt := int64(0)
+	withFakeSessionValidator(t, func(context.Context, string) (*ipcpb.EdgeMistAdminSessionResponse, error) {
+		return &ipcpb.EdgeMistAdminSessionResponse{Valid: expiresAt != 0, ExpiresAt: expiresAt}, nil
+	})
+	gin.SetMode(gin.TestMode)
+	logs := &bytes.Buffer{}
+	refusalLogger := logging.NewLogger()
+	refusalLogger.SetOutput(logs)
+	r := gin.New()
+	r.GET("/_mist/", RequireMistAdmin(refusalLogger), func(*gin.Context) { t.Error("a refused request reached Mist") })
+	r.POST("/_mist-session", MistAdminSessionHandler(refusalLogger))
+
+	for name, tc := range map[string]struct {
+		method, path, cookie, reason string
+		expiresAt                    int64
+	}{
+		"no cookie":        {method: http.MethodGet, path: "/_mist/", reason: "no session cookie"},
+		"refused cookie":   {method: http.MethodGet, path: "/_mist/", cookie: "presented-session", reason: "session invalid or ended"},
+		"refused exchange": {method: http.MethodPost, path: "/_mist-session", reason: "session token invalid or expired"},
+		"expired exchange": {method: http.MethodPost, path: "/_mist-session", reason: "session already expired", expiresAt: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs.Reset()
+			expiresAt = tc.expiresAt
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader("session_token=presented-session"))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("X-Forwarded-For", "198.51.100.1, 203.0.113.9")
+			req.RemoteAddr = "127.0.0.1:4000"
+			if tc.cookie != "" {
+				req.AddCookie(&http.Cookie{Name: MistAdminCookieName, Value: tc.cookie})
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			if w.Code != http.StatusUnauthorized {
+				t.Fatalf("got %d, want 401", w.Code)
+			}
+			if got := logs.String(); !strings.Contains(got, "203.0.113.9") || strings.Contains(got, "198.51.100.1") || !strings.Contains(got, tc.reason) || strings.Contains(got, "presented-session") {
+				t.Fatalf("log needs the caller's address and %q and no session: %s", tc.reason, got)
+			}
+		})
 	}
 }

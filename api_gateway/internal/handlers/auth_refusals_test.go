@@ -33,6 +33,39 @@ func (c *refusingCommodore) PollDeviceAuthorization(context.Context, *commodorep
 	return nil, grpcutil.SanitizeError(c.err)
 }
 
+func (c *refusingCommodore) RefreshToken(context.Context, string) (*commodorepb.AuthResponse, error) {
+	return nil, grpcutil.SanitizeError(c.err)
+}
+
+func (c *refusingCommodore) ExchangeAuthorizationCode(context.Context, *commodorepb.ExchangeAuthorizationCodeRequest) (*commodorepb.AuthResponse, error) {
+	return nil, grpcutil.SanitizeError(c.err)
+}
+
+func TestOAuthTokenRefusalsAreLoggedWithoutCredentials(t *testing.T) {
+	const refresh = `{"grant_type":"refresh_token","refresh_token":"presented-secret"}`
+	const exchange = `{"grant_type":"authorization_code","code":"presented-secret","code_verifier":"presented-verifier","client_id":"cli","redirect_uri":"http://127.0.0.1/cb"}`
+	for name, tc := range map[string]struct {
+		body   string
+		code   codes.Code
+		reason string
+	}{
+		"refresh token": {refresh, codes.Unauthenticated, "invalid or expired refresh token"},
+		"unknown code":  {exchange, codes.Unauthenticated, "invalid authorization code"},
+		"used code":     {exchange, codes.AlreadyExists, "authorization code already used"},
+		"outage":        {refresh, codes.Unavailable, "OAuth token refresh failed"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			router, logs := refusalRouter(t, &refusingCommodore{FakeCommodore: &clientstest.FakeCommodore{}, err: status.Error(tc.code, "refused")})
+			if got := postFrom(router, "203.0.113.9:443", "/auth/oauth/token", tc.body); got.Code < 400 {
+				t.Fatalf("got %d, want a refusal", got.Code)
+			}
+			if got := logs.String(); !strings.Contains(got, "203.0.113.9") || !strings.Contains(got, tc.reason) || strings.Contains(got, "presented-") {
+				t.Fatalf("log needs the client address and %q and no credential: %s", tc.reason, got)
+			}
+		})
+	}
+}
+
 // refusalRouter mounts the native-client credential routes behind the failure
 // guard, logging at the default level into the returned buffer.
 func refusalRouter(t *testing.T, commodore *refusingCommodore) (*gin.Engine, *bytes.Buffer) {

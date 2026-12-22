@@ -46,6 +46,10 @@ func TestNginxAccessLogRedactsPublishingCredentials(t *testing.T) {
 		"/view/" + key + "%2Ewebm": "/view/REDACTED%2Ewebm",
 		"/%77ebrtc/" + key:         "/%77ebrtc/REDACTED",
 		"/webrtc%2F" + key:         "/webrtc%2FREDACTED",
+		"/INGEST/" + key:           "/INGEST/REDACTED",
+		"//ingest//" + key:         "//ingest//REDACTED",
+		"/ingest/ingest/" + key:    "/ingest/REDACTED",
+		"/play?key=" + key:         "/play?key=REDACTED",
 		"/hls/playback/index.m3u8": "/hls/playback/index.m3u8",
 	}
 	for name, config := range configs {

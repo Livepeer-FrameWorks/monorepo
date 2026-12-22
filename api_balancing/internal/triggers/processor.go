@@ -2059,6 +2059,8 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 		p.logger.WithFields(logging.Fields{
 			"publisher_address":  pushRewrite.GetHostname(),
 			"blocklist_entry_id": entryID,
+			"connector":          ingestEventProtocol(pushRewrite.GetObservedConnector()),
+			"stream_key":         logging.RedactSecret(pushRewrite.GetStreamName()),
 			"node_id":            trigger.GetNodeId(),
 		}).Warn("Refused publish from a blocked network")
 		return "", true, ingesterrors.NewTerminal(ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED, "publishing from this network is not allowed")

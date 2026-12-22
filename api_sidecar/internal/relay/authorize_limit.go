@@ -39,21 +39,31 @@ func (s *callerSlots) release(caller string) {
 	}
 }
 
-// relayCaller returns the address a peer request came from. Behind the local
-// proxy that is the last X-Forwarded-For entry, the one the proxy wrote; the
-// entries before it are the caller's own claim. An IPv6 caller counts as its
-// /64, the smallest network one host is given.
-func (s *Server) relayCaller(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if isLoopbackRemoteAddr(r.RemoteAddr) || s.inTrustedCIDR(r.RemoteAddr) {
+// CallerAddress returns the address a request came from. Behind the local proxy
+// that is the last X-Forwarded-For entry, the one the proxy wrote; the entries
+// before it are the caller's own claim.
+func CallerAddress(r *http.Request) string {
+	return callerAddress(r, isLoopbackRemoteAddr(r.RemoteAddr))
+}
+
+func callerAddress(r *http.Request, proxied bool) string {
+	if proxied {
 		if hops := r.Header.Values("X-Forwarded-For"); len(hops) > 0 {
 			last := hops[len(hops)-1]
-			host = strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])
+			return strings.TrimSpace(last[strings.LastIndex(last, ",")+1:])
 		}
 	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// relayCaller returns the caller that a peer request is counted against. An
+// IPv6 caller counts as its /64, the smallest network one host is given.
+func (s *Server) relayCaller(r *http.Request) string {
+	host := callerAddress(r, isLoopbackRemoteAddr(r.RemoteAddr) || s.inTrustedCIDR(r.RemoteAddr))
 	ip := net.ParseIP(host)
 	if ip == nil {
 		return host

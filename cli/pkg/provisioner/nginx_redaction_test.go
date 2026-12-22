@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,36 +21,54 @@ var nginxCredentialURISamples = map[string]string{
 	"/view/sk_live.mkv":        "/view/REDACTED.mkv",
 	"/sk_live.webm":            "/REDACTED.webm",
 	"/hls/playback/index.m3u8": "/hls/playback/index.m3u8",
+	"/INGEST/sk_live":          "/INGEST/REDACTED",
+	"//ingest//sk_live":        "//ingest//REDACTED",
+	"/ingest/ingest/sk_live":   "/ingest/REDACTED",
+	"/%49ngest/sk_live":        "/%49ngest/REDACTED",
+	"/play?key=sk_live":        "/play?key=REDACTED",
 }
 
-// nginxLoggedURI evaluates the rendered `map $request_uri
-// $frameworks_logged_uri` block the way Nginx does: the first matching regex
-// key wins and its value expands the named captures.
-func nginxLoggedURI(t *testing.T, config, uri string) string {
+// nginxVariable evaluates a rendered map variable for a request the way Nginx
+// does: it evaluates the map's source first, then the first matching regex key
+// wins and its value expands the named captures. request holds the variables
+// that no map sets.
+func nginxVariable(t *testing.T, config, name string, request map[string]string) string {
 	t.Helper()
-	block := regexp.MustCompile(`(?s)map \$request_uri \$frameworks_logged_uri \{(.*?)\n\s*\}`).FindStringSubmatch(config)
+	if value, ok := request[name]; ok {
+		return value
+	}
+	block := regexp.MustCompile(`(?s)map (\$\w+) \` + name + ` \{(.*?)\n\s*\}`).FindStringSubmatch(config)
 	if block == nil {
-		t.Fatalf("rendered config has no $frameworks_logged_uri map:\n%s", config)
+		t.Fatalf("rendered config has no %s map:\n%s", name, config)
 	}
-	entries := regexp.MustCompile(`"~([^"]+)" "([^"]+)";`).FindAllStringSubmatch(block[1], -1)
+	entries := regexp.MustCompile(`"~([^"]+)" "([^"]+)";`).FindAllStringSubmatch(block[2], -1)
 	if len(entries) == 0 {
-		t.Fatalf("$frameworks_logged_uri map has no regex entries:\n%s", block[1])
+		t.Fatalf("%s map has no regex entries:\n%s", name, block[2])
 	}
+	value := nginxVariable(t, config, block[1], request)
 	for _, e := range entries {
 		re := regexp.MustCompile(e[1])
-		if m := re.FindStringSubmatchIndex(uri); m != nil {
-			return string(re.ExpandString(nil, e[2], uri, m))
+		if m := re.FindStringSubmatchIndex(value); m != nil {
+			return string(re.ExpandString(nil, e[2], value, m))
 		}
 	}
-	return uri
+	return value
 }
 
 func assertNginxRedactsCredentials(t *testing.T, name, config string) {
 	t.Helper()
 	for uri, want := range nginxCredentialURISamples {
-		if got := nginxLoggedURI(t, config, uri); got != want {
+		if got := nginxVariable(t, config, "$frameworks_logged_uri", map[string]string{"$request_uri": uri}); got != want {
 			t.Errorf("%s: %s logged as %s, want %s", name, uri, got, want)
 		}
+	}
+	format := regexp.MustCompile(`(?s)log_format frameworks_redacted (.*?);`).FindStringSubmatch(config)
+	if format == nil || !strings.Contains(format[1], `"$host"`) || strings.Contains(format[1], "$http_referer") || strings.Contains(format[1], "$request_uri") {
+		t.Fatalf("%s: the access log must name the host and log no raw URI or referrer: %v", name, format)
+	}
+	referer := map[string]string{"$http_referer": "https://example.com/publish/sk_live?x=1"}
+	if got := nginxVariable(t, config, "$frameworks_logged_referer", referer); got != "https://example.com/publish/REDACTED" {
+		t.Errorf("%s: referrer logged as %s", name, got)
 	}
 }
 
@@ -68,47 +87,27 @@ func TestNativeNginxRootTemplateRedactsPublishingCredentials(t *testing.T) {
 	assertNginxRedactsCredentials(t, "native", renderRoleTemplate(t, "nginx/templates/nginx.conf.j2", vars))
 }
 
-func TestNginxRoleVarsPassCredentialURIMap(t *testing.T) {
+// The CLI passes the pkg/ingress maps. The role defaults serve standalone and
+// molecule runs and must not drift from them.
+func TestNginxRoleLogMapsMatchIngress(t *testing.T) {
 	vars, err := nginxRoleVars(context.Background(), nilHost(), ServiceConfig{}, RoleBuildHelpers{})
 	if err != nil {
 		t.Fatalf("nginxRoleVars: %v", err)
 	}
-	got, ok := vars["nginx_credential_uri_map"].([]map[string]any)
-	want := ingress.NginxCredentialURIMap()
-	if !ok || len(got) != len(want) {
-		t.Fatalf("nginx_credential_uri_map = %#v, want the %d pkg/ingress entries", vars["nginx_credential_uri_map"], len(want))
-	}
-	for i, e := range want {
-		if got[i]["regex"] != e.Regex || got[i]["value"] != e.Value {
-			t.Fatalf("nginx_credential_uri_map[%d] = %#v, want %+v", i, got[i], e)
+	defaults := roleDefaultVars(t, "nginx")
+	for name, want := range map[string][]ingress.NginxMapEntry{
+		"nginx_credential_uri_map": ingress.NginxCredentialURIMap(),
+		"nginx_stream_key_map":     ingress.NginxStreamKeyMap(),
+	} {
+		if got := vars[name]; fmt.Sprint(got) != fmt.Sprint(nginxMapVar(want)) {
+			t.Errorf("CLI passes %s = %v, want %v", name, got, want)
+		}
+		if got := defaults[name]; fmt.Sprint(got) != fmt.Sprint(nginxMapVar(want)) {
+			t.Errorf("role default %s = %v, want %v", name, got, want)
 		}
 	}
-}
-
-// The role default serves standalone and molecule runs; it must not drift
-// from the pkg/ingress definition the CLI passes.
-func TestNginxRoleDefaultCredentialURIMapMatchesIngress(t *testing.T) {
-	var defaults struct {
-		Map []struct {
-			Regex string `yaml:"regex"`
-			Value string `yaml:"value"`
-		} `yaml:"nginx_credential_uri_map"`
-	}
-	if err := yaml.Unmarshal([]byte(readRepoFile(t, nginxRoleDir+"/defaults/main.yml")), &defaults); err != nil {
-		t.Fatalf("parse nginx defaults: %v", err)
-	}
-	want := ingress.NginxCredentialURIMap()
-	if len(defaults.Map) != len(want) {
-		t.Fatalf("nginx role default map has %d entries, want %d from pkg/ingress", len(defaults.Map), len(want))
-	}
-	for i, e := range want {
-		if defaults.Map[i].Regex != e.Regex || defaults.Map[i].Value != e.Value {
-			t.Fatalf("nginx role default entry %d = %+v, want %+v", i, defaults.Map[i], e)
-		}
-	}
-	template := readRepoFile(t, nginxRoleDir+"/templates/nginx.conf.j2")
-	if strings.Contains(template, "REDACTED") {
-		t.Fatalf("nginx.conf.j2 hard-codes a redaction pattern instead of using nginx_credential_uri_map:\n%s", template)
+	if template := readRepoFile(t, nginxRoleDir+"/templates/nginx.conf.j2"); strings.Contains(template, "REDACTED") {
+		t.Fatalf("nginx.conf.j2 hard-codes a redaction pattern instead of using the role's maps:\n%s", template)
 	}
 }
 
@@ -128,6 +127,11 @@ func assertCredentialPathErrorLogsDiscarded(t *testing.T, name, config string, c
 	t.Helper()
 	for _, prefix := range []string{"/ingest/", "/webrtc/", "/whip/"} {
 		carved := "    location ^~ " + prefix + " {\n        error_log /dev/null crit;\n"
+		// Another case of the prefix reaches no upstream, whose failures the
+		// error log would record with the full request line.
+		if got := strings.Count(config, "    location ~* ^"+prefix+" {\n        return 404;\n    }\n"); got != carvedPerPrefix {
+			t.Errorf("%s: %d locations refuse other cases of %s, want %d:\n%s", name, got, prefix, carvedPerPrefix, config)
+		}
 		if got := strings.Count(config, carved); got != carvedPerPrefix {
 			t.Errorf("%s: %d carved %s locations discard their error log, want %d:\n%s", name, got, prefix, carvedPerPrefix, config)
 		}

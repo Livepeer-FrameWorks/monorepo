@@ -15,6 +15,7 @@ import (
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/state"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ingress"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -78,15 +79,24 @@ type LivepeerAuthContext struct {
 
 type livepeerJSONProfile = mist.LivepeerJSONProfile
 
+// livepeerAuthRefused is the reply to every refused job.
+const livepeerAuthRefused = "not authorized"
+
 // HandleLivepeerAuth handles the auth webhook from go-livepeer gateways.
 // It validates that the manifestID in the push URL corresponds to an active
 // stream owned by a real tenant — refuses random unauthorised transcode requests.
 //
 // URL format: http://gateway:8935/live/<manifestID>/<segNum>.ts
+//
+// The route is public, so a refusal does not tell the caller which check
+// failed. The log names the check and the caller's address.
 func HandleLivepeerAuth(c *gin.Context) {
 	var req livepeerAuthRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		logger.WithError(err).Warn("livepeer auth: invalid request body")
+		logger.WithError(err).WithFields(logging.Fields{
+			"client_ip": trustedClientIP(c),
+			"reason":    authRejectInvalidRequest,
+		}).Warn("livepeer auth: invalid request body")
 		incLivepeerAuthRejected(authRejectInvalidRequest)
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 		return
@@ -94,15 +104,20 @@ func HandleLivepeerAuth(c *gin.Context) {
 
 	manifestID := extractManifestID(req.URL)
 	if manifestID == "" {
-		logger.WithField("url", req.URL).Warn("livepeer auth: could not extract manifestID from URL")
+		logger.WithFields(logging.Fields{
+			"client_ip": trustedClientIP(c),
+			"reason":    authRejectInvalidRequest,
+			"url":       ingress.RedactCredentialURI(req.URL),
+		}).Warn("livepeer auth: could not extract manifestID from URL")
 		incLivepeerAuthRejected(authRejectInvalidRequest)
-		c.JSON(http.StatusForbidden, gin.H{"error": "invalid stream URL"})
+		c.JSON(http.StatusForbidden, gin.H{"error": livepeerAuthRefused})
 		return
 	}
 
 	authCtx, reason := authorizeSignedLivepeerJob(c.Request.Context(), manifestID, req)
 	if authCtx == nil {
 		entry := logger.WithFields(logging.Fields{
+			"client_ip":   trustedClientIP(c),
 			"manifest_id": manifestID,
 			"reason":      reason,
 		})
@@ -112,9 +127,7 @@ func HandleLivepeerAuth(c *gin.Context) {
 			entry.Warn("livepeer auth: stream rejected")
 		}
 		incLivepeerAuthRejected(reason)
-		// The reason is one of the fixed authReject* classes, never request or
-		// token content, so the gateway's refusal log names the cause.
-		c.JSON(http.StatusForbidden, gin.H{"error": reason})
+		c.JSON(http.StatusForbidden, gin.H{"error": livepeerAuthRefused})
 		return
 	}
 

@@ -212,8 +212,10 @@ func (s *CommodoreServer) ValidateMistAdminSession(ctx context.Context, req *com
 	secret := s.settings().JWTSecret
 	claims, err := auth.ValidateMistAdminSessionJWT(req.GetToken(), secret, req.GetExpectedNodeId())
 	if err != nil {
-		s.logger.WithError(err).WithField("expected_node_id", req.GetExpectedNodeId()).
-			Debug("mist admin session validation rejected")
+		// The error is one of pkg/auth's fixed session errors.
+		s.logger.WithFields(logging.Fields{
+			"node_id": req.GetExpectedNodeId(), "reason": err.Error(),
+		}).Info("Mist admin session refused")
 		return &commodorepb.ValidateMistAdminSessionResponse{Valid: false}, nil
 	}
 	principal, err := commodoredb.New(s.db).GetMistAdminPrincipal(ctx, commodoredb.GetMistAdminPrincipalParams{

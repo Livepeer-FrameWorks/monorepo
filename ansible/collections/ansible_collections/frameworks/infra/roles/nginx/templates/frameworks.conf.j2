@@ -47,6 +47,12 @@
         proxy_read_timeout {{ site.proxy_read_timeout | default(profile.proxy_read_timeout) }};
         proxy_send_timeout {{ site.proxy_send_timeout | default(profile.proxy_send_timeout) }};
     }
+{# nginx matches the prefix above against the decoded path with merged
+   slashes, but case-sensitively. No upstream routes another case, and a
+   refusal here writes no upstream failure to the error log. #}
+    location ~* ^{{ cred_prefix }} {
+        return 404;
+    }
 {% endif %}
 {% endfor %}
 {% endmacro %}
@@ -241,6 +247,9 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout {{ tap_profile.proxy_read_timeout }};
         proxy_send_timeout {{ tap_profile.proxy_send_timeout }};
+    }
+    location ~* ^{{ cred_prefix }} {
+        return 404;
     }
 {% endfor %}
     location / {

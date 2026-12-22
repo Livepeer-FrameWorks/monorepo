@@ -23,7 +23,22 @@ func TestRedactCredentialURI(t *testing.T) {
 		"/view%2f%77ebrtc%2fsk_live":         "/view%2f%77ebrtc%2fREDACTED",
 		"/sk_live%2e%6d%6B%76?rate=1":        "/REDACTED%2e%6d%6B%76?rate=1",
 		"/%69%6egest/sk_live":                "/%69%6egest/REDACTED",
-		"/%2577ebrtc/sk_live":                "/%2577ebrtc/sk_live",
+		"/%2577ebrtc/sk_live":                "/%2577ebrtc/REDACTED",
+		"/INGEST/sk_live":                    "/INGEST/REDACTED",
+		"/Ingest/other-key?x=1":              "/Ingest/REDACTED?x=1",
+		"/%49NGEST/other-key":                "/%49NGEST/REDACTED",
+		"//ingest//sk_live":                  "//ingest//REDACTED",
+		"/ingest%2F/other-key":               "/ingest%2F/REDACTED",
+		"/ingest/ingest/sk_live":             "/ingest/REDACTED",
+		"/ingest/./other-key":                "/ingest/REDACTED",
+		"/WHIP//other-key/resource":          "/WHIP//REDACTED",
+		"/other-key.MKV":                     "/REDACTED.MKV",
+		"/unknown/sk_live/index.html":        "/unknown/REDACTED/index.html",
+		"/play?key=sk_live&x=1":              "/play?key=REDACTED&x=1",
+		"/play?key=%73%4B%5Flive":            "/play?key=REDACTED",
+		"/x%2Fsk_live":                       "/x%2FREDACTED",
+		"/ingest/sk_live?again=sk_other":     "/ingest/REDACTED?again=REDACTED",
+		"/api/disk_usage?task_id=1":          "/api/disk_usage?task_id=1",
 		"/hls/playback/index.m3u8":           "/hls/playback/index.m3u8",
 		"/view/hls/playback/index.m3u8":      "/view/hls/playback/index.m3u8",
 		"/view/webrtc":                       "/view/webrtc",
@@ -66,16 +81,29 @@ func applyNginxMap(t *testing.T, entries []NginxMapEntry, uri string) string {
 }
 
 func TestNginxCredentialURIMapRedactsLikeCaddy(t *testing.T) {
-	entries := NginxCredentialURIMap()
+	entries := append(NginxCredentialURIMap(), NginxStreamKeyMap()...)
 	for _, uri := range []string{
 		"/webrtc/sk_live", "/whip/sk_live", "/ingest/sk_live?protocol=whip", "/view/webrtc/sk_live",
 		"/sk_live.mkv", "/view/sk_live.mkv", "/sk_live.webm", "/view/sk_live.webm?rate=1",
 		"/webrtc/sk_live.mkv", "/hls/playback/index.m3u8", "/view/webrtc", "/healthz", "/graphql?q=1",
 		"/sk_live%2Emkv", "/view/sk_live%2Ewebm", "/%77ebrtc/sk_live", "/webrtc%2Fsk_live",
 		"/view%2f%77ebrtc%2fsk_live", "/sk_live%2e%6d%6B%76?rate=1", "/%69%6egest/sk_live",
+		"/INGEST/sk_live", "/%49NGEST/other-key", "//ingest//sk_live", "/ingest/ingest/sk_live", "/ingest%2F/other-key",
+		"/unknown/sk_live", "/play?key=%73%4B%5Flive", "/api/disk_usage?task_id=1",
 	} {
-		if got, want := applyNginxMap(t, entries, uri), RedactCredentialURI(uri); got != want {
+		got := applyNginxMap(t, NginxStreamKeyMap(), applyNginxMap(t, NginxCredentialURIMap(), uri))
+		if want := RedactCredentialURI(uri); got != want {
 			t.Errorf("nginx map logs %q as %q, Caddy filter as %q", uri, got, want)
+		}
+	}
+	// One map value holds one redaction, so a second key ends the logged URI.
+	for uri, want := range map[string]string{
+		"/ingest/sk_live?again=sk_other&x=1": "/ingest/REDACTED?again=REDACTED",
+		"/sk_live/ingest/other-key":          "/REDACTED",
+		"/sk_live/sk_other?x=sk_third":       "/REDACTED",
+	} {
+		if got := applyNginxMap(t, NginxStreamKeyMap(), applyNginxMap(t, NginxCredentialURIMap(), uri)); got != want {
+			t.Errorf("nginx maps log %q as %q, want %q", uri, got, want)
 		}
 	}
 	for _, e := range entries {

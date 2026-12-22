@@ -1,8 +1,10 @@
 package grpc
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -10,7 +12,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenants"
@@ -424,6 +428,9 @@ func TestMintMistAdminSession_PreservesMissingNodeForPlatformOperator(t *testing
 
 func TestValidateMistAdminSession_RejectsWrongNode(t *testing.T) {
 	srv := newMistAdminTestServer(t)
+	logs := &bytes.Buffer{}
+	srv.logger = logging.NewLogger()
+	srv.logger.SetOutput(logs)
 	stubOwnership(t,
 		platformOfficialOwner("edge-us-1", "media-us-1"), nil,
 		clusterResp("media-us-1", true), nil,
@@ -439,6 +446,9 @@ func TestValidateMistAdminSession_RejectsWrongNode(t *testing.T) {
 	})
 	if resp.GetValid() {
 		t.Error("token minted for edge-us-1 must not validate against edge-eu-1")
+	}
+	if got := logs.String(); !strings.Contains(got, "Mist admin session refused") || !strings.Contains(got, auth.ErrWrongMistAdminSessionNode.Error()) || strings.Contains(got, mint.GetToken()) {
+		t.Errorf("the refusal log needs the reason and no token: %s", got)
 	}
 }
 

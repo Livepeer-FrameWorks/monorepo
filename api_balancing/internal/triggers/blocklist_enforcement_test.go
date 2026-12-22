@@ -1,9 +1,11 @@
 package triggers
 
 import (
+	"bytes"
 	"errors"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/prometheus/client_golang/prometheus"
@@ -52,10 +55,15 @@ func TestPublishFromBlockedNetworkIsRefusedAndCounted(t *testing.T) {
 	sink := &capturedServiceEvents{}
 	p.ingestRefusals = newIngestRefusalRecorder(sink.send, "foghorn-1", p.logger)
 	refusals := abuseRefusals(t)
+	logs := &bytes.Buffer{}
+	p.logger.SetOutput(logs)
 
 	_, abort, err := p.handlePushRewrite(pushRewriteFrom("blocked-attempt", "sk-pirate", "203.0.113.50", "RTMP"))
 	if err == nil || !abort {
 		t.Fatalf("blocked network publish: abort=%v err=%v, want refused", abort, err)
+	}
+	if got := logs.String(); !strings.Contains(got, "connector=rtmp") || !strings.Contains(got, logging.RedactSecret("sk-pirate")) || strings.Contains(got, "sk-pirate") {
+		t.Fatalf("the refusal log needs the connector and a tag of the key, never the key: %s", got)
 	}
 	ingestErr, ok := errors.AsType[*ingesterrors.IngestError](err)
 	if !ok || ingestErr.Code != ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED {

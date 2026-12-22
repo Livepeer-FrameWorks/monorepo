@@ -844,11 +844,12 @@ func (h *AuthHandlers) OAuthToken() gin.HandlerFunc {
 			}
 			resp, err = h.commodore.RefreshToken(c.Request.Context(), req.RefreshToken)
 			if err != nil {
-				h.logger.WithError(err).Debug("Native token refresh failed")
 				if status.Code(err) == codes.Unauthenticated {
+					h.logRefusal(c, "OAuth token refused", "invalid or expired refresh token")
 					middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
 					c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_grant"})
 				} else {
+					h.logger.WithError(err).WithField("client_ip", sharedmw.AttributedClientIP(c)).Warn("OAuth token refresh failed")
 					c.JSON(http.StatusServiceUnavailable, gin.H{"error": "temporarily_unavailable"})
 				}
 				return
@@ -868,19 +869,22 @@ func (h *AuthHandlers) OAuthToken() gin.HandlerFunc {
 			return
 		}
 		if err != nil {
-			h.logger.WithError(err).Debug("ExchangeAuthorizationCode failed")
 			if isAuthServiceUnavailable(err) {
+				h.logger.WithError(err).WithField("client_ip", sharedmw.AttributedClientIP(c)).Warn("OAuth code exchange failed")
 				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "authentication service temporarily unavailable"})
 				return
 			}
 			st, _ := status.FromError(err)
 			switch st.Code() {
 			case codes.Unauthenticated, codes.PermissionDenied:
+				h.logRefusal(c, "OAuth token refused", "invalid authorization code")
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_grant"})
 			case codes.AlreadyExists:
+				h.logRefusal(c, "OAuth token refused", "authorization code already used")
 				middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
 				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_grant", "error_description": "authorization code already used"})
 			default:
+				h.logger.WithError(err).WithField("client_ip", sharedmw.AttributedClientIP(c)).Warn("OAuth code exchange failed")
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "token exchange failed"})
 			}
 			return

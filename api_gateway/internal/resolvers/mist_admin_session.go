@@ -27,10 +27,21 @@ func (r *Resolver) DoOpenMistAdminSession(ctx context.Context, input model.OpenM
 	// privileged action gate. Demo mode must not bypass either check.
 	userID := strings.TrimSpace(ctxkeys.GetUserID(ctx))
 	tenantID := strings.TrimSpace(ctxkeys.GetTenantID(ctx))
+	refused := func(reason string) {
+		r.Logger.WithFields(logging.Fields{
+			"node_id":          strings.TrimSpace(input.NodeID),
+			"caller_user_id":   userID,
+			"caller_tenant_id": tenantID,
+			"client_ip":        ctxkeys.GetClientIP(ctx),
+			"reason":           reason,
+		}).Warn("Mist admin session refused")
+	}
 	if userID == "" {
+		refused("not signed in")
 		return &model.AuthError{Message: "authentication required"}, nil
 	}
 	if err := middleware.RequireTenantAction(ctx, "infrastructure:write", authz.ActionAdminMistNode, ctxkeys.GetTenantID(ctx)); err != nil {
+		refused("caller may not administer nodes")
 		return nil, err
 	}
 	if middleware.IsDemoMode(ctx) {
@@ -61,15 +72,11 @@ func (r *Resolver) DoOpenMistAdminSession(ctx context.Context, input model.OpenM
 		// public union without leaking node existence.
 		code := status.Code(err)
 		if code == codes.PermissionDenied || code == codes.Unauthenticated {
-			r.Logger.WithFields(logging.Fields{
-				"node_id":          nodeID,
-				"caller_user_id":   userID,
-				"caller_tenant_id": tenantID,
-				"upstream_code":    code.String(),
-			}).Warn("openMistAdminSession: Commodore denied node administration")
+			refused("node administration denied: " + code.String())
 			return &model.AuthError{Message: "node admin access denied"}, nil
 		}
 		if code == codes.NotFound {
+			refused("node not found")
 			return &model.NotFoundError{Message: "node not found"}, nil
 		}
 		return nil, fmt.Errorf("mint mist admin session: %w", err)

@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ingress"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
@@ -39,7 +40,7 @@ func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 		fields := logging.Fields{
 			"status":     c.Writer.Status(),
 			"method":     c.Request.Method,
-			"path":       redactSecretPathSegments(c.Request.URL.Path),
+			"path":       ingress.RedactCredentialURI(c.Request.URL.Path),
 			"latency":    time.Since(start),
 			"client_ip":  AttributedClientIP(c),
 			"user_agent": c.Request.UserAgent(),
@@ -93,30 +94,6 @@ func AttributedClientIP(c *gin.Context) string {
 	// No trusted resolution ran for this route: fall back to the peer address
 	// rather than a forgeable header.
 	return RemoteAddrIP(c.Request)
-}
-
-// secretPathPrefixes are routes whose first path segment is a credential
-// rather than an identifier. Request logs are durable and widely shipped, so
-// the segment is replaced before it reaches a log line.
-var secretPathPrefixes = []string{"/ingest/", "/webrtc/"}
-
-// redactSecretPathSegments masks credential-bearing path segments, e.g.
-// "/ingest/sk_live_abc/x" becomes "/ingest/<redacted>/x".
-func redactSecretPathSegments(path string) string {
-	for _, prefix := range secretPathPrefixes {
-		if !strings.HasPrefix(path, prefix) {
-			continue
-		}
-		rest := path[len(prefix):]
-		if rest == "" {
-			return path
-		}
-		if _, tail, found := strings.Cut(rest, "/"); found {
-			return prefix + "<redacted>/" + tail
-		}
-		return prefix + "<redacted>"
-	}
-	return path
 }
 
 const publicCORSAllowHeaders = "Content-Type, Authorization, X-Tenant-Id, X-Request-Id, X-PAYMENT, PAYMENT-SIGNATURE, X-Wallet-Address, X-Wallet-Signature, X-Wallet-Message, Mcp-Session-Id, Last-Event-ID"
@@ -255,7 +232,7 @@ func RecoveryMiddleware(logger logging.Logger) gin.HandlerFunc {
 					"stacktrace": string(debug.Stack()),
 					"client_ip":  AttributedClientIP(c),
 					"method":     c.Request.Method,
-					"path":       redactSecretPathSegments(c.Request.URL.Path),
+					"path":       ingress.RedactCredentialURI(c.Request.URL.Path),
 				}).Error("Request handler panic")
 
 				if c.Writer.Written() {

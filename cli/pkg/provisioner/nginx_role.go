@@ -30,7 +30,8 @@ func nginxRoleVars(_ context.Context, _ inventory.Host, config ServiceConfig, _ 
 		"nginx_ingress_reader_group":      ingress.ReaderGroup,
 		"nginx_tenant_alias_applied_path": ingress.TenantAliasAppliedPath,
 		"nginx_ingress_reload_trigger":    ingress.ReloadTrigger,
-		"nginx_credential_uri_map":        nginxCredentialURIMapVar(),
+		"nginx_credential_uri_map":        nginxMapVar(ingress.NginxCredentialURIMap()),
+		"nginx_stream_key_map":            nginxMapVar(ingress.NginxStreamKeyMap()),
 		"nginx_credential_path_prefixes":  ingress.CredentialPathPrefixes(),
 		"nginx_private_paths":             ingress.PrivatePaths(),
 	}
@@ -42,10 +43,9 @@ func nginxRoleVars(_ context.Context, _ inventory.Host, config ServiceConfig, _ 
 	return vars, nil
 }
 
-// nginxCredentialURIMapVar renders the pkg/ingress log redaction map entries
-// as the nginx role's nginx_credential_uri_map.
-func nginxCredentialURIMapVar() []map[string]any {
-	entries := ingress.NginxCredentialURIMap()
+// nginxMapVar renders pkg/ingress log redaction map entries as the nginx
+// role's variables take them.
+func nginxMapVar(entries []ingress.NginxMapEntry) []map[string]any {
 	out := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, map[string]any{"regex": e.Regex, "value": e.Value})

@@ -1,13 +1,16 @@
 package resolvers
 
 import (
+	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/clients/clientstest"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -168,5 +171,37 @@ func TestDoOpenMistAdminSessionEmptyEdgeDomain(t *testing.T) {
 	}
 	if _, err := mistResolver(commo).DoOpenMistAdminSession(mistAdminCtx("t1", "admin"), model.OpenMistAdminSessionInput{NodeID: "node-7"}); err == nil {
 		t.Fatal("empty edge_domain should hard-error")
+	}
+}
+
+func TestOpenMistAdminSessionRefusalsNameTheCaller(t *testing.T) {
+	for name, tc := range map[string]struct {
+		role   string
+		err    error
+		reason string
+	}{
+		"role":      {role: "member", reason: "caller may not administer nodes"},
+		"ownership": {role: "admin", err: status.Error(codes.PermissionDenied, "denied"), reason: "node administration denied: PermissionDenied"},
+		"unknown":   {role: "admin", err: status.Error(codes.NotFound, "none"), reason: "node not found"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := mistResolver(&clientstest.FakeCommodore{
+				MintMistAdminSessionFn: func(context.Context, *commodorepb.MintMistAdminSessionRequest) (*commodorepb.MintMistAdminSessionResponse, error) {
+					return nil, tc.err
+				},
+			})
+			logs := &bytes.Buffer{}
+			r.Logger = logging.NewLogger()
+			r.Logger.SetOutput(logs)
+			ctx := context.WithValue(mistAdminCtx("t1", tc.role), ctxkeys.KeyClientIP, "203.0.113.9")
+			if res, err := r.DoOpenMistAdminSession(ctx, model.OpenMistAdminSessionInput{NodeID: "node-7"}); err == nil {
+				if _, opened := res.(*model.MistAdminSession); opened {
+					t.Fatal("the session was opened")
+				}
+			}
+			if got := logs.String(); !strings.Contains(got, "203.0.113.9") || !strings.Contains(got, tc.reason) {
+				t.Fatalf("log needs the client address and %q: %s", tc.reason, got)
+			}
+		})
 	}
 }

@@ -17,6 +17,7 @@ import (
 
 	"frameworks/api_sidecar/internal/appconfig"
 	"frameworks/api_sidecar/internal/control"
+	"frameworks/api_sidecar/internal/relay"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -378,6 +379,7 @@ func isLoopbackHost(host string) bool {
 func RequireMistAdmin(logger logging.Logger) gin.HandlerFunc {
 	recheck := mistAdminRecheckInterval
 	return func(c *gin.Context) {
+		reason := "no session cookie"
 		if cookie, err := c.Cookie(MistAdminCookieName); err == nil && cookie != "" {
 			ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 			defer cancel()
@@ -404,12 +406,22 @@ func RequireMistAdmin(logger logging.Logger) gin.HandlerFunc {
 				c.Next()
 				return
 			}
-			logger.Debug("mist admin cookie rejected")
+			reason = "session invalid or ended"
 		}
 
+		logMistAdminRefusal(c, logger, reason)
 		c.String(http.StatusUnauthorized, "unauthorized")
 		c.Abort()
 	}
+}
+
+// logMistAdminRefusal records a refused admin request without the credential it
+// presented. Commodore's log names the check that failed for a session.
+func logMistAdminRefusal(c *gin.Context, logger logging.Logger, reason string) {
+	logger.WithFields(logging.Fields{
+		"client_ip": relay.CallerAddress(c.Request),
+		"reason":    reason,
+	}).Info("Mist admin session refused")
 }
 
 // watchMistAdminSession returns once the session of a request expires, is refused
@@ -476,7 +488,7 @@ func MistAdminSessionHandler(logger logging.Logger) gin.HandlerFunc {
 			return
 		}
 		if resp == nil || !resp.GetValid() {
-			logger.Info("mist admin session exchange rejected")
+			logMistAdminRefusal(c, logger, "session token invalid or expired")
 			c.String(http.StatusUnauthorized, "invalid or expired session token")
 			return
 		}
@@ -488,6 +500,7 @@ func MistAdminSessionHandler(logger logging.Logger) gin.HandlerFunc {
 			}
 		}
 		if maxAge <= 0 {
+			logMistAdminRefusal(c, logger, "session already expired")
 			c.String(http.StatusUnauthorized, "session already expired")
 			return
 		}

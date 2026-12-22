@@ -30,7 +30,9 @@ func configureLivepeerAuthNode(t *testing.T, healthy, ingest, processing bool) *
 	t.Helper()
 	useFoghornConfig(t, &appconfig.Foghorn{BalancerCapabilitySecret: "test-job-secret"})
 	oldLogger := logger
-	logger = logging.NewLogger()
+	if logger == nil {
+		logger = logging.NewLogger()
+	}
 	t.Cleanup(func() { logger = oldLogger })
 	oldCluster := clusterID
 	clusterID = "media-gateway"
@@ -75,11 +77,20 @@ func mintLivepeerAuthToken(t *testing.T, claims control.TranscodeJobClaims) stri
 	return token
 }
 
-func TestHandleLivepeerAuthRejectsMissingTokenWithHTTP403(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+// captureHandlerLogs sends the package logger's output to the returned buffer.
+func captureHandlerLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
 	oldLogger := logger
-	logger = logging.NewLogger()
 	t.Cleanup(func() { logger = oldLogger })
+	logs := &bytes.Buffer{}
+	logger = logging.NewLogger()
+	logger.SetOutput(logs)
+	return logs
+}
+
+func TestHandleLivepeerAuthRejectsInvalidTokenWithHTTP403(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	logs := captureHandlerLogs(t)
 	mockDB, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
@@ -88,12 +99,16 @@ func TestHandleLivepeerAuthRejectsMissingTokenWithHTTP403(t *testing.T) {
 	db = mockDB
 	t.Cleanup(func() { db = oldDB; _ = mockDB.Close() })
 
-	body := []byte(`{"url":"http://gateway/live/processing+secret-artifact/0.ts","remoteIP":"203.0.113.4"}`)
+	body := []byte(`{"url":"http://gateway/live/processing+secret-artifact/0.ts","remoteIP":"203.0.113.4","jobToken":"presented-job-token"}`)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/webhooks/livepeer/auth", bytes.NewReader(body))
 	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request.RemoteAddr = "198.51.100.7:4000"
 	HandleLivepeerAuth(c)
+	if !strings.Contains(logs.String(), "198.51.100.7") || !strings.Contains(logs.String(), authRejectInvalidToken) || strings.Contains(logs.String(), "presented-job-token") {
+		t.Fatalf("the refusal log needs the caller's address and the reason, and no token: %s", logs)
+	}
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("missing token status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -797,9 +812,10 @@ func TestHandleLivepeerAuthFollowSourceRungIgnoresGatewayRate(t *testing.T) {
 	}
 }
 
-// A refusal names its reason class so the gateway's log says why, and the
-// class is one of the fixed rejection constants, never request content.
-func TestHandleLivepeerAuthRefusalNamesReason(t *testing.T) {
+// The webhook is public: its reply must not tell a caller which check refused
+// the job. The log names the check.
+func TestHandleLivepeerAuthRefusalHidesReason(t *testing.T) {
+	logs := captureHandlerLogs(t)
 	w := postLiveLivepeerAuth(t, "", livepeerSource{Width: 1280, Height: 720, FPS: 30, Codec: "h264"},
 		gatewayWireProfile("360p", 640, 360, 1800000, 30000, 1000))
 	if w.Code != http.StatusForbidden {
@@ -809,8 +825,11 @@ func TestHandleLivepeerAuthRefusalNamesReason(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if len(body) != 1 || body["error"] != authRejectSpecMismatch {
-		t.Fatalf("refusal body = %s, want {\"error\":%q}", w.Body.String(), authRejectSpecMismatch)
+	if len(body) != 1 || body["error"] != "not authorized" {
+		t.Fatalf("refusal body = %s, want only the generic refusal", w.Body.String())
+	}
+	if !strings.Contains(logs.String(), authRejectSpecMismatch) {
+		t.Fatalf("the log must name the failed check: %s", logs)
 	}
 }
 

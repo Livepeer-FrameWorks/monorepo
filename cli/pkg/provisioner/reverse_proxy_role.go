@@ -275,15 +275,16 @@ http {
     # Publishing credentials travel in the path (/ingest/<streamKey> on Foghorn,
     # /webrtc/<streamKey> for WHIP, /<streamKey>.mkv for Matroska pushes). The
     # default combined format would write them to disk on every request, so the
-    # logged URI is redacted instead.
+    # logged URI and referrer are redacted instead. The host name follows the
+    # combined fields.
 %s    log_format frameworks_redacted '$remote_addr - $remote_user [$time_local] '
                                    '"$request_method $frameworks_logged_uri $server_protocol" '
-                                   '$status $body_bytes_sent "$http_referer" "$http_user_agent"';
+                                   '$status $body_bytes_sent "$frameworks_logged_referer" "$http_user_agent" "$host"';
     access_log /var/log/nginx/access.log frameworks_redacted;
 
     include %s;
 }
-`, ingress.NginxCredentialURIMapBlock("    "), includePath)
+`, ingress.NginxCredentialMapBlocks("    "), includePath)
 }
 
 // caddyCredentialLogBlock redacts credential-bearing request URIs in Caddy's
@@ -723,6 +724,10 @@ func writeNginxCredentialPathLocation(b *strings.Builder, site proxySite) {
 		b.WriteString("        error_log /dev/null crit;\n")
 		writeNginxProxyBlock(b, site)
 		b.WriteString("    }\n")
+		// nginx matches the prefix above against the decoded path with merged
+		// slashes, but case-sensitively. No upstream routes another case, and a
+		// refusal here writes no upstream failure to the error log.
+		fmt.Fprintf(b, "\n    location ~* ^%s {\n        return 404;\n    }\n", prefix)
 	}
 }
 

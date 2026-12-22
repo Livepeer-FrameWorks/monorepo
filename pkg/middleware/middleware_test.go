@@ -173,25 +173,6 @@ func TestCORSMiddlewareAllowsPublicProtocolPreflightWithoutCredentials(t *testin
 	}
 }
 
-// A stream key is a publishing credential. Request logs are durable and widely
-// shipped, so the /ingest/ path segment must never reach a log line verbatim.
-func TestRedactSecretPathSegments(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"/ingest/sk_live_abc123", "/ingest/<redacted>"},
-		{"/ingest/sk_live_abc123/", "/ingest/<redacted>/"},
-		{"/ingest/sk_live_abc123/extra", "/ingest/<redacted>/extra"},
-		{"/ingest/", "/ingest/"},
-		{"/webrtc/sk_live_abc123", "/webrtc/<redacted>"},
-		{"/play/pb_public_id", "/play/pb_public_id"},
-		{"/graphql", "/graphql"},
-	}
-	for _, tc := range cases {
-		if got := redactSecretPathSegments(tc.in); got != tc.want {
-			t.Errorf("redact(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-}
-
 // End-to-end guard on the logging middleware itself: whatever the request path
 // contains, the emitted log entry must not carry the key.
 func TestLoggingMiddlewareRedactsStreamKey(t *testing.T) {
@@ -204,16 +185,22 @@ func TestLoggingMiddlewareRedactsStreamKey(t *testing.T) {
 	r.Use(LoggingMiddleware(logger))
 	r.POST("/ingest/:streamKey", func(c *gin.Context) { c.String(http.StatusOK, "ok") })
 
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, "/ingest/sk_live_secret", nil)
-	r.ServeHTTP(w, req)
-
-	if strings.Contains(captured.String(), "sk_live_secret") {
-		t.Fatalf("stream key leaked into request log: %s", captured.String())
-	}
-	// The JSON formatter HTML-escapes the angle brackets, so match the word.
-	if !strings.Contains(captured.String(), "redacted") {
-		t.Fatalf("expected redacted path in log, got: %s", captured.String())
+	for path, want := range map[string]string{
+		"/ingest/sk_live_secret":        "/ingest/REDACTED",
+		"/INGEST/sk_live_secret":        "/INGEST/REDACTED",
+		"/ingest//sk_live_secret":       "/ingest//REDACTED",
+		"/ingest/ingest/sk_live_secret": "/ingest/REDACTED",
+		"/%49ngest/sk_live_secret":      "/Ingest/REDACTED",
+		"/webrtc/sk_live_secret/extra":  "/webrtc/REDACTED",
+		"/unknown/sk_live_secret":       "/unknown/REDACTED",
+		"/play/pb_public_id":            "/play/pb_public_id",
+	} {
+		captured.Reset()
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, path, nil)
+		r.ServeHTTP(httptest.NewRecorder(), req)
+		if strings.Contains(captured.String(), "sk_live_secret") || !strings.Contains(captured.String(), `"path":"`+want+`"`) {
+			t.Errorf("%s: want path %s in the request log, got: %s", path, want, captured.String())
+		}
 	}
 }
 
@@ -236,7 +223,7 @@ func TestRecoveryMiddlewareRedactsStreamKey(t *testing.T) {
 	if strings.Contains(captured.String(), "sk_live_secret") {
 		t.Fatalf("stream key leaked into panic log: %s", captured.String())
 	}
-	if !strings.Contains(captured.String(), "redacted") {
+	if !strings.Contains(captured.String(), "/ingest/REDACTED") {
 		t.Fatalf("expected redacted path in panic log, got: %s", captured.String())
 	}
 }

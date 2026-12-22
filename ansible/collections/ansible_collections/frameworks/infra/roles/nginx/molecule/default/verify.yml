@@ -29,6 +29,8 @@
         - /view/sk_molecule_key%2Ewebm
         - /%77ebrtc/sk_molecule_key
         - /webrtc%2Fsk_molecule_key
+        - /INGEST/sk_molecule_key
+        - /ingest/ingest/sk_molecule_key
 
     - name: Read the access log
       ansible.builtin.slurp:
@@ -47,6 +49,8 @@
           - "'GET /view/REDACTED%2Ewebm ' in nginx_verify_access"
           - "'GET /%77ebrtc/REDACTED ' in nginx_verify_access"
           - "'GET /webrtc%2FREDACTED ' in nginx_verify_access"
+          - "'GET /INGEST/REDACTED ' in nginx_verify_access"
+          - "'GET /ingest/REDACTED ' in nginx_verify_access"
           - "'sk_molecule_key' not in nginx_verify_access"
         fail_msg: "access log carries a stream key: {{ nginx_verify_access }}"
 
