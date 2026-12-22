@@ -36,12 +36,6 @@ const (
 
 var signupNetworkListName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
-// errBlockedSignupNetwork is the refusal of a sign-up from a listed network.
-// The network is shared by many people, so unlike errBlockedSignup it tells
-// the caller what to do.
-var errBlockedSignupNetwork = status.Error(codes.PermissionDenied,
-	"new accounts cannot be created from this network; use another network or contact support")
-
 func normalizeSignupNetworks(raw []string) ([]string, error) {
 	if len(raw) > signupNetworkListMaxNetworks {
 		return nil, status.Errorf(codes.InvalidArgument, "networks must have at most %d entries", signupNetworkListMaxNetworks)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/lib/pq"
 	"google.golang.org/grpc/codes"
@@ -36,7 +37,7 @@ func TestSignUpAndLinkRefuseEverySpellingOfABlockedDomain(t *testing.T) {
 				WillReturnRows(sqlmock.NewRows(blockedEmailColumns).AddRow(blockedEntryID, "email_domain", "blocked.example", "user@blocked.example"))
 		}
 		resp, err := s.Register(context.Background(), registerRequest(address))
-		if err != nil || resp.GetMessage() != "registration is not available" {
+		if err != nil || resp.GetMessage() != grpcutil.SignupRefusedMessage {
 			t.Errorf("Register(%+q) = %v, %v; want the blocklist refusal", address, resp, err)
 		}
 		if _, err = s.LinkEmail(sessionContext(authSessionTestID), &commodorepb.LinkEmailRequest{Email: address, Password: "new-password"}); status.Code(err) != codes.PermissionDenied {

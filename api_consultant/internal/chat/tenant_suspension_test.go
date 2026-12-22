@@ -14,6 +14,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	skipperpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/skipper"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
 
 	"github.com/gin-gonic/gin"
@@ -64,6 +65,9 @@ func TestChatRefusesASuspendedTenant(t *testing.T) {
 				handler := NewChatHandler(NewConversationStore(db), stubOrchestrator(), nil, nil)
 				handler.Tenants = tc.tenants.Guard()
 				handler.HandleChat(c)
+				if tc.name == "suspended" && !strings.Contains(recorder.Body.String(), refusal.Suspended().Message) {
+					t.Fatalf("HTTP chat body = %s, want the suspension notice", recorder.Body)
+				}
 				if recorder.Code != tc.wantHTTP || strings.Contains(recorder.Body.String(), grpcutil.AccountSuspendedReason) != (tc.name == "suspended") {
 					t.Fatalf("HTTP chat = %d %s, want %d", recorder.Code, recorder.Body, tc.wantHTTP)
 				}

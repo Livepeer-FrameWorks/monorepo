@@ -436,7 +436,7 @@ func (s *QuartermasterServer) ValidateTenant(ctx context.Context, req *quarterma
 
 	// Get billing info via Purser gRPC (cross-service API call, not DB join)
 	var billingModel, collectionProvider, tierName string
-	var isSuspended, isBalanceNegative, billingStatusUnavailable bool
+	var isSuspended, grantExpired, isBalanceNegative, billingStatusUnavailable bool
 	var collectionReady, accountUnverified bool
 	var billingReadAt *timestamppb.Timestamp
 
@@ -451,6 +451,7 @@ func (s *QuartermasterServer) ValidateTenant(ctx context.Context, req *quarterma
 		} else {
 			billingModel = billingStatus.BillingModel
 			isSuspended = billingStatus.IsSuspended
+			grantExpired = billingStatus.GetGrantExpired()
 			isBalanceNegative = billingStatus.IsBalanceNegative
 			collectionReady = billingStatus.CollectionReady
 			collectionProvider = billingStatus.CollectionProvider
@@ -473,6 +474,7 @@ func (s *QuartermasterServer) ValidateTenant(ctx context.Context, req *quarterma
 		RateLimitBurst:           tenant.RateLimitBurst,
 		BillingModel:             billingModel,
 		IsSuspended:              isSuspended,
+		GrantExpired:             grantExpired,
 		IsBalanceNegative:        isBalanceNegative,
 		BillingStatusUnavailable: billingStatusUnavailable,
 		CollectionReady:          collectionReady,

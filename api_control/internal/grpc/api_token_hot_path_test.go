@@ -160,7 +160,7 @@ func TestValidateAPITokenRefusesASuspendedTenant(t *testing.T) {
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	resp, err := server.ValidateAPIToken(context.Background(), &commodorepb.ValidateAPITokenRequest{Token: "suspended-token"})
-	if err != nil || resp.GetValid() || !resp.GetAccountDeactivated() || resp.GetUserId() != "" {
+	if err != nil || resp.GetValid() || !resp.GetAccountDeactivated() || resp.GetUserDeactivated() || resp.GetUserId() != "" {
 		t.Fatalf("validate = %+v, %v; want invalid with account_deactivated", resp, err)
 	}
 	if err := runDelegated(t, server, delegatedTenantContext(hotPathTenant)); status.Code(err) != codes.PermissionDenied {

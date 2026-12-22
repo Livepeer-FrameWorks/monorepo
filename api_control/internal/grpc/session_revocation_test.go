@@ -259,11 +259,14 @@ func TestValidateSession(t *testing.T) {
 					WithArgs(sessionTestUserID, testTenantID).
 					WillReturnRows(tc.rows)
 			}
+			if tc.deactivated {
+				expectTenantSuspended(mock, testTenantID, false)
+			}
 			resp, err := s.ValidateSession(context.Background(), &commodorepb.ValidateSessionRequest{Token: tc.token})
 			if err != nil {
 				t.Fatalf("ValidateSession error: %v", err)
 			}
-			if resp.GetValid() != tc.want || resp.GetAccountDeactivated() != tc.deactivated {
+			if resp.GetValid() != tc.want || resp.GetAccountDeactivated() != tc.deactivated || resp.GetUserDeactivated() != tc.deactivated {
 				t.Fatalf("valid = %v deactivated = %v, want %v %v", resp.GetValid(), resp.GetAccountDeactivated(), tc.want, tc.deactivated)
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {

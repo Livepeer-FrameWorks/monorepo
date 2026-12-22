@@ -11,6 +11,7 @@ import (
 	"frameworks/api_control/internal/database/commodoredb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -30,11 +31,6 @@ const (
 	signupPauseAuditType = "signup_pause"
 )
 
-// errSignupsPaused refuses a new account during a pause. Everyone is refused
-// alike, so it says what happened and what to do.
-var errSignupsPaused = status.Error(codes.PermissionDenied,
-	"new accounts are temporarily paused; try again later or contact support")
-
 // refuseNewAccount decides whether an account may be created with the method
 // from the client address. Both account creation paths call it, after an
 // existing wallet has signed in and before anything is written.
@@ -45,7 +41,7 @@ func (s *CommodoreServer) refuseNewAccount(ctx context.Context, method, clientIP
 	}
 	if paused {
 		s.observeBlocklistRefusal(blocklist.Type(signupPauseAuditType), blocklistPointSignup, "", logging.Fields{"signup_method": method})
-		return errSignupsPaused
+		return grpcutil.SignupsPausedError()
 	}
 	return s.refuseBlockedSignupAddress(ctx, clientIP)
 }

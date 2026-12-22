@@ -62,6 +62,7 @@ import (
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/qmbootstrap"
 	pkgredis "github.com/Livepeer-FrameWorks/monorepo/pkg/redis"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/sessionrevocations"
@@ -360,6 +361,10 @@ func main() {
 		logger.WithError(err).Fatal("Invalid configuration")
 	}
 	liveConfig := config.NewLive(cfg, configOptions)
+	refusal.Use(func() refusal.Settings {
+		current := liveConfig.Get()
+		return current.RefusalSettings(current.SupportEmail)
+	})
 	// Internal packages read use-time settings through appconfig.Current, so
 	// they follow the SIGHUP reload that server.Run applies to liveConfig.
 	appconfig.Install(liveConfig.Get)

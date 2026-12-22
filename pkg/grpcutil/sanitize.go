@@ -106,6 +106,12 @@ func SanitizeError(err error) error {
 	if IsAccountDeactivated(st.Err()) {
 		return AccountDeactivatedError()
 	}
+	if IsSuspendedSignIn(st.Err()) {
+		return AccountSuspendedSignInError()
+	}
+	if reason := signupRefusal(st.Err()); reason != "" {
+		return signupRefusalError(reason)
+	}
 	if IsAccountSuspended(st.Err()) {
 		return AccountSuspendedError()
 	}

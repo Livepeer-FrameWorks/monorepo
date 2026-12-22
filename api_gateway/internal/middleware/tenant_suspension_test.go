@@ -21,6 +21,7 @@ import (
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/gin-gonic/gin"
@@ -123,7 +124,7 @@ func TestPublicOrJWTAuthNamesASuspendedAccount(t *testing.T) {
 			map[string]string{"Authorization": "Bearer fw_api_token_value"}},
 		{"wallet", &clients.ServiceClients{Commodore: &clientstest.FakeCommodore{
 			VerifyWalletAuthFn: func(context.Context, string, string, string, *commonpb.SignupAttribution) (*commodorepb.WalletAuthResponse, error) {
-				return nil, grpcutil.SanitizeError(grpcutil.AccountDeactivatedError())
+				return nil, grpcutil.SanitizeError(grpcutil.AccountSuspendedSignInError())
 			}}}, map[string]string{"X-Wallet-Address": "0x1", "X-Wallet-Signature": "0x2", "X-Wallet-Message": "m"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -144,5 +145,68 @@ func TestPublicOrJWTAuthNamesASuspendedAccount(t *testing.T) {
 				t.Fatalf("answer = %d %v, want 403 ACCOUNT_SUSPENDED", w.Code, body)
 			}
 		})
+	}
+}
+
+func TestPublicOrJWTAuthNamesARefusedCaller(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	wallet := map[string]string{"X-Wallet-Address": "0x1", "X-Wallet-Signature": "0x2", "X-Wallet-Message": "m"}
+	refusedWallet := func(err error) *clients.ServiceClients {
+		return &clients.ServiceClients{Commodore: &clientstest.FakeCommodore{
+			VerifyWalletAuthFn: func(context.Context, string, string, string, *commonpb.SignupAttribution) (*commodorepb.WalletAuthResponse, error) {
+				return nil, grpcutil.SanitizeError(err)
+			}}}
+	}
+	for name, tc := range map[string]struct {
+		clients *clients.ServiceClients
+		headers map[string]string
+		code    string
+		message string
+	}{
+		"API token of a deactivated user": {wsInitClientsWith(t, &commodorepb.ValidateAPITokenResponse{AccountDeactivated: true, UserDeactivated: true}, nil),
+			map[string]string{"Authorization": "Bearer fw_api_token_value"}, "ACCOUNT_INACTIVE", refusal.Deactivated().Message},
+		"wallet of a deactivated user": {refusedWallet(grpcutil.AccountDeactivatedError()), wallet, "ACCOUNT_INACTIVE", refusal.Deactivated().Message},
+		"blocked wallet":               {refusedWallet(grpcutil.SignupRefusedError()), wallet, "SIGNUP_REFUSED", refusal.Signup().Message},
+		"blocked network":              {refusedWallet(grpcutil.NetworkRefusedError()), wallet, "SIGNUP_REFUSED", refusal.Network().Message},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := gin.New()
+			r.Use(PublicOrJWTAuth([]byte("secret"), tc.clients))
+			r.POST("/graphql", func(*gin.Context) { t.Fatal("request must not reach the handler") })
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "/graphql", bytes.NewReader([]byte(`{"query":"query { streamsConnection { edges { node { id } } } }"}`)))
+			for key, value := range tc.headers {
+				req.Header.Set(key, value)
+			}
+			r.ServeHTTP(w, req)
+			var body map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != http.StatusForbidden || body["code"] != tc.code || body["message"] != tc.message {
+				t.Fatalf("answer = %d %v, want 403 %s %q", w.Code, body, tc.code, tc.message)
+			}
+		})
+	}
+}
+
+// An ended arrangement is not lifted by a top-up, so its refusal names none.
+func TestEndedArrangementIsNotAskedToTopUp(t *testing.T) {
+	timing := shortTenantCacheTiming()
+	for ended, want := range map[bool]string{
+		true:  "Your trial or arranged plan has ended - choose a plan to continue",
+		false: "Insufficient balance - please top up to continue",
+	} {
+		answer := activeTenantResponse()
+		answer.IsSuspended, answer.GrantExpired = true, ended
+		v := &countingTenantValidator{}
+		v.set(answer, nil)
+		rl := NewRateLimiter(RateLimitConfig{Logger: logging.NewLogger()})
+		tc := newTenantCache(v, logging.NewLogger(), timing)
+		decision := EvaluateAccess(t.Context(), AccessRequest{TenantID: "t1", OperationName: "createClip", OperationType: "mutation", Path: "/graphql"}, rl, tc.GetLimitsFunc(), tc, nil, nil, nil, logging.NewLogger())
+		rl.Stop()
+		if decision.Status != http.StatusPaymentRequired || decision.Body["message"] != want {
+			t.Errorf("ended=%v: %d %v, want 402 %q", ended, decision.Status, decision.Body["message"], want)
+		}
 	}
 }

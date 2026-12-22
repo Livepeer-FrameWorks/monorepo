@@ -16,6 +16,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	x402pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/x402"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 
 	"github.com/google/uuid"
 )
@@ -1214,7 +1215,7 @@ func TestSettleX402PaymentNamesOwnSuspension(t *testing.T) {
 		},
 	}
 	_, err := SettleX402Payment(t.Context(), SettlementOptions{Purser: purser, Payload: paymentPayload("10"), AuthTenantID: "tenant-1"})
-	if err == nil || err.MachineCode() != grpcutil.AccountSuspendedReason || err.Message != grpcutil.AccountSuspendedMessage {
+	if err == nil || err.MachineCode() != grpcutil.AccountSuspendedReason || err.Message != refusal.Suspended().Message {
 		t.Fatalf("own payment = %+v, want ACCOUNT_SUSPENDED", err)
 	}
 	_, err = SettleX402Payment(t.Context(), SettlementOptions{

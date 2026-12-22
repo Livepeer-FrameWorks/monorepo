@@ -8,6 +8,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/email"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenants"
 )
 
@@ -211,7 +212,24 @@ type GeoIP struct {
 
 // DefaultSupportEmail is the support mailbox shown in transactional emails
 // when SUPPORT_EMAIL is empty.
-const DefaultSupportEmail = "support@frameworks.network"
+const DefaultSupportEmail = refusal.DefaultSupportEmail
+
+// RefusalNotice is what someone reads whose sign-up, sign-in or account is
+// refused.
+type RefusalNotice struct {
+	SecurityPolicyURL    string `env:"SECURITY_POLICY_URL" desc:"Public security policy page named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses https://frameworks.network/security. Re-read after an env-file reload." introduced:"v0.3.24"`
+	SignupRefusedText    string `env:"REFUSAL_TEXT_SIGNUP" desc:"Text shown when an operator's block refuses a sign-up, a sign-in or the link of a wallet or mailbox. It replaces the whole built-in text. Do not say which rule matched. Re-read after an env-file reload." introduced:"v0.3.24"`
+	AccountSuspendedText string `env:"REFUSAL_TEXT_ACCOUNT_SUSPENDED" desc:"Text shown to an account that a platform operator suspended. It replaces the whole built-in text. A suspension for an unpaid balance keeps its own payment text. Re-read after an env-file reload." introduced:"v0.3.24"`
+	NetworkRefusedText   string `env:"REFUSAL_TEXT_NETWORK" desc:"Text shown when a sign-up is refused because of the network it comes from. Empty shows the same text as any refused sign-up, so the answer does not reveal that the network was the reason. Re-read after an env-file reload." introduced:"v0.3.24"`
+}
+
+// RefusalSettings returns the notice settings with the given support mailbox.
+func (r RefusalNotice) RefusalSettings(supportEmail string) refusal.Settings {
+	return refusal.Settings{
+		SupportEmail: supportEmail, SecurityPolicyURL: r.SecurityPolicyURL,
+		SignupText: r.SignupRefusedText, SuspendedText: r.AccountSuspendedText, NetworkText: r.NetworkRefusedText,
+	}
+}
 
 // EmailBranding is the operator-configured presentation shared by the
 // transactional emails a service sends.

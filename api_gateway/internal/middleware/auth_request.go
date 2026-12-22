@@ -104,8 +104,11 @@ func authenticateWallet(ctx context.Context, r *http.Request, clients *clients.S
 		if logger != nil {
 			logger.WithError(err).Warn("Wallet auth failed")
 		}
-		if grpcutil.IsAccountDeactivated(err) {
-			return nil, ErrAccountDeactivated
+		if grpcutil.IsAccountDeactivated(err) || grpcutil.IsSuspendedSignIn(err) {
+			return nil, fmt.Errorf("%w: %w", ErrAccountDeactivated, err)
+		}
+		if _, _, refused := grpcutil.PublicRefusal(err); refused {
+			return nil, err
 		}
 		if _, limited := grpcutil.SignupRateLimited(err); limited {
 			return nil, err
@@ -152,9 +155,17 @@ var (
 	// caller should retry instead of treating it as rejected.
 	ErrAuthBackendUnavailable = errors.New("authentication backend unavailable")
 	// ErrAccountDeactivated means the credential is genuine but Commodore
-	// reports its user or tenant not active. It wraps ErrInvalidCredential.
+	// reports its user or tenant not active. It wraps ErrInvalidCredential, and
+	// the error returned with it says which of the two for RefusalBody.
 	ErrAccountDeactivated = fmt.Errorf("%w: account deactivated", ErrInvalidCredential)
 )
+
+func inactiveAccountError(userDeactivated bool) error {
+	if userDeactivated {
+		return fmt.Errorf("%w: %w", ErrAccountDeactivated, grpcutil.AccountDeactivatedError())
+	}
+	return fmt.Errorf("%w: %w", ErrAccountDeactivated, grpcutil.AccountSuspendedSignInError())
+}
 
 // AuthenticateBearerToken validates an interactive JWT or, failing that, a
 // developer API token. A token that does not authenticate returns an error
@@ -227,7 +238,7 @@ func AuthenticateBearerToken(ctx context.Context, token string, clients *clients
 		}, nil
 	}
 	if resp.GetAccountDeactivated() {
-		return nil, ErrAccountDeactivated
+		return nil, inactiveAccountError(resp.GetUserDeactivated())
 	}
 
 	return nil, ErrInvalidCredential
@@ -242,7 +253,7 @@ func authenticateWalletBearer(ctx context.Context, token string, claims *auth.Cl
 		return nil, fmt.Errorf("%w: %w", ErrAuthBackendUnavailable, err)
 	}
 	if response.GetAccountDeactivated() {
-		return nil, ErrAccountDeactivated
+		return nil, inactiveAccountError(response.GetUserDeactivated())
 	}
 	if !response.GetValid() {
 		return nil, ErrInvalidCredential

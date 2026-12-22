@@ -10,11 +10,15 @@ const (
 	// AccountSuspendedReason refuses an action of a tenant that a platform
 	// operator suspended. It is also the public error code.
 	AccountSuspendedReason = "ACCOUNT_SUSPENDED"
-	// AccountSuspendedMessage is the public text of the refusal. Payment does
-	// not lift an operator suspension, so it names no payment.
+	// AccountSuspendedMessage is what one service tells another. A public
+	// surface shows refusal.Suspended instead. Payment does not lift an operator
+	// suspension, so it names no payment.
 	AccountSuspendedMessage = "This account is suspended. Contact support."
+	// AccountInactiveReason refuses a deactivated user of an account that is
+	// not suspended. It is also the public error code.
+	AccountInactiveReason = "ACCOUNT_INACTIVE"
 	// AccountDeactivatedMessage is the text of a refused sign-in or credential
-	// whose user or tenant is not active.
+	// whose user is not active.
 	AccountDeactivatedMessage = "account deactivated"
 )
 
@@ -45,11 +49,22 @@ func IsAccountSuspended(err error) bool {
 	return false
 }
 
-// AccountDeactivatedError refuses a proven credential whose user or tenant is
-// not active. It is returned only after the credential was checked.
+// AccountDeactivatedError refuses a proven credential of a deactivated user.
+// It is returned only after the credential was checked.
 func AccountDeactivatedError() error {
-	st := status.New(codes.Unauthenticated, AccountDeactivatedMessage)
-	detailed, err := st.WithDetails(&errdetails.ErrorInfo{Domain: botCheckErrorDomain, Reason: AccountSuspendedReason})
+	return refusedSignInError(AccountDeactivatedMessage, AccountInactiveReason)
+}
+
+// AccountSuspendedSignInError refuses a proven credential of an account that a
+// platform operator suspended. It is returned only after the credential was
+// checked.
+func AccountSuspendedSignInError() error {
+	return refusedSignInError(AccountSuspendedMessage, AccountSuspendedReason)
+}
+
+func refusedSignInError(message, reason string) error {
+	st := status.New(codes.Unauthenticated, message)
+	detailed, err := st.WithDetails(&errdetails.ErrorInfo{Domain: botCheckErrorDomain, Reason: reason})
 	if err != nil {
 		return st.Err()
 	}
@@ -58,7 +73,13 @@ func AccountDeactivatedError() error {
 
 // IsAccountDeactivated reports whether err is AccountDeactivatedError, before
 // or after SanitizeError.
-func IsAccountDeactivated(err error) bool {
+func IsAccountDeactivated(err error) bool { return isRefusedSignIn(err, AccountInactiveReason) }
+
+// IsSuspendedSignIn reports whether err is AccountSuspendedSignInError, before
+// or after SanitizeError.
+func IsSuspendedSignIn(err error) bool { return isRefusedSignIn(err, AccountSuspendedReason) }
+
+func isRefusedSignIn(err error, reason string) bool {
 	st, valid := statusFromError(err)
-	return valid && hasAuthReason(st.Err(), codes.Unauthenticated, AccountSuspendedReason)
+	return valid && hasAuthReason(st.Err(), codes.Unauthenticated, reason)
 }

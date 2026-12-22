@@ -15,6 +15,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	tenantlimitspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/tenant_limits"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -154,6 +155,7 @@ func TestValidateStreamKey(t *testing.T) {
 				rows := sqlmock.NewRows([]string{"id", "user_id", "tenant_id", "internal_name", "is_active", "is_recording_enabled", "playback_id", "ingest_mode", "dvr_chapter_mode", "dvr_chapter_interval_seconds", "last_ingest_cluster_id", "operator_blocked"}).
 					AddRow("stream-id", "user-id", "tenant-id", "internal", false, true, "", "push", nil, nil, "", false)
 				mock.ExpectQuery("FROM commodore.streams").WithArgs("inactive-key").WillReturnRows(rows)
+				expectTenantSuspended(mock, "tenant-id", false)
 			},
 			assert: func(t *testing.T, resp *commodorepb.ValidateStreamKeyResponse, err error) {
 				if err != nil {
@@ -413,6 +415,19 @@ func TestResolveStreamContext(t *testing.T) {
 				}
 				if resp.RejectionReason != commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_INVALID_KEY {
 					t.Fatalf("unexpected rejection reason: %v", resp.RejectionReason)
+				}
+			},
+		},
+		{
+			name: "suspended_tenant",
+			req:  &commodorepb.ResolveStreamContextRequest{Identifier: &commodorepb.ResolveStreamContextRequest_StreamKey{StreamKey: "pk_suspended"}},
+			setupMock: func(mock sqlmock.Sqlmock) {
+				mock.ExpectQuery(`ResolveStreamContextByIdentifier`).WithArgs(int64(activeIngestLease.Seconds()), "stream_key", "pk_suspended").
+					WillReturnRows(sqlmock.NewRows(cols).AddRow("stream-id", "user-id", "tenant-id", "internal", true, true, "pk_suspended", "push", false, nil, false, nil, nil, "", true, false))
+			},
+			assert: func(t *testing.T, resp *commodorepb.ResolveStreamContextResponse) {
+				if resp.Admitted || resp.RejectionReason != commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_TENANT_SUSPENDED || resp.AdmissionReason != refusal.Suspended().Message {
+					t.Fatalf("suspended tenant = %+v", resp)
 				}
 			},
 		},
@@ -740,7 +755,7 @@ func TestValidateAPIToken(t *testing.T) {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
-				if resp.GetValid() || !resp.GetAccountDeactivated() || resp.GetUserId() != "" {
+				if resp.GetValid() || !resp.GetAccountDeactivated() || !resp.GetUserDeactivated() || resp.GetUserId() != "" {
 					t.Fatalf("deactivated owner's token = %+v, want invalid with account_deactivated", resp)
 				}
 			},

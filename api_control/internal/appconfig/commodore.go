@@ -42,6 +42,7 @@ type Commodore struct {
 	config.SystemTenant
 	config.GeoIP
 	config.EmailBranding
+	config.RefusalNotice
 	config.DomainEventActor
 	FieldEncryptionRotation
 	QuartermasterClient

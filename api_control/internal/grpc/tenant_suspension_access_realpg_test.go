@@ -318,7 +318,7 @@ func TestTenantSuspensionRefusesAccess_RealPG(t *testing.T) {
 		}},
 		{"stream key", func(f *suspensionFixture) error {
 			response, err := f.server.ValidateStreamKey(f.service(), &commodorepb.ValidateStreamKeyRequest{StreamKey: f.pushKey})
-			if err == nil && response.GetRejectionReason() == commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_USER_INACTIVE {
+			if err == nil && response.GetRejectionReason() == commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_TENANT_SUSPENDED {
 				return errRefused
 			}
 			if err == nil && !response.GetValid() {
@@ -328,7 +328,7 @@ func TestTenantSuspensionRefusesAccess_RealPG(t *testing.T) {
 		}},
 		{"stream context by key", func(f *suspensionFixture) error {
 			response, err := f.server.ResolveStreamContext(f.service(), &commodorepb.ResolveStreamContextRequest{Identifier: &commodorepb.ResolveStreamContextRequest_StreamKey{StreamKey: f.pushKey}})
-			if err == nil && response.GetRejectionReason() == commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_USER_INACTIVE {
+			if err == nil && response.GetRejectionReason() == commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_TENANT_SUSPENDED {
 				return errRefused
 			}
 			if err != nil && refusedWith(err, codes.Unavailable) {

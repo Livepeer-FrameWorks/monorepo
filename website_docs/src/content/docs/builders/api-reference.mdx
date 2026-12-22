@@ -121,8 +121,12 @@ cannot check the token because its authentication service is unavailable, it clo
 
 When FrameWorks has suspended your account, your sessions are signed out and requests with an API
 token or wallet, including payments, answer `403` with `code` `ACCOUNT_SUSPENDED`. Sign-in and
-session refresh answer `401` with `error_code` `ACCOUNT_SUSPENDED`. Retrying does not help; contact
-support.
+session refresh answer `401` with `error_code` `ACCOUNT_SUSPENDED`. When only your user is
+deactivated, the code is `ACCOUNT_INACTIVE` in the same places. FrameWorks can also refuse a sign-up,
+a sign-in or the link of a wallet or email address: REST and MCP answer with `SIGNUP_REFUSED`, and
+the GraphQL mutations keep their own code. The message of each refusal names the support address, and
+REST, MCP and GraphQL error extensions also carry `support_email` and `security_policy_url`.
+Retrying does not help; contact support.
 
 The [SDKs](/builders/sdks) for TypeScript, Go, and Python handle both, and read the token again
 for every reconnect.

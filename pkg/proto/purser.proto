@@ -271,6 +271,9 @@ message GetTenantAdmissionStatusResponse {
   // playback, restreaming and pull sources. The inverse sense keeps an answer
   // from a Purser that predates verification from refusing every tenant.
   bool account_unverified = 15;
+  // True when is_suspended holds because an operator grant (a trial or an
+  // arranged plan) ended. A top-up does not lift that.
+  bool grant_expired = 16;
 }
 
 // Full billing status check for entitlement- and pricing-aware calls.

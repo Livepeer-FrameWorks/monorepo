@@ -37,22 +37,38 @@ const (
 )
 
 var (
-	walletLoginAllowedErrors   = []string{"signature", "expired", "new accounts cannot be created from this network", "new accounts are temporarily paused"}
-	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email", "valid email address", "terms of service", "new accounts cannot be created from this network", "new accounts are temporarily paused"}
+	walletLoginAllowedErrors   = []string{"signature", "expired"}
+	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email", "valid email address", "terms of service"}
 	verifyEmailAllowedErrors   = []string{"invalid or expired", "already verified"}
 	resetPasswordAllowedErrors = []string{"invalid or expired", "password too weak"}
 )
 
 const emailNotVerifiedErrorCode = "EMAIL_NOT_VERIFIED"
 
-// handleAccountDeactivatedError answers a sign-in whose credential matched an
-// account that is not active, and reports whether err was one.
-func handleAccountDeactivatedError(c *gin.Context, err error) bool {
-	if !grpcutil.IsAccountDeactivated(err) {
+// handleRefusal answers a sign-up or sign-in that was refused by an operator's
+// block or because the proven account is suspended or deactivated, and reports
+// whether err was one.
+func handleRefusal(c *gin.Context, err error, httpStatus int) bool {
+	code, notice, refused := grpcutil.PublicRefusal(err)
+	if !refused {
 		return false
 	}
-	c.JSON(http.StatusUnauthorized, gin.H{"error": grpcutil.AccountDeactivatedMessage, "error_code": grpcutil.AccountSuspendedReason})
+	c.JSON(httpStatus, notice.AddTo(gin.H{"error": notice.Message, "error_code": code}))
 	return true
+}
+
+// signupRefusal returns the typed refusal behind a RegisterResponse message,
+// or nil when the message is not one.
+func signupRefusal(message string) error {
+	switch message {
+	case grpcutil.SignupRefusedMessage:
+		return grpcutil.SignupRefusedError()
+	case grpcutil.NetworkRefusedMessage:
+		return grpcutil.NetworkRefusedError()
+	case grpcutil.SignupsPausedMessage:
+		return grpcutil.SignupsPausedError()
+	}
+	return nil
 }
 
 // behaviorJSON represents client-side behavioral signals sent as JSON
@@ -309,7 +325,7 @@ func (h *AuthHandlers) Login() gin.HandlerFunc {
 				return
 			}
 			// A deactivated account answers only after the password matched.
-			if handleAccountDeactivatedError(c, err) {
+			if handleRefusal(c, err, http.StatusUnauthorized) {
 				return
 			}
 			if h.loginThrottle != nil && status.Code(err) == codes.Unauthenticated {
@@ -427,7 +443,7 @@ func (h *AuthHandlers) WalletLogin() gin.HandlerFunc {
 				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "authentication service temporarily unavailable"})
 				return
 			}
-			if handleAccountDeactivatedError(c, err) {
+			if handleRefusal(c, err, http.StatusUnauthorized) {
 				return
 			}
 			errMsg := gatewayerrors.SanitizeGRPCError(err, "wallet authentication failed", walletLoginAllowedErrors)
@@ -530,6 +546,9 @@ func (h *AuthHandlers) Register() gin.HandlerFunc {
 		}
 
 		if !resp.Success {
+			if handleRefusal(c, signupRefusal(resp.Message), http.StatusBadRequest) {
+				return
+			}
 			message := gatewayerrors.SanitizeMessage(resp.Message, "registration failed", registerAllowedErrors)
 			c.JSON(http.StatusBadRequest, gin.H{"error": message})
 			return
@@ -614,7 +633,7 @@ func (h *AuthHandlers) RefreshToken() gin.HandlerFunc {
 			if st, ok := status.FromError(err); ok && st.Code() == codes.Unauthenticated {
 				h.logger.WithError(err).Info("Token refresh rejected")
 				h.clearSessionCookies(c)
-				if handleAccountDeactivatedError(c, err) {
+				if handleRefusal(c, err, http.StatusUnauthorized) {
 					return
 				}
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired refresh token"})

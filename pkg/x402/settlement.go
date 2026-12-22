@@ -13,6 +13,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	x402pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/x402"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 
 	"github.com/google/uuid"
 )
@@ -158,7 +159,7 @@ func IsAuthOnlyPayment(payload *x402pb.X402PaymentPayload) bool {
 // account and gets the plain failure.
 func purserRefusal(err error, kind, code, message string) *SettlementError {
 	if kind != ResourceKindViewer && grpcutil.IsAccountSuspended(err) {
-		return &SettlementError{Code: code, PublicCode: grpcutil.AccountSuspendedReason, Message: grpcutil.AccountSuspendedMessage}
+		return &SettlementError{Code: code, PublicCode: grpcutil.AccountSuspendedReason, Message: refusal.Suspended().Message}
 	}
 	return &SettlementError{Code: code, Message: message}
 }

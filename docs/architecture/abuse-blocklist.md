@@ -66,8 +66,7 @@ the exits of a shared anonymizing network. An operator replaces a list as a whol
 `frameworks admin blocklist signup-list set`. The same check as `signup_cidr` reads it, so it covers
 email registration and new wallets and nothing else: existing accounts sign in, and API access,
 publishing and playback are unaffected. A list expires after at most 7 days, so one that nobody
-refreshes stops refusing. The refusal names the reason and a way out, because many people share
-such networks. A list holds up to 20,000 networks, none wider than `/16` (IPv4) or `/32` (IPv6);
+refreshes stops refusing. A list holds up to 20,000 networks, none wider than `/16` (IPv4) or `/32` (IPv6);
 the audit records its name and size.
 
 ## Disposable mail domains
@@ -97,6 +96,27 @@ existing accounts sign in, link identities, publish and play. A read failure ref
 account with `Unavailable`. A pause lasts at most 24 hours and is set and lifted with
 `frameworks admin signups`; each change writes a `platform_blocklist_audit` row of type
 `signup_pause` in the same transaction. The refusal says that new accounts are temporarily paused.
+
+## Refusal notice
+
+A blocked email address, network or wallet, and a suspended account, are answered with one notice
+from `pkg/refusal`. It names the support mailbox and the security policy, and never the rule that
+matched. Commodore returns a typed refusal (`pkg/grpcutil/signup_refused.go`), and the service that
+answers the caller renders the text, so REST, GraphQL and MCP read alike. A refused sign-up, sign-in
+or link has the code `SIGNUP_REFUSED` whatever the rule was; the GraphQL sign-in and link mutations
+keep their own codes. Operators change the contacts with `SUPPORT_EMAIL` and `SECURITY_POLICY_URL`,
+and the texts with `REFUSAL_TEXT_SIGNUP`, `REFUSAL_TEXT_ACCOUNT_SUSPENDED` and
+`REFUSAL_TEXT_NETWORK`. A network text tells the caller that the network was the reason, so it is
+empty by default and the sign-up text applies.
+
+The reason is recorded for operators only. A blocklist match logs its entry and counts in
+`blocklist_refusals_total`. A wallet that proved its key and was refused also logs
+`refusal_reason` with its address and counts in `wallet_sign_in_refusals_total`: `wallet_blocked`,
+`network_refused`, `signups_paused`, `signup_rate_limited`, `account_suspended` or
+`account_inactive`.
+
+A billing suspension is a different answer: it asks for a payment, or for a new plan when a trial
+or an arranged plan ended, which a top-up does not lift.
 
 ## Shared facts and previews
 
@@ -229,6 +249,8 @@ platform-operator JWT and a reason.
 - `pkg/email/disposable*.go`, `api_control/internal/grpc/disposable_email.go` - disposable mail domains
 - `pkg/assetview/` - operator view grants for withheld thumbnails
 - `api_control/internal/grpc/platform_blocklist.go` - store, admin RPCs, Commodore checks
+- `pkg/refusal/`, `pkg/grpcutil/public_refusal.go` - the notice a refused caller reads
+- `api_control/internal/grpc/sign_in_refusal.go` - refused sign-ins and their logged reason
 - `api_control/internal/grpc/signup_pauses.go` - pauses and the check every new account passes
 - `api_control/internal/grpc/shared_account_facts.go` - account facts and account block previews
 - `api_control/internal/grpc/tenant_watches.go` - watched tenants

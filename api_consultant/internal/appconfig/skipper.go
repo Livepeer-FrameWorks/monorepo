@@ -32,6 +32,7 @@ type Skipper struct {
 	config.Registration
 	config.BuildEnvironment
 	config.EmailBranding
+	config.RefusalNotice
 
 	AdvertiseHost string `env:"SKIPPER_HOST" default:"skipper" desc:"Host name this instance advertises when it registers with Quartermaster." introduced:"v0.3.0"`
 	Region        string `env:"REGION" desc:"Region label attached to usage events sent to Decklog." introduced:"v0.3.0"`

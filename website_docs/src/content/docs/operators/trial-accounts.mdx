@@ -175,7 +175,8 @@ seconds of it arriving there:
   held. The tenant can replay them after the suspension;
 - Skipper starts no chat and no investigation.
 
-The gateway answers the tenant's API tokens and wallets with `403` and `code` `ACCOUNT_SUSPENDED`.
+The gateway answers the tenant's API tokens and wallets with `403` and `code` `ACCOUNT_SUSPENDED`. The
+text names `SUPPORT_EMAIL` and `SECURITY_POLICY_URL`; `REFUSAL_TEXT_ACCOUNT_SUSPENDED` replaces it.
 
 Suspending also revokes all of the tenant's sessions and refresh tokens. Users, wallets, API
 tokens, stream keys and billing do not change, so charges continue. Unsuspending publishes the

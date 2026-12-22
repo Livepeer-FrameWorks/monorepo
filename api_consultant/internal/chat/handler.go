@@ -17,6 +17,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/llm"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 
 	"github.com/gin-gonic/gin"
@@ -143,7 +144,8 @@ func (h *ChatHandler) HandleChat(c *gin.Context) {
 	}
 	if err := h.Tenants.Require(c.Request.Context(), tenantID); err != nil {
 		if grpcutil.IsAccountSuspended(err) {
-			c.JSON(http.StatusForbidden, gin.H{"error": grpcutil.AccountSuspendedMessage, "code": grpcutil.AccountSuspendedReason})
+			notice := refusal.Suspended()
+			c.JSON(http.StatusForbidden, notice.AddTo(gin.H{"error": notice.Message, "code": grpcutil.AccountSuspendedReason}))
 			return
 		}
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "account state is temporarily unavailable; try again"})

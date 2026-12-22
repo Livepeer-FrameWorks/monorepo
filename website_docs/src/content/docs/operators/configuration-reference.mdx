@@ -93,6 +93,11 @@ Read by `api_gateway/cmd/bridge`.
 | `CLUSTER_ID` | string |  |  | v0.3.0 | Cluster the instance registers under in Quartermaster. Empty lets Quartermaster resolve it. |
 | `NODE_ID` | string |  |  | v0.3.0 | Node the instance registers under in Quartermaster. |
 | `BUILD_ENV` | string |  |  | v0.3.0 | Runtime environment selector. Empty, dev, or development enables development-only behavior; production or prod marks a production process. |
+| `SECURITY_POLICY_URL` | string |  |  | v0.3.24 | Public security policy page named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses https://frameworks.network/security. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_SIGNUP` | string |  |  | v0.3.24 | Text shown when an operator's block refuses a sign-up, a sign-in or the link of a wallet or mailbox. It replaces the whole built-in text. Do not say which rule matched. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_ACCOUNT_SUSPENDED` | string |  |  | v0.3.24 | Text shown to an account that a platform operator suspended. It replaces the whole built-in text. A suspension for an unpaid balance keeps its own payment text. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_NETWORK` | string |  |  | v0.3.24 | Text shown when a sign-up is refused because of the network it comes from. Empty shows the same text as any refused sign-up, so the answer does not reveal that the network was the reason. Re-read after an env-file reload. |
+| `SUPPORT_EMAIL` | string |  |  | v0.3.24 | Support mailbox named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses support@frameworks.network. Re-read after an env-file reload. |
 | `BRIDGE_HOST` | string | `bridge` |  | v0.3.0 | Host name this instance advertises when it registers with Quartermaster. |
 | `HOSTNAME` | string | `bridge` |  | v0.3.0 | Node name recorded as the source of API usage events. |
 | `REGION` | string |  |  | v0.3.0 | Region label attached to API usage events sent to Decklog. |
@@ -181,6 +186,10 @@ Read by `api_control/cmd/commodore`.
 | `EMAIL_LOGO_URL` | string |  |  | v0.3.10 | Absolute URL of the logo image in outgoing emails. Empty uses the light logomark served under WEBAPP_PUBLIC_URL. |
 | `WEBAPP_PUBLIC_URL` | string |  |  | v0.3.0 | Public base URL of the web application. Links in outgoing emails and notifications and redirects back to the web application are built from it, and it serves the default email logo when EMAIL_LOGO_URL is empty. |
 | `SUPPORT_EMAIL` | string |  |  | v0.3.10 | Support mailbox shown in the footer of outgoing emails and set as Reply-To on the emails that carry one. Empty uses support@frameworks.network. |
+| `SECURITY_POLICY_URL` | string |  |  | v0.3.24 | Public security policy page named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses https://frameworks.network/security. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_SIGNUP` | string |  |  | v0.3.24 | Text shown when an operator's block refuses a sign-up, a sign-in or the link of a wallet or mailbox. It replaces the whole built-in text. Do not say which rule matched. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_ACCOUNT_SUSPENDED` | string |  |  | v0.3.24 | Text shown to an account that a platform operator suspended. It replaces the whole built-in text. A suspension for an unpaid balance keeps its own payment text. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_NETWORK` | string |  |  | v0.3.24 | Text shown when a sign-up is refused because of the network it comes from. Empty shows the same text as any refused sign-up, so the answer does not reveal that the network was the reason. Re-read after an env-file reload. |
 | `USAGE_HASH_SECRET` | string |  | required, secret | v0.3.11 | HMAC key for the user and API token hashes in API usage records. Bridge, Commodore, Purser, and Quartermaster must share one value, so the token hash a domain event records joins Bridge's usage rows for the same token. |
 | `FIELD_ENCRYPTION_KEY_ID` | string | `primary` |  | v0.3.0 | Non-secret label embedded in new ciphertext envelopes to name the active field-encryption key. |
 | `FIELD_ENCRYPTION_PREVIOUS_KEYS` | string |  | secret | v0.3.0 | JSON object of retired key IDs to master secrets, kept so existing ciphertext stays readable. |
@@ -797,6 +806,10 @@ Read by `api_balancing/cmd/foghorn`.
 | `KAFKA_SASL_PASSWORD` | string |  | secret | v0.3.18 | Password of KAFKA_SASL_USERNAME. |
 | `DATABASE_URL` | string |  | required, secret | v0.3.0 | Connection URL for this service's PostgreSQL or YugabyteDB database. |
 | `BUILD_ENV` | string |  |  | v0.3.0 | Runtime environment selector. Empty, dev, or development enables development-only behavior; production or prod marks a production process. |
+| `SECURITY_POLICY_URL` | string |  |  | v0.3.24 | Public security policy page named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses https://frameworks.network/security. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_SIGNUP` | string |  |  | v0.3.24 | Text shown when an operator's block refuses a sign-up, a sign-in or the link of a wallet or mailbox. It replaces the whole built-in text. Do not say which rule matched. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_ACCOUNT_SUSPENDED` | string |  |  | v0.3.24 | Text shown to an account that a platform operator suspended. It replaces the whole built-in text. A suspension for an unpaid balance keeps its own payment text. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_NETWORK` | string |  |  | v0.3.24 | Text shown when a sign-up is refused because of the network it comes from. Empty shows the same text as any refused sign-up, so the answer does not reveal that the network was the reason. Re-read after an env-file reload. |
 | `REDIS_URL` | string |  | secret | v0.3.0 | Redis URL for state shared between Foghorn replicas. Used when REDIS_MODE is empty; empty with no REDIS_MODE runs without shared state. |
 | `REDIS_MODE` | string |  |  | v0.3.0 | Redis topology for the shared state client: single, sentinel, or cluster. Empty uses REDIS_URL. sentinel marks this instance as an HA replica: startup waits for the topology and exits if Redis or the HA command relay cannot be enabled, and a relay that is not ready reports unhealthy. |
 | `REDIS_ADDRS` | list |  |  | v0.3.0 | Comma-separated Redis, Sentinel, or cluster host:port addresses used when REDIS_MODE is set. |
@@ -867,6 +880,7 @@ Read by `api_balancing/cmd/foghorn`.
 | `CHANDLER_INTERNAL_URL` | string |  |  | v0.3.0 | Comma-separated in-cell Chandler base URLs that receive thumbnail cache invalidations. Empty uses the Chandler base URL. |
 | `CHANDLER_HOST` | string | `chandler` |  | v0.3.0 | Chandler host for the http fallback origin when no base URL is configured or derived. |
 | `CHANDLER_PORT` | string | `18020` |  | v0.3.0 | Chandler port for the http fallback origin. |
+| `SUPPORT_EMAIL` | string |  |  | v0.3.24 | Support mailbox named in the refusal of a suspended account. Empty uses support@frameworks.network. Re-read after an env-file reload. |
 | `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token for control-plane clients, internal gRPC, internal HTTP reads, the debug surface, and Chandler invalidations. |
 | `JWT_SECRET` | string |  | secret | v0.3.0 | HMAC secret that verifies platform operator JWTs on internal HTTP routes and node lifecycle gRPC methods. Empty leaves those routes to the service token only. |
@@ -1224,6 +1238,10 @@ Read by `api_consultant/cmd/skipper`.
 | `EMAIL_LOGO_URL` | string |  |  | v0.3.10 | Absolute URL of the logo image in outgoing emails. Empty uses the light logomark served under WEBAPP_PUBLIC_URL. |
 | `WEBAPP_PUBLIC_URL` | string |  |  | v0.3.0 | Public base URL of the web application. Links in outgoing emails and notifications and redirects back to the web application are built from it, and it serves the default email logo when EMAIL_LOGO_URL is empty. |
 | `SUPPORT_EMAIL` | string |  |  | v0.3.10 | Support mailbox shown in the footer of outgoing emails and set as Reply-To on the emails that carry one. Empty uses support@frameworks.network. |
+| `SECURITY_POLICY_URL` | string |  |  | v0.3.24 | Public security policy page named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses https://frameworks.network/security. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_SIGNUP` | string |  |  | v0.3.24 | Text shown when an operator's block refuses a sign-up, a sign-in or the link of a wallet or mailbox. It replaces the whole built-in text. Do not say which rule matched. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_ACCOUNT_SUSPENDED` | string |  |  | v0.3.24 | Text shown to an account that a platform operator suspended. It replaces the whole built-in text. A suspension for an unpaid balance keeps its own payment text. Re-read after an env-file reload. |
+| `REFUSAL_TEXT_NETWORK` | string |  |  | v0.3.24 | Text shown when a sign-up is refused because of the network it comes from. Empty shows the same text as any refused sign-up, so the answer does not reveal that the network was the reason. Re-read after an env-file reload. |
 | `SKIPPER_HOST` | string | `skipper` |  | v0.3.0 | Host name this instance advertises when it registers with Quartermaster. |
 | `REGION` | string |  |  | v0.3.0 | Region label attached to usage events sent to Decklog. |
 | `PERISCOPE_GRPC_ADDR` | string | `periscope-query:19004` |  | v0.3.0 | Periscope Query gRPC address for heartbeat diagnostics and infrastructure monitoring. |

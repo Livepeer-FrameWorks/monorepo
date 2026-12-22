@@ -8,14 +8,13 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
-
-const signupNetworkRefusal = "new accounts cannot be created from this network; use another network or contact support"
 
 func expectSignupNetwork(mock sqlmock.Sqlmock, address, list string) {
 	rows := sqlmock.NewRows([]string{"name"})
@@ -37,8 +36,8 @@ func TestRegisterRefusesAListedNetwork(t *testing.T) {
 	expectNoBlockedValues(mock, "signup_cidr")
 	expectSignupNetwork(mock, "192.0.2.9", "shared-exits")
 	resp, err := s.Register(clientAt("::ffff:192.0.2.9"), registerRequest("new@example.com"))
-	if err != nil || resp.GetSuccess() || resp.GetMessage() != signupNetworkRefusal {
-		t.Fatalf("registration from a listed network = %+v, %v; want %q", resp, err, signupNetworkRefusal)
+	if err != nil || resp.GetSuccess() || resp.GetMessage() != grpcutil.NetworkRefusedMessage {
+		t.Fatalf("registration from a listed network = %+v, %v; want %q", resp, err, grpcutil.NetworkRefusedMessage)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -56,8 +55,8 @@ func TestNewWalletRefusedFromAListedNetwork(t *testing.T) {
 	_, err := s.GetOrCreateWalletUser(clientAt("2001:db8::5"), &commodorepb.GetOrCreateWalletUserRequest{
 		ChainType: string(auth.ChainEthereum), WalletAddress: ethAddr,
 	})
-	if status.Code(err) != codes.PermissionDenied || status.Convert(err).Message() != signupNetworkRefusal {
-		t.Fatalf("new wallet from a listed network = %v; want %q", err, signupNetworkRefusal)
+	if !grpcutil.IsNetworkRefused(err) {
+		t.Fatalf("new wallet from a listed network = %v; want %q", err, grpcutil.NetworkRefusedMessage)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

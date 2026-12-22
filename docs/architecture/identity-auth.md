@@ -306,7 +306,9 @@ A refusal the account's own caller sees is `PERMISSION_DENIED` with the
 `ErrorInfo` reason `ACCOUNT_SUSPENDED` (`grpcutil.AccountSuspendedError`), which
 `SanitizeError` preserves. Bridge returns it as `code: ACCOUNT_SUSPENDED`, with
 HTTP 403 for an API token or wallet, and the sign-in and refresh routes return
-`error_code: ACCOUNT_SUSPENDED` with 401. A session that was already open is
+`error_code: ACCOUNT_SUSPENDED` with 401. A deactivated user of an account that
+is not suspended gets `ACCOUNT_INACTIVE` in the same places. Both carry the
+notice of `pkg/refusal`. A session that was already open is
 signed out like any revoked session. A viewer of someone else's content gets the
 ordinary refusal, never the owner's account state. Unsuspending restores no
 session, skipped delivery or cancelled top-up.

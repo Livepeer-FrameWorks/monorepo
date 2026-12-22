@@ -328,9 +328,10 @@ func (s *Server) refuseCredential(w http.ResponseWriter, authErr error) {
 	code, body := http.StatusUnauthorized, map[string]any{
 		"error": "the credential is invalid or expired", "error_code": "INVALID_CREDENTIAL",
 	}
+	refusedBody, refused := middleware.RefusalBody(authErr)
 	switch {
-	case errors.Is(authErr, middleware.ErrAccountDeactivated):
-		code, body = http.StatusForbidden, middleware.AccountSuspendedBody()
+	case refused:
+		code, body = http.StatusForbidden, refusedBody
 	case errors.Is(authErr, middleware.ErrAuthBackendUnavailable):
 		code, body = http.StatusServiceUnavailable, map[string]any{
 			"error": "authentication service temporarily unavailable", "error_code": "AUTH_UNAVAILABLE",

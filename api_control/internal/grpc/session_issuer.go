@@ -14,7 +14,6 @@ import (
 	"frameworks/api_control/internal/sessionstore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
 	"google.golang.org/grpc/codes"
@@ -139,7 +138,7 @@ func (s *CommodoreServer) issueUserSessionTx(ctx context.Context, tx *sql.Tx, us
 		return nil, err
 	}
 	if !user.IsActive {
-		return nil, grpcutil.AccountDeactivatedError()
+		return nil, s.inactiveUserError(ctx, queries, tenantID)
 	}
 	if info.AuthMethod == "password" {
 		currentHash, queryErr := queries.GetSessionPasswordHash(ctx, commodoredb.GetSessionPasswordHashParams{TenantID: tenantID, ID: userID})
@@ -307,7 +306,7 @@ func (s *CommodoreServer) RefreshToken(ctx context.Context, req *commodorepb.Ref
 			return conversionErr
 		}
 		if !user.IsActive {
-			return grpcutil.AccountDeactivatedError()
+			return s.inactiveUserError(ctx, queries, owner.TenantID)
 		}
 		row, queryErr = queries.TouchAuthSession(ctx, commodoredb.TouchAuthSessionParams{TenantID: owner.TenantID, UserID: owner.UserID, ID: row.ID, LastIp: sessionContextFromRequest(ctx, "", "").IP})
 		if errors.Is(queryErr, sql.ErrNoRows) {

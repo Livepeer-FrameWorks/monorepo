@@ -806,8 +806,11 @@ type GetTenantAdmissionStatusResponse struct {
 	// playback, restreaming and pull sources. The inverse sense keeps an answer
 	// from a Purser that predates verification from refusing every tenant.
 	AccountUnverified bool `protobuf:"varint,15,opt,name=account_unverified,json=accountUnverified,proto3" json:"account_unverified,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// True when is_suspended holds because an operator grant (a trial or an
+	// arranged plan) ended. A top-up does not lift that.
+	GrantExpired  bool `protobuf:"varint,16,opt,name=grant_expired,json=grantExpired,proto3" json:"grant_expired,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetTenantAdmissionStatusResponse) Reset() {
@@ -941,6 +944,13 @@ func (x *GetTenantAdmissionStatusResponse) GetReadAt() *timestamppb.Timestamp {
 func (x *GetTenantAdmissionStatusResponse) GetAccountUnverified() bool {
 	if x != nil {
 		return x.AccountUnverified
+	}
+	return false
+}
+
+func (x *GetTenantAdmissionStatusResponse) GetGrantExpired() bool {
+	if x != nil {
+		return x.GrantExpired
 	}
 	return false
 }
@@ -19698,7 +19708,7 @@ const file_purser_proto_rawDesc = "" +
 	"\x06active\x18\x01 \x01(\bR\x06active\x123\n" +
 	"\aends_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06endsAt\x124\n" +
 	"\x16remaining_credit_cents\x18\x03 \x01(\x03R\x14remainingCreditCents\x12L\n" +
-	"\x14media_recovery_until\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x12mediaRecoveryUntil\"\xd7\x05\n" +
+	"\x14media_recovery_until\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x12mediaRecoveryUntil\"\xfc\x05\n" +
 	" GetTenantAdmissionStatusResponse\x12#\n" +
 	"\rbilling_model\x18\x01 \x01(\tR\fbillingModel\x12!\n" +
 	"\fis_suspended\x18\x02 \x01(\bR\visSuspended\x12.\n" +
@@ -19717,7 +19727,8 @@ const file_purser_proto_rawDesc = "" +
 	"\rpayment_grace\x18\f \x01(\v2\x14.purser.PaymentGraceR\fpaymentGrace\x124\n" +
 	"\x16prepaid_grace_validity\x18\r \x01(\bR\x14prepaidGraceValidity\x123\n" +
 	"\aread_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x12-\n" +
-	"\x12account_unverified\x18\x0f \x01(\bR\x11accountUnverified\"<\n" +
+	"\x12account_unverified\x18\x0f \x01(\bR\x11accountUnverified\x12#\n" +
+	"\rgrant_expired\x18\x10 \x01(\bR\fgrantExpired\"<\n" +
 	"\x1dGetTenantBillingStatusRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"X\n" +
 	"!ListTenantBillingSnapshotsRequest\x12\x1d\n" +

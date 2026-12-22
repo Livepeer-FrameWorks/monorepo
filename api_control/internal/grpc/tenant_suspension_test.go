@@ -54,7 +54,7 @@ func TestIsTenantSuspendedUsesPurserAnswer(t *testing.T) {
 			},
 		}
 		s := &CommodoreServer{logger: logrus.New(), purserClient: startPurserEntitlementFake(t, fake)}
-		got, err := s.isTenantSuspended(context.Background(), suspensionTestTenant)
+		got, _, err := s.isTenantSuspended(context.Background(), suspensionTestTenant)
 		if err != nil || got != suspended {
 			t.Fatalf("Purser says suspended=%v: got (%v, %v)", suspended, got, err)
 		}
@@ -84,7 +84,7 @@ func TestIsTenantSuspendedFallsBackToCurrentTenantAuthority(t *testing.T) {
 			expectCurrentTenantAuthority(t, mock, tenantAuthorityWithDecision(tc.decision), time.Now().Add(time.Hour))
 
 			s := &CommodoreServer{logger: logrus.New(), db: db, purserClient: startPurserEntitlementFake(t, purserAdmissionUnavailable())}
-			got, err := s.isTenantSuspended(context.Background(), suspensionTestTenant)
+			got, _, err := s.isTenantSuspended(context.Background(), suspensionTestTenant)
 			if err != nil {
 				t.Fatalf("valid tenant authority should decide while Purser is unavailable, got %v", err)
 			}
@@ -139,7 +139,7 @@ func TestIsTenantSuspendedIsUnavailableWithoutValidLastKnownState(t *testing.T) 
 			tc.expect(mock)
 
 			s := &CommodoreServer{logger: logrus.New(), db: db, purserClient: startPurserEntitlementFake(t, purserAdmissionUnavailable())}
-			got, err := s.isTenantSuspended(context.Background(), suspensionTestTenant)
+			got, _, err := s.isTenantSuspended(context.Background(), suspensionTestTenant)
 			if status.Code(err) != codes.Unavailable {
 				t.Fatalf("want Unavailable without a valid last-known decision, got (%v, %v)", got, err)
 			}

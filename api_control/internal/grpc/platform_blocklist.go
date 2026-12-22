@@ -14,6 +14,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
@@ -538,9 +539,6 @@ func (s *CommodoreServer) observeBlocklistRefusal(entryType blocklist.Type, poin
 	entry.Warn("Refused by the platform blocklist")
 }
 
-// errBlockedWallet is the refusal of a blocked wallet. It names no entry.
-var errBlockedWallet = status.Error(codes.PermissionDenied, "this wallet cannot be used on this platform")
-
 // refuseBlockedWallet refuses a normalized wallet address that is blocked.
 func (s *CommodoreServer) refuseBlockedWallet(ctx context.Context, walletAddress string) error {
 	entryID, err := blockedExact(ctx, commodoredb.New(s.db), blocklist.WalletAddress, walletAddress)
@@ -551,12 +549,8 @@ func (s *CommodoreServer) refuseBlockedWallet(ctx context.Context, walletAddress
 		return nil
 	}
 	s.observeBlocklistRefusal(blocklist.WalletAddress, blocklistPointWallet, entryID, logging.Fields{"wallet_address": walletAddress})
-	return errBlockedWallet
+	return grpcutil.SignupRefusedError()
 }
-
-// errBlockedSignup is the refusal of a blocked sign-up. It names no entry,
-// so it does not tell the caller which identifier is blocked.
-var errBlockedSignup = status.Error(codes.PermissionDenied, "registration is not available")
 
 // refuseBlockedSignupAddress refuses an account creation from a blocked
 // network or one on an unexpired sign-up network list. An unknown client
@@ -568,7 +562,7 @@ func (s *CommodoreServer) refuseBlockedSignupAddress(ctx context.Context, client
 	}
 	if entryID != "" {
 		s.observeBlocklistRefusal(blocklist.SignupCIDR, blocklistPointSignup, entryID, logging.Fields{"client_ip": clientIP})
-		return errBlockedSignup
+		return grpcutil.NetworkRefusedError()
 	}
 	list, err := listedSignupNetwork(ctx, commodoredb.New(s.db), clientIP)
 	if err != nil {
@@ -578,7 +572,7 @@ func (s *CommodoreServer) refuseBlockedSignupAddress(ctx context.Context, client
 		return nil
 	}
 	s.observeBlocklistRefusal(blocklist.SignupCIDR, blocklistPointSignupNetworkList, list, logging.Fields{"client_ip": clientIP})
-	return errBlockedSignupNetwork
+	return grpcutil.NetworkRefusedError()
 }
 
 // refuseBlockedSignupEmail refuses a sign-up whose mailbox or domain is blocked.
@@ -594,7 +588,7 @@ func (s *CommodoreServer) refuseBlockedSignupEmail(ctx context.Context, email st
 		return nil
 	}
 	s.observeBlocklistRefusal(blocklist.Email, blocklistPointSignup, entryID, logging.Fields{"email": emailpkg.RedactAddress(email)})
-	return errBlockedSignup
+	return grpcutil.SignupRefusedError()
 }
 
 // requestClientIP is the end-user address Gateway forwarded in x-client-ip,

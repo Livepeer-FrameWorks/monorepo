@@ -58,10 +58,8 @@ func (s *CommodoreServer) ImportVodAsset(ctx context.Context, req *sharedpb.Impo
 	if err != nil {
 		return nil, err
 	}
-	if suspended, suspendErr := s.isTenantSuspended(ctx, tenantID); suspendErr != nil {
+	if suspendErr := s.refuseBillingSuspended(ctx, tenantID, "import videos"); suspendErr != nil {
 		return nil, suspendErr
-	} else if suspended {
-		return nil, status.Error(codes.PermissionDenied, "account suspended - please top up your balance to import videos")
 	}
 
 	vodHash, err := generateVodHash()

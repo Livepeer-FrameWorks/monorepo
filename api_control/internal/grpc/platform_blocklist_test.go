@@ -12,6 +12,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
@@ -60,7 +61,7 @@ func TestRegisterRefusesBlockedIdentifiers(t *testing.T) {
 		defer done()
 		expectEmailBlocked(mock, "email", "pirate@example.com")
 		resp, err := s.Register(context.Background(), registerRequest("Pirate+x@example.com"))
-		if err != nil || resp.GetSuccess() || resp.GetMessage() != "registration is not available" {
+		if err != nil || resp.GetSuccess() || resp.GetMessage() != grpcutil.SignupRefusedMessage {
 			t.Fatalf("blocked email registration = %+v, %v; want the generic refusal", resp, err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -73,7 +74,7 @@ func TestRegisterRefusesBlockedIdentifiers(t *testing.T) {
 		mock.ExpectQuery("FindBlockedEmailEntries").WithArgs("someone@mail.pirate.example", `{"mail.pirate.example","pirate.example","example"}`).
 			WillReturnRows(sqlmock.NewRows(blockedEmailColumns).AddRow(blockedEntryID, "email_domain", "pirate.example", "someone@mail.pirate.example"))
 		resp, err := s.Register(context.Background(), registerRequest("someone@mail.pirate.example"))
-		if err != nil || resp.GetSuccess() || resp.GetMessage() != "registration is not available" {
+		if err != nil || resp.GetSuccess() || resp.GetMessage() != grpcutil.SignupRefusedMessage {
 			t.Fatalf("blocked domain registration = %+v, %v; want the generic refusal", resp, err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -88,7 +89,7 @@ func TestRegisterRefusesBlockedIdentifiers(t *testing.T) {
 		expectBlockedValue(mock, "signup_cidr", "203.0.113.0/24")
 		ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-client-ip", "203.0.113.77"))
 		resp, err := s.Register(ctx, registerRequest("new@example.com"))
-		if err != nil || resp.GetSuccess() || resp.GetMessage() != "registration is not available" {
+		if err != nil || resp.GetSuccess() || resp.GetMessage() != grpcutil.NetworkRefusedMessage {
 			t.Fatalf("blocked network registration = %+v, %v; want the generic refusal", resp, err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -117,7 +118,9 @@ func TestWalletPathsRefuseBlockedWallet(t *testing.T) {
 		_, err := s.GetOrCreateWalletUser(context.Background(), &commodorepb.GetOrCreateWalletUserRequest{
 			ChainType: string(auth.ChainEthereum), WalletAddress: ethAddr,
 		})
-		wantCode(t, err, codes.PermissionDenied)
+		if !grpcutil.IsSignupRefused(err) {
+			t.Fatalf("blocked wallet = %v, want the typed refusal", err)
+		}
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +136,9 @@ func TestWalletPathsRefuseBlockedWallet(t *testing.T) {
 		_, err := s.GetOrCreateWalletUser(ctx, &commodorepb.GetOrCreateWalletUserRequest{
 			ChainType: string(auth.ChainEthereum), WalletAddress: ethAddr,
 		})
-		wantCode(t, err, codes.PermissionDenied)
+		if !grpcutil.IsNetworkRefused(err) {
+			t.Fatalf("blocked network = %v, want the typed refusal", err)
+		}
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatal(err)
 		}

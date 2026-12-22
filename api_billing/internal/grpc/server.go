@@ -620,9 +620,11 @@ func mapTenantAdmissionStatus(row tenantAdmissionData) *purserpb.GetTenantAdmiss
 		recovery = sql.NullTime{}
 	}
 	grace := paymentGraceSnapshot(model, row.SubscriptionStatus, availableBalance, row.GraceEndsAt, row.GraceCreditCents, recovery)
+	grantExpired := row.GrantExpiresAt.Valid && !row.GrantExpiresAt.Time.After(time.Now())
 	return &purserpb.GetTenantAdmissionStatusResponse{
 		BillingModel:          model,
-		IsSuspended:           row.SubscriptionStatus == "suspended" || row.GrantExpiresAt.Valid && !row.GrantExpiresAt.Time.After(time.Now()),
+		IsSuspended:           row.SubscriptionStatus == "suspended" || grantExpired,
+		GrantExpired:          grantExpired,
 		IsBalanceNegative:     model == "prepaid" && availableBalance <= 0 && !grace.GetActive(),
 		PaymentGrace:          grace,
 		BalanceCents:          balance,

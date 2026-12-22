@@ -1148,8 +1148,12 @@ message ValidateAPITokenResponse {
   string token_id = 7;                  // json:"token_id,omitempty"
   bool platform_operator = 8;           // json:"platform_operator,omitempty" - computed from the token's user row
   // account_deactivated is set with valid=false when the token is live but
-  // its user was deactivated by an operator.
+  // its user was deactivated or its tenant suspended by an operator, or its
+  // owner's wallet is blocked.
   bool account_deactivated = 9;
+  // user_deactivated narrows account_deactivated to a deactivated user of a
+  // tenant that is not suspended. An older server never sets it.
+  bool user_deactivated = 10;
 }
 
 message ValidateSessionRequest {
@@ -1164,11 +1168,14 @@ message ValidateSessionRequest {
 message ValidateSessionResponse {
   bool valid = 1;
   // account_deactivated is set with valid=false when the token's user was
-  // deactivated by an operator.
+  // deactivated or its tenant suspended by an operator.
   bool account_deactivated = 2;
   // True only when the authority checked the named-session revocation contract.
   // Older servers omit this field; new consumers must not treat them as proof.
   bool session_state_checked = 3;
+  // user_deactivated narrows account_deactivated to a deactivated user of a
+  // tenant that is not suspended. An older server never sets it.
+  bool user_deactivated = 4;
 }
 
 message ListRecentSessionRevocationsRequest {

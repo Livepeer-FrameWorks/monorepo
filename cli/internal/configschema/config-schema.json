@@ -458,6 +458,36 @@
           "description": "Runtime environment selector. Empty, dev, or development enables development-only behavior; production or prod marks a production process."
         },
         {
+          "key": "SECURITY_POLICY_URL",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Public security policy page named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses https://frameworks.network/security. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_SIGNUP",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown when an operator's block refuses a sign-up, a sign-in or the link of a wallet or mailbox. It replaces the whole built-in text. Do not say which rule matched. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_ACCOUNT_SUSPENDED",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown to an account that a platform operator suspended. It replaces the whole built-in text. A suspension for an unpaid balance keeps its own payment text. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_NETWORK",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown when a sign-up is refused because of the network it comes from. Empty shows the same text as any refused sign-up, so the answer does not reveal that the network was the reason. Re-read after an env-file reload."
+        },
+        {
+          "key": "SUPPORT_EMAIL",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Support mailbox named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses support@frameworks.network. Re-read after an env-file reload."
+        },
+        {
           "key": "BRIDGE_HOST",
           "type": "string",
           "default": "bridge",
@@ -991,6 +1021,30 @@
           "type": "string",
           "introduced": "v0.3.10",
           "description": "Support mailbox shown in the footer of outgoing emails and set as Reply-To on the emails that carry one. Empty uses support@frameworks.network."
+        },
+        {
+          "key": "SECURITY_POLICY_URL",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Public security policy page named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses https://frameworks.network/security. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_SIGNUP",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown when an operator's block refuses a sign-up, a sign-in or the link of a wallet or mailbox. It replaces the whole built-in text. Do not say which rule matched. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_ACCOUNT_SUSPENDED",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown to an account that a platform operator suspended. It replaces the whole built-in text. A suspension for an unpaid balance keeps its own payment text. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_NETWORK",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown when a sign-up is refused because of the network it comes from. Empty shows the same text as any refused sign-up, so the answer does not reveal that the network was the reason. Re-read after an env-file reload."
         },
         {
           "key": "USAGE_HASH_SECRET",
@@ -4385,6 +4439,30 @@
           "description": "Runtime environment selector. Empty, dev, or development enables development-only behavior; production or prod marks a production process."
         },
         {
+          "key": "SECURITY_POLICY_URL",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Public security policy page named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses https://frameworks.network/security. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_SIGNUP",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown when an operator's block refuses a sign-up, a sign-in or the link of a wallet or mailbox. It replaces the whole built-in text. Do not say which rule matched. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_ACCOUNT_SUSPENDED",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown to an account that a platform operator suspended. It replaces the whole built-in text. A suspension for an unpaid balance keeps its own payment text. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_NETWORK",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown when a sign-up is refused because of the network it comes from. Empty shows the same text as any refused sign-up, so the answer does not reveal that the network was the reason. Re-read after an env-file reload."
+        },
+        {
           "key": "REDIS_URL",
           "type": "string",
           "secret": true,
@@ -4842,6 +4920,12 @@
           "default": "18020",
           "introduced": "v0.3.0",
           "description": "Chandler port for the http fallback origin."
+        },
+        {
+          "key": "SUPPORT_EMAIL",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Support mailbox named in the refusal of a suspended account. Empty uses support@frameworks.network. Re-read after an env-file reload."
         },
         {
           "key": "SERVICE_TOKEN_ACCEPTED",
@@ -6883,6 +6967,30 @@
           "type": "string",
           "introduced": "v0.3.10",
           "description": "Support mailbox shown in the footer of outgoing emails and set as Reply-To on the emails that carry one. Empty uses support@frameworks.network."
+        },
+        {
+          "key": "SECURITY_POLICY_URL",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Public security policy page named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses https://frameworks.network/security. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_SIGNUP",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown when an operator's block refuses a sign-up, a sign-in or the link of a wallet or mailbox. It replaces the whole built-in text. Do not say which rule matched. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_ACCOUNT_SUSPENDED",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown to an account that a platform operator suspended. It replaces the whole built-in text. A suspension for an unpaid balance keeps its own payment text. Re-read after an env-file reload."
+        },
+        {
+          "key": "REFUSAL_TEXT_NETWORK",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Text shown when a sign-up is refused because of the network it comes from. Empty shows the same text as any refused sign-up, so the answer does not reveal that the network was the reason. Re-read after an env-file reload."
         },
         {
           "key": "SKIPPER_HOST",

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"frameworks/api_gateway/internal/middleware"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/99designs/gqlgen/graphql/errcode"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/sirupsen/logrus"
 	logtest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/vektah/gqlparser/v2/gqlerror"
@@ -612,7 +614,25 @@ func TestErrorPresenterPresentsStreamNotPublic(t *testing.T) {
 
 func TestPublicGRPCErrorNamesAccountSuspension(t *testing.T) {
 	message, extensions, ok := PublicGRPCError(fmt.Errorf("purser: %w", grpcutil.AccountSuspendedError()))
-	if !ok || message != grpcutil.AccountSuspendedMessage || extensions["code"] != "ACCOUNT_SUSPENDED" {
+	if !ok || message != refusal.Suspended().Message || extensions["code"] != "ACCOUNT_SUSPENDED" {
 		t.Fatalf("public error = %q %v %v, want ACCOUNT_SUSPENDED", message, extensions, ok)
+	}
+}
+
+func TestPublicGRPCErrorNamesRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err     error
+		message string
+		code    string
+	}{
+		"deactivated user": {grpcutil.AccountDeactivatedError(), refusal.Deactivated().Message, "ACCOUNT_INACTIVE"},
+		"refused sign-up":  {grpcutil.SignupRefusedError(), refusal.Signup().Message, "SIGNUP_REFUSED"},
+		"refused network":  {grpcutil.NetworkRefusedError(), refusal.Network().Message, "SIGNUP_REFUSED"},
+		"paused sign-ups":  {grpcutil.SignupsPausedError(), grpcutil.SignupsPausedMessage, "SIGNUPS_PAUSED"},
+	} {
+		message, extensions, ok := PublicGRPCError(grpcutil.SanitizeError(fmt.Errorf("commodore: %w", tc.err)))
+		if !ok || message != tc.message || extensions["code"] != tc.code {
+			t.Errorf("%s = %q %v %v, want %q %s", name, message, extensions, ok, tc.message, tc.code)
+		}
 	}
 }

@@ -36,6 +36,7 @@ import (
 	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/qmbootstrap"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenants"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
@@ -70,6 +71,10 @@ func main() {
 	}
 	cfg.ApplyLogLevel(logger)
 	liveConfig := config.NewLive(cfg, configOptions)
+	refusal.Use(func() refusal.Settings {
+		current := liveConfig.Get()
+		return current.RefusalSettings(current.SupportEmail)
+	})
 	serviceToken := cfg.ServiceToken
 	serviceTokens := auth.ServiceTokens{Current: serviceToken, Accepted: cfg.ServiceTokenAccepted}
 	jwtSecret := cfg.JWTSecret

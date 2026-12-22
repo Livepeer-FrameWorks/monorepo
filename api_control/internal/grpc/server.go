@@ -71,6 +71,7 @@ import (
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	tenantlimitspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/tenant_limits"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 	fwserver "github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
@@ -162,6 +163,9 @@ type ServerMetrics struct {
 	// BlocklistRefusals counts requests refused by a platform blocklist
 	// entry, by entry type and enforcement point.
 	BlocklistRefusals *prometheus.CounterVec
+	// WalletSignInRefusals counts refused wallet sign-ins by reason. The
+	// answer to the caller does not carry the reason.
+	WalletSignInRefusals *prometheus.CounterVec
 }
 
 type streamAdmissionBilling interface {
@@ -2224,6 +2228,13 @@ func (s *CommodoreServer) validateStreamKey(ctx context.Context, req *commodorep
 	}
 
 	if !admission.IsActive {
+		if !s.onlyUserDeactivated(ctx, admission.TenantID) {
+			return &commodorepb.ValidateStreamKeyResponse{
+				Valid:           false,
+				Error:           refusal.Suspended().Message,
+				RejectionReason: commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_TENANT_SUSPENDED,
+			}, nil
+		}
 		return &commodorepb.ValidateStreamKeyResponse{
 			Valid:           false,
 			Error:           "User account is inactive",
@@ -2618,8 +2629,8 @@ func (s *CommodoreServer) ResolveStreamContext(ctx context.Context, req *commodo
 	// suspension is still attributed to its tenant.
 	if resolved.TenantSuspended {
 		resp.Admitted = false
-		resp.AdmissionReason = "Tenant account is suspended"
-		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_USER_INACTIVE
+		resp.AdmissionReason = refusal.Suspended().Message
+		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_TENANT_SUSPENDED
 		return resp, nil
 	}
 	if resolved.OperatorBlocked {
@@ -3516,7 +3527,10 @@ func (s *CommodoreServer) ValidateAPIToken(ctx context.Context, req *commodorepb
 		}
 	}
 	if !row.UserActive || row.TenantSuspended || row.WalletBlocked {
-		return &commodorepb.ValidateAPITokenResponse{Valid: false, AccountDeactivated: true}, nil
+		return &commodorepb.ValidateAPITokenResponse{
+			Valid: false, AccountDeactivated: true,
+			UserDeactivated: !row.UserActive && !row.TenantSuspended && !row.WalletBlocked,
+		}, nil
 	}
 
 	return &commodorepb.ValidateAPITokenResponse{
@@ -3559,7 +3573,9 @@ func (s *CommodoreServer) ValidateSession(ctx context.Context, req *commodorepb.
 		return nil, status.Error(codes.Internal, "database error")
 	}
 	if !state.IsActive {
-		return &commodorepb.ValidateSessionResponse{Valid: false, AccountDeactivated: true}, nil
+		return &commodorepb.ValidateSessionResponse{
+			Valid: false, AccountDeactivated: true, UserDeactivated: s.onlyUserDeactivated(ctx, claims.TenantID),
+		}, nil
 	}
 	if state.SessionsRevokedAt.Valid {
 		if claims.IssuedAt == nil || claims.IssuedAt.Unix() <= state.SessionsRevokedAt.Time.Unix() {
@@ -3682,7 +3698,7 @@ func (s *CommodoreServer) StartDVR(ctx context.Context, req *sharedpb.StartDVRRe
 		return nil, status.Error(codes.Unavailable, "recording billing policy unavailable")
 	}
 	if billingStatus.IsSuspended {
-		return nil, status.Error(codes.PermissionDenied, "account suspended - please top up your balance to start recordings")
+		return nil, billingSuspensionError(billingStatus.GetGrantExpired(), "start recordings")
 	}
 	// Recording is rated work. UpdateStream(record=true) is a control mutation
 	// the gateway allows without funds and reaches this method, so the same
@@ -4656,7 +4672,7 @@ func (s *CommodoreServer) GetOrCreateWalletUser(ctx context.Context, req *commod
 		return nil, status.Error(codes.Internal, "failed to read tenant state")
 	}
 	if suspended {
-		return nil, grpcutil.AccountDeactivatedError()
+		return nil, grpcutil.AccountSuspendedSignInError()
 	}
 	return response, nil
 }
@@ -4979,7 +4995,7 @@ func (s *CommodoreServer) Login(ctx context.Context, req *commodorepb.LoginReque
 		if recordErr := s.recordLoginFailed(ctx, user.ID, user.TenantID, "password", sharedauthority.ReasonAccountInactive); recordErr != nil {
 			return nil, recordErr
 		}
-		return nil, grpcutil.AccountDeactivatedError()
+		return nil, s.inactiveUserError(ctx, queries, user.TenantID)
 	}
 	if !user.IsVerified {
 		if recordErr := s.recordLoginFailed(ctx, user.ID, user.TenantID, "password", "email_not_verified"); recordErr != nil {
@@ -5087,10 +5103,7 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 	if blockedErr == nil {
 		blockedErr = s.refuseNewAccount(ctx, signupMethodEmail, requestClientIP(ctx))
 	}
-	if errors.Is(blockedErr, errBlockedSignup) {
-		return &commodorepb.RegisterResponse{Success: false, Message: "registration is not available"}, nil
-	}
-	if errors.Is(blockedErr, errBlockedSignupNetwork) || errors.Is(blockedErr, errSignupsPaused) {
+	if grpcutil.IsSignupRefused(blockedErr) || grpcutil.IsNetworkRefused(blockedErr) || grpcutil.IsSignupsPaused(blockedErr) {
 		return &commodorepb.RegisterResponse{Success: false, Message: status.Convert(blockedErr).Message()}, nil
 	}
 	if blockedErr != nil {
@@ -6433,6 +6446,7 @@ func (s *CommodoreServer) verifyWalletProof(ctx context.Context, req *commodorep
 		Attribution:   attr,
 	})
 	if err != nil {
+		s.observeWalletRefusal(ctx, normalizedAddr, err)
 		if code := status.Code(err); code == codes.PermissionDenied || code == codes.Unavailable || code == codes.ResourceExhausted {
 			return commodoreUserRecord{}, "", false, err
 		}
@@ -6467,7 +6481,9 @@ func (s *CommodoreServer) VerifyWalletAuth(ctx context.Context, req *commodorepb
 		return nil, err
 	}
 	if !profile.IsActive {
-		return nil, grpcutil.AccountDeactivatedError()
+		inactiveErr := s.inactiveUserError(ctx, commodoredb.New(s.db), profile.TenantID)
+		s.observeWalletRefusal(ctx, address, inactiveErr)
+		return nil, inactiveErr
 	}
 	return &commodorepb.WalletAuthResponse{User: profile.toProtoUser(profile.ID, profile.TenantID), WalletAddress: address}, nil
 }
@@ -6498,7 +6514,9 @@ func (s *CommodoreServer) WalletLogin(ctx context.Context, req *commodorepb.Wall
 		if recordErr := s.recordLoginFailed(ctx, userID, tenantID, "wallet", sharedauthority.ReasonAccountInactive); recordErr != nil {
 			return nil, recordErr
 		}
-		return nil, grpcutil.AccountDeactivatedError()
+		inactiveErr := s.inactiveUserError(ctx, queries, tenantID)
+		s.observeWalletRefusal(ctx, normalizedAddr, inactiveErr)
+		return nil, inactiveErr
 	}
 	var response *commodorepb.AuthResponse
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
@@ -6751,11 +6769,8 @@ func (s *CommodoreServer) CreateStream(ctx context.Context, req *commodorepb.Cre
 		return nil, err
 	}
 
-	// Check if tenant is suspended (prepaid balance < -$10)
-	if suspended, suspendErr := s.isTenantSuspended(ctx, tenantID); suspendErr != nil {
+	if suspendErr := s.refuseBillingSuspended(ctx, tenantID, "create new streams"); suspendErr != nil {
 		return nil, suspendErr
-	} else if suspended {
-		return nil, status.Error(codes.PermissionDenied, "account suspended - please top up your balance to create new streams")
 	}
 
 	title := req.GetTitle()
@@ -9323,34 +9338,56 @@ func normalizeAPITokenPermissions(permissions []string) ([]string, error) {
 	return normalized, nil
 }
 
-// isTenantSuspended reports whether the tenant's subscription is suspended.
+// billingSuspensionError refuses an action of a tenant that billing suspended.
+// A top-up does not lift the suspension of an arrangement that ended.
+func billingSuspensionError(grantExpired bool, action string) error {
+	if grantExpired {
+		return status.Error(codes.FailedPrecondition, "billing arrangement has expired - choose a plan to "+action)
+	}
+	return status.Error(codes.PermissionDenied, "account suspended - please top up your balance to "+action)
+}
+
+// refuseBillingSuspended refuses action while billing suspends the tenant.
+func (s *CommodoreServer) refuseBillingSuspended(ctx context.Context, tenantID, action string) error {
+	suspended, grantExpired, err := s.isTenantSuspended(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if suspended {
+		return billingSuspensionError(grantExpired, action)
+	}
+	return nil
+}
+
+// isTenantSuspended reports whether the tenant's subscription is suspended, and
+// whether that is because an operator grant ended.
 // Purser answers it; when Purser cannot, the tenant's current media authority
 // decides while it is valid, because it carries the billing decision Purser
 // last published. Without either answer the decision is unknown, which is an
 // Unavailable error, never "not suspended".
-func (s *CommodoreServer) isTenantSuspended(ctx context.Context, tenantID string) (bool, error) {
+func (s *CommodoreServer) isTenantSuspended(ctx context.Context, tenantID string) (suspended, grantExpired bool, err error) {
 	// Purser not wired up at all is a deployment shape (dev stacks), not a
 	// failed lookup.
 	if s.purserClient == nil {
-		return false, nil
+		return false, false, nil
 	}
 
 	billingStatus, err := s.purserClient.GetTenantAdmissionStatus(ctx, tenantID)
 	if err == nil {
-		return billingStatus.GetIsSuspended(), nil
+		return billingStatus.GetIsSuspended(), billingStatus.GetGrantExpired(), nil
 	}
 	suspended, known, authorityErr := s.lastKnownTenantSuspension(ctx, tenantID)
 	fields := logging.Fields{"tenant_id": tenantID, "error": err}
 	if known {
 		fields["suspended"] = suspended
 		s.logger.WithFields(fields).Warn("Purser admission status unavailable; using the current tenant authority's billing decision")
-		return suspended, nil
+		return suspended, false, nil
 	}
 	if authorityErr != nil {
 		fields["authority_error"] = authorityErr
 	}
 	s.logger.WithFields(fields).Warn("Purser admission status unavailable and no valid tenant authority; suspension is unknown")
-	return false, status.Error(codes.Unavailable, "billing status is temporarily unavailable; retry shortly")
+	return false, false, status.Error(codes.Unavailable, "billing status is temporarily unavailable; retry shortly")
 }
 
 func generateDVRHash() (string, error) {
@@ -9479,11 +9516,8 @@ func (s *CommodoreServer) CreateClip(ctx context.Context, req *sharedpb.CreateCl
 		return nil, err
 	}
 
-	// Check if tenant is suspended (prepaid balance < -$10)
-	if suspended, suspendErr := s.isTenantSuspended(ctx, tenantID); suspendErr != nil {
+	if suspendErr := s.refuseBillingSuspended(ctx, tenantID, "create clips"); suspendErr != nil {
 		return nil, suspendErr
-	} else if suspended {
-		return nil, status.Error(codes.PermissionDenied, "account suspended - please top up your balance to create clips")
 	}
 
 	streamID := req.GetStreamId()
@@ -10576,11 +10610,8 @@ func (s *CommodoreServer) CreateVodUpload(ctx context.Context, req *sharedpb.Cre
 		return nil, err
 	}
 
-	// Check if tenant is suspended (prepaid balance < -$10)
-	if suspended, suspendErr := s.isTenantSuspended(ctx, tenantID); suspendErr != nil {
+	if suspendErr := s.refuseBillingSuspended(ctx, tenantID, "upload videos"); suspendErr != nil {
 		return nil, suspendErr
-	} else if suspended {
-		return nil, status.Error(codes.PermissionDenied, "account suspended - please top up your balance to upload videos")
 	}
 
 	// Generate VOD hash (Commodore is authoritative)
@@ -10741,11 +10772,8 @@ func (s *CommodoreServer) CompleteVodUpload(ctx context.Context, req *sharedpb.C
 		return nil, err
 	}
 
-	// Check if tenant is suspended (prepaid balance < -$10)
-	if suspended, suspendErr := s.isTenantSuspended(ctx, tenantID); suspendErr != nil {
+	if suspendErr := s.refuseBillingSuspended(ctx, tenantID, "complete uploads"); suspendErr != nil {
 		return nil, suspendErr
-	} else if suspended {
-		return nil, status.Error(codes.PermissionDenied, "account suspended - please top up your balance to complete uploads")
 	}
 
 	processesJSON, err := s.resolveVODProcessesJSON(ctx, tenantID, vodRoute.clusterID, vodRoute.artifactHash)

@@ -10,6 +10,7 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -176,6 +177,9 @@ func handleLinkWallet(ctx context.Context, args LinkWalletInput, serviceClients 
 	wallet, err := serviceClients.Commodore.LinkWallet(ctx, address, message, signature)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to link wallet")
+		if _, _, refused := grpcutil.PublicRefusal(err); refused {
+			return toolRPCError(err, "link refused")
+		}
 		return toolError("Failed to link wallet; use a fresh challenge and verify the signature or existing ownership")
 	}
 	result := linkedWalletResult(wallet)
@@ -212,6 +216,9 @@ func handleLinkEmail(ctx context.Context, args LinkEmailInput, serviceClients *c
 	resp, err := serviceClients.Commodore.LinkEmail(ctx, email, args.Password)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to link email from MCP")
+		if _, _, refused := grpcutil.PublicRefusal(err); refused {
+			return toolRPCError(err, "link refused")
+		}
 		return toolError("Failed to link email; verify the address is valid and not already linked")
 	}
 	return toolSuccess(EmailLinkResult{

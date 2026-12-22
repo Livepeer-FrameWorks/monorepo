@@ -17,6 +17,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 	tenantlimitspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/tenant_limits"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -240,17 +241,9 @@ func (p *Processor) readReadyLocalIngest(ctx context.Context, credential string,
 	}
 	if tenantPayload.GetLifecycle() != mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE ||
 		tenantPayload.GetBillingDecision() != mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_ALLOW {
-		reason := commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_USER_INACTIVE
-		if tenantPayload.GetBillingDecision() == mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_SUSPENDED {
-			reason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_TENANT_SUSPENDED
-		} else if tenantPayload.GetBillingDecision() == mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_PAYMENT_REQUIRED {
-			reason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_BALANCE_NEGATIVE
-			if tenantPayload.GetDecisionReason() == sharedauthority.ReasonOperatorGrantExpired {
-				reason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_GRANT_EXPIRED
-			}
-		}
+		reason, message := tenantIngestRejection(tenantPayload)
 		return &commodorepb.ValidateStreamKeyResponse{
-			Valid: false, Error: tenantPayload.GetDecisionReason(), RejectionReason: reason,
+			Valid: false, Error: message, RejectionReason: reason,
 			TenantId: payload.GetTenantId(), UserId: payload.GetUserId(), StreamId: live.GetStreamId(),
 			PlaybackId: payload.GetPlaybackId(), InternalName: payload.GetInternalName(),
 		}, result, true, nil
@@ -409,4 +402,21 @@ func sameLocalTenantIngestDecision(tenant *mediaauthoritypb.TenantAuthority, clu
 		return false
 	}
 	return sharedauthority.SameAllowances(tenant.GetAllowances(), connected.GetAllowances())
+}
+
+// tenantIngestRejection names why a tenant's signed authority refuses ingest.
+func tenantIngestRejection(tenant *mediaauthoritypb.TenantAuthority) (commodorepb.StreamKeyRejectionReason, string) {
+	reason := commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_TENANT_SUSPENDED
+	if tenant.GetLifecycle() != mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE {
+		// A suspended or closed account.
+		return reason, refusal.Suspended().Message
+	}
+	switch tenant.GetBillingDecision() {
+	case mediaauthoritypb.TenantBillingDecision_TENANT_BILLING_DECISION_PAYMENT_REQUIRED:
+		reason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_BALANCE_NEGATIVE
+		if tenant.GetDecisionReason() == sharedauthority.ReasonOperatorGrantExpired {
+			reason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_GRANT_EXPIRED
+		}
+	}
+	return reason, tenant.GetDecisionReason()
 }

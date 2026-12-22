@@ -118,6 +118,15 @@ func (r *Resolver) DoGetMe(ctx context.Context) (*commodorepb.User, error) {
 	return user, nil
 }
 
+// signInErrorMessage is the notice of a refused sign-in or link, else the
+// upstream message when it contains one of the allowed texts, else fallback.
+func signInErrorMessage(err error, fallback string, allowed ...string) string {
+	if _, notice, refused := grpcutil.PublicRefusal(err); refused {
+		return notice.Message
+	}
+	return gatewayerrors.SanitizeGRPCError(err, fallback, allowed)
+}
+
 // DoWalletLogin authenticates a user via wallet signature
 func (r *Resolver) DoWalletLogin(ctx context.Context, input model.WalletLoginInput) (model.WalletLoginResult, error) {
 	start := time.Now()
@@ -144,7 +153,7 @@ func (r *Resolver) DoWalletLogin(ctx context.Context, input model.WalletLoginInp
 				Code:    ptrString(grpcutil.SignupRateLimitedReason),
 			}, nil
 		}
-		message := gatewayerrors.SanitizeGRPCError(err, "wallet authentication failed", []string{"signature", "expired", "new accounts cannot be created from this network", "new accounts are temporarily paused"})
+		message := signInErrorMessage(err, "wallet authentication failed", "signature", "expired")
 		return &model.ValidationError{
 			Message: message,
 			Code:    ptrString("WALLET_AUTH_FAILED"),
@@ -210,7 +219,7 @@ func (r *Resolver) DoLinkWallet(ctx context.Context, input model.WalletLoginInpu
 		if r.Metrics != nil {
 			r.Metrics.Operations.WithLabelValues("linkWallet", "error").Inc()
 		}
-		message := gatewayerrors.SanitizeGRPCError(err, "link wallet failed", []string{"already linked", "signature"})
+		message := signInErrorMessage(err, "link wallet failed", "already linked", "signature")
 		return &model.ValidationError{
 			Message: message,
 			Code:    ptrString("LINK_WALLET_FAILED"),
@@ -311,7 +320,7 @@ func (r *Resolver) DoLinkEmail(ctx context.Context, input model.LinkEmailInput) 
 		if r.Metrics != nil {
 			r.Metrics.Operations.WithLabelValues("linkEmail", "error").Inc()
 		}
-		message := gatewayerrors.SanitizeGRPCError(err, "email link failed", []string{"already linked", "invalid", "disposable email"})
+		message := signInErrorMessage(err, "email link failed", "already linked", "invalid", "disposable email")
 		return &model.ValidationError{
 			Message: message,
 			Code:    ptrString("EMAIL_LINK_FAILED"),

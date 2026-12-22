@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"frameworks/api_gateway/internal/clients/clientstest"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
@@ -546,7 +548,14 @@ func TestLoginMapsActivationErrorsToVerificationResponse(t *testing.T) {
 			name:       "deactivated account is not verification",
 			err:        grpcutil.SanitizeError(grpcutil.AccountDeactivatedError()),
 			wantStatus: http.StatusUnauthorized,
-			wantError:  "account deactivated",
+			wantError:  refusal.Deactivated().Message,
+			wantCode:   "ACCOUNT_INACTIVE",
+		},
+		{
+			name:       "suspended account",
+			err:        grpcutil.SanitizeError(grpcutil.AccountSuspendedSignInError()),
+			wantStatus: http.StatusUnauthorized,
+			wantError:  refusal.Suspended().Message,
 			wantCode:   "ACCOUNT_SUSPENDED",
 		},
 	}
@@ -598,13 +607,13 @@ func TestLoginMapsActivationErrorsToVerificationResponse(t *testing.T) {
 // also clears the cookies, which no longer authenticate.
 func TestSuspendedAccountSignInCode(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	deactivated := grpcutil.SanitizeError(grpcutil.AccountDeactivatedError())
+	suspended := grpcutil.SanitizeError(grpcutil.AccountSuspendedSignInError())
 	h := &AuthHandlers{
 		commodore: &clientstest.FakeCommodore{
 			WalletLoginFn: func(context.Context, string, string, string, *commonpb.SignupAttribution) (*commodorepb.AuthResponse, error) {
-				return nil, deactivated
+				return nil, suspended
 			},
-			RefreshTokenFn: func(context.Context, string) (*commodorepb.AuthResponse, error) { return nil, deactivated },
+			RefreshTokenFn: func(context.Context, string) (*commodorepb.AuthResponse, error) { return nil, suspended },
 		},
 		logger: logging.NewLogger(),
 	}
@@ -620,7 +629,7 @@ func TestSuspendedAccountSignInCode(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			if rec.Code != http.StatusUnauthorized || body["error_code"] != "ACCOUNT_SUSPENDED" || body["error"] != "account deactivated" {
+			if rec.Code != http.StatusUnauthorized || body["error_code"] != "ACCOUNT_SUSPENDED" || body["error"] != refusal.Suspended().Message || body["support_email"] == "" || body["security_policy_url"] == "" {
 				t.Fatalf("answer = %d %v, want 401 ACCOUNT_SUSPENDED", rec.Code, body)
 			}
 		})

@@ -249,8 +249,8 @@ func PublicGRPCError(err error) (string, map[string]any, bool) {
 		}
 		return grpcutil.AccountVerificationRequiredMessage, extensions, true
 	}
-	if grpcutil.IsAccountSuspended(err) || grpcutil.IsAccountDeactivated(err) {
-		return grpcutil.AccountSuspendedMessage, map[string]any{"code": grpcutil.AccountSuspendedReason}, true
+	if code, notice, refused := grpcutil.PublicRefusal(err); refused {
+		return notice.Message, notice.AddTo(map[string]any{"code": code}), true
 	}
 	if used, additional, limit, storageLimit := grpcutil.StorageLimitState(err); storageLimit {
 		return "storage limit reached", map[string]any{"code": grpcutil.StorageLimitReachedReason, "used_bytes": used, "limit_bytes": limit, "additional_bytes": additional}, true

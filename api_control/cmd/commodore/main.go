@@ -32,6 +32,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/qmbootstrap"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
@@ -110,6 +111,10 @@ func main() {
 		logger.WithError(err).Fatal("Invalid configuration")
 	}
 	liveConfig := config.NewLive(cfg, configOptions)
+	refusal.Use(func() refusal.Settings {
+		current := liveConfig.Get()
+		return current.RefusalSettings(current.SupportEmail)
+	})
 
 	fieldEncryptionPrevious, err := fieldcrypt.ParseFieldKeySet(cfg.FieldEncryptionPreviousKeys)
 	if err != nil {
@@ -263,6 +268,11 @@ func main() {
 			"blocklist_refusals_total",
 			"Requests refused by a platform blocklist entry, by entry type and enforcement point",
 			[]string{"entry_type", "point"},
+		),
+		WalletSignInRefusals: metricsCollector.NewCounter(
+			"wallet_sign_in_refusals_total",
+			"Wallet sign-ins refused after the wallet proved its key, by reason",
+			[]string{"reason"},
 		),
 	}
 	for _, lane := range []string{"event", "bulk", "ingest_revocation", "object_deadline", "tenant_deadline"} {

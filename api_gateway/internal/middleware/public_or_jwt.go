@@ -192,8 +192,8 @@ func PublicOrJWTAuth(secret []byte, serviceClients *clients.ServiceClients) gin.
 			c.Abort()
 			return
 		}
-		if errors.Is(err, ErrAccountDeactivated) {
-			c.AbortWithStatusJSON(http.StatusForbidden, AccountSuspendedBody())
+		if body, refused := RefusalBody(err); refused {
+			c.AbortWithStatusJSON(http.StatusForbidden, body)
 			return
 		}
 		if WriteSignupRateLimited(c.Writer, err) {

@@ -146,6 +146,7 @@ type Foghorn struct {
 	config.KafkaSASL
 	config.Postgres
 	config.BuildEnvironment
+	config.RefusalNotice
 	FoghornRedis
 	FoghornListeners
 	FoghornClients
@@ -154,6 +155,8 @@ type Foghorn struct {
 	FoghornMediaAuthority
 	FoghornAdmission
 	FoghornChandler
+
+	SupportEmail string `env:"SUPPORT_EMAIL" desc:"Support mailbox named in the refusal of a suspended account. Empty uses support@frameworks.network. Re-read after an env-file reload." introduced:"v0.3.24"`
 
 	config.ServiceTokenRotation
 	ServiceToken string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Shared service-to-service bearer token for control-plane clients, internal gRPC, internal HTTP reads, the debug surface, and Chandler invalidations." introduced:"v0.3.0"`

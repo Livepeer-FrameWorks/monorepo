@@ -247,6 +247,9 @@ type BillingAccessStatus struct {
 	IsBalanceNegative  bool
 	// IsSuspended is the billing suspension, which a payment lifts.
 	IsSuspended bool
+	// GrantExpired marks a billing suspension because a trial or an arranged
+	// plan ended. A top-up does not lift it.
+	GrantExpired bool
 	// OperatorSuspended is a platform operator's suspension of the tenant. It
 	// refuses every operation, and no payment lifts it.
 	OperatorSuspended bool
@@ -608,14 +611,14 @@ func rateLimitMiddlewareInternal(rl *RateLimiter, getLimits func(tenantID string
 	}
 }
 
-// AccountSuspendedBody is the HTTP answer to every request of a suspended
-// account.
-func AccountSuspendedBody() map[string]any {
-	return map[string]any{
-		"error":   "account_suspended",
-		"message": grpcutil.AccountSuspendedMessage,
-		"code":    grpcutil.AccountSuspendedReason,
+// RefusalBody is the HTTP answer to a request whose caller is refused: its
+// account is suspended, its user is deactivated or its wallet is blocked.
+func RefusalBody(err error) (map[string]any, bool) {
+	code, notice, refused := grpcutil.PublicRefusal(err)
+	if !refused {
+		return nil, false
 	}
+	return notice.AddTo(map[string]any{"error": strings.ToLower(code), "message": notice.Message, "code": code}), true
 }
 
 // callerOwnsTenant reports whether the request acts as req.TenantID, rather
@@ -735,7 +738,8 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 
 	// A suspended tenant is refused before a payment could be settled for it.
 	if !isPublic && callerOwnsTenant(req) && operatorSuspended(billingChecker, tenantIDStr) {
-		return AccessDecision{Status: http.StatusForbidden, Body: AccountSuspendedBody(), Headers: headers}
+		body, _ := RefusalBody(grpcutil.AccountSuspendedError())
+		return AccessDecision{Status: http.StatusForbidden, Body: body, Headers: headers}
 	}
 	if !isResolution(req.OperationName) {
 		if denied := rl.RefusalDecision(ctx); denied != nil {
@@ -840,6 +844,7 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 		collectionReady := false
 		isBalanceNegative := false
 		isSuspended := false
+		grantExpired := false
 		unfundedAllowed, accessClassKnown := requestAllowedWithoutFunds(req)
 
 		// refuse logs why rated work is refused with a 503 before answering.
@@ -876,6 +881,7 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 			collectionReady = freshStatus.GetCollectionReady()
 			isBalanceNegative = freshStatus.GetIsBalanceNegative()
 			isSuspended = freshStatus.GetIsSuspended()
+			grantExpired = freshStatus.GetGrantExpired()
 		} else if billingChecker != nil {
 			status, err := billingChecker.GetBillingAccessStatus(tenantIDStr)
 			if err != nil {
@@ -906,6 +912,7 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 				collectionReady = status.CollectionReady
 				isBalanceNegative = status.IsBalanceNegative
 				isSuspended = status.IsSuspended
+				grantExpired = status.GrantExpired
 			}
 		}
 
@@ -934,6 +941,9 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 			}
 
 			response, paymentRequired := build402ResponseWithHeader(ctx, tenantIDStr, req.OperationName, req.Path, x402Provider, logger)
+			if grantExpired {
+				response["message"] = "Your trial or arranged plan has ended - choose a plan to continue"
+			}
 			if paymentRequired != "" {
 				headers[x402.PaymentRequiredHeader] = paymentRequired
 			}
@@ -1509,6 +1519,7 @@ type TenantRateLimits struct {
 	BillingStatusUnavailable bool
 	IsSuspended              bool // true if tenant suspended (balance < -$10)
 	IsBalanceNegative        bool // true if balance <= 0 (should return 402)
+	GrantExpired             bool // true if suspended because an operator grant ended
 	OperatorSuspended        bool // true if a platform operator suspended the tenant
 	// FetchedAt is when Purser read the billing fields from its database,
 	// as carried through Quartermaster, or the gateway's fetch time when the
@@ -1702,6 +1713,7 @@ func (tc *TenantCache) fetchTenantInfo(ctx context.Context, tenantID string) (*T
 		CollectionProvider:       resp.CollectionProvider,
 		BillingStatusUnavailable: resp.BillingStatusUnavailable,
 		IsSuspended:              resp.IsSuspended,
+		GrantExpired:             resp.GetGrantExpired(),
 		IsBalanceNegative:        resp.IsBalanceNegative,
 		FetchedAt:                billingReadTime(resp, now),
 	}
@@ -1722,6 +1734,7 @@ func (tc *TenantCache) fetchTenantInfo(ctx context.Context, tenantID string) (*T
 		limits.CollectionProvider = previous.CollectionProvider
 		limits.BillingStatusUnavailable = false
 		limits.IsSuspended = previous.IsSuspended
+		limits.GrantExpired = previous.GrantExpired
 		limits.IsBalanceNegative = previous.IsBalanceNegative
 		limits.FetchedAt = previous.FetchedAt
 	}
@@ -1784,6 +1797,7 @@ func billingAccessStatusFrom(tenantID string, info *TenantRateLimits) (BillingAc
 		CollectionProvider: info.CollectionProvider,
 		IsBalanceNegative:  info.IsBalanceNegative,
 		IsSuspended:        info.IsSuspended,
+		GrantExpired:       info.GrantExpired,
 	}, nil
 }
 

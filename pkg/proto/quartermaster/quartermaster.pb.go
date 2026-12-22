@@ -909,8 +909,11 @@ type ValidateTenantResponse struct {
 	// is_active are then false. Independent of is_suspended (billing) and of
 	// tenants.is_active, which records closure.
 	OperatorSuspended bool `protobuf:"varint,21,opt,name=operator_suspended,json=operatorSuspended,proto3" json:"operator_suspended,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Purser's grant_expired: is_suspended holds because a trial or an arranged
+	// plan ended, which a top-up does not lift.
+	GrantExpired  bool `protobuf:"varint,22,opt,name=grant_expired,json=grantExpired,proto3" json:"grant_expired,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ValidateTenantResponse) Reset() {
@@ -1058,6 +1061,13 @@ func (x *ValidateTenantResponse) GetAccountUnverified() bool {
 func (x *ValidateTenantResponse) GetOperatorSuspended() bool {
 	if x != nil {
 		return x.OperatorSuspended
+	}
+	return false
+}
+
+func (x *ValidateTenantResponse) GetGrantExpired() bool {
+	if x != nil {
+		return x.GrantExpired
 	}
 	return false
 }
@@ -17120,7 +17130,7 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"M\n" +
 	"\x15ValidateTenantRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x17\n" +
-	"\auser_id\x18\x02 \x01(\tR\x06userId\"\xcd\x05\n" +
+	"\auser_id\x18\x02 \x01(\tR\x06userId\"\xf2\x05\n" +
 	"\x16ValidateTenantResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x1f\n" +
@@ -17140,7 +17150,8 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\ttier_name\x18\x12 \x01(\tR\btierName\x12B\n" +
 	"\x0fbilling_read_at\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\rbillingReadAt\x12-\n" +
 	"\x12account_unverified\x18\x14 \x01(\bR\x11accountUnverified\x12-\n" +
-	"\x12operator_suspended\x18\x15 \x01(\bR\x11operatorSuspended\"\xaf\x01\n" +
+	"\x12operator_suspended\x18\x15 \x01(\bR\x11operatorSuspended\x12#\n" +
+	"\rgrant_expired\x18\x16 \x01(\bR\fgrantExpired\"\xaf\x01\n" +
 	"\n" +
 	"TenantInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +

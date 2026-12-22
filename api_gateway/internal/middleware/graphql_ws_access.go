@@ -6,6 +6,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/gin-gonic/gin"
@@ -53,10 +54,10 @@ func GraphQLOperationAccess(billingChecker BillingChecker) graphql.OperationMidd
 			}
 		}
 		if status.OperatorSuspended {
-			return TerminalGraphQLError(ctx, grpcutil.AccountSuspendedMessage, grpcutil.AccountSuspendedReason)
+			return TerminalGraphQLError(ctx, refusal.Suspended().Message, grpcutil.AccountSuspendedReason)
 		}
 		if status.IsSuspended && !suspendedRequestAllowed(req) {
-			return TerminalGraphQLError(ctx, "account is suspended", "ACCOUNT_SUSPENDED")
+			return TerminalGraphQLError(ctx, "payment required: billing suspended this account; open the billing page to see what is due", "ACCOUNT_SUSPENDED")
 		}
 		if status.BillingModel == "prepaid" && status.IsBalanceNegative {
 			if !classified {

@@ -14,7 +14,8 @@ import (
 // Bridge is the startup configuration of the Bridge gateway. Fields read
 // through the config.Live snapshot at use time follow a SIGHUP env-file
 // reload: TrustedProxyCIDRs, BuildEnv, WebappPublicURL, DocsPublicURL, the
-// public rate limits, the streaming ports, and PlatformRootDomain. Every other
+// public rate limits, the streaming ports, PlatformRootDomain, SupportEmail, and
+// the RefusalNotice. Every other
 // field applies at startup.
 //
 //configref:service bridge cmd=cmd/bridge
@@ -33,6 +34,9 @@ type Bridge struct {
 	config.ServiceAuth
 	config.Registration
 	config.BuildEnvironment
+	config.RefusalNotice
+
+	SupportEmail string `env:"SUPPORT_EMAIL" desc:"Support mailbox named in the refusal of a sign-up, a sign-in or a suspended account. Empty uses support@frameworks.network. Re-read after an env-file reload." introduced:"v0.3.24"`
 
 	AdvertiseHost string `env:"BRIDGE_HOST" default:"bridge" desc:"Host name this instance advertises when it registers with Quartermaster." introduced:"v0.3.0"`
 	SourceNode    string `env:"HOSTNAME" default:"bridge" desc:"Node name recorded as the source of API usage events." introduced:"v0.3.0"`

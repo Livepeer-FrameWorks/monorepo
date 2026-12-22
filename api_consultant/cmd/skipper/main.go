@@ -43,6 +43,7 @@ import (
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	skipperpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/skipper"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/qmbootstrap"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/refusal"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/search"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/sessionrevocations"
@@ -82,6 +83,10 @@ func main() {
 		logger.WithError(err).Fatal("Invalid configuration")
 	}
 	liveConfig := config.NewLive(appCfg, configOptions)
+	refusal.Use(func() refusal.Settings {
+		current := liveConfig.Get()
+		return current.RefusalSettings(current.SupportEmail)
+	})
 	cfg, err := appCfg.Consultant()
 	if err != nil {
 		logger.WithError(err).Fatal("Invalid configuration")

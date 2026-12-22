@@ -4856,10 +4856,14 @@ type ValidateAPITokenResponse struct {
 	TokenId          string                 `protobuf:"bytes,7,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`                             // json:"token_id,omitempty"
 	PlatformOperator bool                   `protobuf:"varint,8,opt,name=platform_operator,json=platformOperator,proto3" json:"platform_operator,omitempty"` // json:"platform_operator,omitempty" - computed from the token's user row
 	// account_deactivated is set with valid=false when the token is live but
-	// its user was deactivated by an operator.
+	// its user was deactivated or its tenant suspended by an operator, or its
+	// owner's wallet is blocked.
 	AccountDeactivated bool `protobuf:"varint,9,opt,name=account_deactivated,json=accountDeactivated,proto3" json:"account_deactivated,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// user_deactivated narrows account_deactivated to a deactivated user of a
+	// tenant that is not suspended. An older server never sets it.
+	UserDeactivated bool `protobuf:"varint,10,opt,name=user_deactivated,json=userDeactivated,proto3" json:"user_deactivated,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ValidateAPITokenResponse) Reset() {
@@ -4955,6 +4959,13 @@ func (x *ValidateAPITokenResponse) GetAccountDeactivated() bool {
 	return false
 }
 
+func (x *ValidateAPITokenResponse) GetUserDeactivated() bool {
+	if x != nil {
+		return x.UserDeactivated
+	}
+	return false
+}
+
 type ValidateSessionRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// token is an interactive session access token (JWT).
@@ -5008,13 +5019,16 @@ type ValidateSessionResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Valid bool                   `protobuf:"varint,1,opt,name=valid,proto3" json:"valid,omitempty"`
 	// account_deactivated is set with valid=false when the token's user was
-	// deactivated by an operator.
+	// deactivated or its tenant suspended by an operator.
 	AccountDeactivated bool `protobuf:"varint,2,opt,name=account_deactivated,json=accountDeactivated,proto3" json:"account_deactivated,omitempty"`
 	// True only when the authority checked the named-session revocation contract.
 	// Older servers omit this field; new consumers must not treat them as proof.
 	SessionStateChecked bool `protobuf:"varint,3,opt,name=session_state_checked,json=sessionStateChecked,proto3" json:"session_state_checked,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// user_deactivated narrows account_deactivated to a deactivated user of a
+	// tenant that is not suspended. An older server never sets it.
+	UserDeactivated bool `protobuf:"varint,4,opt,name=user_deactivated,json=userDeactivated,proto3" json:"user_deactivated,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ValidateSessionResponse) Reset() {
@@ -5064,6 +5078,13 @@ func (x *ValidateSessionResponse) GetAccountDeactivated() bool {
 func (x *ValidateSessionResponse) GetSessionStateChecked() bool {
 	if x != nil {
 		return x.SessionStateChecked
+	}
+	return false
+}
+
+func (x *ValidateSessionResponse) GetUserDeactivated() bool {
+	if x != nil {
+		return x.UserDeactivated
 	}
 	return false
 }
@@ -23994,7 +24015,7 @@ const file_commodore_proto_rawDesc = "" +
 	"\x15serve_policy_resolved\x18\v \x01(\bH\x00R\x13servePolicyResolved\x88\x01\x01B\x18\n" +
 	"\x16_serve_policy_resolved\"/\n" +
 	"\x17ValidateAPITokenRequest\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\"\xab\x02\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\"\xd6\x02\n" +
 	"\x18ValidateAPITokenResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12\x1b\n" +
@@ -24004,13 +24025,16 @@ const file_commodore_proto_rawDesc = "" +
 	"\vpermissions\x18\x06 \x03(\tR\vpermissions\x12\x19\n" +
 	"\btoken_id\x18\a \x01(\tR\atokenId\x12+\n" +
 	"\x11platform_operator\x18\b \x01(\bR\x10platformOperator\x12/\n" +
-	"\x13account_deactivated\x18\t \x01(\bR\x12accountDeactivated\".\n" +
+	"\x13account_deactivated\x18\t \x01(\bR\x12accountDeactivated\x12)\n" +
+	"\x10user_deactivated\x18\n" +
+	" \x01(\bR\x0fuserDeactivated\".\n" +
 	"\x16ValidateSessionRequest\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\"\x94\x01\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\"\xbf\x01\n" +
 	"\x17ValidateSessionResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12/\n" +
 	"\x13account_deactivated\x18\x02 \x01(\bR\x12accountDeactivated\x122\n" +
-	"\x15session_state_checked\x18\x03 \x01(\bR\x13sessionStateChecked\"\x8b\x01\n" +
+	"\x15session_state_checked\x18\x03 \x01(\bR\x13sessionStateChecked\x12)\n" +
+	"\x10user_deactivated\x18\x04 \x01(\bR\x0fuserDeactivated\"\x8b\x01\n" +
 	"#ListRecentSessionRevocationsRequest\x120\n" +
 	"\x05since\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x122\n" +
 	"\x15include_auth_sessions\x18\x02 \x01(\bR\x13includeAuthSessions\"\xd4\x01\n" +

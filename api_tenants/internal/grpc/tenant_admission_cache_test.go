@@ -172,8 +172,8 @@ func TestTenantAdmissionCacheServesLastGoodOnlyForTransientPurserErrors(t *testi
 			t.Fatalf("%s from Purser answered %+v, want the last good postpaid status", code, outage)
 		}
 	}
-	suspended := validate(answer{resp: &purserpb.GetTenantAdmissionStatusResponse{BillingModel: "postpaid", IsSuspended: true}})
-	if !suspended.GetIsSuspended() {
+	suspended := validate(answer{resp: &purserpb.GetTenantAdmissionStatusResponse{BillingModel: "postpaid", IsSuspended: true, GrantExpired: true}})
+	if !suspended.GetIsSuspended() || !suspended.GetGrantExpired() {
 		t.Fatalf("a suspension after the freshness window answered %+v, want suspended", suspended)
 	}
 	if outage := validate(answer{err: status.Error(codes.Unavailable, "purser down")}); !outage.GetIsSuspended() {

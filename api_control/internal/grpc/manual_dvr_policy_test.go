@@ -47,6 +47,7 @@ func TestManualDVRRequiresKnownBillingPolicyBeforeSourceAccess(t *testing.T) {
 		{"missing window policy", true, &purserpb.GetTenantBillingStatusResponse{BillingModel: "postpaid"}, nil, codes.Unavailable},
 		{"empty window policy", true, &purserpb.GetTenantBillingStatusResponse{BillingModel: "postpaid", DvrPolicy: &sharedpb.DVRPolicy{}}, nil, codes.Unavailable},
 		{"suspended", true, &purserpb.GetTenantBillingStatusResponse{IsSuspended: true}, nil, codes.PermissionDenied},
+		{"suspended because its grant ended", true, &purserpb.GetTenantBillingStatusResponse{IsSuspended: true, GrantExpired: true}, nil, codes.FailedPrecondition},
 		// UpdateStream(record=true) is an unfunded-allowed control mutation that
 		// reaches StartDVR, so StartDVR itself must refuse unfunded rated work.
 		{"spent prepaid balance", true, &purserpb.GetTenantBillingStatusResponse{BillingModel: "prepaid", IsBalanceNegative: true, DvrPolicy: manualDVRBillingPolicy()}, nil, codes.FailedPrecondition},

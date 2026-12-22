@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -22,6 +23,18 @@ import (
 
 // Admission reports an unverified tenant to the media plane, and a verified
 // one as not unverified.
+// A suspension that a top-up cannot lift is marked as such.
+func TestAdmissionStatusNamesAnEndedGrant(t *testing.T) {
+	ended := mapTenantAdmissionStatus(tenantAdmissionData{BillingModel: "postpaid", GrantExpiresAt: sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true}})
+	if !ended.GetIsSuspended() || !ended.GetGrantExpired() {
+		t.Errorf("ended grant = %+v, want suspended and grant_expired", ended)
+	}
+	unpaid := mapTenantAdmissionStatus(tenantAdmissionData{BillingModel: "prepaid", SubscriptionStatus: "suspended"})
+	if !unpaid.GetIsSuspended() || unpaid.GetGrantExpired() {
+		t.Errorf("unpaid account = %+v, want suspended only", unpaid)
+	}
+}
+
 func TestAdmissionStatusCarriesTrustLevel(t *testing.T) {
 	if !mapTenantAdmissionStatus(tenantAdmissionData{BillingModel: "postpaid", TierName: "free"}).GetAccountUnverified() {
 		t.Fatal("a tenant without verification is reported verified")

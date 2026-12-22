@@ -504,6 +504,9 @@ message ValidateTenantResponse {
   // is_active are then false. Independent of is_suspended (billing) and of
   // tenants.is_active, which records closure.
   bool operator_suspended = 21;
+  // Purser's grant_expired: is_suspended holds because a trial or an arranged
+  // plan ended, which a top-up does not lift.
+  bool grant_expired = 22;
 }
 
 // Matches pkg/api/quartermaster/types.go:TenantInfo (lines 29-35)
