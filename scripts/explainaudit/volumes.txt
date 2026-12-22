@@ -50,9 +50,11 @@ commodore.media_authority_compiler_state 5
 commodore.media_authority_use_epoch 5
 commodore.media_cell_placement_capabilities 20
 commodore.signing_keys 200
-# Written only by an operator: a few named network lists, and the tenants under observation.
+# Written only by an operator: a few named network lists, the tenants under observation, and the read-only
+# credentials of external watchers.
 commodore.signup_network_lists 10
 commodore.tenant_watches 50
+commodore.operator_read_tokens 50
 navigator.internal_ca 5
 navigator.acme_accounts 10
 periscope.billing_cursors 50
