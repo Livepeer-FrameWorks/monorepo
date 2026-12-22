@@ -62,6 +62,7 @@ func TestCreateNode_Success(t *testing.T) {
 	// INSERT ... ON CONFLICT (upsert)
 	mock.ExpectBegin()
 	expectSuspension(mock, false)
+	expectEnrollmentPause(mock, false)
 	mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 		WithArgs(
 			"node-1", "cluster-1", "my-node", "core",
@@ -173,6 +174,7 @@ func TestCreateNode_Idempotent(t *testing.T) {
 
 		mock.ExpectBegin()
 		expectSuspension(mock, false)
+		expectEnrollmentPause(mock, false)
 		mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 			WithArgs(
 				"node-1", "cluster-1", "my-node", "core",
@@ -232,6 +234,7 @@ func TestCreateNode_StampsRuntimeEnrolled(t *testing.T) {
 	// VALUES list and leaves the ON CONFLICT clause's origin untouched.
 	mock.ExpectBegin()
 	expectSuspension(mock, false)
+	expectEnrollmentPause(mock, false)
 	mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 		WithArgs(
 			"node-1", "cluster-1", "my-node", "core",
@@ -295,6 +298,7 @@ func TestCreateNode_PreservesExistingOrigin(t *testing.T) {
 
 			mock.ExpectBegin()
 			expectSuspension(mock, false)
+			expectEnrollmentPause(mock, false)
 			mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 				WithArgs(
 					"node-1", "cluster-1", "my-node", "core",

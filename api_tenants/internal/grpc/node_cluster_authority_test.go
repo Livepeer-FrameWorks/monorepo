@@ -67,6 +67,7 @@ func TestCreateNodeRefusesMovedAndTerminalNodes(t *testing.T) {
 			mock.ExpectQuery(`SELECT EXISTS`).WithArgs("cluster-1").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 			mock.ExpectBegin()
 			expectSuspension(mock, false)
+			expectEnrollmentPause(mock, false)
 			mock.ExpectExec(`(?s)INSERT INTO quartermaster\.infrastructure_nodes.*ON CONFLICT \(node_id\) DO UPDATE SET.*` +
 				`WHERE quartermaster\.infrastructure_nodes\.cluster_id = EXCLUDED\.cluster_id\s+` +
 				`AND COALESCE\(quartermaster\.infrastructure_nodes\.status, ''\) NOT IN \('retired', 'evicted'\)`).

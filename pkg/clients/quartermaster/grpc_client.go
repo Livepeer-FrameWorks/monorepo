@@ -731,6 +731,21 @@ func (c *GRPCClient) AdminGetTenantInfrastructure(ctx context.Context, req *quar
 	return c.cluster.AdminGetTenantInfrastructure(ctx, req)
 }
 
+// AdminPauseEnrollment refuses new clusters and first-time machines. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminPauseEnrollment(ctx context.Context, req *quartermasterpb.AdminPauseEnrollmentRequest) (*quartermasterpb.AdminEnrollmentPauseResponse, error) {
+	return c.cluster.AdminPauseEnrollment(ctx, req)
+}
+
+// AdminGetEnrollmentPause reads the enrollment pause in force. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminGetEnrollmentPause(ctx context.Context, req *quartermasterpb.AdminGetEnrollmentPauseRequest) (*quartermasterpb.AdminEnrollmentPauseResponse, error) {
+	return c.cluster.AdminGetEnrollmentPause(ctx, req)
+}
+
+// AdminResumeEnrollment lifts the enrollment pause. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminResumeEnrollment(ctx context.Context, req *quartermasterpb.AdminResumeEnrollmentRequest) (*quartermasterpb.AdminEnrollmentPauseResponse, error) {
+	return c.cluster.AdminResumeEnrollment(ctx, req)
+}
+
 // AdminRevokeTenantEnrollmentToken removes an enrollment token of a tenant. Requires a platform-operator JWT.
 func (c *GRPCClient) AdminRevokeTenantEnrollmentToken(ctx context.Context, req *quartermasterpb.AdminTenantInfrastructureChangeRequest) (*quartermasterpb.AdminTenantInfrastructureChangeResult, error) {
 	return c.cluster.AdminRevokeTenantEnrollmentToken(ctx, req)

@@ -968,6 +968,9 @@ const (
 	ClusterService_AdminRevokeTenantClusterInvite_FullMethodName    = "/quartermaster.ClusterService/AdminRevokeTenantClusterInvite"
 	ClusterService_AdminDeactivateTenantCluster_FullMethodName      = "/quartermaster.ClusterService/AdminDeactivateTenantCluster"
 	ClusterService_AdminAuthorizeTenantNodeEviction_FullMethodName  = "/quartermaster.ClusterService/AdminAuthorizeTenantNodeEviction"
+	ClusterService_AdminPauseEnrollment_FullMethodName              = "/quartermaster.ClusterService/AdminPauseEnrollment"
+	ClusterService_AdminGetEnrollmentPause_FullMethodName           = "/quartermaster.ClusterService/AdminGetEnrollmentPause"
+	ClusterService_AdminResumeEnrollment_FullMethodName             = "/quartermaster.ClusterService/AdminResumeEnrollment"
 	ClusterService_CreateClusterInvite_FullMethodName               = "/quartermaster.ClusterService/CreateClusterInvite"
 	ClusterService_RevokeClusterInvite_FullMethodName               = "/quartermaster.ClusterService/RevokeClusterInvite"
 	ClusterService_ListClusterInvites_FullMethodName                = "/quartermaster.ClusterService/ListClusterInvites"
@@ -1099,6 +1102,13 @@ type ClusterServiceClient interface {
 	// Confirms that the tenant owns a self-hosted node and records the reason for
 	// its eviction. UpdateNodeStatus performs the eviction.
 	AdminAuthorizeTenantNodeEviction(ctx context.Context, in *AdminTenantInfrastructureChangeRequest, opts ...grpc.CallOption) (*AdminTenantInfrastructureChangeResult, error)
+	// Refuse every new cluster and every machine that enrolls for the first time,
+	// except for Enterprise accounts, until the pause is lifted or expires.
+	// Existing clusters and enrolled machines are unaffected. Every change is
+	// audited. Each requires a platform-operator JWT.
+	AdminPauseEnrollment(ctx context.Context, in *AdminPauseEnrollmentRequest, opts ...grpc.CallOption) (*AdminEnrollmentPauseResponse, error)
+	AdminGetEnrollmentPause(ctx context.Context, in *AdminGetEnrollmentPauseRequest, opts ...grpc.CallOption) (*AdminEnrollmentPauseResponse, error)
+	AdminResumeEnrollment(ctx context.Context, in *AdminResumeEnrollmentRequest, opts ...grpc.CallOption) (*AdminEnrollmentPauseResponse, error)
 	CreateClusterInvite(ctx context.Context, in *CreateClusterInviteRequest, opts ...grpc.CallOption) (*ClusterInvite, error)
 	RevokeClusterInvite(ctx context.Context, in *RevokeClusterInviteRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	ListClusterInvites(ctx context.Context, in *ListClusterInvitesRequest, opts ...grpc.CallOption) (*ListClusterInvitesResponse, error)
@@ -1517,6 +1527,36 @@ func (c *clusterServiceClient) AdminAuthorizeTenantNodeEviction(ctx context.Cont
 	return out, nil
 }
 
+func (c *clusterServiceClient) AdminPauseEnrollment(ctx context.Context, in *AdminPauseEnrollmentRequest, opts ...grpc.CallOption) (*AdminEnrollmentPauseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminEnrollmentPauseResponse)
+	err := c.cc.Invoke(ctx, ClusterService_AdminPauseEnrollment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterServiceClient) AdminGetEnrollmentPause(ctx context.Context, in *AdminGetEnrollmentPauseRequest, opts ...grpc.CallOption) (*AdminEnrollmentPauseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminEnrollmentPauseResponse)
+	err := c.cc.Invoke(ctx, ClusterService_AdminGetEnrollmentPause_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterServiceClient) AdminResumeEnrollment(ctx context.Context, in *AdminResumeEnrollmentRequest, opts ...grpc.CallOption) (*AdminEnrollmentPauseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AdminEnrollmentPauseResponse)
+	err := c.cc.Invoke(ctx, ClusterService_AdminResumeEnrollment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *clusterServiceClient) CreateClusterInvite(ctx context.Context, in *CreateClusterInviteRequest, opts ...grpc.CallOption) (*ClusterInvite, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ClusterInvite)
@@ -1844,6 +1884,13 @@ type ClusterServiceServer interface {
 	// Confirms that the tenant owns a self-hosted node and records the reason for
 	// its eviction. UpdateNodeStatus performs the eviction.
 	AdminAuthorizeTenantNodeEviction(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error)
+	// Refuse every new cluster and every machine that enrolls for the first time,
+	// except for Enterprise accounts, until the pause is lifted or expires.
+	// Existing clusters and enrolled machines are unaffected. Every change is
+	// audited. Each requires a platform-operator JWT.
+	AdminPauseEnrollment(context.Context, *AdminPauseEnrollmentRequest) (*AdminEnrollmentPauseResponse, error)
+	AdminGetEnrollmentPause(context.Context, *AdminGetEnrollmentPauseRequest) (*AdminEnrollmentPauseResponse, error)
+	AdminResumeEnrollment(context.Context, *AdminResumeEnrollmentRequest) (*AdminEnrollmentPauseResponse, error)
 	CreateClusterInvite(context.Context, *CreateClusterInviteRequest) (*ClusterInvite, error)
 	RevokeClusterInvite(context.Context, *RevokeClusterInviteRequest) (*emptypb.Empty, error)
 	ListClusterInvites(context.Context, *ListClusterInvitesRequest) (*ListClusterInvitesResponse, error)
@@ -2000,6 +2047,15 @@ func (UnimplementedClusterServiceServer) AdminDeactivateTenantCluster(context.Co
 }
 func (UnimplementedClusterServiceServer) AdminAuthorizeTenantNodeEviction(context.Context, *AdminTenantInfrastructureChangeRequest) (*AdminTenantInfrastructureChangeResult, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminAuthorizeTenantNodeEviction not implemented")
+}
+func (UnimplementedClusterServiceServer) AdminPauseEnrollment(context.Context, *AdminPauseEnrollmentRequest) (*AdminEnrollmentPauseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminPauseEnrollment not implemented")
+}
+func (UnimplementedClusterServiceServer) AdminGetEnrollmentPause(context.Context, *AdminGetEnrollmentPauseRequest) (*AdminEnrollmentPauseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminGetEnrollmentPause not implemented")
+}
+func (UnimplementedClusterServiceServer) AdminResumeEnrollment(context.Context, *AdminResumeEnrollmentRequest) (*AdminEnrollmentPauseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminResumeEnrollment not implemented")
 }
 func (UnimplementedClusterServiceServer) CreateClusterInvite(context.Context, *CreateClusterInviteRequest) (*ClusterInvite, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateClusterInvite not implemented")
@@ -2726,6 +2782,60 @@ func _ClusterService_AdminAuthorizeTenantNodeEviction_Handler(srv interface{}, c
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ClusterService_AdminPauseEnrollment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminPauseEnrollmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).AdminPauseEnrollment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_AdminPauseEnrollment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).AdminPauseEnrollment(ctx, req.(*AdminPauseEnrollmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClusterService_AdminGetEnrollmentPause_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminGetEnrollmentPauseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).AdminGetEnrollmentPause(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_AdminGetEnrollmentPause_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).AdminGetEnrollmentPause(ctx, req.(*AdminGetEnrollmentPauseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClusterService_AdminResumeEnrollment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminResumeEnrollmentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).AdminResumeEnrollment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_AdminResumeEnrollment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).AdminResumeEnrollment(ctx, req.(*AdminResumeEnrollmentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ClusterService_CreateClusterInvite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CreateClusterInviteRequest)
 	if err := dec(in); err != nil {
@@ -3243,6 +3353,18 @@ var ClusterService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminAuthorizeTenantNodeEviction",
 			Handler:    _ClusterService_AdminAuthorizeTenantNodeEviction_Handler,
+		},
+		{
+			MethodName: "AdminPauseEnrollment",
+			Handler:    _ClusterService_AdminPauseEnrollment_Handler,
+		},
+		{
+			MethodName: "AdminGetEnrollmentPause",
+			Handler:    _ClusterService_AdminGetEnrollmentPause_Handler,
+		},
+		{
+			MethodName: "AdminResumeEnrollment",
+			Handler:    _ClusterService_AdminResumeEnrollment_Handler,
 		},
 		{
 			MethodName: "CreateClusterInvite",

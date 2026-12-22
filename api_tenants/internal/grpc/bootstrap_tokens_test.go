@@ -417,6 +417,7 @@ func TestBootstrapEdgeNode_ServedClusterValidation(t *testing.T) {
 		mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).
 			WillReturnError(sql.ErrNoRows)
 		expectNoTerminalIdentity(mock)
+		expectEnrollmentPause(mock, false)
 		// Node insert (includes latitude, longitude from geoip)
 		mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO quartermaster.infrastructure_nodes`)).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "cluster-b", sqlmock.AnyArg(), nil, nil, nil).

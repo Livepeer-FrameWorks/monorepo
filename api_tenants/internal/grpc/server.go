@@ -3769,6 +3769,9 @@ func (s *QuartermasterServer) CreateCluster(ctx context.Context, req *quartermas
 				return suspendedErr
 			}
 		}
+		if pausedErr := s.refuseDuringEnrollmentPause(ctx, txQueries, "", ownerTenantID); pausedErr != nil {
+			return pausedErr
+		}
 		// At most one cluster can be the default — clear existing before setting.
 		if isDefaultCluster {
 			if clearErr := txQueries.ClearDefaultCluster(ctx); clearErr != nil {
@@ -3805,7 +3808,7 @@ func (s *QuartermasterServer) CreateCluster(ctx context.Context, req *quartermas
 		}
 		return s.emitClusterEventTx(ctx, tx, eventClusterCreated, ownerTenantID, userID, clusterID, "cluster", clusterID, "", "", "")
 	})
-	if errors.Is(err, errTenantSuspended) {
+	if errors.Is(err, errTenantSuspended) || errors.Is(err, errEnrollmentPaused) {
 		return nil, err
 	}
 	if err != nil {
@@ -6728,6 +6731,21 @@ func (s *QuartermasterServer) CreateNode(ctx context.Context, req *quartermaster
 		if suspendedErr := s.refuseSuspended(ctx, txQueries, codes.FailedPrecondition, []string{clusterID}); suspendedErr != nil {
 			return suspendedErr
 		}
+		// The mesh agent registers its node again at every start, so only a
+		// node without a row is new.
+		paused, pausedErr := s.enrollmentPaused(ctx, txQueries, clusterID)
+		if pausedErr != nil {
+			return pausedErr
+		}
+		if paused {
+			_, lookupErr := txQueries.LockEdgeEnrollmentNode(ctx, nodeID)
+			if errors.Is(lookupErr, sql.ErrNoRows) {
+				return s.enrollmentPauseRefusal(clusterID, nil)
+			}
+			if lookupErr != nil {
+				return fmt.Errorf("look up node: %w", lookupErr)
+			}
+		}
 		var upsertErr error
 		written, upsertErr = txQueries.UpsertInfrastructureNode(ctx, quartermasterdb.UpsertInfrastructureNodeParams{
 			NodeID: nodeID, ClusterID: clusterID, NodeName: req.GetNodeName(), NodeType: req.GetNodeType(),
@@ -6739,7 +6757,7 @@ func (s *QuartermasterServer) CreateNode(ctx context.Context, req *quartermaster
 		return upsertErr
 	})
 
-	if errors.Is(err, errTenantSuspended) {
+	if errors.Is(err, errTenantSuspended) || errors.Is(err, errEnrollmentPaused) {
 		return nil, err
 	}
 	if err != nil {
@@ -7241,6 +7259,9 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 		if terminalIdentity {
 			return status.Error(codes.PermissionDenied, "identity belongs to an evicted or retired node")
 		}
+		if err = s.refuseDuringEnrollmentPause(ctx, txQueries, resolvedClusterID, tokenRow.TenantID.String); err != nil {
+			return err
+		}
 
 		// Create node
 		var extIP any = nil
@@ -7443,6 +7464,9 @@ func (s *QuartermasterServer) BootstrapInfrastructureNode(ctx context.Context, r
 		}
 		if terminalKey {
 			return status.Error(codes.PermissionDenied, "mesh key belongs to an evicted or retired node")
+		}
+		if err = s.refuseDuringEnrollmentPause(ctx, txQueries, resolvedClusterID, tokenRow.TenantID.String); err != nil {
+			return err
 		}
 
 		// Resolve cluster mesh config so we can assign an IP/port when the
@@ -10268,6 +10292,9 @@ func (s *QuartermasterServer) createOwnedPrivateCluster(ctx context.Context, cre
 		}
 		if ownership.OperatorSuspended {
 			return txStatusErrorf(errTenantSuspended, codes.FailedPrecondition, "this operation is not available for this tenant")
+		}
+		if err = s.refuseDuringEnrollmentPause(ctx, txQueries, "", create.tenantID); err != nil {
+			return err
 		}
 		if !ownership.IsProvider.Bool {
 			owned, countErr := txQueries.CountTenantOwnedClusters(ctx, create.tenantID)

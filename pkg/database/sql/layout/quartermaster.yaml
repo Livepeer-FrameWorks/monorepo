@@ -30,6 +30,9 @@ colocated_tables:
   - quartermaster.bootstrap_tokens
   - quartermaster.cluster_invites
   - quartermaster.operator_tenant_audit
+  # The operator's pause of new clusters and machines (one row) and its history.
+  - quartermaster.enrollment_pause
+  - quartermaster.enrollment_pause_audit
   - public._schema_baseline
 distributed_tables:
   - quartermaster.delegated_jwt_replays

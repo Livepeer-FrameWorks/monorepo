@@ -3337,6 +3337,21 @@ frameworks admin signups status
 frameworks admin signups resume --method wallet --reason "Wave ended"
 ```
 
+### frameworks admin enrollment
+
+Pause new clusters and machines that enroll for the first time. `--reason` is required. With
+`--expires` the pause ends by itself; without it, it lasts until you resume. Only accounts on the
+Enterprise tier are exempt, and a suspended Enterprise account stays refused. The pause also refuses
+new platform clusters and machines, so resume before you add one with the CLI. Existing clusters and enrolled
+machines keep working, also through restarts and re-provisioning under the same hostname. Every
+change is audited. Requires a platform-operator session.
+
+```bash
+frameworks admin enrollment pause --reason "Reviewing new clusters" --expires 12h
+frameworks admin enrollment status
+frameworks admin enrollment resume --reason "Review done"
+```
+
 ### frameworks admin streams
 
 Act on any tenant's stream by stream UUID, the stream `id` the GraphQL API

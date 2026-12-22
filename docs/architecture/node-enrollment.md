@@ -38,6 +38,26 @@ identity without consuming a fresh token), and Quartermaster inserts the row wit
 Privateer's managed sync loop also re-registers from local identity if QM loses the
 row (`CreateNode` on `NotFound`) — the re-created row is again `runtime_enrolled`.
 
+## Enrollment pause
+
+An operator can pause new clusters and first-time machines with `frameworks admin enrollment pause`.
+Nothing is paused by default. The pause is one row in `quartermaster.enrollment_pause`, with an
+optional expiry; every change is kept in `enrollment_pause_audit`. Only the transactions that create
+something new read it, so a connection, heartbeat or restart costs no lookup and takes effect with
+the next creation on every replica:
+
+- `CreateCluster`, `CreatePrivateCluster` and `EnableSelfHosting`, for every owner and for none;
+- `BootstrapEdgeNode` and `BootstrapInfrastructureNode`, after they found no node with that ID;
+- `CreateNode`, only for a node without a row, because mesh agents register again at every start.
+
+A refused call answers `FailedPrecondition`. The only exemption is the Enterprise tier
+(`tenants.deployment_tier`): the cluster's owner and the token's account must both be on it. The
+suspension check runs first, so a suspended Enterprise account is refused with or without a pause.
+Tokens can still be created, because re-provisioning an enrolled machine needs one. A machine is
+known by its node ID, which an edge derives from its hostname, so an enrolled machine that returns
+under another hostname counts as new. `quartermaster bootstrap` applies the operator's own GitOps
+state and is not paused.
+
 ## Adoption: `mesh reconcile --write-gitops`
 
 `frameworks mesh reconcile` implements the **Adopt-Without-Import** model: only the

@@ -235,6 +235,13 @@ service ClusterService {
   // Confirms that the tenant owns a self-hosted node and records the reason for
   // its eviction. UpdateNodeStatus performs the eviction.
   rpc AdminAuthorizeTenantNodeEviction(AdminTenantInfrastructureChangeRequest) returns (AdminTenantInfrastructureChangeResult);
+  // Refuse every new cluster and every machine that enrolls for the first time,
+  // except for Enterprise accounts, until the pause is lifted or expires.
+  // Existing clusters and enrolled machines are unaffected. Every change is
+  // audited. Each requires a platform-operator JWT.
+  rpc AdminPauseEnrollment(AdminPauseEnrollmentRequest) returns (AdminEnrollmentPauseResponse);
+  rpc AdminGetEnrollmentPause(AdminGetEnrollmentPauseRequest) returns (AdminEnrollmentPauseResponse);
+  rpc AdminResumeEnrollment(AdminResumeEnrollmentRequest) returns (AdminEnrollmentPauseResponse);
   rpc CreateClusterInvite(CreateClusterInviteRequest) returns (ClusterInvite);
   rpc RevokeClusterInvite(RevokeClusterInviteRequest) returns (google.protobuf.Empty);
   rpc ListClusterInvites(ListClusterInvitesRequest) returns (ListClusterInvitesResponse);
@@ -1416,6 +1423,29 @@ message AdminTenantInfrastructureChangeResult {
   string tenant_id = 1;
   string target_id = 2;
   bool changed = 3; // False when the target was already revoked, inactive or evicted.
+}
+
+message EnrollmentPause {
+  string reason = 1;
+  string paused_by = 2; // Platform operator user UUID.
+  google.protobuf.Timestamp paused_at = 3;
+  google.protobuf.Timestamp expires_at = 4; // Unset lasts until it is lifted.
+}
+
+message AdminPauseEnrollmentRequest {
+  string reason = 1; // Required.
+  google.protobuf.Timestamp expires_at = 2; // Unset lasts until it is lifted.
+}
+
+message AdminGetEnrollmentPauseRequest {}
+
+message AdminResumeEnrollmentRequest {
+  string reason = 1; // Required.
+}
+
+message AdminEnrollmentPauseResponse {
+  EnrollmentPause pause = 1; // Unset when nothing is paused.
+  bool changed = 2; // False for a read and for lifting a pause that was not in force.
 }
 
 message CreateClusterInviteRequest {

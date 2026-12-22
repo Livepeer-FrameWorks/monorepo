@@ -56,6 +56,10 @@ type Querier interface {
 	EnqueueNavigatorCustomDomain(ctx context.Context, arg EnqueueNavigatorCustomDomainParams) (string, error)
 	EnqueueNavigatorTenantAlias(ctx context.Context, arg EnqueueNavigatorTenantAliasParams) (string, error)
 	EnqueueServiceEvent(ctx context.Context, arg EnqueueServiceEventParams) (string, error)
+	// Whether the pause refuses a new cluster or machine of these accounts and of
+	// the owner of this cluster. Only Enterprise accounts are exempt: every account
+	// involved must be one, and a new cluster or machine of nobody is refused.
+	EnrollmentPausedFor(ctx context.Context, arg EnrollmentPausedForParams) (bool, error)
 	// Expiry revokes a token and keeps its use count as evidence.
 	ExpireTenantBootstrapTokens(ctx context.Context, tenantID string) (int64, error)
 	FailMediaAuthorityRefresh(ctx context.Context, arg FailMediaAuthorityRefreshParams) (int64, error)
@@ -96,6 +100,7 @@ type Querier interface {
 	GetClusterSubscriptionRecord(ctx context.Context, arg GetClusterSubscriptionRecordParams) (GetClusterSubscriptionRecordRow, error)
 	GetContainmentTenant(ctx context.Context, tenantID string) (GetContainmentTenantRow, error)
 	GetDefaultActiveClusterID(ctx context.Context) (string, error)
+	GetEnrollmentPause(ctx context.Context) (GetEnrollmentPauseRow, error)
 	GetHealthyFoghornAddressForCluster(ctx context.Context, clusterID string) (GetHealthyFoghornAddressForClusterRow, error)
 	GetInfrastructureCluster(ctx context.Context, clusterID string) (GetInfrastructureClusterRow, error)
 	GetInfrastructureClusterType(ctx context.Context, clusterID string) (string, error)
@@ -246,6 +251,9 @@ type Querier interface {
 	MoveBootstrapNodeServiceInstances(ctx context.Context, arg MoveBootstrapNodeServiceInstancesParams) error
 	MoveBootstrapNodeTLSBundles(ctx context.Context, arg MoveBootstrapNodeTLSBundlesParams) error
 	OperatorTenantAuditExists(ctx context.Context, arg OperatorTenantAuditExistsParams) (bool, error)
+	// Pausing again replaces the reason and expiry; a pause still in force keeps
+	// its start.
+	PauseEnrollment(ctx context.Context, arg PauseEnrollmentParams) (PauseEnrollmentRow, error)
 	// Digests exactly the values ListPeerClusters derives a peer set from: active
 	// tenant reach per cluster, active cluster identity and control cell, and the
 	// address of every assigned healthy gRPC Foghorn. Heartbeats and health
@@ -268,6 +276,7 @@ type Querier interface {
 	PurgeCompletedNavigatorCustomDomainOutbox(ctx context.Context, arg PurgeCompletedNavigatorCustomDomainOutboxParams) (int64, error)
 	PurgeCompletedNavigatorTenantAliasOutbox(ctx context.Context, arg PurgeCompletedNavigatorTenantAliasOutboxParams) (int64, error)
 	PurgeCompletedServiceEventOutbox(ctx context.Context, arg PurgeCompletedServiceEventOutboxParams) (int64, error)
+	RecordEnrollmentPauseAudit(ctx context.Context, arg RecordEnrollmentPauseAuditParams) error
 	RecordOperatorTenantAudit(ctx context.Context, arg RecordOperatorTenantAuditParams) error
 	RejectClusterSubscriptionRecord(ctx context.Context, arg RejectClusterSubscriptionRecordParams) error
 	ReleaseSupersededMediaAuthorityRefresh(ctx context.Context, arg ReleaseSupersededMediaAuthorityRefreshParams) (int64, error)
@@ -276,6 +285,8 @@ type Querier interface {
 	ResolveBootstrapTenantAliases(ctx context.Context, aliases []string) ([]ResolveBootstrapTenantAliasesRow, error)
 	ResolveTenantByCustomDomain(ctx context.Context, customDomain string) (ResolveTenantByCustomDomainRow, error)
 	ResolveTenantBySubdomain(ctx context.Context, subdomain string) (ResolveTenantBySubdomainRow, error)
+	// Removes the pause and reports whether it was still in force.
+	ResumeEnrollment(ctx context.Context) (bool, error)
 	RevokeClusterInviteRecord(ctx context.Context, inviteID string) error
 	RevokeMaterializedTenantClusterAccess(ctx context.Context, arg RevokeMaterializedTenantClusterAccessParams) (int64, error)
 	// Covers invites the tenant issued and invites it received.

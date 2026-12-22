@@ -170,6 +170,7 @@ func expectSelfHostingClusterWrites(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery(lockTenantOwnershipSQL).
 		WithArgs("tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"max_owned_clusters", "is_provider", "suspended"}).AddRow(10, true, false))
+	expectEnrollmentPause(mock, false)
 	mock.ExpectExec("(?s)INSERT INTO quartermaster\\.infrastructure_clusters.*max_concurrent_streams, max_concurrent_viewers.*VALUES.*0, 0.*NULLIF\\(\\$8::text, ''\\), \\$2, 'tenant_private'").
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Tenant Edge", "tenant-1", nil, sqlmock.AnyArg(), "media-eu-1", "eu", "frameworks.network").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -248,6 +249,7 @@ func TestCreatePrivateClusterUsesUnlimitedCapacityDefaults(t *testing.T) {
 	mock.ExpectQuery(lockTenantOwnershipSQL).
 		WithArgs("tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"max_owned_clusters", "is_provider", "suspended"}).AddRow(10, true, false))
+	expectEnrollmentPause(mock, false)
 	mock.ExpectExec("(?s)INSERT INTO quartermaster\\.infrastructure_clusters.*max_concurrent_streams, max_concurrent_viewers.*VALUES.*0, 0.*NULLIF\\(\\$8::text, ''\\), \\$2, 'tenant_private'").
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Tenant Edge", "tenant-1", nil, sqlmock.AnyArg(), "media-eu-1", "eu", "frameworks.network").
 		WillReturnError(errors.New("stop after cluster insert"))
@@ -290,6 +292,7 @@ func TestCreatePrivateClusterCountsOwnedClustersUnderTenantLock(t *testing.T) {
 			mock.ExpectQuery(lockTenantOwnershipSQL).
 				WithArgs("tenant-1").
 				WillReturnRows(sqlmock.NewRows([]string{"max_owned_clusters", "is_provider", "suspended"}).AddRow(1, false, false))
+			expectEnrollmentPause(mock, false)
 			mock.ExpectQuery("(?s)SELECT COUNT\\(\\*\\)::bigint\\s+FROM quartermaster\\.infrastructure_clusters\\s+WHERE owner_tenant_id = \\$1::uuid").
 				WithArgs("tenant-1").
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(test.owned))
@@ -365,6 +368,7 @@ func TestCreatePrivateClusterReplaysOwnershipLockSerializationFailure(t *testing
 	mock.ExpectQuery(lockTenantOwnershipSQL).
 		WithArgs("tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"max_owned_clusters", "is_provider", "suspended"}).AddRow(1, false, false))
+	expectEnrollmentPause(mock, false)
 	mock.ExpectQuery("(?s)SELECT COUNT\\(\\*\\)::bigint\\s+FROM quartermaster\\.infrastructure_clusters").
 		WithArgs("tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))

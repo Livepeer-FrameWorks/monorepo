@@ -293,6 +293,7 @@ func newAdminCmd() *cobra.Command {
 	adm.AddCommand(newAdminUsersCmd())
 	adm.AddCommand(newAdminSignalsCmd())
 	adm.AddCommand(newAdminSignupsCmd())
+	adm.AddCommand(newAdminEnrollmentCmd())
 	adm.AddCommand(newAdminBlocklistCmd())
 	adm.AddCommand(newAdminStreamsCmd())
 	return adm
