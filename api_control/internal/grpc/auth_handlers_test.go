@@ -15,6 +15,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/turnstile"
 	"google.golang.org/grpc/codes"
@@ -757,8 +758,9 @@ func TestPollDeviceAuthorization(t *testing.T) {
 		wantCode(t, err, codes.InvalidArgument)
 	})
 
-	// Unknown device_code reveals nothing — RFC 8628 ACCESS_DENIED.
-	t.Run("unknown_code_access_denied", func(t *testing.T) {
+	// An unknown device_code is RFC 6749 invalid_grant, and the marker has to
+	// survive the sanitizer in front of the gateway.
+	t.Run("unknown_code_invalid_grant", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectBegin()
@@ -769,11 +771,13 @@ func TestPollDeviceAuthorization(t *testing.T) {
 		_, err := s.PollDeviceAuthorization(context.Background(), &commodorepb.PollDeviceAuthorizationRequest{
 			DeviceCode: devCode, ClientId: "cli",
 		})
-		wantCode(t, err, codes.PermissionDenied)
+		if got := status.Convert(grpcutil.SanitizeError(err)).Message(); got != "INVALID_GRANT" {
+			t.Fatalf("the gateway reads %q, want INVALID_GRANT", got)
+		}
 	})
 
 	// A code issued to a different client must not be pollable by another.
-	t.Run("client_mismatch_access_denied", func(t *testing.T) {
+	t.Run("client_mismatch_invalid_grant", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectBegin()
@@ -785,7 +789,9 @@ func TestPollDeviceAuthorization(t *testing.T) {
 		_, err := s.PollDeviceAuthorization(context.Background(), &commodorepb.PollDeviceAuthorizationRequest{
 			DeviceCode: devCode, ClientId: "cli",
 		})
-		wantCode(t, err, codes.PermissionDenied)
+		if got := status.Convert(grpcutil.SanitizeError(err)).Message(); got != "INVALID_GRANT" {
+			t.Fatalf("the gateway reads %q, want INVALID_GRANT", got)
+		}
 	})
 
 	t.Run("pending_returns_authorization_pending", func(t *testing.T) {

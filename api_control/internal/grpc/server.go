@@ -5664,8 +5664,10 @@ func (s *CommodoreServer) deviceVerificationBaseURL() (string, error) {
 
 // PollDeviceAuthorization is called by the CLI on the returned interval. While
 // the user_code is unapproved, returns one of the RFC 8628 §3.5 markers:
-// AUTHORIZATION_PENDING, SLOW_DOWN, ACCESS_DENIED, EXPIRED_TOKEN. On approval
-// returns a normal AuthResponse and consumes the device_code row.
+// AUTHORIZATION_PENDING, SLOW_DOWN, ACCESS_DENIED, EXPIRED_TOKEN. A code that
+// does not exist or was issued to another client is RFC 6749 §5.2
+// INVALID_GRANT. The markers use codes whose message reaches the gateway. On
+// approval returns a normal AuthResponse and consumes the device_code row.
 func (s *CommodoreServer) PollDeviceAuthorization(ctx context.Context, req *commodorepb.PollDeviceAuthorizationRequest) (*commodorepb.AuthResponse, error) {
 	if req.GetDeviceCode() == "" || req.GetClientId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "device_code and client_id required")
@@ -5690,13 +5692,13 @@ func (s *CommodoreServer) PollDeviceAuthorization(ctx context.Context, req *comm
 
 			deviceRow, err := txQueries.LockDeviceAuthorizationByHash(ctx, deviceCodeHash)
 			if errors.Is(err, sql.ErrNoRows) {
-				return status.Error(codes.PermissionDenied, "ACCESS_DENIED")
+				return status.Error(codes.NotFound, "INVALID_GRANT")
 			}
 			if err != nil {
 				return txStatus(status.Errorf(codes.Internal, "database error: %v", err), err)
 			}
 			if deviceRow.ClientID != req.GetClientId() {
-				return status.Error(codes.PermissionDenied, "ACCESS_DENIED")
+				return status.Error(codes.NotFound, "INVALID_GRANT")
 			}
 
 			now := time.Now()
@@ -5708,7 +5710,7 @@ func (s *CommodoreServer) PollDeviceAuthorization(ctx context.Context, req *comm
 				return nil
 			}
 			if deviceRow.Status == "denied" {
-				committedOutcome = status.Error(codes.PermissionDenied, "ACCESS_DENIED")
+				committedOutcome = status.Error(codes.FailedPrecondition, "ACCESS_DENIED")
 				return nil
 			}
 			if deviceRow.Status == "pending" {
@@ -5732,7 +5734,7 @@ func (s *CommodoreServer) PollDeviceAuthorization(ctx context.Context, req *comm
 			}
 
 			// Approved — issue session and consume the row (DELETE so a re-poll
-			// returns ACCESS_DENIED on missing row).
+			// returns INVALID_GRANT on missing row).
 			userID, tenantID = deviceRow.UserID.String, deviceRow.TenantID.String
 			resp, err = s.issueUserSessionTx(ctx, tx, userID, tenantID, sessionContextFromClientMetadata("device_code", deviceRow.ClientID, ctxkeys.AuthClientMetadata{DeviceLabel: deviceRow.DeviceLabel, Version: deviceRow.ClientVersion, IP: deviceRow.RequestIp, UserAgent: deviceRow.UserAgent}))
 			if err != nil {

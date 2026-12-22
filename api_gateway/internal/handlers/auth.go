@@ -17,6 +17,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 
@@ -895,6 +896,15 @@ func (h *AuthHandlers) OAuthToken() gin.HandlerFunc {
 	}
 }
 
+// logRefusal records a refused sign-in with the caller's address and a reason
+// that contains nothing the caller presented.
+func (h *AuthHandlers) logRefusal(c *gin.Context, message, reason string) {
+	h.logger.WithFields(logging.Fields{
+		"client_ip": sharedmw.AttributedClientIP(c),
+		"reason":    reason,
+	}).Info(message)
+}
+
 // DeviceStart handles POST /auth/device/start — CLI begins a device-code
 // grant. No authentication required.
 func (h *AuthHandlers) DeviceStart() gin.HandlerFunc {
@@ -940,7 +950,9 @@ func (h *AuthHandlers) DeviceStart() gin.HandlerFunc {
 
 // DevicePoll handles POST /auth/device/poll — CLI polls for completion. On
 // approval, returns access + refresh tokens in body. On pending markers,
-// returns HTTP 400/429 with the RFC 8628 §3.5 error code.
+// returns HTTP 400/429 with the RFC 8628 §3.5 error code. A code that was
+// never issued to this client is RFC 6749 §5.2 invalid_grant and counts as a
+// failed sign-in; the pending markers do not.
 func (h *AuthHandlers) DevicePoll() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req struct {
@@ -963,7 +975,16 @@ func (h *AuthHandlers) DevicePoll() gin.HandlerFunc {
 			}
 			st, _ := status.FromError(err)
 			marker := st.Message()
+			if st.Code() == codes.PermissionDenied {
+				// A Commodore of an earlier release refuses an unknown code
+				// with this code, whose message its sanitizer replaces.
+				marker = "INVALID_GRANT"
+			}
 			switch marker {
+			case "INVALID_GRANT":
+				middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
+				h.logRefusal(c, "Device code refused", "unknown device code or client")
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_grant", "error_code": marker})
 			case "AUTHORIZATION_PENDING":
 				c.JSON(http.StatusBadRequest, gin.H{"error": "authorization_pending", "error_code": marker})
 			case "SLOW_DOWN":
