@@ -1248,17 +1248,19 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 
 	// MKV is the processing output container MistServer can push and
 	// re-ingest across the codec set we use. VOD and upload processing
-	// land in vod/.
-	outputDir, outputPath, outputErr := h.processingOutputPath(req, false)
+	// land in vod/. outputPath is the attempt's staged recording: every
+	// failure below removes only it, and a validated recording is renamed
+	// over the served path (processingOutput).
+	output, outputErr := h.prepareProcessingOutput(log, req, false)
 	if outputErr != nil {
+		log.WithError(outputErr).Error("Failed to prepare processing output")
 		h.sendResult(send, req.GetJobId(), "failed", outputErr.Error(), nil, "", 0)
 		return
 	}
-	if err := os.MkdirAll(outputDir, 0755); err != nil {
-		log.WithError(err).Error("Failed to create processing output directory")
-		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("mkdir failed: %v", err), nil, "", 0)
-		return
-	}
+	outputDir, outputPath := output.servedDir, output.staged
+	defer cleanupProcessingStagePath(log, output.staged)
+	deletionCtx, releaseDeletionFence := nodeArtifactDeletions.trackWork(context.Background(), req.GetArtifactHash())
+	defer releaseDeletionFence()
 
 	stopMemoryObservation := observeProcessingMemory(streamName)
 	defer stopMemoryObservation()
@@ -1734,14 +1736,21 @@ loop:
 		h.sendResult(send, req.GetJobId(), "failed", "output renditions incomplete", nil, "", 0)
 		return
 	}
-	h.sendProgress(send, req.GetJobId(), 100, sourceDurationMs, sourceDurationMs)
 
 	vodStreamName := strings.TrimSpace(req.GetOutputRuntimeName())
+	if err := publishProcessedOutput(deletionCtx, outputPath, output.served, stopServedVODInput(log, mistClient, vodStreamName)); err != nil {
+		log.WithError(err).Error("Publishing the processed output failed; the served version is unchanged")
+		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("publish processed output: %v", err), nil, "", 0)
+		return
+	}
+	h.sendProgress(send, req.GetJobId(), 100, sourceDurationMs, sourceDurationMs)
+
 	if vodStreamName == "" {
 		log.Warn("ProcessingJobRequest missing output_runtime_name; skipping DTSH generation (will be generated on first playback)")
 	} else {
-		err := withLocalVODSource(vodStreamName, outputPath, func() error {
-			return GenerateDTSHForPath(h.mistServerURL, vodStreamName, outputPath+".dtsh", log)
+		err := withLocalVODSource(vodStreamName, output.served, func() error {
+			return GenerateDTSHForPath(h.mistServerURL, vodStreamName, output.served+".dtsh", log)
 		})
 		if err != nil {
 			log.WithError(err).Warn("DTSH generation failed (will be generated on first playback)")
@@ -1754,14 +1763,10 @@ loop:
 	// race for freshly-created clips.
 	outputs, speedFields := processingSpeedTelemetry(outputs, recordingEnd, speedSampler, pushStartWallMs)
 	log.WithFields(speedFields).Info("Processing completed")
-	var vodTracks []*ipcpb.StreamTrack
-	var vodDurationMs int64
-	vodTracksPresent := recordingEnd != nil // captured a validated RECORDING_END → tracks authoritative
-	if recordingEnd != nil {
-		vodTracks = recordingEnd.FullTracks
-		vodDurationMs = recordingEnd.MediaDurationMs // real output duration → catalog duration
-	}
-	h.sendCompletedResult(send, req.GetJobId(), outputs, outputPath, outputSizeBytes, vodDurationMs, vodTracks, vodTracksPresent)
+	// The loop ends only with a validated RECORDING_END, so its tracks are
+	// authoritative (present=true) and its measured duration is the catalog
+	// duration.
+	h.sendCompletedResult(send, req.GetJobId(), outputs, output.served, outputSizeBytes, recordingEnd.MediaDurationMs, recordingEnd.FullTracks, true)
 	log.Info("Processing job result ready; it is published after cleanup")
 
 	// Trigger storage check so the .mkv + .dtsh freeze to S3 promptly

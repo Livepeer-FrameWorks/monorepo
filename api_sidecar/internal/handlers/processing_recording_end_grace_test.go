@@ -24,9 +24,8 @@ import (
 // where the recording push has started.
 type recordingGraceHarness struct {
 	streamName string
-	// outputPath is the file the recording push writes; publishedPath is
-	// where the completed job serves it from. They differ for a chapter,
-	// which is pushed to a staging file and renamed into place.
+	// outputPath is the file the recording push writes, as the push target
+	// names it; publishedPath is where the completed job serves it from.
 	outputPath    string
 	publishedPath string
 	pushStarted   atomic.Bool
@@ -55,7 +54,17 @@ type recordingGeometry struct {
 	sourceEnd     float64
 	processes     string
 	fallbackPhase string
+	// previousVersion places a served version, and its .dtsh, at the
+	// published path before the job starts: the job ran on this node before
+	// and its completed result was lost. The fake Mist then truncates the push
+	// target when the push starts, as Mist's recorder does.
+	previousVersion bool
 }
+
+const (
+	previousVersionBytes  = "previous version"
+	previousVersionHeader = "previous header"
+)
 
 func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ...recordingGeometry) *recordingGraceHarness {
 	t.Helper()
@@ -101,6 +110,10 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			}
 			if json.Unmarshal([]byte(r.URL.Query().Get("command")), &command) == nil && command.PushStart.Target != "" {
 				hx.pushTarget.Store(command.PushStart.Target)
+				if shape.previousVersion {
+					file, _, _ := strings.Cut(command.PushStart.Target, "?")
+					_ = os.WriteFile(file, []byte("partial"), 0o644)
+				}
 			}
 			hx.pushStarted.Store(true)
 			if hx.pushCount.Add(1) == 1 && shape.fallbackPhase == "push" {
@@ -193,8 +206,24 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 
 	switch kind {
 	case "vod":
-		hx.outputPath = filepath.Join(storage, "vod", artifactHash+".mkv")
-		hx.publishedPath = hx.outputPath
+		hx.publishedPath = filepath.Join(storage, "vod", artifactHash+".mkv")
+	case "clip":
+		hx.publishedPath = filepath.Join(storage, "clips", "clipstream", artifactHash+".mkv")
+	}
+	if shape.previousVersion {
+		if err := os.MkdirAll(filepath.Dir(hx.publishedPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hx.publishedPath, []byte(previousVersionBytes), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(hx.publishedPath+".dtsh", []byte(previousVersionHeader), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	switch kind {
+	case "vod":
 		req := &ipcpb.ProcessingJobRequest{
 			JobId:        "vod-" + artifactHash,
 			JobType:      "process",
@@ -212,8 +241,6 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 		}
 		run(h.Handle, req)
 	case "clip":
-		hx.outputPath = filepath.Join(storage, "clips", "clipstream", artifactHash+".mkv")
-		hx.publishedPath = hx.outputPath
 		req := &ipcpb.ProcessingJobRequest{
 			JobId:             "clip-" + artifactHash,
 			JobType:           "clip",
@@ -227,7 +254,6 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 	case "chapter":
 		base := time.Now().Add(-time.Minute).UnixMilli()
 		hx.publishedPath = filepath.Join(storage, "vod", artifactHash+".mkv")
-		hx.outputPath = chapterStagingOutputPath(filepath.Join(storage, "processing"), artifactHash, "chapter-finalize-v2-1-chapter-"+artifactHash)
 		req := &ipcpb.ProcessingJobRequest{
 			JobId:           "chapter-finalize-v2-1-chapter-" + artifactHash,
 			JobType:         "dvr_chapter_finalize",
@@ -258,6 +284,12 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			t.Fatalf("%s job ended before its recording push: %q (%s)", kind, result.GetStatus(), result.GetError())
 		case <-time.After(20 * time.Millisecond):
 		}
+	}
+	if target, ok := hx.pushTarget.Load().(string); ok {
+		hx.outputPath, _, _ = strings.Cut(target, "?")
+	}
+	if hx.outputPath == "" {
+		t.Fatalf("%s job started a push without a target", kind)
 	}
 	return hx
 }

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"frameworks/api_sidecar/internal/admission"
@@ -134,16 +136,162 @@ func isClipProcessingSource(req *ipcpb.ProcessingJobRequest) bool {
 	}
 }
 
-func (h *ProcessingJobHandler) processingOutputPath(req *ipcpb.ProcessingJobRequest, clipSource bool) (string, string, error) {
-	outputDir := filepath.Join(h.storagePath, "vod")
+// processingOutput names the files of one VOD or clip attempt. The push
+// records to staged, a per-attempt file in the processing dir, and only a
+// validated recording is renamed over served (publishProcessedOutput). A
+// version this node already serves stays untouched until then: Foghorn may
+// have recorded it ready from an earlier attempt whose result was lost, and a
+// freeze may be uploading it. A failed or interrupted attempt removes only its
+// staged file.
+type processingOutput struct {
+	servedDir string
+	served    string
+	staged    string
+}
+
+// processingStagingKindOutput names the staged recordings of VOD and clip
+// attempts; chapter attempts use processingStagingKindFinalize.
+const (
+	processingStagingKindOutput   = "output"
+	processingStagingKindFinalize = "finalize"
+)
+
+// prepareProcessingOutput creates the served and processing dirs and removes
+// the staged recordings an earlier attempt for the artifact left behind when
+// Helmsman stopped mid-write. The caller holds the artifact's processing
+// claim, so no attempt on this node is writing one.
+func (h *ProcessingJobHandler) prepareProcessingOutput(log *logrus.Entry, req *ipcpb.ProcessingJobRequest, clipSource bool) (processingOutput, error) {
+	servedDir := filepath.Join(h.storagePath, "vod")
 	if clipSource {
 		outputStreamName := strings.TrimSpace(req.GetParams()["output_stream_name"])
 		if outputStreamName == "" {
-			return "", "", fmt.Errorf("clip processing output stream unavailable")
+			return processingOutput{}, fmt.Errorf("clip processing output stream unavailable")
 		}
-		outputDir = filepath.Join(h.storagePath, "clips", outputStreamName)
+		servedDir = filepath.Join(h.storagePath, "clips", outputStreamName)
 	}
-	return outputDir, filepath.Join(outputDir, req.GetArtifactHash()+".mkv"), nil
+	procDir := filepath.Join(h.storagePath, "processing")
+	for _, dir := range []string{servedDir, procDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return processingOutput{}, fmt.Errorf("mkdir failed: %w", err)
+		}
+	}
+	removeStaleProcessingStagingOutputs(log, procDir, req.GetArtifactHash(), processingStagingKindOutput)
+	return processingOutput{
+		servedDir: servedDir,
+		served:    filepath.Join(servedDir, req.GetArtifactHash()+".mkv"),
+		staged:    processingStagingOutputPath(procDir, req.GetArtifactHash(), processingStagingKindOutput, req.GetJobId()),
+	}, nil
+}
+
+// processingStagingOutputPath is where one attempt writes its .mkv: in the
+// processing dir, named per attempt, so neither the served file nor another
+// attempt's output is written to. The job id is reduced to filename-safe
+// characters.
+func processingStagingOutputPath(procDir, artifactHash, kind, jobID string) string {
+	safe := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
+			return r
+		default:
+			return '_'
+		}
+	}, jobID)
+	return filepath.Join(procDir, artifactHash+"."+kind+"-"+safe+".mkv")
+}
+
+// removeStaleProcessingStagingOutputs removes the staged outputs of one kind an
+// earlier attempt for the artifact left behind when Helmsman stopped
+// mid-write. The caller holds the artifact's processing claim.
+func removeStaleProcessingStagingOutputs(log *logrus.Entry, procDir, artifactHash, kind string) {
+	entries, err := os.ReadDir(procDir)
+	if err != nil {
+		return
+	}
+	prefix := artifactHash + "." + kind + "-"
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), prefix) || !strings.HasSuffix(e.Name(), ".mkv") {
+			continue
+		}
+		cleanupProcessingStagePath(log, filepath.Join(procDir, e.Name()))
+	}
+}
+
+// publishProcessedOutput makes a validated staged output the served file. The
+// rename replaces the served path in one step: a reader that opened the
+// previous version (a viewer, a freeze upload) keeps its bytes, the next open
+// gets the new one. When the processing dir is on another filesystem the
+// output is first copied next to the served path under a name no scanner
+// treats as media. The .dtsh and .gop of the previous version describe its
+// bytes, so they are removed; the DTSH boot that follows writes the new header.
+// A vod+ input that opened the previous version can still write its index
+// after the rename, so stopIndexers stops it before the sidecars are removed:
+// anything it wrote before it stopped goes with them, and no input of the
+// previous version is left to write one later. ctx carries the artifact's
+// deletion fence: a delete that arrived during the attempt refuses the rename.
+func publishProcessedOutput(ctx context.Context, stagedPath, servedPath string, stopIndexers func()) error {
+	if err := nodeArtifactDeletions.publishFile(ctx, stagedPath, servedPath); err != nil {
+		if !errors.Is(err, syscall.EXDEV) {
+			return err
+		}
+		if err := copyProcessedOutputBeside(ctx, stagedPath, servedPath); err != nil {
+			return err
+		}
+		if err := os.Remove(stagedPath); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	if stopIndexers != nil {
+		stopIndexers()
+	}
+	for _, sidecar := range []string{servedPath + ".dtsh", servedPath + ".gop"} {
+		if err := os.Remove(sidecar); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove previous %s: %w", filepath.Base(sidecar), err)
+		}
+	}
+	return nil
+}
+
+func copyProcessedOutputBeside(ctx context.Context, stagedPath, servedPath string) error {
+	tmp := filepath.Join(filepath.Dir(servedPath), "."+filepath.Base(servedPath)+".publishing")
+	src, err := os.Open(stagedPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = src.Close() }()
+	dst, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(dst, src)
+	if copyErr == nil {
+		copyErr = dst.Sync()
+	}
+	if closeErr := dst.Close(); copyErr == nil {
+		copyErr = closeErr
+	}
+	if copyErr == nil {
+		copyErr = nodeArtifactDeletions.publishFile(ctx, tmp, servedPath)
+	}
+	if copyErr != nil {
+		_ = os.Remove(tmp)
+	}
+	return copyErr
+}
+
+// stopServedVODInput returns the stopIndexers step of publishProcessedOutput
+// for the served version's vod+ stream, or nil when the job names none.
+func stopServedVODInput(log *logrus.Entry, mistClient *mist.Client, vodStream string) func() {
+	if vodStream == "" {
+		return nil
+	}
+	return func() {
+		if err := mistClient.NukeStream(vodStream); err != nil {
+			log.WithError(err).Debug("Stopping the served version's vod input returned an error; confirming it stopped")
+		}
+		if err := drainProcessingGeneration(log, mistClient, vodStream); err != nil {
+			log.WithError(err).Error("The served version's vod input did not stop; an index it writes later would describe the previous bytes")
+		}
+	}
 }
 
 func processingSourceExt(req *ipcpb.ProcessingJobRequest) string {

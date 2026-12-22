@@ -110,17 +110,18 @@ func (h *ProcessingJobHandler) handleClip(req *ipcpb.ProcessingJobRequest, send 
 	}
 
 	// Clips land in the stream-scoped clips/ namespace Foghorn registered for
-	// playback.
-	outputDir, outputPath, outErr := h.processingOutputPath(req, true)
+	// playback. outputPath is the attempt's staged recording: every failure
+	// before the publish removes only it (processingOutput).
+	output, outErr := h.prepareProcessingOutput(log, req, true)
 	if outErr != nil {
+		log.WithError(outErr).Error("Clip: failed to prepare output")
 		h.sendResult(send, req.GetJobId(), "failed", outErr.Error(), nil, "", 0)
 		return
 	}
-	if err := os.MkdirAll(outputDir, 0o755); err != nil {
-		log.WithError(err).Error("Clip: failed to create output directory")
-		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("mkdir failed: %v", err), nil, "", 0)
-		return
-	}
+	outputPath := output.staged
+	defer cleanupProcessingStagePath(log, output.staged)
+	deletionCtx, releaseDeletionFence := nodeArtifactDeletions.trackWork(context.Background(), req.GetArtifactHash())
+	defer releaseDeletionFence()
 
 	ignoredProcessExitBootCounts := map[string]int{}
 	streamOutputs, sourceDurationMs, readinessErr := h.waitForProcessingStreamReady(context.Background(), log, mistClient, req, streamName, effectiveProcessesJSON, processExitCh, nil, nil, ignoredProcessExitBootCounts)
@@ -323,12 +324,26 @@ loop:
 		h.sendResult(send, req.GetJobId(), "failed", "clip missing output_runtime_name for DTSH generation", nil, "", 0)
 		return
 	}
-	dtshErr := withLocalVODSource(vodStreamName, outputPath, func() error {
-		return GenerateDTSHForPath(h.mistServerURL, vodStreamName, outputPath+".dtsh", log)
+	_, servedErr := os.Stat(output.served)
+	servedBefore := servedErr == nil
+	if err := publishProcessedOutput(deletionCtx, outputPath, output.served, stopServedVODInput(log, mistClient, vodStreamName)); err != nil {
+		log.WithError(err).Error("Clip: publishing the output failed; the served version is unchanged")
+		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("publish clip output: %v", err), nil, "", 0)
+		return
+	}
+	dtshErr := withLocalVODSource(vodStreamName, output.served, func() error {
+		return GenerateDTSHForPath(h.mistServerURL, vodStreamName, output.served+".dtsh", log)
 	})
 	if dtshErr != nil {
-		log.WithError(dtshErr).Error("Clip DTSH generation failed before publication")
-		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+		log.WithError(dtshErr).Error("Clip DTSH generation failed; not reporting the clip")
+		h.cleanupFailedProcessing(log, mistClient, streamName, "")
+		// A clip this node served before the attempt keeps the validated new
+		// bytes; Mist writes their header on first playback. A clip the attempt
+		// placed first is removed, since nothing has reported it.
+		if !servedBefore {
+			cleanupProcessingStagePath(log, output.served)
+		}
 		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("clip dtsh generation failed: %v", dtshErr), nil, "", 0)
 		return
 	}
@@ -336,7 +351,7 @@ loop:
 	streamOutputs, speedFields := processingSpeedTelemetry(streamOutputs, recordingEnd, speedSampler, pushStartWallMs)
 	log.WithFields(speedFields).Info("Clip processing completed")
 	// recordingEnd is guaranteed set on this path, so tracks are authoritative (present=true).
-	h.sendCompletedResult(send, req.GetJobId(), streamOutputs, outputPath, outputSizeBytes, recordingEnd.MediaDurationMs, recordingEnd.FullTracks, true)
+	h.sendCompletedResult(send, req.GetJobId(), streamOutputs, output.served, outputSizeBytes, recordingEnd.MediaDurationMs, recordingEnd.FullTracks, true)
 	log.Info("Clip processing result ready; it is published after cleanup")
 
 	// Foghorn requests the first freeze once the completed result records this node's

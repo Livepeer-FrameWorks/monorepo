@@ -1465,18 +1465,21 @@ func TestProcessingOutputPath_ClipUsesStreamScopedClipDir(t *testing.T) {
 		},
 	}
 
-	dir, path, err := h.processingOutputPath(req, true)
+	output, err := h.prepareProcessingOutput(discardLog(), req, true)
 	if err != nil {
-		t.Fatalf("processingOutputPath returned error: %v", err)
+		t.Fatalf("prepareProcessingOutput returned error: %v", err)
 	}
 
 	wantDir := filepath.Join(root, "clips", "demo_live_stream_001")
-	if dir != wantDir {
-		t.Fatalf("dir = %q, want %q", dir, wantDir)
+	if output.servedDir != wantDir {
+		t.Fatalf("dir = %q, want %q", output.servedDir, wantDir)
 	}
 	wantPath := filepath.Join(wantDir, "cliphash.mkv")
-	if path != wantPath {
-		t.Fatalf("path = %q, want %q", path, wantPath)
+	if output.served != wantPath {
+		t.Fatalf("path = %q, want %q", output.served, wantPath)
+	}
+	if filepath.Dir(output.staged) != filepath.Join(root, "processing") {
+		t.Fatalf("staged = %q, want a file in the processing dir", output.staged)
 	}
 }
 
@@ -1484,7 +1487,7 @@ func TestProcessingOutputPath_ClipRequiresOutputStream(t *testing.T) {
 	h := &ProcessingJobHandler{storagePath: t.TempDir()}
 	req := &ipcpb.ProcessingJobRequest{ArtifactHash: "cliphash", Params: map[string]string{}}
 
-	if _, _, err := h.processingOutputPath(req, true); err == nil {
+	if _, err := h.prepareProcessingOutput(discardLog(), req, true); err == nil {
 		t.Fatal("expected missing output_stream_name error")
 	}
 }

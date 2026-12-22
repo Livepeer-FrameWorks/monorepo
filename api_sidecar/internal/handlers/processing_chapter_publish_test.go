@@ -21,7 +21,7 @@ func TestChapterDeleteFencesLatePublication(t *testing.T) {
 	ctx, release := nodeArtifactDeletions.trackWork(context.Background(), hash)
 	defer release()
 	served := filepath.Join(h.storagePath, "vod", hash+".mkv")
-	staged := chapterStagingOutputPath(filepath.Join(h.storagePath, "processing"), hash, "job")
+	staged := processingStagingOutputPath(filepath.Join(h.storagePath, "processing"), hash, processingStagingKindFinalize, "job")
 	for _, path := range []string{served, staged} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -36,10 +36,10 @@ func TestChapterDeleteFencesLatePublication(t *testing.T) {
 	if !errors.Is(context.Cause(ctx), errArtifactDeletedOnNode) {
 		t.Fatal("in-flight work survived deletion")
 	}
-	if err := publishChapterOutput(ctx, staged, served, nil); !errors.Is(err, errArtifactDeletedOnNode) {
+	if err := publishProcessedOutput(ctx, staged, served, nil); !errors.Is(err, errArtifactDeletedOnNode) {
 		t.Errorf("late publication after delete returned %v, want deletion", err)
 	}
-	if err := copyChapterOutputBeside(ctx, staged, served); !errors.Is(err, errArtifactDeletedOnNode) {
+	if err := copyProcessedOutputBeside(ctx, staged, served); !errors.Is(err, errArtifactDeletedOnNode) {
 		t.Errorf("cross-device publication after delete returned %v, want deletion", err)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(served), "."+filepath.Base(served)+".publishing")); !os.IsNotExist(err) {
@@ -158,15 +158,21 @@ func TestChapterFinalizeFailureKeepsServedVersion(t *testing.T) {
 // so a crash mid-write leaves no truncated file where viewers read.
 func TestChapterStagingOutputIsOutsideServedPath(t *testing.T) {
 	storage := t.TempDir()
-	staged := chapterStagingOutputPath(filepath.Join(storage, "processing"), "artifact", "job/../1")
-	if filepath.Dir(staged) != filepath.Join(storage, "processing") {
-		t.Fatalf("staged output %s escapes the processing dir", staged)
-	}
-	if filepath.Ext(staged) != ".mkv" {
-		t.Fatalf("staged output %s must keep the .mkv extension Mist muxes by", staged)
-	}
-	if staged == chapterStagingOutputPath(filepath.Join(storage, "processing"), "artifact", "job-2") {
-		t.Fatal("two attempts share one staged output")
+	for _, kind := range []string{processingStagingKindFinalize, processingStagingKindOutput} {
+		staged := processingStagingOutputPath(filepath.Join(storage, "processing"), "artifact", kind, "job/../1")
+		if filepath.Dir(staged) != filepath.Join(storage, "processing") {
+			t.Fatalf("staged output %s escapes the processing dir", staged)
+		}
+		if filepath.Ext(staged) != ".mkv" {
+			t.Fatalf("staged output %s must keep the .mkv extension Mist muxes by", staged)
+		}
+		if staged == processingStagingOutputPath(filepath.Join(storage, "processing"), "artifact", kind, "job-2") {
+			t.Fatal("two attempts share one staged output")
+		}
+		// A clip's staged source is <hash>.<format> in the same dir.
+		if staged == filepath.Join(storage, "processing", "artifact.mkv") {
+			t.Fatal("a staged output takes the name of a staged source")
+		}
 	}
 }
 
@@ -188,7 +194,7 @@ func TestPublishChapterOutputReplacesServedVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := publishChapterOutput(context.Background(), staged, served, nil); err != nil {
+	if err := publishProcessedOutput(context.Background(), staged, served, nil); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(served); err != nil || string(data) != "new" {
@@ -205,19 +211,21 @@ func TestPublishChapterOutputReplacesServedVersion(t *testing.T) {
 // next attempt for the same artifact; other artifacts' files stay.
 func TestRemoveStaleChapterStagingOutputs(t *testing.T) {
 	procDir := t.TempDir()
-	stale := chapterStagingOutputPath(procDir, "artifact", "crashed-job")
-	other := chapterStagingOutputPath(procDir, "artifact-2", "running-job")
+	stale := processingStagingOutputPath(procDir, "artifact", processingStagingKindOutput, "crashed-job")
+	other := processingStagingOutputPath(procDir, "artifact-2", processingStagingKindOutput, "running-job")
+	otherKind := processingStagingOutputPath(procDir, "artifact", processingStagingKindFinalize, "running-job")
 	manifest := filepath.Join(procDir, "artifact.m3u8")
-	for _, path := range []string{stale, other, manifest} {
+	source := filepath.Join(procDir, "artifact.mkv")
+	for _, path := range []string{stale, other, otherKind, manifest, source} {
 		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	removeStaleChapterStagingOutputs(logrus.NewEntry(logrus.New()), procDir, "artifact")
+	removeStaleProcessingStagingOutputs(logrus.NewEntry(logrus.New()), procDir, "artifact", processingStagingKindOutput)
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Fatalf("stale staged output survived: %v", err)
 	}
-	for _, kept := range []string{other, manifest} {
+	for _, kept := range []string{other, otherKind, manifest, source} {
 		if _, err := os.Stat(kept); err != nil {
 			t.Fatalf("%s was removed: %v", kept, err)
 		}
@@ -248,7 +256,7 @@ func TestPublishChapterOutputStopsIndexersOfThePreviousVersion(t *testing.T) {
 		}
 		stopped = true
 	}
-	if err := publishChapterOutput(context.Background(), staged, served, stop); err != nil {
+	if err := publishProcessedOutput(context.Background(), staged, served, stop); err != nil {
 		t.Fatal(err)
 	}
 	if !stopped {
