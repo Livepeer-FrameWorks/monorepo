@@ -80,6 +80,32 @@ var activityDefinitions = map[string]activityDefinition{
 	serviceevents.MarketingSubscriberCreated: {source: "steward", category: "growth", headline: "Newsletter subscriber added", platform: true},
 }
 
+// operatorActionHeadlines names each operator_action. An action that is not
+// listed is refused as invalid.
+var operatorActionHeadlines = map[string]string{
+	"blocklist_entry_added":      "Blocklist entry added",
+	"blocklist_entry_removed":    "Blocklist entry removed",
+	"tenant_identifiers_blocked": "Account identifiers blocked",
+	"signup_list_set":            "Sign-up network list set",
+	"signup_list_removed":        "Sign-up network list removed",
+	"tenant_suspended":           "Account suspended",
+	"tenant_unsuspended":         "Account suspension lifted",
+	"signups_paused":             "Sign-ups paused",
+	"signups_resumed":            "Sign-ups resumed",
+	"enrollment_paused":          "New clusters and machines paused",
+	"enrollment_resumed":         "New clusters and machines accepted again",
+}
+
+// operatorActionDefinition accepts the services whose operators' changes are
+// announced and takes the headline from the action.
+func operatorActionDefinition(event kafka.ServiceEvent) activityDefinition {
+	definition := activityDefinition{category: "operator", platform: true, headline: operatorActionHeadlines[dataString(event.Data, "action")]}
+	if event.Source == "commodore" || event.Source == "quartermaster" {
+		definition.source = event.Source
+	}
+	return definition
+}
+
 // ActivityConsumer selects direct source-of-record events and snapshots a
 // redacted operator message. It does not infer milestones or query other
 // services.
@@ -100,12 +126,20 @@ func (c *ActivityConsumer) Handle(ctx context.Context, msg kafka.Message) error 
 	}
 	fillServiceEventHeaders(&event, msg.Headers)
 	definition, ok := activityDefinitions[event.EventType]
+	if event.EventType == serviceevents.OperatorAction {
+		definition, ok = operatorActionDefinition(event), true
+	}
 	if !ok || event.Source != definition.source {
 		return nil
 	}
 	if event.EventID == "" {
 		c.observe(event.EventType, "invalid")
 		c.warn(errors.New("missing event_id"), msg, "Skipping operator activity event")
+		return nil
+	}
+	if definition.headline == "" {
+		c.observe(event.EventType, "invalid")
+		c.warn(errors.New("unknown operator action"), msg, "Skipping operator activity event")
 		return nil
 	}
 	if definition.platform {
@@ -121,7 +155,7 @@ func (c *ActivityConsumer) Handle(ctx context.Context, msg kafka.Message) error 
 	}
 
 	purpose := PurposeBusinessPulse
-	if event.EventType == "cluster_subscription_requested" {
+	if event.EventType == "cluster_subscription_requested" || event.EventType == serviceevents.OperatorAction {
 		purpose = PurposeOps
 	}
 	channels := activityChannels(c.Channels)
@@ -201,6 +235,19 @@ func activityPayload(event kafka.ServiceEvent, definition activityDefinition) Ac
 	}
 	if event.TenantID != "" {
 		payload.Fields = append(payload.Fields, ActivityField{Name: "Tenant", Value: event.TenantID})
+	}
+	if event.EventType == serviceevents.OperatorAction {
+		appendActivityField(&payload, "Tenant", dataString(event.Data, "tenant_id"))
+		appendActivityField(&payload, "Applies to", dataString(event.Data, "subject"))
+		if count, ok := dataNumber(event.Data, "count"); ok && count > 0 {
+			appendActivityField(&payload, "Count", strconv.FormatFloat(count, 'f', -1, 64))
+		}
+		appendActivityField(&payload, "Expires", dataString(event.Data, "expires_at"))
+		appendActivityField(&payload, "Operator", event.UserID)
+		if event.ResourceType == "blocklist_entry" {
+			appendActivityField(&payload, "Entry", event.ResourceID)
+		}
+		return payload
 	}
 	if id := firstString(event.ResourceID, dataString(event.Data, "stream_id"), dataString(event.Data, "subscription_id"), dataString(event.Data, "payment_id"), dataString(event.Data, "invoice_id"), dataString(event.Data, "topup_id"), dataString(event.Data, "conversation_id"), dataString(event.Data, "cluster_id")); id != "" {
 		payload.Fields = append(payload.Fields, ActivityField{Name: "Resource", Value: id})

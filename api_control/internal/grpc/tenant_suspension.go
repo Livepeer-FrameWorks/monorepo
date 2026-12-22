@@ -14,6 +14,7 @@ import (
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -113,7 +114,10 @@ func (s *CommodoreServer) AdminSuspendTenant(ctx context.Context, req *commodore
 			return txErr
 		}
 		response = &commodorepb.AdminTenantSuspensionResponse{TenantId: tenantID, Suspended: true, SuspendedAt: timestamppb.New(suspendedAt.Time), SuspendedBy: actor, Changed: true}
-		return q.RecordOperatorAccountAudit(ctx, commodoredb.RecordOperatorAccountAuditParams{TenantID: tenantID, ActorUserID: actor, TargetID: tenantID, Action: "tenant_suspended", Reason: reason})
+		if txErr = q.RecordOperatorAccountAudit(ctx, commodoredb.RecordOperatorAccountAuditParams{TenantID: tenantID, ActorUserID: actor, TargetID: tenantID, Action: "tenant_suspended", Reason: reason}); txErr != nil {
+			return txErr
+		}
+		return s.enqueueOperatorActionTx(ctx, tx, "tenant", tenantID, &ipcpb.OperatorActionEvent{Action: "tenant_suspended", TenantId: tenantID})
 	})
 	s.tenantSuspensions.invalidate(tenantID)
 	if err != nil {
@@ -168,7 +172,10 @@ func (s *CommodoreServer) AdminUnsuspendTenant(ctx context.Context, req *commodo
 			return txErr
 		}
 		response.Changed = true
-		return q.RecordOperatorAccountAudit(ctx, commodoredb.RecordOperatorAccountAuditParams{TenantID: tenantID, ActorUserID: middleware.GetUserID(ctx), TargetID: tenantID, Action: "tenant_unsuspended", Reason: reason})
+		if txErr = q.RecordOperatorAccountAudit(ctx, commodoredb.RecordOperatorAccountAuditParams{TenantID: tenantID, ActorUserID: middleware.GetUserID(ctx), TargetID: tenantID, Action: "tenant_unsuspended", Reason: reason}); txErr != nil {
+			return txErr
+		}
+		return s.enqueueOperatorActionTx(ctx, tx, "tenant", tenantID, &ipcpb.OperatorActionEvent{Action: "tenant_unsuspended", TenantId: tenantID})
 	})
 	s.tenantSuspensions.invalidate(tenantID)
 	if err != nil {

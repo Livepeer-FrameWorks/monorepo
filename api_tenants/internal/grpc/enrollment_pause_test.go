@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"strings"
 	"testing"
 	"time"
@@ -146,6 +147,8 @@ func TestAdminEnrollmentPauseLifecycle(t *testing.T) {
 	mock.ExpectQuery("PauseEnrollment").WithArgs("wave", sqlmock.AnyArg(), nil).
 		WillReturnRows(sqlmock.NewRows(columns).AddRow("wave", "op-1", at, nil))
 	mock.ExpectExec("RecordEnrollmentPauseAudit").WithArgs("paused", sqlmock.AnyArg(), "wave", nil).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("INSERT INTO quartermaster.service_event_outbox").WithArgs(platformAction("enrollment_paused", "wave")...).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("event-1"))
 	mock.ExpectCommit()
 	paused, err := srv.AdminPauseEnrollment(ctx, &quartermasterpb.AdminPauseEnrollmentRequest{Reason: " wave "})
 	if err != nil || !paused.GetChanged() || paused.GetPause().GetReason() != "wave" || paused.GetPause().GetExpiresAt() != nil {
@@ -161,6 +164,8 @@ func TestAdminEnrollmentPauseLifecycle(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("ResumeEnrollment").WillReturnRows(sqlmock.NewRows([]string{"was_paused"}).AddRow(true))
 	mock.ExpectExec("RecordEnrollmentPauseAudit").WithArgs("resumed", sqlmock.AnyArg(), "over", nil).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("INSERT INTO quartermaster.service_event_outbox").WithArgs(platformAction("enrollment_resumed", "over")...).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("event-1"))
 	mock.ExpectCommit()
 	resumed, err := srv.AdminResumeEnrollment(ctx, &quartermasterpb.AdminResumeEnrollmentRequest{Reason: "over"})
 	if err != nil || !resumed.GetChanged() || resumed.GetPause() != nil {
@@ -208,4 +213,21 @@ func TestAdminEnrollmentPauseRefusals(t *testing.T) {
 	if _, err := srv.AdminResumeEnrollment(ctx, &quartermasterpb.AdminResumeEnrollmentRequest{}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("resume without a reason: %v", err)
 	}
+}
+
+// platformAction matches the outbox row of an operator action: platform scope,
+// no tenant, and a payload without the operator's reason.
+func platformAction(action, reason string) []driver.Value {
+	args := make([]driver.Value, 0, 8)
+	for range 7 {
+		args = append(args, sqlmock.AnyArg())
+	}
+	return append(args, operatorActionPayload{action: action, reason: reason})
+}
+
+type operatorActionPayload struct{ action, reason string }
+
+func (p operatorActionPayload) Match(value driver.Value) bool {
+	raw, _ := value.(string)
+	return strings.Contains(raw, p.action) && !strings.Contains(raw, p.reason)
 }

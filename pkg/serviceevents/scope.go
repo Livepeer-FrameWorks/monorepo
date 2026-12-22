@@ -43,6 +43,11 @@ const IngestRefusalBatch = "ingest_refusal_batch"
 // the caller's tenant only inside its payload.
 const AuthorizationDenialBatch = "authorization_denial_batch"
 
+// OperatorAction is a platform operator's change to the blocklist, an account
+// suspension or a pause. The affected account rides only in the payload, so
+// the event never reaches that account's own event consumers.
+const OperatorAction = "operator_action"
+
 // domainCounterparts maps service_events types that Quartermaster still writes
 // alongside their domain event to that domain event type, whose registry spec
 // decides the scope.
@@ -59,7 +64,7 @@ var domainCounterparts = map[string]string{
 // a tenant.
 func PlatformScoped(eventType string) bool {
 	switch eventType {
-	case PlatformIncidentUpdated, MarketingContactDelivered, MarketingSubscriberCreated, NodeFingerprintUnbound, NodeCapacityUpdated, APIAuthFailureBatch, IngestRefusalBatch, AuthorizationDenialBatch:
+	case PlatformIncidentUpdated, MarketingContactDelivered, MarketingSubscriberCreated, NodeFingerprintUnbound, NodeCapacityUpdated, APIAuthFailureBatch, IngestRefusalBatch, AuthorizationDenialBatch, OperatorAction:
 		return true
 	}
 	domainType, ok := domainCounterparts[eventType]

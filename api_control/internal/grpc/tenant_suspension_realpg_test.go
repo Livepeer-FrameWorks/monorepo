@@ -197,6 +197,10 @@ func TestTenantSuspensionLifecycle_RealPG(t *testing.T) {
 	if again, repeatErr := suspend(op, f.tenant, "repeat"); repeatErr != nil || again.GetChanged() || !again.GetSuspended() || f.audits("tenant_suspended") != 1 {
 		t.Fatalf("repeated suspension=%v err=%v audits=%d", again, repeatErr, f.audits("tenant_suspended"))
 	}
+	if got := countRows(t, db, `SELECT COUNT(*) FROM commodore.service_event_outbox WHERE event_type='operator_action' AND resource_id=$1
+		AND payload->'operatorActionEvent'->>'action'='tenant_suspended' AND payload->>'tenantId' IS NULL AND payload::text NOT LIKE '%operator reason%'`, f.tenant); got != 1 {
+		t.Fatalf("operator events of the suspension=%d, want 1", got)
+	}
 	if state, stateErr := f.server.AdminGetTenantAccountState(op, &commodorepb.AdminGetTenantAccountStateRequest{TenantId: f.tenant}); stateErr != nil ||
 		state.GetSuspendedAt() == nil || state.GetSuspendedBy() != ctxkeys.GetUserID(op) || state.GetClosureSync() != closureSyncOpen {
 		t.Fatalf("account state=%v err=%v", state, stateErr)

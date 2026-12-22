@@ -178,6 +178,10 @@ upload completion or abort that Foghorn's recovery jobs finish after the request
 - `node.fingerprint_unbound`: a platform operator deleted a node fingerprint binding (`UnbindNodeFingerprint`). Platform-scoped with no envelope `tenant_id`; the envelope `user_id` is the operator, and the `ClusterEvent` payload carries the node's cluster, the binding's tenant, the operator's reason, and `before_state` with only `node_id` and `fingerprint_id` (no fingerprint hashes, identity key, or IPs). No domain event.
 - `node.capacity_updated`: a node's operator changed or reset its ingress and egress budgets (`SetNodeCapacity`). Platform-scoped with no envelope `tenant_id`; `user_id` identifies the actor, `resource_id` the node, and `ClusterEvent` carries its cluster and owning tenant. `after_state` contains decimal strings for the effective budgets in bytes per second and the revision, plus each direction's budget source. The outbox insert commits with the capacity write. No domain event.
 
+**Operator actions (Commodore, Quartermaster)**
+
+- `operator_action`: a platform operator changed the blocklist, a sign-up network list, an account's suspension, a sign-up pause or the enrollment pause. Platform-scoped with no envelope `tenant_id`; `user_id` is the operator. The `OperatorActionEvent` payload carries the action, the affected account if there is one, the entry type or sign-up methods, a count and the expiry. It never carries the operator's reason or a blocked value, which stay in the audit tables. The outbox insert commits with the change; a call that changes nothing emits nothing. No domain event.
+
 **Streams (Commodore)**
 
 - `stream_created`, `stream_updated`, `stream_deleted`

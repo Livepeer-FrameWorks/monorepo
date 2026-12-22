@@ -198,6 +198,7 @@ func TestAdminAddBlocklistEntryStoresTheNormalizedName(t *testing.T) {
 		mock.ExpectQuery("InsertBlocklistEntry").WithArgs(tc.entryType, tc.stored, "abuse", "op-user", nil, nil).
 			WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, tc.entryType, tc.stored, "abuse", "op-user", time.Now(), nil, nil))
 		mock.ExpectExec("RecordBlocklistAudit").WillReturnResult(sqlmock.NewResult(0, 1))
+		expectOperatorAction(mock, "blocklist_entry", blockedEntryID, "blocklist_entry_added", tc.stored)
 		mock.ExpectCommit()
 		if _, err := s.AdminAddBlocklistEntry(ctx, &commodorepb.AdminAddBlocklistEntryRequest{EntryType: tc.entryType, Value: tc.value, Reason: "abuse"}); err != nil {
 			t.Errorf("add %s %+q: %v", tc.entryType, tc.value, err)

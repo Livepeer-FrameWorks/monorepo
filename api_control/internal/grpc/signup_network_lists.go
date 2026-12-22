@@ -16,6 +16,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -111,7 +112,12 @@ func (s *CommodoreServer) AdminSetSignupNetworkList(ctx context.Context, req *co
 		if txErr != nil {
 			return txErr
 		}
-		return auditSignupNetworkListTx(ctx, q, row, "updated", actor, reason)
+		if txErr = auditSignupNetworkListTx(ctx, q, row, "updated", actor, reason); txErr != nil {
+			return txErr
+		}
+		return s.enqueueOperatorActionTx(ctx, tx, "signup_list", row.ID, &ipcpb.OperatorActionEvent{
+			Action: "signup_list_set", Count: uint32(len(networks)), ExpiresAt: req.GetExpiresAt(),
+		})
 	})
 	if err != nil {
 		return nil, failRequest(ctx, s.logger.WithField("operation", "admin_set_signup_network_list"), err,
@@ -157,7 +163,10 @@ func (s *CommodoreServer) AdminRemoveSignupNetworkList(ctx context.Context, req 
 			return txErr
 		}
 		row = commodoredb.SetSignupNetworkListRow(removed)
-		return auditSignupNetworkListTx(ctx, q, row, "removed", middleware.GetUserID(ctx), reason)
+		if txErr = auditSignupNetworkListTx(ctx, q, row, "removed", middleware.GetUserID(ctx), reason); txErr != nil {
+			return txErr
+		}
+		return s.enqueueOperatorActionTx(ctx, tx, "signup_list", row.ID, &ipcpb.OperatorActionEvent{Action: "signup_list_removed"})
 	})
 	if err != nil {
 		if _, ok := status.FromError(err); ok {

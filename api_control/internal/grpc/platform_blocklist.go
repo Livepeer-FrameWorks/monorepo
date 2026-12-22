@@ -20,6 +20,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -156,7 +157,10 @@ func (s *CommodoreServer) AdminAddBlocklistEntry(ctx context.Context, req *commo
 			return txErr
 		}
 		response = &commodorepb.AdminAddBlocklistEntryResponse{Entry: blocklistEntryProto(row), Created: created}
-		return nil
+		return s.enqueueOperatorActionTx(ctx, tx, "blocklist_entry", row.ID, &ipcpb.OperatorActionEvent{
+			Action: "blocklist_entry_added", Subject: row.EntryType, TenantId: row.SourceTenantID.String,
+			ExpiresAt: response.GetEntry().GetExpiresAt(),
+		})
 	})
 	if err != nil {
 		return nil, failRequest(ctx, s.logger.WithField("operation", "admin_add_blocklist_entry"), err,
@@ -254,7 +258,9 @@ func (s *CommodoreServer) AdminRemoveBlocklistEntry(ctx context.Context, req *co
 			return txErr
 		}
 		response = &commodorepb.AdminRemoveBlocklistEntryResponse{Entry: blocklistEntryProto(blocklistRow(removed))}
-		return nil
+		return s.enqueueOperatorActionTx(ctx, tx, "blocklist_entry", removed.ID, &ipcpb.OperatorActionEvent{
+			Action: "blocklist_entry_removed", Subject: removed.EntryType, TenantId: removed.SourceTenantID.String,
+		})
 	})
 	if err != nil {
 		if _, ok := status.FromError(err); ok {
@@ -344,9 +350,14 @@ func (s *CommodoreServer) AdminBlockTenantIdentifiers(ctx context.Context, req *
 				response.Existing = append(response.Existing, blocklistEntryProto(row))
 			}
 		}
-		return q.RecordOperatorAccountAudit(ctx, commodoredb.RecordOperatorAccountAuditParams{
+		if txErr = q.RecordOperatorAccountAudit(ctx, commodoredb.RecordOperatorAccountAuditParams{
 			TenantID: tenantID, ActorUserID: actor, TargetID: tenantID, Action: "tenant_identifiers_blocked",
 			Reason: fmt.Sprintf("%s (%d added)", reason, len(response.Added)),
+		}); txErr != nil || len(response.Added) == 0 {
+			return txErr
+		}
+		return s.enqueueOperatorActionTx(ctx, tx, "tenant", tenantID, &ipcpb.OperatorActionEvent{
+			Action: "tenant_identifiers_blocked", TenantId: tenantID, Count: uint32(len(response.Added)),
 		})
 	})
 	if err != nil {

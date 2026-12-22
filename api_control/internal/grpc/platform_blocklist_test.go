@@ -262,6 +262,7 @@ func TestAdminAddBlocklistEntryAuditsTheInsert(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "publisher_cidr", "198.51.100.0/24", "pirated football", "op-user", time.Now(), nil, nil))
 	mock.ExpectExec("RecordBlocklistAudit").WithArgs(blockedEntryID, "publisher_cidr", "198.51.100.0/24", "added", "op-user", "pirated football", nil, nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectOperatorAction(mock, "blocklist_entry", blockedEntryID, "blocklist_entry_added", "pirated football", "198.51.100")
 	mock.ExpectCommit()
 	resp, err := s.AdminAddBlocklistEntry(ctx, &commodorepb.AdminAddBlocklistEntryRequest{
 		EntryType: "publisher_cidr", Value: "198.51.100.9/24", Reason: "pirated football",
@@ -343,6 +344,7 @@ func TestAdminBlockTenantIdentifiersBlocksWalletsMailboxesAndPublishers(t *testi
 		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "publisher_cidr", "198.51.100.4/32", "earlier", "op-user", time.Now(), nil, nil))
 	mock.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, "op-user", tenant, "tenant_identifiers_blocked", "piracy (3 added)").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectOperatorAction(mock, "tenant", tenant, "tenant_identifiers_blocked", "piracy", "203.0.113", "pirate@")
 	mock.ExpectCommit()
 	resp, err := s.AdminBlockTenantIdentifiers(ctx, &commodorepb.AdminBlockTenantIdentifiersRequest{
 		TenantId: tenant, Reason: "piracy", PublisherAddresses: []string{"203.0.113.9", "203.0.113.9", "198.51.100.4", "not-an-ip"},
@@ -374,6 +376,7 @@ func TestAdminBlockTenantIdentifiersBlocksCardFingerprints(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, "op-user", tenant, "tenant_identifiers_blocked", "piracy (1 added)").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectOperatorAction(mock, "tenant", tenant, "tenant_identifiers_blocked", "piracy", "fp_card1")
 	mock.ExpectCommit()
 	resp, err := s.AdminBlockTenantIdentifiers(ctx, &commodorepb.AdminBlockTenantIdentifiersRequest{
 		TenantId: tenant, Reason: "piracy", CardFingerprints: []string{"fp_card1", " fp_card1 ", ""},

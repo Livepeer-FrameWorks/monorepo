@@ -99,6 +99,7 @@ message ServiceEvent {
     APIAuthFailureBatch api_auth_failure_batch = 31;
     IngestRefusalBatch ingest_refusal_batch = 32;
     AuthorizationDenialBatch authorization_denial_batch = 33;
+    OperatorActionEvent operator_action_event = 34;
   }
 
   // ===== Envelope v2 =====
@@ -116,6 +117,24 @@ message ServiceEvent {
   // records in api_request_batch.token_hashes, so audit rows join usage.
   string actor_auth_type = 57;
   uint64 actor_token_hash = 58;
+}
+
+// OperatorActionEvent is a platform operator's change to the blocklist, to an
+// account's suspension or to a pause (event type operator_action). It is
+// platform-scoped: the affected account, when there is one, rides in tenant_id
+// here and never in the envelope. It carries neither the operator's reason nor
+// any blocked value; both stay in the audit of the owning service.
+message OperatorActionEvent {
+  // blocklist_entry_added, blocklist_entry_removed, tenant_identifiers_blocked,
+  // signup_list_set, signup_list_removed, tenant_suspended, tenant_unsuspended,
+  // signups_paused, signups_resumed, enrollment_paused, enrollment_resumed.
+  string action = 1;
+  // What the action covers: a blocklist entry type or sign-up methods.
+  string subject = 2;
+  string tenant_id = 3;
+  // Entries or networks covered, when the action covers several.
+  uint32 count = 4;
+  google.protobuf.Timestamp expires_at = 5;
 }
 
 message AuthEvent {

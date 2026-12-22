@@ -175,6 +175,7 @@ func TestAdminSetSignupNetworkListReplacesAndAudits(t *testing.T) {
 	mock.ExpectExec("INSERT INTO commodore.platform_blocklist_audit").
 		WithArgs(blockedEntryID, signupNetworkListAuditType, "shared-exits (1 networks)", "updated", sqlmock.AnyArg(), "wave", sqlmock.AnyArg(), nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectOperatorAction(mock, "signup_list", blockedEntryID, "signup_list_set", "wave", "192.0.2", "shared-exits")
 	mock.ExpectCommit()
 	resp, err := s.AdminSetSignupNetworkList(operatorJWTCtx(), &commodorepb.AdminSetSignupNetworkListRequest{
 		Name: "shared-exits", Networks: []string{"192.0.2.9", "192.0.2.9/32"}, Reason: "wave", ExpiresAt: timestamppb.New(expires),

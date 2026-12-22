@@ -358,6 +358,11 @@ service-of-record fact:
 | Deckhand      | `conversation_created`                                                                                                                             |
 | Steward       | `marketing_contact_delivered`, `marketing_subscriber_created`                                                                                      |
 
+Commodore and Quartermaster also send `operator_action`: blocklist changes, account
+suspensions and pauses. It goes to the ops destinations, names the action, the affected account and
+the operator, and carries neither a reason nor a blocked value. An action Lookout does not know is
+counted as `invalid` and skipped.
+
 Only configured Slack and Discord destinations are enqueued. Activity rows
 retain source-event identity for deduplication; message payloads contain
 tenant/resource IDs, billing facts, and coarse signup
@@ -491,7 +496,7 @@ gRPC API.
 
 ## Purpose-specific operator destinations
 
-Ops incidents and cluster-request activity can use `LOOKOUT_OPS_SLACK_WEBHOOK_URL`
+Ops incidents, cluster-request activity and operator actions can use `LOOKOUT_OPS_SLACK_WEBHOOK_URL`
 and `LOOKOUT_OPS_DISCORD_WEBHOOK_URL`. Business activity uses
 `LOOKOUT_BUSINESS_PULSE_SLACK_WEBHOOK_URL` and
 `LOOKOUT_BUSINESS_PULSE_DISCORD_WEBHOOK_URL`. These values reload with existing
@@ -501,7 +506,7 @@ Discord destinations use channel-specific incoming webhooks.
 To split channels, create an incoming Slack webhook for each target channel under the
 existing Slack app, and a Discord incoming webhook in each target channel. Store their
 URLs in the purpose-specific settings above. Existing senders need no bot invitation
-flow or second app. Ops uses incident notifications and cluster subscription requests;
+flow or second app. Ops uses incident notifications, cluster subscription requests and operator actions;
 the other existing allowlisted activity events use business pulse. Email keeps its
 existing critical-ops recipients. Tenant in-app incidents and Skipper escalations use
 their existing paths, independently of these external destinations.

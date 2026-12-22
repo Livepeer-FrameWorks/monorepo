@@ -19,6 +19,7 @@ func TestPlatformScopedAllowsOnlyClusterLifecycleAndOperatorEvents(t *testing.T)
 		APIAuthFailureBatch:         true,
 		AuthorizationDenialBatch:    true,
 		IngestRefusalBatch:          true,
+		OperatorAction:              true,
 		"api_request_batch":         false,
 		"incident_updated":          false,
 		"cluster_invite_created":    false,

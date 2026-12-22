@@ -145,6 +145,7 @@ func TestAdminPauseSignupsAuditsEachMethod(t *testing.T) {
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		active.AddRow(blockedEntryID, method, "wave", "op-user", now, expires)
 	}
+	expectOperatorAction(mock, "signups", "", "signups_paused", "wave")
 	mock.ExpectQuery("ListSignupPauses").WillReturnRows(active)
 	mock.ExpectCommit()
 	resp, err := s.AdminPauseSignups(operatorJWTCtx(), &commodorepb.AdminPauseSignupsRequest{
@@ -169,6 +170,7 @@ func TestAdminResumeSignupsLeavesAnUnpausedMethodUnaudited(t *testing.T) {
 	mock.ExpectExec("INSERT INTO commodore.platform_blocklist_audit").
 		WithArgs(blockedEntryID, signupPauseAuditType, "wallet", "removed", "op-user", "over", sqlmock.AnyArg(), nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectOperatorAction(mock, "signups", "", "signups_resumed", "over")
 	mock.ExpectQuery("ListSignupPauses").WillReturnRows(sqlmock.NewRows(signupPauseColumns))
 	mock.ExpectCommit()
 	resp, err := s.AdminResumeSignups(operatorJWTCtx(), &commodorepb.AdminResumeSignupsRequest{Methods: []string{"wallet", "email"}, Reason: "over"})

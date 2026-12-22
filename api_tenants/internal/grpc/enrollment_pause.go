@@ -12,7 +12,9 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -75,6 +77,15 @@ func enrollmentPauseReason(raw string) (string, error) {
 	return reason, nil
 }
 
+func (s *QuartermasterServer) enqueueEnrollmentActionTx(ctx context.Context, tx *sql.Tx, action *ipcpb.OperatorActionEvent) error {
+	_, err := s.EnqueueServiceEventTx(ctx, tx, &ipcpb.ServiceEvent{
+		EventType: serviceevents.OperatorAction, Source: "quartermaster", Timestamp: timestamppb.Now(),
+		UserId: middleware.GetUserID(ctx), ResourceType: "enrollment",
+		Payload: &ipcpb.ServiceEvent_OperatorActionEvent{OperatorActionEvent: action},
+	})
+	return err
+}
+
 // AdminPauseEnrollment starts the pause or replaces its reason and expiry.
 // Only platform-operator JWTs may call it.
 func (s *QuartermasterServer) AdminPauseEnrollment(ctx context.Context, req *quartermasterpb.AdminPauseEnrollmentRequest) (*quartermasterpb.AdminEnrollmentPauseResponse, error) {
@@ -101,9 +112,12 @@ func (s *QuartermasterServer) AdminPauseEnrollment(ctx context.Context, req *qua
 			return txErr
 		}
 		response = &quartermasterpb.AdminEnrollmentPauseResponse{Pause: enrollmentPauseProto(quartermasterdb.GetEnrollmentPauseRow(row)), Changed: true}
-		return q.RecordEnrollmentPauseAudit(ctx, quartermasterdb.RecordEnrollmentPauseAuditParams{
+		if txErr = q.RecordEnrollmentPauseAudit(ctx, quartermasterdb.RecordEnrollmentPauseAuditParams{
 			Action: auditEnrollmentPaused, ActorUserID: actor, Reason: reason, ExpiresAt: expiresAt,
-		})
+		}); txErr != nil {
+			return txErr
+		}
+		return s.enqueueEnrollmentActionTx(ctx, tx, &ipcpb.OperatorActionEvent{Action: "enrollment_paused", ExpiresAt: response.GetPause().GetExpiresAt()})
 	})
 	if err != nil {
 		return nil, retryableTxStatus(err, "pause enrollment")
@@ -148,9 +162,12 @@ func (s *QuartermasterServer) AdminResumeEnrollment(ctx context.Context, req *qu
 		if !changed {
 			return nil
 		}
-		return q.RecordEnrollmentPauseAudit(ctx, quartermasterdb.RecordEnrollmentPauseAuditParams{
+		if txErr = q.RecordEnrollmentPauseAudit(ctx, quartermasterdb.RecordEnrollmentPauseAuditParams{
 			Action: auditEnrollmentResumed, ActorUserID: middleware.GetUserID(ctx), Reason: reason,
-		})
+		}); txErr != nil {
+			return txErr
+		}
+		return s.enqueueEnrollmentActionTx(ctx, tx, &ipcpb.OperatorActionEvent{Action: "enrollment_resumed"})
 	})
 	if err != nil {
 		return nil, retryableTxStatus(err, "resume enrollment")

@@ -15,6 +15,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -118,7 +119,12 @@ func (s *CommodoreServer) AdminPauseSignups(ctx context.Context, req *commodorep
 				return txErr
 			}
 		}
-		var txErr error
+		txErr := s.enqueueOperatorActionTx(ctx, tx, "signups", "", &ipcpb.OperatorActionEvent{
+			Action: "signups_paused", Subject: strings.Join(methods, ", "), ExpiresAt: req.GetExpiresAt(),
+		})
+		if txErr != nil {
+			return txErr
+		}
 		response.Pauses, txErr = activeSignupPauses(ctx, q)
 		return txErr
 	})
@@ -172,6 +178,13 @@ func (s *CommodoreServer) AdminResumeSignups(ctx context.Context, req *commodore
 				return txErr
 			}
 			response.ChangedMethods = append(response.ChangedMethods, method)
+		}
+		if len(response.ChangedMethods) > 0 {
+			if txErr := s.enqueueOperatorActionTx(ctx, tx, "signups", "", &ipcpb.OperatorActionEvent{
+				Action: "signups_resumed", Subject: strings.Join(response.ChangedMethods, ", "),
+			}); txErr != nil {
+				return txErr
+			}
 		}
 		var txErr error
 		response.Pauses, txErr = activeSignupPauses(ctx, q)
