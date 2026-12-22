@@ -14,6 +14,13 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
+const skipAccessLogKey = "middleware.skip_access_log"
+
+// SkipAccessLog keeps this request out of the access log. A handler that
+// refuses a request and reports it itself uses it, so that a caller cannot
+// fill the log.
+func SkipAccessLog(c *gin.Context) { c.Set(skipAccessLogKey, true) }
+
 // LoggingMiddleware provides structured request logging
 func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -22,6 +29,10 @@ func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 
 		// Process request
 		c.Next()
+
+		if c.GetBool(skipAccessLogKey) {
+			return
+		}
 
 		// Log request details
 		logger.WithFields(logging.Fields{

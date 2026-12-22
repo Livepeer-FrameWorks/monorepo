@@ -7,6 +7,7 @@ import (
 
 	"frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/control"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
 
 	"github.com/gin-gonic/gin"
@@ -56,6 +57,10 @@ func HandleEdgeHealth(c *gin.Context) {
 
 // HandleEdgeStreams returns active streams with viewer counts and bandwidth.
 func HandleEdgeStreams(c *gin.Context) {
+	listEdgeStreams(c, func(source string) string { return source })
+}
+
+func listEdgeStreams(c *gin.Context, showSource func(string) string) {
 	pm := prometheusMonitor
 	if pm == nil {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "monitor not initialized"})
@@ -109,7 +114,7 @@ func HandleEdgeStreams(c *gin.Context) {
 			entry["outputs"] = int(v)
 		}
 		if v, ok := info["source"].(string); ok && v != "" {
-			entry["source"] = v
+			entry["source"] = showSource(v)
 		}
 		streams = append(streams, entry)
 	}
@@ -125,8 +130,12 @@ func HandleEdgeStreams(c *gin.Context) {
 // loopback management listener. GET /mist/streams is what `frameworks edge
 // diagnose` and `edge doctor` list streams with, since Mist's own API needs a
 // login the CLI does not hold.
+//
+// The route needs no token, so it shows a stream's source as scheme and host
+// only: the rest can hold the credentials of a pull source or this node's
+// source-lookup capability.
 func RegisterManagementMistRoutes(router gin.IRoutes) {
-	router.GET("/mist/streams", HandleEdgeStreams)
+	router.GET("/mist/streams", func(c *gin.Context) { listEdgeStreams(c, pullsource.Redact) })
 }
 
 // HandleEdgeStreamDetail returns detailed info for a single stream.

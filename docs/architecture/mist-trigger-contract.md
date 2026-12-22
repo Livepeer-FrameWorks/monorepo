@@ -35,6 +35,28 @@ Multiple matching handlers run in order. `keep` restores the value from immediat
 
 The checked-in `infrastructure/mistserver.conf` is a read-only development seed, not the trigger source of truth. Development compose mounts it at `/etc/frameworks/mistserver.seed.conf`, and the edge copies it to its runtime config on first boot. Native production installs render only the Mist controller bootstrap into `/etc/mistserver.conf`; in both deployment modes Helmsman's `desiredTriggers()` owns and continuously reconciles the complete trigger definitions through the Mist API.
 
+## Who may call a trigger handler
+
+Helmsman forwards every trigger to Foghorn as this node's own, so a request that only comes from the same machine is not enough: any program on the node that can be made to send a request reaches loopback. Helmsman (`api_sidecar/internal/localauth`) therefore keeps a local secret and gives Mist a token derived from it.
+
+- **Secret.** Helmsman creates 32 random bytes in `local-auth` in its state directory (`HELMSMAN_STATE_DIR`), readable by its owner only, and reuses them on every start. The file holds the management token. The trigger token is an HMAC of it, so whoever learns the trigger token cannot command Helmsman.
+- **Trigger URLs.** `desiredTriggers()` adds the trigger token as `?k=<token>`. Mist sends the query with the first request of every trigger. It sends URL credentials only after a `401`, which it never reads for an asynchronous trigger, so credentials in the URL would lose those. A Helmsman without this check ignores the query, so a rollback works with the URLs it finds and then writes its own.
+- **Check.** One in-memory comparison per call. A wrong or missing token gets `403`, and so does a call that crossed a reverse proxy, token or not.
+- **Mist logs the URL.** `Triggers::runTrigger` logs the whole handler URL at log level 4, which Helmsman configures, so the trigger token is in Mist's own log and in its configuration. Helmsman replaces it in every payload before a handler reads it, because `PUSH_END` carries the last log lines of the push.
+
+Calls without the token are accepted while Mist may still have URLs without it:
+
+1. Every Helmsman starts accepting them, and reads Mist's configuration when it reconciles its stored `ConfigSeed`.
+2. If a managed trigger differs from the desired one, it keeps accepting, removes `local-auth.mist-confirmed`, and writes the URLs with the token.
+3. Once Mist's configuration has every desired trigger, a minute passes for calls that started with an older URL (Mist sends a trigger up to five times and waits five seconds each time). Then Helmsman writes `local-auth.mist-confirmed` and refuses calls without the token.
+4. A later start skips that minute when the record exists, belongs to the current token, and Mist's configuration has the token.
+
+Nothing on disk says that calls without the token are accepted, and the record alone never makes Helmsman refuse them, so a crash at any step only repeats the steps. A node that has never received a `ConfigSeed` does not manage Mist's triggers and keeps accepting. When Mist's configuration is replaced while Helmsman refuses such calls, the first refused call makes it read the configuration at once (at most every five seconds) and start again at step 2; that first call is lost.
+
+`helmsman_local_auth_old_triggers_accepted` is `1` while calls without the token are accepted; [refusals](../standards/metrics.md#helmsman-local-callers) are counted by route.
+
+The artifact relay (`/internal/artifact`) does not take a token from Mist. A relay URL is a stream source: Foghorn builds and stores it, Mist reports it for active streams and passes it to its input processes on their command line. A local caller can read an artifact whose hash it knows and store a valid `.dtsh` index for it; peers need a grant from Foghorn.
+
 ## Blocking trigger matrix
 
 | Trigger           | Purpose                                                                                    | Successful actions                           | `onfail`  | Important call-site behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |

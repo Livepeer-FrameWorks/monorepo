@@ -149,7 +149,16 @@ Edge listeners, with every off-host caller:
 | MistServer WebRTC 18203/udp   | every interface | WebRTC media for viewers and WHIP publishers (signalling goes through Caddy)                                                                                                                                                                                                                                       |
 | MistServer HTTP 8080          | loopback        | Caddy, Helmsman (`MISTSERVER_HTTP_URL`), `frameworks edge diagnose`                                                                                                                                                                                                                                                |
 | MistController API 4242       | loopback        | Helmsman, the edge vmagent, the CLI over SSH                                                                                                                                                                                                                                                                       |
-| Helmsman 18007 / 18017        | loopback        | Caddy (`/_mist`, `/health`, `/internal/artifact`) and Mist triggers on 18007; the local management API on 18017                                                                                                                                                                                                    |
+| Helmsman 18007 / 18017        | loopback        | Caddy (`/_mist`, `/health`, `/internal/artifact`) and Mist triggers on 18007; the local management API on 18017 (changes need the local secret)                                                                                                                                                                    |
+
+On 18017, `POST /node/mode`, `POST` and `DELETE /prometheus/nodes` and
+`POST /triggers/wal/replay` need the edge's local secret as an `Authorization: Bearer`
+header: the content of `local-auth` in Helmsman's state directory (`/var/lib/frameworks/helmsman`,
+`/data/state` in the container, `var/lib/frameworks/helmsman` under `/usr/local` or `~/.local`
+on macOS). `frameworks edge mode` and the drain in `edge provision` read it there as root,
+through `sudo -n`, or inside the container. The reading routes, health and metrics need nothing;
+`/mist/streams` shows a stream's source without credentials or path. Mist's trigger calls on
+18007 have their own token, see [Mist trigger contract](mist-trigger-contract.md#who-may-call-a-trigger-handler).
 
 The media listeners stay public because their callers have no other path: edges are not on
 the mesh, so a peer edge in another cell pulls DTSC from the source edge's public address,

@@ -15,9 +15,7 @@ const triggerWALInspectionLimit = 100
 // Used for incident response — see docs/architecture/trigger-durability.md.
 //
 // Response: {"pending_depth": N, "entries": [{...}, ...]}.
-// Mounted on the internal listener so no auth is enforced beyond the
-// usual network boundary that protects the rest of the sidecar's
-// admin surface.
+// The route only reads, so it needs no token; see RegisterManagementRoutes.
 func HandleTriggerWALStatus(c *gin.Context) {
 	depth, err := control.TriggerWALPendingDepth()
 	if err != nil {

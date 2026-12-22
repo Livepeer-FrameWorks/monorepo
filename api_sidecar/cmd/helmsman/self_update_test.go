@@ -6,12 +6,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,10 +104,57 @@ func (f *updatingFoghorn) Connect(stream ipcpb.HelmsmanControl_ConnectServer) er
 // MistServer it talks to.
 type updatedHelmsman struct {
 	exe     string
+	dir     string
 	port    int
+	manage  int
+	mist    *configuredMist
 	foghorn *updatingFoghorn
 	starts  atomic.Int32
 	updates int
+}
+
+// configuredMist answers MistServer's API and keeps the configuration that
+// Helmsman writes.
+type configuredMist struct {
+	mu     sync.Mutex
+	config map[string]any
+}
+
+func (m *configuredMist) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	answer := map[string]any{"authorize": map[string]any{"status": "OK"}}
+	var command map[string]any
+	if json.Unmarshal([]byte(r.URL.Query().Get("command")), &command) == nil {
+		if update, ok := command["config"].(map[string]any); ok {
+			maps.Copy(m.config, update)
+			answer["config"] = m.config
+		}
+		if _, ok := command["config_backup"]; ok {
+			answer["config_backup"] = map[string]any{"config": m.config}
+		}
+	}
+	_ = json.NewEncoder(w).Encode(answer)
+}
+
+// triggerPath is the path and query of the configured trigger URL that ends in
+// handler, or the plain path when none is configured.
+func (m *configuredMist) triggerPath(handler string) string {
+	plain := "/webhooks/mist/" + handler
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	triggers, _ := m.config["triggers"].(map[string]any)
+	for _, entries := range triggers {
+		list, _ := entries.([]any)
+		for _, entry := range list {
+			fields, _ := entry.(map[string]any)
+			configured, _ := fields["handler"].(string)
+			if parsed, err := url.Parse(configured); err == nil && parsed.Path == plain {
+				return parsed.RequestURI()
+			}
+		}
+	}
+	return plain
 }
 
 func freeLoopbackPort(t *testing.T) int {
@@ -134,18 +183,18 @@ func copyProgram(t *testing.T, from, to string) {
 func startHelmsman(t *testing.T, program string, answerAfter, restartDelay time.Duration) *updatedHelmsman {
 	t.Helper()
 	dir := t.TempDir()
-	mistAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"authorize":{"status":"OK"}}`)
-	}))
-	t.Cleanup(mistAPI.Close)
-
 	h := &updatedHelmsman{
-		exe:  filepath.Join(dir, "helmsman"),
-		port: freeLoopbackPort(t),
+		exe:    filepath.Join(dir, "helmsman"),
+		dir:    dir,
+		port:   freeLoopbackPort(t),
+		manage: freeLoopbackPort(t),
+		mist:   &configuredMist{config: map[string]any{}},
 		foghorn: &updatingFoghorn{
 			answerAfter: answerAfter, registered: make(chan struct{}, 16), durable: map[string]bool{},
 		},
 	}
+	mistAPI := httptest.NewServer(h.mist)
+	t.Cleanup(mistAPI.Close)
 	copyProgram(t, program, h.exe)
 	control, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -175,7 +224,8 @@ func startHelmsman(t *testing.T, program string, answerAfter, restartDelay time.
 				"HOME=" + dir, "TMPDIR=" + dir, "PATH=" + os.Getenv("PATH"),
 				"NODE_ID=edge-update-test",
 				"PORT=" + strconv.Itoa(h.port), "HELMSMAN_BIND_ADDR=127.0.0.1",
-				"HELMSMAN_MANAGEMENT_PORT=" + strconv.Itoa(freeLoopbackPort(t)),
+				"HELMSMAN_MANAGEMENT_PORT=" + strconv.Itoa(h.manage),
+				"HELMSMAN_WEBHOOK_URL=http://127.0.0.1:" + strconv.Itoa(h.port),
 				"FOGHORN_CONTROL_ADDR=" + control.Addr().String(), "GRPC_ALLOW_INSECURE=true",
 				"MISTSERVER_URL=" + mistAPI.URL, "EDGE_PUBLIC_URL=https://edge.test/view",
 				"HELMSMAN_STATE_DIR=" + filepath.Join(dir, "state"),
@@ -243,6 +293,10 @@ func (h *updatedHelmsman) update(t *testing.T, program string) {
 // pause after a refused connection and 100 ms after a lost one, five seconds
 // for each answer, and no wait for the answer of an asynchronous trigger.
 func fireTrigger(port int, path, body string, blocking bool) error {
+	return fireTriggerURL(port, "/webhooks/mist/"+path, body, blocking)
+}
+
+func fireTriggerURL(port int, target, body string, blocking bool) error {
 	var last error
 	id := uuid.NewString()
 	for attempt := 1; attempt <= 5; attempt++ {
@@ -252,7 +306,7 @@ func fireTrigger(port int, path, body string, blocking bool) error {
 			continue
 		}
 		var request bytes.Buffer
-		fmt.Fprintf(&request, "POST /webhooks/mist/%s HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\nX-Trigger-UUID: %s\r\nContent-Length: %d\r\n\r\n%s", path, id, len(body), body)
+		fmt.Fprintf(&request, "POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: text/plain\r\nX-Trigger-UUID: %s\r\nContent-Length: %d\r\n\r\n%s", target, id, len(body), body)
 		_, err = conn.Write(request.Bytes())
 		if err != nil {
 			last = err
@@ -289,14 +343,16 @@ type triggerLoad struct {
 
 // fireTriggers fires a blocking and an asynchronous trigger every 100 ms until
 // stop closes, and returns once every one of them has ended.
-func fireTriggers(port int, stop <-chan struct{}) *triggerLoad {
+//
+// target gives the path MistServer has configured for a handler at that moment.
+func fireTriggers(port int, target func(handler string) string, stop <-chan struct{}) *triggerLoad {
 	load := &triggerLoad{}
 	var mu sync.Mutex
 	var running sync.WaitGroup
 	fire := func(path, body string, blocking bool) {
 		running.Go(func() {
 			started := time.Now()
-			err := fireTrigger(port, path, body, blocking)
+			err := fireTriggerURL(port, target(path), body, blocking)
 			took := time.Since(started)
 			mu.Lock()
 			defer mu.Unlock()
@@ -337,7 +393,7 @@ func fireTriggers(port int, stop <-chan struct{}) *triggerLoad {
 func (h *updatedHelmsman) updateUnderLoad(t *testing.T, program string, settle time.Duration) *triggerLoad {
 	t.Helper()
 	stop, ended := make(chan struct{}), make(chan *triggerLoad, 1)
-	go func() { ended <- fireTriggers(h.port, stop) }()
+	go func() { ended <- fireTriggers(h.port, h.mist.triggerPath, stop) }()
 	time.Sleep(time.Second)
 	h.update(t, program)
 	h.awaitRegistration(t)

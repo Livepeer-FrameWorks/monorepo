@@ -82,8 +82,8 @@ ENV DEPLOY_MODE=container \
     S6_KEEP_ENV=1 \
     S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0
 
-# 18007 (helmsman) deliberately NOT exposed: it carries unauthenticated
-# local endpoints (/node/mode) and is container-internal by contract.
+# 18007 (helmsman) deliberately NOT exposed: it carries Mist's trigger calls
+# and unauthenticated metrics and is container-internal by contract.
 # Remote consumers of the artifact relay (peer helmsman pulls) come in
 # through Caddy's @artifact_relay route on 443, never 18007 directly —
 # advertising it would make `docker run -P` publish it. MistServer's HTTP

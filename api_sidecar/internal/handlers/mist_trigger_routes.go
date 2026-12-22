@@ -5,42 +5,53 @@ import (
 	"path"
 	"strings"
 
+	"frameworks/api_sidecar/internal/localauth"
+
 	"github.com/gin-gonic/gin"
 )
 
-// RegisterMistTriggerRoutes mounts the handlers the local MistServer's
-// triggers call (the handler URLs desiredTriggers writes into Mist's config).
-func RegisterMistTriggerRoutes(r gin.IRouter) {
-	webhooks := r.Group("/webhooks", RequireDirectMistTrigger())
+// mistTriggerRoutes are the handlers the local MistServer's triggers call (the
+// handler URLs desiredTriggers writes into Mist's config).
+var mistTriggerRoutes = []struct {
+	path    string
+	handler gin.HandlerFunc
+}{
+	// Stream routing and validation.
+	{"/mist/push_rewrite", HandlePushRewrite},
+	{"/mist/play_rewrite", HandlePlayRewrite},
+	{"/mist/stream_source", HandleStreamSource},
+	{"/mist/stream_process", HandleStreamProcess},
 
-	// MistServer Triggers (for stream routing and validation)
-	webhooks.POST("/mist/push_rewrite", HandlePushRewrite)
-	webhooks.POST("/mist/play_rewrite", HandlePlayRewrite)
-	webhooks.POST("/mist/stream_source", HandleStreamSource)
-	webhooks.POST("/mist/stream_process", HandleStreamProcess)
+	// Event forwarding.
+	{"/mist/push_end", HandlePushEnd},
+	{"/mist/push_input_close", HandlePushInputClose},
+	{"/mist/push_out_start", HandlePushOutStart},
+	{"/mist/recording_end", HandleRecordingEnd},
+	{"/mist/stream_buffer", HandleStreamBuffer},
+	{"/mist/stream_end", HandleStreamEnd},
+	{"/mist/user_new", HandleUserNew},
+	{"/mist/user_end", HandleUserEnd},
+	{"/mist/live_track_list", HandleLiveTrackList},
+	{"/mist/recording_segment", HandleRecordingSegment},
 
-	// MistServer Webhooks (for event forwarding)
-	webhooks.POST("/mist/push_end", HandlePushEnd)
-	webhooks.POST("/mist/push_input_close", HandlePushInputClose)
-	webhooks.POST("/mist/push_out_start", HandlePushOutStart)
-	webhooks.POST("/mist/recording_end", HandleRecordingEnd)
-	webhooks.POST("/mist/stream_buffer", HandleStreamBuffer)
-	webhooks.POST("/mist/stream_end", HandleStreamEnd)
-	webhooks.POST("/mist/user_new", HandleUserNew)
-	webhooks.POST("/mist/user_end", HandleUserEnd)
-	webhooks.POST("/mist/live_track_list", HandleLiveTrackList)
-	webhooks.POST("/mist/recording_segment", HandleRecordingSegment)
+	// Processing billing (transcoding usage).
+	{"/mist/livepeer_segment_complete", HandleLivepeerSegmentComplete},
+	{"/mist/process_av_segment_complete", HandleProcessAVSegmentComplete},
 
-	// Processing billing triggers (for tracking transcoding usage)
-	webhooks.POST("/mist/livepeer_segment_complete", HandleLivepeerSegmentComplete)
-	webhooks.POST("/mist/process_av_segment_complete", HandleProcessAVSegmentComplete)
+	{"/mist/thumbnail_updated", HandleThumbnailUpdated},
 
-	// Thumbnail triggers
-	webhooks.POST("/mist/thumbnail_updated", HandleThumbnailUpdated)
+	{"/mist/process_exit", HandleProcessExit},
+	{"/mist/process_replace", HandleProcessReplace},
+}
 
-	// Process exit trigger (from MistServer PROCESS_EXIT)
-	webhooks.POST("/mist/process_exit", HandleProcessExit)
-	webhooks.POST("/mist/process_replace", HandleProcessReplace)
+// RegisterMistTriggerRoutes mounts mistTriggerRoutes for calls that come
+// straight from MistServer and know auth's trigger token.
+func RegisterMistTriggerRoutes(r gin.IRouter, auth *localauth.Auth) {
+	webhooks := r.Group("/webhooks", RequireDirectMistTrigger(auth), auth.RequireTriggerToken())
+	for _, route := range mistTriggerRoutes {
+		webhooks.POST(route.path, route.handler)
+		localauth.CountRoute("/webhooks"+route.path, localauth.ReasonMissing, localauth.ReasonWrong, localauth.ReasonProxied)
+	}
 }
 
 // mistTriggerProxyHeaders are the headers a reverse proxy adds to a request it
@@ -53,15 +64,12 @@ var mistTriggerProxyHeaders = []string{"Forwarded", "X-Forwarded-For", "X-Forwar
 // request relayed from a public listener (the edge's Caddy shares Helmsman's
 // loopback) must never reach a handler: it would let anyone forge this node's
 // stream, session, recording and billing events.
-func RequireDirectMistTrigger() gin.HandlerFunc {
+func RequireDirectMistTrigger(auth *localauth.Auth) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		for _, header := range mistTriggerProxyHeaders {
 			if c.GetHeader(header) != "" {
 				incMistWebhook(strings.ToUpper(path.Base(c.FullPath())), "refused_proxied")
-				if logger != nil {
-					logger.WithField("path", c.Request.URL.Path).Warn("Refused a Mist trigger request that came through a reverse proxy")
-				}
-				c.AbortWithStatus(http.StatusForbidden)
+				auth.Refuse(c, http.StatusForbidden, localauth.ReasonProxied, "the trigger call came through a reverse proxy")
 				return
 			}
 		}

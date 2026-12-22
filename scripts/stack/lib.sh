@@ -249,6 +249,12 @@ container_of() { docker compose -p "$COMPOSE_PROJECT_NAME" ps -q "$1" 2>/dev/nul
 # logged-in command. Returns 2, which ends an eventually, when there is no login
 # or Mist refuses it.
 mist_api() { python3 "$STACK_LIB_DIR/mist_api.py" "$(container_of "$1")" "$2"; }
+# mist_trigger_query <service>: the query, with its "?", that Helmsman put on
+# the trigger URLs in this edge's Mist configuration, as a call that speaks for
+# Mist needs it. Fails when there is none.
+mist_trigger_query() {
+  stack_exec "$1" sh -c "grep -o '/webhooks/mist/user_new?k=[A-Za-z0-9_-]*' /etc/frameworks/mistserver.conf | head -n 1 | grep -o '?k=..*'"
+}
 # runner_address: this runner's IPv4 address. A pull source names it literally,
 # because Mist only connects to public addresses for a source's hostname.
 runner_address() {

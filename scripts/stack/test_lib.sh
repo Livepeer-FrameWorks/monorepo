@@ -29,6 +29,16 @@ expect() { # expect <description> <command...>
   if "$@"; then printf 'ok    %s\n' "$what"; else printf 'FAIL  %s\n' "$what"; failures=$((failures + 1)); fi
 }
 
+mist_trigger_query_reads_the_configured_token() (
+  stack_exec() {
+    shift
+    printf '%s' '{"USER_END":[{"handler":"http://localhost:18007/webhooks/mist/user_end?k=other"}],"USER_NEW":[{"handler":"http://localhost:18007/webhooks/mist/user_new?k=aB-_9","sync":true}]}' >"$work/mist.conf"
+    "${@//\/etc\/frameworks\/mistserver.conf/$work/mist.conf}"
+  }
+  [ "$(mist_trigger_query edge)" = '?k=aB-_9' ]
+)
+expect "mist_trigger_query reads the token of the configured trigger URL" mist_trigger_query_reads_the_configured_token
+
 staging_cli_stays_fixed() (
   local repo="$work/checkout"
   mkdir -p "$repo/ansible" "$repo/bin" || return 1

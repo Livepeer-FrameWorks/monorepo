@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"frameworks/api_sidecar/internal/appconfig"
+	"frameworks/api_sidecar/internal/localauth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/maintenance"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -108,6 +109,21 @@ type TriggerDefinition struct {
 }
 
 var manager *Manager
+
+// localAuth adds this node's trigger token to Mist's trigger URLs and learns
+// from Mist's configuration whether they have it. Set before InitManager.
+var localAuth *localauth.Auth
+
+// SetLocalAuth sets localAuth. A refused trigger call makes the manager check
+// Mist's trigger definitions at once.
+func SetLocalAuth(auth *localauth.Auth) {
+	localAuth = auth
+	auth.OnUnknownTrigger(func() {
+		if manager != nil {
+			manager.repairConfigDrift()
+		}
+	})
+}
 
 // InitManager initializes the singleton config manager with logger and Mist client.
 func InitManager(logger logging.Logger) {
@@ -466,6 +482,7 @@ func (m *Manager) reconcile() {
 		return
 	}
 	desiredConfig["triggers"] = triggers
+	observeTriggers(current, triggers)
 
 	if err := m.ensureProtocols(current); err != nil {
 		m.logger.WithError(err).Warn("ensureProtocols failed")
@@ -497,6 +514,7 @@ func (m *Manager) reconcile() {
 		m.scheduleRetry()
 		return
 	}
+	m.confirmTriggers(triggers)
 
 	if err := m.repairMissingManagedStreams(seed); err != nil {
 		m.logger.WithError(err).Warn("Mist stream template verification failed")
@@ -560,7 +578,7 @@ func desiredTriggers() map[string]any {
 	}
 	result := make(map[string]any, len(definitions))
 	for name, definition := range definitions {
-		entry := map[string]any{"handler": definition.Handler, "sync": definition.Sync}
+		entry := map[string]any{"handler": localAuth.TriggerURL(definition.Handler), "sync": definition.Sync}
 		if len(definition.Streams) != 0 {
 			entry["streams"] = definition.Streams
 		}
@@ -719,14 +737,7 @@ func (m *Manager) repairTriggerDefinitions() {
 		m.logger.WithError(err).Warn("trigger drift check: ConfigBackup failed")
 		return
 	}
-	configSection, configOK := current["config"].(map[string]any)
-	var currentTriggers any
-	if configOK {
-		currentTriggers = configSection["triggers"]
-	}
-	got, ok := normalizeTriggerConfig(currentTriggers)
-	want, _ := normalizeTriggerConfig(desired)
-	if ok && reflect.DeepEqual(got, want) {
+	if observeTriggers(current, desired) {
 		return
 	}
 	m.logger.Warn("Mist trigger definitions missing or drifted — re-applying complete managed set")
@@ -737,6 +748,35 @@ func (m *Manager) repairTriggerDefinitions() {
 	if err := m.mistClient.Save(); err != nil {
 		m.logger.WithError(err).Warn("trigger drift repair: Save failed")
 	}
+	m.confirmTriggers(desired)
+}
+
+// observeTriggers reports whether a config_backup has exactly the desired
+// trigger definitions, and tells localAuth.
+func observeTriggers(backup map[string]any, desired map[string]any) bool {
+	var current any
+	if section, ok := backup["config"].(map[string]any); ok {
+		current = section["triggers"]
+	}
+	got, ok := normalizeTriggerConfig(current)
+	want, _ := normalizeTriggerConfig(desired)
+	matches := ok && reflect.DeepEqual(got, want)
+	localAuth.ObserveMistTriggers(matches)
+	return matches
+}
+
+// confirmTriggers reads back what Mist made of a trigger update. When the read
+// fails, the periodic drift check does it.
+func (m *Manager) confirmTriggers(desired map[string]any) {
+	if localAuth == nil {
+		return
+	}
+	current, err := m.configBackup()
+	if err != nil {
+		m.logger.WithError(err).Warn("Could not read back Mist's trigger definitions")
+		return
+	}
+	observeTriggers(current, desired)
 }
 
 func normalizeTriggerConfig(value any) (map[string][]TriggerDefinition, bool) {

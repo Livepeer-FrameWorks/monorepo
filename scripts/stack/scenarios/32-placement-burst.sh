@@ -124,6 +124,23 @@ all_admitted() {
 }
 eventually 300 "all $N publishers are admitted" all_admitted || finish
 
+# The synthetic triggers speak for Mist, so they need the token Helmsman gave
+# Mist. A call without it must not pass, once Helmsman saw that Mist uses it.
+EDGE_A_TRIGGER_QUERY=$(mist_trigger_query "$EDGE_SERVICE")
+EDGE_B_TRIGGER_QUERY=$(mist_trigger_query "$STACK_EDGE_B_SERVICE")
+export EDGE_A_TRIGGER_QUERY EDGE_B_TRIGGER_QUERY
+check "both edges' Mist trigger URLs have Helmsman's token" [ -n "$EDGE_A_TRIGGER_QUERY" -a -n "$EDGE_B_TRIGGER_QUERY" ]
+[ -n "$EDGE_A_TRIGGER_QUERY" ] && [ -n "$EDGE_B_TRIGGER_QUERY" ] || finish
+forged_status() { # forged_status <service> <port> <path> <status wanted>
+  [ "$(stack_exec "$1" curl -s -m 5 -o /dev/null -w '%{http_code}' -X POST -d '{}' "http://localhost:$2$3")" = "$4" ]
+}
+for service in "$EDGE_SERVICE" "$STACK_EDGE_B_SERVICE"; do
+  eventually 180 "$service refuses a trigger call without the token" forged_status "$service" 18007 /webhooks/mist/user_new 403
+  for path in /node/mode /prometheus/nodes /triggers/wal/replay; do
+    check "$service refuses POST $path without its local secret" forged_status "$service" 18017 "$path" 401
+  done
+done
+
 # The burst driver. "probe" resolves every stream once through its own cell's
 # first replica; "burst" sends the /play requests and per-edge USER_NEW
 # triggers at once; "user_end" ends the synthetic sessions.
@@ -135,6 +152,7 @@ replicas = sys.argv[4].split()
 plays, user_news, concurrency = int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7])
 streams = [l.split() for l in open(streams_file) if l.strip()]
 edges = {"a": os.environ["EDGE_A_HOST"], "b": os.environ["EDGE_B_HOST"]}
+trigger_query = {"a": os.environ["EDGE_A_TRIGGER_QUERY"], "b": os.environ["EDGE_B_TRIGGER_QUERY"]}
 cell_replicas = {"a": replicas[:2], "b": replicas[2:]}
 
 def request(base, method, path, body=None):
@@ -192,14 +210,14 @@ def user_new(cell, j):
     host = edges[cell]
     body = "\n".join([name, viewer_ip(j), uuid.uuid4().hex, "HLS",
                       f"http://{host}:8080/hls/{name}/index.m3u8", session(cell, j), "", "", ""])
-    code, _, text, took = request(f"http://{host}:18007", "POST", "/webhooks/mist/user_new", body=body.encode())
+    code, _, text, took = request(f"http://{host}:18007", "POST", "/webhooks/mist/user_new" + trigger_query[cell], body=body.encode())
     return ("user_new", code, code == 200 and text == "true", code == 200 and text in ("true", "false"), took, f"{host}:{text[:20]}")
 
 def user_end(cell, j):
     mine = [s for s in streams if s[3] == cell]
     host = edges[cell]
     body = "\n".join([session(cell, j), f"live+{mine[j % len(mine)][2]}", "HLS", viewer_ip(j), "5", "0", "0", ""])
-    code, _, text, took = request(f"http://{host}:18007", "POST", "/webhooks/mist/user_end", body=body.encode())
+    code, _, text, took = request(f"http://{host}:18007", "POST", "/webhooks/mist/user_end" + trigger_query[cell], body=body.encode())
     return ("user_end", code, code == 200, code == 200, took, f"{host}:{text[:40]}")
 
 jobs = []

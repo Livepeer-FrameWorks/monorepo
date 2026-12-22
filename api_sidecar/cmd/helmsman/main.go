@@ -15,6 +15,7 @@ import (
 	"frameworks/api_sidecar/internal/edgeseed"
 	"frameworks/api_sidecar/internal/handlers"
 	"frameworks/api_sidecar/internal/leases"
+	"frameworks/api_sidecar/internal/localauth"
 	"frameworks/api_sidecar/internal/relay"
 	"frameworks/api_sidecar/internal/updater"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
@@ -111,6 +112,14 @@ func main() {
 		ResourceAllocationDuration: metricsCollector.NewHistogram("resource_allocation_duration_seconds", "Resource allocation timing", []string{"operation"}, nil),
 		MistWebhookRequests:        metricsCollector.NewCounter("mist_webhook_requests_total", "MistServer webhook requests received/processed", []string{"trigger_type", "status"}),
 	}
+	localAuth, err := localauth.Load(cfg.StateDir, logger)
+	if localAuth == nil {
+		logger.WithError(err).Fatal("Could not create the local secret")
+	}
+	if err != nil {
+		logger.WithError(err).Error("The local secret is not stored; the CLI cannot change this node until the state directory is repaired and Helmsman restarted")
+	}
+	sidecarconfig.SetLocalAuth(localAuth)
 	handlers.Init(logger, handlerMetrics, cfg.NodeID)
 
 	// Initialize storage management
@@ -196,23 +205,7 @@ func main() {
 	// Operator and diagnostic routes stay on the loopback-only management
 	// listener. The public/Mist listener contains only data-plane callbacks and
 	// authenticated edge reads.
-	{
-		managementRouter.GET("/prometheus/nodes", handlers.GetPrometheusNodes)
-		managementRouter.POST("/prometheus/nodes", handlers.AddPrometheusNode)
-		managementRouter.DELETE("/prometheus/nodes/:node_id", handlers.RemovePrometheusNode)
-
-		// Durable trigger WAL inspection + replay. Operators hit these
-		// during incident response to see what's awaiting Foghorn's ack
-		// and to kick the forwarder without waiting for the periodic
-		// tick. See docs/architecture/trigger-durability.md.
-		managementRouter.GET("/triggers/wal", handlers.HandleTriggerWALStatus)
-		managementRouter.POST("/triggers/wal/replay", handlers.HandleTriggerWALReplay)
-
-		handlers.RegisterManagementMistRoutes(managementRouter)
-	}
-	managementRouter.GET("/node/mode", handlers.HandleGetNodeMode)
-	managementRouter.GET("/node/capacity", handlers.HandleGetNodeCapacity)
-	managementRouter.POST("/node/mode", handlers.HandleSetNodeMode)
+	handlers.RegisterManagementRoutes(managementRouter, localAuth)
 
 	// Edge API — read-only endpoints for tray app / CLI, authenticated via Foghorn
 	edge := r.Group("/api/edge", handlers.EdgeAPIAuthMiddleware())
@@ -231,8 +224,9 @@ func main() {
 	// for vod/clip/dvr-chapter playback and safe-wrapper processing input.
 	// Behind these URLs the relay materializes bytes from local disk
 	// (warm), from S3 into disk (cold + healthy), or from S3 straight to
-	// socket (cold + pressured). The route group lives on the existing
-	// internal-only Helmsman listener; no per-route auth.
+	// socket (cold + pressured). Peers need a grant from Foghorn. Mist's own
+	// requests carry no local token: a relay URL is a stream source, which
+	// Foghorn stores and Mist passes on the command lines of its inputs.
 	var relayServer *relay.Server
 	if sm := handlers.GetStorageManager(); sm != nil {
 		relayServer = relay.New(relay.Options{
@@ -250,7 +244,7 @@ func main() {
 		logger.Warn("Storage manager not initialized; relay /internal/artifact/* routes skipped")
 	}
 
-	handlers.RegisterMistTriggerRoutes(r)
+	handlers.RegisterMistTriggerRoutes(r, localAuth)
 
 	// server.Run calls this only when SIGINT or SIGTERM stopped it, so the
 	// announcement covers every planned exit and never a listener failure.

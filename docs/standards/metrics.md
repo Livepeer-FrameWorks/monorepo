@@ -507,6 +507,20 @@ repair them. Alert on sustained pending age and on `enqueue_error`,
 `retry_error`, `settle_error`, `quarantine_error`, or `scan_error` increases;
 the quarantine gauge and `quarantined` outcome require inspection of retained rows.
 
+### Helmsman local callers
+
+| Metric                                            | Type    | Labels               | Meaning                                                                            |
+| ------------------------------------------------- | ------- | -------------------- | ---------------------------------------------------------------------------------- |
+| `helmsman_local_auth_refusals_total`              | Counter | `endpoint`, `reason` | Requests to a loopback listener refused because the caller did not know the secret |
+| `helmsman_local_auth_old_triggers_accepted_total` | Counter | none                 | Trigger calls accepted without the token while Mist moves to URLs that have it     |
+| `helmsman_local_auth_old_triggers_accepted`       | Gauge   | none                 | `1` while trigger calls without the token are accepted, `0` while they are refused |
+
+`endpoint` is the registered route, never the requested path, and `reason` is
+`missing`, `wrong` or `proxied` (a trigger call that crossed a reverse proxy).
+Every pair is pre-initialised. On a settled edge any increase of the refusals is
+a probe or an outdated CLI. The log has one line per route and reason a minute,
+with the number of refusals it left out.
+
 ### Helmsman playback grant refusals
 
 | Metric                                   | Labels   | Meaning                                                             |

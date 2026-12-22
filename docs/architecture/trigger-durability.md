@@ -327,7 +327,8 @@ Foghorn maps processor errors via `classifyTriggerError` (`api_balancing/interna
 - `mist_webhook_requests_total{trigger_type, status}` carries `durably_enqueued`, `durably_enqueued_parse_error`, and `wal_error` statuses for each final/accounting handler.
 - `GET /triggers/wal` returns total `pending_depth` plus the oldest 100 rows and
   an `entries_truncated` flag; it does not decode the whole backlog.
-  `POST /triggers/wal/replay` kicks an immediate drain. Replay is safe because
+  `POST /triggers/wal/replay` kicks an immediate drain; it needs the edge's local
+  secret as a bearer token (see [Listeners](tls.md)). Replay is safe because
   retries use the same `source_event_id` and deterministic typed `event_id`; the
   WAL itself is idempotent by source id.
 
