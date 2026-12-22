@@ -112,12 +112,12 @@ func main() {
 		ResourceAllocationDuration: metricsCollector.NewHistogram("resource_allocation_duration_seconds", "Resource allocation timing", []string{"operation"}, nil),
 		MistWebhookRequests:        metricsCollector.NewCounter("mist_webhook_requests_total", "MistServer webhook requests received/processed", []string{"trigger_type", "status"}),
 	}
-	localAuth, err := localauth.Load(cfg.StateDir, logger)
+	localAuth, localAuthErr := localauth.Load(cfg.StateDir, logger)
 	if localAuth == nil {
-		logger.WithError(err).Fatal("Could not create the local secret")
+		logger.WithError(localAuthErr).Fatal("Could not create the local secret")
 	}
-	if err != nil {
-		logger.WithError(err).Error("The local secret is not stored; the CLI cannot change this node until the state directory is repaired and Helmsman restarted")
+	if localAuthErr != nil {
+		logger.WithError(localAuthErr).Error("The local secret is not stored; the CLI cannot change this node until the state directory is repaired and Helmsman restarted")
 	}
 	sidecarconfig.SetLocalAuth(localAuth)
 	handlers.Init(logger, handlerMetrics, cfg.NodeID)
@@ -275,13 +275,13 @@ func main() {
 		handlers.StopCleanupMonitor()
 	}
 
-	publicListener, err := handoff.listen("helmsman", listenHost(appCfg.PublicBindAddr), appCfg.Port)
-	if err != nil {
-		logger.WithError(err).Fatal("Server exited with error")
+	publicListener, listenErr := handoff.listen("helmsman", listenHost(appCfg.PublicBindAddr), appCfg.Port)
+	if listenErr != nil {
+		logger.WithError(listenErr).Fatal("Server exited with error")
 	}
-	managementListener, err := handoff.listen("helmsman-management", listenHost(appCfg.ManagementBindAddr), appCfg.ManagementPort)
-	if err != nil {
-		logger.WithError(err).Fatal("Server exited with error")
+	managementListener, listenErr := handoff.listen("helmsman-management", listenHost(appCfg.ManagementBindAddr), appCfg.ManagementPort)
+	if listenErr != nil {
+		logger.WithError(listenErr).Fatal("Server exited with error")
 	}
 
 	stopSignals := make(chan os.Signal, 1)

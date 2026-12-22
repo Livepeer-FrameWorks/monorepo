@@ -216,7 +216,7 @@ func (s *CommodoreServer) ValidateMistAdminSession(ctx context.Context, req *com
 		s.logger.WithFields(logging.Fields{
 			"node_id": req.GetExpectedNodeId(), "reason": err.Error(),
 		}).Info("Mist admin session refused")
-		return &commodorepb.ValidateMistAdminSessionResponse{Valid: false}, nil
+		return &commodorepb.ValidateMistAdminSessionResponse{Valid: false}, nil //nolint:nilerr // answered in the response
 	}
 	principal, err := commodoredb.New(s.db).GetMistAdminPrincipal(ctx, commodoredb.GetMistAdminPrincipalParams{
 		UserID: claims.UserID, TenantID: claims.TenantID,
