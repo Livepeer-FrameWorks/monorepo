@@ -76,7 +76,12 @@ const routes = [
     'href="mailto:abuse@frameworks.network?subject=Copyright%20notice&amp;body=',
   ],
   // Snippet stops before "& Responsible" because the built title HTML-encodes the ampersand.
-  ["security/index.html", "FrameWorks Security"],
+  [
+    "security/index.html",
+    "FrameWorks Security",
+    "needs our written permission first",
+    "test a copy you host yourself",
+  ],
   // serve answers unknown paths with this page.
   ["404.html", "Page not found", "This page does not exist", 'href="/showcase"'],
 ];

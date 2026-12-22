@@ -1,8 +1,22 @@
 # Security Policy
 
-We welcome reports from security researchers and treat them as collaborators. This
-document is our Vulnerability Disclosure Policy (VDP): how to report, what's in scope,
-and the safe harbor we extend to good-faith research.
+We welcome security reports. This document says what you may test, how to report what you
+find, and the safe harbor for research that follows it.
+
+## Testing
+
+**Testing the security of the hosted FrameWorks service needs our written permission first.**
+This covers all testing, by hand or with tools, of everything we run in production: the
+websites, the APIs, the ingest and playback servers, and the hosts behind them.
+
+- **You do not need permission to test a copy you host yourself.** FrameWorks is open source.
+  See the [self-hosting guide](https://logbook.frameworks.network/operators/deployment/). Use your own
+  machines, accounts, and data.
+- **To ask for permission**, email security@frameworks.network. Tell us what you want to test,
+  when, from which addresses, and with which account. Wait for our written reply, and stay
+  within what it allows.
+- If you come across a problem during normal use, stop there and report it. You do not need
+  permission to report.
 
 ## Reporting Vulnerabilities
 
@@ -34,36 +48,29 @@ You are expected to comply with all applicable laws. If in doubt about whether a
 specific action is authorized, ask us first at security@frameworks.network. This safe
 harbor applies only to legal claims under our control; it cannot bind third parties.
 
-## Scope
+## Limits
 
-**In scope**
+These apply to any test of the hosted service, including one we gave permission for, unless
+our written reply says otherwise:
 
-- Our web surfaces under `frameworks.network` (marketing, docs, and the application at
-  `chartroom.frameworks.network`) and the GraphQL API gateway.
-- The open-source services and libraries in this repository.
-- Self-hosted deployments you operate yourself (test only against your own instances).
+- Do not access, change, or copy data of **any tenant other than a test account you
+  control**.
+- No **denial of service**, load testing, or high-volume scanning.
+- Do not **disrupt live streams** or push media to ingest endpoints you do not own.
+- No spam, social engineering of staff or customers, or physical attacks.
+- Do no more than is needed to show the issue. If you find credentials, personal data, or
+  keys, stop, do not save or share them, and tell us in the report.
 
-**Out of scope / hard rules** — the following are never authorized:
+## Accounts That Probe
 
-- Accessing, modifying, or exfiltrating data belonging to **any tenant other than a test
-  account you control**. Confirm an access-control finding with your own resources; do
-  not pivot into real customer data.
-- **Denial of service**, load/stress testing, or volumetric attacks against production
-  ingest, edge delivery, or APIs.
-- **Disrupting live streams** or pushing media to ingest endpoints you do not own.
-- Automated mass scanning that degrades service, spam/social-engineering of staff or
-  customers, or physical attacks.
-- Data exfiltration beyond the **minimum proof-of-concept** needed to demonstrate the
-  issue. If you encounter sensitive data (credentials, personal data, keys), stop,
-  do not save or share it, and tell us in the report.
+We may suspend accounts and block networks that test the hosted service without permission.
+If you think we made a mistake, email security@frameworks.network.
 
-## Preferences (rules of engagement)
+## Disclosure
 
 - Report each issue as soon as you can after discovery.
 - Give us a reasonable time to remediate before any public disclosure, and coordinate
   timing with us (**coordinated disclosure** — ask before publishing).
-- Use test accounts and your own tenants; use the minimum interaction needed to prove
-  impact.
 
 ## Supported Versions
 

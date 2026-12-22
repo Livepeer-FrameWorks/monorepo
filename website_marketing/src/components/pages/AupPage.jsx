@@ -5,7 +5,8 @@ import { MarketingHero, MarketingScrollProgress, SectionDivider } from "@/compon
 
 const rules = [
   "Do not upload, stream, or distribute unlawful content. This includes, but is not limited to, content you do not hold the rights to, content that requires a license you do not hold, or is otherwise not legal in the jurisdiction you or we operate in, in any way.",
-  "Do not probe, overload, or disrupt FrameWorks infrastructure, APIs, or other customers, and do not run denial-of-service or load-testing against the platform without prior written agreement.",
+  "Testing the security of the hosted FrameWorks service needs our written permission first. You may test a copy you host yourself. The Security page says how to ask and how to report a problem.",
+  "Do not overload or disrupt FrameWorks infrastructure, APIs, or other customers, and do not run denial-of-service or load-testing against the platform without prior written agreement.",
   "Do not attempt to bypass security controls, authentication, or rate limits, or access data, streams, or infrastructure that is not yours.",
   "Do not use FrameWorks to send spam.",
   "Respect shared resources. Processing and bandwidth allocations are provided on a fair-use basis and are not intended for unattended bulk re-encoding or crypto-style workloads.",
@@ -133,6 +134,14 @@ const AupPage = () => (
                 Report abuse
               </a>
               , and we terminate the accounts of repeat infringers.
+            </p>
+            <p>
+              We may suspend accounts and block networks that test the hosted service without
+              permission. How to ask for permission and how to report a problem is on the{" "}
+              <a href="/security" className="text-accent underline">
+                Security page
+              </a>
+              .
             </p>
             <p>
               This policy works alongside our Terms of Service and Privacy Policy. If they appear to

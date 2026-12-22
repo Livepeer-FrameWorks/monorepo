@@ -7,6 +7,15 @@ const ADVISORIES_URL = `${GITHUB_URL}/security/advisories/new`;
 
 const securitySections = [
   {
+    title: "Testing",
+    paragraphs: [
+      "Testing the security of the hosted FrameWorks service needs our written permission first. This covers all testing, by hand or with tools, of everything we run in production: the websites, the APIs, the ingest and playback servers, and the hosts behind them.",
+      "You do not need permission to test a copy you host yourself. FrameWorks is open source. Use your own machines, accounts, and data.",
+      "To ask for permission, email security@frameworks.network. Tell us what you want to test, when, from which addresses, and with which account. Wait for our written reply, and stay within what it allows.",
+      "If you come across a problem during normal use, stop there and report it. You do not need permission to report.",
+    ],
+  },
+  {
     title: "Reporting a vulnerability",
     paragraphs: [
       "Please do not open a public issue for a security vulnerability. Report it privately so we can fix it before disclosure.",
@@ -22,11 +31,17 @@ const securitySections = [
     ],
   },
   {
-    title: "Scope and rules of engagement",
+    title: "Limits",
     paragraphs: [
-      "In scope: our web surfaces, the API gateway, and the open-source services in our repository. You may also test self-hosted deployments that you operate yourself.",
-      "Never access, modify, or exfiltrate data belonging to any tenant other than a test account you control. Confirm access-control findings with your own resources. No denial of service, load testing, or disruption of live streams. No pushing media to ingest endpoints you do not own.",
-      "Limit any data access to the minimum proof-of-concept needed to demonstrate an issue. If you encounter credentials, personal data, or keys, stop, do not save them, and tell us in your report.",
+      "These apply to any test of the hosted service, including one we gave permission for, unless our written reply says otherwise.",
+      "Do not access, change, or copy data of any tenant other than a test account you control. No denial of service, load testing, or high-volume scanning. Do not disrupt live streams or push media to ingest endpoints you do not own.",
+      "Do no more than is needed to show the issue. If you find credentials, personal data, or keys, stop, do not save or share them, and tell us in the report.",
+    ],
+  },
+  {
+    title: "Accounts that probe",
+    paragraphs: [
+      "We may suspend accounts and block networks that test the hosted service without permission. If you think we made a mistake, email security@frameworks.network.",
     ],
   },
   {
@@ -69,7 +84,7 @@ const SecurityPage = () => (
       seed="/security"
       eyebrow="Security"
       title="Security & Responsible Disclosure"
-      description="How to report a vulnerability, what's in scope, and the safe harbor we extend to good-faith research."
+      description="What you may test, how to report a vulnerability, and the safe harbor for research that follows this policy."
       align="center"
       accents={securityHeroAccents}
     />

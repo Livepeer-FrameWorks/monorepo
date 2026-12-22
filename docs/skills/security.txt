@@ -1,4 +1,6 @@
 # Security vulnerabilities: use the contacts below.
+# Testing the security of the hosted FrameWorks service needs our written permission first.
+# You can test a copy you host yourself. The policy below says how to ask.
 # Abuse, illegal content and copyright notices: mailto:abuse@frameworks.network
 # (see https://frameworks.network/abuse).
 Contact: mailto:security@frameworks.network
