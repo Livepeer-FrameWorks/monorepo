@@ -11,6 +11,7 @@ import (
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
 	"github.com/google/uuid"
@@ -32,6 +33,9 @@ func (s *CommodoreServer) LinkEmail(ctx context.Context, req *commodorepb.LinkEm
 	email, password := normalizeEmail(req.GetEmail()), req.GetPassword()
 	if email == "" || len(password) < 8 || len(password) > 72 {
 		return nil, status.Error(codes.InvalidArgument, "email and password of 8 to 72 bytes required")
+	}
+	if emailpkg.IsDisposableAddress(email) {
+		return nil, status.Error(codes.InvalidArgument, "disposable email addresses are not accepted")
 	}
 	if blockedErr := s.refuseBlockedSignupEmail(ctx, email); blockedErr != nil {
 		return nil, blockedErr

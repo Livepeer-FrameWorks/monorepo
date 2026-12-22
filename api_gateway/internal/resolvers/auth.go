@@ -311,7 +311,7 @@ func (r *Resolver) DoLinkEmail(ctx context.Context, input model.LinkEmailInput) 
 		if r.Metrics != nil {
 			r.Metrics.Operations.WithLabelValues("linkEmail", "error").Inc()
 		}
-		message := gatewayerrors.SanitizeGRPCError(err, "email link failed", []string{"already linked", "invalid"})
+		message := gatewayerrors.SanitizeGRPCError(err, "email link failed", []string{"already linked", "invalid", "disposable email"})
 		return &model.ValidationError{
 			Message: message,
 			Code:    ptrString("EMAIL_LINK_FAILED"),

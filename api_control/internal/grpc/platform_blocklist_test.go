@@ -382,3 +382,15 @@ func TestLinkEmailRefusesABlockedMailbox(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Registration refuses throwaway mail domains, so linking one to a wallet
+// account must not get around that.
+func TestLinkEmailRefusesAThrowawayMailbox(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	defer done()
+	_, err := s.LinkEmail(sessionContext(authSessionTestID), &commodorepb.LinkEmailRequest{Email: "Probe@MailDrop.cc", Password: "new-password"})
+	wantCode(t, err, codes.InvalidArgument)
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
