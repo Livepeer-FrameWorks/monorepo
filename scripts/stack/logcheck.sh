@@ -52,7 +52,11 @@ analytics_signatures='Unknown event type|Dropping analytics event|Dropping (malf
 # local AV although Quartermaster answered. Every cell runs a Livepeer gateway,
 # so unless that gateway was down in the window (drop_designed_refusals),
 # discovery dropped a gateway that can authorize the job.
-signatures="core dumped|dumped core|SIGSEGV|SIGABRT|terminate called|^panic:|goroutine [0-9]+ \\[running\\]|SQLSTATE|exhausted retries|Could not map process-controlled|unrecoverable error|Address already in use|is not a remote cluster|placement authority is inconsistent|No gateway can authorize this cell's transcode job|$analytics_signatures"
+# Exit status 127 (in Helmsman's PROCESS_EXIT line) and the loader's "error
+# while loading shared libraries": a Mist process or a command it runs could
+# not start at all, such as a MistProcAV that cannot load its bundled
+# libraries, so every live rendition and thumbnail of the stream is missing.
+signatures="core dumped|dumped core|SIGSEGV|SIGABRT|terminate called|^panic:|goroutine [0-9]+ \\[running\\]|SQLSTATE|exhausted retries|Could not map process-controlled|unrecoverable error|Address already in use|is not a remote cluster|placement authority is inconsistent|No gateway can authorize this cell's transcode job|\"exit_code\":127[,}]|error while loading shared libraries|$analytics_signatures"
 case "$scenario" in
   # Thumbs giving up on a processing feed's data ends its sprite early and pins the recording.
   # A refused freeze of a node's own processing output means a freeze was asked before Foghorn

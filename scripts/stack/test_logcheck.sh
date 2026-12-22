@@ -293,6 +293,15 @@ expect "a scenario signature line naming no owned id still fails the scenario" \
 expect "a scenario signature line naming another scenario's id is not this scenario's" \
   owned_passes_naming '0 foghorn {"level":"warn","msg":"freeze failed","stream":"live+otherStream9"}' 05-clip 'line of 24-clip-burst'
 
+# A process that cannot start at all: the stack's MistProcAV without the RPATH
+# to its bundled libraries exited 127 at every start, and the run's logs held
+# nothing else that named it.
+unloadable='{"boot_count":2,"exit_code":127,"level":"warning","msg":"Stream process exited; Mist is restarting it","process":"AV","reason":"","short_reason":"","status":"retrying","stream_name":"live+abcDEF123_fw1p_641b7f9b","time":"2026-12-22T21:41:10Z"}'
+expect "a Mist process that exits 127 at start fails the check" fails "0 edge $unloadable"
+expect "a loader failure of a Mist binary fails the check" \
+  fails '0 edge ./bin/MistProcAV: error while loading shared libraries: libSvtAv1Enc.so.1: cannot open shared object file: No such file or directory'
+expect "a process exit with another status than 127 is no start failure" passes "0 edge ${unloadable//\"exit_code\":127/\"exit_code\":1270}"
+
 if [ "$failures" -gt 0 ]; then
   echo "logcheck checks: $failures failed"
   exit 1
