@@ -948,9 +948,12 @@ func (sm *StreamStateManager) UpdateStreamFromBuffer(streamName, internalName, n
 	if inventory := playbackTrackInventory(tracks); len(inventory) > 0 {
 		state.Tracks = inventory
 	}
-	streamPayload, _ := json.Marshal(state)
-	instPayload, _ := json.Marshal(inst)
+	streamPayload, streamMarshalErr := json.Marshal(state)
+	instPayload, instMarshalErr := json.Marshal(inst)
 	sm.mu.Unlock()
+	if marshalErr := errors.Join(streamMarshalErr, instMarshalErr); marshalErr != nil {
+		return marshalErr
+	}
 
 	sm.persistStreamWriteThrough(internalName, streamPayload)
 	sm.persistStreamInstanceWriteThrough(internalName, nodeID, instPayload)
@@ -1457,12 +1460,29 @@ func (sm *StreamStateManager) EnsureViewerStreamIdentity(internalName, nodeID, t
 	// the aggregates; receivers re-derive from instances and never adopt it.
 	sm.deriveUnionStatsLocked(internalName, union)
 
-	streamPayload, _ := json.Marshal(union)
-	instPayload, _ := json.Marshal(inst)
+	streamPayload, streamMarshalErr := json.Marshal(union)
+	instPayload, instMarshalErr := json.Marshal(inst)
 	sm.mu.Unlock()
+	if !streamPayloadsMarshaled(internalName, nodeID, streamMarshalErr, instMarshalErr) {
+		return
+	}
 
 	sm.persistStreamWriteThrough(internalName, streamPayload)
 	sm.persistStreamInstanceWriteThrough(internalName, nodeID, instPayload)
+}
+
+// streamPayloadsMarshaled reports whether a stream's union and instance
+// snapshots both serialized. A failed one is logged and nothing is persisted,
+// so Redis and the peers never receive a null snapshot.
+func streamPayloadsMarshaled(internalName, nodeID string, streamErr, instErr error) bool {
+	err := errors.Join(streamErr, instErr)
+	if err == nil {
+		return true
+	}
+	if stateLogger != nil {
+		stateLogger.WithError(err).WithFields(map[string]any{"stream": internalName, "node_id": nodeID}).Error("Failed to serialize stream state; not persisting it")
+	}
+	return false
 }
 
 func saturatingAddBandwidth(current, delta uint64) uint64 {
@@ -1497,9 +1517,12 @@ func (sm *StreamStateManager) UpdateTrackList(internalName, nodeID, tenantID, tr
 	inst.LastTrackList = trackListJSON
 	inst.LastUpdate = time.Now()
 
-	streamPayload, _ := json.Marshal(union)
-	instPayload, _ := json.Marshal(inst)
+	streamPayload, streamMarshalErr := json.Marshal(union)
+	instPayload, instMarshalErr := json.Marshal(inst)
 	sm.mu.Unlock()
+	if !streamPayloadsMarshaled(internalName, nodeID, streamMarshalErr, instMarshalErr) {
+		return
+	}
 
 	sm.persistStreamWriteThrough(internalName, streamPayload)
 	sm.persistStreamInstanceWriteThrough(internalName, nodeID, instPayload)
