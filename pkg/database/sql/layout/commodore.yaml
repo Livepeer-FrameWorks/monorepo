@@ -30,6 +30,8 @@ colocated_tables:
   - commodore.retired_ingest_cells
   # Operator blocklist entries and per-stream operator blocks; operator-sized row counts.
   - commodore.platform_blocklist
+  # One counter row per blocklist entry that ever refused something, written in batches.
+  - commodore.platform_blocklist_hits
   - commodore.stream_operator_blocks
   # Operator network lists, sign-up pauses and watched tenants; operator-sized row counts.
   - commodore.signup_network_lists

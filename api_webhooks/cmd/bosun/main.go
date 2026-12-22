@@ -251,6 +251,7 @@ func main() {
 		}
 	})
 	background.Go(func() { platformBlocklist.Run(workCtx) })
+	background.Go(func() { platformBlocklist.RunHitReports(workCtx) })
 	background.Go(func() { worker.Run(workCtx) })
 	background.Go(func() { notificationWorker.Run(workCtx) })
 	background.Go(func() { (&maintenance.Runner{Store: store, Metrics: domainMetrics, Logger: logger}).Run(workCtx) })
@@ -323,7 +324,7 @@ func main() {
 // delivery client share.
 func webhookDestinationPolicy(allowPrivate bool, blocked *blocklistcache.Cache) restream.DestinationPolicy {
 	policy := restream.WebhookDestinationPolicy(allowPrivate)
-	policy.BlockedHost = blocked.BlockedHost
+	policy.BlockedHost = blocked.RefusedHost
 	return policy
 }
 

@@ -99,6 +99,7 @@ const (
 	InternalService_GetStreamAbuseContexts_FullMethodName             = "/commodore.InternalService/GetStreamAbuseContexts"
 	InternalService_ListEnforcedBlocklist_FullMethodName              = "/commodore.InternalService/ListEnforcedBlocklist"
 	InternalService_CheckBlocklist_FullMethodName                     = "/commodore.InternalService/CheckBlocklist"
+	InternalService_ReportBlocklistHits_FullMethodName                = "/commodore.InternalService/ReportBlocklistHits"
 	InternalService_ListWithheldAssetKeys_FullMethodName              = "/commodore.InternalService/ListWithheldAssetKeys"
 )
 
@@ -389,6 +390,9 @@ type InternalServiceClient interface {
 	// Service-only. Whether one value is on the platform blocklist, matched the
 	// way Commodore matches it at its own enforcement points.
 	CheckBlocklist(ctx context.Context, in *CheckBlocklistRequest, opts ...grpc.CallOption) (*CheckBlocklistResponse, error)
+	// Service-only. Adds the refusals an enforcement point counted per blocklist
+	// entry since its last report. Entries that no longer exist are ignored.
+	ReportBlocklistHits(ctx context.Context, in *ReportBlocklistHitsRequest, opts ...grpc.CallOption) (*ReportBlocklistHitsResponse, error)
 	// Service-only. Thumbnail asset keys Chandler serves only to operators:
 	// operator-blocked streams with the assets made from them, and every asset
 	// of a suspended tenant.
@@ -1143,6 +1147,16 @@ func (c *internalServiceClient) CheckBlocklist(ctx context.Context, in *CheckBlo
 	return out, nil
 }
 
+func (c *internalServiceClient) ReportBlocklistHits(ctx context.Context, in *ReportBlocklistHitsRequest, opts ...grpc.CallOption) (*ReportBlocklistHitsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportBlocklistHitsResponse)
+	err := c.cc.Invoke(ctx, InternalService_ReportBlocklistHits_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *internalServiceClient) ListWithheldAssetKeys(ctx context.Context, in *ListWithheldAssetKeysRequest, opts ...grpc.CallOption) (*ListWithheldAssetKeysResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListWithheldAssetKeysResponse)
@@ -1440,6 +1454,9 @@ type InternalServiceServer interface {
 	// Service-only. Whether one value is on the platform blocklist, matched the
 	// way Commodore matches it at its own enforcement points.
 	CheckBlocklist(context.Context, *CheckBlocklistRequest) (*CheckBlocklistResponse, error)
+	// Service-only. Adds the refusals an enforcement point counted per blocklist
+	// entry since its last report. Entries that no longer exist are ignored.
+	ReportBlocklistHits(context.Context, *ReportBlocklistHitsRequest) (*ReportBlocklistHitsResponse, error)
 	// Service-only. Thumbnail asset keys Chandler serves only to operators:
 	// operator-blocked streams with the assets made from them, and every asset
 	// of a suspended tenant.
@@ -1675,6 +1692,9 @@ func (UnimplementedInternalServiceServer) ListEnforcedBlocklist(context.Context,
 }
 func (UnimplementedInternalServiceServer) CheckBlocklist(context.Context, *CheckBlocklistRequest) (*CheckBlocklistResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckBlocklist not implemented")
+}
+func (UnimplementedInternalServiceServer) ReportBlocklistHits(context.Context, *ReportBlocklistHitsRequest) (*ReportBlocklistHitsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportBlocklistHits not implemented")
 }
 func (UnimplementedInternalServiceServer) ListWithheldAssetKeys(context.Context, *ListWithheldAssetKeysRequest) (*ListWithheldAssetKeysResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListWithheldAssetKeys not implemented")
@@ -3032,6 +3052,24 @@ func _InternalService_CheckBlocklist_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _InternalService_ReportBlocklistHits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportBlocklistHitsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).ReportBlocklistHits(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_ReportBlocklistHits_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).ReportBlocklistHits(ctx, req.(*ReportBlocklistHitsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _InternalService_ListWithheldAssetKeys_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListWithheldAssetKeysRequest)
 	if err := dec(in); err != nil {
@@ -3352,6 +3390,10 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CheckBlocklist",
 			Handler:    _InternalService_CheckBlocklist_Handler,
+		},
+		{
+			MethodName: "ReportBlocklistHits",
+			Handler:    _InternalService_ReportBlocklistHits_Handler,
 		},
 		{
 			MethodName: "ListWithheldAssetKeys",

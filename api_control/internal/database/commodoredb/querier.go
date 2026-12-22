@@ -19,6 +19,9 @@ type Querier interface {
 	AcquireIngestClaim(ctx context.Context, arg AcquireIngestClaimParams) (AcquireIngestClaimRow, error)
 	AcquirePublisherLease(ctx context.Context, arg AcquirePublisherLeaseParams) (AcquirePublisherLeaseRow, error)
 	ActivateMediaPlacementPolicy(ctx context.Context, arg ActivateMediaPlacementPolicyParams) (int64, error)
+	// Adds one batch of refusals, one element per entry. Rows are written in entry
+	// order, so two batches cannot deadlock; an entry removed meanwhile is skipped.
+	AddBlocklistHits(ctx context.Context, arg AddBlocklistHitsParams) error
 	AdminGetUserByEmail(ctx context.Context, email string) (AdminGetUserByEmailRow, error)
 	AdoptAuthSessionRefreshFamily(ctx context.Context, arg AdoptAuthSessionRefreshFamilyParams) (AdoptAuthSessionRefreshFamilyRow, error)
 	// Settles unfinished rows of the pre-obligation inbox so their targets can be

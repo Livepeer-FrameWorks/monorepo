@@ -199,7 +199,7 @@ func runBlocklistList(ctx context.Context, w io.Writer, client blocklistClient, 
 
 func writeBlocklistEntries(w io.Writer, entries []*commodorepb.BlocklistEntry) {
 	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "ID\tTYPE\tVALUE\tEXPIRES\tSOURCE TENANT\tBY\tREASON")
+	_, _ = fmt.Fprintln(tw, "ID\tTYPE\tVALUE\tHITS\tLAST HIT\tEXPIRES\tSOURCE TENANT\tBY\tREASON")
 	for _, entry := range entries {
 		expires := "never"
 		if entry.GetExpiresAt() != nil {
@@ -209,7 +209,11 @@ func writeBlocklistEntries(w io.Writer, entries []*commodorepb.BlocklistEntry) {
 		if source == "" {
 			source = "-"
 		}
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", entry.GetId(), entry.GetEntryType(), entry.GetValue(), expires, source, entry.GetCreatedBy(), entry.GetReason())
+		lastHit := "-"
+		if entry.GetLastHitAt() != nil {
+			lastHit = entry.GetLastHitAt().AsTime().UTC().Format(time.RFC3339)
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n", entry.GetId(), entry.GetEntryType(), entry.GetValue(), entry.GetHitCount(), lastHit, expires, source, entry.GetCreatedBy(), entry.GetReason())
 	}
 	_ = tw.Flush()
 }

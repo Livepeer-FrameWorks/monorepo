@@ -20,7 +20,7 @@ Commodore ── platform_blocklist (+ append-only platform_blocklist_audit)
    ├─ media authority: operator-blocked stream → denied publish and play
    │
    ├─ ListEnforcedBlocklist (service-only) ──► blocklistcache in Foghorn and Bosun, every 15 s
-   │      publisher_cidr  → PUSH_REWRITE refused, refusal reason `blocked`
+   │      publisher_cidr  → PUSH_REWRITE refused, refusal reason `blocked_network`
    │      target_host     → saved push targets failed, pull sources not placed,
    │                        webhook and playback-auth connections refused
    │      referrer_host   → viewer refused at playback admission
@@ -37,9 +37,10 @@ Foghorn's abuse evaluator (see [lookout.md](lookout.md)) treats a stream
 endpoint on a blocklisted `target_host` like a seed restream pattern: its
 `Blocked` lookup is the blocklist cache. Every blocklist refusal is counted in
 `foghorn_abuse_publish_refusals_total`: a refused publisher network with
-reason `blocked` and no tenant, a refused push target or pull source with
+reason `blocked_network` and no tenant, a publish to an operator-blocked stream
+with `blocked_stream`, a refused push target or pull source with
 reason `blocklisted_target` and its tenant, and a viewer refused for its
-referrer under the same reason with the stream's tenant. Both reasons contain
+referrer under the same reason with the stream's tenant. All these reasons contain
 `block`, which `AbuseBlocklistRefusal` keys on.
 
 ## Entry types
@@ -60,6 +61,18 @@ and Foghorn agree on what a value means. An entry has a reason, the operator
 who created it, an optional expiry and an optional source tenant. Adding an
 existing value replaces its reason and expiry. Every insert, replace and
 removal writes a `platform_blocklist_audit` row in the same transaction.
+
+## Hit counts
+
+`frameworks admin blocklist list` shows how often each entry refused something and when it last
+did. A refusal writes nothing. Foghorn counts its refusals per entry in memory (`blocklist.HitCounter`)
+and sends one `ReportBlocklistHits` batch a minute; Commodore counts its own, including the card
+checks Purser asks for, and stores them once a minute. Both report again while they shut down. The
+totals are in `platform_blocklist_hits`, which only the listing reads and which goes with its entry.
+A batch that fails is sent again with the next one, so a report whose answer was lost can count
+twice, and a process that is killed loses at most its last minute. The counts are for judging
+whether an entry is still useful, not for billing or limits. Refusals by a named sign-up list or a
+sign-up pause belong to no entry and are not counted here.
 
 ## Sign-up network lists
 
@@ -261,6 +274,7 @@ platform-operator JWT and a reason.
 - `api_control/internal/grpc/platform_blocklist.go` - store, admin RPCs, Commodore checks
 - `pkg/refusal/`, `pkg/grpcutil/public_refusal.go` - the notice a refused caller reads
 - `api_control/internal/grpc/sign_in_refusal.go` - refused sign-ins and their logged reason
+- `pkg/blocklist/hits.go`, `api_control/internal/grpc/blocklist_hits.go` - refusals per entry
 - `api_control/internal/grpc/signup_pauses.go` - pauses and the check every new account passes
 - `api_control/internal/grpc/shared_account_facts.go` - account facts and account block previews
 - `api_control/internal/grpc/tenant_watches.go` - watched tenants

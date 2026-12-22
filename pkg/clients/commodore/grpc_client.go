@@ -1877,6 +1877,13 @@ func (c *GRPCClient) ListEnforcedBlocklist(ctx context.Context, entryTypes []str
 	return c.internal.ListEnforcedBlocklist(withServiceAuth(ctx), &commodorepb.ListEnforcedBlocklistRequest{EntryTypes: entryTypes})
 }
 
+// ReportBlocklistHits adds refusals counted per platform blocklist entry, with
+// service credentials.
+func (c *GRPCClient) ReportBlocklistHits(ctx context.Context, hits []*commodorepb.BlocklistHit) error {
+	_, err := c.internal.ReportBlocklistHits(withServiceAuth(ctx), &commodorepb.ReportBlocklistHitsRequest{Hits: hits})
+	return err
+}
+
 // IsBlocked reports whether value is on the platform blocklist as entryType,
 // such as a Stripe card fingerprint as "card_fingerprint", and returns the
 // matching entry ID. Uses service credentials.

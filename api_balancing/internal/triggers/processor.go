@@ -2069,7 +2069,8 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 			"stream_key":         logging.RedactSecret(pushRewrite.GetStreamName()),
 			"node_id":            trigger.GetNodeId(),
 		}), "Refused publish from a blocked network")
-		return "", true, ingesterrors.NewTerminal(ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED, "publishing from this network is not allowed")
+		return "", true, ingesterrors.NewTerminal(ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED, "publishing from this network is not allowed").
+			WithCause(ingesterrors.CauseBlockedNetwork)
 	}
 	// Cold-authority fetch and admission share the trigger's overall budget,
 	// not the shorter individual capacity-operation budget.

@@ -123,12 +123,23 @@ func (r *ingestRefusalRecorder) Shutdown(ctx context.Context) error {
 	}
 }
 
+// refusalBlockedStream is the reason of a publish to a stream an operator
+// blocked. A blocked publisher network has ingesterrors.CauseBlockedNetwork.
+const refusalBlockedStream = "blocked_stream"
+
 // ingestRefusalReason names a refusal by its public ingest error code, such
-// as invalid_stream_key or duplicate_ingest; an untyped error is internal.
+// as invalid_stream_key or duplicate_ingest; an untyped error is internal. The
+// code for a block covers networks and streams, which are told apart here.
 func ingestRefusalReason(err error) string {
 	var ingestErr *ingesterrors.IngestError
 	if !errors.As(err, &ingestErr) || ingestErr.Code == ipcpb.IngestErrorCode_INGEST_ERROR_NONE {
 		return "internal"
+	}
+	if ingestErr.Cause != "" {
+		return ingestErr.Cause
+	}
+	if ingestErr.Code == ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED {
+		return refusalBlockedStream
 	}
 	return strings.ToLower(strings.TrimPrefix(ingestErr.Code.String(), "INGEST_ERROR_"))
 }

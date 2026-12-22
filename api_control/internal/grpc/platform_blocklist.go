@@ -211,7 +211,15 @@ func (s *CommodoreServer) AdminListBlocklistEntries(ctx context.Context, req *co
 		out.NextCursor = pagination.EncodeCursor(last.CreatedAt, last.ID)
 	}
 	for _, row := range rows {
-		out.Entries = append(out.Entries, blocklistEntryProto(blocklistRow(row)))
+		entry := blocklistEntryProto(blocklistRow{
+			ID: row.ID, EntryType: row.EntryType, Value: row.Value, Reason: row.Reason, CreatedBy: row.CreatedBy,
+			CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt, SourceTenantID: row.SourceTenantID,
+		})
+		entry.HitCount = row.HitCount
+		if row.LastHitAt.Valid {
+			entry.LastHitAt = timestamppb.New(row.LastHitAt.Time)
+		}
+		out.Entries = append(out.Entries, entry)
 	}
 	return out, nil
 }
@@ -439,6 +447,7 @@ func (s *CommodoreServer) CheckBlocklist(ctx context.Context, req *commodorepb.C
 		return nil, failRequest(ctx, s.logger.WithField("operation", "check_blocklist"), err,
 			"Failed to check blocklist", status.Error(codes.Unavailable, "blocklist unavailable"))
 	}
+	s.countBlocklistHit(entryID)
 	return &commodorepb.CheckBlocklistResponse{Blocked: entryID != "", EntryId: entryID}, nil
 }
 
@@ -527,6 +536,7 @@ func blockedEmail(ctx context.Context, q *commodoredb.Queries, address string) (
 
 // observeBlocklistRefusal logs and counts one refusal.
 func (s *CommodoreServer) observeBlocklistRefusal(entryType blocklist.Type, point, entryID string, fields logging.Fields) {
+	s.countBlocklistHit(entryID)
 	if s.metrics != nil && s.metrics.BlocklistRefusals != nil {
 		s.metrics.BlocklistRefusals.WithLabelValues(string(entryType), point).Inc()
 	}

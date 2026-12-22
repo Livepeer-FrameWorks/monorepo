@@ -389,6 +389,9 @@ service InternalService {
   // Service-only. Whether one value is on the platform blocklist, matched the
   // way Commodore matches it at its own enforcement points.
   rpc CheckBlocklist(CheckBlocklistRequest) returns (CheckBlocklistResponse);
+  // Service-only. Adds the refusals an enforcement point counted per blocklist
+  // entry since its last report. Entries that no longer exist are ignored.
+  rpc ReportBlocklistHits(ReportBlocklistHitsRequest) returns (ReportBlocklistHitsResponse);
   // Service-only. Thumbnail asset keys Chandler serves only to operators:
   // operator-blocked streams with the assets made from them, and every asset
   // of a suspended tenant.
@@ -429,7 +432,23 @@ message BlocklistEntry {
   google.protobuf.Timestamp created_at = 6;
   google.protobuf.Timestamp expires_at = 7; // Unset never expires.
   string source_tenant_id = 8; // Tenant the entry was taken from; empty when none.
+  // Refusals this entry caused. Set by AdminListBlocklistEntries only; services
+  // report in batches, so the newest minute or two can be missing.
+  int64 hit_count = 9;
+  google.protobuf.Timestamp last_hit_at = 10; // Unset when the entry never refused anything.
 }
+
+message BlocklistHit {
+  string entry_id = 1;
+  int64 count = 2; // At least 1.
+  google.protobuf.Timestamp last_hit_at = 3;
+}
+
+message ReportBlocklistHitsRequest {
+  repeated BlocklistHit hits = 1; // 1..1000.
+}
+
+message ReportBlocklistHitsResponse {}
 
 message ListEnforcedBlocklistRequest {
   repeated string entry_types = 1; // At least one type.

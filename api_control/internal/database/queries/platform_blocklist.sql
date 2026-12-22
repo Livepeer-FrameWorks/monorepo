@@ -43,8 +43,10 @@ VALUES (sqlc.arg(entry_id)::uuid, sqlc.arg(entry_type)::text, sqlc.arg(value)::t
 -- name: ListBlocklistEntries :many
 -- Newest first. entry_type '' lists every type; expired entries are listed
 -- only when include_expired is set.
-SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
+SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id,
+       COALESCE(hits.hit_count, 0)::bigint AS hit_count, hits.last_hit_at
 FROM commodore.platform_blocklist
+LEFT JOIN commodore.platform_blocklist_hits hits ON hits.entry_id = platform_blocklist.id
 WHERE (sqlc.arg(entry_type)::text = '' OR entry_type = sqlc.arg(entry_type)::text)
   AND (sqlc.arg(include_expired)::boolean OR expires_at IS NULL OR expires_at > NOW())
   AND (sqlc.narg(before_at)::timestamptz IS NULL
@@ -52,6 +54,20 @@ WHERE (sqlc.arg(entry_type)::text = '' OR entry_type = sqlc.arg(entry_type)::tex
            AND (created_at < sqlc.narg(before_at)::timestamptz OR id < sqlc.arg(before_id)::uuid)))
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(row_limit)::integer;
+
+-- name: AddBlocklistHits :exec
+-- Adds one batch of refusals, one element per entry. Rows are written in entry
+-- order, so two batches cannot deadlock; an entry removed meanwhile is skipped.
+INSERT INTO commodore.platform_blocklist_hits AS hits (entry_id, hit_count, last_hit_at)
+SELECT entry.id, batch.hit_count, to_timestamp(batch.last_hit_ms / 1000.0)
+FROM (SELECT unnest(sqlc.arg(entry_ids)::uuid[]) AS entry_id,
+             unnest(sqlc.arg(hit_counts)::bigint[]) AS hit_count,
+             unnest(sqlc.arg(last_hits_ms)::bigint[]) AS last_hit_ms) AS batch
+JOIN commodore.platform_blocklist entry ON entry.id = batch.entry_id
+ORDER BY entry.id
+ON CONFLICT (entry_id) DO UPDATE
+SET hit_count = hits.hit_count + EXCLUDED.hit_count,
+    last_hit_at = GREATEST(hits.last_hit_at, EXCLUDED.last_hit_at);
 
 -- name: ListActiveBlocklistValues :many
 -- One page of the unexpired entries of one type after after_value, in value

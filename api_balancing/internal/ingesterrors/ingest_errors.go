@@ -9,8 +9,14 @@ import ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 type IngestError struct {
 	Code    ipcpb.IngestErrorCode
 	Message string
-	retry   *bool
+	// Cause names the refusal in operator counts when Code covers more than
+	// one. The publisher never sees it.
+	Cause string
+	retry *bool
 }
+
+// CauseBlockedNetwork is the Cause of a publish from a blocklisted network.
+const CauseBlockedNetwork = "blocked_network"
 
 func (e *IngestError) Error() string { return e.Message }
 
@@ -24,6 +30,12 @@ func New(code ipcpb.IngestErrorCode, message string) *IngestError {
 func NewTerminal(code ipcpb.IngestErrorCode, message string) *IngestError {
 	retry := false
 	return &IngestError{Code: code, Message: message, retry: &retry}
+}
+
+// WithCause sets Cause and returns e.
+func (e *IngestError) WithCause(cause string) *IngestError {
+	e.Cause = cause
+	return e
 }
 
 func (e *IngestError) RetryableOverride() (bool, bool) {

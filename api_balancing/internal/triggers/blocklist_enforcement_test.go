@@ -42,7 +42,7 @@ func blocklistWith(t *testing.T, entries ...blocklist.Entry) *blocklistcache.Cac
 }
 
 // A publish from a blocked network is refused before its stream key is
-// resolved, and the refusal is counted with reason "blocked" and no tenant.
+// resolved, and the refusal is counted with reason "blocked_network" and no tenant.
 func TestPublishFromBlockedNetworkIsRefusedAndCounted(t *testing.T) {
 	identity := &commodorepb.ValidateStreamKeyResponse{
 		Valid: true, TenantId: "5eed0005-7a11-4e5e-8001-5eed0000000a", UserId: "user-1", StreamId: "stream-1", InternalName: "internal-1",
@@ -77,21 +77,27 @@ func TestPublishFromBlockedNetworkIsRefusedAndCounted(t *testing.T) {
 		t.Fatalf("sent %d batches, want 1", len(sink.events))
 	}
 	aggs := sink.events[0].GetIngestRefusalBatch().GetAggregates()
-	if len(aggs) != 1 || aggs[0].GetReason() != "blocked" || aggs[0].GetTenantId() != "" || aggs[0].GetIpPrefix() != "203.0.113.0/24" {
-		t.Fatalf("aggregates = %v, want one untenanted blocked refusal", aggs)
+	if len(aggs) != 1 || aggs[0].GetReason() != "blocked_network" || aggs[0].GetTenantId() != "" || aggs[0].GetIpPrefix() != "203.0.113.0/24" {
+		t.Fatalf("aggregates = %v, want one untenanted blocked_network refusal", aggs)
 	}
 	// The AbuseBlocklistRefusal alert counts reasons that contain "block".
 	if !abuse.IsAbuseRefusal(aggs[0].GetReason()) {
 		t.Fatalf("refusal reason %q is not an abuse refusal", aggs[0].GetReason())
 	}
-	if got := testutil.ToFloat64(refusals.WithLabelValues("", "blocked")); got != 1 {
-		t.Fatalf("abuse publish refusals = %v, want 1 untenanted blocked refusal", got)
+	if got := testutil.ToFloat64(refusals.WithLabelValues("", "blocked_network")); got != 1 {
+		t.Fatalf("abuse publish refusals = %v, want 1 untenanted blocked_network refusal", got)
 	}
 }
 
 func TestStreamBlockedRejectionMapsToBlockedIngestError(t *testing.T) {
 	if got := ingestErrorCodeForStreamKeyRejection(commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED); got != ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED {
 		t.Fatalf("STREAM_BLOCKED maps to %v", got)
+	}
+	// The refusal reason tells a blocked stream from a blocked network, which
+	// share the public error code.
+	reason := ingestRefusalReason(ingesterrors.New(ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED, "blocked"))
+	if reason != "blocked_stream" || !abuse.IsAbuseRefusal(reason) {
+		t.Fatalf("blocked stream refusal reason = %q, want blocked_stream counted as an abuse refusal", reason)
 	}
 }
 
@@ -163,7 +169,7 @@ func TestBlocklistedTargetHostFlagsAbuseEvaluation(t *testing.T) {
 func TestPlaybackWebhookOnBlockedHostIsNotCalled(t *testing.T) {
 	previous := playbackWebhookBlockedHost.Load()
 	t.Cleanup(func() { playbackWebhookBlockedHost.Store(previous) })
-	SetPlaybackWebhookBlockedHost(blocklistWith(t, blocklist.Entry{ID: "entry-1", Type: blocklist.TargetHost, Value: "blocked.invalid"}).BlockedHost)
+	SetPlaybackWebhookBlockedHost(blocklistWith(t, blocklist.Entry{ID: "entry-1", Type: blocklist.TargetHost, Value: "blocked.invalid"}).RefusedHost)
 	for host, want := range map[string]string{
 		"hooks.Blocked.invalid": "refused by the destination policy: destination host is not allowed on this platform",
 		"allowed.invalid":       "the host name could not be resolved",

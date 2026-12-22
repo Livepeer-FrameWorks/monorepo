@@ -135,8 +135,8 @@ Event types are string constants emitted by services. The list below reflects cu
   the publisher address Mist reported; empty when unknown or past 4096 networks in one window), `protocol` (Mist's
   observed connector, never the publisher-supplied push URL), `reason` (the public ingest error code in lower case:
   `invalid_stream_key`, `account_suspended`, `payment_required`, `duplicate_ingest`, `free_tier_exhausted`,
-  `tenant_stream_cap`, `placement_denied`, `blocked` (a platform blocklist publisher network or an operator-blocked
-  stream), `internal`, `timeout`), `tenant_id`, `count`, `first_seen`, `last_seen`.
+  `tenant_stream_cap`, `placement_denied`, `internal`, `timeout`; the code for a block is split into
+  `blocked_network` (a platform blocklist publisher network) and `blocked_stream` (an operator-blocked stream)), `tenant_id`, `count`, `first_seen`, `last_seen`.
   `tenant_id` is set only when the stream key validated to that tenant before the refusal, so a guessed or rejected
   key never attributes a refusal to an account. No stream key or full address is carried. Foghorn mints the event ID
   once and retries a failed send on its next three flushes. Periscope Ingest writes one `ingest_refusals` row per

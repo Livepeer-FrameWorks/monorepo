@@ -30,6 +30,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
@@ -231,9 +232,11 @@ type CommodoreServer struct {
 	domainEventsCommitted func()
 	defaultMailingListID  int
 	metrics               *ServerMetrics
-	turnstileValidator    turnstileVerifier
-	turnstileFailOpen     bool
-	disposableDomains     emailpkg.DisposableDomains
+	// blocklistHits counts the blocklist refusals not stored yet.
+	blocklistHits      blocklist.HitCounter
+	turnstileValidator turnstileVerifier
+	turnstileFailOpen  bool
+	disposableDomains  emailpkg.DisposableDomains
 	// lookupMX finds the mail servers of a new account's email domain; nil,
 	// as in tests, skips that check.
 	lookupMX emailpkg.MXLookup
@@ -10342,6 +10345,7 @@ func commodoreServiceOnlyMethods() []string {
 		commodorepb.InternalService_GetStreamAbuseContexts_FullMethodName,
 		commodorepb.InternalService_ListEnforcedBlocklist_FullMethodName,
 		commodorepb.InternalService_CheckBlocklist_FullMethodName,
+		commodorepb.InternalService_ReportBlocklistHits_FullMethodName,
 		commodorepb.InternalService_ListWithheldAssetKeys_FullMethodName,
 		commodorepb.PushTargetService_GetStreamPushTargets_FullMethodName,
 		commodorepb.PushTargetService_UpdatePushTargetStatus_FullMethodName,
@@ -10458,6 +10462,7 @@ func (s *CommodoreServer) startWorkers(ctx context.Context, workers *fwserver.Wo
 	// attempted once and lost.
 	workers.Go(s.runAccountEmailOutboxWorker)
 	workers.Go(s.runDisposableDomainRefresh)
+	workers.Go(s.runBlocklistHitFlush)
 	workers.Go(s.runAuthCodeRetention)
 	workers.Go(s.runWalletChallengeRetention)
 	workers.Go(s.runSessionSecurityRetention)

@@ -13,6 +13,32 @@ import (
 	"github.com/lib/pq"
 )
 
+const addBlocklistHits = `-- name: AddBlocklistHits :exec
+INSERT INTO commodore.platform_blocklist_hits AS hits (entry_id, hit_count, last_hit_at)
+SELECT entry.id, batch.hit_count, to_timestamp(batch.last_hit_ms / 1000.0)
+FROM (SELECT unnest($1::uuid[]) AS entry_id,
+             unnest($2::bigint[]) AS hit_count,
+             unnest($3::bigint[]) AS last_hit_ms) AS batch
+JOIN commodore.platform_blocklist entry ON entry.id = batch.entry_id
+ORDER BY entry.id
+ON CONFLICT (entry_id) DO UPDATE
+SET hit_count = hits.hit_count + EXCLUDED.hit_count,
+    last_hit_at = GREATEST(hits.last_hit_at, EXCLUDED.last_hit_at)
+`
+
+type AddBlocklistHitsParams struct {
+	EntryIds   []string `db:"entry_ids" json:"entry_ids"`
+	HitCounts  []int64  `db:"hit_counts" json:"hit_counts"`
+	LastHitsMs []int64  `db:"last_hits_ms" json:"last_hits_ms"`
+}
+
+// Adds one batch of refusals, one element per entry. Rows are written in entry
+// order, so two batches cannot deadlock; an entry removed meanwhile is skipped.
+func (q *Queries) AddBlocklistHits(ctx context.Context, arg AddBlocklistHitsParams) error {
+	_, err := q.db.ExecContext(ctx, addBlocklistHits, pq.Array(arg.EntryIds), pq.Array(arg.HitCounts), pq.Array(arg.LastHitsMs))
+	return err
+}
+
 const deleteBlocklistEntry = `-- name: DeleteBlocklistEntry :one
 DELETE FROM commodore.platform_blocklist
 WHERE id = $1::uuid
@@ -304,8 +330,10 @@ func (q *Queries) ListActiveBlocklistValues(ctx context.Context, arg ListActiveB
 }
 
 const listBlocklistEntries = `-- name: ListBlocklistEntries :many
-SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
+SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id,
+       COALESCE(hits.hit_count, 0)::bigint AS hit_count, hits.last_hit_at
 FROM commodore.platform_blocklist
+LEFT JOIN commodore.platform_blocklist_hits hits ON hits.entry_id = platform_blocklist.id
 WHERE ($1::text = '' OR entry_type = $1::text)
   AND ($2::boolean OR expires_at IS NULL OR expires_at > NOW())
   AND ($3::timestamptz IS NULL
@@ -332,6 +360,8 @@ type ListBlocklistEntriesRow struct {
 	CreatedAt      time.Time      `db:"created_at" json:"created_at"`
 	ExpiresAt      sql.NullTime   `db:"expires_at" json:"expires_at"`
 	SourceTenantID sql.NullString `db:"source_tenant_id" json:"source_tenant_id"`
+	HitCount       int64          `db:"hit_count" json:"hit_count"`
+	LastHitAt      sql.NullTime   `db:"last_hit_at" json:"last_hit_at"`
 }
 
 // Newest first. entry_type ” lists every type; expired entries are listed
@@ -360,6 +390,8 @@ func (q *Queries) ListBlocklistEntries(ctx context.Context, arg ListBlocklistEnt
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.SourceTenantID,
+			&i.HitCount,
+			&i.LastHitAt,
 		); err != nil {
 			return nil, err
 		}

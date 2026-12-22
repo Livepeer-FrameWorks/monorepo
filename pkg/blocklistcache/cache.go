@@ -11,6 +11,8 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // RefreshInterval bounds how long an added or removed entry takes to reach
@@ -19,8 +21,16 @@ const RefreshInterval = 15 * time.Second
 
 const refreshTimeout = 10 * time.Second
 
-// Source lists the enforced entries.
+const (
+	// hitReportInterval is how often the refusals counted here go to Commodore.
+	hitReportInterval = time.Minute
+	// maxHitReport is the most entries Commodore takes in one report.
+	maxHitReport = 1000
+)
+
+// Source lists the enforced entries and takes the refusals counted for them.
 type Source interface {
+	ReportBlocklistHits(ctx context.Context, hits []*commodorepb.BlocklistHit) error
 	ListEnforcedBlocklist(ctx context.Context, entryTypes []string) (*commodorepb.ListEnforcedBlocklistResponse, error)
 }
 
@@ -32,6 +42,7 @@ type Cache struct {
 	logger   logging.Logger
 	snapshot atomic.Pointer[blocklist.Snapshot]
 	loadedAt atomic.Int64
+	hits     blocklist.HitCounter
 }
 
 // New returns a cache of the entries of the given types that reads through
@@ -71,6 +82,59 @@ func (c *Cache) Store(snapshot *blocklist.Snapshot) {
 	c.loadedAt.Store(time.Now().Unix())
 }
 
+// ReportHits sends the refusals counted since the last report. A batch that
+// fails is kept for the next one.
+func (c *Cache) ReportHits(ctx context.Context) error {
+	for {
+		batch := c.hits.Take(maxHitReport)
+		if len(batch) == 0 {
+			return nil
+		}
+		if err := c.reportHits(ctx, batch); err != nil {
+			c.hits.PutBack(batch)
+			return err
+		}
+	}
+}
+
+func (c *Cache) reportHits(ctx context.Context, batch []blocklist.Hit) error {
+	source := c.source()
+	if source == nil {
+		return errNoSource
+	}
+	hits := make([]*commodorepb.BlocklistHit, 0, len(batch))
+	for _, hit := range batch {
+		hits = append(hits, &commodorepb.BlocklistHit{EntryId: hit.EntryID, Count: hit.Count, LastHitAt: timestamppb.New(hit.Last)})
+	}
+	ctx, cancel := context.WithTimeout(ctx, refreshTimeout)
+	defer cancel()
+	return source.ReportBlocklistHits(ctx, hits)
+}
+
+// refused counts a refusal by entryID and returns the match unchanged.
+func (c *Cache) refused(entryID string, blocked bool) (string, bool) {
+	if blocked {
+		c.hits.Add(entryID, time.Now())
+	}
+	return entryID, blocked
+}
+
+// RunHitReports reports every hitReportInterval until ctx ends.
+func (c *Cache) RunHitReports(ctx context.Context) {
+	ticker := time.NewTicker(hitReportInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := c.ReportHits(ctx); err != nil && ctx.Err() == nil {
+				c.logger.WithError(err).Warn("Blocklist hit counts were not reported; keeping them for the next report")
+			}
+		}
+	}
+}
+
 // Run refreshes every RefreshInterval until ctx ends.
 func (c *Cache) Run(ctx context.Context) {
 	failing := false
@@ -100,12 +164,13 @@ func (c *Cache) Run(ctx context.Context) {
 	}
 }
 
-// BlockedPublisher returns the entry blocking a publisher address.
+// BlockedPublisher returns the entry blocking a publisher address. Like
+// BlockedTarget and BlockedReferrer it counts a match as a refusal.
 func (c *Cache) BlockedPublisher(address string) (string, bool) {
 	if c == nil {
 		return "", false
 	}
-	return c.snapshot.Load().MatchAddress(blocklist.PublisherCIDR, address)
+	return c.refused(c.snapshot.Load().MatchAddress(blocklist.PublisherCIDR, address))
 }
 
 // BlockedTarget returns the entry blocking the host of a push target or pull
@@ -114,7 +179,7 @@ func (c *Cache) BlockedTarget(rawURI string) (string, bool) {
 	if c == nil {
 		return "", false
 	}
-	return c.snapshot.Load().MatchHost(blocklist.TargetHost, blocklist.URIHost(rawURI))
+	return c.refused(c.snapshot.Load().MatchHost(blocklist.TargetHost, blocklist.URIHost(rawURI)))
 }
 
 // BlockedReferrer returns the entry blocking the host of a viewer's Referer
@@ -126,7 +191,7 @@ func (c *Cache) BlockedReferrer(origin, referer string) (string, bool) {
 	snapshot := c.snapshot.Load()
 	for _, raw := range []string{referer, origin} {
 		if id, ok := snapshot.MatchHost(blocklist.ReferrerHost, blocklist.URIHost(raw)); ok {
-			return id, true
+			return c.refused(id, true)
 		}
 	}
 	return "", false
@@ -138,9 +203,19 @@ func (e sourceError) Error() string { return string(e) }
 
 const errNoSource = sourceError("commodore is not connected")
 
-// BlockedHost reports whether a host, such as a webhook receiver or an endpoint
-// host the abuse evaluator reads, is a blocklisted target host or a subdomain of
-// one.
+// RefusedHost reports whether a request to a host, such as a webhook receiver,
+// is refused because it is a blocklisted target host or a subdomain of one. It
+// counts a match as a refusal.
+func (c *Cache) RefusedHost(host string) bool {
+	if c == nil {
+		return false
+	}
+	_, blocked := c.refused(c.snapshot.Load().MatchHost(blocklist.TargetHost, host))
+	return blocked
+}
+
+// BlockedHost answers the same question for the abuse evaluator, which reads
+// endpoint hosts and refuses nobody, so a match is not counted.
 func (c *Cache) BlockedHost(host string) bool {
 	if c == nil {
 		return false

@@ -854,7 +854,7 @@ func main() {
 		}
 		return nil
 	}, logger, blocklist.PublisherCIDR, blocklist.TargetHost, blocklist.ReferrerHost)
-	triggers.SetPlaybackWebhookBlockedHost(platformBlocklist.BlockedHost)
+	triggers.SetPlaybackWebhookBlockedHost(platformBlocklist.RefusedHost)
 	// The trigger processor, which holds each tenant's trust level, is built
 	// after the evaluator starts; it is bound once it exists.
 	abuseVerification := &abuse.DeferredVerification{}
@@ -1802,6 +1802,7 @@ func main() {
 	blocklistCtx, cancelBlocklist := context.WithCancel(context.Background())
 	defer cancelBlocklist()
 	go platformBlocklist.Run(blocklistCtx)
+	go platformBlocklist.RunHitReports(blocklistCtx)
 	// The cell's placement capability goes to Commodore after each replica
 	// heartbeat that changes it, and when Commodore (re)connects, so readiness
 	// does not wait for Commodore's probe or the next acknowledgement.
@@ -2177,6 +2178,9 @@ func main() {
 		control.CleanupLocalConnOwners(ctx)
 		if shutdownErr := triggerProcessor.Shutdown(ctx); shutdownErr != nil {
 			logger.WithError(shutdownErr).Warn("Trigger processor shutdown did not finish cleanly; some client lifecycle batches may have been lost")
+		}
+		if reportErr := platformBlocklist.ReportHits(ctx); reportErr != nil {
+			logger.WithError(reportErr).Warn("Blocklist hit counts of the last minute were not reported")
 		}
 		if waitErr := control.WaitDVRUploadFollowups(ctx); waitErr != nil {
 			logger.WithError(waitErr).Warn("DVR repairs or chapter requeues started by stored segments were still running when the shutdown budget ran out")

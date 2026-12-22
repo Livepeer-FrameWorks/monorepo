@@ -3282,8 +3282,11 @@ expired entries unless `--include-expired` is passed.
 | `referrer_host`    | host; subdomains match                | Foghorn refuses playback to viewers whose Referer or Origin names the host               |
 
 Foghorn reloads publisher networks, destination hosts and referrer hosts every 15 seconds. A
-publish Foghorn refuses is counted with reason `blocked` in
-`frameworks admin signals`.
+publish Foghorn refuses is counted in `frameworks admin signals` with reason `blocked_network` for a
+blocked publisher network and `blocked_stream` for a stream an operator blocked.
+
+`list` shows how often each entry refused something (`HITS`) and when it last did. The services count
+in memory and store the totals about once a minute, so the newest refusals can be missing.
 
 ```bash
 frameworks admin blocklist add --type publisher_cidr --value 203.0.113.0/24 --reason "Pirated football restream"

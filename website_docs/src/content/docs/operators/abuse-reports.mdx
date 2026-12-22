@@ -125,7 +125,7 @@ frameworks admin blocklist add --type referrer_host --value pirate-embed.example
 
 A blocked publisher network is refused within 15 seconds, before the stream key is read, so even
 a valid stream key on another account cannot publish from it. These refusals appear with reason
-`blocked` under "Publishes Foghorn refused" in `frameworks admin signals`. A blocked destination
+`blocked_network` under "Publishes Foghorn refused" in `frameworks admin signals`. A blocked destination
 host refuses new push targets and pull sources on that host and its subdomains, and saved ones fail
 when the stream next goes live. A blocked referrer host refuses playback, on any stream, to
 viewers whose browser reports a page on that host or its subdomains.
