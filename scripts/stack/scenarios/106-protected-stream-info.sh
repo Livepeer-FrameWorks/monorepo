@@ -62,13 +62,14 @@ source_ready() {
 eventually 120 "Foghorn resolves the protected live source" source_ready || finish
 
 # info <kind json|info> <query> [curl header args...]: the edge's stream info
-# answer as JSON; info_ wraps it in a mistvideo['<stream>'] = ...; assignment.
+# answer as JSON; info_ wraps it in a mistvideo["<stream>"] = ...; assignment,
+# with the name in single quotes before Mist v0.3.65.
 info() {
   local kind=$1 query=$2 body
   shift 2
   body=$(curl -s -m 15 "$@" "$EDGE_A_URL/${kind}_$PB.js${query}")
   if [ "$kind" = info ]; then
-    printf '%s\n' "$body" | sed -n "s/^mistvideo\['[^']*'\] = \(.*\);[[:space:]]*$/\1/p"
+    printf '%s\n' "$body" | sed -n "s/^mistvideo\[[\"'][^\"']*[\"']\] = \(.*\);[[:space:]]*$/\1/p"
   else
     printf '%s' "$body"
   fi
