@@ -6,4 +6,4 @@ CREATE TABLE IF NOT EXISTS commodore.wallet_signup_budgets (
     network TEXT PRIMARY KEY,
     full_at TIMESTAMPTZ NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_wallet_signup_budgets_full_at ON commodore.wallet_signup_budgets (full_at);
+CREATE INDEX IF NOT EXISTS idx_wallet_signup_budgets_full_at ON commodore.wallet_signup_budgets (full_at ASC);
