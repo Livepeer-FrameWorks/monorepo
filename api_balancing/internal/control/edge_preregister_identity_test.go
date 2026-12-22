@@ -17,7 +17,7 @@ import (
 )
 
 func TestPreRegisterEdgeTelemetryTokenNeedsTheNamedNode(t *testing.T) {
-	const existing, fresh = 365 * 24 * time.Hour, 24 * time.Hour
+	const lifetime = 12 * time.Hour
 	for _, test := range []struct {
 		name     string
 		owner    *quartermasterpb.NodeOwnerResponse
@@ -28,8 +28,8 @@ func TestPreRegisterEdgeTelemetryTokenNeedsTheNamedNode(t *testing.T) {
 		{name: "node of another cluster", owner: &quartermasterpb.NodeOwnerResponse{NodeId: "edge-named", ClusterId: "cluster-victim", NodeStatus: "active"}, code: codes.FailedPrecondition},
 		{name: "evicted node", owner: &quartermasterpb.NodeOwnerResponse{NodeId: "edge-named", ClusterId: "cluster-own", NodeStatus: "evicted"}, code: codes.PermissionDenied},
 		{name: "owner unreadable", ownerErr: status.Error(codes.Unavailable, "down"), code: codes.Unavailable},
-		{name: "reinstall of an enrolled node", owner: &quartermasterpb.NodeOwnerResponse{NodeId: "edge-named", ClusterId: "cluster-own", NodeStatus: "active"}, ttl: existing},
-		{name: "new node", ownerErr: status.Error(codes.NotFound, "Node not found"), ttl: fresh},
+		{name: "reinstall of an enrolled node", owner: &quartermasterpb.NodeOwnerResponse{NodeId: "edge-named", ClusterId: "cluster-own", NodeStatus: "active"}, ttl: lifetime},
+		{name: "new node", ownerErr: status.Error(codes.NotFound, "Node not found"), ttl: lifetime},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			key := mustGenerateTelemetryTestKey(t)

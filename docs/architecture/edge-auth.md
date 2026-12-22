@@ -110,6 +110,22 @@ The CLI uses this to stage certs and config before starting Caddy/Helmsman.
 
 **Implementation:** `api_balancing/internal/control`
 
+### Edge telemetry token
+
+vmauth accepts an edge's remote write by the signature and expiry of a node-bound JWT, without a
+lookup, so the token's life is what ends a node's access. Foghorn signs it for 12 hours and sends it
+in the node's ConfigSeed at registration. Every 30 minutes each replica replaces the token of the
+nodes connected to it that is in the second half of its life, or that outlives the 12 hours
+(`api_balancing/internal/control/edge_telemetry_refresh.go`). Helmsman writes it to the file vmagent
+re-reads. A node that is evicted, retired or suspended loses its control connection and with it the
+renewals. vmagent keeps samples on disk while its token is refused and sends them once a new one
+arrives.
+
+A token signed before this rule keeps the expiry it was issued with. Replacing
+`EDGE_TELEMETRY_JWT_PRIVATE_KEY_PEM_B64` in the shared secrets and applying it to Foghorn and vmauth
+invalidates every outstanding token; connected edges receive one signed with the new key when they
+register with the restarted Foghorn.
+
 ## Authorization: SERVICE_TOKEN Interceptor
 
 gRPC method invocations are authorized by `middleware.GRPCAuthInterceptor`. The

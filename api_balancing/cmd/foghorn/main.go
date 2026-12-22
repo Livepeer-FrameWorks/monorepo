@@ -2203,6 +2203,7 @@ func main() {
 		"Nodes whose base URL is an IP literal, by how it relates to their control connection's address on this replica",
 		[]string{"claim"},
 	), logger)
+	go control.StartEdgeTelemetryRefreshLoop(certRefreshCtx, control.EdgeTelemetryRefreshInterval, logger)
 	go control.StartTenantSuspensionLoop(certRefreshCtx, control.TenantSuspensionCheckInterval, logger)
 
 	// Refresh served cluster assignments from Quartermaster every 5 minutes.
