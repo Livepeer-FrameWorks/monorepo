@@ -28,7 +28,7 @@ FROM ubuntu:24.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      build-essential ca-certificates cmake git nasm ninja-build pkg-config python3 python3-pip rsync yasm \
+      build-essential ca-certificates cmake git nasm ninja-build patchelf pkg-config python3 python3-pip rsync yasm \
       libaom-dev libcjson-dev libdav1d-dev libjpeg-dev liblzma-dev libmp3lame-dev libnuma-dev libopus-dev libpng-dev libsvtav1enc-dev \
       libvpx-dev libx265-dev libxml2-dev zlib1g-dev \
       clang llvm lld libffmpeg-nvenc-dev libva-dev libdrm-dev \
@@ -64,21 +64,11 @@ RUN --mount=type=cache,id=fw-stack-mist-work,target=/work,sharing=locked \
     test -x /opt/mist-install/bin/MistProcThumbs; \
     printf '%s\n' "$wrap_contract" > /work/subprojects.sha256
 
-# Same staging as scripts/verify-mist-current-source.sh: carry every shared
-# library the binaries load from outside the C runtime in lib/.
-RUN set -eu; \
-    stage=/stage; mkdir -p "$stage/bin" "$stage/lib" "$stage/share"; \
-    cp -a /opt/mist-install/bin/. "$stage/bin/"; \
-    if [ -d /opt/mist-install/lib ]; then cp -a /opt/mist-install/lib/. "$stage/lib/"; fi; \
-    if [ -d /opt/mist-install/share ]; then cp -a /opt/mist-install/share/. "$stage/share/"; fi; \
-    for bin in "$stage"/bin/*; do ldd "$bin" 2>/dev/null || true; done \
-      | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | sort -u \
-      | while read -r lib; do \
-          name=${lib##*/}; \
-          case "$name" in libc.so.* | libm.so.* | libdl.so.* | libpthread.so.* | librt.so.* | ld-linux*) continue ;; esac; \
-          [ -e "$stage/lib/$name" ] || cp -L "$lib" "$stage/lib/$name"; \
-        done; \
-    mkdir -p /out; tar -C "$stage" -czf /out/mist.tar.gz .
+# Same staging as scripts/verify-mist-current-source.sh: lib/ carries every
+# shared library the binaries load from outside the C runtime, and each binary
+# finds it through its DT_RPATH, as in the release tarball.
+COPY stage-mist-tree.sh /usr/local/bin/stage-mist-tree
+RUN mkdir -p /out && sh /usr/local/bin/stage-mist-tree /opt/mist-install /out/mist.tar.gz
 
 FROM scratch AS out
 COPY --from=build /out/mist.tar.gz /mist.tar.gz

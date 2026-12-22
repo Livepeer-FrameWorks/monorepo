@@ -136,6 +136,7 @@ if [ -n "${MIST_SOURCE_DIR:-}" ]; then
   # build directory recompiles only what changed.
   (cd "$mist_src" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) | tar -xf - -C "$ctx/source"
   cp scripts/stack/mist.Dockerfile "$ctx/Dockerfile"
+  cp scripts/stack/stage-mist-tree.sh "$ctx/stage-mist-tree.sh"
   log "building MistServer $revision from $mist_src"
   DOCKER_BUILDKIT=1 docker build --target out --build-arg "MIST_SOURCE_REVISION=$revision" \
     --output "type=local,dest=$STACK_STATE_DIR/mist" "$ctx"
