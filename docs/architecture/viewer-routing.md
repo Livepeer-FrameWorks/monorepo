@@ -191,13 +191,18 @@ accounting applies. `USER_NEW` rechecks admission without preparing media again.
   which players retry; a `USER_NEW` is denied by Helmsman itself (`false` with
   the reason), so Mist never falls back to the trigger's on-fail setting. Refusals (deleted or
   inactive stream, owner suspended, inactive or unpaid, placement denial, a
-  protocol placement cannot serve, node egress capacity, a session ID serving
-  another stream) are denials with their reason, never 503. On the grant, public
+  protocol placement cannot serve, node egress capacity) are denials with their
+  reason, never 503. A session ID that already serves another stream does not
+  refuse a viewer: Mist keeps the session token in a cookie, so a viewer who
+  changes streams can present it, and Foghorn then accounts the second stream
+  under an ID derived from the session and the stream. On the grant, public
   streams are admitted, JWT streams on the token (signature with the grant's
   keys, allowed kid, `exp`/`nbf`, audience, claims) and origin, webhook streams
   are refused, and a stream with no grant is refused; a use-grant answer the
   grant does not admit is a 503 `PLAY_REWRITE` or a denied `USER_NEW`, and the
-  action itself never reaches Mist. Foghorn sends use-grant with the internal error code, so a Helmsman that
+  action itself never reaches Mist. Foghorn sends use-grant with the reason
+  `control_plane_timeout` or `control_plane_unavailable`, which Helmsman logs as
+  `foghorn_reason`, and with the internal error code, so a Helmsman that
   does not know the action answers 503 as before. Sessions admitted on the grant
   are sent back to Foghorn (Mist session invalidation, which re-runs
   `USER_NEW`), spread over 30 seconds, so Foghorn accounts and re-decides them:
@@ -364,7 +369,10 @@ remain the billing source.
 Every admission consumer uses `pkg/capacity`. Usable capacity is 85% of the directional
 budget, rounded down to whole bytes/s. Admission requires observed load, outstanding
 reservations and the new demand to fit within that usable capacity. Nodes at or below
-70% committed load are preferred; nodes beyond 85% cannot admit another session. The
+70% committed load are preferred; nodes beyond 85% cannot admit another session. A new
+viewer's demand is the stream's reported bitrate or the node's upload per viewer from a
+report at most one minute old, and at most 13.75 MB/s (100 Mbit/s of media), so an upload
+peak or one odd bitrate reading cannot refuse every viewer of an idle node. The
 free-tier redline is also 85%. Federation sends raw directional headroom and the budget;
 the receiving model applies its reserve once. CPU and RAM retain their separate eligibility
 checks.
