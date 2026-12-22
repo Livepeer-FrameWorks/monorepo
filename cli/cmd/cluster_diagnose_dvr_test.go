@@ -84,8 +84,10 @@ func sampleDVRDiagnosis() *foghornpb.DiagnoseDVRResponse {
 		},
 		Chapters: []*foghornpb.DVRChapterDiagnosis{
 			{ChapterId: "ch-1", State: "finalizing", StartMs: 0, EndMs: 3600000, FinalizeAttempts: 2, FinalizeJobId: "chapter-finalize-v2-2-ch-1", FinalizeNodeId: "edge-1", LastFailureReason: "source missing"},
-			{ChapterId: "ch-0", State: "frozen", PlaybackArtifactHash: "chpb0", PlaybackSyncStatus: "synced", PlaybackDtshSynced: true, PlaybackDtshVersion: proto.Int64(4), PlaybackDtshStatus: "synced"},
-			{ChapterId: "ch-2", State: "finalized", PlaybackArtifactHash: "chpb2", PlaybackSyncStatus: "pending"},
+			{ChapterId: "ch-0", State: "frozen", PlaybackArtifactHash: "chpb0", PlaybackSyncStatus: "synced", PlaybackDtshSynced: proto.Bool(true), PlaybackDtshVersion: proto.Int64(4), PlaybackDtshStatus: "synced"},
+			{ChapterId: "ch-2", State: "finalized", PlaybackArtifactHash: "chpb2", PlaybackSyncStatus: "pending", PlaybackDtshSynced: proto.Bool(false)},
+			// A Foghorn that predates the playback index fields reports none of them.
+			{ChapterId: "ch-3", State: "reclaimed", PlaybackArtifactHash: "chpb3"},
 		},
 		PendingFinalize: []*foghornpb.DVRPendingFinalize{{ChapterId: "ch-1", State: "finalizing", FinalizeAttempts: 2, FinalizeJobId: "chapter-finalize-v2-2-ch-1"}},
 	}
@@ -122,6 +124,7 @@ func TestRunDVRDiagnoseRoutesToOriginCellEntry(t *testing.T) {
 		"Finalize queue (1)",
 		"ch-0 state=frozen [0,0) attempts=0 artifact=chpb0 sync=synced index=stored(v4)/synced",
 		"ch-2 state=finalized [0,0) attempts=0 artifact=chpb2 sync=pending index=missing",
+		"ch-3 state=reclaimed [0,0) attempts=0 artifact=chpb3 sync=- index=unreported",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)

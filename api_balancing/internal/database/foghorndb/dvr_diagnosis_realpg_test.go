@@ -102,10 +102,10 @@ func verifyDVRDiagnosis(t *testing.T, db *sql.DB) {
 	if len(chapters) != 3 || chapters[0].ChapterID != "diag-ch-2" || chapters[2].ChapterID != "diag-ch-4" || !chapters[2].IsCurrent {
 		t.Fatalf("chapters (latest 3, ascending) = %+v", chapters)
 	}
-	if c := chapters[0]; c.PlaybackSyncStatus != "synced" || !c.PlaybackDtshSynced || !c.PlaybackDtshVersion.Valid || c.PlaybackDtshVersion.Int64 != 3 || c.PlaybackDtshStatus != "synced" {
+	if c := chapters[0]; c.PlaybackSyncStatus != "synced" || !c.PlaybackDtshSynced.Valid || !c.PlaybackDtshSynced.Bool || !c.PlaybackDtshVersion.Valid || c.PlaybackDtshVersion.Int64 != 3 || c.PlaybackDtshStatus != "synced" {
 		t.Fatalf("finalized chapter's index state = %+v", c)
 	}
-	if c := chapters[1]; c.PlaybackSyncStatus != "" || c.PlaybackDtshSynced || c.PlaybackDtshVersion.Valid {
+	if c := chapters[1]; c.PlaybackSyncStatus != "" || c.PlaybackDtshSynced.Valid || c.PlaybackDtshVersion.Valid {
 		t.Fatalf("chapter without an artifact reports index state %+v", c)
 	}
 	pending, err := q.ListDVRDiagnosisPendingFinalize(ctx, hash, 100)

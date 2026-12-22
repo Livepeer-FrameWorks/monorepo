@@ -192,9 +192,10 @@ type DVRDiagnosisChapter struct {
 	ActualMediaStartMs   sql.NullInt64
 	ActualMediaEndMs     sql.NullInt64
 	// The chapter's playback artifact: its stored media and .dtsh index. A
-	// recording has no media file or index of its own.
+	// recording has no media file or index of its own. PlaybackDtshSynced is
+	// invalid when this cell holds no row for the playback artifact.
 	PlaybackSyncStatus  string
-	PlaybackDtshSynced  bool
+	PlaybackDtshSynced  sql.NullBool
 	PlaybackDtshVersion sql.NullInt64
 	PlaybackDtshStatus  string
 }
@@ -205,7 +206,7 @@ const dvrDiagnosisChapterColumns = `
 	c.finalize_started_at, c.frozen_at, c.reclaim_started_at, c.created_at,
 	c.segment_count, c.has_gaps, COALESCE(c.playback_artifact_hash, ''),
 	c.actual_media_start_ms, c.actual_media_end_ms,
-	COALESCE(pa.sync_status, ''), COALESCE(pa.dtsh_synced, false), pa.dtsh_version, COALESCE(pa.dtsh_status, '')`
+	COALESCE(pa.sync_status, ''), CASE WHEN pa.artifact_hash IS NULL THEN NULL ELSE COALESCE(pa.dtsh_synced, false) END, pa.dtsh_version, COALESCE(pa.dtsh_status, '')`
 
 const dvrDiagnosisChapterSource = `
 	foghorn.dvr_chapters c

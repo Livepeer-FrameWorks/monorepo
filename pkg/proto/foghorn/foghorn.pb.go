@@ -2826,9 +2826,12 @@ type DVRChapterDiagnosis struct {
 	ActualMediaStartMs   *int64                 `protobuf:"varint,18,opt,name=actual_media_start_ms,json=actualMediaStartMs,proto3,oneof" json:"actual_media_start_ms,omitempty"`
 	ActualMediaEndMs     *int64                 `protobuf:"varint,19,opt,name=actual_media_end_ms,json=actualMediaEndMs,proto3,oneof" json:"actual_media_end_ms,omitempty"`
 	// The playback artifact's stored media and .dtsh index; empty/false before
-	// the chapter has one.
+	// the chapter has one. playback_dtsh_synced is unset when this cell holds no
+	// row for the playback artifact, and from a Foghorn that predates these
+	// fields: the client then cannot know the index state and must not call it
+	// missing.
 	PlaybackSyncStatus  string `protobuf:"bytes,20,opt,name=playback_sync_status,json=playbackSyncStatus,proto3" json:"playback_sync_status,omitempty"`
-	PlaybackDtshSynced  bool   `protobuf:"varint,21,opt,name=playback_dtsh_synced,json=playbackDtshSynced,proto3" json:"playback_dtsh_synced,omitempty"`
+	PlaybackDtshSynced  *bool  `protobuf:"varint,21,opt,name=playback_dtsh_synced,json=playbackDtshSynced,proto3,oneof" json:"playback_dtsh_synced,omitempty"`
 	PlaybackDtshVersion *int64 `protobuf:"varint,22,opt,name=playback_dtsh_version,json=playbackDtshVersion,proto3,oneof" json:"playback_dtsh_version,omitempty"`
 	PlaybackDtshStatus  string `protobuf:"bytes,23,opt,name=playback_dtsh_status,json=playbackDtshStatus,proto3" json:"playback_dtsh_status,omitempty"`
 	unknownFields       protoimpl.UnknownFields
@@ -3006,8 +3009,8 @@ func (x *DVRChapterDiagnosis) GetPlaybackSyncStatus() string {
 }
 
 func (x *DVRChapterDiagnosis) GetPlaybackDtshSynced() bool {
-	if x != nil {
-		return x.PlaybackDtshSynced
+	if x != nil && x.PlaybackDtshSynced != nil {
+		return *x.PlaybackDtshSynced
 	}
 	return false
 }
@@ -5854,7 +5857,7 @@ const file_foghorn_proto_rawDesc = "" +
 	"\x10total_size_bytes\x18\x05 \x01(\x03R\x0etotalSizeBytes\x12;\n" +
 	"\tby_status\x18\x06 \x03(\v2\x1e.foghorn.DVRSegmentStatusCountR\bbyStatus\x12*\n" +
 	"\x04gaps\x18\a \x03(\v2\x16.foghorn.DVRSegmentGapR\x04gaps\x12\x1b\n" +
-	"\tgap_count\x18\b \x01(\x03R\bgapCount\"\xb1\t\n" +
+	"\tgap_count\x18\b \x01(\x03R\bgapCount\"\xcf\t\n" +
 	"\x13DVRChapterDiagnosis\x12\x1d\n" +
 	"\n" +
 	"chapter_id\x18\x01 \x01(\tR\tchapterId\x12\x12\n" +
@@ -5879,16 +5882,17 @@ const file_foghorn_proto_rawDesc = "" +
 	"\x16playback_artifact_hash\x18\x11 \x01(\tR\x14playbackArtifactHash\x126\n" +
 	"\x15actual_media_start_ms\x18\x12 \x01(\x03H\x03R\x12actualMediaStartMs\x88\x01\x01\x122\n" +
 	"\x13actual_media_end_ms\x18\x13 \x01(\x03H\x04R\x10actualMediaEndMs\x88\x01\x01\x120\n" +
-	"\x14playback_sync_status\x18\x14 \x01(\tR\x12playbackSyncStatus\x120\n" +
-	"\x14playback_dtsh_synced\x18\x15 \x01(\bR\x12playbackDtshSynced\x127\n" +
-	"\x15playback_dtsh_version\x18\x16 \x01(\x03H\x05R\x13playbackDtshVersion\x88\x01\x01\x120\n" +
+	"\x14playback_sync_status\x18\x14 \x01(\tR\x12playbackSyncStatus\x125\n" +
+	"\x14playback_dtsh_synced\x18\x15 \x01(\bH\x05R\x12playbackDtshSynced\x88\x01\x01\x127\n" +
+	"\x15playback_dtsh_version\x18\x16 \x01(\x03H\x06R\x13playbackDtshVersion\x88\x01\x01\x120\n" +
 	"\x14playback_dtsh_status\x18\x17 \x01(\tR\x12playbackDtshStatusB\x16\n" +
 	"\x14_finalize_started_atB\f\n" +
 	"\n" +
 	"_frozen_atB\x15\n" +
 	"\x13_reclaim_started_atB\x18\n" +
 	"\x16_actual_media_start_msB\x16\n" +
-	"\x14_actual_media_end_msB\x18\n" +
+	"\x14_actual_media_end_msB\x17\n" +
+	"\x15_playback_dtsh_syncedB\x18\n" +
 	"\x16_playback_dtsh_version\"\x9a\x03\n" +
 	"\x12DVRPendingFinalize\x12\x1d\n" +
 	"\n" +

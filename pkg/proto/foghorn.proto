@@ -451,9 +451,12 @@ message DVRChapterDiagnosis {
   optional int64 actual_media_start_ms = 18;
   optional int64 actual_media_end_ms = 19;
   // The playback artifact's stored media and .dtsh index; empty/false before
-  // the chapter has one.
+  // the chapter has one. playback_dtsh_synced is unset when this cell holds no
+  // row for the playback artifact, and from a Foghorn that predates these
+  // fields: the client then cannot know the index state and must not call it
+  // missing.
   string playback_sync_status = 20;
-  bool playback_dtsh_synced = 21;
+  optional bool playback_dtsh_synced = 21;
   optional int64 playback_dtsh_version = 22;
   string playback_dtsh_status = 23;
 }

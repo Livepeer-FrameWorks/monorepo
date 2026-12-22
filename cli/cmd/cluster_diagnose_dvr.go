@@ -282,8 +282,13 @@ func foghornEntryForDVR(manifest *inventory.Manifest, originClusterID, service s
 }
 
 // chapterIndexState renders whether a chapter's .dtsh index is stored, with
-// its format version when known, and the state of its last sync attempt.
+// its format version when known, and the state of its last sync attempt. An
+// unset playback_dtsh_synced is "unreported": the Foghorn predates the field
+// or holds no row for the playback artifact, so the index state is unknown.
 func chapterIndexState(c *foghornpb.DVRChapterDiagnosis) string {
+	if c.PlaybackDtshSynced == nil {
+		return "unreported"
+	}
 	state := "missing"
 	if c.GetPlaybackDtshSynced() {
 		state = "stored"

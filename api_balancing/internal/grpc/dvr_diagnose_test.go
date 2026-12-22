@@ -111,7 +111,7 @@ func TestDiagnoseDVROperatorReadsEveryPart(t *testing.T) {
 		sqlmock.NewRows(chapterCols).AddRow(
 			"ch-2", "fixed_interval", "closed", int64(3600000), int64(7200000), false, int32(0),
 			"", "", nil, nil, nil, now, int32(0), false, "", nil, nil,
-			"", false, nil, ""))
+			"", nil, nil, ""))
 
 	server := NewFoghornGRPCServer(db, logging.NewLogger(), nil, nil, nil, nil, nil, nil)
 	resp, err := server.DiagnoseDVR(diagnoseCtx("jwt", "user-op", true), &foghornpb.DiagnoseDVRRequest{DvrHash: "dvr-1"})
@@ -132,7 +132,7 @@ func TestDiagnoseDVROperatorReadsEveryPart(t *testing.T) {
 	ch := resp.GetChapters()
 	if len(ch) != 1 || ch[0].GetFinalizeJobId() != "chapter-finalize-v2-4-ch-1" || ch[0].GetLastFailureReason() != "source missing" ||
 		ch[0].ActualMediaStartMs != nil || ch[0].GetActualMediaEndMs() != 3600000 ||
-		ch[0].GetPlaybackSyncStatus() != "synced" || !ch[0].GetPlaybackDtshSynced() || ch[0].GetPlaybackDtshVersion() != 3 || ch[0].GetPlaybackDtshStatus() != "synced" {
+		ch[0].GetPlaybackSyncStatus() != "synced" || ch[0].PlaybackDtshSynced == nil || !ch[0].GetPlaybackDtshSynced() || ch[0].GetPlaybackDtshVersion() != 3 || ch[0].GetPlaybackDtshStatus() != "synced" {
 		t.Fatalf("chapters = %+v", ch)
 	}
 	pending := resp.GetPendingFinalize()
