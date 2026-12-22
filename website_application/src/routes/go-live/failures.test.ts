@@ -50,6 +50,8 @@ describe("Go Live failure guidance", () => {
     const suspended = describeResolveFailure("FORBIDDEN", "ACCOUNT_SUSPENDED");
     expect(suspended.title).toBe("This account is suspended");
     expect(suspended.actions).toEqual(["billing"]);
+    // Billing and operator suspensions share this code.
+    expect(suspended.detail).toContain("Otherwise contact support");
 
     const balance = describeResolveFailure("FAILED_PRECONDITION", "PAYMENT_REQUIRED");
     expect(balance.title).toBe("Your prepaid balance is spent");

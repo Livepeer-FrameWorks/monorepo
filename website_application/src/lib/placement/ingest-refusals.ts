@@ -59,7 +59,7 @@ const REASON_REFUSALS: Record<string, IngestRefusal> = {
   ACCOUNT_SUSPENDED: {
     title: "This account is suspended",
     detail:
-      "Broadcasting is paused while the account is suspended, which follows an unpaid invoice or a spent prepaid balance. Settle it on the billing page, then go live again.",
+      "Broadcasting is paused while the account is suspended. If the billing page shows an open invoice or a spent balance, settle it there and go live again. Otherwise contact support from the Messages page.",
     actions: ["billing"],
   },
   CLUSTER_NOT_ENTITLED: {
