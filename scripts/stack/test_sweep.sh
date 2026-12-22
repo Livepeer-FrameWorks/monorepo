@@ -408,6 +408,24 @@ expect "reclaimed segments inside their chapter artifact pass" passes reclaimed 
 jq '.segments[0].ownerState = ""' "$work/reclaimed-ok.json" >"$work/reclaimed-missing.json"
 expect "a reclaimed segment of a retained DVR still requires its owning chapter" fails reclaimed "$work/reclaimed-missing.json"
 expect "  ...naming the missing chapter" said 'owning chapter is missing'
+# Production 2026-12-22: DVR 20261210153911076e9fc4489e7ff9 had all 77 rows
+# reclaimed while 73 of their objects were still in S3 and edge-us-1 held the
+# files: rows presumed lost (upload_unfinished) were reclaimed without a local
+# delete, and their uploads arrived afterwards.
+jq '.segments[0].sourceMaxSequence = null' "$work/reclaimed-ok.json" >"$work/reclaimed-legacy.json"
+expect "a reclaimed segment of a chapter without dispatch provenance fails" fails reclaimed "$work/reclaimed-legacy.json"
+expect "  ...naming the missing provenance" said 'records no dispatch provenance'
+jq '.segments[0].omittedSequences = [1075]' "$work/reclaimed-ok.json" >"$work/reclaimed-omitted.json"
+expect "a reclaimed segment the dispatch left out fails" fails reclaimed "$work/reclaimed-omitted.json"
+expect "  ...naming the left-out sequence" said 'dispatch left it out \(sequence 1075\)'
+jq '.segments[0].dropReason = "upload_unfinished"' "$work/reclaimed-ok.json" >"$work/reclaimed-presumed.json"
+expect "a reclaimed segment whose node never deleted it fails" fails reclaimed "$work/reclaimed-presumed.json"
+expect "  ...naming the presumed loss" said 'never acknowledged a local delete \(drop reason upload_unfinished\)'
+jq '.segments[0].objectListed = true' "$work/reclaimed-ok.json" >"$work/reclaimed-object.json"
+expect "a reclaimed segment whose S3 object is listed fails" fails reclaimed "$work/reclaimed-object.json"
+expect "  ...naming the object" said 'S3 recovery object still exists'
+jq '.segments[0] += {"dropReason": "chapter_reclaim", "objectListed": false, "omittedSequences": [3]}' "$work/reclaimed-ok.json" >"$work/reclaimed-deleted.json"
+expect "a reclaimed segment deleted on its node and in S3 that the artifact holds passes" passes reclaimed "$work/reclaimed-deleted.json"
 
 # ---- recording status agrees with its media -----------------------------------
 # rec <status> <error> <segments json> <chapters json> [awaited json]: one ended
@@ -701,7 +719,7 @@ class SharedTenant:
         if "node_lifecycle" in sql or "playback_artifact_hash" in sql:
             return []
         if "FROM foghorn.dvr_segments" in sql:
-            return [["reclaim", "part.ts", "1", "100", "110", "", "", "", "", "101", "live+other", ""]]
+            return [["reclaim", "part.ts", "1", "100", "110", "", "", "", "", "101", "live+other", "", "", "", "", ""]]
         if "stop_pending" in sql:
             return [["owed", "deleted", "101", "", "stream-id"]]
         if "status = 'deleted'" in sql:

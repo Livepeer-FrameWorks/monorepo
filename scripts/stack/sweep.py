@@ -45,7 +45,7 @@ Subcommands:
   privileges <file> edge process privileges of the EDGE_PRIVILEGES_SH output in <file>
   edge-privileges <container>  the same, read from a running stack edge container
   leftovers <file> edge files of deleted artifacts in {"deleted":[...],"edges":{...}}
-  reclaimed <file> reclaimed segments outside their chapter artifact in {"segments":[...]}
+  reclaimed <file> reclaimed segments whose copies remain or whose chapter artifact lacks them in {"segments":[...]}
   recordings <file> status/media disagreements of {"nowMs":N,"recordings":[...]}
   lifecycle <file> lifecycle alerts of {"first":[exposition...],"last":[exposition...]}
   lifecycle-rules <file>  LIFECYCLE_ALERTS against the alert rule file
@@ -598,11 +598,18 @@ def media_index_violations(artifacts, edges, now, settle_s=INDEX_SETTLE_S):
 
 
 def reclaimed_outside_artifact(segments):
-    """Reclaimed segments, per "dvr <hash>" entity, that the finalized artifact
-    of their owning chapter does not hold: reclaim deleted their local file and
-    S3 recovery object, so their media exists nowhere. Each segment carries
-    dvr, name, sequence, startMs, endMs and its owner's state, mediaStartMs,
-    mediaEndMs and sourceMaxSequence (None when unset)."""
+    """Reclaimed segments, per "dvr <hash>" entity, whose ledger row does not
+    describe deleted copies held by the chapter artifact. 'reclaimed' claims
+    the local file and the S3 recovery object are gone and the finalized
+    artifact of the owning chapter holds the media. Fails a segment that
+    artifact does not provably hold (outside its media span, left out of its
+    dispatch, recorded after it, or a chapter that records no dispatch
+    provenance), one whose node never acknowledged a local delete (a presumed
+    loss, upload_unfinished, or a retention settlement), and one whose S3
+    object is still listed. Each segment carries dvr, name, sequence, startMs,
+    endMs, dropReason, objectListed (None when the store was not read) and its
+    owner's state, mediaStartMs, mediaEndMs, sourceMaxSequence (None when
+    unset) and omittedSequences."""
     out = {}
     for seg in segments:
         why = None
@@ -612,8 +619,16 @@ def reclaimed_outside_artifact(segments):
             why = "its owning chapter records no media span"
         elif seg["startMs"] < seg["mediaStartMs"] or seg["endMs"] > seg["mediaEndMs"]:
             why = f"it lies outside the chapter's media {fmt_ms(seg['mediaStartMs'])}..{fmt_ms(seg['mediaEndMs'])}"
-        elif seg.get("sourceMaxSequence") is not None and seg["sequence"] > seg["sourceMaxSequence"]:
+        elif seg.get("sourceMaxSequence") is None:
+            why = "its owning chapter records no dispatch provenance (source_max_sequence)"
+        elif seg["sequence"] > seg["sourceMaxSequence"]:
             why = f"it was recorded after the chapter's dispatch (sequence {seg['sequence']} > {seg['sourceMaxSequence']})"
+        elif seg["sequence"] in (seg.get("omittedSequences") or []):
+            why = f"the chapter's dispatch left it out (sequence {seg['sequence']})"
+        elif seg.get("dropReason") in ("upload_unfinished", "retention_expired"):
+            why = f"its node never acknowledged a local delete (drop reason {seg['dropReason']})"
+        elif seg.get("objectListed"):
+            why = "its S3 recovery object still exists"
         if why:
             out.setdefault(f"dvr {seg['dvr']}", []).append(
                 f"segment {seg['name']} [{fmt_ms(seg['startMs'])}..{fmt_ms(seg['endMs'])}) was reclaimed but {why}")
@@ -926,6 +941,21 @@ class Sources:
             return None
         return [line.split("|") for line in r.stdout.splitlines() if line]
 
+    def dvr_objects(self, s3_url):
+        """Object keys under a recording's s3://bucket/prefix, or None when the
+        store cannot be listed (no URL, no store keys, or a failed request)."""
+        if not s3_url.startswith("s3://") or not self.env.get("STACK_S3_ACCESS_KEY", "frameworks"):
+            return None
+        bucket, _, prefix = s3_url[len("s3://"):].partition("/")
+        if not bucket or not prefix:
+            return None
+        try:
+            keys, truncated = s3_list_prefix(bucket, prefix.rstrip("/") + "/")
+        except Exception as e:
+            print(f"    s3 list {bucket}: {type(e).__name__}: {str(e)[:160]}", file=sys.stderr)
+            return None
+        return None if truncated else keys
+
     def edge_listing(self, service, root):
         """Paths under an edge's storage root, or None when unreadable."""
         if self.access_script:
@@ -971,6 +1001,16 @@ class Sources:
             except Exception as e:
                 last = f"{u}: {type(e).__name__}: {str(e)[:120]}"
         return None, last
+
+
+def s3_list_prefix(bucket, prefix):
+    """s3-prefix-empty.py's signed listing: (keys, truncated)."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "s3-prefix-empty.py")
+    spec = importlib.util.spec_from_file_location("s3_prefix_empty", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.list_prefix(bucket, prefix)
 
 
 def gql_errors(resp):
@@ -1594,38 +1634,57 @@ def media_index_checks(report, src, foghorn_dbs, since, owned=None):
 
 
 def dvr_reclaim_checks(report, src, foghorn_dbs, since, owned=None):
-    """Reclaimed segments of retained recordings must have a finalized owner.
-    Deleting a DVR removes its chapter rows but retains the segment history."""
+    """Reclaimed segments of retained recordings must describe deleted copies
+    held by a finalized owner (reclaimed_outside_artifact). Deleting a DVR
+    removes its chapter rows but retains the segment history."""
     sql = f"""SELECT s.artifact_hash, s.segment_name, s.sequence, s.media_start_ms, s.media_end_ms,
         COALESCE(o.state, ''), COALESCE(o.actual_media_start_ms::text, ''), COALESCE(o.actual_media_end_ms::text, ''),
         COALESCE(o.source_max_sequence::text, ''), extract(epoch FROM a.created_at)::bigint,
-        COALESCE(a.stream_internal_name, ''), COALESCE(a.stream_id::text, '')
+        COALESCE(a.stream_internal_name, ''), COALESCE(a.stream_id::text, ''),
+        COALESCE(s.drop_reason, ''), COALESCE(array_to_string(o.source_omitted_sequences, ','), ''),
+        COALESCE(s.s3_key, ''), COALESCE(a.s3_url, '')
         FROM foghorn.dvr_segments s JOIN foghorn.artifacts a ON a.artifact_hash = s.artifact_hash
-        LEFT JOIN LATERAL (SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence
+        LEFT JOIN LATERAL (SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence,
+            c.source_omitted_sequences
             FROM foghorn.dvr_chapters c WHERE c.artifact_hash = s.artifact_hash
             AND c.start_ms <= s.media_start_ms AND c.end_ms > s.media_start_ms
             ORDER BY c.start_ms DESC LIMIT 1) o ON true
         WHERE s.status = 'reclaimed' AND a.artifact_type = 'dvr' AND a.status <> 'deleted'
         AND a.created_at >= to_timestamp({int(since)}) AND a.tenant_id = '{src.tenant}'"""
-    segments, created, streams = [], {}, {}
+    segments, created, streams, urls = [], {}, {}, {}
     for db in foghorn_dbs:
         rows = src.pg(db, sql)
         if rows is None:
             report.block("dvr", f"{db}: reclaimed DVR segments unreadable")
             return
-        for h, name, seq, start, end, state, mstart, mend, maxseq, at, stream, stream_id in rows:
+        for h, name, seq, start, end, state, mstart, mend, maxseq, at, stream, stream_id, reason, omitted, key, url in rows:
             if not in_artifact_scope(owned, h, stream, stream_id):
                 continue
             streams[f"dvr {h}"] = (h, stream, bare_name(stream))
             opt = lambda v: int(v) if v != "" else None
             segments.append({"dvr": h, "name": name, "sequence": int(seq), "startMs": int(start), "endMs": int(end),
                              "ownerState": state, "mediaStartMs": opt(mstart), "mediaEndMs": opt(mend),
-                             "sourceMaxSequence": opt(maxseq)})
+                             "sourceMaxSequence": opt(maxseq), "dropReason": reason,
+                             "omittedSequences": [int(v) for v in omitted.split(",") if v != ""],
+                             "s3Key": key, "objectListed": None})
+            urls[h] = url
             created[f"dvr {h}"] = int(at)
+    listed, unread = {}, 0
+    for h, url in urls.items():
+        keys = src.dvr_objects(url) if url.startswith("s3://") else None
+        if keys is None:
+            unread += 1
+            continue
+        listed[h] = keys
+    for seg in segments:
+        keys = listed.get(seg["dvr"])
+        if keys is not None and seg["s3Key"]:
+            seg["objectListed"] = any(k == seg["s3Key"] or k.endswith("/" + seg["s3Key"]) for k in keys)
     bad = reclaimed_outside_artifact(segments)
     for entity, problems in sorted(bad.items()):
         report.check("dvr", entity, problems, at=created.get(entity), ids=streams.get(entity, ()))
-    report.note("dvr", f"{len(segments)} reclaimed segment(s) checked against their chapter artifact")
+    report.note("dvr", f"{len(segments)} reclaimed segment(s) checked against their chapter artifact and the "
+                f"object store ({len(listed)} recording(s) listed, {unread} not listable)")
 
 
 # Background repair settles a recording within one SettledDVRRepairer pass
