@@ -14,8 +14,9 @@ import (
 
 // canDeleteForSyncedDVR runs a CanDelete for a finalized, synced DVR whose
 // catalog s3_url is the recording prefix, with the segment ledger reporting
-// uploadedSegments and reclaimedSegments and S3 holding the given object keys.
-func canDeleteForSyncedDVR(t *testing.T, uploadedSegments, reclaimedSegments int, s3Keys []string) *ipcpb.CanDeleteResponse {
+// uploadedSegments and reclaimedSegments, awaitedHolders holding segments that
+// have not reached storage, and S3 holding the given object keys.
+func canDeleteForSyncedDVR(t *testing.T, uploadedSegments, reclaimedSegments int, s3Keys []string, awaitedHolders ...string) *ipcpb.CanDeleteResponse {
 	t.Helper()
 	const prefix = "dvr/tenant-1/live+stream/dvrhash0123456789"
 	prevRepo, prevS3, prevDB := artifactRepo, s3Client, db
@@ -48,6 +49,13 @@ func canDeleteForSyncedDVR(t *testing.T, uploadedSegments, reclaimedSegments int
 	mock.ExpectQuery(`FROM foghorn.dvr_segments`).
 		WithArgs("dvrhash0123456789").
 		WillReturnRows(sqlmock.NewRows([]string{"uploaded_count", "reclaimed_count", "lost_count"}).AddRow(uploadedSegments, reclaimedSegments, 0))
+	holders := sqlmock.NewRows([]string{"node_id"})
+	for _, h := range awaitedHolders {
+		holders.AddRow(h)
+	}
+	mock.ExpectQuery(`SELECT DISTINCT COALESCE\(node_id, ''\)::text AS node_id\s+FROM foghorn.dvr_segments`).
+		WithArgs("dvrhash0123456789").
+		WillReturnRows(holders)
 	db = mockDB
 	t.Cleanup(func() {
 		artifactRepo, s3Client, db = prevRepo, prevS3, prevDB
@@ -94,4 +102,31 @@ func TestProcessCanDelete_DVRReclaimedSegmentsNeedNoObjects(t *testing.T) {
 	if resp == nil || !resp.GetSafeToDelete() || resp.GetReason() != "synced_verified" {
 		t.Fatalf("response=%+v, want safe synced_verified", resp)
 	}
+}
+
+// A recording settles as synced once any of its segments is stored, while the
+// node can still hold segments whose upload never finished: pending, or
+// presumed lost (upload_unfinished) by the finalize upload window and still
+// awaited. Those files are the only copy of that media, so CanDelete must not
+// approve removing the node's recording directory while it holds one, however
+// many of the stored segments S3 verifies.
+func TestProcessCanDelete_DVRRefusedWhileNodeHoldsAwaitedSegments(t *testing.T) {
+	keys := []string{
+		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0001.ts",
+		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0002.ts",
+	}
+	for name, holder := range map[string]string{"this node": "node-1", "a row without its node": ""} {
+		t.Run(name, func(t *testing.T) {
+			resp := canDeleteForSyncedDVR(t, 2, 0, keys, holder)
+			if resp == nil || resp.GetSafeToDelete() || resp.GetReason() != "dvr_segments_awaiting_upload" {
+				t.Fatalf("response=%+v, want unsafe dvr_segments_awaiting_upload", resp)
+			}
+		})
+	}
+	t.Run("another node", func(t *testing.T) {
+		resp := canDeleteForSyncedDVR(t, 2, 0, keys, "node-2")
+		if resp == nil || !resp.GetSafeToDelete() {
+			t.Fatalf("response=%+v, want safe: another node's awaited segments are not in this node's directory", resp)
+		}
+	})
 }

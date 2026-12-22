@@ -10619,7 +10619,12 @@ func processCanDeleteRequest(req *ipcpb.CanDeleteRequest, nodeID string, stream 
 	terminal := info != nil && (info.LifecycleStatus == "deleted" || info.LifecycleStatus == "expired" || info.LifecycleStatus == "aborted")
 	durable, durableReason := false, ""
 	if !terminal {
-		durable, durableReason = verifyDurableArtifactCopy(ctx, info, logger)
+		// The node whose copy goes is the authenticated connection's.
+		copyNode := nodeID
+		if copyNode == "" {
+			copyNode = requestingNodeID
+		}
+		durable, durableReason = verifyDurableArtifactCopy(ctx, info, copyNode, logger)
 	}
 	if terminal {
 		response.SafeToDelete = true
@@ -10671,7 +10676,7 @@ func processCanDeleteRequest(req *ipcpb.CanDeleteRequest, nodeID string, stream 
 	sendCanDeleteResponse(stream, response, logger)
 }
 
-func verifyDurableArtifactCopy(ctx context.Context, info *state.ArtifactSyncInfo, logger logging.Logger) (bool, string) {
+func verifyDurableArtifactCopy(ctx context.Context, info *state.ArtifactSyncInfo, nodeID string, logger logging.Logger) (bool, string) {
 	if info == nil {
 		return false, "not_found"
 	}
@@ -10692,7 +10697,7 @@ func verifyDurableArtifactCopy(ctx context.Context, info *state.ArtifactSyncInfo
 		return false, "s3_url_invalid"
 	}
 	if info.ArtifactType == "dvr" {
-		return verifyDurableDVRCopy(ctx, info, key, logger)
+		return verifyDurableDVRCopy(ctx, info, key, nodeID, logger)
 	}
 	keys, err := s3Client.ListPrefix(ctx, key)
 	if err != nil {
@@ -10724,7 +10729,7 @@ func verifyDurableArtifactCopy(ctx context.Context, info *state.ArtifactSyncInfo
 // deleted_local state. Segments reclaimed after their chapters froze leave
 // both the count and S3, so a fully reclaimed recording needs no objects; the
 // chapter VOD artifacts own its content then.
-func verifyDurableDVRCopy(ctx context.Context, info *state.ArtifactSyncInfo, prefix string, logger logging.Logger) (bool, string) {
+func verifyDurableDVRCopy(ctx context.Context, info *state.ArtifactSyncInfo, prefix, nodeID string, logger logging.Logger) (bool, string) {
 	counts, err := classifyFinalCounts(ctx, info.ArtifactHash)
 	uploaded := counts.Uploaded
 	if err != nil {
@@ -10732,6 +10737,23 @@ func verifyDurableDVRCopy(ctx context.Context, info *state.ArtifactSyncInfo, pre
 			logger.WithError(err).WithField("asset_hash", info.ArtifactHash).Warn("Failed to read DVR segment ledger for durability check")
 		}
 		return false, "s3_verify_failed"
+	}
+	// A recording settles as synced once any segment is stored, while its node
+	// can still hold segments whose upload never finished (pending, or presumed
+	// lost with upload_unfinished and still awaited). The node's recording
+	// directory is the only copy of those, so it is not durable while the node,
+	// or a row recorded before segments carried their node, holds one.
+	holders, err := ListAwaitedDVRSegmentHolders(ctx, info.ArtifactHash)
+	if err != nil {
+		if logger != nil {
+			logger.WithError(err).WithField("asset_hash", info.ArtifactHash).Warn("Failed to read DVR segments awaiting upload for durability check")
+		}
+		return false, "s3_verify_failed"
+	}
+	for _, holder := range holders {
+		if holder == "" || holder == nodeID {
+			return false, "dvr_segments_awaiting_upload"
+		}
 	}
 	segmentPrefix := strings.TrimSuffix(prefix, "/") + "/segments/"
 	keys, err := s3Client.ListPrefix(ctx, segmentPrefix)
