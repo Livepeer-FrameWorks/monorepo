@@ -2,6 +2,8 @@ package control
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -13,10 +15,10 @@ import (
 )
 
 // canDeleteForSyncedDVR runs a CanDelete for a finalized, synced DVR whose
-// catalog s3_url is the recording prefix, with the segment ledger reporting
-// uploadedSegments and reclaimedSegments, awaitedHolders holding segments that
+// catalog s3_url is the recording prefix, with the segment ledger recording
+// the objects of storedSegments as stored, awaitedHolders holding segments that
 // have not reached storage, and S3 holding the given object keys.
-func canDeleteForSyncedDVR(t *testing.T, uploadedSegments, reclaimedSegments int, s3Keys []string, awaitedHolders ...string) *ipcpb.CanDeleteResponse {
+func canDeleteForSyncedDVR(t *testing.T, storedSegments, s3Keys []string, awaitedHolders ...string) *ipcpb.CanDeleteResponse {
 	t.Helper()
 	const prefix = "dvr/tenant-1/live+stream/dvrhash0123456789"
 	prevRepo, prevS3, prevDB := artifactRepo, s3Client, db
@@ -41,14 +43,21 @@ func canDeleteForSyncedDVR(t *testing.T, uploadedSegments, reclaimedSegments int
 			}
 			return out, nil
 		},
+		existsFn: func(_ context.Context, key string) (bool, error) {
+			return slices.Contains(s3Keys, key), nil
+		},
 	}
 	mockDB, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	mock.ExpectQuery(`FROM foghorn.dvr_segments`).
+	stored := sqlmock.NewRows([]string{"s3_key"})
+	for _, key := range storedSegments {
+		stored.AddRow(key)
+	}
+	mock.ExpectQuery(`name: ListStoredDVRSegmentKeys`).
 		WithArgs("dvrhash0123456789").
-		WillReturnRows(sqlmock.NewRows([]string{"uploaded_count", "reclaimed_count", "lost_count"}).AddRow(uploadedSegments, reclaimedSegments, 0))
+		WillReturnRows(stored)
 	holders := sqlmock.NewRows([]string{"node_id"})
 	for _, h := range awaitedHolders {
 		holders.AddRow(h)
@@ -71,17 +80,45 @@ func canDeleteForSyncedDVR(t *testing.T, uploadedSegments, reclaimedSegments int
 // prefix; no object equals the prefix itself. CanDelete must approve the local
 // copy once S3 holds every uploaded ledger segment.
 func TestProcessCanDelete_DVRPrefixVerifiedBySegmentObjects(t *testing.T) {
-	resp := canDeleteForSyncedDVR(t, 2, 0, []string{
-		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0001.ts",
-		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0002.ts",
-	})
+	resp := canDeleteForSyncedDVR(t, dvrSegmentKeys(1, 2), dvrSegmentKeys(1, 2))
 	if resp == nil || !resp.GetSafeToDelete() || resp.GetReason() != "synced_verified" {
 		t.Fatalf("response=%+v, want safe synced_verified", resp)
 	}
 }
 
+// dvrSegmentKeys names the objects of the test recording's numbered segments.
+func dvrSegmentKeys(numbers ...int) []string {
+	keys := make([]string, len(numbers))
+	for i, n := range numbers {
+		keys[i] = fmt.Sprintf("dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-%04d.ts", n)
+	}
+	return keys
+}
+
+// The durable copy is the object of each stored ledger segment, matched key by
+// key: another object under the recording's prefix, such as a stale upload of
+// a segment the ledger no longer stores, does not stand in for a missing one.
+// A stored segment whose object lies outside the listed prefix is looked up on
+// its own.
+func TestProcessCanDelete_DVRMatchesEveryStoredSegmentObject(t *testing.T) {
+	t.Run("a stale object in place of a missing one", func(t *testing.T) {
+		resp := canDeleteForSyncedDVR(t, dvrSegmentKeys(1, 2), append(dvrSegmentKeys(1),
+			"dvr/tenant-1/live+stream/dvrhash0123456789/segments/stale.ts"))
+		if resp == nil || resp.GetSafeToDelete() || resp.GetReason() != "s3_object_missing" {
+			t.Fatalf("response=%+v, want unsafe s3_object_missing", resp)
+		}
+	})
+	t.Run("a stored object outside the prefix", func(t *testing.T) {
+		moved := "dvr/tenant-1/live+renamed/dvrhash0123456789/segments/seg-0002.ts"
+		resp := canDeleteForSyncedDVR(t, append(dvrSegmentKeys(1), moved), append(dvrSegmentKeys(1), moved))
+		if resp == nil || !resp.GetSafeToDelete() || resp.GetReason() != "synced_verified" {
+			t.Fatalf("response=%+v, want safe synced_verified", resp)
+		}
+	})
+}
+
 func TestProcessCanDelete_DVRRejectedWhenUploadedSegmentMissingFromS3(t *testing.T) {
-	resp := canDeleteForSyncedDVR(t, 3, 0, []string{
+	resp := canDeleteForSyncedDVR(t, dvrSegmentKeys(1, 2, 3), []string{
 		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0001.ts",
 		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0002.ts",
 		// A sibling recording whose hash shares the prefix must not count.
@@ -96,9 +133,7 @@ func TestProcessCanDelete_DVRRejectedWhenUploadedSegmentMissingFromS3(t *testing
 // took its media, so the durable copy needs objects only for the segments
 // still uploaded.
 func TestProcessCanDelete_DVRReclaimedSegmentsNeedNoObjects(t *testing.T) {
-	resp := canDeleteForSyncedDVR(t, 1, 5, []string{
-		"dvr/tenant-1/live+stream/dvrhash0123456789/segments/seg-0006.ts",
-	})
+	resp := canDeleteForSyncedDVR(t, dvrSegmentKeys(6), dvrSegmentKeys(6))
 	if resp == nil || !resp.GetSafeToDelete() || resp.GetReason() != "synced_verified" {
 		t.Fatalf("response=%+v, want safe synced_verified", resp)
 	}
@@ -117,14 +152,14 @@ func TestProcessCanDelete_DVRRefusedWhileNodeHoldsAwaitedSegments(t *testing.T) 
 	}
 	for name, holder := range map[string]string{"this node": "node-1", "a row without its node": ""} {
 		t.Run(name, func(t *testing.T) {
-			resp := canDeleteForSyncedDVR(t, 2, 0, keys, holder)
+			resp := canDeleteForSyncedDVR(t, keys, keys, holder)
 			if resp == nil || resp.GetSafeToDelete() || resp.GetReason() != "dvr_segments_awaiting_upload" {
 				t.Fatalf("response=%+v, want unsafe dvr_segments_awaiting_upload", resp)
 			}
 		})
 	}
 	t.Run("another node", func(t *testing.T) {
-		resp := canDeleteForSyncedDVR(t, 2, 0, keys, "node-2")
+		resp := canDeleteForSyncedDVR(t, keys, keys, "node-2")
 		if resp == nil || !resp.GetSafeToDelete() {
 			t.Fatalf("response=%+v, want safe: another node's awaited segments are not in this node's directory", resp)
 		}

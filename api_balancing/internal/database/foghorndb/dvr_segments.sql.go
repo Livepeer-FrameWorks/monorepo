@@ -584,6 +584,38 @@ func (q *Queries) ListPendingDVRSegments(ctx context.Context, arg ListPendingDVR
 	return items, nil
 }
 
+const listStoredDVRSegmentKeys = `-- name: ListStoredDVRSegmentKeys :many
+SELECT s3_key
+FROM foghorn.dvr_segments
+WHERE artifact_hash = $1
+  AND status IN ('uploaded', 'deleted_local')
+ORDER BY s3_key
+`
+
+// The object keys of the recording's segments the ledger records as stored.
+func (q *Queries) ListStoredDVRSegmentKeys(ctx context.Context, artifactHash string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listStoredDVRSegmentKeys, artifactHash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var s3_key string
+		if err := rows.Scan(&s3_key); err != nil {
+			return nil, err
+		}
+		items = append(items, s3_key)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDVRSegmentParent = `-- name: LockDVRSegmentParent :one
 SELECT status FROM foghorn.artifacts
 WHERE artifact_hash = $1 AND artifact_type = 'dvr' AND tenant_id::text = $2

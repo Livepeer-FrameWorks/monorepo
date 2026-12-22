@@ -10755,13 +10755,12 @@ func verifyDurableArtifactCopy(ctx context.Context, info *state.ArtifactSyncInfo
 
 // verifyDurableDVRCopy proves a DVR recording durable. A DVR's s3_url is the
 // recording's key prefix, not one object: its durable copy is the segment
-// objects under <prefix>/segments/, one per ledger segment in uploaded or
-// deleted_local state. Segments reclaimed after their chapters froze leave
-// both the count and S3, so a fully reclaimed recording needs no objects; the
-// chapter VOD artifacts own its content then.
+// objects under <prefix>/segments/, the object of each ledger segment in
+// uploaded or deleted_local state. Segments reclaimed after their chapters
+// froze leave both the ledger's stored set and S3, so a fully reclaimed
+// recording needs no objects; the chapter VOD artifacts own its content then.
 func verifyDurableDVRCopy(ctx context.Context, info *state.ArtifactSyncInfo, prefix, nodeID string, logger logging.Logger) (bool, string) {
-	counts, err := classifyFinalCounts(ctx, info.ArtifactHash)
-	uploaded := counts.Uploaded
+	stored, err := listStoredDVRSegmentKeys(ctx, info.ArtifactHash)
 	if err != nil {
 		if logger != nil {
 			logger.WithError(err).WithField("asset_hash", info.ArtifactHash).Warn("Failed to read DVR segment ledger for durability check")
@@ -10796,18 +10795,71 @@ func verifyDurableDVRCopy(ctx context.Context, info *state.ArtifactSyncInfo, pre
 		}
 		return false, "s3_verify_failed"
 	}
-	if len(keys) >= uploaded {
+	missing, err := missingDVRSegmentObjects(ctx, stored, keys)
+	if err != nil {
+		if logger != nil {
+			logger.WithError(err).WithField("asset_hash", info.ArtifactHash).Warn("Failed to match DVR segment ledger against S3")
+		}
+		return false, "s3_verify_failed"
+	}
+	if len(missing) == 0 {
 		return true, "synced_verified"
 	}
 	if logger != nil {
 		logger.WithFields(logging.Fields{
 			"asset_hash":        info.ArtifactHash,
 			"s3_prefix":         segmentPrefix,
-			"uploaded_segments": uploaded,
+			"uploaded_segments": len(stored),
 			"s3_segments":       len(keys),
+			"missing_segments":  len(missing),
+			"first_missing_key": missing[0],
 		}).Warn("DVR marked synced but its uploaded segments are missing from S3")
 	}
 	return false, "s3_object_missing"
+}
+
+// dvrDurableHeadMax bounds the stored segments outside the recording's
+// listing that one durability check looks up one by one.
+const dvrDurableHeadMax = 64
+
+// listStoredDVRSegmentKeys returns the object keys of the recording's segments
+// the ledger records as stored.
+func listStoredDVRSegmentKeys(ctx context.Context, dvrHash string) ([]string, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	return foghorndb.New(db).ListStoredDVRSegmentKeys(ctx, dvrHash)
+}
+
+// missingDVRSegmentObjects returns the stored keys S3 does not hold. listed is
+// the listing of the recording's segment prefix; a stored key outside it is
+// looked up on its own. The ledger is matched key by key, so another object
+// under the prefix, such as a stale upload, never stands in for a missing one.
+func missingDVRSegmentObjects(ctx context.Context, stored, listed []string) ([]string, error) {
+	present := make(map[string]struct{}, len(listed))
+	for _, key := range listed {
+		present[key] = struct{}{}
+	}
+	var missing []string
+	looked := 0
+	for _, key := range stored {
+		if _, ok := present[key]; ok {
+			continue
+		}
+		if key == "" || looked >= dvrDurableHeadMax {
+			missing = append(missing, key)
+			continue
+		}
+		looked++
+		exists, err := s3Client.Exists(ctx, key)
+		if err != nil {
+			return nil, fmt.Errorf("look up dvr segment object %s: %w", key, err)
+		}
+		if !exists {
+			missing = append(missing, key)
+		}
+	}
+	return missing, nil
 }
 
 // sendCanDeleteResponse sends a CanDeleteResponse back to Helmsman

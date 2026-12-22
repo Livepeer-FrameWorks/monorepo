@@ -825,6 +825,8 @@ type Querier interface {
 	ListStaleFinalizingDVRs(ctx context.Context, arg ListStaleFinalizingDVRsParams) ([]ListStaleFinalizingDVRsRow, error)
 	ListStaleFreezePublicationLedgerRows(ctx context.Context, arg ListStaleFreezePublicationLedgerRowsParams) ([]ListStaleFreezePublicationLedgerRowsRow, error)
 	ListStaleUploadingVODs(ctx context.Context) ([]ListStaleUploadingVODsRow, error)
+	// The object keys of the recording's segments the ledger records as stored.
+	ListStoredDVRSegmentKeys(ctx context.Context, artifactHash string) ([]string, error)
 	// Open sessions of (tenant, node, stream) left by the STREAM_END reaper, so the refusal is logged.
 	ListStreamEndSparedIngestSessions(ctx context.Context, arg ListStreamEndSparedIngestSessionsParams) ([]ListStreamEndSparedIngestSessionsRow, error)
 	ListStuckIncompleteThumbnailAttemptIDs(ctx context.Context, arg ListStuckIncompleteThumbnailAttemptIDsParams) ([]string, error)
