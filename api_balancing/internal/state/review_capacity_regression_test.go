@@ -17,8 +17,8 @@ func TestReviewFallbackViewerUsesSamePlaybackIDOnAnotherNode(t *testing.T) {
 			sm := setupStateManager(t)
 			configureTestNode(sm, "primary")
 			configureTestNode(sm, "fallback")
-			if ok, err := sm.PrepareViewerBandwidth(t.Context(), "playback", "primary", "stream"); !ok || err != nil {
-				t.Fatal(ok, err)
+			if err := sm.PrepareViewerBandwidth(t.Context(), "playback", "primary", "stream"); err != nil {
+				t.Fatal(err)
 			}
 			if active {
 				sm.StartVirtualViewerByID("playback", "primary", "stream", "203.0.113.1")
@@ -43,18 +43,19 @@ func TestReviewFallbackViewerUsesSamePlaybackIDOnAnotherNode(t *testing.T) {
 	}
 }
 
-func TestReviewConflictingStreamPreparationDoesNotReserveOtherNode(t *testing.T) {
+func TestReviewReusedSessionPreparationKeepsStreamsApart(t *testing.T) {
 	sm := setupStateManager(t)
 	configureTestNode(sm, "a")
 	configureTestNode(sm, "b")
-	if ok, err := sm.PrepareViewerBandwidth(t.Context(), "same", "a", "stream"); !ok || err != nil {
-		t.Fatal(ok, err)
+	if err := sm.PrepareViewerBandwidth(t.Context(), "same", "a", "stream"); err != nil {
+		t.Fatal(err)
 	}
-	if ok, err := sm.PrepareViewerBandwidth(t.Context(), "same", "b", "other-stream"); ok || err != nil {
-		t.Fatal("conflicting preparation accepted", ok, err)
+	if err := sm.PrepareViewerBandwidth(t.Context(), "same", "b", "other-stream"); err != nil {
+		t.Fatal("a session reused on another stream was refused", err)
 	}
-	if n := sm.GetNodeState("b"); n.AddBandwidth != 0 {
-		t.Fatalf("failed preparation leaked %d bytes/s on other node", n.AddBandwidth)
+	sm.ReleasePendingViewer("same", "b", "other-stream")
+	if a, b := sm.GetNodeState("a"), sm.GetNodeState("b"); a.AddBandwidth == 0 || b.AddBandwidth != 0 {
+		t.Fatalf("after releasing the second stream: a=%d b=%d bytes/s, want only a reserved", a.AddBandwidth, b.AddBandwidth)
 	}
 }
 
@@ -161,8 +162,8 @@ func TestReviewFallbackPlayersBehindSameAddressStayDistinct(t *testing.T) {
 	configureTestNode(sm, "a")
 	configureTestNode(sm, "b")
 	for _, id := range []string{"first", "second"} {
-		if ok, err := sm.PrepareViewerBandwidth(t.Context(), id, "a", "stream"); !ok || err != nil {
-			t.Fatal(ok, err)
+		if err := sm.PrepareViewerBandwidth(t.Context(), id, "a", "stream"); err != nil {
+			t.Fatal(err)
 		}
 		if got, started, _ := sm.StartVirtualViewerByID(id, "b", "stream", "203.0.113.1"); got != id || !started {
 			t.Fatalf("fallback merged player %q: %q %v", id, got, started)

@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/capacity"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -65,8 +66,8 @@ func TestReturningNodeTakeoverRestoresBandwidthAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			sm.applyRedisChange(StateChange{Entity: StateEntityNode, Operation: StateOpUpsert, NodeID: "returning", Payload: payload})
-			if allowed, err := sm.PrepareViewerBandwidth(t.Context(), "unfenced", "returning", "stream"); err != nil || allowed {
-				t.Fatalf("unfenced heartbeat revived an evicted node: %v %v", allowed, err)
+			if err := sm.PrepareViewerBandwidth(t.Context(), "unfenced", "returning", "stream"); !errors.Is(err, ErrNodeNotConnected) {
+				t.Fatalf("unfenced heartbeat revived an evicted node: %v", err)
 			}
 			if peer {
 				for _, fence := range []int64{1, 2} {
@@ -76,7 +77,7 @@ func TestReturningNodeTakeoverRestoresBandwidthAdmission(t *testing.T) {
 					}
 					sm.applyRedisChange(StateChange{Entity: StateEntityArtifact, Operation: StateOpUpsert, NodeID: "returning", Payload: marker})
 					if fence == 1 {
-						if allowed, _ := sm.PrepareViewerBandwidth(t.Context(), "old-fence", "returning", "stream"); allowed {
+						if err := sm.PrepareViewerBandwidth(t.Context(), "old-fence", "returning", "stream"); err == nil {
 							t.Fatal("old control fence revived an evicted node")
 						}
 					}
@@ -84,8 +85,8 @@ func TestReturningNodeTakeoverRestoresBandwidthAdmission(t *testing.T) {
 			} else if err := sm.RecordNodeArtifactFence("returning", 2); err != nil {
 				t.Fatal(err)
 			}
-			if allowed, err := sm.PrepareViewerBandwidth(t.Context(), "new-fence", "returning", "stream"); err != nil || !allowed {
-				t.Fatalf("returning node remains excluded after its authenticated takeover: %v %v", allowed, err)
+			if err := sm.PrepareViewerBandwidth(t.Context(), "new-fence", "returning", "stream"); err != nil {
+				t.Fatalf("returning node remains excluded after its authenticated takeover: %v", err)
 			}
 			sm.SetProbeVerified("returning", true)
 			if !sm.GetNodeState("returning").ProbeVerified {

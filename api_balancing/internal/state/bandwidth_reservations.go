@@ -45,6 +45,9 @@ type bandwidthResult struct {
 	Entry   *bandwidthReservation `json:"entry"`
 	Pending bool                  `json:"pending"`
 	EventID string                `json:"event_id"`
+	// NodeEvicted is set when the reservation was refused because this
+	// replica evicted the node, not for capacity.
+	NodeEvicted bool `json:"-"`
 }
 
 type nodeBandwidthReservations struct {
@@ -180,7 +183,7 @@ func (sm *StreamStateManager) bandwidthMutation(ctx context.Context, op, id, nod
 	store, replica := sm.redisStore, sm.instanceID
 	if _, evicted := sm.evictedNodes[nodeID]; evicted && op == "reserve" {
 		sm.mu.RUnlock()
-		return bandwidthResult{}, nil
+		return bandwidthResult{NodeEvicted: true}, nil
 	}
 	n := sm.nodes[nodeID]
 	link := capacity.Link{Budget: capacity.DefaultBudget}

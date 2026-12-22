@@ -2,6 +2,7 @@ package federation
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"frameworks/api_balancing/internal/balancer"
@@ -216,14 +217,31 @@ func (runtime *MediaServePreparationRuntime) Reconcile(ctx context.Context, req 
 
 // reservePreparedViewer accounts for live and stored media using the URL's attempt ID.
 func reservePreparedViewer(ctx context.Context, req *placementpb.PreparePlacementRequest) error {
-	ok, err := state.DefaultManager().PrepareViewerBandwidth(ctx, req.GetAttemptId(), req.GetNodeId(), req.GetQuery().GetInternalName())
-	if err != nil {
-		return err
+	err := state.DefaultManager().PrepareViewerBandwidth(ctx, req.GetAttemptId(), req.GetNodeId(), req.GetQuery().GetInternalName())
+	switch {
+	case errors.Is(err, state.ErrNodeEgressCapacityExhausted):
+		return &viewerReservationError{code: codes.ResourceExhausted, cause: err}
+	case errors.Is(err, state.ErrNodeNotConnected):
+		return &viewerReservationError{code: codes.Unavailable, cause: err}
+	case errors.Is(err, state.ErrViewerSessionOtherStream):
+		return &viewerReservationError{code: codes.AlreadyExists, cause: err}
 	}
-	if !ok {
-		return status.Error(codes.ResourceExhausted, "node egress capacity exhausted")
-	}
-	return nil
+	return err
+}
+
+// viewerReservationError is a refused viewer reservation: its cause within this
+// process and a status for a calling cell, which sees only the code.
+type viewerReservationError struct {
+	code  codes.Code
+	cause error
+}
+
+func (e *viewerReservationError) Error() string { return e.cause.Error() }
+
+func (e *viewerReservationError) Unwrap() error { return e.cause }
+
+func (e *viewerReservationError) GRPCStatus() *status.Status {
+	return status.New(e.code, e.cause.Error())
 }
 
 // classify reads the signed pair once and reports whether the push runtime owns

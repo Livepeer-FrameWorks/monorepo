@@ -160,9 +160,10 @@ func TestPlayRewritePlacementDenialIsARefusalButNotReadyStays503(t *testing.T) {
 	}
 }
 
-// A node out of egress capacity, or a session ID already serving another
-// stream, refuses the viewer. A bandwidth store that cannot answer is a fault
-// and stays retryable.
+// A node out of egress capacity refuses the viewer, whether its preparation or
+// its start found it. A session ID that already serves another stream does not:
+// a viewer changing streams can present it. A bandwidth store that cannot
+// answer and a node that is not connected are faults and stay retryable.
 func TestPlayRewriteCapacityExhaustedIsARefusalAndStoreErrorIsNot(t *testing.T) {
 	t.Run("capacity exhausted", func(t *testing.T) {
 		p, trigger := playRewritePlacementFixture(t, "HLS", func() error { return nil })
@@ -178,8 +179,21 @@ func TestPlayRewriteCapacityExhaustedIsARefusalAndStoreErrorIsNot(t *testing.T) 
 		sm := state.DefaultManager()
 		sm.StartVirtualViewerByID(mist.ViewerSessionID(trigger.GetPlayRewrite().GetRequestUrl()), "node", "other-stream", "203.0.113.1")
 		response, abort, err := p.handlePlayRewrite(trigger)
-		if response != "" || !abort || playRewriteRefusalReason(t, err) != "session_in_use" {
-			t.Fatalf("reused session = response:%q abort:%v err:%v, want a session refusal", response, abort, err)
+		if response == "" || abort || err != nil {
+			t.Fatalf("reused session = response:%q abort:%v err:%v, want the viewer admitted", response, abort, err)
+		}
+	})
+	t.Run("capacity exhausted in placement", func(t *testing.T) {
+		p, trigger := playRewritePlacementFixture(t, "HLS", func() error { return state.ErrNodeEgressCapacityExhausted })
+		response, abort, err := p.handlePlayRewrite(trigger)
+		if response != "" || !abort || playRewriteRefusalReason(t, err) != "capacity" {
+			t.Fatalf("exhausted node = response:%q abort:%v err:%v, want a capacity refusal", response, abort, err)
+		}
+	})
+	t.Run("node not connected in placement", func(t *testing.T) {
+		p, trigger := playRewritePlacementFixture(t, "HLS", func() error { return state.ErrNodeNotConnected })
+		if _, abort, err := p.handlePlayRewrite(trigger); err == nil || abort || playRewriteRefusalReason(t, err) != "" {
+			t.Fatalf("disconnected node = abort:%v err:%v, want a retryable fault", abort, err)
 		}
 	})
 	t.Run("store error", func(t *testing.T) {

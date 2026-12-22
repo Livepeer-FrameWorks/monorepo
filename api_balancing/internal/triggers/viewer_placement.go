@@ -172,11 +172,14 @@ func (p *Processor) SetViewerPlacementAdmission(admission ViewerPlacementAdmissi
 }
 
 // playbackPlacementError is the PLAY_REWRITE answer to a failed placement
-// admission. A policy denial and a connector placement cannot serve here are
-// refusals; authority that has not arrived, an unavailable dependency, a
-// timeout and every other failure stay retryable.
+// admission. A policy denial, a connector placement cannot serve here and a
+// refused viewer reservation are refusals; authority that has not arrived, an
+// unavailable dependency, a timeout and every other failure stay retryable.
 func playbackPlacementError(connector string, err error) error {
 	wrapped := fmt.Errorf("playback placement admission failed for connector %q: %w", connector, err)
+	if refusal := viewerReservationRefusal(err, wrapped); refusal != nil {
+		return refusal
+	}
 	switch {
 	case errors.Is(err, mist.ErrUnsupportedViewerProtocol) || errors.Is(err, federation.ErrProtocolNotOffered):
 		return &control.PlaybackRefusal{Reason: "protocol_not_offered", Message: wrapped.Error(), Cause: wrapped}
@@ -191,17 +194,28 @@ func isPlaybackRefusal(err error) bool {
 	return errors.As(err, &refusal)
 }
 
-// viewerStartError is the PLAY_REWRITE answer to a viewer that could not
-// start. A node out of egress capacity and a session ID already serving
-// another stream are refusals; a bandwidth store that did not answer stays
-// retryable.
-func viewerStartError(err error) error {
+// viewerReservationRefusal is the refusal for a viewer whose egress could not
+// be reserved, whichever step reserved it, or nil when err is something else.
+// A node out of egress capacity and a session ID held for another stream are
+// refusals. A node that is not connected and a bandwidth store that did not
+// answer are not: they stay retryable.
+func viewerReservationRefusal(err, answer error) error {
 	switch {
 	case errors.Is(err, state.ErrNodeEgressCapacityExhausted):
-		return &control.PlaybackRefusal{Reason: "capacity", Message: err.Error(), Cause: err}
+		return &control.PlaybackRefusal{Reason: "capacity", Message: answer.Error(), Cause: answer}
 	case errors.Is(err, state.ErrViewerSessionOtherStream):
-		return &control.PlaybackRefusal{Reason: "session_in_use", Message: err.Error(), Cause: err}
-	case err == nil:
+		return &control.PlaybackRefusal{Reason: "session_in_use", Message: answer.Error(), Cause: answer}
+	}
+	return nil
+}
+
+// viewerStartError is the PLAY_REWRITE answer to a viewer that could not
+// start: a refusal of its reservation, or a retryable fault.
+func viewerStartError(err error) error {
+	if refusal := viewerReservationRefusal(err, err); refusal != nil {
+		return refusal
+	}
+	if err == nil {
 		return &control.PlaybackUnavailable{Stage: control.PlaybackStageViewer, Err: errors.New("viewer could not be started")}
 	}
 	return &control.PlaybackUnavailable{Stage: control.PlaybackStageViewer, Err: fmt.Errorf("start viewer: %w", err)}

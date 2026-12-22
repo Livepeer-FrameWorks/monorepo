@@ -5228,8 +5228,10 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 		if bandwidthID == "" {
 			bandwidthID = uuid.NewString()
 		}
-		allowed, bandwidthErr := state.DefaultManager().HoldNodeBandwidth(requestCtx, bandwidthID, trigger.GetNodeId(), internalName, state.BandwidthEgress, state.DefaultManager().EstimateStreamBandwidth(trigger.GetNodeId(), internalName))
-		if bandwidthErr != nil || !allowed {
+		if _, bandwidthErr := state.DefaultManager().HoldViewerBandwidth(requestCtx, bandwidthID, trigger.GetNodeId(), internalName); bandwidthErr != nil {
+			p.logger.WithError(bandwidthErr).WithFields(logging.Fields{
+				"session_id": userNew.GetSessionId(), "internal_name": internalName, "node_id": trigger.GetNodeId(),
+			}).Warn("Rejecting viewer: egress could not be reserved")
 			state.DefaultManager().RejectUnconfirmedVirtualViewer(bandwidthID, trigger.GetNodeId(), internalName)
 			_, _, _, releaseErr := state.DefaultTenantCapacity().ReleaseViewerSession(info.TenantID, trigger.GetNodeId(), userNew.GetSessionId())
 			if releaseErr != nil {

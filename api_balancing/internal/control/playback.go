@@ -1557,13 +1557,17 @@ func reserveArtifactPlaybackResponse(ctx context.Context, response *sharedpb.Vie
 		return nil, fmt.Errorf("issue artifact viewer session: %w", err)
 	}
 	endpoints := append([]*sharedpb.ViewerEndpoint{response.Primary}, response.Fallbacks...)
+	var refusal error
 	for i, endpoint := range endpoints {
-		allowed, err := state.DefaultManager().PrepareViewerBandwidth(ctx, id, endpoint.GetNodeId(), stream)
-		if err != nil {
-			return nil, err
-		}
-		if !allowed {
+		err := state.DefaultManager().PrepareViewerBandwidth(ctx, id, endpoint.GetNodeId(), stream)
+		switch {
+		case errors.Is(err, state.ErrNodeEgressCapacityExhausted), errors.Is(err, state.ErrNodeNotConnected), errors.Is(err, state.ErrViewerSessionOtherStream):
+			if !errors.Is(refusal, state.ErrNodeEgressCapacityExhausted) {
+				refusal = err
+			}
 			continue
+		case err != nil:
+			return nil, err
 		}
 		copy(endpoints[1:i+1], endpoints[:i])
 		endpoints[0] = endpoint
@@ -1571,5 +1575,5 @@ func reserveArtifactPlaybackResponse(ctx context.Context, response *sharedpb.Vie
 		AppendViewerSession(response, id)
 		return response, nil
 	}
-	return nil, fmt.Errorf("%w: node egress capacity exhausted", ErrStoredMediaPlacementUnavailable)
+	return nil, fmt.Errorf("%w: %w", ErrStoredMediaPlacementUnavailable, refusal)
 }

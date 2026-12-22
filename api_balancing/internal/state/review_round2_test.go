@@ -29,8 +29,8 @@ func TestReviewRound2ScopedPreparationSurvivesPrimaryCleanup(t *testing.T) {
 					t.Fatalf("scoped preparation panicked after primary cleanup: %v", p)
 				}
 			}()
-			if allowed, err := sm.PrepareViewerBandwidth(t.Context(), "viewer", "b", "stream"); !allowed || err != nil {
-				t.Fatalf("existing fallback preparation refused: %v %v", allowed, err)
+			if err := sm.PrepareViewerBandwidth(t.Context(), "viewer", "b", "stream"); err != nil {
+				t.Fatalf("existing fallback preparation refused: %v", err)
 			}
 			if !sm.HasActiveVirtualViewerSession("mist-b", "b", "stream") {
 				t.Fatal("preparation overwrote the active fallback viewer")

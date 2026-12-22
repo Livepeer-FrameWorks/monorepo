@@ -19,7 +19,8 @@ const (
 	ViewerPlacementDenied
 	// ViewerPlacementNotReady is authority that has not arrived, a dependency
 	// that is unavailable right now, a preparation that ran out of its budget,
-	// or an aborted preparation attempt that a new attempt can complete.
+	// an aborted preparation attempt that a new attempt can complete, or a
+	// destination without capacity for the viewer at the moment.
 	ViewerPlacementNotReady
 )
 
@@ -36,7 +37,7 @@ func ClassifyViewerPlacementError(err error) ViewerPlacementErrorClass {
 		return ViewerPlacementDenied
 	case errors.Is(err, balancer.ErrPlacementAuthorityNotReady) || errors.Is(err, context.DeadlineExceeded):
 		return ViewerPlacementNotReady
-	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.DeadlineExceeded || status.Code(err) == codes.Aborted:
+	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.DeadlineExceeded || status.Code(err) == codes.Aborted || status.Code(err) == codes.ResourceExhausted:
 		return ViewerPlacementNotReady
 	default:
 		return ViewerPlacementErrorOther
