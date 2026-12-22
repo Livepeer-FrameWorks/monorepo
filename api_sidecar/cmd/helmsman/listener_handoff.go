@@ -55,9 +55,7 @@ type heldListener struct {
 func takeInheritedListeners(logger logging.Logger) *listenerHandoff {
 	handoff := &listenerHandoff{inherited: map[string]net.Listener{}, envFile: server.EnvFilePathFor("helmsman")}
 	handoff.startEnv = envFileContent(handoff.envFile)
-	value := os.Getenv(inheritedListenersEnv)
-	_ = os.Unsetenv(inheritedListenersEnv)
-	for entry := range strings.SplitSeq(value, ",") {
+	for entry := range strings.SplitSeq(server.TakeHandoff(inheritedListenersEnv), ",") {
 		name, number, ok := strings.Cut(entry, "=")
 		fd, err := strconv.Atoi(number)
 		if !ok || err != nil || fd <= 2 {
@@ -178,7 +176,7 @@ func (h *listenerHandoff) replaceProcess(path string, stop chan os.Signal) error
 		}
 		entries = append(entries, held.name+"="+strconv.Itoa(fd))
 	}
-	env := append(os.Environ(), inheritedListenersEnv+"="+strings.Join(entries, ","))
+	env := server.EnvWithHandoff(inheritedListenersEnv, strings.Join(entries, ","))
 
 	// From here on a stop signal ends the process, as it does before a new
 	// program handles signals.
