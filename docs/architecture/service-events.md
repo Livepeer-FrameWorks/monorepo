@@ -166,6 +166,7 @@ upload completion or abort that Foghorn's recovery jobs finish after the request
 
 - `auth_login_succeeded`, `auth_login_failed`, `auth_registered`, `auth_token_refreshed`
 - `mist_admin_session_minted`
+- `api_auth_failure_batch`: refused sign-ups, counted in memory per coarse network and sent every minute in the batch format Bridge uses for rejected API calls. `surface` is `signup/email` or `signup/wallet`; `reason` is `signup_paused`, `signup_blocked`, `signup_limited` or `disposable_email`. Platform-scoped, because no account exists.
 - `token_created`, `token_revoked`, `wallet_linked`, `wallet_unlinked`
 
 **Tenant + Cluster (Quartermaster)**
@@ -175,6 +176,8 @@ upload completion or abort that Foghorn's recovery jobs finish after the request
 - `cluster_created`, `cluster_updated` (platform-scoped with no `tenant_id` when the cluster has no owner: Decklog accepts them and Periscope-Ingest writes no tenant audit row)
 - `cluster_invite_created`, `cluster_invite_revoked`
 - `cluster_subscription_requested`, `cluster_subscription_approved`, `cluster_subscription_rejected`
+- `enrollment_token_created`: an enrollment or bootstrap token was created for a tenant; `resource_id` is the token's ID, never the token. A token without a tenant has no event.
+- `node_enrolled`: an edge enrolled for the first time with a tenant's token. A machine that returns emits nothing.
 - `node.fingerprint_unbound`: a platform operator deleted a node fingerprint binding (`UnbindNodeFingerprint`). Platform-scoped with no envelope `tenant_id`; the envelope `user_id` is the operator, and the `ClusterEvent` payload carries the node's cluster, the binding's tenant, the operator's reason, and `before_state` with only `node_id` and `fingerprint_id` (no fingerprint hashes, identity key, or IPs). No domain event.
 - `node.capacity_updated`: a node's operator changed or reset its ingress and egress budgets (`SetNodeCapacity`). Platform-scoped with no envelope `tenant_id`; `user_id` identifies the actor, `resource_id` the node, and `ClusterEvent` carries its cluster and owning tenant. `after_state` contains decimal strings for the effective budgets in bytes per second and the revision, plus each direction's budget source. The outbox insert commits with the capacity write. No domain event.
 

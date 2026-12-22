@@ -2021,7 +2021,7 @@ func (s *QuartermasterServer) CreateEnrollmentToken(ctx context.Context, req *qu
 		}); createErr != nil {
 			return txStatusErrorf(createErr, codes.Internal, "failed to create token: %v", createErr)
 		}
-		return nil
+		return s.emitClusterEventTx(ctx, tx, eventEnrollmentTokenCreated, tenantID, middleware.GetUserID(ctx), clusterID, "enrollment_token", tokenID, "", "", "")
 	})
 	if err != nil {
 		return nil, retryableTxStatus(err, "commit enrollment token")
@@ -7296,7 +7296,7 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 		if err != nil {
 			return txStatusErrorf(err, codes.Internal, "failed to update token usage: %v", err)
 		}
-		return nil
+		return s.emitClusterEventTx(ctx, tx, eventNodeEnrolled, tokenRow.TenantID.String, "", resolvedClusterID, "node", nodeID, "", "", "")
 	})
 	if err != nil {
 		return nil, retryableTxStatus(err, "failed to commit bootstrap")
@@ -8201,7 +8201,12 @@ func (s *QuartermasterServer) CreateBootstrapToken(ctx context.Context, req *qua
 		}); createErr != nil {
 			return txStatusErrorf(createErr, codes.Internal, "failed to create token: %v", createErr)
 		}
-		return nil
+		// A token without a tenant enrolls the operator's own machines and has
+		// no account to record it under.
+		if req.GetTenantId() == "" {
+			return nil
+		}
+		return s.emitClusterEventTx(ctx, tx, eventEnrollmentTokenCreated, req.GetTenantId(), middleware.GetUserID(ctx), req.GetClusterId(), "enrollment_token", tokenID, "", "", "")
 	})
 	if err != nil {
 		return nil, retryableTxStatus(err, "commit bootstrap token")
@@ -9779,6 +9784,8 @@ const (
 	eventClusterAccessGranted         = "cluster_access_granted"
 	eventClusterAccessMaterialized    = "cluster_access_materialized"
 	eventClusterAccessRevoked         = "cluster_access_revoked"
+	eventEnrollmentTokenCreated       = "enrollment_token_created"
+	eventNodeEnrolled                 = "node_enrolled"
 )
 
 func (s *QuartermasterServer) buildTenantEvent(eventType, tenantID, userID string, changedFields []string, attribution *commonpb.SignupAttribution) *ipcpb.ServiceEvent {

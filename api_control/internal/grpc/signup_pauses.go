@@ -42,9 +42,14 @@ func (s *CommodoreServer) refuseNewAccount(ctx context.Context, method, clientIP
 	}
 	if paused {
 		s.observeBlocklistRefusal(blocklist.Type(signupPauseAuditType), blocklistPointSignup, "", logging.Fields{"signup_method": method})
+		s.countSignupRefusal(ctx, method, signupRefusedPaused)
 		return grpcutil.SignupsPausedError()
 	}
-	return s.refuseBlockedSignupAddress(ctx, clientIP)
+	err = s.refuseBlockedSignupAddress(ctx, clientIP)
+	if grpcutil.IsNetworkRefused(err) {
+		s.countSignupRefusal(ctx, method, signupRefusedBlocked)
+	}
+	return err
 }
 
 func signupMethods(raw []string) ([]string, error) {

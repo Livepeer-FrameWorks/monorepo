@@ -64,6 +64,7 @@ func TestBootstrapEdgeNode_UsesDerivedNodeIDFromHostname(t *testing.T) {
 	mock.ExpectExec(`UPDATE quartermaster\.bootstrap_tokens\s+SET usage_count = usage_count \+ 1, used_at = NOW\(\)\s+WHERE id = \$1`).
 		WithArgs("token-id").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	expectEnrollmentEvent(mock, "node_enrolled", "tenant-1")
 	mock.ExpectCommit()
 
 	resp, err := srv.BootstrapEdgeNode(t.Context(), &quartermasterpb.BootstrapEdgeNodeRequest{

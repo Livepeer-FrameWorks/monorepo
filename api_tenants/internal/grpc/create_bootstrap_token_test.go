@@ -159,6 +159,7 @@ func TestCreateBootstrapToken_EdgeNodeWithTenantID(t *testing.T) {
 			sqlmock.AnyArg(), // expires_at
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectEnrollmentEvent(mock, "enrollment_token_created", "tenant-1")
 	mock.ExpectCommit()
 
 	resp, err := server.CreateBootstrapToken(serviceCtx(), &quartermasterpb.CreateBootstrapTokenRequest{

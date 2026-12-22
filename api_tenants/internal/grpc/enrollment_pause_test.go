@@ -231,3 +231,12 @@ func (p operatorActionPayload) Match(value driver.Value) bool {
 	raw, _ := value.(string)
 	return strings.Contains(raw, p.action) && !strings.Contains(raw, p.reason)
 }
+
+// expectEnrollmentEvent expects the outbox row of an enrollment event. Its
+// payload must not hold the token.
+func expectEnrollmentEvent(mock sqlmock.Sqlmock, eventType, tenantID string) {
+	mock.ExpectQuery("INSERT INTO quartermaster.service_event_outbox").
+		WithArgs(sqlmock.AnyArg(), eventType, tenantID, "tenant", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
+			operatorActionPayload{action: eventType, reason: "bt_"}).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("event-1"))
+}

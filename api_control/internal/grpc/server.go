@@ -233,7 +233,9 @@ type CommodoreServer struct {
 	defaultMailingListID  int
 	metrics               *ServerMetrics
 	// blocklistHits counts the blocklist refusals not stored yet.
-	blocklistHits      blocklist.HitCounter
+	blocklistHits blocklist.HitCounter
+	// signupRefusals counts the refused sign-ups not sent yet.
+	signupRefusals     signupRefusals
 	turnstileValidator turnstileVerifier
 	turnstileFailOpen  bool
 	disposableDomains  emailpkg.DisposableDomains
@@ -4761,6 +4763,9 @@ func (s *CommodoreServer) getOrCreateWalletUser(ctx context.Context, req *commod
 	}
 	network := walletSignupNetwork(requestClientIP(ctx))
 	if limitErr := s.takeWalletSignup(ctx, network); limitErr != nil {
+		if status.Code(limitErr) != codes.Unavailable {
+			s.countSignupRefusal(ctx, signupMethodWallet, signupRefusedLimited)
+		}
 		return nil, limitErr
 	}
 	accountCreated := false
@@ -5097,12 +5102,16 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 	}
 	if s.isDisposableEmail(ctx, email) {
 		s.logger.WithField("email", emailpkg.RedactAddress(email)).Info("Refused registration from a disposable email domain")
+		s.countSignupRefusal(ctx, signupMethodEmail, signupRefusedDisposable)
 		return &commodorepb.RegisterResponse{
 			Success: false,
 			Message: "disposable email addresses are not accepted",
 		}, nil
 	}
 	blockedErr := s.refuseBlockedSignupEmail(ctx, email)
+	if grpcutil.IsSignupRefused(blockedErr) {
+		s.countSignupRefusal(ctx, signupMethodEmail, signupRefusedBlocked)
+	}
 	if blockedErr == nil {
 		blockedErr = s.refuseNewAccount(ctx, signupMethodEmail, requestClientIP(ctx))
 	}
@@ -10463,6 +10472,7 @@ func (s *CommodoreServer) startWorkers(ctx context.Context, workers *fwserver.Wo
 	workers.Go(s.runAccountEmailOutboxWorker)
 	workers.Go(s.runDisposableDomainRefresh)
 	workers.Go(s.runBlocklistHitFlush)
+	workers.Go(s.runSignupRefusalFlush)
 	workers.Go(s.runAuthCodeRetention)
 	workers.Go(s.runWalletChallengeRetention)
 	workers.Go(s.runSessionSecurityRetention)

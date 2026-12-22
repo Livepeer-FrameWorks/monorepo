@@ -936,6 +936,47 @@ message ListAuthorizationDenialsRequest {
   string cursor = 4;
 }
 
+message ListAccountActivityRequest {
+  google.protobuf.Timestamp since = 1;  // defaults to 24 hours before until
+  google.protobuf.Timestamp until = 2;  // defaults to 5 minutes ago
+  int32 limit = 3;                      // rows per page; 0 = 200, capped at 1000
+  // next_cursor of the previous page. It carries the window, the filters and
+  // the page size, so every other field is ignored with it.
+  string cursor = 4;
+  string tenant_id = 5;
+  string action = 6;  // a category such as sign_in, or one action
+  string result = 7;  // ok or refused
+}
+
+// AccountActivity is one recorded action of an account, or a count of refused
+// ones from one network. It holds no address, credential, stream key or URL.
+message AccountActivity {
+  google.protobuf.Timestamp occurred_at = 1;  // the first one of a count
+  string event_id = 2;
+  string tenant_id = 3;  // empty when no account was identified
+  string category = 4;
+  string action = 5;
+  string result = 6;
+  string network = 7;  // IPv4 /24 or IPv6 /48; empty when not recorded
+  string actor_type = 8;
+  string user_id = 9;
+  string resource_type = 10;
+  string resource_id = 11;
+  string detail = 12;
+  uint32 count = 13;
+}
+
+message ListAccountActivityResponse {
+  google.protobuf.Timestamp since = 1;
+  google.protobuf.Timestamp until = 2;
+  repeated AccountActivity events = 3;
+  string next_cursor = 4;  // empty on the last page
+  // The window's records may still be arriving (until is under 5 minutes old).
+  bool settling = 5;
+  // Actions no event exists for, in words.
+  repeated string not_recorded = 6;
+}
+
 message PlatformAuthorizationDenial {
   string event_id = 1;
   google.protobuf.Timestamp occurred_at = 2;
@@ -1357,6 +1398,9 @@ service PlatformAnalyticsService {
   // Refused API operations of every tenant, paged. Service credentials or a
   // platform-operator JWT.
   rpc ListAuthorizationDenials(ListAuthorizationDenialsRequest) returns (ListAuthorizationDenialsResponse);
+  // Recorded account activity of every tenant, oldest first, paged. Service
+  // credentials or a platform-operator JWT.
+  rpc ListAccountActivity(ListAccountActivityRequest) returns (ListAccountActivityResponse);
 }
 
 service ClipAnalyticsService {

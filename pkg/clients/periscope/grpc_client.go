@@ -690,6 +690,12 @@ func (c *GRPCClient) PreviewSignupNetworks(ctx context.Context, req *periscopepb
 	return c.platform.PreviewSignupNetworks(ctx, req)
 }
 
+// ListAccountActivity returns one page of recorded account activity across
+// every tenant. Requires service credentials or a platform-operator JWT.
+func (c *GRPCClient) ListAccountActivity(ctx context.Context, req *periscopepb.ListAccountActivityRequest) (*periscopepb.ListAccountActivityResponse, error) {
+	return c.platform.ListAccountActivity(ctx, req)
+}
+
 // ListAuthorizationDenials returns one page of refused API operations across
 // tenants. The server answers service calls and platform-operator sessions
 // only.

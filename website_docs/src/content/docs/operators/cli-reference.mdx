@@ -3269,6 +3269,32 @@ frameworks admin signals denials --cursor <CURSOR> --output json
 
 ---
 
+### frameworks admin activity
+
+List recorded account activity across every account, oldest first: sign-ups, sign-ins, refusals,
+private clusters, enrollments, push and pull targets, webhooks, API tokens and streams. Each row has
+the time, the account, the action, the result (`ok` or `refused`) and, where one is recorded, the
+coarse network (IPv4 /24 or IPv6 /48).
+
+```bash
+frameworks admin activity --since 2h
+frameworks admin activity --action sign_in --result refused
+frameworks admin activity --tenant-id <TENANT_UUID> --since 7d --output json
+frameworks admin activity --cursor <CURSOR>
+```
+
+`--action` takes a category (`signup`, `sign_in`, `refusal`, `cluster`, `enrollment`, `target`,
+`webhook`, `token`, `stream`, `account`) or one action such as `push_target.changed`. A page has at
+most 1000 rows and a window at most 90 days; pass `next_cursor` to `--cursor` for the next page.
+
+Refused sign-ups, credentials and publishes are counted per network, so one row can stand for
+several (`COUNT`), and it has no account when none was identified. Addresses, credentials, stream
+keys, target URLs and free text are never shown. Every answer ends with what no event exists for, in
+JSON as `not_recorded`: for example webhook endpoints that are created, and which push target of a
+stream changed.
+
+Requires a platform-operator session. Each call is recorded in the operator account's history.
+
 ### frameworks admin blocklist
 
 Add, list and remove platform blocklist entries. Requires a platform-operator

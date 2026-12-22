@@ -1251,6 +1251,7 @@ const (
 	PlatformAnalyticsService_ListSharedAddressFacts_FullMethodName      = "/periscope.PlatformAnalyticsService/ListSharedAddressFacts"
 	PlatformAnalyticsService_PreviewSignupNetworks_FullMethodName       = "/periscope.PlatformAnalyticsService/PreviewSignupNetworks"
 	PlatformAnalyticsService_ListAuthorizationDenials_FullMethodName    = "/periscope.PlatformAnalyticsService/ListAuthorizationDenials"
+	PlatformAnalyticsService_ListAccountActivity_FullMethodName         = "/periscope.PlatformAnalyticsService/ListAccountActivity"
 )
 
 // PlatformAnalyticsServiceClient is the client API for PlatformAnalyticsService service.
@@ -1285,6 +1286,9 @@ type PlatformAnalyticsServiceClient interface {
 	// Refused API operations of every tenant, paged. Service credentials or a
 	// platform-operator JWT.
 	ListAuthorizationDenials(ctx context.Context, in *ListAuthorizationDenialsRequest, opts ...grpc.CallOption) (*ListAuthorizationDenialsResponse, error)
+	// Recorded account activity of every tenant, oldest first, paged. Service
+	// credentials or a platform-operator JWT.
+	ListAccountActivity(ctx context.Context, in *ListAccountActivityRequest, opts ...grpc.CallOption) (*ListAccountActivityResponse, error)
 }
 
 type platformAnalyticsServiceClient struct {
@@ -1415,6 +1419,16 @@ func (c *platformAnalyticsServiceClient) ListAuthorizationDenials(ctx context.Co
 	return out, nil
 }
 
+func (c *platformAnalyticsServiceClient) ListAccountActivity(ctx context.Context, in *ListAccountActivityRequest, opts ...grpc.CallOption) (*ListAccountActivityResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAccountActivityResponse)
+	err := c.cc.Invoke(ctx, PlatformAnalyticsService_ListAccountActivity_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PlatformAnalyticsServiceServer is the server API for PlatformAnalyticsService service.
 // All implementations must embed UnimplementedPlatformAnalyticsServiceServer
 // for forward compatibility.
@@ -1447,6 +1461,9 @@ type PlatformAnalyticsServiceServer interface {
 	// Refused API operations of every tenant, paged. Service credentials or a
 	// platform-operator JWT.
 	ListAuthorizationDenials(context.Context, *ListAuthorizationDenialsRequest) (*ListAuthorizationDenialsResponse, error)
+	// Recorded account activity of every tenant, oldest first, paged. Service
+	// credentials or a platform-operator JWT.
+	ListAccountActivity(context.Context, *ListAccountActivityRequest) (*ListAccountActivityResponse, error)
 	mustEmbedUnimplementedPlatformAnalyticsServiceServer()
 }
 
@@ -1492,6 +1509,9 @@ func (UnimplementedPlatformAnalyticsServiceServer) PreviewSignupNetworks(context
 }
 func (UnimplementedPlatformAnalyticsServiceServer) ListAuthorizationDenials(context.Context, *ListAuthorizationDenialsRequest) (*ListAuthorizationDenialsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListAuthorizationDenials not implemented")
+}
+func (UnimplementedPlatformAnalyticsServiceServer) ListAccountActivity(context.Context, *ListAccountActivityRequest) (*ListAccountActivityResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAccountActivity not implemented")
 }
 func (UnimplementedPlatformAnalyticsServiceServer) mustEmbedUnimplementedPlatformAnalyticsServiceServer() {
 }
@@ -1731,6 +1751,24 @@ func _PlatformAnalyticsService_ListAuthorizationDenials_Handler(srv interface{},
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PlatformAnalyticsService_ListAccountActivity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAccountActivityRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PlatformAnalyticsServiceServer).ListAccountActivity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PlatformAnalyticsService_ListAccountActivity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PlatformAnalyticsServiceServer).ListAccountActivity(ctx, req.(*ListAccountActivityRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PlatformAnalyticsService_ServiceDesc is the grpc.ServiceDesc for PlatformAnalyticsService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1785,6 +1823,10 @@ var PlatformAnalyticsService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListAuthorizationDenials",
 			Handler:    _PlatformAnalyticsService_ListAuthorizationDenials_Handler,
+		},
+		{
+			MethodName: "ListAccountActivity",
+			Handler:    _PlatformAnalyticsService_ListAccountActivity_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

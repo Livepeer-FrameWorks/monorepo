@@ -202,6 +202,7 @@ func TestCreateEnrollmentTokenAllowsOwnerAccess(t *testing.T) {
 		`)).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "Enrollment token for cluster-1", "tenant-owner", "cluster-1", sqlmock.AnyArg(), "tenant-owner").
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectEnrollmentEvent(mock, "enrollment_token_created", "tenant-owner")
 	mock.ExpectCommit()
 
 	ctx := tenantCtx("tenant-owner", "owner")
@@ -246,6 +247,7 @@ func TestCreateEnrollmentTokenRetriesRetryablePostgresError(t *testing.T) {
 	mock.ExpectExec(insertQuery).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "edge provision: edge-eu-1", "tenant-owner", "cluster-1", sqlmock.AnyArg(), nil).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectEnrollmentEvent(mock, "enrollment_token_created", "tenant-owner")
 	mock.ExpectCommit()
 
 	ctx := context.WithValue(serviceCtx(), ctxkeys.KeyAuthType, "service")
@@ -429,6 +431,7 @@ func TestBootstrapEdgeNode_ServedClusterValidation(t *testing.T) {
 		mock.ExpectExec(regexp.QuoteMeta(`UPDATE quartermaster.bootstrap_tokens`)).
 			WithArgs(sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
+		expectEnrollmentEvent(mock, "node_enrolled", "tenant-1")
 		mock.ExpectCommit()
 
 		clusterA := "cluster-a"
