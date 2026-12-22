@@ -494,8 +494,9 @@ type edgeModeRunner func(ctx context.Context, curlArgs []string) (string, error)
 
 func newEdgeModeRunner(sshTarget, sshKey, deployMode string) edgeModeRunner {
 	return func(ctx context.Context, curlArgs []string) (string, error) {
+		program, programArgs := edgeManagementCurl(curlArgs)
 		if deployMode == "container" {
-			out, errOut, err := runEdgeDocker(ctx, sshTarget, sshKey, append([]string{"exec", "frameworks-edge", "curl"}, curlArgs...), "")
+			out, errOut, err := runEdgeDocker(ctx, sshTarget, sshKey, append([]string{"exec", "frameworks-edge", program}, programArgs...), "")
 			if err != nil {
 				return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(errOut))
 			}
@@ -506,9 +507,9 @@ func newEdgeModeRunner(sshTarget, sshKey, deployMode string) edgeModeRunner {
 			err         error
 		)
 		if strings.TrimSpace(sshTarget) != "" && sshTarget != "localhost" && sshTarget != "127.0.0.1" {
-			_, out, errOut, err = xexec.RunSSHWithKey(ctx, sshTarget, sshKey, "curl", curlArgs, "")
+			_, out, errOut, err = xexec.RunSSHWithKey(ctx, sshTarget, sshKey, program, programArgs, "")
 		} else {
-			_, out, errOut, err = xexec.Run(ctx, "curl", curlArgs, "")
+			_, out, errOut, err = xexec.Run(ctx, program, programArgs, "")
 		}
 		if err != nil {
 			return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(errOut))

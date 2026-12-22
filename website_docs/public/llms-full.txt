@@ -82,7 +82,9 @@ only to autonomous agents that are intentionally allowed to perform destructive,
 credential-changing, financially costly, or arbitrary-query operations. Tool-specific confirmation
 fields and normal downstream authorization checks still apply.
 
-Public operations need no credential. If an API token is supplied, its scopes still apply so a
+Public operations need no credential. A credential that is invalid or expired is refused with `401` and a
+`WWW-Authenticate` header, never treated as anonymous, so sign in again or replace the token. A network that
+keeps sending unknown credentials gets `429` with `Retry-After`. If an API token is supplied, its scopes still apply so a
 tenant-enriched version of a public response cannot bypass the token's least-privilege boundary.
 
 The server filters tool and resource discovery to data callable by the current credential. Resource
@@ -28230,6 +28232,8 @@ frameworks edge mode normal
 
 Use the webapp or GraphQL when you are operating from the control plane. Use the CLI when you are already on the edge host.
 
+A mode change needs the edge's local secret, which only Helmsman's own account and root can read. On a native edge, run the command as root or as an account with passwordless `sudo`. Use a CLI of the edge's release or newer: an older one does not send the secret, and Helmsman refuses the change and says so in its log.
+
 ## Audit Trail
 
 Always pass a specific `reason` for planned work. When omitted, Bridge records the calling user identity so the change is still attributable, but an explicit maintenance reason is more useful during incident review.
@@ -31932,11 +31936,12 @@ process; `journalctl -k` and `coredumpctl list` on the host hold the details.
 restarts do not count.
 
 A yb-tserver or yb-master aborts once a peer's clock runs more than 500 ms ahead of its own.
-`HostClockErrorHigh` fires when the kernel's bound on a host's clock error passes 250 ms, which
+`HostClockErrorHigh` fires when the kernel's bound on a platform host's clock error passes 250 ms, which
 happens within minutes of chrony losing the agreeing sources it needs to update the clock.
 `YugabyteClockSkewHigh` reads the tserver's `hybrid_clock_skew`, how far its clock trails the
 hybrid time its peers sent: a warning past 200 ms, critical past 400 ms. `frameworks cluster doctor`
-reports the same per host under **Clock Sync**.
+reports the same per host under **Clock Sync**. Edges are covered by `HostClockNotSynchronised`, which
+fires when a clock is more than 50 ms off or has lost its time source.
 
 ## Secrets
 
@@ -40570,6 +40575,7 @@ Read by `api_gateway/cmd/bridge`.
 | `COOKIE_DOMAIN` | string |  |  | v0.3.0 | Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself. |
 | `WEBAPP_PUBLIC_URL` | string |  |  | v0.3.0 | Public web application URL returned by /auth/webapp-url for native client browser handoff. Re-read after an env-file reload. |
 | `DOCS_PUBLIC_URL` | string |  |  | v0.3.0 | Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload. |
+| `MARKETING_PUBLIC_URL` | string |  |  | v0.3.24 | Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin. |
 | `PUBLIC_RATE_LIMIT_PER_MINUTE` | integer | `60` |  | v0.3.0 | Requests per minute allowed per client IP for unauthenticated callers. Values below 1 use 60. Re-read after an env-file reload. |
 | `PUBLIC_RATE_LIMIT_BURST` | integer | `30` |  | v0.3.0 | Burst allowance per client IP for unauthenticated callers. Values below 1 use 30. Re-read after an env-file reload. |
 | `WEBHOOK_RATE_LIMIT_PER_MIN` | integer | `300` |  | v0.3.0 | Inbound payment-provider webhook requests allowed per minute per client IP. 0 or less disables the webhook rate limit. |
@@ -48441,7 +48447,7 @@ Retry a minute later.
   connect again, but the suspension does not remove them, drain them or log in to them. Whoever
   controls a host also controls the processes on it, and keeps the certificates and settings it
   already received. `frameworks admin tenants
-  contain` can evict those nodes and deactivate the clusters; see
+contain` can evict those nodes and deactivate the clusters; see
   [Contain the whole account](/operators/abuse-reports/#contain-the-whole-account).
 - **A disconnected cell.** A cell that cannot receive the refusal can keep using the tenant
   authority it already holds until that expires, at most 24 hours after it was issued. Its

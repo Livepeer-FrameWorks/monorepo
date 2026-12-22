@@ -3078,14 +3078,15 @@ the change and pushes an updated ConfigSeed back to the node.`, Args: cobra.Rang
 		envDir, _ := resolveEdgeComposeContext(cmd.Context(), ".", sshTarget, sshKey)
 		deployMode := detectEdgeMode(cmd.Context(), envDir, ".edge.env", sshTarget, sshKey)
 		runModeCurl := func(curlArgs []string) (string, string, error) {
+			program, programArgs := edgeManagementCurl(curlArgs)
 			if deployMode == "container" {
-				return runEdgeDocker(cmd.Context(), sshTarget, sshKey, append([]string{"exec", "frameworks-edge", "curl"}, curlArgs...), "")
+				return runEdgeDocker(cmd.Context(), sshTarget, sshKey, append([]string{"exec", "frameworks-edge", program}, programArgs...), "")
 			}
 			if strings.TrimSpace(sshTarget) != "" {
-				_, outStr, errOut, err := xexec.RunSSHWithKey(cmd.Context(), sshTarget, sshKey, "curl", curlArgs, "")
+				_, outStr, errOut, err := xexec.RunSSHWithKey(cmd.Context(), sshTarget, sshKey, program, programArgs, "")
 				return outStr, errOut, err
 			}
-			_, outStr, errOut, err := xexec.Run(cmd.Context(), "curl", curlArgs, "")
+			_, outStr, errOut, err := xexec.Run(cmd.Context(), program, programArgs, "")
 			return outStr, errOut, err
 		}
 

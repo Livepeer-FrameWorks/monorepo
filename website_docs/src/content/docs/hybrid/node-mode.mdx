@@ -77,6 +77,8 @@ frameworks edge mode normal
 
 Use the webapp or GraphQL when you are operating from the control plane. Use the CLI when you are already on the edge host.
 
+A mode change needs the edge's local secret, which only Helmsman's own account and root can read. On a native edge, run the command as root or as an account with passwordless `sudo`. Use a CLI of the edge's release or newer: an older one does not send the secret, and Helmsman refuses the change and says so in its log.
+
 ## Audit Trail
 
 Always pass a specific `reason` for planned work. When omitted, Bridge records the calling user identity so the change is still attributable, but an explicit maintenance reason is more useful during incident review.

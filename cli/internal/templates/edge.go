@@ -251,9 +251,9 @@ func storageCapacityBlock(vars EdgeVars) string {
 	return ""
 }
 
-// helmsmanBindAddr keeps helmsman's :18007 (which carries the
-// unauthenticated local /node/mode endpoint) on loopback everywhere except
-// the darwin bridge flavor, where vmagent scrapes it by service DNS and the
+// helmsmanBindAddr keeps helmsman's :18007 (Mist's trigger calls, the artifact
+// relay and unauthenticated metrics) on loopback everywhere except the darwin
+// bridge flavor, where vmagent scrapes it by service DNS and the
 // port is never host-published.
 func helmsmanBindAddr(vars EdgeVars) string {
 	if vars.Mode != "native" && vars.EdgeOS == "darwin" {
