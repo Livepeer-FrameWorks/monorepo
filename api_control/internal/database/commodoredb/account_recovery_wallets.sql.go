@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const consumeWalletChallenge = `-- name: ConsumeWalletChallenge :one
@@ -88,16 +90,17 @@ func (q *Queries) DeleteUserWallet(ctx context.Context, arg DeleteUserWalletPara
 const findOtherUserIDByEmail = `-- name: FindOtherUserIDByEmail :one
 SELECT id
 FROM commodore.users
-WHERE LOWER(email::text) = $1 AND id != $2
+WHERE LOWER(email::text) = ANY($1::text[]) AND id != $2
+LIMIT 1
 `
 
 type FindOtherUserIDByEmailParams struct {
-	Email sql.NullString `db:"email" json:"email"`
-	ID    string         `db:"id" json:"id"`
+	Spellings []string `db:"spellings" json:"spellings"`
+	ID        string   `db:"id" json:"id"`
 }
 
 func (q *Queries) FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (string, error) {
-	row := q.db.QueryRowContext(ctx, findOtherUserIDByEmail, arg.Email, arg.ID)
+	row := q.db.QueryRowContext(ctx, findOtherUserIDByEmail, pq.Array(arg.Spellings), arg.ID)
 	var id string
 	err := row.Scan(&id)
 	return id, err

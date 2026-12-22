@@ -27,12 +27,12 @@ const (
 var blocklistEntryColumns = []string{"id", "entry_type", "value", "reason", "created_by", "created_at", "expires_at", "source_tenant_id"}
 
 func expectEmailNotBlocked(mock sqlmock.Sqlmock) {
-	mock.ExpectQuery("FindBlockedEmailEntry").WillReturnRows(sqlmock.NewRows([]string{"id", "entry_type", "value", "reason"}))
+	mock.ExpectQuery("FindBlockedEmailEntries").WillReturnRows(sqlmock.NewRows(blockedEmailColumns))
 }
 
 func expectEmailBlocked(mock sqlmock.Sqlmock, entryType, value string) {
-	mock.ExpectQuery("FindBlockedEmailEntry").WillReturnRows(
-		sqlmock.NewRows([]string{"id", "entry_type", "value", "reason"}).AddRow(blockedEntryID, entryType, value, "abuse"))
+	mock.ExpectQuery("FindBlockedEmailEntries").WillReturnRows(
+		sqlmock.NewRows(blockedEmailColumns).AddRow(blockedEntryID, entryType, value, value))
 }
 
 func expectWalletNotBlocked(mock sqlmock.Sqlmock) {
@@ -70,8 +70,8 @@ func TestRegisterRefusesBlockedIdentifiers(t *testing.T) {
 	t.Run("email_domain", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
-		mock.ExpectQuery("FindBlockedEmailEntry").WithArgs("someone@mail.pirate.example", `{"mail.pirate.example","pirate.example","example"}`).
-			WillReturnRows(sqlmock.NewRows([]string{"id", "entry_type", "value", "reason"}).AddRow(blockedEntryID, "email_domain", "pirate.example", "abuse"))
+		mock.ExpectQuery("FindBlockedEmailEntries").WithArgs("someone@mail.pirate.example", `{"mail.pirate.example","pirate.example","example"}`).
+			WillReturnRows(sqlmock.NewRows(blockedEmailColumns).AddRow(blockedEntryID, "email_domain", "pirate.example", "someone@mail.pirate.example"))
 		resp, err := s.Register(context.Background(), registerRequest("someone@mail.pirate.example"))
 		if err != nil || resp.GetSuccess() || resp.GetMessage() != "registration is not available" {
 			t.Fatalf("blocked domain registration = %+v, %v; want the generic refusal", resp, err)
@@ -98,7 +98,7 @@ func TestRegisterRefusesBlockedIdentifiers(t *testing.T) {
 	t.Run("blocklist_unreadable_fails_closed", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
-		mock.ExpectQuery("FindBlockedEmailEntry").WillReturnError(context.DeadlineExceeded)
+		mock.ExpectQuery("FindBlockedEmailEntries").WillReturnError(context.DeadlineExceeded)
 		_, err := s.Register(context.Background(), registerRequest("new@example.com"))
 		wantCode(t, err, codes.Unavailable)
 	})

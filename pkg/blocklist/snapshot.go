@@ -2,7 +2,8 @@ package blocklist
 
 import (
 	"net/netip"
-	"strings"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 )
 
 // Entry is one enforced entry as an enforcement point receives it.
@@ -24,8 +25,8 @@ type Snapshot struct {
 	hosts    map[Type]map[string]string
 }
 
-// NewSnapshot indexes entries. Entries whose value does not parse for their
-// type are skipped.
+// NewSnapshot indexes entries. Network entries that do not parse are skipped; a
+// host entry without a canonical form still matches its own text.
 func NewSnapshot(entries []Entry) *Snapshot {
 	snapshot := &Snapshot{prefixes: map[Type][]prefixEntry{}, hosts: map[Type]map[string]string{}}
 	for _, entry := range entries {
@@ -39,7 +40,7 @@ func NewSnapshot(entries []Entry) *Snapshot {
 		case TargetHost, ReferrerHost:
 			host, err := normalizeHost(entry.Value)
 			if err != nil {
-				continue
+				host = hostname.Comparable(entry.Value)
 			}
 			if snapshot.hosts[entry.Type] == nil {
 				snapshot.hosts[entry.Type] = map[string]string{}
@@ -65,22 +66,31 @@ func (s *Snapshot) MatchAddress(t Type, address string) (string, bool) {
 }
 
 // MatchHost returns the ID of the entry of type t that host equals or is a
-// subdomain of.
+// subdomain of. A host that is not ASCII and has no canonical form is blocked
+// without an ID while the type has any entry, because other software may read it
+// as a blocked name.
 func (s *Snapshot) MatchHost(t Type, host string) (string, bool) {
 	if s == nil || host == "" {
 		return "", false
 	}
 	hosts := s.hosts[t]
-	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		id, ok := hosts[addr.Unmap().WithZone("").String()]
+	if len(hosts) == 0 {
+		return "", false
+	}
+	normalized, err := hostname.Normalize(host)
+	if err != nil {
+		normalized = hostname.Comparable(host)
+	}
+	if _, addrErr := netip.ParseAddr(normalized); addrErr == nil {
+		id, ok := hosts[normalized]
 		return id, ok
 	}
-	for _, suffix := range DomainSuffixes(host) {
+	for _, suffix := range DomainSuffixes(normalized) {
 		if id, ok := hosts[suffix]; ok {
 			return id, true
 		}
 	}
-	return "", false
+	return "", err != nil && !hostname.IsASCII(host)
 }
 
 // Len is the number of indexed entries.

@@ -613,3 +613,27 @@ func newSubscribeBody(t *testing.T, email string) []byte {
 	}
 	return body
 }
+
+func TestSubscribeStoresOneFormOfAnAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"User@m\u00fcnchen.example":  "user@xn--mnchen-3ya.example",
+		"user@blocked\u3002example":  "user@blocked.example",
+		"user@blo\u200dcked.example": "",
+	} {
+		harness := setupSubscribeHandler()
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/subscribe", bytes.NewReader(newSubscribeBody(t, in)))
+		req.Header.Set("Content-Type", "application/json")
+		resp := httptest.NewRecorder()
+		harness.router.ServeHTTP(resp, req)
+		calls := harness.stub.subscribeCalls
+		if want == "" {
+			if resp.Code != http.StatusBadRequest || len(calls) != 0 {
+				t.Errorf("subscribe %+q = %d with %d calls, want 400 and none", in, resp.Code, len(calls))
+			}
+			continue
+		}
+		if resp.Code != http.StatusOK || len(calls) != 1 || calls[0].email != want {
+			t.Errorf("subscribe %+q = %d, calls %+v; want %s stored", in, resp.Code, calls, want)
+		}
+	}
+}

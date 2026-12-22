@@ -75,3 +75,22 @@ func TestOriginAllowed(t *testing.T) {
 		}
 	}
 }
+
+// Browsers send an internationalized origin in punycode; a policy may name it
+// in Unicode, also one saved before names were normalized.
+func TestOriginsCompareInternationalizedHostsInOneForm(t *testing.T) {
+	allowed, err := NormalizeAllowedOrigins([]string{"https://M\u00fcnchen.example", "https://xn--mnchen-3ya.example"})
+	if err != nil || len(allowed) != 1 || allowed[0] != "https://xn--mnchen-3ya.example" {
+		t.Fatalf("NormalizeAllowedOrigins = %q, %v; want one punycode origin", allowed, err)
+	}
+	request := RequestOrigin("https://xn--mnchen-3ya.example", "")
+	if !OriginAllowed(allowed, request) || !OriginAllowed([]string{"https://m\u00fcnchen.example"}, request) {
+		t.Fatal("the punycode origin of an allowed internationalized host is refused")
+	}
+	if OriginAllowed(allowed, RequestOrigin("https://m\u00fcnster.example", "")) {
+		t.Fatal("another internationalized host is admitted")
+	}
+	if _, err := NormalizeAllowedOrigins([]string{"https://exam\u200dple.example"}); err == nil {
+		t.Fatal("an origin without a canonical form is accepted")
+	}
+}

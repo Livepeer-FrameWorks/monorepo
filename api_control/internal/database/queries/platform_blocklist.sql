@@ -77,17 +77,18 @@ WHERE entry_type = sqlc.arg(entry_type)::text
                    ELSE sqlc.arg(value)::text END
   AND (expires_at IS NULL OR expires_at > NOW());
 
--- name: FindBlockedEmailEntry :one
--- The unexpired email entry for the address's mailbox, or an email_domain
--- entry for its domain or a parent domain.
-SELECT id::text, entry_type, value, reason
+-- name: FindBlockedEmailEntries :many
+-- The unexpired email entry for the address's mailbox, any email_domain entry
+-- for its domain or a parent domain, and every entry that is not ASCII. Those
+-- were stored before names were normalized, so the caller compares them.
+SELECT id::text, entry_type, value,
+       COALESCE(commodore.canonical_email(sqlc.arg(address)::text), '')::text AS mailbox
 FROM commodore.platform_blocklist
 WHERE (expires_at IS NULL OR expires_at > NOW())
   AND ((entry_type = 'email' AND value = commodore.canonical_email(sqlc.arg(address)::text))
-    OR (entry_type = 'email_domain'
-        AND value = ANY(sqlc.arg(domains)::text[])))
-ORDER BY entry_type
-LIMIT 1;
+    OR (entry_type = 'email_domain' AND value = ANY(sqlc.arg(domains)::text[]))
+    OR (entry_type IN ('email', 'email_domain') AND value ~ '[^ -~]'))
+ORDER BY entry_type;
 
 -- name: ListTenantBlockableIdentifiers :many
 -- A tenant's wallet addresses and mailboxes, for blocking with its suspension.

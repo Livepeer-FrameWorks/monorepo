@@ -121,41 +121,58 @@ func (q *Queries) FindActiveBlocklistEntry(ctx context.Context, arg FindActiveBl
 	return i, err
 }
 
-const findBlockedEmailEntry = `-- name: FindBlockedEmailEntry :one
-SELECT id::text, entry_type, value, reason
+const findBlockedEmailEntries = `-- name: FindBlockedEmailEntries :many
+SELECT id::text, entry_type, value,
+       COALESCE(commodore.canonical_email($1::text), '')::text AS mailbox
 FROM commodore.platform_blocklist
 WHERE (expires_at IS NULL OR expires_at > NOW())
   AND ((entry_type = 'email' AND value = commodore.canonical_email($1::text))
-    OR (entry_type = 'email_domain'
-        AND value = ANY($2::text[])))
+    OR (entry_type = 'email_domain' AND value = ANY($2::text[]))
+    OR (entry_type IN ('email', 'email_domain') AND value ~ '[^ -~]'))
 ORDER BY entry_type
-LIMIT 1
 `
 
-type FindBlockedEmailEntryParams struct {
+type FindBlockedEmailEntriesParams struct {
 	Address string   `db:"address" json:"address"`
 	Domains []string `db:"domains" json:"domains"`
 }
 
-type FindBlockedEmailEntryRow struct {
+type FindBlockedEmailEntriesRow struct {
 	ID        string `db:"id" json:"id"`
 	EntryType string `db:"entry_type" json:"entry_type"`
 	Value     string `db:"value" json:"value"`
-	Reason    string `db:"reason" json:"reason"`
+	Mailbox   string `db:"mailbox" json:"mailbox"`
 }
 
-// The unexpired email entry for the address's mailbox, or an email_domain
-// entry for its domain or a parent domain.
-func (q *Queries) FindBlockedEmailEntry(ctx context.Context, arg FindBlockedEmailEntryParams) (FindBlockedEmailEntryRow, error) {
-	row := q.db.QueryRowContext(ctx, findBlockedEmailEntry, arg.Address, pq.Array(arg.Domains))
-	var i FindBlockedEmailEntryRow
-	err := row.Scan(
-		&i.ID,
-		&i.EntryType,
-		&i.Value,
-		&i.Reason,
-	)
-	return i, err
+// The unexpired email entry for the address's mailbox, any email_domain entry
+// for its domain or a parent domain, and every entry that is not ASCII. Those
+// were stored before names were normalized, so the caller compares them.
+func (q *Queries) FindBlockedEmailEntries(ctx context.Context, arg FindBlockedEmailEntriesParams) ([]FindBlockedEmailEntriesRow, error) {
+	rows, err := q.db.QueryContext(ctx, findBlockedEmailEntries, arg.Address, pq.Array(arg.Domains))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []FindBlockedEmailEntriesRow{}
+	for rows.Next() {
+		var i FindBlockedEmailEntriesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EntryType,
+			&i.Value,
+			&i.Mailbox,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const findSignupNetworkList = `-- name: FindSignupNetworkList :one

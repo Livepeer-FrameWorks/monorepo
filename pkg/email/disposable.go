@@ -4,6 +4,8 @@ import (
 	_ "embed"
 	"strings"
 	"sync"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 )
 
 // disposableBlocklist is the vendored disposable-email-domains list; see
@@ -19,21 +21,22 @@ var vendoredDisposableDomains = sync.OnceValue(func() map[string]struct{} {
 func parseDisposableDomains(list string) map[string]struct{} {
 	domains := make(map[string]struct{}, 12000)
 	for line := range strings.Lines(list) {
-		line = strings.ToLower(strings.TrimSpace(line))
+		line = strings.TrimSpace(line)
 		if line != "" && !strings.HasPrefix(line, "#") {
-			domains[line] = struct{}{}
+			domains[hostname.Comparable(line)] = struct{}{}
 		}
 	}
 	return domains
 }
 
-// addressDomain returns the lower-case domain of an address, or "".
+// addressDomain returns the domain of an address in the form of
+// hostname.Comparable, or "".
 func addressDomain(address string) string {
 	at := strings.LastIndexByte(address, '@')
 	if at < 0 {
 		return ""
 	}
-	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(address[at+1:])), ".")
+	return hostname.Comparable(address[at+1:])
 }
 
 func listsDomain(domains map[string]struct{}, domain string) bool {

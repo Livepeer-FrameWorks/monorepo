@@ -6,6 +6,7 @@ import (
 	"frameworks/api_forms/internal/validation"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/listmonk"
 	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
@@ -116,7 +117,11 @@ func (h *SubscribeHandler) Handle(c *gin.Context) {
 	}
 
 	// 2. Validate Email
-	if _, err := mail.ParseAddress(req.Email); err != nil {
+	normalizedEmail, err := hostname.NormalizeAddress(req.Email)
+	if err == nil {
+		_, err = mail.ParseAddress(normalizedEmail)
+	}
+	if err != nil {
 		h.metrics.IncSubscribe("invalid_email")
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid email"})
 		return
@@ -126,7 +131,6 @@ func (h *SubscribeHandler) Handle(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
 
-	normalizedEmail := strings.ToLower(strings.TrimSpace(req.Email))
 	if info, exists, err := h.listmonkClient.GetSubscriber(ctx, normalizedEmail); err != nil {
 		h.logger.WithError(err).Error("Listmonk lookup failed")
 		h.metrics.IncSubscribe("listmonk_error")
@@ -148,7 +152,7 @@ func (h *SubscribeHandler) Handle(c *gin.Context) {
 		}
 	}
 
-	err := h.listmonkClient.Subscribe(ctx, normalizedEmail, strings.TrimSpace(req.Name), h.defaultListID, false)
+	err = h.listmonkClient.Subscribe(ctx, normalizedEmail, strings.TrimSpace(req.Name), h.defaultListID, false)
 	if err != nil {
 		var apiErr *listmonk.APIError
 		if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict {

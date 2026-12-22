@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/abuse"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 )
 
 // inspectFinding is one rule match against collected data. Findings only
@@ -98,7 +99,7 @@ func inspectHostname(host string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	return strings.TrimSuffix(strings.Trim(strings.ToLower(host), "[]"), ".")
+	return hostname.Comparable(host)
 }
 
 // inspectPrivateHostReason names why a host is not a public internet host,

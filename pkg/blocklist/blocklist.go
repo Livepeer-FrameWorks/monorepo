@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 )
 
 // Type is a blocklist entry type.
@@ -57,8 +58,9 @@ func ParseType(s string) (Type, error) {
 }
 
 // Normalize returns the canonical stored form of value for entry type t.
-// Email values are only trimmed and lowercased here; Commodore stores them
-// through canonical_email so that +tags and Gmail dots fold to one mailbox.
+// Host names and mail domains take the form of hostname.Normalize; one that has
+// none is refused. Commodore also stores email values through canonical_email
+// so that +tags and Gmail dots fold to one mailbox.
 func Normalize(t Type, value string) (string, error) {
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -78,12 +80,7 @@ func Normalize(t Type, value string) (string, error) {
 		}
 		return host, nil
 	case Email:
-		value = strings.ToLower(value)
-		at := strings.LastIndex(value, "@")
-		if at <= 0 || at == len(value)-1 {
-			return "", fmt.Errorf("email %q has no local part or domain", value)
-		}
-		return value, nil
+		return hostname.NormalizeAddress(value)
 	case WalletAddress:
 		normalized, err := auth.NormalizeEthAddress(value)
 		if err != nil {
@@ -126,27 +123,18 @@ func ParsePrefix(value string) (netip.Prefix, error) {
 }
 
 func normalizeHost(value string) (string, error) {
-	host := strings.ToLower(strings.TrimSpace(value))
-	host = strings.TrimPrefix(host, "*.")
-	host = strings.Trim(host, ".")
-	if host == "" || strings.ContainsAny(host, "/:@ \t?#") {
-		if addr, err := netip.ParseAddr(strings.Trim(value, "[]")); err == nil {
-			return addr.Unmap().String(), nil
-		}
-		return "", fmt.Errorf("invalid host %q", value)
+	host := strings.TrimSpace(value)
+	if parent, wildcard := strings.CutPrefix(host, "*"); wildcard {
+		host = parent
 	}
-	return host, nil
+	return hostname.Normalize(strings.TrimLeft(host, ".\u3002\uff0e\uff61"))
 }
 
 // HostMatches reports whether host is entry or a subdomain of entry. Both are
-// compared case-insensitively without a trailing dot; an IP literal matches
-// only itself.
+// compared in the form of hostname.Comparable; an IP literal matches only
+// itself.
 func HostMatches(entry, host string) bool {
-	entry = strings.Trim(strings.ToLower(strings.TrimSpace(entry)), ".")
-	host = strings.Trim(strings.ToLower(strings.TrimSpace(host)), ".")
-	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		host = addr.Unmap().String()
-	}
+	entry, host = hostname.Comparable(entry), hostname.Comparable(host)
 	if entry == "" || host == "" {
 		return false
 	}
@@ -165,7 +153,7 @@ func EmailDomainMatches(domain, address string) bool {
 // DomainSuffixes returns host and each parent domain, most specific first:
 // "a.b.example.com" gives a.b.example.com, b.example.com, example.com, com.
 func DomainSuffixes(host string) []string {
-	host = strings.Trim(strings.ToLower(strings.TrimSpace(host)), ".")
+	host = hostname.Comparable(host)
 	if host == "" {
 		return nil
 	}
@@ -181,7 +169,8 @@ func DomainSuffixes(host string) []string {
 }
 
 // URIHost returns the host of a push target or pull source URI, or "" when
-// the URI names none (a file path or an exec source).
+// the URI names none (a file path or an exec source). It is in the form of
+// hostname.Comparable.
 func URIHost(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -191,7 +180,7 @@ func URIHost(raw string) string {
 	if err != nil || parsed.Host == "" {
 		return ""
 	}
-	return strings.ToLower(parsed.Hostname())
+	return hostname.Comparable(parsed.Hostname())
 }
 
 // AddressInPrefixes reports whether address lies in any of prefixes and

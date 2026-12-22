@@ -85,3 +85,26 @@ func TestLoginDoesNotChargeDeactivatedAccountAnswers(t *testing.T) {
 		t.Fatalf("deactivated answers were charged: %d of 30 reached Commodore", fake.Calls)
 	}
 }
+
+// Commodore finds an account by any spelling of its address, so every spelling
+// spends the same failure budget.
+func TestLoginBudgetIsSharedBySpellingsOfAnAddress(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	rl := middleware.NewRateLimiter(middleware.RateLimitConfig{})
+	defer rl.Stop()
+	fake := &clientstest.FakeCommodore{
+		LoginFn: func(_ context.Context, _ *commodorepb.LoginRequest) (*commodorepb.AuthResponse, error) {
+			return nil, status.Error(codes.Unauthenticated, "invalid credentials")
+		},
+	}
+	h := NewAuthHandlers(fake, logging.NewLogger(), AuthConfig{LoginThrottle: middleware.NewLoginThrottle(rl)})
+	router := gin.New()
+	router.POST("/auth/login", h.Login())
+	spellings := []string{"user@m\u00fcnchen.example", "user@xn--mnchen-3ya.example", "user@m\u00fcnchen\u3002example", "us\u00ader@m\u00fcnchen.example"}
+	for i := 0; i < 80; i++ {
+		_ = postLogin(router, fmt.Sprintf("198.51.100.%d:443", i+1), spellings[i%len(spellings)], fmt.Sprintf("guess-%d", i))
+	}
+	if fake.Calls > 11 {
+		t.Fatalf("%d of 80 guesses over four spellings reached Commodore, want at most the account's 10-failure budget", fake.Calls)
+	}
+}

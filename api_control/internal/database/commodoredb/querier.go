@@ -222,14 +222,16 @@ type Querier interface {
 	// The unexpired entry of this exact type and canonical value. An email value
 	// is compared as the mailbox it delivers to.
 	FindActiveBlocklistEntry(ctx context.Context, arg FindActiveBlocklistEntryParams) (FindActiveBlocklistEntryRow, error)
-	// The unexpired email entry for the address's mailbox, or an email_domain
-	// entry for its domain or a parent domain.
-	FindBlockedEmailEntry(ctx context.Context, arg FindBlockedEmailEntryParams) (FindBlockedEmailEntryRow, error)
+	// The unexpired email entry for the address's mailbox, any email_domain entry
+	// for its domain or a parent domain, and every entry that is not ASCII. Those
+	// were stored before names were normalized, so the caller compares them.
+	FindBlockedEmailEntries(ctx context.Context, arg FindBlockedEmailEntriesParams) ([]FindBlockedEmailEntriesRow, error)
 	FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (string, error)
 	// The unexpired list with a network that contains the address.
 	FindSignupNetworkList(ctx context.Context, address string) (string, error)
 	FindUserByResetToken(ctx context.Context, resetToken sql.NullString) (string, error)
-	FindUserIDByCanonicalEmail(ctx context.Context, email string) (string, error)
+	// The user whose mailbox any of the given spellings of one address delivers to.
+	FindUserIDByCanonicalEmail(ctx context.Context, spellings []string) (string, error)
 	FindUserIDByEmail(ctx context.Context, email sql.NullString) (string, error)
 	GetAccountEmailRecipient(ctx context.Context, arg GetAccountEmailRecipientParams) (GetAccountEmailRecipientRow, error)
 	GetAccountUserForUpdate(ctx context.Context, arg GetAccountUserForUpdateParams) (GetAccountUserForUpdateRow, error)

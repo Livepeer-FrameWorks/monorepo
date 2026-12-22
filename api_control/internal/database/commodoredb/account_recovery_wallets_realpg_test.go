@@ -250,7 +250,7 @@ func TestAccountRecoveryWalletRepository_RealPG(t *testing.T) {
 		t.Fatalf("linked-email verification lookup=%#v err=%v", found, err)
 	}
 	if _, err := q.FindOtherUserIDByEmail(ctx, FindOtherUserIDByEmailParams{
-		Email: sql.NullString{String: "linked@example.com", Valid: true}, ID: userID,
+		Spellings: []string{"linked@example.com"}, ID: userID,
 	}); err != nil {
 		t.Fatalf("other-user email lookup: %v", err)
 	}

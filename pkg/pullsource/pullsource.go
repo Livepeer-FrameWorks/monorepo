@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 )
 
@@ -96,9 +97,12 @@ func Classify(raw string) (Class, error) {
 		}
 	}
 
-	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
-	if host == "" {
+	if parsed.Hostname() == "" {
 		return ClassBlocked, errors.New("source_uri host is required")
+	}
+	host, hostErr := hostname.Normalize(parsed.Hostname())
+	if hostErr != nil {
+		return ClassBlocked, errors.New("source_uri host is not a valid name")
 	}
 
 	// Always-blocked hostnames. These apply regardless of cluster policy.

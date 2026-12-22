@@ -169,7 +169,8 @@ RETURNING id;
 -- name: FindOtherUserIDByEmail :one
 SELECT id
 FROM commodore.users
-WHERE LOWER(email::text) = $1 AND id != $2;
+WHERE LOWER(email::text) = ANY(sqlc.arg(spellings)::text[]) AND id != sqlc.arg(id)
+LIMIT 1;
 
 -- name: LinkUserEmail :exec
 UPDATE commodore.users

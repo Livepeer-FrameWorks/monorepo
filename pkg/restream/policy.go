@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"syscall"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 )
 
 const (
@@ -117,7 +119,8 @@ func parseCIDRs(raw, envName string) ([]*net.IPNet, error) {
 // API boundary and rejects literal forbidden addresses, well-known metadata
 // hostnames, and names no public resolver answers before configuration is
 // stored. The policy's private exceptions admit private names, and loopback
-// names only when a named range covers loopback.
+// names only when a named range covers loopback. The host is judged in the form
+// of hostname.Normalize, and refused when it has none.
 func (p DestinationPolicy) ValidateHost(host string) error {
 	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	if host == "" {
@@ -127,6 +130,10 @@ func (p DestinationPolicy) ValidateHost(host string) error {
 	// host than the one judged here.
 	if strings.Contains(host, "$") {
 		return errors.New("destination hosts must not contain $")
+	}
+	host, err := hostname.Normalize(host)
+	if err != nil {
+		return errors.New("destination host is not a valid name")
 	}
 	if isMetadataHostname(host) {
 		return errors.New("cloud metadata destinations are not allowed")
@@ -199,6 +206,10 @@ func (p DestinationPolicy) ValidateURI(ctx context.Context, parsed *url.URL) err
 	host := parsed.Hostname()
 	if err := p.ValidateHost(host); err != nil {
 		return err
+	}
+	// Resolvers read a Unicode name differently or not at all.
+	if !hostname.IsASCII(host) {
+		host = hostname.Comparable(host)
 	}
 	if _, literal := hostAddress(host); literal {
 		return nil

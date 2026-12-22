@@ -45,3 +45,11 @@ func TestMatchTitleKeywords(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchRestreamHostReadsEverySpelling(t *testing.T) {
+	for _, host := range []string{"\uff49ptv.example", "ip\u00adtv.example", "xui\u3002one", "ipt\u200bv\uff0eexample:8080"} {
+		if MatchRestreamHost(host) == "" {
+			t.Errorf("MatchRestreamHost(%+q) found no pattern", host)
+		}
+	}
+}

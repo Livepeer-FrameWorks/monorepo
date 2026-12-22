@@ -115,8 +115,8 @@ func TestRegister(t *testing.T) {
 		defer done()
 		expectEmailNotBlocked(mock)
 		expectSignupsPaused(mock, "email", false)
-		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
-			WithArgs("a@b.com").
+		mock.ExpectQuery("FindUserIDByCanonicalEmail").
+			WithArgs(listContaining{"a@b.com"}).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
 			Email: " A@B.COM ", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
@@ -153,8 +153,8 @@ func TestRegister(t *testing.T) {
 		defer done()
 		expectEmailNotBlocked(mock)
 		expectSignupsPaused(mock, "email", false)
-		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
-			WithArgs("first.last+promo@gmail.com").
+		mock.ExpectQuery("FindUserIDByCanonicalEmail").
+			WithArgs(listContaining{"first.last+promo@gmail.com"}).
 			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
 			Email: "First.Last+promo@gmail.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
@@ -175,8 +175,8 @@ func TestRegister(t *testing.T) {
 		defer done()
 		expectEmailNotBlocked(mock)
 		expectSignupsPaused(mock, "email", false)
-		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
-			WithArgs("new@example.com").
+		mock.ExpectQuery("FindUserIDByCanonicalEmail").
+			WithArgs(listContaining{"new@example.com"}).
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectQuery("COUNT").
 			WithArgs(sqlmock.AnyArg()).
@@ -206,8 +206,8 @@ func TestRegister(t *testing.T) {
 		defer done()
 		expectEmailNotBlocked(mock)
 		expectSignupsPaused(mock, "email", false)
-		mock.ExpectQuery(regexp.QuoteMeta("WHERE commodore.canonical_email(email::text) = commodore.canonical_email($1::text)")).
-			WithArgs("new@example.com").
+		mock.ExpectQuery("FindUserIDByCanonicalEmail").
+			WithArgs(listContaining{"new@example.com"}).
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectQuery("COUNT").
 			WithArgs(sqlmock.AnyArg()).

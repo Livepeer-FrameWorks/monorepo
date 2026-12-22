@@ -49,6 +49,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
@@ -4863,8 +4864,24 @@ func (s *CommodoreServer) getOrCreateWalletUser(ctx context.Context, req *commod
 // USER SERVICE (Gateway → Commodore for auth flows)
 // ============================================================================
 
-func normalizeEmail(email string) string {
-	return strings.ToLower(strings.TrimSpace(email))
+// normalizeEmail returns the stored form of an address offered for an account.
+func normalizeEmail(email string) (string, error) {
+	return hostname.NormalizeAddress(email)
+}
+
+// findByStoredEmail runs find with each form the address of an existing account
+// may be stored in until one matches, so accounts created before addresses were
+// normalized keep working. It returns sql.ErrNoRows when none does.
+func findByStoredEmail[T any](email string, find func(sql.NullString) (T, error)) (T, error) {
+	var found T
+	err := sql.ErrNoRows
+	for _, spelling := range hostname.AddressSpellings(email) {
+		found, err = find(sql.NullString{String: spelling, Valid: true})
+		if !errors.Is(err, sql.ErrNoRows) {
+			return found, err
+		}
+	}
+	return found, err
 }
 
 func (s *CommodoreServer) passwordMatches(password, hash string) bool {
@@ -4876,7 +4893,7 @@ func (s *CommodoreServer) passwordMatches(password, hash string) bool {
 
 // Login authenticates a user and returns a JWT token
 func (s *CommodoreServer) Login(ctx context.Context, req *commodorepb.LoginRequest) (*commodorepb.AuthResponse, error) {
-	email := normalizeEmail(req.GetEmail())
+	email := strings.TrimSpace(req.GetEmail())
 	password := req.GetPassword()
 
 	if email == "" || password == "" {
@@ -4918,7 +4935,9 @@ func (s *CommodoreServer) Login(ctx context.Context, req *commodorepb.LoginReque
 
 	// Find user by email
 	queries := commodoredb.New(s.db)
-	userRow, err := queries.GetLoginUserByEmail(ctx, sql.NullString{String: email, Valid: true})
+	userRow, err := findByStoredEmail(email, func(stored sql.NullString) (commodoredb.GetLoginUserByEmailRow, error) {
+		return queries.GetLoginUserByEmail(ctx, stored)
+	})
 
 	if errors.Is(err, sql.ErrNoRows) {
 		// Spend a wrong password's bcrypt work so the answer's timing does not
@@ -4993,7 +5012,7 @@ func (s *CommodoreServer) Login(ctx context.Context, req *commodorepb.LoginReque
 const currentTermsVersion = "2026-12-13"
 
 func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.RegisterRequest) (*commodorepb.RegisterResponse, error) {
-	email := normalizeEmail(req.GetEmail())
+	email := strings.TrimSpace(req.GetEmail())
 	password := req.GetPassword()
 
 	if email == "" || password == "" {
@@ -5050,6 +5069,10 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 		}, nil
 	}
 
+	email, err := normalizeEmail(email)
+	if err != nil {
+		return &commodorepb.RegisterResponse{Success: false, Message: "enter a valid email address"}, nil //nolint:nilerr // answered in the response
+	}
 	if s.isDisposableEmail(ctx, email) {
 		s.logger.WithField("email", emailpkg.RedactAddress(email)).Info("Refused registration from a disposable email domain")
 		return &commodorepb.RegisterResponse{
@@ -5072,9 +5095,10 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 	}
 
 	// An address that delivers to an existing user's mailbox (a +tag, Gmail
-	// dots or googlemail.com) is that user, not a new account.
+	// dots or googlemail.com) is that user, not a new account. So is one stored in
+	// another spelling before addresses were normalized.
 	queries := commodoredb.New(s.db)
-	_, err := queries.FindUserIDByCanonicalEmail(ctx, email)
+	_, err = queries.FindUserIDByCanonicalEmail(ctx, hostname.AddressVariants(req.GetEmail()))
 	if err == nil {
 		return &commodorepb.RegisterResponse{
 			Success: false,
@@ -5917,7 +5941,7 @@ func (s *CommodoreServer) verifyEmailTokenNotPending(ctx context.Context, querie
 
 // ResendVerification resends the email verification link
 func (s *CommodoreServer) ResendVerification(ctx context.Context, req *commodorepb.ResendVerificationRequest) (*commodorepb.ResendVerificationResponse, error) {
-	email := normalizeEmail(req.GetEmail())
+	email := strings.TrimSpace(req.GetEmail())
 	if email == "" {
 		return nil, status.Error(codes.InvalidArgument, "email required")
 	}
@@ -5928,7 +5952,9 @@ func (s *CommodoreServer) ResendVerification(ctx context.Context, req *commodore
 
 	// Find user by email
 	queries := commodoredb.New(s.db)
-	resendUser, err := queries.GetVerificationResendUser(ctx, sql.NullString{String: email, Valid: true})
+	resendUser, err := findByStoredEmail(email, func(stored sql.NullString) (commodoredb.GetVerificationResendUserRow, error) {
+		return queries.GetVerificationResendUser(ctx, stored)
+	})
 
 	if errors.Is(err, sql.ErrNoRows) {
 		return genericResendVerificationResponse(), nil
@@ -5985,7 +6011,7 @@ func (s *CommodoreServer) ResendVerification(ctx context.Context, req *commodore
 
 // ForgotPassword initiates the password reset flow
 func (s *CommodoreServer) ForgotPassword(ctx context.Context, req *commodorepb.ForgotPasswordRequest) (*commodorepb.ForgotPasswordResponse, error) {
-	email := normalizeEmail(req.GetEmail())
+	email := strings.TrimSpace(req.GetEmail())
 	if email == "" {
 		return nil, status.Error(codes.InvalidArgument, "email required")
 	}
@@ -5995,7 +6021,9 @@ func (s *CommodoreServer) ForgotPassword(ctx context.Context, req *commodorepb.F
 
 	// Check if user exists
 	queries := commodoredb.New(s.db)
-	userID, err := queries.FindUserIDByEmail(ctx, sql.NullString{String: email, Valid: true})
+	userID, err := findByStoredEmail(email, func(stored sql.NullString) (string, error) {
+		return queries.FindUserIDByEmail(ctx, stored)
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return genericForgotPasswordResponse(), nil
 	}
@@ -6736,6 +6764,7 @@ func (s *CommodoreServer) CreateStream(ctx context.Context, req *commodorepb.Cre
 		ingestMode = "push"
 	}
 	var pullClass pullsource.Class
+	var pullSourceURI string
 	var legacyPins *commodorepb.PullSourceAllowedClustersInput
 	if ingestMode == "pull" {
 		if req.GetPullSource() == nil || strings.TrimSpace(req.GetPullSource().GetSourceUri()) == "" {
@@ -6744,10 +6773,13 @@ func (s *CommodoreServer) CreateStream(ctx context.Context, req *commodorepb.Cre
 		if verifyErr := s.requireVerifiedAccount(ctx, tenantID); verifyErr != nil {
 			return nil, verifyErr
 		}
-		if pullClass, err = classifyPullSourceURI(req.GetPullSource().GetSourceUri()); err != nil {
+		if pullSourceURI, err = normalizeSourceURI(req.GetPullSource().GetSourceUri()); err != nil {
 			return nil, err
 		}
-		if err = s.refuseBlockedTargetURI(ctx, blocklistPointPullSource, req.GetPullSource().GetSourceUri()); err != nil {
+		if pullClass, err = classifyPullSourceURI(pullSourceURI); err != nil {
+			return nil, err
+		}
+		if err = s.refuseBlockedTargetURI(ctx, blocklistPointPullSource, pullSourceURI); err != nil {
 			return nil, err
 		}
 		legacyPins = req.GetPullSource().GetAllowedClusters()
@@ -6801,7 +6833,7 @@ func (s *CommodoreServer) CreateStream(ctx context.Context, req *commodorepb.Cre
 			}
 			if ingestMode == "pull" {
 				var encURI string
-				encURI, err = s.pullSourceEncryptor.Encrypt(strings.TrimSpace(req.GetPullSource().GetSourceUri()))
+				encURI, err = s.pullSourceEncryptor.Encrypt(pullSourceURI)
 				if err != nil {
 					return status.Errorf(codes.Internal, "failed to encrypt pull source: %v", err)
 				}
@@ -7228,7 +7260,10 @@ func (s *CommodoreServer) UpdateStream(ctx context.Context, req *commodorepb.Upd
 			return nil, loadErr
 		}
 
-		rawSourceURI := strings.TrimSpace(pullSource.GetSourceUri())
+		rawSourceURI, uriErr := normalizeSourceURI(pullSource.GetSourceUri())
+		if uriErr != nil {
+			return nil, uriErr
+		}
 		sourceURIChanged := rawSourceURI != ""
 		newURI := currentURI
 		if sourceURIChanged {
@@ -8007,6 +8042,21 @@ func pushTargetMetadataResponse(
 	return target, nil
 }
 
+// normalizeTargetURI returns the stored form of a push target URI.
+func normalizeTargetURI(raw string) (string, error) {
+	uri, err := hostname.NormalizeURI(strings.TrimSpace(raw))
+	if err != nil {
+		return "", status.Error(codes.InvalidArgument, "invalid target_uri: the host is not a valid name")
+	}
+	return uri, nil
+}
+
+// sameTargetURI compares a stored push target with one in stored form.
+func sameTargetURI(stored, targetURI string) bool {
+	normalized, err := hostname.NormalizeURI(strings.TrimSpace(stored))
+	return err == nil && normalized == targetURI
+}
+
 func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb.CreatePushTargetRequest) (*commodorepb.PushTarget, error) {
 	userID, tenantID, err := extractUserContext(ctx)
 	if err != nil {
@@ -8027,8 +8077,11 @@ func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb
 	if validationErr != nil {
 		return nil, status.Error(codes.InvalidArgument, validationErr.Error())
 	}
-	targetURI := strings.TrimSpace(req.GetTargetUri())
-	if uriErr := validatePushTargetURIWithPolicy(targetURI, s.destinationPolicy); uriErr != nil {
+	targetURI, uriErr := normalizeTargetURI(req.GetTargetUri())
+	if uriErr != nil {
+		return nil, uriErr
+	}
+	if uriErr = validatePushTargetURIWithPolicy(targetURI, s.destinationPolicy); uriErr != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid target_uri: %v", uriErr)
 	}
 	if blockedErr := s.refuseBlockedTargetURI(ctx, blocklistPointPushTarget, targetURI); blockedErr != nil {
@@ -8085,7 +8138,7 @@ func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb
 				s.logger.WithField("push_target_id", existing.ID).Warn("Skipping undecryptable sibling during push-target duplicate check")
 				continue
 			}
-			if strings.TrimSpace(plain) == targetURI {
+			if sameTargetURI(plain, targetURI) {
 				return status.Error(codes.AlreadyExists, "target_uri is already configured for this stream")
 			}
 		}
@@ -8199,7 +8252,10 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 		params.Name = name
 	}
 	if req.TargetUri != nil {
-		targetURI := strings.TrimSpace(req.GetTargetUri())
+		targetURI, uriErr := normalizeTargetURI(req.GetTargetUri())
+		if uriErr != nil {
+			return nil, uriErr
+		}
 		if validationErr := validatePushTargetURIWithPolicy(targetURI, s.destinationPolicy); validationErr != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "invalid target_uri: %v", validationErr)
 		}
@@ -8222,7 +8278,7 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 				s.logger.WithField("push_target_id", sibling.ID).Warn("Skipping undecryptable sibling during push-target duplicate check")
 				continue
 			}
-			if strings.TrimSpace(plain) == targetURI {
+			if sameTargetURI(plain, targetURI) {
 				return nil, status.Error(codes.AlreadyExists, "target_uri is already configured for this stream")
 			}
 		}
@@ -11327,11 +11383,14 @@ func (s *CommodoreServer) CreateUserInTenant(ctx context.Context, req *commodore
 	}
 
 	tenantID := req.GetTenantId()
-	email := normalizeEmail(req.GetEmail())
 	password := req.GetPassword()
 
-	if tenantID == "" || email == "" || password == "" {
+	if tenantID == "" || strings.TrimSpace(req.GetEmail()) == "" || password == "" {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id, email, and password are required")
+	}
+	email, err := normalizeEmail(req.GetEmail())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "email is not a valid address")
 	}
 
 	role := req.GetRole()
@@ -11352,7 +11411,9 @@ func (s *CommodoreServer) CreateUserInTenant(ctx context.Context, req *commodore
 	}
 
 	queries := commodoredb.New(s.db)
-	_, err := queries.FindUserIDByEmail(ctx, sql.NullString{String: email, Valid: true})
+	_, err = findByStoredEmail(req.GetEmail(), func(stored sql.NullString) (string, error) {
+		return queries.FindUserIDByEmail(ctx, stored)
+	})
 	if err == nil {
 		return nil, status.Error(codes.AlreadyExists, "user with this email already exists")
 	}

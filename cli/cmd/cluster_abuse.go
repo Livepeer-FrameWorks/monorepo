@@ -11,6 +11,7 @@ import (
 	"time"
 
 	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/spf13/cobra"
@@ -155,8 +156,7 @@ func observeSignupPatterns(groups map[[2]string]map[string]bool, tenant string, 
 	for _, user := range users {
 		record("shared_canonical_email", user.GetCanonicalEmail())
 		if emailpkg.IsDisposableAddress(user.GetEmail()) {
-			_, domain, _ := strings.Cut(strings.ToLower(user.GetEmail()), "@")
-			record("disposable_domain", domain)
+			record("disposable_domain", hostname.Comparable(user.GetEmail()[strings.LastIndexByte(user.GetEmail(), '@')+1:]))
 		}
 		for _, wallet := range user.GetWallets() {
 			chain, address := wallet.GetChainType(), wallet.GetAddress()

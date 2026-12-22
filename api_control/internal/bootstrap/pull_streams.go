@@ -10,6 +10,7 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"frameworks/api_control/internal/placementpolicy"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pullsource"
 )
 
@@ -80,6 +81,11 @@ func ReconcilePullStreams(
 
 	res := Result{}
 	for _, ps := range streams {
+		uri, uriErr := hostname.NormalizeURI(ps.SourceURI)
+		if uriErr != nil {
+			return Result{}, fmt.Errorf("pull_stream %q: source_uri: %w", ps.PlaybackID, uriErr)
+		}
+		ps.SourceURI = uri
 		class, location, shapeErr := validatePullStreamShape(ps)
 		if shapeErr != nil {
 			return Result{}, shapeErr

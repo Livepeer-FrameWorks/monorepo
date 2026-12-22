@@ -73,9 +73,11 @@ WHERE lower(email::text) = lower(sqlc.narg(email)::text)
   AND email IS NOT NULL;
 
 -- name: FindUserIDByCanonicalEmail :one
+-- The user whose mailbox any of the given spellings of one address delivers to.
 SELECT id
 FROM commodore.users
-WHERE commodore.canonical_email(email::text) = commodore.canonical_email(sqlc.arg(email)::text)
+WHERE commodore.canonical_email(email::text)
+      = ANY(ARRAY(SELECT commodore.canonical_email(spelling) FROM unnest(sqlc.arg(spellings)::text[]) AS spelling))
   AND email IS NOT NULL
 LIMIT 1;
 

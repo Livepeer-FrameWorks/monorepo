@@ -60,7 +60,7 @@ func TestLinkEmailCommitsCredentialsRevocationAndDeliveryTogether(t *testing.T) 
 			mock.ExpectQuery(`SELECT email\s+FROM commodore.users`).WithArgs(sessionTestUserID, testTenantID).
 				WillReturnRows(sqlmock.NewRows([]string{"email"}).AddRow(nil))
 			mock.ExpectQuery(`SELECT id\s+FROM commodore.users\s+WHERE LOWER\(email::text\)`).
-				WithArgs("linked@example.test", sessionTestUserID).WillReturnError(sql.ErrNoRows)
+				WithArgs(listContaining{"linked@example.test"}, sessionTestUserID).WillReturnError(sql.ErrNoRows)
 			mock.ExpectExec(`UPDATE commodore.users\s+SET email`).WithArgs("linked@example.test", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sessionTestUserID, testTenantID).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectExec(`UPDATE commodore.users\s+SET password_hash`).WithArgs(testTenantID, sessionTestUserID, sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))

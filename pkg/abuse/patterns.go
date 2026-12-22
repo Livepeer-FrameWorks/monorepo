@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 )
 
 // restreamHostPatterns are substrings of a host name that IPTV panels and
@@ -32,7 +34,7 @@ func MatchRestreamHost(host string) string {
 	if h, _, err := net.SplitHostPort(name); err == nil {
 		name = h
 	}
-	name = strings.TrimSuffix(strings.Trim(name, "[]"), ".")
+	name = hostname.Comparable(name)
 	if name == "" {
 		return ""
 	}

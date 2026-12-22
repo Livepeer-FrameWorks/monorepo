@@ -10,6 +10,7 @@ import (
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	fwdb "github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -137,6 +138,9 @@ func validateUser(u AccountUser) error {
 	if u.Email == "" {
 		return errors.New("user email required")
 	}
+	if _, err := hostname.NormalizeAddress(u.Email); err != nil {
+		return fmt.Errorf("user %q: email: %w", u.Email, err)
+	}
 	switch u.Role {
 	case "owner", "admin", "member":
 	default:
@@ -187,7 +191,18 @@ func reconcileWallet(ctx context.Context, exec DBTX, tenantID, userID, wallet st
 // reconcileUser returns the user's ID, the action taken and an optional warning.
 func reconcileUser(ctx context.Context, exec DBTX, tenantID string, u AccountUser, allowReset bool) (string, string, string, error) {
 	queries := commodoredb.New(exec)
-	current, err := queries.GetBootstrapUser(ctx, commodoredb.GetBootstrapUserParams{TenantID: tenantID, Email: u.Email})
+	stored, err := hostname.NormalizeAddress(u.Email)
+	if err != nil {
+		return "", "", "", fmt.Errorf("email: %w", err)
+	}
+	var current commodoredb.GetBootstrapUserRow
+	// A user declared before addresses were normalized may hold another spelling.
+	for _, spelling := range hostname.AddressSpellings(u.Email) {
+		current, err = queries.GetBootstrapUser(ctx, commodoredb.GetBootstrapUserParams{TenantID: tenantID, Email: spelling})
+		if !errors.Is(err, sql.ErrNoRows) {
+			break
+		}
+	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		hash, hashErr := auth.HashPassword(u.Password)
@@ -202,7 +217,7 @@ func reconcileUser(ctx context.Context, exec DBTX, tenantID string, u AccountUse
 			}
 		}
 		if insertErr := queries.CreateBootstrapUser(ctx, commodoredb.CreateBootstrapUserParams{
-			ID: userID, TenantID: tenantID, Email: u.Email, PasswordHash: hash,
+			ID: userID, TenantID: tenantID, Email: stored, PasswordHash: hash,
 			FirstName: u.FirstName, LastName: u.LastName, Role: u.Role,
 			Permissions: defaultPermissions(u.Role), PlatformOperator: u.PlatformOperator,
 		}); insertErr != nil {

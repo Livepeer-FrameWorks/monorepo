@@ -30,7 +30,7 @@ func (s *CommodoreServer) AdminSetUserActive(ctx context.Context, req *commodore
 		return nil, err
 	}
 	tenantID := strings.TrimSpace(req.GetTenantId())
-	userID, email := strings.TrimSpace(req.GetUserId()), normalizeEmail(req.GetEmail())
+	userID, email := strings.TrimSpace(req.GetUserId()), strings.TrimSpace(req.GetEmail())
 	if _, err := uuid.Parse(tenantID); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
@@ -59,7 +59,14 @@ func (s *CommodoreServer) AdminSetUserActive(ctx context.Context, req *commodore
 		if closed.Valid {
 			return status.Error(codes.FailedPrecondition, "tenant account is permanently closed")
 		}
-		prior, err := q.GetAccountUserForUpdate(ctx, commodoredb.GetAccountUserForUpdateParams{TenantID: tenantID, UserID: userID, Email: email})
+		var prior commodoredb.GetAccountUserForUpdateRow
+		if userID != "" {
+			prior, err = q.GetAccountUserForUpdate(ctx, commodoredb.GetAccountUserForUpdateParams{TenantID: tenantID, UserID: userID})
+		} else {
+			prior, err = findByStoredEmail(email, func(stored sql.NullString) (commodoredb.GetAccountUserForUpdateRow, error) {
+				return q.GetAccountUserForUpdate(ctx, commodoredb.GetAccountUserForUpdateParams{TenantID: tenantID, Email: stored.String})
+			})
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			return status.Error(codes.NotFound, "user not found in tenant")
 		}

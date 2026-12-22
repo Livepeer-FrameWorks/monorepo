@@ -67,3 +67,34 @@ func TestRegisterRefusesMailboxAlias_RealPG(t *testing.T) {
 		t.Fatalf("alias Register = %+v, want the existing-user answer", resp)
 	}
 }
+
+// Accounts and blocklist entries stored before names were normalized are found
+// by the normalized address through the generated queries.
+func TestOlderSpellingsAreFound_RealPG(t *testing.T) {
+	db := startCommodoreRealPG(t)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO commodore.users (id, tenant_id, email, role) VALUES
+		('20000000-0000-4000-8000-0000000000d1'::uuid, '10000000-0000-4000-8000-0000000000d1'::uuid, $1, 'owner'),
+		('20000000-0000-4000-8000-0000000000d2'::uuid, '10000000-0000-4000-8000-0000000000d2'::uuid, $2, 'owner')
+	`, "user@m\u00fcnchen.example", "user@open\u3002example"); err != nil {
+		t.Fatalf("seed users: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO commodore.platform_blocklist (entry_type, value, reason, created_by) VALUES ('email_domain', $1, 'test', 'test'), ('email_domain', 'listed.example', 'test', 'test')
+	`, "\uff42locked\u3002example"); err != nil {
+		t.Fatalf("seed blocklist: %v", err)
+	}
+	server := &CommodoreServer{db: db, logger: logrus.New()}
+	for _, address := range []string{"user@xn--mnchen-3ya.example", "user@open.example"} {
+		resp, err := server.Register(ctx, registerRequest(address))
+		if err != nil || resp.GetSuccess() || resp.GetMessage() != "user already exists" {
+			t.Errorf("Register(%q) = %v, %v; want the existing-user answer", address, resp, err)
+		}
+	}
+	for address, blocked := range map[string]bool{"a@sub.blocked.example": true, "a@listed\u3002example": true, "a@other.example": false} {
+		if err := server.refuseBlockedSignupEmail(ctx, address); (err != nil) != blocked {
+			t.Errorf("refuseBlockedSignupEmail(%+q) = %v, want blocked %v", address, err, blocked)
+		}
+	}
+}

@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/url"
 	"strings"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 )
 
 // Limits on a playback policy's allowed origins.
@@ -24,9 +26,10 @@ var ErrInvalidAllowedOrigin = errors.New("allowed origin must be * or scheme://h
 
 // NormalizeAllowedOrigins validates and canonicalizes a playback policy's
 // allowed origins: each entry is "*" or an http(s) origin with no path,
-// query, fragment, or userinfo. Scheme and host are lowercased and a default
-// port is dropped, so "HTTPS://Example.com:443" and "https://example.com"
-// are one entry. Duplicates collapse; order is kept.
+// query, fragment, or userinfo. Scheme and host are lowercased, a host in
+// Unicode becomes punycode as browsers send it, and a default port is dropped,
+// so "HTTPS://Example.com:443" and "https://example.com" are one entry.
+// Duplicates collapse; order is kept.
 func NormalizeAllowedOrigins(entries []string) ([]string, error) {
 	if len(entries) > MaxAllowedOrigins {
 		return nil, fmt.Errorf("at most %d allowed origins", MaxAllowedOrigins)
@@ -86,7 +89,14 @@ func OriginAllowed(allowed []string, requestOrigin string) bool {
 		if entry == AnyOrigin {
 			return true
 		}
-		if requestOrigin != "" && entry == requestOrigin {
+		if requestOrigin == "" {
+			continue
+		}
+		// A policy saved before host names were normalized may hold a Unicode host.
+		if !hostname.IsASCII(entry) {
+			entry, _ = parseOrigin(entry, false)
+		}
+		if entry == requestOrigin {
 			return true
 		}
 	}
@@ -114,6 +124,11 @@ func parseOrigin(raw string, allowPath bool) (string, bool) {
 	host := strings.ToLower(u.Hostname())
 	if host == "" {
 		return "", false
+	}
+	if !hostname.IsASCII(host) {
+		if host, err = hostname.Normalize(host); err != nil {
+			return "", false
+		}
 	}
 	port := u.Port()
 	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {

@@ -38,7 +38,7 @@ const (
 
 var (
 	walletLoginAllowedErrors   = []string{"signature", "expired", "new accounts cannot be created from this network", "new accounts are temporarily paused"}
-	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email", "terms of service", "new accounts cannot be created from this network", "new accounts are temporarily paused"}
+	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email", "valid email address", "terms of service", "new accounts cannot be created from this network", "new accounts are temporarily paused"}
 	verifyEmailAllowedErrors   = []string{"invalid or expired", "already verified"}
 	resetPasswordAllowedErrors = []string{"invalid or expired", "password too weak"}
 )

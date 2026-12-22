@@ -328,6 +328,7 @@ jobs:
               - 'pkg/geoip/**'
               - 'pkg/go.mod'
               - 'pkg/go.sum'
+              - 'pkg/hostname/**'
               - 'pkg/logging/**'
               - 'pkg/models/**'
               - 'pkg/servicedefs/**'

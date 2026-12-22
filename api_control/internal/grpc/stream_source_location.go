@@ -3,9 +3,11 @@ package grpc
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"frameworks/api_control/internal/placementpolicy"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
@@ -30,6 +32,15 @@ type streamPlacementPlan struct {
 
 func (p *streamPlacementPlan) needsApply() bool {
 	return p != nil && (p.write || p.private)
+}
+
+// normalizeSourceURI returns the stored form of a pull source URI.
+func normalizeSourceURI(raw string) (string, error) {
+	uri, err := hostname.NormalizeURI(strings.TrimSpace(raw))
+	if err != nil {
+		return "", status.Error(codes.InvalidArgument, "invalid pull source: the host is not a valid name")
+	}
+	return uri, nil
 }
 
 func classifyPullSourceURI(rawURI string) (pullsource.Class, error) {

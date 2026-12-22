@@ -6,11 +6,13 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
 	"github.com/google/uuid"
@@ -29,9 +31,13 @@ func (s *CommodoreServer) LinkEmail(ctx context.Context, req *commodorepb.LinkEm
 	if _, idErr := uuid.Parse(currentID); idErr != nil {
 		return nil, status.Error(codes.FailedPrecondition, "renew this session before linking email")
 	}
-	email, password := normalizeEmail(req.GetEmail()), req.GetPassword()
-	if email == "" || len(password) < 8 || len(password) > 72 {
+	password := req.GetPassword()
+	if strings.TrimSpace(req.GetEmail()) == "" || len(password) < 8 || len(password) > 72 {
 		return nil, status.Error(codes.InvalidArgument, "email and password of 8 to 72 bytes required")
+	}
+	email, err := normalizeEmail(req.GetEmail())
+	if err != nil {
+		return nil, status.Error(codes.InvalidArgument, "enter a valid email address")
 	}
 	if s.isDisposableEmail(ctx, email) {
 		return nil, status.Error(codes.InvalidArgument, "disposable email addresses are not accepted")
@@ -74,7 +80,7 @@ func (s *CommodoreServer) LinkEmail(ctx context.Context, req *commodorepb.LinkEm
 		if existing.Valid && existing.String != "" {
 			return status.Error(codes.AlreadyExists, "email already linked to your account")
 		}
-		_, txErr = queries.FindOtherUserIDByEmail(ctx, commodoredb.FindOtherUserIDByEmailParams{Email: sql.NullString{String: email, Valid: true}, ID: userID})
+		_, txErr = queries.FindOtherUserIDByEmail(ctx, commodoredb.FindOtherUserIDByEmailParams{Spellings: hostname.AddressVariants(req.GetEmail()), ID: userID})
 		if txErr == nil {
 			return status.Error(codes.AlreadyExists, "email already in use by another account")
 		}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -151,8 +152,14 @@ func NewLoginThrottle(rl *RateLimiter) *LoginThrottle {
 	return &LoginThrottle{rl: rl}
 }
 
+// loginAccountKey is one key for every spelling of an address, because Commodore
+// finds the account by any of them.
 func loginAccountKey(email string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(email))))
+	account, err := hostname.NormalizeAddress(email)
+	if err != nil {
+		account = strings.ToLower(strings.TrimSpace(email))
+	}
+	sum := sha256.Sum256([]byte(account))
 	return "authfail:account:" + hex.EncodeToString(sum[:16])
 }
 
