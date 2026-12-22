@@ -3,9 +3,11 @@
 package grpc
 
 import (
+	"context"
 	"testing"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 
@@ -17,7 +19,7 @@ import (
 func TestOperatorReadTokenLifecycle_RealPG(t *testing.T) {
 	db := startCommodoreRealPG(t)
 	operator := uuid.NewString()
-	ctx := ctxAsOperator(operator, uuid.NewString(), "owner")
+	ctx := context.WithValue(ctxAsOperator(operator, uuid.NewString(), "owner"), ctxkeys.KeyAuthType, "jwt")
 	if middleware.GetUserID(ctx) != operator {
 		t.Fatal("the context does not carry the operator")
 	}

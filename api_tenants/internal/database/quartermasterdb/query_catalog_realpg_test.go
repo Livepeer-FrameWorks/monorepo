@@ -313,8 +313,8 @@ func TestListTenantEffectiveAccessUsesCanonicalActiveGrantPredicate_RealPG(t *te
 func prepareQuartermasterQueryCatalog(t *testing.T, db *sql.DB) {
 	t.Helper()
 	queries := quartermasterGeneratedQueries(t)
-	if len(queries) != 224 {
-		t.Fatalf("found %d generated Quartermaster queries, want 224", len(queries))
+	if len(queries) != 229 {
+		t.Fatalf("found %d generated Quartermaster queries, want 229", len(queries))
 	}
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
