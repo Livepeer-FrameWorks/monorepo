@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -22,6 +23,14 @@ func TestOwnerPreviewToken(t *testing.T) {
 	if err := VerifyOwnerPreview(token, trust, "tenant-a", now.Add(time.Minute)); err != nil {
 		t.Fatalf("own token refused: %v", err)
 	}
+	// Another first signature character always changes the decoded signature; the
+	// last one also holds unused bits.
+	signature := strings.LastIndex(token, ".") + 1
+	replacement := "A"
+	if token[signature] == 'A' {
+		replacement = "B"
+	}
+	tampered := token[:signature] + replacement + token[signature+1:]
 	cases := []struct {
 		name   string
 		token  string
@@ -33,7 +42,7 @@ func TestOwnerPreviewToken(t *testing.T) {
 		{"another tenant", token, trust, "tenant-b", now, ErrOwnerPreviewTenant},
 		{"expired", token, trust, "tenant-a", now.Add(OwnerPreviewValidity), ErrOwnerPreviewExpired},
 		{"untrusted signer", token, TrustSet{}, "tenant-a", now, ErrOwnerPreviewSigner},
-		{"tampered", token[:len(token)-2] + "AA", trust, "tenant-a", now, ErrOwnerPreviewSignature},
+		{"tampered", tampered, trust, "tenant-a", now, ErrOwnerPreviewSignature},
 		{"garbage", "v1.x", trust, "tenant-a", now, ErrOwnerPreviewMalformed},
 	}
 	for _, tc := range cases {
