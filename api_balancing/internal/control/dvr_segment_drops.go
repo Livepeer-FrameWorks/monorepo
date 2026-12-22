@@ -163,7 +163,8 @@ func applyDVRSegmentDrops(key dvrSegmentDropKey, batch []dvrSegmentDropReport) e
 			names = append(names, name)
 		}
 	}
-	accepted, unrecorded, err := dvrSegmentsHeldBy(ctx, conn, tenantID, key.dvrHash, key.nodeID, names, "dropped", log)
+	keys := make(map[string]string, len(names))
+	accepted, unrecorded, err := dvrSegmentsHeldBy(ctx, conn, tenantID, key.dvrHash, key.nodeID, names, "dropped", keys, log)
 	if err != nil {
 		return err
 	}
@@ -171,6 +172,19 @@ func applyDVRSegmentDrops(key dvrSegmentDropKey, batch []dvrSegmentDropReport) e
 	if !key.uploaded {
 		switch {
 		case len(accepted) == 1:
+			stored, size, headErr := storedDVRSegmentObject(ctx, keys[accepted[0]])
+			if headErr != nil {
+				return fmt.Errorf("look up dropped dvr segment %s: %w", accepted[0], headErr)
+			}
+			if stored {
+				// The node's copy is gone, but its upload reached storage
+				// before the node's report of it did: the segment is stored,
+				// not lost.
+				log.WithField("segment_name", accepted[0]).Info("DVR segment reported lost before upload is in storage; recording it uploaded")
+				return applyDVRUploadedBatch(&dvrUploadedBatch{dvrHash: key.dvrHash, nodeID: key.nodeID, reports: []dvrUploadedReport{
+					{segmentName: accepted[0], sizeBytes: size},
+				}}, first.logger)
+			}
 		case len(unrecorded) == 1:
 			// A segment the ledger has no row for has no holder yet: the
 			// recording's dispatched node reports it, as it does for the
@@ -205,6 +219,21 @@ func applyDVRSegmentDrops(key dvrSegmentDropKey, batch []dvrSegmentDropReport) e
 	return nil
 }
 
+// storedDVRSegmentObject reports whether storage holds a non-empty object
+// under key, and its size. Without an object store or a key nothing is stored.
+func storedDVRSegmentObject(ctx context.Context, key string) (bool, int64, error) {
+	if s3Client == nil || key == "" {
+		return false, 0, nil
+	}
+	headCtx, cancel := context.WithTimeout(ctx, dvrUploadHeadTimeout)
+	defer cancel()
+	exists, size, _, err := s3Client.HeadObjectInfo(headCtx, key)
+	if err != nil {
+		return false, 0, err
+	}
+	return exists && size > 0, size, nil
+}
+
 // dvrRecordingNode reports whether nodeID held the recording: it has an
 // artifact_nodes row for it, or it is the recording's dispatched node.
 func dvrRecordingNode(ctx context.Context, conn *sql.DB, tenantID, dvrHash, nodeID string) (bool, error) {
@@ -228,7 +257,7 @@ func dvrRecordingNode(ctx context.Context, conn *sql.DB, tenantID, dvrHash, node
 // dvrSegmentsHeldBy splits names into the segments nodeID holds and those the
 // ledger has no row for, and logs the rest, segments another node holds, as
 // refused reports of the given kind.
-func dvrSegmentsHeldBy(ctx context.Context, conn *sql.DB, tenantID, dvrHash, nodeID string, names []string, report string, log *logrus.Entry) (accepted, unrecorded []string, err error) {
+func dvrSegmentsHeldBy(ctx context.Context, conn *sql.DB, tenantID, dvrHash, nodeID string, names []string, report string, keys map[string]string, log *logrus.Entry) (accepted, unrecorded []string, err error) {
 	holders := make(map[string]string, len(names))
 	for chunk := range slices.Chunk(names, dvrSegmentLookupChunk) {
 		rows, lookupErr := foghorndb.New(conn).ListDVRSegmentHolders(ctx, foghorndb.ListDVRSegmentHoldersParams{
@@ -239,6 +268,9 @@ func dvrSegmentsHeldBy(ctx context.Context, conn *sql.DB, tenantID, dvrHash, nod
 		}
 		for _, row := range rows {
 			holders[row.SegmentName] = row.NodeID
+			if keys != nil {
+				keys[row.SegmentName] = row.S3Key
+			}
 		}
 	}
 	recordingNode, recordingNodesRead := false, false

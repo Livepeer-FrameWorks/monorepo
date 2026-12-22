@@ -192,6 +192,7 @@ func TestSourceMissingChapterFinalizesOnceItsSegmentsAreStored_RealPG(t *testing
 	if _, _, _, err := InsertDVRSegment(t.Context(), domainTenant, lateHash, "late.ts", "test/late.ts", ms, ms+6000, 6000, false); err != nil {
 		t.Fatal(err)
 	}
+	storeDVRSegmentObjects(t, map[string]int64{"test/late.ts": 1000})
 	if err := applyDVRUploadedBatch(&dvrUploadedBatch{dvrHash: lateHash, nodeID: "owner",
 		reports: []dvrUploadedReport{{segmentName: "late.ts", sizeBytes: 1000}}}, logging.NewLogger()); err != nil {
 		t.Fatal(err)

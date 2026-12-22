@@ -645,7 +645,7 @@ type Querier interface {
 	ListDVRRecordingNodeIDs(ctx context.Context, artifactHash string) ([]string, error)
 	// The node holding each named segment of the recording; '' stands for a row
 	// recorded before segments carried their node. Names without a ledger row are
-	// absent.
+	// absent. s3_key is where the segment's upload writes its object.
 	ListDVRSegmentHolders(ctx context.Context, arg ListDVRSegmentHoldersParams) ([]ListDVRSegmentHoldersRow, error)
 	ListDVRSegmentsForRange(ctx context.Context, arg ListDVRSegmentsForRangeParams) ([]FoghornDvrSegment, error)
 	ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVRSegmentsOwnedByChapterParams) ([]FoghornDvrSegment, error)

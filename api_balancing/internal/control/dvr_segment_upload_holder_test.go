@@ -63,7 +63,8 @@ func expectSegmentMarkedUploaded(mock sqlmock.Sqlmock, dvrHash, segment, nodeID 
 // nothing.
 func TestDVRSegmentUploadedFromTheHoldingNode(t *testing.T) {
 	t.Run("the node the recording moved from settles its segment", func(t *testing.T) {
-		mock, _, _ := setupArtifactTestDeps(t)
+		mock, s3, _ := setupArtifactTestDeps(t)
+		s3.headObjectInfoFn = storedDVRSegmentObjects(4096)
 		mock.MatchExpectationsInOrder(false)
 		mock.ExpectQuery(dvrOwnerTenantRe).WithArgs("dvr-moved").
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
@@ -94,7 +95,8 @@ func TestDVRSegmentUploadedFromTheHoldingNode(t *testing.T) {
 // held the recording: its upload report is applied, any other node's refused.
 func TestDVRSegmentUploadedForARowWithoutNode(t *testing.T) {
 	t.Run("a node that held the recording", func(t *testing.T) {
-		mock, _, _ := setupArtifactTestDeps(t)
+		mock, s3, _ := setupArtifactTestDeps(t)
+		s3.headObjectInfoFn = storedDVRSegmentObjects(4096)
 		mock.MatchExpectationsInOrder(false)
 		mock.ExpectQuery(dvrOwnerTenantRe).WithArgs("dvr-legacy").
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))

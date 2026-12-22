@@ -164,8 +164,8 @@ WHERE (foghorn.dvr_segments.status NOT IN ('uploaded', 'deleted_local', 'lost_lo
 -- name: ListDVRSegmentHolders :many
 -- The node holding each named segment of the recording; '' stands for a row
 -- recorded before segments carried their node. Names without a ledger row are
--- absent.
-SELECT segment_name, COALESCE(node_id, '')::text AS node_id
+-- absent. s3_key is where the segment's upload writes its object.
+SELECT segment_name, COALESCE(node_id, '')::text AS node_id, s3_key
 FROM foghorn.dvr_segments
 WHERE foghorn.dvr_segments.artifact_hash = sqlc.arg(artifact_hash)
   AND segment_name = ANY(sqlc.arg(segment_names)::text[])

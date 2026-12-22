@@ -10,14 +10,14 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 )
 
-const dvrSegmentHoldersRe = `SELECT segment_name, COALESCE\(node_id, ''\)::text AS node_id\s+FROM foghorn.dvr_segments`
+const dvrSegmentHoldersRe = `SELECT segment_name, COALESCE\(node_id, ''\)::text AS node_id, s3_key\s+FROM foghorn.dvr_segments`
 
 const dvrRecordingNodesRe = `SELECT DISTINCT node_id FROM foghorn.artifact_nodes`
 
 func expectSegmentHolders(mock sqlmock.Sqlmock, dvrHash string, names []string, holders ...string) {
-	rows := sqlmock.NewRows([]string{"segment_name", "node_id"})
+	rows := sqlmock.NewRows([]string{"segment_name", "node_id", "s3_key"})
 	for i, holder := range holders {
-		rows.AddRow(names[i], holder)
+		rows.AddRow(names[i], holder, "dvr/segments/"+names[i])
 	}
 	mock.ExpectQuery(dvrSegmentHoldersRe).WithArgs(dvrHash, pq.Array(names), "tenant-1").WillReturnRows(rows)
 }
@@ -73,7 +73,8 @@ func TestDVRSegmentDroppedOnlyFromTheHoldingNode(t *testing.T) {
 // reports are applied, any other node's refused.
 func TestDVRSegmentDroppedForARowWithoutNode(t *testing.T) {
 	t.Run("a node that held the recording", func(t *testing.T) {
-		mock, _, _ := setupArtifactTestDeps(t)
+		mock, s3, _ := setupArtifactTestDeps(t)
+		s3.headObjectInfoFn = noStoredDVRSegmentObject
 		mock.ExpectQuery(dvrOwnerTenantRe).WithArgs("dvr-legacy").
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
 		expectSegmentHolders(mock, "dvr-legacy", []string{"seg-1.ts"}, "")
@@ -94,7 +95,8 @@ func TestDVRSegmentDroppedForARowWithoutNode(t *testing.T) {
 	})
 
 	t.Run("the dispatched node without an artifact_nodes row", func(t *testing.T) {
-		mock, _, _ := setupArtifactTestDeps(t)
+		mock, s3, _ := setupArtifactTestDeps(t)
+		s3.headObjectInfoFn = noStoredDVRSegmentObject
 		mock.ExpectQuery(dvrOwnerTenantRe).WithArgs("dvr-legacy").
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
 		expectSegmentHolders(mock, "dvr-legacy", []string{"seg-1.ts"}, "")
@@ -117,7 +119,8 @@ func TestDVRSegmentDroppedForARowWithoutNode(t *testing.T) {
 	})
 
 	t.Run("a node that never held it", func(t *testing.T) {
-		mock, _, _ := setupArtifactTestDeps(t)
+		mock, s3, _ := setupArtifactTestDeps(t)
+		s3.headObjectInfoFn = noStoredDVRSegmentObject
 		mock.ExpectQuery(dvrOwnerTenantRe).WithArgs("dvr-legacy").
 			WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
 		expectSegmentHolders(mock, "dvr-legacy", []string{"seg-1.ts"}, "")

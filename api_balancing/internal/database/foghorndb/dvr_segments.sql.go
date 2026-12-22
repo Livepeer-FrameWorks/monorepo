@@ -266,7 +266,7 @@ func (q *Queries) ListDVRRecordingNodeIDs(ctx context.Context, artifactHash stri
 }
 
 const listDVRSegmentHolders = `-- name: ListDVRSegmentHolders :many
-SELECT segment_name, COALESCE(node_id, '')::text AS node_id
+SELECT segment_name, COALESCE(node_id, '')::text AS node_id, s3_key
 FROM foghorn.dvr_segments
 WHERE foghorn.dvr_segments.artifact_hash = $1
   AND segment_name = ANY($2::text[])
@@ -286,11 +286,12 @@ type ListDVRSegmentHoldersParams struct {
 type ListDVRSegmentHoldersRow struct {
 	SegmentName string `db:"segment_name" json:"segment_name"`
 	NodeID      string `db:"node_id" json:"node_id"`
+	S3Key       string `db:"s3_key" json:"s3_key"`
 }
 
 // The node holding each named segment of the recording; ” stands for a row
 // recorded before segments carried their node. Names without a ledger row are
-// absent.
+// absent. s3_key is where the segment's upload writes its object.
 func (q *Queries) ListDVRSegmentHolders(ctx context.Context, arg ListDVRSegmentHoldersParams) ([]ListDVRSegmentHoldersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDVRSegmentHolders, arg.ArtifactHash, pq.Array(arg.SegmentNames), arg.TenantID)
 	if err != nil {
@@ -300,7 +301,7 @@ func (q *Queries) ListDVRSegmentHolders(ctx context.Context, arg ListDVRSegmentH
 	items := []ListDVRSegmentHoldersRow{}
 	for rows.Next() {
 		var i ListDVRSegmentHoldersRow
-		if err := rows.Scan(&i.SegmentName, &i.NodeID); err != nil {
+		if err := rows.Scan(&i.SegmentName, &i.NodeID, &i.S3Key); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

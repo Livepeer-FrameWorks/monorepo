@@ -112,6 +112,7 @@ func TestFailedRecordingCompletesWhenItsSegmentsUpload_RealPG(t *testing.T) {
 			t.Fatalf("heal %s: %v", seg.name, err)
 		}
 	}
+	storeDVRSegmentObjects(t, map[string]int64{"test/a.ts": 1000, "test/b.ts": 2000})
 	batch := &dvrUploadedBatch{dvrHash: hash, nodeID: "owner", reports: []dvrUploadedReport{
 		{segmentName: "a.ts", sizeBytes: 1000}, {segmentName: "b.ts", sizeBytes: 2000},
 	}}
@@ -338,6 +339,7 @@ func TestPartialRecordingCompletesWhenItsLostSegmentIsStored_RealPG(t *testing.T
 		if _, _, _, err := InsertDVRSegment(t.Context(), domainTenant, hash, "a.ts", "test/a.ts", ms, ms+6000, 6000, false); !errors.Is(err, wantOffer) {
 			t.Fatalf("re-offer a.ts: %v, want %v", err, wantOffer)
 		}
+		storeDVRSegmentObjects(t, map[string]int64{"test/a.ts": 1000})
 		batch := &dvrUploadedBatch{dvrHash: hash, nodeID: "owner", reports: []dvrUploadedReport{{segmentName: "a.ts", sizeBytes: 1000}}}
 		if err := applyDVRUploadedBatch(batch, logging.NewLogger()); err != nil {
 			t.Fatal(err)

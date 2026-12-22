@@ -547,7 +547,8 @@ func TestProcessRecordDVRSegment_NonOwnerRejected(t *testing.T) {
 // Invariant: a valid mark transitions the named row to 'uploaded' (UPDATE
 // scoped to artifact_hash + segment_name) and then aggregates progress.
 func TestProcessMarkDVRSegmentUploaded_MutatesRow(t *testing.T) {
-	mock, _, _ := setupArtifactTestDeps(t)
+	mock, s3, _ := setupArtifactTestDeps(t)
+	s3.headObjectInfoFn = storedDVRSegmentObjects(4096)
 
 	// dvrOwnerTenant resolves the owning tenant from the hash.
 	mock.ExpectQuery(dvrOwnerTenantRe).
@@ -580,16 +581,17 @@ func TestProcessMarkDVRSegmentUploaded_MutatesRow(t *testing.T) {
 // arrive together for one recording share one owner check, one marking statement and one progress
 // read, and each is acknowledged once that statement committed it.
 func TestProcessMarkDVRSegmentUploaded_ReportsOfOneRecordingShareTheirStatements(t *testing.T) {
-	mock, _, _ := setupArtifactTestDeps(t)
+	mock, s3, _ := setupArtifactTestDeps(t)
+	s3.headObjectInfoFn = storedDVRSegmentObjects(4096)
 	mock.MatchExpectationsInOrder(false)
 	const reports = 100
 
 	mock.ExpectQuery(dvrOwnerTenantRe).
 		WithArgs("dvr-b").
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-1"))
-	holders := sqlmock.NewRows([]string{"segment_name", "node_id"})
+	holders := sqlmock.NewRows([]string{"segment_name", "node_id", "s3_key"})
 	for i := range reports {
-		holders.AddRow(fmt.Sprintf("seg-%d.ts", i), "node-1")
+		holders.AddRow(fmt.Sprintf("seg-%d.ts", i), "node-1", fmt.Sprintf("dvr/segments/seg-%d.ts", i))
 	}
 	mock.ExpectQuery(dvrSegmentHoldersRe).WillReturnRows(holders)
 	mock.ExpectQuery("UPDATE foghorn.dvr_segments").
@@ -682,7 +684,8 @@ func TestProcessDVRSegmentDropped_UploadedDeletesLocal(t *testing.T) {
 // Invariant: a was_uploaded=false drop that matches an existing row marks it
 // lost_local (target='lost_local'); rows-affected>0 means no placeholder insert.
 func TestProcessDVRSegmentDropped_LostLocalUpdatesExisting(t *testing.T) {
-	mock, _, _ := setupArtifactTestDeps(t)
+	mock, s3, _ := setupArtifactTestDeps(t)
+	s3.headObjectInfoFn = noStoredDVRSegmentObject
 
 	// dvrOwnerTenant resolves the owning tenant, then the segment's holder is checked.
 	mock.ExpectQuery(dvrOwnerTenantRe).

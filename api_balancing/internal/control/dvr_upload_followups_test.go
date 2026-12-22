@@ -17,7 +17,8 @@ import (
 // was answered, so whoever releases the pool (shutdown, a test's cleanup)
 // waits for it first.
 func TestDVRUploadFollowupFinishesBeforeItsDependenciesAreReleased(t *testing.T) {
-	mock, _, _ := setupArtifactTestDeps(t)
+	mock, s3, _ := setupArtifactTestDeps(t)
+	s3.headObjectInfoFn = storedDVRSegmentObjects(4096)
 	mock.MatchExpectationsInOrder(false)
 
 	mock.ExpectQuery(dvrOwnerTenantRe).WithArgs("dvr-f").

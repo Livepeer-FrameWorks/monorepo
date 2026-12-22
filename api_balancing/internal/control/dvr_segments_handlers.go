@@ -16,6 +16,8 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornrelaypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_relay"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -192,7 +194,7 @@ func applyDVRRecordBatch(ctx context.Context, batch *dvrRecordBatch, logger logg
 			names[i] = r.req.GetSegmentName()
 		}
 		var held []string
-		held, _, chkErr = dvrSegmentsHeldBy(ctx, db, tenantID, dvrHash, nodeID, names, "records", log)
+		held, _, chkErr = dvrSegmentsHeldBy(ctx, db, tenantID, dvrHash, nodeID, names, "records", nil, log)
 		if chkErr == nil && len(held) == 0 {
 			log.Warn("Rejecting DVR segment records: the reporting node neither recorded the recording nor holds these segments")
 			refuseAll("not_recording_owner")
@@ -460,8 +462,12 @@ func applyDVRUploadedBatch(batch *dvrUploadedBatch, logger logging.Logger) error
 		}
 		sizes[report.segmentName] = report.sizeBytes
 	}
-	names, _, err := dvrSegmentsHeldBy(ctx, db, tenantID, batch.dvrHash, batch.nodeID, reported, "uploaded", log)
+	keys := make(map[string]string, len(reported))
+	names, _, err := dvrSegmentsHeldBy(ctx, db, tenantID, batch.dvrHash, batch.nodeID, reported, "uploaded", keys, log)
 	if err != nil {
+		return err
+	}
+	if names, err = confirmUploadedDVRObjects(ctx, names, sizes, keys, log); err != nil {
 		return err
 	}
 	if len(names) == 0 {
@@ -555,6 +561,65 @@ var dvrUploadFollowups trackedWork
 // first.
 func WaitDVRUploadFollowups(ctx context.Context) error {
 	return dvrUploadFollowups.Wait(ctx)
+}
+
+// dvrUploadHeadTimeout bounds the storage lookup of one reported upload, and
+// dvrUploadHeadWorkers the lookups of one batch that run at once.
+const (
+	dvrUploadHeadTimeout = 5 * time.Second
+	dvrUploadHeadWorkers = 16
+)
+
+// confirmUploadedDVRObjects returns the reported segments whose object is in
+// storage with the size the node reported. An 'uploaded' row is what eviction
+// and reclaim delete the node's copy on, so a node's report alone does not make
+// it: a missing object or one of another size is refused, and the row stays
+// awaited for the node's retry. A failed lookup is returned so the report is
+// delivered again. Without an object store there is nothing to look up.
+func confirmUploadedDVRObjects(ctx context.Context, names []string, sizes map[string]int64, keys map[string]string, log *logrus.Entry) ([]string, error) {
+	if s3Client == nil || len(names) == 0 {
+		return names, nil
+	}
+	held := make([]bool, len(names))
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(dvrUploadHeadWorkers)
+	for i, name := range names {
+		key := keys[name]
+		if key == "" {
+			log.WithField("segment_name", name).Warn("Refusing DVR segment uploaded: its ledger row names no storage key")
+			continue
+		}
+		group.Go(func() error {
+			headCtx, cancel := context.WithTimeout(groupCtx, dvrUploadHeadTimeout)
+			defer cancel()
+			exists, size, _, err := s3Client.HeadObjectInfo(headCtx, key)
+			if err != nil {
+				return fmt.Errorf("confirm uploaded dvr segment %s: %w", name, err)
+			}
+			if want := sizes[name]; !exists || (want > 0 && size != want) {
+				log.WithFields(logging.Fields{
+					"segment_name":   name,
+					"s3_key":         key,
+					"object_exists":  exists,
+					"object_bytes":   size,
+					"reported_bytes": want,
+				}).Warn("Refusing DVR segment uploaded: storage does not hold the object the node reported")
+				return nil
+			}
+			held[i] = true
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+	confirmed := make([]string, 0, len(names))
+	for i, name := range names {
+		if held[i] {
+			confirmed = append(confirmed, name)
+		}
+	}
+	return confirmed, nil
 }
 
 // repairDVRAfterUpload finalizes again a failed recording whose segments the
