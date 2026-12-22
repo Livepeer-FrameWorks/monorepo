@@ -109,6 +109,8 @@ type LoginThrottle interface {
 	Failed(email string)
 }
 
+var sessionCookies = []string{accessTokenCookie, refreshTokenCookie, tenantIDCookie}
+
 // AuthHandlers handles authentication requests using gRPC client
 type AuthHandlers struct {
 	commodore     commodore.Interface
@@ -122,9 +124,9 @@ type AuthHandlers struct {
 // AuthConfig configures AuthHandlers.
 type AuthConfig struct {
 	SessionGeoIP *geoip.Reader
-	// CookieDomain is the Domain attribute on auth cookies. Empty scopes them
-	// to the request host; ".example.com" shares them across subdomains. A
-	// leading dot is ignored.
+	// CookieDomain is the parent domain on which session cookies are expired.
+	// Session cookies themselves are only set for the request host. A leading
+	// dot is ignored.
 	CookieDomain string
 	// Runtime is read on each request, so an env-file reload takes effect.
 	Runtime func() AuthRuntime
@@ -164,6 +166,48 @@ func (h *AuthHandlers) runtimeSettings() AuthRuntime {
 		return AuthRuntime{}
 	}
 	return h.runtime()
+}
+
+// setSessionCookies stores a sign-in or refresh in HttpOnly cookies that a
+// browser sends to the Bridge host only. Customers run edges on names below the
+// platform domain, so a cookie with a Domain attribute would reach their machines.
+func (h *AuthHandlers) setSessionCookies(c *gin.Context, resp *commodorepb.AuthResponse) {
+	// A browser keeps a wider cookie of the same name next to this one and may
+	// send it first.
+	h.expireWideSessionCookies(c)
+	secure := h.runtimeSettings().SecureCookies
+	c.SetSameSite(http.SameSiteLaxMode)
+	if resp.GetToken() != "" {
+		c.SetCookie(accessTokenCookie, resp.GetToken(), accessTokenMaxAge, "/", "", secure, true)
+	}
+	if resp.GetRefreshToken() != "" {
+		c.SetCookie(refreshTokenCookie, resp.GetRefreshToken(), refreshTokenMaxAge, "/", "", secure, true)
+	}
+	if tenantID := resp.GetUser().GetTenantId(); tenantID != "" {
+		c.SetCookie(tenantIDCookie, tenantID, accessTokenMaxAge, "/", "", secure, true)
+	}
+}
+
+// clearSessionCookies removes the session from the browser. The attributes must
+// match those the cookies were set with.
+func (h *AuthHandlers) clearSessionCookies(c *gin.Context) {
+	h.expireWideSessionCookies(c)
+	secure := h.runtimeSettings().SecureCookies
+	for _, name := range sessionCookies {
+		c.SetCookie(name, "", -1, "/", "", secure, true)
+	}
+}
+
+// expireWideSessionCookies removes session cookies that cover the whole parent
+// domain.
+func (h *AuthHandlers) expireWideSessionCookies(c *gin.Context) {
+	if h.cookieDomain == "" {
+		return
+	}
+	secure := h.runtimeSettings().SecureCookies
+	for _, name := range sessionCookies {
+		c.SetCookie(name, "", -1, "/", h.cookieDomain, secure, true)
+	}
 }
 
 // Login handles user login
@@ -227,27 +271,7 @@ func (h *AuthHandlers) Login() gin.HandlerFunc {
 			return
 		}
 
-		// Set all auth tokens as HttpOnly cookies.
-		secure := h.runtimeSettings().SecureCookies
-		sameSite := http.SameSiteLaxMode
-
-		// Access token - short-lived, httpOnly
-		if resp.Token != "" {
-			c.SetSameSite(sameSite)
-			c.SetCookie(accessTokenCookie, resp.Token, accessTokenMaxAge, "/", h.cookieDomain, secure, true)
-		}
-
-		// Refresh token - long-lived, httpOnly
-		if resp.RefreshToken != "" {
-			c.SetSameSite(sameSite)
-			c.SetCookie(refreshTokenCookie, resp.RefreshToken, refreshTokenMaxAge, "/", h.cookieDomain, secure, true)
-		}
-
-		// Tenant ID - needed for multi-tenant isolation, httpOnly
-		if resp.User != nil && resp.User.TenantId != "" {
-			c.SetSameSite(sameSite)
-			c.SetCookie(tenantIDCookie, resp.User.TenantId, accessTokenMaxAge, "/", h.cookieDomain, secure, true)
-		}
+		h.setSessionCookies(c, resp)
 
 		// Return user data (no tokens in body for security)
 		c.JSON(http.StatusOK, gin.H{
@@ -362,27 +386,7 @@ func (h *AuthHandlers) WalletLogin() gin.HandlerFunc {
 			return
 		}
 
-		// Set all auth tokens as HttpOnly cookies (same as Login).
-		secure := h.runtimeSettings().SecureCookies
-		sameSite := http.SameSiteLaxMode
-
-		// Access token - short-lived, httpOnly
-		if resp.Token != "" {
-			c.SetSameSite(sameSite)
-			c.SetCookie(accessTokenCookie, resp.Token, accessTokenMaxAge, "/", h.cookieDomain, secure, true)
-		}
-
-		// Refresh token - long-lived, httpOnly
-		if resp.RefreshToken != "" {
-			c.SetSameSite(sameSite)
-			c.SetCookie(refreshTokenCookie, resp.RefreshToken, refreshTokenMaxAge, "/", h.cookieDomain, secure, true)
-		}
-
-		// Tenant ID - needed for multi-tenant isolation, httpOnly
-		if resp.User != nil && resp.User.TenantId != "" {
-			c.SetSameSite(sameSite)
-			c.SetCookie(tenantIDCookie, resp.User.TenantId, accessTokenMaxAge, "/", h.cookieDomain, secure, true)
-		}
+		h.setSessionCookies(c, resp)
 
 		// Return user data (no tokens in body for security)
 		c.JSON(http.StatusOK, gin.H{
@@ -507,11 +511,7 @@ func (h *AuthHandlers) Logout() gin.HandlerFunc {
 			return
 		}
 
-		// Clear all auth cookies (must match domain and Secure flag to actually clear).
-		secure := h.runtimeSettings().SecureCookies
-		c.SetCookie(accessTokenCookie, "", -1, "/", h.cookieDomain, secure, true)
-		c.SetCookie(refreshTokenCookie, "", -1, "/", h.cookieDomain, secure, true)
-		c.SetCookie(tenantIDCookie, "", -1, "/", h.cookieDomain, secure, true)
+		h.clearSessionCookies(c)
 
 		c.JSON(http.StatusOK, gin.H{
 			"success": resp.Success,
@@ -558,11 +558,7 @@ func (h *AuthHandlers) RefreshToken() gin.HandlerFunc {
 			// refresh just set.
 			if st, ok := status.FromError(err); ok && st.Code() == codes.Unauthenticated {
 				h.logger.WithError(err).Info("Token refresh rejected")
-				// Clear invalid cookies (must match Secure flag to actually clear).
-				secure := h.runtimeSettings().SecureCookies
-				c.SetCookie(refreshTokenCookie, "", -1, "/", h.cookieDomain, secure, true)
-				c.SetCookie(accessTokenCookie, "", -1, "/", h.cookieDomain, secure, true)
-				c.SetCookie(tenantIDCookie, "", -1, "/", h.cookieDomain, secure, true)
+				h.clearSessionCookies(c)
 				if handleAccountDeactivatedError(c, err) {
 					return
 				}
@@ -574,27 +570,7 @@ func (h *AuthHandlers) RefreshToken() gin.HandlerFunc {
 			return
 		}
 
-		// Set all auth tokens as HttpOnly cookies.
-		secure := h.runtimeSettings().SecureCookies
-		sameSite := http.SameSiteLaxMode
-
-		// Access token - short-lived, httpOnly
-		if resp.Token != "" {
-			c.SetSameSite(sameSite)
-			c.SetCookie(accessTokenCookie, resp.Token, accessTokenMaxAge, "/", h.cookieDomain, secure, true)
-		}
-
-		// Refresh token - token rotation for security
-		if resp.RefreshToken != "" {
-			c.SetSameSite(sameSite)
-			c.SetCookie(refreshTokenCookie, resp.RefreshToken, refreshTokenMaxAge, "/", h.cookieDomain, secure, true)
-		}
-
-		// Tenant ID - refresh in case user switched tenants
-		if resp.User != nil && resp.User.TenantId != "" {
-			c.SetSameSite(sameSite)
-			c.SetCookie(tenantIDCookie, resp.User.TenantId, accessTokenMaxAge, "/", h.cookieDomain, secure, true)
-		}
+		h.setSessionCookies(c, resp)
 
 		// Return user data (no tokens in body for security)
 		c.JSON(http.StatusOK, gin.H{

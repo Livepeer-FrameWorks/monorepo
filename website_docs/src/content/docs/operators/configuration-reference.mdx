@@ -132,7 +132,7 @@ Read by `api_gateway/cmd/bridge`.
 | `PERISCOPE_CACHE_NEG_TTL_SECONDS` | integer | `5` |  | v0.3.0 | Seconds a failed Periscope analytics query is cached. |
 | `PERISCOPE_CACHE_MAX` | integer | `5000` |  | v0.3.0 | Maximum entries in the Periscope analytics query cache. |
 | `PERISCOPE_CACHE_LOAD_TIMEOUT_SECONDS` | integer | `30` |  | v0.3.0 | Seconds a shared Periscope cache load may run before it is abandoned. |
-| `COOKIE_DOMAIN` | string |  |  | v0.3.0 | Domain attribute for auth cookies, leading dot ignored. Empty scopes cookies to the Bridge host; set a parent domain to share them across subdomains. |
+| `COOKIE_DOMAIN` | string |  |  | v0.3.0 | Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself. |
 | `WEBAPP_PUBLIC_URL` | string |  |  | v0.3.0 | Public web application URL returned by /auth/webapp-url for native client browser handoff. Re-read after an env-file reload. |
 | `DOCS_PUBLIC_URL` | string |  |  | v0.3.0 | Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload. |
 | `PUBLIC_RATE_LIMIT_PER_MINUTE` | integer | `60` |  | v0.3.0 | Requests per minute allowed per client IP for unauthenticated callers. Values below 1 use 60. Re-read after an env-file reload. |

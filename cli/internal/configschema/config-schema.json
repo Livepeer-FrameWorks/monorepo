@@ -715,7 +715,7 @@
           "key": "COOKIE_DOMAIN",
           "type": "string",
           "introduced": "v0.3.0",
-          "description": "Domain attribute for auth cookies, leading dot ignored. Empty scopes cookies to the Bridge host; set a parent domain to share them across subdomains."
+          "description": "Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself."
         },
         {
           "key": "WEBAPP_PUBLIC_URL",

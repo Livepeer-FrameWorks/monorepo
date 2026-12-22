@@ -9,12 +9,6 @@ import { endSession } from "$lib/houdini/session-end";
 const GRAPHQL_HTTP_URL = import.meta.env.VITE_GRAPHQL_HTTP_URL ?? "";
 const GRAPHQL_WS_URL = import.meta.env.VITE_GRAPHQL_WS_URL ?? "";
 
-// Session type from hooks.server.ts
-type Session = {
-  token: string | null;
-  tenantId: string | null;
-};
-
 type X402ResponseBody = {
   accepts?: unknown;
   code?: string;
@@ -42,19 +36,11 @@ async function postGraphQL(
   });
 }
 
-export async function graphQLFetch({ fetch, name, text, variables, session }: RequestHandlerArgs) {
-  const sess = session as Session | null;
+export async function graphQLFetch({ fetch, name, text, variables }: RequestHandlerArgs) {
   const headers: Record<string, string> = {
     Accept: "application/graphql+json, application/json",
     "Content-Type": "application/json",
   };
-
-  if (!browser && sess?.token) {
-    headers["Authorization"] = `Bearer ${sess.token}`;
-  }
-  if (!browser && sess?.tenantId) {
-    headers["X-Tenant-ID"] = sess.tenantId;
-  }
 
   let response = await postGraphQL(fetch, name, text, variables, headers);
   if (response.status === 401) {
@@ -133,20 +119,10 @@ export default new HoudiniClient({
   url: GRAPHQL_HTTP_URL,
 
   // HTTP requests: cookies sent automatically with credentials: 'include'
-  // SSR: headers added from session (populated from cookies in hooks.server.ts)
-  fetchParams({ session }) {
-    const sess = session as Session | null;
+  fetchParams() {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
-
-    // For SSR: add headers from session (cookies not available server-side)
-    if (!browser && sess?.token) {
-      headers["Authorization"] = `Bearer ${sess.token}`;
-    }
-    if (!browser && sess?.tenantId) {
-      headers["X-Tenant-ID"] = sess.tenantId;
-    }
 
     return {
       headers,

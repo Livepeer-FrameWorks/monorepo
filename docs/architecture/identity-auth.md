@@ -96,6 +96,15 @@ versions and user agents are bounded display hints and grant no authority.
 Binary gRPC metadata preserves Unicode without using gRPC's own user-agent as
 the end user's browser identity.
 
+## Browser cookies
+
+Session cookies have no `Domain` attribute: browsers send them to the Bridge host
+only. Customers run edges on names below the platform domain, so a cookie for the
+parent domain would hand a session to their machines. Sign-in, refresh and
+sign-out expire the parent-domain cookies of releases before v0.3.23, on the
+domain in `COOKIE_DOMAIN`. The web application's own server receives no session
+cookie and renders signed-out pages; the browser loads account data from Bridge.
+
 ## Rotation
 
 Native clients send a JSON refresh grant to `POST /auth/oauth/token`; browsers

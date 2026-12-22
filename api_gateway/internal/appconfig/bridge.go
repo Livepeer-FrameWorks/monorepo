@@ -80,7 +80,7 @@ type Bridge struct {
 	PeriscopeCacheMax                int `env:"PERISCOPE_CACHE_MAX" default:"5000" desc:"Maximum entries in the Periscope analytics query cache." introduced:"v0.3.0"`
 	PeriscopeCacheLoadTimeoutSeconds int `env:"PERISCOPE_CACHE_LOAD_TIMEOUT_SECONDS" default:"30" desc:"Seconds a shared Periscope cache load may run before it is abandoned." introduced:"v0.3.0"`
 
-	CookieDomain    string `env:"COOKIE_DOMAIN" desc:"Domain attribute for auth cookies, leading dot ignored. Empty scopes cookies to the Bridge host; set a parent domain to share them across subdomains." introduced:"v0.3.0"`
+	CookieDomain    string `env:"COOKIE_DOMAIN" desc:"Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself." introduced:"v0.3.0"`
 	WebappPublicURL string `env:"WEBAPP_PUBLIC_URL" desc:"Public web application URL returned by /auth/webapp-url for native client browser handoff. Re-read after an env-file reload." introduced:"v0.3.0"`
 	DocsPublicURL   string `env:"DOCS_PUBLIC_URL" desc:"Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload." introduced:"v0.3.0"`
 
