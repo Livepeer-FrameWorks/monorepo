@@ -3,7 +3,7 @@
 # staging: unsafe, enrolls a disposable edge, cuts an edge from Foghorn and the object store and rewrites a chapter file on it
 # tenant: qa
 # concurrency: exclusive
-# services: commodore edge foghorn quartermaster
+# services: cli commodore edge foghorn quartermaster
 # A chapter finalized again while the node holding its previous version is
 # cut off from Foghorn. A short recording on edge A finalizes its chapter
 # there. Edge A loses the object store as soon as the recording's segments
@@ -165,5 +165,17 @@ old_copy_gone() {
   [ -z "$c" ] || [ "$(cut -f2 <<<"$c")" = "$CURRENT" ]
 }
 eventually "$DROP_BOUND" "$EDGE drops the chapter's previous version" old_copy_gone
+
+log "edge A reaches the object store again; the chapter is finalized with its last segment"
+netfault_stop "$EDGE"
+FAULTED=0
+complete() {
+  local r
+  r=$(pg "$FOGHORN_A_DB" "SELECT c.state || '|' || c.has_gaps || '|' || COALESCE(p.status,'')
+    FROM foghorn.dvr_chapters c JOIN foghorn.artifacts p ON p.artifact_hash = c.playback_artifact_hash WHERE c.chapter_id = '$CHAPTER'")
+  echo "    state|gaps|artifact: $r"
+  case "$r" in finalized\|false\|ready | frozen\|false\|ready | reclaimed\|false\|ready) ;; *) return 1 ;; esac
+}
+eventually "$FINALIZE_BOUND" "the chapter is finalized again without gaps and its artifact is ready" complete
 # The stream stays: the sweep's media-index invariant judges the edge copies.
 finish
