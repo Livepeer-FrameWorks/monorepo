@@ -486,7 +486,7 @@ func main() {
 	// one externally-reachable Bridge surface.
 	{
 		infraBootstrap := handlers.NewInfrastructureBootstrapHandler(serviceClients.Quartermaster, logger)
-		server.HandleOptionalTrailingSlash(app, http.MethodPost, "/v1/bootstrap/infrastructure-node", infraBootstrap.Handle)
+		mountInfrastructureBootstrap(app, infraBootstrap, rateLimiter, trustedProxies, authFailureGuard)
 	}
 
 	// Authenticated immutable billing-document downloads. This route is outside
@@ -672,6 +672,15 @@ func main() {
 	}); runErr != nil {
 		logger.WithError(runErr).Fatal("Server exited with error")
 	}
+}
+
+// mountInfrastructureBootstrap registers the public enrollment endpoint with
+// its own per-IP bucket on top of the failure guard, which charges rejected
+// bootstrap tokens to the same budget as failed sign-ins.
+func mountInfrastructureBootstrap(app gin.IRoutes, bootstrap *handlers.InfrastructureBootstrapHandler, rateLimiter *middleware.RateLimiter, trustedProxies *middleware.TrustedProxies, authFailureGuard gin.HandlerFunc) {
+	server.HandleOptionalTrailingSlash(app, http.MethodPost, "/v1/bootstrap/infrastructure-node", authFailureGuard,
+		middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "infrastructureBootstrap", 60, 30),
+		bootstrap.Handle)
 }
 
 // mountPublicAuthRoutes registers the unauthenticated credential, account

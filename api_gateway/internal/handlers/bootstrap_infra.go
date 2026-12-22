@@ -4,7 +4,10 @@ import (
 	"net/http"
 	"strings"
 
+	"frameworks/api_gateway/internal/middleware"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
@@ -116,8 +119,11 @@ func (h *InfrastructureBootstrapHandler) Handle(c *gin.Context) {
 		// Log the full gRPC error server-side; return a controlled public
 		// message keyed to the gRPC status code. Raw server errors never
 		// leak to the bootstrap caller.
-		h.logger.WithError(err).Warn("BootstrapInfrastructureNode proxy failed")
+		h.logger.WithError(err).WithField("client_ip", sharedmw.AttributedClientIP(c)).Warn("BootstrapInfrastructureNode proxy failed")
 		httpStatus, publicMsg := mapGRPCErrorToHTTP(err)
+		if httpStatus == http.StatusUnauthorized || httpStatus == http.StatusForbidden {
+			middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)
+		}
 		c.JSON(httpStatus, gin.H{"error": publicMsg})
 		return
 	}
