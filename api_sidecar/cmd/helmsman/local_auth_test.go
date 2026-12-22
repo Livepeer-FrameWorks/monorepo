@@ -162,16 +162,29 @@ func TestTriggerURLsMoveToTheTokenWithoutLosingATrigger(t *testing.T) {
 	}
 
 	// The configuration an older Helmsman or a restored file leaves behind.
-	h.mist.mu.Lock()
-	triggers := h.mist.config["triggers"].(map[string]any)
-	for _, entries := range triggers {
-		for _, entry := range entries.([]any) {
-			fields := entry.(map[string]any)
-			fields["handler"], _, _ = strings.Cut(fields["handler"].(string), "?")
+	// The updated program may still be writing its own, which replaces this one
+	// before it was read. It is then left behind again.
+	leaveOlderURLs := func() {
+		h.mist.mu.Lock()
+		defer h.mist.mu.Unlock()
+		triggers := h.mist.config["triggers"].(map[string]any)
+		for _, entries := range triggers {
+			for _, entry := range entries.([]any) {
+				fields := entry.(map[string]any)
+				fields["handler"], _, _ = strings.Cut(fields["handler"].(string), "?")
+			}
 		}
 	}
-	h.mist.mu.Unlock()
-	eventually(t, "calls to the older URLs pass again", func() bool { return forged() == http.StatusOK })
+	leaveOlderURLs()
+	eventually(t, "calls to the older URLs pass again", func() bool {
+		if forged() == http.StatusOK {
+			return true
+		}
+		if hasToken() {
+			leaveOlderURLs()
+		}
+		return false
+	})
 	eventually(t, "the URLs have the token again", hasToken)
 
 	secret, err := os.ReadFile(filepath.Join(h.dir, "state", "local-auth"))
