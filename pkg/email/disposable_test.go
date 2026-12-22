@@ -15,6 +15,7 @@ func TestIsDisposableAddress(t *testing.T) {
 		"":                               false,
 		"quoted\"@\"local@yopmail.com":   true,
 		"someone@0-mail.com":             true,
+		"someone@costcrown.com":          true,
 		"someone@company.mailinator.co":  false,
 	} {
 		if got := IsDisposableAddress(address); got != want {
@@ -24,7 +25,7 @@ func TestIsDisposableAddress(t *testing.T) {
 }
 
 func TestDisposableBlocklistLoaded(t *testing.T) {
-	if n := len(disposableDomains()); n < 5000 {
+	if n := len(vendoredDisposableDomains()); n < 5000 {
 		t.Fatalf("disposable blocklist has %d domains, want the vendored list", n)
 	}
 }

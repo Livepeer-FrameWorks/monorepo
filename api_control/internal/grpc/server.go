@@ -228,6 +228,10 @@ type CommodoreServer struct {
 	metrics               *ServerMetrics
 	turnstileValidator    turnstileVerifier
 	turnstileFailOpen     bool
+	disposableDomains     emailpkg.DisposableDomains
+	// lookupMX finds the mail servers of a new account's email domain; nil,
+	// as in tests, skips that check.
+	lookupMX emailpkg.MXLookup
 	// checkPassword compares a login password with a stored hash; nil uses
 	// auth.CheckPassword. Tests replace it to observe every comparison Login makes.
 	checkPassword       func(password, hash string) bool
@@ -1023,6 +1027,7 @@ func NewCommodoreServer(cfg CommodoreServerConfig) *CommodoreServer {
 		defaultMailingListID:     cfg.DefaultMailingListID,
 		metrics:                  cfg.Metrics,
 		turnstileValidator:       tv,
+		lookupMX:                 net.DefaultResolver.LookupMX,
 		turnstileFailOpen:        cfg.TurnstileFailOpen,
 		passwordResetSecret:      cfg.PasswordResetSecret,
 		systemTenantID:           cfg.SystemTenantID,
@@ -5045,7 +5050,7 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 		}, nil
 	}
 
-	if emailpkg.IsDisposableAddress(email) {
+	if s.isDisposableEmail(ctx, email) {
 		s.logger.WithField("email", emailpkg.RedactAddress(email)).Info("Refused registration from a disposable email domain")
 		return &commodorepb.RegisterResponse{
 			Success: false,
@@ -10341,6 +10346,7 @@ func (s *CommodoreServer) startWorkers(ctx context.Context, workers *fwserver.Wo
 	// Drain commodore.account_email_outbox: verification emails retry through SMTP outages instead of being
 	// attempted once and lost.
 	workers.Go(s.runAccountEmailOutboxWorker)
+	workers.Go(s.runDisposableDomainRefresh)
 	workers.Go(s.runAuthCodeRetention)
 	workers.Go(s.runWalletChallengeRetention)
 	workers.Go(s.runSessionSecurityRetention)

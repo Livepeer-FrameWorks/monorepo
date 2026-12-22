@@ -70,6 +70,24 @@ refreshes stops refusing. The refusal names the reason and a way out, because ma
 such networks. A list holds up to 20,000 networks, none wider than `/16` (IPv4) or `/32` (IPv6);
 the audit records its name and size.
 
+## Disposable mail domains
+
+`Register` and `LinkEmail` refuse an address at a disposable-mail provider with "disposable email
+addresses are not accepted". An address is refused when either check matches:
+
+- **Domain.** The list vendored in `pkg/email/disposable` always applies. Every Commodore replica
+  also downloads two published lists at start and every 24 hours, or hourly after a failure, and
+  keeps them in memory. A download only adds domains. It never adds a public suffix or a large
+  mailbox or alias provider, and one that is too small, too large or not a list is discarded in
+  favour of the last good copy.
+- **Mail server.** Many disposable domains share a few mail servers, so a domain minted today is
+  refused by its MX host. `disposableMailServers` holds only hosts that serve nothing else. A lookup
+  that fails or takes longer than 2 seconds refuses nobody.
+
+Bought mailboxes at ordinary providers and self-owned domains pass both checks. The free-tier
+eligibility of an existing account and the CLI's abuse report read the vendored list only, so a
+downloaded entry never changes the standing of a customer who already verified a mailbox.
+
 ## Sign-up pauses
 
 `commodore.signup_pauses` holds at most one row per sign-up method, `wallet` or `email`. While a row
@@ -208,6 +226,7 @@ platform-operator JWT and a reason.
 ## Key Files
 
 - `pkg/blocklist/` - types, normalization, matching, snapshot
+- `pkg/email/disposable*.go`, `api_control/internal/grpc/disposable_email.go` - disposable mail domains
 - `pkg/assetview/` - operator view grants for withheld thumbnails
 - `api_control/internal/grpc/platform_blocklist.go` - store, admin RPCs, Commodore checks
 - `api_control/internal/grpc/signup_pauses.go` - pauses and the check every new account passes
