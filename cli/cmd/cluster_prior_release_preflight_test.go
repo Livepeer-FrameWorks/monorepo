@@ -50,6 +50,11 @@ func (h *releaseApplyHarness) install(t *testing.T) {
 		releaseNewHostConvergenceFn, releaseRunMigrateFn, priorPostgresDigestsFn, backupNowFn = origHostConvergence, origMigrate, origDigests, origNow
 	})
 	backupNowFn = func() time.Time { return gateNow }
+	origHostCommand := releaseHostCommandFn
+	t.Cleanup(func() { releaseHostCommandFn = origHostCommand })
+	releaseHostCommandFn = func(context.Context, *ssh.Pool, inventory.Host, string) (string, error) {
+		return "/tmp 104857600 /\n/opt 104857600 /\n", nil
+	}
 	priorPostgresDigestsFn = func(_ context.Context, _ *ssh.Pool, _ inventory.Host, _ *inventory.PostgresConfig, _ string, names []string, digests map[string]string) error {
 		for _, name := range names {
 			digests[backup.DatabaseKey("", name)] = backup.LedgerDigest(gateLedger)

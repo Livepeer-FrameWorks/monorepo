@@ -1444,6 +1444,12 @@ expand has been applied (including a `--dry-run` on such a cluster) it prints
 `post-expand report: not run (expand not applied)`. See
 [Running Cluster Upgrades](/operators/running-upgrades#post-expand-report).
 
+Before it changes anything, `release apply` asks every host it writes to for the free space where
+it stages files: 1 GiB for the archives in `/tmp` and 2 GiB for the files unpacked under `/opt`, or
+3 GiB when both are on one filesystem. If a host is short or does not answer, the release stops and
+lists each such host with the filesystem, the free and the needed space. `--dry-run` runs the same
+check.
+
 Before it changes anything, `release apply` checks that every earlier release is complete. A
 required data migration of an earlier release that is pending or failed, and that the installed
 service binary can run, does not refuse the release: the plan lists it as step 0 and the apply runs

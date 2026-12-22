@@ -618,6 +618,13 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 		return envErr
 	}
 
+	stagingHosts := releaseStagingHosts(manifest, services, hostSteps, pinnedDependencies)
+	if spaceErr := checkReleaseStagingSpace(cmd.Context(), out, stagingHosts, func(ctx context.Context, host inventory.Host, command string) (string, error) {
+		return releaseHostCommandFn(ctx, sshPool, host, command)
+	}); spaceErr != nil {
+		return spaceErr
+	}
+
 	// Ask every host step, at once, for its service state and role check, so
 	// the operator sees what the release would change before confirming it.
 	// Each stage asks for its steps' validations when it starts.
