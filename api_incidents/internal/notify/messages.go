@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -92,7 +93,8 @@ func buildMessage(p incidents.DeliveryPayload, webappURL string) message {
 }
 
 // slackBody renders an incoming-webhook payload with Block Kit blocks and a
-// plain-text fallback.
+// plain-text fallback. Names in it can come from tenants, so Slack is told not
+// to turn channel names, mentions or addresses in the text into links.
 func slackBody(m message) ([]byte, error) {
 	blocks := []map[string]any{
 		{"type": "header", "text": map[string]any{"type": "plain_text", "text": truncate(m.Headline, 150)}},
@@ -100,14 +102,14 @@ func slackBody(m message) ([]byte, error) {
 	if m.Summary != "" {
 		blocks = append(blocks, map[string]any{
 			"type": "section",
-			"text": map[string]any{"type": "mrkdwn", "text": truncate(slackEscape(m.Summary), 3000)},
+			"text": map[string]any{"type": "mrkdwn", "verbatim": true, "text": escapeWithin(m.Summary, 3000, slackEscape)},
 		})
 	}
 	fields := make([]map[string]any, 0, len(m.Fields))
 	for _, f := range m.Fields {
 		fields = append(fields, map[string]any{
-			"type": "mrkdwn",
-			"text": truncate("*"+f.Name+"*\n"+slackEscape(f.Value), 2000),
+			"type": "mrkdwn", "verbatim": true,
+			"text": "*" + f.Name + "*\n" + escapeWithin(f.Value, 1900, slackEscape),
 		})
 	}
 	if len(fields) > 10 {
@@ -127,20 +129,21 @@ func slackBody(m message) ([]byte, error) {
 		})
 	}
 	return json.Marshal(map[string]any{
-		"text":   truncate(slackEscape(m.Headline), 3000),
+		"text": escapeWithin(m.Headline, 3000, slackEscape), "parse": "none", "link_names": false,
 		"blocks": blocks,
 	})
 }
 
 // discordBody renders a webhook payload with one embed. allowed_mentions is
-// empty so alert text can never ping users or roles.
+// empty so alert text can never ping users or roles, and every value is escaped
+// so a tenant's name shows as typed instead of as a mention, link or format.
 func discordBody(m message) ([]byte, error) {
 	embed := map[string]any{
-		"title": truncate(m.Headline, 256),
+		"title": escapeWithin(m.Headline, 256, discordEscape),
 		"color": m.Color,
 	}
 	if m.Summary != "" {
-		embed["description"] = truncate(m.Summary, 4096)
+		embed["description"] = escapeWithin(m.Summary, 4096, discordEscape)
 	}
 	if m.Link != "" {
 		embed["url"] = m.Link
@@ -152,7 +155,7 @@ func discordBody(m message) ([]byte, error) {
 	for _, f := range m.Fields {
 		fields = append(fields, map[string]any{
 			"name":   truncate(f.Name, 256),
-			"value":  truncate(f.Value, 1024),
+			"value":  escapeWithin(f.Value, 1024, discordEscape),
 			"inline": true,
 		})
 	}
@@ -201,6 +204,32 @@ const incidentEmailTemplate = `{{if .Summary}}<p style="margin:0 0 20px; color:#
 // sequences.
 func slackEscape(value string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(value)
+}
+
+// discordEscape backslash-escapes the punctuation Discord reads as a mention,
+// link or format. Brackets and colons only matter as "](" and "://", so a
+// severity prefix and ordinary times stay as they are.
+func discordEscape(value string) string {
+	return discordEscaper.Replace(value)
+}
+
+var discordEscaper = strings.NewReplacer(
+	`\`, `\\`, "](", `\]\(`, "://", `\://`, "<", `\<`, ">", `\>`, "@", `\@`, "#", `\#`,
+	"*", `\*`, "_", `\_`, "~", `\~`, "|", `\|`, "`", "\\`",
+)
+
+// escapeWithin escapes value and shortens it so the escaped text has at most
+// limit characters. It cuts between characters of value, never in an escape.
+func escapeWithin(value string, limit int, escape func(string) string) string {
+	escaped := escape(value)
+	if utf8.RuneCountInString(escaped) <= limit {
+		return escaped
+	}
+	runes := []rune(value)
+	kept := sort.Search(len(runes), func(n int) bool {
+		return utf8.RuneCountInString(escape(string(runes[:n+1]))) > limit-1
+	})
+	return escape(string(runes[:kept])) + "…"
 }
 
 func truncate(value string, limit int) string {
