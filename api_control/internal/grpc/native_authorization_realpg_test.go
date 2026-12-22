@@ -125,7 +125,7 @@ func TestNativeAuthorizationRepository_RealPG(t *testing.T) {
 	}
 	if _, err := server.PollDeviceAuthorization(ctx, &commodorepb.PollDeviceAuthorizationRequest{
 		DeviceCode: started.GetDeviceCode(), ClientId: "cli",
-	}); status.Code(err) != codes.PermissionDenied {
+	}); status.Code(err) != codes.NotFound || status.Convert(err).Message() != "INVALID_GRANT" {
 		t.Fatalf("consumed device-code replay code=%v err=%v", status.Code(err), err)
 	}
 }
