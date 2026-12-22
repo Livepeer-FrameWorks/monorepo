@@ -11,6 +11,7 @@ import (
 	"frameworks/api_sidecar/internal/playbackgrant"
 	"frameworks/api_sidecar/internal/playbackgrant/playbackgranttest"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	logrustest "github.com/sirupsen/logrus/hooks/test"
 )
 
 // grantBoundaryFixture holds a public grant for live+open, so any refusal
@@ -75,6 +76,30 @@ func TestPlayRewriteAdmitsOnGrantWhenFoghornAnswersUseGrant(t *testing.T) {
 	code, body, action := playRewrite(t, playRewriteBody("pbopen", "198.51.100.5", openRequest))
 	if code != http.StatusOK || body != "live+open" || action != "value" {
 		t.Fatalf("use-grant PLAY_REWRITE = %d %q action %q, want the grant's mapping", code, body, action)
+	}
+}
+
+// The edge's log says why Foghorn could not decide, whether the grant then
+// admits the viewer or not.
+func TestUseGrantReasonIsLogged(t *testing.T) {
+	grantBoundaryFixture(t, func() (*control.MistTriggerResult, error) {
+		result, err := foghornSaysUseGrant()
+		result.Reason = "control_plane_timeout"
+		return result, err
+	})
+	logs := logrustest.NewLocal(logger)
+	playRewrite(t, playRewriteBody("pbopen", "198.51.100.5", openRequest))
+	playRewrite(t, playRewriteBody("pbunknown", "198.51.100.6", "http://edge:8080/hls/pbunknown/index.m3u8"))
+	userNew(t, userNewBody("live+open", "198.51.100.5", "tkn-open", "sess-open"))
+	userNew(t, userNewBody("live+unknown", "198.51.100.6", "tkn-unknown", "sess-unknown"))
+	logged := 0
+	for _, entry := range logs.AllEntries() {
+		if entry.Data["grant_basis"] == "use_grant" && entry.Data["foghorn_reason"] == "control_plane_timeout" {
+			logged++
+		}
+	}
+	if logged != 4 {
+		t.Fatalf("%d of 4 use-grant decisions logged Foghorn's reason", logged)
 	}
 }
 

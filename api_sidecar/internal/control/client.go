@@ -728,6 +728,14 @@ type MistTriggerResult struct {
 	Forwarded bool
 }
 
+// GetReason is Foghorn's reason for its answer, or "" when there is no answer.
+func (r *MistTriggerResult) GetReason() string {
+	if r == nil {
+		return ""
+	}
+	return r.Reason
+}
+
 // SendMistTrigger forwards a typed MistServer trigger to Foghorn and returns response for blocking triggers
 func SendMistTrigger(mistTrigger *ipcpb.MistTrigger, logger logging.Logger) (*MistTriggerResult, error) {
 	return SendMistTriggerContext(context.Background(), mistTrigger, logger)

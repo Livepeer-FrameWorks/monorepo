@@ -915,13 +915,13 @@ func HandlePlayRewrite(c *gin.Context) {
 		if decision.Allow {
 			playbackGrants.AdmitRequest(play.GetRequestedStream(), decision.Internal, play.GetViewerHost(), play.GetOutputType(), play.GetRequestUrl())
 			incMistWebhook("PLAY_REWRITE", "admitted_on_grant")
-			logger.WithError(err).WithFields(logging.Fields{"requested_stream": play.GetRequestedStream(), "response": decision.Internal, "grant_basis": basis}).
+			logger.WithError(err).WithFields(logging.Fields{"requested_stream": play.GetRequestedStream(), "response": decision.Internal, "grant_basis": basis, "foghorn_reason": result.GetReason()}).
 				Info("PLAY_REWRITE admitted on the playback grant")
 			respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE, "", decision.Internal)
 			return
 		}
 		logger.WithFields(logging.Fields{
-			"requested_stream": play.GetRequestedStream(), "reason": decision.Reason, "grant_basis": basis,
+			"requested_stream": play.GetRequestedStream(), "reason": decision.Reason, "grant_basis": basis, "foghorn_reason": result.GetReason(),
 			"kid": playbackgrant.TokenKid(mist.ViewerJWT(play.GetRequestUrl(), "")),
 		}).Warn("PLAY_REWRITE refused: Foghorn did not decide and no playback grant admits a new session")
 	}
@@ -1848,13 +1848,13 @@ func HandleUserNew(c *gin.Context) {
 			acquireViewerLeaseForSession(viewer.GetSessionId(), viewer.GetStreamName())
 			incMistWebhook("USER_NEW", "admitted_on_grant")
 			logger.WithError(err).WithFields(logging.Fields{
-				"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "kid": decision.Kid, "grant_basis": basis,
+				"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "kid": decision.Kid, "grant_basis": basis, "foghorn_reason": result.GetReason(),
 			}).Info("USER_NEW admitted on the playback grant")
 			respondMistAction(c, http.StatusOK, ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE, "", "true")
 			return
 		}
 		logger.WithFields(logging.Fields{
-			"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "reason": decision.Reason, "kid": decision.Kid, "grant_basis": basis,
+			"session_id": viewer.GetSessionId(), "stream_name": viewer.GetStreamName(), "reason": decision.Reason, "kid": decision.Kid, "grant_basis": basis, "foghorn_reason": result.GetReason(),
 		}).Warn("USER_NEW refused: Foghorn did not decide and the playback grant does not admit the session")
 	}
 	// A session Foghorn did not decide and the grant did not admit is denied

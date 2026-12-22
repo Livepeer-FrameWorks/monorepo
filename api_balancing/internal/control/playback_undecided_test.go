@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -16,6 +17,13 @@ func TestUseGrantAnswerCarriesTheInternalCode(t *testing.T) {
 		got := blockingTriggerErrorResponse("request", triggerType, fmt.Errorf("resolve: %w", &PlaybackUndecided{Message: "commodore unreachable"}))
 		if !got.GetAbort() || got.GetErrorCode() != ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL || got.GetAction() != ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT {
 			t.Fatalf("%s response = %v, want abort, internal code and use-grant", triggerType, got)
+		}
+		if got.GetReason() != "control_plane_unavailable" {
+			t.Fatalf("%s reason = %q, want control_plane_unavailable", triggerType, got.GetReason())
+		}
+		timedOut := blockingTriggerErrorResponse("request", triggerType, &PlaybackUndecided{Message: "slow", Cause: context.DeadlineExceeded})
+		if timedOut.GetReason() != "control_plane_timeout" {
+			t.Fatalf("%s timeout reason = %q, want control_plane_timeout", triggerType, timedOut.GetReason())
 		}
 	}
 	other := blockingTriggerErrorResponse("request", "STREAM_SOURCE", &PlaybackUndecided{Message: "commodore unreachable"})

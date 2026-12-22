@@ -5963,12 +5963,17 @@ func mistTriggerRefusal(err error) bool {
 //
 // A viewer request Foghorn cannot decide keeps the internal code and adds the
 // use-grant action: Helmsman may admit on its saved grant, and a Helmsman
-// that does not know the action answers the internal code as unavailable.
+// that does not know the action answers the internal code as unavailable. Its
+// reason says whether the control plane failed or timed out, for the edge's log.
 func blockingTriggerErrorResponse(requestID, triggerType string, err error) *ipcpb.MistTriggerResponse {
 	response := &ipcpb.MistTriggerResponse{RequestId: requestID, Abort: true, ErrorCode: ipcpb.IngestErrorCode_INGEST_ERROR_INTERNAL}
 	if playbackUndecided(err) &&
 		(triggerType == string(mist.TriggerPlayRewrite) || triggerType == string(mist.TriggerUserNew)) {
 		response.Action = ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_USE_GRANT
+		response.Reason = "control_plane_unavailable"
+		if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded {
+			response.Reason = "control_plane_timeout"
+		}
 		return response
 	}
 	if ingestErr, ok := errors.AsType[*ingesterrors.IngestError](err); ok {
