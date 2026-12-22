@@ -735,6 +735,16 @@ func (s *seeder) textValue(rng *rand.Rand, c *column, i int, pooled bool) string
 	return v
 }
 
+// signupNetworksSeedValue is one list's networks. The column is TEXT[], but its readers cast every element to
+// CIDR, so generic text would fail them.
+func signupNetworksSeedValue(rng *rand.Rand) string {
+	networks := make([]string, 1000)
+	for i := range networks {
+		networks[i] = fmt.Sprintf("10.%d.%d.0/24", 1+rng.Intn(255), rng.Intn(256))
+	}
+	return "{" + strings.Join(networks, ",") + "}"
+}
+
 // generate returns one value of column c for row i, or nil for NULL.
 func (s *seeder) generate(rng *rand.Rand, t *table, c *column, i int) *string {
 	if t.qname == "purser.provider_webhook_inbox" {
@@ -743,6 +753,9 @@ func (s *seeder) generate(rng *rand.Rand, t *table, c *column, i int) *string {
 		}
 	}
 	name := c.name
+	if t.qname == "commodore.signup_network_lists" && name == "networks" {
+		return strp(signupNetworksSeedValue(rng))
+	}
 	nullable := !c.notNull
 	if len(c.checkValues) > 0 {
 		return strp(pickSkewed(rng, c.checkValues, t.queue))

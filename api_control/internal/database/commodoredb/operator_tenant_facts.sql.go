@@ -15,7 +15,7 @@ const listPushTargetHostPage = `-- name: ListPushTargetHostPage :many
 SELECT id::text AS id, tenant_id::text AS tenant_id, target_uri
 FROM commodore.push_targets
 WHERE id > $1::uuid
-ORDER BY id
+ORDER BY push_targets.id
 LIMIT $2::integer
 `
 
@@ -31,7 +31,8 @@ type ListPushTargetHostPageRow struct {
 }
 
 // One page of every push target. The URI is encrypted, so the host can only be
-// compared after decryption.
+// compared after decryption. The qualified ORDER BY sorts by the UUID key; the
+// bare name is the text output column, which no index orders.
 func (q *Queries) ListPushTargetHostPage(ctx context.Context, arg ListPushTargetHostPageParams) ([]ListPushTargetHostPageRow, error) {
 	rows, err := q.db.QueryContext(ctx, listPushTargetHostPage, arg.AfterID, arg.RowLimit)
 	if err != nil {

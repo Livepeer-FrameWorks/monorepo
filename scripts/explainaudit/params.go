@@ -150,6 +150,15 @@ func durationUse(text string, n int) bool {
 	return re.MatchString(text)
 }
 
+// networkCast returns the network type a text parameter is cast to ($n::text::inet), or "" for none.
+func networkCast(text string, n int) string {
+	m := regexp.MustCompile(fmt.Sprintf(`(?i)\$%d\s*::\s*text\s*::\s*(inet|cidr)\b`, n)).FindStringSubmatch(text)
+	if m == nil {
+		return ""
+	}
+	return strings.ToLower(m[1])
+}
+
 type binder struct {
 	s            *seeder
 	queryID      string
@@ -270,7 +279,11 @@ func (b *binder) bind(text string, names []string, types []string) []paramBindin
 			pb.Source, pb.Value, bound = "duration", "300", true
 		}
 		if !bound {
-			v := b.synthetic(typ, nameAt(names, i))
+			synthetic := typ
+			if cast := networkCast(text, n); cast != "" {
+				synthetic = cast
+			}
+			v := b.synthetic(synthetic, nameAt(names, i))
 			pb.Source = "synthetic"
 			pb.Value, pb.Null = v.value, v.null
 		}
@@ -402,6 +415,8 @@ func (b *binder) synthetic(typ, name string) boundValue {
 		return boundValue{value: `\x00`}
 	case typ == "inet":
 		return boundValue{value: "10.0.0.1"}
+	case typ == "cidr":
+		return boundValue{value: "10.0.0.0/24"}
 	case typ == "text" || strings.HasPrefix(typ, "character") || typ == "citext" || typ == "unknown":
 		if strings.HasSuffix(name, "_id") || name == "id" {
 			return boundValue{value: uuidFrom(rng)}

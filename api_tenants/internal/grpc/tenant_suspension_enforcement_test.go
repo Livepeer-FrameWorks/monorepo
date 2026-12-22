@@ -314,13 +314,13 @@ func TestSetTenantOperatorSuspension(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			srv, _, mock := newMockQuartermasterServer(t)
 			mock.ExpectBegin()
-			mock.ExpectQuery(`(?s)FROM quartermaster\.bootstrap_tokens.*ORDER BY id\s+FOR UPDATE`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("token-id"))
+			mock.ExpectQuery(`(?s)FROM quartermaster\.bootstrap_tokens.*ORDER BY token\.id\s+FOR UPDATE OF token`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("token-id"))
 			mock.ExpectQuery(`(?s)operator_suspension_revision\s+FROM quartermaster\.tenants.*FOR UPDATE`).WithArgs(suspendedMember).
 				WillReturnRows(sqlmock.NewRows([]string{"suspended", "revision"}).AddRow(test.stored, test.storedRevision))
 			if test.applied {
 				mock.ExpectExec(`(?s)UPDATE quartermaster\.tenants\s+SET operator_suspended_at`).
 					WithArgs(test.suspended, test.revision, suspendedMember).WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectExec(`(?s)UPDATE quartermaster\.bootstrap_tokens\s+SET expires_at = NOW\(\)`).WithArgs(suspendedMember).
+				mock.ExpectExec(`(?s)UPDATE quartermaster\.bootstrap_tokens token\s+SET expires_at = NOW\(\)`).WithArgs(suspendedMember).
 					WillReturnResult(sqlmock.NewResult(0, 1))
 				mock.ExpectQuery(`(?s)UPDATE quartermaster\.cluster_invites invite\s+SET status = 'revoked'`).WithArgs(suspendedMember).
 					WillReturnRows(sqlmock.NewRows([]string{"id", "cluster_id", "owner_tenant_id"}).AddRow("33333333-3333-4333-8333-333333333333", "cluster-1", suspendedOwner))

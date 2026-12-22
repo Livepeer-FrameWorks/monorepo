@@ -78,11 +78,12 @@ ORDER BY shared.value;
 
 -- name: ListPushTargetHostPage :many
 -- One page of every push target. The URI is encrypted, so the host can only be
--- compared after decryption.
+-- compared after decryption. The qualified ORDER BY sorts by the UUID key; the
+-- bare name is the text output column, which no index orders.
 SELECT id::text AS id, tenant_id::text AS tenant_id, target_uri
 FROM commodore.push_targets
 WHERE id > sqlc.arg(after_id)::uuid
-ORDER BY id
+ORDER BY push_targets.id
 LIMIT sqlc.arg(row_limit)::integer;
 
 -- name: PreviewEmailBlock :one

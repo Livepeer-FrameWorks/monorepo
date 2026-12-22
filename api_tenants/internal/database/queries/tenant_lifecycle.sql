@@ -226,15 +226,24 @@ WHERE tenant.id = sqlc.arg(tenant_id)::uuid
   );
 
 -- name: LockTenantUsableBootstrapTokens :many
--- Enrollment locks its token before the tenant, so a suspension does too.
-SELECT id::text AS id
-FROM quartermaster.bootstrap_tokens
-WHERE expires_at > NOW()
-  AND ((usage_limit IS NULL AND used_at IS NULL) OR usage_count < usage_limit)
-  AND (tenant_id = sqlc.arg(tenant_id)::uuid OR cluster_id IN (
-      SELECT cluster_id FROM quartermaster.infrastructure_clusters WHERE owner_tenant_id = sqlc.arg(tenant_id)::uuid))
-ORDER BY id
-FOR UPDATE;
+-- Enrollment locks its token before the tenant, so a suspension does too. The
+-- usable check is repeated on the locked row, so a token that waited for its
+-- lock is checked as it is then.
+SELECT token.id::text AS id
+FROM quartermaster.bootstrap_tokens token
+WHERE token.id IN (
+    SELECT issued.id FROM quartermaster.bootstrap_tokens issued
+    WHERE issued.tenant_id = sqlc.arg(tenant_id)::uuid AND issued.expires_at > NOW()
+      AND ((issued.usage_limit IS NULL AND issued.used_at IS NULL) OR issued.usage_count < issued.usage_limit)
+    UNION
+    SELECT hosted.id FROM quartermaster.infrastructure_clusters owned
+    JOIN quartermaster.bootstrap_tokens hosted ON hosted.cluster_id = owned.cluster_id
+    WHERE owned.owner_tenant_id = sqlc.arg(tenant_id)::uuid AND hosted.expires_at > NOW()
+      AND ((hosted.usage_limit IS NULL AND hosted.used_at IS NULL) OR hosted.usage_count < hosted.usage_limit))
+  AND token.expires_at > NOW()
+  AND ((token.usage_limit IS NULL AND token.used_at IS NULL) OR token.usage_count < token.usage_limit)
+ORDER BY token.id
+FOR UPDATE OF token;
 
 -- name: LockTenantOperatorSuspension :one
 SELECT (operator_suspended_at IS NOT NULL)::boolean AS suspended, operator_suspension_revision
@@ -250,12 +259,19 @@ WHERE id = sqlc.arg(tenant_id)::uuid;
 
 -- name: ExpireTenantBootstrapTokens :execrows
 -- Expiry revokes a token and keeps its use count as evidence.
-UPDATE quartermaster.bootstrap_tokens
+UPDATE quartermaster.bootstrap_tokens token
 SET expires_at = NOW()
-WHERE expires_at > NOW()
-  AND ((usage_limit IS NULL AND used_at IS NULL) OR usage_count < usage_limit)
-  AND (tenant_id = sqlc.arg(tenant_id)::uuid OR cluster_id IN (
-      SELECT cluster_id FROM quartermaster.infrastructure_clusters WHERE owner_tenant_id = sqlc.arg(tenant_id)::uuid));
+WHERE token.id IN (
+    SELECT issued.id FROM quartermaster.bootstrap_tokens issued
+    WHERE issued.tenant_id = sqlc.arg(tenant_id)::uuid AND issued.expires_at > NOW()
+      AND ((issued.usage_limit IS NULL AND issued.used_at IS NULL) OR issued.usage_count < issued.usage_limit)
+    UNION
+    SELECT hosted.id FROM quartermaster.infrastructure_clusters owned
+    JOIN quartermaster.bootstrap_tokens hosted ON hosted.cluster_id = owned.cluster_id
+    WHERE owned.owner_tenant_id = sqlc.arg(tenant_id)::uuid AND hosted.expires_at > NOW()
+      AND ((hosted.usage_limit IS NULL AND hosted.used_at IS NULL) OR hosted.usage_count < hosted.usage_limit))
+  AND token.expires_at > NOW()
+  AND ((token.usage_limit IS NULL AND token.used_at IS NULL) OR token.usage_count < token.usage_limit);
 
 -- name: RevokeTenantPendingClusterInvites :many
 -- Covers invites the tenant issued and invites it received.
@@ -263,5 +279,11 @@ UPDATE quartermaster.cluster_invites invite
 SET status = 'revoked'
 FROM quartermaster.infrastructure_clusters cluster
 WHERE cluster.cluster_id = invite.cluster_id AND invite.status = 'pending'
-  AND (invite.invited_tenant_id = sqlc.arg(tenant_id)::uuid OR cluster.owner_tenant_id = sqlc.arg(tenant_id)::uuid)
+  AND invite.id IN (
+    SELECT received.id FROM quartermaster.cluster_invites received
+    WHERE received.invited_tenant_id = sqlc.arg(tenant_id)::uuid AND received.status = 'pending'
+    UNION
+    SELECT issued.id FROM quartermaster.infrastructure_clusters owned
+    JOIN quartermaster.cluster_invites issued ON issued.cluster_id = owned.cluster_id
+    WHERE owned.owner_tenant_id = sqlc.arg(tenant_id)::uuid AND issued.status = 'pending')
 RETURNING invite.id::text AS id, invite.cluster_id, COALESCE(cluster.owner_tenant_id, invite.created_by)::text AS owner_tenant_id;

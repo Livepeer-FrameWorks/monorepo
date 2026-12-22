@@ -169,6 +169,8 @@ type Querier interface {
 	ListContainmentAccess(ctx context.Context, arg ListContainmentAccessParams) ([]ListContainmentAccessRow, error)
 	ListContainmentClusters(ctx context.Context, tenantID string) ([]ListContainmentClustersRow, error)
 	// Tokens that can still enroll, issued to the tenant or for a cluster it owns.
+	// Each side of the union reads through its own index; an OR across the join
+	// would read every token.
 	ListContainmentEnrollmentTokens(ctx context.Context, tenantID string) ([]ListContainmentEnrollmentTokensRow, error)
 	ListContainmentInvites(ctx context.Context, tenantID string) ([]ListContainmentInvitesRow, error)
 	// Only nodes the tenant runs itself: the platform runs those of a hosted cluster.
@@ -225,7 +227,9 @@ type Querier interface {
 	LockTenantOperatorSuspension(ctx context.Context, tenantID string) (LockTenantOperatorSuspensionRow, error)
 	LockTenantPreviousValues(ctx context.Context, tenantID string) (LockTenantPreviousValuesRow, error)
 	LockTenantProvisioningKey(ctx context.Context, provisioningKey string) error
-	// Enrollment locks its token before the tenant, so a suspension does too.
+	// Enrollment locks its token before the tenant, so a suspension does too. The
+	// usable check is repeated on the locked row, so a token that waited for its
+	// lock is checked as it is then.
 	LockTenantUsableBootstrapTokens(ctx context.Context, tenantID string) ([]string, error)
 	MarkClusterProvisioning(ctx context.Context, clusterID string) error
 	MarkNavigatorCustomDomainOutboxClaimed(ctx context.Context, ids []string) error

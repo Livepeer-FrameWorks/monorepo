@@ -36,10 +36,18 @@ SELECT a.cluster_id::text AS cluster_id, a.tenant_id::text AS tenant_id, a.acces
   COALESCE(a.subscription_status, '')::text AS subscription_status, COALESCE(a.is_active, false)::boolean AS is_active,
   (COALESCE(c.is_platform_official, false) OR COALESCE(c.is_default_cluster, false)
    OR COALESCE(c.cluster_class, '') = 'platform_official')::boolean AS platform_owned
-FROM quartermaster.tenant_cluster_access a
+FROM (
+    SELECT held.cluster_id, held.tenant_id, held.access_source, held.subscription_status, held.is_active
+    FROM quartermaster.tenant_cluster_access held
+    WHERE held.tenant_id = $1::uuid
+    UNION
+    SELECT granted.cluster_id, granted.tenant_id, granted.access_source, granted.subscription_status, granted.is_active
+    FROM quartermaster.infrastructure_clusters owned
+    JOIN quartermaster.tenant_cluster_access granted ON granted.cluster_id = owned.cluster_id
+    WHERE owned.owner_tenant_id = $1::uuid
+) a
 JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = a.cluster_id
-WHERE (a.tenant_id = $1::uuid OR c.owner_tenant_id = $1::uuid)
-  AND (a.is_active = true OR a.subscription_status = 'pending_approval')
+WHERE (a.is_active = true OR a.subscription_status = 'pending_approval')
 ORDER BY a.cluster_id, a.tenant_id
 LIMIT $2::integer
 `
@@ -144,12 +152,20 @@ func (q *Queries) ListContainmentClusters(ctx context.Context, tenantID string) 
 const listContainmentEnrollmentTokens = `-- name: ListContainmentEnrollmentTokens :many
 SELECT t.id::text AS id, t.name::text AS name, t.token_prefix::text AS token_prefix, t.kind::text AS kind,
   COALESCE(t.cluster_id, '')::text AS cluster_id, t.usage_limit, t.usage_count, t.expires_at
-FROM quartermaster.bootstrap_tokens t
-LEFT JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = t.cluster_id
-WHERE (t.tenant_id = $1::uuid
-       OR (c.owner_tenant_id = $1::uuid AND NOT COALESCE(c.is_platform_official, false)
-           AND NOT COALESCE(c.is_default_cluster, false) AND COALESCE(c.cluster_class, '') <> 'platform_official'))
-  AND t.expires_at > NOW()
+FROM (
+    SELECT issued.id, issued.name, issued.token_prefix, issued.kind, issued.cluster_id,
+      issued.usage_limit, issued.usage_count, issued.used_at, issued.expires_at
+    FROM quartermaster.bootstrap_tokens issued
+    WHERE issued.tenant_id = $1::uuid
+    UNION
+    SELECT hosted.id, hosted.name, hosted.token_prefix, hosted.kind, hosted.cluster_id,
+      hosted.usage_limit, hosted.usage_count, hosted.used_at, hosted.expires_at
+    FROM quartermaster.infrastructure_clusters c
+    JOIN quartermaster.bootstrap_tokens hosted ON hosted.cluster_id = c.cluster_id
+    WHERE c.owner_tenant_id = $1::uuid AND NOT COALESCE(c.is_platform_official, false)
+      AND NOT COALESCE(c.is_default_cluster, false) AND COALESCE(c.cluster_class, '') <> 'platform_official'
+) t
+WHERE t.expires_at > NOW()
   AND ((t.usage_limit IS NULL AND t.used_at IS NULL) OR t.usage_count < t.usage_limit)
 ORDER BY t.id
 `
@@ -166,6 +182,8 @@ type ListContainmentEnrollmentTokensRow struct {
 }
 
 // Tokens that can still enroll, issued to the tenant or for a cluster it owns.
+// Each side of the union reads through its own index; an OR across the join
+// would read every token.
 func (q *Queries) ListContainmentEnrollmentTokens(ctx context.Context, tenantID string) ([]ListContainmentEnrollmentTokensRow, error) {
 	rows, err := q.db.QueryContext(ctx, listContainmentEnrollmentTokens, tenantID)
 	if err != nil {
@@ -201,10 +219,18 @@ func (q *Queries) ListContainmentEnrollmentTokens(ctx context.Context, tenantID 
 const listContainmentInvites = `-- name: ListContainmentInvites :many
 SELECT i.id::text AS id, i.cluster_id::text AS cluster_id, COALESCE(c.owner_tenant_id::text, '')::text AS owner_tenant_id,
   i.invited_tenant_id::text AS invited_tenant_id, i.expires_at
-FROM quartermaster.cluster_invites i
+FROM (
+    SELECT received.id, received.cluster_id, received.invited_tenant_id, received.status, received.expires_at
+    FROM quartermaster.cluster_invites received
+    WHERE received.invited_tenant_id = $1::uuid
+    UNION
+    SELECT issued.id, issued.cluster_id, issued.invited_tenant_id, issued.status, issued.expires_at
+    FROM quartermaster.infrastructure_clusters owned
+    JOIN quartermaster.cluster_invites issued ON issued.cluster_id = owned.cluster_id
+    WHERE owned.owner_tenant_id = $1::uuid
+) i
 JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = i.cluster_id
-WHERE (i.invited_tenant_id = $1::uuid OR c.owner_tenant_id = $1::uuid)
-  AND i.status = 'pending' AND (i.expires_at IS NULL OR i.expires_at > NOW())
+WHERE i.status = 'pending' AND (i.expires_at IS NULL OR i.expires_at > NOW())
 ORDER BY i.id
 `
 

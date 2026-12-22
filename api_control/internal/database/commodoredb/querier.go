@@ -560,7 +560,8 @@ type Querier interface {
 	ListPullSourceEventsByInternalName(ctx context.Context, arg ListPullSourceEventsByInternalNameParams) ([]ListPullSourceEventsByInternalNameRow, error)
 	ListPullSourceEventsByStream(ctx context.Context, arg ListPullSourceEventsByStreamParams) ([]ListPullSourceEventsByStreamRow, error)
 	// One page of every push target. The URI is encrypted, so the host can only be
-	// compared after decryption.
+	// compared after decryption. The qualified ORDER BY sorts by the UUID key; the
+	// bare name is the text output column, which no index orders.
 	ListPushTargetHostPage(ctx context.Context, arg ListPushTargetHostPageParams) ([]ListPushTargetHostPageRow, error)
 	ListPushTargetSiblingsForOwner(ctx context.Context, arg ListPushTargetSiblingsForOwnerParams) ([]ListPushTargetSiblingsForOwnerRow, error)
 	ListPushTargets(ctx context.Context, arg ListPushTargetsParams) ([]ListPushTargetsRow, error)
@@ -661,6 +662,8 @@ type Querier interface {
 	// Tenants whose authority is still being renewed. Reconciliation covers these;
 	// a tenant nobody uses is compiled when it is next used.
 	ListWarmTenantIDs(ctx context.Context) ([]string, error)
+	// The qualified ORDER BY sorts by the UUID key; the bare name is the text
+	// output column, which no index orders.
 	ListWatchedTenants(ctx context.Context, arg ListWatchedTenantsParams) ([]ListWatchedTenantsRow, error)
 	// Thumbnail asset keys Chandler must not serve publicly: every stream an
 	// operator blocked with the clips, DVR recordings, DVR chapters and VOD assets

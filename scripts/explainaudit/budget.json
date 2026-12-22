@@ -19,6 +19,18 @@
     "read_requests": 103,
     "rows_scanned": 1892
   },
+  "bosun:hw:ListEndpoints@declared": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION"],
+    "read_requests": 32,
+    "reason": "A tenant has at most 10 endpoints (ledger.MaxEndpointsPerTenant), each with an active secret and at most one previous one, so production reads at most 20 secrets per endpoint. The fixture ignores the cap: its sampled tenant has 31 endpoints and 55 secrets, and each endpoint's expiry subplan reads all 55 through the (tenant_id, id) key.",
+    "rows_scanned": 1705
+  },
+  "bosun:hw:ListEndpoints@distributed": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION"],
+    "read_requests": 32,
+    "reason": "A tenant has at most 10 endpoints (ledger.MaxEndpointsPerTenant), each with an active secret and at most one previous one, so production reads at most 20 secrets per endpoint. The fixture ignores the cap: its sampled tenant has 31 endpoints and 55 secrets, and each endpoint's expiry subplan reads all 55 through the (tenant_id, id) key.",
+    "rows_scanned": 1705
+  },
   "bosun:hw:RotateSecret#2@declared": {
     "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
     "read_requests": 1,
@@ -372,6 +384,12 @@
     "read_requests": 93,
     "reason": "Rejected deliveries are resolved with batched target, distribution and reset lookups; each rejected current delivery still costs a versions and a copy lookup, and the copy lookup reads every cell of that version (INDEX_SCAN_AMPLIFICATION). The fixture planner hashes the 1545-row current table.",
     "rows_scanned": 6748
+  },
+  "commodore:ListPushTargetHostPage@distributed": {
+    "flags": ["SEQ_SCAN_LARGE"],
+    "read_requests": 1,
+    "reason": "Operator-run full walk of every push target in key order, because the target URI is encrypted and its host can only be compared after decryption. The distributed layout hashes the primary key, so a page scans the table once; the declared colocated layout reads the page from the key in order.",
+    "rows_scanned": 3000
   },
   "commodore:PurgeCompletedServiceEventOutbox@declared": {
     "flags": ["MANY_READ_RPCS"],
@@ -2065,6 +2083,18 @@
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 10,
     "rows_scanned": 3154
+  },
+  "purser:ListTenantVerificationsWithoutEvidence@declared": {
+    "flags": ["CORRELATED_SUBPLAN", "MANY_READ_RPCS", "NESTED_LOOP_UNBATCHED", "SEQ_SCAN_LARGE"],
+    "read_requests": 1936,
+    "reason": "Operator-run review across tenants. tenant_verifications holds one row per tenant, so the scan is bounded by tenant count, and the total needs purser.tenant_verification_evidence for every paid_tier verification: a fixed set of indexed point lookups that stops at the first evidence. The fixture's 347 such rows all lack evidence, so each runs every lookup and is listed; read requests follow the paid_tier verifications, not the tenants.",
+    "rows_scanned": 3000
+  },
+  "purser:ListTenantVerificationsWithoutEvidence@distributed": {
+    "flags": ["CORRELATED_SUBPLAN", "MANY_READ_RPCS", "NESTED_LOOP_UNBATCHED", "SEQ_SCAN_LARGE"],
+    "read_requests": 1936,
+    "reason": "Operator-run review across tenants. tenant_verifications holds one row per tenant, so the scan is bounded by tenant count, and the total needs purser.tenant_verification_evidence for every paid_tier verification: a fixed set of indexed point lookups that stops at the first evidence. The fixture's 347 such rows all lack evidence, so each runs every lookup and is listed; read requests follow the paid_tier verifications, not the tenants.",
+    "rows_scanned": 3000
   },
   "purser:ListUsageRecords@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],

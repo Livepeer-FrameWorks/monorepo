@@ -15,7 +15,7 @@ SELECT tenant_id::text AS tenant_id, reason, added_by, added_at, expires_at
 FROM commodore.tenant_watches
 WHERE tenant_id > $1::uuid
   AND ($2::boolean OR expires_at > NOW())
-ORDER BY tenant_id
+ORDER BY tenant_watches.tenant_id
 LIMIT $3::integer
 `
 
@@ -33,6 +33,8 @@ type ListWatchedTenantsRow struct {
 	ExpiresAt time.Time `db:"expires_at" json:"expires_at"`
 }
 
+// The qualified ORDER BY sorts by the UUID key; the bare name is the text
+// output column, which no index orders.
 func (q *Queries) ListWatchedTenants(ctx context.Context, arg ListWatchedTenantsParams) ([]ListWatchedTenantsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listWatchedTenants, arg.AfterTenantID, arg.IncludeExpired, arg.RowLimit)
 	if err != nil {
