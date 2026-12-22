@@ -193,6 +193,30 @@ func handleChapterFinalizeResult(
 		}
 	}
 
+	// The reclaim sweep deletes every source segment inside the media range
+	// recorded here, so the range is recorded only when the remux's own track
+	// summary shows it holds that media: each media kind its input held (the
+	// stream-info outputs describe the processing input), over the range
+	// without its recording gaps. Helmsman runs the same check before it
+	// publishes; this one also holds for nodes whose Helmsman does not.
+	if result.GetTracksPresent() {
+		contentMs := int64(0)
+		if mediaEndMs > mediaStartMs {
+			contentMs = mediaEndMs - mediaStartMs - dvrpolicy.ChapterGapRangesTotalMs(result.GetOutputs()["chapter_gap_ranges"])
+		}
+		if covErr := dvrpolicy.ChapterOutputCoverageError(result.GetTracks(),
+			result.GetOutputs()["video_codec"] != "", result.GetOutputs()["audio_codec"] != "", contentMs); covErr != nil {
+			logger.WithError(covErr).WithFields(fields).Error("Chapter finalize: output does not hold the chapter's media; not recording it finalized")
+			changed, rbErr := RetryChapterFinalize(ctx, chapterID, "output validation failed: "+covErr.Error(), nodeID, expectedAttempt)
+			if rbErr != nil {
+				logger.WithError(rbErr).WithFields(fields).Warn("Chapter finalize: bounce finalizing→closed failed")
+			} else if !changed {
+				logger.WithFields(fields).Info("Chapter finalize: refused output rejected by attempt/node fence")
+			}
+			return
+		}
+	}
+
 	// The chapter's finalized MKV is an ordinary vod+ artifact; its accepted A/V track set
 	// rides on the completion-validated ProcessingJobResult. Persist it by the resolved playback
 	// artifact_hash alongside readiness, gated on tracks_present (present replaces, empty clears,

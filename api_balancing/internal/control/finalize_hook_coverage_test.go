@@ -3,6 +3,8 @@ package control
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"strings"
 	"testing"
 	"time"
 
@@ -682,4 +684,69 @@ func TestResolveChapterArtifactByHash(t *testing.T) {
 			t.Fatalf("expected row fallback context, got %+v", got)
 		}
 	})
+}
+
+// INVARIANT: Foghorn records a chapter finalized only when the remux holds the
+// media its reported range names: the reclaim sweep deletes every source
+// segment inside that range. A completion whose tracks lack a media kind of
+// its input, or whose track covers less than the range, bounces to closed as a
+// failed attempt instead of being recorded, whichever Helmsman sent it.
+// Prod 2026-12-19: 14-segment chapters were finalized as ~100 kbit/s files with
+// the full range and all of their segments were reclaimed.
+func TestHandleChapterFinalizeResult_OutputMissingMediaBouncesToClosed(t *testing.T) {
+	written := func(kind, codec string, first, last int64) *ipcpb.StreamTrack {
+		return &ipcpb.StreamTrack{TrackType: kind, Codec: codec, WrittenFirstMs: &first, WrittenLastMs: &last}
+	}
+	cases := map[string][]*ipcpb.StreamTrack{
+		"audio only": {written("audio", "AAC", 0, 83800)},
+		"video stopped early": {
+			written("video", "H264", 0, 6000), written("audio", "AAC", 0, 83800), written("video", "JPEG", 0, 83800),
+		},
+	}
+	for name, tracks := range cases {
+		t.Run(name, func(t *testing.T) {
+			mock, _, _ := setupArtifactTestDeps(t)
+			startFakeCommodoreServer(t, &fakeCommodoreInternal{})
+			const chapterID = "chap-missing-media"
+			mock.ExpectExec(`UPDATE foghorn.dvr_chapters\s+SET state\s+= 'closed'`).
+				WithArgs(failureReasonPrefix{"output validation failed"}, chapterID, chapterFinalizeAttempt, "node-1").
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			result := &ipcpb.ProcessingJobResult{
+				JobId: chapterFinalizeJobIDPrefix + chapterID,
+				Outputs: map[string]string{
+					"artifact_hash":          chapterHash32,
+					"chapter_segment_count":  "14",
+					"chapter_media_start_ms": "1797707938389",
+					"chapter_media_end_ms":   "1797708022212",
+					"video_codec":            "H264",
+					"audio_codec":            "AAC",
+				},
+				OutputPath:      "/data/vod/" + chapterHash32 + ".mkv",
+				OutputSizeBytes: 1306594,
+				Tracks:          tracks,
+				TracksPresent:   true,
+			}
+			mediaDuration := int64(83800)
+			result.MediaDurationMs = &mediaDuration
+			handleChapterFinalizeResult(context.Background(), chapterID, "completed", chapterFinalizeAttempt, result, "node-1", logging.NewLogger())
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("a completion missing media was not bounced to closed: %v", err)
+			}
+		})
+	}
+}
+
+// failureReasonPrefix matches a last_failure_reason argument that starts with
+// the cause, so a test tells a refused output from a failed persist (whose
+// reason quotes the unmet expectation, this one included).
+type failureReasonPrefix struct{ want string }
+
+func (m failureReasonPrefix) Match(v driver.Value) bool {
+	switch reason := v.(type) {
+	case string:
+		return strings.HasPrefix(reason, m.want)
+	case sql.NullString:
+		return strings.HasPrefix(reason.String, m.want)
+	}
+	return false
 }

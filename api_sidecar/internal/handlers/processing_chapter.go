@@ -401,20 +401,13 @@ loop:
 		return
 	}
 
-	// The chapter's authoritative span is its media bounds
-	// (mediaEndMs-mediaStartMs). Track selection already picked complete
-	// renditions or source passthrough before push_start; this final gate
-	// verifies the selected output covers the chapter's recorded media, so
-	// the recording gaps inside the span are not counted as missing output.
-	if chapterSpanMs > 0 &&
-		chapterSpanMs-float64(chapterGapsTotalMs(gaps))-float64(recordingEnd.MediaDurationMs) > maxRenditionSpanShortfallMs {
-		log.WithFields(logging.Fields{
+	if err := chapterOutputError(*recordingEnd, streamOutputs, chapterSpanMs, gaps); err != nil {
+		log.WithError(err).WithFields(logging.Fields{
 			"media_duration_ms":  recordingEnd.MediaDurationMs,
 			"source_duration_ms": int64(chapterSpanMs),
-		}).Error("Chapter finalize: output materially shorter than source; refusing to publish")
+		}).Error("Chapter finalize: output does not hold the chapter's media; refusing to publish")
 		h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
-		h.sendResult(send, req.GetJobId(), "failed",
-			fmt.Sprintf("output duration %dms short of source %dms", recordingEnd.MediaDurationMs, int64(chapterSpanMs)), nil, "", 0)
+		h.sendResult(send, req.GetJobId(), "failed", err.Error(), nil, "", 0)
 		return
 	}
 	stopPreviousIndexers := func() {
@@ -755,6 +748,28 @@ func chapterGapsOutput(gaps []chapterGap) string {
 		ranges[i] = fmt.Sprintf("%d-%d", g.startMs, g.endMs)
 	}
 	return strings.Join(ranges, ",")
+}
+
+// chapterOutputError is the last gate before a chapter remux is published.
+// The chapter's authoritative span is its media bounds; the recording gaps
+// inside it are not counted as missing output. Foghorn reclaims the chapter's
+// source segments by the media range this job reports, so the output must
+// hold every media kind the processing stream read from the segments (its
+// readiness outputs), each over that media: a remux that kept only the audio,
+// or video that stopped early, still has the full duration.
+func chapterOutputError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map[string]string, chapterSpanMs float64, gaps []chapterGap) error {
+	contentMs := int64(chapterSpanMs) - chapterGapsTotalMs(gaps)
+	if chapterSpanMs > 0 && contentMs-recordingEnd.MediaDurationMs > maxRenditionSpanShortfallMs {
+		return fmt.Errorf("output duration %dms short of source %dms", recordingEnd.MediaDurationMs, int64(chapterSpanMs))
+	}
+	if chapterSpanMs <= 0 {
+		contentMs = 0
+	}
+	if err := dvrpolicy.ChapterOutputCoverageError(recordingEnd.FullTracks,
+		inputOutputs["video_codec"] != "", inputOutputs["audio_codec"] != "", contentMs); err != nil {
+		return fmt.Errorf("output validation failed: %w", err)
+	}
+	return nil
 }
 
 // chapterGapsTotalMs is the summed length of the chapter's recording gaps.

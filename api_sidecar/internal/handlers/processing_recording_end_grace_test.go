@@ -273,7 +273,8 @@ func (hx *recordingGraceHarness) pushEnd(status string) {
 }
 
 // cleanRecordingEnd is a RECORDING_END that passes every recording check for
-// the harness output, a 10 s 640x360 recording.
+// the harness output, a 10 s 640x360 recording of the harness input's video
+// and audio.
 func (hx *recordingGraceHarness) cleanRecordingEnd() ProcessingRecordingEndEvent {
 	return ProcessingRecordingEndEvent{
 		StreamName:      hx.streamName,
@@ -283,7 +284,10 @@ func (hx *recordingGraceHarness) cleanRecordingEnd() ProcessingRecordingEndEvent
 		TimeStarted:     time.Now().Unix(),
 		ExitReason:      "CLEAN_EOF",
 		Tracks:          []processingMetaVideoTrack{{codec: "H264", width: 640, height: 360, firstms: 0, lastms: 10000}},
-		FullTracks:      []*ipcpb.StreamTrack{{TrackName: "video_H264_640x360_15fps_0", TrackType: "video", Codec: "H264"}},
+		FullTracks: []*ipcpb.StreamTrack{
+			{TrackName: "video_H264_640x360_15fps_0", TrackType: "video", Codec: "H264"},
+			{TrackName: "audio_AAC_1ch_48000hz_1", TrackType: "audio", Codec: "AAC"},
+		},
 	}
 }
 
