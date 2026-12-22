@@ -29,6 +29,7 @@ type graphqlRequestEnvelope struct {
 // ViewerX402Middleware enforces x402 for resolveViewerEndpoint before GraphQL executes.
 // This keeps the HTTP 402 response consistent with other platform flows.
 func ViewerX402Middleware(serviceClients *clients.ServiceClients, logger logging.Logger) func(c *gin.Context) {
+	known := newViewerPaymentCache(serviceClients)
 	return func(c *gin.Context) {
 		if c.Request == nil || c.Request.Body == nil {
 			c.Next()
@@ -57,8 +58,8 @@ func ViewerX402Middleware(serviceClients *clients.ServiceClients, logger logging
 			return
 		}
 
-		contentID := resolveContentID(payload)
-		if contentID == "" {
+		contentID := strings.TrimSpace(resolveContentID(payload))
+		if contentID == "" || len(contentID) > viewerContentIDMax {
 			c.Next()
 			return
 		}
@@ -69,27 +70,22 @@ func ViewerX402Middleware(serviceClients *clients.ServiceClients, logger logging
 		}
 
 		resourcePath := "viewer://" + contentID
-		resolution, resErr := x402.ResolveResource(c.Request.Context(), resourcePath, serviceClients.Commodore)
-		if resErr != nil || resolution == nil || resolution.TenantID == "" {
+		paymentHeader := GetX402PaymentHeader(c.Request)
+		lookupCtx := c.Request.Context()
+		if paymentHeader == "" {
+			var cancel context.CancelFunc
+			lookupCtx, cancel = context.WithTimeout(lookupCtx, viewerColdWait)
+			defer cancel()
+		}
+		resolution, admission, ok := known.lookup(lookupCtx, resourcePath)
+		if !ok {
 			c.Next()
 			return
 		}
 		tenantID := resolution.TenantID
 
-		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
-		defer cancel()
-
-		status, err := serviceClients.Quartermaster.ValidateTenant(ctx, tenantID, "")
-		if err != nil || status == nil || !status.Valid {
-			c.Next()
-			return
-		}
-
-		billingModel := status.BillingModel
-		isSuspended := status.IsSuspended
-		isBalanceNegative := status.IsBalanceNegative
 		x402Processed := false
-		if paymentHeader := GetX402PaymentHeader(c.Request); paymentHeader != "" && serviceClients.Purser != nil {
+		if paymentHeader != "" && serviceClients.Purser != nil {
 			settleResult, settleErr := x402.SettleX402Payment(c.Request.Context(), x402.SettlementOptions{
 				PaymentHeader: paymentHeader,
 				Resource:      resourcePath,
@@ -136,14 +132,17 @@ func ViewerX402Middleware(serviceClients *clients.ServiceClients, logger logging
 				})
 				return
 			}
-			billingModel = freshStatus.GetBillingModel()
-			isSuspended = freshStatus.GetIsSuspended()
-			isBalanceNegative = freshStatus.GetIsBalanceNegative()
+			admission = viewerAdmission{
+				billingModel:      freshStatus.GetBillingModel(),
+				isSuspended:       freshStatus.GetIsSuspended(),
+				isBalanceNegative: freshStatus.GetIsBalanceNegative(),
+			}
+			known.remember(tenantID, admission)
 		}
 
-		if isSuspended || (billingModel == "prepaid" && isBalanceNegative) {
+		if admission.paymentRequired() {
 			message := "payment required - stream owner needs to top up balance"
-			if isSuspended {
+			if admission.isSuspended {
 				message = "payment required - owner account suspended"
 			}
 			response, paymentRequired := buildViewer402ResponseWithHeader(c.Request.Context(), serviceClients, tenantID, resourcePath, message)
