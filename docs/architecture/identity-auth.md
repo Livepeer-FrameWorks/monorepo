@@ -105,6 +105,32 @@ sign-out expire the parent-domain cookies of releases before v0.3.23, on the
 domain in `COOKIE_DOMAIN`. The web application's own server receives no session
 cookie and renders signed-out pages; the browser loads account data from Bridge.
 
+A host below the platform domain can still plant a parent-domain cookie with the
+same name. The tokens are therefore also stored as `__Host-access_token` and
+`__Host-refresh_token`, which browsers accept only from Bridge itself. v0.3.23
+reads and writes only the plain names, so both are written, and `pkg/auth`
+selects the session from the headers: when the `__Host-` refresh token equals a
+plain one, or no plain one exists, the `__Host-` pair counts; otherwise v0.3.23
+wrote last and the plain names count. Several different plain refresh tokens
+without a match are never spent. `POST /auth/refresh` expires the parent-domain
+ones and answers 503 `SESSION_COOKIE_CONFLICT`, and the client asks again.
+Browsers reject `__Host-` cookies over plain HTTP, so development uses the plain
+names alone.
+
+The plain names protect rollback, not the session. They can be dropped once no
+v0.3.23 replica has run for 30 days, the lifetime of the refresh cookie. Until
+then a planted cookie can still sign in a visitor who has no session.
+
+## Writes from other websites
+
+Pages on customers' edges are same-site with Bridge, so `SameSite=Lax` cookies
+accompany their requests. Every write under `/auth`, and writes with cookies to
+`/graphql`, `/v1/admin/platform-issues` and Skipper's API, are refused with 403
+`ORIGIN_NOT_ALLOWED` when `Origin` or `Sec-Fetch-Site` shows another website.
+Only exact `ALLOWED_ORIGINS` entries count; wildcard entries apply to CORS
+alone. Requests with neither header come from native clients and pass, as do
+requests with a bearer token.
+
 ## Rotation
 
 Native clients send a JSON refresh grant to `POST /auth/oauth/token`; browsers

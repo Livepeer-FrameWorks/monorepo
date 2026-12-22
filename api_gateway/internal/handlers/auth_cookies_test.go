@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"frameworks/api_gateway/internal/clients/clientstest"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 
@@ -93,7 +94,10 @@ func TestSessionCookiesNeverReachOtherHostsOfTheDomain(t *testing.T) {
 			}
 			want := map[string]string{}
 			if tc.signedIn {
-				want = map[string]string{accessTokenCookie: "new-access", refreshTokenCookie: "new-refresh", tenantIDCookie: "new-tenant"}
+				want = map[string]string{
+					accessTokenCookie: "new-access", refreshTokenCookie: "new-refresh", tenantIDCookie: "new-tenant",
+					auth.HostAccessTokenCookie: "new-access", auth.HostRefreshTokenCookie: "new-refresh",
+				}
 			}
 			if len(got) != len(want) {
 				t.Errorf("Bridge receives %v, want %v", got, want)
@@ -102,6 +106,70 @@ func TestSessionCookiesNeverReachOtherHostsOfTheDomain(t *testing.T) {
 				if got[name] != value {
 					t.Errorf("Bridge receives %s=%q, want %q", name, got[name], value)
 				}
+			}
+		})
+	}
+}
+
+// A page on a customer's edge can plant refresh cookies for the whole domain.
+// Bridge must never spend one that it cannot attribute, and the visitor's own
+// session must survive the clean-up, including one that a release before
+// v0.3.23 stored on the parent domain.
+func TestRefreshNeverSpendsAPlantedCookie(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	refreshURL := &url.URL{Scheme: "https", Host: "bridge.example.net", Path: "/auth/refresh"}
+	planted := []*http.Cookie{
+		{Name: refreshTokenCookie, Value: "planted", Path: "/auth", Domain: "example.net", Secure: true},
+		{Name: refreshTokenCookie, Value: "planted", Path: "/auth/refresh", Domain: "example.net", Secure: true},
+	}
+	siteWide := &http.Cookie{Name: refreshTokenCookie, Value: "planted", Path: "/", Domain: "example.net", Secure: true}
+	for _, tc := range []struct {
+		name     string
+		genuine  []*http.Cookie
+		planted  []*http.Cookie
+		attempts int
+	}{
+		{"session of this release", []*http.Cookie{
+			{Name: refreshTokenCookie, Value: "genuine", Path: "/", Secure: true},
+			{Name: auth.HostRefreshTokenCookie, Value: "genuine", Path: "/", Secure: true},
+		}, append(planted[:2:2], siteWide), 1},
+		{"session of v0.3.23", []*http.Cookie{{Name: refreshTokenCookie, Value: "genuine", Path: "/", Secure: true}}, planted, 2},
+		{"session of v0.3.23, site-wide plant", []*http.Cookie{{Name: refreshTokenCookie, Value: "genuine", Path: "/", Secure: true}}, append(planted[:2:2], siteWide), 3},
+		{"parent-domain session", []*http.Cookie{{Name: refreshTokenCookie, Value: "genuine", Path: "/", Domain: "example.net", Secure: true}}, planted, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var spent []string
+			h := NewAuthHandlers(&clientstest.FakeCommodore{
+				RefreshTokenFn: func(_ context.Context, token string) (*commodorepb.AuthResponse, error) {
+					spent = append(spent, token)
+					return &commodorepb.AuthResponse{Token: "a", RefreshToken: "next", User: &commodorepb.User{Id: "u1"}}, nil
+				},
+			}, logging.NewLogger(), AuthConfig{CookieDomain: "example.net", Runtime: func() AuthRuntime { return AuthRuntime{SecureCookies: true} }})
+			jar, err := cookiejar.New(nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jar.SetCookies(refreshURL, tc.genuine)
+			jar.SetCookies(refreshURL, tc.planted)
+			for attempt := 1; attempt <= tc.attempts; attempt++ {
+				rec := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(rec)
+				c.Request = httptest.NewRequestWithContext(context.Background(), http.MethodPost, refreshURL.String(), nil)
+				for _, cookie := range jar.Cookies(refreshURL) {
+					c.Request.AddCookie(cookie)
+				}
+				h.RefreshToken()(c)
+				jar.SetCookies(refreshURL, rec.Result().Cookies())
+				want := http.StatusServiceUnavailable
+				if attempt == tc.attempts {
+					want = http.StatusOK
+				}
+				if rec.Code != want {
+					t.Fatalf("attempt %d = %d, want %d: %s", attempt, rec.Code, want, rec.Body)
+				}
+			}
+			if len(spent) != 1 || spent[0] != "genuine" {
+				t.Fatalf("spent refresh tokens %v, want only the genuine one", spent)
 			}
 		})
 	}

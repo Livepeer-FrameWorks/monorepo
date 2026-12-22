@@ -66,6 +66,24 @@ describe("refreshAuthSession", () => {
     await expect(refreshAuthSession(fetchFn)).resolves.toBe("unauthorized");
   });
 
+  it("asks again while Bridge expires planted cookies, then gives up", async () => {
+    const conflict = () =>
+      new Response(JSON.stringify({ error_code: "SESSION_COOKIE_CONFLICT" }), { status: 503 });
+    const { refreshAuthSession } = await loadModule();
+
+    const recovers = vi
+      .fn()
+      .mockImplementationOnce(async () => conflict())
+      .mockImplementationOnce(async () => conflict())
+      .mockImplementation(async () => new Response(JSON.stringify({}), { status: 200 }));
+    await expect(refreshAuthSession(recovers)).resolves.toBe("ok");
+    expect(recovers).toHaveBeenCalledTimes(3);
+
+    const persists = vi.fn().mockImplementation(async () => conflict());
+    await expect(refreshAuthSession(persists)).resolves.toBe("transient");
+    expect(persists).toHaveBeenCalledTimes(3);
+  });
+
   it("classifies 5xx responses as transient", async () => {
     const fetchFn = vi.fn().mockResolvedValue(new Response("", { status: 503 }));
 

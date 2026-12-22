@@ -708,6 +708,8 @@ func main() {
 		auth.WithServiceTokenIdentity(serviceTokens, systemTenantID),
 		auth.WithSessionValidation(sessionFeed.CheckSession),
 	}
+	crossOriginWrites := middleware.NewCrossOriginWrites(appCfg.AllowedOrigins, !appCfg.Release())
+	apiGroup.Use(crossOriginWrites.RejectWithCookies())
 	apiGroup.Use(auth.JWTAuthMiddleware([]byte(jwtSecret), jwtOpts...))
 	apiGroup.Use(skipperContextBridge())
 	apiGroup.Use(metering.AccessMiddleware(metering.AccessMiddlewareConfig{
@@ -776,7 +778,7 @@ func main() {
 					logger.WithError(adminErr).Warn("Skipping knowledge admin API: failed to initialize knowledge admin API")
 				} else {
 					adminAPI.SetHealth(crawlHealth)
-					adminAPI.RegisterRoutes(router, []byte(jwtSecret), jwtOpts, skipperContextBridge())
+					adminAPI.RegisterRoutes(router, []byte(jwtSecret), jwtOpts, crossOriginWrites.RejectWithCookies(), skipperContextBridge())
 					// A crawl settles only in the goroutine running it, so a
 					// restart mid-crawl strands the row and blocks every later
 					// crawl of that sitemap. Nothing else recovers it.
@@ -879,7 +881,7 @@ func main() {
 		if !enableUI {
 			logger.Info("Web UI skipped (no auth configured)")
 		} else {
-			adminGroup := router.Group("/admin/api")
+			adminGroup := router.Group("/admin/api", crossOriginWrites.Reject())
 			adminGroup.Use(adminAuthMiddleware(adminTenantID, []byte(jwtSecret), adminAPIKey, func() bool { return liveConfig.Get().IsDevelopment() }))
 			adminGroup.Use(skipperContextBridge())
 			chat.RegisterRoutes(adminGroup, chatHandler)

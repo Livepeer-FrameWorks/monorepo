@@ -128,7 +128,7 @@ func JWTAuthMiddleware(secret []byte, opts ...JWTOption) gin.HandlerFunc {
 		auth := c.GetHeader("Authorization")
 		if auth == "" {
 			// Browser clients typically use httpOnly cookies for auth.
-			if cookieToken, err := c.Cookie("access_token"); err == nil && cookieToken != "" {
+			if cookieToken := ReadSessionCookies(c.Request).Access; cookieToken != "" {
 				auth = "Bearer " + cookieToken
 			} else {
 				c.JSON(http.StatusUnauthorized, gin.H{"error": "No authorization header"})

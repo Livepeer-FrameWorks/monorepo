@@ -38,9 +38,7 @@ func RequireJWTAuth(secret []byte) gin.HandlerFunc {
 
 		// Fall back to httpOnly cookie if no Authorization header
 		if token == "" {
-			if cookieToken, err := c.Cookie("access_token"); err == nil && cookieToken != "" {
-				token = cookieToken
-			}
+			token = auth.ReadSessionCookies(c.Request).Access
 		}
 
 		if token == "" {
@@ -263,18 +261,12 @@ func hasAuthCredentials(r *http.Request) bool {
 	if strings.TrimSpace(r.Header.Get("X-Wallet-Address")) != "" {
 		return true
 	}
-	if _, err := r.Cookie("access_token"); err == nil {
-		return true
-	}
-	return false
+	return auth.ReadSessionCookies(r).Access != ""
 }
 
 func hasRefreshTokenCookie(r *http.Request) bool {
-	if r == nil {
-		return false
-	}
-	cookie, err := r.Cookie("refresh_token")
-	return err == nil && cookie.Value != ""
+	session := auth.ReadSessionCookies(r)
+	return session.Refresh != "" || session.Conflict
 }
 
 func optionalJWTAuthResult(r *http.Request, secret []byte) *AuthResult {
@@ -290,9 +282,7 @@ func optionalJWTAuthResult(r *http.Request, secret []byte) *AuthResult {
 		}
 	}
 	if token == "" {
-		if cookieToken, err := r.Cookie("access_token"); err == nil && cookieToken != nil {
-			token = cookieToken.Value
-		}
+		token = auth.ReadSessionCookies(r).Access
 	}
 	if token == "" {
 		return nil

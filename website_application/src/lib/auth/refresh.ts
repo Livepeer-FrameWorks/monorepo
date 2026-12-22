@@ -11,7 +11,16 @@ export type RefreshResult = "ok" | "unauthorized" | "transient";
 
 let inflight: Promise<RefreshResult> | null = null;
 
-async function postRefresh(fetchFn: typeof globalThis.fetch): Promise<RefreshResult> {
+/**
+ * Another website can plant session cookies next to ours. Bridge then expires
+ * them, path by path, over at most two answers and expects the request again.
+ */
+const MAX_COOKIE_CONFLICT_RETRIES = 2;
+
+async function postRefresh(
+  fetchFn: typeof globalThis.fetch,
+  conflictRetries = MAX_COOKIE_CONFLICT_RETRIES
+): Promise<RefreshResult> {
   let response: Response;
   try {
     response = await fetchFn(`${AUTH_URL}/refresh`, {
@@ -30,6 +39,12 @@ async function postRefresh(fetchFn: typeof globalThis.fetch): Promise<RefreshRes
     return "unauthorized";
   }
   if (!response.ok) {
+    if (response.status === 503 && conflictRetries > 0) {
+      const failure = (await response.json().catch(() => null)) as { error_code?: string } | null;
+      if (failure?.error_code === "SESSION_COOKIE_CONFLICT") {
+        return postRefresh(fetchFn, conflictRetries - 1);
+      }
+    }
     return "transient";
   }
 

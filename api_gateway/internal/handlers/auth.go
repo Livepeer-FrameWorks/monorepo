@@ -12,6 +12,7 @@ import (
 	"frameworks/api_gateway/internal/attribution"
 	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/middleware"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
@@ -25,11 +26,14 @@ import (
 )
 
 const (
-	refreshTokenCookie = "refresh_token"
-	accessTokenCookie  = "access_token"
+	refreshTokenCookie = auth.RefreshTokenCookie
+	accessTokenCookie  = auth.AccessTokenCookie
 	tenantIDCookie     = "tenant_id"
-	refreshTokenMaxAge = 30 * 24 * 60 * 60 // 30 days in seconds
-	accessTokenMaxAge  = 15 * 60           // 15 minutes in seconds (matches JWT expiry)
+	// sessionConflictCookie marks a browser whose deeper-path refresh cookies
+	// were already expired and still sends several.
+	sessionConflictCookie = "__Host-session_conflict"
+	refreshTokenMaxAge    = 30 * 24 * 60 * 60 // 30 days in seconds
+	accessTokenMaxAge     = 15 * 60           // 15 minutes in seconds (matches JWT expiry)
 )
 
 var (
@@ -171,6 +175,10 @@ func (h *AuthHandlers) runtimeSettings() AuthRuntime {
 // setSessionCookies stores a sign-in or refresh in HttpOnly cookies that a
 // browser sends to the Bridge host only. Customers run edges on names below the
 // platform domain, so a cookie with a Domain attribute would reach their machines.
+//
+// The tokens are stored under the __Host- names, which no other host can plant,
+// and under the plain names, the only ones v0.3.23 reads. Browsers refuse a
+// __Host- cookie without Secure, so plain-HTTP development gets the plain names.
 func (h *AuthHandlers) setSessionCookies(c *gin.Context, resp *commodorepb.AuthResponse) {
 	// A browser keeps a wider cookie of the same name next to this one and may
 	// send it first.
@@ -179,9 +187,15 @@ func (h *AuthHandlers) setSessionCookies(c *gin.Context, resp *commodorepb.AuthR
 	c.SetSameSite(http.SameSiteLaxMode)
 	if resp.GetToken() != "" {
 		c.SetCookie(accessTokenCookie, resp.GetToken(), accessTokenMaxAge, "/", "", secure, true)
+		if secure {
+			c.SetCookie(auth.HostAccessTokenCookie, resp.GetToken(), accessTokenMaxAge, "/", "", true, true)
+		}
 	}
 	if resp.GetRefreshToken() != "" {
 		c.SetCookie(refreshTokenCookie, resp.GetRefreshToken(), refreshTokenMaxAge, "/", "", secure, true)
+		if secure {
+			c.SetCookie(auth.HostRefreshTokenCookie, resp.GetRefreshToken(), refreshTokenMaxAge, "/", "", true, true)
+		}
 	}
 	if tenantID := resp.GetUser().GetTenantId(); tenantID != "" {
 		c.SetCookie(tenantIDCookie, tenantID, accessTokenMaxAge, "/", "", secure, true)
@@ -196,6 +210,41 @@ func (h *AuthHandlers) clearSessionCookies(c *gin.Context) {
 	for _, name := range sessionCookies {
 		c.SetCookie(name, "", -1, "/", "", secure, true)
 	}
+	if secure {
+		c.SetCookie(auth.HostAccessTokenCookie, "", -1, "/", "", true, true)
+		c.SetCookie(auth.HostRefreshTokenCookie, "", -1, "/", "", true, true)
+	}
+}
+
+// expireConflictingRefreshCookies removes parent-domain refresh cookies from a
+// browser that sends several different ones. A request does not show which
+// domain or path a cookie has, so every path that covers this request is
+// expired. The site-wide path goes last, on a second request: it may hold the
+// genuine session of a release before v0.3.23. Partitioned cookies are stored
+// apart and only a Partitioned Set-Cookie removes them.
+func (h *AuthHandlers) expireConflictingRefreshCookies(c *gin.Context) {
+	path := strings.TrimRight(c.Request.URL.Path, "/")
+	paths := []string{path + "/"}
+	for path != "" {
+		paths = append(paths, path)
+		path = path[:strings.LastIndex(path, "/")]
+		if path != "" {
+			paths = append(paths, path+"/")
+		}
+	}
+	if _, err := c.Cookie(sessionConflictCookie); err == nil {
+		paths = append(paths, "/")
+	}
+	secure := h.runtimeSettings().SecureCookies
+	for _, path := range paths {
+		for _, partitioned := range []bool{false, true} {
+			http.SetCookie(c.Writer, &http.Cookie{
+				Name: refreshTokenCookie, MaxAge: -1, Path: path, Domain: h.cookieDomain,
+				Secure: secure || partitioned, HttpOnly: true, SameSite: http.SameSiteLaxMode, Partitioned: partitioned,
+			})
+		}
+	}
+	c.SetCookie(sessionConflictCookie, "1", 600, "/", "", true, true)
 }
 
 // expireWideSessionCookies removes session cookies that cover the whole parent
@@ -535,9 +584,15 @@ func clientCancelled(ctx context.Context) bool {
 // RefreshToken handles token refresh
 func (h *AuthHandlers) RefreshToken() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// Read refresh token from HttpOnly cookie
-		refreshToken, err := c.Cookie(refreshTokenCookie)
-		if err != nil || refreshToken == "" {
+		session := auth.ReadSessionCookies(c.Request)
+		if session.Conflict {
+			h.logger.WithField("path", c.Request.URL.Path).Warn("Browser sent several different refresh cookies; expiring the parent-domain ones")
+			h.expireConflictingRefreshCookies(c)
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "session cookies conflict; try again", "error_code": "SESSION_COOKIE_CONFLICT"})
+			return
+		}
+		refreshToken := session.Refresh
+		if refreshToken == "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "refresh token not found"})
 			return
 		}

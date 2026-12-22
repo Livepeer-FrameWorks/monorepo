@@ -61,9 +61,7 @@ func AuthenticateRequest(ctx context.Context, r *http.Request, clients *clients.
 	token, _ := bearerToken(r.Header.Get("Authorization"))
 
 	if token == "" && opts.AllowCookies {
-		if cookieToken, err := r.Cookie("access_token"); err == nil && cookieToken != nil && cookieToken.Value != "" {
-			token = cookieToken.Value
-		}
+		token = auth.ReadSessionCookies(r).Access
 	}
 
 	if token == "" {

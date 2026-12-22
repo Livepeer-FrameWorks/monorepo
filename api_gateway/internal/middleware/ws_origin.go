@@ -3,6 +3,8 @@ package middleware
 import (
 	"net/http"
 	"strings"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 )
 
 // OriginMatcher decides whether a browser Origin belongs to the configured
@@ -47,7 +49,7 @@ func (m *OriginMatcher) Allowed(origin string) bool {
 // CheckWebsocketOrigin is the upgrade origin check of the GraphQL WebSocket.
 //
 // The only credential a browser attaches to an upgrade on its own is the
-// access_token cookie, so that is the only case a foreign page could ride
+// session access cookie, so that is the only case a foreign page could ride
 // (cross-site WebSocket hijacking): an upgrade carrying it must come from an
 // allowed origin. Without the cookie, identity comes solely from the
 // connection_init Authorization value or wallet headers the client chose to
@@ -59,8 +61,7 @@ func (m *OriginMatcher) CheckWebsocketOrigin(r *http.Request) bool {
 	if m.devMode {
 		return true
 	}
-	cookie, err := r.Cookie("access_token")
-	if err != nil || cookie.Value == "" {
+	if auth.ReadSessionCookies(r).Access == "" {
 		return true
 	}
 	origin := r.Header.Get("Origin")

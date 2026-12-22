@@ -59,3 +59,17 @@ func TestCheckWebsocketOrigin(t *testing.T) {
 		})
 	}
 }
+
+// The session access token also travels under its __Host- name, so an upgrade
+// that carries only that one is just as ambient.
+func TestCheckWebsocketOriginCoversHostCookies(t *testing.T) {
+	release := NewOriginMatcher([]string{"https://app.example.com"}, false)
+	for origin, want := range map[string]bool{"https://app.example.com": true, "https://evil.example.org": false} {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/graphql/ws", nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Cookie", "__Host-access_token=tok; __Host-refresh_token=r")
+		if got := release.CheckWebsocketOrigin(req); got != want {
+			t.Errorf("origin %s: CheckWebsocketOrigin = %v, want %v", origin, got, want)
+		}
+	}
+}

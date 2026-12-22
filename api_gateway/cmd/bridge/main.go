@@ -33,6 +33,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/qmbootstrap"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
@@ -389,15 +390,22 @@ func main() {
 	}
 
 	// Auth endpoints (gRPC to Commodore)
+	crossOriginWrites := sharedmw.NewCrossOriginWrites(cfg.AllowedOrigins, !cfg.Release())
+	for _, origin := range cfg.AllowedOrigins {
+		if cfg.Release() && strings.HasPrefix(strings.TrimSpace(origin), "*") {
+			logger.WithField("origin", origin).Warn("Wildcard ALLOWED_ORIGINS entries do not allow sign-in or other cookie writes; list each web application origin")
+		}
+	}
 	// Every /auth route and the GraphQL endpoint check a credential, so a
 	// client network that keeps presenting wrong ones is refused before the
 	// check runs, and each rejection is recorded for the operator.
 	authFailureGuard := middleware.AuthFailureGuard(rateLimiter, trustedProxies, usageTracker)
-	auth := app.Group("/auth", authFailureGuard)
+	// A refused page must not use up its visitor's allowance in the failure guard.
+	authRoutes := app.Group("/auth", crossOriginWrites.Reject(), authFailureGuard)
 	{
-		mountPublicAuthRoutes(auth, authHandlers, rateLimiter, trustedProxies)
-		server.HandleOptionalTrailingSlash(auth, http.MethodGet, "/webapp-url", authHandlers.WebappURL())
-		server.HandleOptionalTrailingSlash(auth, http.MethodGet, "/token/validate", middleware.PublicOrJWTAuth([]byte(jwtSecret), serviceClients), func(c *gin.Context) {
+		mountPublicAuthRoutes(authRoutes, authHandlers, rateLimiter, trustedProxies)
+		server.HandleOptionalTrailingSlash(authRoutes, http.MethodGet, "/webapp-url", authHandlers.WebappURL())
+		server.HandleOptionalTrailingSlash(authRoutes, http.MethodGet, "/token/validate", middleware.PublicOrJWTAuth([]byte(jwtSecret), serviceClients), func(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{
 				"valid":     true,
 				"auth_type": ctxkeys.GetAuthType(c.Request.Context()),
@@ -410,22 +418,22 @@ func main() {
 		// device-code grant (RFC 8628). Public endpoints called by the tray
 		// loopback receiver and the CLI; the matching webapp consent
 		// endpoints are protected and live in the authProtected group below.
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/oauth/token",
+		server.HandleOptionalTrailingSlash(authRoutes, http.MethodPost, "/oauth/token",
 			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "oauthToken", 60, 30),
 			authHandlers.OAuthToken())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/authorize/start",
+		server.HandleOptionalTrailingSlash(authRoutes, http.MethodPost, "/authorize/start",
 			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "authorizeStart", 10, 10),
 			authHandlers.AuthorizeStart())
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/device/start",
+		server.HandleOptionalTrailingSlash(authRoutes, http.MethodPost, "/device/start",
 			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "deviceStart", 10, 10),
 			authHandlers.DeviceStart())
 		// RFC 8628 clients poll every five seconds by default.
-		server.HandleOptionalTrailingSlash(auth, http.MethodPost, "/device/poll",
+		server.HandleOptionalTrailingSlash(authRoutes, http.MethodPost, "/device/poll",
 			middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "devicePoll", 60, 30),
 			authHandlers.DevicePoll())
 
 		// Protected auth endpoints (require JWT from cookie or header)
-		authProtected := auth.Group("", middleware.RequireJWTAuth([]byte(jwtSecret)))
+		authProtected := authRoutes.Group("", middleware.RequireJWTAuth([]byte(jwtSecret)))
 		server.HandleOptionalTrailingSlash(authProtected, http.MethodPost, "/logout", authHandlers.Logout())
 		server.HandleOptionalTrailingSlash(authProtected, http.MethodGet, "/me/wallets", authHandlers.SecurityWallets())
 		server.HandleOptionalTrailingSlash(authProtected, http.MethodPost, "/authorize/lookup", authHandlers.AuthorizeLookup())
@@ -450,7 +458,7 @@ func main() {
 		ClientIP: func(r *http.Request) string { return middleware.ClientIPFromRequestWithTrust(r, trustedProxies) }}
 	platformIssues := handlers.PlatformIssueHandlers{Lookout: serviceClients.PlatformIssues}
 	app.GET("/v1/status/incidents", middleware.PublicOperationRateLimitMiddlewareWithLimits(rateLimiter, trustedProxies, "statusIncidents", 60, 30), platformIssues.PublicFeed)
-	issueAdmin := app.Group("/v1/admin/platform-issues", middleware.RequireJWTAuth([]byte(jwtSecret)), middleware.DemoModePostAuth(logger))
+	issueAdmin := app.Group("/v1/admin/platform-issues", crossOriginWrites.RejectWithCookies(), middleware.RequireJWTAuth([]byte(jwtSecret)), middleware.DemoModePostAuth(logger))
 	issueAdmin.GET("", platformIssues.List)
 	issueAdmin.POST("", platformIssues.Save)
 	issueAdmin.POST("/actions", platformIssues.Act)
@@ -533,6 +541,7 @@ func main() {
 
 	// GraphQL endpoint (single route group)
 	graphqlGroup := app.Group("/graphql")
+	graphqlGroup.Use(crossOriginWrites.RejectWithCookies())
 	graphqlGroup.Use(authFailureGuard)
 	graphqlGroup.Use(middleware.PublicOrJWTAuth([]byte(jwtSecret), serviceClients)) // Allowlist public queries or require auth
 	graphqlGroup.Use(middleware.DemoModePostAuth(logger))                           // Demo mode detection (after auth)
@@ -553,7 +562,7 @@ func main() {
 		server.HandleOptionalTrailingSlash(graphqlGroup, http.MethodOptions, "", func(c *gin.Context) {})
 		server.HandleOptionalTrailingSlash(graphqlGroup, http.MethodGet, "/ws", func(c *gin.Context) {
 			ctx := c.Request.Context()
-			if cookieToken, cookieErr := c.Cookie("access_token"); cookieErr == nil && cookieToken != "" {
+			if cookieToken := auth.ReadSessionCookies(c.Request).Access; cookieToken != "" {
 				ctx = context.WithValue(ctx, ctxkeys.KeyWSCookieToken, cookieToken)
 			}
 			ctx = context.WithValue(ctx, ctxkeys.KeyHTTPRequest, c.Request)
