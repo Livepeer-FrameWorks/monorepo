@@ -40,6 +40,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
+	sharedmw "github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/models"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
@@ -226,6 +227,10 @@ type Processor struct {
 	// ingestRefusals counts refused publishes for ingest_refusal_batch.
 	ingestRefusals   *ingestRefusalRecorder
 	ingestRefusalsMu sync.Mutex
+
+	// blockedPublishLog bounds the log lines of an encoder that keeps
+	// publishing from a blocked network.
+	blockedPublishLog repeatedLog
 
 	// blocklist holds the platform blocklist's publisher networks and
 	// destination hosts. Nil enforces nothing.
@@ -1300,6 +1305,7 @@ func (p *Processor) getIngestRefusals() *ingestRefusalRecorder {
 		return p.ingestRefusals
 	}
 	p.ingestRefusals = newIngestRefusalRecorder(p.decklogClient.SendServiceEvent, p.nodeID, p.logger)
+	p.ingestRefusals.onFlush = p.blockedPublishLog.sweep
 	p.ingestRefusals.start()
 	return p.ingestRefusals
 }
@@ -2056,13 +2062,13 @@ func (p *Processor) ProcessPublisher(ctx context.Context, trigger *ipcpb.MistTri
 	// A blocked publisher network is refused before the stream key is
 	// resolved, so it claims no placement and reaches no tenant.
 	if entryID, blocked := p.blocklist.BlockedPublisher(pushRewrite.GetHostname()); blocked {
-		p.logger.WithFields(logging.Fields{
+		p.blockedPublishLog.warn(entryID+" "+sharedmw.IPAuditPrefix(pushRewrite.GetHostname()), p.logger.WithFields(logging.Fields{
 			"publisher_address":  pushRewrite.GetHostname(),
 			"blocklist_entry_id": entryID,
 			"connector":          ingestEventProtocol(pushRewrite.GetObservedConnector()),
 			"stream_key":         logging.RedactSecret(pushRewrite.GetStreamName()),
 			"node_id":            trigger.GetNodeId(),
-		}).Warn("Refused publish from a blocked network")
+		}), "Refused publish from a blocked network")
 		return "", true, ingesterrors.NewTerminal(ipcpb.IngestErrorCode_INGEST_ERROR_BLOCKED, "publishing from this network is not allowed")
 	}
 	// Cold-authority fetch and admission share the trigger's overall budget,

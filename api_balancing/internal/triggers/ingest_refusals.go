@@ -59,6 +59,8 @@ type ingestRefusalRecorder struct {
 	sourceNode string
 	logger     logging.Logger
 	now        func() time.Time
+	// onFlush, when set, runs at every flush of the loop.
+	onFlush func()
 
 	mu      sync.Mutex
 	started bool
@@ -96,6 +98,9 @@ func (r *ingestRefusalRecorder) run() {
 			return
 		case <-ticker.C:
 			r.flush()
+			if r.onFlush != nil {
+				r.onFlush()
+			}
 		}
 	}
 }

@@ -162,6 +162,9 @@ change writes the private operator history.
 - **Foghorn keeps the last list.** The cache starts empty and matches nothing
   until its first load; when Commodore is unreachable it keeps the last list
   it loaded and logs once. A change reaches Foghorn within 15 seconds.
+- **Repeated refusals log once, then a count.** Foghorn logs the first refused
+  publish per entry and network prefix at once, then one line every 5 minutes
+  with the number since (`repeated`) while it goes on.
 - **Blocked saved destinations.** At dispatch Foghorn fails a push target on a
   blocked host with status `failed` and reason `blocked_destination`, removes
   it from the activation, and records a pull source on a blocked host as
