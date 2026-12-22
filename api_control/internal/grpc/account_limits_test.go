@@ -12,6 +12,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/resourcelimits"
+	"github.com/lib/pq"
 	"google.golang.org/grpc/codes"
 )
 
@@ -210,5 +211,27 @@ func TestWalletSignupNetwork(t *testing.T) {
 		if got := walletSignupNetwork(in); got != want {
 			t.Errorf("walletSignupNetwork(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Sign-ups of one network contend for one row, so the database can abort one
+// of them. The abort changed nothing, and the sign-up is counted once.
+func TestWalletSignupBudgetSurvivesAnAbortedStatement(t *testing.T) {
+	s, mock, done := newMockServer(t)
+	defer done()
+	const network = "192.0.2.0"
+	aborted := &pq.Error{Code: "40P01", Message: "deadlock detected"}
+
+	mock.ExpectExec("TakeWalletSignup").WillReturnError(aborted)
+	expectWalletSignupTaken(mock, network, 1)
+	if err := s.takeWalletSignup(t.Context(), network); err != nil {
+		t.Errorf("take after an aborted statement: %v", err)
+	}
+
+	mock.ExpectExec("ReturnWalletSignup").WillReturnError(aborted)
+	mock.ExpectExec("ReturnWalletSignup").WillReturnResult(sqlmock.NewResult(0, 1))
+	s.returnWalletSignup(t.Context(), network)
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Error(err)
 	}
 }

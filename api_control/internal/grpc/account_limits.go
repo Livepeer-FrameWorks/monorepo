@@ -10,6 +10,7 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
@@ -101,8 +102,15 @@ func walletSignupNetwork(clientIP string) string {
 func (s *CommodoreServer) takeWalletSignup(ctx context.Context, network string) error {
 	q := commodoredb.New(s.db)
 	refillSeconds := int64(walletSignupRefill / time.Second)
-	taken, err := q.TakeWalletSignup(ctx, commodoredb.TakeWalletSignupParams{
-		Network: network, RefillSeconds: refillSeconds, Burst: walletSignupBurst,
+	var taken int64
+	// Sign-ups of one network contend for its row, and the database can abort
+	// one of them. An aborted statement spent nothing, so it is replayed.
+	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		var takeErr error
+		taken, takeErr = q.TakeWalletSignup(ctx, commodoredb.TakeWalletSignupParams{
+			Network: network, RefillSeconds: refillSeconds, Burst: walletSignupBurst,
+		})
+		return takeErr
 	})
 	if err != nil {
 		s.logger.WithError(err).Error("Failed to read the wallet sign-up budget")
@@ -125,8 +133,11 @@ func (s *CommodoreServer) takeWalletSignup(ctx context.Context, network string) 
 func (s *CommodoreServer) returnWalletSignup(ctx context.Context, network string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	if err := commodoredb.New(s.db).ReturnWalletSignup(ctx, commodoredb.ReturnWalletSignupParams{
-		RefillSeconds: int64(walletSignupRefill / time.Second), Network: network,
+	q := commodoredb.New(s.db)
+	if err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		return q.ReturnWalletSignup(ctx, commodoredb.ReturnWalletSignupParams{
+			RefillSeconds: int64(walletSignupRefill / time.Second), Network: network,
+		})
 	}); err != nil {
 		s.logger.WithError(err).Warn("Failed to return a wallet sign-up to its network's budget")
 	}
