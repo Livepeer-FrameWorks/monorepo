@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,7 +36,7 @@ func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 		}
 
 		// Log request details
-		logger.WithFields(logging.Fields{
+		fields := logging.Fields{
 			"status":     c.Writer.Status(),
 			"method":     c.Request.Method,
 			"path":       redactSecretPathSegments(c.Request.URL.Path),
@@ -44,8 +45,30 @@ func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 			"user_agent": c.Request.UserAgent(),
 			"tenant_id":  c.GetString(string(ctxkeys.KeyTenantID)),
 			"user_id":    c.GetString(string(ctxkeys.KeyUserID)),
-		}).Info("HTTP request")
+		}
+		if names, ok := graphQLFieldNames(c); ok {
+			fields["graphql_fields"] = names
+		}
+		logger.WithFields(fields).Info("HTTP request")
 	}
+}
+
+// graphQLFieldNames lists the distinct schema fields a GraphQL request selected
+// at its root. Aliases and arguments are the caller's text and can hold
+// credentials, so they are never logged. A request that reached execution and
+// selected no API field asked for the schema itself.
+func graphQLFieldNames(c *gin.Context) (string, bool) {
+	value, ok := c.Get(string(ctxkeys.KeyGraphQLRootFields))
+	names, isList := value.([]string)
+	if !ok || !isList {
+		return "", false
+	}
+	if len(names) == 0 {
+		return "introspection", true
+	}
+	distinct := slices.Clone(names)
+	slices.Sort(distinct)
+	return strings.Join(slices.Compact(distinct), ","), true
 }
 
 // AttributedClientIP returns the address this request was resolved to, so logs
