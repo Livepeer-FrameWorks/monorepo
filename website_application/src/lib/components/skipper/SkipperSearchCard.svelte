@@ -45,8 +45,10 @@
     return r.title || r.Title || r.subject || "Untitled";
   }
 
+  // Only web links: a search result comes from pages other people wrote.
   function getUrl(r: SearchResult): string {
-    return r.url || r.URL || "";
+    const url = r.url || r.URL || "";
+    return /^https?:\/\//i.test(url) ? url : "";
   }
 
   function getSnippet(r: SearchResult): string {

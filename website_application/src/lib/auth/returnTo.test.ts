@@ -8,10 +8,17 @@ describe("safeReturnTo", () => {
     );
   });
 
-  it.each([null, "", "https://evil.example", "//evil.example", "/login", "/login?next=/"])(
-    "rejects unsafe or recursive target %s",
-    (value) => {
-      expect(safeReturnTo(value, "/login")).toBeNull();
-    }
-  );
+  it.each([
+    null,
+    "",
+    "https://evil.example",
+    "//evil.example",
+    "/\\evil.example",
+    "/\t/evil.example",
+    "/\n//evil.example",
+    "/login",
+    "/login?next=/",
+  ])("rejects unsafe or recursive target %j", (value) => {
+    expect(safeReturnTo(value, "/login")).toBeNull();
+  });
 });
