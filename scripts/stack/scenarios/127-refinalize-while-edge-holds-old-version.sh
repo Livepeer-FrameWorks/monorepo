@@ -3,7 +3,7 @@
 # staging: unsafe, cuts an edge from Foghorn and the object store and rewrites a chapter file on it
 # tenant: qa
 # concurrency: exclusive
-# services: bridge cli commodore edge foghorn
+# services: commodore edge foghorn
 # A chapter finalized again while the node holding its previous version is
 # cut off from Foghorn. A short recording on edge A finalizes its chapter
 # there. Edge A loses the object store as soon as the recording's segments
@@ -16,42 +16,28 @@
 # media-index invariant must find no edge copy of the chapter at another size
 # than the stored one.
 # In production a chapter is finalized again when a segment it was built
-# without reaches storage later. The scenario stands that in with two fixture
-# writes while edge A is cut off: the chapter's ledger records one of its
-# stored segments as omitted, so an operator refinalize requeues it, and, when the
-# rebuilt chapter comes out at the previous version's size, bytes appended to
-# edge A's copy make it the different-size version that a chapter built
-# without a segment is.
+# without reaches storage later: Foghorn returns the finalized chapter to
+# 'closed' and keeps its playback artifact 'ready'
+# (RequeueDVRChaptersForStoredSegments). The scenario makes that transition
+# with a fixture write while edge A is cut off, and, when the rebuilt chapter
+# comes out at the previous version's size, appends bytes to edge A's copy so
+# it is the different-size version a chapter built without a segment is.
 # Catches: a node that missed the replacement kept the previous version and
 # was still routed viewers for it.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg jq curl psql docker || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'cutting an edge from Foghorn needs an isolated stack'; finish; }
-[ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing'; finish; }
-# shellcheck source=scripts/stack/cli-context.sh
-. "$STACK_LIB_DIR/cli-context.sh"
-
 CONTROL_PORT=${STACK_FOGHORN_CONTROL_PORT:-18029}
 FINALIZE_BOUND=${STACK_REFINALIZE_FINALIZE_SECONDS:-420}
 DROP_BOUND=${STACK_REFINALIZE_DROP_SECONDS:-240}
 STORAGE=${STACK_EDGE_STORAGE_DIR:-/data/storage}
 PUB='' SID='' FAULTED=0
-work=$(mktemp -d "$STACK_STATE_DIR/refinalize-old-copy.XXXXXX")
 cleanup() {
   [ -z "$PUB" ] || kill "$PUB" 2>/dev/null
   [ "$FAULTED" = 0 ] || netfault_stop "$EDGE"
-  rm -f "$work/operator.cookies"
 }
 trap cleanup EXIT
-
-stack_cli_cluster_context "$work" "$CELL_A_CLUSTER" || { fail 'configure CLI context'; finish; }
-rm -f "$work/cli-auth.env"
-jq -cn --argjson bot "$(bot_fields)" '{email:"operator@stack.test",password:"stack-operator-password"} + $bot' |
-  curl -sf -m 20 -c "$work/operator.cookies" -o /dev/null -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/login" ||
-  { fail 'log in as the stack operator'; finish; }
-operator_token=$(awk '$6=="access_token"{print $7}' "$work/operator.cookies" | tail -1)
-[ -n "$operator_token" ] || { fail 'operator session missing'; finish; }
 
 EDGE=${STACK_EDGE_A_SERVICE:-edge}
 NODE=$(stack_exec "$EDGE" printenv NODE_ID 2>/dev/null)
@@ -125,13 +111,10 @@ node_gone() {
     AND last_seen_at > NOW() - INTERVAL '90 seconds'")" = 0 ]
 }
 eventually 180 "Foghorn no longer sees $NODE's copy as fresh" node_gone || finish
-pg_fixture "$FOGHORN_A_DB" "UPDATE foghorn.dvr_chapters c SET source_omitted_sequences = c.source_omitted_sequences || (SELECT max(s.sequence)
-    FROM foghorn.dvr_segments s WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
-    AND s.status = 'uploaded' AND s.s3_key <> '')
-  WHERE c.chapter_id = '$CHAPTER'" >/dev/null || { fail "record a stored segment of the chapter as omitted"; finish; }
-FW_USER_TOKEN="$operator_token" "$STACK_REPO/bin/cli" asset refinalize "$CHAPTER" >"$work/refinalize.out" 2>&1 ||
-  { fail "asset refinalize: $(cat "$work/refinalize.out")"; finish; }
-sed 's/^/    /' "$work/refinalize.out"
+REQUEUED=$(pg_fixture "$FOGHORN_A_DB" "UPDATE foghorn.dvr_chapters SET state = 'closed', last_failure_reason = NULL,
+    finalize_node_id = NULL, finalize_attempts_at_reset = finalize_attempts, frozen_at = NULL, reclaim_started_at = NULL
+  WHERE chapter_id = '$CHAPTER' AND state IN ('finalized', 'frozen') AND reclaim_started_at IS NULL RETURNING chapter_id")
+grep -qx "$CHAPTER" <<<"$REQUEUED" || { fail "return the chapter to the finalization queue: $(chapter)"; finish; }
 eventually "$FINALIZE_BOUND" "the chapter is finalized again on another node" finalized_on "$NODE" elsewhere || finish
 CURRENT=$(field 5)
 echo "    current version on $(field 3): $CURRENT bytes"
