@@ -1,7 +1,35 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deploymentHosts } from "../../scripts/check-deployment-hosts.mjs";
+import { renderClientDir } from "../../scripts/render-public-runtime-config.mjs";
 
-const clientDir = join(process.cwd(), "build", "client");
+const buildDir = join(process.cwd(), "build", "client");
+
+// The checks below read a copy rendered the way a container renders it when it
+// starts, for a cluster that is not the hosted platform.
+const clientDir = mkdtempSync(join(tmpdir(), "foredeck-rendered-"));
+process.on("exit", () => rmSync(clientDir, { recursive: true, force: true }));
+cpSync(buildDir, clientDir, { recursive: true });
+await renderClientDir("foredeck", clientDir, {
+  BASEMAP_PROVIDER: "openfreemap",
+  BASEMAP_STYLE: "dark",
+  GATEWAY_PUBLIC_URL: "https://bridge.cluster.example",
+  WEBAPP_PUBLIC_URL: "https://chartroom.cluster.example",
+  MARKETING_PUBLIC_URL: "https://cluster.example",
+  DOCS_PUBLIC_URL: "https://logbook.cluster.example",
+  FORMS_PUBLIC_URL: "https://steward.cluster.example",
+  FROM_EMAIL: "info@cluster.example",
+  ABUSE_EMAIL: "abuse@cluster.example",
+});
 
 // The showcase renders its group labels and lead item from the generated
 // status data.
@@ -42,8 +70,8 @@ const routes = [
   [
     "network/index.html",
     "FrameWorks Network Explorer - Infrastructure and Livepeer Transcoding Map",
-    '<link rel="canonical" href="https://frameworks.network/network"/>',
-    'property="og:url" content="https://frameworks.network/network"',
+    '<link rel="canonical" href="https://cluster.example/network"/>',
+    'property="og:url" content="https://cluster.example/network"',
     "Network explorer",
   ],
   ["status/index.html", "FrameWorks Status - Live Streaming Network Health"],
@@ -73,7 +101,7 @@ const routes = [
     "What a notice must contain",
     "We terminate accounts that receive repeated valid notices.",
     "Counter-notices and appeals",
-    'href="mailto:abuse@frameworks.network?subject=Copyright%20notice&amp;body=',
+    'href="mailto:abuse@cluster.example?subject=Copyright%20notice&amp;body=',
   ],
   // Snippet stops before "& Responsible" because the built title HTML-encodes the ampersand.
   [
@@ -97,7 +125,12 @@ const staticFiles = [
   "site.webmanifest",
   ".well-known/security.txt",
 ];
-const failures = [];
+const failures = [
+  ...deploymentHosts(buildDir).map((host) => `the build names a deployment host: ${host}`),
+  ...deploymentHosts(clientDir, { rendered: true }).map(
+    (host) => `another cluster would serve a deployment host: ${host}`
+  ),
+];
 
 for (const [relativePath, ...snippets] of routes) {
   const absolutePath = join(clientDir, relativePath);
@@ -228,7 +261,7 @@ if (existsSync(sitemapPath)) {
     failures.push("build/client/sitemap.xml is not XML");
   }
   for (const path of ["pricing", "showcase", "stream-test", "network"]) {
-    if (!sitemap.includes(`<loc>https://frameworks.network/${path}</loc>`)) {
+    if (!sitemap.includes(`<loc>https://cluster.example/${path}</loc>`)) {
       failures.push(`build/client/sitemap.xml is missing the ${path} route`);
     }
   }

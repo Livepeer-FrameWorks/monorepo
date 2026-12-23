@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { resolve } from "$app/paths";
+  import { publicConfig } from "$lib/public-config";
   import { AUTH_URL } from "$lib/authAPI.js";
   import { auth } from "$lib/stores/auth.js";
   import { browserPlanStorage, signupPlanLoginHref } from "$lib/auth/signupPlan";
@@ -22,7 +23,7 @@
   let resendMessage = $state("");
   let resendSuccess = $state(false);
   let resendCooldown = $state(0);
-  const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_AUTH_SITE_KEY || "";
+  const turnstileSiteKey = publicConfig.turnstileSiteKey;
   let turnstileToken = $state("");
   let turnstileWidgetId = $state("");
 
@@ -229,7 +230,7 @@
                 disabled={resendLoading ||
                   resendCooldown > 0 ||
                   !resendEmail.trim() ||
-                  (turnstileSiteKey && !turnstileToken)}
+                  (turnstileSiteKey !== "" && !turnstileToken)}
               >
                 {#if resendLoading}
                   Sending...
@@ -312,7 +313,7 @@
                 disabled={resendLoading ||
                   resendCooldown > 0 ||
                   !resendEmail.trim() ||
-                  (turnstileSiteKey && !turnstileToken)}
+                  (turnstileSiteKey !== "" && !turnstileToken)}
               >
                 {#if resendLoading}
                   Sending...

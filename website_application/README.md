@@ -46,7 +46,8 @@ build the app **with its dependencies** from the monorepo root:
 pnpm --filter frameworks-frontend... run build
 ```
 
-Set `VITE_APP_URL` to the URL/base path used by the preview. A plain build from
+Set `VITE_APP_URL` to the URL/base path used by the preview, and render the runtime
+configuration into the build before starting it, as the `Dockerfile` does. A plain build from
 `website_application` alone can reuse stale SDK bundles even when SDK source
 tests pass. Rebuild dependencies after player/studio changes before browser tests.
 
@@ -64,9 +65,9 @@ App URLs:
 
 ## Configuration
 
-Copy `env.example` to `.env` for standalone frontend dev. Deployment/browser `VITE_*` values for the stack are generated from the root config via `make env`.
+A built app holds no addresses. When its container starts, `scripts/render-public-runtime-config.mjs chartroom build/client` reads the cluster's from the environment (`GATEWAY_PUBLIC_URL`, `WEBAPP_PUBLIC_URL`, `MARKETING_PUBLIC_URL`, `DOCS_PUBLIC_URL`, `STREAMING_INGEST_URL`, `STREAMING_PLAY_URL`, `STREAMING_EDGE_URL`, `ABUSE_EMAIL`, optional `TURNSTILE_AUTH_SITE_KEY`, and the basemap keys) and writes `runtime-config.js`, which the page loads before any module and the server imports. A missing value stops the container. The one build-time value is `VITE_APP_URL`, whose path becomes SvelteKit's base path. Read every address through `$lib/public-config`.
 
-Key variables:
+Copy `env.example` to `.env` for standalone frontend dev; the dev server reads these instead:
 
 - `VITE_TURNSTILE_AUTH_SITE_KEY` – Cloudflare Turnstile site key used for registration and login forms. For local automated testing, use test site key `1x00000000000000000000AA` and configure Commodore's `TURNSTILE_AUTH_SECRET_KEY` with the matching test secret `1x0000000000000000000000000000000AA`. Both are required; real secrets reject test tokens. Never use test keys in production. See [Cloudflare's testing guide](https://developers.cloudflare.com/turnstile/troubleshooting/testing/).
 - `DEV_PROXY_GATEWAY_URL` / `VITE_GATEWAY_URL` – Bridge/nginx URL used by the frontend during local development.

@@ -5,25 +5,6 @@ ARG BUILD_ENV=production
 FROM node:24-alpine AS builder
 
 ARG BUILD_ENV
-ARG VITE_APP_URL
-ARG VITE_CONTACT_EMAIL
-ARG VITE_ABUSE_EMAIL
-ARG VITE_GRAPHQL_HTTP_URL
-ARG VITE_MCP_URL
-ARG VITE_CONTACT_API_URL
-ARG VITE_TURNSTILE_FORMS_SITE_KEY
-ARG VITE_DOCS_SITE_URL
-ARG VITE_MARKETING_SITE_URL
-
-ENV VITE_APP_URL=${VITE_APP_URL}
-ENV VITE_CONTACT_EMAIL=${VITE_CONTACT_EMAIL}
-ENV VITE_ABUSE_EMAIL=${VITE_ABUSE_EMAIL}
-ENV VITE_GRAPHQL_HTTP_URL=${VITE_GRAPHQL_HTTP_URL}
-ENV VITE_MCP_URL=${VITE_MCP_URL}
-ENV VITE_CONTACT_API_URL=${VITE_CONTACT_API_URL}
-ENV VITE_TURNSTILE_FORMS_SITE_KEY=${VITE_TURNSTILE_FORMS_SITE_KEY}
-ENV VITE_DOCS_SITE_URL=${VITE_DOCS_SITE_URL}
-ENV VITE_MARKETING_SITE_URL=${VITE_MARKETING_SITE_URL}
 
 WORKDIR /app
 
@@ -68,7 +49,7 @@ COPY website_marketing/ website_marketing/
 COPY docs/skills/ docs/skills/
 
 # build the marketing site
-COPY scripts/copy-agent-files.sh scripts/copy-agent-files.sh
+COPY scripts/copy-agent-files.sh scripts/check-deployment-hosts.mjs scripts/render-public-runtime-config.mjs scripts/
 RUN cd website_marketing && ../scripts/copy-agent-files.sh public
 RUN pnpm --filter frameworks-website... run build
 
@@ -87,6 +68,7 @@ WORKDIR /app
 
 COPY --from=builder /app/website_marketing/build/client ./build/client
 COPY scripts/render-public-runtime-config.mjs ./scripts/render-public-runtime-config.mjs
+COPY packages/site-config/ ./packages/site-config/
 
 RUN chown -R appuser:appuser /app
 USER appuser
@@ -96,4 +78,4 @@ EXPOSE ${APP_PORT}
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:${PORT:-18031}/health || exit 1
 
-CMD ["sh", "-c", "node scripts/render-public-runtime-config.mjs build/client/runtime-config.js && serve build/client -l ${PORT:-18031}"]
+CMD ["sh", "-c", "node scripts/render-public-runtime-config.mjs foredeck build/client && serve build/client -l ${PORT:-18031}"]

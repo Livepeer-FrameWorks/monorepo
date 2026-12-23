@@ -1,3 +1,4 @@
+import { publicConfig } from "$lib/public-config";
 import axios, { type InternalAxiosRequestConfig, type AxiosResponse, type AxiosError } from "axios";
 
 interface User {
@@ -6,7 +7,7 @@ interface User {
 }
 
 // API configuration for authentication endpoints
-const AUTH_URL = import.meta.env.VITE_AUTH_URL || "/auth";
+const AUTH_URL = publicConfig.authUrl;
 export { AUTH_URL };
 
 export const authAPI = axios.create({

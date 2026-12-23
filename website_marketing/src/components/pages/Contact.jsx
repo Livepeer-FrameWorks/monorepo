@@ -410,7 +410,7 @@ const Contact = () => {
                     </p>
                   </div>
                   <form ref={formRef} onSubmit={handleSubmit} className="contact-form space-y-6">
-                    {!isTurnstileEnabled && (
+                    {isClient && !isTurnstileEnabled && (
                       <input
                         type="text"
                         name="phone_number"
@@ -496,7 +496,7 @@ const Contact = () => {
                       />
                     </div>
 
-                    {isTurnstileEnabled && !success ? (
+                    {isClient && isTurnstileEnabled && !success ? (
                       <div className="contact-turnstile">
                         <span className="contact-turnstile__label">Security Check *</span>
                         <div className="contact-turnstile__widget">
@@ -525,7 +525,7 @@ const Contact = () => {
                       </div>
                     ) : null}
 
-                    {!isTurnstileEnabled && (
+                    {isClient && !isTurnstileEnabled && (
                       <div className="contact-verification">
                         <label
                           className={cn(
@@ -568,7 +568,7 @@ const Contact = () => {
                       <MarketingCTAButton
                         intent="primary"
                         type="submit"
-                        disabled={loading || (isTurnstileEnabled && !turnstileToken)}
+                        disabled={!isClient || loading || (isTurnstileEnabled && !turnstileToken)}
                         className="w-full justify-center"
                       >
                         {loading ? (

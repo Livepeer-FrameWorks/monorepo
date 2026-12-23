@@ -49,7 +49,7 @@ const privacySections = [
     title: "Your rights & control",
     items: [
       "Depending on your location, you may have rights to access, correct, export, or delete your personal data, and to object to or restrict certain processing.",
-      `You can exercise these rights, or request access or deletion, by emailing ${config.contactEmail ?? "privacy@frameworks.network"}. Deleting certain data may disable your account.`,
+      `You can exercise these rights, or request access or deletion, by emailing ${config.contactEmail}. Deleting certain data may disable your account.`,
       "We keep data only as long as necessary for the purposes above or to comply with legal requirements, after which it is deleted or anonymised.",
     ],
   },

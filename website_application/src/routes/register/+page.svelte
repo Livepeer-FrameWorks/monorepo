@@ -13,6 +13,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Checkbox } from "$lib/components/ui/checkbox";
   import { getMarketingSiteUrl } from "$lib/config";
+  import { publicConfig } from "$lib/public-config";
   import { TERMS_VERSION } from "@frameworks/site-config";
   import { Turnstile } from "svelte-turnstile";
 
@@ -29,7 +30,7 @@
 
   // Bot protection fields
   let phone_number = $state(""); // Honeypot - must remain empty (legacy only)
-  const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_AUTH_SITE_KEY || "";
+  const turnstileSiteKey = publicConfig.turnstileSiteKey;
   const defaultHumanCheck = turnstileSiteKey ? "robot" : "human";
 
   let human_check = $state(defaultHumanCheck); // "human" or "robot" - expect "human"
@@ -421,7 +422,7 @@
           type="submit"
           form="register-form"
           variant="ghost"
-          disabled={authLoading || (turnstileSiteKey && !turnstileToken)}
+          disabled={authLoading || (turnstileSiteKey !== "" && !turnstileToken)}
         >
           {#if authLoading}
             <div class="loading-spinner mr-2"></div>

@@ -1,6 +1,7 @@
 import { browser } from "$app/environment";
+import { publicConfig } from "$lib/public-config";
 
-const AUTH_URL = import.meta.env.VITE_AUTH_URL || "/auth";
+const AUTH_URL = publicConfig.authUrl;
 
 /**
  * Outcome of a refresh attempt. Only "unauthorized" means the session is

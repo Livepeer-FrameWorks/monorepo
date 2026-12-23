@@ -1,25 +1,23 @@
 import {
-  API_SITE_URL,
-  APP_SITE_URL,
   BRAND_NAME,
   DISCORD_URL,
-  DOCS_SITE_URL,
   FORUM_URL,
   GITHUB_URL,
   LIVEPEER_URL,
   MARKETING_ROUTES,
-  MARKETING_SITE_URL,
   TWITTER_URL,
 } from "@frameworks/site-config";
+import config from "../src/config";
 import { customerStoryPath } from "../src/lib/customerStories";
 
+const siteUrl = config.marketingUrl;
 const socialImagePath = "/og-card.png";
 const logoPath = "/frameworks-dark-logomark.png";
 
 export const routeSeo = Object.fromEntries(MARKETING_ROUTES.map((route) => [route.id, route]));
 
 export function absoluteUrl(path = "/") {
-  return new URL(path, MARKETING_SITE_URL).toString();
+  return `${siteUrl}${path}`;
 }
 
 function socialImageUrl() {
@@ -34,9 +32,9 @@ function organizationJsonLd() {
   return {
     "@context": "https://schema.org",
     "@type": "Organization",
-    "@id": `${MARKETING_SITE_URL}/#organization`,
+    "@id": `${siteUrl}/#organization`,
     name: BRAND_NAME,
-    url: MARKETING_SITE_URL,
+    url: siteUrl,
     logo: absoluteUrl(logoPath),
     sameAs: [GITHUB_URL, DISCORD_URL, FORUM_URL, TWITTER_URL, LIVEPEER_URL],
   };
@@ -46,11 +44,11 @@ function serviceJsonLd() {
   return {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
-    "@id": `${MARKETING_SITE_URL}/#software`,
+    "@id": `${siteUrl}/#software`,
     name: BRAND_NAME,
     applicationCategory: "MultimediaApplication",
     operatingSystem: "Linux, Web",
-    url: MARKETING_SITE_URL,
+    url: siteUrl,
     image: socialImageUrl(),
     description: routeSeo.home.description,
     offers: {
@@ -60,7 +58,7 @@ function serviceJsonLd() {
       availability: "https://schema.org/InStock",
     },
     publisher: {
-      "@id": `${MARKETING_SITE_URL}/#organization`,
+      "@id": `${siteUrl}/#organization`,
     },
   };
 }
@@ -69,11 +67,11 @@ function websiteJsonLd() {
   return {
     "@context": "https://schema.org",
     "@type": "WebSite",
-    "@id": `${MARKETING_SITE_URL}/#website`,
+    "@id": `${siteUrl}/#website`,
     name: BRAND_NAME,
-    url: MARKETING_SITE_URL,
+    url: siteUrl,
     publisher: {
-      "@id": `${MARKETING_SITE_URL}/#organization`,
+      "@id": `${siteUrl}/#organization`,
     },
   };
 }
@@ -156,10 +154,3 @@ export function customerStoryMeta(story) {
 export function notFoundMeta() {
   return [{ title: `Page not found | ${BRAND_NAME}` }, { name: "robots", content: "noindex" }];
 }
-
-export const discoveryLinks = {
-  app: APP_SITE_URL,
-  api: API_SITE_URL,
-  docs: DOCS_SITE_URL,
-  marketing: MARKETING_SITE_URL,
-};

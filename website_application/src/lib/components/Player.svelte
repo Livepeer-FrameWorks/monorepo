@@ -51,7 +51,7 @@
 
   // Build options object for the underlying Player component
   const playerOptions = $derived({
-    gatewayUrl: resolveGatewayUrl(options.gatewayUrl ?? import.meta.env.VITE_GRAPHQL_HTTP_URL),
+    gatewayUrl: resolveGatewayUrl(options.gatewayUrl),
     authToken: options.authToken,
     autoplay: options.autoplay ?? true,
     muted: options.muted ?? true,

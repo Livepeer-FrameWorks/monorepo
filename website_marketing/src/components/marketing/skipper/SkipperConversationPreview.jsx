@@ -2,7 +2,7 @@ import { forwardRef, useState, useEffect, useCallback, useRef, useId } from "rea
 import { cn } from "@/lib/utils";
 import config from "../../../config";
 
-const domain = config.domain || "frameworks.network";
+const domain = config.domain;
 const gqlEndpoint = config.gatewayUrl;
 
 const badgeTooltips = {

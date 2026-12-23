@@ -14,6 +14,7 @@ export default defineConfig({
     },
     alias: {
       $lib: resolve(__dirname, "./src/lib"),
+      "$app/environment": resolve(__dirname, "./test/components/environment.ts"),
       // Workspace packages resolve to their sources so the tests run without
       // building them first. The injected copy under node_modules would resolve
       // to TypeScript sources by the "source" condition, which Node does not

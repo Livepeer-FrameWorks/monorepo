@@ -181,7 +181,6 @@
     {
       "name": "chartroom",
       "context": "website_application",
-      "env_prefix": "VITE",
       "build_dir": "build",
       "extra_hash_paths": [
         "patches",
@@ -196,13 +195,13 @@
         "website_docs/package.json",
         "docs/skills",
         "scripts/copy-agent-files.sh",
-        "scripts/render-public-runtime-config.mjs"
+        "scripts/render-public-runtime-config.mjs",
+        "scripts/check-deployment-hosts.mjs"
       ]
     },
     {
       "name": "foredeck",
       "context": "website_marketing",
-      "env_prefix": "VITE",
       "build_dir": "build/client",
       "extra_hash_paths": [
         "patches",
@@ -215,7 +214,8 @@
         "website_docs/package.json",
         "docs/skills",
         "scripts/copy-agent-files.sh",
-        "scripts/render-public-runtime-config.mjs"
+        "scripts/render-public-runtime-config.mjs",
+        "scripts/check-deployment-hosts.mjs"
       ]
     },
     {

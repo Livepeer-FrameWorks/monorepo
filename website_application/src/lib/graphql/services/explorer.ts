@@ -3,6 +3,7 @@
  * Replaces Apollo for dynamic query execution
  */
 
+import { publicConfig } from "$lib/public-config";
 import { Kind, parse, getOperationAST, print, separateOperations } from "graphql";
 
 import {
@@ -56,8 +57,8 @@ export { searchTemplatesFromLoader as searchTemplates };
 // Cached schema for query generation
 let cachedSchema: IntrospectedSchema | null = null;
 
-const GRAPHQL_HTTP_URL = import.meta.env.VITE_GRAPHQL_HTTP_URL ?? "";
-const GRAPHQL_WS_URL = import.meta.env.VITE_GRAPHQL_WS_URL ?? "";
+const GRAPHQL_HTTP_URL = publicConfig.graphqlUrl;
+const GRAPHQL_WS_URL = publicConfig.graphqlWsUrl;
 
 // Cached templates for field-to-template matching
 let cachedTemplatesMap: Map<string, Template> | null = null;
@@ -158,7 +159,7 @@ async function executeGraphQL(
   operationName?: string
 ): Promise<GraphQLResponse> {
   if (!GRAPHQL_HTTP_URL) {
-    throw new Error("VITE_GRAPHQL_HTTP_URL is required");
+    throw new Error("The GraphQL endpoint is not configured (VITE_GRAPHQL_HTTP_URL)");
   }
 
   const response = await fetch(GRAPHQL_HTTP_URL, {
@@ -203,17 +204,12 @@ interface CodeExamples {
   go: string;
 }
 
-/** Resolves a configured endpoint, which may be same-origin relative, to an absolute URL. */
+/** Resolves a configured endpoint, which a dev server may keep same-origin relative, to an absolute URL. */
 function absoluteEndpoint(url: string, websocket: boolean): string {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   let resolved = url;
   if (url && !/^[a-z]+:\/\//i.test(url) && origin) {
     resolved = new URL(url, origin).toString();
-  }
-  if (!resolved || !/^[a-z]+:\/\//i.test(resolved)) {
-    resolved = websocket
-      ? "wss://bridge.frameworks.network/graphql/ws"
-      : "https://bridge.frameworks.network/graphql";
   }
   return websocket ? resolved.replace(/^http(s?):\/\//, "ws$1://") : resolved;
 }
@@ -641,7 +637,7 @@ export const explorerService = {
             schema: sdk.schema,
             httpUrl,
             wsUrl,
-            docsUrl: (sdk.docsUrl || "https://logbook.frameworks.network").replace(/\/$/, ""),
+            docsUrl: (sdk.docsUrl || publicConfig.docsUrl).replace(/\/$/, ""),
           })
         : {};
     } catch (error) {

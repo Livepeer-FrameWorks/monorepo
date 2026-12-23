@@ -147,9 +147,6 @@ case "$TARGET" in
       fi
     fi
     ;;
-  */website_application/*)
-    printf '\nSitemap: https://app.frameworks.network/sitemap.xml\n' >> "$TARGET/robots.txt"
-    ;;
 esac
 
 # .well-known discovery files

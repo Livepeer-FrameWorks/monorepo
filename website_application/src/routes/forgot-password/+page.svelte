@@ -1,5 +1,6 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { publicConfig } from "$lib/public-config";
   import { auth } from "$lib/stores/auth";
   import { getIconComponent } from "$lib/iconUtils";
   import { Button } from "$lib/components/ui/button";
@@ -10,7 +11,7 @@
   let loading = $state(false);
   let submitted = $state(false);
   let error = $state("");
-  const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_AUTH_SITE_KEY || "";
+  const turnstileSiteKey = publicConfig.turnstileSiteKey;
   let turnstileToken = $state("");
   let turnstileWidgetId = $state("");
 
@@ -139,7 +140,7 @@
             <Button
               type="submit"
               class="w-full"
-              disabled={loading || !email.trim() || (turnstileSiteKey && !turnstileToken)}
+              disabled={loading || !email.trim() || (turnstileSiteKey !== "" && !turnstileToken)}
             >
               {#if loading}
                 <div class="loading-spinner mr-2"></div>

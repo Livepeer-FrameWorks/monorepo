@@ -9,6 +9,7 @@
   import { takeSessionEnd } from "$lib/houdini/session-end";
   import { auth } from "$lib/stores/auth";
   import { getMarketingSiteUrl } from "$lib/config";
+  import { publicConfig } from "$lib/public-config";
   import { getIconComponent } from "$lib/iconUtils";
   import { Button } from "$lib/components/ui/button";
   import { Input } from "$lib/components/ui/input";
@@ -24,8 +25,7 @@
 
   // Bot protection fields
   let phone_number = $state(""); // Honeypot - must remain empty
-  const turnstileSiteKey =
-    (import.meta as { env: Record<string, string> }).env.VITE_TURNSTILE_AUTH_SITE_KEY || "";
+  const turnstileSiteKey = publicConfig.turnstileSiteKey;
   const defaultHumanCheck = turnstileSiteKey ? "robot" : "human";
 
   let human_check = $state(defaultHumanCheck); // "human" or "robot" - expect "human"

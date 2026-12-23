@@ -1,12 +1,5 @@
 import {
   BRAND_NAME,
-  CONTACT_EMAIL,
-  ABUSE_EMAIL,
-  APP_SITE_URL,
-  DOCS_SITE_URL,
-  API_SITE_URL,
-  FORMS_SITE_URL,
-  MARKETING_SITE_URL,
   GITHUB_URL,
   LIVEPEER_URL,
   LIVEPEER_EXPLORER_URL,
@@ -16,33 +9,32 @@ import {
   DEMO_STREAM_NAME,
   DEMO_FIXTURES,
 } from "@frameworks/site-config";
+import { FOREDECK_PLACEHOLDERS, readRuntimeSite } from "@frameworks/site-config/public-config";
+import { developmentConfig } from "./lib/developmentConfig";
 
-function publicConfig(name, fallback) {
-  const value = import.meta.env[name];
-  if (typeof value === "string" && value.trim() !== "") {
-    return value;
-  }
-  if (!fallback) {
-    throw new Error(`${name} is required`);
-  }
-  return fallback;
+// Where the cluster's addresses come from. runtime-config.js runs from a
+// blocking script in the document head (app/root.jsx), before any module, and
+// the container writes the same values over the placeholders in the HTML.
+// Vite resolves both conditions at build time, so the browser bundle holds
+// neither the placeholders nor a VITE_* value of the machine that builds.
+function loadPublicConfig() {
+  if (import.meta.env.DEV) return developmentConfig(import.meta.env);
+  if (import.meta.env.SSR) return FOREDECK_PLACEHOLDERS;
+  return readRuntimeSite(globalThis.__FRAMEWORKS_RUNTIME_CONFIG__, "foredeck");
 }
 
-// Public defaults come from site-config; VITE_* overrides let local and
-// provisioned deployments point the static bundle at environment-specific origins.
-const marketingUrl = publicConfig("VITE_MARKETING_SITE_URL", MARKETING_SITE_URL);
-const domain = new URL(marketingUrl).hostname;
-const apiUrl = publicConfig("VITE_GRAPHQL_HTTP_URL", `${API_SITE_URL}/graphql`);
+const site = loadPublicConfig();
 
 const config = {
-  appUrl: publicConfig("VITE_APP_URL", APP_SITE_URL),
-  docsUrl: publicConfig("VITE_DOCS_SITE_URL", DOCS_SITE_URL),
-  contactApiUrl: publicConfig("VITE_CONTACT_API_URL", FORMS_SITE_URL),
-  contactEmail: publicConfig("VITE_CONTACT_EMAIL", CONTACT_EMAIL),
-  abuseEmail: publicConfig("VITE_ABUSE_EMAIL", ABUSE_EMAIL),
-  turnstileSiteKey: import.meta.env.VITE_TURNSTILE_FORMS_SITE_KEY ?? "",
-  gatewayUrl: apiUrl,
-  mcpUrl: publicConfig("VITE_MCP_URL", `${API_SITE_URL}/mcp`),
+  marketingUrl: site.marketingUrl,
+  appUrl: site.appUrl,
+  docsUrl: site.docsUrl,
+  contactApiUrl: site.formsUrl,
+  contactEmail: site.contactEmail,
+  abuseEmail: site.abuseEmail,
+  turnstileSiteKey: site.turnstileSiteKey,
+  gatewayUrl: site.graphqlUrl,
+  mcpUrl: site.mcpUrl,
 
   githubUrl: GITHUB_URL,
   livepeerUrl: LIVEPEER_URL,
@@ -53,7 +45,7 @@ const config = {
   demoStreamName: DEMO_STREAM_NAME,
   demoFixtures: DEMO_FIXTURES,
   companyName: BRAND_NAME,
-  domain,
+  domain: new URL(site.marketingUrl).hostname,
 };
 
 export default config;

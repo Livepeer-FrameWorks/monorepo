@@ -7,6 +7,7 @@
   import GraphQLExplorer from "$lib/components/GraphQLExplorer.svelte";
   import { Code2, LogIn, Bot, Package } from "lucide-svelte";
   import { getDocsSiteUrl, getMcpEndpoint } from "$lib/config";
+  import { publicConfig } from "$lib/public-config";
   import { Button } from "$lib/components/ui/button";
 
   const mcpDocsUrl = `${getDocsSiteUrl().replace(/\/$/, "")}/agents/mcp`;
@@ -50,15 +51,13 @@
           <div class="flex items-center gap-1.5">
             <span class="text-muted-foreground">HTTP</span>
             <code class="font-mono text-foreground bg-muted px-1.5 py-0.5"
-              >{(import.meta as ImportMeta & { env: Record<string, string> }).env
-                .VITE_GRAPHQL_HTTP_URL}</code
+              >{publicConfig.graphqlUrl}</code
             >
           </div>
           <div class="flex items-center gap-1.5">
             <span class="text-muted-foreground">WS</span>
             <code class="font-mono text-foreground bg-muted px-1.5 py-0.5"
-              >{(import.meta as ImportMeta & { env: Record<string, string> }).env
-                .VITE_GRAPHQL_WS_URL}</code
+              >{publicConfig.graphqlWsUrl}</code
             >
           </div>
           <!-- eslint-disable svelte/no-navigation-without-resolve -->

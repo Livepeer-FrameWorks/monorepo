@@ -1047,8 +1047,10 @@ jobs:
           echo "action=${action}" >> "$GITHUB_OUTPUT"
           echo "${{ matrix.webapp.name }} action=${action}"
 
+      # Only a webapp with an env_prefix is built for one deployment. The others
+      # read their cluster's addresses when the container starts.
       - name: Create GitOps app token
-        if: ${{ steps.plan.outputs.action == 'build' }}
+        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
         id: gitops_app_token
         uses: actions/create-github-app-token@v3
         with:
@@ -1057,7 +1059,7 @@ jobs:
           repositories: gitops
 
       - name: Checkout GitOps config
-        if: ${{ steps.plan.outputs.action == 'build' }}
+        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
         uses: actions/checkout@v6
         with:
           repository: Livepeer-FrameWorks/gitops
@@ -1068,7 +1070,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Set up Go
-        if: ${{ steps.plan.outputs.action == 'build' }}
+        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
         uses: actions/setup-go@v6
         with:
           go-version-file: .go-version
@@ -1081,6 +1083,11 @@ jobs:
         id: frontend_env
         run: |
           set -euo pipefail
+          if [[ -z "${{ matrix.webapp.env_prefix }}" ]]; then
+            : > "$RUNNER_TEMP/frontend.env"
+            echo 'build_args=BUILD_ENV=production' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           cd scripts/env
           GOCACHE="$RUNNER_TEMP/go-build" go run . \
             --frontend-only \
@@ -1231,8 +1238,10 @@ jobs:
           echo "action=${action}" >> "$GITHUB_OUTPUT"
           echo "${{ matrix.webapp.name }} action=${action}"
 
+      # Only a webapp with an env_prefix is built for one deployment. The others
+      # read their cluster's addresses when the container starts.
       - name: Create GitOps app token
-        if: ${{ steps.plan.outputs.action == 'build' }}
+        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
         id: gitops_app_token
         uses: actions/create-github-app-token@v3
         with:
@@ -1241,7 +1250,7 @@ jobs:
           repositories: gitops
 
       - name: Checkout GitOps config
-        if: ${{ steps.plan.outputs.action == 'build' }}
+        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
         uses: actions/checkout@v6
         with:
           repository: Livepeer-FrameWorks/gitops
@@ -1252,7 +1261,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Set up Go
-        if: ${{ steps.plan.outputs.action == 'build' }}
+        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
         uses: actions/setup-go@v6
         with:
           go-version-file: .go-version
@@ -1265,6 +1274,11 @@ jobs:
         id: frontend_env
         run: |
           set -euo pipefail
+          if [[ -z "${{ matrix.webapp.env_prefix }}" ]]; then
+            : > "$RUNNER_TEMP/frontend.env"
+            echo 'build_args=BUILD_ENV=production' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           cd scripts/env
           GOCACHE="$RUNNER_TEMP/go-build" go run . \
             --frontend-only \

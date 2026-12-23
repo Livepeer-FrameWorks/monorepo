@@ -1,5 +1,15 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { deploymentHosts } from "../../scripts/check-deployment-hosts.mjs";
+
+const bakedHosts = ["client", "server"].flatMap((side) =>
+  deploymentHosts(join(process.cwd(), "build", side))
+);
+if (bakedHosts.length > 0) {
+  console.error("Frontend build output check failed: the build names deployment hosts");
+  for (const host of bakedHosts) console.error(`- ${host}`);
+  process.exit(1);
+}
 
 const workerDir = join(
   process.cwd(),

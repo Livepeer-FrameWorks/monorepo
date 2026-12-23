@@ -470,7 +470,7 @@ const LandingPage = () => {
     },
   ];
 
-  const docsBase = (config.docsUrl ?? "/docs").replace(/\/+$/, "");
+  const docsBase = config.docsUrl;
 
   const landingHeroAccents = [
     {
@@ -1144,7 +1144,7 @@ const LandingPage = () => {
                   <span className="skipper-agent-strip__title">
                     Discover via{" "}
                     <a
-                      href={`https://${config.domain}/SKILL.md`}
+                      href={`${config.marketingUrl}/SKILL.md`}
                       className="skipper-agent-strip__link"
                       target="_blank"
                       rel="noopener noreferrer"

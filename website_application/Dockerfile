@@ -5,29 +5,10 @@ ARG BUILD_ENV=production
 FROM node:24-alpine AS builder
 
 ARG BUILD_ENV
-ARG VITE_AUTH_URL
-ARG VITE_GRAPHQL_HTTP_URL
-ARG VITE_GRAPHQL_WS_URL
-ARG VITE_STREAMING_INGEST_URL
-ARG VITE_STREAMING_PLAY_URL
-ARG VITE_STREAMING_EDGE_URL
-ARG VITE_MARKETING_SITE_URL
-ARG VITE_DOCS_SITE_URL
+# Only its path is used: SvelteKit compiles the base path into asset URLs. The
+# public addresses come from the container environment at start.
 ARG VITE_APP_URL
-ARG VITE_TURNSTILE_AUTH_SITE_KEY
-ARG VITE_GATEWAY_URL
-
-ENV VITE_AUTH_URL=${VITE_AUTH_URL}
-ENV VITE_GRAPHQL_HTTP_URL=${VITE_GRAPHQL_HTTP_URL}
-ENV VITE_GRAPHQL_WS_URL=${VITE_GRAPHQL_WS_URL}
-ENV VITE_STREAMING_INGEST_URL=${VITE_STREAMING_INGEST_URL}
-ENV VITE_STREAMING_PLAY_URL=${VITE_STREAMING_PLAY_URL}
-ENV VITE_STREAMING_EDGE_URL=${VITE_STREAMING_EDGE_URL}
-ENV VITE_MARKETING_SITE_URL=${VITE_MARKETING_SITE_URL}
-ENV VITE_DOCS_SITE_URL=${VITE_DOCS_SITE_URL}
 ENV VITE_APP_URL=${VITE_APP_URL}
-ENV VITE_TURNSTILE_AUTH_SITE_KEY=${VITE_TURNSTILE_AUTH_SITE_KEY}
-ENV VITE_GATEWAY_URL=${VITE_GATEWAY_URL}
 
 WORKDIR /app
 
@@ -87,7 +68,7 @@ COPY pkg/graphql/operations/ pkg/graphql/operations/
 COPY pkg/graphql/public/catalog.json pkg/graphql/public/catalog.json
 
 # ensure skill files are present in static assets
-COPY scripts/copy-agent-files.sh scripts/copy-agent-files.sh
+COPY scripts/copy-agent-files.sh scripts/check-deployment-hosts.mjs scripts/render-public-runtime-config.mjs scripts/
 RUN cd website_application && ../scripts/copy-agent-files.sh static
 
 # build the app (increase memory for Houdini codegen + Vite SSR + adapter-node)
@@ -106,6 +87,7 @@ WORKDIR /app
 
 COPY --from=builder /app/deployed .
 COPY scripts/render-public-runtime-config.mjs ./scripts/render-public-runtime-config.mjs
+COPY packages/site-config/ ./packages/site-config/
 
 EXPOSE ${APP_PORT}
 
@@ -114,4 +96,4 @@ ENV NODE_ENV=production
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
   CMD nc -z -w 2 127.0.0.1 ${PORT:-18030} || exit 1
 
-CMD ["sh", "-c", "node scripts/render-public-runtime-config.mjs build/client/runtime-config.js && exec node build/index.js"]
+CMD ["sh", "-c", "node scripts/render-public-runtime-config.mjs chartroom build/client && exec node --import ./build/client/runtime-config.js build/index.js"]

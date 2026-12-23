@@ -3,11 +3,12 @@ import { fetch as houdiniFetch, subscription, type RequestHandlerArgs } from "$h
 import { createClient } from "graphql-ws";
 import { browser } from "$app/environment";
 import { refreshAuthSession } from "$lib/auth/refresh";
+import { publicConfig } from "$lib/public-config";
 import { realtimeClientOptions } from "$lib/houdini/realtime-ws";
 import { endSession } from "$lib/houdini/session-end";
 
-const GRAPHQL_HTTP_URL = import.meta.env.VITE_GRAPHQL_HTTP_URL ?? "";
-const GRAPHQL_WS_URL = import.meta.env.VITE_GRAPHQL_WS_URL ?? "";
+const GRAPHQL_HTTP_URL = publicConfig.graphqlUrl;
+const GRAPHQL_WS_URL = publicConfig.graphqlWsUrl;
 
 type X402ResponseBody = {
   accepts?: unknown;

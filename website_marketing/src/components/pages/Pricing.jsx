@@ -108,7 +108,7 @@ const paidTiers = [
       supporterPricing.storage,
       ...streamingFeatures(catalogTier.supporter),
       "Hosted load balancer",
-      "Custom subdomain (*.frameworks.network)",
+      `Custom subdomain (*.${config.domain})`,
       "Transparent usage reporting",
       supportLine,
       ...capacityLines(catalogTier.supporter),

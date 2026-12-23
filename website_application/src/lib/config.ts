@@ -3,6 +3,7 @@ import {
   type PlaybackFormat,
   type PlaybackFormatId,
 } from "@livepeer-frameworks/player-core";
+import { publicConfig } from "$lib/public-config";
 import { getStreamingConfig } from "$lib/stores/streaming-config.svelte";
 import {
   GITHUB_URL,
@@ -107,21 +108,21 @@ function resolveEndpoints(): ResolvedEndpoints {
   };
 }
 
-// Raw config from environment - these are base URLs that we parse to construct protocol-specific URLs
+// Base URLs that are parsed to construct protocol-specific URLs
 const rawConfig = {
-  gatewayBaseUrl: import.meta.env.VITE_GATEWAY_URL,
-  ingestUrl: import.meta.env.VITE_STREAMING_INGEST_URL,
-  playUrl: import.meta.env.VITE_STREAMING_PLAY_URL, // Foghorn for HTTP 307 redirects
-  edgeUrl: import.meta.env.VITE_STREAMING_EDGE_URL, // Direct edge for non-HTTP protocols
-  graphqlUrl: import.meta.env.VITE_GRAPHQL_HTTP_URL,
+  gatewayBaseUrl: publicConfig.gatewayUrl,
+  ingestUrl: publicConfig.ingestUrl,
+  playUrl: publicConfig.playUrl, // Foghorn for HTTP 307 redirects
+  edgeUrl: publicConfig.edgeUrl, // Direct edge for non-HTTP protocols
+  graphqlUrl: publicConfig.graphqlUrl,
   rtmpPort: STREAMING_RTMP_PORT,
   srtPort: STREAMING_SRT_PORT,
   rtmpPath: STREAMING_RTMP_PATH,
   hlsPath: STREAMING_HLS_PATH,
   webrtcPath: STREAMING_WEBRTC_PATH,
   embedPath: STREAMING_EMBED_PATH,
-  marketingSiteUrl: import.meta.env.VITE_MARKETING_SITE_URL,
-  docsSiteUrl: import.meta.env.VITE_DOCS_SITE_URL,
+  marketingSiteUrl: publicConfig.marketingUrl,
+  docsSiteUrl: publicConfig.docsUrl,
   githubUrl: GITHUB_URL,
 };
 
@@ -174,8 +175,8 @@ const config: Config = {
   webrtcPath: rawConfig.webrtcPath,
   embedPath: rawConfig.embedPath,
   // Other
-  marketingSiteUrl: rawConfig.marketingSiteUrl ?? "",
-  docsSiteUrl: rawConfig.docsSiteUrl ?? "",
+  marketingSiteUrl: rawConfig.marketingSiteUrl,
+  docsSiteUrl: rawConfig.docsSiteUrl,
   githubUrl: rawConfig.githubUrl ?? "",
 };
 
@@ -183,7 +184,7 @@ const config: Config = {
 const isDev = import.meta.env.DEV;
 
 function joinGatewayPath(path: string): string {
-  const base = (rawConfig.gatewayBaseUrl || "").replace(/\/$/, "");
+  const base = rawConfig.gatewayBaseUrl.replace(/\/$/, "");
   const suffix = path.startsWith("/") ? path : `/${path}`;
   return `${base}${suffix}`;
 }
@@ -415,7 +416,6 @@ export function getIngestUrl(streamKey: string): string {
 
 export function getEmbedCode(playbackId: string): string {
   if (!playbackId) return "";
-  const graphqlUrl = rawConfig.graphqlUrl ?? "";
   // Return NPM package usage snippet instead of iframe
   return `import { Player } from '@livepeer-frameworks/player-react';
 import '@livepeer-frameworks/player-react/player.css';
@@ -424,7 +424,7 @@ import '@livepeer-frameworks/player-react/player.css';
   contentType="live"
   contentId="${playbackId}"
   options={{
-    gatewayUrl: '${graphqlUrl}',
+    gatewayUrl: '${rawConfig.graphqlUrl}',
     autoplay: true,
     muted: true,
   }}
@@ -444,7 +444,7 @@ export function getGithubUrl(): string {
 }
 
 export function getGraphqlHttpUrl(): string {
-  return rawConfig.graphqlUrl ?? "";
+  return rawConfig.graphqlUrl;
 }
 
 export function getMcpEndpoint(): string {

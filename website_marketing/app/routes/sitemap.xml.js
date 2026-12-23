@@ -1,11 +1,12 @@
-import { MARKETING_ROUTES, MARKETING_SITE_URL } from "@frameworks/site-config";
+import { MARKETING_ROUTES } from "@frameworks/site-config";
+import { absoluteUrl } from "../seo";
 
 // Prerendered resource route (see react-router.config.js). Generates the sitemap
 // from MARKETING_ROUTES so it can never drift from the canonical route list /
 // per-page SEO metadata that drives titles, descriptions, and the nav.
 export function loader() {
   const urls = MARKETING_ROUTES.map((route) => {
-    const loc = new URL(route.path, MARKETING_SITE_URL).toString();
+    const loc = absoluteUrl(route.path);
     return ["  <url>", `    <loc>${loc}</loc>`, "  </url>"].join("\n");
   }).join("\n");
 
