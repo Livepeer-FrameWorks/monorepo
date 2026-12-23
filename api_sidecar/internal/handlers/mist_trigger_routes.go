@@ -44,6 +44,9 @@ var mistTriggerRoutes = []struct {
 	{"/mist/process_replace", HandleProcessReplace},
 }
 
+// MistTriggerPath is the path prefix of every route MistServer sends triggers to.
+const MistTriggerPath = "/webhooks/mist/"
+
 // RegisterMistTriggerRoutes mounts mistTriggerRoutes for calls that come
 // straight from MistServer and know auth's trigger token.
 func RegisterMistTriggerRoutes(r gin.IRouter, auth *localauth.Auth) {

@@ -485,3 +485,177 @@ func TestRunCancelTimeoutBoundsTheDrain(t *testing.T) {
 		t.Fatal("Run waited for a request past CancelTimeout")
 	}
 }
+
+// A connection that was accepted before a cancelled Run stops is still served,
+// although http.Server.Shutdown closes it when its request arrives.
+func TestRunCancelServesAcceptedConnections(t *testing.T) {
+	resetReloadFnsForTest(t)
+	lis := &countingListener{Listener: listenLocal(t), accepted: make(chan struct{}, 8)}
+	served := make(chan string, 8)
+	ctx, cancel := context.WithCancel(context.Background())
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- Run(ctx, RunSpec{
+			Service: "svc", Logger: logging.NewLogger(),
+			HTTP: []HTTPListener{{Name: "http", Listener: lis, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				served <- r.URL.Path
+			})}},
+			ShutdownTimeout: time.Minute, CancelTimeout: 5 * time.Second,
+		})
+	}()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", lis.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	<-lis.accepted
+	cancel()
+	time.Sleep(100 * time.Millisecond)
+	if _, err := conn.Write([]byte("POST /event HTTP/1.1\r\nHost: h\r\nContent-Length: 0\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if err := <-runErr; err != nil {
+		t.Errorf("Run = %v", err)
+	}
+	select {
+	case path := <-served:
+		if path != "/event" {
+			t.Errorf("served %q", path)
+		}
+	default:
+		t.Error("the request on the accepted connection was not served")
+	}
+}
+
+// A connection that sends nothing does not hold a cancelled Run past
+// CancelTimeout, and one that arrives after the stop is left to whoever holds
+// the socket next.
+func TestRunCancelLeavesNewConnectionsUnaccepted(t *testing.T) {
+	resetReloadFnsForTest(t)
+	tcp := listenLocal(t).(*net.TCPListener)
+	file, err := tcp.File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	lis := &countingListener{Listener: tcp, accepted: make(chan struct{}, 8)}
+	ctx, cancel := context.WithCancel(context.Background())
+	runErr := make(chan error, 1)
+	go func() {
+		runErr <- Run(ctx, RunSpec{
+			Service: "svc", Logger: logging.NewLogger(),
+			HTTP:            []HTTPListener{{Name: "http", Listener: lis, Handler: http.NotFoundHandler()}},
+			ShutdownTimeout: time.Minute, CancelTimeout: 500 * time.Millisecond,
+		})
+	}()
+	silent, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", tcp.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	<-lis.accepted
+	cancel()
+	time.Sleep(100 * time.Millisecond)
+	late, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", tcp.Addr().String())
+	if err != nil {
+		t.Fatalf("the socket was closed: %v", err)
+	}
+	defer late.Close()
+	select {
+	case <-runErr:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a silent connection held Run past CancelTimeout")
+	}
+	next, err := net.FileListener(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	_ = next.(*net.TCPListener).SetDeadline(time.Now().Add(5 * time.Second))
+	conn, err := next.Accept()
+	if err != nil {
+		t.Fatalf("the late connection did not wait for the next holder of the socket: %v", err)
+	}
+	defer conn.Close()
+	if conn.RemoteAddr().String() != late.LocalAddr().String() {
+		t.Errorf("accepted %s, want %s", conn.RemoteAddr(), late.LocalAddr())
+	}
+}
+
+// Past CancelTimeout only the requests MustAnswer names keep a cancelled Run
+// waiting, and those no longer than AnswerTimeout.
+func TestRunCancelWaitsLongerForRequestsItMustAnswer(t *testing.T) {
+	const cancelTimeout, work = 100 * time.Millisecond, 600 * time.Millisecond
+	for _, tc := range []struct {
+		name, path    string
+		answerTimeout time.Duration
+		finished      bool
+	}{
+		{"a request it must answer finishes", "/event", 10 * time.Second, true},
+		{"another request is cut off", "/download", 10 * time.Second, false},
+		{"the longer wait ends too", "/event", 200 * time.Millisecond, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetReloadFnsForTest(t)
+			lis := listenLocal(t)
+			started, finished := make(chan struct{}), make(chan struct{})
+			ctx, cancel := context.WithCancel(context.Background())
+			runErr := make(chan error, 1)
+			go func() {
+				runErr <- Run(ctx, RunSpec{
+					Service: "svc", Logger: logging.NewLogger(),
+					HTTP: []HTTPListener{{
+						Name: "http", Listener: lis,
+						Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+							close(started)
+							time.Sleep(work)
+							close(finished)
+						}),
+						MustAnswer: func(r *http.Request) bool { return r.URL.Path == "/event" },
+					}},
+					ShutdownTimeout: time.Minute, CancelTimeout: cancelTimeout, AnswerTimeout: tc.answerTimeout,
+				})
+			}()
+			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", lis.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			if _, err := conn.Write([]byte("POST " + tc.path + " HTTP/1.1\r\nHost: h\r\nContent-Length: 0\r\n\r\n")); err != nil {
+				t.Fatal(err)
+			}
+			<-started
+			cancel()
+			<-runErr
+			got := false
+			select {
+			case <-finished:
+				got = true
+			default:
+			}
+			if got != tc.finished {
+				t.Errorf("the request finished before Run returned: %t, want %t", got, tc.finished)
+			}
+			<-finished
+		})
+	}
+}
+
+// countingListener reports each connection the server took.
+type countingListener struct {
+	net.Listener
+	accepted chan struct{}
+}
+
+func (l *countingListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err == nil {
+		l.accepted <- struct{}{}
+	}
+	return conn, err
+}
+
+func (l *countingListener) SetDeadline(t time.Time) error {
+	return l.Listener.(*net.TCPListener).SetDeadline(t)
+}

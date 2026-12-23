@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -38,6 +39,11 @@ const shutdownDrainTimeout = 3 * time.Second
 // MistServer waits 5 seconds for an answer, so this stays well below that. It
 // repeats a blocking trigger whose connection closes unanswered.
 const selfUpdateDrainTimeout = time.Second
+
+// selfUpdateAnswerTimeout is the longer bound for MistServer's triggers, for an
+// edge whose processor or disk stalls: MistServer sends an asynchronous trigger
+// only once. With the start of the new program it stays below those 5 seconds.
+const selfUpdateAnswerTimeout = 3 * time.Second
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "seed-edge" {
@@ -302,7 +308,9 @@ func main() {
 		Logger:  logger,
 		Ready:   readiness,
 		HTTP: []server.HTTPListener{
-			{Name: "helmsman", Listener: publicListener, Handler: r},
+			{Name: "helmsman", Listener: publicListener, Handler: r, MustAnswer: func(req *http.Request) bool {
+				return strings.HasPrefix(req.URL.Path, handlers.MistTriggerPath)
+			}},
 			{Name: "helmsman-management", Listener: managementListener, Handler: managementRouter},
 		},
 		OnReload:        []server.ReloadCallback{liveConfig.Reload, sidecarconfig.RepairMistConfigAfterReload},
@@ -310,6 +318,7 @@ func main() {
 		OnShutdown:      []func(context.Context){shutdownHook},
 		ShutdownTimeout: shutdownDrainTimeout,
 		CancelTimeout:   selfUpdateDrainTimeout,
+		AnswerTimeout:   selfUpdateAnswerTimeout,
 	})
 	selfUpdate := runCtx.Err() != nil && !signaled
 	if runErr != nil {

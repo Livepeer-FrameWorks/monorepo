@@ -63,6 +63,9 @@ type HTTPListener struct {
 	ReadTimeout   time.Duration
 	WriteTimeout  time.Duration
 	IdleTimeout   time.Duration
+	// MustAnswer selects the requests a cancelled Run gives AnswerTimeout,
+	// because their client does not repeat them. Nil selects none.
+	MustAnswer func(*http.Request) bool
 }
 
 // GRPCListener is one gRPC server run by Run. Set exactly one of Server and
@@ -115,14 +118,23 @@ type RunSpec struct {
 	OnShutdown      []func(context.Context)
 	ShutdownTimeout time.Duration
 	// CancelTimeout replaces ShutdownTimeout when the cancelled Run context
-	// stopped Run. Zero keeps ShutdownTimeout.
+	// stopped Run. Every HTTP connection accepted by then is served within it,
+	// also one whose request has not arrived yet, and later connections stay in
+	// the socket's queue, for a process that takes the socket over. Zero keeps
+	// ShutdownTimeout, and closes accepted connections without a request.
 	CancelTimeout time.Duration
+	// AnswerTimeout is how long, instead of CancelTimeout, a cancelled Run
+	// waits for the requests MustAnswer selects and for connections it accepted
+	// just before, whose request it has not read. It only extends CancelTimeout.
+	AnswerTimeout time.Duration
 }
 
 type runningHTTP struct {
 	cfg HTTPListener
 	lis net.Listener
 	srv *http.Server
+	// quiescer is set when a cancelled Run answers the accepted connections.
+	quiescer *quiescer
 }
 
 type runningGRPC struct {
@@ -208,8 +220,10 @@ func Run(ctx context.Context, spec RunSpec) error {
 		serveErr   error
 		stopSignal os.Signal
 	)
+	cancelled := false
 	select {
 	case <-ctx.Done():
+		cancelled = true
 		if spec.CancelTimeout > 0 {
 			spec.ShutdownTimeout = spec.CancelTimeout
 		}
@@ -266,6 +280,9 @@ func Run(ctx context.Context, spec RunSpec) error {
 	}
 	for _, r := range httpRunning {
 		wg.Go(func() {
+			if cancelled && r.quiescer != nil {
+				r.quiescer.quiesce(timeout, max(timeout, spec.AnswerTimeout))
+			}
 			if err := r.srv.Shutdown(shutdownCtx); err != nil {
 				_ = r.srv.Close()
 				record(fmt.Errorf("shutdown HTTP listener %s: %w", r.cfg.Name, err))
@@ -366,12 +383,18 @@ func bindListeners(spec RunSpec) ([]runningHTTP, []*runningGRPC, error) {
 			return fail(fmt.Errorf("server: HTTP listener %q: %w", cfg.Name, err))
 		}
 		opened = append(opened, lis)
-		httpRunning = append(httpRunning, runningHTTP{cfg: cfg, lis: lis, srv: &http.Server{
+		running := runningHTTP{cfg: cfg, lis: lis, srv: &http.Server{
 			Handler:      cfg.Handler,
 			ReadTimeout:  durationOr(cfg.ReadTimeout, defaultReadTimeout),
 			WriteTimeout: durationOr(cfg.WriteTimeout, defaultWriteTimeout),
 			IdleTimeout:  durationOr(cfg.IdleTimeout, defaultIdleTimeout),
-		}})
+		}}
+		if spec.CancelTimeout > 0 {
+			if running.quiescer = quiesceable(lis, running.srv, cfg.MustAnswer); running.quiescer != nil {
+				running.lis = running.quiescer
+			}
+		}
+		httpRunning = append(httpRunning, running)
 	}
 
 	grpcRunning := make([]*runningGRPC, 0, len(spec.GRPC))
