@@ -59,6 +59,8 @@ jobs:
               - '**/go.sum'
               - 'Makefile'
               - 'scripts/run-go-contract-test.sh'
+              - 'scripts/go-test-failures.sh'
+              - 'scripts/test_go_test_failures.sh'
               - 'scripts/check-go-format.sh'
               - 'scripts/verify-db-transactions.sh'
               - 'scripts/check-sql-row-comparisons.py'
@@ -775,6 +777,8 @@ jobs:
         run: make test-network-prober-install
       - name: Check the go paths filter lists every file Go code embeds or keeps in testdata
         run: make verify-ci-go-filter
+      - name: Check that a failed Go test shows its output
+        run: make test-go-test-failures
 
   # A tag's release run restores caches of its tag and of master only. Installing the release workflow's pinned zig on
   # master keeps its archive in master's cache, so every release restores it instead of downloading it.

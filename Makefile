@@ -452,6 +452,7 @@ verify-go-build:
 	$(MAKE) --no-print-directory test-network-prober-install
 	$(MAKE) --no-print-directory verify-edge-caddy-tls
 	$(MAKE) --no-print-directory verify-ci-go-filter
+	$(MAKE) --no-print-directory test-go-test-failures
 
 # The CI "SDKs (TypeScript, Go, Python)" job, step for step.
 verify-sdks:
@@ -1194,7 +1195,7 @@ test-junit: cli-embed-assets
 		rm -f "$$profile"; \
 		if [ $$test_exit -ne 0 ]; then \
 			echo "  FAILED: $$service_name"; \
-			grep -E -- "--- FAIL:|^FAIL\b|^panic:" $(CURDIR)/test-results/$$service_name.out || tail -20 $(CURDIR)/test-results/$$service_name.out; \
+			$(CURDIR)/scripts/go-test-failures.sh $(CURDIR)/test-results/$$service_name.out; \
 			failed=1; \
 			failed_modules="$$failed_modules $$service_name"; \
 		else \
@@ -2610,12 +2611,16 @@ verify-release-ci-status:
 
 # The CI go paths filter lists the files Go code embeds or keeps in testdata; ci-go-filter rewrites those entries
 # from go list and verify-ci-go-filter fails when they are out of date.
-.PHONY: ci-go-filter verify-ci-go-filter
+.PHONY: ci-go-filter verify-ci-go-filter test-go-test-failures
 ci-go-filter:
 	@cd scripts/ci-go-filter && go run . -repo ../..
 
 verify-ci-go-filter:
 	@cd scripts/ci-go-filter && go test ./... -count=1 && go run . -repo ../.. -check
+
+# test-junit prints the output of failed tests through this script.
+test-go-test-failures:
+	@bash scripts/test_go_test_failures.sh
 
 .PHONY: test-swift-gql-generation
 test-swift-gql-generation:
