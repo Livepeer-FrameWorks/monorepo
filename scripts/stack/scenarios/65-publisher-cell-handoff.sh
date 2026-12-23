@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: safe
+# tenant: qa
 # concurrency: parallel
 # services: commodore edge foghorn
 # Publish A, play through B, then publish B and play through A, and reverse.

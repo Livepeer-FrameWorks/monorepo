@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # staging-needs: mailbox
+# tenant: run
 # concurrency: parallel
 # services: bridge cli purser quartermaster signalman
 # Settled funding activates PAYG; an eligible exhausted account returns to

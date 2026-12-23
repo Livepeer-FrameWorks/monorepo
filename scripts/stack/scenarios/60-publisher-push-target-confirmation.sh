@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: safe
+# tenant: qa
 # concurrency: parallel
 # services: bridge commodore edge foghorn
 # One stream key must publish with its RTMP target disabled, enabled and disabled again.

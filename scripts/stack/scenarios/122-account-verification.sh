@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # staging-needs: mailbox
+# tenant: run
 # concurrency: parallel lock:mail
 # services: bridge cli commodore edge foghorn quartermaster
 # A fresh Free signup ingests but is unverified: its sign-up email explains

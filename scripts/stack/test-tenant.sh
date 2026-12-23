@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The runs' declared tenants (sourced by verify-target.sh on a deployed target
 # and by stack-qa-tenant.sh in the compose stack's runner). A scenario's
-# "# tenant:" line names the tenant it runs as; a scenario without one runs as
-# the run's own tenant (the operator's on a target, the demo tenant's on the
-# stack). Each declared tenant keeps its own state directory, and its sweep
+# "# tenant:" line names the tenant it runs as; a scenario without one, or
+# with "# tenant: run", runs as the run's own tenant (the operator's on a
+# target, the demo tenant's on the stack). One that signs up its own tenant and
+# needs the operator CLI declares "run". Each declared tenant keeps its own state directory, and its sweep
 # ledger and cleanup use its own token.
 #
 # "# tenant: qa" is the QA customer, for customer flows: a normal tenant, not a
@@ -32,7 +33,7 @@ TEST_BLOCKED_REASON=${TEST_BLOCKED_REASON:-}
 
 test_tenant_dir() { printf '%s/test-tenant' "$STACK_STATE_DIR"; }
 
-# scenario_tenant <path>: the tenant a scenario declares (qa, test or empty).
+# scenario_tenant <path>: the tenant a scenario declares (qa, test, run or empty).
 scenario_tenant() { sed -n 's/^# tenant: //p' "$1" | head -1; }
 scenario_needs_test_tenant() { [ "$(scenario_tenant "$1")" = test ]; }
 scenario_needs_qa_tenant() { [ "$(scenario_tenant "$1")" = qa ]; }

@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # staging-needs: mailbox
+# tenant: run
 # concurrency: parallel
 # services: bridge cli commodore livepeer purser quartermaster
 # A downgrade skips a disallowed saved ladder without erasing it; an upgrade restores it.

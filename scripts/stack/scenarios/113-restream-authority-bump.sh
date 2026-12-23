@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: safe
+# tenant: qa
 # concurrency: parallel
 # services: bridge commodore edge foghorn
 # A target edit during a live restream re-arms the publisher's push targets.

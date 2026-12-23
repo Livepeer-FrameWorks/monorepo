@@ -88,7 +88,7 @@ safe_scenarios_declare_a_tenant() {
   for f in "$here"/scenarios/[0-9][0-9]-*.sh "$here"/scenarios/[0-9][0-9][0-9]-*.sh; do
     [ -e "$f" ] || continue
     grep -qx '# staging: safe' "$f" || continue
-    grep -q '^# tenant: ' "$f" || missing+=" $(basename "$f")"
+    grep -Eqx '# tenant: (qa|test|run)' "$f" || missing+=" $(basename "$f")"
   done
   [ -z "$missing" ] || { echo "staging-safe scenarios without a declared tenant:$missing" >&2; return 1; }
 }

@@ -2,6 +2,7 @@
 # stack-scenario: default
 # staging: disruptive, outgoing SMTP is refused on Commodore's host for about 10 s and a dead-man timer lifts it
 # staging-needs: mailbox
+# tenant: run
 # concurrency: exclusive
 # services: bridge cli commodore quartermaster
 # Self-service signup end to end through the stack's Mailpit SMTP: register ->

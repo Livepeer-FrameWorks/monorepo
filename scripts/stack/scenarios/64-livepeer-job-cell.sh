@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: safe
+# tenant: qa
 # concurrency: parallel
 # services: commodore edge foghorn livepeer
 # Placement admits the source in B. Gateway discovery must follow that job's
