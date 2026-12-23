@@ -2615,7 +2615,11 @@ func (s *FoghornGRPCServer) StopDVR(ctx context.Context, req *sharedpb.StopDVRRe
 		if req.StreamId != nil {
 			streamID = *req.StreamId
 		}
-		if handled, _ := s.forwardArtifactToFederation(ctx, "stop_dvr", req.DvrHash, req.GetTenantId(), streamID); handled {
+		handled, forwardErr := s.forwardArtifactToFederation(ctx, "stop_dvr", req.DvrHash, req.GetTenantId(), streamID)
+		if forwardErr != nil {
+			return nil, status.Error(codes.Internal, "failed to forward DVR stop")
+		}
+		if handled {
 			return &sharedpb.StopDVRResponse{Success: true, Message: "DVR stopped via federation"}, nil
 		}
 		return nil, status.Error(codes.NotFound, "DVR recording not found")
