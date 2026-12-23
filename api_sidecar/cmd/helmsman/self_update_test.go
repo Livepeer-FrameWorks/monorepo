@@ -36,10 +36,12 @@ const helmsmanChildEnv = "HELMSMAN_TEST_MAIN_CHILD"
 func init() { childPrograms[helmsmanChildEnv] = main }
 
 // updatingFoghorn registers one Helmsman at a time, answers its blocking
-// triggers after answerAfter and acknowledges its durable ones.
+// triggers after answerAfter and records and acknowledges each durable one
+// recordAfter after it arrives.
 type updatingFoghorn struct {
 	ipcpb.UnimplementedHelmsmanControlServer
 	answerAfter time.Duration
+	recordAfter time.Duration
 	registered  chan struct{}
 
 	mu      sync.Mutex
@@ -92,9 +94,13 @@ func (f *updatingFoghorn) Connect(stream ipcpb.HelmsmanControl_ConnectServer) er
 			continue
 		}
 		if trigger.GetTriggerType() == "STREAM_END" {
-			f.mu.Lock()
-			f.durable[trigger.GetRequestId()] = true
-			f.mu.Unlock()
+			time.AfterFunc(f.recordAfter, func() {
+				f.mu.Lock()
+				f.durable[trigger.GetRequestId()] = true
+				f.mu.Unlock()
+				_ = f.send(reply)
+			})
+			continue
 		}
 		_ = f.send(reply)
 	}
@@ -389,9 +395,12 @@ func fireTriggers(port int, target func(handler string) string, stop <-chan stru
 }
 
 // updateUnderLoad updates h to program while triggers arrive, from a second
-// before the update until settle after the new program registered.
+// before the update until settle after the new program registered. It returns
+// once Foghorn has recorded every asynchronous trigger of this load, or after
+// ten seconds.
 func (h *updatedHelmsman) updateUnderLoad(t *testing.T, program string, settle time.Duration) *triggerLoad {
 	t.Helper()
+	before := h.foghorn.durableCount()
 	stop, ended := make(chan struct{}), make(chan *triggerLoad, 1)
 	go func() { ended <- fireTriggers(h.port, h.mist.triggerPath, stop) }()
 	time.Sleep(time.Second)
@@ -400,7 +409,7 @@ func (h *updatedHelmsman) updateUnderLoad(t *testing.T, program string, settle t
 	time.Sleep(settle)
 	close(stop)
 	load := <-ended
-	received := h.foghorn.durableCount
+	received := func() int { return h.foghorn.durableCount() - before }
 	deadline := time.Now().Add(10 * time.Second)
 	for received() < load.async-load.asyncFailed && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
@@ -416,6 +425,7 @@ func (h *updatedHelmsman) updateUnderLoad(t *testing.T, program string, settle t
 // one process throughout.
 func TestSelfUpdateLosesNoTrigger(t *testing.T) {
 	h := startHelmsman(t, os.Args[0], 20*time.Millisecond, 2*time.Second)
+	h.foghorn.recordAfter = 500 * time.Millisecond
 	sent := 0
 	for range 2 {
 		before := h.foghorn.durableCount()
