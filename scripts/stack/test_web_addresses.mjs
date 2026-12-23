@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import {
+  checkBridge,
   checkChartroom,
   checkForedeck,
   checkLogbook,
@@ -253,4 +254,37 @@ try {
 } finally {
   foreign.close();
 }
+
+// Bridge's answers to agents, from a server that names the given address.
+async function withBridge({ named, missing }, run) {
+  const server = createServer((request, response) => {
+    const own = `http://${request.headers.host}`;
+    if (request.url === missing) {
+      response.writeHead(404).end("{}");
+    } else if (request.url === "/mcp") {
+      const metadata = `${named ?? own}/.well-known/oauth-protected-resource`;
+      response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${metadata}"` });
+      response.end("{}");
+    } else {
+      response.end(`${named ?? own}/mcp security@frameworks.network`);
+    }
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    return await run({ ...target, bridge: `http://127.0.0.1:${server.address().port}` });
+  } finally {
+    server.close();
+  }
+}
+await withBridge({}, async (own) => assert.match(await checkBridge(own), /name only staging/));
+await withBridge({ named: "https://bridge.frameworks.network" }, (wrong) =>
+  assert.rejects(checkBridge(wrong), (error) => {
+    assert.match(error.message, /mcp\.json: bridge\.frameworks\.network/);
+    assert.match(error.message, /\/mcp: HTTP 401/);
+    return true;
+  })
+);
+await withBridge({ missing: "/llms.txt" }, (wrong) =>
+  assert.rejects(checkBridge(wrong), /llms\.txt: HTTP 404/)
+);
 console.log("web address checks verified");

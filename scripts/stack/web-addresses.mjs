@@ -1,7 +1,8 @@
-// Opens a deployed Chartroom, Foredeck or Logbook in headless Chromium and fails
-// when it uses the address of another FrameWorks deployment.
+// Opens a deployed Chartroom, Foredeck or Logbook in headless Chromium, or reads
+// what Bridge tells agents, and fails when it uses the address of another
+// FrameWorks deployment.
 //
-// usage: node web-addresses.mjs chartroom|foredeck|logbook
+// usage: node web-addresses.mjs chartroom|foredeck|logbook|bridge
 //   BRIDGE_URL, CHARTROOM_URL, FOREDECK_URL, LOGBOOK_URL, STACK_ROOT_DOMAIN: the target
 //   (`frameworks cluster stack-target`)
 //   WEB_LOGIN_EMAIL, WEB_LOGIN_PASSWORD: the account the chartroom and logbook
@@ -230,6 +231,46 @@ export async function checkLogbook(context, target, { email, password }) {
   }
 }
 
+const BRIDGE_FILES = [
+  "/.well-known/mcp.json",
+  "/.well-known/oauth-protected-resource",
+  "/.well-known/did.json",
+  "/.well-known/security.txt",
+  "/SKILL.md",
+  "/skill.json",
+  "/heartbeat.md",
+  "/llms.txt",
+];
+
+/** Checks the files Bridge serves to agents and where it sends one to sign in. */
+export async function checkBridge(target) {
+  const problems = [];
+  for (const path of BRIDGE_FILES) {
+    const response = await fetch(target.bridge + path, { signal: AbortSignal.timeout(30_000) });
+    const text = await response.text();
+    if (!response.ok) problems.push(`${path}: HTTP ${response.status}`);
+    for (const host of foreignHostsIn(text, target.root)) problems.push(`${path}: ${host}`);
+  }
+  // A token of no account.
+  const refused = await fetch(`${target.bridge}/mcp`, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer not-a-token",
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const challenge = refused.headers.get("www-authenticate") ?? "";
+  const metadata = `resource_metadata="${target.bridge}/.well-known/oauth-protected-resource"`;
+  if (!challenge.includes(metadata)) {
+    problems.push(`/mcp: HTTP ${refused.status}, WWW-Authenticate: ${challenge}`);
+  }
+  assert.deepEqual(problems, [], "Bridge names another FrameWorks deployment");
+  return `${BRIDGE_FILES.length} files and the MCP challenge name only ${target.root}`;
+}
+
 async function main() {
   const env = (name) => {
     assert(process.env[name], `${name} is required`);
@@ -242,6 +283,10 @@ async function main() {
     logbook: env("LOGBOOK_URL"),
     root: env("STACK_ROOT_DOMAIN"),
   };
+  if (process.argv[2] === "bridge") {
+    console.log(await checkBridge(target));
+    return;
+  }
   const { chromium } = createRequire(new URL("./package.json", import.meta.url))("playwright");
   const browser = await chromium.launch({
     headless: true,
@@ -254,7 +299,7 @@ async function main() {
     if (check === "chartroom") console.log(await checkChartroom(context, target, login));
     else if (check === "foredeck") console.log(await checkForedeck(context, target));
     else if (check === "logbook") console.log(await checkLogbook(context, target, login));
-    else throw new Error("usage: web-addresses.mjs chartroom|foredeck|logbook");
+    else throw new Error("usage: web-addresses.mjs chartroom|foredeck|logbook|bridge");
   } finally {
     await browser.close();
   }
