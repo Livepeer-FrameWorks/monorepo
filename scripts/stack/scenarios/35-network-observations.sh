@@ -90,8 +90,13 @@ ORCH_IP=$(python3 -c 'import socket; print(socket.gethostbyname("livepeer-orch-a
 SINCE=$(utc_now)
 RUN_START=$(date -u +%s)
 work_dir=$(mktemp -d)
-SID="" PUB=""
+SID="" PUB="" STOPPED_PROBER=""
+start_real_prober() {
+  [ -n "$STOPPED_PROBER" ] || return 0
+  docker start "$STOPPED_PROBER" >/dev/null && STOPPED_PROBER=""
+}
 cleanup() {
+  start_real_prober
   [ -n "$PUB" ] && kill "$PUB" 2>/dev/null
   [ -n "$SID" ] && delete_stream "$SID"
   rm -rf "$work_dir"
@@ -619,7 +624,14 @@ snapshots_match() {
   raw=$(raw_work 3600 "$RUN_BUCKET_1H")
   [ "$raw" = "$(rollup_work 3600 "$RUN_BUCKET_1H")" ]
 }
-# Periscope-ingest rebuilds changed buckets every five minutes.
+# Periscope-ingest rebuilds changed buckets every five minutes, and the real
+# prober reports more often than that. It stands still meanwhile, or the raw
+# rows would keep moving ahead of the snapshots.
+stop_real_prober() {
+  STOPPED_PROBER=$(container_of network-prober)
+  docker stop "$STOPPED_PROBER" >/dev/null
+}
+check "the real prober stops while the snapshots catch up" stop_real_prober
 if ! eventually 420 "gateway, observation and work snapshots (5m and 1h) equal the deduplicated raw rows" snapshots_match; then
   echo "    raw gateway 5m:"; raw_gateway 300 "$RUN_BUCKET_5M" | sed 's/^/      /'
   echo "    rollup gateway 5m:"; rollup_gateway 300 "$RUN_BUCKET_5M" | sed 's/^/      /'
@@ -628,6 +640,7 @@ if ! eventually 420 "gateway, observation and work snapshots (5m and 1h) equal t
   echo "    raw work 5m:"; raw_work 300 "$RUN_BUCKET_5M" | sed 's/^/      /'
   echo "    rollup work 5m:"; rollup_work 300 "$RUN_BUCKET_5M" | sed 's/^/      /'
 fi
+check "the real prober runs again" start_real_prober
 snapshot_has_success() {
   rollup_cohorts 300 "$RUN_BUCKET_5M" | awk -F'\t' -v ip="$IP_A" -v r="$REGION" \
     '$2 == "discovery" && $4 == ip && $5 == r && $6 >= 1 && $7 >= 1 { ok = 1 } END { exit !ok }'
