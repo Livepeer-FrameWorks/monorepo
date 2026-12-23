@@ -227,6 +227,9 @@ func buildStackTarget(m *inventory.Manifest, edges *inventory.EdgeManifest) (*st
 		t.access = append(t.access, stackTargetPGRow(m, "foghorn_"+strings.ToLower(letter), foghornService, host))
 		// The service-map name covering every replica of the cell's Foghorn.
 		add("STACK_FOGHORN_"+letter+"_SERVICES", foghornService)
+		if gateway, _, gatewayErr := stackTargetCellService(m, "livepeer-gateway", cell); gatewayErr == nil {
+			add("STACK_LIVEPEER_GATEWAY_"+letter, gateway)
+		}
 	}
 
 	services, err := stackTargetServiceRows(m)

@@ -36,6 +36,7 @@ func stackTargetTestManifest() (*inventory.Manifest, *inventory.EdgeManifest) {
 			"periscope-query": {Enabled: true, Host: "core"},
 			"foghorn-eu":      {Enabled: true, Deploy: "foghorn", Hosts: []string{"eu-1"}, Cluster: "media-eu"},
 			"foghorn-us":      {Enabled: true, Deploy: "foghorn", Hosts: []string{"us-1"}, Cluster: "media-us"},
+			"lp-gateway-eu":   {Enabled: true, Deploy: "livepeer-gateway", Hosts: []string{"eu-1", "eu-2"}, Cluster: "media-eu"},
 			"skipper":         {Enabled: false, Host: "core"},
 		},
 		Interfaces: map[string]inventory.ServiceConfig{
@@ -96,6 +97,7 @@ func TestStackTargetDerivesEndpointsFromManifest(t *testing.T) {
 		"CHANDLER_URL":                 "https://chandler.media-eu.staging.example.net",
 		"STACK_FOGHORN_A_SERVICES":     "foghorn-eu",
 		"STACK_FOGHORN_B_SERVICES":     "foghorn-us",
+		"STACK_LIVEPEER_GATEWAY_A":     "lp-gateway-eu",
 		// Two Bridge replicas the scenarios can address one by one: the
 		// first host and the first in another cluster.
 		"BRIDGE_REPLICA_ADDRS": "10.0.0.17 10.0.0.20",
