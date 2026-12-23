@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -163,14 +164,22 @@ func (m *configuredMist) triggerPath(handler string) string {
 	return plain
 }
 
+// freeLoopbackPort returns a port nothing listens on, below the ranges Linux
+// and macOS assign themselves: a port from those could go to one of the test's
+// own servers or connections before Helmsman binds it.
 func freeLoopbackPort(t *testing.T) int {
 	t.Helper()
-	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		port := 20000 + rand.IntN(12000)
+		lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			continue
+		}
+		_ = lis.Close()
+		return port
 	}
-	defer lis.Close()
-	return lis.Addr().(*net.TCPAddr).Port
+	t.Fatal("no free loopback port")
+	return 0
 }
 
 func copyProgram(t *testing.T, from, to string) {
