@@ -110,6 +110,7 @@
   let topupLoading = $state(false);
   let topupGuidance = $state<string | null>(null);
   let topupNeedsBillingDetails = $state(false);
+  let billingProfileIncomplete = $state(false);
   let minimumTopupAmount = $derived(topupMethod === "card" ? 5 : 0.01);
 
   // Crypto deposit state — populated post-quote.
@@ -233,6 +234,7 @@
         billingResult.data?.billingStatus?.subscription?.billingModel !== "postpaid";
       suspended = billingResult.data?.billingStatus?.billingStatus === "suspended";
       presentmentCurrency = topupCurrency(detailsResult?.data?.billingDetails);
+      billingProfileIncomplete = detailsResult?.data?.billingDetails?.isComplete === false;
       const configuredProviders = billingResult.data?.billingStatus?.setupProviders ?? [];
       availableCardProviders = configuredProviders
         .map((provider) => provider.toUpperCase())
@@ -425,7 +427,7 @@
       };
       const required = [...new Set(fields.map((field) => labels[field] || "billing details"))];
       const suffix = required.length > 0 ? ` Required: ${required.join(", ")}.` : "";
-      return `Complete your billing profile before requesting a new quote.${suffix}`;
+      return `Complete your billing profile before paying.${suffix}`;
     }
     return typeof candidate.message === "string" && candidate.message.length > 0
       ? candidate.message
@@ -698,6 +700,18 @@
                       higher currency-specific minimum.
                     </p>
                   {/if}
+                </div>
+              {/if}
+
+              {#if topupMethod === "card" && billingProfileIncomplete && !topupGuidance}
+                <div class="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
+                  <p>
+                    Card payments need your name, billing email and postal address for the invoice.
+                    Add them before you pay.
+                  </p>
+                  <Button href={resolve("/settings")} variant="ghost" size="sm" class="mt-2 px-0">
+                    Complete billing profile
+                  </Button>
                 </div>
               {/if}
 

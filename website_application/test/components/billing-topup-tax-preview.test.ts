@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 
+let billingDetails: { presentmentCurrency: string; isComplete?: boolean };
 let resolveCard: (value: unknown) => void;
 let resolveCrypto: (value: unknown) => void;
 let cardInput: { input: { amountCents: number } } | null;
@@ -67,7 +68,7 @@ vi.mock("$houdini", () => ({
   },
   GetBillingDetailsStore: class {
     async fetch() {
-      return { data: { billingDetails: { presentmentCurrency: "EUR" } } };
+      return { data: { billingDetails } };
     }
   },
   CreateCardTopupStore: class {
@@ -94,6 +95,7 @@ vi.mock("$houdini", () => ({
 }));
 const { default: BalancePage } = await import("../../src/routes/account/balance/+page.svelte");
 beforeEach(() => {
+  billingDetails = { presentmentCurrency: "EUR" };
   cardInput = null;
   cryptoInput = null;
 });
@@ -148,4 +150,34 @@ it("keeps the crypto quote's net credit separate from gross FX and later form ed
   expect(cryptoInput?.input.amountCents).toBe(10000);
   expect(screen.getByText(/Service credit:/).textContent).toMatch(/€100\.00/);
   expect(screen.getByText(/Charge:/).textContent).toMatch(/€121\.00.*VAT/);
+});
+
+it("asks for missing billing details before the customer tries to pay by card", async () => {
+  billingDetails = { presentmentCurrency: "EUR", isComplete: false };
+  render(BalancePage);
+  const link = await screen.findByRole("link", { name: "Complete billing profile" });
+  expect(link.getAttribute("href")).toMatch(/settings$/);
+  expect(cardInput).toBeNull();
+});
+
+it("does not ask for billing details that are complete", async () => {
+  billingDetails = { presentmentCurrency: "EUR", isComplete: true };
+  render(BalancePage);
+  await screen.findByRole("button", { name: /^Pay / });
+  expect(screen.queryByRole("link", { name: "Complete billing profile" })).toBeNull();
+});
+
+it("links to the billing profile when a card top-up is refused for missing details", async () => {
+  render(BalancePage);
+  await fireEvent.click(await screen.findByRole("button", { name: /^Pay / }));
+  resolveCard({
+    errors: [
+      {
+        message: "add a legal name, billing email, and postal address",
+        extensions: { code: "BILLING_PROFILE_REQUIRED", required_fields: ["name", "street"] },
+      },
+    ],
+  });
+  await screen.findByRole("link", { name: "Complete billing profile" });
+  expect(screen.getByText(/Required: customer name, street address\./)).toBeTruthy();
 });

@@ -6256,7 +6256,7 @@ func (s *PurserServer) promoteToPaidOnce(ctx context.Context, req *purserpb.Prom
 				subscription.BillingEmail.Valid && strings.TrimSpace(subscription.BillingEmail.String) != "" && address != nil &&
 				address.Street != "" && address.City != "" && address.PostalCode != "" && address.Country != ""
 			if !profileComplete {
-				return status.Error(codes.FailedPrecondition, "customer legal name, billing email, and postal address are required for this operation")
+				return invoiceProfileRequiredError(subscription.BillingName.String, subscription.BillingEmail.String, address)
 			}
 			providerReady := subscription.PaymentMethod.String == "stripe" && subscription.StripeSubscriptionID.Valid && subscription.StripeSubscriptionID.String != "" ||
 				subscription.PaymentMethod.String == "mollie" && subscription.MollieSubscriptionID.Valid && subscription.MollieSubscriptionID.String != ""
@@ -6454,7 +6454,7 @@ func (s *PurserServer) changeBillingTier(ctx context.Context, req *purserpb.Chan
 				collection.BillingEmail.Valid && strings.TrimSpace(collection.BillingEmail.String) != "" && address != nil &&
 				address.Street != "" && address.City != "" && address.PostalCode != "" && address.Country != ""
 			if !profileComplete {
-				return status.Error(codes.FailedPrecondition, "customer legal name, billing email, and postal address are required before selecting a paid tier")
+				return invoiceProfileRequiredError(collection.BillingName.String, collection.BillingEmail.String, address)
 			}
 			collectionReady, _ := postpaidCollectionReadiness(postpaidCollectionFacts{
 				PaymentMethod: collection.PaymentMethod, StripeSubscriptionID: collection.StripeSubscriptionID,
@@ -7964,19 +7964,53 @@ func (s *PurserServer) requireCompleteBillingDetails(ctx context.Context, tenant
 		return err
 	}
 	if !details.GetIsComplete() {
-		return status.Error(codes.FailedPrecondition, "customer legal name, billing email, and postal address are required for this operation")
+		return invoiceProfileRequiredError(details.GetName(), details.GetEmail(), details.GetAddress())
 	}
 	return nil
 }
 
+// invoiceProfileRequiredError refuses an operation whose invoice needs the
+// customer's name, email and address, and names the ones that are missing.
+func invoiceProfileRequiredError(name, email string, address *purserpb.BillingAddress) error {
+	return billingProfileRequiredError("add a legal name, billing email, and postal address to your billing profile before continuing",
+		missingInvoiceProfileFields(name, email, address))
+}
+
+func missingInvoiceProfileFields(name, email string, address *purserpb.BillingAddress) []string {
+	var fields []string
+	for _, field := range []struct {
+		name    string
+		present bool
+	}{
+		{"name", strings.TrimSpace(name) != ""},
+		{"email", strings.TrimSpace(email) != ""},
+		{"street", strings.TrimSpace(address.GetStreet()) != ""},
+		{"city", strings.TrimSpace(address.GetCity()) != ""},
+		{"postal_code", strings.TrimSpace(address.GetPostalCode()) != ""},
+		{"country", countries.IsValid(countries.Normalize(address.GetCountry()))},
+	} {
+		if !field.present {
+			fields = append(fields, field.name)
+		}
+	}
+	return fields
+}
+
 func cryptoBillingProfileRequiredError(requirement handlers.CryptoDocumentRequirement) error {
-	st := status.New(codes.FailedPrecondition, cryptoBillingProfileRequirementMessage(requirement))
+	return billingProfileRequiredError(cryptoBillingProfileRequirementMessage(requirement), cryptoBillingProfileRequiredFields(requirement))
+}
+
+// billingProfileRequiredError carries the code and the fields by which a client
+// sends the customer to the billing profile. The gateway replaces the text of a
+// refusal without them.
+func billingProfileRequiredError(message string, fields []string) error {
+	st := status.New(codes.FailedPrecondition, message)
 	withDetails, err := st.WithDetails(&errdetails.ErrorInfo{
 		Reason: "BILLING_PROFILE_REQUIRED",
 		Domain: "billing.frameworks.network",
 		Metadata: map[string]string{
-			"required_fields": strings.Join(cryptoBillingProfileRequiredFields(requirement), ","),
-			"public_message":  cryptoBillingProfileRequirementMessage(requirement),
+			"required_fields": strings.Join(fields, ","),
+			"public_message":  message,
 		},
 	})
 	if err != nil {
