@@ -1192,7 +1192,8 @@ esac
 TIERCLI
   chmod +x "$STACK_REPO/bin/cli"
   [ ! -f "$here/billing.sh" ] || . "$here/billing.sh"
-  eval "$(sed -n -e '/^cli() /p' -e '/^set_tier() /p' "$here/scenarios/67-transcode-ladder-downgrade.sh")"
+  operator_cli() { "$STACK_REPO/bin/cli" "$@"; }
+  eval "$(sed -n '/^set_tier() /p' "$here/scenarios/67-transcode-ladder-downgrade.sh")"
   set_tier free && [ -e "$STACK_REPO/bin/cli.confirmed" ]
 )
 expect 'ladder downgrade confirms its plan change and leaves the billing model to the tier' ladder_downgrade_uses_tier_model

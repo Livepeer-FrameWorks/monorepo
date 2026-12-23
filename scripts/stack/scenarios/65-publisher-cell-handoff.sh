@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, checks isolated cell session state and publishes to both edges
+# staging: safe
 # concurrency: parallel
 # services: commodore edge foghorn
 # Publish A, play through B, then publish B and play through A, and reverse.

@@ -294,6 +294,15 @@ helmsman_logs_of() { printf '%s\n' "$1"; }
 # object_store_addresses <edge service>: where that edge reaches the object
 # store, one address a line.
 object_store_addresses() { stack_ipv4 s3-proxy; }
+# service_env <service> <NAME>: one variable of the running service's environment.
+service_env() { stack_exec "$1" printenv "$2"; }
+# push_target_host <a|b>: the cell's edge under a name every service of the
+# target resolves, for a restream target.
+push_target_host() {
+  local service=$STACK_EDGE_A_SERVICE host=$EDGE_A_HOST
+  [ "$1" = b ] && service=$STACK_EDGE_B_SERVICE host=$EDGE_B_HOST
+  if [ "${STACK_TARGET:-stack}" = staging ]; then printf '%s\n' "$host"; else printf '%s\n' "$service"; fi
+}
 container_of() { docker compose -p "$COMPOSE_PROJECT_NAME" ps -q "$1" 2>/dev/null | head -1; } # container_of <service>
 # mist_api <service> <command JSON>: the response of the edge's Mist to a
 # logged-in command. Returns 2, which ends an eventually, when there is no login
@@ -1283,6 +1292,15 @@ test_email() {
   fi
 }
 
+# need_mailbox: BLOCKED unless sign-up mail can be read. The stack has Mailpit;
+# a deployed target needs a mailbox of its own (STACK_MAIL_MODE=imap with
+# STACK_TEST_EMAIL_BASE and STACK_MAIL_IMAP_HOST, _USER and _PASSWORD).
+need_mailbox() {
+  [ "${STACK_TARGET:-stack}" != staging ] || [ "$STACK_MAIL_MODE" = imap ] || {
+    blocked 'no mailbox for sign-up mail: set STACK_MAIL_MODE=imap and its STACK_MAIL_IMAP_* settings in STACK_ENDPOINTS_FILE'
+    return 1
+  }
+}
 mail_seen() {
   local address=$1
   case "$STACK_MAIL_MODE" in

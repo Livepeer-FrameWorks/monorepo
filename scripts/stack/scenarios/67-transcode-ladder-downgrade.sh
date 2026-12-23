@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, creates a tenant and changes its billing tier through the operator CLI
+# staging: safe
+# staging-needs: mailbox
 # concurrency: parallel
 # services: bridge cli commodore livepeer purser quartermaster
 # A downgrade skips a disallowed saved ladder without erasing it; an upgrade restores it.
@@ -8,9 +9,11 @@
 # shellcheck source=scripts/stack/billing.sh
 . "$STACK_LIB_DIR/billing.sh"
 need jq curl python3 openssl || finish
-[ "${STACK_TARGET:-stack}" != staging ] || { blocked 'isolated-stack billing fixture only'; finish; }
-. "$STACK_LIB_DIR/cli-context.sh"
+need_mailbox || finish
+# shellcheck source=scripts/stack/operator-cli.sh
+. "$STACK_LIB_DIR/operator-cli.sh"
 email=$(test_email "ladder-downgrade-$(date +%s)-$RANDOM")
+trap 'rc=$?; retire_signup "$email" || rc=1; exit "$rc"' EXIT
 password="Stack-$(openssl rand -hex 8)"
 registration=$(register_account "$email" "$password" Stack Ladder)
 [ "$registration" = 201 ] || { fail 'register ladder test tenant'; finish; }
@@ -27,13 +30,12 @@ p=sys.argv[1].split('.')[1]
 print(json.loads(base64.urlsafe_b64decode(p+'='*(-len(p)%4)))['tenant_id'])
 PY
 )
-cli() { "$STACK_REPO/bin/cli" "$@"; }
-set_tier() { reviewed_set_tier cli --tenant-id "$tenant" --tier "$1" --reason 'stack ladder downgrade regression' >/dev/null; }
+set_tier() { reviewed_set_tier operator_cli --tenant-id "$tenant" --tier "$1" --reason 'stack ladder downgrade regression' >/dev/null; }
 policy_is() {
   gql 'query{transcodeLadderPolicy{tenantLadder effectiveLadder}}' '{}' "$jwt" | jq -e --arg effective "$1" '.data.transcodeLadderPolicy.tenantLadder=="uhd" and .data.transcodeLadderPolicy.effectiveLadder==$effective' >/dev/null
 }
 # Purser returns an empty PAYG plan to Free, so the tenant stays funded.
-cli admin billing credit --tenant-id "$tenant" --amount 10.00 --reason 'stack ladder downgrade credit' --output json >/dev/null ||
+operator_cli admin billing credit --tenant-id "$tenant" --amount 10.00 --reason 'stack ladder downgrade credit' --output json >/dev/null ||
   { fail 'fund paid tier'; finish; }
 eventually 90 'settled credit moves the tenant to PAYG' saved_plan_is "$tenant" payg/prepaid || finish
 chosen=$(gql 'mutation{setTranscodeLadderPolicy(input:{ladder:"uhd"}){__typename ... on TranscodeLadderPolicy{effectiveLadder}}}' '{}' "$jwt")

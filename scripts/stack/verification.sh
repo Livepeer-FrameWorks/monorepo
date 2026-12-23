@@ -5,6 +5,8 @@
 # on a fresh signup verifies it as an operator first, with the stack
 # bootstrap fixture's platform operator (operator@stack.test).
 #
+# On staging the operator is the run's own (operator-cli.sh).
+#
 #   operator_verify_tenant <tenant id> <reason>    verify through the operator CLI
 #   operator_unverify_tenant <tenant id> <reason>  unverify and hold
 #   operator_tenant_verification <tenant id>       the tenant's verification as JSON
@@ -12,11 +14,12 @@
 #
 # Needs the CLI context (cli-context.sh) and lib.sh.
 # shellcheck source=scripts/stack/cli-context.sh
-[ -n "${XDG_CONFIG_HOME:-}" ] && [ -f "$XDG_CONFIG_HOME/frameworks/config.yaml" ] || . "$STACK_LIB_DIR/cli-context.sh"
+[ "${STACK_TARGET:-stack}" = staging ] || { [ -n "${XDG_CONFIG_HOME:-}" ] && [ -f "$XDG_CONFIG_HOME/frameworks/config.yaml" ]; } || . "$STACK_LIB_DIR/cli-context.sh"
 VERIFICATION_OPERATOR_JAR="$STACK_STATE_DIR/verification-operator.cookies"
 
 verification_operator_cli() {
   local code jwt
+  if [ "${STACK_TARGET:-stack}" = staging ]; then operator_cli "$@"; return; fi
   code=$(jq -cn --arg e operator@stack.test --arg p stack-operator-password --argjson b "$(bot_fields)" '{email:$e,password:$p} + $b' |
     curl -s -m 20 -c "$VERIFICATION_OPERATOR_JAR" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/login") || return 1
   [ "$code" = 200 ] || { printf 'operator login failed: HTTP %s\n' "$code" >&2; return 1; }

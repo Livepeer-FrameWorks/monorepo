@@ -139,6 +139,16 @@ stack_exec_root() {
   staging_root "${target%%|*}" "$command"
 }
 
+# service_env <service> <NAME>: from the running process, whose unit reads its
+# environment from files only root may open.
+service_env() {
+  local target
+  case "$2" in '' | *[!A-Z0-9_]*) return 2 ;; esac
+  target=$(staging_target "$1") || return 1
+  # shellcheck disable=SC2016 # the host's shell expands it
+  staging_root "${target%%|*}" 'tr "\\000" "\\n" <"/proc/$(systemctl show --property=MainPID --value "$1")/environ" | sed -n "s/^$2=//p"' "${target#*|}" "$2"
+}
+
 edge_node_id() {
   local target
   target=$(staging_target "$1") || return 1

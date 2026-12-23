@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, inspects isolated cell configuration and durable session state
+# staging: safe
 # concurrency: parallel
 # services: commodore edge foghorn livepeer
 # Placement admits the source in B. Gateway discovery must follow that job's
@@ -16,7 +16,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cell=$(stack_exec foghorn-b sh -c 'printf "%s" "${MEDIA_AUTHORITY_CELL_ID:-$CLUSTER_ID}"')
+cell=$(service_env "${FOGHORN_B_SERVICES[0]}" MEDIA_AUTHORITY_CELL_ID)
+[ -n "$cell" ] || cell=$(service_env "${FOGHORN_B_SERVICES[0]}" CLUSTER_ID)
 [ -n "$cell" ] || { fail 'cell B has no configured job owner'; finish; }
 eventually 90 'cell B Livepeer gateway is discoverable' gateway_discoverable b
 s=$(create_stream "stack-job-cell-$(date +%s)" false)
@@ -42,7 +43,7 @@ job_uses_owner_gateway() {
 }
 eventually 60 'admitted B session uses only gateways authorized by B' job_uses_owner_gateway
 eventually 90 'B gateway transcoded this exact stream' log_has "$since" \
-  "live\\+$internal.*Successfully transcoded segment" livepeer-gateway-b
+  "live\\+$internal.*Successfully transcoded segment" "$STACK_LIVEPEER_GATEWAY_B"
 
 decode_360p_through_a() {
   local location variant dimensions

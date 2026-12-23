@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, restarts services through the operator CLI
+# staging: disruptive, the operator CLI restarts every Foghorn replica of both cells; systemd brings each back
 # concurrency: exclusive
 # services: cli edge foghorn
 # The real operator CLI plans both Foghorn cells. The harness replaces only
@@ -10,24 +10,25 @@
 
 if [ "${STACK_TARGET:-stack}" = staging ]; then
   need curl ssh || finish
-  [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
+  CLI=${STACK_VERIFY_CLI:-$STACK_REPO/bin/cli}
+  [ -x "$CLI" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
+  staging_disruption_allowed || { blocked 'restarting both cells is allowed only on the staging cluster'; finish; }
   [ -f "${STACK_CLI_MANIFEST:-}" ] && [ -n "${STACK_CLI_CONTEXT:-}" ] || {
     blocked 'staging needs its deployed CLI manifest and operator context'
     finish
   }
-  CLI="$STACK_REPO/bin/cli"
-  for item in "foghorn-eu:${STACK_FOGHORN_A_SERVICE:-foghorn}" "foghorn-us:${STACK_FOGHORN_B_SERVICE:-foghorn-b}"; do
-    name=${item%%:*}; service=${item#*:}
-    before=$(stack_started_at "$service") || { fail "read $name start time"; continue; }
+  # The service map names a service as the manifest does.
+  for name in "${FOGHORN_A_SERVICES[0]}" "${FOGHORN_B_SERVICES[0]}"; do
+    before=$(stack_started_at "$name") || { fail "read $name start time"; continue; }
     if result=$($CLI --context "$STACK_CLI_CONTEXT" cluster restart "$name" --manifest "$STACK_CLI_MANIFEST" 2>&1); then
       pass "operator CLI restarted $name"
     else
       fail "operator CLI restart $name: $result"
       continue
     fi
-    after=$(stack_started_at "$service")
+    after=$(stack_started_at "$name")
     check "$name native service actually restarted" bash -c 'test -n "$1" && test "$1" != "$2"' _ "$after" "$before"
-    if [ "$name" = foghorn-eu ]; then bases=$FOGHORN_A_URLS; else bases=$FOGHORN_B_URLS; fi
+    if [ "$name" = "${FOGHORN_A_SERVICES[0]}" ]; then bases=$FOGHORN_A_URLS; else bases=$FOGHORN_B_URLS; fi
     for base in $bases; do
       healthy() { [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$base/health")" = 200 ]; }
       eventually 90 "$name serves /health via $base after CLI restart" healthy

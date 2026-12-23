@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, changes the QA tenant's own placement policy and clears it again
+# staging: safe
 # tenant: qa
 # concurrency: parallel
 # services: bridge commodore edge foghorn

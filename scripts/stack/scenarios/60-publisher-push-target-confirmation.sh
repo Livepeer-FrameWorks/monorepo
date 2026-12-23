@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, uses the isolated stack's internal RTMP addresses
+# staging: safe
 # concurrency: parallel
 # services: bridge commodore edge foghorn
 # One stream key must publish with its RTMP target disabled, enabled and disabled again.
@@ -39,7 +39,7 @@ target_authority_version() {
 before=$(target_authority_version)
 [ -n "$before" ] || { fail "source authority version is missing"; finish; }
 target=$(gql 'mutation($id:ID!,$input:CreatePushTargetInput!){createPushTarget(streamId:$id,input:$input){id}}' \
-  "$(jq -cn --arg id "$source_id" --arg uri "rtmp://edge:1935/live/$destination_key" '{id:$id,input:{name:"stack60",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')")
+  "$(jq -cn --arg id "$source_id" --arg uri "rtmp://$(push_target_host a):1935/live/$destination_key" '{id:$id,input:{name:"stack60",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')")
 check "create cross-cell restream target" json_has "$target" '.data.createPushTarget.id != null'
 target_authority_ready() {
   local current

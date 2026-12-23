@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, uses the isolated stack's internal RTMP addresses
+# staging: safe
 # concurrency: parallel
 # services: bridge commodore edge foghorn
 # A target edit during a live restream re-arms the publisher's push targets.
@@ -52,7 +52,7 @@ authority_ready() {
 before=$(authority_version)
 [ -n "$before" ] || { fail 'source authority version is missing'; finish; }
 target=$(gql 'mutation($id:ID!,$input:CreatePushTargetInput!){createPushTarget(streamId:$id,input:$input){id}}' \
-  "$(jq -cn --arg id "$source_id" --arg uri "rtmp://edge:1935/live/$destination_key" '{id:$id,input:{name:"stack113",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')")
+  "$(jq -cn --arg id "$source_id" --arg uri "rtmp://$(push_target_host a):1935/live/$destination_key" '{id:$id,input:{name:"stack113",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')")
 check 'create restream target' json_has "$target" '.data.createPushTarget.id != null'
 target_id=$(echo "$target" | jq -r '.data.createPushTarget.id // empty')
 [ -n "$target_id" ] || { fail 'target identity is missing'; finish; }

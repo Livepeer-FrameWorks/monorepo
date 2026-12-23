@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, creates tenants and changes their billing through the operator CLI
+# staging: safe
+# staging-needs: mailbox
 # concurrency: parallel
 # services: bridge cli purser quartermaster signalman
 # Settled funding activates PAYG; an eligible exhausted account returns to
@@ -11,19 +12,12 @@
 . "$STACK_LIB_DIR/billing.sh"
 
 need jq curl python3 psql || finish
-[ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
-if [ "${STACK_TARGET:-stack}" = staging ]; then
-  [ -n "${STACK_CLI_CONTEXT:-}" ] || { blocked 'staging CLI context is missing'; finish; }
-else
-  # shellcheck source=scripts/stack/cli-context.sh
-  . "$STACK_LIB_DIR/cli-context.sh"
-fi
-CLI="$STACK_REPO/bin/cli"
+need_mailbox || finish
+# shellcheck source=scripts/stack/operator-cli.sh
+. "$STACK_LIB_DIR/operator-cli.sh"
 cli_json() {
   local output
-  local context=()
-  [ "${STACK_TARGET:-stack}" = staging ] && context=(--context "$STACK_CLI_CONTEXT")
-  if output=$("$CLI" "${context[@]}" "$@" 2>"$STACK_STATE_DIR/billing-cli.stderr"); then
+  if output=$(operator_cli "$@" 2>"$STACK_STATE_DIR/billing-cli.stderr"); then
     printf '%s' "$output"
   else
     cat "$STACK_STATE_DIR/billing-cli.stderr" >&2
@@ -32,6 +26,7 @@ cli_json() {
 }
 
 email=$(test_email "funded-free-$(date +%s)-$RANDOM")
+trap 'rc=$?; retire_signup "$email" || rc=1; exit "$rc"' EXIT
 password="Stack-$(openssl rand -hex 8)"
 registration=$(register_account "$email" "$password" Stack Billing)
 check 'billing tenant registration accepted' [ "$registration" = 201 ]

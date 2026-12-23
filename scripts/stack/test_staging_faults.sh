@@ -143,6 +143,7 @@ printf '#!/bin/sh\nprintf "wg0\\t51820\\n"\n' >"$work/host-bin/wg"
 cat >"$work/host-bin/sed" <<'EOF2'
 #!/bin/sh
 # Stub: the host's /etc/frameworks is in its state directory.
+[ $# -gt 2 ] || exec /usr/bin/sed "$@"
 script=$2 file=$3
 exec /usr/bin/sed "$1" "$script" "$HOST_DIR/${file##*/}"
 EOF2
@@ -321,6 +322,18 @@ as_root() {
   ! BRIDGE_URL=https://bridge.frameworks.network adapter stack_exec_root edge touch "$work/touched" 2>/dev/null && [ ! -e "$work/touched" ]
 }
 expect "stack_exec_root keeps its words and runs only on staging" as_root
+# The recorded remote line runs again with the process's environment in a file,
+# since this machine may have no /proc.
+unit_environment() {
+  reset
+  local line
+  printf 'A=1\0MEDIA_AUTHORITY_CELL_ID=media-us\0XMEDIA_AUTHORITY_CELL_ID=no\0' >"$work/environ"
+  adapter service_env foghorn-eu MEDIA_AUTHORITY_CELL_ID >/dev/null 2>&1
+  line=$(grep MainPID "$work/hosts/eu1/calls") || return 1
+  line=$(sed 's|/proc/.*/environ|'"$work/environ"'|' <<<"$line")
+  [ "$(PATH="$work/host-bin:$PATH" sh -c "$line")" = media-us ] && ! adapter service_env foghorn-eu 'X;id' 2>/dev/null
+}
+expect "service_env reads one variable of the running process" unit_environment
 refused_elsewhere() {
   local action
   reset

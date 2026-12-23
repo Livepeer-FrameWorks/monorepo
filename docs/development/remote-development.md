@@ -419,6 +419,13 @@ Every scenario's header declares what it is on staging:
 
 `STACK_DISRUPTIVE=0` selects only the safe ones.
 
+Scenarios with `# staging-needs: mailbox` sign up new accounts and read their
+mail. They need `STACK_MAIL_MODE=imap`, `STACK_TEST_EMAIL_BASE`,
+`STACK_SMTP_PORT` and `STACK_MAIL_IMAP_HOST`, `_USER` and `_PASSWORD` in a
+`STACK_ENDPOINTS_FILE`. Without them a default run lists these scenarios as
+`SKIPPED`, and a run that names one reports it `BLOCKED`. Each one closes the
+tenants it signed up when it ends.
+
 Disruptive scenarios run only on the staging cluster itself.
 `scripts/stack/staging_guard.py` reads the selected cluster manifest (its path,
 profile, registry owner and root domain), the endpoints, the service map and

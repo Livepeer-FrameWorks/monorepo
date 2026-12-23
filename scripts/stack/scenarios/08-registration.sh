@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, rejects SMTP with firewall rules on Commodore's host
+# staging: disruptive, outgoing SMTP is refused on Commodore's host for about 10 s and a dead-man timer lifts it
+# staging-needs: mailbox
 # concurrency: exclusive
-# services: bridge commodore quartermaster
+# services: bridge cli commodore quartermaster
 # Self-service signup end to end through the stack's Mailpit SMTP: register ->
 # verification email -> verify -> login -> first stream, plus delivery through
 # the account-email outbox when the first SMTP attempt fails.
@@ -11,6 +12,9 @@
 . "$(dirname "$0")/../lib.sh"
 
 need jq curl python3 || finish
+need_mailbox || finish
+# shellcheck source=scripts/stack/operator-cli.sh
+[ "${STACK_TARGET:-stack}" != staging ] || . "$STACK_LIB_DIR/operator-cli.sh"
 COOKIES="$STACK_STATE_DIR/register-cookies"
 
 register() { # register <email> <password>: prints the response body, then the HTTP status on its own line
@@ -21,7 +25,16 @@ register() { # register <email> <password>: prints the response body, then the H
   rm -f "$body"
 }
 log "register -> email -> verify -> login -> first stream"
-EMAIL=$(test_email "$(date +%s)-$RANDOM")
+EMAIL=$(test_email "$(date +%s)-$RANDOM") EMAIL2="" smtp_cut=0
+cleanup() {
+  local rc=0
+  [ "$smtp_cut" = 0 ] || mail_fault_stop || rc=1
+  [ "${STACK_TARGET:-stack}" = staging ] || return "$rc"
+  retire_signup "$EMAIL" || rc=1
+  [ -z "$EMAIL2" ] || retire_signup "$EMAIL2" || rc=1
+  return "$rc"
+}
+trap 'rc=$?; cleanup || rc=1; exit "$rc"' EXIT
 PASSWORD="Stack-$(openssl rand -hex 8 2>/dev/null || echo $RANDOM$RANDOM)"
 R=$(register "$EMAIL" "$PASSWORD")
 code=$(echo "$R" | tail -1)
@@ -66,15 +79,15 @@ check "newsletter repeat opt-in accepted" [ "${NEWS##*$'\n'}" = 200 ]
 log "outbox: first SMTP attempt fails, a retry delivers"
 if [ "${STACK_TARGET:-stack}" = staging ] && declare -F mail_fault_start >/dev/null; then
   EMAIL2=$(test_email "retry-$(date +%s)-$RANDOM")
+  smtp_cut=1
   mail_fault_start || { blocked 'staging SMTP fault could not be installed'; finish; }
-  trap 'mail_fault_stop' EXIT
   R=$(register "$EMAIL2" "$PASSWORD")
   check "register accepted while SMTP refuses" [ "$(echo "$R" | tail -1)" = 201 ]
   sleep 8
   no_mail() { ! mail_seen "$1"; }
   check "nothing delivered while SMTP refuses" no_mail "$EMAIL2"
-  mail_fault_stop
-  trap - EXIT
+  check 'SMTP is reachable again' mail_fault_stop
+  smtp_cut=0
   eventually 120 "outbox retry delivers the verification email" mail_seen "$EMAIL2"
   T2=$(mail_token "$EMAIL2")
   V2=$(jq -cn --arg t "$T2" '{token:$t}' | curl -s -m 20 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/verify")

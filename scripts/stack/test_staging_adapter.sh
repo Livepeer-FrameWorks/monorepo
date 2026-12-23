@@ -172,6 +172,40 @@ EOF
 )
 expect "staging reports disk failures before and after the suite without interrupting independent checks" resource_evidence
 
+# operator-cli.sh closes a scenario's own sign-up on staging, and nothing else.
+cat >"$work/bin/opcli" <<'EOF'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$FW_USER_TOKEN" "$*" >>"$FIXTURE_DIR/opcli-calls"
+case "$*" in *'tenants get'*) echo '{"tenant":{"id":"t","name":"My Org"}}' ;; *deactivate*) exit "${FIXTURE_CLOSE_RC:-0}" ;; esac
+EOF
+chmod +x "$work/bin/opcli"
+retire() ( # retire <email> <tenant of it> <users of the tenant>
+  export STACK_TARGET=staging STACK_VERIFY_CLI="$work/bin/opcli" STACK_CLI_CONTEXT=staging FIXTURE_DIR="$work"
+  found=$2 members=$3
+  session_token() { echo operator-jwt; }
+  blocked() { echo "blocked: $1"; }
+  finish() { exit 2; }
+  pg() { case "$2" in *max\(tenant_id*) printf '%s' "$found" ;; *) printf '%s' "$members" ;; esac; }
+  : >"$work/opcli-calls"
+  # shellcheck source=scripts/stack/operator-cli.sh
+  . "$here/operator-cli.sh"
+  retire_signup "$1" >/dev/null 2>&1
+)
+tenant_id=0a1b2c3d-0000-4000-8000-000000000001
+closes_own() {
+  retire qa+ladder-1@example.test "$tenant_id" 1 &&
+    grep -qF "operator-jwt|--context staging admin tenants deactivate $tenant_id --yes --tenant-name My Org" "$work/opcli-calls"
+}
+expect "a scenario's own sign-up tenant is closed as the operator" closes_own
+closes_nothing() { ! retire "$@" && ! grep -q deactivate "$work/opcli-calls"; }
+expect "a tenant with other users is never closed" closes_nothing qa+ladder-1@example.test "$tenant_id" 2
+expect "the mailbox's own address is no sign-up address" closes_nothing qa@example.test "$tenant_id" 1
+expect "an unreadable tenant is reported, not skipped" closes_nothing qa+ladder-1@example.test '' ''
+never_signed_up() { retire qa+ladder-1@example.test none '' && [ ! -s "$work/opcli-calls" ]; }
+expect "an address that never signed up needs no closing" never_signed_up
+close_refused() { ! FIXTURE_CLOSE_RC=1 retire qa+ladder-1@example.test "$tenant_id" 1; }
+expect "a refused closing fails the clean-up" close_refused
+
 if [ "$failures" -gt 0 ]; then
   echo "staging adapter checks: $failures failed"
   exit 1

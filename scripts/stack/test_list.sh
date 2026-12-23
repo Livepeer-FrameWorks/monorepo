@@ -64,6 +64,17 @@ expect "STACK_DISRUPTIVE=0 changes nothing on the stack" selects stack 00,01 "00
 unset STACK_DISRUPTIVE
 rm "$work/scenarios/00-disruptive.sh" "$work/scenarios/05-no-reason.sh"
 
+{ printf '#!/usr/bin/env bash\n# stack-scenario: default\n# staging: safe\n# staging-needs: mailbox\n'; } >"$work/scenarios/06-mail.sh"
+export STACK_HAS_MAILBOX=0
+mail_left_out() { selects staging default "01-safe.sh " && list staging default >/dev/null && grep -qx 'skipped on staging: 06-mail (no mailbox for sign-up mail)' "$work/err"; }
+expect "without a mailbox a staging selection leaves out sign-up scenarios and says so" mail_left_out
+expect "a named sign-up scenario stays, to report BLOCKED" selects staging 06 "06-mail.sh "
+expect "the stack always has a mailbox" selects stack 01,06 "01-safe.sh 06-mail.sh "
+STACK_HAS_MAILBOX=1
+expect "with a mailbox sign-up scenarios run on staging" selects staging default "01-safe.sh 06-mail.sh "
+unset STACK_HAS_MAILBOX
+rm "$work/scenarios/06-mail.sh"
+
 # STACK_SCENARIOS=failed reads the slot's failed-scenario record (verify.sh).
 export STACK_FAILED_FILE="$work/failed-scenarios.txt"
 printf '02\n100\n# FAIL     logcheck\n# FAIL     02-restarts (1/1) (exit 1)\n' >"$STACK_FAILED_FILE"

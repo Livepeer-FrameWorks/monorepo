@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, creates a tenant and changes its verification as an operator
+# staging: safe
+# staging-needs: mailbox
 # concurrency: parallel lock:mail
 # services: bridge cli commodore edge foghorn quartermaster
 # A fresh Free signup ingests but is unverified: its sign-up email explains
@@ -15,10 +16,12 @@
 . "$(dirname "$0")/../lib.sh"
 
 need jq curl ffmpeg python3 openssl || finish
-[ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing; make build-bin-cli'; finish; }
+need_mailbox || finish
 run="verify122-$(date +%s)-$RANDOM"
 export STACK_STATE_DIR="$STACK_STATE_DIR/$run"
 mkdir -p "$STACK_STATE_DIR"
+# shellcheck source=scripts/stack/operator-cli.sh
+. "$STACK_LIB_DIR/operator-cli.sh"
 # shellcheck source=scripts/stack/verification.sh
 . "$STACK_LIB_DIR/verification.sh"
 email=$(test_email "$run")
@@ -28,10 +31,9 @@ SID="" PUB="" target=""
 cleanup() {
   [ -z "$PUB" ] || kill "$PUB" 2>/dev/null
   [ -z "$SID" ] || delete_stream "$SID"
-  # The tenant is disposable with this stack's volumes, like scenario 51's.
-  return 0
+  retire_signup "$email"
 }
-trap cleanup EXIT
+trap 'rc=$?; cleanup || rc=1; exit "$rc"' EXIT
 
 log 'sign up, confirm the email and log in'
 code=$(register_account "$email" "$password" Stack Verify)
@@ -100,7 +102,7 @@ check 'an anonymous resolve is refused as not public' json_has "$anonymous" \
 verification_refusal='.errors[0].extensions.code == "ACCOUNT_VERIFICATION_REQUIRED" and (.errors[0].extensions.verify_url | endswith("/account/verify")) and (.errors[0].message | startswith("Verify your account"))'
 create_target() {
   gql 'mutation($id:ID!,$input:CreatePushTargetInput!){createPushTarget(streamId:$id,input:$input){id}}' \
-    "$(jq -cn --arg id "$SID" --arg uri "rtmp://edge:1935/live/stack-verify-$run" '{id:$id,input:{name:"stack122",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')"
+    "$(jq -cn --arg id "$SID" --arg uri "rtmp://$(push_target_host a):1935/live/stack-verify-$run" '{id:$id,input:{name:"stack122",platform:"custom",targetUri:$uri,videoChoice:"AUTO"}}')"
 }
 refused=$(create_target)
 check 'a restream target is refused with ACCOUNT_VERIFICATION_REQUIRED and the verify URL' json_has "$refused" "$verification_refusal"

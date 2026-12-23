@@ -24,6 +24,10 @@
 # staging cluster itself. STACK_DISRUPTIVE=0 leaves the disruptive ones out.
 # Unsafe and undeclared ones never run there; naming one, or a disruptive one
 # with STACK_DISRUPTIVE=0, exits 1.
+#
+# A scenario that reads sign-up mail declares "staging-needs: mailbox". With
+# STACK_HAS_MAILBOX=0 a staging selection leaves those out and says so, unless
+# they are named: a named one runs and reports BLOCKED.
 set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 want=${STACK_SCENARIOS:-default}
@@ -66,6 +70,11 @@ for f in "$dir"/[0-9][0-9]-*.sh "$dir"/[0-9][0-9][0-9]-*.sh; do
     *) case ",$want," in *",$num,"*) selected=1 named=1 ;; esac ;;
   esac
   [ "$selected" = 1 ] || continue
+  if [ "$staging" = 1 ] && [ "$named" = 0 ] && [ "${STACK_HAS_MAILBOX:-1}" = 0 ] &&
+    [[ "$safety" = safe || "$safety" = 'disruptive, '* ]] && grep -q '^# staging-needs: mailbox$' "$f"; then
+    echo "skipped on staging: $(basename "$f" .sh) (no mailbox for sign-up mail)" >&2
+    continue
+  fi
   if [ "$staging" = 1 ] && [ "$safety" != safe ]; then
     case "$safety" in
       'disruptive, '*)
