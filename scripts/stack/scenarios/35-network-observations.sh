@@ -303,12 +303,15 @@ poison_isolated() {
 eventually 60 "101 invalid clocks become terminal and the following healthy record applies" poison_isolated
 # Work health bypasses measurement delivery. Restore healthy state immediately
 # after observing degradation so subsequent discovery checks remain eligible.
-jq -cn --arg id "$PROBER" --arg region "$REGION" '{observer_id:$id,region:$region,delivery:{sequence:1,capacity_available:false,pending_records:9999}}' >"$work_dir/control.json"
+# The coordinator ignores a sequence it has already passed, also one of an
+# earlier run on this stack.
+DELIVERY_SEQUENCE=$(date -u +%s)
+jq -cn --arg id "$PROBER" --arg region "$REGION" --argjson n "$DELIVERY_SEQUENCE" '{observer_id:$id,region:$region,delivery:{sequence:$n,capacity_available:false,pending_records:9999}}' >"$work_dir/control.json"
 check "control health uses the independent POST work path" [ "$(observer POST /v1/work "$SECRET" "$work_dir/control.json")" = 200 ]
 check "the receiver advertises bounded bulk capability" json_has "$(body)" '.control_version == 2 and .ingest_batch_records == 64 and .ingest_batch_bytes > 0'
 check "current delivery degradation is visible immediately" [ "$(observer GET /v1/inventory "$SECRET")" = 200 ]
 check "recent work polling cannot hide delayed delivery" json_has "$(body)" "any(.observers[]; .id == \"$PROBER\" and .collection_status == \"delayed\")"
-jq -cn --arg id "$PROBER" --arg region "$REGION" --arg at "$(now_rfc3339)" '{observer_id:$id,region:$region,delivery:{sequence:2,capacity_available:true,last_upload:$at,pending_records:0}}' >"$work_dir/control.json"
+jq -cn --arg id "$PROBER" --arg region "$REGION" --arg at "$(now_rfc3339)" --argjson n "$((DELIVERY_SEQUENCE + 1))" '{observer_id:$id,region:$region,delivery:{sequence:$n,capacity_available:true,last_upload:$at,pending_records:0}}' >"$work_dir/control.json"
 check "restored delivery health is accepted" [ "$(observer POST /v1/work "$SECRET" "$work_dir/control.json")" = 200 ]
 
 log "scripted prober results"
@@ -759,7 +762,8 @@ public_credit_zero() { # every public cohort summary with ticket credit reports 
     | length > 0 and all(.ticketCreditSent.numerator == "0" and (.ticketCreditIncomplete // false) == false)' >/dev/null
 }
 
-window_start=$(($(date -u +%s) - 3600))
+# Bridge moves the start back to a 15-second boundary, which a whole minute is.
+window_start=$((($(date -u +%s) - 3600) / 60 * 60))
 window_end=$(($(date -u +%s) + 60))
 code=$(livepeer_public "$work_dir/priced-public.json" "$(livepeer_window "$window_start" "$window_end")")
 check "livepeerNetwork for the last hour answers (HTTP $code)" [ "$code" = 200 ]
