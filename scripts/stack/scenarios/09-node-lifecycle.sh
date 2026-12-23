@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, restarts and updates an edge
+# staging: disruptive, restarts edge A's Helmsman mid-job and rolls cell A's edge to the previous stable release and back through its release target, which ends as it was found
 # concurrency: exclusive
 # services: cli commodore edge foghorn livepeer periscope quartermaster
 # Node lifecycle faults (slow and disruptive, so manual only):
@@ -41,9 +41,7 @@ if [ -n "$VID" ]; then
     [ "$(pg "$FOGHORN_A_DB" "SELECT status FROM foghorn.processing_jobs WHERE tenant_id='$STACK_TENANT_ID' AND artifact_hash='$VHASH' ORDER BY created_at DESC LIMIT 1")" = processing ]
   }
   if eventually 120 "processing job running on the edge" processing; then
-    # s6 owns Helmsman in the edge bundle; a pkill fallback would also match
-    # its own `sh -c` command line and kill the shell running it.
-    if stack_exec "$EDGE_SERVICE" /command/s6-svc -r /run/service/helmsman; then
+    if helmsman_ctl restart "$EDGE_SERVICE"; then
       pass "Helmsman restarted mid-job"
       # Later checks and scenarios publish through this edge, whose ingest
       # triggers Helmsman answers.
@@ -74,9 +72,10 @@ log "2. edge auto-update while live, rolling Mist from the previous release"
 # stable channel's (mist_release.py), read from the gitops repository the CLI
 # reads by default (STACK_GITOPS_URL); the target is the edge's own image-baked
 # Helmsman binary and Mist tree, packed as release artifacts under new version
-# labels. A staging run stages its target with STACK_EDGE_UPDATE_CMD and names
-# the versions it rolls out in STACK_EDGE_UPDATE_HELMSMAN_VERSION and
-# STACK_EDGE_UPDATE_MIST_VERSION.
+# labels. On staging the edge rolls through its release target to the previous
+# stable release and back to the release it was on (edge_release_staging.sh).
+# No one restarts its Mist there, so the shared pages stay those of the newer
+# release: only the stack proves the roll from an older release's pages.
 # The release fixtures are scripts/stack/edge_release.sh; this scenario
 # refuses to replace a release target the cluster already has.
 : "${STACK_GITOPS_URL:=https://raw.githubusercontent.com/Livepeer-FrameWorks/gitops/main}"
@@ -89,7 +88,7 @@ update_cleanup() {
   [ -n "$NEW_SID" ] && delete_stream "$NEW_SID"
   release_cleanup
 }
-trap update_cleanup EXIT
+trap 'rc=$?; update_cleanup || rc=1; exit "$rc"' EXIT
 WANT_HELMSMAN="" WANT_MIST="" STAGED=0 PREV_MIST="" FROM_STATE=skipped
 if [ "${STACK_TARGET:-stack}" = stack ]; then
   if need python3 sha256sum; then
@@ -98,13 +97,12 @@ if [ "${STACK_TARGET:-stack}" = stack ]; then
     fail "the rolling update from the previous release did not run"
     stage_ready=0
   fi
-elif [ -n "${STACK_EDGE_UPDATE_CMD:-}" ] && [ -n "${STACK_EDGE_UPDATE_HELMSMAN_VERSION:-}" ] && [ -n "${STACK_EDGE_UPDATE_MIST_VERSION:-}" ]; then
+elif release_begin; then
   stage_ready=1
 else
-  blocked "auto-update on $STACK_TARGET needs STACK_EDGE_UPDATE_CMD with STACK_EDGE_UPDATE_HELMSMAN_VERSION and STACK_EDGE_UPDATE_MIST_VERSION"
   stage_ready=0
 fi
-EDGE_NODE=${STACK_EDGE_A_NODE:-edge-node-1}
+EDGE_NODE=$RELEASE_NODE
 components_at_target() {
   local got h m phase
   got=$(pg "$FOGHORN_A_DB" "SELECT component || '=' || COALESCE(current_version, '') FROM foghorn.node_components
@@ -152,8 +150,15 @@ if [ "$stage_ready" = 1 ] && [ "${STACK_TARGET:-stack}" = stack ]; then
   release_drop_target
   [ "$FROM_STATE" = ready ] || fail "the live rolling update did not run: the edge is not serving on an older Mist release"
 elif [ "$stage_ready" = 1 ]; then
-  FROM_STATE=skipped
-  blocked "the previous-release roll stages Quartermaster fixtures, so it runs on the stack only"
+  FROM_STATE=failed
+  if ! PREV_MIST=$(release_previous); then
+    fail "no stable release older than $RELEASE_FROM"
+  elif ! release_point stable "$PREV_MIST"; then
+    fail "point the edge release target at $PREV_MIST"
+  elif eventually 1200 "node_components reports $PREV_MIST (helmsman $WANT_HELMSMAN, mist $WANT_MIST) and the update ends idle" components_at_target; then
+    FROM_STATE=ready
+  fi
+  [ "$FROM_STATE" = ready ] || fail "the live rolling update did not run: the edge is not on the previous release"
 fi
 FROM="its own build"
 [ "$FROM_STATE" = ready ] && FROM=$PREV_MIST
@@ -190,8 +195,7 @@ if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
     if [ "${STACK_TARGET:-stack}" = stack ]; then
       release_stage_image "stack-$(date +%s)" && STAGED=1
     else
-      WANT_HELMSMAN=$STACK_EDGE_UPDATE_HELMSMAN_VERSION WANT_MIST=$STACK_EDGE_UPDATE_MIST_VERSION
-      bash -c "$STACK_EDGE_UPDATE_CMD" && STAGED=1
+      release_point "$RELEASE_FROM_CHANNEL" "$RELEASE_FROM" && STAGED=1
     fi
   fi
   if [ "$STAGED" = 1 ]; then
@@ -261,6 +265,6 @@ if [ "$stage_ready" = 1 ] && [ "$FROM_STATE" != failed ]; then
     fail "stage the edge release target"
   fi
 fi
-update_cleanup
+update_cleanup || fail "the edge release is as it was found"
 SID="" PUB="" NEW_SID="" NEW_PUB="" VIEWER=""
 finish

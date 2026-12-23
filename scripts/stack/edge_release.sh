@@ -3,7 +3,8 @@
 # own update flow: a release is published in Quartermaster's catalog tables
 # and made a cluster's release target, which Foghorn's release reconciler
 # reads; Helmsman fetches the artifacts from this runner. Sourced after lib.sh.
-# The fixtures write Quartermaster rows, so they run on the stack only.
+# The fixtures write Quartermaster rows, so they run on the stack only; on
+# staging edge_release_staging.sh rolls between two published releases.
 
 RELEASE_CLUSTER=${FOGHORN_A_CLUSTER:-demo-media}
 RELEASE_EDGE=${STACK_EDGE_A_SERVICE:-edge}
@@ -181,3 +182,8 @@ release_cleanup() {
   [ -z "$RELEASE_SRV" ] || kill "$RELEASE_SRV" 2>/dev/null
   RELEASE_STAGED="" RELEASE_EDGES="" RELEASE_SRV=""
 }
+
+if [ "${STACK_TARGET:-stack}" = staging ]; then
+  # shellcheck source=scripts/stack/edge_release_staging.sh
+  . "$STACK_LIB_DIR/edge_release_staging.sh"
+fi

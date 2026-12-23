@@ -30,6 +30,9 @@ STACK_LIB_DIR=$here
 . "$here/staging-faults.sh"
 stopped_file="$STACK_STATE_DIR/disruptive-stopped"
 targets_before="$STACK_STATE_DIR/release-targets-before.json"
+# What a scenario that changed the release targets found (edge_release_staging.sh);
+# it exists until they are back, also after a killed run.
+export STACK_RELEASE_JOURNAL="${STACK_RELEASE_JOURNAL:-$here/../../.stack/staging-edge-release-open.json}"
 
 operator_cli() { "$STACK_VERIFY_CLI" --context "$STACK_CLI_CONTEXT" "$@"; }
 release_targets() { operator_cli cluster releases target list --manifest "$STACK_CLI_MANIFEST" --output json; }
@@ -66,7 +69,7 @@ echo checked'
 
 # gate_findings: everything that is not as it should be, one line each.
 gate_findings() {
-  local host units url file work
+  local host units url file work before
   while IFS= read -r host; do
     units=$(awk -F '|' -v h="$host" '$2 == h && !seen[$3]++ { print $3 }' "$STAGING_SERVICE_MAP_FILE")
     # shellcheck disable=SC2086 # unit names have no spaces
@@ -87,8 +90,10 @@ gate_findings() {
     printf 'cluster edges rollout status failed: %s\n' "$work/edges-gate.log"
   python3 "$here/deployment_evidence.py" settled --point gate "$work" | sed 's/^ *//'
   if release_targets >"$work/targets.json" 2>"$work/targets.log"; then
-    if [ -s "$targets_before" ]; then
-      python3 "$here/release_targets.py" changes "$targets_before" "$work/targets.json"
+    before=$targets_before
+    [ -s "$STACK_RELEASE_JOURNAL" ] && before=$STACK_RELEASE_JOURNAL
+    if [ -s "$before" ]; then
+      python3 "$here/release_targets.py" changes "$before" "$work/targets.json"
     fi
   else
     printf 'the edge release targets cannot be read: %s\n' "$work/targets.log"
@@ -117,10 +122,16 @@ interrupted() { # interrupted <exit status>
     # The scenario's own exit trap restores first; give it time to.
     kill -TERM -- "-$child" 2>/dev/null
     wait "$child" 2>/dev/null
-    for _ in $(seq "${STACK_INTERRUPT_SECONDS:-120}"); do
+    # An edge going back to its release takes longer than any other restore.
+    limit=${STACK_INTERRUPT_SECONDS:-120}
+    [ ! -s "$STACK_RELEASE_JOURNAL" ] || { limit=${STACK_RELEASE_BACK_SECONDS:-1500}; echo "waiting up to $limit s for the edge to return to its release" >&2; }
+    for _ in $(seq "$limit"); do
       kill -0 -- "-$child" 2>/dev/null || break
       sleep 1
     done
+  fi
+  if [ -s "$STACK_RELEASE_JOURNAL" ] && release_targets >"$targets_before.now" 2>/dev/null; then
+    python3 "$here/release_targets.py" changes "$STACK_RELEASE_JOURNAL" "$targets_before.now" | sed 's/^/STILL BROKEN: /' >&2
   fi
   staging_faults_restore_all || echo "STILL BROKEN: rerun $0 restore $(staging_fault_dir)" >&2
   exit "$1"
@@ -150,6 +161,8 @@ if ! findings=$(health_gate); then
   { echo 'the target was unhealthy before the first disruptive scenario:'; printf '%s\n' "$findings"; } | tee "$stopped_file" >&2
   exit 2
 fi
+# The targets are as the earlier run found them and the edges run them.
+rm -f "$STACK_RELEASE_JOURNAL"
 while IFS=$'\t' read -r label path <&3; do
   [ -n "$path" ] || continue
   # In its own process group, so that an interrupt reaches the scenario and

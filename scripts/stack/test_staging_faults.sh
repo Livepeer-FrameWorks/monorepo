@@ -352,7 +352,7 @@ cat >"$work/run-one" <<'EOF2'
 echo "$2" >>"$STACK_STATE_DIR/ran"
 bash "$3"
 EOF2
-export STACK_RUN_ONE="$work/run-one"
+export STACK_RUN_ONE="$work/run-one" STACK_RELEASE_JOURNAL="$work/release-journal"
 scenario() { # scenario <name>: body on stdin; adds it to the jobs
   { printf 'blocked() { :; }\n. %q\n' "$here/staging-adapter.sh"; cat; } >"$work/$1.sh"
   printf '%s\t%s\n' "$1" "$work/$1.sh" >>"$work/jobs"
@@ -411,6 +411,19 @@ unhealthy_before() {
   [ "$rc" = 2 ] && [ ! -e "$work/state/ran" ]
 }
 expect "an unhealthy target runs no disruptive scenario" unhealthy_before
+killed_during_a_roll() {
+  local rc
+  reset
+  : >"$work/jobs"
+  echo : | scenario first
+  sed 's/"v1"/"v0"/' "$work/hosts/targets.json" >"$STACK_RELEASE_JOURNAL"
+  run_disruptive
+  rc=$?
+  [ "$rc" = 2 ] && [ ! -e "$work/state/ran" ] && grep -q 'Repair: .*target set --cluster-id eu .*--version v0 ' "$work/state/disruptive-stopped" || return 1
+  cp "$work/hosts/targets.json" "$STACK_RELEASE_JOURNAL"
+  run_disruptive && ran 'first ' && [ ! -e "$STACK_RELEASE_JOURNAL" ]
+}
+expect "targets a killed run left changed stop the next run until they are back" killed_during_a_roll
 run_refused() {
   local rc
   reset

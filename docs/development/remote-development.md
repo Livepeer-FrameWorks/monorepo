@@ -426,6 +426,13 @@ mail. They need `STACK_MAIL_MODE=imap`, `STACK_TEST_EMAIL_BASE`,
 `SKIPPED`, and a run that names one reports it `BLOCKED`. Each one closes the
 tenants it signed up when it ends.
 
+The manual scenarios 09, 77 and 100 roll cell A's edge through its own release
+target to the previous stable release and back (`edge_release_staging.sh`).
+They keep the target as they found it, paused or not, in
+`.stack/staging-edge-release-open.json` until it is back. While that record
+differs from the live targets, no disruptive scenario starts and the health
+gate prints the commands that put them back.
+
 Disruptive scenarios run only on the staging cluster itself.
 `scripts/stack/staging_guard.py` reads the selected cluster manifest (its path,
 profile, registry owner and root domain), the endpoints, the service map and
