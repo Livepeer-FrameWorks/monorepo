@@ -434,17 +434,20 @@ func (s *FoghornGRPCServer) forwardArtifactDeletionToFederation(ctx context.Cont
 }
 
 // sendDeleteToRelayCacheNodes sends a committed clip or VOD deletion to every
-// cluster node other than the catalog holders, which already got it: those
-// nodes can hold relay caches of the artifact that no inventory names. A node
+// node that may hold the tenant's media other than the catalog holders, which
+// already got it: those nodes can hold relay caches of the artifact that no inventory names. A node
 // that failed or was offline gets it from the orphan cleanup job's fan-out
 // pass.
-func (s *FoghornGRPCServer) sendDeleteToRelayCacheNodes(artifactType, hash string, holders []string) {
-	for nodeID, err := range control.SendArtifactDeleteToClusterNodes(artifactType, hash, holders) {
-		s.logger.WithFields(logging.Fields{
-			"artifact_hash": hash,
-			"node_id":       nodeID,
-			"error":         err,
-		}).Debug("Failed to send artifact delete to a relay cache node")
+func (s *FoghornGRPCServer) sendDeleteToRelayCacheNodes(ctx context.Context, tenantID, artifactType string, holders []string, hashes ...string) {
+	mediaHolders := control.NewTenantMediaHolders()
+	for _, hash := range hashes {
+		for nodeID, err := range control.SendArtifactDeleteToClusterNodes(ctx, mediaHolders, artifactType, hash, tenantID, holders) {
+			s.logger.WithFields(logging.Fields{
+				"artifact_hash": hash,
+				"node_id":       nodeID,
+				"error":         err,
+			}).Debug("Failed to send artifact delete to a relay cache node")
+		}
 	}
 }
 
@@ -1688,7 +1691,7 @@ func (s *FoghornGRPCServer) DeleteClip(ctx context.Context, req *sharedpb.Delete
 			}).Info("Sent clip delete request to storage node")
 		}
 	}
-	s.sendDeleteToRelayCacheNodes("clip", req.ClipHash, []string{nodeID})
+	s.sendDeleteToRelayCacheNodes(ctx, req.TenantId, "clip", []string{nodeID}, req.ClipHash)
 
 	s.deleteArtifactBytesAfterCommit(artifacts.ArtifactRef{
 		Hash:                req.ClipHash,
@@ -2817,9 +2820,7 @@ func (s *FoghornGRPCServer) DeleteDVR(ctx context.Context, req *sharedpb.DeleteD
 			}).Info("Sent DVR delete request to storage node")
 		}
 	}
-	for _, chapterHash := range childHashes {
-		s.sendDeleteToRelayCacheNodes("vod", chapterHash, nil)
-	}
+	s.sendDeleteToRelayCacheNodes(ctx, req.TenantId, "vod", nil, childHashes...)
 
 	s.deleteArtifactBytesAfterCommit(artifacts.ArtifactRef{
 		Hash:                req.DvrHash,
@@ -4899,7 +4900,7 @@ func (s *FoghornGRPCServer) DeleteVodAsset(ctx context.Context, req *sharedpb.De
 			}
 		}
 	}
-	s.sendDeleteToRelayCacheNodes("vod", req.ArtifactHash, nodeIDs)
+	s.sendDeleteToRelayCacheNodes(ctx, req.TenantId, "vod", nodeIDs, req.ArtifactHash)
 
 	// Delete from S3 (cross-cluster aware via the federation delete delegate). The cleaner derives
 	// the target from vod_metadata.s3_key, falling back to a.s3_url and finally to the deterministic

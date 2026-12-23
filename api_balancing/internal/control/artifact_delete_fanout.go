@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -46,15 +47,17 @@ func ArtifactDeleteFanOutNodeIDs() []string {
 }
 
 // SendArtifactDeleteToClusterNodes sends the delete command for a clip or VOD
-// to every heartbeating node except skip and the nodes it already reached. The
+// to every heartbeating node that may hold tenantID's media (see
+// TenantMediaHolders) except skip and the nodes it already reached. The
 // read-through relay caches an artifact on any edge that served or processed it
 // (.blocks, .partial, .dtsh, upload/ inputs) without that edge reporting the
 // artifact in its inventory, so the catalog's holder list does not name every
 // node with bytes of it. The node delete is idempotent and finds nothing on a
 // node without copies. artifactType "chapter" is a DVR chapter, stored as a
-// VOD. Returns the per-node send failures; a failed node is tried again by the
-// next call for the same artifact.
-func SendArtifactDeleteToClusterNodes(artifactType, hash string, skip []string) map[string]error {
+// VOD. Returns the per-node failures, including a node for which holders could
+// not answer; a failed node is tried again by the next call for the same
+// artifact.
+func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaHolders, artifactType, hash, tenantID string, skip []string) map[string]error {
 	if hash == "" || (artifactType != "clip" && artifactType != "vod" && artifactType != "chapter") {
 		return nil
 	}
@@ -62,18 +65,30 @@ func SendArtifactDeleteToClusterNodes(artifactType, hash string, skip []string) 
 	for _, id := range skip {
 		skipped[id] = struct{}{}
 	}
+	failures := map[string]error{}
 	var targets []string
 	for _, nodeID := range fanOutNodeIDs() {
 		if _, ok := skipped[nodeID]; ok || nodeID == "" || fanOutDelivery.delivered(hash, nodeID) {
 			continue
 		}
-		targets = append(targets, nodeID)
+		mayHold, err := holders.NodeMayHold(ctx, nodeID, tenantID)
+		if err != nil {
+			failures[nodeID] = err
+			continue
+		}
+		if mayHold {
+			targets = append(targets, nodeID)
+		}
 	}
-	return sendArtifactDeletes(artifactType, hash, targets, func(nodeID string) { fanOutDelivery.record(hash, nodeID) })
+	for nodeID, err := range sendArtifactDeletes(artifactType, hash, targets, func(nodeID string) { fanOutDelivery.record(hash, nodeID) }) {
+		failures[nodeID] = err
+	}
+	return failures
 }
 
-// SendReplacedChapterToClusterNodes tells every heartbeating node except
-// keep, the node that holds the new version, to drop what it holds of a
+// SendReplacedChapterToClusterNodes tells every heartbeating node that may hold
+// tenantID's media (see TenantMediaHolders) except keep, the node that holds
+// the new version, to drop what it holds of a
 // chapter's previous version: a copy of another size than currentSize, its
 // index and the relay's block caches of the chapter. A relay cache that came
 // from a peer carries no version identity, so it would keep serving the old
@@ -82,15 +97,24 @@ func SendArtifactDeleteToClusterNodes(artifactType, hash string, skip []string) 
 // any of these nodes again. A node that misses it reports the previous
 // version when it returns, and ReconcileSupersededChapterCopies has it dropped
 // then. The per-hash delivery ledger is left alone: it serves the artifact's
-// deletion, which may still follow. Returns the per-node send failures.
-func SendReplacedChapterToClusterNodes(hash, keep string, currentSize uint64) map[string]error {
+// deletion, which may still follow. Returns the per-node failures.
+func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep string, currentSize uint64) map[string]error {
 	if hash == "" {
 		return nil
 	}
 	requestID := uuid.NewString()
+	holders := NewTenantMediaHolders()
 	failures := map[string]error{}
 	for _, nodeID := range fanOutNodeIDs() {
 		if nodeID == "" || nodeID == keep {
+			continue
+		}
+		mayHold, err := holders.NodeMayHold(ctx, nodeID, tenantID)
+		if err != nil {
+			failures[nodeID] = err
+			continue
+		}
+		if !mayHold {
 			continue
 		}
 		if err := fanOutSendVod(nodeID, &ipcpb.VodDeleteRequest{VodHash: hash, RequestId: requestID, CurrentSizeBytes: currentSize}); err != nil {

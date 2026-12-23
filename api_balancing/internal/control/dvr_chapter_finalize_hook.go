@@ -253,7 +253,7 @@ func handleChapterFinalizeResult(
 	// still 'finalizing', or vice versa). A duplicate/late completion (chapter no longer
 	// 'finalizing') is an ignored no-op; any transient failure rolls the whole tx back and
 	// bounces the chapter finalizing→closed so the queue re-dispatches promptly.
-	resolvedHash, refinalized, txErr := finalizeChapterArtifactTx(ctx, chapterID, playbackHash, outputPath, nodeID, expectedAttempt,
+	finalized, txErr := finalizeChapterArtifactTx(ctx, chapterID, playbackHash, outputPath, nodeID, expectedAttempt,
 		sizeBytes, segCount, hasGaps, mediaStartMs, mediaEndMs, chapterDurationMs, tracksPresent, tracksJSON,
 		result.GetOutputs(), logger, fields)
 	if txErr != nil {
@@ -274,6 +274,7 @@ func handleChapterFinalizeResult(
 		}
 		return
 	}
+	resolvedHash := finalized.hash
 	logger.WithFields(fields).WithFields(logging.Fields{
 		"artifact_hash": resolvedHash,
 		"segments":      segCount,
@@ -294,11 +295,11 @@ func handleChapterFinalizeResult(
 		})
 		NotifyArtifactMapUpdated(nodeID)
 	}
-	if refinalized {
+	if finalized.replaced {
 		// A node the delete below misses keeps the previous version until its next report
 		// names it; until then routing must not pick that copy.
 		state.DefaultManager().MarkArtifactVersionReplaced(resolvedHash, nodeID, uint64(sizeBytes))
-		for failedNode, sendErr := range SendReplacedChapterToClusterNodes(resolvedHash, nodeID, uint64(sizeBytes)) {
+		for failedNode, sendErr := range SendReplacedChapterToClusterNodes(ctx, resolvedHash, finalized.tenantID, nodeID, uint64(sizeBytes)) {
 			logger.WithError(sendErr).WithFields(fields).WithField("target_node_id", failedNode).
 				Warn("Chapter finalize: could not tell a node to drop the chapter's previous version")
 		}
@@ -321,8 +322,14 @@ var errChapterNotInFinalizing = errors.New("chapter not in finalizing state")
 // attempt is currently dispatched to (read under the FOR UPDATE lock). Treated as an ignored no-op.
 var errChapterFinalizeNodeMismatch = errors.New("chapter finalize reporting node mismatch")
 
-// finalizeChapterArtifactTx performs the atomic chapter-finalization transaction and returns
-// the resolved playback artifact hash, and whether it replaced a version that was already ready. It locks the chapter and its allocated artifact
+// finalizedChapter is the committed result of finalizeChapterArtifactTx.
+type finalizedChapter struct {
+	hash     string // resolved playback artifact hash
+	tenantID string
+	replaced bool // a version that was already ready was replaced
+}
+
+// finalizeChapterArtifactTx performs the atomic chapter-finalization transaction. It locks the chapter and its allocated artifact
 // FOR UPDATE, requires the chapter to be in 'finalizing' (else errChapterNotInFinalizing),
 // persists artifact readiness + vod_metadata + origin placement, transitions the chapter via
 // MarkChapterFinalizedTx (requiring exactly one row), enqueues the completion lifecycle, and
@@ -340,12 +347,12 @@ func finalizeChapterArtifactTx(
 	outputs map[string]string,
 	logger logging.Logger,
 	fields logging.Fields,
-) (string, bool, error) {
+) (finalizedChapter, error) {
 	var resolvedHash string
-	var replaced bool
+	var result finalizedChapter
 	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
 		resolvedHash = ""
-		replaced = false
+		result = finalizedChapter{}
 
 		// Lock the chapter row and its allocated playback artifact together, and confirm BOTH the
 		// chapter is still 'finalizing' AND the artifact is still 'finalizing' (its allocated state)
@@ -380,7 +387,6 @@ func finalizeChapterArtifactTx(
 		// 'ready' is a chapter finalized again for segments that reached storage later; its
 		// previous version served playback during this attempt and is replaced now.
 		refinalized := artifactStatus == "ready"
-		replaced = refinalized
 		if artifactStatus != "finalizing" && !refinalized {
 			// The allocated artifact is no longer awaiting finalization (deleted by a parent cascade,
 			// or failed). Do NOT resurrect it — ignored no-op.
@@ -400,6 +406,7 @@ func finalizeChapterArtifactTx(
 				"result_hash":    playbackHash,
 			}).Warn("Chapter finalize: result artifact hash differs from allocated; using allocated")
 		}
+		result = finalizedChapter{hash: resolvedHash, tenantID: tenantID, replaced: refinalized}
 
 		// Artifact row → reflect the produced MKV (size, format, duration, tracks) and move to
 		// local/pending. Guard on status='finalizing' + require exactly one row so a concurrent
@@ -506,9 +513,9 @@ func finalizeChapterArtifactTx(
 		return nil
 	})
 	if err != nil {
-		return "", false, err
+		return finalizedChapter{}, err
 	}
-	return resolvedHash, replaced, nil
+	return result, nil
 }
 
 func chapterArtifactLifecycleIdentity(ctx context.Context, chapterID string) (artifactHash, tenantID string, err error) {

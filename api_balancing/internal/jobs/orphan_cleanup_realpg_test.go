@@ -3,6 +3,7 @@
 package jobs
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -128,6 +129,7 @@ func TestRegisteredNodeIsSentTheDeletesItOwes_RealPG(t *testing.T) {
 	seed(pointer, "vod", "deleted", true, node, "origin", false)
 
 	job := NewOrphanCleanupJob(OrphanCleanupConfig{DB: conn, Logger: logging.NewLogger()})
+	job.nodeMayHold = func(context.Context, *control.TenantMediaHolders, string, string) (bool, error) { return true, nil }
 	sent := map[string]string{}
 	job.sendClipDelete = func(nodeID string, req *ipcpb.ClipDeleteRequest) error {
 		sent[req.GetClipHash()] = "clip@" + nodeID
@@ -197,6 +199,7 @@ func TestReconnectingNodeIsSentRelayDeletesSinceItsCursor_RealPG(t *testing.T) {
 	}
 
 	job := NewOrphanCleanupJob(OrphanCleanupConfig{DB: conn, Logger: logging.NewLogger()})
+	job.nodeMayHold = func(context.Context, *control.TenantMediaHolders, string, string) (bool, error) { return true, nil }
 	sent := map[string][]string{}
 	job.sendClipDelete = func(nodeID string, req *ipcpb.ClipDeleteRequest) error {
 		sent[nodeID] = append(sent[nodeID], "clip:"+req.GetClipHash())
@@ -255,7 +258,7 @@ func TestFanOutPassAdvancesCaughtUpNodeCursors_RealPG(t *testing.T) {
 	}
 	job := NewOrphanCleanupJob(OrphanCleanupConfig{DB: conn, Logger: logging.NewLogger()})
 	job.fanOutNodes = func() []string { return []string{"edge-current", "edge-behind", "edge-failed"} }
-	job.fanOutDelete = func(_, _ string, _ []string) map[string]error {
+	job.fanOutDelete = func(context.Context, *control.TenantMediaHolders, string, string, string, []string) map[string]error {
 		return map[string]error{"edge-failed": errors.New("not connected")}
 	}
 	job.fanOutRecentDeletes(t.Context())
@@ -276,5 +279,64 @@ func TestFanOutPassAdvancesCaughtUpNodeCursors_RealPG(t *testing.T) {
 	}
 	if got := lag("edge-failed"); got < 9*time.Minute {
 		t.Errorf("node the pass failed to reach had its cursor moved to %v behind", got)
+	}
+}
+
+// A registering edge of a customer's cluster is sent only the deletes of
+// tenants whose media it can hold, and its cursor passes the others. While that
+// is unknown for a delete, the cursor waits there and the next registration
+// continues from it.
+func TestRegisteringNodeIsNotSentOtherTenantsDeletes_RealPG(t *testing.T) {
+	conn := startRealPGForCleanup(t)
+	const (
+		own     = "00000000-0000-4000-8000-0000000000e1"
+		foreign = "00000000-0000-4000-8000-0000000000e2"
+		node    = "edge-customer"
+	)
+	for _, row := range []struct {
+		hash, kind, tenant string
+		ago                time.Duration
+	}{
+		{"scopeforeignvod00000000000000001", "vod", foreign, 72 * time.Hour},
+		{"scopeownclip00000000000000000001", "clip", own, 48 * time.Hour},
+		{"scopeforeignclip0000000000000001", "clip", foreign, 24 * time.Hour},
+		{"scopeownvod000000000000000000001", "vod", own, 12 * time.Hour},
+	} {
+		if _, err := conn.Exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, updated_at)
+			VALUES ($1, $2, $3, 'deleted', NOW() - $4::interval)`, row.hash, row.kind, row.tenant, row.ago.String()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job := NewOrphanCleanupJob(OrphanCleanupConfig{DB: conn, Logger: logging.NewLogger()})
+	var sent []string
+	job.sendClipDelete = func(_ string, req *ipcpb.ClipDeleteRequest) error {
+		sent = append(sent, req.GetClipHash())
+		return nil
+	}
+	job.sendVodDelete = func(_ string, req *ipcpb.VodDeleteRequest) error {
+		sent = append(sent, req.GetVodHash())
+		return nil
+	}
+	foreignKnown := false
+	job.nodeMayHold = func(_ context.Context, _ *control.TenantMediaHolders, _, tenantID string) (bool, error) {
+		if tenantID == foreign && !foreignKnown {
+			return false, errors.New("quartermaster down")
+		}
+		return tenantID == own, nil
+	}
+
+	job.RedriveNode(t.Context(), node)
+	if len(sent) != 0 {
+		t.Fatalf("sent %v while the oldest delete's answer was unknown, want nothing", sent)
+	}
+	foreignKnown = true
+	job.RedriveNode(t.Context(), node)
+	if got, want := strings.Join(sent, ","), "scopeownclip00000000000000000001,scopeownvod000000000000000000001"; got != want {
+		t.Fatalf("sent %s, want only the node's own tenant's deletes %s", got, want)
+	}
+	sent = nil
+	job.RedriveNode(t.Context(), node)
+	if len(sent) != 0 {
+		t.Fatalf("next registration resent %v, want the cursor past every delete", sent)
 	}
 }

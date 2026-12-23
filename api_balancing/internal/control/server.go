@@ -593,12 +593,18 @@ func IsPlatformSharedCluster(id string) bool {
 	}
 	// The Quartermaster-derived snapshot is trusted only while fresh: a hard expiry means a prolonged QM
 	// outage denies (fail closed) instead of authorizing on a stale set forever. Measured monotonically.
-	at := platformSharedDerivedAt.Load()
-	if at == nil || time.Since(*at) > platformSharedDerivedTTL {
+	if !platformSharedSnapshotFresh() {
 		return false
 	}
 	_, ok := platformSharedDerived.Load().Load(id)
 	return ok
+}
+
+// platformSharedSnapshotFresh reports whether the Quartermaster-derived set is
+// recent enough for a cluster's absence from it to mean anything.
+func platformSharedSnapshotFresh() bool {
+	at := platformSharedDerivedAt.Load()
+	return at != nil && time.Since(*at) <= platformSharedDerivedTTL
 }
 
 var quartermasterClient *qmclient.GRPCClient

@@ -83,6 +83,7 @@ func stubChapterFanOut(t *testing.T) *[]string {
 	t.Helper()
 	oldIDs, oldSend := fanOutNodeIDs, fanOutSendVod
 	t.Cleanup(func() { fanOutNodeIDs, fanOutSendVod = oldIDs, oldSend })
+	installMediaHolders(t, map[string]string{"node-1": "platform-eu", "node-2": "platform-eu"})
 	fanOutNodeIDs = func() []string { return []string{"node-1", "node-2"} }
 	sent := &[]string{}
 	fanOutSendVod = func(nodeID string, req *ipcpb.VodDeleteRequest) error {
@@ -128,7 +129,7 @@ func TestSendReplacedChapterToClusterNodes_SkipsTheNewVersionsNode(t *testing.T)
 		*sent = append(*sent, nodeID)
 		return nil
 	}
-	failures := SendReplacedChapterToClusterNodes(chapterHash32, "node-1", 8192)
+	failures := SendReplacedChapterToClusterNodes(t.Context(), chapterHash32, holderTenant, "node-1", 8192)
 	if len(*sent) != 0 || len(failures) != 1 || failures["node-2"] == nil {
 		t.Fatalf("sent=%v failures=%v, want node-1 skipped and node-2's failure returned", *sent, failures)
 	}

@@ -207,7 +207,7 @@ func (q *Queries) ListDeletedDVRNodes(ctx context.Context, maxAge string) ([]Lis
 }
 
 const listDeletedRelayCacheableArtifactsAfter = `-- name: ListDeletedRelayCacheableArtifactsAfter :many
-SELECT artifact_hash, artifact_type, updated_at, federated_pointer
+SELECT artifact_hash, artifact_type, updated_at, federated_pointer, tenant_id::text AS tenant_id
 FROM foghorn.artifacts
 WHERE artifact_type IN ('clip', 'vod', 'chapter')
   AND status = 'deleted'
@@ -228,6 +228,7 @@ type ListDeletedRelayCacheableArtifactsAfterRow struct {
 	ArtifactType     string       `db:"artifact_type" json:"artifact_type"`
 	UpdatedAt        sql.NullTime `db:"updated_at" json:"updated_at"`
 	FederatedPointer bool         `db:"federated_pointer" json:"federated_pointer"`
+	TenantID         string       `db:"tenant_id" json:"tenant_id"`
 }
 
 // Clips and VODs (DVR chapters are VODs) deleted after the (updated_at,
@@ -247,6 +248,7 @@ func (q *Queries) ListDeletedRelayCacheableArtifactsAfter(ctx context.Context, a
 			&i.ArtifactType,
 			&i.UpdatedAt,
 			&i.FederatedPointer,
+			&i.TenantID,
 		); err != nil {
 			return nil, err
 		}
@@ -302,7 +304,7 @@ func (q *Queries) ListDeletedVODNodes(ctx context.Context, maxAge string) ([]Lis
 }
 
 const listRecentlyDeletedRelayCacheableArtifacts = `-- name: ListRecentlyDeletedRelayCacheableArtifacts :many
-SELECT artifact_hash, artifact_type
+SELECT artifact_hash, artifact_type, tenant_id::text AS tenant_id
 FROM foghorn.artifacts
 WHERE artifact_type IN ('clip', 'vod', 'chapter')
   AND status = 'deleted'
@@ -314,11 +316,13 @@ LIMIT 1000
 type ListRecentlyDeletedRelayCacheableArtifactsRow struct {
 	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
 	ArtifactType string `db:"artifact_type" json:"artifact_type"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
 }
 
 // Clips and VODs (DVR chapters are VODs) deleted within the window, newest
-// first. Any node may hold relay caches of them without having reported them,
-// so their deletes go to every node, not only to artifact_nodes holders.
+// first. A node that could fetch the tenant's media may hold relay caches of
+// them without having reported them, so their deletes go to every such node, not
+// only to artifact_nodes holders.
 func (q *Queries) ListRecentlyDeletedRelayCacheableArtifacts(ctx context.Context, deletedAfter time.Time) ([]ListRecentlyDeletedRelayCacheableArtifactsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRecentlyDeletedRelayCacheableArtifacts, deletedAfter)
 	if err != nil {
@@ -328,7 +332,7 @@ func (q *Queries) ListRecentlyDeletedRelayCacheableArtifacts(ctx context.Context
 	items := []ListRecentlyDeletedRelayCacheableArtifactsRow{}
 	for rows.Next() {
 		var i ListRecentlyDeletedRelayCacheableArtifactsRow
-		if err := rows.Scan(&i.ArtifactHash, &i.ArtifactType); err != nil {
+		if err := rows.Scan(&i.ArtifactHash, &i.ArtifactType, &i.TenantID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

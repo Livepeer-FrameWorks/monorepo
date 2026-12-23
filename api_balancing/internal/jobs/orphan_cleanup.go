@@ -28,8 +28,9 @@ type OrphanCleanupJob struct {
 	sendClipDelete func(nodeID string, req *ipcpb.ClipDeleteRequest) error
 	sendDVRDelete  func(nodeID string, req *ipcpb.DVRDeleteRequest) error
 	sendVodDelete  func(nodeID string, req *ipcpb.VodDeleteRequest) error
-	fanOutDelete   func(artifactType, hash string, skip []string) map[string]error
+	fanOutDelete   func(ctx context.Context, holders *control.TenantMediaHolders, artifactType, hash, tenantID string, skip []string) map[string]error
 	fanOutNodes    func() []string
+	nodeMayHold    func(ctx context.Context, holders *control.TenantMediaHolders, nodeID, tenantID string) (bool, error)
 }
 
 // relayDeleteCommitSlack keeps a node's relay delete cursor this far behind the
@@ -73,6 +74,9 @@ func NewOrphanCleanupJob(cfg OrphanCleanupConfig) *OrphanCleanupJob {
 		sendVodDelete:  control.SendVodDelete,
 		fanOutDelete:   control.SendArtifactDeleteToClusterNodes,
 		fanOutNodes:    control.ArtifactDeleteFanOutNodeIDs,
+		nodeMayHold: func(ctx context.Context, holders *control.TenantMediaHolders, nodeID, tenantID string) (bool, error) {
+			return holders.NodeMayHold(ctx, nodeID, tenantID)
+		},
 	}
 }
 
@@ -128,11 +132,13 @@ func (j *OrphanCleanupJob) RedriveNode(ctx context.Context, nodeID string) {
 
 // sendRelayDeletesSinceCursor sends nodeID the delete of every clip and VOD
 // (DVR chapters are VODs) deleted since its relay delete cursor, oldest first,
-// and advances the cursor past what it sent. The node may hold relay caches of
-// any of them without having cataloged them, and one that was offline past
-// control.RelayCacheDeleteWindow is no longer reached by the periodic fan-out.
-// A node without a cursor is sent every deleted one. On a send failure the
-// cursor stays at the failed delete for the next registration.
+// and advances the cursor past them. Deletes of tenants whose media the node
+// cannot hold (see control.TenantMediaHolders) are passed over. The node may
+// hold relay caches of any other one without having cataloged them, and one
+// that was offline past control.RelayCacheDeleteWindow is no longer reached by
+// the periodic fan-out. A node without a cursor starts at the oldest delete. On
+// a send failure, or when it is unknown whether the node can hold the
+// artifact, the cursor stays at that delete for the next registration.
 func (j *OrphanCleanupJob) sendRelayDeletesSinceCursor(ctx context.Context, nodeID string) {
 	q := foghorndb.New(j.db)
 	var after time.Time
@@ -172,9 +178,15 @@ func (j *OrphanCleanupJob) sendRelayDeletesSinceCursor(ctx context.Context, node
 			j.logger.WithError(err).WithField("node_id", nodeID).Warn("Failed to list the relay cache deletes a registering node owes")
 			return
 		}
+		holders := control.NewTenantMediaHolders()
 		for _, row := range rows {
-			skip, err := j.holdsFederatedPointerOrigin(ctx, q, nodeID, row.ArtifactHash, row.FederatedPointer)
-			if err == nil && !skip {
+			send, err := j.nodeMayHold(ctx, holders, nodeID, row.TenantID)
+			if err == nil && send {
+				var holdsOrigin bool
+				holdsOrigin, err = j.holdsFederatedPointerOrigin(ctx, q, nodeID, row.ArtifactHash, row.FederatedPointer)
+				send = !holdsOrigin
+			}
+			if err == nil && send {
 				err = j.sendRelayCacheDelete(nodeID, row.ArtifactType, row.ArtifactHash)
 			}
 			if err != nil {
@@ -286,7 +298,8 @@ func (j *OrphanCleanupJob) reconcile() {
 }
 
 // fanOutRecentDeletes sends the delete of every clip and VOD deleted within
-// control.RelayCacheDeleteWindow to each node that has not received it yet.
+// control.RelayCacheDeleteWindow to each node that may hold the tenant's media
+// and has not received it yet.
 // Relay caches are on nodes the holder-driven passes above never address, and
 // this covers every way an artifact becomes deleted (API delete, retention,
 // DVR chapter cascade, failed-artifact expiry) plus nodes that were offline
@@ -310,8 +323,9 @@ func (j *OrphanCleanupJob) fanOutRecentDeletes(ctx context.Context) {
 		return
 	}
 	failed := map[string]struct{}{}
+	holders := control.NewTenantMediaHolders()
 	for _, row := range rows {
-		for nodeID, sendErr := range j.fanOutDelete(row.ArtifactType, row.ArtifactHash, nil) {
+		for nodeID, sendErr := range j.fanOutDelete(ctx, holders, row.ArtifactType, row.ArtifactHash, row.TenantID, nil) {
 			failed[nodeID] = struct{}{}
 			j.logger.WithFields(logging.Fields{
 				"artifact_hash": row.ArtifactHash,

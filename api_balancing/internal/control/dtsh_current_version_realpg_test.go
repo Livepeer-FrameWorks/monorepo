@@ -52,7 +52,7 @@ func TestPreviousChapterVersionIsNoOriginOrIndexSource_RealPG(t *testing.T) {
 		t.Helper()
 		exec(`UPDATE foghorn.dvr_chapters SET state = 'finalizing', finalize_node_id = $2, finalize_attempts = $3, playback_artifact_hash = $4
 			WHERE chapter_id = $1`, chapterID, node, attempt, playbackHash)
-		if _, _, err := finalizeChapterArtifactTx(t.Context(), chapterID, playbackHash, "/data/vod/"+playbackHash+".mkv", node, attempt,
+		if _, err := finalizeChapterArtifactTx(t.Context(), chapterID, playbackHash, "/data/vod/"+playbackHash+".mkv", node, attempt,
 			size, 10, false, 0, 60000, 60000, false, "[]", nil, logging.NewLogger(), logging.Fields{}); err != nil {
 			t.Fatalf("finalize attempt %d on %s: %v", attempt, node, err)
 		}

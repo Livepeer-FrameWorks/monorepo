@@ -40,10 +40,11 @@ WHERE is_orphaned = true
   AND last_seen_at < NOW() - INTERVAL '24 hours';
 
 -- Clips and VODs (DVR chapters are VODs) deleted within the window, newest
--- first. Any node may hold relay caches of them without having reported them,
--- so their deletes go to every node, not only to artifact_nodes holders.
+-- first. A node that could fetch the tenant's media may hold relay caches of
+-- them without having reported them, so their deletes go to every such node, not
+-- only to artifact_nodes holders.
 -- name: ListRecentlyDeletedRelayCacheableArtifacts :many
-SELECT artifact_hash, artifact_type
+SELECT artifact_hash, artifact_type, tenant_id::text AS tenant_id
 FROM foghorn.artifacts
 WHERE artifact_type IN ('clip', 'vod', 'chapter')
   AND status = 'deleted'
@@ -55,7 +56,7 @@ LIMIT 1000;
 -- artifact_hash) position, oldest first: one page of the deletes a node is
 -- sent from its relay delete cursor onwards.
 -- name: ListDeletedRelayCacheableArtifactsAfter :many
-SELECT artifact_hash, artifact_type, updated_at, federated_pointer
+SELECT artifact_hash, artifact_type, updated_at, federated_pointer, tenant_id::text AS tenant_id
 FROM foghorn.artifacts
 WHERE artifact_type IN ('clip', 'vod', 'chapter')
   AND status = 'deleted'

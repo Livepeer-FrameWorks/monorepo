@@ -74,7 +74,7 @@ func TestChapterFinalizeSetsRecordingTracks_RealPG(t *testing.T) {
 			WHERE chapter_id = $1`, chapterID, playbackHash); err != nil {
 			t.Fatalf("mark chapter finalizing: %v", err)
 		}
-		if _, _, err := finalizeChapterArtifactTx(t.Context(), chapterID, playbackHash, "", "owner", 1,
+		if _, err := finalizeChapterArtifactTx(t.Context(), chapterID, playbackHash, "", "owner", 1,
 			1000, 10, false, 0, 60000, 60000, present, tracks, nil, logging.NewLogger(), logging.Fields{}); err != nil {
 			t.Fatalf("finalize chapter %d: %v", i, err)
 		}
@@ -137,7 +137,7 @@ func TestChapterFinalizedAgainSupersedesInFlightFreeze_RealPG(t *testing.T) {
 	exec(`UPDATE foghorn.dvr_chapters SET state = 'finalizing', finalize_node_id = 'owner', finalize_attempts = 1, playback_artifact_hash = $2
 		WHERE chapter_id = $1`, chapterID, playbackHash)
 	finalize := func(attempt int32) error {
-		_, _, err := finalizeChapterArtifactTx(t.Context(), chapterID, playbackHash, "", "owner", attempt,
+		_, err := finalizeChapterArtifactTx(t.Context(), chapterID, playbackHash, "", "owner", attempt,
 			1000, 10, false, 0, 60000, 60000, false, "[]", nil, logging.NewLogger(), logging.Fields{})
 		return err
 	}

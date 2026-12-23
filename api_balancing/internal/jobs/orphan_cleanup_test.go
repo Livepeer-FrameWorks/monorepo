@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/control"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
@@ -177,23 +179,23 @@ func TestFanOutRecentDeletes(t *testing.T) {
 	}
 	defer mockDB.Close()
 	mock.ExpectQuery(`status = 'deleted'`).WithArgs(cutoffAgo(24 * time.Hour)).
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type"}).
-			AddRow("vod-1", "vod").
-			AddRow("clip-1", "clip").
-			AddRow("chapter-1", "chapter"))
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id"}).
+			AddRow("vod-1", "vod", "tenant-1").
+			AddRow("clip-1", "clip", "tenant-2").
+			AddRow("chapter-1", "chapter", "tenant-1"))
 
 	j := NewOrphanCleanupJob(OrphanCleanupConfig{DB: mockDB, Logger: logging.NewLogger()})
 	var got []string
-	j.fanOutDelete = func(artifactType, hash string, skip []string) map[string]error {
+	j.fanOutDelete = func(_ context.Context, _ *control.TenantMediaHolders, artifactType, hash, tenantID string, skip []string) map[string]error {
 		if skip != nil {
 			t.Errorf("fan-out of %s skips %v, want no node skipped", hash, skip)
 		}
-		got = append(got, artifactType+":"+hash)
+		got = append(got, artifactType+":"+hash+"@"+tenantID)
 		return map[string]error{"edge-down": errors.New("not connected")}
 	}
 	j.fanOutRecentDeletes(context.Background())
 
-	want := []string{"vod:vod-1", "clip:clip-1", "chapter:chapter-1"}
+	want := []string{"vod:vod-1@tenant-1", "clip:clip-1@tenant-2", "chapter:chapter-1@tenant-1"}
 	if len(got) != len(want) {
 		t.Fatalf("fanned out %v, want %v", got, want)
 	}

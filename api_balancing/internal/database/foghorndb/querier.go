@@ -780,8 +780,9 @@ type Querier interface {
 	ListRecentNodeLifecycles(ctx context.Context) ([]ListRecentNodeLifecyclesRow, error)
 	ListRecentProcessingJobs(ctx context.Context, limit int32) ([]ListRecentProcessingJobsRow, error)
 	// Clips and VODs (DVR chapters are VODs) deleted within the window, newest
-	// first. Any node may hold relay caches of them without having reported them,
-	// so their deletes go to every node, not only to artifact_nodes holders.
+	// first. A node that could fetch the tenant's media may hold relay caches of
+	// them without having reported them, so their deletes go to every such node, not
+	// only to artifact_nodes holders.
 	ListRecentlyDeletedRelayCacheableArtifacts(ctx context.Context, deletedAfter time.Time) ([]ListRecentlyDeletedRelayCacheableArtifactsRow, error)
 	// The segments overlapping the range in the given statuses, each with the
 	// node that holds it (empty for a row recorded before segments carried their
