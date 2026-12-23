@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, stops a Foghorn replica
+# staging: disruptive, stops cell A's Foghorn replicas one after another, about a minute each; its exit trap or the dead-man timer starts them
 # concurrency: exclusive
 # services: commodore edge foghorn
 # A Foghorn replica of cell A is stopped and started again, once for each
@@ -18,8 +18,12 @@
 
 DOWN_SECONDS=${STACK_REPLICA_DOWN_SECONDS:-60}
 UP_SECONDS=${STACK_REPLICA_UP_SECONDS:-40}
-REPLICAS_A=(foghorn foghorn-2)
 need ffmpeg jq curl || finish
+read -r -d '' -a REPLICAS_A < <(service_replicas "${FOGHORN_A_SERVICES[@]}")
+read -r -d '' -a BASES_A < <(foghorn_replica_urls a)
+read -r -d '' -a BASES_B < <(foghorn_replica_urls b)
+[ "${#REPLICAS_A[@]}" -ge 2 ] && [ "${#BASES_A[@]}" = "${#REPLICAS_A[@]}" ] && [ "${#BASES_B[@]}" -ge 1 ] ||
+  { blocked "cell A needs two Foghorn replicas that answer one by one (${REPLICAS_A[*]}: ${BASES_A[*]})"; finish; }
 
 SA=$(create_stream "stack-replica-restart-a-$(date +%s)" false)
 SB=$(create_stream "stack-replica-restart-b-$(date +%s)" false)
@@ -35,26 +39,17 @@ PUBB=$(publish_until_admitted "$EDGE_B_RTMP" "$(echo "$SB" | jq -r '.streamKey')
   { kill "$PUBA"; fail "cell B publisher never admitted"; finish; }
 STOPPED=""
 trap 'kill "$PUBA" "$PUBB" 2>/dev/null; [ -n "$STOPPED" ] && stack_ctl start "$STOPPED"; delete_stream "$SIDA"; delete_stream "$SIDB"' EXIT
-for base in $FOGHORN_A_URLS $FOGHORN_B_URLS; do
+for base in "${BASES_A[@]}" "${BASES_B[@]}"; do
   eventually 120 "cell A stream plays via $base" media_at "$base" "$PBA"
   eventually 120 "cell B stream plays via $base" media_at "$base" "$PBB"
 done
 
-base_of() { # base_of <service>: the service's public /play base URL
-  local b
-  if [ "${STACK_TARGET:-stack}" = staging ]; then
-    local -a bases
-    read -r -a bases <<<"$FOGHORN_A_URLS"
-    case "$1" in
-      foghorn) printf '%s\n' "${bases[0]:-}"; return ;;
-      foghorn-2) printf '%s\n' "${bases[1]:-}"; return ;;
-    esac
-  fi
-  for b in $FOGHORN_A_URLS $FOGHORN_B_URLS; do
-    case "$b" in "http://$1:"*) echo "$b"; return ;; esac
+base_of() { # base_of <replica>: its own /play base URL
+  local i
+  for i in "${!REPLICAS_A[@]}"; do
+    [ "${REPLICAS_A[$i]}" != "$1" ] || printf '%s\n' "${BASES_A[$i]}"
   done
 }
-
 # poll <seconds> <label> <base...>: resolves both streams through each base
 # about twice a second; prints every answer that is not a redirect.
 poll() {
@@ -85,7 +80,7 @@ poll() {
 
 for target in "${REPLICAS_A[@]}"; do
   others=()
-  for base in $FOGHORN_A_URLS $FOGHORN_B_URLS; do
+  for base in "${BASES_A[@]}" "${BASES_B[@]}"; do
     [ "$base" = "$(base_of "$target")" ] || others+=("$base")
   done
   log "stop $target; the other replicas resolve both streams for ${DOWN_SECONDS}s"

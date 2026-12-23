@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, stops a cell's Livepeer gateway
+# staging: disruptive, stops cell A's Livepeer gateways for up to 12 minutes; its exit trap or the dead-man timer starts them
 # concurrency: exclusive
 # services: edge foghorn livepeer
 # A VOD whose Livepeer gateway dies after the processing output has started:
@@ -18,7 +18,7 @@ need ffmpeg jq curl python3 || finish
 trap 'stack_ctl start "$GATEWAY" >/dev/null 2>&1' EXIT
 
 render_mp4 "$STACK_STATE_DIR/vod480-swap.mp4" 854x480 15 "$LEN" || { fail "render VOD source"; finish; }
-eventually 90 "cell A Livepeer gateway discoverable" gateway_discoverable stack-livepeer-gateway-a
+eventually 90 "cell A Livepeer gateway discoverable" gateway_discoverable a
 
 job_row() { # job_row <hash>: one JSON snapshot of the newest job
   pg "$FOGHORN_A_DB" "SELECT jsonb_build_object('status', status, 'retry_count', retry_count,

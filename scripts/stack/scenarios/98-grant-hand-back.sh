@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, stops Commodore
+# staging: disruptive, stops Commodore for about 2 minutes, so no API or sign-in works; its exit trap or the dead-man timer starts it
 # concurrency: exclusive
 # services: commodore edge foghorn
 # A viewer admitted on the edge's saved playback grant because Foghorn
@@ -24,7 +24,6 @@
 . "$(dirname "$0")/../lib.sh"
 
 need jq curl ffmpeg python3 || finish
-COMMODORES=(commodore commodore-2)
 STOPPED=0 HOLDER=''
 S=$(create_stream "stack-grant-hand-back-$(date +%s)" false)
 SID=$(echo "$S" | jq -r '.id // empty')

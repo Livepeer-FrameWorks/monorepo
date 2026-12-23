@@ -365,7 +365,7 @@ SID=$(echo "$S" | jq -r '.id // empty')
 UUID=$(echo "$S" | jq -r '.streamId // empty')
 KEY=$(echo "$S" | jq -r '.streamKey // empty')
 [ -n "$SID" ] || { fail "createStream: $S"; finish; }
-eventually 90 "cell A's Livepeer gateway is discoverable" gateway_discoverable stack-livepeer-gateway-a
+eventually 90 "cell A's Livepeer gateway is discoverable" gateway_discoverable a
 PUB=$(publish "$EDGE_A_RTMP" "$KEY" 854x480 15 40)
 INTERNAL=$(internal_name_of "$UUID")
 # The gateway manifest includes the admitted publisher's runtime generation,

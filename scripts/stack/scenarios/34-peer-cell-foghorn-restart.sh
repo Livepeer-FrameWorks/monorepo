@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, restarts a Foghorn replica of the other cell
+# staging: disruptive, restarts every Foghorn of cell B at once; systemd brings them back in about a minute
 # concurrency: exclusive
 # services: commodore edge foghorn quartermaster
 # Both Foghorn replicas of cell B restart together, as in a rolling deploy of
@@ -23,10 +23,12 @@
 FIRST_RESOLVE_SECONDS=${STACK_FIRST_RESOLVE_SECONDS:-10}
 HEALTHY_SECONDS=${STACK_FOGHORN_HEALTHY_SECONDS:-10}
 STEADY_SECONDS=${STACK_PEER_RESTART_STEADY_SECONDS:-30}
-REPLICAS_B=(foghorn-b foghorn-b-2)
 need ffmpeg jq curl python3 || finish
+read -r -d '' -a REPLICAS_B < <(service_replicas "${FOGHORN_B_SERVICES[@]}")
 read -r -a A_BASES <<<"$FOGHORN_A_URLS"
-read -r -a B_BASES <<<"$FOGHORN_B_URLS"
+read -r -d '' -a B_BASES < <(foghorn_replica_urls b)
+[ "${#REPLICAS_B[@]}" -ge 2 ] && [ "${#B_BASES[@]}" = "${#REPLICAS_B[@]}" ] ||
+  { blocked "cell B needs two Foghorn replicas that answer one by one (${REPLICAS_B[*]}: ${B_BASES[*]})"; finish; }
 B=${B_BASES[0]}
 
 SID="" PUB=""
@@ -34,7 +36,7 @@ trap 'kill "$PUB" 2>/dev/null; [ -n "$SID" ] && delete_stream "$SID"' EXIT
 
 since=$(utc_now)
 log "restart ${REPLICAS_B[*]}"
-stack_ctl restart "${REPLICAS_B[@]}" || { fail "restart ${REPLICAS_B[*]}"; finish; }
+stack_ctl restart "${FOGHORN_B_SERVICES[@]}" || { fail "restart ${REPLICAS_B[*]}"; finish; }
 for base in "${B_BASES[@]}"; do
   answers() { [ "$(play_status "$base" stack-no-such-playback)" != 000 ]; }
   eventually 120 "$base answers /play again" answers || finish
@@ -45,12 +47,13 @@ healthy_b() {
   [ "$(pg quartermaster "SELECT count(DISTINCT si.advertise_host)
     FROM quartermaster.service_instances si
     JOIN quartermaster.services svc ON svc.service_id = si.service_id
+    JOIN quartermaster.service_cluster_assignments sca ON sca.service_instance_id = si.id AND sca.is_active
     WHERE svc.type = 'foghorn' AND si.protocol = 'grpc' AND si.status = 'running'
-      AND si.health_status = 'healthy' AND si.advertise_host IN ('foghorn-b', 'foghorn-b-2')")" = 2 ]
+      AND si.health_status = 'healthy' AND sca.cluster_id = '$CELL_B_CLUSTER'")" = "${#REPLICAS_B[@]}" ]
 }
 deadline=$(($(date +%s) + HEALTHY_SECONDS))
 until healthy_b || [ "$(date +%s)" -ge "$deadline" ]; do sleep 0.5; done
-check "Quartermaster lists both restarted cell B Foghorns healthy within ${HEALTHY_SECONDS}s of them serving" healthy_b
+check "Quartermaster lists every restarted cell B Foghorn healthy within ${HEALTHY_SECONDS}s of them serving" healthy_b
 
 S=$(create_stream "stack-peer-restart-a-to-b-$(date +%s)" false)
 SID=$(echo "$S" | jq -r '.id // empty')
@@ -102,6 +105,6 @@ check "$bad of $total resolves via $B refused in the following ${STEADY_SECONDS}
 
 removed=$(log_json "$since" \
   'select(.msg == "Removed peer whose authority lease expired or was revoked") | .peer_cluster' \
-  foghorn foghorn-2 | sort -u | tr '\n' ' ')
+  "${FOGHORN_A_SERVICES[@]}" | sort -u | tr '\n' ' ')
 check "cell A kept its peers while cell B's Foghorns restarted (removed: ${removed:-none})" [ -z "$removed" ]
 finish

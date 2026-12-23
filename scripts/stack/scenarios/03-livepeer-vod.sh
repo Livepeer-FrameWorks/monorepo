@@ -66,7 +66,7 @@ processing_billed_to_owner() {
 }
 
 log "VOD through Livepeer"
-eventually 90 "cell A Livepeer gateway discoverable" gateway_discoverable stack-livepeer-gateway-a
+eventually 90 "cell A Livepeer gateway discoverable" gateway_discoverable a
 V=$(upload_vod "$STACK_STATE_DIR/vod480.mp4" "stack livepeer vod")
 VID=$(echo "$V" | jq -r '.id // empty')
 VHASH=$(echo "$V" | jq -r '.artifactHash // empty')

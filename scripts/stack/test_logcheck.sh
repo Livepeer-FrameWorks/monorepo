@@ -265,6 +265,10 @@ expect "an error-level line during a staging run fails the run's check" staging_
 $error_line"
 expect "info-level lines pass the staging run's check" staging_passes "$info_line"
 expect "a staging scenario's own check leaves error levels to the run's check" staging_passes "$error_line" 05-clip
+faults_window_passes() { STACK_LOGCHECK_FAULTS=1 run_staging_logcheck "$error_line"; }
+expect "error levels pass the check of a staging run's disruptive scenarios" faults_window_passes
+faults_window_keeps_signatures() { ! STACK_LOGCHECK_FAULTS=1 run_staging_logcheck "$no_gateway"; }
+expect "defect signatures still fail the check of a staging run's disruptive scenarios" faults_window_keeps_signatures
 expect "an error-level line passes on the stack" passes "0 foghorn $error_line"
 staging_fails_naming_no_gateway() { ! run_staging_logcheck "$@" && grep -qF 'No gateway can authorize' "$work/out"; }
 expect "the staging line of a cell left without an authorizing gateway fails the run's check" \

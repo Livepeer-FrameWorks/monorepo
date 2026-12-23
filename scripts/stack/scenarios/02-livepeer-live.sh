@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, stops a cell's Livepeer gateway
+# staging: disruptive, stops cell A's Livepeer gateways for about 4 minutes; its exit trap or the dead-man timer starts them
 # concurrency: exclusive
 # services: commodore edge foghorn livepeer
 # Live ABR through the cell's offchain Livepeer gateway, then the CPU fallback
@@ -41,7 +41,7 @@ degraded_at() {
 }
 
 log "Livepeer ladder"
-eventually 90 "cell A Livepeer gateway discoverable" gateway_discoverable stack-livepeer-gateway-a
+eventually 90 "cell A Livepeer gateway discoverable" gateway_discoverable a
 eventually 120 "Livepeer ladder is exactly 360/480 + 480 source" ladder
 check "ingest session not degraded while the gateway is up" [ -z "$(degraded_at)" ]
 tallest=$(video_heights "$UUID" | tail -1)
@@ -49,7 +49,7 @@ check "no rendition taller than the ${SOURCE_H}p source (tallest ${tallest:-none
 every_replica "Livepeer renditions play" "$PB" media_at
 cleared=$(log_json "$SINCE" \
   "select(.msg == \"Node lifecycle cleared stale replicated stream\" and .internal_name == \"$INTERNAL\") | .time" \
-  foghorn-b foghorn-b-2)
+  "${FOGHORN_B_SERVICES[@]}")
 check 'first cross-cell play was not evicted by a node lifecycle snapshot' [ -z "$cleared" ]
 
 log "gateway dies -> CPU fallback"

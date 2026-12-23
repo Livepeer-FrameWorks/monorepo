@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, pauses Foghorn and stops Commodore
+# staging: disruptive, pauses cell A's Foghorns for a few seconds and stops Commodore for about a minute; its exit trap or the dead-man timer restores them
 # concurrency: exclusive
 # services: commodore edge foghorn
 # When an edge may admit a new viewer on its saved playback grant: only when
@@ -17,7 +17,6 @@
 . "$(dirname "$0")/../lib.sh"
 
 need jq curl ffmpeg python3 || finish
-COMMODORES=(commodore commodore-2)
 PAUSED=0 STOPPED=0
 S=$(create_stream "stack-grant-boundaries-$(date +%s)" false)
 SID=$(echo "$S" | jq -r '.id // empty')

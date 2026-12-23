@@ -4,10 +4,15 @@
 # gitops manifest (endpoints, edges, service journals, database access); the run
 # logs in as the platform operator, mints a short-lived API token for its own
 # test streams, and revokes it on exit. Scenarios declared "# tenant: qa" or
-# "# tenant: test" run as that declared tenant instead (test-tenant.sh). Only
-# scenarios declared "staging: safe" run (scenarios/list.sh); this runner never
-# provisions, restarts, drains or tears anything down.
+# "# tenant: test" run as that declared tenant instead (test-tenant.sh).
 #
+# The scenarios declared "staging: safe" run first. Those declared "staging:
+# disruptive" follow, one at a time, and only on the staging cluster itself
+# (staging_guard.py): run-disruptive.sh puts back what each one broke and
+# checks the cluster's health before the next. Unsafe ones never run
+# (scenarios/list.sh). This runner never provisions or tears anything down.
+#
+#   STACK_DISRUPTIVE=0     run only the safe scenarios
 #   STACK_TARGET_CLUSTER   gitops cluster to verify (default staging)
 #   FRAMEWORKS_GITOPS_DIR  gitops checkout (default: ../gitops beside the repo)
 #   STACK_CLI_CONTEXT      CLI context of that cluster (default staging)
@@ -41,14 +46,30 @@ printf '%s evidence: %s\n' "$cluster" "$STACK_STATE_DIR"
 # removes the credentials written so far.
 trap 'purge_run_credentials "$STACK_STATE_DIR"' EXIT
 
-# Selection first: an unsafe scenario named for staging is refused before
-# anything touches the cluster.
-scenarios=()
+# An interrupt still runs the exit cleanup. run-disruptive.sh is not a
+# foreground child, so it is told, and restores before this shell leaves.
+disruptive_pid=''
+interrupt() {
+  trap '' INT TERM HUP
+  [ -n "$disruptive_pid" ] && kill -TERM "$disruptive_pid" 2>/dev/null && wait "$disruptive_pid"
+  exit "$1"
+}
+trap 'interrupt 130' INT
+trap 'interrupt 143' TERM HUP
+
+# Selection first: an unsafe scenario named for staging, and a disruptive one
+# for any other cluster, is refused before anything touches the cluster.
+scenarios=() disruptive=0
 selection=$(STACK_SCENARIOS="${STACK_SCENARIOS:-default}" bash "$here/scenarios/list.sh") || exit 1
 while IFS= read -r path; do
   [ -n "$path" ] && scenarios+=("$path")
+  [ -n "$path" ] && grep -q '^# staging: disruptive, ' "$path" && disruptive=$((disruptive + 1))
 done <<<"$selection"
 [ "${#scenarios[@]}" -gt 0 ] || { echo 'no scenarios selected' >&2; exit 1; }
+if [ "$disruptive" -gt 0 ] && ! python3 "$here/staging_guard.py" manifest "$gitops/clusters/$cluster/cluster.yaml"; then
+  echo "BLOCKED: $disruptive selected scenarios are disruptive and run only on the staging cluster (STACK_DISRUPTIVE=0 leaves them out)" >&2
+  exit 2
+fi
 
 make build-bin-cli >"$STACK_STATE_DIR/build-cli.log" 2>&1 || { echo "CLI build failed: $STACK_STATE_DIR/build-cli.log" >&2; exit 1; }
 # shellcheck source=scripts/stack/staging-cli.sh
@@ -77,6 +98,14 @@ rm -f "$target/operator.env"
 # listings (s3-prefix-empty.py) use cell A's store keys.
 export STACK_DEMO_EMAIL=$STACK_OPERATOR_EMAIL STACK_DEMO_PASSWORD=$STACK_OPERATOR_PASSWORD
 unset STACK_OPERATOR_PASSWORD
+# The same check again over what the run will really use: the described target,
+# whatever STACK_ENDPOINTS_FILE changed in it, and the CLI context.
+export STACK_CLI_CONTEXT_FILE="$target/cli-context.json"
+"$STACK_VERIFY_CLI" --context "$STACK_CLI_CONTEXT" --output json context show "$STACK_CLI_CONTEXT" >"$STACK_CLI_CONTEXT_FILE" 2>/dev/null
+if [ "$disruptive" -gt 0 ] && ! python3 "$here/staging_guard.py" target; then
+  echo 'BLOCKED: the run would act on something other than the staging cluster, so its disruptive scenarios are refused' >&2
+  exit 2
+fi
 [ -n "${STACK_S3_ACCESS_KEY:-}" ] && export STACK_S3_ACCESS_KEY STACK_S3_SECRET_KEY
 # lib.sh fills in the compose stack's receiver; only an explicit one counts here.
 receiver_override=${WEBHOOK_RECEIVER_URL:-}
@@ -343,22 +372,62 @@ export QA_TENANT_ID QA_API_TOKEN QA_TOKEN_ID QA_EMAIL QA_PASSWORD QA_BLOCKED_REA
 export TEST_TENANT_ID TEST_API_TOKEN TEST_TOKEN_ID TEST_BLOCKED_REASON
 results="$STACK_STATE_DIR/scenario-results.tsv"
 jobs="$STACK_STATE_DIR/scenario-jobs.tsv"
+disruptive_jobs="$STACK_STATE_DIR/disruptive-jobs.tsv"
 : >"$results"
+: >"$jobs"
+: >"$disruptive_jobs"
 for path in "${scenarios[@]}"; do
   name="$(basename "$path" .sh)"
+  to=$jobs
+  grep -q '^# staging: disruptive, ' "$path" && to=$disruptive_jobs
   for iteration in $(seq 1 "$repeat"); do
-    printf '%s (%s/%s)\t%s\n' "$name" "$iteration" "$repeat" "$path"
+    printf '%s (%s/%s)\t%s\n' "$name" "$iteration" "$repeat" "$path" >>"$to"
   done
-done >"$jobs"
+done
 python3 "$here/schedule.py" --jobs "$jobs" --workers "$workers" --durations "$repo/.stack/$cluster-scenario-durations.tsv" \
   --phases "$STACK_STATE_DIR/scenario-phases.tsv" --logs "$STACK_STATE_DIR/scenario-logs" -- bash "$here/run-one.sh"
+# The safe scenarios' window is judged before the first fault: no service may
+# log an error in it.
+printf '\n==== logcheck ====\n'
+if bash "$here/logcheck.sh" "$run_since"; then
+  summary+=("PASS     logcheck")
+else
+  summary+=("FAIL     logcheck"); failed=1
+fi
+if [ -s "$disruptive_jobs" ]; then
+  printf '\n==== disruptive scenarios, one at a time ====\n'
+  disruptive_since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
+  bash "$here/run-disruptive.sh" "$disruptive_jobs" &
+  disruptive_pid=$!
+  wait "$disruptive_pid"
+  rc=$?
+  disruptive_pid=''
+  case "$rc" in
+    0) summary+=("PASS     every service, edge, firewall and release target is back") ;;
+    2) summary+=("BLOCKED  disruptive scenarios: refused, or the cluster was unhealthy before them"); blocked=1 ;;
+    *) summary+=("FAIL     the run stopped with the cluster broken: $STACK_STATE_DIR/disruptive-stopped"); failed=1 ;;
+  esac
+  printf '\n==== logcheck (disruptive scenarios) ====\n'
+  if STACK_LOGCHECK_FAULTS=1 bash "$here/logcheck.sh" "$disruptive_since"; then
+    summary+=("PASS     logcheck of the disruptive scenarios")
+  else
+    summary+=("FAIL     logcheck of the disruptive scenarios"); failed=1
+  fi
+fi
 while IFS=$'\t' read -r label _; do
   row=$(awk -F'\t' -v l="$label" '$1 == l { print $3 "\t" $4 }' "$results" | tail -1)
   rc=${row%%$'\t'*} logs=${row##*$'\t'}
   case "$rc" in
     0) summary+=("PASS     $label") ;;
     2) summary+=("BLOCKED  $label"); blocked=1 ;;
-    '') summary+=("FAIL     $label (no result)"); failed=1 ;;
+    '')
+      if grep -qF "$label"$'\t' "$disruptive_jobs"; then
+        summary+=("BLOCKED  $label (not run)"); blocked=1
+      else
+        summary+=("FAIL     $label (no result)"); failed=1
+      fi
+      continue
+      ;;
     *) summary+=("FAIL     $label (exit $rc)"); failed=1 ;;
   esac
   if [ "$logs" = 1 ]; then
@@ -366,13 +435,7 @@ while IFS=$'\t' read -r label _; do
   else
     summary+=("FAIL     $label logs"); failed=1
   fi
-done <"$jobs"
-printf '\n==== logcheck ====\n'
-if bash "$here/logcheck.sh" "$run_since"; then
-  summary+=("PASS     logcheck")
-else
-  summary+=("FAIL     logcheck"); failed=1
-fi
+done < <(cat "$jobs" "$disruptive_jobs")
 # The same sweep as the stack's, read-only: API, ClickHouse and Postgres reads,
 # and the operator CLI's cluster doctor for host health.
 if [ "${STACK_SWEEP:-1}" != 0 ]; then
@@ -418,6 +481,7 @@ if ! changed=$(python3 "$here/deployment_evidence.py" unchanged "$STACK_STATE_DI
 fi
 printf '\n==== staging summary ====\n'
 printf '%s\n' "${summary[@]}" | tee "$STACK_STATE_DIR/scenario-results.txt"
+[ ! -s "$STACK_STATE_DIR/disruptive-stopped" ] || cat "$STACK_STATE_DIR/disruptive-stopped" >&2
 [ "$failed" -ne 0 ] && exit 1
 [ "$blocked" -ne 0 ] && exit 2
 exit 0

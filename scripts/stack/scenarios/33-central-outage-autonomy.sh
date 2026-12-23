@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, stops Commodore and Quartermaster
+# staging: disruptive, stops Commodore and Quartermaster for about 7 minutes, so no API or sign-in works; its exit trap or the dead-man timer starts them
 # concurrency: exclusive
 # services: bridge cli commodore edge foghorn quartermaster
 # Both Commodore and both Quartermaster replicas are stopped while one stream
@@ -22,7 +22,7 @@
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg jq curl psql python3 || finish
-CENTRAL=(commodore commodore-2 quartermaster quartermaster-2)
+CENTRAL=("${CENTRAL_SERVICES[@]}")
 STOPPED=0 PUBS=() SIDS=()
 cleanup() {
   local pid id
@@ -75,6 +75,8 @@ for cell in a b; do EDGE_URL[$cell]=$(location_at "${BASE[$cell]}" "${PB[$cell]}
 
 log "stop ${CENTRAL[*]}"
 STOPPED=1
+# The outage outlasts five minutes of lapsing leases plus the checks around them.
+export STACK_DEADMAN_SECONDS=1500
 stack_ctl_or_finish stop "${CENTRAL[@]}"
 OUTAGE_AT=$(date +%s)
 for svc in "${CENTRAL[@]}"; do eventually 30 "$svc is stopped" stopped "$svc"; done
@@ -122,7 +124,7 @@ if WRONG=$(publish_until_admitted "$EDGE_B_RTMP" "${KEY[a]}" 640x360 15 60 60); 
 else
   pass "a reconnect into cell B (not the signed owner $OWNER) is refused for a minute of retries during the outage"
 fi
-refusals "$SINCE" foghorn-b foghorn-b-2
+refusals "$SINCE" "${FOGHORN_B_SERVICES[@]}"
 check "no ingest session for cell A's stream opened in cell B" [ -z "$(admitted_generation "$FOGHORN_B_DB" "${IN[a]}" "$SINCE_S")" ]
 
 # One publisher connection, as an encoder reconnecting once: admission decides
@@ -137,7 +139,7 @@ else
   PUB[a]=""
   fail "the first reconnect into cell A (the signed owner $OWNER) is admitted during the outage"
 fi
-refusals "$SINCE" foghorn foghorn-2
+refusals "$SINCE" "${FOGHORN_A_SERVICES[@]}"
 viewers_everywhere
 # Peer advertisements, ingest claims and membership confirmations all lapse
 # within a few minutes; viewers must still be served past that.

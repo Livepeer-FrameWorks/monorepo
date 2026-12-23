@@ -44,7 +44,7 @@ required_key=$new_key required_internal=$new_internal
 create_destination automatic || finish
 automatic_key=$new_key automatic_internal=$new_internal
 
-eventually 90 'cell B Livepeer gateway is discoverable' gateway_discoverable stack-livepeer-gateway-b || finish
+eventually 90 'cell B Livepeer gateway is discoverable' gateway_discoverable b || finish
 publisher=$(publish_until_admitted "$EDGE_B_RTMP" "$source_key" 320x180 10 90 90) || { fail 'prepare source authority'; finish; }
 stop_publisher "$publisher"
 publisher=''

@@ -179,10 +179,11 @@ while IFS= read -r svc; do
     : >"$work/$svc.scenario"
   fi
   grep -E 'FAIL\|' "$work/log" | grep -vE "$mist_fail_allow" >"$work/$svc.mist"
-  # A deployed target runs only scenarios that inject no faults, so the run's
-  # whole-window check also fails on any service line logged at error level or
-  # above. On the stack, fault scenarios log those on purpose.
-  if [ "${STACK_TARGET:-stack}" = staging ] && [ -z "$scenario" ]; then
+  # Safe scenarios inject no faults, so a deployed target's check over their
+  # whole window also fails on any service line logged at error level or above.
+  # Fault scenarios log those on purpose: on the stack, and in the window of a
+  # target's disruptive scenarios (STACK_LOGCHECK_FAULTS=1).
+  if [ "${STACK_TARGET:-stack}" = staging ] && [ -z "$scenario" ] && [ "${STACK_LOGCHECK_FAULTS:-0}" = 0 ]; then
     grep -E '"level":"(error|fatal|panic)"|level=(error|fatal|panic)' "$work/log" |
       grep -oE '"msg":"[^"]{0,160}|msg="[^"]{0,160}' | sed -E 's/^"?msg"?[:=]"/error-level: /' >"$work/$svc.errors"
   else

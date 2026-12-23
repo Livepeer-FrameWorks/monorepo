@@ -90,7 +90,7 @@ PB=$(echo "$S" | jq -r '.playbackId // empty')
 KEY=$(echo "$S" | jq -r '.streamKey // empty')
 [ -n "$SID" ] || { fail "createStream: $S"; finish; }
 INTERNAL=$(internal_name_of "$UUID")
-eventually 90 'cell A Livepeer gateway discoverable' gateway_discoverable stack-livepeer-gateway-a || finish
+eventually 90 'cell A Livepeer gateway discoverable' gateway_discoverable a || finish
 # The publisher outlives every check below; cleanup stops it.
 PUB=$(publish_multitrack "$EDGE_A_RTMP" "$KEY" 1200)
 admitted() { [ -n "$(admitted_generation "$FOGHORN_A_DB" "$INTERNAL" "$SINCE")" ]; }

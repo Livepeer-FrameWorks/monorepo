@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, pauses an edge's Helmsman
+# staging: disruptive, pauses cell A's Foghorns for up to a minute; its exit trap or the dead-man timer resumes them
 # concurrency: exclusive
 # services: bosun commodore edge foghorn
 # An encoder reconnects on the same edge while its previous connection's
@@ -9,7 +9,7 @@
 # so the new publisher is admitted on its first attempt as a new generation and
 # Foghorn never refuses it as a duplicate.
 # Foghorn acknowledges a close within milliseconds of receiving it, so the cell's
-# Foghorn instances are paused (docker pause) before the publisher disconnects:
+# Foghorn instances are paused before the publisher disconnects:
 # the control stream stays open, the close is written to the WAL and sent, and
 # it stays unacknowledged. The encoder reconnects once the WAL holds the close.
 # Foghorn is resumed as soon as Helmsman logs that the PUSH_REWRITE waits for the
@@ -22,7 +22,6 @@
 . "$(dirname "$0")/../lib.sh"
 
 EDGE_SERVICE=${STACK_EDGE_A_SERVICE:-edge}
-FOGHORNS_A=(foghorn foghorn-2)
 need ffmpeg jq curl || finish
 stack_service_exists "$EDGE_SERVICE" || { fail "find the $EDGE_SERVICE target"; finish; }
 
@@ -30,7 +29,7 @@ PUBS=() STREAMS=()
 FOGHORN_PAUSED=0
 cleanup() {
   local p s
-  [ "$FOGHORN_PAUSED" = 1 ] && stack_ctl unpause "${FOGHORNS_A[@]}"
+  [ "$FOGHORN_PAUSED" = 1 ] && stack_ctl unpause "${FOGHORN_A_SERVICES[@]}"
   for p in "${PUBS[@]}"; do kill "$p" 2>/dev/null; done
   for s in "${STREAMS[@]}"; do delete_stream "$s"; done
 }
@@ -53,11 +52,11 @@ close_pending() { local n; n=$(pending_closes) && [ "$n" -ge 1 ]; }
 # for the runtime's undelivered end triggers.
 rewrite_waiting() {
   local lines
-  lines=$(logs_since "$1" "$EDGE_SERVICE") || return 1
+  lines=$(logs_since "$1" "$(helmsman_logs_of "$EDGE_SERVICE")") || return 1
   grep 'PUSH_REWRITE waits for the runtime' <<<"$lines" | grep -F "$T_IN" >/dev/null
 }
 # rewrite_answered <since>: Helmsman finished a PUSH_REWRITE request from Mist.
-rewrite_answered() { log_has "$1" '"path":"/webhooks/mist/push_rewrite"' "$EDGE_SERVICE"; }
+rewrite_answered() { log_has "$1" '"path":"/webhooks/mist/push_rewrite"' "$(helmsman_logs_of "$EDGE_SERVICE")"; }
 
 S=$(create_stream "stack-reorder-$(date +%s)" false)
 SID=$(echo "$S" | jq -r '.id // empty')
@@ -77,7 +76,7 @@ G_OLD=$(open_generation "$FOGHORN_A_DB" "$T_IN" | head -1)
 # WAL check below ambiguous.
 eventually 60 "Helmsman's WAL holds no undelivered PUSH_INPUT_CLOSE" no_pending_close || finish
 
-stack_ctl pause "${FOGHORNS_A[@]}" || { fail "pause Foghorn to hold its acknowledgements"; finish; }
+stack_ctl pause "${FOGHORN_A_SERVICES[@]}" || { fail "pause Foghorn to hold its acknowledgements"; finish; }
 FOGHORN_PAUSED=1
 kill "$TARGET" 2>/dev/null
 eventually 30 "the target's PUSH_INPUT_CLOSE is queued unacknowledged in Helmsman's WAL" close_pending || finish
@@ -96,7 +95,7 @@ until [ "$(date +%s)" -ge "$deadline" ]; do
   kill -0 "$TARGET" 2>/dev/null || break
   sleep 0.1
 done
-stack_ctl unpause "${FOGHORNS_A[@]}" || { fail "resume Foghorn"; finish; }
+stack_ctl unpause "${FOGHORN_A_SERVICES[@]}" || { fail "resume Foghorn"; finish; }
 FOGHORN_PAUSED=0
 check "Helmsman held the reconnect's PUSH_REWRITE while its previous close was unacknowledged" [ "$waited" = 1 ]
 
@@ -107,7 +106,7 @@ new_generation() {
 G_NEW=""
 eventually 30 "the reconnected publisher holds a new generation" new_generation
 EDGE_LOG=$(logs_since "$START_TS" "$EDGE_SERVICE")
-FOGHORN_LOG=$(logs_since "$START_TS" "${FOGHORNS_A[@]}")
+FOGHORN_LOG=$(logs_since "$START_TS" "${FOGHORN_A_SERVICES[@]}")
 dup=$(echo "$EDGE_LOG" | grep 'PUSH_REWRITE aborted by Foghorn' | grep -c DUPLICATE_INGEST)
 refused=$(echo "$EDGE_LOG" | grep -c 'Refusing PUSH_REWRITE')
 { echo "$EDGE_LOG" | grep -E 'Refusing PUSH_REWRITE|PUSH_REWRITE aborted'

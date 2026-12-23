@@ -15,10 +15,15 @@
 #                      master). For the development loop only: an rc or a
 #                      done claim takes the full default set
 #
-# Every scenario declares "staging: safe" or "staging: unsafe, <what it does>".
-# With STACK_TARGET=staging only safe scenarios are selected: a scenario that
-# restarts, stops, pauses, fault-injects or reconfigures anything never runs on
-# a shared deployment. Naming an unsafe or undeclared one exits 1.
+# Every scenario declares one of
+#   staging: safe
+#   staging: disruptive, <what it disrupts and what restores it>
+#   staging: unsafe, <what is missing there, or the lasting harm it would do>
+# With STACK_TARGET=staging the safe scenarios are printed first and then the
+# disruptive ones, which verify-target.sh runs one at a time and only on the
+# staging cluster itself. STACK_DISRUPTIVE=0 leaves the disruptive ones out.
+# Unsafe and undeclared ones never run there; naming one, or a disruptive one
+# with STACK_DISRUPTIVE=0, exits 1.
 set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 want=${STACK_SCENARIOS:-default}
@@ -45,6 +50,7 @@ esac
 staging=0
 [ "${STACK_TARGET:-stack}" = staging ] && staging=1
 refused=0
+disruptive=()
 # Two-digit scenarios first, then three-digit ones (100 and up).
 for f in "$dir"/[0-9][0-9]-*.sh "$dir"/[0-9][0-9][0-9]-*.sh; do
   [ -e "$f" ] || continue
@@ -61,6 +67,14 @@ for f in "$dir"/[0-9][0-9]-*.sh "$dir"/[0-9][0-9][0-9]-*.sh; do
   esac
   [ "$selected" = 1 ] || continue
   if [ "$staging" = 1 ] && [ "$safety" != safe ]; then
+    case "$safety" in
+      'disruptive, '*)
+        if [ "${STACK_DISRUPTIVE:-1}" != 0 ]; then
+          disruptive+=("$f")
+          continue
+        fi
+        ;;
+    esac
     if [ "$named" = 1 ]; then
       echo "refused on staging: $(basename "$f") (${safety:-no staging declaration})" >&2
       refused=1
@@ -69,4 +83,5 @@ for f in "$dir"/[0-9][0-9]-*.sh "$dir"/[0-9][0-9][0-9]-*.sh; do
   fi
   echo "$f"
 done
+[ "${#disruptive[@]}" -eq 0 ] || printf '%s\n' "${disruptive[@]}"
 exit "$refused"

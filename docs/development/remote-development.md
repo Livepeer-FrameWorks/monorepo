@@ -408,12 +408,42 @@ leaves them behind; the next run revokes its idle stack token, deletes its
 webhook endpoint and its `stack-` named objects before starting, and refuses
 to start while another run's token was used in the last 15 minutes.
 
-Only scenarios whose header declares `# staging: safe` run on staging. Every
-scenario declares it; one that restarts, stops, pauses or kills a service,
-injects network or storage faults, or reconfigures a host is
-`# staging: unsafe, <what it does>`. `STACK_SCENARIOS=default` (or `manual`,
-`all`) selects only the safe ones, and naming an unsafe scenario refuses the
-run before anything touches the cluster. The fault scenarios run on the stack.
+Every scenario's header declares what it is on staging:
+
+- `# staging: safe` runs first, on the shared workers.
+- `# staging: disruptive, <what it disrupts and what restores it>` stops,
+  pauses, cuts or loads something. These run after the safe ones, strictly one
+  at a time (`scripts/stack/run-disruptive.sh`).
+- `# staging: unsafe, <what is missing there or what harm it would do>` never
+  runs there; naming one refuses the run before anything touches the cluster.
+
+`STACK_DISRUPTIVE=0` selects only the safe ones.
+
+Disruptive scenarios run only on the staging cluster itself.
+`scripts/stack/staging_guard.py` reads the selected cluster manifest (its path,
+profile, registry owner and root domain), the endpoints, the service map and
+the CLI context, and refuses anything that is not staging, whatever the
+environment says. The run asks it before it starts, and every function that
+stops a unit or sets a firewall rule asks it again.
+
+Before the first disruptive scenario and after each one a health gate must
+pass: every service and edge unit is running, no fault rules or timers are left
+on any host, the public endpoints answer, services and edges run their release,
+and the edge release targets are as they were at the start. If something stays
+broken the run stops there and prints what it is with the command that repairs
+it (also in `disruptive-stopped` in the evidence directory); the scenarios that
+did not run count as blocked.
+
+Every fault that has to be lifted is recorded in the evidence directory
+(`faults/`) and gets a dead-man restore on its host before it is caused: a
+transient systemd timer, `fw-stack-deadman-<fault>.timer`, that lifts it after
+15 minutes (a longer scenario sets its own time) even if the runner or its SSH
+connection is gone. The normal restore disarms the timer. Firewall faults never
+cover the runner's SSH port or the mesh tunnel's carrier. After a killed run:
+
+```bash
+bash scripts/stack/run-disruptive.sh restore .stack/staging-<run>/faults
+```
 
 The run records `cluster status --evidence` and `cluster edges rollout status
 --evidence` before and after the scenarios, and `scripts/stack/deployment_evidence.py`
@@ -426,8 +456,9 @@ binary from a release candidate. A run whose deployed versions or executables di
 between the two snapshots fails: its 503s, restarts and log lines belong to the
 rollout, not to either release.
 
-On staging the run's whole-window log check also fails on any service line
-logged at error level, since no safe scenario causes one on purpose. The sweep
+On staging the log check over the safe scenarios also fails on any service line
+logged at error level, since none of them causes one on purpose. The disruptive
+scenarios' own window is checked without that rule. The sweep
 reads the doctor (`cluster doctor --deep`, including the Kafka quorum and host
 crash checks), the analytics, API, artifact and DVR invariants, and lists both
 edges' storage for files of artifacts deleted during the run.

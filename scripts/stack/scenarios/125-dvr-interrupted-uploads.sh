@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, cuts an edge's object-store traffic
+# staging: disruptive, cuts one edge off from the object store for up to 13 minutes, so its uploads wait; its exit trap or the dead-man timer lifts the rules
 # tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn
@@ -22,8 +22,7 @@
 # settled repair saw them.
 . "$(dirname "$0")/../lib.sh"
 
-need ffmpeg jq curl psql docker || finish
-[ "${STACK_TARGET:-stack}" != staging ] || { blocked 'cutting an edge from the object store needs an isolated stack'; finish; }
+need ffmpeg jq curl psql || finish
 
 SETTLE_BOUND=${STACK_INTERRUPTED_SETTLE_SECONDS:-300}
 REPAIR_BOUND=${STACK_INTERRUPTED_REPAIR_SECONDS:-720}
@@ -66,21 +65,22 @@ early_uploading() { R=$(row "$EARLY_UUID"); [ "$(field "$R" 2)" = recording ] &&
 eventually 120 "the early recording stores segments" early_uploading || finish
 EARLY_HASH=$(field "$R" 1)
 NODE=$(field "$R" 3)
-for svc in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
-  [ "$(stack_exec "$svc" printenv NODE_ID 2>/dev/null)" = "$NODE" ] && EDGE=$svc
-done
-[ -n "$EDGE" ] || { fail "no edge service runs recording node $NODE"; finish; }
-S3_ADDR=$(stack_ipv4 s3-proxy)
-[ -n "$S3_ADDR" ] || { blocked "no address for the object store proxy"; finish; }
-echo "    early recording $EARLY_HASH on $EDGE ($NODE); object store at $S3_ADDR"
+EDGE=$(edge_on_node "$NODE") || { fail "no edge service runs recording node $NODE"; finish; }
+read -r -d '' -a S3_ADDRS < <(object_store_addresses "$EDGE")
+[ "${#S3_ADDRS[@]}" -gt 0 ] || { blocked "no address for the object store"; finish; }
+echo "    early recording $EARLY_HASH on $EDGE ($NODE); object store at ${S3_ADDRS[*]}"
 
 log "the edge loses the object store; a second recording starts during the outage"
 netfault_start "$EDGE" || finish
 FAULTED=1
 # REJECT with a reset, so pooled upload connections fail at once instead of
 # waiting out a silent peer.
-netfault "$EDGE" iptables -A FW_FAULT_OUT -d "$S3_ADDR" -p tcp -j REJECT --reject-with tcp-reset ||
-  { fail "cut $EDGE from the object store"; finish; }
+for address in "${S3_ADDRS[@]}"; do
+  tool=iptables
+  case "$address" in *:*) tool=ip6tables ;; esac
+  netfault "$EDGE" "$tool" -A FW_FAULT_OUT -d "$address" -p tcp -j REJECT --reject-with tcp-reset ||
+    { fail "cut $EDGE from the object store at $address"; finish; }
+done
 read -r LATE_UUID LATE_KEY < <(start_recording late)
 [ -n "$LATE_KEY" ] && [ -n "$LATE_UUID" ] || { fail "create the late recording's stream"; finish; }
 LATE_PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$LATE_KEY" 640x360 15 900) || { fail "late publisher was not admitted"; finish; }

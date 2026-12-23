@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, stops an edge's Helmsman and removes a recording's files on it
+# staging: disruptive, stops one edge's Helmsman for a few seconds and deletes the files of its own test recording there; its exit trap or the dead-man timer starts Helmsman
 # tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn
@@ -15,14 +15,13 @@
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg jq curl python3 || finish
-[ "${STACK_TARGET:-stack}" != staging ] || { blocked 'stops an edge Helmsman and removes its recording files'; finish; }
 LOG_SINCE=$(utc_now)
 log "an edge that loses a recording mid-capture settles it"
 STORE=${STACK_EDGE_STORAGE_DIR:-/data/storage}
 LOST_PUB=""
 LOST_EDGE=""
 HELMSMAN_DOWN=0
-trap '[ -n "$LOST_PUB" ] && kill "$LOST_PUB" 2>/dev/null; [ "$HELMSMAN_DOWN" = 1 ] && stack_exec "$LOST_EDGE" /command/s6-svc -u /run/service/helmsman' EXIT
+trap '[ -n "$LOST_PUB" ] && kill "$LOST_PUB" 2>/dev/null; [ "$HELMSMAN_DOWN" = 1 ] && helmsman_ctl start "$LOST_EDGE"' EXIT
 SL=$(create_stream "stack-recording-lost-$(date +%s)" true)
 KL=$(echo "$SL" | jq -r '.streamKey // empty')
 LOST_UUID=$(echo "$SL" | jq -r '.streamId // empty')
@@ -39,10 +38,7 @@ lost_uploading() { LOST=$(lost_row); [[ "$LOST" =~ ^[a-z0-9]+\|recording\|[^|]*\
 eventually 120 "the lost recording uploads a segment" lost_uploading || finish
 LOST_HASH=${LOST%%|*}
 LOST_NODE=${LOST##*|}
-for svc in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
-  [ "$(stack_exec "$svc" printenv NODE_ID 2>/dev/null)" = "$LOST_NODE" ] && LOST_EDGE=$svc
-done
-[ -n "$LOST_EDGE" ] || { fail "no edge service runs recording node $LOST_NODE"; finish; }
+LOST_EDGE=$(edge_on_node "$LOST_NODE") || { fail "no edge service runs recording node $LOST_NODE"; finish; }
 echo "    recording $LOST_HASH on $LOST_EDGE ($LOST_NODE)"
 # A writer on another node pulls the stream with its own source credential, so
 # the ingest edge admits that pull as the writer's, not as a viewer.
@@ -55,16 +51,22 @@ if [ "$LOST_EDGE" != "$STACK_EDGE_A_SERVICE" ]; then
 fi
 FAULT_AT=$(utc_now)
 HELMSMAN_DOWN=1
-stack_exec "$LOST_EDGE" /command/s6-svc -wd -T 30000 -d /run/service/helmsman || { fail "stop Helmsman on $LOST_EDGE"; finish; }
+helmsman_ctl stop "$LOST_EDGE" || { fail "stop Helmsman on $LOST_EDGE"; finish; }
 kill "$LOST_PUB" 2>/dev/null
 LOST_PUB=""
 # The writer is the Mist output whose push target names the recording; Mist
-# does not restart a push Helmsman started, and Helmsman is down. The shell
-# itself names the hash in its own command line, so it skips its own pid.
-stack_exec "$LOST_EDGE" sh -c "for p in /proc/[0-9]*; do [ \"\${p#/proc/}\" = \"\$\$\" ] && continue; tr '\\0' ' ' <\"\$p/cmdline\" 2>/dev/null | grep -q '$LOST_HASH' && kill -9 \"\${p#/proc/}\"; done; rm -rf $STORE/dvr/*/$LOST_HASH" ||
+# does not restart a push Helmsman started, and Helmsman is down. The hash goes
+# in as two halves, so that no process of this command names it itself.
+[[ "$LOST_HASH" =~ ^[a-z0-9]{16,}$ ]] || { fail "recording hash $LOST_HASH is malformed"; finish; }
+# shellcheck disable=SC2016 # the edge's shell expands it
+stack_exec_root "$LOST_EDGE" sh -c 'hash=$1$2
+  for p in /proc/[0-9]*; do
+    if tr "\0" " " <"$p/cmdline" 2>/dev/null | grep -q "$hash"; then kill -9 "${p#/proc/}"; fi
+  done
+  rm -rf "$3"/dvr/*/"$hash"' _ "${LOST_HASH:0:8}" "${LOST_HASH:8}" "$STORE" ||
   { fail "kill the writer and remove recording $LOST_HASH on $LOST_EDGE"; finish; }
-check "no file of recording $LOST_HASH is left on $LOST_EDGE" stack_exec "$LOST_EDGE" sh -c "! ls -d $STORE/dvr/*/$LOST_HASH >/dev/null 2>&1"
-stack_exec "$LOST_EDGE" /command/s6-svc -u /run/service/helmsman || { fail "start Helmsman on $LOST_EDGE"; finish; }
+check "no file of recording $LOST_HASH is left on $LOST_EDGE" stack_exec_root "$LOST_EDGE" sh -c "! ls -d $STORE/dvr/*/$LOST_HASH >/dev/null 2>&1"
+helmsman_ctl start "$LOST_EDGE" || { fail "start Helmsman on $LOST_EDGE"; finish; }
 HELMSMAN_DOWN=0
 # Foghorn's recovery drain re-sends an owed stop once it is two minutes old, on a one-minute scan.
 lost_settled() {

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Unit checks for scenario selection (scripts/stack/scenarios/list.sh): on
-# STACK_TARGET=staging only "staging: safe" scenarios are selected, and naming
-# an unsafe or undeclared one is refused; the stack target is unaffected.
+# STACK_TARGET=staging the "staging: safe" scenarios are selected first and the
+# "staging: disruptive" ones after them, and naming an unsafe or undeclared one
+# is refused; the stack target is unaffected.
 set -uo pipefail
 # The selection under test adds the edge scenarios for a run that builds Mist
 # from source; the expectations below are for a run that does not.
@@ -51,6 +52,18 @@ expect "staging refuses a named unsafe scenario" refuses 01,02 02-restarts.sh
 expect "staging refuses a named undeclared scenario" refuses 03 03-undeclared.sh
 expect "stack runs a named unsafe scenario" selects stack 02 "02-restarts.sh "
 
+fixture 00-disruptive.sh default 'disruptive, stops a service and starts it again'
+fixture 05-no-reason.sh default disruptive
+expect "staging runs the safe scenarios first, then the disruptive ones" selects staging default "01-safe.sh 00-disruptive.sh "
+expect "staging runs a named disruptive scenario after the safe ones" selects staging 00,01 "01-safe.sh 00-disruptive.sh "
+expect "a disruptive marker without its reason is no marker" refuses 05 05-no-reason.sh
+export STACK_DISRUPTIVE=0
+expect "STACK_DISRUPTIVE=0 selects only the safe ones on staging" selects staging default "01-safe.sh "
+expect "STACK_DISRUPTIVE=0 refuses a named disruptive scenario" refuses 00,01 00-disruptive.sh
+expect "STACK_DISRUPTIVE=0 changes nothing on the stack" selects stack 00,01 "00-disruptive.sh 01-safe.sh "
+unset STACK_DISRUPTIVE
+rm "$work/scenarios/00-disruptive.sh" "$work/scenarios/05-no-reason.sh"
+
 # STACK_SCENARIOS=failed reads the slot's failed-scenario record (verify.sh).
 export STACK_FAILED_FILE="$work/failed-scenarios.txt"
 printf '02\n100\n# FAIL     logcheck\n# FAIL     02-restarts (1/1) (exit 1)\n' >"$STACK_FAILED_FILE"
@@ -68,14 +81,14 @@ every_declared() {
   local f ok=0
   for f in "$here"/scenarios/[0-9][0-9]-*.sh "$here"/scenarios/[0-9][0-9][0-9]-*.sh; do
     [ -e "$f" ] || continue
-    if ! grep -Eq '^# staging: (safe|unsafe, .+)$' "$f"; then
+    if ! grep -Eq '^# staging: (safe|disruptive, .+|unsafe, .+)$' "$f"; then
       echo "      $(basename "$f") has no staging declaration"
       ok=1
     fi
   done
   return "$ok"
 }
-expect "every scenario declares whether it is safe on staging" every_declared
+expect "every scenario declares whether it may run on staging" every_declared
 
 # schedule.py runs "parallel" scenarios beside each other; one that stops,
 # restarts, pauses or fault-injects a shared service must be "exclusive".
@@ -84,7 +97,7 @@ every_concurrency_declared() {
 import glob, os, re, sys
 sys.path.insert(0, sys.argv[1])
 from schedule import HEADER, parse_concurrency
-disruptive = re.compile(r"stack_ctl |s6-svc -[a-zA-Z]*d|netfault_(start|blackhole)|mail_fault_start|docker (stop|restart|kill|pause)|stack_compose (stop|restart|kill|pause|up)")
+disruptive = re.compile(r"stack_ctl |helmsman_ctl |s6-svc -[a-zA-Z]*d|netfault_(start|blackhole)|mail_fault_start|docker (stop|restart|kill|pause)|stack_compose (stop|restart|kill|pause|up)")
 bad = []
 for f in sorted(glob.glob(os.path.join(sys.argv[1], "scenarios", "[0-9]*-*.sh"))):
     text = open(f).read()
@@ -95,6 +108,8 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], "scenarios", "[0-9]*-*.sh"))
         continue
     exclusive = parse_concurrency(decl[0])[0]
     hit = disruptive.search(text)
+    if not exclusive and re.search(r"^# staging: disruptive, ", text, re.M):
+        bad.append(f"{name}: declared parallel but disruptive on staging")
     if not exclusive and hit:
         bad.append(f"{name}: declared parallel but disrupts a shared service ({hit.group(0).strip()})")
     if not exclusive and name == "18-playback-grant-revocation.sh":

@@ -841,6 +841,8 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	bash scripts/stack/test_schedule.sh
 	bash scripts/stack/test_extra_edge_cleanup.sh
 	bash scripts/stack/test_staging_adapter.sh
+	python3 scripts/stack/test_staging_guard.py
+	bash scripts/stack/test_staging_faults.sh
 	$(MAKE) --no-print-directory test-staging-rollout
 	bash scripts/stack/test_sdk_prereqs.sh
 	bash scripts/stack/test_mcp_smoke.sh

@@ -40,6 +40,15 @@ read -r -a FOGHORN_A_SERVICES <<<"${STACK_FOGHORN_A_SERVICES:-foghorn foghorn-2}
 read -r -a FOGHORN_B_SERVICES <<<"${STACK_FOGHORN_B_SERVICES:-foghorn-b foghorn-b-2}"
 # shellcheck disable=SC2034 # read by the scenarios that source this file
 FOGHORN_SERVICES=("${FOGHORN_A_SERVICES[@]}" "${FOGHORN_B_SERVICES[@]}")
+# Every replica of the central services. A deployed target's service map lists
+# all replicas under the service's name.
+if [ "${STACK_TARGET:-stack}" = staging ]; then
+  COMMODORES=(commodore) QUARTERMASTERS=(quartermaster)
+else
+  COMMODORES=(commodore commodore-2) QUARTERMASTERS=(quartermaster quartermaster-2)
+fi
+# shellcheck disable=SC2034 # read by the scenarios that source this file
+CENTRAL_SERVICES=("${COMMODORES[@]}" "${QUARTERMASTERS[@]}")
 : "${WEBHOOK_RECEIVER_URL:=http://webhook-receiver:18777}"
 : "${WEBHOOK_TARGET_URL:=$WEBHOOK_RECEIVER_URL/hooks}"
 RECEIVER_URL=$WEBHOOK_RECEIVER_URL
@@ -57,6 +66,7 @@ export MAILPIT_API=${MAILPIT_API_URL%/api/v1}
 : "${STACK_DEMO_EMAIL:=demo@frameworks.network}"
 : "${STACK_DEMO_PASSWORD:=stack-demo-password}"
 : "${STACK_LIVEPEER_GATEWAY_A:=${LIVEPEER_GATEWAY_A_SERVICE:-livepeer-gateway-a}}"
+: "${STACK_LIVEPEER_GATEWAY_B:=livepeer-gateway-b}"
 : "${FOGHORN_A_CLUSTER:=${CELL_A_CLUSTER:-}}"
 : "${STACK_STATE_DIR:=/tmp/fw-stack}"
 # Wildcard listeners an edge container has in the stack and not in production,
@@ -244,6 +254,46 @@ stack_exec() { # stack_exec <service> <command...>
   shift
   docker compose -p "$COMPOSE_PROJECT_NAME" exec -T "$service" "$@"
 }
+# service_replicas <service>...: a name per replica, which every function above
+# takes. The stack's replicas are services of their own.
+service_replicas() { printf '%s\n' "$@"; }
+# helmsman_ctl <stop|start|restart> <edge service>: only the edge's Helmsman;
+# its Mist and Caddy keep running.
+helmsman_ctl() {
+  local flag
+  case "$1" in stop) flag="-wd -T 30000 -d" ;; start) flag=-u ;; restart) flag=-r ;; *) return 2 ;; esac
+  # shellcheck disable=SC2086 # the flags are words
+  stack_exec "$2" /command/s6-svc $flag /run/service/helmsman
+}
+# foghorn_replica_urls <a|b>: the base URL of each of the cell's Foghorn
+# replicas, in the order of service_replicas over the cell's services.
+foghorn_replica_urls() {
+  local urls=$FOGHORN_A_URLS
+  [ "$1" = b ] && urls=$FOGHORN_B_URLS
+  tr -s ' ' '\n' <<<"$urls"
+}
+# replica_at <advertise host> <service>...: which replica of the services
+# Quartermaster lists under that host.
+replica_at() { stack_service_exists "$1" && printf '%s\n' "$1"; }
+# edge_node_id <edge service>: the node ID its Helmsman runs under.
+edge_node_id() { stack_exec "$1" printenv NODE_ID 2>/dev/null; }
+# edge_on_node <node id>: the edge service that runs this node.
+edge_on_node() {
+  local service
+  for service in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
+    if [ "$(edge_node_id "$service")" = "$1" ]; then printf '%s\n' "$service"; return 0; fi
+  done
+  return 1
+}
+# stack_exec_root <service> <command...>: stack_exec with the rights of the
+# service's own processes.
+stack_exec_root() { stack_exec "$@"; }
+# helmsman_logs_of <edge service>: the name whose log holds only that edge's
+# Helmsman, for a reader that is in a hurry.
+helmsman_logs_of() { printf '%s\n' "$1"; }
+# object_store_addresses <edge service>: where that edge reaches the object
+# store, one address a line.
+object_store_addresses() { stack_ipv4 s3-proxy; }
 container_of() { docker compose -p "$COMPOSE_PROJECT_NAME" ps -q "$1" 2>/dev/null | head -1; } # container_of <service>
 # mist_api <service> <command JSON>: the response of the edge's Mist to a
 # logged-in command. Returns 2, which ends an eventually, when there is no login
@@ -503,11 +553,22 @@ register_account() {
   rm -f "$headers"
   printf '%s\n' "$code"
 }
-# gateway_discoverable <instance_id>: Quartermaster has probed the gateway
-# healthy recently, so Foghorn's discovery offers it. A restarted gateway is
-# only offered again after the next health poll (every 30 s).
+# healthy_gateways <a|b>: how many Livepeer gateways assigned to the cell's
+# cluster Quartermaster has probed healthy recently, so Foghorn's discovery
+# offers them. A restarted gateway is only offered again after the next health
+# poll (every 30 s).
+healthy_gateways() {
+  local cluster=$CELL_A_CLUSTER
+  [ "$1" = b ] && cluster=$CELL_B_CLUSTER
+  pg quartermaster "SELECT count(DISTINCT si.id) FROM quartermaster.service_instances si
+    JOIN quartermaster.service_cluster_assignments sca ON sca.service_instance_id = si.id AND sca.is_active
+    WHERE si.service_id = 'livepeer-gateway' AND sca.cluster_id = '$cluster' AND si.status = 'running'
+      AND si.health_status = 'healthy' AND si.last_health_check > NOW() - INTERVAL '45 seconds'"
+}
 gateway_discoverable() {
-  [ "$(pg quartermaster "SELECT count(*) FROM quartermaster.service_instances WHERE instance_id = '$1' AND health_status = 'healthy' AND last_health_check > NOW() - INTERVAL '45 seconds'")" = 1 ]
+  local n
+  n=$(healthy_gateways "$1")
+  [ "${n:-0}" -ge 1 ] 2>/dev/null
 }
 session_token() { # session_token: the demo user's access JWT from /auth/login (cached per scenario)
   local cache="$STACK_STATE_DIR/session-$STACK_SCENARIO.jwt" jar exp

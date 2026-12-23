@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, restarts an edge's Helmsman
+# staging: disruptive, restarts one edge's Helmsman; systemd brings it back and Mist keeps running
 # concurrency: exclusive
 # services: commodore edge foghorn
 # A Helmsman restart does not turn its viewers into a burst of Foghorn calls.
@@ -64,11 +64,7 @@ fi
 
 log "restart Helmsman on $STACK_EDGE_A_SERVICE"
 RESTART_TS=$(utc_now)
-if [ "${STACK_TARGET:-stack}" = staging ]; then
-  stack_ctl restart "${STACK_HELMSMAN_A_SERVICE:-helmsman-a}" || { fail "restart Helmsman"; finish; }
-else
-  stack_exec "$STACK_EDGE_A_SERVICE" /command/s6-svc -r /run/service/helmsman || { fail "restart Helmsman"; finish; }
-fi
+helmsman_ctl restart "$STACK_EDGE_A_SERVICE" || { fail "restart Helmsman"; finish; }
 rebuilt() { log_has "$RESTART_TS" 'Rebuilt playback sessions from Mist' "$STACK_EDGE_A_SERVICE"; }
 eventually 60 "the restarted Helmsman rebuilt its sessions from Mist" rebuilt || finish
 fetched() {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, kills a Foghorn replica of the other cell
+# staging: disruptive, stops cell B's edge and kills one Foghorn replica of cell A for about 5 minutes; its exit trap or the dead-man timer starts them
 # concurrency: exclusive
 # services: commodore edge foghorn quartermaster
 # A remote cell with one Foghorn replica dead still answers placement through
@@ -17,8 +17,7 @@
 . "$(dirname "$0")/../lib.sh"
 
 ROUNDS=${STACK_REPLICA_RESOLVES:-30}
-FOGHORNS_B=(foghorn-b foghorn-b-2)
-EDGE_B=(edge-b)
+EDGE_B=("$STACK_EDGE_B_SERVICE")
 need ffmpeg jq curl || finish
 
 S=$(create_stream "stack-remote-replica-$(date +%s)" false)
@@ -58,8 +57,7 @@ ADDRS=$(pg quartermaster "SELECT DISTINCT si.advertise_host || ':' || si.port, s
 echo "    cell A replicas for peers: $(echo "$ADDRS" | tr '\n' ' ')"
 [ "$(echo "$ADDRS" | grep -c .)" -ge 2 ] || { blocked "cell A lists fewer than two healthy Foghorn replicas"; finish; }
 FIRST=$(echo "$ADDRS" | head -1)
-TARGET=${FIRST%:*}
-stack_service_exists "$TARGET" || { blocked "first replica $FIRST is not a service of this target"; finish; }
+TARGET=$(replica_at "${FIRST%:*}" "${FOGHORN_A_SERVICES[@]}") || { blocked "first replica $FIRST is not a service of this target"; finish; }
 
 log "kill $TARGET ($FIRST), then $ROUNDS resolve rounds through cell B"
 KILL_TS=$(utc_now)
@@ -93,7 +91,7 @@ for base in $FOGHORN_B_URLS; do
   check "real TS segment via $base with $TARGET dead" media_at "$base" "$PB"
 done
 
-FAILOVER=$(logs_since "$KILL_TS" "${FOGHORNS_B[@]}" | grep -E 'Remote placement preparation (failed on a|answered by another) cell replica')
+FAILOVER=$(logs_since "$KILL_TS" "${FOGHORN_B_SERVICES[@]}" | grep -E 'Remote placement preparation (failed on a|answered by another) cell replica')
 printf '    failover log lines: %s\n' "$(echo "$FAILOVER" | grep -c .)"
 echo "$FAILOVER" | head -4 | cut -c1-300
 # Counted, not `grep -q`: under pipefail an early exit breaks the upstream pipe.

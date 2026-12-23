@@ -18,7 +18,7 @@ trap cleanup EXIT
 
 cell=$(stack_exec foghorn-b sh -c 'printf "%s" "${MEDIA_AUTHORITY_CELL_ID:-$CLUSTER_ID}"')
 [ -n "$cell" ] || { fail 'cell B has no configured job owner'; finish; }
-eventually 90 'cell B Livepeer gateway is discoverable' gateway_discoverable stack-livepeer-gateway-b
+eventually 90 'cell B Livepeer gateway is discoverable' gateway_discoverable b
 s=$(create_stream "stack-job-cell-$(date +%s)" false)
 sid=$(echo "$s" | jq -r '.id // empty')
 uuid=$(echo "$s" | jq -r '.streamId // empty')

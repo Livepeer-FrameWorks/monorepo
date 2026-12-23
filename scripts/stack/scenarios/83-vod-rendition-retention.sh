@@ -3,7 +3,7 @@
 # tenant: qa
 # concurrency: exclusive
 # services: edge foghorn livepeer periscope purser quartermaster
-# staging: unsafe, stops the Livepeer gateway
+# staging: disruptive, stops cell A's Livepeer gateways for up to 35 minutes; its exit trap or the dead-man timer starts them
 # An uploaded original video track that already fits a ladder rung is that
 # rung: no process produces it, nothing bills it, it stays visible. Fit means
 # H264 for the requested H264 ladder, short side within max(32, rung/20) of the rung and bitrate
@@ -119,11 +119,8 @@ billing_matches() {
   [ -n "$billed" ] && [ "$billed" = "$want" ]
 }
 full_length_upload() { full_length "$1" "$2" "$SECONDS_LONG"; }
-gateway_state() {
-  pg quartermaster "SELECT COALESCE(health_status,'') FROM quartermaster.service_instances WHERE instance_id='stack-livepeer-gateway-a'"
-}
-gateway_absent() { [ "$(gateway_state)" != healthy ] && [ "$(date +%s)" -ge "$DISCOVERY_DRAIN_AT" ]; }
-gateway_present() { [ "$(gateway_state)" = healthy ]; }
+gateway_absent() { [ "$(healthy_gateways a)" = 0 ] && [ "$(date +%s)" -ge "$DISCOVERY_DRAIN_AT" ]; }
+gateway_present() { gateway_discoverable a; }
 
 work="$STACK_STATE_DIR/rendition-retention"
 mkdir -p "$work"
@@ -141,7 +138,7 @@ for entry in "${cases[@]}"; do
   render_renditions "$work/$name.mp4" $specs || { fail "render $name"; finish; }
 done
 
-eventually 90 'cell A Livepeer gateway discoverable' gateway_discoverable stack-livepeer-gateway-a || finish
+eventually 90 'cell A Livepeer gateway discoverable' gateway_discoverable a || finish
 run_case() { # run_case <path> <case entry>
   local path=$1 name specs retained transcoded result id hash playback processes
   IFS='|' read -r name specs retained transcoded <<<"$2"
@@ -170,6 +167,8 @@ for entry in "${cases[@]}"; do run_case livepeer "$entry"; done
 
 # The local AV path applies the same rule when no gateway exists.
 GATEWAY_STOPPED=1
+# Two uploads of up to 15 minutes each run without the gateway.
+export STACK_DEADMAN_SECONDS=2700
 stack_ctl_or_finish stop "$GATEWAY"
 # Positive discovery is cached for 60 seconds; health and cache must both drain.
 DISCOVERY_DRAIN_AT=$(($(date +%s) + 65))

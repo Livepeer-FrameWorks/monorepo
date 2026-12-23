@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, stops destination Foghorn replicas to prove durable revocation
+# staging: disruptive, stops cell B's Foghorns for about 2 minutes; its exit trap or the dead-man timer starts them
 # concurrency: exclusive
 # services: bridge commodore edge foghorn
 # Deletion closes a real encoder, including when its owning cell is temporarily
 # unreachable. The catalog identity must survive until the stop is confirmed.
 . "$(dirname "$0")/../lib.sh"
-need ffmpeg jq psql docker || finish
-[ "${STACK_TARGET:-stack}" != staging ] || { blocked 'requires an isolated stack'; finish; }
-PUB='' SID='' STOPPED=''
+need ffmpeg jq psql || finish
+PUB='' SID='' STOPPED=0
 cleanup() {
-  local service
-  for service in $STOPPED; do stack_ctl start "$service" || fail "restore $service"; done
+  [ "$STOPPED" = 0 ] || stack_ctl start "${FOGHORN_B_SERVICES[@]}" || fail "restore ${FOGHORN_B_SERVICES[*]}"
   [ -z "$PUB" ] || kill "$PUB" 2>/dev/null || true
   [ -z "$SID" ] || delete_stream "$SID"
 }
@@ -46,8 +44,8 @@ for mode in reachable unavailable; do
   GENERATION=$(open_generation "$DB" "$INTERNAL")
   [ -n "$GENERATION" ] || { fail 'publisher generation missing'; finish; }
   if [ "$mode" = unavailable ]; then
-    STOPPED='foghorn-b foghorn-b-2'
-    for service in $STOPPED; do stack_ctl stop "$service" || finish; done
+    STOPPED=1
+    stack_ctl_or_finish stop "${FOGHORN_B_SERVICES[@]}"
     check 'publisher stays connected while its owning cell is unreachable' kill -0 "$PUB"
   fi
   sweep_ledger deleted "$SID" ''
@@ -63,8 +61,8 @@ for mode in reachable unavailable; do
     }
     eventually 15 'unreachable cell keeps the deleted identity and durable stop pending' stop_pending || finish
     check 'unreachable cell has not falsely confirmed the encoder stop' kill -0 "$PUB"
-    for service in $STOPPED; do stack_ctl start "$service" || finish; done
-    STOPPED=''
+    stack_ctl_or_finish start "${FOGHORN_B_SERVICES[@]}"
+    STOPPED=0
   fi
   eventually 120 "$mode deletion ends the actual encoder" publisher_ended || finish
   eventually 120 "$mode durable revocation confirms the encoder stop" stop_settled || finish

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, stops and restarts the isolated stack's Purser
+# staging: disruptive, stops Purser for a few seconds, so no billing or sign-up works; its exit trap or the dead-man timer starts it
 # tenant: qa
 # concurrency: exclusive
 # services: bridge commodore edge foghorn purser
