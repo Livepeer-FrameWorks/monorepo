@@ -11,12 +11,14 @@
     type ResolvedIngest,
   } from "$lib/placement/ingest";
   import { IngestResolutionError, resolveIngestDestination } from "$lib/placement/ingest-api";
-  import { describeIngestRefusal } from "$lib/placement/ingest-refusals";
+  import { resolve } from "$app/paths";
+  import { BALANCE_REFUSAL, describeIngestRefusal } from "$lib/placement/ingest-refusals";
 
   let { streamId, streamKey }: { streamId: string; streamKey: string } = $props();
   let result = $state<ResolvedIngest | null>(null);
   let resolving = $state(false);
   let error = $state("");
+  let needsCredit = $state(false);
   let copied = $state("");
   let observedAt = $state("");
   let reveal = $state(false);
@@ -39,6 +41,7 @@
       result = null;
       resolving = false;
       error = "";
+      needsCredit = false;
       observedAt = "";
       reveal = false;
       copied = "";
@@ -57,6 +60,7 @@
     resolving = true;
     result = null;
     error = "";
+    needsCredit = false;
     copied = "";
     reveal = false;
     try {
@@ -73,6 +77,7 @@
       if (request === sequence) {
         const refusal =
           err instanceof IngestResolutionError ? describeIngestRefusal(err.reason) : null;
+        needsCredit = refusal === BALANCE_REFUSAL;
         error = refusal
           ? `${refusal.title}. ${refusal.detail}`
           : "Ingest resolution failed. No generic address has been substituted. Check access and capacity, then retry.";
@@ -123,6 +128,9 @@
       >{resolving ? "Resolving…" : result ? "Refresh destination" : "Resolve destination"}</Button
     >
     {#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
+    {#if needsCredit}
+      <Button href={resolve("/account/balance")} variant="outline" size="sm">Add credit</Button>
+    {/if}
     {#if result}
       <p class="font-medium break-all">
         {destinationLabel}

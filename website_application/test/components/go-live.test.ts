@@ -298,7 +298,7 @@ describe("Go Live page", () => {
       errors: [{ message: "payment required", extensions: { code: "FAILED_PRECONDITION" } }],
     });
     render(GoLivePage);
-    expect(await screen.findByText("Your prepaid balance is spent")).toBeTruthy();
+    expect(await screen.findByText("Your account has no prepaid credit")).toBeTruthy();
     const link = screen.getByText("Open billing").closest("a");
     expect(link?.getAttribute("href")).toBe("/account/billing");
   });

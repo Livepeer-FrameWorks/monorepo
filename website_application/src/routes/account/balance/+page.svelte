@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import AutomaticTopup from "$lib/components/AutomaticTopup.svelte";
+  import BillingDetailsForm, {
+    type BillingDetailsState,
+  } from "$lib/components/billing/BillingDetailsForm.svelte";
   import { resolve } from "$app/paths";
   import { getIconComponent } from "$lib/iconUtils";
   import { Button } from "$lib/components/ui/button";
@@ -111,6 +114,11 @@
   let topupGuidance = $state<string | null>(null);
   let topupNeedsBillingDetails = $state(false);
   let billingProfileIncomplete = $state(false);
+  // Card payments always need complete details; a crypto payment only when it was refused for them.
+  const showBillingForm = $derived(
+    topupNeedsBillingDetails ||
+      (topupMethod === "card" && billingProfileIncomplete && availableCardProviders.length > 0)
+  );
   let minimumTopupAmount = $derived(topupMethod === "card" ? 5 : 0.01);
 
   // Crypto deposit state — populated post-quote.
@@ -250,6 +258,22 @@
     } finally {
       loading = false;
     }
+  }
+
+  // Continues with the payment the details were needed for. A new billing country can change the
+  // currency of the amount shown, which the customer then confirms first.
+  async function continueAfterBillingDetails(details: BillingDetailsState) {
+    billingProfileIncomplete = !details.isComplete;
+    topupNeedsBillingDetails = false;
+    topupGuidance = null;
+    const currency = topupCurrency(details);
+    if (currency !== presentmentCurrency) {
+      presentmentCurrency = currency;
+      topupGuidance = `Billing details saved. Your billing country is charged in ${currency}, so check the amount before you pay.`;
+      return;
+    }
+    toast.success("Billing details saved");
+    await (topupMethod === "card" ? handleCardTopup() : handleCryptoTopup());
   }
 
   async function handleCardTopup() {
@@ -584,7 +608,12 @@
                   page, or check your billing details in settings.
                 </p>
               </div>
-              <Button href={resolve("/settings")} variant="ghost" size="sm" class="mt-2 px-0">
+              <Button
+                href={`${resolve("/settings")}#billing-details`}
+                variant="ghost"
+                size="sm"
+                class="mt-2 px-0"
+              >
                 Billing details
               </Button>
             </div>
@@ -703,31 +732,41 @@
                 </div>
               {/if}
 
-              {#if topupMethod === "card" && billingProfileIncomplete && !topupGuidance}
-                <div class="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
-                  <p>
-                    Card payments need your name, billing email and postal address for the invoice.
-                    Add them before you pay.
-                  </p>
-                  <Button href={resolve("/settings")} variant="ghost" size="sm" class="mt-2 px-0">
-                    Complete billing profile
-                  </Button>
-                </div>
-              {/if}
-
               {#if topupGuidance}
                 <div class="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">
                   <p>{topupGuidance}</p>
-                  {#if topupNeedsBillingDetails}
-                    <Button href={resolve("/settings")} variant="ghost" size="sm" class="mt-2 px-0">
-                      Complete billing profile
-                    </Button>
-                  {/if}
                 </div>
+              {/if}
+
+              {#if showBillingForm}
+                <section
+                  class="rounded-md border border-border p-4 space-y-4"
+                  aria-label="Billing details for this payment"
+                >
+                  <div>
+                    <h4 class="font-medium">Billing details</h4>
+                    <p class="text-sm text-muted-foreground">
+                      We need these once, for your invoice. Your amount is kept.
+                    </p>
+                  </div>
+                  <BillingDetailsForm
+                    idPrefix="topup"
+                    requireComplete
+                    busy={topupLoading}
+                    saveLabel={topupMethod === "card"
+                      ? `Save and pay for ${formatCurrency(topupAmount, presentmentCurrency)} credit`
+                      : "Save and get deposit address"}
+                    onSaved={continueAfterBillingDetails}
+                  />
+                </section>
               {/if}
             </div>
             <div class="slab-actions">
-              {#if topupMethod === "card"}
+              {#if showBillingForm}
+                <p class="text-sm text-muted-foreground">
+                  Fill in your billing details above to continue.
+                </p>
+              {:else if topupMethod === "card"}
                 <Button
                   onclick={handleCardTopup}
                   disabled={topupLoading || topupAmount < 5 || availableCardProviders.length === 0}

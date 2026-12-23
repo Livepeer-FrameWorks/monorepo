@@ -17,6 +17,7 @@
   } from "$houdini";
   import type { StreamEvents$result } from "$houdini";
   import { toast } from "$lib/stores/toast.js";
+  import PrepaidCreditNotice from "$lib/components/billing/PrepaidCreditNotice.svelte";
   import CreateStreamModal from "$lib/components/stream-details/CreateStreamModal.svelte";
   import {
     anySourceLocation,
@@ -497,6 +498,7 @@
 
   <!-- Scrollable Content -->
   <div class="flex-1 overflow-y-auto bg-background/50">
+    <PrepaidCreditNotice />
     {#if loading}
       <!-- Loading Skeleton -->
       <GridSeam cols={4} stack="2x2" flush={true} class="min-h-full content-start">

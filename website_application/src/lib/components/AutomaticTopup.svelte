@@ -6,6 +6,7 @@
   import { Input } from "$lib/components/ui/input";
   import { Label } from "$lib/components/ui/label";
   import { formatCents } from "$lib/utils/formatters";
+  import BillingDetailsForm from "$lib/components/billing/BillingDetailsForm.svelte";
   function cashMinor(value: string, currency: string, allowZero = false) {
     if (!/^\d+(?:\.\d{1,2})?$/.test(value.trim()))
       throw new Error(`Use a ${currency} amount with at most two decimal places.`);
@@ -33,6 +34,7 @@
   let readFailed = $state(false);
   let busy = $state(false);
   let error = $state("");
+  let needsBillingDetails = $state(false);
   let message = $state("");
   let threshold = $state("5.00");
   let amount = $state("20.00");
@@ -69,6 +71,7 @@
     busy = true;
     error = "";
     message = "";
+    needsBillingDetails = false;
     try {
       // A disable is applied whatever these values are, so a failed read still sends one.
       const current = settings ?? {
@@ -93,6 +96,10 @@
           expectedRevision: current.revision,
         },
       });
+      needsBillingDetails =
+        enabled &&
+        (response.errors?.[0] as { extensions?: { code?: unknown } } | undefined)?.extensions
+          ?.code === "BILLING_PROFILE_REQUIRED";
       if (!response.data?.setAutomaticTopup || response.errors?.length)
         throw new Error(response.errors?.[0]?.message ?? "Settings could not be saved.");
       settings = response.data.setAutomaticTopup;
@@ -188,5 +195,14 @@
       >{/if}
     {#if message}<p role="status" class="text-sm">{message}</p>{/if}
     {#if error}<p role="alert" class="text-sm text-destructive">{error}</p>{/if}
+    {#if needsBillingDetails}
+      <BillingDetailsForm
+        idPrefix="autoTopup"
+        requireComplete
+        saveLabel="Save and enable automatic top-ups"
+        {busy}
+        onSaved={() => save(true)}
+      />
+    {/if}
   </div>
 </section>

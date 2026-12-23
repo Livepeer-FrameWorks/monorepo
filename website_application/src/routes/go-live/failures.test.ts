@@ -54,7 +54,7 @@ describe("Go Live failure guidance", () => {
     expect(suspended.detail).toContain("Otherwise contact support");
 
     const balance = describeResolveFailure("FAILED_PRECONDITION", "PAYMENT_REQUIRED");
-    expect(balance.title).toBe("Your prepaid balance is spent");
+    expect(balance.title).toBe("Your account has no prepaid credit");
 
     const key = describeResolveFailure("NOT_FOUND", "INVALID_STREAM_KEY");
     expect(key.title).toBe("This stream's key was not accepted");

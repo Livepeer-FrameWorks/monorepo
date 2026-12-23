@@ -92,6 +92,7 @@ vi.mock("$houdini", async () => {
         }));
       }
     },
+    UpdateBillingDetailsStore: class {},
     GetBillingDetailsStore: class {
       constructor() {
         const state = query(() => ({
@@ -277,7 +278,7 @@ describe("recurring collection billing profile", () => {
       expect(screen.queryByText("Activate a Paid Plan")).toBeNull();
       expect(
         screen.getByRole("link", { name: "Update billing details" }).getAttribute("href")
-      ).toBe("/settings");
+      ).toBe("/settings#billing-details");
       fixture.completeProfile(true);
       await waitFor(() => expect(screen.queryByText("Complete your billing profile")).toBeNull());
     }

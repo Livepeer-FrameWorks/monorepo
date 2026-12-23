@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 
-let billingDetails: { presentmentCurrency: string; isComplete?: boolean };
+let billingDetails: Record<string, unknown>;
+let afterSave: Record<string, unknown>;
+let savedDetails: Record<string, unknown>[];
 let resolveCard: (value: unknown) => void;
 let resolveCrypto: (value: unknown) => void;
 let cardInput: { input: { amountCents: number } } | null;
@@ -66,6 +68,12 @@ vi.mock("$houdini", () => ({
       };
     }
   },
+  UpdateBillingDetailsStore: class {
+    async mutate(variables: { input: Record<string, unknown> }) {
+      savedDetails.push(variables.input);
+      return { data: { updateBillingDetails: afterSave } };
+    }
+  },
   GetBillingDetailsStore: class {
     async fetch() {
       return { data: { billingDetails } };
@@ -96,6 +104,8 @@ vi.mock("$houdini", () => ({
 const { default: BalancePage } = await import("../../src/routes/account/balance/+page.svelte");
 beforeEach(() => {
   billingDetails = { presentmentCurrency: "EUR" };
+  afterSave = { presentmentCurrency: "EUR", isComplete: true };
+  savedDetails = [];
   cardInput = null;
   cryptoInput = null;
 });
@@ -152,22 +162,103 @@ it("keeps the crypto quote's net credit separate from gross FX and later form ed
   expect(screen.getByText(/Charge:/).textContent).toMatch(/€121\.00.*VAT/);
 });
 
-it("asks for missing billing details before the customer tries to pay by card", async () => {
+// bits-ui opens its list on pointer events, which jsdom lacks.
+async function choose(label: string, option: string) {
+  await fireEvent.keyDown(screen.getByLabelText(label), { key: "Enter" });
+  const item = await screen.findByRole("option", { name: option });
+  await fireEvent.pointerMove(item);
+  await fireEvent.pointerUp(item);
+}
+
+async function fillBillingDetails() {
+  await choose("Billing as", "Personal");
+  await choose("Country", "Netherlands");
+  for (const [label, value] of [
+    ["Legal / Customer Name", "A Person"],
+    ["Billing Email", "payer@example.test"],
+    ["Street Address", "Main 1"],
+    ["City", "Amsterdam"],
+    ["Postal Code", "1000AA"],
+  ])
+    await fireEvent.input(screen.getByLabelText(label), { target: { value } });
+}
+
+it("takes a new account from missing billing details to the checkout on one page", async () => {
   billingDetails = { presentmentCurrency: "EUR", isComplete: false };
   render(BalancePage);
-  const link = await screen.findByRole("link", { name: "Complete billing profile" });
-  expect(link.getAttribute("href")).toMatch(/settings$/);
+  await screen.findByLabelText("Billing Email");
+  expect(screen.queryByRole("button", { name: /^Pay / })).toBeNull();
+  await fireEvent.input(screen.getByPlaceholderText("Custom amount"), { target: { value: "6" } });
+  await fillBillingDetails();
+  await fireEvent.click(screen.getByRole("button", { name: /^Save and pay for €6/ }));
+  await vi.waitFor(() => expect(cardInput?.input.amountCents).toBe(600));
+  expect(savedDetails).toEqual([
+    {
+      customerType: "consumer",
+      email: "payer@example.test",
+      name: "A Person",
+      company: "",
+      vatNumber: "",
+      address: {
+        street: "Main 1",
+        city: "Amsterdam",
+        state: null,
+        postalCode: "1000AA",
+        country: "NL",
+      },
+    },
+  ]);
+  resolveCard({
+    data: {
+      createCardTopup: {
+        checkoutUrl: "https://checkout.example.test/quote",
+        amountCents: 726,
+        currency: "EUR",
+        conversion,
+      },
+    },
+  });
+  await screen.findByText("Checkout Ready");
+  expect(screen.queryByRole("region", { name: "Billing details for this payment" })).toBeNull();
+});
+
+it("names what is still missing and saves nothing until it is filled in", async () => {
+  billingDetails = {
+    presentmentCurrency: "EUR",
+    isComplete: false,
+    customerType: "consumer",
+    name: "A Person",
+    email: "payer@example.test",
+  };
+  render(BalancePage);
+  await fireEvent.click(await screen.findByRole("button", { name: /^Save and pay/ }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Still needed: country, street address, city, postal code."
+  );
+  expect(savedDetails).toEqual([]);
   expect(cardInput).toBeNull();
 });
 
-it("does not ask for billing details that are complete", async () => {
+it("asks for a second look at the amount when the billing country changes its currency", async () => {
+  billingDetails = { presentmentCurrency: "EUR", isComplete: false };
+  afterSave = { presentmentCurrency: "USD", isComplete: true };
+  render(BalancePage);
+  await screen.findByLabelText("Billing Email");
+  await fillBillingDetails();
+  await fireEvent.click(screen.getByRole("button", { name: /^Save and pay/ }));
+  await screen.findByText(/charged in USD, so check the amount/);
+  expect(cardInput).toBeNull();
+  expect(screen.getByRole("button", { name: /^Pay for .*\$/ })).toBeTruthy();
+});
+
+it("goes straight to payment when the billing details are complete", async () => {
   billingDetails = { presentmentCurrency: "EUR", isComplete: true };
   render(BalancePage);
   await screen.findByRole("button", { name: /^Pay / });
-  expect(screen.queryByRole("link", { name: "Complete billing profile" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Billing details for this payment" })).toBeNull();
 });
 
-it("links to the billing profile when a card top-up is refused for missing details", async () => {
+it("shows the form when a card top-up is refused for missing details", async () => {
   render(BalancePage);
   await fireEvent.click(await screen.findByRole("button", { name: /^Pay / }));
   resolveCard({
@@ -178,6 +269,6 @@ it("links to the billing profile when a card top-up is refused for missing detai
       },
     ],
   });
-  await screen.findByRole("link", { name: "Complete billing profile" });
+  await screen.findByRole("region", { name: "Billing details for this payment" });
   expect(screen.getByText(/Required: customer name, street address\./)).toBeTruthy();
 });

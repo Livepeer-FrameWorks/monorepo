@@ -41,6 +41,7 @@
   import { GridSeam } from "$lib/components/layout";
   import DashboardMetricCard from "$lib/components/shared/DashboardMetricCard.svelte";
   import EmptyState from "$lib/components/EmptyState.svelte";
+  import BillingDetailsForm from "$lib/components/billing/BillingDetailsForm.svelte";
   import PrepaidBalanceWidget from "$lib/components/PrepaidBalanceWidget.svelte";
   import { getIconComponent } from "$lib/iconUtils";
   import {
@@ -682,7 +683,7 @@
         return;
       }
       if (data?.__typename === "ValidationError") {
-        if (data.code === "COLLECTION_SETUP_REQUIRED") {
+        if (data.code === "COLLECTION_SETUP_REQUIRED" || data.code === "BILLING_PROFILE_REQUIRED") {
           selectedTierId = tierId;
           showSection("payment-setup");
         } else if (data.code === "INVOICES_OUTSTANDING") {
@@ -1070,7 +1071,12 @@
                 automatically.
               {/if}
             </p>
-            <Button href={resolve("/settings")} variant="outline" size="sm" class="mt-3">
+            <Button
+              href={`${resolve("/settings")}#billing-details`}
+              variant="outline"
+              size="sm"
+              class="mt-3"
+            >
               Update billing details
             </Button>
           </div>
@@ -1543,9 +1549,16 @@
                       Add a billing email and complete address before starting provider setup. A VAT
                       or tax identifier is optional and is not treated as verified automatically.
                     </p>
-                    <Button href={resolve("/settings")} variant="outline" size="sm" class="mt-3">
-                      Complete billing details
-                    </Button>
+                    <div class="mt-3">
+                      <BillingDetailsForm
+                        idPrefix="planSetup"
+                        requireComplete
+                        onSaved={async () => {
+                          await billingDetailsStore.fetch({ policy: "NetworkOnly" });
+                          toast.success("Billing details saved. Choose how you want to pay.");
+                        }}
+                      />
+                    </div>
                   </div>
                 {/if}
                 {#if availableTiers.length > 0}

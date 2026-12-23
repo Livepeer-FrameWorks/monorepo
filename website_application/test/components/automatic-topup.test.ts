@@ -25,6 +25,29 @@ vi.mock("$houdini", () => ({
       return { data: { automaticTopup: { ...mocks.settings } } };
     }
   },
+  GetBillingDetailsStore: class {
+    async fetch() {
+      return {
+        data: {
+          billingDetails: {
+            customerType: "consumer",
+            name: "A Person",
+            email: "payer@example.test",
+            address: { street: "Main 1", city: "", postalCode: "1000AA", country: "NL" },
+            isComplete: false,
+            presentmentCurrency: "EUR",
+          },
+        },
+      };
+    }
+  },
+  UpdateBillingDetailsStore: class {
+    async mutate() {
+      return {
+        data: { updateBillingDetails: { isComplete: true, presentmentCurrency: "EUR" } },
+      };
+    }
+  },
   SetAutomaticTopupStore: class {
     mutate = mocks.mutate;
   },
@@ -62,6 +85,26 @@ describe("automatic top-up consent", () => {
         expectedRevision: "rev-1",
       },
     });
+  });
+  it("asks for missing billing details and then enables top-ups with the same consent", async () => {
+    mocks.mutate.mockImplementationOnce(async () => ({
+      data: null,
+      errors: [
+        { message: "add a billing address", extensions: { code: "BILLING_PROFILE_REQUIRED" } },
+      ],
+    }));
+    render(AutomaticTopup);
+    const enable = await screen.findByRole("button", { name: "Enable automatic top-ups" });
+    await fireEvent.click(screen.getByRole("checkbox"));
+    await fireEvent.click(enable);
+    await fireEvent.input(await screen.findByLabelText("City"), { target: { value: "Amsterdam" } });
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save and enable automatic top-ups" })
+    );
+    await screen.findByText("Automatic top-ups enabled with your spending limit.");
+    expect(mocks.mutate).toHaveBeenCalledTimes(2);
+    expect(mocks.mutate.mock.calls[1]).toEqual(mocks.mutate.mock.calls[0]);
+    expect(screen.queryByLabelText("City")).toBeNull();
   });
   it("keeps disabling reachable when the settings cannot be read", async () => {
     mocks.readFails = true;

@@ -32,6 +32,7 @@
   } from "$houdini";
   import { toast } from "$lib/stores/toast.js";
   import LoadingCard from "$lib/components/LoadingCard.svelte";
+  import PrepaidCreditNotice from "$lib/components/billing/PrepaidCreditNotice.svelte";
   import RecordingNotice from "$lib/components/stream-details/RecordingNotice.svelte";
   import AccountVerificationBanner from "$lib/components/verification/AccountVerificationBanner.svelte";
   import VerifyToPublishNotice from "$lib/components/verification/VerifyToPublishNotice.svelte";
@@ -1016,6 +1017,7 @@
       <div class="flex-1 overflow-y-auto">
         <div class="flex flex-col">
           <AccountVerificationBanner verification={$accountVerification} />
+          <PrepaidCreditNotice />
           <RecordingNotice
             streamId={stream.streamId}
             enabled={stream.record}

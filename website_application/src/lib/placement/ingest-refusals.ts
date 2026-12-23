@@ -14,7 +14,7 @@ export interface IngestRefusal {
 }
 
 export const BALANCE_REFUSAL: IngestRefusal = {
-  title: "Your prepaid balance is spent",
+  title: "Your account has no prepaid credit",
   detail:
     "New broadcasts are refused at €0. Top up your balance, then go live again. Streams already running keep going, and stop if the balance falls below -€10.",
   actions: ["billing"],

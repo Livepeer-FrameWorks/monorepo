@@ -59,6 +59,7 @@ vi.mock("$houdini", () => ({
       };
     }
   },
+  UpdateBillingDetailsStore: class {},
   GetBillingDetailsStore: class {
     async fetch() {
       return { data: { billingDetails: { presentmentCurrency: "EUR" } } };
@@ -82,14 +83,16 @@ describe("billing payment guidance", () => {
     ["VAT_NUMBER_REQUIRED", "Please correct the tax identifier."],
     ["VAT_NUMBER_INVALID", "This identifier could not be validated."],
   ])(
-    "links to saved billing details for %s independently of message wording",
+    "shows the billing details form for %s independently of message wording",
     async (code, message) => {
       paymentError = { message, extensions: { code } };
       render(BalancePage);
       await fireEvent.click(await screen.findByRole("button", { name: /^Pay / }));
       expect(await screen.findByText(message)).toBeTruthy();
-      const link = await screen.findByRole("link", { name: "Complete billing profile" });
-      expect(link.getAttribute("href")).toBe("/settings");
+      expect(
+        await screen.findByRole("region", { name: "Billing details for this payment" })
+      ).toBeTruthy();
+      expect(await screen.findByLabelText("Billing Email")).toBeTruthy();
     }
   );
 
@@ -101,6 +104,6 @@ describe("billing payment guidance", () => {
     render(BalancePage);
     await fireEvent.click(await screen.findByRole("button", { name: /^Pay / }));
     await screen.findByText(paymentError.message);
-    expect(screen.queryByRole("link", { name: "Complete billing profile" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Billing details for this payment" })).toBeNull();
   });
 });
